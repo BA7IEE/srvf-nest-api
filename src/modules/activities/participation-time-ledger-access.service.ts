@@ -38,7 +38,13 @@ export class ParticipationTimeLedgerAccessService {
   ) {
     const actor = await loadActiveUserIdentityInTx(tx, actorId);
     if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
-    if (!(await this.identities.resolve(actor, tx)).canUseApp)
+    // Worker auto-commit of a ready batch uses the official final approver,
+    // who may be a SUPER_ADMIN with no App member (LedgerReadyBatchCommitter
+    // already passes memberId=null). App admission (canUseApp) applies only
+    // when a member is already linked; MEMBER_NOT_LINKED must not block the
+    // system commit path. Exact final-approve actor, org eligibility and
+    // final-review permission checks below are unchanged.
+    if (actor.memberId !== null && !(await this.identities.resolve(actor, tx)).canUseApp)
       throw new BizException(BizCode.FORBIDDEN);
     const decision = await tx.settlementReviewAction.findMany({
       where: { settlementVersionId, stageCode: 'final' },
