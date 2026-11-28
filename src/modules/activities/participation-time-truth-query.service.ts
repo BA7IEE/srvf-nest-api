@@ -224,7 +224,9 @@ export function allocateSecondsByLedgerDateWeights(
     }))
     .sort((left, right) => left.ledgerDate.localeCompare(right.ledgerDate));
   if (weighted.length === 1) {
-    return [{ ledgerDate: weighted[0]!.ledgerDate, recognizedSeconds: totalSeconds }];
+    const only = weighted[0];
+    if (only === undefined) invalidTruth();
+    return [{ ledgerDate: only.ledgerDate, recognizedSeconds: totalSeconds }];
   }
   const totalWeight = weighted.reduce((sum, row) => sum + row.milliseconds, 0n);
   if (totalWeight <= 0n) invalidTruth();
@@ -249,7 +251,9 @@ export function allocateSecondsByLedgerDateWeights(
     );
   for (const row of ranked) {
     if (missing === 0n) break;
-    provisional[row.index]!.seconds += 1n;
+    const slot = provisional[row.index];
+    if (slot === undefined) invalidTruth();
+    slot.seconds += 1n;
     missing -= 1n;
   }
   if (missing !== 0n) invalidTruth();
