@@ -13,6 +13,8 @@ The grants close the t392 leftover `42501` on official
   `ActivityCapacityBucket` columns (`id`, `activityId`, `scopeTypeCode`,
   `scopeId`, `occupied`)
 
+The migration no-ops when `srvf_activity_admission` is absent (CI/dev/smoke) and applies the grants when the role exists (official accept).
+
 They are companions only. Do not execute them unless rolling a grant
 back. Do not add GRANT OPTION, SUPERUSER, PUBLIC, or other databases.
 Do not grant INSERT/DELETE or table-level privileges. Do not change

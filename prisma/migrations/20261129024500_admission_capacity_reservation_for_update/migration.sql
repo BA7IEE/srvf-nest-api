@@ -42,43 +42,50 @@
 -- Idempotent. Companion REVOKE:
 -- docs/ops/runtime-acl/t395/revoke-admission-capacity-reservation-for-update.sql.
 
+-- CI/dev/smoke databases do not have accept-station purpose roles.
+-- Skip the GRANT there; apply it only when srvf_activity_admission exists
+-- (official accept database). Do not create the role here.
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'srvf_activity_admission') THEN
-    RAISE EXCEPTION 'required role srvf_activity_admission is missing';
-  END IF;
   IF to_regclass('public."CapacityReservation"') IS NULL THEN
     RAISE EXCEPTION 'required table public."CapacityReservation" is missing';
   END IF;
   IF to_regclass('public."ActivityCapacityBucket"') IS NULL THEN
     RAISE EXCEPTION 'required table public."ActivityCapacityBucket" is missing';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'srvf_activity_admission') THEN
+    RETURN;
+  END IF;
+
+  EXECUTE $sql$
+    GRANT SELECT (
+      "id",
+      "identityId",
+      "reservationType",
+      "memberId",
+      "activityId",
+      "bucketId",
+      "status"
+    ) ON TABLE public."CapacityReservation" TO "srvf_activity_admission"
+  $sql$;
+  EXECUTE $sql$
+    GRANT UPDATE (
+      "id",
+      "identityId",
+      "reservationType",
+      "memberId",
+      "activityId",
+      "bucketId",
+      "status"
+    ) ON TABLE public."CapacityReservation" TO "srvf_activity_admission"
+  $sql$;
+  EXECUTE $sql$
+    GRANT SELECT (
+      "id",
+      "activityId",
+      "scopeTypeCode",
+      "scopeId",
+      "occupied"
+    ) ON TABLE public."ActivityCapacityBucket" TO "srvf_activity_admission"
+  $sql$;
 END $$;
-
-GRANT SELECT (
-  "id",
-  "identityId",
-  "reservationType",
-  "memberId",
-  "activityId",
-  "bucketId",
-  "status"
-) ON TABLE public."CapacityReservation" TO "srvf_activity_admission";
-
-GRANT UPDATE (
-  "id",
-  "identityId",
-  "reservationType",
-  "memberId",
-  "activityId",
-  "bucketId",
-  "status"
-) ON TABLE public."CapacityReservation" TO "srvf_activity_admission";
-
-GRANT SELECT (
-  "id",
-  "activityId",
-  "scopeTypeCode",
-  "scopeId",
-  "occupied"
-) ON TABLE public."ActivityCapacityBucket" TO "srvf_activity_admission";
