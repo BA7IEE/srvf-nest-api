@@ -141,11 +141,19 @@ describe('D6 classified ledger exact-version current access', () => {
   });
 
   it('does not require an App member for the official final approver on ready-batch commit', async () => {
-    const admin = { ...actor, id: 'final-admin', username: 'accept_t71_admin', memberId: null, role: Role.SUPER_ADMIN };
+    const admin = {
+      ...actor,
+      id: 'final-admin',
+      username: 'accept_t71_admin',
+      memberId: null,
+      role: Role.SUPER_ADMIN,
+    };
     jest.spyOn(activeIdentity, 'loadActiveUserIdentityInTx').mockResolvedValue(admin);
     resolve.mockResolvedValue({ canUseApp: false, reason: 'MEMBER_NOT_LINKED', member: null });
     decisions.mockResolvedValue([{ actorUserId: admin.id, actionCode: 'approve' }]);
-    await expect(service.authorize(tx, admin.id, 'activity', 'historical-version')).resolves.toBeUndefined();
+    await expect(
+      service.authorize(tx, admin.id, 'activity', 'historical-version'),
+    ).resolves.toBeUndefined();
     expect(resolve).not.toHaveBeenCalled();
     expect(decisions).toHaveBeenCalled();
     expect(scope).toHaveBeenCalledWith(admin, 'activity.settlement-final-review.record', tx);
