@@ -80,18 +80,34 @@ export class ParticipationTimeLedgerService {
     throw error;
   }
 
-  async hasClassifiedSource(tx: Prisma.TransactionClient, batch: TimeLedgerBatch) {
-    const manifest = await tx.participationTimeLedgerManifest.findUnique({
-      where: { postingBatchId: batch.id },
-      select: { id: true },
-    });
-    if (manifest) return true;
-    return (
-      (await tx.activitySettlementTimeRevision.findFirst({
-        where: { settlementVersionId: batch.settlementVersionId, kindCode: 'submitted' },
-        select: { id: true },
-      })) !== null
-    );
+  async sourceKind(tx: Prisma.TransactionClient, batch: TimeLedgerBatch) {
+    // One statement, same count as the former hasClassifiedSource hit when a
+    // manifest already exists. Nested Prisma relation selects added a second
+    // query and broke the D6 classified commit classification budget.
+    const [row] = await tx.$queryRaw<Array<{ kind: 'ordinary' | 'policy' }>>`
+      SELECT CASE
+        WHEN d."settlementVersionId" = ${batch.settlementVersionId} THEN 'ordinary'
+        ELSE 'policy'
+      END AS kind
+      FROM (
+        SELECT t."sourceDraftTimeRevisionId"
+        FROM "ParticipationTimeLedgerManifest" m
+        JOIN "ActivitySettlementTimeRevision" t ON t.id = m."timeRevisionId"
+        WHERE m."postingBatchId" = ${batch.id}
+        UNION ALL
+        SELECT t."sourceDraftTimeRevisionId"
+        FROM "ActivitySettlementTimeRevision" t
+        WHERE t."settlementVersionId" = ${batch.settlementVersionId}
+          AND t."kindCode" = 'submitted'
+          AND NOT EXISTS (
+            SELECT 1 FROM "ParticipationTimeLedgerManifest" m
+            WHERE m."postingBatchId" = ${batch.id}
+          )
+      ) t
+      LEFT JOIN "ActivitySettlementTimeRevision" d ON d.id = t."sourceDraftTimeRevisionId"
+      LIMIT 1
+    `;
+    return row?.kind ?? null;
   }
 
   async assertLegacyCorrection(tx: Prisma.TransactionClient, baseSettlementVersionId: string) {

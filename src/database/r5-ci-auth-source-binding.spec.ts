@@ -23,7 +23,7 @@ describe('disposable CI source binding, no database or authentication', () => {
     const built = r5CiSourceBinding(identity);
     expect(built.base.tables).toHaveLength(26);
     expect(built.supplemental.tables).toHaveLength(4);
-    expect(built.base.functions).toHaveLength(204);
+    expect(built.base.functions).toHaveLength(205);
     expect(built.base.databaseOid).toBe(10);
     expect(JSON.stringify(built.base)).not.toContain('CI_CALLER_ROLE_OID');
     expect(built.base.functions).toEqual(built.supplemental.functions);
@@ -91,7 +91,7 @@ describe('disposable CI source binding, no database or authentication', () => {
     },
   );
 
-  it('retains the frozen catalog except the three additions and the two reviewed function bodies', () => {
+  it('retains the frozen catalog except the reviewed successor additions and function bodies', () => {
     const frozen = JSON.parse(
       readFileSync(join(process.cwd(), 'test/fixtures/r5-ci-source-catalog.json'), 'utf8'),
     ) as { catalogs: { base: { functions: Record<string, unknown>[] } } };
@@ -100,23 +100,29 @@ describe('disposable CI source binding, no database or authentication', () => {
       'public.team_join_milestone_immutable()',
       'public.team_join_milestone_insert_guard()',
       'public.team_join_notice_protocol_immutable()',
+      'public.astr_ordinary_root_allowed(text,text,text)',
     ]);
+    const reviewedBodies: Record<string, string> = {
+      'public.ctsp_lifecycle_guard()':
+        '3b329daf383862cd8e35d2a0f01590b49ccaad1665b705f43ff6ea6c10362478',
+      'public.ctsp_assert_complete(text,boolean)':
+        'db4bc4455f294c9a2d94dda3a76191a861b339be536f608a7471f86b2b01d81e',
+      'public.ptl_entry_insert_guard()':
+        '4da0dc0e822f40cbcb0706f542506c5cdc5dbc888246977e0360af8637878665',
+      'public.ptl_manifest_insert_guard()':
+        '02993ecad6bf292c995b999f3123ad8dfcf748cba884e1a443519d4b82e9d7e4',
+      'public.astr_receipt_complete_guard()':
+        'fcc2cf586bfd63ea0d4ae28cf09d79be64377c06881afa30e0fcc0545c7a9899',
+      'public.astr_parent_anchor_guard()':
+        'e83ae793d1c0394705acc7bc5ea7220970bad1834eefdadedd15620a3da774bd',
+    };
     expect(built.base.functions.filter((row) => !added.has(String(row.signature)))).toEqual(
       frozen.catalogs.base.functions.map((row) => {
-        if (row.signature === 'public.ctsp_lifecycle_guard()')
-          return {
-            ...row,
-            bodyHash: '3b329daf383862cd8e35d2a0f01590b49ccaad1665b705f43ff6ea6c10362478',
-          };
-        if (row.signature === 'public.ctsp_assert_complete(text,boolean)')
-          return {
-            ...row,
-            bodyHash: 'db4bc4455f294c9a2d94dda3a76191a861b339be536f608a7471f86b2b01d81e',
-          };
-        return row;
+        const bodyHash = reviewedBodies[String(row.signature)];
+        return bodyHash ? { ...row, bodyHash } : row;
       }),
     );
     expect(r5CiMigrationSources()).toEqual(currentMigrationInventory().migrations);
-    expect(built.base.functions.filter((row) => added.has(String(row.signature)))).toHaveLength(3);
+    expect(built.base.functions.filter((row) => added.has(String(row.signature)))).toHaveLength(4);
   });
 });
