@@ -66,6 +66,85 @@ function milestoneFunctions(checkout: string) {
     };
   });
 }
+/** Successor 20261128120000 is pinned independently of the frozen 155-row
+ * catalog. Expected bodies and the new proof function come only from that
+ * migration, never a target database. */
+const ORDINARY_TIME_ROOT_MIGRATION = Object.freeze({
+  name: '20261128120000_post_cutover_ordinary_time_root',
+  sha256: '9eca78dff9b6ac8dc236788fe5555f1843964b7d93bc65fcd74b0cbcc2118a7b',
+});
+const ORDINARY_TIME_ROOT_PREVIOUS_BODY_HASHES = Object.freeze([
+  [
+    'public.ptl_entry_insert_guard()',
+    '04443867f13408e2fd45d56d9543788024ab24839649814d6d42c3335d7df16f',
+  ],
+  [
+    'public.ptl_manifest_insert_guard()',
+    '80a613975d2999699ee75688541424fc74c8aee8d0cc06885539060e8509e0f5',
+  ],
+  [
+    'public.astr_receipt_complete_guard()',
+    'b4f874b7fe90738bac9df353e0c0fbaa20e3cbc1090d025b643591e6332cae67',
+  ],
+  [
+    'public.astr_parent_anchor_guard()',
+    '0f19d6f211e03df5cd48db5573fa03fce857a52bcc07ab93bd1926818559a6bc',
+  ],
+] as const);
+function ordinaryTimeRootSource(checkout: string) {
+  const sql = readFileSync(
+    resolve(checkout, 'prisma/migrations', ORDINARY_TIME_ROOT_MIGRATION.name, 'migration.sql'),
+    'utf8',
+  );
+  if (sha(sql) !== ORDINARY_TIME_ROOT_MIGRATION.sha256)
+    throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const capture = (name: string, pattern: RegExp) => {
+    const matches = [...sql.matchAll(pattern)];
+    if (matches.length !== 1) throw new Error('R5_CI_ORDINARY_ROOT_FUNCTION_SOURCE_SHAPE');
+    return sha(matches[0][1]);
+  };
+  const replacement = (name: string) =>
+    capture(
+      name,
+      new RegExp(
+        `CREATE OR REPLACE FUNCTION ${name}\\(\\) RETURNS trigger LANGUAGE plpgsql AS \\$\\$([\\s\\S]*?)\\$\\$;`,
+        'g',
+      ),
+    );
+  const bodyHash = capture(
+    'astr_ordinary_root_allowed',
+    /CREATE FUNCTION astr_ordinary_root_allowed\(activity_id TEXT, version_id TEXT, actor_id TEXT\)\nRETURNS BOOLEAN LANGUAGE sql STABLE AS \$\$([\s\S]*?)\$\$;/g,
+  );
+  return {
+    replacements: ORDINARY_TIME_ROOT_PREVIOUS_BODY_HASHES.map(([signature, previous]) => [
+      signature,
+      previous,
+      replacement(signature.slice('public.'.length, -2)),
+    ]),
+    addition: {
+      signature: 'public.astr_ordinary_root_allowed(text,text,text)',
+      owner: 'postgres',
+      language: 'sql',
+      kind: 'f',
+      definer: false,
+      config: null,
+      acl: null,
+      volatility: 's',
+      strict: false,
+      leakproof: false,
+      parallel: 'u',
+      set: false,
+      returnType: 'boolean',
+      argNames: ['activity_id', 'version_id', 'actor_id'],
+      argModes: null,
+      allArgTypes: null,
+      defaults: 'activity_id text, version_id text, actor_id text',
+      bodyHash,
+      sqlBody: null,
+    },
+  };
+}
+
 function canonical(value: unknown): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean')
     return JSON.stringify(value);
@@ -137,20 +216,41 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
         throw new Error('R5_CI_SETTLEMENT_GUARD_SOURCE_SHAPE');
       matches[0].bodyHash = replacement;
     }
+    const ordinary = ordinaryTimeRootSource(checkout);
+    for (const [signature, previous, replacement] of ordinary.replacements) {
+      const matches = functions.filter((row) => row.signature === signature);
+      if (matches.length !== 1 || matches[0].bodyHash !== previous)
+        throw new Error('R5_CI_ORDINARY_ROOT_GUARD_SOURCE_SHAPE');
+      matches[0].bodyHash = replacement;
+    }
     const insertion = functions.findIndex(
       (row) => row.signature === 'public.tp_identity_guard_fn()',
     );
+    const ordinaryInsertion = functions.findIndex(
+      (row) => row.signature === 'public.astr_parent_anchor_guard()',
+    );
     if (
       insertion < 0 ||
-      functions.some((row) => additions.some((addition) => addition.signature === row.signature))
+      ordinaryInsertion < 0 ||
+      functions.some((row) => additions.some((addition) => addition.signature === row.signature)) ||
+      functions.some((row) => row.signature === ordinary.addition.signature)
     )
       throw new Error('R5_CI_MILESTONE_CATALOG_SOURCE_SHAPE');
     // Preserve every frozen field and its PostgreSQL order; the three new
     // team_join_* signatures sort immediately before the existing tp_* group.
+    // astr_ordinary_root_allowed sorts immediately before astr_parent_anchor_guard.
+    const withOrdinary = [
+      ...functions.slice(0, ordinaryInsertion),
+      ordinary.addition,
+      ...functions.slice(ordinaryInsertion),
+    ];
+    const milestoneAt = withOrdinary.findIndex(
+      (row) => row.signature === 'public.tp_identity_guard_fn()',
+    );
     catalog.functions = [
-      ...functions.slice(0, insertion),
+      ...withOrdinary.slice(0, milestoneAt),
       ...additions,
-      ...functions.slice(insertion),
+      ...withOrdinary.slice(milestoneAt),
     ];
     const text = JSON.stringify(catalog).replaceAll(
       '{CI_CALLER_ROLE_OID}',
