@@ -57,6 +57,8 @@ interface ClassifiedRootRow {
   memberId: string;
   categoryCode: string;
   recognizedSeconds: number;
+  /** Ordinary-root revisions are written with sourceCount=0 and no allocation slices. */
+  sourceCount: number;
 }
 
 export interface OfficialParticipationTimeTotal {
@@ -188,6 +190,70 @@ export function allocateSecondsByDate(
   for (const row of ranked) {
     if (missing === 0n) break;
     provisional[row.index].seconds += 1n;
+    missing -= 1n;
+  }
+  if (missing !== 0n) invalidTruth();
+  return provisional.map((row) => ({
+    ledgerDate: row.ledgerDate,
+    recognizedSeconds: toSafeSeconds(row.seconds),
+  }));
+}
+
+/** Same largest-remainder rule as slice intervals, for ordinary-root ledger dates. */
+export function allocateSecondsByLedgerDateWeights(
+  totalSeconds: number,
+  days: readonly { ledgerDate: string; weight: number }[],
+): Array<{ ledgerDate: string; recognizedSeconds: number }> {
+  if (!Number.isSafeInteger(totalSeconds) || totalSeconds < 0) invalidTruth();
+  if (totalSeconds === 0) return [];
+  const byDate = new Map<string, number>();
+  for (const day of days) {
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/u.test(day.ledgerDate) ||
+      !Number.isFinite(day.weight) ||
+      day.weight < 0
+    ) {
+      invalidTruth();
+    }
+    byDate.set(day.ledgerDate, (byDate.get(day.ledgerDate) ?? 0) + day.weight);
+  }
+  const weighted = [...byDate.entries()]
+    .map(([ledgerDate, weight]) => ({
+      ledgerDate,
+      milliseconds: BigInt(Math.round(weight * 1000)),
+    }))
+    .sort((left, right) => left.ledgerDate.localeCompare(right.ledgerDate));
+  if (weighted.length === 1) {
+    const only = weighted[0];
+    if (only === undefined) invalidTruth();
+    return [{ ledgerDate: only.ledgerDate, recognizedSeconds: totalSeconds }];
+  }
+  const totalWeight = weighted.reduce((sum, row) => sum + row.milliseconds, 0n);
+  if (totalWeight <= 0n) invalidTruth();
+  const total = BigInt(totalSeconds);
+  const provisional = weighted.map((row) => {
+    const numerator = total * row.milliseconds;
+    return {
+      ledgerDate: row.ledgerDate,
+      seconds: numerator / totalWeight,
+      remainder: numerator % totalWeight,
+    };
+  });
+  let missing = total - provisional.reduce((sum, row) => sum + row.seconds, 0n);
+  const ranked = provisional
+    .map((row, index) => ({ ...row, index }))
+    .sort((left, right) =>
+      left.remainder === right.remainder
+        ? left.ledgerDate.localeCompare(right.ledgerDate)
+        : left.remainder > right.remainder
+          ? -1
+          : 1,
+    );
+  for (const row of ranked) {
+    if (missing === 0n) break;
+    const slot = provisional[row.index];
+    if (slot === undefined) invalidTruth();
+    slot.seconds += 1n;
     missing -= 1n;
   }
   if (missing !== 0n) invalidTruth();
@@ -522,9 +588,12 @@ export class ParticipationTimeTruthQueryService {
       SELECT entry.id AS "rootEntryId", entry."manifestId" AS "rootManifestId",
         entry."activityId", entry."participationIdentityId", identity."memberId",
         entry."categoryCode",
-        entry."recognizedSeconds"
+        entry."recognizedSeconds",
+        revision."sourceCount"
       FROM "ParticipationTimeLedgerEntry" entry
       JOIN "ParticipationTimeLedgerManifest" root ON root.id = entry."manifestId"
+      JOIN "ActivitySettlementTimeRevision" revision
+        ON revision.id = root."timeRevisionId"
       JOIN "ParticipationTimeCutoverBinding" binding
         ON binding."rootManifestId" = root.id
         AND binding."postingBatchId" = root."postingBatchId"
@@ -552,12 +621,14 @@ export class ParticipationTimeTruthQueryService {
             row.categoryCode as (typeof TIME_SETTLEMENT_CATEGORIES)[number],
           ) ||
           !Number.isSafeInteger(row.recognizedSeconds) ||
-          row.recognizedSeconds < 0,
+          row.recognizedSeconds < 0 ||
+          !Number.isSafeInteger(Number(row.sourceCount)) ||
+          Number(row.sourceCount) < 0,
       )
     ) {
       invalidTruth();
     }
-    return rows;
+    return rows.map((row) => ({ ...row, sourceCount: Number(row.sourceCount) }));
   }
 
   private async validateLegacyCorrectionChains(
@@ -712,6 +783,57 @@ export class ParticipationTimeTruthQueryService {
       correctionSeconds.set(entry.rootEntryId, next);
     }
 
+    // Ordinary-root (1472) writes classified buckets with sourceCount=0 and no
+    // BucketSource / allocation slices by design (`emptyReasonCode=no_valid_segment`).
+    // Cutover binding then excludes the committed batch from the legacy selector, so
+    // official totals / close must date those hours from existing official facts
+    // (closed service segments, else committed ledger dates) — never by inserting
+    // slices or BucketSource rows. Proof-backed D7-2 and sourceCount>0 stay fail-closed.
+    const ordinaryFallbackNeed = roots.filter((root) => {
+      const recognizedSeconds =
+        root.recognizedSeconds + (correctionSeconds.get(root.rootEntryId) ?? 0);
+      if (!Number.isSafeInteger(recognizedSeconds) || recognizedSeconds <= 0) return false;
+      const latest = latestByRoot.get(root.rootManifestId) ?? null;
+      if (latest?.sourceProofId) return false;
+      if (root.sourceCount !== 0) return false;
+      const existing =
+        rootSlicesByEntryCategory.get(
+          sliceGroupKey(root.rootEntryId, root.participationIdentityId, root.categoryCode),
+        ) ?? [];
+      return existing.length === 0;
+    });
+    const ordinarySlicesByIdentityCategory = new Map<string, SliceRow[]>();
+    const ordinaryDatesByIdentityCategory = new Map<
+      string,
+      Array<{ ledgerDate: string; weight: number }>
+    >();
+    if (ordinaryFallbackNeed.length > 0) {
+      const segmentSlices = await this.readOrdinaryRootSegmentIntervals(tx, ordinaryFallbackNeed);
+      for (const slice of segmentSlices) {
+        const key = sliceGroupKey(
+          'ordinary-root',
+          slice.participationIdentityId,
+          slice.categoryCode,
+        );
+        const list = ordinarySlicesByIdentityCategory.get(key) ?? [];
+        list.push(slice);
+        ordinarySlicesByIdentityCategory.set(key, list);
+      }
+      const stillMissing = ordinaryFallbackNeed.filter((root) => {
+        const key = sliceGroupKey('ordinary-root', root.participationIdentityId, root.categoryCode);
+        return (ordinarySlicesByIdentityCategory.get(key) ?? []).length === 0;
+      });
+      if (stillMissing.length > 0) {
+        const dates = await this.readOrdinaryRootLedgerDates(tx, stillMissing);
+        for (const row of dates) {
+          const key = sliceGroupKey('ordinary-root', row.participationIdentityId, row.categoryCode);
+          const list = ordinaryDatesByIdentityCategory.get(key) ?? [];
+          list.push({ ledgerDate: row.ledgerDate, weight: row.weight });
+          ordinaryDatesByIdentityCategory.set(key, list);
+        }
+      }
+    }
+
     const output: ParticipationTimeTruthItem[] = [];
     for (const root of roots) {
       const recognizedSeconds =
@@ -724,13 +846,30 @@ export class ParticipationTimeTruthQueryService {
             sliceGroupKey(latest.sourceProofId, root.participationIdentityId, root.categoryCode),
           ) ?? [])
         : [];
-      const slices = latest?.sourceProofId
+      let slices = latest?.sourceProofId
         ? proofSlices
         : (rootSlicesByEntryCategory.get(
             sliceGroupKey(root.rootEntryId, root.participationIdentityId, root.categoryCode),
           ) ?? []);
-      if (slices.length === 0) invalidTruth();
-      for (const day of allocateSecondsByDate(recognizedSeconds, slices)) {
+      const ordinaryKey = sliceGroupKey(
+        'ordinary-root',
+        root.participationIdentityId,
+        root.categoryCode,
+      );
+      if (slices.length === 0 && !latest?.sourceProofId && root.sourceCount === 0) {
+        slices = ordinarySlicesByIdentityCategory.get(ordinaryKey) ?? [];
+      }
+      let days: Array<{ ledgerDate: string; recognizedSeconds: number }>;
+      if (slices.length > 0) {
+        days = allocateSecondsByDate(recognizedSeconds, slices);
+      } else if (!latest?.sourceProofId && root.sourceCount === 0) {
+        const weighted = ordinaryDatesByIdentityCategory.get(ordinaryKey) ?? [];
+        if (weighted.length === 0) invalidTruth();
+        days = allocateSecondsByLedgerDateWeights(recognizedSeconds, weighted);
+      } else {
+        invalidTruth();
+      }
+      for (const day of days) {
         if (day.ledgerDate < input.dateFrom || day.ledgerDate > input.dateTo) continue;
         output.push({
           ledgerDate: day.ledgerDate,
@@ -749,6 +888,122 @@ export class ParticipationTimeTruthQueryService {
       throw new BizException(BizCode.ACTIVITY_TIME_PROOF_SCALE_LIMIT);
     }
     return output;
+  }
+
+  private async readOrdinaryRootSegmentIntervals(
+    tx: Prisma.TransactionClient,
+    roots: readonly ClassifiedRootRow[],
+  ): Promise<SliceRow[]> {
+    const identityIds = [...new Set(roots.map((root) => root.participationIdentityId))];
+    const activityIds = [...new Set(roots.map((root) => root.activityId))];
+    if (identityIds.length === 0) return [];
+    const intervals = await tx.$queryRaw<
+      Array<{
+        participationIdentityId: string;
+        sliceId: string;
+        startAt: Date;
+        endAt: Date;
+      }>
+    >(Prisma.sql`
+      SELECT i.id AS "participationIdentityId", s.id AS "sliceId",
+        s."checkInAt" AS "startAt", s."checkOutAt" AS "endAt"
+      FROM "ParticipantServiceSegmentRevision" s
+      JOIN "ActivityParticipationIdentity" i ON i.id = s."participationIdentityId"
+      WHERE i.id IN (${Prisma.join(identityIds)})
+        AND i."activityId" IN (${Prisma.join(activityIds)})
+        AND s."statusCode" <> 'superseded'
+        AND s."resultCode" NOT IN ('voided', 'replaced')
+        AND s."checkInAt" IS NOT NULL
+        AND s."checkOutAt" IS NOT NULL
+      ORDER BY i.id, s."checkInAt", s."checkOutAt", s.id
+    `);
+    const categoriesByIdentity = new Map<string, Set<string>>();
+    for (const root of roots) {
+      const set = categoriesByIdentity.get(root.participationIdentityId) ?? new Set<string>();
+      set.add(root.categoryCode);
+      categoriesByIdentity.set(root.participationIdentityId, set);
+    }
+    const slices: SliceRow[] = [];
+    for (const interval of intervals) {
+      for (const categoryCode of categoriesByIdentity.get(interval.participationIdentityId) ?? []) {
+        slices.push({
+          rootEntryId: null,
+          proofId: null,
+          participationIdentityId: interval.participationIdentityId,
+          sliceId: interval.sliceId,
+          categoryCode,
+          startAt: interval.startAt,
+          endAt: interval.endAt,
+        });
+      }
+    }
+    return slices;
+  }
+
+  private async readOrdinaryRootLedgerDates(
+    tx: Prisma.TransactionClient,
+    roots: readonly ClassifiedRootRow[],
+  ): Promise<
+    Array<{
+      participationIdentityId: string;
+      categoryCode: string;
+      ledgerDate: string;
+      weight: number;
+    }>
+  > {
+    const identityIds = [...new Set(roots.map((root) => root.participationIdentityId))];
+    const manifestIds = [...new Set(roots.map((root) => root.rootManifestId))];
+    if (identityIds.length === 0 || manifestIds.length === 0) return [];
+    const rows = await tx.$queryRaw<
+      Array<{ participationIdentityId: string; ledgerDate: string; weight: number }>
+    >(Prisma.sql`
+      SELECT entry."participationIdentityId",
+        to_char(entry."ledgerDate", 'YYYY-MM-DD') AS "ledgerDate",
+        (sum(entry."serviceHoursDelta") * 3600)::float8 AS weight
+      FROM "ParticipationLedgerEntry" entry
+      JOIN "ParticipationTimeLedgerManifest" manifest
+        ON manifest."postingBatchId" = entry."postingBatchId"
+      JOIN "LedgerPostingBatch" batch
+        ON batch.id = entry."postingBatchId" AND batch."statusCode" = 'committed'
+      WHERE manifest.id IN (${Prisma.join(manifestIds)})
+        AND entry."participationIdentityId" IN (${Prisma.join(identityIds)})
+      GROUP BY entry."participationIdentityId", entry."ledgerDate"
+      ORDER BY entry."participationIdentityId", entry."ledgerDate"
+    `);
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
+    if (
+      rows.some(
+        (row) =>
+          !datePattern.test(row.ledgerDate) ||
+          !Number.isFinite(Number(row.weight)) ||
+          Number(row.weight) < 0,
+      )
+    ) {
+      invalidTruth();
+    }
+    const categoriesByIdentity = new Map<string, Set<string>>();
+    for (const root of roots) {
+      const set = categoriesByIdentity.get(root.participationIdentityId) ?? new Set<string>();
+      set.add(root.categoryCode);
+      categoriesByIdentity.set(root.participationIdentityId, set);
+    }
+    const expanded: Array<{
+      participationIdentityId: string;
+      categoryCode: string;
+      ledgerDate: string;
+      weight: number;
+    }> = [];
+    for (const row of rows) {
+      for (const categoryCode of categoriesByIdentity.get(row.participationIdentityId) ?? []) {
+        expanded.push({
+          participationIdentityId: row.participationIdentityId,
+          categoryCode,
+          ledgerDate: row.ledgerDate,
+          weight: Number(row.weight),
+        });
+      }
+    }
+    return expanded;
   }
 
   private verifyProofs(
