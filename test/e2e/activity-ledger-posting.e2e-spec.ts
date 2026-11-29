@@ -21,6 +21,7 @@ import { LedgerReadyBatchCommitter } from '../../src/modules/activities/ledger-r
 import * as ordinaryTimeRoot from '../../src/modules/activities/ordinary-time-root';
 import { LedgerPostingAuditRecorder } from '../../src/modules/activities/ledger-posting-audit-recorder';
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
+import { ParticipationTimeTruthQueryService } from '../../src/modules/activities/participation-time-truth-query.service';
 import { LedgerQueryService } from '../../src/modules/activities/ledger-query.service';
 import { ContributionMilestoneRecorder } from '../../src/modules/activities/contribution-milestone-recorder';
 import { NotificationOutboxService } from '../../src/modules/notifications/notification-outbox.service';
@@ -2229,6 +2230,18 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
         replayed: false,
       });
       await expectBinding(fixture, manifestId);
+      const official = await prisma.$transaction((tx) =>
+        app
+          .get(ParticipationTimeTruthQueryService)
+          .readOfficialTotalsInTx(tx, { activityIds: [fixture.activityId] }),
+      );
+      expect(official?.totals).toEqual([
+        {
+          activityId: fixture.activityId,
+          memberId: fixture.memberIds[0],
+          eligibleSeconds: 4176,
+        },
+      ]);
     });
 
     it('repairs an already-ready batch atomically and binds exactly once across retries', async () => {

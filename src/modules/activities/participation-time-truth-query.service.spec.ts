@@ -8,6 +8,7 @@ import {
 import {
   ParticipationTimeTruthQueryService,
   allocateSecondsByDate,
+  allocateSecondsByLedgerDateWeights,
   eligibleSecondsToServiceHours,
   splitIntervalByBeijingDate,
 } from './participation-time-truth-query.service';
@@ -37,6 +38,7 @@ function classifiedRoots(count: number) {
     memberId: `member-${index.toString().padStart(5, '0')}`,
     categoryCode: 'volunteer_service',
     recognizedSeconds: 1,
+    sourceCount: 1,
   }));
 }
 
@@ -159,6 +161,7 @@ describe('D8-1 truth selector', () => {
             participationIdentityId: 'identity',
             categoryCode: 'volunteer_service',
             recognizedSeconds: 3600,
+            sourceCount: 1,
           },
         ])
         .mockResolvedValueOnce([{ asOf: new Date('2099-09-21T01:00:00.000Z') }])
@@ -291,6 +294,7 @@ describe('D8-1 truth selector', () => {
             participationIdentityId: 'identity-1',
             categoryCode: 'volunteer_service',
             recognizedSeconds: 3600,
+            sourceCount: 1,
           },
           {
             rootEntryId: 'root-entry-2',
@@ -299,6 +303,7 @@ describe('D8-1 truth selector', () => {
             participationIdentityId: 'identity-2',
             categoryCode: 'training',
             recognizedSeconds: 1800,
+            sourceCount: 1,
           },
         ])
         .mockResolvedValueOnce([{ asOf: new Date('2099-09-21T01:00:00.000Z') }])
@@ -429,6 +434,7 @@ describe('D8-1 truth selector', () => {
             participationIdentityId: 'identity',
             categoryCode: 'volunteer_service',
             recognizedSeconds: 3600,
+            sourceCount: 0,
           },
         ])
         .mockResolvedValueOnce([{ asOf: new Date('2099-09-21T01:00:00.000Z') }])
@@ -557,6 +563,7 @@ describe('D8-1 truth selector', () => {
       rootManifestId: 'root-manifest',
       participationIdentityId: 'identity',
       recognizedSeconds: 1,
+      sourceCount: 1,
     }));
     const tx = {
       activityTimeCutoverReceipt: { findUnique: jest.fn().mockResolvedValue(receipt()) },
@@ -604,6 +611,7 @@ describe('D8-1 truth selector', () => {
         memberId: 'member-1',
         categoryCode: 'volunteer_service',
         recognizedSeconds: 7_200,
+        sourceCount: 1,
       },
       {
         rootEntryId: 'root-training',
@@ -613,6 +621,7 @@ describe('D8-1 truth selector', () => {
         memberId: 'member-2',
         categoryCode: 'training',
         recognizedSeconds: 3_600,
+        sourceCount: 1,
       },
     ];
     const tx = {
@@ -678,4 +687,159 @@ describe('D8-1 truth selector', () => {
     ).resolves.toBeNull();
     expect(tx.$queryRaw).not.toHaveBeenCalled();
   });
+
+  it('dates an ordinary-root official total from closed service segments when sourceCount is 0', async () => {
+    const roots = [
+      {
+        rootEntryId: 'root-ordinary',
+        rootManifestId: 'manifest-ordinary',
+        activityId: 'activity',
+        participationIdentityId: 'identity',
+        memberId: 'member',
+        categoryCode: 'volunteer_service',
+        recognizedSeconds: 3600,
+        sourceCount: 0,
+      },
+    ];
+    const tx = {
+      activityTimeCutoverReceipt: { findUnique: jest.fn().mockResolvedValue(receipt()) },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(roots)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            participationIdentityId: 'identity',
+            sliceId: 'segment',
+            startAt: new Date('2099-09-20T16:00:00.000Z'),
+            endAt: new Date('2099-09-20T17:00:00.000Z'),
+          },
+        ]),
+    };
+    await expect(
+      new ParticipationTimeTruthQueryService().readOfficialTotalsInTx(tx as never, {
+        activityIds: ['activity'],
+      }),
+    ).resolves.toMatchObject({
+      totals: [{ activityId: 'activity', memberId: 'member', eligibleSeconds: 3600 }],
+    });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(5);
+  });
+
+  it('dates an ordinary-root official total from committed ledger dates when segments are absent', async () => {
+    const roots = [
+      {
+        rootEntryId: 'root-ordinary',
+        rootManifestId: 'manifest-ordinary',
+        activityId: 'activity',
+        participationIdentityId: 'identity',
+        memberId: 'member',
+        categoryCode: 'volunteer_service',
+        recognizedSeconds: 4176,
+        sourceCount: 0,
+      },
+    ];
+    const tx = {
+      activityTimeCutoverReceipt: { findUnique: jest.fn().mockResolvedValue(receipt()) },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(roots)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          { participationIdentityId: 'identity', ledgerDate: '2099-09-21', weight: 4176 },
+        ]),
+    };
+    await expect(
+      new ParticipationTimeTruthQueryService().readOfficialTotalsInTx(tx as never, {
+        activityIds: ['activity'],
+      }),
+    ).resolves.toMatchObject({
+      totals: [{ activityId: 'activity', memberId: 'member', eligibleSeconds: 4176 }],
+    });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(6);
+  });
+
+  it('still fails closed when an ordinary-root has no official segment or ledger date', async () => {
+    const roots = [
+      {
+        rootEntryId: 'root-ordinary',
+        rootManifestId: 'manifest-ordinary',
+        activityId: 'activity',
+        participationIdentityId: 'identity',
+        memberId: 'member',
+        categoryCode: 'volunteer_service',
+        recognizedSeconds: 3600,
+        sourceCount: 0,
+      },
+    ];
+    const tx = {
+      activityTimeCutoverReceipt: { findUnique: jest.fn().mockResolvedValue(receipt()) },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(roots)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]),
+    };
+    await expect(
+      new ParticipationTimeTruthQueryService().readOfficialTotalsInTx(tx as never, {
+        activityIds: ['activity'],
+      }),
+    ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_TIME_PROOF_INVALID });
+  });
+
+  it('does not invent dates for a source-backed classified root that is missing slices', async () => {
+    const roots = [
+      {
+        rootEntryId: 'root-policy',
+        rootManifestId: 'manifest-policy',
+        activityId: 'activity',
+        participationIdentityId: 'identity',
+        memberId: 'member',
+        categoryCode: 'volunteer_service',
+        recognizedSeconds: 3600,
+        sourceCount: 1,
+      },
+    ];
+    const tx = {
+      activityTimeCutoverReceipt: { findUnique: jest.fn().mockResolvedValue(receipt()) },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(roots)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]),
+    };
+    await expect(
+      new ParticipationTimeTruthQueryService().readOfficialTotalsInTx(tx as never, {
+        activityIds: ['activity'],
+      }),
+    ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_TIME_PROOF_INVALID });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(4);
+  });
+});
+
+it('allocates ordinary-root seconds onto a single ledger date without remainder drift', () => {
+  expect(
+    allocateSecondsByLedgerDateWeights(4176, [{ ledgerDate: '2026-11-28', weight: 1.16 }]),
+  ).toEqual([{ ledgerDate: '2026-11-28', recognizedSeconds: 4176 }]);
+});
+
+it('splits ordinary-root seconds across ledger dates with a stable largest remainder', () => {
+  expect(
+    allocateSecondsByLedgerDateWeights(100, [
+      { ledgerDate: '2026-11-28', weight: 0.6 },
+      { ledgerDate: '2026-11-29', weight: 0.4 },
+    ]),
+  ).toEqual([
+    { ledgerDate: '2026-11-28', recognizedSeconds: 60 },
+    { ledgerDate: '2026-11-29', recognizedSeconds: 40 },
+  ]);
 });
