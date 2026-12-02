@@ -19,6 +19,10 @@
 \else
   \set expected_operator ''
 \endif
+\if :{?expected_lock_holder}
+\else
+  \set expected_lock_holder ''
+\endif
 \if :{?approved_before}
 \else
   \set approved_before ''
@@ -26,6 +30,23 @@
 \if :{?committed_after}
 \else
   \set committed_after ''
+\endif
+
+\if :{?expected_migrations}
+\else
+  \set expected_migrations ''
+\endif
+\if :{?operation_id}
+\else
+  \set operation_id ''
+\endif
+\if :{?apply_operation_id}
+\else
+  \set apply_operation_id ''
+\endif
+\if :{?artifact_commit}
+\else
+  \set artifact_commit ''
 \endif
 
 SELECT :'mode' IN ('apply', 'rollback') AS write_mode \gset
@@ -38,13 +59,32 @@ SET LOCAL search_path = pg_catalog;
 SET LOCAL timezone = 'UTC';
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '15s';
+\if :write_mode
+  SELECT session_user::text = :'expected_lock_holder'
+         AND session_user::text <> :'expected_operator'
+         AND current_database()::text = :'expected_database'
+         AND (SELECT system_identifier::text FROM pg_control_system()) = :'expected_system_identifier'
+         AS approved_lock_session \gset
+  \if :approved_lock_session
+    LOCK TABLE public.roles, public.role_permissions IN SHARE ROW EXCLUSIVE MODE;
+    LOCK TABLE public.permissions, public.role_bindings,
+      public.organization_position_role_policies, public._prisma_migrations IN SHARE MODE;
+    SET LOCAL ROLE :"expected_operator";
+  \else
+    DO $$ BEGIN RAISE EXCEPTION 'B23: approved lock session or target identity does not match'; END $$;
+  \endif
+\endif
 SELECT set_config('srvf_b23.mode', :'mode', true),
        set_config('srvf_b23.api_revision', :'api_revision', true),
        set_config('srvf_b23.system_identifier', :'expected_system_identifier', true),
        set_config('srvf_b23.database', :'expected_database', true),
        set_config('srvf_b23.operator', :'expected_operator', true),
        set_config('srvf_b23.approved_before', :'approved_before', true),
-       set_config('srvf_b23.committed_after', :'committed_after', true) \gset
+       set_config('srvf_b23.committed_after', :'committed_after', true),
+       set_config('srvf_b23.expected_migrations', :'expected_migrations', true),
+       set_config('srvf_b23.operation_id', :'operation_id', true),
+       set_config('srvf_b23.apply_operation_id', :'apply_operation_id', true),
+       set_config('srvf_b23.artifact_commit', :'artifact_commit', true) \gset
 
 DO $b23$
 DECLARE
@@ -54,6 +94,13 @@ DECLARE
   expected_codes text[];
   expected_permissions text[];
   system_id text;
+  migration_digest text;
+  migration_count integer;
+  operation_id text := current_setting('srvf_b23.operation_id');
+  apply_operation_id text := current_setting('srvf_b23.apply_operation_id');
+  artifact_commit text := current_setting('srvf_b23.artifact_commit');
+  audit_roles jsonb;
+  change_count integer;
   identity jsonb;
   before_state jsonb;
   after_state jsonb;
@@ -65,7 +112,7 @@ BEGIN
     OR current_setting('srvf_b23.api_revision') <> revision
     OR current_setting('server_version_num')::integer / 10000 <> 16
     OR pg_is_in_recovery()
-    OR current_user <> session_user
+    OR (mode IN ('capture','preflight') AND current_user <> session_user)
     OR current_user::text <> current_setting('srvf_b23.operator')
     OR current_database()::text <> current_setting('srvf_b23.database')
     OR current_setting('srvf_b23.system_identifier') = '' THEN
@@ -76,6 +123,26 @@ BEGIN
     RAISE EXCEPTION 'B23: independent system identifier does not match';
   END IF;
 
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = current_user
+             AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) THEN
+    RAISE EXCEPTION 'B23: the maintenance principal must be restricted';
+  END IF;
+  IF mode IN ('apply','rollback') AND EXISTS (
+    SELECT FROM unnest(ARRAY['public.permissions', 'public.role_bindings',
+      'public.organization_position_role_policies','public.audit_logs','public._prisma_migrations']) AS inputs(rel)
+    WHERE has_table_privilege(current_user, rel, 'UPDATE, DELETE, TRUNCATE')
+       OR (rel <> 'public.audit_logs' AND has_table_privilege(current_user, rel, 'INSERT'))
+  ) THEN
+    RAISE EXCEPTION 'B23: the maintenance role can modify the read set or existing audit history';
+  END IF;
+  IF mode IN ('apply','rollback') AND
+    (operation_id !~ '^srvf-b23-[0-9a-f-]{36}$' OR artifact_commit !~ '^[0-9a-f]{40}$'
+      OR current_setting('application_name') <> operation_id
+      OR (mode = 'rollback' AND
+        (apply_operation_id !~ '^srvf-b23-[0-9a-f-]{36}$' OR apply_operation_id = operation_id))) THEN
+    RAISE EXCEPTION 'B23: approved operation and artifact identifiers required';
+  END IF;
+
   SELECT array_agg(code ORDER BY code)
     INTO expected_codes FROM jsonb_object_keys(expected_roles) AS codes(code);
   SELECT array_agg(DISTINCT permission ORDER BY permission)
@@ -83,21 +150,41 @@ BEGIN
     FROM jsonb_each(expected_roles) AS role
     CROSS JOIN LATERAL jsonb_array_elements_text(role.value->'permissions') AS entries(permission);
 
-  IF mode IN ('apply', 'rollback') THEN
-    -- Keep the five observed relations stable from the identity read through commit.
-    LOCK TABLE public.roles, public.role_permissions IN SHARE ROW EXCLUSIVE MODE;
-    LOCK TABLE public.permissions, public.role_bindings,
-      public.organization_position_role_policies IN SHARE MODE;
+  SELECT count(*), encode(sha256(convert_to(
+    string_agg(migration_name || ':' || checksum, E'\n' ORDER BY migration_name),
+    'UTF8'
+  )), 'hex') INTO migration_count, migration_digest
+  FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;
+  IF migration_count <> 160 OR migration_digest IS DISTINCT FROM current_setting('srvf_b23.expected_migrations')
+     OR migration_digest IS DISTINCT FROM 'ee52835ca54d4043de033cc7cab2856326757a3d155c442062b08baad50d532a'
+     OR EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL) THEN
+    RAISE EXCEPTION 'B23: deployed migrations have not matched the frozen baseline';
+  END IF;
+
+  IF EXISTS (
+    SELECT FROM pg_class c WHERE c.oid IN ('public.roles'::regclass, 'public.role_permissions'::regclass,
+       'public.permissions'::regclass, 'public.role_bindings'::regclass,
+       'public.organization_position_role_policies'::regclass, 'public.audit_logs'::regclass)
+    AND (c.relrowsecurity OR c.relforcerowsecurity)
+  ) OR (SELECT encode(sha256(convert_to(string_agg(
+      t.tgrelid::regclass::text||':'||t.tgname||':'||t.tgenabled::text||':'||
+      pg_get_triggerdef(t.oid)||E'\n'||pg_get_functiondef(t.tgfoid),
+      E'\n' ORDER BY t.tgrelid::regclass::text,t.tgname),'UTF8')),'hex')
+    FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgrelid IN
+      ('public.roles'::regclass,'public.role_permissions'::regclass,'public.audit_logs'::regclass))
+    IS DISTINCT FROM 'f3e583689f86b7c920f8559fa52d6e170db23c5018dcc33702ab4d2327dad086' THEN
+    RAISE EXCEPTION 'B23: unexpected catalogue policy or write trigger';
   END IF;
 
   SELECT jsonb_build_object(
     'api_revision', revision,
     'system_identifier', system_id,
+    'migration_fingerprint', migration_digest,
     'database', current_database(),
     'database_oid', db.oid,
     'database_owner', db.datdba,
     'operator', current_user,
-    'operator_oid', (SELECT oid FROM pg_roles WHERE rolname = session_user),
+    'operator_oid', (SELECT oid FROM pg_roles WHERE rolname = current_user),
     'cluster_name', current_setting('cluster_name'),
     'server_version', current_setting('server_version_num'),
     'server_address', inet_server_addr(),
@@ -107,13 +194,19 @@ BEGIN
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relpersistence = 'p'
       AND c.relname = ANY(ARRAY['roles', 'role_permissions', 'permissions', 'role_bindings',
-                            'organization_position_role_policies'])
+                            'organization_position_role_policies', 'audit_logs', '_prisma_migrations'])
     )
   ) INTO STRICT identity FROM pg_database db WHERE db.datname = current_database();
 
   IF identity->'tables' IS NULL OR jsonb_typeof(identity->'tables') <> 'object'
-     OR (SELECT count(*) FROM jsonb_object_keys(identity->'tables')) <> 5 THEN
+     OR (SELECT count(*) FROM jsonb_object_keys(identity->'tables')) <> 7 THEN
     RAISE EXCEPTION 'B23: expected database relations are missing or changed';
+  END IF;
+
+  IF mode IN ('apply', 'rollback') AND EXISTS (
+    SELECT FROM public.audit_logs a WHERE a.context->>'requestId' = operation_id
+  ) THEN
+    RAISE EXCEPTION 'B23: operation id is already present; inspect the original receipt';
   END IF;
 
   IF mode <> 'capture' THEN
@@ -138,6 +231,24 @@ BEGIN
        OR jsonb_array_length(after_state->'mappings') IS DISTINCT FROM 11 THEN
       RAISE EXCEPTION 'B23: committed recovery receipt missing or invalid';
     END IF;
+
+    SELECT count(*) INTO change_count
+    FROM public.audit_logs a
+    WHERE a.context->>'requestId' = apply_operation_id
+      AND a.event = 'rbac-role.create' AND a."resourceType" = 'rbac_role'
+      AND a.context->'extra'->>'source' = 'isolated-b23-catalog'
+      AND a.context->'extra'->>'mode' = 'apply'
+      AND a.context->'extra'->>'databaseOperator' = current_user
+      AND a.context->'extra'->>'lockHolder' = session_user
+      AND a.context->'extra'->>'migrationFingerprint' = migration_digest
+      AND a.context->'extra'->>'artifactCommit' = artifact_commit
+      AND a.context->'extra'->>'beforeDigest' = encode(sha256(convert_to(before_state::text, 'UTF8')), 'hex')
+      AND a.context->'extra'->>'resultDigest' = encode(sha256(convert_to(after_state::text, 'UTF8')), 'hex')
+      AND a."resourceId" IN (SELECT item->>'id' FROM jsonb_array_elements(after_state->'roles') item);
+    IF change_count <> 2 THEN
+      RAISE EXCEPTION 'B23: original apply journal does not match the committed recovery receipt';
+    END IF;
+    audit_roles := after_state->'roles';
   END IF;
 
   FOR step IN 1..(CASE WHEN mode IN ('apply', 'rollback') THEN 2 ELSE 1 END) LOOP
@@ -212,6 +323,33 @@ BEGIN
       IF changed <> 2 THEN RAISE EXCEPTION 'B23: unexpected role rollback count'; END IF;
     END IF;
   END LOOP;
+  IF mode IN ('apply', 'rollback') THEN
+    audit_roles := coalesce(audit_roles, observed->'roles');
+    INSERT INTO public.audit_logs (id, "createdAt", "resourceType", "resourceId", event, context)
+    SELECT 'c' || left(replace(gen_random_uuid()::text, '-', ''), 24),
+           CURRENT_TIMESTAMP, 'rbac_role', item->>'id',
+           CASE mode WHEN 'apply' THEN 'rbac-role.create' ELSE 'rbac-role.delete' END,
+           jsonb_build_object(
+             'requestId', operation_id, 'ip', NULL, 'ua', NULL,
+             CASE mode WHEN 'apply' THEN 'after' ELSE 'before' END,
+             jsonb_build_object('code', item->>'code', 'displayName', item->>'displayName'),
+             'extra', jsonb_build_object(
+               'source', 'isolated-b23-catalog', 'mode', mode,
+               'transactionId', pg_current_xact_id()::text, 'databaseOperator', current_user,
+               'lockHolder', session_user,
+               'artifactCommit', artifact_commit, 'apiRevision', revision,
+               'migrationFingerprint', migration_digest,
+               'applyOperationId', nullif(apply_operation_id, ''),
+               'beforeDigest', encode(sha256(convert_to(before_state::text, 'UTF8')), 'hex'),
+               'resultDigest', encode(sha256(convert_to(observed::text, 'UTF8')), 'hex'),
+               'mappingIds', (SELECT jsonb_agg(link->>'id' ORDER BY link->>'id')
+                 FROM jsonb_array_elements(CASE mode WHEN 'apply' THEN observed->'mappings'
+                                                    ELSE after_state->'mappings' END) link
+                 WHERE link->>'roleId' = item->>'id')
+             )
+           )
+    FROM jsonb_array_elements(audit_roles) item;
+  END IF;
   PERFORM set_config('srvf_b23.receipt', observed::text, false);
 END
 $b23$;
