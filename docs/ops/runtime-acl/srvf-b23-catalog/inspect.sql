@@ -122,7 +122,8 @@ BEGIN
   ELSIF attempt_sessions = 0 AND jsonb_array_length(journal)=2
      AND (SELECT count(DISTINCT a->'context'->'extra'->>'transactionId') FROM jsonb_array_elements(journal) a)=1
      AND NOT EXISTS (SELECT FROM jsonb_array_elements(journal) a
-       WHERE a->>'resourceType' IS DISTINCT FROM 'rbac_role' OR a->>'actorUserId' IS NOT NULL
+       WHERE coalesce(a->'context'->'extra'->>'transactionId','') !~ '^[1-9][0-9]*$'
+          OR a->>'resourceType' IS DISTINCT FROM 'rbac_role' OR a->>'actorUserId' IS NOT NULL
           OR a->'context'->'extra'->>'source' IS DISTINCT FROM 'isolated-b23-catalog'
           OR a->'context'->'extra'->>'artifactCommit' IS DISTINCT FROM artifact
           OR a->'context'->'extra'->>'databaseOperator' IS DISTINCT FROM target->>'operator'
@@ -153,6 +154,7 @@ BEGIN
               OR NOT EXISTS (
                 SELECT FROM jsonb_array_elements(apply_journal) opened
                 WHERE opened->>'resourceId'=closed->>'resourceId'
+                  AND opened->'context'->'extra'->>'transactionId' ~ '^[1-9][0-9]*$'
                   AND opened->>'event'='rbac-role.create'
                   AND opened->>'resourceType'='rbac_role'
                   AND opened->>'actorUserId' IS NULL

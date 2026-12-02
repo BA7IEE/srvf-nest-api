@@ -205,13 +205,28 @@ expect_refusal duplicate_operation 'operation id is already present' "$apply" -v
 expect_refusal duplicate_apply 'expected both standard roles to be absent' "$probe" -v mode=apply
 rollback_args=(-v mode=rollback -v "apply_operation_id=$apply" -v expected_reader=b23_reader
     -v "independent_apply_receipt=$applied_receipt")
-expect_refusal missing_apply_receipt 'complete independent apply receipt required' "$probe" "${rollback_args[@]}" -v independent_apply_receipt=
-expect_refusal wrong_apply_operation 'complete independent apply receipt required' "$probe" "${rollback_args[@]}" -v "apply_operation_id=$rollback"
-expect_refusal wrong_reader 'complete independent apply receipt required' "$probe" "${rollback_args[@]}" -v expected_reader=postgres
+refuse_rollback_unchanged() {
+    local name=$1 message=$2
+    shift 2
+    observe "$apply" > "$results/$name-original-before.json"
+    observe "$probe" > "$results/$name-attempt-before.json"
+    expect_refusal "$name" "$message" "$probe" "${rollback_args[@]}" "$@"
+    observe "$apply" > "$results/$name-original-after.json"
+    observe "$probe" > "$results/$name-attempt-after.json"
+    cmp "$results/$name-original-before.json" "$results/$name-original-after.json"
+    cmp "$results/$name-attempt-before.json" "$results/$name-attempt-after.json"
+    jq -e '.journal == []' "$results/$name-attempt-after.json" >/dev/null
+}
+
+refuse_rollback_unchanged missing_apply_receipt 'complete independent apply receipt required' -v independent_apply_receipt=
+refuse_rollback_unchanged wrong_apply_operation 'complete independent apply receipt required' -v "apply_operation_id=$rollback"
+refuse_rollback_unchanged wrong_reader 'complete independent apply receipt required' -v expected_reader=postgres
+incomplete=$(jq -c 'del(.outside.bindings)' "$results/applied.json")
+refuse_rollback_unchanged missing_outside_digest 'complete independent apply receipt required' -v "independent_apply_receipt=$incomplete"
+malformed=$(jq -c '.outside.bindings="bad-digest"' "$results/applied.json")
+refuse_rollback_unchanged malformed_outside_digest 'complete independent apply receipt required' -v "independent_apply_receipt=$malformed"
 tampered=$(jq -c '.journal[0].context.extra.mappingIds=["fixture-wrong-mapping"]' "$results/applied.json")
-expect_refusal tampered_input_audit 'original apply journal' "$probe" "${rollback_args[@]}" -v "independent_apply_receipt=$tampered"
-observe "$apply" > "$results/verified-after-bad-inputs.json"
-cmp "$results/applied.json" "$results/verified-after-bad-inputs.json"
+refuse_rollback_unchanged tampered_input_audit 'original apply journal' -v "independent_apply_receipt=$tampered"
 
 # Simulate corrupted durable data in this disposable fixture. Restore the
 # original bytes before the successful rollback. Catalogue permissions stay restricted.
@@ -224,10 +239,15 @@ WHERE id=:'fixture_id';
 SQL
 observe "$apply" > "$results/tampered-persistent.json"
 jq -e '.disposition=="unknown" and (.state.roles|length)==2' "$results/tampered-persistent.json" >/dev/null
-expect_refusal tampered_persistent_audit 'original apply journal' "$probe" "${rollback_args[@]}"
-expect_refusal matching_tampered_audits 'original apply journal' "$probe" "${rollback_args[@]}" -v "independent_apply_receipt=$tampered"
-observe "$apply" > "$results/tampered-persistent-after.json"
-cmp "$results/tampered-persistent.json" "$results/tampered-persistent-after.json"
+refuse_rollback_unchanged tampered_persistent_audit 'original apply journal'
+refuse_rollback_unchanged matching_tampered_audits 'original apply journal' -v "independent_apply_receipt=$tampered"
+db -U postgres -v "fixture_id=$audit_id" -v "context=$audit_context" <<'SQL'
+SET session_replication_role = replica;
+UPDATE audit_logs SET context=:'context'::jsonb #- '{extra,transactionId}' WHERE id=:'fixture_id';
+SQL
+missing_transaction=$(jq -c 'del(.journal[0].context.extra.transactionId)' "$results/applied.json")
+refuse_rollback_unchanged matching_missing_transaction 'original apply journal' -v "independent_apply_receipt=$missing_transaction"
+jq -e '.disposition=="unknown"' "$results/matching_missing_transaction-original-before.json" >/dev/null
 db -U postgres -v "fixture_id=$audit_id" -v "context=$audit_context" <<'SQL'
 SET session_replication_role = replica;
 UPDATE audit_logs SET context=:'context'::jsonb WHERE id=:'fixture_id';
@@ -237,10 +257,7 @@ cmp "$results/applied.json" "$results/persistent-restored.json"
 
 set_old_timestamp=$(jq -r '.state.roles[] | select(.code=="attendance-first-reviewer") | .updatedAt' "$results/applied.json")
 db -U postgres -c "UPDATE roles SET \"updatedAt\" = \"updatedAt\" + interval '1 second' WHERE code='attendance-first-reviewer'"
-observe "$probe" > "$results/drifted-role-before.json"
-expect_refusal changed_postimage 'current state is different from the committed recovery receipt' "$probe" "${rollback_args[@]}"
-observe "$probe" > "$results/drifted-role-after.json"
-cmp "$results/drifted-role-before.json" "$results/drifted-role-after.json"
+refuse_rollback_unchanged changed_postimage 'current state is different from the committed recovery receipt'
 db -U postgres -v "previous=$set_old_timestamp" <<'SQL'
 UPDATE roles SET "updatedAt"=:'previous'::timestamp WHERE code='attendance-first-reviewer';
 SQL
@@ -250,10 +267,7 @@ INSERT INTO role_bindings(id,"principalType","roleId","scopeType","updatedAt")
 SELECT 'fixture-binding','SYSTEM',id,'GLOBAL',now()
 FROM roles WHERE code='attendance-first-reviewer';
 SQL
-observe "$probe" > "$results/binding-before.json"
-expect_refusal existing_binding 'role metadata, mapping, binding or policy' "$probe" "${rollback_args[@]}"
-observe "$probe" > "$results/binding-after.json"
-cmp "$results/binding-before.json" "$results/binding-after.json"
+refuse_rollback_unchanged existing_binding 'role metadata, mapping, binding or policy'
 db -U postgres <<'SQL'
 DELETE FROM role_bindings WHERE id='fixture-binding';
 INSERT INTO organization_positions(id,code,name,"categoryCode","updatedAt")
@@ -261,10 +275,7 @@ VALUES ('fixture-position','fixture-position','Synthetic position',enum_first(NU
 INSERT INTO organization_position_role_policies(id,"positionId","roleId","updatedAt")
 SELECT 'fixture-policy','fixture-position',id,now() FROM roles WHERE code='attendance-first-reviewer';
 SQL
-observe "$probe" > "$results/policy-before.json"
-expect_refusal existing_policy 'role metadata, mapping, binding or policy' "$probe" "${rollback_args[@]}"
-observe "$probe" > "$results/policy-after.json"
-cmp "$results/policy-before.json" "$results/policy-after.json"
+refuse_rollback_unchanged existing_policy 'role metadata, mapping, binding or policy'
 db -U postgres <<'SQL'
 DELETE FROM organization_position_role_policies WHERE id='fixture-policy';
 DELETE FROM organization_positions WHERE id='fixture-position';

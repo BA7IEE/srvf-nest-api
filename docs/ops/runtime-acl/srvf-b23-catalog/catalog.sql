@@ -241,6 +241,10 @@ BEGIN
        OR apply_receipt->>'reader' IN (current_user, session_user)
        OR apply_receipt->'live_attempts' IS DISTINCT FROM '0'::jsonb
        OR jsonb_typeof(apply_receipt->'outside') IS DISTINCT FROM 'object'
+       OR (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(apply_receipt->'outside') fields(key))
+          IS DISTINCT FROM ARRAY['all_permissions','bindings','other_mappings','other_roles','position_policies']
+       OR EXISTS (SELECT FROM jsonb_each_text(apply_receipt->'outside') fields(key,digest)
+                    WHERE digest IS NULL OR digest !~ '^[0-9a-f]{64}$')
        OR NOT EXISTS (SELECT FROM pg_roles d WHERE d.rolname=apply_receipt->>'reader'
             AND NOT (d.rolsuper OR d.rolcreatedb OR d.rolcreaterole OR d.rolreplication OR d.rolbypassrls))
        OR EXISTS (SELECT FROM jsonb_object_keys(identity->'tables') read_set(rel)
@@ -275,7 +279,8 @@ BEGIN
        OR EXISTS (
           SELECT FROM jsonb_array_elements(apply_journal) a
           JOIN jsonb_array_elements(after_state->'roles') r ON r->>'id'=a->>'resourceId'
-          WHERE a->>'event' IS DISTINCT FROM 'rbac-role.create'
+          WHERE coalesce(a->'context'->'extra'->>'transactionId','') !~ '^[1-9][0-9]*$'
+             OR a->>'event' IS DISTINCT FROM 'rbac-role.create'
              OR a->>'resourceType' IS DISTINCT FROM 'rbac_role'
              OR a->>'actorUserId' IS NOT NULL
              OR a->'context'->'after' IS DISTINCT FROM jsonb_build_object('code',r->>'code','displayName',r->>'displayName')
