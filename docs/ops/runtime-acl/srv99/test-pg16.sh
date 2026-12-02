@@ -30,13 +30,13 @@ stop() {
 trap stop EXIT
 
 start() {
-  local dir=$1
+  local dir=$1 cluster_name=${2-}
   pg_run initdb -D "$dir/data" -U b25_setup -E UTF8 --no-locale --auth-local=trust --auth-host=reject
   # Paths arrive from CI or the authorized synthetic runner; disallow shell metacharacters.
   [[ $dir =~ ^/[a-zA-Z0-9_./-]+$ ]]
   [[ ${#dir} -lt 81 ]] || { echo "Scratch path too long for a private Unix socket" >&2; exit 64; }
   pg_run pg_ctl -D "$dir/data" -l "$dir/server.log" \
-    -o "-h '' -k $dir -p 55499 -c cluster_name=b25_synthetic -c log_error_verbosity=verbose" -w start
+    -o "-h '' -k $dir -p 55499 -c cluster_name=$cluster_name -c log_error_verbosity=verbose" -w start
   pg_run createdb -h "$dir" -p 55499 -U b25_setup b25_synthetic
 }
 
@@ -48,8 +48,13 @@ sql() {
 setup() { sql -f "$here/test-fixture.sql"; }
 revision=34cd29a86296218d8ec201248111a2f9d2718b33
 before=''
+system_id=''
+control_system_id() {
+  pg_run pg_controldata "$1/data" | awk '/^Database system identifier:/ { print $NF }'
+}
 ops() {
   sql -v api_revision="$revision" -v base_role=srv92_other -v approved_before="$before" \
+    -v expected_system_identifier="$system_id" -v expected_database=b25_synthetic \
     "$@" -f "$here/b25.sql"
 }
 deny() {
@@ -101,11 +106,21 @@ version=$(pg_run postgres -V)
 echo "$version"
 [[ $version == 'postgres (PostgreSQL) 16.'* ]]
 start "$work/a"
+system_id=$(control_system_id "$work/a")
+[[ -n $system_id ]]
 setup
 data_snapshot > "$work/data-before.json"
 [[ $(sql -c "SELECT current_setting('listen_addresses'), inet_server_addr() IS NULL") == '|t' ]]
 deny draft-before 'permission denied for table RegistrationFormField' draft_read synthetic-owner
+[[ -z $(sql -c "SELECT current_setting('cluster_name')") ]]
+deny missing-system-id 'independent system identifier and database are required' \
+  ops -v mode=capture -v expected_system_identifier=
+deny missing-database 'independent system identifier and database are required' \
+  ops -v mode=capture -v expected_database=
+deny incorrect-system-id 'independently approved instance' \
+  ops -v mode=capture -v expected_system_identifier=1
 before=$(ops -v mode=capture)
+echo 'PASS unnamed PG16 cluster confirmed from independent pg_controldata'
 printf '%s\n' "$before" > "$work/approved-fixture-before.json"
 [[ $(ops) == "$before" ]]
 [[ $(ops -v mode=capture) == "$before" ]]
@@ -127,12 +142,20 @@ deny partial-rollback 'exact postimage mismatch' ops -v mode=rollback
 sql -c 'REVOKE SELECT (label) ON public."RegistrationFormField" FROM srvf_activity_draft'
 [[ $(ops) == "$before" ]]
 
-start "$work/b"
+start "$work/b" b25_named
 socket="$work/b" setup
-socket="$work/b" deny wrong-instance 'approved instance' ops -v mode=apply
+other_system_id=$(control_system_id "$work/b")
+[[ -n $other_system_id && $other_system_id != "$system_id" ]]
+socket="$work/b" ops -v mode=capture -v expected_system_identifier="$other_system_id" >/dev/null
+socket="$work/b" deny wrong-instance-preflight 'independently approved instance' ops
+socket="$work/b" deny wrong-instance 'independently approved instance' ops -v mode=apply
+socket="$work/b" deny wrong-instance-rollback 'independently approved instance' ops -v mode=rollback
+socket="$work/b" deny foreign-approved-preimage 'approved instance, version' \
+  ops -v mode=apply -v expected_system_identifier="$other_system_id"
 socket="$work/b" deny wrong-instance-unchanged 'permission denied' draft_read synthetic-owner
 pg_run createdb -h "$socket" -p 55499 -U b25_setup -T b25_synthetic b25_wrongdb
-deny wrong-database 'approved instance' ops -d b25_wrongdb -v mode=apply
+deny wrong-database 'independently approved instance' ops -d b25_wrongdb -v mode=apply
+deny wrong-database-rollback 'independently approved instance' ops -d b25_wrongdb -v mode=rollback
 
 ops -v mode=apply > "$work/committed-after.json"
 deny repeat-apply 'existing SELECT' ops -v mode=apply

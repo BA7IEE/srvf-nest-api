@@ -18,6 +18,14 @@
 \else
   \set base_role ''
 \endif
+\if :{?expected_system_identifier}
+\else
+  \set expected_system_identifier ''
+\endif
+\if :{?expected_database}
+\else
+  \set expected_database ''
+\endif
 
 SELECT :'mode' IN ('apply', 'rollback') AS b25_write \gset
 \if :b25_write
@@ -32,7 +40,9 @@ SET LOCAL statement_timeout = '30s';
 SELECT set_config('b25.mode', :'mode', true),
        set_config('b25.approved_before', :'approved_before', true),
        set_config('b25.api_revision', :'api_revision', true),
-       set_config('b25.base_role', :'base_role', true) \gset
+       set_config('b25.base_role', :'base_role', true),
+       set_config('b25.expected_system_identifier', :'expected_system_identifier', true),
+       set_config('b25.expected_database', :'expected_database', true) \gset
 
 DO $b25$
 DECLARE
@@ -54,6 +64,7 @@ DECLARE
   base_login pg_roles%ROWTYPE;
   actor pg_roles%ROWTYPE;
   binding jsonb;
+  system_id text;
   columns_sql text;
   acl_entry jsonb;
   step integer;
@@ -64,9 +75,20 @@ BEGIN
      OR current_setting('b25.api_revision') <> revision
      OR current_setting('server_version_num')::integer / 10000 <> 16
      OR pg_is_in_recovery()
-     OR btrim(current_setting('cluster_name')) = ''
      OR current_user <> session_user THEN
     RAISE EXCEPTION 'B25: unsupported action, API revision, instance or session';
+  END IF;
+
+  -- The administrative cluster_name is optional. Pin the control-file
+  -- identifier and database from independently verified target evidence.
+  IF nullif(current_setting('b25.expected_system_identifier'), '') IS NULL
+     OR nullif(current_setting('b25.expected_database'), '') IS NULL THEN
+    RAISE EXCEPTION 'B25: independent system identifier and database are required';
+  END IF;
+  SELECT system_identifier::text INTO STRICT system_id FROM pg_control_system();
+  IF system_id IS DISTINCT FROM current_setting('b25.expected_system_identifier')
+     OR current_database()::text <> current_setting('b25.expected_database') THEN
+    RAISE EXCEPTION 'B25: independently approved instance or database does not match';
   END IF;
 
   SELECT * INTO STRICT draft FROM pg_roles WHERE rolname = draft_name;
@@ -98,7 +120,7 @@ BEGIN
 
   SELECT jsonb_build_object(
     'api_revision', revision,
-    'system_identifier', (SELECT system_identifier::text FROM pg_control_system()),
+    'system_identifier', system_id,
     'cluster_name', current_setting('cluster_name'),
     'server_version_num', current_setting('server_version_num'),
     'server_address', inet_server_addr(),
