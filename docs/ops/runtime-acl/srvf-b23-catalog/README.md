@@ -27,10 +27,12 @@ catalog() {
     "$@" -f "$script_dir/catalog.sql"
 }
 read_receipt() {
+  operation=$1
+  shift
   psql -XqAtw --dbname="service=$approved_reader_service" \
-    -v approved_before="$(cat approved-before.json)" -v operation_id="$1" \
+    -v approved_before="$(cat approved-before.json)" -v operation_id="$operation" \
     -v expected_reader="$approved_reader" -v expected_lock_holder="$approved_lock_holder" \
-    -v artifact_commit="$approved_commit" -f "$script_dir/inspect.sql"
+    -v artifact_commit="$approved_commit" "$@" -f "$script_dir/inspect.sql"
 }
 catalog "$approved_maintenance_service" -v mode=capture > proposed-before.json
 # 由独立审查接受并保全 approved-before.json。
@@ -44,7 +46,7 @@ PGAPPNAME="$apply_operation" catalog "$approved_lock_service" -v mode=apply \
 read_receipt "$apply_operation" > independent-after.json
 ```
 
-独立读回确认 `apply_committed`、两条审计同一事务、两个角色、11 条关联、零下游引用及范围外摘要匹配后才认为目录提交成立。若写端失去输出，同样依靠独立读回，不重复签发。发现活动连接、审计/数据不符或目标变动时保留 `unknown`。无活动连接且数据与前像一致、指定操作无审计时报告 `unchanged_no_journal`，由管家+库管理员核对执行方已停止后再决定后续。行内审计主体为空体现 SQL 维护，实际数据库维护角色、锁会话登录、事务、候选、编号和前后像摘要记录在原生审计扩展中。
+独立读回确认 `apply_committed`、两条审计同一事务、两个角色、11 条关联、零下游引用及范围外摘要匹配后才认为目录提交成立。若写端失去输出，同样依靠独立读回，不重复签发。发现活动连接、审计/数据不符或目标变动时保留 `unknown`。无活动连接且数据与前像一致、指定操作无审计时报告 `unchanged_no_journal`，只反映本次受锁快照。写入事务与独立读者共用互斥的 advisory lock，读者在新快照前取得会话共享锁；写端在途时返回 `unknown`。仅在管家和库管理员确认原执行方停止、没有迟到的重试后，另开连接重新读回，再决定是否签发。行内审计主体为空体现 SQL 维护，实际数据库维护角色、锁会话登录、事务、候选、编号和前后像摘要记录在原生审计扩展中。
 
 只有两角色从未绑定且无岗位策略、当前数据与原应用审计和独立读回精确一致时，才可另行签发回退：
 
@@ -54,10 +56,11 @@ PGAPPNAME="$rollback_operation" catalog "$approved_lock_service" -v mode=rollbac
   -v operation_id="$rollback_operation" -v apply_operation_id="$apply_operation" \
   -v approved_before="$(cat approved-before.json)" \
   -v committed_after="$(cat independently-read-postimage.json)" > rollback.json
-read_receipt "$rollback_operation" > independent-rollback.json
+read_receipt "$rollback_operation" -v apply_operation_id="$apply_operation" \
+  -v independent_apply_receipt="$(cat independent-after.json)" > independent-rollback.json
 ```
 
-确认读回为 `rollback_committed`，原 2 条创建审计及新增的 2 条回退审计保留。若已有业务引用，回退程序会拒绝删除，交由管家和测试人员使用产品入口处理引用。
+独立读回只有在指定原应用编号的两条持久审计与保存的独立回执完全匹配，且两次操作按角色和映射逐条对应时才给出 `rollback_committed`。若已有业务引用，回退程序会拒绝删除，交由管家和测试人员使用产品入口处理引用。
 
 ## 隔离复跑
 

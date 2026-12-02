@@ -1,4 +1,21 @@
 \set ON_ERROR_STOP on
+\if :{?apply_operation_id}
+\else
+  \set apply_operation_id ''
+\endif
+\if :{?independent_apply_receipt}
+\else
+  \set independent_apply_receipt ''
+\endif
+
+-- The autocommit statement holds this session lock before the verification snapshot starts.
+SELECT pg_try_advisory_lock_shared(hashtextextended('srvf-b23-catalog', 0)) AS snapshot_allowed \gset
+\if :snapshot_allowed
+\else
+  SELECT jsonb_build_object('disposition','unknown','reason','catalogue_write_in_progress');
+  \quit
+\endif
+
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL search_path = pg_catalog;
 SET LOCAL timezone = 'UTC';
@@ -8,7 +25,9 @@ SELECT set_config('b23_reader.before', :'approved_before', true),
        set_config('b23_reader.operation', :'operation_id', true),
        set_config('b23_reader.login', :'expected_reader', true),
        set_config('b23_reader.candidate', :'artifact_commit', true),
-       set_config('b23_reader.lock_holder', :'expected_lock_holder', true) \gset
+       set_config('b23_reader.lock_holder', :'expected_lock_holder', true),
+       set_config('b23_reader.apply_operation', :'apply_operation_id', true),
+       set_config('b23_reader.apply_receipt', :'independent_apply_receipt', true) \gset
 
 DO $verify$
 DECLARE
@@ -25,6 +44,10 @@ DECLARE
   target_codes constant text[] := ARRAY['attendance-first-reviewer','attendance-final-reviewer'];
   state jsonb;
   journal jsonb;
+  apply_operation text := current_setting('b23_reader.apply_operation');
+  apply_receipt jsonb := nullif(current_setting('b23_reader.apply_receipt'), '')::jsonb;
+  apply_journal jsonb;
+  applied_state_digest text;
   outside_scope jsonb;
   attempt_sessions integer;
   before_digest text;
@@ -108,11 +131,40 @@ BEGIN
           OR a->'context'->'extra'->>'migrationFingerprint' IS DISTINCT FROM migration_digest
           OR a->'context'->'extra'->>'beforeDigest' IS DISTINCT FROM before_digest
           OR a->'context'->'extra'->>'resultDigest' IS DISTINCT FROM state_digest) THEN
-    IF state=approved AND (SELECT bool_and(a->>'event'='rbac-role.delete'
-        AND a->'context'->'extra'->>'mode'='rollback'
-        AND a->'context'->'extra'->>'applyOperationId' ~ '^srvf-b23-[0-9a-f-]{36}$'
-        AND a->'context'->'extra'->>'applyOperationId' <> operation_id) FROM jsonb_array_elements(journal) a) THEN
-      disposition := 'rollback_committed';
+    IF state=approved AND apply_receipt->>'disposition' = 'apply_committed'
+       AND apply_operation ~ '^srvf-b23-[0-9a-f-]{36}$' AND apply_operation <> operation_id THEN
+      SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a."resourceId"), '[]')
+        INTO apply_journal FROM public.audit_logs a WHERE a.context->>'requestId'=apply_operation;
+      applied_state_digest := encode(sha256(convert_to((apply_receipt->'state')::text,'UTF8')),'hex');
+      IF jsonb_array_length(apply_journal)=2
+         AND apply_journal=apply_receipt->'journal'
+         AND apply_receipt->'state'->'identity'=target
+         AND (SELECT count(DISTINCT a->'context'->'extra'->>'transactionId')
+              FROM jsonb_array_elements(apply_journal) a)=1
+         AND NOT EXISTS (
+           SELECT FROM jsonb_array_elements(journal) closed
+           WHERE closed->>'event' IS DISTINCT FROM 'rbac-role.delete'
+              OR closed->'context'->'extra'->>'mode' IS DISTINCT FROM 'rollback'
+              OR closed->'context'->'extra'->>'applyOperationId' IS DISTINCT FROM apply_operation
+              OR NOT EXISTS (
+                SELECT FROM jsonb_array_elements(apply_journal) opened
+                WHERE opened->>'resourceId'=closed->>'resourceId'
+                  AND opened->>'event'='rbac-role.create'
+                  AND opened->>'resourceType'='rbac_role'
+                  AND opened->>'actorUserId' IS NULL
+                  AND opened->'context'->'extra'->>'source'='isolated-b23-catalog'
+                  AND opened->'context'->'extra'->>'mode'='apply'
+                  AND opened->'context'->'extra'->>'artifactCommit'=artifact
+                  AND opened->'context'->'extra'->>'databaseOperator'=target->>'operator'
+                  AND opened->'context'->'extra'->>'beforeDigest'=before_digest
+                  AND opened->'context'->'extra'->>'resultDigest'=applied_state_digest
+                  AND opened->'context'->'extra'->'mappingIds'=closed->'context'->'extra'->'mappingIds'
+                  AND opened->'context'->'after'=closed->'context'->'before'
+              )
+         )
+         AND (SELECT count(DISTINCT a->>'resourceId') FROM jsonb_array_elements(journal) a)=2 THEN
+        disposition := 'rollback_committed';
+      END IF;
     ELSIF jsonb_array_length(state->'roles')=2 AND jsonb_array_length(state->'mappings')=11
        AND state->'bindings'='0'::jsonb AND state->'position_policies'='0'::jsonb
        AND state->'permissions'=approved->'permissions'
@@ -144,8 +196,10 @@ BEGIN
 
   PERFORM set_config('b23_reader.result', jsonb_build_object(
     'state', state, 'outside', outside_scope, 'journal', journal, 'live_attempts', attempt_sessions,
-    'disposition', disposition, 'reader', current_user)::text, false);
+    'disposition', disposition, 'reader', current_user,
+    'original_apply_journal', apply_journal)::text, false);
 END
 $verify$;
 COMMIT;
 SELECT current_setting('b23_reader.result');
+SELECT pg_advisory_unlock_shared(hashtextextended('srvf-b23-catalog', 0)) AS released_snapshot_lock \gset

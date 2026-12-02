@@ -66,6 +66,11 @@ SET LOCAL statement_timeout = '15s';
          AND (SELECT system_identifier::text FROM pg_control_system()) = :'expected_system_identifier'
          AS approved_lock_session \gset
   \if :approved_lock_session
+    SELECT pg_try_advisory_xact_lock(hashtextextended('srvf-b23-catalog', 0)) AS catalog_locked \gset
+    \if :catalog_locked
+    \else
+      DO $$ BEGIN RAISE EXCEPTION 'B23: catalogue writer or verifier already active'; END $$;
+    \endif
     LOCK TABLE public.roles, public.role_permissions IN SHARE ROW EXCLUSIVE MODE;
     LOCK TABLE public.permissions, public.role_bindings,
       public.organization_position_role_policies, public._prisma_migrations IN SHARE MODE;

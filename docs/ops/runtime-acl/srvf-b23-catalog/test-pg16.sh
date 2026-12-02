@@ -77,8 +77,11 @@ approved=$(cat "$results/approved.json")
 db -U b23_maintenance "${writer_args[@]}" -v approved_before="$approved" < "$here/catalog.sql" > "$results/preflight.json"
 cmp "$results/approved.json" "$results/preflight.json"
 observe() {
-    db -U b23_reader -v "approved_before=$approved" -v "operation_id=$1" \
-        -v expected_reader=b23_reader -v expected_lock_holder=postgres -v "artifact_commit=$candidate" < "$here/inspect.sql"
+    local operation=$1
+    shift
+    db -U b23_reader -v "approved_before=$approved" -v "operation_id=$operation" \
+        -v expected_reader=b23_reader -v expected_lock_holder=postgres -v "artifact_commit=$candidate" \
+        "$@" < "$here/inspect.sql"
 }
 write_catalog() {
     local operation=$1
@@ -86,7 +89,7 @@ write_catalog() {
     docker exec -i -e "PGAPPNAME=$operation" "$container" psql \
         -XqAtw -v ON_ERROR_STOP=1 -d b23_fixture -U postgres "${writer_args[@]}" \
         -v expected_lock_holder=postgres -v "approved_before=$approved" -v "operation_id=$operation" \
-        "$@" < "$here/catalog.sql"
+        "$@" < "${B23_FIXTURE_WRITE_SQL:-$here/catalog.sql}"
 }
 expect_refusal() {
     local name=$1 wanted=$2
@@ -175,8 +178,23 @@ jq -e '.disposition == "unknown" and .journal == [] and .state.roles == []' "$re
 db -U postgres -c "UPDATE permissions SET description=NULL WHERE code='attendance.read.sheet'"
 unchanged drift-restored
 
-# Model a lost stdout after a successful commit. Recover entirely through the independent account.
-write_catalog "$apply" -v mode=apply > /dev/null
+# Hold the actual candidate immediately before COMMIT. A separate verifier
+# must see unknown here, then take a new snapshot after the writer exits.
+awk '/^COMMIT;$/ {print "SELECT pg_sleep(2) AS fixture_hold \\gset"} {print}' \
+    "$here/catalog.sql" > "$results/apply-held-before-commit.sql"
+B23_FIXTURE_WRITE_SQL="$results/apply-held-before-commit.sql" write_catalog "$apply" -v mode=apply > /dev/null &
+writer=$!
+for ((attempt=0; attempt<40; attempt++)); do
+    sleeping=$(db -U postgres -c "SELECT count(*) FROM pg_stat_activity WHERE application_name='$apply' AND wait_event='PgSleep'")
+    if [[ $sleeping = 1 ]]; then break; fi
+    sleep .04
+done
+test "$sleeping" = 1
+observe "$apply" > "$results/apply-before-commit.json"
+jq -e '.disposition=="unknown" and .reason=="catalogue_write_in_progress"' "$results/apply-before-commit.json" >/dev/null
+wait "$writer"
+echo 'PASS verifier withheld a verdict while the actual writer was about to commit'
+# The writer output is unavailable. Reopen an independent snapshot after it exits.
 observe "$apply" > "$results/applied.json"
 jq -e '.disposition == "apply_committed" and (.journal|length)==2 and (.state.roles|length)==2 and (.state.mappings|length)==11' \
     "$results/applied.json" >/dev/null
@@ -224,8 +242,19 @@ DELETE FROM organization_positions WHERE id='fixture-position';
 SQL
 
 write_catalog "$rollback" "${rollback_args[@]}" > /dev/null
-observe "$rollback" > "$results/rollback.json"
+observe "$rollback" > "$results/rollback-unbound.json"
+jq -e '.disposition=="unknown"' "$results/rollback-unbound.json" >/dev/null
+observe "$rollback" -v "apply_operation_id=$probe" -v "independent_apply_receipt=$(cat "$results/applied.json")" \
+    > "$results/rollback-wrong-original.json"
+jq -e '.disposition=="unknown"' "$results/rollback-wrong-original.json" >/dev/null
+tampered=$(jq -c '.journal[0].context.extra.mappingIds=["fixture-wrong-mapping"]' "$results/applied.json")
+observe "$rollback" -v "apply_operation_id=$apply" -v "independent_apply_receipt=$tampered" > "$results/rollback-tampered.json"
+jq -e '.disposition=="unknown"' "$results/rollback-tampered.json" >/dev/null
+observe "$rollback" -v "apply_operation_id=$apply" -v "independent_apply_receipt=$(cat "$results/applied.json")" \
+    > "$results/rollback.json"
 jq -e '.disposition=="rollback_committed" and (.journal|length)==2' "$results/rollback.json" >/dev/null
+diff -u <(jq -Sc .journal "$results/applied.json") <(jq -Sc .original_apply_journal "$results/rollback.json")
+echo 'PASS rollback verdict requires the authorized original operation and exact saved audit'
 diff -u <(jq -Sc '.state,.outside' "$results/before.json") <(jq -Sc '.state,.outside' "$results/rollback.json")
 observe "$apply" > "$results/preserved-apply-journal.json"
 diff -u <(jq -Sc .journal "$results/applied.json") <(jq -Sc .journal "$results/preserved-apply-journal.json")
