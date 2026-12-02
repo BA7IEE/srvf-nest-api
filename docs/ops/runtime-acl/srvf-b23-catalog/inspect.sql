@@ -132,6 +132,10 @@ BEGIN
           OR a->'context'->'extra'->>'beforeDigest' IS DISTINCT FROM before_digest
           OR a->'context'->'extra'->>'resultDigest' IS DISTINCT FROM state_digest) THEN
     IF state=approved AND apply_receipt->>'disposition' = 'apply_committed'
+       AND apply_receipt->>'operation_id'=apply_operation
+       AND apply_receipt->>'artifact_commit'=artifact
+       AND apply_receipt->>'reader'=current_user
+       AND apply_receipt->'live_attempts'='0'::jsonb
        AND apply_operation ~ '^srvf-b23-[0-9a-f-]{36}$' AND apply_operation <> operation_id THEN
       SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a."resourceId"), '[]')
         INTO apply_journal FROM public.audit_logs a WHERE a.context->>'requestId'=apply_operation;
@@ -196,8 +200,8 @@ BEGIN
 
   PERFORM set_config('b23_reader.result', jsonb_build_object(
     'state', state, 'outside', outside_scope, 'journal', journal, 'live_attempts', attempt_sessions,
-    'disposition', disposition, 'reader', current_user,
-    'original_apply_journal', apply_journal)::text, false);
+    'disposition', disposition, 'reader', current_user, 'artifact_commit', artifact,
+    'operation_id', operation_id, 'original_apply_journal', apply_journal)::text, false);
 END
 $verify$;
 COMMIT;

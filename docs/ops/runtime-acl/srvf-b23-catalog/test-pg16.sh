@@ -199,12 +199,41 @@ observe "$apply" > "$results/applied.json"
 jq -e '.disposition == "apply_committed" and (.journal|length)==2 and (.state.roles|length)==2 and (.state.mappings|length)==11' \
     "$results/applied.json" >/dev/null
 same_outside "$results/before.json" "$results/applied.json"
-postimage=$(jq -c .state "$results/applied.json")
+applied_receipt=$(cat "$results/applied.json")
 echo 'PASS lost output recovery: independent read of two roles, eleven mappings and two committed audit entries'
 expect_refusal duplicate_operation 'operation id is already present' "$apply" -v mode=apply
 expect_refusal duplicate_apply 'expected both standard roles to be absent' "$probe" -v mode=apply
-rollback_args=(-v mode=rollback -v "apply_operation_id=$apply" -v "committed_after=$postimage")
-expect_refusal wrong_apply_operation 'original apply journal' "$probe" "${rollback_args[@]}" -v "apply_operation_id=$rollback"
+rollback_args=(-v mode=rollback -v "apply_operation_id=$apply" -v expected_reader=b23_reader
+    -v "independent_apply_receipt=$applied_receipt")
+expect_refusal missing_apply_receipt 'complete independent apply receipt required' "$probe" "${rollback_args[@]}" -v independent_apply_receipt=
+expect_refusal wrong_apply_operation 'complete independent apply receipt required' "$probe" "${rollback_args[@]}" -v "apply_operation_id=$rollback"
+expect_refusal wrong_reader 'complete independent apply receipt required' "$probe" "${rollback_args[@]}" -v expected_reader=postgres
+tampered=$(jq -c '.journal[0].context.extra.mappingIds=["fixture-wrong-mapping"]' "$results/applied.json")
+expect_refusal tampered_input_audit 'original apply journal' "$probe" "${rollback_args[@]}" -v "independent_apply_receipt=$tampered"
+observe "$apply" > "$results/verified-after-bad-inputs.json"
+cmp "$results/applied.json" "$results/verified-after-bad-inputs.json"
+
+# Simulate corrupted durable data in this disposable fixture. Restore the
+# original bytes before the successful rollback. Catalogue permissions stay restricted.
+audit_id=$(jq -r '.journal[0].id' "$results/applied.json")
+audit_context=$(jq -c '.journal[0].context' "$results/applied.json")
+db -U postgres -v "fixture_id=$audit_id" <<'SQL'
+SET session_replication_role = replica;
+UPDATE audit_logs SET context=jsonb_set(context, '{extra,mappingIds}', '["fixture-wrong-mapping"]')
+WHERE id=:'fixture_id';
+SQL
+observe "$apply" > "$results/tampered-persistent.json"
+jq -e '.disposition=="unknown" and (.state.roles|length)==2' "$results/tampered-persistent.json" >/dev/null
+expect_refusal tampered_persistent_audit 'original apply journal' "$probe" "${rollback_args[@]}"
+expect_refusal matching_tampered_audits 'original apply journal' "$probe" "${rollback_args[@]}" -v "independent_apply_receipt=$tampered"
+observe "$apply" > "$results/tampered-persistent-after.json"
+cmp "$results/tampered-persistent.json" "$results/tampered-persistent-after.json"
+db -U postgres -v "fixture_id=$audit_id" -v "context=$audit_context" <<'SQL'
+SET session_replication_role = replica;
+UPDATE audit_logs SET context=:'context'::jsonb WHERE id=:'fixture_id';
+SQL
+observe "$apply" > "$results/persistent-restored.json"
+cmp "$results/applied.json" "$results/persistent-restored.json"
 
 set_old_timestamp=$(jq -r '.state.roles[] | select(.code=="attendance-first-reviewer") | .updatedAt' "$results/applied.json")
 db -U postgres -c "UPDATE roles SET \"updatedAt\" = \"updatedAt\" + interval '1 second' WHERE code='attendance-first-reviewer'"
@@ -247,7 +276,6 @@ jq -e '.disposition=="unknown"' "$results/rollback-unbound.json" >/dev/null
 observe "$rollback" -v "apply_operation_id=$probe" -v "independent_apply_receipt=$(cat "$results/applied.json")" \
     > "$results/rollback-wrong-original.json"
 jq -e '.disposition=="unknown"' "$results/rollback-wrong-original.json" >/dev/null
-tampered=$(jq -c '.journal[0].context.extra.mappingIds=["fixture-wrong-mapping"]' "$results/applied.json")
 observe "$rollback" -v "apply_operation_id=$apply" -v "independent_apply_receipt=$tampered" > "$results/rollback-tampered.json"
 jq -e '.disposition=="unknown"' "$results/rollback-tampered.json" >/dev/null
 observe "$rollback" -v "apply_operation_id=$apply" -v "independent_apply_receipt=$(cat "$results/applied.json")" \

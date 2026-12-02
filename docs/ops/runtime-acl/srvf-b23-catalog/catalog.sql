@@ -27,9 +27,13 @@
 \else
   \set approved_before ''
 \endif
-\if :{?committed_after}
+\if :{?independent_apply_receipt}
 \else
-  \set committed_after ''
+  \set independent_apply_receipt ''
+\endif
+\if :{?expected_reader}
+\else
+  \set expected_reader ''
 \endif
 
 \if :{?expected_migrations}
@@ -71,7 +75,7 @@ SET LOCAL statement_timeout = '15s';
     \else
       DO $$ BEGIN RAISE EXCEPTION 'B23: catalogue writer or verifier already active'; END $$;
     \endif
-    LOCK TABLE public.roles, public.role_permissions IN SHARE ROW EXCLUSIVE MODE;
+    LOCK TABLE public.roles, public.role_permissions, public.audit_logs IN SHARE ROW EXCLUSIVE MODE;
     LOCK TABLE public.permissions, public.role_bindings,
       public.organization_position_role_policies, public._prisma_migrations IN SHARE MODE;
     SET LOCAL ROLE :"expected_operator";
@@ -85,7 +89,8 @@ SELECT set_config('srvf_b23.mode', :'mode', true),
        set_config('srvf_b23.database', :'expected_database', true),
        set_config('srvf_b23.operator', :'expected_operator', true),
        set_config('srvf_b23.approved_before', :'approved_before', true),
-       set_config('srvf_b23.committed_after', :'committed_after', true),
+       set_config('srvf_b23.apply_receipt', :'independent_apply_receipt', true),
+       set_config('srvf_b23.expected_reader', :'expected_reader', true),
        set_config('srvf_b23.expected_migrations', :'expected_migrations', true),
        set_config('srvf_b23.operation_id', :'operation_id', true),
        set_config('srvf_b23.apply_operation_id', :'apply_operation_id', true),
@@ -105,7 +110,10 @@ DECLARE
   apply_operation_id text := current_setting('srvf_b23.apply_operation_id');
   artifact_commit text := current_setting('srvf_b23.artifact_commit');
   audit_roles jsonb;
-  change_count integer;
+  apply_receipt jsonb;
+  apply_journal jsonb;
+  before_digest text;
+  applied_digest text;
   identity jsonb;
   before_state jsonb;
   after_state jsonb;
@@ -225,7 +233,23 @@ BEGIN
     END IF;
   END IF;
   IF mode = 'rollback' THEN
-    after_state := nullif(current_setting('srvf_b23.committed_after'), '')::jsonb;
+    apply_receipt := nullif(current_setting('srvf_b23.apply_receipt'), '')::jsonb;
+    IF apply_receipt->>'disposition' IS DISTINCT FROM 'apply_committed'
+       OR apply_receipt->>'operation_id' IS DISTINCT FROM apply_operation_id
+       OR apply_receipt->>'artifact_commit' IS DISTINCT FROM artifact_commit
+       OR apply_receipt->>'reader' IS DISTINCT FROM current_setting('srvf_b23.expected_reader')
+       OR apply_receipt->>'reader' IN (current_user, session_user)
+       OR apply_receipt->'live_attempts' IS DISTINCT FROM '0'::jsonb
+       OR jsonb_typeof(apply_receipt->'outside') IS DISTINCT FROM 'object'
+       OR NOT EXISTS (SELECT FROM pg_roles d WHERE d.rolname=apply_receipt->>'reader'
+            AND NOT (d.rolsuper OR d.rolcreatedb OR d.rolcreaterole OR d.rolreplication OR d.rolbypassrls))
+       OR EXISTS (SELECT FROM jsonb_object_keys(identity->'tables') read_set(rel)
+         WHERE has_table_privilege(apply_receipt->>'reader', 'public.'||quote_ident(rel),
+                                   'INSERT,UPDATE,DELETE,TRUNCATE')) THEN
+      RAISE EXCEPTION 'B23: complete independent apply receipt required before rollback';
+    END IF;
+
+    after_state := apply_receipt->'state';
     IF after_state->'identity' IS DISTINCT FROM identity
        OR after_state->'permissions' IS DISTINCT FROM before_state->'permissions'
        OR after_state->'bindings' IS DISTINCT FROM '0'::jsonb
@@ -237,20 +261,38 @@ BEGIN
       RAISE EXCEPTION 'B23: committed recovery receipt missing or invalid';
     END IF;
 
-    SELECT count(*) INTO change_count
-    FROM public.audit_logs a
-    WHERE a.context->>'requestId' = apply_operation_id
-      AND a.event = 'rbac-role.create' AND a."resourceType" = 'rbac_role'
-      AND a.context->'extra'->>'source' = 'isolated-b23-catalog'
-      AND a.context->'extra'->>'mode' = 'apply'
-      AND a.context->'extra'->>'databaseOperator' = current_user
-      AND a.context->'extra'->>'lockHolder' = session_user
-      AND a.context->'extra'->>'migrationFingerprint' = migration_digest
-      AND a.context->'extra'->>'artifactCommit' = artifact_commit
-      AND a.context->'extra'->>'beforeDigest' = encode(sha256(convert_to(before_state::text, 'UTF8')), 'hex')
-      AND a.context->'extra'->>'resultDigest' = encode(sha256(convert_to(after_state::text, 'UTF8')), 'hex')
-      AND a."resourceId" IN (SELECT item->>'id' FROM jsonb_array_elements(after_state->'roles') item);
-    IF change_count <> 2 THEN
+    before_digest := encode(sha256(convert_to(before_state::text, 'UTF8')), 'hex');
+    applied_digest := encode(sha256(convert_to(after_state::text, 'UTF8')), 'hex');
+    SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a."resourceId"), '[]') INTO apply_journal
+    FROM public.audit_logs a WHERE a.context->>'requestId' = apply_operation_id;
+
+    IF jsonb_array_length(apply_journal)<>2
+       OR apply_journal IS DISTINCT FROM apply_receipt->'journal'
+       OR (SELECT count(DISTINCT a->'context'->'extra'->>'transactionId')
+           FROM jsonb_array_elements(apply_journal) a)<>1
+       OR (SELECT array_agg(a->>'resourceId' ORDER BY a->>'resourceId') FROM jsonb_array_elements(apply_journal) a)
+          IS DISTINCT FROM (SELECT array_agg(r->>'id' ORDER BY r->>'id') FROM jsonb_array_elements(after_state->'roles') r)
+       OR EXISTS (
+          SELECT FROM jsonb_array_elements(apply_journal) a
+          JOIN jsonb_array_elements(after_state->'roles') r ON r->>'id'=a->>'resourceId'
+          WHERE a->>'event' IS DISTINCT FROM 'rbac-role.create'
+             OR a->>'resourceType' IS DISTINCT FROM 'rbac_role'
+             OR a->>'actorUserId' IS NOT NULL
+             OR a->'context'->'after' IS DISTINCT FROM jsonb_build_object('code',r->>'code','displayName',r->>'displayName')
+             OR a->'context'->'extra'->>'source' IS DISTINCT FROM 'isolated-b23-catalog'
+             OR a->'context'->'extra'->>'mode' IS DISTINCT FROM 'apply'
+             OR a->'context'->'extra'->>'applyOperationId' IS NOT NULL
+             OR a->'context'->'extra'->>'databaseOperator' IS DISTINCT FROM current_user
+             OR a->'context'->'extra'->>'lockHolder' IS DISTINCT FROM session_user
+             OR a->'context'->'extra'->>'apiRevision' IS DISTINCT FROM revision
+             OR a->'context'->'extra'->>'migrationFingerprint' IS DISTINCT FROM migration_digest
+             OR a->'context'->'extra'->>'artifactCommit' IS DISTINCT FROM artifact_commit
+             OR a->'context'->'extra'->>'beforeDigest' IS DISTINCT FROM before_digest
+             OR a->'context'->'extra'->>'resultDigest' IS DISTINCT FROM applied_digest
+             OR a->'context'->'extra'->'mappingIds' IS DISTINCT FROM (
+                SELECT jsonb_agg(m->>'id' ORDER BY m->>'id') FROM jsonb_array_elements(after_state->'mappings') m
+                WHERE m->>'roleId'=r->>'id')
+       ) THEN
       RAISE EXCEPTION 'B23: original apply journal does not match the committed recovery receipt';
     END IF;
     audit_roles := after_state->'roles';

@@ -24,6 +24,7 @@ catalog() {
     -v expected_database="$approved_database" -v expected_operator="$approved_operator" \
     -v expected_migrations=ee52835ca54d4043de033cc7cab2856326757a3d155c442062b08baad50d532a \
     -v expected_lock_holder="$approved_lock_holder" -v artifact_commit="$approved_commit" \
+    -v expected_reader="$approved_reader" \
     "$@" -f "$script_dir/catalog.sql"
 }
 read_receipt() {
@@ -51,16 +52,15 @@ read_receipt "$apply_operation" > independent-after.json
 只有两角色从未绑定且无岗位策略、当前数据与原应用审计和独立读回精确一致时，才可另行签发回退：
 
 ```bash
-jq -c '.state' independent-after.json > independently-read-postimage.json
 PGAPPNAME="$rollback_operation" catalog "$approved_lock_service" -v mode=rollback \
   -v operation_id="$rollback_operation" -v apply_operation_id="$apply_operation" \
   -v approved_before="$(cat approved-before.json)" \
-  -v committed_after="$(cat independently-read-postimage.json)" > rollback.json
+  -v independent_apply_receipt="$(cat independent-after.json)" > rollback.json
 read_receipt "$rollback_operation" -v apply_operation_id="$apply_operation" \
   -v independent_apply_receipt="$(cat independent-after.json)" > independent-rollback.json
 ```
 
-独立读回只有在指定原应用编号的两条持久审计与保存的独立回执完全匹配，且两次操作按角色和映射逐条对应时才给出 `rollback_committed`。若已有业务引用，回退程序会拒绝删除，交由管家和测试人员使用产品入口处理引用。
+写入端在持锁事务内用完整独立回执核验原角色、逐条映射及原始审计，任何不一致都会在删除前拒绝。独立读回只有在指定原应用编号的两条持久审计与保存的独立回执完全匹配，且两次操作按角色和映射逐条对应时才给出 `rollback_committed`。若已有业务引用，回退程序会拒绝删除，交由管家和测试人员使用产品入口处理引用。
 
 ## 隔离复跑
 
