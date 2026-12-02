@@ -118,6 +118,7 @@ DECLARE
   before_state jsonb;
   after_state jsonb;
   observed jsonb;
+  rollback_outside_scope jsonb;
   step integer;
   changed integer;
 BEGIN
@@ -366,6 +367,22 @@ BEGIN
       CROSS JOIN LATERAL jsonb_array_elements_text(spec.value->'permissions') AS perms(code)
       JOIN public.permissions p ON p.code = perms.code ORDER BY r.code, p.code;
     ELSIF step = 1 AND mode = 'rollback' THEN
+      -- Compare the same five projections as inspect.sql, under the write locks.
+      SELECT jsonb_build_object(
+        'other_roles', (SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]')::text,'UTF8')),'hex')
+          FROM public.roles r WHERE NOT (r.code=ANY(expected_codes))),
+        'other_mappings', (SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.id),'[]')::text,'UTF8')),'hex')
+          FROM public.role_permissions m JOIN public.roles r ON r.id=m."roleId" WHERE NOT (r.code=ANY(expected_codes))),
+        'all_permissions', (SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.id),'[]')::text,'UTF8')),'hex')
+          FROM public.permissions p),
+        'bindings', (SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(b) ORDER BY b.id),'[]')::text,'UTF8')),'hex')
+          FROM public.role_bindings b),
+        'position_policies', (SELECT encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.id),'[]')::text,'UTF8')),'hex')
+          FROM public.organization_position_role_policies p)
+      ) INTO STRICT rollback_outside_scope;
+      IF rollback_outside_scope IS DISTINCT FROM apply_receipt->'outside' THEN
+        RAISE EXCEPTION 'B23: current outside scope differs from the independent apply receipt';
+      END IF;
       DELETE FROM public.role_permissions m USING public.roles r
         WHERE m."roleId" = r.id AND r.code = ANY(expected_codes);
       GET DIAGNOSTICS changed = ROW_COUNT;

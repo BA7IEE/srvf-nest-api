@@ -225,6 +225,17 @@ incomplete=$(jq -c 'del(.outside.bindings)' "$results/applied.json")
 refuse_rollback_unchanged missing_outside_digest 'complete independent apply receipt required' -v "independent_apply_receipt=$incomplete"
 malformed=$(jq -c '.outside.bindings="bad-digest"' "$results/applied.json")
 refuse_rollback_unchanged malformed_outside_digest 'complete independent apply receipt required' -v "independent_apply_receipt=$malformed"
+for field in other_roles other_mappings all_permissions bindings position_policies; do
+    wrong_digest=$(jq -c --arg field "$field" '.outside[$field] |= ((if startswith("0") then "1" else "0" end) + .[1:])' "$results/applied.json")
+    refuse_rollback_unchanged "forged_digest_$field" 'current outside scope differs' -v "independent_apply_receipt=$wrong_digest"
+done
+
+# Only an unrelated row changes: the independently signed target and the original audit remain exactly intact.
+db -U postgres -c "UPDATE roles SET description='unrelated committed drift' WHERE id='fixture-unrelated-role'"
+refuse_rollback_unchanged persisted_outside_drift 'current outside scope differs'
+db -U postgres -c "UPDATE roles SET description=NULL WHERE id='fixture-unrelated-role'"
+observe "$apply" > "$results/outside-restored.json"
+cmp "$results/applied.json" "$results/outside-restored.json"
 tampered=$(jq -c '.journal[0].context.extra.mappingIds=["fixture-wrong-mapping"]' "$results/applied.json")
 refuse_rollback_unchanged tampered_input_audit 'original apply journal' -v "independent_apply_receipt=$tampered"
 

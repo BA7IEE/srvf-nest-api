@@ -60,7 +60,7 @@ read_receipt "$rollback_operation" -v apply_operation_id="$apply_operation" \
   -v independent_apply_receipt="$(cat independent-after.json)" > independent-rollback.json
 ```
 
-写入端在持锁事务内用完整独立回执核验原角色、逐条映射及原始审计，任何不一致都会在删除前拒绝。独立读回只有在指定原应用编号的两条持久审计与保存的独立回执完全匹配，且两次操作按角色和映射逐条对应时才给出 `rollback_committed`。若已有业务引用，回退程序会拒绝删除，交由管家和测试人员使用产品入口处理引用。
+写入端在持锁事务内用完整独立回执核验原角色、逐条映射和原始审计，并在同一把写锁下重算独立回执的五项范围外摘要。发现不匹配时在删除前拒绝；交由管家和库管理员复核差异，再决定后续。独立读回只有在指定原应用编号的两条持久审计与保存的独立回执完全匹配，且两次操作按角色和映射逐条对应时才给出 `rollback_committed`。若已有业务引用，回退程序会拒绝删除，交由管家和测试人员使用产品入口处理引用。
 
 ## 隔离复跑
 
