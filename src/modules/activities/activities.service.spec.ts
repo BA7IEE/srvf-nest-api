@@ -426,7 +426,8 @@ function makeService(
     log: jest.fn().mockResolvedValue(undefined),
   } as unknown as AuditLogsService;
   const publishReviewMock = {
-    compatibilityPublish: jest.fn(),
+    compatibilityPublish: jest.fn().mockResolvedValue({ activityId: 'act-1' }),
+    compatibilityPublishWithAudienceTags: jest.fn().mockResolvedValue({ activityId: 'act-1' }),
     cancelPendingForActivity: jest.fn(),
     assertNoPendingChangeReview: jest.fn(),
   } as unknown as ActivityPublishReviewService;
@@ -436,6 +437,7 @@ function makeService(
   } as unknown as ActivityAllocationModeService;
   const configMock = {
     activityResponsibilityWorkflow: { enabled: opts.workflowEnabled ?? false },
+    activityAudienceTags: { httpEnabled: true },
   } as ConfigType<typeof appConfig>;
   // P2-14 刀 A:封面 / 图集对外是现签 URL。单测里签名层是 stub —— 但它**不能返回定值**,
   // 否则「读出侧到底走没走签名」在单测里不可观测。返回 key 派生值,让断言能区分
@@ -1223,6 +1225,35 @@ describe('ActivitiesService (characterization)', () => {
 
   // ============ F. publish:state-machine 接线 ============
   describe('publish — state-machine wiring', () => {
+    it.each(['publish', 'publishWithAudienceTags'] as const)(
+      'workflow %s returns the signed draft receipt without changing USER detail visibility',
+      async (action) => {
+        const prisma = makePrismaMock();
+        prisma.activity.findFirst.mockResolvedValue(
+          makeActivityRow({ statusCode: 'draft', coverImageKey: 'cover.png' }),
+        );
+        const service = makeService(prisma, { workflowEnabled: true });
+        const user = makeCurrentUser({ role: Role.USER });
+
+        await expect(
+          service[action](
+            'act-1',
+            { requiresInsuranceConfirmed: true, audienceTagCodes: [] },
+            user,
+            META,
+          ),
+        ).resolves.toMatchObject({
+          id: 'act-1',
+          statusCode: 'draft',
+          coverImageUrl: '/uploads/cover.png?sig=stub',
+        });
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+        await expect(service.findOne('act-1', user)).rejects.toEqual(
+          new BizException(BizCode.ACTIVITY_NOT_FOUND),
+        );
+      },
+    );
+
     it('非 draft → 抛 decision.biz;不 update', async () => {
       const prisma = makePrismaMock();
       const stateMachine = makeStateMachineMock(DENY_DECISION);
