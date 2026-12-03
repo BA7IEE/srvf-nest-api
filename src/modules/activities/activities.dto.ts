@@ -834,6 +834,15 @@ export class ListActivitiesQueryDto extends PaginationQueryDto {
   @Transform(parseQueryBoolean)
   @IsBoolean()
   initiatedByMe?: boolean;
+
+  @ApiPropertyOptional({
+    description: '仅列出可见且已结束的已发布活动；不传或 false 不启用筛选',
+    default: false,
+  })
+  @OmittableOnly()
+  @Transform(parseQueryBoolean)
+  @IsBoolean()
+  pendingCompletion?: boolean;
 }
 
 // ============ F1/A6 选择器(路线图 §4;D2/D3 拍板)============

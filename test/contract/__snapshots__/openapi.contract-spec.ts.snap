@@ -26792,7 +26792,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "DashboardActivitiesSummaryDto": {
     "properties": {
       "pendingCompletion": {
-        "description": "待人工完结活动数(published 且 endAt 已过去,未软删)",
+        "description": "待人工完结活动数(同当前用户无额外筛选的 pendingCompletion 活动列表 total)",
         "type": "number",
       },
       "published": {
@@ -40750,6 +40750,16 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "description": "仅列出当前登录队员发起的活动",
           "in": "query",
           "name": "initiatedByMe",
+          "required": false,
+          "schema": {
+            "default": false,
+            "type": "boolean",
+          },
+        },
+        {
+          "description": "仅列出可见且已结束的已发布活动；不传或 false 不启用筛选",
+          "in": "query",
+          "name": "pendingCompletion",
           "required": false,
           "schema": {
             "default": false,

@@ -552,7 +552,7 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 
 **批量 id→label 解析(meta/resolve-labels,net-new)**:`POST admin/v1/meta/resolve-labels`,入 `{refs:[{type,id}]}`(`type` ∈ `member`/`user`/`organization`/`role`/`position`/`activity` 闭集,`refs` ≤200 条,超限 `400`;单请求可混合多 type)。出 `{[type]:{[id]:{label,...极少字段}}}`——**顶层 key 按实际命中的 type 动态出现**,未命中/无权的 type 整体不出现(不是空对象)。典型用途:审计日志的 `actorUserId`、角色绑定的 `principalId`、各种跨资源外键 id,批量换成人类可读文案,不用逐条单查。**两层权限**(务必分清,前端遇到"有的类型解析出来有的没有"不是 bug):① 入口码 `meta.resolve.label`(绑 ops-admin,门控"能否用这个工具");② per-type 各资源既有读码(门控"能读到哪些 type"——例如纯 ops-admin 身份没有 `member.read.record`,同一请求里 `member` 类型会被静默拿掉,`organization`/`role`/`position`/`user`/`activity` 仍正常返)。**id 不存在 / 已软删 / 无权** 三种情况处理一致:该 id 不出现在结果里,**不报错、不占位**(防枚举;前端拿到的"缺失" id 一律当"这条不可用",不要区分成因)。`activity` 类型额外套用 Q-A7 规则:USER 角色只能解析到 published/completed 的活动。
 
-**工作台/首页待办汇总(meta/dashboard-summary,GAP-003 + 活动责任闭环 PR-9)**:`GET admin/v1/meta/dashboard-summary`,零 query 参数。出四个**可省略**块:`registrations:{pending,waitlisted}` / `attendanceSheets:{pending,pendingFirstReview?,pendingFinalReview}` / `activityPublishReviews:{pending}` / `activities:{published,pendingCompletion}`；`waitlisted` 是未软删候补数，`pendingCompletion` = published 且 `endAt < now`。`attendanceSheets` 兼容字段仍凭 `attendance.read.sheet`；`pendingFirstReview` 只在持 `attendance.approve.sheet` 时出现并按该 action 的组织范围统计；发布审核块只在持 `activity-review.read.request` 时出现。块/可选字段无权时缺失，不是 0；有权限但合法 scope 为空时返回 0。
+**工作台/首页待办汇总(meta/dashboard-summary,GAP-003 + 活动责任闭环 PR-9)**:`GET admin/v1/meta/dashboard-summary`,零 query 参数。出四个**可省略**块:`registrations:{pending,waitlisted}` / `attendanceSheets:{pending,pendingFirstReview?,pendingFinalReview}` / `activityPublishReviews:{pending}` / `activities:{published,pendingCompletion}`；`waitlisted` 是未软删候补数，`activities.pendingCompletion` 等于同账号调用 `GET /api/admin/v1/activities?pendingCompletion=true`（不加其他筛选）的 `total`：沿活动列表可见范围，只数未软删的 published 活动，且 `startAt <= now`、`endAt < now`。清单在分页前取此条件与既有筛选的交集；不传或传 false 沿旧行为。`attendanceSheets` 兼容字段仍凭 `attendance.read.sheet`；`pendingFirstReview` 只在持 `attendance.approve.sheet` 时出现并按该 action 的组织范围统计；发布审核块只在持 `activity-review.read.request` 时出现。块/可选字段无权时缺失，不是 0；有权限但合法 scope 为空时返回 0。
 
 **参与月度 overview（审计刀 5）**:`GET admin/v1/meta/participation-overview`，按 `Activity.startAt` 的 UTC 月输出组织范围内活动数、报名/到场/no-show、approved 时长与固定四桶。入口同时要求 `attendance.read.sheet` + `activity-registration.read.record`；两项权限各自的可见组织集先求交，再与显式 `organizationId`/`includeDescendants` 筛选求交。有码但合法 scope 为空返回 `months:[]`，不是越权扩成全量；每月数值与同范围逐活动 `participation-summary` 求和一致。
 
@@ -1050,7 +1050,7 @@ PR 5 交付时这里写着一条如实说的限制:**旧的 `POST` / `DELETE /ro
 
 最实用的落地页是"**有什么等我处理**"(待审报名 / 考勤),而非报表。**建议直接把「审批工作台」设为登录默认路由**。
 
-**✅ 2026-07-15 true-up**:首页数字卡片在原 `registrations.pending` + `attendanceSheets.{pending,pendingFinalReview}` + `activities.published` 上，新增 `activities.pendingCompletion`（published 且活动已结束但尚未手动完结）。建议单独做「待完结活动」卡片并跳转 activities published 列表；块级权限裁剪、零 query、零缓存语义不变。
+**✅ 2026-07-15 true-up**:首页数字卡片在原 `registrations.pending` + `attendanceSheets.{pending,pendingFinalReview}` + `activities.published` 上，新增 `activities.pendingCompletion`（published 且活动已结束但尚未手动完结）。「待完结活动」卡片跳转 `activities?pendingCompletion=true` 清单；块级权限裁剪、零 query、零缓存语义不变。
 
 ---
 

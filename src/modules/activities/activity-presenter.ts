@@ -91,6 +91,7 @@ export function toResponseDto(
 export function toListItemDto(
   row: ActivityListRow,
   cover: ActivitySignedCover,
+  now?: Date,
 ): ActivityListItemDto {
   return {
     id: row.id,
@@ -105,7 +106,7 @@ export function toListItemDto(
     genderRequirementCode: row.genderRequirementCode,
     registrationDeadline: row.registrationDeadline,
     statusCode: row.statusCode,
-    phase: deriveActivityPhase(row.startAt, row.endAt),
+    phase: deriveActivityPhase(row.startAt, row.endAt, now),
     isPublicRegistration: row.isPublicRegistration,
     requiresInsurance: row.requiresInsurance,
     coverImageUrl: cover.coverImageUrl,

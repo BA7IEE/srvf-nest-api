@@ -19,6 +19,7 @@ import {
   ListActivitiesQueryDto,
 } from './activities.dto';
 import {
+  ACTIVITY_STATUS_PUBLISHED,
   ActivityAccessService,
   USER_VISIBLE_STATUS_CODES,
   activityListItemSelect,
@@ -254,20 +255,18 @@ export class ActivitiesService {
     return this.statuses.complete(...args);
   }
 
-  async list(
-    query: ListActivitiesQueryDto,
+  private async buildListWhere(
+    query: Partial<ListActivitiesQueryDto>,
     currentUser: CurrentUserPayload,
-  ): Promise<PageResultDto<ActivityListItemDto>> {
+    pendingCompletionAt?: Date,
+  ): Promise<Prisma.ActivityWhereInput> {
     const {
-      page,
-      pageSize,
       statusCode,
       activityTypeCode,
       isPublicRegistration,
       q,
       dateFrom,
       dateTo,
-      includeStats,
       includeArchived,
     } = query;
 
@@ -285,13 +284,37 @@ export class ActivitiesService {
       };
     }
 
-    const where = notDeletedWhere(filters);
+    if (pendingCompletionAt !== undefined) {
+      // Match deriveActivityPhase: a future start takes precedence, and endAt is inclusive.
+      filters.AND = {
+        statusCode: ACTIVITY_STATUS_PUBLISHED,
+        startAt: { lte: pendingCompletionAt },
+        endAt: { lt: pendingCompletionAt },
+      };
+    }
+    return notDeletedWhere(filters);
+  }
+
+  async countPendingCompletion(currentUser: CurrentUserPayload): Promise<number> {
+    const where = await this.buildListWhere({}, currentUser, new Date());
+    return this.prisma.activity.count({ where });
+  }
+
+  async list(
+    query: ListActivitiesQueryDto,
+    currentUser: CurrentUserPayload,
+  ): Promise<PageResultDto<ActivityListItemDto>> {
+    const { page, pageSize, includeStats, pendingCompletion } = query;
+    const pendingCompletionAt = pendingCompletion ? new Date() : undefined;
+    const where = await this.buildListWhere(query, currentUser, pendingCompletionAt);
 
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.activity.findMany({
         where,
         select: activityListItemSelect,
-        orderBy: { createdAt: 'desc' },
+        orderBy: pendingCompletion
+          ? [{ createdAt: 'desc' }, { id: 'desc' }]
+          : { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -301,7 +324,7 @@ export class ActivitiesService {
     const covers = await this.images.signCovers(rows);
     const items = rows.map((r, index) =>
       // 顺序对齐由 signCovers 保证(它是 rows.map,不重排)。
-      toListItemDto(r, covers[index] ?? { coverImageUrl: null }),
+      toListItemDto(r, covers[index] ?? { coverImageUrl: null }, pendingCompletionAt),
     );
 
     return {

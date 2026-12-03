@@ -5,6 +5,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
+import { ActivitiesService } from '../activities/activities.service';
 import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
 import { DashboardSummaryResponseDto, ResolveLabelsDto } from './meta.dto';
@@ -61,6 +62,7 @@ export class MetaService {
     private readonly prisma: PrismaService,
     private readonly rbac: RbacService,
     private readonly authz: AuthzService,
+    private readonly activities: ActivitiesService,
   ) {}
 
   // per-type(非 per-record)读权限过滤 + 静默省略(D5/R13 防枚举):调用者对某 type
@@ -101,7 +103,7 @@ export class MetaService {
   // 可见),响应恒 200(镜像 resolve-labels 静默省略哲学,唯一差异:本端点字段形状固定)。
   //
   // 先并发解析四码的三源组织范围，再并发执行最多 8 个 count(结构性零 N+1,无缓存/无物化——
-  // 当前规模即时算)。GLOBAL / SUPER_ADMIN 不下推 activity where,保持旧全量计数逐字一致。
+  // 当前规模即时算)。待完结沿活动列表范围，已发布徽标保留原全局计数。
   async dashboardSummary(user: CurrentUserPayload): Promise<DashboardSummaryResponseDto> {
     const [registrationScope, attendanceScope, attendanceFirstReviewScope, publishReviewScope] =
       await Promise.all([
@@ -179,12 +181,7 @@ export class MetaService {
       this.prisma.activity.count({
         where: notDeletedWhere({ statusCode: DASHBOARD_ACTIVITY_STATUS_PUBLISHED }),
       }),
-      this.prisma.activity.count({
-        where: notDeletedWhere({
-          statusCode: DASHBOARD_ACTIVITY_STATUS_PUBLISHED,
-          endAt: { lt: new Date() },
-        }),
-      }),
+      this.activities.countPendingCompletion(user),
     ]);
 
     return {

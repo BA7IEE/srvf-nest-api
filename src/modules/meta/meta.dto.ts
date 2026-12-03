@@ -107,7 +107,9 @@ export class DashboardActivitiesSummaryDto {
   @ApiProperty({ description: '进行中活动数(activity_status=published,未软删)' })
   published!: number;
 
-  @ApiProperty({ description: '待人工完结活动数(published 且 endAt 已过去,未软删)' })
+  @ApiProperty({
+    description: '待人工完结活动数(同当前用户无额外筛选的 pendingCompletion 活动列表 total)',
+  })
   pendingCompletion!: number;
 }
 
