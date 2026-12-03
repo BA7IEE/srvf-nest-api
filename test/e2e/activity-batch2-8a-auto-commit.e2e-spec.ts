@@ -21,6 +21,7 @@ import { SettlementDraftDispatchService } from '../../src/modules/activities/set
 import type { SettlementReviewExpectation } from '../../src/modules/activities/settlement-review-comparison';
 import { StorageConsistencyWorkerModule } from '../../src/modules/attachments/storage-consistency-worker.module';
 import { NotificationOutboxWorkerModule } from '../../src/modules/notifications/notification-outbox-worker.module';
+import { postSettlementOnce, SettlementPostingOnceModule } from '../../src/settlement-posting-once';
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
 import { httpServer } from '../helpers/http-server';
@@ -772,5 +773,71 @@ describe('第 2 批第 ⑧a 刀 —— generate dispatch → worker auto commit 
         leaseOwner: null,
       });
     });
+  });
+
+  it('单批次执行只领取指定活动的已审核结算，重跑不重复记账', async () => {
+    const other = await generateSubmitAndReview(
+      await createInitialFixture(1, { withPunches: true }),
+    );
+    const target = await generateSubmitAndReview(
+      await createInitialFixture(1, { withPunches: true }),
+    );
+    const { jobId } = await notificationPreparation.ensurePrepareJob(other.batchId);
+    const otherJobBefore = await prisma.activityBatchJob.findUniqueOrThrow({
+      where: { id: jobId },
+    });
+    const [database] = await prisma.$queryRaw<[{ name: string }]>`
+      SELECT current_database() AS name
+    `;
+    const context = await NestFactory.createApplicationContext(SettlementPostingOnceModule, {
+      logger: false,
+    });
+    try {
+      const worker = context
+        .select(ActivityBatchWorkerModule)
+        .get(ActivityBatchWorker, { strict: true });
+      const scopedPrisma = context.get(PrismaService);
+      const scope = { activityId: target.activityId, postingBatchId: target.batchId };
+      await expect(
+        postSettlementOnce(scopedPrisma, worker, `${database.name}-wrong`, scope),
+      ).rejects.toThrow('SettlementPostingDatabaseMismatch');
+      await expect(
+        postSettlementOnce(scopedPrisma, worker, database.name, {
+          ...scope,
+          activityId: other.activityId,
+        }),
+      ).rejects.toThrow('SettlementPostingBatchUnavailable');
+      expect(
+        await prisma.activityBatchJob.count({ where: { postingBatchId: target.batchId } }),
+      ).toBe(0);
+
+      await expect(postSettlementOnce(scopedPrisma, worker, database.name, scope)).resolves.toEqual(
+        {
+          status: 'committed',
+          alreadyCommitted: false,
+        },
+      );
+      const entries = await prisma.participationLedgerEntry.count({
+        where: { postingBatchId: target.batchId },
+      });
+      expect(entries).toBeGreaterThan(0);
+      await expect(postSettlementOnce(scopedPrisma, worker, database.name, scope)).resolves.toEqual(
+        {
+          status: 'committed',
+          alreadyCommitted: true,
+        },
+      );
+      expect(
+        await prisma.participationLedgerEntry.count({ where: { postingBatchId: target.batchId } }),
+      ).toBe(entries);
+      expect(await prisma.activityBatchJob.findUniqueOrThrow({ where: { id: jobId } })).toEqual(
+        otherJobBefore,
+      );
+      expect(
+        await prisma.ledgerPostingBatch.findUniqueOrThrow({ where: { id: other.batchId } }),
+      ).toMatchObject({ statusCode: 'preparing' });
+    } finally {
+      await context.close();
+    }
   });
 });
