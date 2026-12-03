@@ -51,6 +51,11 @@ import {
 
 export const ACTIVITY_BATCH_AUTO_COMMIT_ENABLED = Symbol('ACTIVITY_BATCH_AUTO_COMMIT_ENABLED');
 
+export interface SettlementPostingScope {
+  activityId: string;
+  postingBatchId: string;
+}
+
 // ===== 活动改造 v1.1 第 2 批第五刀:`ActivityBatchWorker`(合同 §3.27)=====
 //
 // §3.27 worker 协议逐字:「复用现有 PostgreSQL `SKIP LOCKED + lease/fencing` 模式,
@@ -176,19 +181,25 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
    *
    * `run()` 的每轮与测试显式调用都复用这里；本方法本身不睡眠,一次只做一轮。
    */
-  async drainOnce(options: { now?: Date } = {}): Promise<ActivityBatchDrainResult> {
+  async drainOnce(
+    options: { now?: Date; settlement?: SettlementPostingScope } = {},
+  ): Promise<ActivityBatchDrainResult> {
     const now = options.now ?? new Date();
-    if (this.executionScope === 'human-correction') return this.drainHumanCorrection(now);
+    const settlement = options.settlement;
+    if (this.executionScope === 'human-correction') {
+      if (settlement) throw new Error('SettlementPostingRequiresGeneralWorker');
+      return this.drainHumanCorrection(now);
+    }
     // Preserve the existing settlement worker's two-round protocol: `ensurePrepareJob` stamps
     // `availableAt = now + 1ms` off **this** round's clock, so a job created here is claimed on
     // the next immediate round rather than this one.  (It used to rely on the database clock
     // landing after the application clock — an accident, not a protocol.)  Create reconciliation
     // jobs only after this round's claim, rather than letting a newly created expiry job steal
     // that deterministic first turn.
-    const ledgerJobsEnqueued = await this.enqueuePreparingBatches(now);
-    const claimed = await this.claimJob(now);
+    const ledgerJobsEnqueued = await this.enqueuePreparingBatches(now, settlement);
+    const claimed = await this.claimJob(now, false, settlement);
     const reconciliationJobsEnqueued =
-      this.reconciliation === undefined
+      settlement || this.reconciliation === undefined
         ? 0
         : await this.reconciliation.enqueueDueActivityStartExpiryJobs(now);
     const jobsEnqueued = ledgerJobsEnqueued + reconciliationJobsEnqueued;
@@ -401,15 +412,23 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
    * 幂等靠 `ActivityBatchJob.operationKey` 单列 unique(`settlement_prepare:{batchId}`)——
    * 这里的 `none` 过滤只是省掉无谓的事务,不是正确性来源。
    */
-  private async enqueuePreparingBatches(now: Date): Promise<number> {
+  private async enqueuePreparingBatches(
+    now: Date,
+    settlement?: SettlementPostingScope,
+  ): Promise<number> {
+    const batchScope = settlement
+      ? { id: settlement.postingBatchId, settlementRun: { activityId: settlement.activityId } }
+      : {};
     // commit 前已把准备 job 收成 succeeded,若进程在真正 commit / ack 前崩溃,
     // batch 会保持 ready。等原 lease 过期后把**同一 job**恢复 pending,不新建、不重算。
     if (this.autoCommitEnabled) {
       await this.prisma.activityBatchJob.updateMany({
         where: {
+          ...(settlement ? { activityId: settlement.activityId } : {}),
           jobTypeCode: LEDGER_PREPARE_JOB_TYPE,
           statusCode: 'succeeded',
           postingBatch: {
+            ...batchScope,
             statusCode: 'ready',
             correctionApplied: {
               none: {
@@ -433,6 +452,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     }
     const batches = await this.prisma.ledgerPostingBatch.findMany({
       where: {
+        ...batchScope,
         statusCode: 'preparing',
         correctionApplied: {
           none: {
@@ -477,6 +497,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
   private async claimJob(
     now: Date,
     humanOnly = false,
+    settlement?: SettlementPostingScope,
   ): Promise<{
     id: string;
     activityId: string;
@@ -492,7 +513,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       if (humanOnly) {
         if (!this.humanItems) throw new Error('HumanCorrectionAuthorityUnavailable');
         await this.humanItems.assertCallerInTx(tx);
-      } else await this.sweepDead(tx, now);
+      } else if (!settlement) await this.sweepDead(tx, now);
 
       const family = humanOnly
         ? Prisma.sql`"jobTypeCode" = ${HUMAN_CORRECTION_JOB_TYPE}`
@@ -503,10 +524,23 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
             AND "payload"->>'action' = ${SETTLEMENT_DRAFT_GENERATE_JOB_ACTION} AND "payload"->>'executionMode' = 'async')
           OR ("jobTypeCode" = ${ATTENDANCE_IMPORT_EXECUTE_JOB_TYPE} AND "payload"->>'action' = ${ATTENDANCE_IMPORT_EXECUTE_ACTION})`;
 
+      const settlementFilter = settlement
+        ? Prisma.sql`
+          AND "ActivityBatchJob"."jobTypeCode" = ${LEDGER_PREPARE_JOB_TYPE}
+          AND "ActivityBatchJob"."activityId" = ${settlement.activityId}
+          AND "ActivityBatchJob"."postingBatchId" = ${settlement.postingBatchId}
+          AND EXISTS (
+            SELECT 1 FROM "LedgerPostingBatch" batch
+            JOIN "AttendanceSettlementRun" run ON run.id = batch."settlementRunId"
+            WHERE batch.id = "ActivityBatchJob"."postingBatchId"
+              AND run."activityId" = "ActivityBatchJob"."activityId"
+          )`
+        : Prisma.empty;
       const candidates = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT id
         FROM "ActivityBatchJob"
         WHERE (${family})
+          ${settlementFilter}
           AND NOT ("jobTypeCode" = ${LEDGER_PREPARE_JOB_TYPE}
             AND EXISTS (SELECT 1 FROM "CorrectionApplication" app
               JOIN "AttendanceCorrectionRequest" request ON request.id=app."correctionRequestId"
