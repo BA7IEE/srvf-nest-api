@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:2ccff3adb81d4debcae61cf5cb7453ba80acba65a4901472f2548253d13147f6
+// inputDigest: sha256:ee8abf30459031d579489b80a5c79f58865434520f4aa064a72eab6fd950e037
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -460,7 +460,7 @@ export type { ApiEnvelope, PageResult, FetchRequest, Fetcher };
 export function createAdminClient(fetcher: Fetcher) {
   return {
     /** 列出活动(分页 + 多字段过滤;Q-A7 USER 强制只见 published/completed,忽略入参 statusCode) [auth] */
-    ActivitiesControllerList(query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string; "activityTypeCode"?: string; "organizationId"?: string; "isPublicRegistration"?: boolean; "q"?: string; "dateFrom"?: string; "dateTo"?: string; "includeDescendants"?: boolean; "includeStats"?: boolean; "includeArchived"?: boolean; "initiatedByMe"?: boolean }): Promise<ApiEnvelope<PageResultDto & { "items": ActivityListItemDto[] }>> {
+    ActivitiesControllerList(query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string; "activityTypeCode"?: string; "organizationId"?: string; "isPublicRegistration"?: boolean; "q"?: string; "dateFrom"?: string; "dateTo"?: string; "includeDescendants"?: boolean; "includeStats"?: boolean; "includeArchived"?: boolean; "initiatedByMe"?: boolean; "pendingCompletion"?: boolean }): Promise<ApiEnvelope<PageResultDto & { "items": ActivityListItemDto[] }>> {
       return fetcher<PageResultDto & { "items": ActivityListItemDto[] }>({ method: "GET", path: "/api/admin/v1/activities", query });
     },
     /** 创建活动(initial statusCode=draft;禁 statusCode / audit 字段) [rbac: activity.create.record] */

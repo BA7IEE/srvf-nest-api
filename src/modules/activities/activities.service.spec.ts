@@ -850,6 +850,53 @@ describe('ActivitiesService (characterization)', () => {
       expect(prisma.activity.count).toHaveBeenCalledWith({ where });
     });
 
+    it('pendingCompletion uses one instant and the same where for rows, total and dashboard', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findMany.mockResolvedValue([makeActivityRow({ statusCode: 'published' })]);
+      prisma.activity.count.mockResolvedValue(3);
+      const authz = makeAuthzMock();
+      authz.getVisibleOrganizationScope.mockResolvedValue(noGrant);
+      const service = makeService(prisma, { authz });
+      const user = makeCurrentUser({ role: Role.USER, memberId: 'member-1' });
+      const now = new Date(FIXED_END.getTime() + 1);
+      jest.useFakeTimers({ now });
+      try {
+        const page = await service.list(makeListQuery({ pendingCompletion: true, page: 2 }), user);
+        const where = {
+          initiatorMemberId: 'member-1',
+          statusCode: { in: ['published', 'completed'] },
+          deletedAt: null,
+          AND: {
+            statusCode: 'published',
+            startAt: { lte: now },
+            endAt: { lt: now },
+          },
+        };
+        expect(prisma.activity.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({ where, skip: 20, take: 20 }),
+        );
+        expect(page.items[0].phase).toBe('ended');
+        expect(page.total).toBe(3);
+        expect(await service.countPendingCompletion(user)).toBe(3);
+        expect(prisma.activity.count.mock.calls).toEqual([[{ where }], [{ where }]]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it.each([
+      [undefined, undefined, true],
+      ['true', true, true],
+      ['false', false, true],
+      ['invalid', 'invalid', false],
+      [null, null, false],
+    ])('validates pendingCompletion=%p', async (input, parsed, valid) => {
+      const dto = plainToInstance(ListActivitiesQueryDto, { pendingCompletion: input });
+      expect(dto.pendingCompletion).toBe(parsed);
+      const errors = await validate(dto);
+      expect(errors.some(({ property }) => property === 'pendingCompletion')).toBe(!valid);
+    });
+
     it.each([ListActivitiesQueryDto, ActivityOptionsQueryDto])(
       '%p 的 initiatedByMe 接受省略和布尔查询值，拒绝 null 和非法值',
       async (Dto: new () => { initiatedByMe?: boolean }) => {

@@ -1,5 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
-import { AssignmentStatus, BindingScopeType, PrincipalType, Role } from '@prisma/client';
+import {
+  AssignmentStatus,
+  BindingScopeType,
+  PrincipalType,
+  Role,
+  type Prisma,
+} from '@prisma/client';
 import { execSync } from 'child_process';
 import request from 'supertest';
 import { PrismaService } from '../../src/database/prisma.service';
@@ -135,7 +141,14 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     }
     expect(summary.body.data.registrations).toEqual(expected.registrations);
     expect(summary.body.data.attendanceSheets).toEqual(expected.attendanceSheets);
-    expect(summary.body.data.activities).toEqual({ published: 3, pendingCompletion: 1 });
+    const activities = await request(httpServer(app))
+      .get('/api/admin/v1/activities?pendingCompletion=true')
+      .set('Authorization', auth);
+    expect(activities.status).toBe(200);
+    expect(summary.body.data.activities).toEqual({
+      published: 3,
+      pendingCompletion: activities.body.data.total,
+    });
     expect(pendingRegistrations.body.data.total).toBe(summary.body.data.registrations.pending);
     expect(waitlistedRegistrations.body.data.total).toBe(
       summary.body.data.registrations.waitlisted,
@@ -338,7 +351,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
         endAt: new Date('2020-02-01T12:00:00.000Z'),
       },
     });
-    // activities 块不按 scope 裁剪：published = 3；仅 actPublished1 已过 endAt。
+    // published 保留全量 3；actPublished1 是唯一已结束且仍为 published 的候选。
 
     const mkMember = (memberNo: string) =>
       prisma.member.create({ data: { memberNo, ...memberIdentityData(`dashsum队员${memberNo}`) } });
@@ -446,7 +459,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
       pendingFinalReview: 1,
     });
     expect(data).not.toHaveProperty('activityPublishReviews');
-    expect(data.activities).toEqual({ published: 3, pendingCompletion: 1 });
+    expect(data.activities).toEqual({ published: 3, pendingCompletion: 0 });
   });
 
   it('④ ops-admin(运营面,不持业务面两码)只见 activities 裸块——codeless 设计意图,非缺陷', async () => {
@@ -455,7 +468,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     const data = res.body.data;
     expect(data).not.toHaveProperty('registrations');
     expect(data).not.toHaveProperty('attendanceSheets');
-    expect(data.activities).toEqual({ published: 3, pendingCompletion: 1 });
+    expect(data.activities).toEqual({ published: 3, pendingCompletion: 0 });
   });
 
   it('⑤ 仅持 activity-registration.read.record 的自定义角色 → 只见 registrations + activities', async () => {
@@ -464,7 +477,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     const data = res.body.data;
     expect(data.registrations).toEqual({ pending: 4, waitlisted: 2 });
     expect(data).not.toHaveProperty('attendanceSheets');
-    expect(data.activities).toEqual({ published: 3, pendingCompletion: 1 });
+    expect(data.activities).toEqual({ published: 3, pendingCompletion: 0 });
   });
 
   it('⑥ 零权限 ADMIN(无任何角色绑定)→ 只见 activities(codeless 块恒在,非字面空对象)', async () => {
@@ -473,7 +486,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     const data = res.body.data;
     expect(data).not.toHaveProperty('registrations');
     expect(data).not.toHaveProperty('attendanceSheets');
-    expect(data.activities).toEqual({ published: 3, pendingCompletion: 1 });
+    expect(data.activities).toEqual({ published: 3, pendingCompletion: 0 });
   });
 
   it('⑦ scoped 发布审核员只见范围内发布待办，无码块静默省略', async () => {
@@ -494,7 +507,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
         pendingFirstReview: 2,
         pendingFinalReview: 1,
       },
-      activities: { published: 3, pendingCompletion: 1 },
+      activities: { published: 3, pendingCompletion: 0 },
     });
   });
 
@@ -563,5 +576,138 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     expect(activitiesRes.status).toBe(200);
     expect(activitiesRes.body.data.total).toBe(data.activities.published);
     expect(activitiesRes.body.data.total).toBe(3);
+  });
+
+  it('待完结在分页前取范围与阶段交集，并与同一账号的 Meta 对账', async () => {
+    const caller = await createTestUser(app, { username: 'dashsum-own', role: Role.USER });
+    const member = await prisma.member.create({
+      data: { memberNo: 'dashsum-m-own', ...memberIdentityData('待完结测试队员') },
+    });
+    await prisma.user.update({ where: { id: caller.id }, data: { memberId: member.id } });
+    const ownAuth = (await loginAs(app, 'dashsum-own')).authHeader;
+    const now = new Date();
+    const past = new Date(now.getTime() - 60_000);
+    const future = new Date(now.getTime() + 60_000);
+    const makeActivity = (
+      label: string,
+      offset: number,
+      extra: Partial<Prisma.ActivityUncheckedCreateInput> = {},
+    ) =>
+      prisma.activity.create({
+        data: {
+          title: `sr82 ${label}`,
+          activityTypeCode: 'dashsum-e2e-type',
+          organizationId,
+          initiatorMemberId: member.id,
+          location: 'e2e 测试地点',
+          startAt: new Date(past.getTime() - 60_000),
+          endAt: past,
+          statusCode: 'published',
+          createdAt: new Date(now.getTime() + offset),
+          ...extra,
+        },
+      });
+    const latest = await makeActivity('latest', 6);
+    const older = await makeActivity('older', 2);
+    const equal = await makeActivity('equal', 9, { endAt: now });
+    const futureStart = await makeActivity('future-start', 8, { startAt: future });
+    const done = await makeActivity('completed', 7, { statusCode: 'completed' });
+    await makeActivity('draft', 5, { statusCode: 'draft' });
+    await makeActivity('deleted', 4, { deletedAt: past });
+    const hidden = await makeActivity('hidden', 3, {
+      organizationId: outsideOrganizationId,
+      initiatorMemberId: null,
+    });
+
+    const list = (auth: string, query: Record<string, string | number | boolean> = {}) =>
+      request(httpServer(app))
+        .get('/api/admin/v1/activities')
+        .query(query)
+        .set('Authorization', auth);
+
+    jest.useFakeTimers({
+      now,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+    try {
+      for (const auth of [publishReviewerAuth, ownAuth]) {
+        for (const [index, expected] of [latest, older].entries()) {
+          const page = await list(auth, {
+            q: 'SR82',
+            pendingCompletion: true,
+            page: index + 1,
+            pageSize: 1,
+          }).expect(200);
+          expect(page.body.data).toEqual({
+            items: [expect.objectContaining({ id: expected.id, phase: 'ended' })],
+            total: 2,
+            page: index + 1,
+            pageSize: 1,
+          });
+        }
+        const unfiltered = await list(auth, { pendingCompletion: true }).expect(200);
+        const summary = await getSummary(auth).expect(200);
+        const expectedCount = auth === ownAuth ? 2 : 3;
+        expect(unfiltered.body.data.total).toBe(expectedCount);
+        expect(summary.body.data.activities).toEqual({
+          published: 8,
+          pendingCompletion: expectedCount,
+        });
+      }
+
+      const hiddenRequest = await list(publishReviewerAuth, {
+        pendingCompletion: true,
+        organizationId: outsideOrganizationId,
+      }).expect(200);
+      expect(hiddenRequest.body.data.total).toBe(0);
+      const supervisorRequest = await list(superAdminAuth, {
+        pendingCompletion: true,
+        organizationId: outsideOrganizationId,
+        q: 'hidden',
+      }).expect(200);
+      expect(supervisorRequest.body.data.items).toEqual([
+        expect.objectContaining({ id: hidden.id }),
+      ]);
+      const conflictingStatus = await list(superAdminAuth, {
+        pendingCompletion: true,
+        statusCode: 'completed',
+      }).expect(200);
+      expect(conflictingStatus.body.data.total).toBe(0);
+
+      const ownRequest = await list(ownAuth, {
+        pendingCompletion: true,
+        initiatedByMe: true,
+        organizationId,
+        q: 'older',
+        statusCode: 'draft',
+      }).expect(200);
+      expect(ownRequest.body.data.total).toBe(1);
+      expect(ownRequest.body.data.items).toEqual([expect.objectContaining({ id: older.id })]);
+
+      const legacy = await list(ownAuth, { q: 'sr82', statusCode: 'draft' }).expect(200);
+      const explicitFalse = await list(ownAuth, {
+        q: 'sr82',
+        statusCode: 'draft',
+        pendingCompletion: false,
+      }).expect(200);
+      expect(legacy.body.data.total).toBe(5);
+      expect(legacy.body.data.items.map((item: { id: string }) => item.id)).toEqual(
+        [equal, futureStart, done, latest, older].map(({ id }) => id),
+      );
+      expect(explicitFalse.body.data).toEqual(legacy.body.data);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

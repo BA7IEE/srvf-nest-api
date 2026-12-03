@@ -50557,6 +50557,16 @@
               "default": false,
               "type": "boolean"
             }
+          },
+          {
+            "name": "pendingCompletion",
+            "required": false,
+            "in": "query",
+            "description": "仅列出可见且已结束的已发布活动；不传或 false 不启用筛选",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -180206,7 +180216,7 @@
           },
           "pendingCompletion": {
             "type": "number",
-            "description": "待人工完结活动数(published 且 endAt 已过去,未软删)"
+            "description": "待人工完结活动数(同当前用户无额外筛选的 pendingCompletion 活动列表 total)"
           }
         },
         "required": [
