@@ -2858,10 +2858,7 @@ function buildItems(signoff: SignoffState, acceptance: AcceptanceEvidence): Item
           '6a',
           'A',
           '旧写入口已关闭(代码侧):复用 #1084 的 C1–C8 结构判据',
-          judgeV11GateCriteria(
-            criteria.findings,
-            criteria.counts as unknown as Record<string, number>,
-          ),
+          judgeV11GateCriteria(criteria.findings, criteria.counts),
         ),
         eviSub('6b', 'B', '「旧读者清单全部切新账本」', [
           `C3(文件粒度)扫到并确认接闸的读面文件:${criteria.counts.readFiles} 个(它们都经 participationReadSource() 问闸)。`,
