@@ -1,4 +1,7 @@
-import { deployPreRetirementMigrations, PRE_RETIREMENT_MIGRATION_COUNT } from '../helpers/pre-retirement-migration-prefix';
+import {
+  deployPreRetirementMigrations,
+  PRE_RETIREMENT_MIGRATION_COUNT,
+} from '../helpers/pre-retirement-migration-prefix';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -59,7 +62,6 @@ import {
 
 // Fixed pre-29.12 SQL reference; do not derive it from the candidate migration.
 import { installScratchDatabaseLease } from '../helpers/scratch-database-lease';
-
 
 const scratchLifecycle = installScratchDatabaseLease(true);
 
@@ -457,7 +459,6 @@ function approvalMatchesManifest(
     jsonb_populate_record(NULL::"ContributionShadowMappingApproval", ${literal(row)}),
     ${literal(manifest)}, ${index}, ${text(actor)}, ${text(registrationTime)}::timestamptz)`);
 }
-
 
 function policyFixture() {
   return {

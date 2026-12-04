@@ -1026,5 +1026,4 @@ describe('R5 ADV-010: real contribution posting and team-join progress', () => {
       ).toString(),
     ).toBe('0.5');
   });
-
 });

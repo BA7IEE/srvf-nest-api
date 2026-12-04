@@ -176,7 +176,6 @@ describe('participation overview F5 + scoped reconciliation', () => {
       });
       await seedClosedSegment(prisma, identity, submitter.id, startsAt, hours, 'committed');
     }
-
   });
 
   afterAll(async () => {

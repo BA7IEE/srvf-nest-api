@@ -736,5 +736,4 @@ describe('activity feedbacks F2-F4', () => {
       })
     ).id;
   }
-
 });

@@ -180,8 +180,9 @@ describe('招新三期(入队)App 自助面 e2e', () => {
 
   beforeEach(async () => {
     await prisma.$transaction((tx) =>
-      withTimeLedgerFixtureCleanup(tx, (db) =>
-        db.$executeRaw`TRUNCATE TABLE "Activity" RESTART IDENTITY CASCADE`,
+      withTimeLedgerFixtureCleanup(
+        tx,
+        (db) => db.$executeRaw`TRUNCATE TABLE "Activity" RESTART IDENTITY CASCADE`,
       ),
     );
     await prisma.teamJoinApplication.deleteMany({});

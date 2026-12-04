@@ -1,4 +1,7 @@
-import { deployPreRetirementMigrations, PRE_RETIREMENT_MIGRATION_COUNT } from '../helpers/pre-retirement-migration-prefix';
+import {
+  deployPreRetirementMigrations,
+  PRE_RETIREMENT_MIGRATION_COUNT,
+} from '../helpers/pre-retirement-migration-prefix';
 import { execFileSync } from 'node:child_process';
 import { cpSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +15,6 @@ import { deriveTestDbName, deriveWorkerTestDbName } from '../setup/worktree-db';
 
 // Fixed pre-29.12 SQL reference; do not derive it from the candidate migration.
 import { installScratchDatabaseLease } from '../helpers/scratch-database-lease';
-
 
 const scratchLifecycle = installScratchDatabaseLease(true);
 
@@ -37,7 +39,6 @@ LANGUAGE sql IMMUTABLE AS $$
     cslsa_canonical_field_fn(v."pointsAbove"::TEXT) ||
     cslsa_canonical_field_fn(v."legacyPoints"::TEXT), 'UTF8')), 'hex')
 $$;`;
-
 
 function sql(statement: string): string {
   assertTestDatabaseUrl(process.env.DATABASE_URL);
@@ -1067,7 +1068,6 @@ describe('E3-2 D2 source proof migration', () => {
       rmSync(temporary, { recursive: true, force: true });
     }
   }, 120_000);
-
 });
 
 scratchLifecycle.finish();

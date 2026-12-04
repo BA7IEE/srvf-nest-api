@@ -243,9 +243,17 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
       },
     });
     const run = await prisma.attendanceSettlementRun.create({
-      data: { activityId: activity.id, statusCode: 'pending_final_review', currentSubmittedVersion: 4 },
+      data: {
+        activityId: activity.id,
+        statusCode: 'pending_final_review',
+        currentSubmittedVersion: 4,
+      },
     });
-    const makeVersion = async (version: number, submitterUserId: string, reviewerUserId?: string) => {
+    const makeVersion = async (
+      version: number,
+      submitterUserId: string,
+      reviewerUserId?: string,
+    ) => {
       const operationKey = 'authz-three-source-v' + version;
       const settlement = await prisma.attendanceSettlementVersion.create({
         data: {
@@ -512,10 +520,14 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
   });
 
   it('场景 4:SUPER_ADMIN 终审自己提交的 结算版本 → 同样 DENY self_approval_forbidden(SA 不豁免)', async () => {
-    expect(await authz.can(saPayload, 'activity.settlement-final-review.record', versionRef(version1Id))).toBe(
-      true,
+    expect(
+      await authz.can(saPayload, 'activity.settlement-final-review.record', versionRef(version1Id)),
+    ).toBe(true);
+    const d = await authz.explain(
+      saPayload,
+      'activity.settlement-final-review.record',
+      versionRef(version3Id),
     );
-    const d = await authz.explain(saPayload, 'activity.settlement-final-review.record', versionRef(version3Id));
     expect(d).toMatchObject({ allow: false, reason: 'self_approval_forbidden' });
   });
 
@@ -623,7 +635,10 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
       },
     });
     expect(
-      await authz.explain(cui.payload, 'attendance.read.sheet', { type: 'activity', id: doomed.id }),
+      await authz.explain(cui.payload, 'attendance.read.sheet', {
+        type: 'activity',
+        id: doomed.id,
+      }),
     ).toMatchObject({ allow: false, reason: 'resource_not_found' });
   });
 

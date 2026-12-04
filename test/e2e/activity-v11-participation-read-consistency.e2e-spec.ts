@@ -273,7 +273,6 @@ describe('活动 v1.1 写入闸默认关闭 —— 参与读面取自同一真�
       '逐活动对账表(该队员行)': LEDGER_SERVICE_HOURS,
       月度参与概览: LEDGER_SERVICE_HOURS,
     });
-
   });
 
   it('写入闸默认关闭:贡献值同样取自已入账账本(credited 口径)', async () => {

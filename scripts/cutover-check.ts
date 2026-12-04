@@ -599,8 +599,11 @@ const RETIRED_6B_READING = 'gate-settlement-read-faces';
 const CURRENT_6B_READING = 'gate-scanned-production-files';
 
 function isHistoricalAttendanceSignoff(entry: SignoffEntry): boolean {
-  return entry.id === '6b' && entry.crosscheck.kind === 'has' &&
-    entry.crosscheck.pairs.some((pair) => pair.key === RETIRED_6B_READING);
+  return (
+    entry.id === '6b' &&
+    entry.crosscheck.kind === 'has' &&
+    entry.crosscheck.pairs.some((pair) => pair.key === RETIRED_6B_READING)
+  );
 }
 
 /** 一条签字自身的缺陷清单(空 = 这条签字成立)。 */
@@ -730,7 +733,9 @@ export function judgeSignoffRegistry(
             evidence: [
               `签字 ${registry.entries.length} 条:编号全部真实且可签、六项齐全、` +
                 '现行对拍读数与机器现读一致',
-              ...registry.entries.filter(isHistoricalAttendanceSignoff).map(() => '6b:保留退役前签字；不代表现行 C8 获批。'),
+              ...registry.entries
+                .filter(isHistoricalAttendanceSignoff)
+                .map(() => '6b:保留退役前签字；不代表现行 C8 获批。'),
             ],
           }
         : { ok: false, evidence: bad },
@@ -2426,16 +2431,25 @@ function signoffControls(): Control[] {
       desc: '历史 6b 保持完整但不能签过现行 C8',
       must: 'green',
       run: () => {
-        const historical = signoffBlock({
-          对拍: '有 —— `gate-settlement-read-faces` = `6`; `gate-read-files` = `4`',
-        }, '6b');
+        const historical = signoffBlock(
+          {
+            对拍: '有 —— `gate-settlement-read-faces` = `6`; `gate-read-files` = `4`',
+          },
+          '6b',
+        );
         const state = judgeSignoffRegistry(parseSignoffRegistry(signoffDoc([historical])), {
           ...SIGNOFF_FIXTURE_READINGS,
           'gate-scanned-production-files': '120',
           'gate-read-files': '2',
         });
-        const verdict = applySignoff({ id: '6b', kind: 'B', title: 'current', verdict: 'pending', evidence: [] }, state).verdict;
-        return { ok: state.integrity.ok && verdict === 'pending', evidence: state.integrity.evidence };
+        const verdict = applySignoff(
+          { id: '6b', kind: 'B', title: 'current', verdict: 'pending', evidence: [] },
+          state,
+        ).verdict;
+        return {
+          ok: state.integrity.ok && verdict === 'pending',
+          evidence: state.integrity.evidence,
+        };
       },
     },
     {
@@ -2448,9 +2462,14 @@ function signoffControls(): Control[] {
       id: 'S22',
       desc: '其他编号不得使用历史 6b 键 ⇒ 必红',
       must: 'red',
-      run: () => runSignoff(signoffDoc([signoffBlock({
-        对拍: '有 —— `gate-settlement-read-faces` = `6`',
-      })])),
+      run: () =>
+        runSignoff(
+          signoffDoc([
+            signoffBlock({
+              对拍: '有 —— `gate-settlement-read-faces` = `6`',
+            }),
+          ]),
+        ),
     },
     // ── R 系列:被对拍的**机器现读**本身不能是退化值 ────────────────────────
     //
@@ -2682,7 +2701,11 @@ export function applySignoff(s: SubCheck, signoff: SignoffState): SubCheck {
     `对拍:${e.crosscheck.raw}`,
   ];
   if (signed.defects.length === 0 && isHistoricalAttendanceSignoff(e)) {
-    return { ...s, verdict: 'pending', evidence: [...lines, '退役前 6b 历史签字；现行 C8 尚未签。'] };
+    return {
+      ...s,
+      verdict: 'pending',
+      evidence: [...lines, '退役前 6b 历史签字；现行 C8 尚未签。'],
+    };
   }
   return signed.defects.length === 0
     ? { ...s, verdict: 'signed', evidence: lines }

@@ -208,11 +208,14 @@ function retiredAttendanceReferences(fileName: string, text: string): string[] {
       : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
         ? node.argumentExpression.text
         : undefined;
-    const oldSql = (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) &&
-      /\b(?:FROM|JOIN|INTO|UPDATE|TRUNCATE)\s+(?:(?:"public"|public)\.)?(?:"AttendanceSheet"|"AttendanceRecord"|"?activity_check_ins"?)(?=\W|$)/i.test(node.text);
+    const oldSql =
+      (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) &&
+      /\b(?:FROM|JOIN|INTO|UPDATE|TRUNCATE)\s+(?:(?:"public"|public)\.)?(?:"AttendanceSheet"|"AttendanceRecord"|"?activity_check_ins"?)(?=\W|$)/i.test(
+        node.text,
+      );
     if ((name !== undefined && removed.has(name)) || oldSql) {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-      findings.push(`${fileName}:${line + 1} 引用了退役考勤依赖(${name ?? "SQL 表"})`);
+      findings.push(`${fileName}:${line + 1} 引用了退役考勤依赖(${name ?? 'SQL 表'})`);
     }
     ts.forEachChild(node, visit);
   };
@@ -372,11 +375,7 @@ export function runCriteria(
     const r = rel(file);
     if (r === GATE_FILE) continue;
     const text = readSource(file);
-    if (
-      !text.includes(`${V11_ASSERT}(`) &&
-      !text.includes(`${READ_SOURCE}(`)
-    )
-      continue;
+    if (!text.includes(`${V11_ASSERT}(`) && !text.includes(`${READ_SOURCE}(`)) continue;
     const src = ts.createSourceFile(r, text, ts.ScriptTarget.Latest, true);
     const collect = (node: ts.Node): void => {
       if (ts.isClassDeclaration(node) && node.name !== undefined)
@@ -650,3 +649,4 @@ export function controlEnvExampleMissingRequired(): WorkflowMutationControl {
     findings: runCriteria({ [ENV_EXAMPLE_FILE]: next }).findings,
   };
 }
+export const MIN_SCANNED_PRODUCTION_FILES = 100;

@@ -703,7 +703,6 @@ describe('activity responsibility workflow local acceptance', () => {
     expect(transferAudit.context).toMatchObject({
       extra: { operation: 'responsibility-transfer' },
     });
-
   });
 
   it('does not let a cross-organization initiation grant spill into management rights', async () => {

@@ -68,18 +68,17 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
       registrations: { pending: number; waitlisted: number };
     },
   ): Promise<void> {
-    const [summary, pendingRegistrations, waitlistedRegistrations] =
-      await Promise.all([
-        getSummary(auth),
-        request(httpServer(app))
-          .get('/api/admin/v1/registrations')
-          .query({ statusCode: 'pending' })
-          .set('Authorization', auth),
-        request(httpServer(app))
-          .get('/api/admin/v1/registrations')
-          .query({ statusCode: 'waitlisted' })
-          .set('Authorization', auth),
-      ]);
+    const [summary, pendingRegistrations, waitlistedRegistrations] = await Promise.all([
+      getSummary(auth),
+      request(httpServer(app))
+        .get('/api/admin/v1/registrations')
+        .query({ statusCode: 'pending' })
+        .set('Authorization', auth),
+      request(httpServer(app))
+        .get('/api/admin/v1/registrations')
+        .query({ statusCode: 'waitlisted' })
+        .set('Authorization', auth),
+    ]);
 
     for (const res of [summary, pendingRegistrations, waitlistedRegistrations]) {
       expect(res.status).toBe(200);

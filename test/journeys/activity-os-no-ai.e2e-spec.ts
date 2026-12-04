@@ -1,6 +1,4 @@
-import {
-  runActivityRegistrationCheckInJourney,
-} from '../support/journey-activity-registration-checkin';
+import { runActivityRegistrationCheckInJourney } from '../support/journey-activity-registration-checkin';
 import { createJourneyRuntime, type JourneyRuntime } from '../support/journey-runtime';
 
 /**

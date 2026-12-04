@@ -86,8 +86,13 @@ async function seedJourneyReferenceData(prisma: PrismaService): Promise<void> {
   ]);
 }
 
-export async function createJourneyRuntime(options?: { modernAttendance: boolean }): Promise<JourneyRuntime> {
-  const gates = ['ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED', 'ACTIVITY_V11_WORKFLOW_ENABLED'] as const;
+export async function createJourneyRuntime(options?: {
+  modernAttendance: boolean;
+}): Promise<JourneyRuntime> {
+  const gates = [
+    'ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED',
+    'ACTIVITY_V11_WORKFLOW_ENABLED',
+  ] as const;
   const previous = gates.map((gate) => process.env[gate]);
   if (options?.modernAttendance) {
     for (const gate of gates) process.env[gate] = 'true';

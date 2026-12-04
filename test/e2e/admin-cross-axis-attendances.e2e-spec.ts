@@ -96,7 +96,13 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
       activityId: act1Id,
       actorUserId: suUserId,
       rows: [
-        { memberId: memberAId, date: new Date('2026-06-01T08:00:00Z'), hours: '8', points: '4', credited: '3' },
+        {
+          memberId: memberAId,
+          date: new Date('2026-06-01T08:00:00Z'),
+          hours: '8',
+          points: '4',
+          credited: '3',
+        },
         { memberId: memberAId, date: new Date('2026-06-03T08:00:00Z'), hours: '2', points: '0.5' },
         { memberId: memberBId, date: new Date('2026-06-01T08:00:00Z'), hours: '2', points: '0.8' },
       ],
@@ -106,7 +112,9 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
       actorUserId: suUserId,
       status: 'preparing',
       versionStatus: 'submitted',
-      rows: [{ memberId: memberAId, date: new Date('2026-06-05T08:00:00Z'), hours: '2', points: '1' }],
+      rows: [
+        { memberId: memberAId, date: new Date('2026-06-05T08:00:00Z'), hours: '2', points: '1' },
+      ],
     });
   });
 
@@ -165,15 +173,25 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
   });
 
   it('member-axis participation-summary excludes other members and preparing batches', async () => {
-    const [a, b] = await Promise.all([memberAId, memberBId].map((memberId) =>
-      request(httpServer(app))
-        .get('/api/admin/v1/members/' + memberId + '/participation-summary')
-        .set('Authorization', adminAuth),
-    ));
+    const [a, b] = await Promise.all(
+      [memberAId, memberBId].map((memberId) =>
+        request(httpServer(app))
+          .get('/api/admin/v1/members/' + memberId + '/participation-summary')
+          .set('Authorization', adminAuth),
+      ),
+    );
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
-    expect(a.body.data).toMatchObject({ memberId: memberAId, totalServiceHours: '10', recordCount: 2 });
-    expect(b.body.data).toMatchObject({ memberId: memberBId, totalServiceHours: '2', recordCount: 1 });
+    expect(a.body.data).toMatchObject({
+      memberId: memberAId,
+      totalServiceHours: '10',
+      recordCount: 2,
+    });
+    expect(b.body.data).toMatchObject({
+      memberId: memberBId,
+      totalServiceHours: '2',
+      recordCount: 1,
+    });
   });
 
   describe('GET /api/admin/v1/members/:memberId/contribution-summary(Tier3 贡献值生涯累计)', () => {

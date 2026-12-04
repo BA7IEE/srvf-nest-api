@@ -354,7 +354,14 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
     await seedParticipationLedger(prisma, {
       activityId: smrtActivity2Id,
       actorUserId: bizAdminUser.id,
-      rows: [{ memberId: attTargetMemberId, date: new Date('2099-06-02T01:00:00Z'), hours: '4', points: '2' }],
+      rows: [
+        {
+          memberId: attTargetMemberId,
+          date: new Date('2099-06-02T01:00:00Z'),
+          hours: '4',
+          points: '2',
+        },
+      ],
     });
   }, 120_000);
 
@@ -445,7 +452,6 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
         BizCode.RBAC_FORBIDDEN,
       );
     });
-
   });
 
   // ============ ②group-leader:activity.update DENY(角色无码) ============
@@ -504,7 +510,6 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
         .set('Authorization', teamLeaderAuth);
       expect(crossRegistrations.status).toBe(200);
       expect(crossRegistrations.body.data).toMatchObject({ items: [], total: 0 });
-
     });
 
     it('分管/组长/GLOBAL/空 scope/no-permission 扁平矩阵', async () => {
@@ -636,6 +641,5 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
         BizCode.RBAC_FORBIDDEN,
       );
     });
-
   });
 });

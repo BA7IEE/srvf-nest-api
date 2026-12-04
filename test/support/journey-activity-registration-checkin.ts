@@ -6,7 +6,10 @@ import type { JwtConfig } from '../../src/config/jwt.config';
 import { ActivitiesModule } from '../../src/modules/activities/activities.module';
 import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
 import { LedgerReadyBatchCommitter } from '../../src/modules/activities/ledger-ready-batch-committer.service';
-import { digestAttendanceQrToken, signAttendanceQrToken } from '../../src/modules/attendances/attendance-qr-token';
+import {
+  digestAttendanceQrToken,
+  signAttendanceQrToken,
+} from '../../src/modules/attendances/attendance-qr-token';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
@@ -17,8 +20,18 @@ import { journeyPrisma, type JourneyRuntime } from './journey-runtime';
 function freezeClock(now: Date): void {
   jest.useFakeTimers({
     now,
-    doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate',
-      'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
   });
 }
 
@@ -36,22 +49,28 @@ export async function runActivityRegistrationCheckInJourney(
   await seedActivityResponsibilitySystemRoles(runtime.app);
 
   // journey-direct-write: ambient — organization, dictionaries and accounts belong to fixture setup.
-  const root = await db.organization.create({ data: { name: tag + '-root', nodeTypeCode: 'root' } });
+  const root = await db.organization.create({
+    data: { name: tag + '-root', nodeTypeCode: 'root' },
+  });
   const organization = await db.organization.create({
     data: { name: tag + '-team', nodeTypeCode: 'team', parentId: root.id },
   });
-  await db.organizationClosure.createMany({ data: [
-    { ancestorId: root.id, descendantId: root.id, depth: 0 },
-    { ancestorId: root.id, descendantId: organization.id, depth: 1 },
-    { ancestorId: organization.id, descendantId: organization.id, depth: 0 },
-  ] });
+  await db.organizationClosure.createMany({
+    data: [
+      { ancestorId: root.id, descendantId: root.id, depth: 0 },
+      { ancestorId: root.id, descendantId: organization.id, depth: 1 },
+      { ancestorId: organization.id, descendantId: organization.id, depth: 0 },
+    ],
+  });
   const activityType = await db.dictType.upsert({
     where: { code: 'activity_type' },
     create: { code: 'activity_type', label: '活动类型' },
     update: {},
   });
   const activityTypeCode = tag + '-type';
-  await db.dictItem.create({ data: { typeId: activityType.id, code: activityTypeCode, label: tag } });
+  await db.dictItem.create({
+    data: { typeId: activityType.id, code: activityTypeCode, label: tag },
+  });
   if (options) {
     await db.contributionRule.create({
       data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: options.points },
@@ -61,7 +80,12 @@ export async function runActivityRegistrationCheckInJourney(
     const username = tag + '-' + suffix;
     const user = await createTestUser(runtime.app, { username, role });
     const member = await db.member.create({
-      data: { ...memberIdentityData(username), memberNo: username, gradeCode: 'level-3', status: MemberStatus.ACTIVE },
+      data: {
+        ...memberIdentityData(username),
+        memberNo: username,
+        gradeCode: 'level-3',
+        status: MemberStatus.ACTIVE,
+      },
     });
     await db.user.update({ where: { id: user.id }, data: { memberId: member.id } });
     await db.memberOrganizationMembership.create({
@@ -70,89 +94,154 @@ export async function runActivityRegistrationCheckInJourney(
     return username;
   }
   const owner = await account('owner', Role.SUPER_ADMIN);
-  const applicant = options?.username ?? await account('participant', Role.USER);
+  const applicant = options?.username ?? (await account('participant', Role.USER));
   const finalReviewer = options
-    ? (await createTestUser(runtime.app, { username: tag + '-final', role: Role.SUPER_ADMIN })).username
+    ? (await createTestUser(runtime.app, { username: tag + '-final', role: Role.SUPER_ADMIN }))
+        .username
     : undefined;
   const server = httpServer(runtime.app);
   async function post(path: string, username: string, body: object, status = 200) {
     const { authHeader } = await loginAs(runtime.app, username);
-    return (await request(server).post(path).set('Authorization', authHeader).send(body).expect(status)).body.data;
+    return (
+      await request(server).post(path).set('Authorization', authHeader).send(body).expect(status)
+    ).body.data;
   }
   const ownerPath = '/api/app/v1/my/managed-activities';
   try {
     freezeClock(at(-90));
-    const created = await post(ownerPath, owner, {
-      title: tag,
-      activityTypeCode,
-      organizationId: organization.id,
-      allocationModeCode: 'qualification_rank',
-      registrationModeCode: 'open_apply',
-      visibilityCode: 'internal',
-      isPublicRegistration: true,
-      defaultLocationRequired: false,
-      archiveWaitingDays: 0,
-      startAt: start.toISOString(),
-      endAt: end.toISOString(),
-      registrationDeadline: at(-45).toISOString(),
-      location: tag,
-      capacity: 1,
-    }, 201);
+    const created = await post(
+      ownerPath,
+      owner,
+      {
+        title: tag,
+        activityTypeCode,
+        organizationId: organization.id,
+        allocationModeCode: 'qualification_rank',
+        registrationModeCode: 'open_apply',
+        visibilityCode: 'internal',
+        isPublicRegistration: true,
+        defaultLocationRequired: false,
+        archiveWaitingDays: 0,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+        registrationDeadline: at(-45).toISOString(),
+        location: tag,
+        capacity: 1,
+      },
+      201,
+    );
     const activityId = created.activity.id as string;
     const managed = ownerPath + '/' + activityId;
-    const session = await post(managed + '/sessions', owner, {
-      code: 'session', name: tag,
-      startAt: start.toISOString(), endAt: end.toISOString(), locationText: tag,
-      capacity: 1, locationRequired: false,
-      checkInOpenAt: at(-10).toISOString(), checkInCloseAt: at(10).toISOString(),
-      checkOutOpenAt: at(hours * 60 - 10).toISOString(),
-      checkOutCloseAt: at(hours * 60 + 10).toISOString(),
-    }, 201);
+    const session = await post(
+      managed + '/sessions',
+      owner,
+      {
+        code: 'session',
+        name: tag,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+        locationText: tag,
+        capacity: 1,
+        locationRequired: false,
+        checkInOpenAt: at(-10).toISOString(),
+        checkInCloseAt: at(10).toISOString(),
+        checkOutOpenAt: at(hours * 60 - 10).toISOString(),
+        checkOutCloseAt: at(hours * 60 + 10).toISOString(),
+      },
+      201,
+    );
     const sessionId = session.sessionId as string;
     const sessionPath = managed + '/sessions/' + sessionId;
-    const position = await post(sessionPath + '/positions', owner, {
-      code: 'member', name: tag, attendanceRoleCode: 'member', capacity: 1,
-      startAt: start.toISOString(), endAt: end.toISOString(),
-    }, 201);
+    const position = await post(
+      sessionPath + '/positions',
+      owner,
+      {
+        code: 'member',
+        name: tag,
+        attendanceRoleCode: 'member',
+        capacity: 1,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+      },
+      201,
+    );
     const positionId = position.positionId as string;
-    await request(server).put(managed + '/metric-selection')
+    await request(server)
+      .put(managed + '/metric-selection')
       .set('Authorization', (await loginAs(runtime.app, owner)).authHeader)
-      .send({ operationKey: tag + '-metric', expectedRevision: 0,
-        metricSelection: { metricRequirementCode: 'not_required', metricSetPointer: null } })
+      .send({
+        operationKey: tag + '-metric',
+        expectedRevision: 0,
+        metricSelection: { metricRequirementCode: 'not_required', metricSetPointer: null },
+      })
       .expect(200);
     const review = await post(managed + '/publish-reviews', owner, {
-      operationKey: tag + '-publish', confirmation: true,
+      operationKey: tag + '-publish',
+      confirmation: true,
     });
     const admin = 'journey-super-admin';
     await post('/api/admin/v1/activity-publish-reviews/' + review.id + '/approve', admin, {
-      operationKey: tag + '-publish-approve', requiresInsuranceConfirmed: true,
+      operationKey: tag + '-publish-approve',
+      requiresInsuranceConfirmed: true,
     });
     const appActivity = '/api/app/v1/activities/' + activityId;
-    const registration = await post(appActivity + '/registrations', applicant, {
-      operationKey: tag + '-register', formVersion: null, answers: [],
-      preferences: [{ sessionId, positionIds: [positionId] }],
-    }, 201);
+    const registration = await post(
+      appActivity + '/registrations',
+      applicant,
+      {
+        operationKey: tag + '-register',
+        formVersion: null,
+        answers: [],
+        preferences: [{ sessionId, positionIds: [positionId] }],
+      },
+      201,
+    );
     const registrationId = registration.registrationId as string;
-    await request(server).patch(managed + '/registrations/' + registrationId + '/approve')
-      .set('Authorization', (await loginAs(runtime.app, owner)).authHeader).send({}).expect(200);
+    await request(server)
+      .patch(managed + '/registrations/' + registrationId + '/approve')
+      .set('Authorization', (await loginAs(runtime.app, owner)).authHeader)
+      .send({})
+      .expect(200);
     freezeClock(at(-30));
-    const allocation = await post(managed + '/allocation-batches', owner, {
-      operationKey: tag + '-allocate', sessionId, positionId,
-    }, 201);
-    await post(managed + '/allocation-batches/' + (allocation.batch?.batchId ?? allocation.batchId) + '/commit',
-      owner, { operationKey: tag + '-allocate-commit' });
+    const allocation = await post(
+      managed + '/allocation-batches',
+      owner,
+      {
+        operationKey: tag + '-allocate',
+        sessionId,
+        positionId,
+      },
+      201,
+    );
+    await post(
+      managed +
+        '/allocation-batches/' +
+        (allocation.batch?.batchId ?? allocation.batchId) +
+        '/commit',
+      owner,
+      { operationKey: tag + '-allocate-commit' },
+    );
 
     async function qr(actionCode: 'check_in' | 'check_out') {
       const action = actionCode.replace('_', '-');
-      const issued = await post(sessionPath + '/qr-credentials/' + action + '/issue', owner, {
-        operationKey: tag + '-qr-' + action,
-      }, 201);
+      const issued = await post(
+        sessionPath + '/qr-credentials/' + action + '/issue',
+        owner,
+        {
+          operationKey: tag + '-qr-' + action,
+        },
+        201,
+      );
       const credential = await db.attendanceQrCredential.findUniqueOrThrow({
         where: { id: issued.credentialId },
       });
       const jwt = runtime.app.get(ConfigService).getOrThrow<JwtConfig>('jwt');
-      const token = signAttendanceQrToken({ ...credential, credentialId: credential.id, actionCode }, jwt.secret);
-      if (digestAttendanceQrToken(token) !== credential.tokenDigest) throw new Error('QR token digest mismatch');
+      const token = signAttendanceQrToken(
+        { ...credential, credentialId: credential.id, actionCode },
+        jwt.secret,
+      );
+      if (digestAttendanceQrToken(token) !== credential.tokenDigest)
+        throw new Error('QR token digest mismatch');
       return token;
     }
     const checkInToken = await qr('check_in');
@@ -172,15 +261,23 @@ export async function runActivityRegistrationCheckInJourney(
     if (options && finalReviewer) {
       freezeClock(end);
       const checkedOut = await post(punchPath + 'check-out', applicant, {
-        qrToken: checkOutToken, eventKey: tag + '-punch-out',
+        qrToken: checkOutToken,
+        eventKey: tag + '-punch-out',
       });
       await db.participantServiceSegmentRevision.findFirstOrThrow({
-        where: { sourceCheckInEventId: checkedIn.eventId, sourceCloseEventId: checkedOut.eventId,
-          statusCode: 'draft', resultCode: 'valid', checkOutAt: end },
+        where: {
+          sourceCheckInEventId: checkedIn.eventId,
+          sourceCloseEventId: checkedOut.eventId,
+          statusCode: 'draft',
+          resultCode: 'valid',
+          checkOutAt: end,
+        },
       });
       freezeClock(at(hours * 60 + 20));
       const seal = await post(managed + '/evidence-seals', owner, {});
-      const draft = await post(managed + '/settlement/generate', owner, { operationKey: tag + '-generate' });
+      const draft = await post(managed + '/settlement/generate', owner, {
+        operationKey: tag + '-generate',
+      });
       const submitted = await post(managed + '/settlement/submit', owner, {
         operationKey: tag + '-submit',
         expectedDraftVersion: draft.settlementVersion,
@@ -196,17 +293,29 @@ export async function runActivityRegistrationCheckInJourney(
         workflowRevision: submitted.workflowRevision,
         contentHash: submitted.contentHash,
       };
-      await post(reviewPath + '/first-approve', admin, { ...reviewBody, operationKey: tag + '-first' });
-      await post(reviewPath + '/final-approve', finalReviewer, { ...reviewBody, operationKey: tag + '-final' });
+      await post(reviewPath + '/first-approve', admin, {
+        ...reviewBody,
+        operationKey: tag + '-first',
+      });
+      await post(reviewPath + '/final-approve', finalReviewer, {
+        ...reviewBody,
+        operationKey: tag + '-final',
+      });
       jest.useRealTimers();
-      const postingBatch = await db.ledgerPostingBatch.findFirstOrThrow({ where: { settlementVersionId } });
+      const postingBatch = await db.ledgerPostingBatch.findFirstOrThrow({
+        where: { settlementVersionId },
+      });
       const worker = runtime.app.get(ActivityBatchWorker);
       for (let iteration = 0; iteration < 6; iteration += 1) {
-        const current = await db.ledgerPostingBatch.findUniqueOrThrow({ where: { id: postingBatch.id } });
+        const current = await db.ledgerPostingBatch.findUniqueOrThrow({
+          where: { id: postingBatch.id },
+        });
         if (current.statusCode === 'ready') break;
         await worker.drainOnce();
       }
-      await runtime.app.select(ActivitiesModule).get(LedgerReadyBatchCommitter, { strict: true })
+      await runtime.app
+        .select(ActivitiesModule)
+        .get(LedgerReadyBatchCommitter, { strict: true })
         .commitReadyBatch(postingBatch.id);
       const closed = await post(managed + '/settlement/close', owner, {
         operationKey: tag + '-close',
@@ -215,7 +324,11 @@ export async function runActivityRegistrationCheckInJourney(
       });
       if (closed.outcome !== 'closed') throw new Error('journey settlement did not close');
       const ledger = await db.participationLedgerEntry.aggregate({
-        where: { postingBatchId: postingBatch.id, identity: { registrationId }, postingBatch: { statusCode: 'committed' } },
+        where: {
+          postingBatchId: postingBatch.id,
+          identity: { registrationId },
+          postingBatch: { statusCode: 'committed' },
+        },
         _sum: { creditedPointsDelta: true },
       });
       if (ledger._sum.creditedPointsDelta?.toString() !== options.points) {
@@ -223,9 +336,12 @@ export async function runActivityRegistrationCheckInJourney(
       }
     }
     return {
-      activityId, registrationId, checkInId: checkedIn.eventId as string,
+      activityId,
+      registrationId,
+      checkInId: checkedIn.eventId as string,
       checkInRegistrationId: evidence.participationIdentity.registrationId,
-      replayCheckInId: replay.eventId as string, checkInCount,
+      replayCheckInId: replay.eventId as string,
+      checkInCount,
     };
   } finally {
     jest.useRealTimers();

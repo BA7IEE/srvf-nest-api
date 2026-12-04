@@ -1547,6 +1547,5 @@ describe('activity registration waitlist', () => {
         { id: pass.id, statusCode: 'pass' },
       ]),
     );
-
   });
 });

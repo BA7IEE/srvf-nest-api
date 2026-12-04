@@ -1,4 +1,7 @@
-import { seedCheckInEvidence, seedParticipationIdentity } from '../fixtures/registration-participation.fixture';
+import {
+  seedCheckInEvidence,
+  seedParticipationIdentity,
+} from '../fixtures/registration-participation.fixture';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Prisma, Role, UserStatus } from '@prisma/client';

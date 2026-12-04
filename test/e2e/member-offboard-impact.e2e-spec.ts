@@ -1,4 +1,7 @@
-import { seedCheckInEvidence, seedParticipationIdentity } from '../fixtures/registration-participation.fixture';
+import {
+  seedCheckInEvidence,
+  seedParticipationIdentity,
+} from '../fixtures/registration-participation.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Role, UserStatus } from '@prisma/client';
 import request from 'supertest';

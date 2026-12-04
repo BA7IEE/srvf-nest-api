@@ -298,7 +298,6 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
       ]);
       expect(sa.body.data.items[0]).toMatchObject({ allowed: true, reason: 'super_admin_pass' });
     });
-
   });
 
   // ============ F 批小修(2026-07-05):resourceType 回显 + items 顺序 = 请求顺序 ============
@@ -448,7 +447,11 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
       );
       expectBizError(
         await postBatch(saAuth, [
-          { action: 'activity.read.record', resourceType: 'bogus', resourceId: activityPublishedId },
+          {
+            action: 'activity.read.record',
+            resourceType: 'bogus',
+            resourceId: activityPublishedId,
+          },
         ]),
         BizCode.BAD_REQUEST,
         lax,

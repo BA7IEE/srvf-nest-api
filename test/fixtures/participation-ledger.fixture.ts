@@ -88,14 +88,19 @@ export async function seedParticipationLedger(
     },
   });
   for (const [memberId, first] of people) {
-    const registration = await db.activityRegistration.findFirst({
-      where: { activityId, memberId, deletedAt: null },
-    }) ?? await db.activityRegistration.create({
-      data: { activityId, memberId, statusCode: 'pass' },
-    });
+    const registration =
+      (await db.activityRegistration.findFirst({
+        where: { activityId, memberId, deletedAt: null },
+      })) ??
+      (await db.activityRegistration.create({
+        data: { activityId, memberId, statusCode: 'pass' },
+      }));
     const identity = await seedParticipationIdentity(db, registration.id, first.date);
     const memberRows = rows.filter((row) => row.memberId === memberId);
-    const serviceHours = memberRows.reduce((sum, row) => sum.plus(row.hours ?? 0), new Prisma.Decimal(0));
+    const serviceHours = memberRows.reduce(
+      (sum, row) => sum.plus(row.hours ?? 0),
+      new Prisma.Decimal(0),
+    );
     const points = memberRows.reduce((sum, row) => sum.plus(row.points), new Prisma.Decimal(0));
     const revision = await db.participantSettlementResultRevision.create({
       data: {

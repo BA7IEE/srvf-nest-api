@@ -2798,12 +2798,6 @@ export const PERMISSION_CATALOG_GROUPS: ReadonlyArray<PermissionCatalogGroup> = 
   },
   { code: 'attendance', sectionCode: 'activity-participation', displayName: '考勤', sortOrder: 50 },
   {
-    code: 'attendance-review',
-    sectionCode: 'activity-participation',
-    displayName: '考勤审核',
-    sortOrder: 60,
-  },
-  {
     code: 'activity-settlement',
     sectionCode: 'activity-participation',
     displayName: '活动结算',

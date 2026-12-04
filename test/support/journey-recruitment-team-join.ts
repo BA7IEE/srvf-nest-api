@@ -264,10 +264,14 @@ async function prepareTeamJoin(runtime: JourneyRuntime, user: CurrentUserPayload
   // earned by the actual registration, punch, approval and posting workflow.
   await prisma.user.update({ where: { id: user.id }, data: { passwordHash: TEST_PASSWORD_HASH } });
   await runActivityRegistrationCheckInJourney(runtime, {
-    username: user.username, startsAt: new Date('2026-01-19T01:00:00Z'), points: '2',
+    username: user.username,
+    startsAt: new Date('2026-01-19T01:00:00Z'),
+    points: '2',
   });
   await runActivityRegistrationCheckInJourney(runtime, {
-    username: user.username, startsAt: new Date('2026-01-20T01:00:00Z'), points: '3',
+    username: user.username,
+    startsAt: new Date('2026-01-20T01:00:00Z'),
+    points: '3',
   });
   return target.id;
 }

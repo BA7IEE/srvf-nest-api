@@ -275,11 +275,14 @@ describe('activity registration cancel participation evidence', () => {
       activityId: activity.id,
       registrationId: registration.id,
       sessionId: identity.sessionId,
-      qrToken: signAttendanceQrToken({
-        ...credential,
-        credentialId: credential.id,
-        actionCode: 'check_in',
-      }, jwt.secret),
+      qrToken: signAttendanceQrToken(
+        {
+          ...credential,
+          credentialId: credential.id,
+          actionCode: 'check_in',
+        },
+        jwt.secret,
+      ),
     };
   }
 

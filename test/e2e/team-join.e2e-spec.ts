@@ -199,11 +199,7 @@ describe('招新三期(入队)admin 面 e2e', () => {
       points: p,
       checkInAt: new Date(base.getTime() - i * 86_400_000),
     }));
-    await insertContributionRecords(
-      memberId,
-      recs,
-      { status: opts.status },
-    );
+    await insertContributionRecords(memberId, recs, { status: opts.status });
   }
 
   // 标全 8 通用 gate 通过(完成日 = now,均满足);返回最后一次(已断言 200)响应。
@@ -490,8 +486,9 @@ describe('招新三期(入队)admin 面 e2e', () => {
 
   beforeEach(async () => {
     await prisma.$transaction((tx) =>
-      withTimeLedgerFixtureCleanup(tx, (db) =>
-        db.$executeRaw`TRUNCATE TABLE "Activity" RESTART IDENTITY CASCADE`,
+      withTimeLedgerFixtureCleanup(
+        tx,
+        (db) => db.$executeRaw`TRUNCATE TABLE "Activity" RESTART IDENTITY CASCADE`,
       ),
     );
     // PR4 evidence is immutable for UPDATE/DELETE. Test isolation intentionally uses the same

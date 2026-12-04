@@ -475,7 +475,9 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
       );
       evaluating.catch(() => undefined);
       try {
-        expect(await untilParkedOrSettled(evaluating, countAdvisoryWaiters, 1)).toBeGreaterThanOrEqual(1);
+        expect(
+          await untilParkedOrSettled(evaluating, countAdvisoryWaiters, 1),
+        ).toBeGreaterThanOrEqual(1);
       } finally {
         barrier.release();
         await barrier.done;
@@ -534,7 +536,11 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
         await lockMembersForWrite(tx, [memberId]);
         await tx.ledgerPostingBatch.update({
           where: { id: pendingBatch.id },
-          data: { statusCode: 'committed', committedAt: new Date(), committedByUserId: adminUserId },
+          data: {
+            statusCode: 'committed',
+            committedAt: new Date(),
+            committedByUserId: adminUserId,
+          },
         });
       });
       await Promise.race([barrier.ready, barrier.done]);
@@ -548,7 +554,9 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
       );
       marking.catch(() => undefined);
       try {
-        expect(await untilParkedOrSettled(marking, countAdvisoryWaiters, 1)).toBeGreaterThanOrEqual(1);
+        expect(await untilParkedOrSettled(marking, countAdvisoryWaiters, 1)).toBeGreaterThanOrEqual(
+          1,
+        );
       } finally {
         barrier.release();
         await barrier.done;

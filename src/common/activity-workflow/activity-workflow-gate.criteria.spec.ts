@@ -5,6 +5,7 @@ import {
   GATE_FILE,
   SMOKE_WORKFLOW_FILE,
   LEGACY_ASSERT,
+  MIN_SCANNED_PRODUCTION_FILES,
   READ_SOURCE,
   V11_ASSERT,
   controlAllReadFacesDetached,
@@ -44,7 +45,7 @@ describe('活动 v1.1 cutover gate — 结构判据(合同 §16.2 执行位)', (
       // 计数不是装饰:它们证明判据**真的扫到了东西**。若某个数字是 0,
       // 说明那一面根本没被覆盖 —— 「零 finding」就会是空绿而不是合规。
       expect(counts.v11GatedEntries).toBeGreaterThan(0);
-      expect(counts.scannedProductionFiles).toBeGreaterThan(100);
+      expect(counts.scannedProductionFiles).toBeGreaterThan(MIN_SCANNED_PRODUCTION_FILES);
       expect(counts.v11Files).toBeGreaterThan(0);
       expect(counts.readFiles).toBeGreaterThan(0);
       expect(counts.gateDependentModules).toBeGreaterThan(0);
@@ -281,7 +282,9 @@ describe('活动 v1.1 cutover gate — 结构判据(合同 §16.2 执行位)', (
       const original = readSource(NEUTRAL_UTIL);
       const mutated = `${original}\nfunction probe(prisma: any, gate: any) { return ${operation}; }`;
       const { findings } = runCriteria({ [NEUTRAL_UTIL]: mutated });
-      expect(findings.some((f) => f.criterion === 'C8' && f.detail.includes(NEUTRAL_UTIL))).toBe(true);
+      expect(findings.some((f) => f.criterion === 'C8' && f.detail.includes(NEUTRAL_UTIL))).toBe(
+        true,
+      );
     });
   });
 

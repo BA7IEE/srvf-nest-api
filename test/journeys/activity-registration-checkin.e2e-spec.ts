@@ -3,9 +3,7 @@ import { resolve } from 'node:path';
 
 import { Logger } from '@nestjs/common';
 
-import {
-  runActivityRegistrationCheckInJourney,
-} from '../support/journey-activity-registration-checkin';
+import { runActivityRegistrationCheckInJourney } from '../support/journey-activity-registration-checkin';
 import { createJourneyRuntime, type JourneyRuntime } from '../support/journey-runtime';
 
 const ROUTE_AUTHZ_MANIFEST_PATH = resolve(__dirname, '../../docs/ai-harness/ROUTE_AUTHZ.md');

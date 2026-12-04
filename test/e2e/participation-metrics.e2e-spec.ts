@@ -1,5 +1,8 @@
 import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
-import { seedClosedSegment, seedParticipationIdentity } from '../fixtures/registration-participation.fixture';
+import {
+  seedClosedSegment,
+  seedParticipationIdentity,
+} from '../fixtures/registration-participation.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import request from 'supertest';
@@ -116,10 +119,19 @@ describe('participation metrics F1-F4', () => {
       rows: [
         { memberId: temporaryMemberId, date: startsAt, hours: '1.5', points: '0.5' },
         { memberId: memberDId, date: startsAt, hours: '2.5', points: '2' },
-        { memberId: memberDId, date: new Date('2026-07-11T01:00:00.000Z'), hours: '3', points: '2', credited: '1' },
+        {
+          memberId: memberDId,
+          date: new Date('2026-07-11T01:00:00.000Z'),
+          hours: '3',
+          points: '2',
+          credited: '1',
+        },
       ],
     });
-    for (const [memberId, hours] of [[temporaryMemberId, 1.5], [memberDId, 5.5]] as const) {
+    for (const [memberId, hours] of [
+      [temporaryMemberId, 1.5],
+      [memberDId, 5.5],
+    ] as const) {
       const identity = await prisma.activityParticipationIdentity.findFirstOrThrow({
         where: { activityId, memberId },
       });
@@ -135,7 +147,11 @@ describe('participation metrics F1-F4', () => {
     const pendingRegistration = await prisma.activityRegistration.findFirstOrThrow({
       where: { activityId, memberId: memberAId },
     });
-    const pendingIdentity = await seedParticipationIdentity(prisma, pendingRegistration.id, startsAt);
+    const pendingIdentity = await seedParticipationIdentity(
+      prisma,
+      pendingRegistration.id,
+      startsAt,
+    );
     await seedClosedSegment(prisma, pendingIdentity, superAdmin.id, startsAt, 6, 'draft');
 
     superAdminAuth = (await loginAs(app, 'pmx-super-admin')).authHeader;

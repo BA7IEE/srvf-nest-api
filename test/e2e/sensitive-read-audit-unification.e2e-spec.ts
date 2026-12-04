@@ -442,7 +442,9 @@ describe('sensitive-read audit unification (C-2)', () => {
       // 审计仍只记「按哪些字段筛的」,不记筛选值 —— 字段名换了,这条不变量没换。
       filterFields: ['criterionType', 'criterionCode'],
     });
-    expect(rowFor('attendance-sheet.read.other', 'settlement-list').resourceType).toBe('attendance_settlement_version');
+    expect(rowFor('attendance-sheet.read.other', 'settlement-list').resourceType).toBe(
+      'attendance_settlement_version',
+    );
     expect(contextFor('attendance-sheet.read.other', 'settlement-list').extra).toEqual({
       operation: 'settlement-list',
       count: 1,
