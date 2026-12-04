@@ -9,7 +9,10 @@ import { DevStubSmsProvider } from '../../src/modules/sms/providers/dev-stub.pro
 import { acquireSmsIssueLocks } from '../../src/modules/sms/sms-issue-lock';
 import { SmsCodeService } from '../../src/modules/sms/sms-code.service';
 import { SMS_DEV_STUB_FIXED_CODE } from '../../src/modules/sms/sms.constants';
-import { SmsProviderRouter } from '../../src/modules/sms/sms-provider.router';
+import {
+  SmsProviderRouter,
+  type SmsProviderRoute,
+} from '../../src/modules/sms/sms-provider.router';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 
@@ -416,7 +419,7 @@ describe('SMS issue / consume PostgreSQL concurrency', () => {
     void blocker.catch((error: unknown) => {
       blockerReady.reject(error);
     });
-    const routeResolved = deferred<'DEV_STUB' | 'TENCENT_SMS'>();
+    const routeResolved = deferred<SmsProviderRoute['providerType']>();
     const originalResolve = routerB.resolveRoute.bind(routerB);
     const resolveSpy = jest.spyOn(routerB, 'resolveRoute').mockImplementation(async () => {
       try {
