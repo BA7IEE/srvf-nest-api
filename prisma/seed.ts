@@ -1675,11 +1675,7 @@ async function seedAttachmentPermissions(prisma: PrismaClient): Promise<void> {
 // 不绑 biz-admin —— 终审面只归
 // scoped 通路(attendance-final-reviewer 显式 RoleBinding,BD-2)+ SUPER_ADMIN 短路兜底
 // (自审 22074 对 SA 亦拒不受影响)。
-const ATTENDANCE_REVIEWER_ONLY_CODES = [
-  'attendance.final-approve.sheet',
-  'attendance.final-reject.sheet',
-  'attendance.reopen.sheet',
-] as const;
+const ATTENDANCE_REVIEWER_ONLY_CODES = [] as const;
 
 // v0.61.0 PR-11 contract:活动动作不再由通用管理角色天然获得。两条 return 码在 expand
 // 阶段从未进入 BIZ_PERMISSION_SEED,仍纳入 targeted cleanup，防止人工/旧环境残留。
@@ -1699,19 +1695,9 @@ const ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_BIZ_CODES = [
   'activity-registration.reject.record',
   'activity-registration.cancel.record',
   'activity-registration.reopen.record',
-  'attendance.create.sheet',
-  'attendance.update.sheet',
-  'attendance.delete.sheet',
-  'attendance.approve.sheet',
-  'attendance.reject.sheet',
-  'attendance.return.sheet',
-  'attendance.final-return.sheet',
 ] as const;
 
-const ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_GROUP_CODES = [
-  'attendance.approve.sheet',
-  'attendance.reject.sheet',
-] as const;
+const ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_GROUP_CODES = [] as const;
 
 const BIZ_ADMIN_TARGETED_REMOVAL_CODES = [
   ...ATTENDANCE_REVIEWER_ONLY_CODES,
@@ -2362,13 +2348,7 @@ const ACTIVITY_RESPONSIBILITY_WORKFLOW_ROLE_SEED: ReadonlyArray<ActivityResponsi
       code: 'attendance-first-reviewer',
       displayName: '考勤一审员',
       description: '经显式 RoleBinding 配置的考勤一审角色；零默认持有人、零 PositionRolePolicy。',
-      permissionCodes: [
-        'attendance.read.sheet',
-        'attendance.approve.sheet',
-        'attendance.reject.sheet',
-        'attendance.return.sheet',
-        'activity.settlement-first-review.record',
-      ],
+      permissionCodes: ['attendance.read.sheet', 'activity.settlement-first-review.record'],
     },
     {
       code: 'activity-owner',
@@ -2386,9 +2366,6 @@ const ACTIVITY_RESPONSIBILITY_WORKFLOW_ROLE_SEED: ReadonlyArray<ActivityResponsi
         'activity-registration.cancel.record',
         'activity-registration.reopen.record',
         'attendance.read.sheet',
-        'attendance.create.sheet',
-        'attendance.update.sheet',
-        'attendance.delete.sheet',
         'activity.settlement-generate.record',
         'activity.settlement-update-draft.record',
         'activity.settlement-submit.record',
@@ -2416,9 +2393,6 @@ const ACTIVITY_RESPONSIBILITY_WORKFLOW_ROLE_SEED: ReadonlyArray<ActivityResponsi
         '由 ActivityResponsibilityGrantProjector 按活动责任自动投影；禁止通用角色接口人工维护。',
       permissionCodes: [
         'attendance.read.sheet',
-        'attendance.create.sheet',
-        'attendance.update.sheet',
-        'attendance.delete.sheet',
         'activity.settlement-generate.record',
         'activity.settlement-update-draft.record',
         'activity.settlement-submit.record',
@@ -2554,33 +2528,14 @@ async function seedActivityResponsibilityWorkflowRbac(prisma: PrismaClient): Pro
   );
 }
 
-// 终态 scoped-authz PR9「考勤终审员角色」(2026-07-02 goal;冻结稿场景 4 / §2.4 BD-2;序列 PR9/12)。
-//
-// 第 7 个内置角色:`attendance-final-reviewer` —— 终审中枢的**显式绑定**载体:业务上的终审部门
-// 部长/副部长经 RoleBinding(标准形态 principalType=POSITION_ASSIGNMENT + ORGANIZATION_TREE@root)
-// 持有本角色行使终审;换届 = 任职 ENDED 即失权,零代码改动(BD-2「只改绑定行不改代码」)。
-// v0.61.0 expand 后绑 6 条码:attendance.final-approve.sheet / attendance.final-reject.sheet /
-// attendance.reopen.sheet / attendance.final-return.sheet + attendance.read.sheet +
-// activity.settlement-final-review.record(读码让终审人可看单;一级 approve/reject 不含 —— 同人
-// 约束语义下终审与一级分人)。
-//
-// **🔴 本 seed 零持有、零 policy 行**:不 seed 任何 RoleBinding(生产绑定 = PR11 公告导入建立真实
-// 任职后运营挂),也绝不进 PositionRolePolicy(终审不随职务自动推导,必须显式绑定 —— 冻结稿 BD-2);
-// biz-admin 的终审两码已于 2026-07-03 摘码微刀摘除(B 方案挂账关闭:pre-production 无真空 +
-// SUPER_ADMIN 短路兜底恒在)—— 终审权只归本角色 scoped 绑定 + SA 兜底。
+// Keep the established reviewer role code and bindings for final settlement review.
 const ATTENDANCE_FINAL_REVIEWER_ROLE_CODE = 'attendance-final-reviewer';
 const ATTENDANCE_FINAL_REVIEWER_DISPLAY_NAME = '考勤终审员';
 const ATTENDANCE_FINAL_REVIEWER_DESCRIPTION =
-  '考勤终审中枢角色(冻结稿场景 4 / BD-2):经显式 RoleBinding(标准形态 POSITION_ASSIGNMENT 主体 + ' +
-  'ORGANIZATION_TREE@root)持有,行使 attendance.final-approve.sheet / final-reject.sheet / ' +
-  'reopen.sheet + final-return.sheet + read.sheet;' +
-  '不随职务自动推导(零 PositionRolePolicy 行),换届撤任职即失权。自审禁止(SUPER_ADMIN 亦拒)与' +
-  '一级同人默认禁止由 authz ActionConstraint 承载,不在角色码集内。seed 零持有;绑定经 ' +
-  'role-bindings CRUD 显式建(PR11 公告导入后运营挂)。';
+  '结算终审员：经显式角色绑定获得结算终审和考勤数据只读权限；不随任职自动授予。';
 const ATTENDANCE_FINAL_REVIEWER_PERMISSION_CODES: ReadonlyArray<string> = [
   'attendance.read.sheet',
   ...ATTENDANCE_REVIEWER_ONLY_CODES,
-  'attendance.final-return.sheet',
   'activity.settlement-final-review.record',
 ];
 

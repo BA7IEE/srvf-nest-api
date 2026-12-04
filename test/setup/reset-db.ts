@@ -46,22 +46,8 @@ import { r5CiTestDatabaseUrl } from './r5-ci-instance-scope';
 // `RecruitmentCertificateClaim` 也显式列出:不再依赖 recruitment_applications 的
 // 隐式 CASCADE —— 那条依赖一旦被挪走就会静默失效。
 //
-// V2 第一阶段批次 3 追加(2026-05-11):4 张新表(Activity / ActivityRegistration /
-// AttendanceSheet / AttendanceRecord);全部 FK ON DELETE Restrict(沿 R20 / Q-S21);
-// 顺序:孙表(AttendanceRecord)→ 子表(AttendanceSheet / ActivityRegistration)→ 父表(Activity)
-// 在前;CASCADE 兜底跨外键依赖。
-//   - AttendanceRecord.sheetId → AttendanceSheet.id
-//   - AttendanceRecord.registrationId → ActivityRegistration.id(Q-S21 Restrict)
-//   - AttendanceSheet.activityId / ActivityRegistration.activityId → Activity.id
-//   - Activity.organizationId → Organization.id
-//   - AttendanceSheet.finalReviewerUserId → User.id(批次 4-A 新增)
-//
-// 活动自助 GPS 签到 F1 追加(2026-07-15):activity_check_ins(物理小写名,
-// Prisma `@@map` 一次性窄例外);三条 FK 均 Restrict:
-//   - activity_check_ins.activityId → Activity.id
-//   - activity_check_ins.memberId → Member.id
-//   - activity_check_ins.registrationId → ActivityRegistration.id
-// 作为证据子表放在 AttendanceRecord / ActivityRegistration / Activity / Member 之前。
+// SRV-38: legacy attendance tables are no longer part of the test schema.
+// Modern participation evidence is reached from Activity and Member by the existing reset.
 //
 // 活动评价 F1 追加(2026-07-16):activity_feedbacks(物理小写名,goal 指定 `@@map`);
 // 两条 FK 均 Restrict:
@@ -277,7 +263,7 @@ export async function resetDb(app: INestApplication): Promise<void> {
               ? '"ContributionShadowDispositionReceipt", "ContributionShadowTerminalReceipt", "ContributionShadowComparisonReceipt", "ContributionShadowAttemptReceipt", "ContributionShadowObservationWindow", '
               : '';
         const baseTruncate =
-          'TRUNCATE TABLE "activity_publish_reviews", "activity_responsibility_assignments", "insurance_eligibility_evidences", "notification_outbox_intents", "throttler_buckets", "organization_position_role_policies", "role_bindings", "role_permissions", "roles", "permissions", "audit_logs", "storage_settings", "sms_settings", "sms_verification_codes", "sms_send_logs", "wechat_settings", "wecom_settings", "wecom_identities", "wecom_auth_attempts", "realname_verification_settings", "RecruitmentCertificateClaim", "recruitment_applications", "recruitment_cycles", "recruitment_ocr_daily_counters", "team_join_applications", "team_join_cycles", "notification_reads", "notifications", "contents", "attachment_mime_configs", "attachment_size_limit_configs", "storage_object_operations", "storage_objects", "attachments", "attachment_type_configs", "team_insurance_coverages", "member_insurances", "team_insurance_policies", "ContributionRule", "activity_check_ins", "activity_feedbacks", "AttendanceRecord", "AttendanceSheet", "ActivityRegistration", "activity_positions", "ActivityPlace", "PlacePreset", "ActivityEmergencyFollowUpItem", "ActivityEmergencyInitiation", "ActivityCreationCommandReceipt", "ActivitySeriesCommandReceipt", "ActivitySeriesOccurrence", "ActivitySeriesRevision", "ActivitySeries", "Activity", "MemberProfile", "EmergencyContact", "Certificate", "CertificateRecognitionIssuer", "CertificateRecognitionPolicy", "CertificateStandard", "User", "member_organization_memberships", "organization_supervision_assignments", "organization_position_assignments", "organization_position_rules", "organization_positions", "Organization", "MemberNoReservation", "Member", "DictItem", "DictType" RESTART IDENTITY CASCADE';
+          'TRUNCATE TABLE "activity_publish_reviews", "activity_responsibility_assignments", "insurance_eligibility_evidences", "notification_outbox_intents", "throttler_buckets", "organization_position_role_policies", "role_bindings", "role_permissions", "roles", "permissions", "audit_logs", "storage_settings", "sms_settings", "sms_verification_codes", "sms_send_logs", "wechat_settings", "wecom_settings", "wecom_identities", "wecom_auth_attempts", "realname_verification_settings", "RecruitmentCertificateClaim", "recruitment_applications", "recruitment_cycles", "recruitment_ocr_daily_counters", "team_join_applications", "team_join_cycles", "notification_reads", "notifications", "contents", "attachment_mime_configs", "attachment_size_limit_configs", "storage_object_operations", "storage_objects", "attachments", "attachment_type_configs", "team_insurance_coverages", "member_insurances", "team_insurance_policies", "ContributionRule", "activity_feedbacks", "ActivityRegistration", "activity_positions", "ActivityPlace", "PlacePreset", "ActivityEmergencyFollowUpItem", "ActivityEmergencyInitiation", "ActivityCreationCommandReceipt", "ActivitySeriesCommandReceipt", "ActivitySeriesOccurrence", "ActivitySeriesRevision", "ActivitySeries", "Activity", "MemberProfile", "EmergencyContact", "Certificate", "CertificateRecognitionIssuer", "CertificateRecognitionPolicy", "CertificateStandard", "User", "member_organization_memberships", "organization_supervision_assignments", "organization_position_assignments", "organization_position_rules", "organization_positions", "Organization", "MemberNoReservation", "Member", "DictItem", "DictType" RESTART IDENTITY CASCADE';
         await tx.$executeRawUnsafe(
           shadowPrefix || mappingPrefix || reconciliationPrefix || nativePrefix
             ? baseTruncate.replace(

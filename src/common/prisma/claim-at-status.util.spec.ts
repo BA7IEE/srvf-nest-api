@@ -15,7 +15,6 @@ describe('claimAtStatus', () => {
       table: 'ActivityRegistration',
       statusColumn: 'statusCode',
     },
-    { target: 'attendanceSheet', table: 'AttendanceSheet', statusColumn: 'statusCode' },
     { target: 'certificate', table: 'Certificate', statusColumn: 'certStatusCode' },
     {
       target: 'recruitmentApplication',

@@ -183,7 +183,7 @@ export class RolePermissionSetResponseDto {
       '该角色当前持有的权限码全集(**已按 code 升序排序、无重复**;未分配任何权限时返 `[]`)。' +
       '排序是服务端保证的,前端可直接与 `permissions/catalog` 的勾选状态做集合比对。',
     type: [String],
-    example: ['attendance.approve.sheet', 'attendance.read.sheet'],
+    example: ['activity.settlement-final-review.record', 'attendance.read.sheet'],
   })
   permissionCodes!: string[];
 
@@ -200,7 +200,7 @@ export class RolePermissionSetResponseDto {
  * 丢掉会让「差集里少一条」变成零症状。
  */
 export class RolePermissionDiffItemDto {
-  @ApiProperty({ description: '权限码', example: 'attendance.approve.sheet' })
+  @ApiProperty({ description: '权限码', example: 'activity.settlement-final-review.record' })
   code!: string;
 
   @ApiProperty({
@@ -416,7 +416,7 @@ export class RolePermissionPreviewOutcomeDto {
   @ApiProperty({
     description: '真提交后该角色会持有的权限码全集(已按 code 升序排序)',
     type: [String],
-    example: ['attendance.approve.sheet', 'attendance.read.sheet'],
+    example: ['activity.settlement-final-review.record', 'attendance.read.sheet'],
   })
   resultCodes!: string[];
 

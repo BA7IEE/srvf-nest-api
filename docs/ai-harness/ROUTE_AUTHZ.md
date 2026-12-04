@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:d3c611ca21f98eb126a62064bc58d5e959004c9590ca03c8b790785b66570db9 |
-| endpoint count | 648 |
-| legacy [auth] count | 177 |
+| inputDigest | sha256:2857d51ae51f5ad6025eb8034b0956dcd65f0ba2a638ab8e6833b3b4cb4b8fb3 |
+| endpoint count | 647 |
+| legacy [auth] count | 176 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -30,7 +30,7 @@
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
 | admin | 305 | 305 | 0 |
-| app | 198 | 198 | 0 |
+| app | 197 | 197 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 25 | 25 | 0 |
 | open | 16 | 16 | 0 |
@@ -42,7 +42,7 @@
 |---|---:|
 | public | 36 |
 | rbac | 435 |
-| auth | 177 |
+| auth | 176 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -71,7 +71,7 @@
 | app tag family | Mobile - Activity Registration Upload Sessions (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:78 |
 | app tag family | Mobile - Activity Registrations (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-activity-registrations.controller.ts:29 |
 | app tag family | Mobile - Content (2) | LOGIN_SCOPED; admission=app-member; codes=content.read.record; require=all; scopes=visibility:content-visibility; engine=authz-scoped | code | src/modules/content/content-app.controller.ts:36 |
-| app tag family | Mobile - Managed Activities (39) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1297 |
+| app tag family | Mobile - Managed Activities (38) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1297 |
 | app tag family | Mobile - Managed Activity Allocation Batches (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135 |
 | app tag family | Mobile - Managed Activity Attendance QR (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:52 |
 | app tag family | Mobile - Managed Activity Attendances (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:32 |
@@ -116,7 +116,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:d3c611ca21f98eb126a62064bc58d5e959004c9590ca03c8b790785b66570db9",
+  "inputDigest": "sha256:2857d51ae51f5ad6025eb8034b0956dcd65f0ba2a638ab8e6833b3b4cb4b8fb3",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -9388,22 +9388,6 @@
       }
     },
     {
-      "routeKey": "POST /api/app/v1/my/managed-activities/:activityId/declare-attendance-complete",
-      "controller": "AppManagedActivitiesController",
-      "handler": "declareAttendanceComplete",
-      "legacy": "auth",
-      "policy": {
-        "admission": "app-member",
-        "mode": "LOGIN_SCOPED",
-        "codes": [],
-        "require": "all",
-        "scopes": [
-          "responsibility"
-        ],
-        "engine": "authz-scoped"
-      }
-    },
-    {
       "routeKey": "POST /api/app/v1/my/managed-activities/:activityId/direct-publish",
       "controller": "AppManagedActivitiesController",
       "handler": "directPublish",
@@ -12774,7 +12758,6 @@
 | POST | /api/app/v1/my/managed-activities/:activityId/change-reviews | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1354; src/modules/activities/controllers/app-managed-activities.controller.ts:1390 |
 | POST | /api/app/v1/my/managed-activities/:activityId/clone | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record,activity.create.cross-org; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:408; src/modules/activities/controllers/app-managed-activities.controller.ts:437 |
 | POST | /api/app/v1/my/managed-activities/:activityId/collaborators | Mobile - Managed Activity Responsibilities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:103; src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:128 |
-| POST | /api/app/v1/my/managed-activities/:activityId/declare-attendance-complete | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1537; src/modules/activities/controllers/app-managed-activities.controller.ts:1560 |
 | POST | /api/app/v1/my/managed-activities/:activityId/direct-publish | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1446; src/modules/activities/controllers/app-managed-activities.controller.ts:1471 |
 | POST | /api/app/v1/my/managed-activities/:activityId/evidence-seals | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:626; src/modules/activities/controllers/app-managed-activities.controller.ts:656 |
 | POST | /api/app/v1/my/managed-activities/:activityId/invitations | Mobile - Managed Activity Guests | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:82; src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:109 |

@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:57e02ef3e99abf40441f4c5003e543323c94c18ea54fcf4b74d467bbb5c8d998
+// inputDigest: sha256:0a472eb74969540165e7da0825fcb7776dc157f6adf8d14616f2564a8ed73d10
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -698,10 +698,6 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 设 / 清本人 managed 活动封面(attachmentId 须为本活动附件;null 清空) [auth] */
     AppManagedActivitiesControllerSetCover(activityId: string, body: SetAppManagedActivityCoverDto): Promise<ApiEnvelope<AppManagedActivityDetailDto>> {
       return fetcher<AppManagedActivityDetailDto>({ method: "PUT", path: `/api/app/v1/my/managed-activities/${activityId}/cover`, body });
-    },
-    /** App 主负责人声明活动考勤已全部提交 [auth] */
-    AppManagedActivitiesControllerDeclareAttendanceComplete(activityId: string): Promise<ApiEnvelope<AppManagedActivityDetailDto>> {
-      return fetcher<AppManagedActivityDetailDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/declare-attendance-complete` });
     },
     /** App 发起人在持有效发布审核 grant 时直接发布 [auth] */
     AppManagedActivitiesControllerDirectPublish(activityId: string): Promise<ApiEnvelope<AppManagedActivityDetailDto>> {

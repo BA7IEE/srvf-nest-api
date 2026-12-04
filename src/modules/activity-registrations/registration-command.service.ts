@@ -271,23 +271,14 @@ export class RegistrationCommandService {
       ) {
         throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
       }
-      const [legacyAttendance, legacyCheckIn, punchedIdentity] = await Promise.all([
-        input.tx.attendanceRecord.findFirst({
-          where: { registrationId: lockedHeader.id, deletedAt: null },
-          select: { id: true },
-        }),
-        input.tx.activityCheckIn.findFirst({
-          where: { registrationId: lockedHeader.id, deletedAt: null },
-          select: { id: true },
-        }),
+      const punchedIdentity =
         identities.length > 0
-          ? input.tx.attendancePunchEvent.findFirst({
+          ? await input.tx.attendancePunchEvent.findFirst({
               where: { participationIdentityId: { in: identities.map((identity) => identity.id) } },
               select: { id: true },
             })
-          : null,
-      ]);
-      if (legacyAttendance || legacyCheckIn || punchedIdentity) {
+          : null;
+      if (punchedIdentity) {
         throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
       }
     }

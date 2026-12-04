@@ -108,7 +108,6 @@ describe('ledger posting draft member query characterization', () => {
           },
           { requestId: 'scope-unit', ip: null, ua: null },
           {
-            conversion: false,
             ordinaryCommitSelection: {
               settlementRunId: 'run-one',
               settlementVersionId: 'version-one',
@@ -166,7 +165,6 @@ describe('ledger posting draft member query characterization', () => {
         },
         { requestId: 'scope-unit', ip: null, ua: null },
         {
-          conversion: false,
           ordinaryCommitSelection: {
             settlementRunId: 'run-one',
             settlementVersionId: 'old-version',
@@ -449,7 +447,6 @@ describe('ledger posting draft member query characterization', () => {
       expect(lockSetting).toHaveBeenCalledTimes(1);
       expect(lockSetting).toHaveBeenCalledWith('SET LOCAL lock_timeout = 4000');
       expect(protocol).toHaveBeenCalledWith(tx, 'activity-one', input, actor, meta, {
-        conversion: false,
         ordinaryCommitSelection: {
           settlementRunId: 'run-one',
           settlementVersionId: 'version-one',

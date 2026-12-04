@@ -43,15 +43,8 @@ const TYPE_READ_PERMISSION: Record<string, string | null> = {
 // 字符串字面量,字典值一致性由 activities 自己的 e2e 覆盖。
 const ACTIVITY_USER_VISIBLE_STATUS_CODES = ['published', 'completed'] as const;
 
-// GAP-003 工作台/首页待办汇总(D5 同源静默省略,见 meta.dto.ts 头注):字典码字面量不跨
-// 模块导入(镜像上一条 ACTIVITY_USER_VISIBLE_STATUS_CODES 的既有惯例),与 registrations
-// (activity-registration.read.record)/attendance-sheets(attendance.read.sheet)两个扁平
-// 跨轴列表(admin/v1/registrations · admin/v1/attendance-sheets)的 statusCode 过滤同值,
-// 字典一致性由各自模块 e2e + 本端点的 count-vs-list-total 对账 e2e 双重覆盖。
 const DASHBOARD_REGISTRATION_STATUS_PENDING = 'pending';
 const DASHBOARD_REGISTRATION_STATUS_WAITLISTED = 'waitlisted';
-const DASHBOARD_ATTENDANCE_SHEET_STATUS_PENDING = 'pending';
-const DASHBOARD_ATTENDANCE_SHEET_STATUS_PENDING_FINAL_REVIEW = 'pending_final_review';
 const DASHBOARD_ACTIVITY_STATUS_PUBLISHED = 'published';
 const DASHBOARD_ACTIVITY_PUBLISH_REVIEW_STATUS_PENDING = 'pending';
 
@@ -92,33 +85,15 @@ export class MetaService {
     return result;
   }
 
-  // GAP-003 + 活动责任闭环 PR-9:四块可省略聚合,块/字段权限裁剪(
-  // registrations/attendanceSheets 兼容字段凭对应读码,pendingFirstReview 与
-  // activityPublishReviews 分别凭一级审核/发布审核 action,
-  // 并通过 getVisibleOrganizationScope 汇合 GLOBAL / 职务 / 分管三源,按 activity.organizationId
-  // 下推与两个扁平跨轴列表完全相同的可见范围)。有码但无组织范围时保留块并返回零值；无码
-  // 时整块省略、不报错。activities 无码(沿 activities list/detail/options 现状,任意已登录用户
-  // 可见),响应恒 200(镜像 resolve-labels 静默省略哲学,唯一差异:本端点字段形状固定)。
-  //
-  // 先并发解析四码的三源组织范围，再并发执行最多 8 个 count(结构性零 N+1,无缓存/无物化——
-  // 当前规模即时算)。GLOBAL / SUPER_ADMIN 不下推 activity where,保持旧全量计数逐字一致。
+  // Scope each optional dashboard group using its own read permission.
   async dashboardSummary(user: CurrentUserPayload): Promise<DashboardSummaryResponseDto> {
-    const [registrationScope, attendanceScope, attendanceFirstReviewScope, publishReviewScope] =
-      await Promise.all([
-        this.authz.getVisibleOrganizationScope(user, 'activity-registration.read.record'),
-        this.authz.getVisibleOrganizationScope(user, 'attendance.read.sheet'),
-        this.authz.getVisibleOrganizationScope(user, 'attendance.approve.sheet'),
-        this.authz.getVisibleOrganizationScope(user, 'activity-review.read.request'),
-      ]);
+    const [registrationScope, publishReviewScope] = await Promise.all([
+      this.authz.getVisibleOrganizationScope(user, 'activity-registration.read.record'),
+      this.authz.getVisibleOrganizationScope(user, 'activity-review.read.request'),
+    ]);
     const registrationActivityScope = registrationScope.global
       ? {}
       : { activity: { organizationId: { in: registrationScope.organizationIds } } };
-    const attendanceActivityScope = attendanceScope.global
-      ? {}
-      : { activity: { organizationId: { in: attendanceScope.organizationIds } } };
-    const attendanceFirstReviewActivityScope = attendanceFirstReviewScope.global
-      ? {}
-      : { activity: { organizationId: { in: attendanceFirstReviewScope.organizationIds } } };
     const publishReviewActivityWhere = publishReviewScope.global
       ? {}
       : { organizationId: { in: publishReviewScope.organizationIds } };
@@ -126,9 +101,6 @@ export class MetaService {
     const [
       registrationsPending,
       registrationsWaitlisted,
-      attendanceSheetsPending,
-      attendanceSheetsPendingFirstReview,
-      attendanceSheetsPendingFinalReview,
       activityPublishReviewsPending,
       activitiesPublished,
       activitiesPendingCompletion,
@@ -143,26 +115,6 @@ export class MetaService {
         where: notDeletedWhere({
           statusCode: DASHBOARD_REGISTRATION_STATUS_WAITLISTED,
           ...registrationActivityScope,
-        }),
-      }),
-      this.prisma.attendanceSheet.count({
-        where: notDeletedWhere({
-          statusCode: DASHBOARD_ATTENDANCE_SHEET_STATUS_PENDING,
-          ...attendanceActivityScope,
-        }),
-      }),
-      attendanceFirstReviewScope.hasPermission
-        ? this.prisma.attendanceSheet.count({
-            where: notDeletedWhere({
-              statusCode: DASHBOARD_ATTENDANCE_SHEET_STATUS_PENDING,
-              ...attendanceFirstReviewActivityScope,
-            }),
-          })
-        : Promise.resolve(0),
-      this.prisma.attendanceSheet.count({
-        where: notDeletedWhere({
-          statusCode: DASHBOARD_ATTENDANCE_SHEET_STATUS_PENDING_FINAL_REVIEW,
-          ...attendanceActivityScope,
         }),
       }),
       publishReviewScope.hasPermission
@@ -193,17 +145,6 @@ export class MetaService {
             registrations: {
               pending: registrationsPending,
               waitlisted: registrationsWaitlisted,
-            },
-          }
-        : {}),
-      ...(attendanceScope.hasPermission
-        ? {
-            attendanceSheets: {
-              pending: attendanceSheetsPending,
-              ...(attendanceFirstReviewScope.hasPermission
-                ? { pendingFirstReview: attendanceSheetsPendingFirstReview }
-                : {}),
-              pendingFinalReview: attendanceSheetsPendingFinalReview,
             },
           }
         : {}),

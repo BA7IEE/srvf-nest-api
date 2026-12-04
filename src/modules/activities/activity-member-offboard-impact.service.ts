@@ -71,7 +71,7 @@ export class ActivityMemberOffboardImpactService {
         title: true,
         statusCode: true,
         endAt: true,
-        attendanceDeclaredCompleteAt: true,
+        currentClosureRevision: true,
         initiatorMemberId: true,
         publishReviews: {
           orderBy: [{ requestVersion: 'desc' }, { id: 'desc' }],
@@ -92,21 +92,14 @@ export class ActivityMemberOffboardImpactService {
           select: {
             id: true,
             statusCode: true,
-            activityCheckIns: {
-              where: { deletedAt: null },
-              take: 1,
-              select: { id: true },
-            },
-            attendanceRecords: {
-              where: { deletedAt: null },
+            participationIdentities: {
+              where: {
+                OR: [{ punchEvents: { some: {} } }, { serviceSegmentRevisions: { some: {} } }],
+              },
               take: 1,
               select: { id: true },
             },
           },
-        },
-        attendanceSheets: {
-          where: { deletedAt: null },
-          select: { statusCode: true },
         },
       },
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
@@ -120,28 +113,12 @@ export class ActivityMemberOffboardImpactService {
     let hasBlockingOwner = false;
 
     for (const activity of activities) {
-      const attendance = {
-        total: activity.attendanceSheets.length,
-        pending: 0,
-        returned: 0,
-        pendingFinalReview: 0,
-        unresolved: 0,
-      };
-      for (const sheet of activity.attendanceSheets) {
-        if (sheet.statusCode === 'pending') attendance.pending += 1;
-        if (sheet.statusCode === 'returned') attendance.returned += 1;
-        if (sheet.statusCode === 'pending_final_review') attendance.pendingFinalReview += 1;
-        if (!['approved', 'rejected', 'final_rejected'].includes(sheet.statusCode)) {
-          attendance.unresolved += 1;
-        }
-      }
       const closure = this.closurePolicy.decide(
         {
           statusCode: activity.statusCode,
           endAt: activity.endAt,
-          attendanceDeclaredCompleteAt: activity.attendanceDeclaredCompleteAt,
+          currentClosureRevision: activity.currentClosureRevision,
           latestPublishReviewStatus: activity.publishReviews[0]?.status ?? null,
-          attendance,
         },
         now,
       );
@@ -180,8 +157,7 @@ export class ActivityMemberOffboardImpactService {
       }
 
       for (const registration of activity.registrations) {
-        const hasParticipationEvidence =
-          registration.activityCheckIns.length > 0 || registration.attendanceRecords.length > 0;
+        const hasParticipationEvidence = registration.participationIdentities.length > 0;
         const summary: MemberOffboardRegistrationSummary = {
           activityId: activity.id,
           title: activity.title,

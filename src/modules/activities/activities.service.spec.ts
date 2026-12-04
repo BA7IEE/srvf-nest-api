@@ -252,7 +252,7 @@ function makePrismaMock() {
     updateMany: jest.fn<Promise<{ count: number }>, [unknown]>().mockResolvedValue({ count: 1 }),
     count: jest.fn<Promise<number>, [unknown]>().mockResolvedValue(0),
   };
-  const attendanceSheet = {
+  const activityParticipationIdentity = {
     count: jest.fn<Promise<number>, [unknown]>().mockResolvedValue(0),
   };
   // 第 5 批整单取消会在已持有 Activity 根锁后读取有效 PunchEvent 链；默认空链保持
@@ -278,7 +278,7 @@ function makePrismaMock() {
     dictItem,
     organization,
     activityRegistration,
-    attendanceSheet,
+    activityParticipationIdentity,
     attendancePunchEvent,
     activityPublishReview,
     notificationOutboxIntent,

@@ -1211,13 +1211,13 @@ describe('activity-registrations 模块', () => {
 
     it('Q-A6 副作用 0:导出后 ActivityRegistration / AttendanceRecord 行数不变', async () => {
       const beforeReg = await prisma.activityRegistration.count();
-      const beforeRec = await prisma.attendanceRecord.count();
+      const beforeRec = await prisma.participantServiceSegmentRevision.count();
       await request(httpServer(app))
         .get(`/api/admin/v1/activities/${exActivityId}/registrations/export`)
         .query({ scope: 'all' })
         .set('Authorization', adminAuth);
       const afterReg = await prisma.activityRegistration.count();
-      const afterRec = await prisma.attendanceRecord.count();
+      const afterRec = await prisma.participantServiceSegmentRevision.count();
       expect(afterReg).toBe(beforeReg);
       expect(afterRec).toBe(beforeRec);
     });

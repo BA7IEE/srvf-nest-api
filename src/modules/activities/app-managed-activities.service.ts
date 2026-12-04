@@ -10,7 +10,6 @@ import appConfig from '../../config/app.config';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
 import { isFormalMemberGradeCode } from '../members/member-grade';
-import { ActivityAuditRecorder } from './activity-audit-recorder';
 import { ActivityDraftService } from './activity-draft.service';
 import type {
   CreateActivityPositionDto,
@@ -60,7 +59,6 @@ export class AppManagedActivitiesService {
     private readonly reviews: ActivityPublishReviewService,
     private readonly responsibilities: ActivityResponsibilityService,
     private readonly workflowQuery: ActivityWorkflowQueryService,
-    private readonly auditRecorder: ActivityAuditRecorder,
     @Inject(appConfig.KEY)
     private readonly config: ConfigType<typeof appConfig>,
   ) {}
@@ -163,7 +161,7 @@ export class AppManagedActivitiesService {
   ): Promise<AppManagedActivityDetailDto> {
     if (!this.config.activityResponsibilityWorkflow.enabled) {
       // 开关关闭 = 本部署没上责任制工作流,与「考勤声明非法」(20039)毫无关系 ——
-      // 那是历史误用的码,其真身在下面的 declareAttendanceComplete。
+      // 那是历史误用的码。
       throw new BizException(BizCode.ACTIVITY_RESPONSIBILITY_WORKFLOW_NOT_ENABLED);
     }
     if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
@@ -361,69 +359,6 @@ export class AppManagedActivitiesService {
     });
     if (!pending) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND);
     return this.reviews.withdraw(pending.id, user, auditMeta);
-  }
-
-  async declareAttendanceComplete(
-    activityId: string,
-    user: CurrentUserPayload,
-    auditMeta: AuditMeta,
-  ): Promise<AppManagedActivityDetailDto> {
-    if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
-    const memberId = user.memberId;
-    await this.prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM "Activity"
-        WHERE id = ${activityId} AND "deletedAt" IS NULL
-        FOR UPDATE
-      `;
-      if (locked.length === 0) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-
-      const activity = await tx.activity.findFirst({
-        where: {
-          id: activityId,
-          deletedAt: null,
-          responsibilityAssignments: {
-            some: {
-              memberId,
-              responsibilityType: 'owner',
-              status: 'active',
-            },
-          },
-        },
-        select: {
-          statusCode: true,
-          endAt: true,
-          attendanceDeclaredCompleteAt: true,
-        },
-      });
-      if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-
-      const declaredAt = new Date();
-      if (
-        !['published', 'completed'].includes(activity.statusCode) ||
-        activity.endAt.getTime() >= declaredAt.getTime() ||
-        activity.attendanceDeclaredCompleteAt !== null
-      ) {
-        throw new BizException(BizCode.ACTIVITY_ATTENDANCE_DECLARATION_INVALID);
-      }
-
-      await tx.activity.update({
-        where: { id: activityId },
-        data: {
-          attendanceDeclaredCompleteAt: declaredAt,
-          attendanceDeclaredCompleteByUserId: user.id,
-        },
-      });
-      await this.auditRecorder.logAttendanceDeclaration({
-        activityId,
-        actorUserId: user.id,
-        actorRoleSnap: user.role,
-        declaredAt,
-        auditMeta,
-        tx,
-      });
-    });
-    return this.detail(activityId, memberId, user);
   }
 
   async listPositions(activityId: string, memberId: string) {

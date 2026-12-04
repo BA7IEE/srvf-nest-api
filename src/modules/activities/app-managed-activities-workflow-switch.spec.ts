@@ -23,7 +23,6 @@ describe('App 管理面建草稿 —— 责任制工作流开关关闭时的错�
       undefined as never, // reviews
       undefined as never, // responsibilities
       undefined as never, // workflowQuery
-      undefined as never, // auditRecorder
       { activityResponsibilityWorkflow: { enabled } } as never,
     );
   }

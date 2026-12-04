@@ -551,20 +551,12 @@ describe('activities 模块', () => {
         );
       activityInChild = childAct.body.data.id;
 
-      // 给 activityInParent 加一条报名 + 一张考勤单,供 includeStats 聚合断言。
+      // 给 activityInParent 加一条报名,供 includeStats 聚合断言。
       const member = await prisma.member.create({
         data: { memberNo: 'f1stats-mem-1', ...memberIdentityData('F1统计队员') },
       });
       await prisma.activityRegistration.create({
         data: { activityId: activityInParent, memberId: member.id, statusCode: 'pending' },
-      });
-      await prisma.attendanceSheet.create({
-        data: {
-          activityId: activityInParent,
-          submitterUserId: (await prisma.user.findFirstOrThrow({ where: { username: 'act-adm' } }))
-            .id,
-          statusCode: 'draft',
-        },
       });
     });
 
@@ -620,7 +612,7 @@ describe('activities 模块', () => {
           attendanceSheetCount: number;
         }>
       ).find((i) => i.id === activityInParent);
-      expect(item).toMatchObject({ registrationCount: 1, attendanceSheetCount: 1 });
+      expect(item).toMatchObject({ registrationCount: 1, attendanceSheetCount: 0 });
 
       const withoutStats = await request(httpServer(app))
         .get('/api/admin/v1/activities')

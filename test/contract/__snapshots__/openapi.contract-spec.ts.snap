@@ -61,7 +61,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "properties": {
       "action": {
         "description": "action 权限码(判权 + 已注册项叠加状态机只读校验)",
-        "example": "attendance.final-approve.sheet",
+        "example": "activity.settlement-final-review.record",
         "type": "string",
       },
       "key": {
@@ -80,9 +80,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "organization",
           "activity",
           "activity_publish_review",
-          "attendance_sheet",
           "attendance_settlement_version",
-          "attendance_record",
           "activity_registration",
           "member",
           "member_profile",
@@ -92,7 +90,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "notification",
           "attachment",
         ],
-        "example": "attendance_sheet",
+        "example": "attendance_settlement_version",
         "type": "string",
       },
     },
@@ -147,9 +145,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "organization",
           "activity",
           "activity_publish_review",
-          "attendance_sheet",
           "attendance_settlement_version",
-          "attendance_record",
           "activity_registration",
           "member",
           "member_profile",
@@ -159,7 +155,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "notification",
           "attachment",
         ],
-        "example": "attendance_sheet",
+        "example": "attendance_settlement_version",
         "type": "string",
       },
     },
@@ -25435,27 +25431,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
-  "DashboardAttendanceSheetsSummaryDto": {
-    "properties": {
-      "pending": {
-        "description": "待一级(APD)审核数(attendance_sheet_status=pending,未软删)",
-        "type": "number",
-      },
-      "pendingFinalReview": {
-        "description": "待终审数(attendance_sheet_status=pending_final_review,未软删)",
-        "type": "number",
-      },
-      "pendingFirstReview": {
-        "description": "当前一级审核授权组织范围内待审数(attendance.approve.sheet;无该动作权限时省略)",
-        "type": "number",
-      },
-    },
-    "required": [
-      "pending",
-      "pendingFinalReview",
-    ],
-    "type": "object",
-  },
   "DashboardRegistrationsSummaryDto": {
     "properties": {
       "pending": {
@@ -25490,14 +25465,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           },
         ],
         "description": "活动发布审核待办(需 activity-review.read.request;按三源授权组织范围统计;无权省略本块)",
-      },
-      "attendanceSheets": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/DashboardAttendanceSheetsSummaryDto",
-          },
-        ],
-        "description": "考勤待办(需 attendance.read.sheet;按三源授权组织范围统计;无权省略本块,非报错)",
       },
       "registrations": {
         "allOf": [
@@ -26069,7 +26036,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "properties": {
       "action": {
         "description": "action 权限码,格式 <module>.<action>.<resource_type>[.<scope>](D2 v1.2 正则口径;不要求码存在 —— 不存在的码返 no_permission 即诊断结论)",
-        "example": "attendance.final-approve.sheet",
+        "example": "activity.settlement-final-review.record",
         "type": "string",
       },
       "resourceRef": {
@@ -26120,7 +26087,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "properties": {
       "action": {
         "description": "action 权限码(D2 v1.2 正则口径;不要求码存在,同单条 explain)",
-        "example": "attendance.final-approve.sheet",
+        "example": "activity.settlement-final-review.record",
         "type": "string",
       },
       "resourceRef": {
@@ -26188,9 +26155,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "organization",
           "activity",
           "activity_publish_review",
-          "attendance_sheet",
           "attendance_settlement_version",
-          "attendance_record",
           "activity_registration",
           "member",
           "member_profile",
@@ -26200,7 +26165,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "notification",
           "attachment",
         ],
-        "example": "attendance_sheet",
+        "example": "attendance_settlement_version",
         "type": "string",
       },
     },
@@ -27392,7 +27357,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "MemberContributionSummaryDto": {
     "properties": {
       "contributionPoints": {
-        "description": "生涯累计贡献值（Decimal string；闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加）",
+        "description": "生涯累计贡献值（Decimal string；仅已生效账本记分，不二次封顶）",
         "type": "string",
       },
       "ledgerTotals": {
@@ -33402,7 +33367,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "properties": {
       "code": {
         "description": "权限码",
-        "example": "attendance.approve.sheet",
+        "example": "activity.settlement-final-review.record",
         "type": "string",
       },
       "displayName": {
@@ -33682,7 +33647,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "resultCodes": {
         "description": "真提交后该角色会持有的权限码全集(已按 code 升序排序)",
         "example": [
-          "attendance.approve.sheet",
+          "activity.settlement-final-review.record",
           "attendance.read.sheet",
         ],
         "items": {
@@ -33769,7 +33734,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "permissionCodes": {
         "description": "该角色当前持有的权限码全集(**已按 code 升序排序、无重复**;未分配任何权限时返 \`[]\`)。排序是服务端保证的,前端可直接与 \`permissions/catalog\` 的勾选状态做集合比对。",
         "example": [
-          "attendance.approve.sheet",
+          "activity.settlement-final-review.record",
           "attendance.read.sheet",
         ],
         "items": {
@@ -120605,234 +120570,6 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         },
       ],
       "summary": "App 设 / 清本人 managed 活动封面(attachmentId 须为本活动附件;null 清空) [auth]",
-      "tags": [
-        "Mobile - Managed Activities",
-      ],
-    },
-  },
-  "/api/app/v1/my/managed-activities/{activityId}/declare-attendance-complete": {
-    "post": {
-      "operationId": "AppManagedActivitiesController_declareAttendanceComplete",
-      "parameters": [
-        {
-          "description": "Activity.id",
-          "in": "path",
-          "name": "activityId",
-          "required": true,
-          "schema": {
-            "maxLength": 64,
-            "minLength": 8,
-            "type": "string",
-          },
-        },
-      ],
-      "responses": {
-        "200": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "业务码,0 表示成功",
-                    "example": 0,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "$ref": "#/components/schemas/AppManagedActivityDetailDto",
-                  },
-                  "message": {
-                    "example": "ok",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "",
-        },
-        "400": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "40000: 请求参数错误",
-                    "enum": [
-                      40000,
-                    ],
-                    "example": 40000,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "请求参数错误",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "请求参数错误(code=40000)",
-        },
-        "401": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "40100: 未登录或登录已失效",
-                    "enum": [
-                      40100,
-                    ],
-                    "example": 40100,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "未登录或登录已失效",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "未登录或登录已失效(code=40100)",
-        },
-        "403": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "40300: 无权限访问",
-                    "enum": [
-                      40300,
-                    ],
-                    "example": 40300,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "无权限访问",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "无权限访问(code=40300)",
-        },
-        "404": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "20001: 活动不存在",
-                    "enum": [
-                      20001,
-                    ],
-                    "example": 20001,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "活动不存在",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "活动不存在(code=20001)",
-        },
-        "409": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "20039: 当前活动不能声明考勤已全部提交",
-                    "enum": [
-                      20039,
-                    ],
-                    "example": 20039,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "当前活动不能声明考勤已全部提交",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "当前活动不能声明考勤已全部提交(code=20039)",
-        },
-      },
-      "security": [
-        {
-          "bearer": [],
-        },
-      ],
-      "summary": "App 主负责人声明活动考勤已全部提交 [auth]",
       "tags": [
         "Mobile - Managed Activities",
       ],

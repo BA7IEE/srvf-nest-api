@@ -218,7 +218,7 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       identities: await prisma.activityParticipationIdentity.count(),
       revisions: await prisma.activityParticipationRevision.count(),
       reservations: await prisma.capacityReservation.count(),
-      attendanceRecords: await prisma.attendanceRecord.count(),
+      serviceSegments: await prisma.participantServiceSegmentRevision.count(),
       serviceSegmentRevisions: await prisma.participantServiceSegmentRevision.count(),
       settlementRuns: await prisma.attendanceSettlementRun.count(),
       settlementVersions: await prisma.attendanceSettlementVersion.count(),

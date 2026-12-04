@@ -152,8 +152,6 @@ describe('ActivitiesService state transitions (characterization)', () => {
 
   // 每个 case 之间清:Activity + AuditLog;保留 User / Dict / Organization。
   async function isolateFixtures(): Promise<void> {
-    await ctx.prisma.attendanceRecord.deleteMany({});
-    await ctx.prisma.attendanceSheet.deleteMany({});
     await ctx.prisma.activityRegistrationRevision.deleteMany({});
     await ctx.prisma.activityRegistration.deleteMany({});
     await ctx.prisma.activity.deleteMany({});
@@ -571,7 +569,7 @@ describe('ActivitiesService state transitions (characterization)', () => {
       ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_PARTICIPATION_EXISTS_DELETE_FORBIDDEN });
     });
 
-    it('reject/cancelled 报名不挡删，但任意未软删考勤单挡删', async () => {
+    it('无参与身份时 reject/cancelled 报名不挡删', async () => {
       const seed = await seedActivity({ statusCode: 'published' });
       const members = await Promise.all(
         ['reject', 'cancelled'].map((statusCode) =>
@@ -589,21 +587,6 @@ describe('ActivitiesService state transitions (characterization)', () => {
           memberId: member.id,
           statusCode: index === 0 ? 'reject' : 'cancelled',
         })),
-      });
-      const sheet = await ctx.prisma.attendanceSheet.create({
-        data: {
-          activityId: seed.id,
-          submitterUserId: ctx.adminUserId,
-          statusCode: 'pending',
-        },
-      });
-      await expect(
-        ctx.service.softDelete(seed.id, ctx.adminPayload, AUDIT_META),
-      ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_PARTICIPATION_EXISTS_DELETE_FORBIDDEN });
-
-      await ctx.prisma.attendanceSheet.update({
-        where: { id: sheet.id },
-        data: { deletedAt: new Date() },
       });
       await expect(
         ctx.service.softDelete(seed.id, ctx.adminPayload, AUDIT_META),

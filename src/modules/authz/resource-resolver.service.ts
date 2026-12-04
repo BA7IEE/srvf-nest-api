@@ -57,12 +57,8 @@ export class ResourceResolverService {
         return this.resolveActivity(ref.id, tx);
       case 'activity_publish_review':
         return this.resolveActivityPublishReview(ref.id, tx);
-      case 'attendance_sheet':
-        return this.resolveAttendanceSheet(ref.id, tx);
       case 'attendance_settlement_version':
         return this.resolveAttendanceSettlementVersion(ref.id, tx);
-      case 'attendance_record':
-        return this.resolveAttendanceRecord(ref.id, tx);
       case 'activity_registration':
         return this.resolveActivityRegistration(ref.id, tx);
       case 'member':
@@ -165,41 +161,6 @@ export class ResourceResolverService {
     };
   }
 
-  private async resolveAttendanceSheet(
-    id: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<ResolvedResource | null> {
-    const row = await (tx ?? this.prisma).attendanceSheet.findFirst({
-      where: { id, deletedAt: null },
-      select: {
-        id: true,
-        activityId: true,
-        statusCode: true,
-        submitterUserId: true,
-        lastSubmittedByUserId: true,
-        reviewerUserId: true,
-        activity: { select: { organizationId: true } },
-      },
-    });
-    if (!row) return null;
-    return {
-      resourceType: 'attendance_sheet',
-      resourceId: row.id,
-      organizationId: row.activity.organizationId,
-      organizationPath: await this.organizationPath(row.activity.organizationId, tx),
-      ownerMemberId: null,
-      ownerUserId: null,
-      activityId: row.activityId,
-      statusCode: row.statusCode,
-      sensitivityLevel: null,
-      extra: {
-        submitterUserId: row.submitterUserId,
-        lastSubmittedByUserId: row.lastSubmittedByUserId,
-        reviewerUserId: row.reviewerUserId,
-      },
-    };
-  }
-
   // 结算审核入口的 resource 必须是**请求中的精确版本**，不能退化为 Activity 当前指针：
   // 一场活动可先后有多个提交版本，入口层的快照只负责快速拒绝，锁后层仍会在同一版本行
   // 上作 authoritative 复判。这里与 SettlementReviewService.readFirstReviewerUserId 的
@@ -246,33 +207,6 @@ export class ResourceResolverService {
         submitterUserId: row.createdByUserId,
         reviewerUserId: row.reviewActions[0]?.actorUserId ?? null,
       },
-    };
-  }
-
-  private async resolveAttendanceRecord(
-    id: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<ResolvedResource | null> {
-    const row = await (tx ?? this.prisma).attendanceRecord.findFirst({
-      where: { id, deletedAt: null },
-      select: {
-        id: true,
-        memberId: true,
-        attendanceStatusCode: true,
-        sheet: { select: { activityId: true, activity: { select: { organizationId: true } } } },
-      },
-    });
-    if (!row) return null;
-    return {
-      resourceType: 'attendance_record',
-      resourceId: row.id,
-      organizationId: row.sheet.activity.organizationId,
-      organizationPath: await this.organizationPath(row.sheet.activity.organizationId, tx),
-      ownerMemberId: row.memberId,
-      ownerUserId: null,
-      activityId: row.sheet.activityId,
-      statusCode: row.attendanceStatusCode,
-      sensitivityLevel: null,
     };
   }
 

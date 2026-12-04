@@ -790,6 +790,29 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       }),
     ]);
 
+    const managerEvidenceAuth = (await loginAs(app, managerUsername)).authHeader;
+    const managerEvidence = await request(httpServer(app))
+      .get('/api/app/v1/my/managed-activities/' + activityId + '/check-ins')
+      .set('Authorization', managerEvidenceAuth)
+      .expect(200);
+    expect(managerEvidence.body.data.total).toBe(1);
+    expect(managerEvidence.body.data.items[0]).toMatchObject({
+      activityId,
+      checkInAt: T_CHECK_IN.toISOString(),
+      checkOutAt: T_CHECK_OUT.toISOString(),
+    });
+    expect(managerEvidence.body.data.items[0]).not.toHaveProperty('checkInLongitude');
+
+    const reviewerEvidenceAuth = (await loginAs(app, firstReviewerUsername)).authHeader;
+    const adminEvidence = await request(httpServer(app))
+      .get('/api/admin/v1/activities/' + activityId + '/check-ins')
+      .set('Authorization', reviewerEvidenceAuth)
+      .expect(200);
+    expect(adminEvidence.body.data.total).toBe(1);
+    expect(adminEvidence.body.data.items[0].id).toBe(managerEvidence.body.data.items[0].id);
+    expect(adminEvidence.body.data.items[0]).not.toHaveProperty('checkInLongitude');
+    expect(adminEvidence.body.data.items[0]).not.toHaveProperty('checkOutAccuracy');
+
     // ---------- 第 11 站:封场 ----------
     freezeSystemTime(T_AFTER_END);
     const managerAuthAfterEnd = (await loginAs(app, managerUsername)).authHeader;

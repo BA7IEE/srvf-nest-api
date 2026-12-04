@@ -41,7 +41,7 @@ BEGIN
       public."ContributionShadowMappingApproval",public."ContributionShadowMappingRegistrationReceipt",
       public."ContributionShadowLegacySourceAnchor",public."ContributionShadowObservationWindow",
       public."ActivityContributionPolicySelectionRevision",public."ActivityContributionPolicySelectionItem",
-      public."AttendanceSheet",public."ContributionShadowMappingApplication",
+      public."ContributionShadowMappingApplication",
       public."ContributionShadowAttemptReceipt",public."ContributionShadowComparisonReceipt",
       public."ContributionShadowTerminalReceipt",
       public.audit_logs TO %I',owner_role);
@@ -50,7 +50,7 @@ BEGIN
     -- updates these keys; no login role may assume this definer identity.
     FOREACH table_name IN ARRAY ARRAY['User','role_bindings','roles','role_permissions','permissions',
       'Activity','ActivitySession','ActivitySessionPosition','ContributionPolicyVersion',
-      'AttendanceSheet','audit_logs','ContributionShadowObservationWindow',
+      'audit_logs','ContributionShadowObservationWindow',
       'ContributionShadowAttemptReceipt','ActivityContributionPolicySelectionItem'] LOOP
       EXECUTE format('GRANT UPDATE(id) ON public.%I TO %I',table_name,owner_role);
     END LOOP;
@@ -76,7 +76,7 @@ BEGIN
       LANGUAGE sql STABLE SET search_path = pg_catalog,public,pg_temp AS %L',
       'SELECT ' || quote_literal(authority::TEXT) || '::JSONB');
     EXECUTE format('GRANT INSERT,SELECT ON public."ContributionShadowMappingApplication" TO %I',runtime_role);
-    EXECUTE format('GRANT INSERT,SELECT ON public."ContributionShadowAttemptReceipt",
+    EXECUTE format('GRANT SELECT ON public."ContributionShadowAttemptReceipt",
       public."ContributionShadowComparisonReceipt",public."ContributionShadowTerminalReceipt" TO %I',runtime_role);
     -- Current-user / GLOBAL RBAC reads only. No password hash or contact fields.
     EXECUTE format('GRANT SELECT(id,username,role,status,"memberId","deletedAt") ON public."User" TO %I',registrar_role);

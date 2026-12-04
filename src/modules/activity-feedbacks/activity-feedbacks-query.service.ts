@@ -5,7 +5,6 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthzService } from '../authz/authz.service';
-import { ATTENDANCE_SHEET_STATUS } from '../attendances/attendances.dto';
 import { RbacService } from '../permissions/rbac.service';
 import { toMemberLabelFields } from '../../common/identity/member-label.util';
 import {
@@ -73,7 +72,7 @@ export class ActivityFeedbacksQueryService {
     await this.findActivityOrThrow(activityId);
 
     // 正常路径固定 4 次业务读：Activity exists + aggregate + 1 次 groupBy + 分母 member 并集 count。
-    // 分母实时计算为「当前 approved distinct member ∪ 已提交 live feedback member」，使 reopen 后
+    // 分母实时计算为「当前有效官方服务段 distinct member ∪ 已提交 live feedback member」，使 reopen 后
     // 历史评价仍同时留在分子和分母，feedbackRate 恒不超过 1；不落库、不改评价资格写侧。
     const [aggregate, grouped, denominator] = await Promise.all([
       this.aggregateForActivity(activityId),
@@ -87,13 +86,14 @@ export class ActivityFeedbacksQueryService {
         where: {
           OR: [
             {
-              attendanceRecords: {
+              activityParticipations: {
                 some: {
-                  deletedAt: null,
-                  sheet: {
-                    activityId,
-                    deletedAt: null,
-                    statusCode: ATTENDANCE_SHEET_STATUS.APPROVED,
+                  activityId,
+                  serviceSegmentRevisions: {
+                    some: {
+                      statusCode: { in: ['draft', 'committed'] },
+                      resultCode: { in: ['valid', 'early_departure_zero'] },
+                    },
                   },
                 },
               },

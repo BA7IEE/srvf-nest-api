@@ -474,7 +474,6 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/my/managed-activities/{activityId}/direct-publish'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/submit-change-review'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/withdraw-publish-review'],
-  ['post', '/api/app/v1/my/managed-activities/{activityId}/declare-attendance-complete'],
   // 活动业务改造 v1.1 第 2 批第 ⑧b 刀:结算最小 HTTP 闭环。
   ['post', '/api/app/v1/my/managed-activities/{activityId}/settlement/generate'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/settlement/submit'],
@@ -1820,7 +1819,6 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   // 物理隔离子 DTO(镜像 RecruitmentCycleStatsDto 嵌套子 DTO 的既有惯例)。
   'DashboardSummaryResponseDto',
   'DashboardRegistrationsSummaryDto',
-  'DashboardAttendanceSheetsSummaryDto',
   'DashboardActivitiesSummaryDto',
 
   // 审计刀 5 F1–F6：活动/个人/总览度量与逐条批量审批。
@@ -1846,6 +1844,7 @@ const EXPECTED_SCHEMAS: readonly string[] = [
 ];
 
 const RETIRED_ATTENDANCE_ROUTES = [
+  ['post', '/api/app/v1/my/managed-activities/{activityId}/declare-attendance-complete'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheet-draft'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets'],

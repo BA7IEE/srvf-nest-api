@@ -107,13 +107,6 @@ const CLOCK_CRITICAL_COLUMNS: readonly ClockCriticalColumn[] = [
         clockSource: '同方法内 const now = new Date()(应用时钟)',
       },
       {
-        file: 'src/modules/activities/legacy-ledger-conversion.service.ts',
-        valueExpr: 'now',
-        clockSource:
-          '同方法内 const now = new Date()(应用时钟;镜像更正刀 createPrepareJob,' +
-          '转换刀的 prepare job 建时即 succeeded,availableAt 仍显式写应用时钟)',
-      },
-      {
         file: 'src/modules/activity-registrations/registration-reconciliation.service.ts',
         valueExpr: 'now',
         clockSource: '由 ActivityBatchWorker 传入本轮的应用时钟(本刀之前唯一已经写对的一处)',
@@ -388,13 +381,6 @@ const CLOCK_CRITICAL_COLUMNS: readonly ClockCriticalColumn[] = [
     // 但不变量从此是**逐点局部**的 —— 每个写点自己就是应用时钟,不依赖配对推理。
     writeSites: [
       {
-        file: 'src/modules/activity-registrations/legacy-conversion-registration-head.service.ts',
-        valueExpr: 'args.registeredAt',
-        clockSource:
-          '存量账本化转换刀(D2 合成报名头,归属域导出服务):取旧考勤单 sheet.submittedAt ——' +
-          '旧链入库时库时钟写下的历史事实,回填沿用既有值,不引入新时钟',
-      },
-      {
         file: 'src/modules/activity-registrations/activity-registration-create.service.ts',
         valueExpr: 'submittedAt',
         clockSource: '同方法内 const submittedAt = new Date()(应用时钟)',
@@ -470,11 +456,6 @@ const NOT_CLOCK_CRITICAL: ReadonlyArray<{
     model: 'ActivityPublishReview',
     column: 'submittedAt',
     why: '只被展示,以及按用户传入的 submittedFrom/submittedTo 过滤;不与任何时钟比较',
-  },
-  {
-    model: 'AttendanceSheet',
-    column: 'submittedAt',
-    why: '只被展示与按用户传入区间过滤;不与任何时钟比较',
   },
   { model: 'Attachment', column: 'uploadedAt', why: '只被展示与审计,不参与任何判定' },
   { model: 'MemberAudienceTagAssignment', column: 'assignedAt', why: '只被展示,不参与任何判定' },

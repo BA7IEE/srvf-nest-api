@@ -5,11 +5,10 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import {
-  buildActivityParticipationMetrics,
+  buildActivityAttendanceCounts,
   buildOfficialDurationHistogram,
   type DurationHistogramMetric,
 } from '../activities/activity-participation-metrics';
-import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import {
   LedgerQueryService,
   eligibleSecondsToServiceHours,
@@ -42,8 +41,6 @@ export class ParticipationOverviewQueryService {
     private readonly authz: AuthzService,
     private readonly organizations: OrganizationsService,
     private readonly ledgerQuery: LedgerQueryService,
-    // 活动 v1.1 cutover gate —— 统计读面取数源的判闸依据(合同 §16.2 单轨第三项)。
-    private readonly activityWorkflowGate: ActivityWorkflowGate,
   ) {}
 
   private async readOfficialTime(activityIds: readonly string[]) {
@@ -90,26 +87,15 @@ export class ParticipationOverviewQueryService {
     return authorizedIds.filter((id) => requestedSet.has(id));
   }
 
-  /**
-   * 闸开后的取数:逐活动服务时长来自**已 committed 的账本分录**。
-   *
-   * 🔴 **D8 receipt 之前只切「结算量」这一轴**。月度的 `participationCount` /
-   *    `averageAttendanceRate` / `noShowRate` / `durationHistogram` 当时刻意不随闸切换 ——
-   *    闸控范围经拍板收窄为
-   *    「结算真相链」,不含 Session / Participation / Registration;而「参与活动数 /
-   *    记录条数在账本口径下如何定义」是已登记的悬案 D1(维护者明文「不在无数据时
-   *    凭空发明语义」)。D8-2 receipt 存在后仅工时与直方图改读统一 selector，
-   *    participation/no-show 等事实继续不变。
-   */
   private async loadCommittedServiceHoursByActivity(
     activityIds: readonly string[],
-  ): Promise<Map<string, Prisma.Decimal>> {
+  ): Promise<Map<string, Prisma.Decimal[]>> {
     const rows = await this.ledgerQuery.sumCommittedByMemberForActivities(activityIds);
-    const byActivity = new Map<string, Prisma.Decimal>();
+    const byActivity = new Map<string, Prisma.Decimal[]>();
     for (const row of rows) {
-      const prev = byActivity.get(row.activityId) ?? new Prisma.Decimal(0);
-      // Decimal 相加是精确的,不经浮点。
-      byActivity.set(row.activityId, prev.add(new Prisma.Decimal(row.serviceHours)));
+      const totals = byActivity.get(row.activityId) ?? [];
+      totals.push(new Prisma.Decimal(row.serviceHours));
+      byActivity.set(row.activityId, totals);
     }
     return byActivity;
   }
@@ -141,23 +127,18 @@ export class ParticipationOverviewQueryService {
     if (activities.length === 0) return { months: [] };
 
     const activityIds = activities.map((activity) => activity.id);
-    // registrations/records 仍是两次 IN 批量读取；D8-2 selector 以固定查询数判定 official time。
-    const [registrations, records, officialTime] = await Promise.all([
+    const [registrations, segments, officialTime] = await Promise.all([
       this.prisma.activityRegistration.findMany({
         where: { activityId: { in: activityIds }, deletedAt: null },
         select: { id: true, activityId: true, memberId: true, statusCode: true },
       }),
-      this.prisma.attendanceRecord.findMany({
+      this.prisma.participantServiceSegmentRevision.findMany({
         where: {
-          deletedAt: null,
-          sheet: { activityId: { in: activityIds }, deletedAt: null },
+          statusCode: { in: ['draft', 'committed'] },
+          resultCode: { in: ['valid', 'early_departure_zero'] },
+          identity: { activityId: { in: activityIds } },
         },
-        select: {
-          memberId: true,
-          serviceHours: true,
-          contributionPoints: true,
-          sheet: { select: { activityId: true, statusCode: true } },
-        },
+        select: { identity: { select: { activityId: true, memberId: true } } },
       }),
       this.readOfficialTime(activityIds),
     ]);
@@ -168,19 +149,15 @@ export class ParticipationOverviewQueryService {
       rows.push(registration);
       registrationsByActivity.set(registration.activityId, rows);
     }
-    const recordsByActivity = new Map<string, typeof records>();
-    for (const record of records) {
-      const rows = recordsByActivity.get(record.sheet.activityId) ?? [];
-      rows.push(record);
-      recordsByActivity.set(record.sheet.activityId, rows);
+    const attendeesByActivity = new Map<string, string[]>();
+    for (const { identity } of segments) {
+      const members = attendeesByActivity.get(identity.activityId) ?? [];
+      members.push(identity.memberId);
+      attendeesByActivity.set(identity.activityId, members);
     }
 
-    // 取数源由闸决定,不是两套并存(合同 §16.2 第三项)。闸关(默认)= 今天的行为。
     const committedByActivity =
-      officialTime === null &&
-      this.activityWorkflowGate.participationReadSource() === 'committed-ledger'
-        ? await this.loadCommittedServiceHoursByActivity(activityIds)
-        : null;
+      officialTime === null ? await this.loadCommittedServiceHoursByActivity(activityIds) : null;
     const officialByActivity = new Map<string, OfficialParticipationTimeTotal[]>();
     for (const row of officialTime?.totals ?? []) {
       const rows = officialByActivity.get(row.activityId) ?? [];
@@ -190,10 +167,10 @@ export class ParticipationOverviewQueryService {
 
     const months = new Map<string, MonthAccumulator>();
     for (const activity of activities) {
-      const metrics = buildActivityParticipationMetrics(
+      const metrics = buildActivityAttendanceCounts(
         activity.statusCode,
         registrationsByActivity.get(activity.id) ?? [],
-        recordsByActivity.get(activity.id) ?? [],
+        attendeesByActivity.get(activity.id) ?? [],
       );
       const month = activity.startAt.toISOString().slice(0, 7);
       const accumulator = months.get(month) ?? {
@@ -215,12 +192,11 @@ export class ParticipationOverviewQueryService {
       accumulator.activityCount += 1;
       accumulator.participationCount += metrics.attendeeCount;
       const officialRows = officialByActivity.get(activity.id) ?? [];
+      const committedHours = committedByActivity?.get(activity.id) ?? [];
       if (officialTime === null) {
-        accumulator.totalServiceHours = accumulator.totalServiceHours.add(
-          committedByActivity === null
-            ? metrics.totalServiceHours
-            : (committedByActivity.get(activity.id) ?? new Prisma.Decimal(0)),
-        );
+        for (const hours of committedHours) {
+          accumulator.totalServiceHours = accumulator.totalServiceHours.add(hours);
+        }
       } else {
         accumulator.officialEligibleSeconds = sumOfficialEligibleSeconds([
           { eligibleSeconds: accumulator.officialEligibleSeconds },
@@ -229,7 +205,9 @@ export class ParticipationOverviewQueryService {
       }
       const histogram =
         officialTime === null
-          ? metrics.durationHistogram
+          ? buildOfficialDurationHistogram(
+              committedHours.map((hours) => ({ eligibleSeconds: hours.mul(3600).toNumber() })),
+            )
           : buildOfficialDurationHistogram(officialRows);
       accumulator.durationHistogram.under2Hours += histogram.under2Hours;
       accumulator.durationHistogram.from2To4Hours += histogram.from2To4Hours;

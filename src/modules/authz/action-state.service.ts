@@ -4,7 +4,6 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { ActivityRegistrationStateMachine } from '../activity-registrations/activity-registration-state-machine';
 import { ActivityStateMachine } from '../activities/activity-state-machine';
-import { AttendanceSheetStateMachine } from '../attendances/attendance-sheet-state-machine';
 import { RbacService } from '../permissions/rbac.service';
 import { buildActionStateChecks, type ActionStateCheck } from './action-state-checks';
 import { AuthzService } from './authz.service';
@@ -34,11 +33,10 @@ export class ActionStateService {
   constructor(
     private readonly rbac: RbacService,
     private readonly authz: AuthzService,
-    attendanceSheet: AttendanceSheetStateMachine,
     activity: ActivityStateMachine,
     activityRegistration: ActivityRegistrationStateMachine,
   ) {
-    this.checks = buildActionStateChecks({ attendanceSheet, activity, activityRegistration });
+    this.checks = buildActionStateChecks({ activity, activityRegistration });
   }
 
   async batch(

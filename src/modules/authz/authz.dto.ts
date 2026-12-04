@@ -33,9 +33,7 @@ export const EXPLAINABLE_RESOURCE_TYPES = [
   'organization',
   'activity',
   'activity_publish_review',
-  'attendance_sheet',
   'attendance_settlement_version',
-  'attendance_record',
   'activity_registration',
   'member',
   'member_profile',
@@ -86,7 +84,7 @@ export class ExplainResourceRefDto {
   @ApiProperty({
     description: '资源类型(ResourceResolver 支持的 14 类)',
     enum: EXPLAINABLE_RESOURCE_TYPES,
-    example: 'attendance_sheet',
+    example: 'attendance_settlement_version',
   })
   @IsIn(EXPLAINABLE_RESOURCE_TYPES)
   type!: string;
@@ -109,7 +107,7 @@ export class ExplainAuthzDto {
     description:
       'action 权限码,格式 <module>.<action>.<resource_type>[.<scope>](D2 v1.2 正则口径;' +
       '不要求码存在 —— 不存在的码返 no_permission 即诊断结论)',
-    example: 'attendance.final-approve.sheet',
+    example: 'activity.settlement-final-review.record',
   })
   @IsString()
   @MinLength(5)
@@ -285,7 +283,7 @@ export class ExplainBatchItemDto {
 
   @ApiProperty({
     description: 'action 权限码(D2 v1.2 正则口径;不要求码存在,同单条 explain)',
-    example: 'attendance.final-approve.sheet',
+    example: 'activity.settlement-final-review.record',
   })
   @IsString()
   @MinLength(5)
@@ -357,7 +355,7 @@ export const ACTION_STATE_REASON_VALUES = [
 export class ActionStateItemDto {
   @ApiProperty({
     description: 'action 权限码(判权 + 已注册项叠加状态机只读校验)',
-    example: 'attendance.final-approve.sheet',
+    example: 'activity.settlement-final-review.record',
   })
   @IsString()
   @MinLength(5)
@@ -371,7 +369,7 @@ export class ActionStateItemDto {
   @ApiProperty({
     description: '资源类型(ResourceResolver 支持的 14 类;同 explain 白名单)',
     enum: EXPLAINABLE_RESOURCE_TYPES,
-    example: 'attendance_sheet',
+    example: 'attendance_settlement_version',
   })
   @IsIn(EXPLAINABLE_RESOURCE_TYPES)
   resourceType!: string;
@@ -415,7 +413,7 @@ export class ActionStateResultItemDto {
   @ApiProperty({
     description: '资源类型(入参回显;F 批小修 2026-07-05 additive,对齐 explain-batch 全回显口径)',
     enum: EXPLAINABLE_RESOURCE_TYPES,
-    example: 'attendance_sheet',
+    example: 'attendance_settlement_version',
   })
   resourceType!: string;
 
