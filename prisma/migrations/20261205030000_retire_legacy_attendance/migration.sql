@@ -19,7 +19,8 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.cscr_insert_guard_fn()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   RAISE EXCEPTION 'legacy attendance shadow comparisons are retired' USING ERRCODE = '23514';
 END;

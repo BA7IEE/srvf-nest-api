@@ -6,6 +6,7 @@ import { HUMAN_CORRECTION_BASE_CATALOG_SQL } from '../../src/modules/activities/
 import {
   currentMigrationInventory,
   MILESTONE_MIGRATION,
+  RETIRE_LEGACY_ATTENDANCE_MIGRATION,
   readFrozenMigrationCatalog as sourceCatalog,
 } from './migration-inventory';
 
@@ -145,6 +146,34 @@ function ordinaryTimeRootSource(checkout: string) {
   };
 }
 
+const RETIREMENT_PREVIOUS_BODY_HASHES = [
+  ['csar_insert_guard_fn', '3a0fe2b09b4667171e49bb6d31606dc06aa066cc8151f8a7ead9454603eb7793'],
+  ['cslsa_insert_guard_fn', '3d4b40f3bbc885c01e367c14b78fae846b1e9ce6cd112e23edde8e1e5fb31263'],
+  ['cscr_insert_guard_fn', '63a037a6929ec6c528e22abd7de8bdaec515a99710696df7a54191466a2ff9d5'],
+] as const;
+
+function retirementBodies(checkout: string) {
+  const migration = RETIRE_LEGACY_ATTENDANCE_MIGRATION;
+  const sql = readFileSync(
+    resolve(checkout, 'prisma/migrations', migration.name, 'migration.sql'),
+    'utf8',
+  );
+  if (sha(sql) !== migration.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  return RETIREMENT_PREVIOUS_BODY_HASHES.map(([name, previous]) => {
+    const definer = name !== 'cslsa_insert_guard_fn';
+    const security = definer
+      ? ' SECURITY DEFINER\nSET search_path = pg_catalog, public, pg_temp'
+      : '';
+    const definition = new RegExp(
+      String.raw`CREATE OR REPLACE FUNCTION public\.${name}\(\)\nRETURNS trigger LANGUAGE plpgsql${security} AS \$\$([\s\S]*?)\$\$;`,
+      'g',
+    );
+    const matches = [...sql.matchAll(definition)];
+    if (matches.length !== 1) throw new Error('R5_CI_RETIREMENT_FUNCTION_SOURCE_SHAPE');
+    return { signature: `public.${name}()`, previous, replacement: sha(matches[0][1]), definer };
+  });
+}
+
 function canonical(value: unknown): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean')
     return JSON.stringify(value);
@@ -190,6 +219,7 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
     throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
   }
   const additions = milestoneFunctions(checkout);
+  const retired = retirementBodies(checkout);
   // Both catalogs include these functions. The verified successor migrations change
   // only their bodies; preserve each frozen owner, ACL, invoker mode and search path.
   const link = (input: unknown): Catalog => {
@@ -214,6 +244,18 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
       const matches = functions.filter((row) => row.signature === signature);
       if (matches.length !== 1 || matches[0].bodyHash !== previous)
         throw new Error('R5_CI_SETTLEMENT_GUARD_SOURCE_SHAPE');
+      matches[0].bodyHash = replacement;
+    }
+    for (const { signature, previous, replacement, definer } of retired) {
+      const matches = functions.filter((row) => row.signature === signature);
+      if (
+        matches.length !== 1 ||
+        matches[0].bodyHash !== previous ||
+        matches[0].definer !== definer ||
+        JSON.stringify(matches[0].config) !==
+          JSON.stringify(definer ? ['search_path=pg_catalog, public, pg_temp'] : null)
+      )
+        throw new Error('R5_CI_RETIREMENT_CATALOG_SOURCE_SHAPE');
       matches[0].bodyHash = replacement;
     }
     const ordinary = ordinaryTimeRootSource(checkout);

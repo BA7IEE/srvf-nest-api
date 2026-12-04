@@ -249,8 +249,8 @@ export async function runActivityRegistrationCheckInJourney(
     freezeClock(start);
     const punchPath = appActivity + '/sessions/' + sessionId + '/punches/';
     const checkInBody = { qrToken: checkInToken, eventKey: tag + '-punch-in' };
-    const checkedIn = await post(punchPath + 'check-in', applicant, checkInBody);
-    const replay = await post(punchPath + 'check-in', applicant, checkInBody);
+    const checkedIn = await post(punchPath + 'check-in', applicant, checkInBody, 201);
+    const replay = await post(punchPath + 'check-in', applicant, checkInBody, 201);
     const evidence = await db.attendancePunchEvent.findUniqueOrThrow({
       where: { id: checkedIn.eventId },
       select: { participationIdentity: { select: { registrationId: true } } },
@@ -260,10 +260,12 @@ export async function runActivityRegistrationCheckInJourney(
     });
     if (options && finalReviewer) {
       freezeClock(end);
-      const checkedOut = await post(punchPath + 'check-out', applicant, {
-        qrToken: checkOutToken,
-        eventKey: tag + '-punch-out',
-      });
+      const checkedOut = await post(
+        punchPath + 'check-out',
+        applicant,
+        { qrToken: checkOutToken, eventKey: tag + '-punch-out' },
+        201,
+      );
       await db.participantServiceSegmentRevision.findFirstOrThrow({
         where: {
           sourceCheckInEventId: checkedIn.eventId,
