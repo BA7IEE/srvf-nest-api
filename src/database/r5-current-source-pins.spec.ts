@@ -17,8 +17,13 @@ describe('SQL155 source expectations and generated client boundary', () => {
     expect(names).toContain('CorrectionApprovedInputItem');
     expect(names).toContain('CorrectionWritePhase');
     expect(names).toContain('TeamJoinContributionMilestone');
+    const retiredAttendance = ['AttendanceRecord', 'AttendanceSheet', 'activity_check_ins'];
+    for (const table of retiredAttendance) expect(names).not.toContain(table);
     expect(r5CurrentBusinessTableNames('current155')).toEqual(
-      names.filter((name) => name !== 'TeamJoinContributionMilestone'),
+      [
+        ...names.filter((name) => name !== 'TeamJoinContributionMilestone'),
+        ...retiredAttendance,
+      ].sort(),
     );
     expect(names).not.toContain('_prisma_migrations');
     expect(new Set(names).size).toBe(names.length);
