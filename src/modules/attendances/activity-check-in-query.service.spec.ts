@@ -1,12 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
-import {
-  ADMIN_ACTIVITY_CHECK_IN_LIST_SELECT,
-  ADMIN_ACTIVITY_CHECK_IN_MEMBER_SELECT,
-  ATTENDANCE_SHEET_DRAFT_CHECK_IN_SELECT,
-  ATTENDANCE_SHEET_DRAFT_REGISTRATION_SELECT,
-} from './activity-check-in-field-policy';
+import { ADMIN_ACTIVITY_CHECK_IN_MEMBER_SELECT } from './activity-check-in-field-policy';
 import { ActivityCheckInQueryService } from './activity-check-in-query.service';
 import { memberIdentityData } from '../../../test/helpers/member-identity.fixture';
 

@@ -521,6 +521,12 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/my/registrations'],
   ['patch', '/api/app/v1/my/registrations/{id}/cancel'],
 
+  ['get', '/api/app/v1/my/participation-summary'],
+  ['get', '/api/app/v1/my/participation-ledger'],
+  ['get', '/api/app/v1/my/participation-time-proof'],
+  ['put', '/api/app/v1/my/activities/{activityId}/feedback'],
+  ['get', '/api/app/v1/my/activities/{activityId}/feedback'],
+
   // Phase 2 P2-7(2026-05-20):App /api/app/v1/my/certificates 1 endpoint
   // 沿 docs/app-api-p2-7-my-certificates-review.md §4 endpoint 契约 + §5 字段集恰好 12;
   // 独立 AppMyCertificatesService(沿 D-P2-7-9;**不** thin-wrap certificates.service.list;
