@@ -46,9 +46,7 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
   // 资源
   let activityId: string;
   let publishReviewId: string;
-  let sheetId: string;
   let settlementVersionId: string;
-  let recordId: string;
   let registrationId: string;
   let profileId: string;
   let certificateId: string;
@@ -142,7 +140,7 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
     });
     reviewerUserId = reviewer.id;
 
-    // ===== participation 链:activity(挂 grp)→ sheet → record;registration =====
+    // ===== participation 链:activity(挂 grp)→ settlement version; registration =====
     const activity = await prisma.activity.create({
       data: {
         title: 'RR 演练',
@@ -170,17 +168,6 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
       select: { id: true },
     });
     publishReviewId = publishReview.id;
-    const sheet = await prisma.attendanceSheet.create({
-      data: {
-        activityId,
-        submitterUserId,
-        lastSubmittedByUserId: lastSubmitterUserId,
-        reviewerUserId,
-        statusCode: 'pending_final_review',
-      },
-      select: { id: true },
-    });
-    sheetId = sheet.id;
     const settlementSeal = await prisma.evidenceSeal.create({
       data: {
         activityId,
@@ -236,19 +223,6 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
         requestHash: 'rr-settlement-first-review-hash',
       },
     });
-    const record = await prisma.attendanceRecord.create({
-      data: {
-        sheetId,
-        memberId: ownerMemberId,
-        roleCode: 'member',
-        checkInAt: new Date('2026-07-01T01:00:00.000Z'),
-        checkOutAt: new Date('2026-07-01T05:00:00.000Z'),
-        serviceHours: '4.00',
-        attendanceStatusCode: 'present',
-      },
-      select: { id: true },
-    });
-    recordId = record.id;
     const registration = await prisma.activityRegistration.create({
       data: { activityId, memberId: ownerMemberId, statusCode: 'approved' },
       select: { id: true },
@@ -448,20 +422,6 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
     });
   });
 
-  it('attendance_sheet:extra 携最初提交人、最近重提人与一级审核人', async () => {
-    const r = await resolver.resolve({ type: 'attendance_sheet', id: sheetId });
-    expect(r).toMatchObject({
-      resourceType: 'attendance_sheet',
-      resourceId: sheetId,
-      organizationId: grpId,
-      organizationPath: [rootId, deptId, grpId],
-      ownerMemberId: null,
-      activityId,
-      statusCode: 'pending_final_review',
-      extra: { submitterUserId, lastSubmittedByUserId: lastSubmitterUserId, reviewerUserId },
-    });
-  });
-
   it('attendance_settlement_version:org 经 run→activity；extra 携提交人与首位一审人', async () => {
     const r = await resolver.resolve({
       type: 'attendance_settlement_version',
@@ -478,18 +438,6 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
       statusCode: 'submitted',
       sensitivityLevel: null,
       extra: { submitterUserId, reviewerUserId },
-    });
-  });
-
-  it('attendance_record:org 经 sheet→activity;owner=record.memberId', async () => {
-    const r = await resolver.resolve({ type: 'attendance_record', id: recordId });
-    expect(r).toMatchObject({
-      resourceType: 'attendance_record',
-      resourceId: recordId,
-      organizationId: grpId,
-      ownerMemberId: ownerMemberId,
-      activityId,
-      statusCode: 'present',
     });
   });
 
@@ -715,8 +663,6 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
     await prisma.organization.update({ where: { id: grpId }, data: { deletedAt } });
     await prisma.activityPublishReview.delete({ where: { id: publishReviewId } });
     await prisma.activity.update({ where: { id: activityId }, data: { deletedAt } });
-    await prisma.attendanceSheet.update({ where: { id: sheetId }, data: { deletedAt } });
-    await prisma.attendanceRecord.update({ where: { id: recordId }, data: { deletedAt } });
     await prisma.activityRegistration.update({
       where: { id: registrationId },
       data: { deletedAt },
@@ -744,8 +690,6 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
     expect(
       await resolver.resolve({ type: 'activity_publish_review', id: publishReviewId }),
     ).toBeNull();
-    expect(await resolver.resolve({ type: 'attendance_sheet', id: sheetId })).toBeNull();
-    expect(await resolver.resolve({ type: 'attendance_record', id: recordId })).toBeNull();
     expect(
       await resolver.resolve({ type: 'activity_registration', id: registrationId }),
     ).toBeNull();

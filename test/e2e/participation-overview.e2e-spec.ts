@@ -1,3 +1,5 @@
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
+import { seedClosedSegment } from '../fixtures/registration-participation.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { BindingScopeType, PrincipalType, Role } from '@prisma/client';
 import { Prisma } from '@prisma/client';
@@ -157,48 +159,24 @@ describe('participation overview F5 + scoped reconciliation', () => {
         { activityId: hiddenActivityId, memberId: members[3].id, statusCode: 'pass' },
       ],
     });
-    const sheets = await Promise.all(
-      [visibleActivity1Id, visibleActivity2Id, hiddenActivityId].map((activityId) =>
-        prisma.attendanceSheet.create({
-          data: { activityId, submitterUserId: submitter.id, statusCode: 'approved' },
-          select: { id: true },
-        }),
-      ),
-    );
-    await prisma.attendanceRecord.createMany({
-      data: [
-        {
-          sheetId: sheets[0].id,
-          memberId: members[0].id,
-          roleCode: 'member',
-          checkInAt: new Date('2026-07-15T01:00:00.000Z'),
-          checkOutAt: new Date('2026-07-15T02:30:00.000Z'),
-          serviceHours: '1.5',
-          attendanceStatusCode: 'present',
-          contributionPoints: '0.5',
-        },
-        {
-          sheetId: sheets[1].id,
-          memberId: members[2].id,
-          roleCode: 'member',
-          checkInAt: new Date('2026-07-15T03:00:00.000Z'),
-          checkOutAt: new Date('2026-07-15T05:30:00.000Z'),
-          serviceHours: '2.5',
-          attendanceStatusCode: 'present',
-          contributionPoints: '1',
-        },
-        {
-          sheetId: sheets[2].id,
-          memberId: members[3].id,
-          roleCode: 'member',
-          checkInAt: new Date('2026-07-15T00:00:00.000Z'),
-          checkOutAt: new Date('2026-07-15T08:00:00.000Z'),
-          serviceHours: '8',
-          attendanceStatusCode: 'present',
-          contributionPoints: '3',
-        },
-      ],
-    });
+    const startsAt = new Date('2026-07-15T01:00:00.000Z');
+    for (const [activityId, memberIndex, hours, points] of [
+      [visibleActivity1Id, 0, 1.5, '0.5'],
+      [visibleActivity2Id, 2, 2.5, '1'],
+      [hiddenActivityId, 3, 8, '3'],
+    ] as const) {
+      const memberId = members[memberIndex].id;
+      await seedParticipationLedger(prisma, {
+        activityId,
+        actorUserId: submitter.id,
+        rows: [{ memberId, date: startsAt, hours: String(hours), points }],
+      });
+      const identity = await prisma.activityParticipationIdentity.findFirstOrThrow({
+        where: { activityId, memberId },
+      });
+      await seedClosedSegment(prisma, identity, submitter.id, startsAt, hours, 'committed');
+    }
+
   });
 
   afterAll(async () => {

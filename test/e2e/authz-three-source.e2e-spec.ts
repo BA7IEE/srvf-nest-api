@@ -25,12 +25,12 @@ import { memberIdentityData } from '../helpers/member-identity.fixture';
 // 真的没有终审码、org-supervisor 真的只有 4 读码,场景语义与生产逐字一致。
 //
 // 覆盖:
-//   场景 1(队长甲):team-leader@SECT 经 policy→org-admin@TREE → SECT 子组(行动组)sheet 读 ALLOW
+//   场景 1(队长甲):team-leader@SECT 经 policy→org-admin@TREE → SECT 子组(行动组)结算版本 读 ALLOW
 //     (matchedGrant source=position);同 ref 终审 DENY no_permission(BD-2:终审不在 org-admin 码集)
 //   场景 3(副队长乙):仅 SupervisionAssignment(SECT,TREE)→ SECT 队员读 ALLOW(source=supervision,
 //     org-supervisor);SWRT 队员 DENY out_of_supervised_scope;写 DENY no_permission(BD-3 只读)
 //   场景 4(BD-2 终审):RoleBinding(principalType=POSITION_ASSIGNMENT〔APD 部长任职〕,终审测试角色,
-//     TREE@root)→ 任意 sheet 终审 ALLOW;自己提交的 sheet DENY self_approval_forbidden(SUPER_ADMIN 亦拒);
+//     TREE@root)→ 任意 结算版本 终审 ALLOW;自己提交的 结算版本 DENY self_approval_forbidden(SUPER_ADMIN 亦拒);
 //     一级同人 DENY same_reviewer_forbidden;任职 ENDED 后绑定随之失效(换届即失权,expired_grant)
 //   R5 v0.49(副职恒只读):仅持 vice-captain@root 任职→全树读 ALLOW(source=position,
 //     org-readonly);写 DENY no_permission
@@ -97,11 +97,10 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
   let sectMemberId: string;
   let swrtMemberId: string;
   let inactMemberId: string;
-  let grpActivityId: string;
-  let sheet1Id: string; // 行动组活动;submitter=neutral
-  let sheet2Id: string; // submitter=apdHead 本人(自审拒)
-  let sheet3Id: string; // submitter=SA 本人(SA 亦拒)
-  let sheet4Id: string; // reviewer=apdHead 本人(同人终审拒)
+  let version1Id: string; // 行动组活动;submitter=neutral
+  let version2Id: string; // submitter=apdHead 本人(自审拒)
+  let version3Id: string; // submitter=SA 本人(SA 亦拒)
+  let version4Id: string; // reviewer=apdHead 本人(同人终审拒)
   // 场景 4 绑定所需
   let apdAssignmentId: string;
   let cuiAssignmentId: string;
@@ -208,7 +207,7 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
     saPayload = sa.payload;
     const neutral = await mkPerson('neutral');
 
-    // ===== 目标资源:队员(SECT / SWRT / INACT)+ 行动组活动 4 张 sheet =====
+    // ===== 目标资源:队员(SECT / SWRT / INACT)+ 行动组活动 4 张 结算版本 =====
     sectMemberId = await mkTargetMember('sect', sectId);
     swrtMemberId = await mkTargetMember('swrt', swrtId);
     inactMemberId = await mkTargetMember('inact', inactOrgId);
@@ -225,23 +224,67 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
       },
       select: { id: true },
     });
-    grpActivityId = activity.id;
-    const mkSheet = async (submitterUserId: string, reviewerUserId?: string): Promise<string> =>
-      (
-        await prisma.attendanceSheet.create({
+    const seal = await prisma.evidenceSeal.create({
+      data: {
+        activityId: activity.id,
+        sealRevision: 1,
+        evidenceRevision: 0,
+        populationRevision: 0,
+        workflowRevision: 0,
+        allWindowsClosedAt: new Date('2026-06-01T05:00:00.000Z'),
+        openSegmentCount: 0,
+        manualReviewPendingCount: 0,
+        populationCountDistinct: 0,
+        populationCountBySession: {},
+        contentHash: 'authz-three-source-seal',
+        statusCode: 'active',
+        sealedByUserId: neutral.userId,
+        sealedAt: new Date('2026-06-01T05:00:00.000Z'),
+      },
+    });
+    const run = await prisma.attendanceSettlementRun.create({
+      data: { activityId: activity.id, statusCode: 'pending_final_review', currentSubmittedVersion: 4 },
+    });
+    const makeVersion = async (version: number, submitterUserId: string, reviewerUserId?: string) => {
+      const operationKey = 'authz-three-source-v' + version;
+      const settlement = await prisma.attendanceSettlementVersion.create({
+        data: {
+          settlementRunId: run.id,
+          version,
+          evidenceSealId: seal.id,
+          evidenceRevision: 0,
+          populationRevision: 0,
+          workflowRevision: 0,
+          contentHash: operationKey,
+          personCount: 0,
+          sessionParticipationCount: 0,
+          serviceSegmentCount: 0,
+          createdByUserId: submitterUserId,
+          submittedAt: new Date('2026-06-01T06:00:00.000Z'),
+          statusCode: 'submitted',
+          operationKey,
+          requestHash: operationKey,
+        },
+      });
+      if (reviewerUserId) {
+        await prisma.settlementReviewAction.create({
           data: {
-            activityId: activity.id,
-            submitterUserId,
-            reviewerUserId,
-            statusCode: 'pending_final_review',
+            settlementVersionId: settlement.id,
+            stageCode: 'first',
+            actionCode: 'approve',
+            actorUserId: reviewerUserId,
+            actedAt: new Date('2026-06-01T07:00:00.000Z'),
+            operationKey: operationKey + '-first',
+            requestHash: operationKey + '-first',
           },
-          select: { id: true },
-        })
-      ).id;
-    sheet1Id = await mkSheet(neutral.userId);
-    sheet2Id = await mkSheet(apdHead.userId);
-    sheet3Id = await mkSheet(sa.userId);
-    sheet4Id = await mkSheet(neutral.userId, apdHead.userId);
+        });
+      }
+      return settlement.id;
+    };
+    version1Id = await makeVersion(1, neutral.userId);
+    version2Id = await makeVersion(2, apdHead.userId);
+    version3Id = await makeVersion(3, sa.userId);
+    version4Id = await makeVersion(4, neutral.userId, apdHead.userId);
 
     // ===== 职务 / 角色锚点(全部来自真 seed)=====
     const positionByCode = async (code: string): Promise<string> =>
@@ -304,7 +347,7 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
       select: { id: true },
     });
     const finalPerms = await prisma.permission.findMany({
-      where: { code: { in: ['attendance.final-approve.sheet', 'attendance.read.sheet'] } },
+      where: { code: { in: ['activity.settlement-final-review.record', 'attendance.read.sheet'] } },
       select: { id: true },
     });
     expect(finalPerms).toHaveLength(2);
@@ -382,13 +425,13 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
     await app.close();
   });
 
-  const sheetRef = (id: string) => ({ type: 'attendance_sheet', id });
+  const versionRef = (id: string) => ({ type: 'attendance_settlement_version', id });
   const memberRef = (id: string) => ({ type: 'member', id });
 
   // ============ 场景 1:队长甲(3b 职务推导) ============
 
-  it('场景 1:team-leader@SECT → org-admin@TREE 覆盖 SECT 子组 sheet 读(source=position)', async () => {
-    const d = await authz.explain(cui.payload, 'attendance.read.sheet', sheetRef(sheet1Id));
+  it('场景 1:team-leader@SECT → org-admin@TREE 覆盖 SECT 子组 结算版本 读(source=position)', async () => {
+    const d = await authz.explain(cui.payload, 'attendance.read.sheet', versionRef(version1Id));
     expect(d.allow).toBe(true);
     expect(d.reason).toBe('matched');
     expect(d.matchedGrant).toMatchObject({
@@ -404,8 +447,8 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
   it('场景 1:同 ref 终审 DENY no_permission(BD-2:org-admin 56 码不含终审)', async () => {
     const d = await authz.explain(
       cui.payload,
-      'attendance.final-approve.sheet',
-      sheetRef(sheet1Id),
+      'activity.settlement-final-review.record',
+      versionRef(version1Id),
     );
     expect(d.allow).toBe(false);
     expect(d.reason).toBe('no_permission');
@@ -443,11 +486,11 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
 
   // ============ 场景 4:BD-2 终审中枢(3a POSITION_ASSIGNMENT 主体绑定) ============
 
-  it('场景 4:APD 部长任职上的显式绑定(TREE@root)→ 任意 sheet 终审 ALLOW(source=role_binding)', async () => {
+  it('场景 4:APD 部长任职上的显式绑定(TREE@root)→ 任意 结算版本 终审 ALLOW(source=role_binding)', async () => {
     const d = await authz.explain(
       apdHead.payload,
-      'attendance.final-approve.sheet',
-      sheetRef(sheet1Id),
+      'activity.settlement-final-review.record',
+      versionRef(version1Id),
     );
     expect(d.allow).toBe(true);
     expect(d.matchedGrant).toMatchObject({
@@ -459,28 +502,28 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
     });
   });
 
-  it('场景 4:自己提交的 sheet → DENY self_approval_forbidden(scope 命中仍被域不变量否决)', async () => {
+  it('场景 4:自己提交的 结算版本 → DENY self_approval_forbidden(scope 命中仍被域不变量否决)', async () => {
     const d = await authz.explain(
       apdHead.payload,
-      'attendance.final-approve.sheet',
-      sheetRef(sheet2Id),
+      'activity.settlement-final-review.record',
+      versionRef(version2Id),
     );
     expect(d).toMatchObject({ allow: false, reason: 'self_approval_forbidden' });
   });
 
-  it('场景 4:SUPER_ADMIN 终审自己提交的 sheet → 同样 DENY self_approval_forbidden(SA 不豁免)', async () => {
-    expect(await authz.can(saPayload, 'attendance.final-approve.sheet', sheetRef(sheet1Id))).toBe(
+  it('场景 4:SUPER_ADMIN 终审自己提交的 结算版本 → 同样 DENY self_approval_forbidden(SA 不豁免)', async () => {
+    expect(await authz.can(saPayload, 'activity.settlement-final-review.record', versionRef(version1Id))).toBe(
       true,
     );
-    const d = await authz.explain(saPayload, 'attendance.final-approve.sheet', sheetRef(sheet3Id));
+    const d = await authz.explain(saPayload, 'activity.settlement-final-review.record', versionRef(version3Id));
     expect(d).toMatchObject({ allow: false, reason: 'self_approval_forbidden' });
   });
 
   it('场景 4:一级审核人再终审同一张 → DENY same_reviewer_forbidden(默认禁止,BD 拍板)', async () => {
     const d = await authz.explain(
       apdHead.payload,
-      'attendance.final-approve.sheet',
-      sheetRef(sheet4Id),
+      'activity.settlement-final-review.record',
+      versionRef(version4Id),
     );
     expect(d).toMatchObject({ allow: false, reason: 'same_reviewer_forbidden' });
   });
@@ -493,8 +536,8 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
     try {
       const d = await authz.explain(
         apdHead.payload,
-        'attendance.final-approve.sheet',
-        sheetRef(sheet1Id),
+        'activity.settlement-final-review.record',
+        versionRef(version1Id),
       );
       expect(d).toMatchObject({ allow: false, reason: 'expired_grant' });
     } finally {
@@ -508,7 +551,7 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
   // ============ R5 v0.49:副职恒只读(安全红线) ============
 
   it('R5 v0.49:仅持 vice-captain@root 任职→全队只读 ALLOW,写 DENY no_permission', async () => {
-    const read = await authz.explain(vice.payload, 'attendance.read.sheet', sheetRef(sheet1Id));
+    const read = await authz.explain(vice.payload, 'attendance.read.sheet', versionRef(version1Id));
     expect(read).toMatchObject({ allow: true, reason: 'matched' });
     expect(read.matchedGrant).toMatchObject({
       source: 'position',
@@ -540,10 +583,10 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
 
   it('失效族:任职 REVOKED / 任职过期 / 分管 ENDED / 绑定过期 → DENY expired_grant', async () => {
     expect(
-      await authz.explain(revokedGuy.payload, 'attendance.read.sheet', sheetRef(sheet1Id)),
+      await authz.explain(revokedGuy.payload, 'attendance.read.sheet', versionRef(version1Id)),
     ).toMatchObject({ allow: false, reason: 'expired_grant' });
     expect(
-      await authz.explain(expiredGuy.payload, 'attendance.read.sheet', sheetRef(sheet1Id)),
+      await authz.explain(expiredGuy.payload, 'attendance.read.sheet', versionRef(version1Id)),
     ).toMatchObject({ allow: false, reason: 'expired_grant' });
     expect(
       await authz.explain(endedSupGuy.payload, 'member.read.record', memberRef(sectMemberId)),
@@ -564,20 +607,23 @@ describe('authz 三源推导(§5.2 3a/3b/3c + §6 场景 + R5 + 失效族 + SELF
 
   it('失效族:resource 不存在 / 已软删 → DENY resource_not_found', async () => {
     expect(
-      await authz.explain(cui.payload, 'attendance.read.sheet', sheetRef('no-such-sheet')),
+      await authz.explain(cui.payload, 'attendance.read.sheet', versionRef('no-such-version')),
     ).toMatchObject({ allow: false, reason: 'resource_not_found' });
 
-    const doomed = await prisma.attendanceSheet.create({
+    const doomed = await prisma.activity.create({
       data: {
-        activityId: grpActivityId,
-        submitterUserId: apdHead.userId,
-        statusCode: 'pending',
+        title: '已软删活动',
+        activityTypeCode: 'pr8-demo',
+        organizationId: grpId,
+        startAt: new Date('2026-06-01T01:00:00.000Z'),
+        endAt: new Date('2026-06-01T05:00:00.000Z'),
+        location: '训练场',
+        statusCode: 'completed',
         deletedAt: new Date(),
       },
-      select: { id: true },
     });
     expect(
-      await authz.explain(cui.payload, 'attendance.read.sheet', sheetRef(doomed.id)),
+      await authz.explain(cui.payload, 'attendance.read.sheet', { type: 'activity', id: doomed.id }),
     ).toMatchObject({ allow: false, reason: 'resource_not_found' });
   });
 

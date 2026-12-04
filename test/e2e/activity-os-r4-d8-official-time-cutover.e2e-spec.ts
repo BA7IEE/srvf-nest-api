@@ -459,26 +459,6 @@ describe('D8-2 official participation time cutover', () => {
       where: { id: source.draft.activityId },
       data: { statusCode: 'completed' },
     });
-    const sheet = await fixture.db.attendanceSheet.create({
-      data: {
-        activityId: source.draft.activityId,
-        submitterUserId: actor.id,
-        statusCode: 'approved',
-      },
-    });
-    await fixture.db.attendanceRecord.create({
-      data: {
-        sheetId: sheet.id,
-        memberId: fixture.creator.memberId,
-        roleCode: 'service',
-        checkInAt: START,
-        checkOutAt: END,
-        serviceHours: 9,
-        attendanceStatusCode: 'present',
-        contributionPoints: 1,
-      },
-    });
-
     const proof = await fixture.app
       .get(ParticipationTimeProofQueryService)
       .forAdminMember(
@@ -505,7 +485,7 @@ describe('D8-2 official participation time cutover', () => {
       },
     ]);
 
-    // This classified root already committed 2 credited points; the overlapping legacy row is 1.
+    // This classified root already committed 2 credited points.
     const credited = await fixture.db.participationLedgerEntry.aggregate({
       where: {
         memberId: fixture.creator.memberId,

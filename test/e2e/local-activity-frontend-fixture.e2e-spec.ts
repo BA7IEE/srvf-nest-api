@@ -40,19 +40,8 @@ const REVIEWER_ROLE_PERMISSIONS = {
     'activity.publish.record',
     'activity-review.return.request',
   ],
-  'attendance-first-reviewer': [
-    'attendance.read.sheet',
-    'attendance.approve.sheet',
-    'attendance.reject.sheet',
-    'attendance.return.sheet',
-  ],
-  'attendance-final-reviewer': [
-    'attendance.read.sheet',
-    'attendance.final-approve.sheet',
-    'attendance.final-reject.sheet',
-    'attendance.reopen.sheet',
-    'attendance.final-return.sheet',
-  ],
+  'attendance-first-reviewer': ['attendance.read.sheet', 'activity.settlement-first-review.record'],
+  'attendance-final-reviewer': ['attendance.read.sheet', 'activity.settlement-final-review.record'],
   'activity-cross-org-initiator': ['activity.create.cross-org'],
 } as const;
 

@@ -113,30 +113,6 @@ describe('activity responsibility workflow PR1 expand migration', () => {
   }
 
   it('backfills last submission from the existing source for live and soft-deleted sheets', async () => {
-    const submitterUserId = await createUser('legacy-submitter');
-    const activityId = await createActivity('legacy');
-    const submittedAt = new Date('2026-07-20T01:02:03.000Z');
-
-    const live = await prisma.attendanceSheet.create({
-      data: {
-        activityId,
-        submitterUserId,
-        submittedAt,
-        statusCode: 'pending',
-      },
-      select: { id: true },
-    });
-    const deleted = await prisma.attendanceSheet.create({
-      data: {
-        activityId,
-        submitterUserId,
-        submittedAt,
-        statusCode: 'rejected',
-        deletedAt: new Date('2026-07-21T00:00:00.000Z'),
-      },
-      select: { id: true },
-    });
-
     const migration = await readFile(path.resolve(process.cwd(), MIGRATION_PATH), 'utf8');
     const start = migration.indexOf(BACKFILL_START);
     const end = migration.indexOf(BACKFILL_END, start + BACKFILL_START.length);
@@ -145,37 +121,44 @@ describe('activity responsibility workflow PR1 expand migration', () => {
     }
     const backfill = migration.slice(start + BACKFILL_START.length, end).trim();
     expect(backfill).not.toContain('"deletedAt"');
-    await prisma.$executeRawUnsafe(backfill);
 
-    const rows = await prisma.attendanceSheet.findMany({
-      where: { id: { in: [live.id, deleted.id] } },
-      orderBy: { id: 'asc' },
-      select: {
-        id: true,
-        deletedAt: true,
-        lastSubmittedByUserId: true,
-        lastSubmittedAt: true,
-      },
+    // The table no longer exists in the current schema. Exercise the exact historic SQL
+    // against a transaction-local pre-retirement fixture without reintroducing the Prisma model.
+    const rows = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        CREATE TEMP TABLE "AttendanceSheet" (
+          "id" text PRIMARY KEY,
+          "submitterUserId" text NOT NULL,
+          "submittedAt" timestamp(3) NOT NULL,
+          "deletedAt" timestamp(3),
+          "lastSubmittedByUserId" text,
+          "lastSubmittedAt" timestamp(3)
+        ) ON COMMIT DROP
+      `;
+      await tx.$executeRaw`
+        INSERT INTO "AttendanceSheet" ("id", "submitterUserId", "submittedAt", "deletedAt") VALUES
+          ('live', 'legacy-submitter', '2026-07-20T01:02:03', NULL),
+          ('deleted', 'legacy-submitter', '2026-07-20T01:02:03', '2026-07-21')
+      `;
+      await tx.$executeRawUnsafe(backfill);
+      return tx.$queryRaw`
+        SELECT id, "lastSubmittedByUserId", "lastSubmittedAt", "deletedAt"
+        FROM "AttendanceSheet" ORDER BY id
+      `;
     });
-    expect(rows).toHaveLength(2);
-    expect(rows.some((row) => row.deletedAt !== null)).toBe(true);
-    expect(rows).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: live.id,
-          lastSubmittedByUserId: submitterUserId,
-          lastSubmittedAt: submittedAt,
-        }),
-        expect.objectContaining({
-          id: deleted.id,
-          lastSubmittedByUserId: submitterUserId,
-          lastSubmittedAt: submittedAt,
-        }),
-      ]),
-    );
+    const submittedAt = new Date('2026-07-20T01:02:03.000Z');
+    expect(rows).toEqual([
+      {
+        id: 'deleted',
+        lastSubmittedByUserId: 'legacy-submitter',
+        lastSubmittedAt: submittedAt,
+        deletedAt: new Date('2026-07-21T00:00:00.000Z'),
+      },
+      { id: 'live', lastSubmittedByUserId: 'legacy-submitter', lastSubmittedAt: submittedAt, deletedAt: null },
+    ]);
   });
 
-  it('keeps legacy-facing columns additive and installs all RESTRICT foreign keys', async () => {
+  it('keeps modern workflow columns and RESTRICT foreign keys after retirement', async () => {
     const columns = await prisma.$queryRaw<
       Array<{
         table_name: string;
@@ -194,19 +177,10 @@ describe('activity responsibility workflow PR1 expand migration', () => {
             'attendanceDeclaredCompleteAt',
             'attendanceDeclaredCompleteByUserId'
           ))
-          OR
-          (table_name = 'AttendanceSheet' AND column_name IN (
-            'lastSubmittedByUserId',
-            'lastSubmittedAt',
-            'returnedByUserId',
-            'returnedAt',
-            'returnNote',
-            'returnedFromStageCode'
-          ))
         )
       ORDER BY table_name, column_name
     `;
-    expect(columns).toHaveLength(10);
+    expect(columns).toHaveLength(4);
     expect(
       columns
         .filter((column) => column.column_name !== 'workflowRevision')
@@ -220,8 +194,6 @@ describe('activity responsibility workflow PR1 expand migration', () => {
     const constraintNames = [
       'Activity_initiatorMemberId_fkey',
       'Activity_attendanceDeclaredCompleteByUserId_fkey',
-      'AttendanceSheet_lastSubmittedByUserId_fkey',
-      'AttendanceSheet_returnedByUserId_fkey',
       'activity_publish_reviews_activityId_fkey',
       'activity_publish_reviews_submittedByUserId_fkey',
       'activity_publish_reviews_reviewedByUserId_fkey',

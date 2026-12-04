@@ -19,7 +19,7 @@
 > **三条写库漏斗**(全部 `event: AuditLogEvent` 类型锁,新增事件不进 union 编译不过):
 > `AuditLogsService.log()` · `writeConfigAudit()`(permissions)· `user-roles.service` 内联薄封装。
 
-**审计事件(机器核对):179 个 · 活跃(≥1 次出现):173 · 已退役/零产出:6**
+**审计事件(机器核对):179 个 · 活跃(≥1 次出现):167 · 已退役/零产出:12**
 
 
 ## profile
@@ -132,13 +132,13 @@
 
 | event | 仓内出现次数 | 备注 |
 |---|---|---|
-| `attendance-sheet.submit` | 1 |  |
-| `attendance-sheet.edit` | 3 |  |
-| `attendance-sheet.delete` | 1 |  |
-| `attendance-sheet.review` | 1 |  |
-| `attendance-sheet.final-review` | 1 |  |
-| `attendance-sheet.reopen` | 1 |  |
-| `attendance-sheet.read.other` | 2 | AttendanceAuditRecorder、SettlementReadAuditRecorder（管理员结算列表及逐人复核） |
+| `attendance-sheet.submit` | 0 | SRV-38 已退役旧考勤单入口；只保留既有审计类型。 |
+| `attendance-sheet.edit` | 0 | SRV-38 已退役旧考勤单入口；只保留既有审计类型。 |
+| `attendance-sheet.delete` | 0 | SRV-38 已退役旧考勤单入口；只保留既有审计类型。 |
+| `attendance-sheet.review` | 0 | SRV-38 已退役旧考勤单入口；只保留既有审计类型。 |
+| `attendance-sheet.final-review` | 0 | SRV-38 已退役旧考勤单入口；只保留既有审计类型。 |
+| `attendance-sheet.reopen` | 0 | SRV-38 已退役旧考勤单入口；只保留既有审计类型。 |
+| `attendance-sheet.read.other` | 1 | SettlementReadAuditRecorder（管理员结算列表及逐人复核）。 |
 
 ## attachment
 

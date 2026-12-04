@@ -1,3 +1,4 @@
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
 import type { INestApplication } from '@nestjs/common';
 import {
   AssignmentStatus,
@@ -48,7 +49,7 @@ import { memberIdentityData } from '../helpers/member-identity.fixture';
 //     为本队活动 create attendance-sheet + 一级 approve ALLOW,他队 create DENY
 //   ②group-leader@SMRT-子组(经 policy→group-manager@TREE):本组 sheet 一级 approve ALLOW;
 //     activity.update DENY(角色无码,no_permission)
-//   ③org-supervisor(SupervisionAssignment@SMRT,TREE):分管树内单 sheet read ALLOW
+//   ③org-supervisor(SupervisionAssignment@SMRT,TREE):分管树内参与汇总 ALLOW
 //     (BD-3 候选码②③关闭依据的活证),树外 DENY out_of_supervised_scope→30100
 //   ④v0.49:扁平跨轴列表按活动组织范围下推;member-axis 按 active PRIMARY 主归属点授权;
 //     GLOBAL 保持全量,有权限但空 scope 返回空集,无码者 30100
@@ -89,7 +90,6 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
   let groupLeaderAuth: string;
   let supervisorAuth: string;
   let bizAdminAuth: string;
-  let bizAdminUserId: string;
   let emptyScopeAuth: string;
   let bareUserAuth: string;
 
@@ -101,9 +101,6 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
   let groupActivityId: string; // group-leader sheet 载体
   let smrtRegId: string; // pending registration @ smrtActivity2
   let swrtRegId: string; // pending registration @ swrtActivity2
-  let smrtSheetId: string; // 直造 sheet @ smrtActivity2(supervisor 树内读)
-  let swrtSheetId: string; // 直造 sheet @ swrtActivity2(supervisor 树外读)
-  let groupSheetId: string; // 直造 sheet @ groupActivity(group-leader approve)
   let regTargetMemberId: string;
   let attTargetMemberId: string;
   let groupTargetMemberId: string;
@@ -186,7 +183,6 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
     supervisorAuth = (await loginAs(app, 'psa-supervisor')).authHeader;
 
     const bizAdminUser = await createTestUser(app, { username: 'psa-biz-admin', role: Role.ADMIN });
-    bizAdminUserId = bizAdminUser.id;
     const bizAdminRoleId = (
       await prisma.rbacRole.findFirstOrThrow({
         where: { code: 'biz-admin', deletedAt: null },
@@ -355,69 +351,11 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
       })
     ).id;
 
-    smrtSheetId = (
-      await prisma.attendanceSheet.create({
-        data: {
-          activityId: smrtActivity2Id,
-          submitterUserId: bizAdminUser.id,
-          statusCode: 'pending',
-        },
-        select: { id: true },
-      })
-    ).id;
-    swrtSheetId = (
-      await prisma.attendanceSheet.create({
-        data: {
-          activityId: swrtActivity2Id,
-          submitterUserId: bizAdminUser.id,
-          statusCode: 'pending',
-        },
-        select: { id: true },
-      })
-    ).id;
-    await prisma.attendanceSheet.create({
-      data: {
-        activityId: smrtActivity2Id,
-        submitterUserId: bizAdminUser.id,
-        statusCode: 'approved',
-        records: {
-          create: [
-            {
-              memberId: attTargetMemberId,
-              roleCode: 'member',
-              checkInAt: new Date('2099-06-02T01:00:00.000Z'),
-              checkOutAt: new Date('2099-06-02T05:00:00.000Z'),
-              serviceHours: 4,
-              attendanceStatusCode: 'present',
-              contributionPoints: 2,
-            },
-          ],
-        },
-      },
+    await seedParticipationLedger(prisma, {
+      activityId: smrtActivity2Id,
+      actorUserId: bizAdminUser.id,
+      rows: [{ memberId: attTargetMemberId, date: new Date('2099-06-02T01:00:00Z'), hours: '4', points: '2' }],
     });
-    groupSheetId = (
-      await prisma.attendanceSheet.create({
-        data: {
-          activityId: groupActivityId,
-          submitterUserId: bizAdminUser.id,
-          statusCode: 'pending',
-          records: {
-            create: [
-              {
-                memberId: groupTargetMemberId,
-                roleCode: 'member',
-                checkInAt: new Date('2099-06-01T01:00:00.000Z'),
-                checkOutAt: new Date('2099-06-01T05:00:00.000Z'),
-                serviceHours: 4,
-                attendanceStatusCode: 'present',
-                contributionPoints: 1,
-              },
-            ],
-          },
-        },
-        select: { id: true },
-      })
-    ).id;
   }, 120_000);
 
   afterAll(async () => {
@@ -508,73 +446,11 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
       );
     });
 
-    it('为本队活动 create attendance-sheet + 一级 approve ALLOW,为他队活动 create DENY 30100', async () => {
-      const createOwn = await request(httpServer(app))
-        .post(`/api/admin/v1/activities/${smrtActivity2Id}/attendance-sheets`)
-        .set('Authorization', teamLeaderAuth)
-        .send({
-          records: [
-            {
-              memberId: attTargetMemberId,
-              roleCode: 'member',
-              checkInAt: pastIso('06-01T01:00:00.000Z'),
-              checkOutAt: pastIso('06-01T05:00:00.000Z'),
-              attendanceStatusCode: 'present',
-            },
-          ],
-        });
-      expect(createOwn.status).toBe(201);
-      const createdSheetId: string = createOwn.body.data.id;
-
-      // 本 case 同时锁 create 与 approve 两个 scope。一审不可审核初次或最近提交人，
-      // 因此在两个动作之间同时调整两项 fixture，避免把人员隔离拒绝误当 scope 失败。
-      await prisma.attendanceSheet.update({
-        where: { id: createdSheetId },
-        data: {
-          submitterUserId: bizAdminUserId,
-          lastSubmittedByUserId: bizAdminUserId,
-        },
-      });
-
-      const approveOwn = await request(httpServer(app))
-        .patch(`/api/admin/v1/attendance-sheets/${createdSheetId}/approve`)
-        .set('Authorization', teamLeaderAuth)
-        .send({});
-      expect(approveOwn.status).toBe(200);
-      expect(approveOwn.body.data.statusCode).toBe('pending_final_review');
-
-      expectBizError(
-        await request(httpServer(app))
-          .post(`/api/admin/v1/activities/${swrtActivity2Id}/attendance-sheets`)
-          .set('Authorization', teamLeaderAuth)
-          .send({
-            records: [
-              {
-                memberId: attTargetMemberId,
-                roleCode: 'member',
-                checkInAt: pastIso('06-01T01:00:00.000Z'),
-                checkOutAt: pastIso('06-01T05:00:00.000Z'),
-                attendanceStatusCode: 'present',
-              },
-            ],
-          }),
-        BizCode.RBAC_FORBIDDEN,
-      );
-    });
   });
 
-  // ============ ②group-leader:本组 sheet approve ALLOW;activity.update DENY(角色无码) ============
+  // ============ ②group-leader:activity.update DENY(角色无码) ============
 
   describe('②group-leader@SMRT 子组 → group-manager@TREE(子组)', () => {
-    it('本组 sheet 一级 approve → ALLOW', async () => {
-      const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/attendance-sheets/${groupSheetId}/approve`)
-        .set('Authorization', groupLeaderAuth)
-        .send({});
-      expect(res.status).toBe(200);
-      expect(res.body.data.statusCode).toBe('pending_final_review');
-    });
-
     it('activity.update → DENY 30100(group-manager 角色不含 activity 写码,no_permission)', async () => {
       expectBizError(
         await request(httpServer(app))
@@ -586,21 +462,21 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
     });
   });
 
-  // ============ ③org-supervisor:分管树内单 sheet read ALLOW;树外 DENY ============
+  // ============ ③org-supervisor:分管树内参与汇总 ALLOW;树外 DENY ============
 
   describe('③org-supervisor(SupervisionAssignment@SMRT,TREE)', () => {
-    it('分管树内(SMRT)单 sheet read → ALLOW(BD-3 候选码②③关闭依据的活证)', async () => {
+    it('分管树内(SMRT)参与汇总 → ALLOW(BD-3 候选码②③关闭依据的活证)', async () => {
       const res = await request(httpServer(app))
-        .get(`/api/admin/v1/attendance-sheets/${smrtSheetId}`)
+        .get(`/api/admin/v1/activities/${smrtActivity2Id}/participation-summary`)
         .set('Authorization', supervisorAuth);
       expect(res.status).toBe(200);
-      expect(res.body.data.id).toBe(smrtSheetId);
+      expect(res.body.data.activityId).toBe(smrtActivity2Id);
     });
 
-    it('分管树外(SWRT)单 sheet read → DENY 30100(out_of_supervised_scope)', async () => {
+    it('分管树外(SWRT)参与汇总 → DENY 30100(out_of_supervised_scope)', async () => {
       expectBizError(
         await request(httpServer(app))
-          .get(`/api/admin/v1/attendance-sheets/${swrtSheetId}`)
+          .get(`/api/admin/v1/activities/${swrtActivity2Id}/participation-summary`)
           .set('Authorization', supervisorAuth),
         BizCode.RBAC_FORBIDDEN,
       );
@@ -613,7 +489,7 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
     const idsOf = (res: request.Response): string[] =>
       res.body.data.items.map((item: { id: string }) => item.id);
 
-    it('team-leader@SMRT:扁平报名/考勤仅返本树;用户组织筛选与授权范围取交集', async () => {
+    it('team-leader@SMRT:扁平报名仅返本树;用户组织筛选与授权范围取交集', async () => {
       const registrations = await request(httpServer(app))
         .get('/api/admin/v1/registrations')
         .query({ pageSize: 100 })
@@ -629,26 +505,6 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
       expect(crossRegistrations.status).toBe(200);
       expect(crossRegistrations.body.data).toMatchObject({ items: [], total: 0 });
 
-      const sheets = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
-        .query({ pageSize: 100 })
-        .set('Authorization', teamLeaderAuth);
-      expect(sheets.status).toBe(200);
-      expect(idsOf(sheets)).toEqual(expect.arrayContaining([smrtSheetId, groupSheetId]));
-      expect(idsOf(sheets)).not.toContain(swrtSheetId);
-
-      const exactSmrtSheets = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
-        .query({ organizationId: smrtId, pageSize: 100 })
-        .set('Authorization', teamLeaderAuth);
-      expect(idsOf(exactSmrtSheets)).toContain(smrtSheetId);
-      expect(idsOf(exactSmrtSheets)).not.toContain(groupSheetId);
-
-      const smrtTreeSheets = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
-        .query({ organizationId: smrtId, includeDescendants: true, pageSize: 100 })
-        .set('Authorization', teamLeaderAuth);
-      expect(idsOf(smrtTreeSheets)).toEqual(expect.arrayContaining([smrtSheetId, groupSheetId]));
     });
 
     it('分管/组长/GLOBAL/空 scope/no-permission 扁平矩阵', async () => {
@@ -660,21 +516,13 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
       expect(idsOf(supervised)).toContain(smrtRegId);
       expect(idsOf(supervised)).not.toContain(swrtRegId);
 
-      const groupSheets = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
-        .query({ pageSize: 100 })
-        .set('Authorization', groupLeaderAuth);
-      expect(groupSheets.status).toBe(200);
-      expect(idsOf(groupSheets)).toContain(groupSheetId);
-      expect(idsOf(groupSheets)).not.toContain(smrtSheetId);
-
       const globalRegistrations = await request(httpServer(app))
         .get('/api/admin/v1/registrations')
         .query({ pageSize: 100 })
         .set('Authorization', bizAdminAuth);
       expect(idsOf(globalRegistrations)).toEqual(expect.arrayContaining([smrtRegId, swrtRegId]));
 
-      for (const path of ['/api/admin/v1/registrations', '/api/admin/v1/attendance-sheets']) {
+      for (const path of ['/api/admin/v1/registrations']) {
         const empty = await request(httpServer(app)).get(path).set('Authorization', emptyScopeAuth);
         expect(empty.status).toBe(200);
         expect(empty.body.data).toMatchObject({ items: [], total: 0 });
@@ -695,11 +543,11 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
       expect(idsOf(registrations)).toEqual(expect.arrayContaining([smrtRegId, swrtRegId]));
 
       const records = await request(httpServer(app))
-        .get(`/api/admin/v1/members/${attTargetMemberId}/attendance-records`)
+        .get(`/api/admin/v1/members/${attTargetMemberId}/participation-summary`)
         .query({ pageSize: 100 })
         .set('Authorization', teamLeaderAuth);
       expect(records.status).toBe(200);
-      expect(records.body.data.total).toBe(1);
+      expect(records.body.data).toMatchObject({ memberId: attTargetMemberId, recordCount: 1 });
 
       const summary = await request(httpServer(app))
         .get(`/api/admin/v1/members/${attTargetMemberId}/contribution-summary`)
@@ -708,10 +556,9 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
       expect(summary.body.data).toEqual({
         memberId: attTargetMemberId,
         contributionPoints: '2',
-        // 第 7 批第 ②-a 刀纯加法新增;本夹具无账本分录,四个值恒 "0"。
         ledgerTotals: {
-          committedServiceHours: '0',
-          committedContributionPoints: '0',
+          committedServiceHours: '4',
+          committedContributionPoints: '2',
           inFlightServiceHours: '0',
           inFlightContributionPoints: '0',
         },
@@ -723,7 +570,7 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
       expect(groupSummary.status).toBe(200);
       expect(groupSummary.body.data.memberId).toBe(groupTargetMemberId);
 
-      for (const suffix of ['registrations', 'attendance-records', 'contribution-summary']) {
+      for (const suffix of ['registrations', 'participation-summary', 'contribution-summary']) {
         expectBizError(
           await request(httpServer(app))
             .get(`/api/admin/v1/members/${crossTargetMemberId}/${suffix}`)
@@ -790,19 +637,5 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
       );
     });
 
-    it('attendances.findOne:GLOBAL 持码者 → ATTENDANCE_SHEET_NOT_FOUND;无码者 → 30100', async () => {
-      expectBizError(
-        await request(httpServer(app))
-          .get('/api/admin/v1/attendance-sheets/no-such-sheet')
-          .set('Authorization', bizAdminAuth),
-        BizCode.ATTENDANCE_SHEET_NOT_FOUND,
-      );
-      expectBizError(
-        await request(httpServer(app))
-          .get('/api/admin/v1/attendance-sheets/no-such-sheet')
-          .set('Authorization', bareUserAuth),
-        BizCode.RBAC_FORBIDDEN,
-      );
-    });
   });
 });

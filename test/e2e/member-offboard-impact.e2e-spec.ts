@@ -1,3 +1,4 @@
+import { seedCheckInEvidence, seedParticipationIdentity } from '../fixtures/registration-participation.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Role, UserStatus } from '@prisma/client';
 import request from 'supertest';
@@ -397,15 +398,9 @@ describe('member offboard activity responsibility and participation impact', () 
       },
       select: { id: true },
     });
-    await prisma.activityCheckIn.create({
-      data: {
-        activityId: evidenceActivity.id,
-        memberId: member.memberId,
-        registrationId: registration.id,
-        checkInAt: new Date(),
-        geoVerified: true,
-      },
-    });
+    const nowAt = new Date();
+    const identity = await seedParticipationIdentity(prisma, registration.id, nowAt);
+    await seedCheckInEvidence(prisma, identity, member.userId, nowAt);
     const closedActivity = await createActivity({ label: 'closed-owner' });
     const cancelledActivity = await createActivity({ label: 'cancelled-owner' });
     await responsibilities.claimLegacy(

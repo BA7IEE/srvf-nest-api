@@ -10,35 +10,7 @@ import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
-// ===== 第六轮评审 B-01:开闸态下,各参与读面必须取自**同一个真相源** =====
-//
-// ## 这条 e2e 要防的缺陷
-//
-// v1.1 闸落地时全仓只有 `participation-summary` 一处读面接了闸,其余「对外产出工时」的
-// 读面一处也没接。⇒ **闸开之后,同一个队员在不同页面会拿到不同的服务时长** ——
-// 一处按已入账账本出数、另一处仍按旧 approved 考勤出数。结构判据 C8 把「漏接闸」变成
-// 静态可判,本 spec 则从**行为**这一侧钉住同一件事:开闸态下几个读面的数字必须相等。
-//
-// ## 🔴 夹具为什么要让两个口径的数**故意不相等**
-//
-// 队员同时有:
-//   · approved 考勤记录 —— 服务时长 4 小时(旧真相)
-//   · 已 committed 账本分录 —— 服务时长 1.5 小时(新真相)
-//
-// 两者**故意不等**,否则本 spec 会退化成「空集 == 空集」式的假绿:若夹具两侧数字相同,
-// 那么即使某个读面压根没接闸、仍在读旧真相,断言照样全绿 —— 什么都没证明。
-// 取 4 vs 1.5 之后,只要有一处读面漏接闸,它就会报 `'4'` 而其余报 `'1.5'`,当场红。
-// (本仓已登记的教训:比集合不比计数、先钉两边非空,否则判定恒真只表现为「什么都不发生」。)
-//
-// ## 夹具为什么直插账本分录而不走真实写链
-//
-// 沿 `activity-batch7-in-flight-display.e2e-spec.ts` 的同一理由:本 spec 要验的是**读面**
-// 的取数源,若先跑 prepare/commit 服务,失败时分不清是「读面取错了」还是「夹具没造出来」。
-
-/** 旧真相:approved 考勤口径。**故意**与账本口径不等。 */
-const APPROVED_SERVICE_HOURS = '4';
-const APPROVED_CONTRIBUTION_POINTS = '2';
-/** 新真相:已 committed 账本口径 —— 开闸后四个读面都必须报这个数。 */
+// Isolated read-model fixture; the full-chain suite exercises real posting.
 const LEDGER_SERVICE_HOURS = '1.5';
 const LEDGER_CREDITED_POINTS = '0.5';
 
@@ -48,7 +20,7 @@ const ACTIVITY_END = new Date('2099-03-05T06:00:00.000Z');
 const ACTIVITY_MONTH = '2099-03';
 const BATCH_TIME = new Date('2099-03-05T09:00:00.000Z');
 
-describe('活动 v1.1 开闸态 —— 参与读面取自同一真相源(第六轮评审 B-01)', () => {
+describe('活动 v1.1 写入闸默认关闭 —— 参与读面取自同一真相源(第六轮评审 B-01)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let adminAuthHeader: string;
@@ -56,8 +28,6 @@ describe('活动 v1.1 开闸态 —— 参与读面取自同一真相源(第六�
   let activityId: string;
 
   beforeAll(async () => {
-    // 本 spec 声明自己跑在**闸开**一侧:读面取数源切到已 committed 账本。
-    process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
@@ -103,25 +73,6 @@ describe('活动 v1.1 开闸态 —— 参与读面取自同一真相源(第六�
     });
     activityId = activity.id;
 
-    // ---- ① 旧真相:approved 考勤记录(4 小时 / 2 分)----
-    const approvedSheet = await prisma.attendanceSheet.create({
-      data: { activityId, submitterUserId: adminUserId, statusCode: 'approved' },
-      select: { id: true },
-    });
-    await prisma.attendanceRecord.create({
-      data: {
-        sheetId: approvedSheet.id,
-        memberId,
-        roleCode: 'member',
-        checkInAt: ACTIVITY_START,
-        checkOutAt: ACTIVITY_END,
-        serviceHours: APPROVED_SERVICE_HOURS,
-        attendanceStatusCode: 'present',
-        contributionPoints: APPROVED_CONTRIBUTION_POINTS,
-      },
-    });
-
-    // ---- ② 新真相:已 committed 账本分录(1.5 小时 / 0.5 分)----
     const session = await prisma.activitySession.create({
       data: {
         activityId,
@@ -272,7 +223,6 @@ describe('活动 v1.1 开闸态 —— 参与读面取自同一真相源(第六�
   });
 
   afterAll(async () => {
-    delete process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
     await app.close();
   });
 
@@ -280,13 +230,7 @@ describe('活动 v1.1 开闸态 —— 参与读面取自同一真相源(第六�
     return request(httpServer(app)).get(path).query(query).set('Authorization', adminAuthHeader);
   }
 
-  it('夹具自证:两个口径的服务时长**确实不相等**(否则本 spec 是假绿)', () => {
-    // 这条不是装饰。若两侧数字相同,后面「四个读面相等」即使在某个读面漏接闸时也会通过 ——
-    // 断言会退化成恒真。先把「反面样本在被测那一维上确实不同」钉死。
-    expect(LEDGER_SERVICE_HOURS).not.toBe(APPROVED_SERVICE_HOURS);
-  });
-
-  it('开闸态:四个参与读面的服务时长逐个相等,且都取自已入账账本', async () => {
+  it('写入闸默认关闭:四个参与读面的服务时长逐个相等,且都取自已入账账本', async () => {
     const [memberSummary, activitySummary, reconciliation, overview] = await Promise.all([
       get(`/api/admin/v1/members/${memberId}/participation-summary`),
       get(`/api/admin/v1/activities/${activityId}/participation-summary`),
@@ -330,30 +274,20 @@ describe('活动 v1.1 开闸态 —— 参与读面取自同一真相源(第六�
       月度参与概览: LEDGER_SERVICE_HOURS,
     });
 
-    // 反面:一个读面都不许还在报旧真相。漏接闸的那一处会在这里落网。
-    for (const [label, value] of Object.entries(readFaces)) {
-      expect({ [label]: value }).not.toEqual({ [label]: APPROVED_SERVICE_HOURS });
-    }
   });
 
-  it('开闸态:贡献值同样取自已入账账本(credited 口径)', async () => {
+  it('写入闸默认关闭:贡献值同样取自已入账账本(credited 口径)', async () => {
     const activitySummary = await get(
       `/api/admin/v1/activities/${activityId}/participation-summary`,
     );
     expect(activitySummary.status).toBe(200);
     expect(activitySummary.body.data.totalContributionPoints).toBe(LEDGER_CREDITED_POINTS);
-    expect(activitySummary.body.data.totalContributionPoints).not.toBe(
-      APPROVED_CONTRIBUTION_POINTS,
-    );
   });
 
-  it('R5获批同源:贡献字段只读committed credited，不与旧approved分叠加', async () => {
-    // 维护者已明确批准本项2→0.5；旧approved分仍保留以检验不叠加/不回退。
+  it('队员贡献字段与活动汇总同读 committed credited', async () => {
     const summary = await get(`/api/admin/v1/members/${memberId}/participation-summary`);
     expect(summary.status).toBe(200);
-    // 时长口径不变；贡献采用账本已记分，旧记录不加入。
     expect(summary.body.data.totalServiceHours).toBe(LEDGER_SERVICE_HOURS);
     expect(summary.body.data.contributionPoints).toBe('0.5');
-    expect(summary.body.data.contributionPoints).not.toBe(APPROVED_CONTRIBUTION_POINTS);
   });
 });

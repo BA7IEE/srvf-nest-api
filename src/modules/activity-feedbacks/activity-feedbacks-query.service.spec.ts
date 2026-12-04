@@ -133,10 +133,15 @@ describe('ActivityFeedbacksQueryService Admin read model', () => {
       where: {
         OR: [
           {
-            attendanceRecords: {
+            activityParticipations: {
               some: {
-                deletedAt: null,
-                sheet: { activityId: 'activity-1', deletedAt: null, statusCode: 'approved' },
+                activityId: 'activity-1',
+                serviceSegmentRevisions: {
+                  some: {
+                    resultCode: { in: ['valid', 'early_departure_zero'] },
+                    statusCode: { in: ['draft', 'committed'] },
+                  },
+                },
               },
             },
           },
@@ -150,7 +155,7 @@ describe('ActivityFeedbacksQueryService Admin read model', () => {
     });
   });
 
-  it('无评价且 approved 分母为 0 时 avgRating=null、feedbackRate=0', async () => {
+  it('无评价且正式服务段分母为 0 时 avgRating=null、feedbackRate=0', async () => {
     const setup = makeService();
     setup.feedbackAggregate.mockResolvedValue({
       _count: { _all: 0 },

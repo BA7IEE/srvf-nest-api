@@ -37,13 +37,6 @@ const ACTIVITY_RESPONSIBILITY_CONTRACT_ACTION_CODES = [
   'activity-registration.reject.record',
   'activity-registration.cancel.record',
   'activity-registration.reopen.record',
-  'attendance.create.sheet',
-  'attendance.update.sheet',
-  'attendance.delete.sheet',
-  'attendance.approve.sheet',
-  'attendance.reject.sheet',
-  'attendance.return.sheet',
-  'attendance.final-return.sheet',
 ] as const;
 
 const TEST_LEGACY_ACTIVITY_ACTIONS_ROLE_CODE = 'test-legacy-activity-actions';
@@ -136,13 +129,9 @@ export async function grantLegacyActivityActionsToUser(
   });
 }
 
-// 新增 return 只归显式 attendance-first-reviewer；终审/reopen 只归
-// attendance-final-reviewer；PR-11 contract 活动动作只归 owner/collaborator/reviewer。
+// PR-11 contract 活动动作只归 owner/collaborator/reviewer。
 const BIZ_ADMIN_UNBOUND_CODES: ReadonlySet<string> = new Set([
   MEMBER_DELETE_RECORD_CODE,
-  'attendance.final-approve.sheet',
-  'attendance.final-reject.sheet',
-  'attendance.reopen.sheet',
   ...ACTIVITY_RESPONSIBILITY_CONTRACT_ACTION_CODES,
 ]);
 
@@ -321,68 +310,8 @@ const BIZ_PERMISSIONS = [
     action: 'reopen',
     resourceType: 'record',
   },
-  // ============ attendance 11 条(v0.61.0 +return/final-return)============
-  {
-    code: 'attendance.create.sheet',
-    module: 'attendance',
-    action: 'create',
-    resourceType: 'sheet',
-  },
+  // 现代打卡读取仍使用原权限码。
   { code: 'attendance.read.sheet', module: 'attendance', action: 'read', resourceType: 'sheet' },
-  {
-    code: 'attendance.update.sheet',
-    module: 'attendance',
-    action: 'update',
-    resourceType: 'sheet',
-  },
-  {
-    code: 'attendance.delete.sheet',
-    module: 'attendance',
-    action: 'delete',
-    resourceType: 'sheet',
-  },
-  {
-    code: 'attendance.approve.sheet',
-    module: 'attendance',
-    action: 'approve',
-    resourceType: 'sheet',
-  },
-  {
-    code: 'attendance.reject.sheet',
-    module: 'attendance',
-    action: 'reject',
-    resourceType: 'sheet',
-  },
-  {
-    code: 'attendance.return.sheet',
-    module: 'attendance',
-    action: 'return',
-    resourceType: 'sheet',
-  },
-  {
-    code: 'attendance.final-approve.sheet',
-    module: 'attendance',
-    action: 'final-approve',
-    resourceType: 'sheet',
-  },
-  {
-    code: 'attendance.final-reject.sheet',
-    module: 'attendance',
-    action: 'final-reject',
-    resourceType: 'sheet',
-  },
-  {
-    code: 'attendance.final-return.sheet',
-    module: 'attendance',
-    action: 'final-return',
-    resourceType: 'sheet',
-  },
-  {
-    code: 'attendance.reopen.sheet',
-    module: 'attendance',
-    action: 'reopen',
-    resourceType: 'sheet',
-  },
   // ============ 保险模块 +7(2026-06-13;评审稿 insurance-module-review.md §3.4,全绑)============
   {
     code: 'team-insurance-policy.read.record',

@@ -1,3 +1,5 @@
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
+import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import request from 'supertest';
@@ -138,8 +140,8 @@ describe('招新三期(入队)admin 面 e2e', () => {
   // 活动闭环硬化(2026-06-21):全局每日封顶按 checkInAt 北京日分组,故贡献值夹具需显式控制每条 checkInAt。
   async function insertContributionRecords(
     memberId: string,
-    recs: Array<{ points: string; checkInAt: Date }>,
-    opts: { sheetStatus?: string } = {},
+    recs: Array<{ points: string; checkInAt: Date; credited?: string }>,
+    opts: { status?: 'committed' | 'preparing' } = {},
   ): Promise<void> {
     const org = await prisma.organization.create({
       data: { name: '考勤测试部门', nodeTypeCode: 'demo-node-type-1' },
@@ -155,27 +157,17 @@ describe('招新三期(入队)admin 面 e2e', () => {
         statusCode: 'completed',
       },
     });
-    const sheet = await prisma.attendanceSheet.create({
-      data: {
-        activityId: activity.id,
-        submitterUserId: adminUserId,
-        statusCode: opts.sheetStatus ?? 'approved',
-      },
+    await seedParticipationLedger(prisma, {
+      activityId: activity.id,
+      actorUserId: adminUserId,
+      status: opts.status,
+      rows: recs.map(({ points, checkInAt, credited }) => ({
+        memberId,
+        date: checkInAt,
+        points,
+        credited,
+      })),
     });
-    for (const r of recs) {
-      await prisma.attendanceRecord.create({
-        data: {
-          sheetId: sheet.id,
-          memberId,
-          roleCode: 'member',
-          checkInAt: r.checkInAt,
-          checkOutAt: new Date(r.checkInAt.getTime() + 4 * 3600_000),
-          serviceHours: '4.00',
-          attendanceStatusCode: 'present',
-          contributionPoints: r.points,
-        },
-      });
-    }
   }
 
   // 把目标总分按「每北京日 ≤ 全局封顶 3」拆成多条(分为单位精确拆,避免浮点误差)。
@@ -195,12 +187,12 @@ describe('招新三期(入队)admin 面 e2e', () => {
   // 给 member 加贡献值,使「全局每日封顶后的汇总总分」恰为 points。
   // 活动闭环硬化(2026-06-21;上限于 v0.48.0 调整为 3):把 points 摊到多个不同北京日(每日 ≤ 3,
   // 各日不触顶 → 封顶后汇总 = points)。单条大分值已不现实(任何单北京日最多计 3);锚在
-  // opts.checkInAt(默认 BEFORE_CUTOFF)往前逐日推,各条占一个独立北京日。after-cutoff / 非 approved
+  // opts.checkInAt(默认 BEFORE_CUTOFF)往前逐日推,各条占一个独立北京日。after-cutoff / 非 committed
   // 记录由 cutoff / status 过滤排除,其日序与 before-cutoff approved 记录重叠也不进汇总。
   async function addContribution(
     memberId: string,
     points: string,
-    opts: { checkInAt?: Date; sheetStatus?: string } = {},
+    opts: { checkInAt?: Date; status?: 'committed' | 'preparing' } = {},
   ): Promise<void> {
     const base = opts.checkInAt ?? BEFORE_CUTOFF;
     const recs = splitAcrossDays(points).map((p, i) => ({
@@ -210,7 +202,7 @@ describe('招新三期(入队)admin 面 e2e', () => {
     await insertContributionRecords(
       memberId,
       recs,
-      opts.sheetStatus !== undefined ? { sheetStatus: opts.sheetStatus } : {},
+      { status: opts.status },
     );
   }
 
@@ -497,9 +489,11 @@ describe('招新三期(入队)admin 面 e2e', () => {
   });
 
   beforeEach(async () => {
-    await prisma.attendanceRecord.deleteMany({});
-    await prisma.attendanceSheet.deleteMany({});
-    await prisma.activity.deleteMany({});
+    await prisma.$transaction((tx) =>
+      withTimeLedgerFixtureCleanup(tx, (db) =>
+        db.$executeRaw`TRUNCATE TABLE "Activity" RESTART IDENTITY CASCADE`,
+      ),
+    );
     // PR4 evidence is immutable for UPDATE/DELETE. Test isolation intentionally uses the same
     // guarded TRUNCATE mechanism as resetDb; the trigger does not and must not block TRUNCATE.
     assertTestDatabaseUrl(process.env.DATABASE_URL);
@@ -688,32 +682,30 @@ describe('招新三期(入队)admin 面 e2e', () => {
     ]);
   });
 
-  it('⑥ 贡献值仅算 approved sheet + before-cutoff(after-cutoff/非 approved 不计)', async () => {
+  it('⑥ 贡献只计 cutoff 内的 committed 分录，不计在途或逾期', async () => {
     const cycleId = await openCycle();
     const memberId = await createMember();
-    await addContribution(memberId, '3.00'); // approved + before cutoff → 计
+    await addContribution(memberId, '3.00'); // committed + before cutoff → 计
     await addContribution(memberId, '10.00', { checkInAt: AFTER_CUTOFF }); // after cutoff → 不计
-    await addContribution(memberId, '10.00', { sheetStatus: 'pending' }); // 非 approved → 不计
+    await addContribution(memberId, '10.00', { status: 'preparing' }); // 非 committed → 不计
     const appId = await createApplication(cycleId, memberId);
     const res = await markAllGeneralPassed(appId);
     const body = res.body.data;
-    expect(body.contributionPoints).toBe('3'); // 仅 approved+before-cutoff 的 3
+    expect(body.contributionPoints).toBe('3'); // 仅 committed+before-cutoff 的 3
     expect(body.contributionSatisfied).toBe(false);
     expect(body.statusCode).toBe('joining');
   });
 
-  it('⑥b【全局每日封顶】同一北京日多条记录 → 当日封顶 3;跨日再累加', async () => {
+  it('⑥b已封顶分录按 credited 跨日汇总，不再次按 recognized 计分', async () => {
     const cycleId = await openCycle();
     const memberId = await createMember();
     const appId = await createApplication(cycleId, memberId);
 
-    // dayA 同一北京日 3 条 × 2.0 = 6.0 → 当日封顶 3;dayB 另一北京日 1 条 × 1.0(不触顶)。
+    // dayA 认定 6，实际入账 3；dayB 认定和入账均为 1。
     const dayA = BEFORE_CUTOFF;
     const dayB = new Date(BEFORE_CUTOFF.getTime() - 86_400_000);
     await insertContributionRecords(memberId, [
-      { points: '2.00', checkInAt: dayA },
-      { points: '2.00', checkInAt: dayA },
-      { points: '2.00', checkInAt: dayA },
+      { points: '6.00', credited: '3.00', checkInAt: dayA },
       { points: '1.00', checkInAt: dayB },
     ]);
 
@@ -721,7 +713,7 @@ describe('招新三期(入队)admin 面 e2e', () => {
       .get(`${ADMIN_APPS}/${appId}`)
       .set('Authorization', adminAuth)
       .expect(200);
-    // 旧直接 SUM = 7.0;新按北京日封顶:min(6.0,3)=3 + 1.0 = 4。
+    // recognized 总和为 7，入队进度只报告 credited 总和 4。
     expect(detail.body.data.contributionPoints).toBe('4');
     expect(detail.body.data.contributionSatisfied).toBe(false);
   });
@@ -2011,7 +2003,7 @@ describe('招新三期(入队)admin 面 e2e', () => {
     expect(depts).toBe(1);
   });
 
-  it('⑲【T4】非 approved 态(joining)入队 → WRONG_STATE', async () => {
+  it('⑲【T4】非 committed 态(joining)入队 → WRONG_STATE', async () => {
     const org = await makeOrg();
     const cycleId = await openCycle();
     const memberId = await createMember();

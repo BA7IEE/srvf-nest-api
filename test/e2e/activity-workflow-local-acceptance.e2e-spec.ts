@@ -24,19 +24,6 @@ const PUBLISH_REVIEWER_PERMISSIONS = [
   'activity.publish.record',
   'activity-review.return.request',
 ] as const;
-const FIRST_REVIEWER_PERMISSIONS = [
-  'attendance.read.sheet',
-  'attendance.approve.sheet',
-  'attendance.reject.sheet',
-  'attendance.return.sheet',
-] as const;
-const FINAL_REVIEWER_PERMISSIONS = [
-  'attendance.read.sheet',
-  'attendance.final-approve.sheet',
-  'attendance.final-reject.sheet',
-  'attendance.reopen.sheet',
-  'attendance.final-return.sheet',
-] as const;
 
 describe('activity responsibility workflow local acceptance', () => {
   let app: INestApplication;
@@ -47,8 +34,6 @@ describe('activity responsibility workflow local acceptance', () => {
   let attendanceRoleCode: string;
   let bizAdminRoleId: string;
   let publishReviewerRoleId: string;
-  let firstReviewerRoleId: string;
-  let finalReviewerRoleId: string;
   let crossOrgInitiatorRoleId: string;
   let sequence = 0;
   let sessionSequence = 0;
@@ -163,16 +148,6 @@ describe('activity responsibility workflow local acceptance', () => {
       'activity-publish-reviewer',
       'Local Publish Reviewer',
       PUBLISH_REVIEWER_PERMISSIONS,
-    );
-    firstReviewerRoleId = await ensureRole(
-      'attendance-first-reviewer',
-      'Local First Reviewer',
-      FIRST_REVIEWER_PERMISSIONS,
-    );
-    finalReviewerRoleId = await ensureRole(
-      'attendance-final-reviewer',
-      'Local Final Reviewer',
-      FINAL_REVIEWER_PERMISSIONS,
     );
     crossOrgInitiatorRoleId = await ensureRole(
       'activity-cross-org-initiator',
@@ -503,7 +478,7 @@ describe('activity responsibility workflow local acceptance', () => {
     });
   });
 
-  it('runs registration, delegated attendance, two returns, owner transfer, and closure through HTTP', async () => {
+  it('preserves registration management, delegated check-in reads, and owner transfer through HTTP', async () => {
     const owner = await createActor('Local Direct Publish Owner');
     const registrationCollaborator = await createActor('Local Registration Collaborator');
     const attendanceCollaborator = await createActor('Local Attendance Collaborator');
@@ -514,18 +489,10 @@ describe('activity responsibility workflow local acceptance', () => {
       organizationAId,
       Role.ADMIN,
     );
-    const firstReviewerA = await createActor('Local First Reviewer A');
-    const firstReviewerB = await createActor('Local First Reviewer B');
-    const finalReviewerA = await createActor('Local Final Reviewer A');
-    const finalReviewerB = await createActor('Local Final Reviewer B');
     const newOwner = await createActor('Local New Activity Owner');
     const publishReviewer = await createActor('Local Publish Reviewer');
 
     await bindUserRole(publishReviewer, publishReviewerRoleId, organizationAId);
-    await bindUserRole(firstReviewerA, firstReviewerRoleId, organizationAId);
-    await bindUserRole(firstReviewerB, firstReviewerRoleId, organizationAId);
-    await bindUserRole(finalReviewerA, finalReviewerRoleId, organizationAId);
-    await bindUserRole(finalReviewerB, finalReviewerRoleId, organizationAId);
     await grantBizAdminToUser(app, unrelatedAdmin.userId, bizAdminRoleId, {
       includeLegacyActivityActions: false,
     });
@@ -633,76 +600,17 @@ describe('activity responsibility workflow local acceptance', () => {
     for (const auth of [registrationCollaborator.auth, unrelatedAdmin.auth]) {
       expectBizError(
         await request(httpServer(app))
-          .get(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheets`)
+          .get(`/api/app/v1/my/managed-activities/${activityId}/check-ins`)
           .set('Authorization', auth),
         BizCode.RBAC_FORBIDDEN,
       );
     }
 
-    // Local fixture-only clock advance: business statuses and reviews still move only through HTTP.
-    const localStartAt = new Date('2026-07-20T01:00:00.000Z');
-    const localEndAt = new Date('2026-07-20T05:00:00.000Z');
-    await prisma.activity.update({
-      where: { id: activityId },
-      data: {
-        startAt: localStartAt,
-        endAt: localEndAt,
-        registrationDeadline: new Date('2026-07-19T12:00:00.000Z'),
-      },
-    });
-    for (const registration of [
-      { id: registrationId, memberId: participant.memberId },
-      { id: secondRegistrationId, memberId: secondParticipant.memberId },
-    ]) {
-      await prisma.activityCheckIn.create({
-        data: {
-          activityId,
-          memberId: registration.memberId,
-          registrationId: registration.id,
-          checkInAt: new Date('2026-07-20T01:00:00.000Z'),
-          checkOutAt: new Date('2026-07-20T03:00:00.000Z'),
-          geoVerified: true,
-          outOfRange: false,
-          checkInDistance: 10,
-          checkOutDistance: 12,
-        },
-      });
-    }
-
-    const draft = await request(httpServer(app))
-      .get(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheet-draft`)
+    const evidence = await request(httpServer(app))
+      .get('/api/app/v1/my/managed-activities/' + activityId + '/check-ins')
       .set('Authorization', attendanceCollaborator.auth)
       .expect(200);
-    expect(draft.body.data.records).toHaveLength(2);
-    const draftRecords = draft.body.data.records as Array<Record<string, unknown>>;
-    const submittedSheet = await request(httpServer(app))
-      .post(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheets`)
-      .set('Authorization', attendanceCollaborator.auth)
-      .send({ records: draftRecords })
-      .expect(201);
-    const sheetId = submittedSheet.body.data.id as string;
-    expect(submittedSheet.body.data).toMatchObject({
-      statusCode: 'pending',
-      submitterUserId: attendanceCollaborator.userId,
-      lastSubmittedByUserId: attendanceCollaborator.userId,
-    });
-
-    for (const auth of [registrationCollaborator.auth, unrelatedAdmin.auth]) {
-      expectBizError(
-        await request(httpServer(app))
-          .post(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheets`)
-          .set('Authorization', auth)
-          .send({ records: draftRecords }),
-        BizCode.RBAC_FORBIDDEN,
-      );
-    }
-    expectBizError(
-      await request(httpServer(app))
-        .patch(`/api/admin/v1/attendance-sheets/${sheetId}/approve`)
-        .set('Authorization', attendanceCollaborator.auth)
-        .send({ reviewNote: 'submitter must not gain reviewer rights' }),
-      BizCode.RBAC_FORBIDDEN,
-    );
+    expect(evidence.body.data).toMatchObject({ total: 0, items: [] });
 
     const transferred = await request(httpServer(app))
       .post(`/api/app/v1/my/managed-activities/${activityId}/transfer-owner`)
@@ -796,170 +704,6 @@ describe('activity responsibility workflow local acceptance', () => {
       extra: { operation: 'responsibility-transfer' },
     });
 
-    await request(httpServer(app))
-      .post(`/api/admin/v1/activities/${activityId}/complete`)
-      .set('Authorization', newOwner.auth)
-      .send({})
-      .expect(200);
-    expectBizError(
-      await request(httpServer(app))
-        .post(`/api/app/v1/my/managed-activities/${activityId}/declare-attendance-complete`)
-        .set('Authorization', owner.auth)
-        .send({}),
-      BizCode.ACTIVITY_NOT_FOUND,
-    );
-    const declared = await request(httpServer(app))
-      .post(`/api/app/v1/my/managed-activities/${activityId}/declare-attendance-complete`)
-      .set('Authorization', newOwner.auth)
-      .send({})
-      .expect(200);
-    expect(declared.body.data.closure).toEqual(
-      expect.objectContaining({
-        status: 'attendance-first-review',
-        nextAction: '等待考勤一审',
-      }),
-    );
-
-    const firstReturned = await request(httpServer(app))
-      .post(`/api/admin/v1/attendance-sheets/${sheetId}/return`)
-      .set('Authorization', firstReviewerA.auth)
-      .send({ returnNote: 'Local first review return' })
-      .expect(200);
-    expect(firstReturned.body.data).toMatchObject({
-      statusCode: 'returned',
-      returnedFromStageCode: 'first',
-      returnNote: 'Local first review return',
-    });
-    const firstReturnedDetail = await request(httpServer(app))
-      .get(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheets/${sheetId}`)
-      .set('Authorization', attendanceCollaborator.auth)
-      .expect(200);
-    expect(firstReturnedDetail.body.data.records).toHaveLength(2);
-
-    const firstEditedRecords = draftRecords.map((record, index) =>
-      index === 0 ? { ...record, serviceHours: 1.5 } : record,
-    );
-    const firstEdited = await request(httpServer(app))
-      .patch(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheets/${sheetId}`)
-      .set('Authorization', attendanceCollaborator.auth)
-      .send({ records: firstEditedRecords })
-      .expect(200);
-    expect(firstEdited.body.data.statusCode).toBe('returned');
-    const firstResubmitted = await request(httpServer(app))
-      .post(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheets/${sheetId}/resubmit`)
-      .set('Authorization', attendanceCollaborator.auth)
-      .send({})
-      .expect(200);
-    expect(firstResubmitted.body.data).toMatchObject({
-      statusCode: 'pending',
-      reviewerUserId: null,
-      finalReviewerUserId: null,
-      returnedByUserId: null,
-      returnNote: null,
-      returnedFromStageCode: null,
-      lastSubmittedByUserId: attendanceCollaborator.userId,
-    });
-
-    await request(httpServer(app))
-      .patch(`/api/admin/v1/attendance-sheets/${sheetId}/approve`)
-      .set('Authorization', firstReviewerB.auth)
-      .send({ reviewNote: 'Local first review approved after resubmit' })
-      .expect(200);
-    const finalReturned = await request(httpServer(app))
-      .post(`/api/admin/v1/attendance-sheets/${sheetId}/final-return`)
-      .set('Authorization', finalReviewerA.auth)
-      .send({ returnNote: 'Local final review return' })
-      .expect(200);
-    expect(finalReturned.body.data).toMatchObject({
-      statusCode: 'returned',
-      returnedFromStageCode: 'final',
-      returnNote: 'Local final review return',
-    });
-    const finalReturnedDetail = await request(httpServer(app))
-      .get(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheets/${sheetId}`)
-      .set('Authorization', attendanceCollaborator.auth)
-      .expect(200);
-    expect(finalReturnedDetail.body.data.records).toHaveLength(2);
-
-    const finalEditedRecords = draftRecords.map((record, index) =>
-      index === 0 ? { ...record, serviceHours: 1.25 } : record,
-    );
-    await request(httpServer(app))
-      .patch(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheets/${sheetId}`)
-      .set('Authorization', owner.auth)
-      .send({ records: finalEditedRecords })
-      .expect(200);
-    const finalResubmitted = await request(httpServer(app))
-      .post(`/api/app/v1/my/managed-activities/${activityId}/attendance-sheets/${sheetId}/resubmit`)
-      .set('Authorization', owner.auth)
-      .send({})
-      .expect(200);
-    expect(finalResubmitted.body.data).toMatchObject({
-      statusCode: 'pending',
-      reviewerUserId: null,
-      finalReviewerUserId: null,
-      returnedByUserId: null,
-      returnNote: null,
-      returnedFromStageCode: null,
-      lastSubmittedByUserId: owner.userId,
-    });
-
-    const beforeFinalApproval = await request(httpServer(app))
-      .get('/api/app/v1/my/participation-summary')
-      .set('Authorization', participant.auth)
-      .expect(200);
-    expect(beforeFinalApproval.body.data).toMatchObject({
-      totalServiceHours: '0',
-      recordCount: 0,
-      contributionPoints: '0',
-    });
-
-    await request(httpServer(app))
-      .patch(`/api/admin/v1/attendance-sheets/${sheetId}/approve`)
-      .set('Authorization', firstReviewerA.auth)
-      .send({ reviewNote: 'Local second first review approved' })
-      .expect(200);
-    const approved = await request(httpServer(app))
-      .patch(`/api/admin/v1/attendance-sheets/${sheetId}/final-approve`)
-      .set('Authorization', finalReviewerB.auth)
-      .send({ finalReviewNote: 'Local final review approved' })
-      .expect(200);
-    expect(approved.body.data).toMatchObject({
-      statusCode: 'approved',
-      reviewerUserId: firstReviewerA.userId,
-      finalReviewerUserId: finalReviewerB.userId,
-    });
-
-    const afterFinalApproval = await request(httpServer(app))
-      .get('/api/app/v1/my/participation-summary')
-      .set('Authorization', participant.auth)
-      .expect(200);
-    expect(afterFinalApproval.body.data).toMatchObject({
-      totalServiceHours: '1.25',
-      recordCount: 1,
-      contributionPoints: '0',
-    });
-
-    const closed = await request(httpServer(app))
-      .get(`/api/app/v1/my/managed-activities/${activityId}`)
-      .set('Authorization', newOwner.auth)
-      .expect(200);
-    expect(closed.body.data.activity.statusCode).toBe('completed');
-    expect(closed.body.data.closure).toEqual(
-      expect.objectContaining({ status: 'closed', nextAction: null }),
-    );
-    expect(closed.body.data.counts).toEqual(
-      expect.objectContaining({ unresolvedAttendanceSheets: 0 }),
-    );
-    await expect(
-      prisma.attendanceSheet.count({
-        where: {
-          activityId,
-          statusCode: { in: ['pending', 'pending_final_review', 'returned'] },
-          deletedAt: null,
-        },
-      }),
-    ).resolves.toBe(0);
   });
 
   it('does not let a cross-organization initiation grant spill into management rights', async () => {
@@ -1010,7 +754,7 @@ describe('activity responsibility workflow local acceptance', () => {
     );
     expectBizError(
       await request(httpServer(app))
-        .get(`/api/app/v1/my/managed-activities/${otherActivityId}/attendance-sheets`)
+        .get(`/api/app/v1/my/managed-activities/${otherActivityId}/check-ins`)
         .set('Authorization', crossOrgInitiator.auth),
       BizCode.RBAC_FORBIDDEN,
     );

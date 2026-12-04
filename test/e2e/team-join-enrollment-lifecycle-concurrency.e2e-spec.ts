@@ -1,3 +1,4 @@
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Prisma, Role, UserStatus } from '@prisma/client';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
@@ -260,25 +261,15 @@ describe('team join submit × final join 生命周期并发(K2 · B-F4/B-F5)', (
       },
       select: { id: true },
     });
-    const sheet = await prismaA.attendanceSheet.create({
-      data: { activityId: activity.id, submitterUserId: adminUserId, statusCode: 'approved' },
-      select: { id: true },
+    await seedParticipationLedger(prismaA, {
+      activityId: activity.id,
+      actorUserId: adminUserId,
+      rows: points.map((value, index) => ({
+        memberId,
+        date: new Date(BEFORE_CUTOFF.getTime() - index * 86_400_000),
+        points: value,
+      })),
     });
-    for (const [index, value] of points.entries()) {
-      const checkInAt = new Date(BEFORE_CUTOFF.getTime() - index * 86_400_000);
-      await prismaA.attendanceRecord.create({
-        data: {
-          sheetId: sheet.id,
-          memberId,
-          roleCode: 'member',
-          checkInAt,
-          checkOutAt: new Date(checkInAt.getTime() + 4 * 3600_000),
-          serviceHours: '4.00',
-          attendanceStatusCode: 'present',
-          contributionPoints: value,
-        },
-      });
-    }
   }
 
   function allGatesPassed(): Prisma.InputJsonValue {

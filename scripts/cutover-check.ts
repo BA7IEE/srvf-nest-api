@@ -260,7 +260,7 @@ export const SIGNOFF_READING_KEYS = [
   // 加键的判别式只有一条:**这条签字若将来不再成立,是哪个仓内读数会先变?**
   // 答不出那个读数的,老老实实写「无 —— 理由」,不要凑一个看着像对拍的东西。
   'gate-read-files',
-  'gate-settlement-read-faces',
+  'gate-scanned-production-files',
   'instance-env-flag-count',
   'worker-lease-columns',
   'worker-runbook-sha256-12',
@@ -292,7 +292,7 @@ export const SIGNOFF_NONZERO_COUNT_KEYS: readonly SignoffReadingKey[] = [
   'migration-total',
   'contract-registry-rows',
   'gate-read-files',
-  'gate-settlement-read-faces',
+  'gate-scanned-production-files',
   'instance-env-flag-count',
   'worker-lease-columns',
   'dict-registry-types',
@@ -595,6 +595,14 @@ export function parseSignoffRegistry(text: string | null): SignoffRegistry | nul
   return { declaredCount: countLine === null ? null : Number(countLine[1]), entries };
 }
 
+const RETIRED_6B_READING = 'gate-settlement-read-faces';
+const CURRENT_6B_READING = 'gate-scanned-production-files';
+
+function isHistoricalAttendanceSignoff(entry: SignoffEntry): boolean {
+  return entry.id === '6b' && entry.crosscheck.kind === 'has' &&
+    entry.crosscheck.pairs.some((pair) => pair.key === RETIRED_6B_READING);
+}
+
 /** 一条签字自身的缺陷清单(空 = 这条签字成立)。 */
 export function signoffEntryDefects(
   e: SignoffEntry,
@@ -622,11 +630,28 @@ export function signoffEntryDefects(
   if (cc.kind === 'unknown') {
     if (cc.raw.trim().length > 0) out.push(`「对拍」既不是「有」也不是「无」:${cc.raw}`);
   } else if (cc.kind === 'none') {
+    if (e.id === '6b') out.push('6b 必须对拍现行 C8 读数');
     if (cc.note.length === 0)
       out.push('「对拍」写了「无」却没写为什么无 —— 不许静默地把对拍取消掉');
   } else {
     if (cc.pairs.length === 0) out.push('「对拍」写了「有」却一个读数都没给');
+    const historical = isHistoricalAttendanceSignoff(e);
+    const requiredAnchor = historical ? RETIRED_6B_READING : CURRENT_6B_READING;
+    if (e.id === '6b') {
+      for (const key of [requiredAnchor, 'gate-read-files']) {
+        if (cc.pairs.filter((pair) => pair.key === key).length !== 1)
+          out.push('6b 对拍必须有唯一的 ' + key);
+      }
+    }
     for (const p of cc.pairs) {
+      if (historical && [RETIRED_6B_READING, 'gate-read-files'].includes(p.key)) {
+        if (!/^[1-9]\d*$/.test(p.value)) out.push('历史 6b 计数无效: ' + p.key);
+        continue;
+      }
+      if (historical && p.key === CURRENT_6B_READING) {
+        out.push('6b 不得在一份签字中混用退役前及现行 C8 读数');
+        continue;
+      }
       const actual = readings[p.key];
       if (actual === undefined) {
         out.push(`对拍读数键「${p.key}」不在闭集 ⇒ 这条对拍永远不会被计算(键改名即静默失效)`);
@@ -704,7 +729,8 @@ export function judgeSignoffRegistry(
             ok: true,
             evidence: [
               `签字 ${registry.entries.length} 条:编号全部真实且可签、六项齐全、` +
-                '对拍读数逐条与机器现读一致',
+                '现行对拍读数与机器现读一致',
+              ...registry.entries.filter(isHistoricalAttendanceSignoff).map(() => '6b:保留退役前签字；不代表现行 C8 获批。'),
             ],
           }
         : { ok: false, evidence: bad },
@@ -1005,7 +1031,7 @@ export function judgeV11GateCriteria(
     ? {
         ok: true,
         evidence: [
-          `C1–C8 零 finding;受闸写入口 v11=${counts.v11GatedEntries} / legacy=${counts.legacyGatedEntries},` +
+          `C1–C8 零 finding;受闸写入口 v11=${counts.v11GatedEntries},` +
             `读面文件 ${counts.readFiles},受闸模块 ${counts.gateDependentModules}`,
         ],
       }
@@ -1536,7 +1562,7 @@ function collectAcceptance(): AcceptanceEvidence {
  * | `contract-version-mismatch-count` | 登记表里与后端版本**不一致**的端数 | 0 → N ⇒ 五端不再对齐,而签字还在 |
  * | `review-report-sha256-12` | ①-b 那份复核报告的内容摘要 | 报告被改 / 被删 ⇒ 那次签字依据的东西已不在 |
  * | `gate-read-files` | C3 文件粒度:接了读面闸的生产文件数 | 多 / 少一个读面 ⇒ ⑥-b 签的那个「闭包」不再是同一个集合 |
- * | `gate-settlement-read-faces` | C8 函数粒度:被判为「对外产出结算量」的读面数 | 冒出第 N+1 处结算量读面 ⇒ ⑥-b 得重签 |
+ * | `gate-scanned-production-files` | C8 扫描的生产文件数 | 静态发现范围变化 ⇒ ⑥-b 得复核 |
  * | `instance-env-flag-count` | 合同 §16.1 ⑧ 点名的 per-instance env 开关数 | 3 → 4 ⇒ 实例间漂移面变大,⑧-b 的「已知晓」覆盖不到新那个 |
  * | `worker-lease-columns` | `ActivityBatchJob` 上**且被 worker 真用到**的 lease 列数 | 少一列 ⇒ ⑦-c 签字接受的那个「lease 恢复代偿」机制变了 |
  * | `worker-runbook-sha256-12` | ⑦-d 那份 runbook 的内容摘要 | runbook 被改 ⇒ ⑦-c 签字写进去的那份「明确不设 + 四个盲区」已不是原样 |
@@ -1675,7 +1701,7 @@ function collectSignoffReadings(pkgVersion: string): Record<SignoffReadingKey, s
     'contract-version-mismatch-count': String(mismatched.length),
     'review-report-sha256-12': digest12(report),
     'gate-read-files': String(criteriaCounts.readFiles),
-    'gate-settlement-read-faces': String(criteriaCounts.settlementReadFaces),
+    'gate-scanned-production-files': String(criteriaCounts.scannedProductionFiles),
     'instance-env-flag-count': String(INSTANCE_FLAGS.length),
     'worker-lease-columns': String(leaseColumns),
     'worker-runbook-sha256-12': digest12(readOrNull(WORKER_RUNBOOK)),
@@ -2054,7 +2080,7 @@ export function positiveControls(): Control[] {
       run: () =>
         judgeV11GateCriteria([{ criterion: 'C2', detail: 'selfPunch 绕开闸' }], {
           v11GatedEntries: 1,
-          legacyGatedEntries: 1,
+          scannedProductionFiles: 1,
           readFiles: 1,
           gateDependentModules: 1,
         }),
@@ -2066,7 +2092,7 @@ export function positiveControls(): Control[] {
       run: () =>
         judgeV11GateCriteria([], {
           v11GatedEntries: 0,
-          legacyGatedEntries: 3,
+          scannedProductionFiles: 3,
           readFiles: 2,
           gateDependentModules: 4,
         }),
@@ -2396,6 +2422,37 @@ function signoffControls(): Control[] {
         };
       },
     },
+    {
+      id: 'S20',
+      desc: '历史 6b 保持完整但不能签过现行 C8',
+      must: 'green',
+      run: () => {
+        const historical = signoffBlock({
+          对拍: '有 —— `gate-settlement-read-faces` = `6`; `gate-read-files` = `4`',
+        }, '6b');
+        const state = judgeSignoffRegistry(parseSignoffRegistry(signoffDoc([historical])), {
+          ...SIGNOFF_FIXTURE_READINGS,
+          'gate-scanned-production-files': '120',
+          'gate-read-files': '2',
+        });
+        const verdict = applySignoff({ id: '6b', kind: 'B', title: 'current', verdict: 'pending', evidence: [] }, state).verdict;
+        return { ok: state.integrity.ok && verdict === 'pending', evidence: state.integrity.evidence };
+      },
+    },
+    {
+      id: 'S21',
+      desc: '6b 新签字缺现行 C8 对拍 ⇒ 必红',
+      must: 'red',
+      run: () => runSignoff(signoffDoc([signoffBlock({}, '6b')])),
+    },
+    {
+      id: 'S22',
+      desc: '其他编号不得使用历史 6b 键 ⇒ 必红',
+      must: 'red',
+      run: () => runSignoff(signoffDoc([signoffBlock({
+        对拍: '有 —— `gate-settlement-read-faces` = `6`',
+      })])),
+    },
     // ── R 系列:被对拍的**机器现读**本身不能是退化值 ────────────────────────
     //
     // 🔴 这是「对拍」这套机制最后一个能静默失效的地方:采集器坏了恒返回 0,而签字里
@@ -2409,7 +2466,7 @@ function signoffControls(): Control[] {
         judgeSignoffReadings({
           ...Object.fromEntries(SIGNOFF_READING_KEYS.map((k) => [k, '1'])),
           ...Object.fromEntries(SIGNOFF_DIGEST_KEYS.map((k) => [k, 'a1b2c3d4e5f6'])),
-          'gate-settlement-read-faces': '0',
+          'gate-scanned-production-files': '0',
         }),
     },
     {
@@ -2625,6 +2682,9 @@ export function applySignoff(s: SubCheck, signoff: SignoffState): SubCheck {
     `依据:${e.basis}`,
     `对拍:${e.crosscheck.raw}`,
   ];
+  if (signed.defects.length === 0 && isHistoricalAttendanceSignoff(e)) {
+    return { ...s, verdict: 'pending', evidence: [...lines, '退役前 6b 历史签字；现行 C8 尚未签。'] };
+  }
   return signed.defects.length === 0
     ? { ...s, verdict: 'signed', evidence: lines }
     : { ...s, verdict: 'conflict', evidence: [...lines, ...signed.defects.map((d) => `❌ ${d}`)] };
@@ -2783,16 +2843,8 @@ function buildItems(signoff: SignoffState, acceptance: AcceptanceEvidence): Item
         ),
         eviSub('6b', 'B', '「旧读者清单全部切新账本」', [
           `C3(文件粒度)扫到并确认接闸的读面文件:${criteria.counts.readFiles} 个(它们都经 participationReadSource() 问闸)。`,
-          // ⚠️ 2026-08-26 订正:本条原文写的是「C1–C7」,而 C8 是 2026-08-24(#1165)加的,
-          //    它恰恰就是「这几个是不是全部」那一半 —— 原文因此低报了闸的实际覆盖面。
-          `C8(函数粒度,**结构性发现面**)判定为「对外产出结算量」的读面:${criteria.counts.settlementReadFaces} 个,` +
-            '逐个要求问闸;发现面是 collectProdFiles() 现取 + AST 判「select 里有没有 serviceHours / contributionPoints」,' +
-            '**不是硬编码文件名** ⇒ 新冒出第 5 处会自动进入看守。',
-          '⇒ 机器能证明的比原文多:在「读 attendanceRecord 的结算列并对外产出」这个口径内,**闭包是机器现算的**。',
-          '⚠️ 但机器仍证明不了的是**口径本身**:「旧读者」是否只等于这个口径(还是应含任何读 ActivityCheckIn / ' +
-            'AttendanceSheet 的地方、含 $queryRaw 裸列名),要由维护者定;口径定错时 C8 会**对定义外的读者结构性失明**。',
-          '需要的证据:维护者认可的「旧读者」口径 + 一份与 C8 发现面**双向比对**的登记表(漏登记一个真读者 ⇒ 红)。',
-          '⚠️ 本刀**未做**这份登记表,理由已登记在 docs/ai-harness/NEXT_TASKS.md 的 P2-22(要动红区 scripts/check-*.ts 才能把 C8 的**名字**导出来,不只是计数)。',
+          'C8 扫描生产源码，拒绝已删除的 Prisma 成员、典型字面 SQL 表引用及旧闸调用。',
+          '此为静态判据，实际 HTTP 404 和数据库对象退役另由隔离验收确认。',
         ]),
       ],
     },

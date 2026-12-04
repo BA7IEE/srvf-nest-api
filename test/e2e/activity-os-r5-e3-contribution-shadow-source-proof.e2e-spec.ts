@@ -1,17 +1,10 @@
-import { currentMigrationInventory } from '../helpers/migration-inventory';
+import { deployPreRetirementMigrations, PRE_RETIREMENT_MIGRATION_COUNT } from '../helpers/pre-retirement-migration-prefix';
 import { execFileSync } from 'node:child_process';
 import { cpSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { INestApplication } from '@nestjs/common';
-import { Prisma, PrismaClient, Role, UserStatus } from '@prisma/client';
-import { PrismaService } from '../../src/database/prisma.service';
-import { AttendancesService } from '../../src/modules/attendances/attendances.service';
-import { ContributionShadowEvidenceWriteService } from '../../src/modules/attendances/contribution-shadow-evidence.write.service';
-import { createTestApp } from '../setup/test-app';
-import { grantBizAdminToUser, seedBizAdminPermissionsAndRole } from '../fixtures/biz-admin.fixture';
-import { memberIdentityData } from '../helpers/member-identity.fixture';
-import { hashLegacySource } from '../../src/modules/attendances/contribution-shadow-evidence.write.service';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { hashLegacySource } from '../fixtures/pre-attendance-retirement/contribution-shadow-evidence.write.service';
 import { loadTestEnv } from '../setup/load-env';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import { assertTestDatabaseUrl } from '../setup/test-db';
@@ -20,9 +13,8 @@ import { deriveTestDbName, deriveWorkerTestDbName } from '../setup/worktree-db';
 // Fixed pre-29.12 SQL reference; do not derive it from the candidate migration.
 import { installScratchDatabaseLease } from '../helpers/scratch-database-lease';
 
-const CURRENT_MIGRATION_COUNT = currentMigrationInventory().count;
 
-const scratchLifecycle = installScratchDatabaseLease(process.env.SRVF_E3_D2_W98 === '1');
+const scratchLifecycle = installScratchDatabaseLease(true);
 
 const SOURCE_HASH_REFERENCE_SQL = `CREATE FUNCTION pg_temp.reference_source_hash_fn(v "ContributionShadowLegacySourceAnchor") RETURNS TEXT
 LANGUAGE sql IMMUTABLE AS $$
@@ -46,7 +38,6 @@ LANGUAGE sql IMMUTABLE AS $$
     cslsa_canonical_field_fn(v."legacyPoints"::TEXT), 'UTF8')), 'hex')
 $$;`;
 
-const USE_DEDICATED_W98 = process.env.SRVF_E3_D2_W98 === '1';
 
 function sql(statement: string): string {
   assertTestDatabaseUrl(process.env.DATABASE_URL);
@@ -85,36 +76,24 @@ function rejected(statement: string, marker: string): void {
 describe('E3-2 D2 source proof migration', () => {
   const previous = { worker: process.env.JEST_WORKER_ID, url: process.env.DATABASE_URL };
   beforeAll(async () => {
-    if (USE_DEDICATED_W98) {
-      process.env.JEST_WORKER_ID = '98';
-      loadTestEnv();
-      assertTestDatabaseUrl(process.env.DATABASE_URL);
-      if (deriveTestDbName() !== deriveWorkerTestDbName(98))
-        throw new Error('unexpected isolated target');
-      await scratchLifecycle.drop('98');
-      await scratchLifecycle.create(deriveTestDbName());
-      execFileSync(
-        'pnpm',
-        ['exec', 'prisma', 'migrate', 'deploy', '--schema', 'prisma/schema.prisma'],
-        {
-          env: process.env,
-          stdio: 'pipe',
-        },
-      );
-    }
+    process.env.JEST_WORKER_ID = '98';
+    loadTestEnv();
     assertTestDatabaseUrl(process.env.DATABASE_URL);
+    if (deriveTestDbName() !== deriveWorkerTestDbName(98))
+      throw new Error('unexpected isolated target');
+    await scratchLifecycle.drop('98');
+    await scratchLifecycle.create(deriveTestDbName());
+    deployPreRetirementMigrations();
   }, 120_000);
 
   afterAll(async () => {
-    if (USE_DEDICATED_W98) {
-      try {
-        await scratchLifecycle.drop('98');
-      } finally {
-        if (previous.worker === undefined) delete process.env.JEST_WORKER_ID;
-        else process.env.JEST_WORKER_ID = previous.worker;
-        if (previous.url === undefined) delete process.env.DATABASE_URL;
-        else process.env.DATABASE_URL = previous.url;
-      }
+    try {
+      await scratchLifecycle.drop('98');
+    } finally {
+      if (previous.worker === undefined) delete process.env.JEST_WORKER_ID;
+      else process.env.JEST_WORKER_ID = previous.worker;
+      if (previous.url === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previous.url;
     }
   });
 
@@ -211,9 +190,9 @@ describe('E3-2 D2 source proof migration', () => {
     console.info('[shadow-projection-candidates]', JSON.stringify(rows));
   });
 
-  it('cold-replays 136 migrations with an empty anchor table and default-off audit bit', () => {
+  it('cold-replays the pre-retirement migrations with an empty anchor table and default-off audit bit', () => {
     expect(sql('SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL')).toBe(
-      String(CURRENT_MIGRATION_COUNT),
+      String(PRE_RETIREMENT_MIGRATION_COUNT),
     );
     expect(sql('SELECT count(*) FROM "ContributionShadowLegacySourceAnchor"')).toBe('0');
     expect(
@@ -1009,7 +988,6 @@ describe('E3-2 D2 source proof migration', () => {
   }, 120_000);
 
   it('preserves existing attendance and audit facts across nonempty 133→134 upgrade', async () => {
-    if (!USE_DEDICATED_W98) return;
     assertTestDatabaseUrl(process.env.DATABASE_URL);
     await scratchLifecycle.drop('98');
     await scratchLifecycle.create(deriveTestDbName());
@@ -1090,233 +1068,6 @@ describe('E3-2 D2 source proof migration', () => {
     }
   }, 120_000);
 
-  it('real submit/edit preserve CUIDs, roll back source failure and complete a 2,000-record old write within 7 seconds', async () => {
-    const previousMode = process.env.ACTIVITY_E3_CONTRIBUTION_SHADOW_MODE;
-    process.env.ACTIVITY_E3_CONTRIBUTION_SHADOW_MODE = 'shadow';
-    let app: INestApplication | undefined;
-    try {
-      app = await createTestApp();
-      const prisma = app.get(PrismaService);
-      const service = app.get(AttendancesService);
-      const user = await prisma.user.create({
-        data: {
-          username: 'd2-runtime-user',
-          passwordHash: 'unused-fixture',
-          role: Role.ADMIN,
-        },
-      });
-      const seed = await seedBizAdminPermissionsAndRole(app);
-      await grantBizAdminToUser(app, user.id, seed.bizAdminRoleId);
-      const actor = {
-        id: user.id,
-        username: user.username,
-        role: Role.ADMIN,
-        status: UserStatus.ACTIVE,
-        memberId: null,
-      };
-      const member = await prisma.member.create({
-        data: {
-          memberNo: 'D2-RUNTIME',
-          ...memberIdentityData('Source Proof Fixture'),
-        },
-      });
-      const organization = await prisma.organization.create({
-        data: {
-          name: 'D2 Runtime',
-          nodeTypeCode: 'team',
-        },
-      });
-      for (const [code, values] of [
-        ['attendance_role', ['member', 'support']],
-        ['attendance_status', ['present']],
-      ] as const) {
-        const type = await prisma.dictType.upsert({
-          where: { code },
-          create: { code, label: code },
-          update: {},
-        });
-        for (const value of values)
-          await prisma.dictItem.upsert({
-            where: { typeId_code: { typeId: type.id, code: value } },
-            create: { typeId: type.id, code: value, label: value },
-            update: {},
-          });
-      }
-      const activity = await prisma.activity.create({
-        data: {
-          title: 'D2 Runtime',
-          activityTypeCode: 'd2_runtime',
-          organizationId: organization.id,
-          startAt: new Date('2026-01-01T07:00:00.000Z'),
-          endAt: new Date('2026-01-01T18:00:00.000Z'),
-          location: 'fixture',
-          statusCode: 'published',
-        },
-      });
-      await prisma.contributionRule.create({
-        data: {
-          activityTypeCode: 'd2_runtime',
-          attendanceRoleCode: 'member',
-          pointsBelow: '1.50',
-        },
-      });
-      const [window] = await prisma.$queryRaw<Array<{ id: string }>>`
-        INSERT INTO "ContributionShadowObservationWindow"
-          (id,"startsAt","endsAt","registeredByUserId","deploymentDigest","configDigest",
-           "signedMappingVersion","hashAlgorithmCode","canonicalVersion")
-        VALUES ('d2-runtime-window',clock_timestamp() + interval '100 milliseconds',
-          clock_timestamp() + interval '1 hour',${user.id},${'a'.repeat(64)},${'b'.repeat(64)},
-          'isolated-fixture-hold','sha256',1)
-        RETURNING id
-      `;
-      // Poll the actual database eligibility boundary; registration must precede start.
-      const readinessStarted = Date.now();
-      for (;;) {
-        const [state] = await prisma.$queryRaw<Array<{ ready: boolean }>>`
-          SELECT (transaction_timestamp()::timestamp(3) AT TIME ZONE 'UTC') >= "startsAt" AS ready
-          FROM "ContributionShadowObservationWindow" WHERE id=${window.id}
-        `;
-        if (state.ready) break;
-        if (Date.now() - readinessStarted > 5000) throw new Error('fixture window did not start');
-      }
-      const records = [
-        {
-          memberId: member.id,
-          roleCode: 'member',
-          checkInAt: '2026-01-01T08:00:00.000Z',
-          checkOutAt: '2026-01-01T10:00:00.000Z',
-          attendanceStatusCode: 'present',
-        },
-        {
-          memberId: member.id,
-          roleCode: 'support',
-          checkInAt: '2026-01-01T10:00:00.000Z',
-          checkOutAt: '2026-01-01T12:00:00.000Z',
-          attendanceStatusCode: 'present',
-        },
-      ];
-      const meta = { requestId: 'd2-runtime-fixture', ip: null, ua: null };
-      const sheet = await service.submit(activity.id, { records }, actor, meta);
-      for (const version of [1, 2]) {
-        if (version === 2) await service.edit(sheet.id, { records }, actor, meta);
-        const audit = await prisma.auditLog.findFirstOrThrow({
-          where: {
-            resourceId: sheet.id,
-            event: version === 1 ? 'attendance-sheet.submit' : 'attendance-sheet.edit',
-          },
-        });
-        expect(audit.shadowProofRequired).toBe(true);
-        const anchors = await prisma.contributionShadowLegacySourceAnchor.findMany({
-          where: { auditLogId: audit.id },
-          orderBy: { attendanceRoleCode: 'asc' },
-        });
-        expect(anchors).toHaveLength(2);
-        expect(anchors.map((row) => row.sourceKindCode)).toEqual(['matched', 'no_match']);
-        expect(anchors.map((row) => row.legacyPoints.toFixed(2))).toEqual(['1.50', '0.00']);
-        for (const anchor of anchors) {
-          expect(anchor.recordId).toMatch(/^c[a-z0-9]{24}$/);
-          expect(anchor.windowId).toBe(window.id);
-          expect(anchor.sheetVersion).toBe(version);
-          const record = await prisma.attendanceRecord.findUniqueOrThrow({
-            where: { id: anchor.recordId },
-          });
-          expect(record.sheetId).toBe(sheet.id);
-          expect(record.memberId).toBe(member.id);
-          expect(record.roleCode).toBe(anchor.attendanceRoleCode);
-          expect(record.contributionPoints?.equals(anchor.legacyPoints)).toBe(true);
-        }
-      }
-      const auditCount = await prisma.auditLog.count({ where: { resourceId: sheet.id } });
-      const ids = (
-        await prisma.attendanceRecord.findMany({
-          where: { sheetId: sheet.id, deletedAt: null },
-          orderBy: { id: 'asc' },
-        })
-      ).map((row) => row.id);
-      const failure = jest
-        .spyOn(app.get(ContributionShadowEvidenceWriteService), 'writeMatchedLegacySources')
-        .mockRejectedValueOnce(new Error('isolated source failure'));
-      try {
-        await expect(service.edit(sheet.id, { records }, actor, meta)).rejects.toThrow(
-          'isolated source failure',
-        );
-      } finally {
-        failure.mockRestore();
-      }
-      expect(
-        (await prisma.attendanceSheet.findUniqueOrThrow({ where: { id: sheet.id } })).version,
-      ).toBe(2);
-      expect(await prisma.auditLog.count({ where: { resourceId: sheet.id } })).toBe(auditCount);
-      expect(
-        (
-          await prisma.attendanceRecord.findMany({
-            where: { sheetId: sheet.id, deletedAt: null },
-            orderBy: { id: 'asc' },
-          })
-        ).map((row) => row.id),
-      ).toEqual(ids);
-      expect(
-        await prisma.contributionShadowLegacySourceAnchor.count({ where: { sheetId: sheet.id } }),
-      ).toBe(4);
-      expect(await prisma.contributionShadowComparisonReceipt.count()).toBe(0);
-
-      const bulkMembers = Array.from({ length: 2000 }, (_, index) => ({
-        id: `d2-runtime-bulk-member-${index}`,
-        memberNo: `D2-RUNTIME-BULK-${index}`,
-        ...memberIdentityData('Bulk Source Fixture'),
-      }));
-      await prisma.member.createMany({ data: bulkMembers });
-      const bulkActivity = await prisma.activity.create({
-        data: {
-          title: 'D2 Runtime Bulk',
-          activityTypeCode: 'd2_runtime',
-          organizationId: organization.id,
-          startAt: new Date('2026-01-01T07:00:00.000Z'),
-          endAt: new Date('2026-01-01T18:00:00.000Z'),
-          location: 'fixture',
-          statusCode: 'published',
-        },
-      });
-      const bulkRecords = bulkMembers.map((row) => ({ ...records[0], memberId: row.id }));
-      const started = performance.now();
-      const bulkSheet = await service.submit(
-        bulkActivity.id,
-        { records: bulkRecords },
-        actor,
-        meta,
-      );
-      const elapsed = performance.now() - started;
-      console.info(`[shadow-w98-source-budget] elapsedMs=${Math.round(elapsed)} records=2000`);
-      expect(elapsed).toBeLessThan(7000);
-      const bulkAudit = await prisma.auditLog.findFirstOrThrow({
-        where: {
-          resourceId: bulkSheet.id,
-          event: 'attendance-sheet.submit',
-        },
-      });
-      const bulkAnchors = await prisma.contributionShadowLegacySourceAnchor.findMany({
-        where: { auditLogId: bulkAudit.id },
-      });
-      expect(bulkAnchors).toHaveLength(2000);
-      expect(new Set(bulkAnchors.map((row) => row.recordId)).size).toBe(2000);
-      expect(new Set(bulkAnchors.map((row) => row.memberId))).toEqual(
-        new Set(bulkMembers.map((row) => row.id)),
-      );
-      expect(
-        bulkAnchors.every(
-          (row) =>
-            row.recordId.match(/^c[a-z0-9]{24}$/) &&
-            row.sourceKindCode === 'matched' &&
-            row.legacyPoints.equals('1.50'),
-        ),
-      ).toBe(true);
-      expect(await prisma.contributionShadowComparisonReceipt.count()).toBe(0);
-    } finally {
-      await app?.close();
-      if (previousMode === undefined) delete process.env.ACTIVITY_E3_CONTRIBUTION_SHADOW_MODE;
-      else process.env.ACTIVITY_E3_CONTRIBUTION_SHADOW_MODE = previousMode;
-    }
-  }, 120_000);
 });
 
 scratchLifecycle.finish();

@@ -1,3 +1,5 @@
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
+import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import request from 'supertest';
@@ -139,31 +141,22 @@ describe('招新三期(入队)App 自助面 e2e', () => {
         statusCode: 'completed',
       },
     });
-    const sheet = await prisma.attendanceSheet.create({
-      data: { activityId: activity.id, submitterUserId: volA.userId, statusCode: 'approved' },
-    });
-    // 活动闭环硬化(2026-06-21;上限于 v0.48.0 调整为 3):把 points 摊到多个不同北京日
-    // (每日 ≤ 3,各日不触顶 → 封顶后汇总 = points);单条大分值已不现实(单北京日最多计 3)。
     let cents = Math.round(Number(points) * 100);
-    let dayOffset = 0;
-    while (cents > 0) {
+    const rows = [];
+    for (let dayOffset = 0; cents > 0; dayOffset += 1) {
       const take = Math.min(cents, 300);
-      const checkInAt = new Date(BEFORE_CUTOFF.getTime() - dayOffset * 86_400_000);
-      await prisma.attendanceRecord.create({
-        data: {
-          sheetId: sheet.id,
-          memberId,
-          roleCode: 'member',
-          checkInAt,
-          checkOutAt: new Date(checkInAt.getTime() + 4 * 3600_000),
-          serviceHours: '4.00',
-          attendanceStatusCode: 'present',
-          contributionPoints: (take / 100).toFixed(2),
-        },
+      rows.push({
+        memberId,
+        date: new Date(BEFORE_CUTOFF.getTime() - dayOffset * 86_400_000),
+        points: (take / 100).toFixed(2),
       });
       cents -= take;
-      dayOffset += 1;
     }
+    await seedParticipationLedger(prisma, {
+      activityId: activity.id,
+      actorUserId: volA.userId,
+      rows,
+    });
   }
 
   beforeAll(async () => {
@@ -186,9 +179,11 @@ describe('招新三期(入队)App 自助面 e2e', () => {
   });
 
   beforeEach(async () => {
-    await prisma.attendanceRecord.deleteMany({});
-    await prisma.attendanceSheet.deleteMany({});
-    await prisma.activity.deleteMany({});
+    await prisma.$transaction((tx) =>
+      withTimeLedgerFixtureCleanup(tx, (db) =>
+        db.$executeRaw`TRUNCATE TABLE "Activity" RESTART IDENTITY CASCADE`,
+      ),
+    );
     await prisma.teamJoinApplication.deleteMany({});
     await prisma.memberOrganizationMembership.deleteMany({});
     await prisma.teamJoinCycle.deleteMany({});

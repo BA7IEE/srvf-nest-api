@@ -19,7 +19,6 @@ import {
   ledgerBaselineKey,
 } from '../../src/modules/activities/ledger-preparation.service';
 import { SettlementReviewService } from '../../src/modules/activities/settlement-review.service';
-import { LegacyLedgerConversionService } from '../../src/modules/activities/legacy-ledger-conversion.service';
 import type { TimeSettlementReceiptResult } from '../../src/modules/activities/activity-time-settlement-command';
 import { ActivityTimeSettlementService } from '../../src/modules/activities/activity-time-settlement.service';
 import {
@@ -943,40 +942,21 @@ describe('R5 ADV-010: real contribution posting and team-join progress', () => {
     },
   );
 
-  it('keeps readonly on the same source and never adds or falls back to legacy approved scores', async () => {
+  it('keeps readonly on the same source and keeps an unposted source out even when modern writes are disabled', async () => {
     const who = await candidate();
     const source = await sourceFor(
       who,
       new Date('2020-03-01T08:00:00Z'),
       new Date('2020-03-01T09:00:00Z'),
     );
-    const sheet = await f.db.attendanceSheet.create({
-      data: {
-        activityId: source.activityId,
-        submitterUserId: f.creator.id,
-        statusCode: 'approved',
-      },
-    });
-    await f.db.attendanceRecord.create({
-      data: {
-        sheetId: sheet.id,
-        memberId: who.memberId,
-        roleCode: 'service',
-        checkInAt: source.startsAt,
-        checkOutAt: source.endsAt,
-        serviceHours: '1',
-        contributionPoints: '9',
-        attendanceStatusCode: 'present',
-      },
-    });
     await expectProgress(who, '0');
     const off = await appWithState(false, false);
-    await expectProgress(who, '3', off);
+    await expectProgress(who, '0', off);
     await postE4Ledger(f, await submitE4Time(f, source, await prepareE4Time(f, source)));
     await expectProgress(who, '2');
     const readonly = await appWithState(true, true);
     await expectProgress(who, '2', readonly);
-    await expectProgress(who, '3', off);
+    await expectProgress(who, '2', off);
   });
 
   it('applies the exclusive Beijing cycle cutoff on real ledger DATE values on both sides of midnight', async () => {
@@ -1047,127 +1027,4 @@ describe('R5 ADV-010: real contribution posting and team-join progress', () => {
     ).toBe('0.5');
   });
 
-  it('reconciles real legacy conversion per member for lifetime and cycle cutoff before changing source', async () => {
-    const who = await candidate();
-    const legacyIds: string[] = [];
-    for (const [start, end] of [
-      ['2020-03-31T08:00:00Z', '2020-03-31T09:00:00Z'],
-      ['2020-03-31T10:00:00Z', '2020-03-31T11:00:00Z'],
-      ['2020-03-31T16:00:00Z', '2020-03-31T17:00:00Z'],
-    ]) {
-      const startsAt = new Date(start),
-        endsAt = new Date(end);
-      const activity = await f.db.activity.create({
-        data: {
-          title: f.key('legacy'),
-          activityTypeCode: 'event_support',
-          organizationId: f.organizationId,
-          startAt: startsAt,
-          endAt: endsAt,
-          location: 'test',
-          statusCode: 'published',
-          initiatorMemberId: f.creator.memberId,
-          allocationModeCode: 'first_come',
-        },
-      });
-      await f.db.activitySession.create({
-        data: {
-          activityId: activity.id,
-          code: 'legacy',
-          name: 'legacy',
-          startAt: startsAt,
-          endAt: endsAt,
-          locationText: 'test',
-          checkInOpenAt: startsAt,
-          checkInCloseAt: endsAt,
-          checkOutOpenAt: startsAt,
-          checkOutCloseAt: endsAt,
-          locationRequired: false,
-          locationPolicySourceCode: 'session',
-          statusCode: 'scheduled',
-        },
-      });
-      const sheet = await f.db.attendanceSheet.create({
-        data: {
-          activityId: activity.id,
-          submitterUserId: f.creator.id,
-          statusCode: 'approved',
-          submittedAt: startsAt,
-        },
-      });
-      await f.db.attendanceRecord.create({
-        data: {
-          sheetId: sheet.id,
-          memberId: who.memberId,
-          roleCode: 'service',
-          checkInAt: startsAt,
-          checkOutAt: endsAt,
-          serviceHours: '1',
-          contributionPoints: '2',
-          attendanceStatusCode: 'present',
-        },
-      });
-      legacyIds.push(activity.id);
-    }
-    const readonly = await appWithState(false, true);
-    const oldGate = readonly.get(ActivityWorkflowGate),
-      newGate = f.app.get(ActivityWorkflowGate);
-    const oldLifetime = await computeCappedContribution(
-      f.db,
-      who.memberId,
-      null,
-      oldGate,
-      LedgerQueryService,
-    );
-    const oldCycle = await computeContribution(
-      f.db,
-      who.memberId,
-      2020,
-      oldGate,
-      LedgerQueryService,
-    );
-    expect(oldLifetime.toString()).toBe('5');
-    expect(oldCycle.points.toString()).toBe('3');
-    for (const activityId of legacyIds) {
-      const result = await readonly
-        .get(LegacyLedgerConversionService)
-        .convertActivity({ activityId, currentUser: e4Actor(f.creator, true), auditMeta: E4_META });
-      expect(result.status).toBe('converted');
-    }
-    expect(
-      (
-        await computeCappedContribution(f.db, who.memberId, null, newGate, LedgerQueryService)
-      ).toString(),
-    ).toBe(oldLifetime.toString());
-    expect(
-      (
-        await computeContribution(f.db, who.memberId, 2020, newGate, LedgerQueryService)
-      ).points.toString(),
-    ).toBe(oldCycle.points.toString());
-    const count = await f.db.participationLedgerEntry.count();
-    for (const activityId of legacyIds)
-      expect(
-        (
-          await readonly.get(LegacyLedgerConversionService).convertActivity({
-            activityId,
-            currentUser: e4Actor(f.creator, true),
-            auditMeta: E4_META,
-          })
-        ).status,
-      ).toBe('already-converted');
-    expect(await f.db.participationLedgerEntry.count()).toBe(count);
-    await expectProgress(who, '5');
-    // The application's 2026 cutoff includes all five converted points.
-    // Conversion still is not a newly earned settlement or a reminder backfill.
-    expect(
-      await f.db.teamJoinContributionMilestone.count({
-        where: { applicationId: who.applicationId },
-      }),
-    ).toBe(0);
-    expect(
-      await f.db.notificationOutboxIntent.count({
-        where: { eventKey: `team-join-contribution-met:${who.applicationId}:5` },
-      }),
-    ).toBe(0);
-  });
 });
