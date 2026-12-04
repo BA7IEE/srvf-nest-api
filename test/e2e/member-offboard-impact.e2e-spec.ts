@@ -1,3 +1,4 @@
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
 import {
   seedCheckInEvidence,
   seedParticipationIdentity,
@@ -131,7 +132,7 @@ describe('member offboard activity responsibility and participation impact', () 
               statusCode: 'completed',
               startAt: new Date(now - 48 * 60 * 60 * 1000),
               endAt: new Date(now - 24 * 60 * 60 * 1000),
-              attendanceDeclaredCompleteAt: new Date(now - 12 * 60 * 60 * 1000),
+              currentClosureRevision: 1,
             }
           : {}),
       },
@@ -419,13 +420,46 @@ describe('member offboard activity responsibility and participation impact', () 
       META,
     );
     const now = Date.now();
+    const closedAt = new Date(now - 12 * 60 * 60 * 1000);
+    const batch = await seedParticipationLedger(prisma, {
+      activityId: closedActivity.id,
+      actorUserId: actor.id,
+      submittedAt: closedAt,
+      rows: [],
+    });
+    const version = await prisma.attendanceSettlementVersion.findUniqueOrThrow({
+      where: { id: batch.settlementVersionId },
+      select: { evidenceSealId: true },
+    });
+    await prisma.activitySettlementClosureRevision.create({
+      data: {
+        activityId: closedActivity.id,
+        revision: 1,
+        settlementVersionId: batch.settlementVersionId,
+        postingBatchId: batch.id,
+        evidenceSealId: version.evidenceSealId,
+        evidenceRevision: 0,
+        populationRevision: 0,
+        workflowRevision: 0,
+        personCount: 0,
+        sessionParticipationCount: 0,
+        resultCountsJson: {},
+        serviceHours: 0,
+        contributionPoints: 0,
+        checksHash: 'offboard-closure-fixture',
+        checksJson: { schemaVersion: 1, checks: [] },
+        statusCode: 'active',
+        closedByUserId: actor.id,
+        closedAt,
+      },
+    });
     await prisma.activity.update({
       where: { id: closedActivity.id },
       data: {
         statusCode: 'completed',
         startAt: new Date(now - 48 * 60 * 60 * 1000),
         endAt: new Date(now - 24 * 60 * 60 * 1000),
-        attendanceDeclaredCompleteAt: new Date(now - 12 * 60 * 60 * 1000),
+        currentClosureRevision: 1,
       },
     });
     await prisma.activity.update({

@@ -741,7 +741,7 @@ describe('第 7 批第 ②-a 刀 —— 统计读面「已生效 / 在途」显�
     const expected = {
       totalServiceHours: '1.5',
       activityCount: 1,
-      recordCount: 2,
+      recordCount: 3, // Original, reversal and replacement result-revision/day pairs.
       contributionPoints: '0.5',
     };
     expect(summaryNumbersOf(adminResponse)).toEqual(expected);

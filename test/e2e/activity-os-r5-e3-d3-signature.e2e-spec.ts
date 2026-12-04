@@ -33,6 +33,7 @@ import {
 import { computeActivityTemplateDefinitionHash } from '../../src/modules/activities/activity-template-definition';
 import { loadTestEnv } from '../setup/load-env';
 import { assertTestDatabaseUrl } from '../setup/test-db';
+import { deployPreRetirementMigrations } from '../helpers/pre-retirement-migration-prefix';
 import { deriveWorkerTestDbName, deriveTestDbName } from '../setup/worktree-db';
 
 // One named role test runs in the dedicated scratch DB, not a worker's business
@@ -147,12 +148,8 @@ describe('D3 actual LOGIN, collection guards and full-scale first probe (w98 onl
       Array<{ database: string }>
     >`SELECT current_database() AS database`;
     expect(database).toBe(deriveWorkerTestDbName(98));
-    // Ordinary reviewed migration deploy, never migrate reset/dev/db push. No
-    // template or other worker DB is operated on by this local acceptance path.
-    execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
-      env: process.env,
-      stdio: 'pipe',
-    });
+    // This leased scratch database verifies historical shadow evidence, which needs the old source tables.
+    deployPreRetirementMigrations();
     expect(
       sql(
         `SELECT count(*) FROM pg_roles WHERE rolname IN (${ROLES.map((r) => "'" + r + "'").join(',')})`,

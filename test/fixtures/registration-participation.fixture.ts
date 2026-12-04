@@ -14,7 +14,7 @@ export async function seedParticipationIdentity(
     data: {
       activityId,
       code: registrationId,
-      name: 'Participation evidence fixture',
+      name: `Participation evidence fixture ${registrationId}`,
       startAt: startsAt,
       endAt: endsAt,
       locationText: 'Test venue',

@@ -1,18 +1,11 @@
 import {
   deployPreRetirementMigrations,
+  readPreRetirementShadowRoleSql,
   PRE_RETIREMENT_MIGRATION_COUNT,
 } from '../helpers/pre-retirement-migration-prefix';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  cpSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-} from 'node:fs';
+import { cpSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -879,10 +872,7 @@ function twoActualMappingGroupsSql() {
     runtimeRole: fixtureRole('runtime'),
     manifest,
   }).replaceAll("'", "''");
-  const script = readFileSync(
-    join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-    'utf8',
-  );
+  const script = readPreRetirementShadowRoleSql();
   // Only this fixture's SQL identifiers are renamed. Manifest and selection
   // digests are regenerated above/below, never mechanically edited.
   const sourceStart = actualSourceApprovalFixture().indexOf('    INSERT INTO "Member"');
@@ -1006,10 +996,7 @@ function registrationAuthorityFixtureSql(
     runtimeRole: runtime,
     manifest,
   }).replaceAll("'", "''");
-  const script = readFileSync(
-    join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-    'utf8',
-  );
+  const script = readPreRetirementShadowRoleSql();
   return fixtureStatement(`SET LOCAL srvf.shadow_acl_database = 'app_test_w98';
     ${bootstrap ? `SET LOCAL srvf.shadow_acl_action = 'bootstrap'; ${script}` : ''}
     SET LOCAL srvf.shadow_registration_authority = '${authority}';
@@ -1578,10 +1565,7 @@ describe('E3-2 D2 mapping schema construction', () => {
   });
 
   it('preserves historical approval evidence after operational registration authority is closed', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(
       sql(`BEGIN; ${actualSourceApprovalFixture()}
       SET LOCAL srvf.shadow_acl_action = 'close'; ${script}
@@ -2933,10 +2917,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   });
 
   it('keeps runtime proof available after registrar EXECUTE is closed, without granting business writes', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(
       sql(`BEGIN; ${actualSourceApprovalFixture()} ${actualSelectionFixtureSql()}
       SET LOCAL srvf.shadow_acl_action='close'; ${script}
@@ -3122,10 +3103,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   it('ACL close withdraws the function grant and binding without deleting evidence', () => {
     const { manifest, fixtureSql } = registrationReferencesFixture();
     const literal = JSON.stringify(manifest).replaceAll("'", "''");
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(
       sql(`BEGIN; ${fixtureSql} ${registrationHumanFixtureSql()}
       ${registrationAuthorityFixtureSql(manifest)}
@@ -3143,10 +3121,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   });
 
   it('ACL script refuses missing target before creating roles', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(() =>
       sql(`BEGIN; SET LOCAL srvf.shadow_acl_action = 'bootstrap'; ${script} ROLLBACK;`),
     ).toThrow('shadow ACL explicit target and action required');
@@ -3156,10 +3131,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   });
 
   it('ACL script refuses bootstrap reuse instead of replacing an existing role', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(() =>
       sql(`BEGIN; SET LOCAL srvf.shadow_acl_database = 'app_test_w98';
       SET LOCAL srvf.shadow_acl_action = 'bootstrap';
@@ -3169,10 +3141,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
 
   it('registrar cannot reinstall authority with caller-controlled settings or the ACL script', () => {
     const { manifest, fixtureSql } = registrationReferencesFixture();
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(() =>
       sql(`BEGIN; ${fixtureSql} ${registrationHumanFixtureSql()}
       ${registrationAuthorityFixtureSql(manifest)}
@@ -3199,10 +3168,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   });
 
   it('bootstrap alone grants neither a binding nor registrar execution or login', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(
       sql(`BEGIN; SET LOCAL srvf.shadow_acl_database = 'app_test_w98';
       SET LOCAL srvf.shadow_acl_action = 'bootstrap'; ${script}

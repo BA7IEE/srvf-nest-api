@@ -950,8 +950,6 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     // 二维码
     'attendanceQrCredential',
     // 打卡
-    'activityCheckIn',
-    'attendanceSheet',
     'activityParticipationIdentity',
     'activityParticipationRevision',
     'attendancePunchEvent',

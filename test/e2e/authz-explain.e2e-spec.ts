@@ -583,8 +583,9 @@ describe('authz/explain 权限解释端点(PR10:可解释性出口)', () => {
     };
     expect([...GRANT_SOURCE_VALUES].sort()).toEqual(Object.keys(sourceCover).sort());
 
-    // resourceRef.type 白名单 = resolver 14 类
-    expect(EXPLAINABLE_RESOURCE_TYPES).toHaveLength(14);
+    expect(EXPLAINABLE_RESOURCE_TYPES).toHaveLength(12);
+    expect(EXPLAINABLE_RESOURCE_TYPES).not.toContain('attendance_sheet');
+    expect(EXPLAINABLE_RESOURCE_TYPES).not.toContain('attendance_record');
     expect(EXPLAINABLE_RESOURCE_TYPES).toContain('organization');
     expect(EXPLAINABLE_RESOURCE_TYPES).toContain('activity_publish_review');
     expect(EXPLAINABLE_RESOURCE_TYPES).toContain('attendance_settlement_version');

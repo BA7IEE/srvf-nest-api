@@ -66,16 +66,12 @@ const BIZ_ADMIN_FORBIDDEN_ACTIVITY_CODES = [
   'activity-registration.reject.record',
   'activity-registration.cancel.record',
   'activity-registration.reopen.record',
-  'attendance.create.sheet',
-  'attendance.update.sheet',
-  'attendance.delete.sheet',
-  'attendance.approve.sheet',
-  'attendance.reject.sheet',
-  'attendance.return.sheet',
-  'attendance.final-approve.sheet',
-  'attendance.final-reject.sheet',
-  'attendance.reopen.sheet',
-  'attendance.final-return.sheet',
+  'activity.settlement-generate.record',
+  'activity.settlement-update-draft.record',
+  'activity.settlement-submit.record',
+  'activity.settlement-first-review.record',
+  'activity.settlement-final-review.record',
+  'activity.settlement-close.record',
 ] as const;
 
 const SYSTEM_MANAGED_ROLE_CASES = [

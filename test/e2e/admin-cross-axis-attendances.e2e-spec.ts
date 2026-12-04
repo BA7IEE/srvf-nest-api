@@ -418,7 +418,8 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
         .query({ expand: 'bogus' })
         .set('Authorization', adminAuth);
 
-      expectBizError(res, BizCode.BAD_REQUEST);
+      expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
+      expect(res.body.message).toContain('expand');
     });
   });
 });

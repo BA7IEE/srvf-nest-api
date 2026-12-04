@@ -2209,7 +2209,63 @@ describe('ActivityRegistrationsService state transitions (characterization)', ()
         statusCode: 'pass',
         reviewerUserId: ctx.adminUserId,
       });
-      await seedParticipationIdentity(ctx.prisma, regId, new Date('2026-04-01T08:00:00.000Z'));
+      await ctx.prisma.$transaction(async (tx) => {
+        const effectiveAt = new Date('2026-04-01T08:00:00.000Z');
+        const identity = await seedParticipationIdentity(tx, regId, effectiveAt);
+        await tx.activityEvidenceState.create({ data: { activityId: identity.activityId } });
+        await tx.activityParticipationRevision.create({
+          data: {
+            identityId: identity.id,
+            revision: 1,
+            statusCode: 'pass',
+            sourceCode: 'admin',
+            createdByUserId: ctx.adminUserId,
+            effectiveAt,
+          },
+        });
+        const activityBucket = await tx.activityCapacityBucket.create({
+          data: {
+            activityId: identity.activityId,
+            scopeTypeCode: 'activity_person',
+            scopeId: identity.activityId,
+            capacity: 1,
+            occupied: 1,
+            version: 1,
+          },
+        });
+        const sessionBucket = await tx.activityCapacityBucket.create({
+          data: {
+            activityId: identity.activityId,
+            scopeTypeCode: 'session_participation',
+            scopeId: identity.sessionId,
+            capacity: 1,
+            occupied: 1,
+            version: 1,
+          },
+        });
+        await tx.capacityReservation.create({
+          data: {
+            identityId: identity.id,
+            bucketId: activityBucket.id,
+            reservationType: 'activity_person',
+            memberId: identity.memberId,
+            activityId: identity.activityId,
+            status: 'active',
+          },
+        });
+        const sessionReservation = await tx.capacityReservation.create({
+          data: {
+            identityId: identity.id,
+            bucketId: sessionBucket.id,
+            reservationType: 'session_participation',
+            status: 'active',
+          },
+        });
+        await tx.activityParticipationIdentity.update({
+          where: { id: identity.id },
+          data: { currentRevision: 1, capacityReservationId: sessionReservation.id },
+        });
+      });
 
       const cancelled = await ctx.service.cancelAdmin(
         ctx.publishedActivityId,

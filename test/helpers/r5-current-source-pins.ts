@@ -40,7 +40,15 @@ export function r5CurrentBusinessTableNames(
   const names = manifest.tables.filter((name) => name !== '_prisma_migrations').sort();
   if (profile === 'current') {
     r5CurrentE4SourcePins();
-    return [...names, 'TeamJoinContributionMilestone'].sort();
+    const retiredAttendanceTables = new Set([
+      'AttendanceRecord',
+      'AttendanceSheet',
+      'activity_check_ins',
+    ]);
+    return [
+      ...names.filter((name) => !retiredAttendanceTables.has(name)),
+      'TeamJoinContributionMilestone',
+    ].sort();
   }
   if (profile === 'current155') return names;
   if (profile !== 'pre155') throw new Error('R5_TABLE_PROFILE_REFUSED');

@@ -58,6 +58,12 @@ const BIZ_ADMIN_FORBIDDEN_ACTIVITY_CODES = [
   'activity-registration.reject.record',
   'activity-registration.cancel.record',
   'activity-registration.reopen.record',
+  'activity.settlement-generate.record',
+  'activity.settlement-update-draft.record',
+  'activity.settlement-submit.record',
+  'activity.settlement-first-review.record',
+  'activity.settlement-final-review.record',
+  'activity.settlement-close.record',
 ] as const;
 
 export const LOCAL_ACTIVITY_FRONTEND_ORGANIZATIONS = [

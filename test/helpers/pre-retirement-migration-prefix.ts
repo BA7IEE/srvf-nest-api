@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertTestDatabaseUrl } from '../setup/test-db';
@@ -9,12 +10,16 @@ import { currentMigrationInventory, historicalMigrationSources } from './migrati
 const LAST_PRE_RETIREMENT = '20261129024500_admission_capacity_reservation_for_update';
 export const PRE_RETIREMENT_MIGRATION_COUNT = 160;
 
-/** Only for the leased historical worker. Never replay old attendance on a current schema. */
-export function deployPreRetirementMigrations(): void {
+function assertHistoricalWorker(): void {
   assertTestDatabaseUrl(process.env.DATABASE_URL);
   if (deriveTestDbName() !== deriveWorkerTestDbName(98) || process.env.JEST_WORKER_ID !== '98') {
     throw new Error('expected the leased historical test worker');
   }
+}
+
+/** Only for the leased historical worker. Never replay old attendance on a current schema. */
+export function deployPreRetirementMigrations(): void {
+  assertHistoricalWorker();
   const root = join(process.cwd(), 'prisma');
   const migrations = join(root, 'migrations');
   const sources = historicalMigrationSources(currentMigrationInventory(), LAST_PRE_RETIREMENT);
@@ -38,4 +43,33 @@ export function deployPreRetirementMigrations(): void {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+/** Reconstruct the audited historical SQL only for the lease-owned synthetic worker. */
+export function readPreRetirementShadowRoleSql(): string {
+  assertHistoricalWorker();
+  const current = readFileSync(
+    join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
+    'utf8',
+  );
+  const snapshot = current
+    .replace(
+      '      public."ContributionShadowMappingApplication",',
+      '      public."AttendanceSheet",public."ContributionShadowMappingApplication",',
+    )
+    .replace(
+      "      'audit_logs','ContributionShadowObservationWindow',",
+      "      'AttendanceSheet','audit_logs','ContributionShadowObservationWindow',",
+    )
+    .replace(
+      'GRANT SELECT ON public."ContributionShadowAttemptReceipt",',
+      'GRANT INSERT,SELECT ON public."ContributionShadowAttemptReceipt",',
+    );
+  if (
+    createHash('sha256').update(snapshot).digest('hex') !==
+    '65746a8892017144270034e654b1cee77c539d7374b27e9daca1faa95225aa8b'
+  ) {
+    throw new Error('historical shadow-role SQL differs from the reviewed snapshot');
+  }
+  return snapshot;
 }

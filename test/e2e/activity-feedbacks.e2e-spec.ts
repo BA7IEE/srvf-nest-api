@@ -420,6 +420,44 @@ describe('activity feedbacks F2-F4', () => {
     ]);
     expect(submittedFeedbackMembers).toHaveLength(2);
 
+    // The score denominator uses current service segments, not settlement result rows.
+    const identity = latest.identities.find(
+      (row) => row.memberId === approvedWithoutFeedback.memberId,
+    );
+    if (!identity) throw new Error('缺少更正后队员参与身份');
+    const checkInAt = new Date(Date.now() - DAY_MS);
+    const checkOutAt = new Date(checkInAt.getTime() + 60 * 60 * 1000);
+    const checkIn = await prisma.attendancePunchEvent.create({
+      data: {
+        activityId: mainActivityId,
+        sessionId: latest.sessionId,
+        participationIdentityId: identity.identityId,
+        memberId: identity.memberId,
+        eventTypeCode: 'check_in',
+        sourceCode: 'staff_scan',
+        occurredAt: checkInAt,
+        receivedAt: checkInAt,
+        operatorUserId: submitterUserId,
+        eventKey: 'feedback-corrected-check-in',
+        requestHash: 'feedback-corrected-check-in',
+        evidenceRevision: 0,
+      },
+      select: { id: true },
+    });
+    await prisma.participantServiceSegmentRevision.create({
+      data: {
+        participationIdentityId: identity.identityId,
+        segmentKey: 'feedback-corrected-segment',
+        revision: 0,
+        sourceCheckInEventId: checkIn.id,
+        resultCode: 'valid',
+        statusCode: 'committed',
+        checkInAt,
+        checkOutAt,
+        serviceHours: 1,
+      },
+    });
+
     const summary = await request(httpServer(app))
       .get(`/api/admin/v1/activities/${mainActivityId}/feedback-summary`)
       .set('Authorization', adminAuth);

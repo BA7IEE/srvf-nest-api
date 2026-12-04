@@ -500,7 +500,11 @@ describe('C1 D2b nonempty 111 to 112 upgrade', () => {
           'SELECT count(*) FROM role_permissions rp JOIN permissions p ON p.id=rp."permissionId" WHERE p.code LIKE \'activity-template.%\'',
         ),
       ).toBe('0');
-      expect(sql('SELECT count(*) FROM permissions')).toBe('273');
+      // The current seed omits the ten retired attendance write permissions.
+      expect(sql('SELECT count(*) FROM permissions')).toBe('263');
+      expect(sql("SELECT count(*) FROM permissions WHERE code = 'attendance.approve.sheet'")).toBe(
+        '0',
+      );
       expect(
         sql(
           "SELECT (to_jsonb(r) - ARRAY['templateVersionId','activityId'])::text FROM \"ActivityMetricCommandReceipt\" r ORDER BY id",
