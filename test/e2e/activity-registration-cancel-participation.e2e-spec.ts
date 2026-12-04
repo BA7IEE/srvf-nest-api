@@ -249,6 +249,16 @@ describe('activity registration cancel participation evidence', () => {
     const identity = await prismaA.$transaction(async (tx) => {
       const identity = await seedParticipationIdentity(tx, registration.id, new Date(now));
       await tx.activityEvidenceState.create({ data: { activityId: activity.id } });
+      await tx.activityParticipationRevision.create({
+        data: {
+          identityId: identity.id,
+          revision: 1,
+          statusCode: 'pass',
+          effectiveAt: new Date(now),
+          sourceCode: 'admin',
+          createdByUserId: admin.id,
+        },
+      });
 
       // The cancellation race starts from a pass with a reconciled capacity ledger.
       const activityBucket = await tx.activityCapacityBucket.create({
@@ -291,7 +301,7 @@ describe('activity registration cancel participation evidence', () => {
       });
       return tx.activityParticipationIdentity.update({
         where: { id: identity.id },
-        data: { capacityReservationId: sessionReservation.id },
+        data: { currentRevision: 1, capacityReservationId: sessionReservation.id },
       });
     });
     const owner = await createMemberUser('qr-owner');
