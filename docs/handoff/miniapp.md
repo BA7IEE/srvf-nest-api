@@ -307,6 +307,7 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 - **分配方式与发布审核**：draft PATCH、初发/变更提交或审核遇到任一历史 allocation batch mode 不一致时均返 `409/20152`，前端不要静默重试或尝试改历史 batch；v4 review 待审期间若 mode 被旁路修改，approve 返 `409/20144`，应刷新活动后重新提交。分配 command 与安全读面见下一条；本 handoff 不交付新的排队、资格排序、抽签、candidate 或候补 UI。
 - **C1 D2c 指标与发布审核**：已发布活动的 `change-reviews` 若显式传指标选择，必须同时传读取时的 `expectedMetricSelectionRevision`；任一缺失、未知字段或显式 unconfigured 都是 400。`20175` 说明选择已变化，刷新后让用户决定是否重提；`20172` 说明集/定义不能作为新选择，回到既有 options 重选。省略两项只保留当前历史选择；同值显式请求仍按新选资格校验。审核页不会把 V7 指针或指标定义回传给小程序，不能据安全 diff 恢复编辑草稿。Readiness 不新增接口、不启用发布 Gate，也不代表成果已录入。
 - **邀请接受与分配 command（第 4 批）**：本人接受邀请用 `POST /api/app/v1/my/activity-invitations/:invitationId/accept`，body 与 canonical 报名相同，仍必须传 `operationKey`、Form 版本、答案和志愿；同 key+同请求重放原回执，异请求按稳定冲突码处理。`first_come` 不创建 allocation batch，每个场次独立即时得到 `pass` 或 `waitlisted`；一个场次满员不能拖累其他已提交志愿。负责人仅对 `qualification_rank`/`lottery` 使用 `POST /api/app/v1/my/managed-activities/:activityId/allocation-batches` prepare、`POST .../:batchId/commit`、`POST .../:batchId/void` 与 `GET .../:batchId`。prepare 必须在报名截止后；lottery 的 seed 只在 committed 批次回显。客户端只展示服务端返回的结果和四位资格分数，不要自行复算资格或排序；候补递补只会发生在原场次、原岗位，跨岗位须本人重新确认。
+- **本人邀请目标**：活动详情的 `myInvitations` 返回邀请指定的 `sessionId` 和 `positionId`。活动级两项均为 `null`，场次级仅岗位为 `null`。提交确认时仅允许邀请指定的目标，场次级邀请可在该场次内选择符合资格的岗位。
 
 ### 1.1.2 自助二维码与现场服务段（第 5 批）
 

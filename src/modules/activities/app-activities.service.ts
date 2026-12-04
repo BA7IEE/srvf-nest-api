@@ -549,6 +549,8 @@ export class AppActivitiesService {
       qualification: qualification.activity,
       myInvitations: invitations.map((invitation) => ({
         invitationId: invitation.id,
+        sessionId: invitation.sessionId,
+        positionId: invitation.positionId,
         scope:
           invitation.positionId !== null
             ? 'position'

@@ -89,6 +89,20 @@ export class AppActivityDetailInvitationDto {
   scope!: 'activity' | 'session' | 'position';
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '本人邀请指定的场次 id，活动级为 null',
+  })
+  sessionId!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '本人邀请指定的岗位 id，无指定岗位为 null',
+  })
+  positionId!: string | null;
+
+  @ApiProperty({
     description: '邀请状态',
     enum: ['pending', 'accepted', 'declined', 'revoked', 'expired'],
   })
