@@ -33977,14 +33977,22 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "ResetSmsCredentialsDto": {
     "properties": {
+      "providerType": {
+        "description": "凭证所属供应商；阿里云必须显式指定，且与当前设置一致",
+        "enum": [
+          "TENCENT_SMS",
+          "ALIYUN_SMS",
+        ],
+        "type": "string",
+      },
       "secretId": {
-        "description": "腾讯云 SecretId 明文;Service 层 AES-256-GCM 加密后落库;**永不回显**",
+        "description": "腾讯云 SecretId / 阿里云 AccessKeyId 明文;Service 层 AES-256-GCM 加密后落库;**永不回显**",
         "maxLength": 256,
         "minLength": 1,
         "type": "string",
       },
       "secretKey": {
-        "description": "腾讯云 SecretKey 明文;Service 层 AES-256-GCM 加密后落库;**永不回显**",
+        "description": "腾讯云 SecretKey / 阿里云 AccessKeySecret 明文;Service 层 AES-256-GCM 加密后落库;**永不回显**",
         "maxLength": 256,
         "minLength": 1,
         "type": "string",
@@ -36050,7 +36058,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "providerMsgId": {
-        "description": "provider 回执 ID(腾讯云 SerialNo)",
+        "description": "provider 回执 ID(腾讯云 SerialNo / 阿里云 BizId)",
         "nullable": true,
         "type": "object",
       },
@@ -36059,11 +36067,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "enum": [
           "DEV_STUB",
           "TENCENT_SMS",
+          "ALIYUN_SMS",
         ],
         "type": "string",
       },
       "status": {
-        "description": "发送状态。⚠️ \`SENT\` = **已提交 Provider**(腾讯云已受理 SendSms),**不代表**终端已送达 —— 本系统无送达回执链路,运营商免打扰名单等拦截仍会留痕为 \`SENT\`;要确认真送达须凭 \`providerMsgId\` 去腾讯云控制台查回执",
+        "description": "发送状态。⚠️ \`SENT\` = **已提交 Provider**(供应商已受理 SendSms),**不代表**终端已送达 —— 本系统无送达回执链路,运营商免打扰名单等拦截仍会留痕为 \`SENT\`;要确认真送达须凭 \`providerMsgId\` 到对应供应商控制台查回执",
         "enum": [
           "SENT",
           "FAILED",
@@ -36118,6 +36127,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "enum": [
           "DEV_STUB",
           "TENCENT_SMS",
+          "ALIYUN_SMS",
         ],
         "type": "string",
       },
@@ -39386,6 +39396,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "enum": [
           "DEV_STUB",
           "TENCENT_SMS",
+          "ALIYUN_SMS",
         ],
         "type": "string",
       },
@@ -39414,7 +39425,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "templateIdVerifyCode": {
-        "description": "验证码模板 ID(须先过审;模板变量约定 {1}=码 {2}=分钟)",
+        "description": "验证码模板 ID(须先过审;腾讯云 {1}=码 {2}=分钟；阿里云仅 code)",
         "type": "string",
       },
     },

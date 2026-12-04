@@ -3,6 +3,7 @@ import { SmsProviderType, SmsSendStatus } from '@prisma/client';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsOptional,
   IsString,
   Matches,
@@ -10,6 +11,7 @@ import {
   MinLength,
 } from 'class-validator';
 
+import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { MAINLAND_PHONE_PATTERN } from './sms.constants';
 import { SmsCredentialStatus } from './sms.types';
@@ -20,7 +22,7 @@ import { SmsCredentialStatus } from './sms.types';
 // **入参 DTO 字段白名单铁律**(纵深防御;forbidNonWhitelisted 兜底):
 // - UpdateSmsSettingsDto:**禁止** secretId / secretKey / secretIdEncrypted / secretKeyEncrypted /
 //   credentialConfigured / id / createdAt / updatedAt / updatedBy
-// - ResetSmsCredentialsDto:仅 secretId + secretKey
+// - ResetSmsCredentialsDto:secretId + secretKey；ALIYUN_SMS 需显式声明 providerType
 //
 // **出参 DTO**(L3 红线):
 // - SmsSettingsResponseDto **永不**包含 secretId / secretKey / secretIdEncrypted /
@@ -132,7 +134,9 @@ export class UpdateSmsSettingsDto {
   @MaxLength(REGION_MAX_LENGTH)
   region?: string;
 
-  @ApiPropertyOptional({ description: '验证码模板 ID(须先过审;模板变量约定 {1}=码 {2}=分钟)' })
+  @ApiPropertyOptional({
+    description: '验证码模板 ID(须先过审;腾讯云 {1}=码 {2}=分钟；阿里云仅 code)',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(TEMPLATE_ID_MAX_LENGTH)
@@ -160,8 +164,17 @@ export class UpdateSmsSettingsDto {
 }
 
 export class ResetSmsCredentialsDto {
+  @ApiPropertyOptional({
+    description: '凭证所属供应商；阿里云必须显式指定，且与当前设置一致',
+    enum: ['TENCENT_SMS', 'ALIYUN_SMS'],
+  })
+  @OmittableOnly()
+  @IsIn(['TENCENT_SMS', 'ALIYUN_SMS'])
+  providerType?: 'TENCENT_SMS' | 'ALIYUN_SMS';
+
   @ApiProperty({
-    description: '腾讯云 SecretId 明文;Service 层 AES-256-GCM 加密后落库;**永不回显**',
+    description:
+      '腾讯云 SecretId / 阿里云 AccessKeyId 明文;Service 层 AES-256-GCM 加密后落库;**永不回显**',
     minLength: 1,
     maxLength: SECRET_MAX_LENGTH,
   })
@@ -171,7 +184,8 @@ export class ResetSmsCredentialsDto {
   secretId!: string;
 
   @ApiProperty({
-    description: '腾讯云 SecretKey 明文;Service 层 AES-256-GCM 加密后落库;**永不回显**',
+    description:
+      '腾讯云 SecretKey / 阿里云 AccessKeySecret 明文;Service 层 AES-256-GCM 加密后落库;**永不回显**',
     minLength: 1,
     maxLength: SECRET_MAX_LENGTH,
   })
@@ -218,12 +232,15 @@ export class SmsSendLogResponseDto {
 
   @ApiProperty({
     description:
-      '发送状态。⚠️ `SENT` = **已提交 Provider**(腾讯云已受理 SendSms),**不代表**终端已送达 —— 本系统无送达回执链路,运营商免打扰名单等拦截仍会留痕为 `SENT`;要确认真送达须凭 `providerMsgId` 去腾讯云控制台查回执',
+      '发送状态。⚠️ `SENT` = **已提交 Provider**(供应商已受理 SendSms),**不代表**终端已送达 —— 本系统无送达回执链路,运营商免打扰名单等拦截仍会留痕为 `SENT`;要确认真送达须凭 `providerMsgId` 到对应供应商控制台查回执',
     enum: SmsSendStatus,
   })
   status!: SmsSendStatus;
 
-  @ApiPropertyOptional({ description: 'provider 回执 ID(腾讯云 SerialNo)', nullable: true })
+  @ApiPropertyOptional({
+    description: 'provider 回执 ID(腾讯云 SerialNo / 阿里云 BizId)',
+    nullable: true,
+  })
   providerMsgId!: string | null;
 
   @ApiPropertyOptional({ description: '失败时 provider 错误码', nullable: true })

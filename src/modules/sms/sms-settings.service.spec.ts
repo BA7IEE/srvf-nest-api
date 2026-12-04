@@ -1,12 +1,13 @@
 import { Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import type { SmsSettings as SmsSettingsRow } from '@prisma/client';
+import { Prisma, type SmsSettings as SmsSettingsRow } from '@prisma/client';
 
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import appConfig from '../../config/app.config';
 import type { PrismaService } from '../../database/prisma.service';
 import type { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { RbacService } from '../permissions/rbac.service';
-import { SmsCryptoDecryptError, type SmsCryptoService } from './sms-crypto.service';
+import { SmsCryptoDecryptError, SmsCryptoService } from './sms-crypto.service';
 import { SmsSettingsService } from './sms-settings.service';
 import { SmsCredentialStatus } from './sms.types';
 
@@ -109,5 +110,186 @@ describe('SmsSettingsService live-read', () => {
       credentialStatus: SmsCredentialStatus.INVALID,
     });
     expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SmsSettingsService provider ownership', () => {
+  const actor = { id: 'actor', role: 'SUPER_ADMIN' } as CurrentUserPayload;
+  const auditMeta = { requestId: 'synthetic-request', ip: null, ua: null };
+  const cfg = {
+    env: 'production',
+    sms: { encryptionKey: 'synthetic-local-key-material-at-least-32' },
+  } as ConfigType<typeof appConfig>;
+  const crypto = new SmsCryptoService(cfg);
+  const legacy = {
+    secretIdEncrypted: crypto.encrypt('AKIDSyntheticOld'),
+    secretKeyEncrypted: crypto.encrypt('LegacySecret'),
+  };
+  const aliyun = {
+    providerType: 'ALIYUN_SMS' as const,
+    secretId: 'LTAISyntheticNew',
+    secretKey: 'NewSecret',
+  };
+
+  function harness(initial: SmsSettingsRow) {
+    let row = initial;
+    const update = jest.fn(
+      ({ where, data }: { where: { providerType: string }; data: Partial<SmsSettingsRow> }) => {
+        expect(where.providerType).toBe(row.providerType);
+        row = { ...row, ...data };
+        return Promise.resolve(row);
+      },
+    );
+    const smsSettings = { findFirst: jest.fn(() => Promise.resolve(row)), update };
+    const prisma = {
+      smsSettings,
+      $transaction: async (
+        write: (tx: { smsSettings: typeof smsSettings }) => Promise<unknown>,
+      ) => {
+        const before = row;
+        try {
+          return await write({ smsSettings });
+        } catch (err) {
+          row = before;
+          throw err;
+        }
+      },
+    } as unknown as PrismaService;
+    const rbac = { can: jest.fn().mockResolvedValue(true) } as unknown as RbacService;
+    const log = jest
+      .fn<ReturnType<AuditLogsService['log']>, Parameters<AuditLogsService['log']>>()
+      .mockResolvedValue(undefined);
+    const audit = { log } as unknown as AuditLogsService;
+    return {
+      service: new SmsSettingsService(prisma, crypto, rbac, audit, cfg),
+      update,
+      readRow: () => row,
+      log,
+    };
+  }
+
+  it('moves only when disabled, clears both providers’ stale configuration, and binds new ciphertext', async () => {
+    const { service, readRow, log } = harness(makeRow(legacy));
+    await expect(
+      service.updateSettings({ providerType: 'ALIYUN_SMS', enabled: true }, actor, auditMeta),
+    ).rejects.toThrow();
+    await expect(
+      service.updateSettings(
+        {
+          providerType: 'ALIYUN_SMS',
+          signName: 'SyntheticOld',
+          templateIdVerifyCode: 'verify-old',
+        },
+        actor,
+        auditMeta,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      service.updateSettings({ providerType: 'ALIYUN_SMS' }, actor, auditMeta),
+    ).resolves.toMatchObject({
+      enabled: false,
+      credentialStatus: SmsCredentialStatus.MISSING,
+      signName: null,
+      templateIdVerifyCode: null,
+      templateIdBirthday: null,
+      templateIdNotification: null,
+    });
+    expect(readRow()).toMatchObject({
+      secretIdEncrypted: null,
+      secretKeyEncrypted: null,
+      sdkAppId: null,
+      region: null,
+    });
+    await expect(
+      service.resetCredentials(
+        { secretId: 'AKIDSyntheticOld', secretKey: 'LegacySecret' },
+        actor,
+        auditMeta,
+      ),
+    ).rejects.toThrow();
+    await expect(service.updateSettings({ enabled: true }, actor, auditMeta)).rejects.toThrow();
+    expect(readRow().enabled).toBe(false);
+    const reset = await service.resetCredentials(aliyun, actor, auditMeta);
+    expect(reset.credentialStatus).toBe(SmsCredentialStatus.CONFIGURED);
+    expect(reset).not.toHaveProperty('credentials');
+    expect(reset).not.toHaveProperty('secretKeyEncrypted');
+    expect(JSON.stringify(log.mock.calls.map(([args]) => args.extra))).not.toContain(
+      aliyun.secretKey,
+    );
+    expect(() => crypto.decrypt(readRow().secretKeyEncrypted!)).toThrow();
+    expect(() => crypto.decrypt(readRow().secretIdEncrypted!, 'sms:ALIYUN_SMS:key')).toThrow();
+
+    await expect(
+      service.updateSettings(
+        {
+          enabled: true,
+          signName: 'SyntheticOnly',
+          templateIdVerifyCode: 'SMS_123456',
+        },
+        actor,
+        auditMeta,
+      ),
+    ).resolves.toMatchObject({ enabled: true, providerType: 'ALIYUN_SMS' });
+    const inFlight = await service.getActiveSettings();
+    await expect(
+      service.updateSettings({ providerType: 'TENCENT_SMS' }, actor, auditMeta),
+    ).resolves.toMatchObject({
+      enabled: false,
+      credentialStatus: SmsCredentialStatus.MISSING,
+      signName: null,
+      templateIdVerifyCode: null,
+    });
+    expect(inFlight?.credentials).toEqual({
+      secretId: aliyun.secretId,
+      secretKey: aliyun.secretKey,
+    });
+    await expect(service.resetCredentials(aliyun, actor, auditMeta)).rejects.toThrow();
+    await expect(
+      service.resetCredentials(
+        { secretId: 'AKIDSyntheticOld', secretKey: 'LegacySecret' },
+        actor,
+        auditMeta,
+      ),
+    ).resolves.toMatchObject({ credentialStatus: SmsCredentialStatus.CONFIGURED });
+  });
+
+  it('does not accept a legacy pair stored under Aliyun or an Aliyun pair under Tencent', async () => {
+    const mismatch = harness(makeRow({ ...legacy, providerType: 'ALIYUN_SMS' }));
+    await expect(mismatch.service.getActiveSettings()).resolves.toMatchObject({
+      credentials: null,
+      credentialStatus: SmsCredentialStatus.INVALID,
+    });
+    await mismatch.service.resetCredentials(aliyun, actor, auditMeta);
+    const flipped = harness(makeRow({ ...mismatch.readRow(), providerType: 'TENCENT_SMS' }));
+    await expect(flipped.service.getActiveSettings()).resolves.toMatchObject({
+      credentials: null,
+      credentialStatus: SmsCredentialStatus.INVALID,
+    });
+  });
+
+  it('does not replay a reset lost to a concurrent provider switch', async () => {
+    const { service, update } = harness(makeRow(legacy));
+    update.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('stale write', {
+        code: 'P2025',
+        clientVersion: '6.19.3',
+      }),
+    );
+    await expect(
+      service.resetCredentials(
+        { secretId: 'AKIDSyntheticOld', secretKey: 'LegacySecret' },
+        actor,
+        auditMeta,
+      ),
+    ).rejects.not.toThrow('stale write');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains the production-like DEV_STUB write protection', async () => {
+    const { service, update } = harness(makeRow(legacy));
+    await expect(
+      service.updateSettings({ providerType: 'DEV_STUB' }, actor, auditMeta),
+    ).rejects.toThrow();
+    expect(update).not.toHaveBeenCalled();
   });
 });
