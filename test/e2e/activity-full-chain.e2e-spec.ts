@@ -767,6 +767,8 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       select: {
         sourceCheckInEventId: true,
         sourceCloseEventId: true,
+        checkInAt: true,
+        checkOutAt: true,
         statusCode: true,
         resultCode: true,
       },
@@ -782,6 +784,9 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       expect.objectContaining({
         sourceCheckInEventId: checkInEventId,
         sourceCloseEventId: checkOutEventId,
+        checkInAt: T_CHECK_IN,
+        checkOutAt: T_CHECK_OUT,
+        resultCode: 'valid',
       }),
     ]);
 
@@ -956,6 +961,15 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       settlementVersionId,
       evidenceSealId,
     });
+
+    const memberAuthAfterClose = (await loginAs(app, applicantUsername)).authHeader;
+    const summary = await request(httpServer(app))
+      .get('/api/app/v1/my/participation-summary')
+      .set('Authorization', memberAuthAfterClose)
+      .expect(200);
+    expect(summary.body.data.activityCount).toBeGreaterThan(0);
+    expect(summary.body.data.recordCount).toBeGreaterThan(0);
+    expect(Number(summary.body.data.totalServiceHours)).toBeGreaterThan(0);
   }, 600_000);
 
   /**

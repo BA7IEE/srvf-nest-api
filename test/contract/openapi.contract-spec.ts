@@ -511,13 +511,6 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/registrations/bulk-reject'],
   // 活动责任闭环 PR-8:负责人/考勤协办 App 考勤管理薄壳；App DTO 与 Admin 物理隔离。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/check-ins'],
-  ['get', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheet-draft'],
-  ['get', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets'],
-  ['post', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets'],
-  ['get', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets/{sheetId}'],
-  ['patch', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets/{sheetId}'],
-  ['delete', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets/{sheetId}'],
-  ['post', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets/{sheetId}/resubmit'],
 
   // Phase 2 P2-5b(2026-05-20):App /api/app/v1/my/registrations 2 写 endpoint
   // 沿 docs/app-api-p2-5-registrations-review.md §13.7 + D-P2-5-5 / D-P2-5-8 / D-P2-5-9 /
@@ -527,31 +520,6 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // registration.review;0 新 BizCode;0 schema 变更;旧 admin / me write path 行为不变。
   ['post', '/api/app/v1/my/registrations'],
   ['patch', '/api/app/v1/my/registrations/{id}/cancel'],
-
-  // Phase 2 P2-6(2026-05-20):App /api/app/v1/my/attendance-records 1 endpoint
-  // 沿 docs/app-api-p2-6-attendance-records-review.md §4 endpoint 契约 + §5 字段集恰好 14;
-  // 复用 attendances.service.listMyRecords(沿 D-P2-6-2 thin-wrap;0 service diff);
-  // AppMy service 内 2 次 IN 批量查 AttendanceSheet + Activity(沿 D-P2-6-6 + §7.4 默认方案);
-  // 0 新 BizCode / 0 schema / 0 migration / 0 新依赖;
-  // 行为契约沿 D-P2-6-15 + §11.1 path stability 锁定。
-  ['get', '/api/app/v1/my/attendance-records'],
-  // 审计刀 5 F4：App self-scope 个人参与累计，只返正向 approved 时长/次数/封顶贡献。
-  ['get', '/api/app/v1/my/participation-summary'],
-  // 活动业务改造 v1.1 第 2 批第 ⑨b 刀：本人已生效账本；只经 LedgerQueryService 查询 committed 批次。
-  ['get', '/api/app/v1/my/participation-ledger'],
-  // Activity OS R4 D8-1：本人正式时长证明；切换收据不存在时 fail-closed 503。
-  ['get', '/api/app/v1/my/participation-time-proof'],
-
-  // 活动自助 GPS 签到 F2 + D-GPS fail-closed：canonical App self surface；当前 pass
-  // registration 锚定，首次 POST 仅合法范围内位置写入，合法 winner 重试仍 200；GET 只读本人
-  // 当前报名证据。无 legacy alias / raw GPS 回显。
-  ['post', '/api/app/v1/my/activities/{activityId}/check-in'],
-  ['post', '/api/app/v1/my/activities/{activityId}/check-out'],
-  ['get', '/api/app/v1/my/activities/{activityId}/check-in'],
-
-  // 活动评价 F2：本人 PUT/GET；GET 无评价恒 200/null，PUT 只认 completed + 窗口 + approved 到场。
-  ['put', '/api/app/v1/my/activities/{activityId}/feedback'],
-  ['get', '/api/app/v1/my/activities/{activityId}/feedback'],
 
   // Phase 2 P2-7(2026-05-20):App /api/app/v1/my/certificates 1 endpoint
   // 沿 docs/app-api-p2-7-my-certificates-review.md §4 endpoint 契约 + §5 字段集恰好 12;
@@ -883,21 +851,6 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // 活动自助 GPS 签到 F3：Admin 证据分页 + 只读考勤提交草稿；两路复用
   // attendance.read.sheet，并以 activity ref 支持 GLOBAL / scoped 判权。
   ['get', '/api/admin/v1/activities/{activityId}/check-ins'],
-  ['get', '/api/admin/v1/activities/{activityId}/attendance-sheet-draft'],
-  ['post', '/api/admin/v1/activities/{activityId}/attendance-sheets'],
-  ['get', '/api/admin/v1/activities/{activityId}/attendance-sheets'],
-  ['get', '/api/admin/v1/attendance-sheets/{id}/review-detail'],
-  ['get', '/api/admin/v1/attendance-sheets/{id}'],
-  ['patch', '/api/admin/v1/attendance-sheets/{id}'],
-  ['delete', '/api/admin/v1/attendance-sheets/{id}'],
-  ['patch', '/api/admin/v1/attendance-sheets/{id}/approve'],
-  ['patch', '/api/admin/v1/attendance-sheets/{id}/reject'],
-  ['post', '/api/admin/v1/attendance-sheets/{id}/return'],
-  ['patch', '/api/admin/v1/attendance-sheets/{id}/final-approve'],
-  ['patch', '/api/admin/v1/attendance-sheets/{id}/final-reject'],
-  ['post', '/api/admin/v1/attendance-sheets/{id}/final-return'],
-  ['post', '/api/admin/v1/attendance-sheets/{id}/resubmit'],
-  ['post', '/api/admin/v1/attendance-sheets/{id}/reopen'],
   // 活动业务改造 v1.1 第 2 批第 ⑧b/⑨b 刀：审核 action + 跨活动工作台、详情、账本批次读面。
   ['get', '/api/admin/v1/attendance-settlements'],
   ['get', '/api/admin/v1/attendance-settlements/{settlementVersionId}/review-detail'],
@@ -912,9 +865,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   //   AttendanceSheetsResourceController);Tier3 队员 360:members/:memberId/{registrations,
   //   attendance-records,contribution-summary}(贡献值实时算复用 team-join 封顶核,生涯累计 3/北京日)。
   ['get', '/api/admin/v1/registrations'],
-  ['get', '/api/admin/v1/attendance-sheets'],
   ['get', '/api/admin/v1/members/{memberId}/registrations'],
-  ['get', '/api/admin/v1/members/{memberId}/attendance-records'],
   ['get', '/api/admin/v1/members/{memberId}/contribution-summary'],
   // 审计刀 5 F3：队员 360 个人参与累计，既有 contribution-summary 原样保留。
   ['get', '/api/admin/v1/members/{memberId}/participation-summary'],
@@ -1233,7 +1184,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 676; // Includes self-only registration insurance eligibility.
+const EXPECTED_ROUTE_COUNT = 648;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -1417,15 +1368,6 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   //   均为 @Query / @Param DTO,被内联为 parameters,不进 components.schemas。
   //   AttendanceMemberSummaryDto / AttendanceSheetActivitySummaryDto 仅作为嵌套字段类型,
   //   Swagger 内联为父 DTO 的 property 而不注册为 named schema(沿 batch 1 / 2 嵌套范式)。
-  'AttendanceRecordInputDto',
-  'CreateAttendanceSheetDto',
-  'UpdateAttendanceSheetDto',
-  'ApproveAttendanceSheetDto',
-  'RejectAttendanceSheetDto',
-  'AttendanceSheetResponseDto',
-  'AttendanceSheetListItemDto',
-  'AttendanceRecordResponseDto',
-  'AttendanceSheetReviewDetailDto',
 
   // 队员/审批跨轴只读查询(2026-06-23;GAP-001 Tier2 / GAP-002 Tier3):4 个 admin 出参 DTO,
   // 独立 admin-surface class(**不** extends / Pick / Omit 既有 list-item;沿 §2.1 / §0)。
@@ -1435,13 +1377,9 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   // 注:ListRegistrationsQueryDto / ListAttendanceSheetsQueryDto / PaginationQueryDto 复用既有
   //   @Query DTO,被内联为 parameters,不进 components.schemas;:memberId 为 raw @Param 同理。
   'AdminRegistrationListItemDto',
-  'AdminAttendanceSheetListItemDto',
-  'AdminMemberAttendanceRecordDto',
   'MemberContributionSummaryDto',
 
   // V2 第一阶段批次 4-B(APD 部门部长 / 副部长终审)
-  'FinalApproveAttendanceSheetDto',
-  'FinalRejectAttendanceSheetDto',
   // 活动业务改造 v1.1 第 2 批第 ⑧b 刀:Admin 结算审核写面；Params DTO 内联为 path parameter。
   'AdminSettlementApproveCommandDto',
   'AdminSettlementReturnCommandDto',
@@ -1639,18 +1577,6 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   'CreateAppMyRegistrationDto',
   'CancelAppMyRegistrationDto',
 
-  // Phase 2 P2-6(2026-05-20):App /my/attendance-records 出参 DTO
-  // 字段集严格沿 §5.1 v0.1 锁定 14 项;独立 class,**禁止**继承 / Pick / Omit / Mapped Types
-  // admin AttendanceRecordResponseDto(沿 D-P2-6-4 + Phase 0.7 §2.2)。
-  // 注:ListAppMyAttendanceRecordsQueryDto 是 @Query() DTO,被 NestJS Swagger 内联为
-  // parameters,**不**注册到 components.schemas(沿 P2-5a query DTO 同范式)。
-  'AppMyAttendanceRecordDto',
-
-  // 活动自助 GPS 签到 F2：独立 App location 入参 + 精确 11 字段安全响应。
-  // activityId path DTO 被 Swagger 内联为 parameter，不注册 component schema。
-  'ActivityCheckInLocationDto',
-  'AppActivityCheckInDto',
-
   // 第 5 批：自助 QR/现场事实 DTO；path params 被 Swagger 内联，故不列。
   'AppActivityPunchDto',
   'AppActivityPunchReceiptDto',
@@ -1661,14 +1587,10 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   'EarlyDepartureCloseAppManagedOnsitePunchDto',
   'CorrectAppManagedOnsitePunchDto',
 
-  // 活动自助 GPS 签到 F3：Admin 证据列表与只读考勤草稿 6 个显式 schema。
+  // Admin 服务段打卡证据列表。
   // ListActivityCheckInsQueryDto 继承 PaginationQueryDto，仅内联为 query parameters。
   'AdminActivityCheckInMemberDto',
   'AdminActivityCheckInListItemDto',
-  'AttendanceSheetDraftRecordDto',
-  'AttendanceSheetDraftFlagDto',
-  'AttendanceSheetDraftAbsentRegistrationDto',
-  'AttendanceSheetDraftDto',
 
   // Phase 2 P2-7(2026-05-20):App /my/certificates 出参 DTO
   // 字段集严格沿 docs/app-api-p2-7-my-certificates-review.md §5.1 v0.1 锁定 12 项;
@@ -1917,6 +1839,37 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   'IntegrationActivityTypeItemDto',
 ];
 
+const RETIRED_ATTENDANCE_ROUTES = [
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheet-draft'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets'],
+  ['post', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets/{sheetId}'],
+  ['patch', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets/{sheetId}'],
+  ['delete', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets/{sheetId}'],
+  ['post', '/api/app/v1/my/managed-activities/{activityId}/attendance-sheets/{sheetId}/resubmit'],
+  ['get', '/api/app/v1/my/attendance-records'],
+  ['post', '/api/app/v1/my/activities/{activityId}/check-in'],
+  ['post', '/api/app/v1/my/activities/{activityId}/check-out'],
+  ['get', '/api/app/v1/my/activities/{activityId}/check-in'],
+  ['get', '/api/admin/v1/activities/{activityId}/attendance-sheet-draft'],
+  ['post', '/api/admin/v1/activities/{activityId}/attendance-sheets'],
+  ['get', '/api/admin/v1/activities/{activityId}/attendance-sheets'],
+  ['get', '/api/admin/v1/attendance-sheets/{id}/review-detail'],
+  ['get', '/api/admin/v1/attendance-sheets/{id}'],
+  ['patch', '/api/admin/v1/attendance-sheets/{id}'],
+  ['delete', '/api/admin/v1/attendance-sheets/{id}'],
+  ['patch', '/api/admin/v1/attendance-sheets/{id}/approve'],
+  ['patch', '/api/admin/v1/attendance-sheets/{id}/reject'],
+  ['post', '/api/admin/v1/attendance-sheets/{id}/return'],
+  ['patch', '/api/admin/v1/attendance-sheets/{id}/final-approve'],
+  ['patch', '/api/admin/v1/attendance-sheets/{id}/final-reject'],
+  ['post', '/api/admin/v1/attendance-sheets/{id}/final-return'],
+  ['post', '/api/admin/v1/attendance-sheets/{id}/resubmit'],
+  ['post', '/api/admin/v1/attendance-sheets/{id}/reopen'],
+  ['get', '/api/admin/v1/attendance-sheets'],
+  ['get', '/api/admin/v1/members/{memberId}/attendance-records'],
+] as const;
+
 describe('OpenAPI 契约快照', () => {
   let app: INestApplication;
   let doc: OpenApiDoc;
@@ -1930,6 +1883,12 @@ describe('OpenAPI 契约快照', () => {
 
   afterAll(async () => {
     await app.close();
+  });
+
+  it.each(RETIRED_ATTENDANCE_ROUTES)('退役考勤不再注册: %s %s', async (method, path) => {
+    expect(doc.paths[path]?.[method]).toBeUndefined();
+    const concretePath = path.replace(/\{[^}]+\}/g, '00000000-0000-4000-8000-000000000001');
+    await request(httpServer(app))[method](concretePath).expect(HttpStatus.NOT_FOUND);
   });
 
   it('OpenAPI 文档可生成,顶层字段齐全', () => {

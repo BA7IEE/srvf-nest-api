@@ -7,10 +7,7 @@ import type { AuthzDecision } from '../authz/authz.types';
 import type { RbacService } from '../permissions/rbac.service';
 import { AdminActivityCheckInsService } from './admin-activity-check-ins.service';
 import type { ActivityCheckInQueryService } from './activity-check-in-query.service';
-import type {
-  AdminActivityCheckInListItemDto,
-  AttendanceSheetDraftDto,
-} from './activity-check-ins.dto';
+import type { AdminActivityCheckInListItemDto } from './activity-check-ins.dto';
 
 const ACTIVITY_ID = 'activity-0001';
 const CURRENT_USER: CurrentUserPayload = {
@@ -28,19 +25,12 @@ const PAGE_RESULT = {
   page: 2,
   pageSize: 10,
 };
-const DRAFT_RESULT: AttendanceSheetDraftDto = {
-  activityId: ACTIVITY_ID,
-  records: [],
-  flags: [],
-  absentRegistrations: [],
-};
 
 describe('AdminActivityCheckInsService', () => {
   let authz: { explain: jest.Mock<Promise<AuthzDecision>, unknown[]> };
   let rbac: { can: jest.Mock<Promise<boolean>, unknown[]> };
   let query: {
     list: jest.Mock;
-    attendanceSheetDraft: jest.Mock;
   };
   let service: AdminActivityCheckInsService;
 
@@ -53,7 +43,6 @@ describe('AdminActivityCheckInsService', () => {
     rbac = { can: jest.fn<Promise<boolean>, unknown[]>().mockResolvedValue(true) };
     query = {
       list: jest.fn().mockResolvedValue(PAGE_RESULT),
-      attendanceSheetDraft: jest.fn().mockResolvedValue(DRAFT_RESULT),
     };
     service = new AdminActivityCheckInsService(
       authz as unknown as AuthzService,
@@ -73,19 +62,6 @@ describe('AdminActivityCheckInsService', () => {
     expect(query.list).toHaveBeenCalledWith(ACTIVITY_ID, PAGE_QUERY);
   });
 
-  it('allow：attendance-sheet-draft 使用同一 activity ref 后原样委托 QueryService', async () => {
-    await expect(service.attendanceSheetDraft(ACTIVITY_ID, CURRENT_USER)).resolves.toBe(
-      DRAFT_RESULT,
-    );
-
-    expect(authz.explain).toHaveBeenCalledWith(CURRENT_USER, 'attendance.read.sheet', {
-      type: 'activity',
-      id: ACTIVITY_ID,
-    });
-    expect(rbac.can).not.toHaveBeenCalled();
-    expect(query.attendanceSheetDraft).toHaveBeenCalledWith(ACTIVITY_ID);
-  });
-
   it('resource_not_found + 持全局码：允许 QueryService 执行真实 activity 存在性检查', async () => {
     authz.explain.mockResolvedValue({ allow: false, reason: 'resource_not_found' });
     rbac.can.mockResolvedValue(true);
@@ -100,12 +76,12 @@ describe('AdminActivityCheckInsService', () => {
     authz.explain.mockResolvedValue({ allow: false, reason: 'resource_not_found' });
     rbac.can.mockResolvedValue(false);
 
-    await expect(service.attendanceSheetDraft(ACTIVITY_ID, CURRENT_USER)).rejects.toEqual(
+    await expect(service.list(ACTIVITY_ID, PAGE_QUERY, CURRENT_USER)).rejects.toEqual(
       new BizException(BizCode.RBAC_FORBIDDEN),
     );
 
     expect(rbac.can).toHaveBeenCalledWith(CURRENT_USER, 'attendance.read.sheet');
-    expect(query.attendanceSheetDraft).not.toHaveBeenCalled();
+    expect(query.list).not.toHaveBeenCalled();
   });
 
   it('其它 deny reason：直接拒绝，不回退全局码也不触发业务查询', async () => {

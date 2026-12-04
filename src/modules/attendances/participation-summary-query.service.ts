@@ -12,12 +12,10 @@ import {
   eligibleSecondsToServiceHours,
   sumOfficialEligibleSeconds,
 } from '../activities/participation-time-truth-query.service';
-import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { RbacService } from '../permissions/rbac.service';
-import { computeCappedContribution } from '../team-join/team-join-progress';
 import { AppIdentityResolver } from '../users/app-identity.resolver';
-import { ATTENDANCE_SHEET_STATUS } from './attendances.dto';
 import { AppMyParticipationSummaryDto } from './dto/app/app-my-participation-summary.dto';
+import type { MemberContributionSummaryDto } from './attendances.dto';
 import { MemberParticipationSummaryDto } from './participation-summary.dto';
 
 interface PositiveParticipationSummary {
@@ -25,7 +23,7 @@ interface PositiveParticipationSummary {
   activityCount: number;
   recordCount: number;
   contributionPoints: string;
-  /** 第7批新增的账本轴；R5贡献字段现随单闸切换，账本轴字段不变。 */
+  /** 账本轴；贡献值取 committed credited 净额。 */
   ledgerTotals: MemberLedgerTotalsBreakdown;
 }
 
@@ -38,8 +36,6 @@ export class ParticipationSummaryQueryService {
     private readonly appIdentity: AppIdentityResolver,
     private readonly ledgerQuery: LedgerQueryService,
     private readonly participationTimeTruth: ParticipationTimeTruthQueryService,
-    // 活动 v1.1 cutover gate —— 统计读面取数源的判闸依据(合同 §16.2 单轨第三项)。
-    private readonly activityWorkflowGate: ActivityWorkflowGate,
   ) {}
 
   private async assertCanReadMember(
@@ -59,99 +55,54 @@ export class ParticipationSummaryQueryService {
   }
 
   private async loadPositiveSummary(memberId: string): Promise<PositiveParticipationSummary> {
-    // approved-only 记录取数 + 封顶核并行；贡献值绝不从 records 裸 SUM。
-    //
-    // 🔴 第 7 批 v1.1 cutover gate(合同 §16.2 第三项):**取数源由闸决定,不是两套并存**。
-    //    闸关(默认)= 今天的行为,逐字保留 approved 考勤口径;闸开 = 已 committed 账本口径。
-    //    ②-b 曾单独尝试「换源」并**实测停工** —— 因为两条流水线人群零交集,
-    //    闸没开之前换源必然归零。故换源只能与新写路径同闸同轨,这正是本刀的形状。
-    //
-    // R5贡献字段与入队资格共用单闸：on仅committed credited；off保留旧考勤日封顶。
-    // 账本的冲回/重记按净额计，不与旧考勤叠加，不二次封顶。
-    const [records, contribution, ledgerTotals, officialTime] = await Promise.all([
-      this.prisma.attendanceRecord.findMany({
-        where: {
-          memberId,
-          deletedAt: null,
-          sheet: { statusCode: ATTENDANCE_SHEET_STATUS.APPROVED, deletedAt: null },
-        },
-        select: {
-          serviceHours: true,
-          sheet: { select: { activityId: true } },
-        },
-      }),
-      computeCappedContribution(
-        this.prisma,
-        memberId,
-        null,
-        this.activityWorkflowGate,
-        LedgerQueryService,
-      ),
+    const [ledgerTotals, counts, officialTime] = await Promise.all([
       this.ledgerQuery.loadMemberLedgerTotals(memberId),
+      this.ledgerQuery.countCommittedParticipationForMember(memberId),
       this.prisma.$transaction(
         (tx) => this.participationTimeTruth.readOfficialTotalsInTx(tx, { memberIds: [memberId] }),
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
       ),
     ]);
-    const approvedServiceHours = records.reduce(
-      (sum, record) => sum.add(record.serviceHours),
-      new Prisma.Decimal(0),
-    );
-
-    const preCutoverPositive =
-      this.activityWorkflowGate.participationReadSource() === 'committed-ledger'
-        ? await this.loadCommittedPositive(memberId, ledgerTotals)
-        : {
-            totalServiceHours: approvedServiceHours.toString(),
-            activityCount: new Set(records.map((record) => record.sheet.activityId)).size,
-            recordCount: records.length,
-          };
-    const positive =
-      officialTime === null
-        ? preCutoverPositive
-        : {
-            ...preCutoverPositive,
-            totalServiceHours: eligibleSecondsToServiceHours(
+    return {
+      totalServiceHours:
+        officialTime === null
+          ? ledgerTotals.committedServiceHours
+          : eligibleSecondsToServiceHours(
               sumOfficialEligibleSeconds(officialTime.totals),
             ).toString(),
-          };
-
-    return {
-      ...positive,
-      contributionPoints: contribution.toString(),
+      activityCount: counts.activityCount,
+      recordCount: counts.recordCount,
+      contributionPoints: ledgerTotals.committedContributionPoints,
       ledgerTotals,
     };
   }
 
-  /**
-   * 闸开后的取数:三个数字全部来自**已 committed 的账本分录**。
-   *
-   * 小时数直接复用已经取到的 `committedServiceHours`(同一次 loadMemberLedgerTotals 的结果),
-   * 计数另取一次 —— 两者过滤条件在 LedgerQueryService 内部逐字同源,不会半切换。
-   */
-  private async loadCommittedPositive(
-    memberId: string,
-    ledgerTotals: MemberLedgerTotalsBreakdown,
-  ): Promise<Omit<PositiveParticipationSummary, 'contributionPoints' | 'ledgerTotals'>> {
-    const counts = await this.ledgerQuery.countCommittedParticipationForMember(memberId);
-    return {
-      totalServiceHours: ledgerTotals.committedServiceHours,
-      activityCount: counts.activityCount,
-      recordCount: counts.recordCount,
-    };
-  }
-
-  async forMemberAdmin(
+  async contributionForMemberAdmin(
     memberId: string,
     currentUser: CurrentUserPayload,
-  ): Promise<MemberParticipationSummaryDto> {
+  ): Promise<MemberContributionSummaryDto> {
+    await this.assertReadableMember(memberId, currentUser);
+    const ledgerTotals = await this.ledgerQuery.loadMemberLedgerTotals(memberId);
+    return { memberId, contributionPoints: ledgerTotals.committedContributionPoints, ledgerTotals };
+  }
+
+  private async assertReadableMember(
+    memberId: string,
+    currentUser: CurrentUserPayload,
+  ): Promise<void> {
     await this.assertCanReadMember(memberId, currentUser);
     const member = await this.prisma.member.findFirst({
       where: { id: memberId, deletedAt: null },
       select: { id: true },
     });
     if (!member) throw new BizException(BizCode.MEMBER_NOT_FOUND);
+  }
 
+  async forMemberAdmin(
+    memberId: string,
+    currentUser: CurrentUserPayload,
+  ): Promise<MemberParticipationSummaryDto> {
+    await this.assertReadableMember(memberId, currentUser);
     return { memberId, ...(await this.loadPositiveSummary(memberId)) };
   }
 

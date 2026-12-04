@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:2ccff3adb81d4debcae61cf5cb7453ba80acba65a4901472f2548253d13147f6
+// inputDigest: sha256:57e02ef3e99abf40441f4c5003e543323c94c18ea54fcf4b74d467bbb5c8d998
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -605,26 +605,6 @@ export interface AdminAttendanceSettlementListItemDto {
   "activity"?: AdminSettlementActivitySummaryDto;
 }
 
-export interface AdminAttendanceSheetExpandedActivityDto {
-  "id": string;
-  "title": string;
-  "startAt": string;
-  "organizationId": string;
-}
-
-export interface AdminAttendanceSheetListItemDto {
-  "id": string;
-  "activityId": string;
-  "activityTitle"?: Record<string, unknown> | null;
-  "submitterUserId": string;
-  "submittedAt": string;
-  "statusCode": string;
-  "reviewedAt"?: Record<string, unknown> | null;
-  "version": number;
-  "createdAt": string;
-  "activity"?: AdminAttendanceSheetExpandedActivityDto;
-}
-
 export interface AdminContributionProofDto {
   "regimeCode": "policy_v1";
   "pending": boolean;
@@ -727,25 +707,6 @@ export interface AdminMeResponseDto {
   "status": "ACTIVE" | "DISABLED";
   "lastLoginAt": Record<string, unknown> | null;
   "memberId": Record<string, unknown> | null;
-}
-
-export interface AdminMemberAttendanceRecordDto {
-  "id": string;
-  "sheetId": string;
-  "activityId": string;
-  "activityTitle"?: Record<string, unknown> | null;
-  "memberId": string;
-  "member"?: Record<string, unknown>;
-  "roleCode": string;
-  "checkInAt": string;
-  "checkOutAt": string;
-  "serviceHours": string;
-  "attendanceStatusCode": string;
-  "note"?: Record<string, unknown> | null;
-  "registrationId"?: Record<string, unknown> | null;
-  "contributionPoints"?: string | null;
-  "createdAt": string;
-  "updatedAt": string;
 }
 
 export interface AdminParticipationLedgerEntryDto {
@@ -1373,10 +1334,6 @@ export interface ApproveActivityPublishReviewDto {
   "operationKey"?: string;
 }
 
-export interface ApproveAttendanceSheetDto {
-  "reviewNote"?: string;
-}
-
 export interface ApproveRegistrationDto {
   "reviewNote"?: string;
 }
@@ -1404,119 +1361,6 @@ export interface AttachmentResponseDto {
   "createdAt": string;
   "updatedAt": string;
   "accessUrl"?: Record<string, unknown> | null;
-}
-
-export interface AttendanceRecordInputDto {
-  "memberId": string;
-  "roleCode": string;
-  "checkInAt": string;
-  "checkOutAt": string;
-  "serviceHours"?: number;
-  "attendanceStatusCode": string;
-  "note"?: string;
-  "registrationId"?: string;
-}
-
-export interface AttendanceRecordResponseDto {
-  "id": string;
-  "sheetId": string;
-  "memberId": string;
-  "member"?: Record<string, unknown>;
-  "roleCode": string;
-  "checkInAt": string;
-  "checkOutAt": string;
-  "serviceHours": string;
-  "attendanceStatusCode": string;
-  "note"?: Record<string, unknown> | null;
-  "registrationId"?: Record<string, unknown> | null;
-  "contributionPoints"?: string | null;
-  "createdAt": string;
-  "updatedAt": string;
-}
-
-export interface AttendanceSheetActivitySummaryDto {
-  "id": string;
-  "title": string;
-  "activityTypeCode": string;
-  "organizationId": string;
-  "startAt": string;
-  "endAt": string;
-  "location": string;
-  "statusCode": string;
-}
-
-export interface AttendanceSheetDraftAbsentRegistrationDto {
-  "registrationId": string;
-  "memberId": string;
-  "memberNo": string;
-  "realName": string;
-  "nickname": string | null;
-  "label": string;
-}
-
-export interface AttendanceSheetDraftDto {
-  "activityId": string;
-  "records": AttendanceSheetDraftRecordDto[];
-  "flags": AttendanceSheetDraftFlagDto[];
-  "absentRegistrations": AttendanceSheetDraftAbsentRegistrationDto[];
-}
-
-export interface AttendanceSheetDraftFlagDto {
-  "registrationId": string;
-  "memberId": string;
-  "noCheckOut": boolean;
-  "outOfRange": boolean;
-  "unverified": boolean;
-}
-
-export interface AttendanceSheetDraftRecordDto {
-  "memberId": string;
-  "roleCode": string;
-  "checkInAt": string;
-  "checkOutAt": string;
-  "serviceHours": number;
-  "attendanceStatusCode": string;
-  "registrationId": string;
-}
-
-export interface AttendanceSheetListItemDto {
-  "id": string;
-  "activityId": string;
-  "submitterUserId": string;
-  "submittedAt": string;
-  "statusCode": string;
-  "reviewedAt"?: Record<string, unknown> | null;
-  "version": number;
-  "createdAt": string;
-}
-
-export interface AttendanceSheetResponseDto {
-  "id": string;
-  "activityId": string;
-  "submitterUserId": string;
-  "submittedAt": string;
-  "statusCode": "pending" | "pending_final_review" | "returned" | "approved" | "rejected" | "final_rejected";
-  "reviewerUserId"?: Record<string, unknown> | null;
-  "reviewedAt"?: Record<string, unknown> | null;
-  "reviewNote"?: Record<string, unknown> | null;
-  "finalReviewerUserId"?: Record<string, unknown> | null;
-  "finalReviewedAt"?: Record<string, unknown> | null;
-  "finalReviewNote"?: Record<string, unknown> | null;
-  "lastSubmittedByUserId": string | null;
-  "lastSubmittedAt": string | null;
-  "returnedByUserId": string | null;
-  "returnedAt": string | null;
-  "returnNote": string | null;
-  "returnedFromStageCode": "first" | "final" | null;
-  "version": number;
-  "createdAt": string;
-  "updatedAt": string;
-}
-
-export interface AttendanceSheetReviewDetailDto {
-  "activity": AttendanceSheetActivitySummaryDto;
-  "sheet": AttendanceSheetResponseDto;
-  "records": AttendanceRecordResponseDto[];
 }
 
 export interface AuthzDecisionDto {
@@ -1902,10 +1746,6 @@ export interface CreateAttachmentDto {
   "expireAt"?: string;
 }
 
-export interface CreateAttendanceSheetDto {
-  "records": AttendanceRecordInputDto[];
-}
-
 export interface CreateCertificateDto {
   "standardId": string;
   "recognitionIssuerId"?: string;
@@ -2234,14 +2074,6 @@ export interface ExplainTargetUserDto {
 export interface ExportRecruitmentApplicationsDto {
   "cycleId"?: string;
   "filter"?: "all" | "manual" | "verified" | "threshold-incomplete" | "pending-evaluation" | "publicity" | "promoted" | "rejected" | "withdrawn";
-}
-
-export interface FinalApproveAttendanceSheetDto {
-  "finalReviewNote"?: string;
-}
-
-export interface FinalRejectAttendanceSheetDto {
-  "finalReviewNote": string;
 }
 
 export interface GateStatusDto {
@@ -3137,20 +2969,12 @@ export interface RecruitmentStatsTodayDto {
   "manualProcessed": number;
 }
 
-export interface RejectAttendanceSheetDto {
-  "reviewNote": string;
-}
-
 export interface RejectCertificateDto {
   "verifyNote": string;
 }
 
 export interface RejectRegistrationDto {
   "reviewNote": string;
-}
-
-export interface ReopenAttendanceSheetDto {
-  "reason": string;
 }
 
 export interface ReplaceMemberAudienceTagsDto {
@@ -3194,15 +3018,9 @@ export interface ResolvedResourceDto {
   "extra"?: Record<string, unknown>;
 }
 
-export type ResubmitAttendanceSheetDto = Record<string, unknown>;
-
 export interface ReturnActivityPublishReviewDto {
   "reviewNote": string;
   "operationKey"?: string;
-}
-
-export interface ReturnAttendanceSheetDto {
-  "returnNote": string;
 }
 
 export interface ReviewCertificateClaimDto {
@@ -3529,10 +3347,6 @@ export interface UpdateAttachmentDto {
   "accessLevel"?: "PUBLIC" | "INTERNAL" | "SENSITIVE";
   "tags"?: string[];
   "expireAt"?: Record<string, unknown>;
-}
-
-export interface UpdateAttendanceSheetDto {
-  "records"?: AttendanceRecordInputDto[];
 }
 
 export interface UpdateCertificateDto {
