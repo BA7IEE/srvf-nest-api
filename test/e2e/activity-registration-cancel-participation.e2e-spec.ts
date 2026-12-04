@@ -246,7 +246,54 @@ describe('activity registration cancel participation evidence', () => {
       },
       select: { id: true },
     });
-    const identity = await seedParticipationIdentity(prismaA, registration.id, new Date(now));
+    const identity = await prismaA.$transaction(async (tx) => {
+      const identity = await seedParticipationIdentity(tx, registration.id, new Date(now));
+      await tx.activityEvidenceState.create({ data: { activityId: activity.id } });
+
+      // The cancellation race starts from a pass with a reconciled capacity ledger.
+      const activityBucket = await tx.activityCapacityBucket.create({
+        data: {
+          activityId: activity.id,
+          scopeTypeCode: 'activity_person',
+          scopeId: activity.id,
+          capacity: 1,
+          occupied: 1,
+          version: 1,
+        },
+      });
+      const sessionBucket = await tx.activityCapacityBucket.create({
+        data: {
+          activityId: activity.id,
+          scopeTypeCode: 'session_participation',
+          scopeId: identity.sessionId,
+          capacity: 1,
+          occupied: 1,
+          version: 1,
+        },
+      });
+      await tx.capacityReservation.create({
+        data: {
+          identityId: identity.id,
+          bucketId: activityBucket.id,
+          reservationType: 'activity_person',
+          memberId: identity.memberId,
+          activityId: activity.id,
+          status: 'active',
+        },
+      });
+      const sessionReservation = await tx.capacityReservation.create({
+        data: {
+          identityId: identity.id,
+          bucketId: sessionBucket.id,
+          reservationType: 'session_participation',
+          status: 'active',
+        },
+      });
+      return tx.activityParticipationIdentity.update({
+        where: { id: identity.id },
+        data: { capacityReservationId: sessionReservation.id },
+      });
+    });
     const owner = await createMemberUser('qr-owner');
     await prismaA.activityResponsibilityAssignment.create({
       data: {
