@@ -1,6 +1,7 @@
 import type { ConfigType } from '@nestjs/config';
 
 import appConfig from '../../config/app.config';
+import { AliyunSmsProvider } from './providers/aliyun-sms.provider';
 import type { DevStubSmsProvider } from './providers/dev-stub.provider';
 import type { TencentSmsProvider } from './providers/tencent-sms.provider';
 import { SmsProviderRouter } from './sms-provider.router';
@@ -62,13 +63,15 @@ function makeHarness(env = 'development') {
     prepareBirthdayGreeting: jest.fn().mockReturnValue(birthday.effect),
     prepareNotification: jest.fn().mockReturnValue(notification.effect),
   };
+  const sendAliyun = jest.fn().mockResolvedValue({ body: { code: 'OK', bizId: '9876543212345' } });
   const router = new SmsProviderRouter(
     settings as unknown as SmsSettingsService,
     devStub as unknown as DevStubSmsProvider,
     tencent as unknown as TencentSmsProvider,
     { env } as ConfigType<typeof appConfig>,
+    new AliyunSmsProvider(() => ({ sendSms: sendAliyun })),
   );
-  return { router, settings, devStub, tencent, verify, birthday, notification };
+  return { router, settings, devStub, tencent, verify, birthday, notification, sendAliyun };
 }
 
 type RouterHarness = ReturnType<typeof makeHarness>;
@@ -284,4 +287,37 @@ describe('SmsProviderRouter compatibility send API', () => {
     expect(h.devStub.sendBirthdayGreeting).toHaveBeenCalledTimes(1);
     expect(h.devStub.sendNotification).toHaveBeenCalledTimes(1);
   });
+});
+
+it('uses the Aliyun route only when explicitly enabled and never falls back after a failure', async () => {
+  const h = makeHarness('production');
+  const settings = makeSettings({
+    providerType: 'ALIYUN_SMS',
+    signName: 'SyntheticOnly',
+    templateIdVerifyCode: 'SMS_123456',
+    credentials: { secretId: 'LTAISyntheticOnly', secretKey: 'SyntheticOnly' },
+    credentialStatus: SmsCredentialStatus.CONFIGURED,
+  });
+  h.settings.getActiveSettings.mockResolvedValueOnce({ ...settings, enabled: false });
+  await expect(h.router.sendVerifyCode(VERIFY_INPUT)).rejects.toBeInstanceOf(
+    SmsChannelUnavailableError,
+  );
+  expect(h.sendAliyun).not.toHaveBeenCalled();
+
+  h.settings.getActiveSettings.mockResolvedValueOnce(settings);
+  const inFlight = await h.router.resolveRoute();
+  h.settings.getActiveSettings.mockResolvedValue(makeSettings({ providerType: 'TENCENT_SMS' }));
+  h.sendAliyun.mockRejectedValueOnce(new Error('unknown send outcome'));
+  await expect(inFlight.prepareVerifyCode(VERIFY_INPUT).invoke()).rejects.toThrow(
+    'ALIYUN_SDK_ERROR',
+  );
+  expect(h.sendAliyun).toHaveBeenCalledTimes(1);
+  expect(h.tencent.prepareVerifyCode).not.toHaveBeenCalled();
+  expect(h.devStub.sendVerifyCode).not.toHaveBeenCalled();
+
+  await expect(h.router.sendVerifyCode(VERIFY_INPUT)).resolves.toEqual({
+    providerMsgId: 'tx-verify',
+  });
+  expect(h.sendAliyun).toHaveBeenCalledTimes(1);
+  expect(h.tencent.prepareVerifyCode).toHaveBeenCalledTimes(1);
 });

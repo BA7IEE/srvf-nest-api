@@ -157,10 +157,19 @@ export class NotificationSmsDispatchService {
   // HTTP confirmed path 在任何 durable reservation 前调用，确保 24030 = 零 intent / 零迟到补发。
   async assertChannelReady(): Promise<SmsProviderType> {
     const settings = await this.settings.getActiveSettings();
-    if (!settings || !settings.enabled || !settings.templateIdNotification) {
+    if (
+      !settings ||
+      !settings.enabled ||
+      settings.providerType === 'ALIYUN_SMS' ||
+      !settings.templateIdNotification
+    ) {
       throw new SmsChannelUnavailableError('notification 短信兜底渠道未配置 / 未启用');
     }
-    return this.router.resolveProviderType();
+    const providerType = await this.router.resolveProviderType();
+    if (providerType === 'ALIYUN_SMS') {
+      throw new SmsChannelUnavailableError('阿里云通道仅支持验证码');
+    }
+    return providerType;
   }
 
   // 派发短信(admin confirmed=true 路径):逐可计费受众单发。

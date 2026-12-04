@@ -1,8 +1,10 @@
+import AliyunSmsClient from '@alicloud/dysmsapi20170525';
 import { Module } from '@nestjs/common';
 
 import { DatabaseModule } from '../../database/database.module';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { PermissionsModule } from '../permissions/permissions.module';
+import { ALIYUN_SMS_CLIENT, AliyunSmsProvider } from './providers/aliyun-sms.provider';
 import { DevStubSmsProvider } from './providers/dev-stub.provider';
 import { TencentSmsProvider } from './providers/tencent-sms.provider';
 import { SmsCodeService } from './sms-code.service';
@@ -32,6 +34,12 @@ import { SmsSettingsService } from './sms-settings.service';
     SmsCodeService,
     DevStubSmsProvider,
     TencentSmsProvider,
+    AliyunSmsProvider,
+    {
+      provide: ALIYUN_SMS_CLIENT,
+      useValue: (config: ConstructorParameters<typeof AliyunSmsClient>[0]) =>
+        new AliyunSmsClient(config),
+    },
     SmsProviderRouter,
   ],
   exports: [SmsSettingsService, SmsProviderRouter, SmsCodeService],

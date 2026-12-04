@@ -4728,6 +4728,7 @@ model SmsSettings {
 enum SmsProviderType {
   DEV_STUB // 非生产联调通道:固定码 888888 + debug 日志(评审稿 E-29;production-like 不可达)
   TENCENT_SMS
+  ALIYUN_SMS
 }
 
 model SmsVerificationCode {

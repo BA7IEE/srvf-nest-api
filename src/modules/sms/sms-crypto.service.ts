@@ -64,12 +64,13 @@ export class SmsCryptoService {
    * AES-256-GCM 加密;返回 base64(iv || authTag || ciphertext) 单字符串
    * key 未配置 -> 抛 SmsCryptoUnavailableError
    */
-  encrypt(plaintext: string): string {
+  encrypt(plaintext: string, context?: string): string {
     if (this.key === null) {
       throw new SmsCryptoUnavailableError();
     }
     const iv = randomBytes(IV_BYTES);
     const cipher = createCipheriv(ALGORITHM, this.key, iv);
+    if (context !== undefined) cipher.setAAD(Buffer.from(context, 'utf8'));
     const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
     const authTag = cipher.getAuthTag();
     return Buffer.concat([iv, authTag, ciphertext]).toString('base64');
@@ -79,7 +80,7 @@ export class SmsCryptoService {
    * AES-256-GCM 解密;入参为 encrypt() 输出的 base64 字符串
    * 失败一律抛 SmsCryptoDecryptError(调用方应映射为 SmsCredentialStatus.INVALID)
    */
-  decrypt(payload: string): string {
+  decrypt(payload: string, context?: string): string {
     if (this.key === null) {
       throw new SmsCryptoUnavailableError();
     }
@@ -97,6 +98,7 @@ export class SmsCryptoService {
     const authTag = buf.subarray(IV_BYTES, IV_BYTES + AUTH_TAG_BYTES);
     const ciphertext = buf.subarray(IV_BYTES + AUTH_TAG_BYTES);
     const decipher = createDecipheriv(ALGORITHM, this.key, iv);
+    if (context !== undefined) decipher.setAAD(Buffer.from(context, 'utf8'));
     decipher.setAuthTag(authTag);
     try {
       return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');

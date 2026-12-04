@@ -10,6 +10,11 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { RbacService } from '../permissions/rbac.service';
+import {
+  ALIYUN_ACCESS_KEY_ID,
+  hasUnsupportedAliyunFields,
+  isAliyunVerifyConfigured,
+} from './providers/aliyun-sms.config';
 import { SmsCryptoDecryptError, SmsCryptoService } from './sms-crypto.service';
 import type {
   ResetSmsCredentialsDto,
@@ -101,11 +106,40 @@ export class SmsSettingsService {
         throw new BizException(BizCode.BAD_REQUEST);
       }
 
+      // Clear both the previous template set and credentials on the Aliyun boundary.
+      const crossesAliyunBoundary =
+        existing?.providerType !== effectiveProviderType &&
+        (existing?.providerType === 'ALIYUN_SMS' || effectiveProviderType === 'ALIYUN_SMS');
+      if (
+        crossesAliyunBoundary &&
+        (dto.enabled === true ||
+          dto.signName ||
+          dto.templateIdVerifyCode ||
+          hasUnsupportedAliyunFields(dto))
+      ) {
+        throw new BizException(BizCode.BAD_REQUEST);
+      }
+
       let updated: SmsSettingsRow;
       if (existing) {
         updated = await tx.smsSettings.update({
-          where: { id: existing.id },
-          data: { ...data, updatedBy: user.id },
+          where: { id: existing.id, providerType: existing.providerType },
+          data: {
+            ...data,
+            ...(crossesAliyunBoundary && {
+              enabled: false,
+              sdkAppId: null,
+              signName: null,
+              region: null,
+              templateIdVerifyCode: null,
+              templateIdBirthday: null,
+              templateIdNotification: null,
+              secretIdEncrypted: null,
+              secretKeyEncrypted: null,
+              credentialConfigured: false,
+            }),
+            updatedBy: user.id,
+          },
         });
       } else {
         updated = await tx.smsSettings.create({
@@ -115,6 +149,15 @@ export class SmsSettingsService {
             updatedBy: user.id,
           },
         });
+      }
+
+      if (updated.providerType === 'ALIYUN_SMS') {
+        if (
+          hasUnsupportedAliyunFields(updated) ||
+          (updated.enabled && !isAliyunVerifyConfigured(this.toResolved(updated)))
+        ) {
+          throw new BizException(BizCode.BAD_REQUEST);
+        }
       }
 
       await this.auditLogs.log({
@@ -141,19 +184,37 @@ export class SmsSettingsService {
     auditMeta: AuditMeta,
   ): Promise<SmsSettingsResponseDto> {
     await this.assertCanOrThrow(user, 'sms-setting.reset.credentials');
-    // SMS_ENCRYPTION_KEY 缺失(dev/test 留空)时抛 SmsCryptoUnavailableError → 全局过滤器 500
-    const secretIdEncrypted = this.crypto.encrypt(dto.secretId);
-    const secretKeyEncrypted = this.crypto.encrypt(dto.secretKey);
+    const providerType = dto.providerType ?? 'TENCENT_SMS';
+    if (
+      !dto.secretKey.trim() ||
+      (providerType === 'ALIYUN_SMS') !== ALIYUN_ACCESS_KEY_ID.test(dto.secretId)
+    ) {
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
 
     const row = await this.runSingletonWriteWithUniqueRetry(async (tx) => {
       const existing = await tx.smsSettings.findFirst({
-        select: { id: true },
+        select: { id: true, providerType: true },
       });
+      const expectedProvider =
+        existing?.providerType === 'ALIYUN_SMS' ? 'ALIYUN_SMS' : 'TENCENT_SMS';
+      if (providerType !== expectedProvider) {
+        throw new BizException(BizCode.BAD_REQUEST);
+      }
+      // Authenticate Aliyun ownership and the credential slot without changing legacy ciphertext.
+      const secretIdEncrypted = this.crypto.encrypt(
+        dto.secretId,
+        aliyunContext(providerType, 'id'),
+      );
+      const secretKeyEncrypted = this.crypto.encrypt(
+        dto.secretKey,
+        aliyunContext(providerType, 'key'),
+      );
 
       let updated: SmsSettingsRow;
       if (existing) {
         updated = await tx.smsSettings.update({
-          where: { id: existing.id },
+          where: { id: existing.id, providerType: existing.providerType },
           data: {
             secretIdEncrypted,
             secretKeyEncrypted,
@@ -202,10 +263,10 @@ export class SmsSettingsService {
     try {
       return await execute();
     } catch (err) {
-      if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') {
-        throw err;
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        return execute().catch(rejectStaleWrite);
       }
-      return execute();
+      return rejectStaleWrite(err);
     }
   }
 
@@ -261,8 +322,17 @@ export class SmsSettingsService {
       return { credentials: null, credentialStatus: SmsCredentialStatus.MISSING };
     }
     try {
-      const secretId = this.crypto.decrypt(row.secretIdEncrypted);
-      const secretKey = this.crypto.decrypt(row.secretKeyEncrypted);
+      const secretId = this.crypto.decrypt(
+        row.secretIdEncrypted,
+        aliyunContext(row.providerType, 'id'),
+      );
+      const secretKey = this.crypto.decrypt(
+        row.secretKeyEncrypted,
+        aliyunContext(row.providerType, 'key'),
+      );
+      if ((row.providerType === 'ALIYUN_SMS') !== ALIYUN_ACCESS_KEY_ID.test(secretId)) {
+        return { credentials: null, credentialStatus: SmsCredentialStatus.INVALID };
+      }
       return {
         credentials: { secretId, secretKey },
         credentialStatus: SmsCredentialStatus.CONFIGURED,
@@ -270,14 +340,12 @@ export class SmsSettingsService {
     } catch (err) {
       if (err instanceof SmsCryptoDecryptError) {
         this.logger.warn(
-          `sms_settings credentials decrypt failed (id=${row.id}): ${err.message}; key rotated or ciphertext tampered`,
+          `sms_settings credentials decrypt failed (id=${row.id}); key rotated, ciphertext mismatch or tampered`,
         );
         return { credentials: null, credentialStatus: SmsCredentialStatus.INVALID };
       }
       // SmsCryptoUnavailableError 或其他 → 同样视作 INVALID(防御;不抛)
-      this.logger.warn(
-        `sms_settings credentials decrypt threw unexpected error (id=${row.id}): ${(err as Error).message}`,
-      );
+      this.logger.warn(`sms_settings credentials decrypt threw unexpected error (id=${row.id})`);
       return { credentials: null, credentialStatus: SmsCredentialStatus.INVALID };
     }
   }
@@ -303,4 +371,19 @@ export class SmsSettingsService {
       createdAt: row.createdAt,
     };
   }
+}
+
+function aliyunContext(
+  providerType: SmsSettingsRow['providerType'],
+  slot: 'id' | 'key',
+): string | undefined {
+  return providerType === 'ALIYUN_SMS' ? `sms:ALIYUN_SMS:${slot}` : undefined;
+}
+
+function rejectStaleWrite(err: unknown): never {
+  // Do not replay a stale write across providers.
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+    throw new BizException(BizCode.BAD_REQUEST);
+  }
+  throw err;
 }

@@ -1,7 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
+import type { SmsProviderType } from '@prisma/client';
 
 import appConfig, { isProductionLike } from '../../config/app.config';
+import { AliyunSmsProvider } from './providers/aliyun-sms.provider';
 import { DevStubSmsProvider } from './providers/dev-stub.provider';
 import { TencentSmsProvider } from './providers/tencent-sms.provider';
 import { SmsSettingsService } from './sms-settings.service';
@@ -31,7 +33,7 @@ import {
 // SmsSettingsService.updateSettings;双重保证 DevStub 固定码永不在生产生效)。
 
 export interface SmsProviderRoute {
-  readonly providerType: 'DEV_STUB' | 'TENCENT_SMS';
+  readonly providerType: SmsProviderType;
   prepareVerifyCode(input: SendVerifyCodeInput): PreparedSmsEffect;
   prepareBirthdayGreeting(input: SendBirthdayGreetingInput): PreparedSmsEffect;
   prepareNotification(input: SendNotificationInput): PreparedSmsEffect;
@@ -45,6 +47,7 @@ export class SmsProviderRouter implements SmsProvider {
     private readonly tencent: TencentSmsProvider,
     @Inject(appConfig.KEY)
     private readonly cfg: ConfigType<typeof appConfig>,
+    private readonly aliyun: AliyunSmsProvider,
   ) {}
 
   async resolveRoute(): Promise<SmsProviderRoute> {
@@ -63,6 +66,9 @@ export class SmsProviderRouter implements SmsProvider {
     }
     if (r.providerType === 'TENCENT_SMS') {
       return this.createTencentRoute(r);
+    }
+    if (r.providerType === 'ALIYUN_SMS') {
+      return this.aliyun.createRoute(r);
     }
     // 防御:enum 未来扩展;与 storage 不同,SMS 不静默 fallback
     throw new SmsChannelUnavailableError(`未知 providerType=${String(r.providerType)}`);
@@ -116,7 +122,7 @@ export class SmsProviderRouter implements SmsProvider {
    * 证据链不得把本方法与一次独立 send* 拼接，否则会产生两个 settings snapshot；
    * 需要 type + send 原子一致时必须持有 resolveRoute() 的返回值。
    */
-  async resolveProviderType(): Promise<'DEV_STUB' | 'TENCENT_SMS'> {
+  async resolveProviderType(): Promise<SmsProviderType> {
     return (await this.resolveRoute()).providerType;
   }
 

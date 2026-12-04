@@ -1,0 +1,1 @@
+ALTER TYPE "SmsProviderType" ADD VALUE 'ALIYUN_SMS';
