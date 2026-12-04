@@ -17,7 +17,6 @@ import { loadTestEnv } from '../setup/load-env';
 import { assertTestDatabaseUrl } from '../setup/test-db';
 import { deriveTestDbName, deriveWorkerTestDbName } from '../setup/worktree-db';
 import { createTestApp } from '../setup/test-app';
-import { resetDb } from '../setup/reset-db';
 import { PrismaService } from '../../src/database/prisma.service';
 import { truncateAuditLogsTestOnly } from '../helpers/audit-logs-cleanup';
 import appConfig from '../../src/config/app.config';

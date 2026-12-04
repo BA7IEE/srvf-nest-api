@@ -41,7 +41,6 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
   let ownerMemberId: string;
   let orphanMemberId: string;
   let submitterUserId: string;
-  let lastSubmitterUserId: string;
   let reviewerUserId: string;
   // 资源
   let activityId: string;
@@ -129,11 +128,6 @@ describe('authz ResourceResolver(14 类资源归属解析)', () => {
       select: { id: true },
     });
     submitterUserId = submitter.id;
-    const lastSubmitter = await prisma.user.create({
-      data: { username: 'rr-last-submitter', passwordHash: '$2a$10$dummy', role: Role.ADMIN },
-      select: { id: true },
-    });
-    lastSubmitterUserId = lastSubmitter.id;
     const reviewer = await prisma.user.create({
       data: { username: 'rr-reviewer', passwordHash: '$2a$10$dummy', role: Role.ADMIN },
       select: { id: true },

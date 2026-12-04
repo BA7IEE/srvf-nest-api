@@ -277,7 +277,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
 
     const actPublished1 = await mkActivity('dashsum活动·已发布1', 'published');
     const actPublished2 = await mkActivity('dashsum活动·已发布2', 'published', groupOrganizationId);
-    const actDraft = await mkActivity('dashsum活动·草稿', 'draft', groupOrganizationId);
+    await mkActivity('dashsum活动·草稿', 'draft', groupOrganizationId);
     const actOutside = await mkActivity('dashsum活动·范围外', 'published', outsideOrganizationId);
     await prisma.activity.update({
       where: { id: actPublished1.id },

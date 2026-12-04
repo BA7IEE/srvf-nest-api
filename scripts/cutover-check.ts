@@ -1807,7 +1807,6 @@ function registryFixture(declared: string): string {
 export function positiveControls(): Control[] {
   const realSchema = read(SCHEMA);
   const realWorker = read(WORKER_SRC);
-  const realSwagger = read(SWAGGER_SRC);
   const realConfig = read(CONFIG_SRC);
   const manifest = read(SHA256_MANIFEST);
   const goodDocs: Record<string, string> = {};
