@@ -186,8 +186,12 @@ export class RegistrationFormVersionService {
     tx: PrismaTx,
     activityId: string,
     activityStatus: string,
+    expectedVersion?: number | null,
   ): Promise<RegistrationFormTarget | null> {
     const version = await this.currentVersionForActivity(tx, activityId, activityStatus);
+    if (expectedVersion !== undefined && expectedVersion !== (version?.version ?? null)) {
+      throw new BizException(BizCode.REGISTRATION_FORM_VERSION_INVALID);
+    }
     return version ? this.targetFromVersion(version) : null;
   }
 

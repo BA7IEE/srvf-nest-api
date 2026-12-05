@@ -869,12 +869,23 @@ export class ActivityPublishProposalV2Service {
     tx: PrismaTx,
     activityId: string,
     revalidate: () => Promise<void> = () => Promise.resolve(),
+    expectedRegistrationFormVersion?: number | null,
   ): Promise<
     | ActivityPublishProposalSnapshotV7
     | ActivityPublishProposalSnapshotV8
     | ActivityPublishProposalSnapshotV9
   > {
-    const current = await this.currentState(tx, activityId, true, true, true, true, true, true);
+    const current = await this.currentState(
+      tx,
+      activityId,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      expectedRegistrationFormVersion,
+    );
     this.assertProposalValid(current.activity, current.sessions);
     const metric = this.currentV7MetricSelection(current);
     if (metric.selection === null) {
@@ -1880,6 +1891,7 @@ export class ActivityPublishProposalV2Service {
     includeV7Facts: boolean = false,
     includeV8Facts: boolean = false,
     includeV9Facts: boolean = false,
+    expectedRegistrationFormVersion?: number | null,
   ): Promise<CurrentProposalState> {
     const row = await tx.activity.findUniqueOrThrow({
       where: { id: activityId },
@@ -2058,7 +2070,12 @@ export class ActivityPublishProposalV2Service {
       templateVersionId: template?.id ?? null,
       resolvedConfig: this.resolveConfig(activity, sessions, template),
       registrationForm: includeRegistrationForm
-        ? await this.registrationForms.currentTarget(tx, activityId, row.statusCode)
+        ? await this.registrationForms.currentTarget(
+            tx,
+            activityId,
+            row.statusCode,
+            expectedRegistrationFormVersion,
+          )
         : null,
       qualificationRuleSets: includeQualificationRules
         ? await this.qualificationRules.currentTarget(tx, activityId, row.statusCode)

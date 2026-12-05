@@ -410,7 +410,9 @@ describe('ActivityPublishProposalV2Service', () => {
     internals.assertProposalValid = jest.fn();
     internals.toSnapshotV7 = jest.fn().mockReturnValue({ schemaVersion: 7 });
 
-    await expect(service.buildInitial({} as never, 'activity-1')).resolves.toMatchObject({
+    await expect(
+      service.buildInitial({} as never, 'activity-1', undefined, null),
+    ).resolves.toMatchObject({
       schemaVersion: 7,
     });
     expect(internals.toSnapshotV7).toHaveBeenCalledTimes(1);
@@ -423,6 +425,7 @@ describe('ActivityPublishProposalV2Service', () => {
       true,
       true,
       true,
+      null,
     );
   });
 

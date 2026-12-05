@@ -269,6 +269,117 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     expectBizError(submitted, BizCode.ACTIVITY_SESSION_POSITION_CAPACITY_INVALID);
   });
 
+  it('binds the initial review to the confirmed form version and preserves same-key replay', async () => {
+    const { activityId } = await createDraftWithLiveSession();
+    const { initiatorMemberId } = await prisma.activity.findUniqueOrThrow({
+      where: { id: activityId },
+      select: { initiatorMemberId: true },
+    });
+    const initiator = await createTestUser(app, {
+      username: 'batch3-slice2-form-initiator',
+      role: Role.USER,
+    });
+    await prisma.user.update({
+      where: { id: initiator.id },
+      data: { memberId: initiatorMemberId },
+    });
+    const initiatorAuth = (await loginAs(app, initiator.username)).authHeader;
+    const path = `/api/app/v1/my/managed-activities/${activityId}`;
+    const setForm = (label: string | null) =>
+      request(httpServer(app))
+        .put(path + '/registration-form')
+        .set('Authorization', initiatorAuth)
+        .send({
+          form:
+            label === null
+              ? null
+              : {
+                  fields: [
+                    {
+                      fieldCode: 'proof',
+                      typeCode: 'file',
+                      label,
+                      required: true,
+                      visibilityCode: 'self_only',
+                      exportable: false,
+                      sortOrder: 0,
+                    },
+                  ],
+                },
+        });
+    const submit = (
+      expectedRegistrationFormVersion: number | null | string,
+      operationKey: string,
+    ) =>
+      request(httpServer(app))
+        .post(path + '/publish-reviews')
+        .set('Authorization', initiatorAuth)
+        .send({ expectedRegistrationFormVersion, operationKey, confirmation: true });
+    const auditCount = () =>
+      prisma.auditLog.count({
+        where: { event: 'activity.publish', resourceId: activityId },
+      });
+    await setForm('旧附件').expect(200);
+    const preview = await request(httpServer(app))
+      .get(path + '/registration-form')
+      .set('Authorization', initiatorAuth)
+      .expect(200);
+    const current = await setForm('新附件').expect(200);
+    const staleVersion = preview.body.data.version as number;
+    const currentVersion = current.body.data.version as number;
+    const key = 'batch3-2-form-confirmed';
+    const auditBefore = await auditCount();
+    expect(currentVersion).toBeGreaterThan(staleVersion);
+    expectBizError(await submit(staleVersion, key), BizCode.REGISTRATION_FORM_VERSION_INVALID);
+    expectBizError(await submit(null, key), BizCode.REGISTRATION_FORM_VERSION_INVALID);
+    expectBizError(await submit('2', key), BizCode.BAD_REQUEST, { strictMessage: false });
+    expect(await prisma.activityPublishReview.count({ where: { activityId } })).toBe(0);
+    expect(await auditCount()).toBe(auditBefore);
+
+    const [submitted, replay] = await Promise.all([
+      submit(currentVersion, key).expect(200),
+      submit(currentVersion, key).expect(200),
+    ]);
+    const id = submitted.body.data.id as string;
+    expect(submitted.body.data).toMatchObject({
+      operationKey: key,
+      expectedRegistrationFormVersion: currentVersion,
+      status: 'pending',
+      snapshot: {
+        registrationForm: {
+          definition: { fields: [{ fieldCode: 'proof', label: '新附件', required: true }] },
+        },
+      },
+    });
+    expect(replay.body.data.id).toBe(id);
+    expect(
+      await prisma.activityPublishReview.count({ where: { activityId, status: 'pending' } }),
+    ).toBe(1);
+    expect(await auditCount()).toBe(auditBefore + 1);
+    expectBizError(
+      await submit(staleVersion, key),
+      BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT,
+    );
+
+    await request(httpServer(app))
+      .post(path + '/reviews/withdraw')
+      .set('Authorization', initiatorAuth)
+      .send({})
+      .expect(200);
+    await setForm(null).expect(200);
+    expect((await submit(currentVersion, key).expect(200)).body.data).toMatchObject({
+      id,
+      status: 'withdrawn',
+      expectedRegistrationFormVersion: currentVersion,
+    });
+    const empty = await submit(null, 'batch3-2-form-none').expect(200);
+    expect(empty.body.data).toMatchObject({
+      status: 'pending',
+      expectedRegistrationFormVersion: null,
+      snapshot: { registrationForm: null },
+    });
+  });
+
   it('submits a canonical initial proposal idempotently and requires review before publish', async () => {
     const { activityId, sessionId } = await createDraftWithLiveSession();
     const positionId = await createSessionPosition(activityId, sessionId, 'resolution');

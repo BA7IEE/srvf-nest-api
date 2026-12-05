@@ -146,6 +146,31 @@ function harness(options: { existing?: Record<string, unknown> | null } = {}) {
   };
 }
 
+describe('currentTarget confirmation', () => {
+  it('matches the canonical target to the exact displayed version', async () => {
+    const { service, tx } = harness({ existing: storedVersion({ version: 2 }) });
+    await expect(
+      service.currentTarget(tx as never, 'activity-form-1', 'draft', 1),
+    ).rejects.toMatchObject({ biz: BizCode.REGISTRATION_FORM_VERSION_INVALID });
+    await expect(
+      service.currentTarget(tx as never, 'activity-form-1', 'draft', null),
+    ).rejects.toMatchObject({ biz: BizCode.REGISTRATION_FORM_VERSION_INVALID });
+    expect(await service.currentTarget(tx as never, 'activity-form-1', 'draft', 2)).toEqual(
+      await service.currentTarget(tx as never, 'activity-form-1', 'draft'),
+    );
+  });
+
+  it('matches explicit null only when no current form exists', async () => {
+    const { service, tx } = harness({ existing: null });
+    await expect(
+      service.currentTarget(tx as never, 'activity-form-1', 'draft', null),
+    ).resolves.toBeNull();
+    await expect(
+      service.currentTarget(tx as never, 'activity-form-1', 'draft', 1),
+    ).rejects.toMatchObject({ biz: BizCode.REGISTRATION_FORM_VERSION_INVALID });
+  });
+});
+
 describe('RegistrationFormVersionService', () => {
   it('materializes a governed template definition only as an Activity-local draft v1', async () => {
     const { service, tx } = harness({ existing: null });
