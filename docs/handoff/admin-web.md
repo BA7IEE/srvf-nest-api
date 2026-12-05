@@ -30,6 +30,8 @@
 
 该次收口覆盖报名 L1、活动 L2、责任 L3、考勤 L4 等生产者：业务事务内写 durable intent，提交后由 worker 派发，provider 失败进入 retry/dead，不回滚业务提交。仅就这次通知交付机制改造而言，前端端点、DTO、响应和操作入口完全不变；它不恢复此后退役的旧考勤路由，也不证明真实外发已验收。
 
+后台短信日志 `system/v1/sms-send-logs` 为只读入口，手机号脱敏；页面应常驻说明：**`status=SENT` 表示已提交 Provider，不代表终端已送达**，是否送达应凭 `providerMsgId` 查供应商回执。
+
 ## 旧节号和专题记录
 
 - [归档全文](https://github.com/BA7IEE/srvf-nest-api/blob/2d29d3df1edf2814810787ca7b5e9b4e47036c42/docs/handoff/admin-web.md) 保留 §2 作战室和队员 360、§3 旧踩坑表、§5 页面骨架：旧考勤、旧封顶与阶段性接线只供追溯。
