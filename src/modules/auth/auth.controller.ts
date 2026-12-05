@@ -61,6 +61,7 @@ import { IdentityStepUpService } from './identity-step-up.service';
 import {
   clearH5RefreshCookie,
   H5SessionResponseDto,
+  H5WecomLoginResponseDto,
   h5ThrottleKey,
   readH5RefreshCookie,
   requireSameOriginH5,
@@ -607,6 +608,39 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<WecomLoginResponseDto> {
+    return this.exchangeWecomLogin(dto, req, res);
+  }
+
+  @Public()
+  @LoginWecomThrottle()
+  @Post('h5/login-wecom')
+  @HttpCode(HttpStatus.OK)
+  @ApiHeader({ name: 'Origin', required: true, description: 'Same HTTPS origin only' })
+  @ApiOperation({ summary: 'H5 企业微信回接：已绑定身份登录队员端 [public]' })
+  @ApiWrappedOkResponse(H5WecomLoginResponseDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.FORBIDDEN,
+    BizCode.WECOM_LOGIN_CREDENTIAL_INVALID,
+    BizCode.WECOM_CHANNEL_NOT_CONFIGURED,
+    BizCode.WECOM_API_FAILED,
+    BizCode.TOO_MANY_REQUESTS,
+  )
+  async loginH5ByWecom(
+    @Body() dto: LoginWecomDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<H5WecomLoginResponseDto> {
+    requireSameOriginH5(req, res);
+    const result = await this.exchangeWecomLogin(dto, req, res);
+    return {
+      bindingRequired: result.bindingRequired,
+      session: result.session ? sendH5Session(res, result.session) : null,
+      returnPath: result.returnPath,
+    };
+  }
+
+  private exchangeWecomLogin(dto: LoginWecomDto, req: Request, res: Response) {
     const safeDto: LoginWecomDto = { code: dto.code, state: dto.state };
     // B1:浏览器归属证据来自 `__Host-` Cookie,不是 body ——
     // 放 body 里等于让攻击者连这一半也能自己填。
