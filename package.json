@@ -132,7 +132,8 @@
       "conf>ajv": "^8.18.0",
       "fast-uri": "^3.1.9",
       "proxy-addr": "^2.0.8",
-      "@prisma/config>deepmerge-ts": "8.0.0"
+      "@prisma/config>deepmerge-ts": "8.0.0",
+      "@prisma/config>effect": "3.22.1"
     }
   }
 }
