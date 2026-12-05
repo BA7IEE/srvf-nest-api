@@ -217,14 +217,14 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 
 ## 2. 能力图(任务 / 页面 → 端点)
 
-### 2.1 活动作战室(沿活动轴下钻)— ✅ 后端全就绪,纯前端重组 IA
+### 2.1 活动作战室：现行端点与历史能力（按部署版本核对）
 
 | 区块                                            | 端点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| --- | --- |
 | 指标选择（C1 D2b，已合入 #1282/未部署）         | 活动详情内 `GET/PUT /api/admin/v1/activities/:id/metric-selection`；PUT 复用 scoped `activity.update.record`，仍受草稿/发起人及 pending review 限制。unconfigured 与 not_required 不可混同；20175 刷新 revision，20176 不可自动换 key 掩盖冲突；退役指针可历史展示但不可重新选用。D2c 不新增此入口：V7 只在既有审核 approved apply 中写选择。                                                                                                                                                             |
 | 指标规则绑定（C3-1，当前分支未合并）            | `POST/GET /api/admin/v1/activity-metric-rule-bindings`；仅 Human GLOBAL `activity-metric.manage.rule-binding`。每个 active 指标集版本至多一个规则绑定；不能从该目录推导、修改或删除已生成候选。                                                                                                                                                                                                                                                                                                           |
 | 全局模板版本目录（C1 D2b，已合入 #1282/未部署） | `/api/admin/v1/activity-template-versions` 的列表/详情供模板配置页，创建及 draft/activate/retire 供版本维护；Human GLOBAL 的 `activity-template.read.catalog` 与 `activity-template.manage.version` 独立。显式版本号，V1/V2 只读或作为复制来源，V3 新版本必须显式给指标选择；不可把模板管理码当作活动修改授权。                                                                                                                                                                                           |
-| 活动头部 + 发布/取消/完结                       | `GET /api/admin/v1/activities/:id`(含派生 `phase` / `allocationModeCode`) · `POST /api/admin/v1/activities` 必填 `allocationModeCode∈{first_come,qualification_rank,lottery}` · draft `PATCH .../:id` 可改该字段，published 改动固定走 change review · `PATCH .../:id/publish`(body 必填 `{requiresInsuranceConfirmed:true}`) · `PATCH .../:id/publish-with-audience-tags`(B7 定向发布，body `{requiresInsuranceConfirmed:true,audienceTagCodes:string[]}`) · `PATCH .../:id/cancel`(仅 draft             | published) · `POST .../:id/complete`(**唯一**完结通路 published→completed) |
+| 活动头部 + 发布/取消/完结                       | `GET /api/admin/v1/activities/:id`(含派生 `phase` / `allocationModeCode`) · `POST /api/admin/v1/activities` 必填 `allocationModeCode∈{first_come,qualification_rank,lottery}` · draft `PATCH .../:id` 可改该字段，published 改动固定走 change review · `PATCH .../:id/publish`(body 必填 `{requiresInsuranceConfirmed:true}`) · `PATCH .../:id/publish-with-audience-tags`(B7 定向发布，body `{requiresInsuranceConfirmed:true,audienceTagCodes:string[]}`) · `PATCH .../:id/cancel`(仅 draft             \| published) · `POST .../:id/complete`(**唯一**完结通路 published→completed) |
 | 负责人 / 协办 tab（v0.62.0；production 未部署） | `GET /api/admin/v1/activities/:activityId/responsibilities` · `POST/DELETE .../collaborators[/:assignmentId]` · `POST .../transfer`；legacy 仅管理员用 `POST .../claim` / `POST .../assign-initiator`                                                                                                                                                                                                                                                                                                     |
 | 岗位 tab                                        | `POST/GET /api/admin/v1/activities/:activityId/positions` · `GET/PATCH/DELETE .../positions/:activityPositionId`；读仅登录，写复用 `activity.update.record` + activity scope                                                                                                                                                                                                                                                                                                                              |
 | 报名 tab                                        | `GET /api/admin/v1/activities/:id/registrations?statusCode=` · `POST` 代报名（仅 legacy 活动；v1.1 live session、active Form 或 active 场次/岗位资格规则统一返 `21038`，本刀没有后台代报名/导入替代入口） · `PATCH .../:rid/{approve,reject,cancel}`（旧 legacy pending 无 identity/preference、随后出现 active 场次/岗位 RuleSet 时 approve 也返 `21038`） · `POST .../:rid/reopen`(v0.40.0 审批后悔药 reject→pending)· `PATCH .../{bulk-approve,bulk-reject}`(1–100 条逐项结果) · `GET .../export`(CSV) |
@@ -294,7 +294,7 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 
 > ⚠️ **考勤终审撤回(v0.47.0 F2)**:`POST /api/admin/v1/attendance-sheets/:id/reopen`,body 必填 `{ "reason": "撤回原因" }`,成功 HTTP 201。只允许 `approved → pending`;后端保留全部 records / previousSnapshot / version,清空一审与终审责任字段。前端撤回后应重新开放 records 编辑与一级/终审流程;approved-only 的队员贡献值/考勤记录会暂时消失,再次 finalApprove 后恢复。撤回本身不发通知、也不回滚历史报名准入或招新/入队晋级;再次 finalApprove 仍发既有考勤通知。权限码 `attendance.reopen.sheet` 与终审同属 `attendance-final-reviewer` scoped 角色或 SUPER_ADMIN,biz-admin 不持有;reopen 不触发 22074/22075。
 
-### 2.2 队员 360(沿队员轴下钻)— ✅ 6 子资源(部门→memberships 升级 PR2;+任职 PR4)+ 4 跨轴查询全就绪
+### 2.2 队员 360：成员资料与现行跨轴查询
 
 | tab                                                                      | 端点                                                                                                                                                                                  | 状态                                               |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -319,7 +319,9 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 >
 > 现行入队贡献读取已提交账本；这段旧封顶/实时重算口径不可用于现行汇总。见[当前状态](../current-state.md)。
 
-> **新增 `participation-summary`** 把 approved-only 的 `totalServiceHours` / distinct `activityCount` / `recordCount` 与生涯 capped `contributionPoints` 合成一个卡片 DTO；贡献字段和旧 `contribution-summary` 都调用同一必传Gate的 `computeCappedContribution(memberId, null, gate)`，可做等值迁移但旧端点保留。该个人端点刻意不返回 no-show。
+> **现行参与汇总**：`GET .../members/:memberId/participation-summary` 读取新版参与账本；贡献字段取已提交账本。按部署版本契约读取，不复用旧考勤封顶或按其口径等值迁移。见[当前状态](../current-state.md)。
+
+> **历史（退役前，非现行接线）**：旧版 `participation-summary` 把 approved-only 的 `totalServiceHours` / distinct `activityCount` / `recordCount` 与生涯 capped `contributionPoints` 合成一个卡片 DTO；贡献字段和旧 `contribution-summary` 都调用同一必传Gate的 `computeCappedContribution(memberId, null, gate)`，可做等值迁移但旧端点保留。该个人端点刻意不返回 no-show。
 
 > **队员 360 统一保险概览**：保险 tab 的显示主数据源为 `GET /api/admin/v1/members/:memberId/insurances/overview`。`selfPurchased` 展示个人自购保险及审核动作；`teamProvided` 只读展示团队保险安全投影，不展示“核验通过 / 驳回”，也不返回保单号、备注、其他成员或 reviewer。UI 必须直接使用后端的 `dateStatus` 与 `summary.hasConfirmedCoverage`，不再仅以 `coverageEnd >= 当前时间` 自行推导日期状态。`summary` 只是按北京当前日的概览，不得替代某次活动审批或入队资格判定。旧 `GET /api/admin/v1/members/:memberId/insurances` 保留兼容，但队员 360 应迁移到 overview。
 >
@@ -950,7 +952,7 @@ PR 5 交付时这里写着一条如实说的限制:**旧的 `POST` / `DELETE /ro
 
 > **GAP-005 活动域扩展关账（2026-07-15;已随 v0.50.0 发版）**:上方历史行中的“三处 producer 共用 `activity-reminder`”仅代表 v0.32.0 发布时口径，现由独立类型 `activity-published` / `activity-changed` / `registration-result` / `attendance-result` 承接对应事件，`activity-reminder` 收窄为开场前 24 小时提醒；同时补齐公开发布广播、时间/地点变更、队员取消已通过报名与一次性提醒。无新端点/RBAC 码，前端继续消费既有 feed。
 
-> 备注:**活动作战室(Tier1)不是缺口**——后端全就绪,纯前端重组 IA(见 §2.1)。
+> **历史（旧能力评估）**：当时的活动作战室并非缺口；现行可用性以 §2.1 的现行/历史区分和部署契约为准。
 > ✅ GAP-001 / GAP-002 已于 2026-06-23 **发版 v0.30.0**(#432 + bump #433 + tag/Release Latest),§2.2/§2.3 已 ⛔→✅。
 
 ---
