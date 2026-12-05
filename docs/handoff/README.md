@@ -1,5 +1,7 @@
 # docs/handoff — 前后端交接层(派生 · 指针优先 · 双向)
 
+> 对接以准确部署版本的接口与 [当前状态](../current-state.md) 为准。仓内快照、模型与历史阶段例子不是生产开放凭据；不要新接旧考勤单路径。
+
 > D7-1 内部性能修复候选：追加函数迁移和前驱分录查询等价优化，接口、错误码、权限与客户端合同不变，前端无需调整。当前仅本地验证，未合并或部署；不得据此开启 Gate。上线仍须独立审查并执行正式部署流程，详见[精确修复计划](../plans/activity-os-r4-d7-1-sql-pairing-fix-plan.md)。
 
 > **这是给 AI / 人看的"对接说明",不是契约副本;本目录是全部前端(admin 后台 / 小程序 / 招新 H5)对接文档的唯一家(canonical)。**
@@ -37,10 +39,10 @@
 
 | 文件 | 给谁 | 内容 |
 |---|---|---|
-| [`admin-web.md`](admin-web.md) | `srvf-admin-web`(PC 管理后台,Vue3 + pure-admin,私有仓) | 轴模型 + 任务→端点图 + 踩坑(§3;**登录/令牌接线 §3.1 为全端通用节**)+ 缺口台账 + IA 建议 |
+| [`admin-web.md`](admin-web.md) | `srvf-admin-web`(PC 管理后台,Vue3 + pure-admin,私有仓) | 现行后台接线入口、版本核对及固定历史归档 |
 | [`miniapp.md`](miniapp.md) | 小程序前端(仓未建,占位)+ **招新 H5(`srvf-h5`,消费其中 `open/v1` 招新链)** | App surface(`/api/app/v1/*`)模型 + 能力图 + H5 无账号链 + 缺口台账 |
 | [`h5-session.md`](h5-session.md) | 需要登录的同源 HTTPS H5 | 登录、启动时续登、退出及代理/Cookie 接线；不影响 `open/v1` 无账号链 |
-| `openapi.json` | 离线/版本审查用 | 从 live 导出的**便利快照**(非真相;真相是 live `/api/docs-json`) |
+| `openapi.json` | 离线/版本审查用 | 从 live 导出的便利快照；活动 `participation-summary` 的旧 Sheet 描述已知过时，不作接线依据，即使目标站仍显示该注释。见 [后台现行入口](admin-web.md)；路径、字段另按目标部署版本核对 |
 | [`contract-version-registry.md`](contract-version-registry.md) | 维护者 + 各前端仓 | 合同 §16.1 ⑤「五端同一 contract version」的**回执落点**:各端填自己编译所用版本,`cutover:check` 5b 据此点名谁没回执 / 谁对不上 |
 
 刷新 openapi 快照:**`pnpm docs:openapi`**(离线生成 —— 在进程内建 Nest 应用直接导出文档,
@@ -64,9 +66,9 @@
 
 | 后端改了什么 | 同 PR 必改(本目录) | 同 PR 另核(目录外,多有守护) |
 |---|---|---|
-| **auth 契约**(login / refresh / token 语义、auth 错误码) | [`admin-web.md §3.1`](admin-web.md)(登录/令牌接线,全端通用)+ §3 踩坑 #1(3-call);[`miniapp.md §1.1`](miniapp.md) | `reference/auth-jwt-refresh.md`(P0-E 冻结,动它先过决策锁);openapi.json |
-| **RBAC 码 / 绑定语义**(新增、摘除、换绑、派生角色) | admin-web.md 受影响能力图行的 `[rbac:]` 标注 + §2.6 落地进度与提示文案;影响 App 能力时 → miniapp.md capabilities 相关行 | 以 permission-catalog、seed 和 service 为准；`pnpm check:rbac` 校验代码；summary 变化同步 openapi.json |
-| **新增 / 删除端点** | 对应能力图(admin-web §2.x / miniapp §2);若答某缺口 → 对应 gap-ledger 行标「已发」 | openapi.json 刷新;`EXPECTED_ROUTES` 显式登记(contract spec 自带断言) |
+| **auth 契约**(login / refresh / token 语义、auth 错误码) | [鉴权与刷新约定](../reference/auth-jwt-refresh.md)；同源 H5 见 [会话接线](h5-session.md)，小程序见 [小程序交接](miniapp.md) | `reference/auth-jwt-refresh.md`(P0-E 冻结,动它先过决策锁);openapi.json |
+| **RBAC 码 / 绑定语义**(新增、摘除、换绑、派生角色) | 后台现行入口的受影响部分与对应契约;影响 App 能力时 → miniapp.md capabilities 相关行 | 以 permission-catalog、seed 和 service 为准；`pnpm check:rbac` 校验代码；summary 变化同步 openapi.json |
+| **新增 / 删除端点** | 后台现行入口和小程序能力表；阶段缺口结果记入对应 PR 或 SRV-1 | openapi.json 刷新;`EXPECTED_ROUTES` 显式登记(contract spec 自带断言) |
 | **DTO 字段(additive)** | 仅当带对接语义(新开关 / 新展示口径 / 新过滤参数)才补对应行;纯字段不抄(字段真相在 docs-json) | openapi.json 刷新 |
 | **DTO 字段(breaking)/ 行为变更** | 对应行加 **⚠️ 行为变更** 注记(旧客户端后果 + 适配点);admin / miniapp 两篇**都**查一遍(如 submit 收紧同时打 H5 与小程序) | openapi.json;CHANGELOG 置顶 ⚠️ 清单(process §3) |
 | **BizCode 新增 / 语义变** | 对应能力图行的错误码提示(miniapp 失败码注记、admin 按钮文案分支如 22074/22075) | current-state §1 计数;openapi.json(错误枚举描述) |
@@ -116,7 +118,7 @@ release 收口(E 档,`srvf-release-closeout` 两阶段)末尾再统一核一次:
 **产物边界(刻意很窄)**:
 
 - 只有**类型与调用签名**。**不含 baseURL、不含令牌、不含任何鉴权逻辑** —— 传输层由消费方注入一个
-  `Fetcher`,登录态怎么带、令牌怎么刷新全在前端仓自己手里(三步登录接线见 [`admin-web.md §3.1`](admin-web.md))。
+  `Fetcher`,登录态怎么带、令牌怎么刷新全在前端仓自己手里(现行登录和刷新见 [鉴权与刷新约定](../reference/auth-jwt-refresh.md) 及各端会话接线)。
 - `code/message/data` envelope 与分页形状按仓内既有契约表达为 `ApiEnvelope<T>` / `PageResult<T>`。
 - 头部带确定性 `inputDigest`,**不含时间戳/git SHA**(治理登记表元规范:时间戳会让逐字比对恒假红)。
 - **六个 surface 全生成**,无手写补充面。`auth` 单独成一份而不是往 admin/app 各塞一份:
