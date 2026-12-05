@@ -271,24 +271,11 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
 
   it('binds the initial review to the confirmed form version and preserves same-key replay', async () => {
     const { activityId } = await createDraftWithLiveSession();
-    const { initiatorMemberId } = await prisma.activity.findUniqueOrThrow({
-      where: { id: activityId },
-      select: { initiatorMemberId: true },
-    });
-    const initiator = await createTestUser(app, {
-      username: 'batch3-slice2-form-initiator',
-      role: Role.USER,
-    });
-    await prisma.user.update({
-      where: { id: initiator.id },
-      data: { memberId: initiatorMemberId },
-    });
-    const initiatorAuth = (await loginAs(app, initiator.username)).authHeader;
     const path = `/api/app/v1/my/managed-activities/${activityId}`;
     const setForm = (label: string | null) =>
       request(httpServer(app))
         .put(path + '/registration-form')
-        .set('Authorization', initiatorAuth)
+        .set('Authorization', creatorAuth)
         .send({
           form:
             label === null
@@ -313,7 +300,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     ) =>
       request(httpServer(app))
         .post(path + '/publish-reviews')
-        .set('Authorization', initiatorAuth)
+        .set('Authorization', creatorAuth)
         .send({ expectedRegistrationFormVersion, operationKey, confirmation: true });
     const auditCount = () =>
       prisma.auditLog.count({
@@ -322,7 +309,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     await setForm('旧附件').expect(200);
     const preview = await request(httpServer(app))
       .get(path + '/registration-form')
-      .set('Authorization', initiatorAuth)
+      .set('Authorization', creatorAuth)
       .expect(200);
     const current = await setForm('新附件').expect(200);
     const staleVersion = preview.body.data.version as number;
@@ -363,7 +350,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
 
     await request(httpServer(app))
       .post(path + '/reviews/withdraw')
-      .set('Authorization', initiatorAuth)
+      .set('Authorization', creatorAuth)
       .send({})
       .expect(200);
     await setForm(null).expect(200);
