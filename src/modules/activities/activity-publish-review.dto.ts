@@ -208,7 +208,7 @@ export class ReturnActivityPublishReviewDto {
 }
 
 /**
- * 初次发布提审只接受明确确认与客户端幂等键；快照永远从受锁的数据库现场生成，
+ * 初次发布提审接受明确确认与客户端幂等键；快照永远从受锁的数据库现场生成，
  * 不接受客户端传入的 Activity / Session JSON。
  */
 export class SubmitActivityPublishReviewDto {
@@ -222,6 +222,27 @@ export class SubmitActivityPublishReviewDto {
   @IsBoolean()
   @Equals(true)
   confirmation!: boolean;
+}
+
+export class SubmitAppInitialActivityPublishReviewDto extends SubmitActivityPublishReviewDto {
+  @ApiPropertyOptional({
+    description: '已确认的报名表版本；null 表示无自定义表，省略兼容旧调用',
+    type: 'integer',
+    minimum: 1,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedRegistrationFormVersion?: number | null;
+}
+
+export class AppInitialActivityPublishReviewResponseDto extends ActivityPublishReviewResponseDto {
+  @ApiProperty({ description: '本次提交或重放的幂等操作标识' })
+  operationKey!: string;
+
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, nullable: true })
+  expectedRegistrationFormVersion?: number | null;
 }
 
 export class ChangeReviewSessionUpdateDto extends UpdateAppManagedActivitySessionDto {

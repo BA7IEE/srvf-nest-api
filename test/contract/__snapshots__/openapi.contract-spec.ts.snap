@@ -12603,6 +12603,147 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppInitialActivityPublishReviewResponseDto": {
+    "properties": {
+      "activityId": {
+        "type": "string",
+      },
+      "activityTitle": {
+        "type": "string",
+      },
+      "affectedMemberCount": {
+        "description": "详情读面返回的当前受影响参与身份人数",
+        "type": "number",
+      },
+      "audienceOrganizationIds": {
+        "description": "组织定向的目标组织 id(自动含全部下级);NULL 表示未按组织定向。与 audienceTagCodes 取交集",
+        "items": {
+          "type": "string",
+        },
+        "nullable": true,
+        "type": "array",
+      },
+      "audienceTagCodes": {
+        "description": "B7 定向发布的会员受众标签 code；NULL 表示历史广播审核",
+        "items": {
+          "type": "string",
+        },
+        "nullable": true,
+        "type": "array",
+      },
+      "baseRevision": {
+        "type": "number",
+      },
+      "changeDiff": {
+        "additionalProperties": true,
+        "description": "详情读面返回的服务端变更差异",
+        "type": "object",
+      },
+      "createdAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "directPublish": {
+        "type": "boolean",
+      },
+      "expectedRegistrationFormVersion": {
+        "minimum": 1,
+        "nullable": true,
+        "type": "integer",
+      },
+      "frozenMetricSets": {
+        "description": "详情中已核验的冻结指标版本与完整定义，仅包含基线或目标实际引用的版本",
+        "items": {
+          "$ref": "#/components/schemas/ReviewMetricSetDto",
+        },
+        "type": "array",
+      },
+      "id": {
+        "type": "string",
+      },
+      "initiatorMemberId": {
+        "nullable": true,
+        "type": "string",
+      },
+      "operationKey": {
+        "description": "本次提交或重放的幂等操作标识",
+        "type": "string",
+      },
+      "organizationId": {
+        "type": "string",
+      },
+      "requestType": {
+        "enum": [
+          "initial",
+          "change",
+        ],
+        "type": "string",
+      },
+      "requestVersion": {
+        "type": "number",
+      },
+      "reviewNote": {
+        "nullable": true,
+        "type": "string",
+      },
+      "reviewedAt": {
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "reviewedByUserId": {
+        "nullable": true,
+        "type": "string",
+      },
+      "snapshot": {
+        "additionalProperties": true,
+        "type": "object",
+      },
+      "status": {
+        "enum": [
+          "pending",
+          "approved",
+          "returned",
+          "withdrawn",
+          "cancelled",
+        ],
+        "type": "string",
+      },
+      "submittedAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "submittedByUserId": {
+        "type": "string",
+      },
+      "updatedAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "activityId",
+      "requestType",
+      "requestVersion",
+      "baseRevision",
+      "status",
+      "snapshot",
+      "directPublish",
+      "submittedByUserId",
+      "submittedAt",
+      "reviewedByUserId",
+      "reviewedAt",
+      "reviewNote",
+      "createdAt",
+      "updatedAt",
+      "activityTitle",
+      "organizationId",
+      "initiatorMemberId",
+      "operationKey",
+    ],
+    "type": "object",
+  },
   "AppInlineCreationPlaceDto": {
     "properties": {
       "addressText": {
@@ -35276,12 +35417,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
-  "SubmitActivityPublishReviewDto": {
+  "SubmitAppInitialActivityPublishReviewDto": {
     "properties": {
       "confirmation": {
         "description": "提交发布审核的明确确认；只能为 true",
         "example": true,
         "type": "boolean",
+      },
+      "expectedRegistrationFormVersion": {
+        "description": "已确认的报名表版本；null 表示无自定义表，省略兼容旧调用",
+        "minimum": 1,
+        "nullable": true,
+        "type": "integer",
       },
       "operationKey": {
         "description": "客户端幂等操作标识",
@@ -130255,7 +130402,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/SubmitActivityPublishReviewDto",
+              "$ref": "#/components/schemas/SubmitAppInitialActivityPublishReviewDto",
             },
           },
         },
@@ -130273,7 +130420,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/ActivityPublishReviewResponseDto",
+                    "$ref": "#/components/schemas/AppInitialActivityPublishReviewResponseDto",
                   },
                   "message": {
                     "example": "ok",
@@ -130434,12 +130581,13 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20032: 活动已有待处理的发布审核; 20143: 相同操作标识已用于不同的发布审核内容,请更换操作标识; 20152: 活动分配方式与既有分配批次不一致; 20172: 引用的指标定义不可用，请重新选择",
+                    "description": "20032: 活动已有待处理的发布审核; 20143: 相同操作标识已用于不同的发布审核内容,请更换操作标识; 20152: 活动分配方式与既有分配批次不一致; 20172: 引用的指标定义不可用，请重新选择; 21036: 报名表版本不匹配或已失效",
                     "enum": [
                       20032,
                       20143,
                       20152,
                       20172,
+                      21036,
                     ],
                     "example": 20032,
                     "type": "integer",
@@ -130463,7 +130611,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动已有待处理的发布审核(code=20032) / 相同操作标识已用于不同的发布审核内容,请更换操作标识(code=20143) / 活动分配方式与既有分配批次不一致(code=20152) / 引用的指标定义不可用，请重新选择(code=20172)",
+          "description": "活动已有待处理的发布审核(code=20032) / 相同操作标识已用于不同的发布审核内容,请更换操作标识(code=20143) / 活动分配方式与既有分配批次不一致(code=20152) / 引用的指标定义不可用，请重新选择(code=20172) / 报名表版本不匹配或已失效(code=21036)",
         },
       },
       "security": [

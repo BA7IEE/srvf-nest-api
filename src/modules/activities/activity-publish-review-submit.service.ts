@@ -13,7 +13,7 @@ import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query'
 import {
   ActivityPublishReviewResponseDto,
   ChangeReviewDto,
-  SubmitActivityPublishReviewDto,
+  SubmitAppInitialActivityPublishReviewDto,
 } from './activity-publish-review.dto';
 import { ActivityPublishReviewAuditRecorder } from './activity-publish-review-audit-recorder';
 import {
@@ -252,7 +252,7 @@ export class ActivityPublishReviewSubmitService {
   /** V2 App endpoint: the initial proposal is a server-side snapshot under the Activity row lock. */
   async submitInitialProposal(
     activityId: string,
-    dto: SubmitActivityPublishReviewDto,
+    dto: SubmitAppInitialActivityPublishReviewDto,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
     revalidateAdapter?: (tx: PrismaTx) => Promise<void>,
@@ -467,7 +467,7 @@ export class ActivityPublishReviewSubmitService {
 
   private async submitInitialProposalInternal(
     activityId: string,
-    dto: SubmitActivityPublishReviewDto,
+    dto: SubmitAppInitialActivityPublishReviewDto,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
     audienceTagCodes: string[] | null,
@@ -477,12 +477,19 @@ export class ActivityPublishReviewSubmitService {
   ): Promise<ActivityPublishReviewResponseDto> {
     // 幂等哈希:不按组织定向时 payload 逐字节沿用本刀之前的形状 —— 否则同一 operationKey 的
     // 存量 pending 提交会算出新哈希,replay 对不上,当场变成「幂等键冲突」而不是幂等命中。
+    const { expectedRegistrationFormVersion, ...legacyPayload } = dto;
+    const payload =
+      expectedRegistrationFormVersion === undefined
+        ? legacyPayload
+        : { ...legacyPayload, expectedRegistrationFormVersion };
     const requestHash =
       audienceTagCodes === null
         ? this.submitRequestHash(
             'initial',
             activityId,
-            confirmation ? { ...dto, expectedDraftHash: confirmation.expectedDraftHash } : dto,
+            confirmation
+              ? { ...payload, expectedDraftHash: confirmation.expectedDraftHash }
+              : payload,
           )
         : audienceOrganizationIds.length === 0
           ? hashCanonical({ requestType: 'initial', activityId, dto, audienceTagCodes })
@@ -541,16 +548,21 @@ export class ActivityPublishReviewSubmitService {
         const decision = this.stateMachine.decide('submit');
         if (!decision.allowed) throw new BizException(decision.biz);
         let actor = user;
-        const snapshot = await this.proposalV2.buildInitial(tx, activityId, async () => {
-          await revalidateAdapter?.(tx);
-          actor = await this.revalidateInitialProposalSubmission(
-            tx,
-            activityId,
-            user,
-            audienceTagCodes,
-            audienceOrganizationIds,
-          );
-        });
+        const snapshot = await this.proposalV2.buildInitial(
+          tx,
+          activityId,
+          async () => {
+            await revalidateAdapter?.(tx);
+            actor = await this.revalidateInitialProposalSubmission(
+              tx,
+              activityId,
+              user,
+              audienceTagCodes,
+              audienceOrganizationIds,
+            );
+          },
+          expectedRegistrationFormVersion,
+        );
         // Inspect the exact snapshot after the builder's reference locks, before any review write.
         if (assertConfirmedProposal) assertConfirmedProposal(snapshot);
         const review = await tx.activityPublishReview.create({
@@ -756,7 +768,9 @@ export class ActivityPublishReviewSubmitService {
   private submitRequestHash(
     action: 'initial' | 'change',
     activityId: string,
-    dto: (SubmitActivityPublishReviewDto & { expectedDraftHash?: string }) | ChangeReviewDto,
+    dto:
+      | (SubmitAppInitialActivityPublishReviewDto & { expectedDraftHash?: string })
+      | ChangeReviewDto,
   ): string {
     return hashCanonical({
       action: `publish-review-submit:${action}`,

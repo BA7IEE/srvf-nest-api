@@ -2500,8 +2500,16 @@ describe('OpenAPI 契约快照', () => {
     ]);
     expect(selection.properties?.metricRequirementCode?.enum).toEqual(['not_required', 'required']);
     expect(initial?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(
-      '#/components/schemas/SubmitActivityPublishReviewDto',
+      '#/components/schemas/SubmitAppInitialActivityPublishReviewDto',
     );
+    const initialSubmit = schemas.SubmitAppInitialActivityPublishReviewDto as OpenApiSchema;
+    expect(initialSubmit.properties?.expectedRegistrationFormVersion).toMatchObject({
+      type: 'integer',
+      minimum: 1,
+      nullable: true,
+    });
+    expect(initialSubmit.required?.slice().sort()).toEqual(['confirmation', 'operationKey']);
+    expect(change.properties).not.toHaveProperty('expectedRegistrationFormVersion');
     expect(update?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(
       '#/components/schemas/ChangeReviewDto',
     );
@@ -2509,6 +2517,7 @@ describe('OpenAPI 契约快照', () => {
       expect.arrayContaining([
         BizCode.ACTIVITY_METRIC_SELECTION_INVALID.code,
         BizCode.ACTIVITY_METRIC_REFERENCE_UNAVAILABLE.code,
+        BizCode.REGISTRATION_FORM_VERSION_INVALID.code,
       ]),
     );
     expect(documented4xxCodes(update)).toEqual(

@@ -19,7 +19,7 @@ import { ActivityPositionsService } from './activity-positions.service';
 import { ActivityPublishReviewService } from './activity-publish-review.service';
 import type {
   ChangeReviewDto,
-  SubmitActivityPublishReviewDto,
+  SubmitAppInitialActivityPublishReviewDto,
 } from './activity-publish-review.dto';
 import { ActivityWorkflowQueryService } from './activity-workflow-query.service';
 import type {
@@ -306,7 +306,7 @@ export class AppManagedActivitiesService {
 
   async submitInitialProposal(
     activityId: string,
-    dto: SubmitActivityPublishReviewDto,
+    dto: SubmitAppInitialActivityPublishReviewDto,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ) {
