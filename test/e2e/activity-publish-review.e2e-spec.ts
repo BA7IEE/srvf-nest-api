@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { BindingScopeType, PrincipalType, Role, UserStatus } from '@prisma/client';
+import { BindingScopeType, PrismaClient, PrincipalType, Role, UserStatus } from '@prisma/client';
 import request from 'supertest';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
@@ -34,9 +34,11 @@ describe('activity responsibility workflow gate=true publish review', () => {
   let attendanceRoleCode: string;
   let sequence = 0;
   const previousGate = process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED;
+  const previousAudienceGate = process.env.ACTIVITY_AUDIENCE_TAGS_HTTP_ENABLED;
 
   beforeAll(async () => {
     process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED = 'true';
+    process.env.ACTIVITY_AUDIENCE_TAGS_HTTP_ENABLED = 'true';
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
@@ -214,11 +216,16 @@ describe('activity responsibility workflow gate=true publish review', () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    await app?.close();
     if (previousGate === undefined) {
       delete process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED;
     } else {
       process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED = previousGate;
+    }
+    if (previousAudienceGate === undefined) {
+      delete process.env.ACTIVITY_AUDIENCE_TAGS_HTTP_ENABLED;
+    } else {
+      process.env.ACTIVITY_AUDIENCE_TAGS_HTTP_ENABLED = previousAudienceGate;
     }
   });
 
@@ -529,6 +536,159 @@ describe('activity responsibility workflow gate=true publish review', () => {
       { requestVersion: 1, status: 'returned', directPublish: false },
       { requestVersion: 2, status: 'pending', directPublish: false },
     ]);
+  });
+
+  describe('compatibility publish receipts', () => {
+    const tagCode = 'compat-receipt-audience';
+    let userId: string;
+    let userMemberId: string;
+    let userAuth: string;
+    let readback: PrismaClient;
+
+    beforeAll(async () => {
+      readback = new PrismaClient();
+      const user = await createTestUser(app, {
+        username: 'compat-receipt-user',
+        role: Role.USER,
+      });
+      userId = user.id;
+      const member = await prisma.member.create({
+        data: {
+          memberNo: 'compat-receipt-member',
+          ...memberIdentityData('兼容发布发起人'),
+          gradeCode: 'level-3',
+          memberOrganizationMemberships: { create: { organizationId } },
+        },
+      });
+      userMemberId = member.id;
+      await prisma.user.update({ where: { id: userId }, data: { memberId: userMemberId } });
+      const permission = await prisma.permission.findUniqueOrThrow({
+        where: { code: 'activity.publish.record' },
+      });
+      const role = await prisma.rbacRole.create({
+        data: {
+          code: 'compat-receipt-publisher',
+          displayName: '兼容发布权限',
+          rolePermissions: { create: { permissionId: permission.id } },
+        },
+      });
+      await prisma.roleBinding.create({
+        data: {
+          principalType: PrincipalType.USER,
+          principalId: userId,
+          roleId: role.id,
+          scopeType: BindingScopeType.GLOBAL,
+        },
+      });
+      await prisma.dictType.create({
+        data: {
+          code: 'member_audience_tag',
+          label: '会员受众标签',
+          items: { create: { code: tagCode, label: '兼容发布定向标签' } },
+        },
+      });
+      userAuth = (await loginAs(app, user.username)).authHeader;
+    });
+
+    afterAll(async () => {
+      await readback?.$disconnect();
+    });
+
+    it.each([
+      [Role.USER, 'publish'],
+      [Role.USER, 'publish-with-audience-tags'],
+      [Role.ADMIN, 'publish'],
+      [Role.ADMIN, 'publish-with-audience-tags'],
+    ])('%s initiator receives the draft DTO from %s without publishing', async (role, action) => {
+      const activityId = await createActivity();
+      const isUser = role === Role.USER;
+      const initiatorMemberId = isUser ? userMemberId : creatorPayload.memberId;
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: {
+          initiatorMemberId,
+          metricRequirementCode: 'not_required',
+          metricSelectionRevision: 1,
+          isPublicRegistration: true,
+        },
+      });
+      const detailPath = `/api/admin/v1/activities/${activityId}`;
+      const targeted = action === 'publish-with-audience-tags';
+      const submit = (auth: string) =>
+        request(httpServer(app))
+          .patch(`${detailPath}/${action}`)
+          .set('Authorization', auth)
+          .send({
+            requiresInsuranceConfirmed: true,
+            ...(targeted
+              ? { audienceTagCodes: [tagCode], audienceOrganizationIds: [organizationId] }
+              : {}),
+          });
+      const initiatorAuth = isUser ? userAuth : creatorAuth;
+      const reviewWhere = { activityId };
+      expectBizError(await submit(isUser ? creatorAuth : userAuth), BizCode.ACTIVITY_NOT_FOUND);
+      await expect(readback.activityPublishReview.count({ where: reviewWhere })).resolves.toBe(0);
+
+      const response = await submit(initiatorAuth).expect(200);
+      expect(response.body.code).toBe(0);
+      expect(response.body.data).toMatchObject({
+        id: activityId,
+        statusCode: 'draft',
+        initiatorMemberId,
+      });
+      const adminDetail = await request(httpServer(app))
+        .get(detailPath)
+        .set('Authorization', creatorAuth)
+        .expect(200);
+      expect(response.body.data).toEqual(adminDetail.body.data);
+      const userDetail = await request(httpServer(app))
+        .get(detailPath)
+        .set('Authorization', userAuth);
+      expectBizError(userDetail, BizCode.ACTIVITY_NOT_FOUND);
+
+      const reviews = await readback.activityPublishReview.findMany({ where: reviewWhere });
+      expect(reviews).toEqual([
+        expect.objectContaining({
+          activityId,
+          submittedByUserId: isUser ? userId : creatorPayload.id,
+          requestType: 'initial',
+          status: 'pending',
+          directPublish: false,
+          audienceTagCodes: targeted ? [tagCode] : null,
+          audienceOrganizationIds: targeted ? [organizationId] : null,
+        }),
+      ]);
+      expectBizError(await submit(initiatorAuth), BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
+      await expect(
+        readback.activityPublishReview.findMany({ where: reviewWhere }),
+      ).resolves.toEqual(reviews);
+      await expect(
+        readback.activity.findUniqueOrThrow({
+          where: { id: activityId },
+          select: {
+            statusCode: true,
+            publishedAt: true,
+            publishedBy: true,
+            workflowRevision: true,
+          },
+        }),
+      ).resolves.toEqual({
+        statusCode: 'draft',
+        publishedAt: null,
+        publishedBy: null,
+        workflowRevision: 0,
+      });
+      await expect(
+        readback.notificationOutboxIntent.count({
+          where: {
+            OR: [
+              { aggregateType: 'activity', aggregateId: activityId },
+              { aggregateType: 'activity_publish_review', aggregateId: reviews[0].id },
+            ],
+          },
+        }),
+      ).resolves.toBe(0);
+    });
   });
 
   it('change approve/return resolves current ACTIVE owner and never publishedBy reviewer', async () => {
