@@ -155128,6 +155128,16 @@
               "position"
             ]
           },
+          "sessionId": {
+            "type": "string",
+            "nullable": true,
+            "description": "本人邀请指定的场次 id，活动级为 null"
+          },
+          "positionId": {
+            "type": "string",
+            "nullable": true,
+            "description": "本人邀请指定的岗位 id，无指定岗位为 null"
+          },
           "status": {
             "type": "string",
             "description": "邀请状态",
@@ -155148,6 +155158,8 @@
         "required": [
           "invitationId",
           "scope",
+          "sessionId",
+          "positionId",
           "status",
           "expiresAt"
         ]

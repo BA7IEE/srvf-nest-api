@@ -7988,6 +7988,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "调用者自己的邀请 id",
         "type": "string",
       },
+      "positionId": {
+        "description": "本人邀请指定的岗位 id，无指定岗位为 null",
+        "nullable": true,
+        "type": "string",
+      },
       "scope": {
         "description": "邀请范围",
         "enum": [
@@ -7995,6 +8000,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "session",
           "position",
         ],
+        "type": "string",
+      },
+      "sessionId": {
+        "description": "本人邀请指定的场次 id，活动级为 null",
+        "nullable": true,
         "type": "string",
       },
       "status": {
@@ -8012,6 +8022,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "invitationId",
       "scope",
+      "sessionId",
+      "positionId",
       "status",
       "expiresAt",
     ],
