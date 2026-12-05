@@ -167,7 +167,9 @@ describe('ActivityRegistrationLifecycleService', () => {
   }
 
   describe('approve', () => {
+    const assertLegacyCapacity = () => Promise.resolve();
     const input = {
+      authorization: 'authz' as const,
       activityId: 'activity-1',
       registrationId: 'registration-1',
       memberId: 'member-1',
@@ -201,7 +203,13 @@ describe('ActivityRegistrationLifecycleService', () => {
         input,
       );
       return {
-        approve: () => service.approveInTransactionTrusted(tx as never, input, identities),
+        approve: (authorization: 'authz' | 'managed' = 'authz') =>
+          service.approveInTransactionTrusted(
+            tx as never,
+            { ...input, authorization },
+            identities,
+            assertLegacyCapacity,
+          ),
         tx,
         capacity,
       };
@@ -299,13 +307,26 @@ describe('ActivityRegistrationLifecycleService', () => {
     );
 
     it.each(['qualification_rank', 'lottery'])(
+      'routes admin approval with pending identities to the %s batch',
+      async (allocationModeCode) => {
+        const { approve, tx, capacity } = await setupApproval(['position-1']);
+        tx.activity.findFirst.mockResolvedValue({ allocationModeCode });
+        await expect(approve()).rejects.toEqual(
+          new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED),
+        );
+        expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
+        expect(tx.activityParticipationIdentity.updateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['qualification_rank', 'lottery'])(
       'keeps the identity pending for %s allocation after approval',
       async (allocationModeCode) => {
         const { approve, tx, capacity } = await setupApproval(['position-1']);
         tx.activity.findFirst.mockResolvedValue({ allocationModeCode });
         capacity.reserveInTransactionTrusted.mockResolvedValue({ outcome: 'capacity_unavailable' });
 
-        await expect(approve()).resolves.toBeUndefined();
+        await expect(approve('managed')).resolves.toBeUndefined();
 
         expect(tx.activityParticipationRevision.findMany).toHaveBeenCalledTimes(1);
         expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
@@ -322,9 +343,9 @@ describe('ActivityRegistrationLifecycleService', () => {
       tx.$queryRaw.mockReset().mockResolvedValue([]);
       tx.activityRegistrationRevision.findFirst.mockResolvedValue({ positionPreferences: [] });
 
-      await expect(service.approveInTransactionTrusted(tx as never, input, [])).rejects.toEqual(
-        new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED),
-      );
+      await expect(
+        service.approveInTransactionTrusted(tx as never, input, [], assertLegacyCapacity),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED));
 
       expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
     });
@@ -372,7 +393,7 @@ describe('ActivityRegistrationLifecycleService', () => {
         });
 
         await expect(
-          service.approveInTransactionTrusted(tx as never, input, []),
+          service.approveInTransactionTrusted(tx as never, input, [], assertLegacyCapacity),
         ).resolves.toBeUndefined();
 
         expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
@@ -391,9 +412,9 @@ describe('ActivityRegistrationLifecycleService', () => {
         positionPreferences: [{ sessionId: 'session-1', positionId: 'position-1' }],
       });
 
-      await expect(service.approveInTransactionTrusted(tx as never, input, [])).rejects.toEqual(
-        new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED),
-      );
+      await expect(
+        service.approveInTransactionTrusted(tx as never, input, [], assertLegacyCapacity),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED));
 
       expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
     });

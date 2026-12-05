@@ -6,6 +6,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { assertActiveMemberLifecycle } from '../members/member-lifecycle-lock';
 import { readReservationAnchors } from './activity-allocation-locks';
+import type { RegistrationAuthorization } from './activity-registration-access.service';
 import { initialPreferencePositions } from './activity-allocation-policy';
 import {
   CapacityReservationService,
@@ -96,8 +97,10 @@ export class ActivityRegistrationLifecycleService {
       actorUserId: string;
       reviewNote: string | null;
       reviewedAt: Date;
+      authorization: RegistrationAuthorization;
     },
     identities: readonly LockedParticipationLifecycle[],
+    assertLegacyCapacity: () => Promise<void>,
   ): Promise<void> {
     if (identities.length > 0) {
       await assertActiveMemberLifecycle(tx, input.memberId);
@@ -134,6 +137,7 @@ export class ActivityRegistrationLifecycleService {
       if (registrationRevision && registrationRevision.positionPreferences.length > 0) {
         this.failClosed();
       }
+      await assertLegacyCapacity();
       return;
     }
     if (!registrationRevision) this.failClosed();
@@ -153,7 +157,12 @@ export class ActivityRegistrationLifecycleService {
       this.failClosed();
     }
 
-    // Batch allocation needs pending identities and revisions when it runs after the deadline.
+    // Route Admin to formal allocation before checking capacity for legacy approval.
+    if (deferredAllocation && input.authorization === 'authz') {
+      throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
+    }
+    await assertLegacyCapacity();
+    // Managed review leaves identities pending for batch allocation after the deadline.
     if (deferredAllocation) return;
 
     for (const identity of pendingIdentities) {

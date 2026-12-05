@@ -348,7 +348,10 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       where: { username: managerUsername },
       select: { id: true },
     });
-    await grantGlobal(manager.id, 'manual-chain-draft-edit', ['activity.update.record']);
+    await grantGlobal(manager.id, 'manual-chain-draft-edit', [
+      'activity.update.record',
+      'activity-registration.approve.record',
+    ]);
     freezeSystemTime(T_BEFORE_DEADLINE);
     const ownerAuth = (await loginAs(app, managerUsername)).authHeader;
     const applicantAuth = (await loginAs(app, applicantUsername)).authHeader;
@@ -427,6 +430,22 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
     ).expect(201);
     expect(registered.body.code).toBe(0);
     const registrationId = registered.body.data.registrationId as string;
+    const adminRegistrations = `/api/admin/v1/activities/${activityId}/registrations`;
+    const legacyApproval = await request(server)
+      .patch(`${adminRegistrations}/${registrationId}/approve`)
+      .set('Authorization', ownerAuth)
+      .send({})
+      .expect(409);
+    expect(legacyApproval.body.code).toBe(21038);
+    const bulkApproval = await request(server)
+      .patch(`${adminRegistrations}/bulk-approve`)
+      .set('Authorization', ownerAuth)
+      .send({ ids: [registrationId] })
+      .expect(200);
+    expect(bulkApproval.body.data).toMatchObject({
+      succeeded: [],
+      failed: [{ id: registrationId, code: 21038 }],
+    });
     const approved = await request(server)
       .patch(`${managed}/registrations/${registrationId}/approve`)
       .set('Authorization', ownerAuth)
