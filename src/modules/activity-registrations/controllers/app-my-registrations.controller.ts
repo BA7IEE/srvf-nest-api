@@ -21,7 +21,10 @@ import { AppMyRegistrationsService } from '../app-my-registrations.service';
 import { CancelAppMyRegistrationDto } from '../dto/app/cancel-app-my-registration.dto';
 import { CreateAppMyRegistrationDto } from '../dto/app/create-app-my-registration.dto';
 import { AppMyRegistrationListItemDto } from '../dto/app/app-my-registration-list-item.dto';
-import { AppMyRegistrationDto } from '../dto/app/app-my-registration.dto';
+import {
+  AppMyRegistrationDetailDto,
+  AppMyRegistrationDto,
+} from '../dto/app/app-my-registration.dto';
 import { ListAppMyRegistrationsQueryDto } from '../dto/app/list-app-my-registrations-query.dto';
 import { LoginScoped } from '../../../common/decorators/route-authz.decorator';
 
@@ -91,7 +94,7 @@ export class AppMyRegistrationsController {
     summary:
       '我的报名详情(owner 校验:memberId !== currentUser.memberId 统一返 404 防侧信道) [auth]',
   })
-  @ApiWrappedOkResponse(AppMyRegistrationDto)
+  @ApiWrappedOkResponse(AppMyRegistrationDetailDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
     BizCode.UNAUTHORIZED,
@@ -101,7 +104,7 @@ export class AppMyRegistrationsController {
   findMy(
     @CurrentUser() currentUser: CurrentUserPayload,
     @Param() { id }: IdParamDto,
-  ): Promise<AppMyRegistrationDto> {
+  ): Promise<AppMyRegistrationDetailDto> {
     return this.appMyRegistrations.findMyForApp(id, currentUser);
   }
 
