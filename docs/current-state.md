@@ -1,7 +1,9 @@
 # 现实状态与生产边界
 
 这里记录无法从代码或 GitHub 推导的现场状态，不记录计数和每次 PR 进度。
-以下沿用精简前最后确认的现场信息；仓库合并或 CI 通过不自动改变这些结论。
+截至 2026-12-05：三仓 Release 已发布，不等于部署、切流或正式队员开放。公开 API、后台和 H5 仍走验收栈，DP 为独立公开验收入口；正式栈独立准备，未接管公开流量。以 SRV-1 的项目索引、放行单和当次现场读回核对精确制品与状态。
+
+旧考勤单入口及旧读写链已从首发代码退役；已经执行的迁移和历史验收证据保留。新版签到签退、参与及结算不属于退役范围。
 
 ## 生产仍为 NO-GO
 
@@ -11,7 +13,7 @@
 - 前端与 API 必须同 origin。现有 `__Host-`/HttpOnly/SameSite=Lax Cookie 方案不支持直接改成跨 origin；
   变更拓扑前须重新评审，不自行打开 credentialed CORS。
 - 2026-08-20 的 PG16、镜像与 readiness 验证仅为 `APP_ENV=smoke` 第一阶段，不是生产验收。
-  v0.66.0 pre-release 永久不代表可部署；生产使用 [部署 runbook](ops/server-deployment-runbook.md)。
+  v0.66.0 pre-release 永久不代表可部署；生产从 [现行部署与回退入口](deployment.md) 接续；阶段 runbook 仅供追溯。
 - 活动 v1.1、R5、D8-OPS、保险及真实外部通道的生产启用均需维护者另行执行。
   实际 ingress/ACL、registry digest、exact deployed SHA、fleet、worker 排空、稳定窗、
   前端适配和 10a/10b 证据仍未完成。不得以离线夹具或生成契约代替现场回执。
