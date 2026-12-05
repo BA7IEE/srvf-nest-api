@@ -32,10 +32,10 @@
   停旧写 → 部署 migration 与同版本全套应用 → 开闸 → 全链 smoke。
   A 项失败不能放行，B/C 项须人工确认。`--profile r5-limited500` 仅为已批准的受限首发口径。
 - AC-013/020/025 上线后按诉求立项、AC-017 搁置，四项仍为 TODO，完整合同 9a 不宣称完成。
-  ADV-010/P2-21 已接真实账本进度验证。贡献 off 读旧考勤北京日封顶3，
-  on 只读 committed credited，不叠加、不二次封顶、不空时回退。
-  存量旧分若需迁移，必须先转换、逐人生涯与入队 cutoff 对账；见
-  [存量考勤转换](ops/legacy-attendance-ledger-conversion.md)。
+  ADV-010/P2-21 的入队贡献进度固定只读已提交账本的 credited 分值，沿用入队 cutoff；
+  不叠加旧考勤、不二次封顶，账本为空也不回退到旧考勤。
+  首发按新空库处理，不运行旧分转换；[存量考勤转换](ops/legacy-attendance-ledger-conversion.md)
+  仅保留历史方案和对账口径，不是现行回退步骤。
 
 ## 其他现场待办与已定边界
 
