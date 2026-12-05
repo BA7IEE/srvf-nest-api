@@ -4036,7 +4036,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity-review.read.request': {
       displayName: '查看发布审核申请',
       businessDescription:
-        '看有哪些活动正等着审批发布,以及每条申请的详情;后台首页那个「待审」的角标数也是按这项权限算的。',
+        '查看待审活动数量、获准读取的发布申请及其引用的时长与贡献政策。只显示这份申请冻结的政策版本。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-publish-review',
       sortOrder: 21010,
