@@ -40,7 +40,14 @@ function command(
   };
 }
 
-function makeTx() {
+function makeTx(
+  options: {
+    visibilityCode?: string;
+    gradeCode?: string;
+    memberStatus?: string;
+    isPublicRegistration?: boolean;
+  } = {},
+) {
   const tx = {
     $queryRaw: jest
       .fn()
@@ -48,7 +55,8 @@ function makeTx() {
         {
           id: 'activity-1',
           statusCode: 'published',
-          isPublicRegistration: true,
+          visibilityCode: options.visibilityCode ?? null,
+          isPublicRegistration: options.isPublicRegistration ?? true,
           registrationDeadline: null,
           genderRequirementCode: null,
           requiresInsurance: false,
@@ -60,7 +68,14 @@ function makeTx() {
       ])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 'member-1', status: 'ACTIVE', deletedAt: null }])
+      .mockResolvedValueOnce([
+        {
+          id: 'member-1',
+          status: options.memberStatus ?? 'ACTIVE',
+          deletedAt: null,
+          gradeCode: options.gradeCode ?? null,
+        },
+      ])
       .mockResolvedValueOnce([{ id: 'user-1', status: 'ACTIVE', deletedAt: null }])
       .mockResolvedValueOnce([]),
     activityRegistrationRevision: {
@@ -156,8 +171,52 @@ function makeService(tx: ReturnType<typeof makeTx>, opts: { transactionError?: E
 }
 
 describe('RegistrationCommandService', () => {
+  it.each([
+    { memberStatus: 'ACTIVE', biz: BizCode.ACTIVITY_NOT_FOUND },
+    { memberStatus: 'INACTIVE', biz: BizCode.FORBIDDEN },
+  ])(
+    'does not disclose or mutate an internal registration for $memberStatus ineligible members',
+    async ({ memberStatus, biz }) => {
+      const tx = makeTx({ visibilityCode: 'internal', gradeCode: 'informal', memberStatus });
+      const {
+        service,
+        attachments,
+        audit,
+        allocations,
+        insuranceRequirement,
+        qualificationEvaluator,
+      } = makeService(tx);
+
+      await expect(
+        service.submit('activity-1', command(), user(), {
+          requestId: 'request-1',
+          ip: null,
+          ua: null,
+        }),
+      ).rejects.toEqual(new BizException(biz));
+
+      for (const effect of [
+        tx.activityRegistrationRevision.findFirst,
+        tx.activityRegistration.create,
+        tx.activityRegistration.updateMany,
+        tx.activityRegistrationRevision.create,
+        tx.activityParticipationIdentity.create,
+        tx.activityParticipationRevision.create,
+        tx.registrationFormAnswer.create,
+        tx.activityPositionPreference.createMany,
+        attachments.consumeRegistrationUploadsForFormAnswersInTransactionTrusted,
+        insuranceRequirement.createActivityRegistrationEvidence,
+        qualificationEvaluator.appendSnapshots,
+        allocations.applyFirstComeAfterSubmissionInTransactionTrusted,
+        audit.logCommandCreate,
+      ]) {
+        expect(effect).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('creates a minimal first immutable command chain only after all pre-write rereads', async () => {
-    const tx = makeTx();
+    const tx = makeTx({ visibilityCode: 'internal', gradeCode: 'level-1' });
     const { service, audit, insuranceRequirement } = makeService(tx);
 
     const receipt = await service.submit('activity-1', command(), user(), {
@@ -206,6 +265,30 @@ describe('RegistrationCommandService', () => {
       tx,
     );
   });
+
+  it.each(['internal', 'invitation'])(
+    'preserves the canonical command for a validated invitation to a %s activity',
+    async (visibilityCode) => {
+      const tx = makeTx({ visibilityCode, gradeCode: 'informal', isPublicRegistration: false });
+      const { service, audit } = makeService(tx);
+
+      await expect(
+        service.submitInTransaction({
+          tx: tx as unknown as Prisma.TransactionClient,
+          activityId: 'activity-1',
+          dto: command(),
+          currentUser: user(),
+          memberId: 'member-1',
+          requestHash: 'validated-invitation-command',
+          auditMeta: { requestId: 'request-1', ip: null, ua: null },
+          source: 'invitation',
+        }),
+      ).resolves.toMatchObject({ registrationId: 'registration-1', revision: 1 });
+      expect(audit.logCommandCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'invitation' }),
+      );
+    },
+  );
 
   it('rejects a missing MemberProfile against a required activity gender before Form or header writes', async () => {
     const tx = makeTx();
@@ -320,7 +403,7 @@ describe('RegistrationCommandService', () => {
   });
 
   it('returns the immutable winner before Form/upload revalidation for same key/hash', async () => {
-    const tx = makeTx();
+    const tx = makeTx({ visibilityCode: 'internal', gradeCode: 'level-7' });
     const { service } = makeService(tx);
     const dto = command();
     tx.activityRegistrationRevision.findFirst.mockResolvedValue({
