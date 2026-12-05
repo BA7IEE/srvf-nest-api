@@ -12,7 +12,9 @@ import { ActivityParticipationPolicy } from '../activities/activity-participatio
 import type { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { ActivityRegistrationAuditRecorder } from './activity-registration-audit-recorder';
 import type { ActivityAllocationService } from './activity-allocation.service';
-import type { ActivityRegistrationLifecycleService } from './activity-registration-lifecycle.service';
+import { ActivityRegistrationLifecycleService } from './activity-registration-lifecycle.service';
+import { ActivityRegistrationBulkService } from './activity-registration-bulk.service';
+import type { CapacityReservationService } from './capacity-reservation.service';
 import type { ActivityQualificationEvaluatorService } from './activity-qualification-evaluator.service';
 import type { ActivityRegistrationNotificationProducer } from './activity-registration-notification-producer';
 import { ActivityRegistrationPresenter } from './activity-registration-presenter';
@@ -344,7 +346,14 @@ type OrganizationsMock = ReturnType<typeof makeOrganizationsMock>;
 function makeRegistrationLifecycleMock() {
   return {
     lockRegistrationIdentitiesInTransactionTrusted: jest.fn().mockResolvedValue([]),
-    approveInTransactionTrusted: jest.fn().mockResolvedValue(undefined),
+    approveInTransactionTrusted: jest
+      .fn<
+        Promise<void>,
+        Parameters<ActivityRegistrationLifecycleService['approveInTransactionTrusted']>
+      >()
+      .mockImplementation((_tx, _input, _identities, assertLegacyCapacity) =>
+        assertLegacyCapacity(),
+      ),
     rejectInTransactionTrusted: jest.fn().mockResolvedValue(undefined),
     reopenInTransactionTrusted: jest.fn().mockResolvedValue(undefined),
     cancelInTransactionTrusted: jest
@@ -404,7 +413,9 @@ function makeService(
   organizations: OrganizationsMock = makeOrganizationsMock(),
   insuranceRequirement: InsuranceRequirementMock = makeInsuranceRequirementMock(),
   qualificationEvaluator: QualificationEvaluatorMock = makeQualificationEvaluatorMock(),
-  lifecycle: ReturnType<typeof makeRegistrationLifecycleMock> = makeRegistrationLifecycleMock(),
+  lifecycle:
+    | ActivityRegistrationLifecycleService
+    | ReturnType<typeof makeRegistrationLifecycleMock> = makeRegistrationLifecycleMock(),
 ): ActivityRegistrationsService {
   // stateMachine mock 仅含 decide,结构上可直接赋给 ActivityRegistrationStateMachine,无需断言。
   // Phase 6-B 第三域第二刀:三个新类全部传**真实实例**并喂同一组 mock ——
@@ -725,6 +736,90 @@ describe('ActivityRegistrationsService (characterization)', () => {
   });
 
   describe('state-machine wiring', () => {
+    it('routes full legacy capacity to formal allocation for both single and bulk Admin approval', async () => {
+      const prisma = makePrismaMock();
+      const recorder = makeAuditRecorderMock();
+      const notifications = makeNotificationProducerMock();
+      const capacity = { reserveInTransactionTrusted: jest.fn() };
+      const lifecycle = new ActivityRegistrationLifecycleService(
+        capacity as unknown as CapacityReservationService,
+      );
+      const activity = { ...makeActivityRow({ capacity: 1 }), allocationModeCode: 'lottery' };
+      prisma.activity.findFirst.mockResolvedValue(activity);
+      prisma.activityRegistration.findFirst.mockResolvedValue(makeRegRow({ currentRevision: 1 }));
+      prisma.activityRegistration.count.mockResolvedValue(1);
+      prisma.activityRegistrationRevision.findFirst.mockResolvedValue({ positionPreferences: [] });
+      const identity = {
+        id: 'identity-1',
+        activityId: 'act-1',
+        memberId: 'mem-1',
+        sessionId: 'session-1',
+        currentRevision: 1,
+        currentStatusCode: 'pending',
+        currentPositionId: null,
+        capacityReservationId: null,
+        populationIncluded: false,
+        version: 1,
+      };
+      const participationRevisions = {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            identityId: identity.id,
+            revision: 1,
+            statusCode: 'pending',
+            positionId: null,
+            preferenceSnapshot: null,
+          },
+        ]),
+        create: jest.fn(),
+      };
+      Object.assign(prisma, { activityParticipationRevision: participationRevisions });
+      prisma.$queryRaw.mockImplementation((query: unknown) => {
+        const sql = (query as { sql?: string }).sql ?? '';
+        if (sql.includes('FROM "CapacityReservation" r')) return Promise.resolve([]);
+        if (sql.includes('FROM "ActivityParticipationIdentity"')) {
+          return Promise.resolve([identity]);
+        }
+        return Promise.resolve([{ id: 'act-1' }]);
+      });
+      const service = makeService(
+        prisma,
+        recorder,
+        makeStateMachineMock({ allowed: true, nextStatusCode: 'pass' }),
+        notifications,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        lifecycle,
+      );
+      const bulk = new ActivityRegistrationBulkService(service);
+      const admin = makeCurrentUser();
+      const biz = BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED;
+
+      await expect(service.approve('act-1', 'reg-1', {}, admin, META)).rejects.toEqual(
+        new BizException(biz),
+      );
+      await expect(bulk.approve('act-1', { ids: ['reg-1'] }, admin, META)).resolves.toEqual({
+        succeeded: [],
+        failed: [{ id: 'reg-1', code: biz.code, message: biz.message }],
+      });
+      expect(prisma.activityRegistration.count).not.toHaveBeenCalled();
+      expect(prisma.activityRegistration.update).not.toHaveBeenCalled();
+      expect(prisma.activityRegistration.updateMany).not.toHaveBeenCalled();
+      expect(participationRevisions.create).not.toHaveBeenCalled();
+      expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
+      expect(recorder.logReview).not.toHaveBeenCalled();
+      expect(notifications.enqueueReview).not.toHaveBeenCalled();
+
+      activity.allocationModeCode = 'first_come';
+      await expect(service.approve('act-1', 'reg-1', {}, admin, META)).rejects.toEqual(
+        new BizException(BizCode.ACTIVITY_CAPACITY_EXCEEDED),
+      );
+      expect(prisma.activityRegistration.count).toHaveBeenCalledTimes(2);
+      expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
+    });
+
     it('approve denied → 抛 decision.biz;不写库 / 不审计', async () => {
       const prisma = makePrismaMock();
       const recorder = makeAuditRecorderMock();
@@ -797,6 +892,7 @@ describe('ActivityRegistrationsService (characterization)', () => {
           memberId: 'mem-1',
         }),
         [],
+        expect.any(Function),
       );
       expect(lifecycle.approveInTransactionTrusted.mock.invocationCallOrder[0]).toBeLessThan(
         prisma.activityRegistration.update.mock.invocationCallOrder[0],
