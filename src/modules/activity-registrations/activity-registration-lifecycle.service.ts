@@ -6,6 +6,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { assertActiveMemberLifecycle } from '../members/member-lifecycle-lock';
 import { readReservationAnchors } from './activity-allocation-locks';
+import type { RegistrationAuthorization } from './activity-registration-access.service';
 import { initialPreferencePositions } from './activity-allocation-policy';
 import {
   CapacityReservationService,
@@ -96,6 +97,7 @@ export class ActivityRegistrationLifecycleService {
       actorUserId: string;
       reviewNote: string | null;
       reviewedAt: Date;
+      authorization: RegistrationAuthorization;
     },
     identities: readonly LockedParticipationLifecycle[],
   ): Promise<void> {
@@ -154,7 +156,12 @@ export class ActivityRegistrationLifecycleService {
     }
 
     // Batch allocation needs pending identities and revisions when it runs after the deadline.
-    if (deferredAllocation) return;
+    if (deferredAllocation) {
+      if (input.authorization === 'authz') {
+        throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
+      }
+      return;
+    }
 
     for (const identity of pendingIdentities) {
       const revision = currentRevisions.get(identity.id);

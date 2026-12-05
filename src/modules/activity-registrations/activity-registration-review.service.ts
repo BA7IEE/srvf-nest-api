@@ -356,6 +356,7 @@ export class ActivityRegistrationReviewService {
           actorUserId: currentUser.id,
           reviewNote: dto.reviewNote ?? null,
           reviewedAt,
+          authorization,
         },
         identities,
       );
