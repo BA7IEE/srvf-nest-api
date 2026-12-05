@@ -1,5 +1,7 @@
 # E4 贡献政策结算：配置、证明读取与失败边界
 
+> **现行恢复与发布边界**：旧考勤退役后，关闸不恢复旧考勤读写，贡献读已提交账本；关闸也不等于业务回退。以 [当前状态](../current-state.md) 与 [部署回退手册](../deployment.md) 为准，下面的阶段证据不授予操作权限。
+
 > 当前状态（2026-10-18）：后端已通过 [PR1380](https://github.com/BA7IEE/srvf-nest-api/pull/1380) 合入main，尚未部署。首发按受限500身份范围推进，原R5最大规模仍未验收。147已补充更正来源hash非NULL约束；真实PG的非空升级、NULL整笔回滚、有效V3与重放，以及preparing/pending跨进程恢复和最终native guard后授权callback拒绝回滚通过。维护者已明确审阅认可137–147并授权登记3b，完整SQL、摘要和局限见[本轮审查记录](../plans/activity-os-r5-continuation-20261018.md)。PR合并时的[发布前核验快照](../plans/activity-os-r5-pre-release-20261018.json)保留main CI未触发、完整切换检查9a仍有5个todo、依赖审计失败等事实；后续main CI、Trusted批准和实际发布准入分别核对。实际目标旧数据盘点、转换/shadow适用性、worker排空和稳定观察均NOT_RUN，生产保持NO_GO。本文不是生产启用授权。
 
 > 2026-10-16历史记录（不作为当前状态）：候选位于 [Draft PR1380](https://github.com/BA7IEE/srvf-nest-api/pull/1380)，未合入或部署。本地146修复仅把完整函数的 policy_bands 改为 NOT MATERIALIZED；非空145→146、冻结 oracle、小夹具正例和14项负例控制、新迁移7项与定向307项单测通过。fresh E5 已通过一次真实 V9 发布、HTTP prepare／submit／两级审核、部署 worker 首次 commit（539.788ms），正式积分0.50且零重试；详见[146证据](../plans/e4-146-validation.json)。该 fresh 基础链本轮不重跑。旧144/C专用满额run38721554302失败、145常规CI maximum prepare29.271秒后整例600秒超时及其UNKNOWN保留；145专用满额未派发；146 maximum、required CI、3b／Trusted／人工批准及 E5 生产准入当时仍未完成。
@@ -73,7 +75,7 @@ E5 工程扩展仅让新 run 在原锁内来源链和冻结政策校验下选择
 4. 再次 active 须经过发布批准，重新启动同一批准 SHA 的全部实例，独立确认 v1.1 与 maintenance 目标值。恢复原待处理命令／批次时使用既有 operationKey；先读终态，再验证没有重复正式积分、日状态增量或通知。不得用新建业务替代尚未收束的原命令。
 5. 任一实例版本／模式不一致、proof 与账本不一致、最终状态 UNKNOWN 或清理不明即停止后续切换，记录具名资源和原始失败。测试的 off→active 恢复不是生产回滚演练、Trusted审查或用户业务签字。
 
-## 6. R5受限首发与完整合同的分别核验
+## 6. R5 受限首发与完整合同的分别核验（历史）
 
 D1生产依赖high/critical已清零，仍有原3项COS moderate及既有接受边界，见[生产审计](production-dependency-audit.md)；不称零漏洞。D2将贡献汇总/入队进度接入同一v1.1读源，真实PG覆盖在途不可见、并发一成功一20084、同日credited2+1、跨日到5并完成入队、V3冲回重记/重放、北京cutoff和真实旧分转换对账。最终SHA CI/独立评审、6b人签和Trusted仍须逐版本核验。
 
@@ -81,4 +83,4 @@ D1生产依赖high/critical已清零，仍有原3项COS moderate及既有接受�
 - `pnpm cutover:check --profile r5-limited500`：显式首发机器口径，仅承接原AC013/017/020/025延期；真实Jest逐项95编号+17守护、计数/退出异常、未知/缺失/重复/skip/新TODO/失败均拒。其他A项与签字缺陷仍阻断，B/C待确认不转绿，生产结论仍NO_GO。验收登记检查源码去向，不代替同SHA真实PG/CI回执。
 - 本轮不改500身份/current段/current allocation、2500物理slice、2000评价等native限制；原2000/10000/50000规模NOT_VALIDATED，原超时/UNKNOWN不因小链通过而关闭。
 
-生产启用前须按[转换SOP](legacy-attendance-ledger-conversion.md)完成旧分账本化及逐人总分/cutoff对账；真实服务器身份/访问别名、服务器compose、镜像digest/SHA与fleet、迁移实际校验、旧数据/转换及shadow适用性、worker在飞/排空/稳定观察、10a/10b均NOT_RUN。仓库只有历史域名/路径，尚无经确认的部署连接；不向未知目标部署。需要止血时使用既有readonly并保留v1.1账本读源，直接关闸会读回旧考勤且恢复旧规则写，不当作无损业务回退；实际恢复另行批准。
+**退役前历史假设，不用于现行首发和回退**：当时的旧数据场景要求按[历史转换 SOP](legacy-attendance-ledger-conversion.md)完成旧分账本化及逐人总分/cutoff 对账；真实服务器身份/访问别名、服务器compose、镜像digest/SHA与fleet、迁移实际校验、旧数据/转换及shadow适用性、worker在飞/排空/稳定观察、10a/10b均NOT_RUN。仓库只有历史域名/路径，尚无经确认的部署连接；不向未知目标部署。需要止血时使用既有readonly并保留v1.1账本读源，当时的历史版本会因关闸切到旧考勤读源。该行为现已退役；首次上线按新空库处理，不运行历史旧分转换。实际恢复沿[现行手册](../deployment.md)另行批准。

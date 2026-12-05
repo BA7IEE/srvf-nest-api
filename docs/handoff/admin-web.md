@@ -4,7 +4,7 @@
 
 ## 先对版本，再接接口
 
-1. 从 [交接索引](README.md) 找契约、生成客户端和版本说明；[OpenAPI 快照](openapi.json) 是仓库证据，不替代目标站实际部署版本的契约。后台源码在 [srvf-admin-web](https://github.com/BA7IEE/srvf-admin-web)。
+1. 从 [交接索引](README.md) 找契约、生成客户端和版本说明；已知 OpenAPI 活动 `participation-summary` 的旧 Sheet 描述过时；不得用该段生成页面行为或权限。当前汇总以后续表格和同版本实现为准，其他契约再对照实际部署版本。后台源码在 [srvf-admin-web](https://github.com/BA7IEE/srvf-admin-web)。
 2. 用目标 API 和后台制品的精确版本核对权限、可见性和行为。接口存在、Release 已发、CI 通过都不代表生产已切流或队员已开放；见 [当前状态](../current-state.md) 和内部 SRV-1 的实际验收读回。
 3. 部署和回退只从 [现行手册](../deployment.md) 与 SRV-1 受控制品、回退点接续；不要从以前阶段的操作片段执行。普通后台审批使用获准的作用域身份，不把界面可见当成 API 已授权。
 
@@ -15,7 +15,7 @@
 | 活动打卡证据 | `GET /api/admin/v1/activities/:activityId/check-ins`；只用响应公开给当前权限的字段。 |
 | 活动参与 | 同一活动路径下的 `participation-ledger`、`participation-summary`；新版 `reconciliation` 按部署版本、活动状态与权限核验，不以旧 Sheet 作为数据源。 |
 | 队员活动履历与汇总 | `GET /api/admin/v1/members/:memberId/registrations`、`participation-ledger`、`participation-summary`、`contribution-summary`；后面三项都在同一队员路径下。贡献取已提交账本，空账不回退、不按旧考勤每日封顶口径迁移，也不在前端重复汇总。 |
-| 报名表与附件 | [附件访问与控制面](control-plane-and-attachment-access.md) 和部署版本契约是入口。未有冻结表单版本与对应附件读回证据时，不把「可审批」写成已验；具体放行看 SRV-1。 |
+| 报名表与附件 | [附件访问与控制面](control-plane-and-attachment-access.md) 说明通用附件面不读取报名上传会话或报名答案归属的附件；只走对应业务专用读取，带上审核权限与冻结版本/附件归属校验。未有冻结表单版本与对应附件读回证据时，不把「可审批」写成已验；具体放行看 SRV-1。 |
 | 参与时长、人工补录与结算 | [结算运维](../ops/activity-contribution-settlement.md) 与 [人工时长接线](settlement-manual-hours.md)。仅在当前角色、业务状态和契约允许时读写。 |
 
 旧考勤 Sheet 创建、草稿、审批和旧队员考勤记录已退役，不出现在现行页面骨架或端点清单中。关闭工作流开关不会恢复这些入口。保留新版签到签退、参与账本及结算；保留已执行迁移和历史证据。
