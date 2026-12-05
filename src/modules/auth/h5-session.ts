@@ -25,6 +25,17 @@ export class H5SessionResponseDto {
   expiresIn!: string;
 }
 
+export class H5WecomLoginResponseDto {
+  @ApiProperty({ description: 'Whether the member must bind WeCom in account settings' })
+  bindingRequired!: boolean;
+
+  @ApiProperty({ type: H5SessionResponseDto, nullable: true })
+  session!: H5SessionResponseDto | null;
+
+  @ApiProperty({ description: 'Validated in-app path saved when authorization was started' })
+  returnPath!: string;
+}
+
 export function requireSameOriginH5(req: Request, res: Response): void {
   res.setHeader('Cache-Control', 'no-store');
   const { host, origin, 'sec-fetch-site': fetchSite } = req.headers;

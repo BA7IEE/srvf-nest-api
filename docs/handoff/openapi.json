@@ -3542,6 +3542,238 @@
         ]
       }
     },
+    "/api/auth/v1/h5/login-wecom": {
+      "post": {
+        "operationId": "AuthController_loginH5ByWecom",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Same HTTPS origin only",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginWecomDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/H5WecomLoginResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000) / 企业微信登录凭证无效或已过期，请重新发起登录(code=36010)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000,
+                        36010
+                      ],
+                      "description": "40000: 请求参数错误; 36010: 企业微信登录凭证无效或已过期，请重新发起登录",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁，请稍后再试(code=42900)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        42900
+                      ],
+                      "description": "42900: 请求过于频繁，请稍后再试",
+                      "example": 42900
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求过于频繁，请稍后再试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "企业微信服务暂时不可用，请稍后重试(code=36031)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        36031
+                      ],
+                      "description": "36031: 企业微信服务暂时不可用，请稍后重试",
+                      "example": 36031
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "企业微信服务暂时不可用，请稍后重试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "企业微信通道未配置或未启用(code=36030)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        36030
+                      ],
+                      "description": "36030: 企业微信通道未配置或未启用",
+                      "example": 36030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "企业微信通道未配置或未启用"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "H5 企业微信回接：已绑定身份登录队员端 [public]",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/auth/v1/wecom-bind/send-code": {
       "post": {
         "operationId": "AuthController_sendWecomBindCode",
@@ -137184,6 +137416,33 @@
         "required": [
           "code",
           "state"
+        ]
+      },
+      "H5WecomLoginResponseDto": {
+        "type": "object",
+        "properties": {
+          "bindingRequired": {
+            "type": "boolean",
+            "description": "Whether the member must bind WeCom in account settings"
+          },
+          "session": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/H5SessionResponseDto"
+              }
+            ]
+          },
+          "returnPath": {
+            "type": "string",
+            "description": "Validated in-app path saved when authorization was started"
+          }
+        },
+        "required": [
+          "bindingRequired",
+          "session",
+          "returnPath"
         ]
       },
       "SendWecomBindCodeDto": {
