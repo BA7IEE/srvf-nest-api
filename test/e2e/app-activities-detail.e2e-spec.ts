@@ -229,17 +229,19 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
     return authHeader ? r.set('Authorization', authHeader) : r;
   };
 
-  it('keeps internal public-registration activities hidden from informal members on all three routes', async () => {
+  it.each(['internal', null])('treats %s as internal', async (visibilityCode) => {
+    const label = visibilityCode ?? 'legacy';
     const { authHeader, memberId, userId } = await setupLinkedUser({
-      username: 'p24b_internal_registration',
-      memberNo: 'P24B-INTERNAL-REG',
+      username: `p24b_${label}_registration`,
+      memberNo: `P24B-${label}-REG`,
     });
     await prisma.member.update({ where: { id: memberId }, data: { gradeCode: 'informal' } });
-    const activity = await createActivity('published', 'internal-public-registration');
+    const title = `${label}-public-registration`;
+    const activity = await createActivity('published', title);
     await prisma.activity.update({
       where: { id: activity.id },
       data: {
-        visibilityCode: 'internal',
+        visibilityCode,
         isPublicRegistration: true,
         startAt: new Date('2099-06-01T08:00:00.000Z'),
         endAt: new Date('2099-06-01T12:00:00.000Z'),
@@ -247,15 +249,17 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
       },
     });
     const path = `/api/app/v1/activities/${activity.id}`;
-    const directory = () =>
-      get('/api/app/v1/activities?q=internal-public-registration', authHeader);
+    const directory = () => get(`/api/app/v1/activities?q=${title}`, authHeader);
     const submit = () =>
-      request(httpServer(app)).post(`${path}/registrations`).set('Authorization', authHeader).send({
-        operationKey: 'internal-public-registration-0001',
-        formVersion: null,
-        answers: [],
-        preferences: [],
-      });
+      request(httpServer(app))
+        .post(`${path}/registrations`)
+        .set('Authorization', authHeader)
+        .send({
+          operationKey: `${title}-0001`,
+          formVersion: null,
+          answers: [],
+          preferences: [],
+        });
 
     const hidden = await directory();
     expect(hidden.status).toBe(200);
@@ -271,7 +275,9 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
       await prisma.activityParticipationIdentity.count({ where: { activityId: activity.id } }),
     ).toBe(0);
     expect(
-      await prisma.auditLog.count({ where: { actorUserId: userId, event: 'registration.create' } }),
+      await prisma.auditLog.count({
+        where: { actorUserId: userId, event: 'registration.create' },
+      }),
     ).toBe(0);
 
     await prisma.member.update({ where: { id: memberId }, data: { gradeCode: 'level-1' } });

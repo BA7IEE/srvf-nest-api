@@ -42,7 +42,7 @@ function command(
 
 function makeTx(
   options: {
-    visibilityCode?: string;
+    visibilityCode?: string | null;
     gradeCode?: string;
     memberStatus?: string;
     isPublicRegistration?: boolean;
@@ -73,7 +73,7 @@ function makeTx(
           id: 'member-1',
           status: options.memberStatus ?? 'ACTIVE',
           deletedAt: null,
-          gradeCode: options.gradeCode ?? null,
+          gradeCode: options.gradeCode ?? 'level-1',
         },
       ])
       .mockResolvedValueOnce([{ id: 'user-1', status: 'ACTIVE', deletedAt: null }])
@@ -172,12 +172,13 @@ function makeService(tx: ReturnType<typeof makeTx>, opts: { transactionError?: E
 
 describe('RegistrationCommandService', () => {
   it.each([
-    { memberStatus: 'ACTIVE', biz: BizCode.ACTIVITY_NOT_FOUND },
-    { memberStatus: 'INACTIVE', biz: BizCode.FORBIDDEN },
+    { visibilityCode: 'internal', memberStatus: 'ACTIVE', biz: BizCode.ACTIVITY_NOT_FOUND },
+    { visibilityCode: null, memberStatus: 'ACTIVE', biz: BizCode.ACTIVITY_NOT_FOUND },
+    { visibilityCode: 'internal', memberStatus: 'INACTIVE', biz: BizCode.FORBIDDEN },
   ])(
-    'does not disclose or mutate an internal registration for $memberStatus ineligible members',
-    async ({ memberStatus, biz }) => {
-      const tx = makeTx({ visibilityCode: 'internal', gradeCode: 'informal', memberStatus });
+    'denies registration (visibility=$visibilityCode) for $memberStatus ineligible members without writes',
+    async ({ visibilityCode, memberStatus, biz }) => {
+      const tx = makeTx({ visibilityCode, gradeCode: 'informal', memberStatus });
       const {
         service,
         attachments,
@@ -266,7 +267,7 @@ describe('RegistrationCommandService', () => {
     );
   });
 
-  it.each(['internal', 'invitation'])(
+  it.each(['internal', null, 'invitation'])(
     'preserves the canonical command for a validated invitation to a %s activity',
     async (visibilityCode) => {
       const tx = makeTx({ visibilityCode, gradeCode: 'informal', isPublicRegistration: false });
@@ -308,7 +309,9 @@ describe('RegistrationCommandService', () => {
       ])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 'member-1', status: 'ACTIVE', deletedAt: null }])
+      .mockResolvedValueOnce([
+        { id: 'member-1', status: 'ACTIVE', deletedAt: null, gradeCode: 'level-1' },
+      ])
       .mockResolvedValueOnce([{ id: 'user-1', status: 'ACTIVE', deletedAt: null }]);
     const { service, insuranceRequirement } = makeService(tx);
 
@@ -342,7 +345,9 @@ describe('RegistrationCommandService', () => {
       ])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 'member-1', status: 'ACTIVE', deletedAt: null }])
+      .mockResolvedValueOnce([
+        { id: 'member-1', status: 'ACTIVE', deletedAt: null, gradeCode: 'level-1' },
+      ])
       .mockResolvedValueOnce([{ id: 'user-1', status: 'ACTIVE', deletedAt: null }])
       .mockResolvedValueOnce([
         {
@@ -385,7 +390,9 @@ describe('RegistrationCommandService', () => {
       ])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: 'member-1', status: 'ACTIVE', deletedAt: null }])
+      .mockResolvedValueOnce([
+        { id: 'member-1', status: 'ACTIVE', deletedAt: null, gradeCode: 'level-1' },
+      ])
       .mockResolvedValueOnce([{ id: 'user-1', status: 'ACTIVE', deletedAt: null }])
       .mockResolvedValueOnce([{ id: 'position-1' }]);
     const { service, insuranceRequirement } = makeService(tx);

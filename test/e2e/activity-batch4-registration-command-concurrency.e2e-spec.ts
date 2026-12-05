@@ -60,7 +60,7 @@ describe('activity batch4 registration command concurrency', () => {
       data: {
         memberNo: 'B4CMD-CONCURRENCY',
         ...memberIdentityData('Command Concurrency'),
-        gradeCode: 'L1',
+        gradeCode: 'level-1',
         status: MemberStatus.ACTIVE,
       },
       select: { id: true },

@@ -219,7 +219,7 @@ export class RegistrationCommandService {
     );
     if (
       input.source === 'self' &&
-      activity.visibilityCode === 'internal' &&
+      (activity.visibilityCode ?? 'internal') === 'internal' &&
       !isFormalMemberGradeCode(member.gradeCode)
     ) {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
