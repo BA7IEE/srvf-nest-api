@@ -93,7 +93,7 @@ describe('activity batch6 offline package exact HTTP wire and writer', () => {
         data: {
           memberNo: 'B6-OFFLINE-APPLICANT',
           ...memberIdentityData('Batch6 Offline Applicant'),
-          gradeCode: 'L1',
+          gradeCode: 'level-1',
           status: MemberStatus.ACTIVE,
         },
         select: { id: true },
@@ -102,7 +102,7 @@ describe('activity batch6 offline package exact HTTP wire and writer', () => {
         data: {
           memberNo: 'B6-OFFLINE-OPERATOR',
           ...memberIdentityData('Batch6 Offline Operator'),
-          gradeCode: 'L1',
+          gradeCode: 'level-1',
           status: MemberStatus.ACTIVE,
         },
         select: { id: true },

@@ -73,7 +73,7 @@ describe('activity batch4 canonical registration command', () => {
         data: {
           memberNo: 'B4CMD-APPLICANT',
           ...memberIdentityData('Command Applicant'),
-          gradeCode: 'L1',
+          gradeCode: 'level-1',
           status: MemberStatus.ACTIVE,
         },
         select: { id: true },
@@ -82,7 +82,7 @@ describe('activity batch4 canonical registration command', () => {
         data: {
           memberNo: 'B4CMD-OTHER',
           ...memberIdentityData('Command Other'),
-          gradeCode: 'L1',
+          gradeCode: 'level-1',
           status: MemberStatus.ACTIVE,
         },
         select: { id: true },

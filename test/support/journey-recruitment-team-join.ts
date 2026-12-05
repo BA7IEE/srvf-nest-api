@@ -199,7 +199,7 @@ async function promoteApplicant(
   applicationId: string,
 ): Promise<{
   memberId: string;
-  user: CurrentUserPayload;
+  user: CurrentUserPayload & { memberId: string };
 }> {
   const prisma = journeyPrisma(runtime);
   // journey-direct-write: ambient — 组织树底座
@@ -242,7 +242,10 @@ async function promoteApplicant(
   };
 }
 
-async function prepareTeamJoin(runtime: JourneyRuntime, user: CurrentUserPayload): Promise<string> {
+async function prepareTeamJoin(
+  runtime: JourneyRuntime,
+  user: CurrentUserPayload & { memberId: string },
+): Promise<string> {
   const prisma = journeyPrisma(runtime);
   // journey-direct-write: ambient — 同上
   const target = await prisma.organization.create({
@@ -265,11 +268,13 @@ async function prepareTeamJoin(runtime: JourneyRuntime, user: CurrentUserPayload
   await prisma.user.update({ where: { id: user.id }, data: { passwordHash: TEST_PASSWORD_HASH } });
   await runActivityRegistrationCheckInJourney(runtime, {
     username: user.username,
+    memberId: user.memberId,
     startsAt: new Date('2026-01-19T01:00:00Z'),
     points: '2',
   });
   await runActivityRegistrationCheckInJourney(runtime, {
     username: user.username,
+    memberId: user.memberId,
     startsAt: new Date('2026-01-20T01:00:00Z'),
     points: '3',
   });

@@ -176,7 +176,7 @@ describe('permanent ActivityRegistration runtime', () => {
       data: {
         memberNo: `PERMANENT-TARGET-${index}`,
         ...memberIdentityData(`Permanent Target ${index}`),
-        gradeCode: 'L1',
+        gradeCode: 'level-1',
         status: MemberStatus.ACTIVE,
       },
       select: { id: true },

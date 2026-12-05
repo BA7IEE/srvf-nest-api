@@ -113,7 +113,7 @@ describe('activity scale usability: onsite bulk punch without manual splitting',
       data: {
         memberNo,
         ...memberIdentityData(realName),
-        gradeCode: 'L1',
+        gradeCode: 'level-1',
         status: MemberStatus.ACTIVE,
       },
       select: { id: true },

@@ -38,7 +38,7 @@ function freezeClock(now: Date): void {
 /** Only identity/organization/rule prerequisites are inserted; all activity facts are produced by the API. */
 export async function runActivityRegistrationCheckInJourney(
   runtime: JourneyRuntime,
-  options?: { username: string; startsAt: Date; points: '2' | '3' },
+  options?: { username: string; memberId: string; startsAt: Date; points: '2' | '3' },
 ) {
   const db = journeyPrisma(runtime);
   const tag = 'j2-' + randomUUID().slice(0, 8);
@@ -117,9 +117,9 @@ export async function runActivityRegistrationCheckInJourney(
         activityTypeCode,
         organizationId: organization.id,
         allocationModeCode: 'qualification_rank',
-        registrationModeCode: 'open_apply',
-        visibilityCode: 'internal',
-        isPublicRegistration: true,
+        registrationModeCode: options ? 'invitation_only' : 'open_apply',
+        visibilityCode: options ? 'invitation' : 'internal',
+        isPublicRegistration: !options,
         defaultLocationRequired: false,
         archiveWaitingDays: 0,
         startAt: start.toISOString(),
@@ -185,17 +185,29 @@ export async function runActivityRegistrationCheckInJourney(
       requiresInsuranceConfirmed: true,
     });
     const appActivity = '/api/app/v1/activities/' + activityId;
-    const registration = await post(
-      appActivity + '/registrations',
-      applicant,
-      {
-        operationKey: tag + '-register',
-        formVersion: null,
-        answers: [],
-        preferences: [{ sessionId, positionIds: [positionId] }],
-      },
-      201,
-    );
+    const registrationBody = {
+      operationKey: tag + '-register',
+      formVersion: null,
+      answers: [],
+      preferences: [{ sessionId, positionIds: [positionId] }],
+    };
+    let registrationPath = appActivity + '/registrations';
+    if (options) {
+      // Before team join, this applicant may participate by a targeted invitation only.
+      const { invitationId } = await post(
+        managed + '/invitations',
+        owner,
+        {
+          memberId: options.memberId,
+          sessionId,
+          positionId,
+          expiresAt: at(-45).toISOString(),
+        },
+        201,
+      );
+      registrationPath = '/api/app/v1/my/activity-invitations/' + invitationId + '/accept';
+    }
+    const registration = await post(registrationPath, applicant, registrationBody, 201);
     const registrationId = registration.registrationId as string;
     await request(server)
       .patch(managed + '/registrations/' + registrationId + '/approve')

@@ -74,7 +74,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         data: {
           memberNo: 'B5-PUNCH-CONC-APPLICANT',
           ...memberIdentityData('Batch5 Punch Concurrency Applicant'),
-          gradeCode: 'L1',
+          gradeCode: 'level-1',
           status: MemberStatus.ACTIVE,
         },
         select: { id: true },
@@ -83,7 +83,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         data: {
           memberNo: 'B5-PUNCH-CONC-OTHER',
           ...memberIdentityData('Batch5 Punch Concurrency Other Applicant'),
-          gradeCode: 'L1',
+          gradeCode: 'level-1',
           status: MemberStatus.ACTIVE,
         },
         select: { id: true },

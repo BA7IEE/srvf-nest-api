@@ -481,6 +481,67 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     );
   });
 
+  it.each([
+    { visibilityCode: 'internal', scoped: false },
+    { visibilityCode: 'invitation', scoped: true },
+  ] as const)(
+    'preserves authorized acceptance and replay for $visibilityCode activities',
+    async ({ visibilityCode, scoped }) => {
+      const manager = await createMember('accept-manager');
+      const invitee = await createMember('accept-invitee');
+      await prisma.member.update({
+        where: { id: invitee.memberId },
+        data: { gradeCode: 'informal' },
+      });
+      const activity = await createPublishedActivity(visibilityCode);
+      await prisma.activity.update({
+        where: { id: activity.id },
+        data: { isPublicRegistration: false },
+      });
+      await grantManagedRegistrationAccess(activity.id, manager);
+      const session = scoped ? await createSession(activity.id) : null;
+      const position = session ? await createSessionPosition(activity.id, session.id) : null;
+      const created = await request(httpServer(app))
+        .post(`/api/app/v1/my/managed-activities/${activity.id}/invitations`)
+        .set('Authorization', manager.auth)
+        .send({
+          memberId: invitee.memberId,
+          expiresAt: '2099-10-02T00:00:00.000Z',
+          ...(session && position ? { sessionId: session.id, positionId: position.id } : {}),
+        });
+      expect(created.status).toBe(201);
+      const invitationId = (created.body.data as { invitationId: string }).invitationId;
+      const accept = () =>
+        request(httpServer(app))
+          .post(`/api/app/v1/my/activity-invitations/${invitationId}/accept`)
+          .set('Authorization', invitee.auth)
+          .send({
+            operationKey: `invitation-accept-${visibilityCode}`,
+            formVersion: null,
+            answers: [],
+            preferences:
+              session && position ? [{ sessionId: session.id, positionIds: [position.id] }] : [],
+          });
+
+      const first = await accept();
+      expect(first.status).toBe(201);
+      const replay = await accept();
+      expect(replay.status).toBe(201);
+      expect(replay.body.data).toEqual(first.body.data);
+      expect(
+        await prisma.activityInvitation.findUnique({
+          where: { id: invitationId },
+          select: { statusCode: true },
+        }),
+      ).toEqual({ statusCode: 'accepted' });
+      expect(
+        await prisma.activityRegistrationRevision.count({
+          where: { registration: { activityId: activity.id, memberId: invitee.memberId } },
+        }),
+      ).toBe(1);
+    },
+  );
+
   it('allows revoking only an unexpired pending invitation and leaves the free-text reason out of audit', async () => {
     const manager = await createMember('revoke-manager');
     const invitee = await createMember('revoke-invitee');

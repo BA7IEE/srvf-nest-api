@@ -62,7 +62,7 @@ describe('activity batch5 punch runtime', () => {
         data: {
           memberNo: 'B5-PUNCH-APPLICANT',
           ...memberIdentityData('Batch5 Punch Applicant'),
-          gradeCode: 'L1',
+          gradeCode: 'level-1',
           status: MemberStatus.ACTIVE,
         },
         select: { id: true },
