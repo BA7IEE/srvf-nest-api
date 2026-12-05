@@ -52,7 +52,7 @@ const APP_MY_REG_LIST_KEYS = [
   'waitlistPosition',
 ].sort();
 
-// AppMyRegistrationDto 基线 11 项 + waitlistPosition additive；仍不返 memberId。
+// GET 详情追加 sessionResults；写响应仍沿用 AppMyRegistrationDto。
 const APP_MY_REG_DETAIL_KEYS = [
   'activityId',
   'cancelReason',
@@ -63,6 +63,7 @@ const APP_MY_REG_DETAIL_KEYS = [
   'registeredAt',
   'reviewNote',
   'reviewedAt',
+  'sessionResults',
   'statusCode',
   'updatedAt',
   'waitlistPosition',
@@ -482,7 +483,7 @@ describe('App /api/app/v1/my/* (P2-5a 只读 3 endpoint)', () => {
   // =====================================================
 
   describe('GET /my/registrations/:id — detail', () => {
-    it('200 + 字段集 12 项 + 不含 sensitive', async () => {
+    it('200 + 保留旧字段、无参与身份时返回空数组、不含 sensitive', async () => {
       const u = nextSeq();
       const { memberId, authHeader } = await setupLinkedUser({
         username: `p25a-det-${u}`,
@@ -507,10 +508,82 @@ describe('App /api/app/v1/my/* (P2-5a 只读 3 endpoint)', () => {
       expect(data.id).toBe(reg.id);
       expect(data.statusCode).toBe('reject');
       expect(data.waitlistPosition).toBeNull();
+      expect(data.sessionResults).toEqual([]);
       // L1 对本人:reviewNote 可返
       expect(data.reviewNote).toBe('docs incomplete');
       // extras 透传(沿 D-P2-5-12 不嵌套校验)
       expect(data.extras).toEqual({ foo: 'bar' });
+    });
+
+    it('projects only the owner’s current participation results, not the pass header', async () => {
+      const u = nextSeq();
+      const owner = await setupLinkedUser({
+        username: `p25a-sessions-${u}`,
+        memberNo: `P25A-SESSIONS-${u}`,
+      });
+      const other = await setupLinkedUser({
+        username: `p25a-sessions-other-${u}`,
+        memberNo: `P25A-SESSIONS-OTHER-${u}`,
+      });
+      const activity = await createActivity('published', `sessions-${u}`);
+      const reg = await createRegistration({
+        activityId: activity.id,
+        memberId: owner.memberId,
+        statusCode: 'pass',
+      });
+      const otherReg = await createRegistration({
+        activityId: activity.id,
+        memberId: other.memberId,
+        statusCode: 'pass',
+      });
+      const startAt = new Date('2099-01-01T08:00:00Z');
+      const endAt = new Date('2099-01-01T12:00:00Z');
+      const cases = [
+        { current: 'pass', expected: 'allocated', isOwner: true },
+        { current: 'waitlisted', expected: 'waitlisted', isOwner: true },
+        { current: 'pending', expected: 'unallocated', isOwner: true },
+        { current: 'not_selected', expected: 'unallocated', isOwner: true },
+        { current: 'pass', expected: 'allocated', isOwner: false },
+      ];
+      const sessionResults = [];
+      for (const [sortOrder, { current, expected, isOwner }] of cases.entries()) {
+        const { id: sessionId } = await prisma.activitySession.create({
+          data: {
+            activityId: activity.id,
+            code: `projection-${sortOrder}`,
+            name: `Projection ${sortOrder}`,
+            sortOrder,
+            startAt,
+            endAt,
+            checkInOpenAt: startAt,
+            checkInCloseAt: new Date('2099-01-01T09:00:00Z'),
+            checkOutOpenAt: new Date('2099-01-01T11:00:00Z'),
+            checkOutCloseAt: endAt,
+            locationText: 'Synthetic field',
+            locationRequired: false,
+            locationPolicySourceCode: 'activity',
+            statusCode: 'scheduled',
+          },
+          select: { id: true },
+        });
+        await prisma.activityParticipationIdentity.create({
+          data: {
+            activityId: activity.id,
+            sessionId,
+            memberId: isOwner ? owner.memberId : other.memberId,
+            registrationId: isOwner ? reg.id : otherReg.id,
+            currentStatusCode: current,
+          },
+        });
+        if (isOwner) sessionResults.push({ sessionId, statusCode: expected });
+      }
+
+      const path = `/api/app/v1/my/registrations/${reg.id}`;
+      const response = await get(path, owner.authHeader);
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({ statusCode: 'pass', waitlistPosition: null });
+      expect(response.body.data.sessionResults).toEqual(sessionResults);
+      expectBizError(await get(path, other.authHeader), BizCode.ACTIVITY_REGISTRATION_NOT_FOUND);
     });
 
     it('他人 registration → 404 ACTIVITY_REGISTRATION_NOT_FOUND(防侧信道)', async () => {

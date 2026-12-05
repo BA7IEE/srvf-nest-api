@@ -15708,6 +15708,88 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppMyRegistrationDetailDto": {
+    "properties": {
+      "activityId": {
+        "description": "活动外键(Activity.id;前端可拿此 id 走 P2-4 详情)",
+        "type": "string",
+      },
+      "cancelReason": {
+        "description": "取消原因(L1 对本人)",
+        "nullable": true,
+        "type": "object",
+      },
+      "cancelledAt": {
+        "description": "取消时间",
+        "nullable": true,
+        "type": "object",
+      },
+      "createdAt": {
+        "description": "创建时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "extras": {
+        "additionalProperties": true,
+        "description": "扩展字段(用户自定义 JSON;沿 v2 Q-A13 不嵌套校验)",
+        "nullable": true,
+        "type": "object",
+      },
+      "id": {
+        "description": "报名记录主键(cuid)",
+        "example": "cl9z3a8b00000abcd1234efgh",
+        "type": "string",
+      },
+      "registeredAt": {
+        "description": "报名时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "reviewNote": {
+        "description": "审核备注 / 拒绝理由(L1 对本人;本人 reject 解释)",
+        "nullable": true,
+        "type": "object",
+      },
+      "reviewedAt": {
+        "description": "审核时间",
+        "nullable": true,
+        "type": "object",
+      },
+      "sessionResults": {
+        "description": "本人逐场的当前正式分配结果；无场次参与身份时为空，不包含未报名场次。",
+        "items": {
+          "$ref": "#/components/schemas/AppMyRegistrationSessionResultDto",
+        },
+        "type": "array",
+      },
+      "statusCode": {
+        "description": "报名状态字典 code(registration_status:pending / pass / reject / cancelled / waitlisted)",
+        "example": "pending",
+        "type": "string",
+      },
+      "updatedAt": {
+        "description": "更新时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "waitlistPosition": {
+        "description": "候补排位(statusCode=waitlisted 时从 1 开始；其他状态为 null)",
+        "nullable": true,
+        "type": "number",
+      },
+    },
+    "required": [
+      "id",
+      "activityId",
+      "statusCode",
+      "waitlistPosition",
+      "registeredAt",
+      "createdAt",
+      "updatedAt",
+      "sessionResults",
+    ],
+    "type": "object",
+  },
   "AppMyRegistrationDto": {
     "properties": {
       "activityId": {
@@ -15854,6 +15936,27 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "waitlistPosition",
       "registeredAt",
       "createdAt",
+    ],
+    "type": "object",
+  },
+  "AppMyRegistrationSessionResultDto": {
+    "properties": {
+      "sessionId": {
+        "description": "本人参与身份对应的活动场次 ID",
+        "type": "string",
+      },
+      "statusCode": {
+        "enum": [
+          "allocated",
+          "waitlisted",
+          "unallocated",
+        ],
+        "type": "string",
+      },
+    },
+    "required": [
+      "sessionId",
+      "statusCode",
     ],
     "type": "object",
   },
@@ -147814,7 +147917,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/AppMyRegistrationDto",
+                    "$ref": "#/components/schemas/AppMyRegistrationDetailDto",
                   },
                   "message": {
                     "example": "ok",

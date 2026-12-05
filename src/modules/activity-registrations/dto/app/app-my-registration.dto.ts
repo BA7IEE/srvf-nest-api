@@ -66,3 +66,21 @@ export class AppMyRegistrationDto {
   @ApiProperty({ description: '更新时间' })
   updatedAt!: Date;
 }
+
+const sessionResultStatuses = ['allocated', 'waitlisted', 'unallocated'] as const;
+
+class AppMyRegistrationSessionResultDto {
+  @ApiProperty({ description: '本人参与身份对应的活动场次 ID' })
+  sessionId!: string;
+
+  @ApiProperty({ enum: sessionResultStatuses })
+  statusCode!: (typeof sessionResultStatuses)[number];
+}
+
+export class AppMyRegistrationDetailDto extends AppMyRegistrationDto {
+  @ApiProperty({
+    type: [AppMyRegistrationSessionResultDto],
+    description: '本人逐场的当前正式分配结果；无场次参与身份时为空，不包含未报名场次。',
+  })
+  sessionResults!: AppMyRegistrationSessionResultDto[];
+}

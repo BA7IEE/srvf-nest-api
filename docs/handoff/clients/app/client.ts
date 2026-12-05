@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:75f4be4da39fa972e696e9cdc32e36b7a179335fc45e8d8590e5015f8b6b8fca
+// inputDigest: sha256:4464744bede8a240813db08c71b2d636b9f69eb021520bc377236bfa072efcb4
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -209,8 +209,10 @@ import type {
   AppMyInsuranceDto,
   AppMyParticipationLedgerTotalsDto,
   AppMyParticipationSummaryDto,
+  AppMyRegistrationDetailDto,
   AppMyRegistrationDto,
   AppMyRegistrationListItemDto,
+  AppMyRegistrationSessionResultDto,
   AppOutcomeCorrectionValueDto,
   AppOutcomeFinalizationAnchorsDto,
   AppOutcomeFinalizationSelectionDto,
@@ -1148,8 +1150,8 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<AppMyRegistrationDto>({ method: "POST", path: "/api/app/v1/my/registrations", body });
     },
     /** 我的报名详情(owner 校验:memberId !== currentUser.memberId 统一返 404 防侧信道) [auth] */
-    AppMyRegistrationsControllerFindMy(id: string): Promise<ApiEnvelope<AppMyRegistrationDto>> {
-      return fetcher<AppMyRegistrationDto>({ method: "GET", path: `/api/app/v1/my/registrations/${id}` });
+    AppMyRegistrationsControllerFindMy(id: string): Promise<ApiEnvelope<AppMyRegistrationDetailDto>> {
+      return fetcher<AppMyRegistrationDetailDto>({ method: "GET", path: `/api/app/v1/my/registrations/${id}` });
     },
     /** 取消本人报名(pending|pass → cancelled;reject / cancelled / 他人 / 软删 / 不存在统一返 404 防侧信道或 21030) [auth] */
     AppMyRegistrationsControllerCancelMy(id: string, body: CancelAppMyRegistrationDto): Promise<ApiEnvelope<AppMyRegistrationDto>> {

@@ -111566,7 +111566,7 @@
                       "example": "ok"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/AppMyRegistrationDto"
+                      "$ref": "#/components/schemas/AppMyRegistrationDetailDto"
                     }
                   }
                 }
@@ -170514,6 +170514,180 @@
           "createdAt"
         ]
       },
+      "AppMyRegistrationSessionResultDto": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "本人参与身份对应的活动场次 ID"
+          },
+          "statusCode": {
+            "type": "string",
+            "enum": [
+              "allocated",
+              "waitlisted",
+              "unallocated"
+            ]
+          }
+        },
+        "required": [
+          "sessionId",
+          "statusCode"
+        ]
+      },
+      "AppMyRegistrationDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "报名记录主键(cuid)",
+            "example": "cl9z3a8b00000abcd1234efgh"
+          },
+          "activityId": {
+            "type": "string",
+            "description": "活动外键(Activity.id;前端可拿此 id 走 P2-4 详情)"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "报名状态字典 code(registration_status:pending / pass / reject / cancelled / waitlisted)",
+            "example": "pending"
+          },
+          "waitlistPosition": {
+            "type": "number",
+            "description": "候补排位(statusCode=waitlisted 时从 1 开始；其他状态为 null)",
+            "nullable": true
+          },
+          "registeredAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "报名时间"
+          },
+          "reviewedAt": {
+            "type": "object",
+            "description": "审核时间",
+            "nullable": true
+          },
+          "reviewNote": {
+            "type": "object",
+            "description": "审核备注 / 拒绝理由(L1 对本人;本人 reject 解释)",
+            "nullable": true
+          },
+          "extras": {
+            "type": "object",
+            "description": "扩展字段(用户自定义 JSON;沿 v2 Q-A13 不嵌套校验)",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "cancelledAt": {
+            "type": "object",
+            "description": "取消时间",
+            "nullable": true
+          },
+          "cancelReason": {
+            "type": "object",
+            "description": "取消原因(L1 对本人)",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "创建时间"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "更新时间"
+          },
+          "sessionResults": {
+            "description": "本人逐场的当前正式分配结果；无场次参与身份时为空，不包含未报名场次。",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppMyRegistrationSessionResultDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "activityId",
+          "statusCode",
+          "waitlistPosition",
+          "registeredAt",
+          "createdAt",
+          "updatedAt",
+          "sessionResults"
+        ]
+      },
+      "AppMyActivityListItemDto": {
+        "type": "object",
+        "properties": {
+          "activityId": {
+            "type": "string",
+            "description": "活动主键(Activity.id;**不是** registration id;前端可点跳 P2-4 详情)",
+            "example": "cl9z3a8b00000abcd1234efgh"
+          },
+          "title": {
+            "type": "string",
+            "description": "活动标题",
+            "example": "梧桐山轮值演练"
+          },
+          "activityTypeCode": {
+            "type": "string",
+            "description": "活动类型字典 code(typeCode=activity_type)",
+            "example": "training"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "活动状态字典 code(可包含 draft / published / cancelled / completed 全 4 态)",
+            "example": "published"
+          },
+          "startAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "活动开始时间(ISO 8601)"
+          },
+          "endAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "活动结束时间(ISO 8601)"
+          },
+          "location": {
+            "type": "string",
+            "description": "活动地点(自由文本)",
+            "example": "梧桐山东门"
+          },
+          "coverImageUrl": {
+            "type": "object",
+            "description": "封面图片 URL(裸 URL 字符串,非 signed URL)",
+            "nullable": true
+          },
+          "myRegistrationId": {
+            "type": "string",
+            "description": "我在该活动的最新有效 registration id(派生取值:active > reject > cancelled)"
+          },
+          "myRegistrationStatusCode": {
+            "type": "string",
+            "description": "我在该活动的报名状态字典 code(派生;active > reject > cancelled 取值规则)",
+            "example": "pending"
+          },
+          "myRegisteredAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "我在该活动的最新报名时间(派生)"
+          }
+        },
+        "required": [
+          "activityId",
+          "title",
+          "activityTypeCode",
+          "statusCode",
+          "startAt",
+          "endAt",
+          "location",
+          "myRegistrationId",
+          "myRegistrationStatusCode",
+          "myRegisteredAt"
+        ]
+      },
       "AppMyRegistrationDto": {
         "type": "object",
         "properties": {
@@ -170586,77 +170760,6 @@
           "registeredAt",
           "createdAt",
           "updatedAt"
-        ]
-      },
-      "AppMyActivityListItemDto": {
-        "type": "object",
-        "properties": {
-          "activityId": {
-            "type": "string",
-            "description": "活动主键(Activity.id;**不是** registration id;前端可点跳 P2-4 详情)",
-            "example": "cl9z3a8b00000abcd1234efgh"
-          },
-          "title": {
-            "type": "string",
-            "description": "活动标题",
-            "example": "梧桐山轮值演练"
-          },
-          "activityTypeCode": {
-            "type": "string",
-            "description": "活动类型字典 code(typeCode=activity_type)",
-            "example": "training"
-          },
-          "statusCode": {
-            "type": "string",
-            "description": "活动状态字典 code(可包含 draft / published / cancelled / completed 全 4 态)",
-            "example": "published"
-          },
-          "startAt": {
-            "format": "date-time",
-            "type": "string",
-            "description": "活动开始时间(ISO 8601)"
-          },
-          "endAt": {
-            "format": "date-time",
-            "type": "string",
-            "description": "活动结束时间(ISO 8601)"
-          },
-          "location": {
-            "type": "string",
-            "description": "活动地点(自由文本)",
-            "example": "梧桐山东门"
-          },
-          "coverImageUrl": {
-            "type": "object",
-            "description": "封面图片 URL(裸 URL 字符串,非 signed URL)",
-            "nullable": true
-          },
-          "myRegistrationId": {
-            "type": "string",
-            "description": "我在该活动的最新有效 registration id(派生取值:active > reject > cancelled)"
-          },
-          "myRegistrationStatusCode": {
-            "type": "string",
-            "description": "我在该活动的报名状态字典 code(派生;active > reject > cancelled 取值规则)",
-            "example": "pending"
-          },
-          "myRegisteredAt": {
-            "format": "date-time",
-            "type": "string",
-            "description": "我在该活动的最新报名时间(派生)"
-          }
-        },
-        "required": [
-          "activityId",
-          "title",
-          "activityTypeCode",
-          "statusCode",
-          "startAt",
-          "endAt",
-          "location",
-          "myRegistrationId",
-          "myRegistrationStatusCode",
-          "myRegisteredAt"
         ]
       },
       "CreateAppMyRegistrationDto": {
