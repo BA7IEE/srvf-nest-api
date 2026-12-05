@@ -100,6 +100,7 @@ export class ActivityRegistrationLifecycleService {
       authorization: RegistrationAuthorization;
     },
     identities: readonly LockedParticipationLifecycle[],
+    assertLegacyCapacity: () => Promise<void>,
   ): Promise<void> {
     if (identities.length > 0) {
       await assertActiveMemberLifecycle(tx, input.memberId);
@@ -136,6 +137,7 @@ export class ActivityRegistrationLifecycleService {
       if (registrationRevision && registrationRevision.positionPreferences.length > 0) {
         this.failClosed();
       }
+      await assertLegacyCapacity();
       return;
     }
     if (!registrationRevision) this.failClosed();
@@ -155,13 +157,13 @@ export class ActivityRegistrationLifecycleService {
       this.failClosed();
     }
 
-    // Batch allocation needs pending identities and revisions when it runs after the deadline.
-    if (deferredAllocation) {
-      if (input.authorization === 'authz') {
-        throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
-      }
-      return;
+    // Route Admin to formal allocation before checking capacity for legacy approval.
+    if (deferredAllocation && input.authorization === 'authz') {
+      throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
     }
+    await assertLegacyCapacity();
+    // Managed review leaves identities pending for batch allocation after the deadline.
+    if (deferredAllocation) return;
 
     for (const identity of pendingIdentities) {
       const revision = currentRevisions.get(identity.id);

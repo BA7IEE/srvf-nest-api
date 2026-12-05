@@ -167,6 +167,7 @@ describe('ActivityRegistrationLifecycleService', () => {
   }
 
   describe('approve', () => {
+    const assertLegacyCapacity = () => Promise.resolve();
     const input = {
       authorization: 'authz' as const,
       activityId: 'activity-1',
@@ -203,7 +204,12 @@ describe('ActivityRegistrationLifecycleService', () => {
       );
       return {
         approve: (authorization: 'authz' | 'managed' = 'authz') =>
-          service.approveInTransactionTrusted(tx as never, { ...input, authorization }, identities),
+          service.approveInTransactionTrusted(
+            tx as never,
+            { ...input, authorization },
+            identities,
+            assertLegacyCapacity,
+          ),
         tx,
         capacity,
       };
@@ -337,9 +343,9 @@ describe('ActivityRegistrationLifecycleService', () => {
       tx.$queryRaw.mockReset().mockResolvedValue([]);
       tx.activityRegistrationRevision.findFirst.mockResolvedValue({ positionPreferences: [] });
 
-      await expect(service.approveInTransactionTrusted(tx as never, input, [])).rejects.toEqual(
-        new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED),
-      );
+      await expect(
+        service.approveInTransactionTrusted(tx as never, input, [], assertLegacyCapacity),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED));
 
       expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
     });
@@ -387,7 +393,7 @@ describe('ActivityRegistrationLifecycleService', () => {
         });
 
         await expect(
-          service.approveInTransactionTrusted(tx as never, input, []),
+          service.approveInTransactionTrusted(tx as never, input, [], assertLegacyCapacity),
         ).resolves.toBeUndefined();
 
         expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
@@ -406,9 +412,9 @@ describe('ActivityRegistrationLifecycleService', () => {
         positionPreferences: [{ sessionId: 'session-1', positionId: 'position-1' }],
       });
 
-      await expect(service.approveInTransactionTrusted(tx as never, input, [])).rejects.toEqual(
-        new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED),
-      );
+      await expect(
+        service.approveInTransactionTrusted(tx as never, input, [], assertLegacyCapacity),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED));
 
       expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
     });
