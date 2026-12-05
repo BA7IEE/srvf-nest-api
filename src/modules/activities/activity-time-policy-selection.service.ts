@@ -227,7 +227,11 @@ export class ActivityTimePolicySelectionService {
         }
         await this.access.assertStandaloneWritable(tx, activityId);
 
-        const current = await this.loadCurrent(tx, activity);
+        const {
+          document: current,
+          templateId,
+          templateDefinitionHash,
+        } = await this.loadCurrent(tx, activity);
         const next = applyActivityTimePolicySelectionChanges(current, command.changes);
         const nextHash = activityTimePolicySelectionHash(next);
         if (nextHash === activityTimePolicySelectionHash(current)) {
@@ -261,8 +265,8 @@ export class ActivityTimePolicySelectionService {
             selectionHash: nextHash,
             selectionJson: next as unknown as Prisma.InputJsonValue,
             itemCount: Object.keys(next.items).length,
-            templateId: null,
-            templateDefinitionHash: null,
+            templateId,
+            templateDefinitionHash,
             originCode: 'select',
             creationReceiptId: null,
             seriesOccurrenceId: null,
@@ -704,7 +708,7 @@ export class ActivityTimePolicySelectionService {
     },
     reauthorize: () => Promise<void>,
   ) {
-    const document = await this.loadCurrent(tx, activity);
+    const { document } = await this.loadCurrent(tx, activity);
     await this.assertChangedReferencesCurrentAndAvailable(
       tx,
       activity,
@@ -722,11 +726,15 @@ export class ActivityTimePolicySelectionService {
       timePolicySelectionRevision: number;
       currentTimePolicySelectionRevisionId: string | null;
     },
-  ): Promise<ActivityTimePolicySelectionDocument> {
+  ) {
     if (activity.timePolicySelectionRevision === 0) {
       if (activity.currentTimePolicySelectionRevisionId !== null)
         throw new BizException(BizCode.ACTIVITY_TIME_POLICY_SELECTION_REFERENCE_UNAVAILABLE);
-      return emptyActivityTimePolicySelectionDocument();
+      return {
+        document: emptyActivityTimePolicySelectionDocument(),
+        templateId: null,
+        templateDefinitionHash: null,
+      };
     }
     if (!activity.currentTimePolicySelectionRevisionId)
       throw new BizException(BizCode.ACTIVITY_TIME_POLICY_SELECTION_REFERENCE_UNAVAILABLE);
@@ -736,7 +744,13 @@ export class ActivityTimePolicySelectionService {
         activityId: activity.id,
         revision: activity.timePolicySelectionRevision,
       },
-      select: { selectionJson: true, selectionHash: true, itemCount: true },
+      select: {
+        selectionJson: true,
+        selectionHash: true,
+        itemCount: true,
+        templateId: true,
+        templateDefinitionHash: true,
+      },
     });
     if (!revision)
       throw new BizException(BizCode.ACTIVITY_TIME_POLICY_SELECTION_REFERENCE_UNAVAILABLE);
@@ -748,7 +762,11 @@ export class ActivityTimePolicySelectionService {
       ) {
         throw new TypeError('stored selection is not self-consistent');
       }
-      return document;
+      return {
+        document,
+        templateId: revision.templateId,
+        templateDefinitionHash: revision.templateDefinitionHash,
+      };
     } catch (error) {
       if (error instanceof TypeError)
         throw new BizException(BizCode.ACTIVITY_TIME_POLICY_SELECTION_REFERENCE_UNAVAILABLE);

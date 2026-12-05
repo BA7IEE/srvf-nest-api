@@ -147,7 +147,10 @@ function patchFixture() {
     activitySession: { findMany: jest.fn().mockResolvedValue([]) },
     activitySessionPosition: { findMany: jest.fn().mockResolvedValue([]) },
     timePolicyVersion: { findMany: jest.fn().mockResolvedValue([matchingVersion]) },
-    activityTimePolicySelectionRevision: { create: jest.fn().mockResolvedValue(revision) },
+    activityTimePolicySelectionRevision: {
+      create: jest.fn().mockResolvedValue(revision),
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
     activityTimePolicySelectionItem: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
   };
   const transaction = jest.fn(
@@ -233,6 +236,43 @@ describe('D1-3 time policy selection mutation', () => {
     // lock rechecks: a current grant cannot be carried across any lock boundary.
     expect(f.authorize).toHaveBeenCalledTimes(5);
     expect(f.assertStandaloneWritable).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the immutable template anchor when adding a standalone activity override', async () => {
+    const f = patchFixture();
+    const template = { templateId: 'template-one', templateDefinitionHash: 'd'.repeat(64) };
+    const current = createActivityTimePolicySelectionDocument([
+      { scope: activityScope, selection: { mode: 'inherit', pointer: null } },
+      {
+        scope: { layerCode: 'template', sessionId: null, positionId: null },
+        selection: { mode: 'explicit', pointer: f.command.changes[0].selection.pointer },
+      },
+    ]);
+    f.tx.activity.findFirst.mockResolvedValue({
+      id: 'activity-one',
+      startAt: new Date('2099-10-01T00:00:00.000Z'),
+      endAt: new Date('2099-10-01T01:00:00.000Z'),
+      timePolicySelectionRevision: 1,
+      currentTimePolicySelectionRevisionId: 'initial-template-selection',
+    });
+    f.tx.activityTimePolicySelectionRevision.findFirst.mockResolvedValue({
+      ...template,
+      selectionJson: current,
+      selectionHash: activityTimePolicySelectionHash(current),
+      itemCount: 2,
+    });
+    f.tx.activityTimePolicySelectionRevision.create.mockResolvedValue({
+      id: 'selection-revision-two',
+      revision: 2,
+    });
+    await f.service.patch('activity-one', { ...f.command, expectedRevision: 1 }, actor, 'admin', {
+      requestId: 'request-template-selection',
+      ip: null,
+      ua: null,
+    });
+    const calls = f.tx.activityTimePolicySelectionRevision.create.mock
+      .calls as unknown as ReadonlyArray<readonly [RevisionCreateCall]>;
+    expect(calls[0][0].data).toMatchObject({ ...template, originCode: 'select', itemCount: 2 });
   });
 
   it('replays the original receipt without appending another immutable revision', async () => {
