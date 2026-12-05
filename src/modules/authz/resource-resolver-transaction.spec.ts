@@ -26,20 +26,6 @@ const cases = [
     },
   ],
   [
-    'attendance_sheet',
-    'attendanceSheet',
-    'findFirst',
-    {
-      id: 'sheet',
-      activityId: 'activity',
-      statusCode: 'draft',
-      submitterUserId: 'submitter',
-      lastSubmittedByUserId: 'last',
-      reviewerUserId: 'reviewer',
-      activity: { organizationId: 'org' },
-    },
-  ],
-  [
     'attendance_settlement_version',
     'attendanceSettlementVersion',
     'findFirst',
@@ -49,17 +35,6 @@ const cases = [
       createdByUserId: 'submitter',
       settlementRun: { activityId: 'activity', activity: { organizationId: 'org' } },
       reviewActions: [{ actorUserId: 'reviewer' }],
-    },
-  ],
-  [
-    'attendance_record',
-    'attendanceRecord',
-    'findFirst',
-    {
-      id: 'record',
-      memberId: 'member',
-      attendanceStatusCode: 'present',
-      sheet: { activityId: 'activity', activity: { organizationId: 'org' } },
     },
   ],
   [

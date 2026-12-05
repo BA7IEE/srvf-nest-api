@@ -13,9 +13,6 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     'activity-registration.cancel.record',
     'activity-registration.reopen.record',
     'attendance.read.sheet',
-    'attendance.create.sheet',
-    'attendance.update.sheet',
-    'attendance.delete.sheet',
   ],
   'activity-registration-collaborator': [
     'activity-registration.read.record',
@@ -25,12 +22,7 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     'activity-registration.cancel.record',
     'activity-registration.reopen.record',
   ],
-  'activity-attendance-collaborator': [
-    'attendance.read.sheet',
-    'attendance.create.sheet',
-    'attendance.update.sheet',
-    'attendance.delete.sheet',
-  ],
+  'activity-attendance-collaborator': ['attendance.read.sheet'],
 };
 
 export async function seedActivityResponsibilitySystemRoles(

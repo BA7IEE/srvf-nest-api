@@ -45,7 +45,7 @@ describe('ActivityWorkflowQueryService', () => {
       workflowRevision: 1,
       requiresInsurance: false,
       isPublicRegistration: true,
-      attendanceDeclaredCompleteAt: new Date('2026-07-24T03:00:00.000Z'),
+      currentClosureRevision: null,
       createdAt: new Date('2026-07-20T00:00:00.000Z'),
       updatedAt: new Date('2026-07-24T03:00:00.000Z'),
       initiator: null,
@@ -102,12 +102,12 @@ describe('ActivityWorkflowQueryService', () => {
     expect(result.items[0]).toEqual(
       expect.objectContaining({
         pendingRegistrations: 2,
-        unresolvedAttendanceSheets: 1,
-        nextAction: '修改并重提退回考勤单',
+        unresolvedAttendanceSheets: 0,
+        nextAction: '处理活动结算',
       }),
     );
     expect(registrationGroupBy).toHaveBeenCalledTimes(1);
-    expect(attendanceGroupBy).toHaveBeenCalledTimes(1);
+    expect(attendanceGroupBy).not.toHaveBeenCalled();
     expect(activityFindMany).toHaveBeenCalledTimes(1);
     expect(activityCount).toHaveBeenCalledTimes(1);
   });
@@ -220,7 +220,7 @@ describe('ActivityWorkflowQueryService', () => {
         workflowRevision: 1,
         requiresInsurance: false,
         isPublicRegistration: true,
-        attendanceDeclaredCompleteAt: null,
+        currentClosureRevision: null,
         createdAt: new Date('2020-01-01T00:00:00.000Z'),
         updatedAt,
         initiator: null,
@@ -253,19 +253,16 @@ describe('ActivityWorkflowQueryService', () => {
       new ActivityClosurePolicy().decide({
         statusCode: 'archived',
         endAt: new Date('2020-01-01T00:00:00.000Z'),
-        attendanceDeclaredCompleteAt: null,
+        currentClosureRevision: null,
         latestPublishReviewStatus: null,
-        attendance: { total: 0, pending: 0, returned: 0, pendingFinalReview: 0, unresolved: 0 },
       }),
     ).toEqual({ status: 'archived', nextAction: null });
   });
 
   it('returns allocation mode in the managed activity detail projection', async () => {
     const registrationGroupBy = jest.fn().mockResolvedValue([]);
-    const attendanceGroupBy = jest.fn().mockResolvedValue([]);
     const prisma = {
       activityRegistration: { groupBy: registrationGroupBy },
-      attendanceSheet: { groupBy: attendanceGroupBy },
     } as unknown as PrismaService;
     const service = new ActivityWorkflowQueryService(
       prisma,
@@ -296,7 +293,7 @@ describe('ActivityWorkflowQueryService', () => {
       // P2-14 刀 A:附件制两列(真实 Prisma 行恒有,数组列有 DB 默认值 `{}`)。
       coverImageKey: null,
       galleryImageKeys: [],
-      attendanceDeclaredCompleteAt: null,
+      currentClosureRevision: null,
       createdAt: new Date('2026-07-20T00:00:00.000Z'),
       updatedAt: new Date('2026-07-24T03:00:00.000Z'),
       initiator: null,

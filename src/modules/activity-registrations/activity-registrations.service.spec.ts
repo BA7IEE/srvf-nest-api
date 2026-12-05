@@ -12,7 +12,9 @@ import { ActivityParticipationPolicy } from '../activities/activity-participatio
 import type { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { ActivityRegistrationAuditRecorder } from './activity-registration-audit-recorder';
 import type { ActivityAllocationService } from './activity-allocation.service';
-import type { ActivityRegistrationLifecycleService } from './activity-registration-lifecycle.service';
+import { ActivityRegistrationLifecycleService } from './activity-registration-lifecycle.service';
+import { ActivityRegistrationBulkService } from './activity-registration-bulk.service';
+import type { CapacityReservationService } from './capacity-reservation.service';
 import type { ActivityQualificationEvaluatorService } from './activity-qualification-evaluator.service';
 import type { ActivityRegistrationNotificationProducer } from './activity-registration-notification-producer';
 import { ActivityRegistrationPresenter } from './activity-registration-presenter';
@@ -205,14 +207,7 @@ function makePrismaMock() {
   };
   const memberProfile = { findFirst: jest.fn().mockResolvedValue({ genderCode: 'male' }) };
   const user = { findFirst: jest.fn<Promise<UserRow | null>, [unknown]>() };
-  // 参与域生命周期收口⑦:cancelAdmin / cancelMy 事务内查考勤记录与签到证据守卫。
-  // 默认 0(无参与证据 → 放行),既有 cancel characterization 用例断言零影响;守卫用例显式覆写返回 >0。
-  const attendanceRecord = {
-    count: jest.fn<Promise<number>, [unknown]>().mockResolvedValue(0),
-  };
-  const activityCheckIn = {
-    count: jest.fn<Promise<number>, [unknown]>().mockResolvedValue(0),
-  };
+  const activityParticipationIdentity = { findFirst: jest.fn().mockResolvedValue(null) };
   const $transaction = jest.fn<Promise<unknown>, [unknown]>();
   // create / approve / pass cancel 的 Activity 聚合锁默认命中测试活动；不存在场景仍由
   // activity.findFirst fixture 驱动既有 ACTIVITY_NOT_FOUND 断言。
@@ -246,8 +241,7 @@ function makePrismaMock() {
     member,
     memberProfile,
     user,
-    attendanceRecord,
-    activityCheckIn,
+    activityParticipationIdentity,
     $transaction,
     $queryRaw,
   };
@@ -352,7 +346,14 @@ type OrganizationsMock = ReturnType<typeof makeOrganizationsMock>;
 function makeRegistrationLifecycleMock() {
   return {
     lockRegistrationIdentitiesInTransactionTrusted: jest.fn().mockResolvedValue([]),
-    approveInTransactionTrusted: jest.fn().mockResolvedValue(undefined),
+    approveInTransactionTrusted: jest
+      .fn<
+        Promise<void>,
+        Parameters<ActivityRegistrationLifecycleService['approveInTransactionTrusted']>
+      >()
+      .mockImplementation((_tx, _input, _identities, assertLegacyCapacity) =>
+        assertLegacyCapacity(),
+      ),
     rejectInTransactionTrusted: jest.fn().mockResolvedValue(undefined),
     reopenInTransactionTrusted: jest.fn().mockResolvedValue(undefined),
     cancelInTransactionTrusted: jest
@@ -412,7 +413,9 @@ function makeService(
   organizations: OrganizationsMock = makeOrganizationsMock(),
   insuranceRequirement: InsuranceRequirementMock = makeInsuranceRequirementMock(),
   qualificationEvaluator: QualificationEvaluatorMock = makeQualificationEvaluatorMock(),
-  lifecycle: ReturnType<typeof makeRegistrationLifecycleMock> = makeRegistrationLifecycleMock(),
+  lifecycle:
+    | ActivityRegistrationLifecycleService
+    | ReturnType<typeof makeRegistrationLifecycleMock> = makeRegistrationLifecycleMock(),
 ): ActivityRegistrationsService {
   // stateMachine mock 仅含 decide,结构上可直接赋给 ActivityRegistrationStateMachine,无需断言。
   // Phase 6-B 第三域第二刀:三个新类全部传**真实实例**并喂同一组 mock ——
@@ -733,6 +736,90 @@ describe('ActivityRegistrationsService (characterization)', () => {
   });
 
   describe('state-machine wiring', () => {
+    it('routes full legacy capacity to formal allocation for both single and bulk Admin approval', async () => {
+      const prisma = makePrismaMock();
+      const recorder = makeAuditRecorderMock();
+      const notifications = makeNotificationProducerMock();
+      const capacity = { reserveInTransactionTrusted: jest.fn() };
+      const lifecycle = new ActivityRegistrationLifecycleService(
+        capacity as unknown as CapacityReservationService,
+      );
+      const activity = { ...makeActivityRow({ capacity: 1 }), allocationModeCode: 'lottery' };
+      prisma.activity.findFirst.mockResolvedValue(activity);
+      prisma.activityRegistration.findFirst.mockResolvedValue(makeRegRow({ currentRevision: 1 }));
+      prisma.activityRegistration.count.mockResolvedValue(1);
+      prisma.activityRegistrationRevision.findFirst.mockResolvedValue({ positionPreferences: [] });
+      const identity = {
+        id: 'identity-1',
+        activityId: 'act-1',
+        memberId: 'mem-1',
+        sessionId: 'session-1',
+        currentRevision: 1,
+        currentStatusCode: 'pending',
+        currentPositionId: null,
+        capacityReservationId: null,
+        populationIncluded: false,
+        version: 1,
+      };
+      const participationRevisions = {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            identityId: identity.id,
+            revision: 1,
+            statusCode: 'pending',
+            positionId: null,
+            preferenceSnapshot: null,
+          },
+        ]),
+        create: jest.fn(),
+      };
+      Object.assign(prisma, { activityParticipationRevision: participationRevisions });
+      prisma.$queryRaw.mockImplementation((query: unknown) => {
+        const sql = (query as { sql?: string }).sql ?? '';
+        if (sql.includes('FROM "CapacityReservation" r')) return Promise.resolve([]);
+        if (sql.includes('FROM "ActivityParticipationIdentity"')) {
+          return Promise.resolve([identity]);
+        }
+        return Promise.resolve([{ id: 'act-1' }]);
+      });
+      const service = makeService(
+        prisma,
+        recorder,
+        makeStateMachineMock({ allowed: true, nextStatusCode: 'pass' }),
+        notifications,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        lifecycle,
+      );
+      const bulk = new ActivityRegistrationBulkService(service);
+      const admin = makeCurrentUser();
+      const biz = BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED;
+
+      await expect(service.approve('act-1', 'reg-1', {}, admin, META)).rejects.toEqual(
+        new BizException(biz),
+      );
+      await expect(bulk.approve('act-1', { ids: ['reg-1'] }, admin, META)).resolves.toEqual({
+        succeeded: [],
+        failed: [{ id: 'reg-1', code: biz.code, message: biz.message }],
+      });
+      expect(prisma.activityRegistration.count).not.toHaveBeenCalled();
+      expect(prisma.activityRegistration.update).not.toHaveBeenCalled();
+      expect(prisma.activityRegistration.updateMany).not.toHaveBeenCalled();
+      expect(participationRevisions.create).not.toHaveBeenCalled();
+      expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
+      expect(recorder.logReview).not.toHaveBeenCalled();
+      expect(notifications.enqueueReview).not.toHaveBeenCalled();
+
+      activity.allocationModeCode = 'first_come';
+      await expect(service.approve('act-1', 'reg-1', {}, admin, META)).rejects.toEqual(
+        new BizException(BizCode.ACTIVITY_CAPACITY_EXCEEDED),
+      );
+      expect(prisma.activityRegistration.count).toHaveBeenCalledTimes(2);
+      expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
+    });
+
     it('approve denied → 抛 decision.biz;不写库 / 不审计', async () => {
       const prisma = makePrismaMock();
       const recorder = makeAuditRecorderMock();
@@ -805,6 +892,7 @@ describe('ActivityRegistrationsService (characterization)', () => {
           memberId: 'mem-1',
         }),
         [],
+        expect.any(Function),
       );
       expect(lifecycle.approveInTransactionTrusted.mock.invocationCallOrder[0]).toBeLessThan(
         prisma.activityRegistration.update.mock.invocationCallOrder[0],
@@ -1077,50 +1165,32 @@ describe('ActivityRegistrationsService (characterization)', () => {
   });
 
   describe('audit recorder wiring', () => {
-    it('cancelAdmin:已有 live AttendanceRecord → 21033,不再查询签到 / 不取消', async () => {
+    it('cancelAdmin:已有新版参与证据 → 21033,不取消 / 不审计', async () => {
       const prisma = makePrismaMock();
       const recorder = makeAuditRecorderMock();
       const stateMachine = makeStateMachineMock({ allowed: true, nextStatusCode: 'cancelled' });
       prisma.activityRegistration.findFirst.mockResolvedValue(
         makeRegRow({ statusCode: 'pass', activityId: 'act-1' }),
       );
-      prisma.attendanceRecord.count.mockResolvedValue(1);
+      prisma.activityParticipationIdentity.findFirst.mockResolvedValue({ id: 'identity-1' });
       const service = makeService(prisma, recorder, stateMachine);
 
       await expect(
         service.cancelAdmin('act-1', 'reg-1', {}, makeCurrentUser({ id: 'admin-1' }), META),
       ).rejects.toEqual(new BizException(BizCode.ACTIVITY_REGISTRATION_HAS_ATTENDANCE));
 
-      expect(prisma.activityCheckIn.count).not.toHaveBeenCalled();
-      expect(prisma.activityRegistration.update).not.toHaveBeenCalled();
-      expect(recorder.logCancel).not.toHaveBeenCalled();
-    });
-
-    it('cancelAdmin:已有 live ActivityCheckIn → 21033,不取消 / 不审计', async () => {
-      const prisma = makePrismaMock();
-      const recorder = makeAuditRecorderMock();
-      const stateMachine = makeStateMachineMock({ allowed: true, nextStatusCode: 'cancelled' });
-      prisma.activityRegistration.findFirst.mockResolvedValue(
-        makeRegRow({ statusCode: 'pass', activityId: 'act-1' }),
-      );
-      prisma.activityCheckIn.count.mockResolvedValue(1);
-      const service = makeService(prisma, recorder, stateMachine);
-
-      await expect(
-        service.cancelAdmin('act-1', 'reg-1', {}, makeCurrentUser({ id: 'admin-1' }), META),
-      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_REGISTRATION_HAS_ATTENDANCE));
-
-      expect(prisma.attendanceRecord.count).toHaveBeenCalledWith({
-        where: { registrationId: 'reg-1', deletedAt: null },
-      });
-      expect(prisma.activityCheckIn.count).toHaveBeenCalledWith({
-        where: { registrationId: 'reg-1', deletedAt: null },
+      expect(prisma.activityParticipationIdentity.findFirst).toHaveBeenCalledWith({
+        where: {
+          registrationId: 'reg-1',
+          OR: [{ punchEvents: { some: {} } }, { serviceSegmentRevisions: { some: {} } }],
+        },
+        select: { id: true },
       });
       expect(prisma.activityRegistration.update).not.toHaveBeenCalled();
       expect(recorder.logCancel).not.toHaveBeenCalled();
     });
 
-    it('cancelMy:已有 live ActivityCheckIn → 21033,不取消 / 不审计', async () => {
+    it('cancelMy:已有新版参与证据 → 21033,不取消 / 不审计', async () => {
       const prisma = makePrismaMock();
       const recorder = makeAuditRecorderMock();
       const stateMachine = makeStateMachineMock({ allowed: true, nextStatusCode: 'cancelled' });
@@ -1129,15 +1199,19 @@ describe('ActivityRegistrationsService (characterization)', () => {
         makeRegRow({ statusCode: 'pass', activityId: 'act-1', memberId: 'mem-1' }),
       );
       prisma.activity.findFirst.mockResolvedValue(makeActivityRow());
-      prisma.activityCheckIn.count.mockResolvedValue(1);
+      prisma.activityParticipationIdentity.findFirst.mockResolvedValue({ id: 'identity-1' });
       const service = makeService(prisma, recorder, stateMachine);
 
       await expect(
         service.cancelMy('reg-1', {}, makeCurrentUser({ id: 'user-1', role: Role.USER }), META),
       ).rejects.toEqual(new BizException(BizCode.ACTIVITY_REGISTRATION_HAS_ATTENDANCE));
 
-      expect(prisma.activityCheckIn.count).toHaveBeenCalledWith({
-        where: { registrationId: 'reg-1', deletedAt: null },
+      expect(prisma.activityParticipationIdentity.findFirst).toHaveBeenCalledWith({
+        where: {
+          registrationId: 'reg-1',
+          OR: [{ punchEvents: { some: {} } }, { serviceSegmentRevisions: { some: {} } }],
+        },
+        select: { id: true },
       });
       expect(prisma.activityRegistration.update).not.toHaveBeenCalled();
       expect(recorder.logCancel).not.toHaveBeenCalled();

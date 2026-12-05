@@ -332,19 +332,6 @@ export class ActivityRegistrationReviewService {
         act,
         tx,
       );
-      const effectiveCapacity = await this.resolveApproveCapacity(
-        activityId,
-        lockedReg.activityPositionId,
-        act.capacity,
-        tx,
-      );
-      await this.assertCapacityNotExceeded(
-        activityId,
-        lockedReg.activityPositionId,
-        act.capacity,
-        effectiveCapacity,
-        tx,
-      );
       const reviewedAt = new Date();
       await this.registrationLifecycle.approveInTransactionTrusted(
         tx,
@@ -356,8 +343,24 @@ export class ActivityRegistrationReviewService {
           actorUserId: currentUser.id,
           reviewNote: dto.reviewNote ?? null,
           reviewedAt,
+          authorization,
         },
         identities,
+        async () => {
+          const effectiveCapacity = await this.resolveApproveCapacity(
+            activityId,
+            lockedReg.activityPositionId,
+            act.capacity,
+            tx,
+          );
+          await this.assertCapacityNotExceeded(
+            activityId,
+            lockedReg.activityPositionId,
+            act.capacity,
+            effectiveCapacity,
+            tx,
+          );
+        },
       );
       const updated = await tx.activityRegistration.update({
         where: { id: lockedReg.id },

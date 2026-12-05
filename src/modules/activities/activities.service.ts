@@ -108,28 +108,20 @@ export class ActivitiesService {
   // ============ list ============
 
   // F1/A6(D7):批量聚合 registrationCount/attendanceSheetCount(includeStats=true 时),
-  // 两条 groupBy 一次查完当前页全部 activityId,禁 N+1。
+  // 报名一次聚合；旧考勤单计数字段固定为零。
   private async attachStats(items: ActivityListItemDto[]): Promise<ActivityListItemDto[]> {
     if (items.length === 0) return items;
     const activityIds = items.map((i) => i.id);
-    const [regGroups, sheetGroups] = await Promise.all([
-      this.prisma.activityRegistration.groupBy({
-        by: ['activityId'],
-        where: { activityId: { in: activityIds }, deletedAt: null },
-        _count: { _all: true },
-      }),
-      this.prisma.attendanceSheet.groupBy({
-        by: ['activityId'],
-        where: { activityId: { in: activityIds }, deletedAt: null },
-        _count: { _all: true },
-      }),
-    ]);
+    const regGroups = await this.prisma.activityRegistration.groupBy({
+      by: ['activityId'],
+      where: { activityId: { in: activityIds }, deletedAt: null },
+      _count: { _all: true },
+    });
     const regCountByActivity = new Map(regGroups.map((g) => [g.activityId, g._count._all]));
-    const sheetCountByActivity = new Map(sheetGroups.map((g) => [g.activityId, g._count._all]));
     return items.map((item) => ({
       ...item,
       registrationCount: regCountByActivity.get(item.id) ?? 0,
-      attendanceSheetCount: sheetCountByActivity.get(item.id) ?? 0,
+      attendanceSheetCount: 0,
     }));
   }
 

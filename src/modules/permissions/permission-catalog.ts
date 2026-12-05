@@ -2041,67 +2041,11 @@ export const ACTIVITY_REGISTRATION_PERMISSION_SEED: ReadonlyArray<RbacPermission
 
 export const ATTENDANCE_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   {
-    code: 'attendance.create.sheet',
-    module: 'attendance',
-    action: 'create',
-    resourceType: 'sheet',
-    description: '提交考勤单据(Sheet + N records)',
-  },
-  {
     code: 'attendance.read.sheet',
     module: 'attendance',
     action: 'read',
     resourceType: 'sheet',
     description: '查看考勤单据(列表 + 详情 + review-detail 共用 read)',
-  },
-  {
-    code: 'attendance.update.sheet',
-    module: 'attendance',
-    action: 'update',
-    resourceType: 'sheet',
-    description: '编辑 pending 考勤单据(D38 snapshot + version+1)',
-  },
-  {
-    code: 'attendance.delete.sheet',
-    module: 'attendance',
-    action: 'delete',
-    resourceType: 'sheet',
-    description: '软删 pending 考勤单据(级联软删 records)',
-  },
-  {
-    code: 'attendance.approve.sheet',
-    module: 'attendance',
-    action: 'approve',
-    resourceType: 'sheet',
-    description: 'APD 一级通过(pending → pending_final_review)',
-  },
-  {
-    code: 'attendance.reject.sheet',
-    module: 'attendance',
-    action: 'reject',
-    resourceType: 'sheet',
-    description: 'APD 一级驳回(pending → rejected)',
-  },
-  {
-    code: 'attendance.final-approve.sheet',
-    module: 'attendance',
-    action: 'final-approve',
-    resourceType: 'sheet',
-    description: '终审通过(pending_final_review → approved;贡献值生效;ADMIN 级终审沿 P1-5 方案 A)',
-  },
-  {
-    code: 'attendance.final-reject.sheet',
-    module: 'attendance',
-    action: 'final-reject',
-    resourceType: 'sheet',
-    description: '终审驳回(pending_final_review → final_rejected)',
-  },
-  {
-    code: 'attendance.reopen.sheet',
-    module: 'attendance',
-    action: 'reopen',
-    resourceType: 'sheet',
-    description: '撤回终审通过(approved → pending;保留 records,清空审核责任字段)',
   },
 ];
 
@@ -2178,20 +2122,6 @@ export const ACTIVITY_RESPONSIBILITY_WORKFLOW_PERMISSION_SEED: ReadonlyArray<Rba
     action: 'override',
     resourceType: 'record',
     description: '管理旧活动认领、管理员强制移交',
-  },
-  {
-    code: 'attendance.return.sheet',
-    module: 'attendance',
-    action: 'return',
-    resourceType: 'sheet',
-    description: '考勤一审退回修改',
-  },
-  {
-    code: 'attendance.final-return.sheet',
-    module: 'attendance',
-    action: 'final-return',
-    resourceType: 'sheet',
-    description: '考勤终审退回修改',
   },
 ];
 
@@ -2867,12 +2797,6 @@ export const PERMISSION_CATALOG_GROUPS: ReadonlyArray<PermissionCatalogGroup> = 
     sortOrder: 40,
   },
   { code: 'attendance', sectionCode: 'activity-participation', displayName: '考勤', sortOrder: 50 },
-  {
-    code: 'attendance-review',
-    sectionCode: 'activity-participation',
-    displayName: '考勤审核',
-    sortOrder: 60,
-  },
   {
     code: 'activity-settlement',
     sectionCode: 'activity-participation',
@@ -4112,7 +4036,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity-review.read.request': {
       displayName: '查看发布审核申请',
       businessDescription:
-        '看有哪些活动正等着审批发布,以及每条申请的详情;后台首页那个「待审」的角标数也是按这项权限算的。',
+        '查看待审活动数量、获准读取的发布申请及其引用的时长与贡献政策。只显示这份申请冻结的政策版本。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-publish-review',
       sortOrder: 21010,
@@ -4228,36 +4152,10 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     // ===== 活动与参与 / 考勤 =====
-    'attendance.create.sheet': {
-      displayName: '提交考勤单',
-      businessDescription:
-        '给一场活动录一份考勤:谁到了、几点到几点、担任什么角色,交上去等审核。分数不用自己填 —— 系统按「活动类型 + 考勤角色」的算分规则自动算好,没有对应规则的就记 0 分;活动一旦取消就不能再交了。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance',
-      sortOrder: 22510,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
-    'attendance.delete.sheet': {
-      displayName: '删除待审考勤单',
-      businessDescription:
-        '把一份还没人审的考勤单连同里面所有到场记录一起撤掉。只有「等一审」的单能删,被退回或已审过的都删不了;删完在后台就找不回来了,只能重新录一份。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance',
-      sortOrder: 22520,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
     'attendance.read.sheet': {
       displayName: '查看考勤与贡献数据',
       businessDescription:
-        '能看考勤单列表和明细、跨活动的考勤审批工作台、活动的 GPS 打卡证据和评价打分,还有每个队员的考勤记录、服务时长和贡献值累计。这一条开的面比名字看着大得多,给只读岗位时要留意。',
+        '查看官方服务段、结算审核、活动评价、参与时长证明与贡献账本；各入口仍按自身资源范围判权。',
       sectionCode: 'activity-participation',
       groupCode: 'attendance',
       sortOrder: 22530,
@@ -4267,111 +4165,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       status: 'ACTIVE',
       uiVisibility: 'DEFAULT',
     },
-    'attendance.update.sheet': {
-      displayName: '修改并重交考勤单',
-      businessDescription:
-        '改一份还没审完的考勤单(等一审的、被退回的都能改),改完还能把退回的单子重新交上去走审核。每次保存都会把原来那批到场记录整批换掉、分数按当前规则重算一遍;活动已取消就不能再动里面的记录。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance',
-      sortOrder: 22540,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
     // ===== 活动与参与 / 考勤审核 =====
-    'attendance.approve.sheet': {
-      displayName: '考勤一审通过',
-      businessDescription:
-        '确认一份考勤单没问题,把它送到终审那一步。这一步贡献值还不算数,要等终审通过才真正记到队员头上;单子里只要有一条记录没算出分就通不过,自己交的单也不能自己审。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance-review',
-      sortOrder: 23010,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
-    'attendance.final-approve.sheet': {
-      displayName: '考勤终审通过',
-      businessDescription:
-        '确认一场活动的考勤无误。通过之后贡献值才真正记到队员头上,每位队员会收到一条写明本次得分的通知;贡献值刚好跨过入队门槛的人还会多收到一条达标提醒。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance-review',
-      sortOrder: 23020,
-      riskLevel: 'CRITICAL',
-      riskTags: ['WRITE', 'FINAL_APPROVAL', 'LEDGER'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
-    'attendance.final-reject.sheet': {
-      displayName: '考勤终审驳回',
-      businessDescription:
-        '判定这份考勤不成立(必须写理由),流程到此为止、一分贡献值都不记。里面的到场记录会一起删掉,而且这份单子之后再也不能改、不能删、不能重交,只能另起一份;系统不会通知提交人。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance-review',
-      sortOrder: 23030,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE', 'FINAL_APPROVAL'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
-    'attendance.final-return.sheet': {
-      displayName: '考勤终审退回修改',
-      businessDescription:
-        '终审时觉得单子还得改,打回给提交人重填(必须写退回原因)。到场记录都留着,提交人和这场活动的考勤责任人会收到带原因的通知,改完要重新走一审、终审两道。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance-review',
-      sortOrder: 23040,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE', 'FINAL_APPROVAL'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
-    'attendance.reject.sheet': {
-      displayName: '考勤一审驳回',
-      businessDescription:
-        '一审就判这份考勤不成立(必须写理由),贡献值不会产生。单子里的到场记录会跟着一起删掉,这些人这段时间随之腾出来,可以另外交一份新的;系统不会通知提交人,得自己去说一声。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance-review',
-      sortOrder: 23050,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
-    'attendance.reopen.sheet': {
-      displayName: '撤回已通过的考勤',
-      businessDescription:
-        '把一份已经终审通过的考勤打回最初的等一审状态(必须写原因)。队员已经到账的贡献值和考勤记录会立刻消失,要重新走完一审、终审才回来;这一步不发任何通知,已经据此办掉的报名准入、入队晋级也不会跟着退回。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance-review',
-      sortOrder: 23060,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
-    'attendance.return.sheet': {
-      displayName: '考勤一审退回修改',
-      businessDescription:
-        '一审时把单子打回给提交人重填(必须写退回原因)。到场记录都留着,提交人和这场活动的考勤责任人会收到一条带原因的通知,改完重新交上来再走一遍一审、终审。',
-      sectionCode: 'activity-participation',
-      groupCode: 'attendance-review',
-      sortOrder: 23070,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
     // ===== 活动与参与 / 活动结算 =====
     'activity.settlement-close.record': {
       displayName: '关账(结算收尾)',

@@ -72,6 +72,10 @@ PATCH 传 `operationKey`、`expectedRevision` 与增量 `changes`；活动根必
 不得展示政策定义全文或把 Readiness 通过解释为正式贡献已结算。本候选尚未合入或部署，生成 Admin client 仅用于联调；
 前端页面、角色授予、D8-OPS、正式贡献结算、Gate 和生产验收均未完成。
 
+> **审核引用政策读面（本地独立候选，未推送或部署）**：新增 `GET /api/admin/v1/activity-publish-reviews/:id/referenced-policies`，只沿既有 `activity-review.read.request` 和该审核资源的组织范围读取冻结 base/target 实际引用的完整时长、贡献版本。无 body/query，不能按任意 policyId/versionId 查目录；原 `changeDiff` 摘要边界不变，完整定义仅由这个新受限读面提供。响应为 `{reviewId,activityId,snapshotSchemaVersion,snapshotHash,timePolicies,contributionPolicies}`，数组项含 `policyId/versionId/version/schemaVersion/evaluatorVersion/definitionHash/effectiveFrom/effectiveUntil/definition`；不提供目录、创建者或可变名称信息。前端必须将响应身份和 snapshotHash 与正在展示的冻结申请核对，按全部引用匹配并完整显示定义，不得把读取失败当空配置。服务在同一 Repeatable Read 事务检查审核读权限、现有快照解析、引用及完整定义摘要；不一致整份 `409/20022`，不返回半份。相同已退役不可变版本可供历史核对，不代表当前可审批。原 approve/return、自审、状态及精确重放合同均不改；没有新增目录权限、政策规则、角色或生产 Gate。
+
+本读面数组项的 `effectiveFrom/effectiveUntil` 始终表示政策版本有效期。冻结 `timePolicyPointers.resolved[].effectiveFrom/effectiveUntil` 表示该活动／场次／岗位的执行适用区间，只要求被政策有效期覆盖，不可要求与版本有效期相等；冻结贡献 `resolved` 的同名字段则是政策版本有效期。两类语义沿既有提案合同，完整定义摘要仍绑定版本有效期与解释器。
+
 ## E1-2 贡献政策 System 目录（后端分支实现中，前端未发布）
 
 后端新增 `/api/system/v1/contribution-policies` 下 8 个 Human System 接口：政策列表／详情、版本列表／详情，
@@ -256,6 +260,8 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 > **活动岗位(F2–F4)**:创建/更新 body 白名单为 `name/attendanceRoleCode/capacity/startAt/endAt/genderRequirementCode/description/sortOrder`；响应主键字段为 `activityPositionId`。`capacity=null` 表示不限，岗位时段必须同空同有且落在活动窗内。列表固定 `sortOrder ASC,createdAt ASC,id ASC`。同活动 live 重名返 `20003`，软删/跨活动岗位详情统一 `20002`，存在 pending/pass/waitlisted 报名时删除返 `20031`。有 live 岗位时活动 list/detail 的 `capacity` 是岗位名额派生值（任一不限→null，否则求和），编辑 Activity.capacity 不再触发递补。岗位报名的 App 签到/签退与 Admin 考勤 record 都按岗位窗 ± 既有容差，草稿角色自动取岗位 `attendanceRoleCode`；岗位没配独立时段才回落活动窗。前端路由参数必须使用全称 `activityPositionId`，不要复用组织职务的 `positionId` 命名。
 >
 > **报名岗位列(F3)**:Admin 报名列表 item additive 返回 `activityPosition:null|{activityPositionId,name}`；代报名 body 可传 `activityPositionId`。活动有 live 岗位未传返 `21035`，不存在/跨活动/已删返 `20002`，同人报第二岗位仍返 `21002`。候补排位、取消递补与岗位扩容递补均按 `(activityId,activityPositionId)` 隔离。无 permanent identity 的 cancelled/reject legacy 头可由 Admin 同头重报并追加 revision；已有 canonical/onsite identity 时 legacy POST 返 `21038`，不得借后台面绕过 canonical 主链。含 live session 或 active Form 的 v1.1 活动仍统一 `21038`；后台代录 Form/导入及三入口共享答案校验仍未接。审核 requiresInsurance 报名时只看 head.currentRevision 对应 evidence；旧 currentRevision=0 才兼容唯一 header-only evidence，当前版本缺证据返 `26030`，后台不得手选旧证据。
+
+> **后台审核与场次分配**：已有待分配场次身份的资格排序或抽签报名，不走后台单条审核通过；返回 409/21038，批量通过则在对应失败项返回 21038。请走场次分配批次，不要要求队员重复报名。此码也用于下述旧报名缺少场次身份的情形，客户端不能仅凭错误码断定已有分配候选。负责人 App 审核及先到先得预留规则不变。
 
 > **D83 资格 runtime（第 4 批⑪）**：报名审核 approve 在锁定活动、报名头/current revision 与全部 identity 后按当前 grade/profile/组织/证书/保险事实重新评估活动、场次和岗位资格；block 返 `409/21040`，配置漂移返 `409/21041`，两者都不得推进状态、容量、audit 或通知。旧 legacy pending 若没有 identity/preference、但后来出现 active 场次/岗位 RuleSet，Admin 与 managed approve 均返 `409/21038`，前端应引导使用 canonical 主链而不是猜测目标。managed 现场补录遇合法 active RuleSet 走同一 evaluator，block 同样零写，warn 可继续；只有 Form 仍未接通时维持 `21039`。前端不得尝试用报名历史 snapshot 推断审批资格，也不要把 `21040` 当作可通过前端改 payload 重试的参数错误。
 

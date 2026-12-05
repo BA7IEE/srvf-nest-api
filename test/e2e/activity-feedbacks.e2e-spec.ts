@@ -38,7 +38,7 @@ describe('activity feedbacks F2-F4', () => {
   let submitterUserId: string;
   let organizationId: string;
   let mainActivityId: string;
-  let mainApprovedSheetId: string;
+  let mainClosure: FeedbackSettlementContext;
   let notCompletedActivityId: string;
   let boundaryActivityId: string;
   let closedActivityId: string;
@@ -50,7 +50,6 @@ describe('activity feedbacks F2-F4', () => {
   let waitlistedWithoutAttendance: MemberUser;
   let unrelatedMember: MemberUser;
   let concurrentMember: MemberUser;
-  const nonApprovedSheetMembers: Array<{ statusCode: string; user: MemberUser }> = [];
 
   const feedbackPath = (activityId: string): string =>
     `/api/app/v1/my/activities/${activityId}/feedback`;
@@ -85,18 +84,6 @@ describe('activity feedbacks F2-F4', () => {
     unrelatedMember = await createMemberUser('feedback-unrelated', '无关队员');
     concurrentMember = await createMemberUser('feedback-concurrent', '并发评价队员');
 
-    for (const [suffix, statusCode] of [
-      ['pending', 'pending'],
-      ['pending-final', 'pending_final_review'],
-      ['rejected', 'rejected'],
-      ['final-rejected', 'final_rejected'],
-    ] as const) {
-      nonApprovedSheetMembers.push({
-        statusCode,
-        user: await createMemberUser(`feedback-${suffix}`, `非终态-${statusCode}`),
-      });
-    }
-
     const now = Date.now();
     mainActivityId = await createActivity('评价主活动', 'completed', now - DAY_MS);
     notCompletedActivityId = await createActivity('未完成活动', 'published', now - DAY_MS);
@@ -126,22 +113,13 @@ describe('activity feedbacks F2-F4', () => {
       ],
     });
 
-    mainApprovedSheetId = await createAttendanceSheet(mainActivityId, 'approved', [
-      approvedA.memberId,
-      approvedB.memberId,
-    ]);
-    await createAttendanceSheet(boundaryActivityId, 'approved', [approvedA.memberId]);
-    for (const { statusCode, user } of nonApprovedSheetMembers) {
-      await createAttendanceSheet(mainActivityId, statusCode, [user.memberId]);
-    }
-    await createAttendanceSheet(concurrentActivityId, 'approved', [concurrentMember.memberId]);
-
-    await createFeedbackSettlement({
+    mainClosure = await createFeedbackSettlement({
       activityId: mainActivityId,
       tag: 'feedback-main',
       members: [
         { memberId: approvedA.memberId, resultCode: 'present' },
         { memberId: approvedB.memberId, resultCode: 'present' },
+        { memberId: approvedWithoutFeedback.memberId, resultCode: 'absent' },
       ],
       closedAt: new Date(now - DAY_MS),
     });
@@ -179,17 +157,6 @@ describe('activity feedbacks F2-F4', () => {
       .set('Authorization', getAuth())
       .send({ rating: 5 });
     expectBizError(res, BizCode.ACTIVITY_FEEDBACK_ATTENDANCE_REQUIRED);
-  });
-
-  it('pending / pending_final_review / rejected / final_rejected 均不构成评价资格', async () => {
-    for (const { statusCode, user } of nonApprovedSheetMembers) {
-      const res = await request(httpServer(app))
-        .put(feedbackPath(mainActivityId))
-        .set('Authorization', user.authHeader)
-        .send({ rating: 5 });
-      expectBizError(res, BizCode.ACTIVITY_FEEDBACK_ATTENDANCE_REQUIRED);
-      expect(statusCode).not.toBe('approved');
-    }
   });
 
   it('非 completed 活动优先拒绝，窗口关闭边界内可写，closure.closedAt+30+1 天拒绝', async () => {
@@ -426,33 +393,70 @@ describe('activity feedbacks F2-F4', () => {
     });
   });
 
-  it('终审撤回后分母取当前 approved 与历史评价 member 去重并集，feedbackRate 恒不超过 1', async () => {
-    await createAttendanceSheet(mainActivityId, 'approved', [approvedWithoutFeedback.memberId]);
-
-    const reopened = await request(httpServer(app))
-      .post(`/api/admin/v1/attendance-sheets/${mainApprovedSheetId}/reopen`)
-      .set('Authorization', adminAuth)
-      .send({ reason: '第四轮 review 评价率口径回归' });
-    expect(reopened.status).toBe(200);
-    expect(reopened.body.data.statusCode).toBe('pending');
-
-    const currentApprovedMembers = await prisma.attendanceRecord.findMany({
-      where: {
-        deletedAt: null,
-        sheet: { activityId: mainActivityId, statusCode: 'approved', deletedAt: null },
-      },
-      select: { memberId: true },
-      distinct: ['memberId'],
+  it('关账更正后分母取当前有资格成员与历史评价成员的并集', async () => {
+    const latest = await createFeedbackSettlement({
+      activityId: mainActivityId,
+      tag: 'feedback-main-correction',
+      revision: 2,
+      context: mainClosure,
+      members: [
+        { memberId: approvedA.memberId, resultCode: 'absent' },
+        { memberId: approvedB.memberId, resultCode: 'absent' },
+        { memberId: approvedWithoutFeedback.memberId, resultCode: 'present' },
+      ],
+      closedAt: new Date(),
+    });
+    const currentEligibleMembers = await prisma.participantSettlementResultRevision.findMany({
+      where: { settlementVersionId: latest.latestVersionId, resultCode: 'present' },
+      select: { identity: { select: { memberId: true } } },
     });
     const submittedFeedbackMembers = await prisma.activityFeedback.findMany({
       where: { activityId: mainActivityId, deletedAt: null },
       select: { memberId: true },
       distinct: ['memberId'],
     });
-    expect(currentApprovedMembers.map((row) => row.memberId)).toEqual([
+    expect(currentEligibleMembers.map((row) => row.identity.memberId)).toEqual([
       approvedWithoutFeedback.memberId,
     ]);
     expect(submittedFeedbackMembers).toHaveLength(2);
+
+    // The score denominator uses current service segments, not settlement result rows.
+    const identity = latest.identities.find(
+      (row) => row.memberId === approvedWithoutFeedback.memberId,
+    );
+    if (!identity) throw new Error('缺少更正后队员参与身份');
+    const checkInAt = new Date(Date.now() - DAY_MS);
+    const checkOutAt = new Date(checkInAt.getTime() + 60 * 60 * 1000);
+    const checkIn = await prisma.attendancePunchEvent.create({
+      data: {
+        activityId: mainActivityId,
+        sessionId: latest.sessionId,
+        participationIdentityId: identity.identityId,
+        memberId: identity.memberId,
+        eventTypeCode: 'check_in',
+        sourceCode: 'staff_scan',
+        occurredAt: checkInAt,
+        receivedAt: checkInAt,
+        operatorUserId: submitterUserId,
+        eventKey: 'feedback-corrected-check-in',
+        requestHash: 'feedback-corrected-check-in',
+        evidenceRevision: 0,
+      },
+      select: { id: true },
+    });
+    await prisma.participantServiceSegmentRevision.create({
+      data: {
+        participationIdentityId: identity.identityId,
+        segmentKey: 'feedback-corrected-segment',
+        revision: 0,
+        sourceCheckInEventId: checkIn.id,
+        resultCode: 'valid',
+        statusCode: 'committed',
+        checkInAt,
+        checkOutAt,
+        serviceHours: 1,
+      },
+    });
 
     const summary = await request(httpServer(app))
       .get(`/api/admin/v1/activities/${mainActivityId}/feedback-summary`)
@@ -769,29 +773,5 @@ describe('activity feedbacks F2-F4', () => {
         select: { id: true },
       })
     ).id;
-  }
-
-  async function createAttendanceSheet(
-    activityId: string,
-    statusCode: string,
-    memberIds: string[],
-  ): Promise<string> {
-    const sheet = await prisma.attendanceSheet.create({
-      data: { activityId, submitterUserId, statusCode },
-      select: { id: true },
-    });
-    await prisma.attendanceRecord.createMany({
-      data: memberIds.map((memberId, index) => ({
-        sheetId: sheet.id,
-        memberId,
-        roleCode: 'member',
-        checkInAt: new Date(Date.now() - (index + 3) * 60 * 60 * 1000),
-        checkOutAt: new Date(Date.now() - (index + 2) * 60 * 60 * 1000),
-        serviceHours: '1',
-        attendanceStatusCode: 'present',
-        contributionPoints: '1',
-      })),
-    });
-    return sheet.id;
   }
 });

@@ -233,22 +233,16 @@ export class ActivityRegistrationAccessService {
     }
   }
 
-  // 参与域生命周期收口⑦(v0.40.0):已有参与证据的报名禁取消守卫。cancelAdmin + cancelMy 两路共用。
-  // 直连 prisma 查 AttendanceRecord / ActivityCheckIn 的 registrationId 反向引用(未软删)
-  // ——**不引 attendances service**(防跨模块环:attendances → activity-registration 是既有单向依赖,
-  // 反向会成环)。任一存在即拒;
-  // 不做贡献值回滚(贡献值属考勤域;撤销参与先走考勤面处理记录,报名取消自然解锁)。
+  // Cancellation must not detach a registration from recorded participation evidence.
   async assertNoParticipationEvidence(registrationId: string, tx: PrismaTx): Promise<void> {
-    const attendanceCount = await tx.attendanceRecord.count({
-      where: { registrationId, deletedAt: null },
+    const evidence = await tx.activityParticipationIdentity.findFirst({
+      where: {
+        registrationId,
+        OR: [{ punchEvents: { some: {} } }, { serviceSegmentRevisions: { some: {} } }],
+      },
+      select: { id: true },
     });
-    if (attendanceCount > 0) {
-      throw new BizException(BizCode.ACTIVITY_REGISTRATION_HAS_ATTENDANCE);
-    }
-    const checkInCount = await tx.activityCheckIn.count({
-      where: { registrationId, deletedAt: null },
-    });
-    if (checkInCount > 0) {
+    if (evidence) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_HAS_ATTENDANCE);
     }
   }

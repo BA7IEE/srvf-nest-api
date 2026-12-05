@@ -38,8 +38,14 @@ export class AppCapabilityService {
         ? await Promise.all([
             this.authz.getVisibleOrganizationScope(currentUser, 'activity.publish.record'),
             this.authz.getVisibleOrganizationScope(currentUser, 'activity-review.read.request'),
-            this.authz.getVisibleOrganizationScope(currentUser, 'attendance.approve.sheet'),
-            this.authz.getVisibleOrganizationScope(currentUser, 'attendance.final-approve.sheet'),
+            this.authz.getVisibleOrganizationScope(
+              currentUser,
+              'activity.settlement-first-review.record',
+            ),
+            this.authz.getVisibleOrganizationScope(
+              currentUser,
+              'activity.settlement-final-review.record',
+            ),
             this.prisma.activityResponsibilityAssignment.findMany({
               where: { memberId: access.member.id, status: 'active' },
               select: {

@@ -105,7 +105,6 @@ describe('authz/explain 权限解释端点(PR10:可解释性出口)', () => {
   let swrtMemberId: string; // PRIMARY ACTIVE membership @SWRT(树外对照)
   // submitter = tSa(自审约束;2026-07-03 摘码微刀后 biz-admin 无终审码 —— 无码者先吃
   // no_permission,self_approval_forbidden 须由持权者〔SA super_admin_pass〕承载)
-  let sheetByTSaId: string;
   let settlementVersionByTSaId: string;
 
   // 实测出现过的 reason 全集(最终断言 ⊆ AUTHZ_REASON_VALUES,§9 行 20)
@@ -287,7 +286,7 @@ describe('authz/explain 权限解释端点(PR10:可解释性出口)', () => {
       },
     });
 
-    // 自审约束资源:APD 活动 + tSa 本人提交的 sheet(约束只读 extra.submitterUserId)
+    // 自审约束资源:APD 活动 + tSa 本人提交的结算版本(约束只读 extra.submitterUserId)
     const activity = await prisma.activity.create({
       data: {
         title: 'explain 诊断演示',
@@ -300,17 +299,6 @@ describe('authz/explain 权限解释端点(PR10:可解释性出口)', () => {
       },
       select: { id: true },
     });
-    sheetByTSaId = (
-      await prisma.attendanceSheet.create({
-        data: {
-          activityId: activity.id,
-          submitterUserId: tSaId,
-          statusCode: 'pending_final_review',
-          version: 1,
-        },
-        select: { id: true },
-      })
-    ).id;
     const settlementSeal = await prisma.evidenceSeal.create({
       data: {
         activityId: activity.id,
@@ -488,8 +476,8 @@ describe('authz/explain 权限解释端点(PR10:可解释性出口)', () => {
     // 本 reason 改由 SA(super_admin_pass 后被约束否决)承载 —— 亦即「SA 自审照拒」的 explain 面证据。
     const data = await explainOk(opsAuth, {
       userId: tSaId,
-      action: 'attendance.final-approve.sheet',
-      resourceRef: { type: 'attendance_sheet', id: sheetByTSaId },
+      action: 'activity.settlement-final-review.record',
+      resourceRef: { type: 'attendance_settlement_version', id: settlementVersionByTSaId },
     });
     expect(data.decision.allow).toBe(false);
     expect(data.decision.reason).toBe('self_approval_forbidden');
@@ -595,8 +583,9 @@ describe('authz/explain 权限解释端点(PR10:可解释性出口)', () => {
     };
     expect([...GRANT_SOURCE_VALUES].sort()).toEqual(Object.keys(sourceCover).sort());
 
-    // resourceRef.type 白名单 = resolver 14 类
-    expect(EXPLAINABLE_RESOURCE_TYPES).toHaveLength(14);
+    expect(EXPLAINABLE_RESOURCE_TYPES).toHaveLength(12);
+    expect(EXPLAINABLE_RESOURCE_TYPES).not.toContain('attendance_sheet');
+    expect(EXPLAINABLE_RESOURCE_TYPES).not.toContain('attendance_record');
     expect(EXPLAINABLE_RESOURCE_TYPES).toContain('organization');
     expect(EXPLAINABLE_RESOURCE_TYPES).toContain('activity_publish_review');
     expect(EXPLAINABLE_RESOURCE_TYPES).toContain('attendance_settlement_version');

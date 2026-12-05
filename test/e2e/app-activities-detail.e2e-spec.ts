@@ -229,6 +229,69 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
     return authHeader ? r.set('Authorization', authHeader) : r;
   };
 
+  it.each(['internal', null])('treats %s as internal', async (visibilityCode) => {
+    const label = visibilityCode ?? 'legacy';
+    const { authHeader, memberId, userId } = await setupLinkedUser({
+      username: `p24b_${label}_registration`,
+      memberNo: `P24B-${label}-REG`,
+    });
+    await prisma.member.update({ where: { id: memberId }, data: { gradeCode: 'informal' } });
+    const title = `${label}-public-registration`;
+    const activity = await createActivity('published', title);
+    await prisma.activity.update({
+      where: { id: activity.id },
+      data: {
+        visibilityCode,
+        isPublicRegistration: true,
+        startAt: new Date('2099-06-01T08:00:00.000Z'),
+        endAt: new Date('2099-06-01T12:00:00.000Z'),
+        registrationDeadline: null,
+      },
+    });
+    const path = `/api/app/v1/activities/${activity.id}`;
+    const directory = () => get(`/api/app/v1/activities?q=${title}`, authHeader);
+    const submit = () =>
+      request(httpServer(app))
+        .post(`${path}/registrations`)
+        .set('Authorization', authHeader)
+        .send({
+          operationKey: `${title}-0001`,
+          formVersion: null,
+          answers: [],
+          preferences: [],
+        });
+
+    const hidden = await directory();
+    expect(hidden.status).toBe(200);
+    expect(hidden.body.data.items).toEqual([]);
+    const detail = await get(path, authHeader);
+    const denied = await submit();
+    expect(detail.status).toBe(404);
+    expect(denied.status).toBe(404);
+    expect(denied.body.code).toBe(20001);
+    expect(denied.body.code).toBe(detail.body.code);
+    expect(await prisma.activityRegistration.count({ where: { activityId: activity.id } })).toBe(0);
+    expect(
+      await prisma.activityParticipationIdentity.count({ where: { activityId: activity.id } }),
+    ).toBe(0);
+    expect(
+      await prisma.auditLog.count({
+        where: { actorUserId: userId, event: 'registration.create' },
+      }),
+    ).toBe(0);
+
+    await prisma.member.update({ where: { id: memberId }, data: { gradeCode: 'level-1' } });
+    expect((await directory()).body.data.items).toEqual([
+      expect.objectContaining({ id: activity.id }),
+    ]);
+    expect((await get(path, authHeader)).status).toBe(200);
+    const registered = await submit();
+    expect(registered.status).toBe(201);
+    const replay = await submit();
+    expect(replay.status).toBe(201);
+    expect(replay.body.data).toEqual(registered.body.data);
+  });
+
   // =====================================================
   // 1. success published + 字段集恰好 13 项
   // =====================================================

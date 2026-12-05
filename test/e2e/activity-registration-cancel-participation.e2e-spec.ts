@@ -5,7 +5,13 @@ import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
 import { ActivityRegistrationAuditRecorder } from '../../src/modules/activity-registrations/activity-registration-audit-recorder';
 import { ActivityRegistrationsService } from '../../src/modules/activity-registrations/activity-registrations.service';
-import { AppActivityCheckInsService } from '../../src/modules/attendances/app-activity-check-ins.service';
+import { ConfigService } from '@nestjs/config';
+import type { JwtConfig } from '../../src/config/jwt.config';
+import { AttendancePunchAccessService } from '../../src/modules/attendances/attendance-punch-access.service';
+import { AttendancePunchCommandService } from '../../src/modules/attendances/attendance-punch-command.service';
+import { AttendanceQrCredentialService } from '../../src/modules/attendances/attendance-qr-credential.service';
+import { signAttendanceQrToken } from '../../src/modules/attendances/attendance-qr-token';
+import { seedParticipationIdentity } from '../fixtures/registration-participation.fixture';
 import type { AuditMeta } from '../../src/modules/audit-logs/audit-logs.types';
 import { createTestUser } from '../fixtures/users.fixture';
 import { resetDb } from '../setup/reset-db';
@@ -26,15 +32,6 @@ interface BackendIdentity {
 interface BlockedBackend extends BackendIdentity {
   blockingPids: number[];
   waitEventType: string | null;
-}
-
-interface CheckInLockHook {
-  lockAndLoadWriteContext: (
-    tx: Prisma.TransactionClient,
-    activityId: string,
-    memberId: string,
-    action: string,
-  ) => Promise<unknown>;
 }
 
 function deferred<T = void>(): { promise: Promise<T>; resolve: (value: T) => void } {
@@ -140,14 +137,16 @@ describe('activity registration cancel participation evidence', () => {
   let prismaB: PrismaService;
   let registrationsA: ActivityRegistrationsService;
   let registrationsB: ActivityRegistrationsService;
-  let checkInsA: AppActivityCheckInsService;
-  let checkInsB: AppActivityCheckInsService;
+  let checkInsA: AttendancePunchCommandService;
+  let checkInsB: AttendancePunchCommandService;
   let admin: CurrentUserPayload;
   let user: CurrentUserPayload;
   let organizationId: string;
   let sequence = 0;
+  const previousGate = process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
 
   beforeAll(async () => {
+    process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
     appA = await createTestApp();
     await resetDb(appA);
     appB = await createTestApp();
@@ -155,8 +154,8 @@ describe('activity registration cancel participation evidence', () => {
     prismaB = appB.get(PrismaService);
     registrationsA = appA.get(ActivityRegistrationsService);
     registrationsB = appB.get(ActivityRegistrationsService);
-    checkInsA = appA.get(AppActivityCheckInsService);
-    checkInsB = appB.get(AppActivityCheckInsService);
+    checkInsA = appA.get(AttendancePunchCommandService);
+    checkInsB = appB.get(AttendancePunchCommandService);
 
     const [backendA, backendB] = await Promise.all([
       readBackendIdentity(prismaA),
@@ -187,6 +186,8 @@ describe('activity registration cancel participation evidence', () => {
 
   afterAll(async () => {
     await Promise.all([appA.close(), appB.close()]);
+    if (previousGate === undefined) delete process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+    else process.env.ACTIVITY_V11_WORKFLOW_ENABLED = previousGate;
   });
 
   async function createMemberUser(label: string): Promise<CurrentUserPayload> {
@@ -215,7 +216,8 @@ describe('activity registration cancel participation evidence', () => {
   async function seedPassRegistration(label: string): Promise<{
     activityId: string;
     registrationId: string;
-    memberId: string;
+    sessionId: string;
+    qrToken: string;
   }> {
     user = await createMemberUser(label);
     const now = Date.now();
@@ -244,10 +246,100 @@ describe('activity registration cancel participation evidence', () => {
       },
       select: { id: true },
     });
+    const identity = await prismaA.$transaction(async (tx) => {
+      const identity = await seedParticipationIdentity(tx, registration.id, new Date(now));
+      await tx.activityEvidenceState.create({ data: { activityId: activity.id } });
+      await tx.activityParticipationRevision.create({
+        data: {
+          identityId: identity.id,
+          revision: 1,
+          statusCode: 'pass',
+          effectiveAt: new Date(now),
+          sourceCode: 'admin',
+          createdByUserId: admin.id,
+        },
+      });
+
+      // The cancellation race starts from a pass with a reconciled capacity ledger.
+      const activityBucket = await tx.activityCapacityBucket.create({
+        data: {
+          activityId: activity.id,
+          scopeTypeCode: 'activity_person',
+          scopeId: activity.id,
+          capacity: 1,
+          occupied: 1,
+          version: 1,
+        },
+      });
+      const sessionBucket = await tx.activityCapacityBucket.create({
+        data: {
+          activityId: activity.id,
+          scopeTypeCode: 'session_participation',
+          scopeId: identity.sessionId,
+          capacity: 1,
+          occupied: 1,
+          version: 1,
+        },
+      });
+      await tx.capacityReservation.create({
+        data: {
+          identityId: identity.id,
+          bucketId: activityBucket.id,
+          reservationType: 'activity_person',
+          memberId: identity.memberId,
+          activityId: activity.id,
+          status: 'active',
+        },
+      });
+      const sessionReservation = await tx.capacityReservation.create({
+        data: {
+          identityId: identity.id,
+          bucketId: sessionBucket.id,
+          reservationType: 'session_participation',
+          status: 'active',
+        },
+      });
+      return tx.activityParticipationIdentity.update({
+        where: { id: identity.id },
+        data: { currentRevision: 1, capacityReservationId: sessionReservation.id },
+      });
+    });
+    const owner = await createMemberUser('qr-owner');
+    await prismaA.activityResponsibilityAssignment.create({
+      data: {
+        activityId: activity.id,
+        memberId: owner.memberId!,
+        responsibilityType: 'owner',
+        canManageRegistrations: true,
+        canManageAttendance: true,
+        source: 'legacy-claim',
+        assignedByUserId: admin.id,
+      },
+    });
+    const issued = await appA.get(AttendanceQrCredentialService).issue({
+      activityId: activity.id,
+      sessionId: identity.sessionId,
+      actionCode: 'check_in',
+      currentUser: owner,
+      operationKey: 'cancel-race:' + identity.id,
+      auditMeta: AUDIT_META,
+    });
+    const credential = await prismaA.attendanceQrCredential.findUniqueOrThrow({
+      where: { id: issued.credentialId },
+    });
+    const jwt = appA.get(ConfigService).getOrThrow<JwtConfig>('jwt');
     return {
       activityId: activity.id,
       registrationId: registration.id,
-      memberId: user.memberId!,
+      sessionId: identity.sessionId,
+      qrToken: signAttendanceQrToken(
+        {
+          ...credential,
+          credentialId: credential.id,
+          actionCode: 'check_in',
+        },
+        jwt.secret,
+      ),
     };
   }
 
@@ -262,14 +354,14 @@ describe('activity registration cancel participation evidence', () => {
       },
       select: { id: true },
     });
-    const hooks = checkInsA as unknown as CheckInLockHook;
-    const originalLock = hooks.lockAndLoadWriteContext.bind(checkInsA);
+    const hooks = appA.get(AttendancePunchAccessService);
+    const originalLock = hooks.lockActivity.bind(hooks);
     const reached = deferred<BackendIdentity>();
     const release = deferred();
     const lockSpy = jest
-      .spyOn(hooks, 'lockAndLoadWriteContext')
-      .mockImplementation(async (tx, activityId, memberId, action) => {
-        const context = await originalLock(tx, activityId, memberId, action);
+      .spyOn(hooks, 'lockActivity')
+      .mockImplementation(async (tx, activityId, statuses) => {
+        const context = await originalLock(tx, activityId, statuses);
         if (activityId === fixture.activityId) {
           reached.resolve(await readBackendIdentity(tx));
           await release.promise;
@@ -277,14 +369,17 @@ describe('activity registration cancel participation evidence', () => {
         return context;
       });
 
-    let checkInPromise: ReturnType<AppActivityCheckInsService['checkIn']> | undefined;
+    let checkInPromise: ReturnType<AttendancePunchCommandService['selfPunch']> | undefined;
     let cancelPromise: ReturnType<ActivityRegistrationsService['cancelAdmin']> | undefined;
     try {
-      checkInPromise = checkInsA.checkIn(
-        fixture.activityId,
-        { longitude: 114, latitude: 22, accuracy: 5 },
-        user,
-      );
+      checkInPromise = checkInsA.selfPunch({
+        activityId: fixture.activityId,
+        sessionId: fixture.sessionId,
+        actionCode: 'check_in',
+        dto: { qrToken: fixture.qrToken, eventKey: 'cancel-race-punch:' + fixture.registrationId },
+        currentUser: user,
+        auditMeta: AUDIT_META,
+      });
       const blocker = await withTimeout(reached.promise, 'check-in transaction barrier');
       await waitForPausedTransaction(prismaB, blocker.pid);
 
@@ -304,8 +399,8 @@ describe('activity registration cancel participation evidence', () => {
       });
 
       expect(
-        await prismaA.activityCheckIn.count({
-          where: { registrationId: fixture.registrationId, deletedAt: null },
+        await prismaA.attendancePunchEvent.count({
+          where: { participationIdentity: { registrationId: fixture.registrationId } },
         }),
       ).toBe(1);
       expect(
@@ -341,9 +436,9 @@ describe('activity registration cancel participation evidence', () => {
     }
   });
 
-  it('soft-deleted ActivityCheckIn:不阻断 pass 取消，正常递补 waitlisted', async () => {
-    const fixture = await seedPassRegistration('soft-deleted-check-in');
-    const waitlistedUser = await createMemberUser('soft-deleted-waitlisted');
+  it('无打卡事实的场次身份不阻断取消，正常递补 waitlisted', async () => {
+    const fixture = await seedPassRegistration('no-check-in');
+    const waitlistedUser = await createMemberUser('no-check-in-waitlisted');
     const waitlisted = await prismaA.activityRegistration.create({
       data: {
         activityId: fixture.activityId,
@@ -352,16 +447,6 @@ describe('activity registration cancel participation evidence', () => {
       },
       select: { id: true },
     });
-    const checkIn = await checkInsA.checkIn(
-      fixture.activityId,
-      { longitude: 114, latitude: 22, accuracy: 5 },
-      user,
-    );
-    await prismaA.activityCheckIn.update({
-      where: { id: checkIn.id },
-      data: { deletedAt: new Date() },
-    });
-
     await expect(
       withTimeout(
         registrationsA.cancelAdmin(
@@ -371,20 +456,15 @@ describe('activity registration cancel participation evidence', () => {
           admin,
           AUDIT_META,
         ),
-        'soft-deleted evidence cancellation',
+        'cancel without participation evidence',
       ),
     ).resolves.toMatchObject({ statusCode: 'cancelled' });
 
     expect(
-      await prismaA.activityCheckIn.count({
-        where: { registrationId: fixture.registrationId, deletedAt: null },
+      await prismaA.attendancePunchEvent.count({
+        where: { participationIdentity: { registrationId: fixture.registrationId } },
       }),
     ).toBe(0);
-    expect(
-      await prismaA.activityCheckIn.count({
-        where: { registrationId: fixture.registrationId },
-      }),
-    ).toBe(1);
     expect(
       await prismaA.activityRegistration.findUniqueOrThrow({
         where: { id: fixture.registrationId },
@@ -399,7 +479,7 @@ describe('activity registration cancel participation evidence', () => {
     ).toEqual({ statusCode: 'pending' });
   });
 
-  it('cancel-first:check-in 真实等待后以 22076 失败，零 ActivityCheckIn', async () => {
+  it('cancel-first:check-in 真实等待后以 22076 失败，零 AttendancePunchEvent', async () => {
     const fixture = await seedPassRegistration('cancel-first');
     const recorder = appA.get(ActivityRegistrationAuditRecorder);
     const originalLogCancel = recorder.logCancel.bind(recorder);
@@ -414,7 +494,7 @@ describe('activity registration cancel participation evidence', () => {
     });
 
     let cancelPromise: ReturnType<ActivityRegistrationsService['cancelAdmin']> | undefined;
-    let checkInPromise: ReturnType<AppActivityCheckInsService['checkIn']> | undefined;
+    let checkInPromise: ReturnType<AttendancePunchCommandService['selfPunch']> | undefined;
     try {
       cancelPromise = registrationsA.cancelAdmin(
         fixture.activityId,
@@ -426,12 +506,15 @@ describe('activity registration cancel participation evidence', () => {
       const blocker = await withTimeout(reached.promise, 'cancel transaction barrier');
       await waitForPausedTransaction(prismaB, blocker.pid);
 
-      checkInPromise = checkInsB.checkIn(
-        fixture.activityId,
-        { longitude: 114, latitude: 22, accuracy: 5 },
-        user,
-      );
-      await waitForBlockedBackend(prismaA, blocker, checkInPromise, '%FROM "Activity"%FOR SHARE%');
+      checkInPromise = checkInsB.selfPunch({
+        activityId: fixture.activityId,
+        sessionId: fixture.sessionId,
+        actionCode: 'check_in',
+        dto: { qrToken: fixture.qrToken, eventKey: 'cancel-race-punch:' + fixture.registrationId },
+        currentUser: user,
+        auditMeta: AUDIT_META,
+      });
+      await waitForBlockedBackend(prismaA, blocker, checkInPromise, '%FROM "Activity"%FOR UPDATE%');
       release.resolve();
 
       await expect(withTimeout(cancelPromise, 'cancel completion')).resolves.toMatchObject({
@@ -442,8 +525,8 @@ describe('activity registration cancel participation evidence', () => {
       });
       expect(BizCode.ATTENDANCE_REGISTRATION_INVALID.code).toBe(22076);
       expect(
-        await prismaA.activityCheckIn.count({
-          where: { registrationId: fixture.registrationId, deletedAt: null },
+        await prismaA.attendancePunchEvent.count({
+          where: { participationIdentity: { registrationId: fixture.registrationId } },
         }),
       ).toBe(0);
     } finally {

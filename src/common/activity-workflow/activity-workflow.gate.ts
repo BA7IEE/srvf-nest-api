@@ -29,18 +29,8 @@ import { BizException } from '../exceptions/biz.exception';
  *
  * §16.4 给了两条路:(i) gate 切为拒绝新写;(ii) 部署只读维护镜像。选了 (i)。
  *
- * 🔴 **为什么二值闸做不到这件事** —— 这是本次改动的全部理由:
- * 上线后(闸开)发现严重问题时,把 `ACTIVITY_V11_WORKFLOW_ENABLED` 关掉**不等于**
- * 「拒绝新写」,它同时**放开了旧考勤写路径**(见 `assertLegacyWriteAllowed`),
- * 而合同 §16.4 第 5 条逐字写着「修复版本沿相同新模型继续,**不能切回旧表写入**」。
- * ⇒ 二值闸的两端**都不是**「两边都拒」,§16.4 要的那一态在此前物理上不存在。
- *
- * 所以加的是 `ACTIVITY_WORKFLOW_READONLY`,而它:
- *   · **只做减法**:两个 assert 里各排在最前、只抛不放行 ⇒ 它不可能放行任何原本被拒的写。
- *   · **不碰真相轨**:`participationReadSource()` 一个字都不看它(§16.5「已生成的新数据模型
- *     即使应用只读,也保持可查询和可导出」);读路径因此照旧全通。
- *   · **不制造混合态**:`v11放行 ∧ legacy放行 ≡ false` 在 `enabled × 只读` 全部四态成立
- *     —— 判据逐态跑过,见 `activity-workflow-readonly.spec.ts`。
+ * After legacy attendance retirement, neither flag can enable the old workflow.
+ * Read-only maintenance only narrows modern writes; committed ledger reads remain available.
  *
  * ⚠️ **边界要说准,别读成「全站只读」**:本类的闸控范围就是结算真相链
  * (见上一段维护者 2026-08-19 的收窄),只读态**继承同一个范围** ——
@@ -84,7 +74,7 @@ export class ActivityWorkflowGate {
   }
 
   /**
-   * 只读维护态的**唯一**拒绝点。刻意做成 private 且被下面两个 assert 各调一次 ——
+   * 只读维护态的**唯一**拒绝点。刻意做成 private 且由新版写闸调用 ——
    * 于是**每一条已经接了闸的写路径自动进入只读态**,一个调用点都不用改。
    * 合同 §16.4 给的是「gate 切为拒绝新写」这条路(而不是另建只读镜像),
    * 这个「零新增调用点」正是那条路的字面意思。
@@ -108,58 +98,8 @@ export class ActivityWorkflowGate {
     }
   }
 
-  /**
-   * 旧 ActivityCheckIn / AttendanceSheet 写路径的判闸位:只读维护态拒绝;闸**开**时拒绝。
-   *
-   * 与上一个方法读同一个 `isV11Enabled()` —— 这正是「单轨」的执行位:
-   * 两端不可能同时放行,故实例永远进不了合同禁止的「新打卡＋旧结算」混合态。
-   *
-   * 🔴 只读位**只会让拒绝面变大,不会让它变小**(两个 assert 里它都排在最前、且只抛不放行)
-   * ⇒ 加了它之后混合态仍然结构上不可能:
-   * `v11 放行 ∧ legacy 放行 = (enabled ∧ ¬只读) ∧ (¬enabled ∧ ¬只读) ≡ false`。
-   * 判据把 `enabled × 只读` 四态逐个跑过一遍,见
-   * `activity-workflow-readonly.spec.ts`。
-   */
-  assertLegacyWriteAllowed(): void {
-    this.assertNotReadonlyMaintenance();
-    if (this.isV11Enabled()) {
-      throw new BizException(BizCode.ACTIVITY_LEGACY_ATTENDANCE_WRITE_CLOSED);
-    }
-  }
-
-  /**
-   * 「存量考勤账本化」转换刀(P1-28 第 7 批② A 案)的判闸位:唯一放行态 = 只读维护窗。
-   *
-   * §16.3 顺序「停旧写 → 部署 → 开闸」的中间窗,是转换唯一合法的执行时机:
-   * - **常规闸关**(¬enabled ∧ ¬只读):旧终审还在产生新 approved 数据,
-   *   现在转换会与后续审批竞态(转完又来一批,账本口径漏人)⇒ 拒;
-   * - **闸开**(enabled):读面已切 committed,再跑转换等于对着已切换的真相补写历史
-   *   ⇒ 拒(窗口已过,补写须另走更正链);
-   * - **只读 ∧ 未开**(¬enabled ∧ 只读):旧写已被只读位拒绝 ⇒ 人群冻结,可转。
-   *
-   * ⚠️ 本方法与上面两个 assert 的关系是**第三个写方**,不是它们的放松:
-   * `v11 放行 ∧ legacy 放行 ≡ false` 不因本方法改变 —— 本方法只在「两个运行时写方
-   * 都被拒」的窗口里放行一个维护写方,运行时混合态仍然结构上不可能。
-   */
-  assertLegacyLedgerConversionAllowed(): void {
-    if (!this.isReadonlyMaintenance() || this.isV11Enabled()) {
-      throw new BizException(BizCode.LEGACY_LEDGER_CONVERSION_WINDOW_INVALID);
-    }
-  }
-
-  /**
-   * 统计读面取数源:闸开读 committed 账本,闸关读 approved 考勤(今天的行为)。
-   *
-   * R5经维护者批准，贡献生涯汇总与team-join门槛也复用本读源；off保留旧考勤封顶，
-   * on仅committed credited。旧分须先转换并逐人核对总分与入队cutoff；不叠加或空时回退。
-   *
-   * 🔴 **本方法刻意不看 `isReadonlyMaintenance()`**,这不是漏写:
-   * 合同 §16.5 逐字要求「已经生成的新数据模型即使应用只读,也保持可查询和可导出」,
-   * §16.4 第 3 条要求维护态「保留查询、任务状态、导出和审计」。
-   * 只读态若顺手把读面切回旧考勤,那就是 §16.4 第 5 条禁止的「切回旧表」的读面版本。
-   * ⇒ 判据把「同一个 enabled 下,只读开与关的读源必须逐字相同」单独立成一条断言。
-   */
-  participationReadSource(): 'committed-ledger' | 'approved-attendance' {
-    return this.isV11Enabled() ? 'committed-ledger' : 'approved-attendance';
+  /** Committed ledger entries remain readable with writes disabled. */
+  participationReadSource(): 'committed-ledger' {
+    return 'committed-ledger';
   }
 }

@@ -40,13 +40,9 @@ import { memberIdentityData } from '../helpers/member-identity.fixture';
 // 三种批次状态下的取数,若先走 prepare/commit 服务,`preparing`/`ready` 形态很难稳定落到读面,
 // 反而会把「读面算对了」测成「夹具没造出来」。冲正分录更是只有直插才造得稳。
 
-const ATTENDANCE_CHECK_IN = new Date('2026-07-10T02:00:00.000Z');
-const ATTENDANCE_CHECK_OUT = new Date('2026-07-10T06:00:00.000Z');
 const BATCH_TIME = new Date('2026-07-10T09:00:00.000Z');
 
 /** 本人考勤口径的四个数字(approved Sheet);故意与两条账本轴都不相等。 */
-const APPROVED_SERVICE_HOURS = '4';
-const APPROVED_CONTRIBUTION_POINTS = '2';
 
 /**
  * 结构判据只看**可执行的代码**,先剥注释 —— 否则本文件的说明文字里出现
@@ -188,40 +184,6 @@ describe('第 7 批第 ②-a 刀 —— 统计读面「已生效 / 在途」显�
       select: { id: true },
     });
     probeMemberId = probeMember.id;
-
-    // ---- ① approved 考勤:四个数字的唯一来源,本刀一个字没动 ----
-    const attendanceActivity = await prisma.activity.create({
-      data: {
-        title: '第 7 批②-a 考勤活动',
-        activityTypeCode: 'batch7-slice2a-attendance',
-        organizationId,
-        startAt: ATTENDANCE_CHECK_IN,
-        endAt: ATTENDANCE_CHECK_OUT,
-        location: '深圳',
-        statusCode: 'completed',
-      },
-      select: { id: true },
-    });
-    const approvedSheet = await prisma.attendanceSheet.create({
-      data: {
-        activityId: attendanceActivity.id,
-        submitterUserId: adminUserId,
-        statusCode: 'approved',
-      },
-      select: { id: true },
-    });
-    await prisma.attendanceRecord.create({
-      data: {
-        sheetId: approvedSheet.id,
-        memberId: focusMemberId,
-        roleCode: 'member',
-        checkInAt: ATTENDANCE_CHECK_IN,
-        checkOutAt: ATTENDANCE_CHECK_OUT,
-        serviceHours: APPROVED_SERVICE_HOURS,
-        attendanceStatusCode: 'present',
-        contributionPoints: APPROVED_CONTRIBUTION_POINTS,
-      },
-    });
 
     // ---- ② 已生效:一笔原始入账,再一笔「全额冲正 + 重记」的更正批次 ----
     const committedOriginal = await createLedgerFixture({
@@ -753,8 +715,8 @@ describe('第 7 批第 ②-a 刀 —— 统计读面「已生效 / 在途」显�
     //    两处都写会让「改取数」这个变异同时红两条,红集重叠、诊断力下降。
 
     // 🔴 实测结论:等式**两条轴都不成立**,所以本刀不合并数字。
-    //    服务时长:1.5 + 3.5  = 5    ≠ 4
-    //    贡献值  :0.5 + 1.25 = 1.75 ≠ 2
+    //    服务时长:1.5 + 3.5  = 5    ≠ 1.5
+    //    贡献值  :0.5 + 1.25 = 1.75 ≠ 0.5
     expect(decimalSum(totals.committedServiceHours, totals.inFlightServiceHours)).toBe('5');
     expect(decimalSum(totals.committedServiceHours, totals.inFlightServiceHours)).not.toBe(
       body.totalServiceHours,
@@ -767,8 +729,8 @@ describe('第 7 批第 ②-a 刀 —— 统计读面「已生效 / 在途」显�
     ).not.toBe(body.contributionPoints);
   });
 
-  // ===== 不变量 2:既有四个数字逐字不变 =====
-  it('不变量 2:既有四个数字整包不变,不随账本状态漂移(改成 committed 取数当场红)', async () => {
+  // ===== 不变量 2:主汇总只读已生效批次 =====
+  it('不变量 2:主汇总只纳入已生效批次，不含在途批次', async () => {
     const [adminResponse, appResponse] = await Promise.all([
       getAdminSummary(focusMemberId),
       getAppSummary(),
@@ -776,22 +738,19 @@ describe('第 7 批第 ②-a 刀 —— 统计读面「已生效 / 在途」显�
     expect(adminResponse.status).toBe(200);
     expect(appResponse.status).toBe(200);
 
-    // 整包快照:四个字段的**名字与值**一并钉住。这些值只能由 approved 考勤推出
-    // (4 / 1 活动 / 1 条 / 2 分);账本两条轴(已生效 1.5 / 0.5、在途 3.5 / 1.25)
-    // 与它们**逐个都不相等** ⇒ 谁把取数换成 committed 或 committed+inFlight,本条必红。
     const expected = {
-      totalServiceHours: APPROVED_SERVICE_HOURS,
+      totalServiceHours: '1.5',
       activityCount: 1,
-      recordCount: 1,
-      contributionPoints: APPROVED_CONTRIBUTION_POINTS,
+      recordCount: 3, // Original, reversal and replacement result-revision/day pairs.
+      contributionPoints: '0.5',
     };
     expect(summaryNumbersOf(adminResponse)).toEqual(expected);
     expect(summaryNumbersOf(appResponse)).toEqual(expected);
 
-    // contribution-summary 的那一个数字同样未动。
+    // contribution-summary 也采用已生效记分。
     const contribution = await getAdminContribution(focusMemberId);
     expect(contribution.status).toBe(200);
-    expect(bodyOf(contribution).contributionPoints).toBe(APPROVED_CONTRIBUTION_POINTS);
+    expect(bodyOf(contribution).contributionPoints).toBe('0.5');
   });
 
   // ===== 不变量 3:既有 committed 过滤一处不少,且没有 bypass 开关 =====

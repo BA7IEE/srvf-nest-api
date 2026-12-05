@@ -85,7 +85,7 @@ describe('ADV-015 跨活动编号越权(场次 / 任务 / 报名 / 结算四轴)
           data: {
             memberNo,
             ...memberIdentityData(realName),
-            gradeCode: 'L1',
+            gradeCode: 'level-1',
             status: MemberStatus.ACTIVE,
           },
           select: { id: true },

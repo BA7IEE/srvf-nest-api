@@ -1756,15 +1756,7 @@ export const BizCode = {
     message: '活动 v1.1 工作流未启用',
     httpStatus: HttpStatus.SERVICE_UNAVAILABLE,
   },
-  // 闸开时旧考勤写路径被拒:**不是** 503 —— 本实例已完成切换,旧入口是永久关闭而非
-  // 「稍后重试」。用 GONE 让客户端明确「这个写入口没了,请改用 v1.1 打卡链」。
-  ACTIVITY_LEGACY_ATTENDANCE_WRITE_CLOSED: {
-    code: 20154,
-    message: '本实例已切换至活动 v1.1,旧考勤写入口已关闭',
-    httpStatus: HttpStatus.GONE,
-  },
-  // 只读维护态(合同 §16.4「gate 切为拒绝新写」)。与上面两个码是**第三个方向**:
-  // 那两个各自表示「你走错轨了,请改走另一条」,本码表示「两条轨今天都不收写入」。
+  // 只读维护态(合同 §16.4「gate 切为拒绝新写」)：暂时拒绝现代考勤与结算写入。
   //
   // 🔴 必须是**具名码**而不是让写路径抛 500:合同 §16.4 第 3 条要求维护态下
   //    「保留查询、任务状态、导出和审计」—— 客户端要能分辨「本实例在维护」与「服务坏了」,
@@ -1775,18 +1767,6 @@ export const BizCode = {
   ACTIVITY_WORKFLOW_READONLY_MAINTENANCE: {
     code: 20158,
     message: '本实例处于活动结算只读维护态,暂不接受考勤与结算写入',
-    httpStatus: HttpStatus.SERVICE_UNAVAILABLE,
-  },
-
-  // ===== 存量考勤账本化转换刀(P1-28 第 7 批② A 案,2026-08-27 拍板)=====
-  //
-  // 转换是唯一被允许「只读维护窗里写新链」的写方 —— 但窗口本身由闸判,不靠操作者自觉:
-  // 常规闸关(旧终审还在产数据,转换会与之竞态)与闸开(切换已完成,再转 = 造第二份真相)
-  // 都必须拒绝,唯一放行态 = 只读维护(§16.3「停旧写之后、开闸之前」)。
-  // 503 与上面三码同族:窗口条件不满足是「现在不能做」,不是「请求非法」。
-  LEGACY_LEDGER_CONVERSION_WINDOW_INVALID: {
-    code: 20159,
-    message: '存量考勤账本化只能在只读维护窗口执行(停旧写之后、开闸之前)',
     httpStatus: HttpStatus.SERVICE_UNAVAILABLE,
   },
 

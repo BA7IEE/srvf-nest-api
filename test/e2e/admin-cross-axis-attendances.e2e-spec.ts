@@ -1,3 +1,4 @@
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import request from 'supertest';
@@ -11,18 +12,6 @@ import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
-
-// 跨轴只读 e2e:考勤 + 贡献值(2026-06-23 队员/审批跨轴只读查询 goal · GAP-001 Tier2 / GAP-002 Tier3)。
-// 覆盖每端点:存在 + statusCode 过滤 + member-scope 命中 + 空集 + MEMBER_NOT_FOUND + RBAC_FORBIDDEN;
-// 贡献值另验:生涯累计 + 全局每日封顶 3 生效(capped < 裸 SUM)+ 仅 approved sheet 计入。
-//
-// 端点:
-//   GET /api/admin/v1/attendance-sheets(跨活动横扫;审批工作台)[attendance.read.sheet]
-//   GET /api/admin/v1/members/:memberId/attendance-records(队员考勤记录;仅 approved)[attendance.read.sheet]
-//   GET /api/admin/v1/members/:memberId/contribution-summary(贡献值生涯累计 capped)[attendance.read.sheet]
-//
-// 数据直接经 prisma 造(精确控制 sheet.statusCode / record.checkInAt / contributionPoints),
-// 既绕开 submit→approve→final-approve 多步流程,又能精确验证封顶聚合。
 
 const NONEXISTENT_MEMBER_ID = 'cl0nexistmember000000000x';
 
@@ -103,83 +92,29 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
     act1Id = act1.id;
     act2Id = act2.id;
 
-    // sheet1(act1, approved):memberA 3 条 record。
-    //   同北京日(Jun 1)2 条各 2.0 → 当日 4.0 封顶 3;另一北京日(Jun 3)0.5。
-    //   生涯累计 capped = 3 + 0.5 = 3.5;裸 SUM = 4.5(封顶生效护栏)。
-    const sheet1 = await prisma.attendanceSheet.create({
-      data: { activityId: act1Id, submitterUserId: suUserId, statusCode: 'approved' },
-      select: { id: true },
-    });
-    await prisma.attendanceRecord.createMany({
-      data: [
+    await seedParticipationLedger(prisma, {
+      activityId: act1Id,
+      actorUserId: suUserId,
+      rows: [
         {
-          sheetId: sheet1.id,
           memberId: memberAId,
-          roleCode: 'member',
-          checkInAt: new Date('2026-06-01T08:00:00.000Z'),
-          checkOutAt: new Date('2026-06-01T12:00:00.000Z'),
-          serviceHours: 4,
-          attendanceStatusCode: 'present',
-          contributionPoints: 2.0,
+          date: new Date('2026-06-01T08:00:00Z'),
+          hours: '8',
+          points: '4',
+          credited: '3',
         },
-        {
-          sheetId: sheet1.id,
-          memberId: memberAId,
-          roleCode: 'member',
-          checkInAt: new Date('2026-06-01T09:00:00.000Z'),
-          checkOutAt: new Date('2026-06-01T13:00:00.000Z'),
-          serviceHours: 4,
-          attendanceStatusCode: 'present',
-          contributionPoints: 2.0,
-        },
-        {
-          sheetId: sheet1.id,
-          memberId: memberAId,
-          roleCode: 'member',
-          checkInAt: new Date('2026-06-03T08:00:00.000Z'),
-          checkOutAt: new Date('2026-06-03T10:00:00.000Z'),
-          serviceHours: 2,
-          attendanceStatusCode: 'present',
-          contributionPoints: 0.5,
-        },
+        { memberId: memberAId, date: new Date('2026-06-03T08:00:00Z'), hours: '2', points: '0.5' },
+        { memberId: memberBId, date: new Date('2026-06-01T08:00:00Z'), hours: '2', points: '0.8' },
       ],
     });
-
-    // sheet2(act2, pending):memberA 1 条 record contributionPoints 1.0。
-    //   既不进 approved-only 记录列表,也不计入贡献值(封顶核只算 approved sheet)。
-    const sheet2 = await prisma.attendanceSheet.create({
-      data: { activityId: act2Id, submitterUserId: suUserId, statusCode: 'pending' },
-      select: { id: true },
-    });
-    await prisma.attendanceRecord.create({
-      data: {
-        sheetId: sheet2.id,
-        memberId: memberAId,
-        roleCode: 'member',
-        checkInAt: new Date('2026-06-05T08:00:00.000Z'),
-        checkOutAt: new Date('2026-06-05T10:00:00.000Z'),
-        serviceHours: 2,
-        attendanceStatusCode: 'present',
-        contributionPoints: 1.0,
-      },
-    });
-
-    // sheet3(act1, approved):memberB 1 条 record。
-    const sheet3 = await prisma.attendanceSheet.create({
-      data: { activityId: act1Id, submitterUserId: suUserId, statusCode: 'approved' },
-      select: { id: true },
-    });
-    await prisma.attendanceRecord.create({
-      data: {
-        sheetId: sheet3.id,
-        memberId: memberBId,
-        roleCode: 'member',
-        checkInAt: new Date('2026-06-01T08:00:00.000Z'),
-        checkOutAt: new Date('2026-06-01T10:00:00.000Z'),
-        serviceHours: 2,
-        attendanceStatusCode: 'present',
-        contributionPoints: 0.8,
-      },
+    await seedParticipationLedger(prisma, {
+      activityId: act2Id,
+      actorUserId: suUserId,
+      status: 'preparing',
+      versionStatus: 'submitted',
+      rows: [
+        { memberId: memberAId, date: new Date('2026-06-05T08:00:00Z'), hours: '2', points: '1' },
+      ],
     });
   });
 
@@ -187,14 +122,14 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
     await app.close();
   });
 
-  describe('GET /api/admin/v1/attendance-sheets(Tier2 跨活动横扫)', () => {
-    it('存在:返回全部单据(3),item 带 activity 上下文(activityId/title)', async () => {
+  describe('GET /api/admin/v1/attendance-settlements(Tier2 跨活动横扫)', () => {
+    it('存在:返回全部结算版本(2),item 带 activity 上下文(activityId/title)', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .set('Authorization', adminAuth);
 
       expect(res.status).toBe(200);
-      expect(res.body.data.total).toBe(3);
+      expect(res.body.data.total).toBe(2);
       for (const item of res.body.data.items) {
         expect(item).toHaveProperty('activityId');
         expect(item).toHaveProperty('activityTitle');
@@ -206,21 +141,21 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
       expect(activityIds.has(act2Id)).toBe(true);
     });
 
-    it('statusCode 过滤:?statusCode=approved → 2 条', async () => {
+    it('statusCode 过滤:?statusCode=approved → 1 条', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets?statusCode=approved')
+        .get('/api/admin/v1/attendance-settlements?statusCode=approved')
         .set('Authorization', adminAuth);
 
       expect(res.status).toBe(200);
-      expect(res.body.data.total).toBe(2);
+      expect(res.body.data.total).toBe(1);
       for (const item of res.body.data.items) {
         expect(item.statusCode).toBe('approved');
       }
     });
 
-    it('空集:?statusCode=rejected → total 0', async () => {
+    it('空集:?statusCode=returned → total 0', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets?statusCode=rejected')
+        .get('/api/admin/v1/attendance-settlements?statusCode=returned')
         .set('Authorization', adminAuth);
 
       expect(res.status).toBe(200);
@@ -230,69 +165,37 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
 
     it('RBAC_FORBIDDEN:无 biz-admin → 30100', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .set('Authorization', noPermAuth);
 
       expectBizError(res, BizCode.RBAC_FORBIDDEN);
     });
   });
 
-  describe('GET /api/admin/v1/members/:memberId/attendance-records(Tier3 队员考勤记录)', () => {
-    it('member-scope 命中:memberA 仅 approved sheet 内 3 条,均属本人 + 带 activity 上下文', async () => {
-      const res = await request(httpServer(app))
-        .get(`/api/admin/v1/members/${memberAId}/attendance-records`)
-        .set('Authorization', adminAuth);
-
-      expect(res.status).toBe(200);
-      // sheet1(approved)3 条计入;sheet2(pending)1 条**不**计入(approved-only)。
-      expect(res.body.data.total).toBe(3);
-      for (const item of res.body.data.items) {
-        expect(item.memberId).toBe(memberAId);
-        expect(item.activityId).toBe(act1Id);
-        expect(item).toHaveProperty('activityTitle');
-        expect(item).toHaveProperty('sheetId');
-      }
+  it('member-axis participation-summary excludes other members and preparing batches', async () => {
+    const [a, b] = await Promise.all(
+      [memberAId, memberBId].map((memberId) =>
+        request(httpServer(app))
+          .get('/api/admin/v1/members/' + memberId + '/participation-summary')
+          .set('Authorization', adminAuth),
+      ),
+    );
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(a.body.data).toMatchObject({
+      memberId: memberAId,
+      totalServiceHours: '10',
+      recordCount: 2,
     });
-
-    it('member-scope 命中:memberB 仅 1 条(scope 隔离)', async () => {
-      const res = await request(httpServer(app))
-        .get(`/api/admin/v1/members/${memberBId}/attendance-records`)
-        .set('Authorization', adminAuth);
-
-      expect(res.status).toBe(200);
-      expect(res.body.data.total).toBe(1);
-      expect(res.body.data.items[0].memberId).toBe(memberBId);
-    });
-
-    it('空集:无 approved 记录的队员 → total 0', async () => {
-      const res = await request(httpServer(app))
-        .get(`/api/admin/v1/members/${memberEmptyId}/attendance-records`)
-        .set('Authorization', adminAuth);
-
-      expect(res.status).toBe(200);
-      expect(res.body.data.total).toBe(0);
-      expect(res.body.data.items).toEqual([]);
-    });
-
-    it('MEMBER_NOT_FOUND:不存在的 memberId → 15001', async () => {
-      const res = await request(httpServer(app))
-        .get(`/api/admin/v1/members/${NONEXISTENT_MEMBER_ID}/attendance-records`)
-        .set('Authorization', adminAuth);
-
-      expectBizError(res, BizCode.MEMBER_NOT_FOUND);
-    });
-
-    it('RBAC_FORBIDDEN:无 biz-admin → 30100', async () => {
-      const res = await request(httpServer(app))
-        .get(`/api/admin/v1/members/${memberAId}/attendance-records`)
-        .set('Authorization', noPermAuth);
-
-      expectBizError(res, BizCode.RBAC_FORBIDDEN);
+    expect(b.body.data).toMatchObject({
+      memberId: memberBId,
+      totalServiceHours: '2',
+      recordCount: 1,
     });
   });
 
   describe('GET /api/admin/v1/members/:memberId/contribution-summary(Tier3 贡献值生涯累计)', () => {
-    it('生涯累计 capped:memberA = 3.5(封顶生效,严格 < 裸 SUM 4.5;pending sheet 不计)', async () => {
+    it('生涯累计 capped:memberA = 3.5(封顶生效,严格 < 裸 SUM 4.5;在途批次不计)', async () => {
       const res = await request(httpServer(app))
         .get(`/api/admin/v1/members/${memberAId}/contribution-summary`)
         .set('Authorization', adminAuth);
@@ -332,7 +235,7 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
 
   // ============ F2/B2 搜索 & 组织过滤 & expand(admin-api-fe-integration-roadmap.md §4 B2)============
 
-  describe('GET /api/admin/v1/attendance-sheets(F2/B2 q/activityQ/organizationId/includeDescendants/dateFrom/dateTo/expand)', () => {
+  describe('GET /api/admin/v1/attendance-settlements(F2/B2 q/activityQ/organizationId/includeDescendants/dateFrom/dateTo/expand)', () => {
     let childOrgId: string;
     let activityInChildId: string;
     let submitter2UserId: string;
@@ -380,19 +283,19 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
 
       // submitter2 在子组织活动下提交的单据,submittedAt 显式设为远早于其它 fixture 的旧日期,
       // 供 dateFrom/dateTo 区间过滤断言;同时唯一挂在 childOrgId,供 organizationId 断言。
-      await prisma.attendanceSheet.create({
-        data: {
-          activityId: activityInChildId,
-          submitterUserId: submitter2UserId,
-          statusCode: 'pending',
-          submittedAt: OLD_SUBMITTED_AT,
-        },
+      await seedParticipationLedger(prisma, {
+        activityId: activityInChildId,
+        actorUserId: submitter2UserId,
+        submittedAt: OLD_SUBMITTED_AT,
+        status: 'preparing',
+        versionStatus: 'submitted',
+        rows: [],
       });
     });
 
     it('q 命中活动标题(Activity 2 → sheet2)', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ q: 'XAtt Activity 2' })
         .set('Authorization', adminAuth);
 
@@ -403,29 +306,29 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
 
     it('q 命中提交人 username(submitter2 唯一挂子组织单据)', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ q: 'xatt-submitter2' })
         .set('Authorization', adminAuth);
 
       expect(res.status).toBe(200);
       expect(res.body.data.total).toBe(1);
-      expect(res.body.data.items[0].submitterUserId).toBe(submitter2UserId);
+      expect(res.body.data.items[0].submittedBy.id).toBe(submitter2UserId);
     });
 
     it('q 命中提交人 nickname', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ q: 'XAtt昵称哥' })
         .set('Authorization', adminAuth);
 
       expect(res.status).toBe(200);
       expect(res.body.data.total).toBe(1);
-      expect(res.body.data.items[0].submitterUserId).toBe(submitter2UserId);
+      expect(res.body.data.items[0].submittedBy.id).toBe(submitter2UserId);
     });
 
     it('activityQ 仅命中活动标题(Activity 2 → sheet2)', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ activityQ: 'Activity 2' })
         .set('Authorization', adminAuth);
 
@@ -436,54 +339,54 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
 
     it('organizationId(不展开后代):仅根组织下活动的单据,不含子组织', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ organizationId: rootOrgId })
         .set('Authorization', adminAuth);
 
       expect(res.status).toBe(200);
-      expect(res.body.data.total).toBe(3);
-      const items = res.body.data.items as Array<{ submitterUserId: string }>;
-      expect(items.some((i) => i.submitterUserId === submitter2UserId)).toBe(false);
+      expect(res.body.data.total).toBe(2);
+      const items = res.body.data.items as Array<{ submittedBy: { id: string } }>;
+      expect(items.some((i) => i.submittedBy.id === submitter2UserId)).toBe(false);
     });
 
     it('organizationId + includeDescendants:展开后代组织,含子组织单据', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ organizationId: rootOrgId, includeDescendants: 'true' })
         .set('Authorization', adminAuth);
 
       expect(res.status).toBe(200);
-      expect(res.body.data.total).toBe(4);
-      const items = res.body.data.items as Array<{ submitterUserId: string }>;
-      expect(items.some((i) => i.submitterUserId === submitter2UserId)).toBe(true);
+      expect(res.body.data.total).toBe(3);
+      const items = res.body.data.items as Array<{ submittedBy: { id: string } }>;
+      expect(items.some((i) => i.submittedBy.id === submitter2UserId)).toBe(true);
     });
 
-    it('dateFrom 按 submittedAt 过滤:排除旧单据(submitter2),仅返近期 3 条', async () => {
+    it('dateFrom 按 submittedAt 过滤:排除旧单据(submitter2),仅返近期 2 条', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ dateFrom: '2026-01-01T00:00:00.000Z' })
         .set('Authorization', adminAuth);
 
       expect(res.status).toBe(200);
-      expect(res.body.data.total).toBe(3);
-      const items = res.body.data.items as Array<{ submitterUserId: string }>;
-      expect(items.some((i) => i.submitterUserId === submitter2UserId)).toBe(false);
+      expect(res.body.data.total).toBe(2);
+      const items = res.body.data.items as Array<{ submittedBy: { id: string } }>;
+      expect(items.some((i) => i.submittedBy.id === submitter2UserId)).toBe(false);
     });
 
     it('dateTo 按 submittedAt 过滤:仅命中旧单据(submitter2)', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ dateTo: '2021-01-01T00:00:00.000Z' })
         .set('Authorization', adminAuth);
 
       expect(res.status).toBe(200);
       expect(res.body.data.total).toBe(1);
-      expect(res.body.data.items[0].submitterUserId).toBe(submitter2UserId);
+      expect(res.body.data.items[0].submittedBy.id).toBe(submitter2UserId);
     });
 
     it('expand=activity:附带活动摘要子对象', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ activityQ: 'Activity 2', expand: 'activity' })
         .set('Authorization', adminAuth);
 
@@ -500,7 +403,7 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
 
     it('expand 默认关闭:响应形状逐字不变(不含 activity 键)', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ activityQ: 'Activity 2' })
         .set('Authorization', adminAuth);
 
@@ -511,11 +414,12 @@ describe('跨轴只读:考勤 + 贡献值(Tier2 跨活动 + Tier3 队员 360)', 
 
     it('expand 白名单外值 → BAD_REQUEST', async () => {
       const res = await request(httpServer(app))
-        .get('/api/admin/v1/attendance-sheets')
+        .get('/api/admin/v1/attendance-settlements')
         .query({ expand: 'bogus' })
         .set('Authorization', adminAuth);
 
-      expectBizError(res, BizCode.BAD_REQUEST);
+      expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
+      expect(res.body.message).toContain('expand');
     });
   });
 });

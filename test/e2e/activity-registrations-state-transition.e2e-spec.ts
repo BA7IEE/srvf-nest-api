@@ -1,3 +1,7 @@
+import {
+  seedCheckInEvidence,
+  seedParticipationIdentity,
+} from '../fixtures/registration-participation.fixture';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Prisma, Role, UserStatus } from '@prisma/client';
@@ -2145,36 +2149,10 @@ describe('ActivityRegistrationsService state transitions (characterization)', ()
   describe('I. cancel 考勤守卫(v0.40.0 收口⑦)', () => {
     beforeEach(isolateFixtures);
 
-    afterEach(async () => {
-      await ctx.prisma.attendanceRecord.deleteMany({});
-      await ctx.prisma.attendanceSheet.deleteMany({});
-    });
-
-    // 造一条引用该 registration 的未软删 AttendanceRecord(经最小 AttendanceSheet)。
-    async function seedAttendanceForRegistration(
-      registrationId: string,
-      memberId: string,
-    ): Promise<void> {
-      const sheet = await ctx.prisma.attendanceSheet.create({
-        data: {
-          activityId: ctx.publishedActivityId,
-          submitterUserId: ctx.adminUserId,
-          statusCode: 'pending',
-        },
-        select: { id: true },
-      });
-      await ctx.prisma.attendanceRecord.create({
-        data: {
-          sheetId: sheet.id,
-          memberId,
-          roleCode: 'member',
-          checkInAt: new Date('2026-04-01T08:00:00.000Z'),
-          checkOutAt: new Date('2026-04-01T12:00:00.000Z'),
-          serviceHours: 4,
-          attendanceStatusCode: 'present',
-          registrationId,
-        },
-      });
+    async function seedAttendanceForRegistration(registrationId: string): Promise<void> {
+      const startsAt = new Date('2026-04-01T08:00:00.000Z');
+      const identity = await seedParticipationIdentity(ctx.prisma, registrationId, startsAt);
+      await seedCheckInEvidence(ctx.prisma, identity, ctx.adminUserId, startsAt);
     }
 
     it('I1. cancelAdmin:pass 报名有考勤记录 → ACTIVITY_REGISTRATION_HAS_ATTENDANCE,DB 不变,无 audit', async () => {
@@ -2183,7 +2161,7 @@ describe('ActivityRegistrationsService state transitions (characterization)', ()
         statusCode: 'pass',
         reviewerUserId: ctx.adminUserId,
       });
-      await seedAttendanceForRegistration(regId, ctx.memberCId);
+      await seedAttendanceForRegistration(regId);
 
       await expect(
         ctx.service.cancelAdmin(
@@ -2212,7 +2190,7 @@ describe('ActivityRegistrationsService state transitions (characterization)', ()
         statusCode: 'pass',
         reviewerUserId: ctx.adminUserId,
       });
-      await seedAttendanceForRegistration(regId, ctx.memberAId);
+      await seedAttendanceForRegistration(regId);
 
       await expect(
         ctx.service.cancelMy(regId, { cancelReason: '试取消' }, ctx.selfAPayload, AUDIT_META),
@@ -2225,38 +2203,74 @@ describe('ActivityRegistrationsService state transitions (characterization)', ()
       expect(db.statusCode).toBe('pass');
     });
 
-    it('I3. 软删考勤记录不阻断取消:仅未软删记录计数', async () => {
+    it('I3. 仅分配身份、未留下打卡或服务段时可取消', async () => {
       const regId = await seedRegistration({
         memberId: ctx.memberCId,
         statusCode: 'pass',
         reviewerUserId: ctx.adminUserId,
       });
-      const sheet = await ctx.prisma.attendanceSheet.create({
-        data: {
-          activityId: ctx.publishedActivityId,
-          submitterUserId: ctx.adminUserId,
-          statusCode: 'pending',
-        },
-        select: { id: true },
-      });
-      await ctx.prisma.attendanceRecord.create({
-        data: {
-          sheetId: sheet.id,
-          memberId: ctx.memberCId,
-          roleCode: 'member',
-          checkInAt: new Date('2026-04-01T08:00:00.000Z'),
-          checkOutAt: new Date('2026-04-01T12:00:00.000Z'),
-          serviceHours: 4,
-          attendanceStatusCode: 'present',
-          registrationId: regId,
-          deletedAt: new Date('2026-04-02T00:00:00.000Z'), // 已软删
-        },
+      await ctx.prisma.$transaction(async (tx) => {
+        const effectiveAt = new Date('2026-04-01T08:00:00.000Z');
+        const identity = await seedParticipationIdentity(tx, regId, effectiveAt);
+        await tx.activityEvidenceState.create({ data: { activityId: identity.activityId } });
+        await tx.activityParticipationRevision.create({
+          data: {
+            identityId: identity.id,
+            revision: 1,
+            statusCode: 'pass',
+            sourceCode: 'admin',
+            createdByUserId: ctx.adminUserId,
+            effectiveAt,
+          },
+        });
+        const activityBucket = await tx.activityCapacityBucket.create({
+          data: {
+            activityId: identity.activityId,
+            scopeTypeCode: 'activity_person',
+            scopeId: identity.activityId,
+            capacity: 1,
+            occupied: 1,
+            version: 1,
+          },
+        });
+        const sessionBucket = await tx.activityCapacityBucket.create({
+          data: {
+            activityId: identity.activityId,
+            scopeTypeCode: 'session_participation',
+            scopeId: identity.sessionId,
+            capacity: 1,
+            occupied: 1,
+            version: 1,
+          },
+        });
+        await tx.capacityReservation.create({
+          data: {
+            identityId: identity.id,
+            bucketId: activityBucket.id,
+            reservationType: 'activity_person',
+            memberId: identity.memberId,
+            activityId: identity.activityId,
+            status: 'active',
+          },
+        });
+        const sessionReservation = await tx.capacityReservation.create({
+          data: {
+            identityId: identity.id,
+            bucketId: sessionBucket.id,
+            reservationType: 'session_participation',
+            status: 'active',
+          },
+        });
+        await tx.activityParticipationIdentity.update({
+          where: { id: identity.id },
+          data: { currentRevision: 1, capacityReservationId: sessionReservation.id },
+        });
       });
 
       const cancelled = await ctx.service.cancelAdmin(
         ctx.publishedActivityId,
         regId,
-        { cancelReason: '考勤已撤,可取消' },
+        { cancelReason: '暂无参与证据,可取消' },
         ctx.adminPayload,
         AUDIT_META,
       );

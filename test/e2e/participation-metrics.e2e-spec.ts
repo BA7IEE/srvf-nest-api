@@ -1,3 +1,8 @@
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
+import {
+  seedClosedSegment,
+  seedParticipationIdentity,
+} from '../fixtures/registration-participation.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import request from 'supertest';
@@ -106,84 +111,48 @@ describe('participation metrics F1-F4', () => {
         { activityId, memberId: members[7].id, statusCode: 'waitlisted' },
       ],
     });
-    const [pendingSheet, approvedSheet] = await Promise.all([
-      prisma.attendanceSheet.create({
-        data: {
-          activityId,
-          submitterUserId: superAdmin.id,
-          statusCode: 'pending',
-        },
-        select: { id: true },
-      }),
-      prisma.attendanceSheet.create({
-        data: {
-          activityId,
-          submitterUserId: superAdmin.id,
-          statusCode: 'approved',
-        },
-        select: { id: true },
-      }),
-    ]);
-
-    await prisma.attendanceRecord.createMany({
-      data: [
-        // 仅 pending Sheet 的记录：算到场证据，但时长/贡献绝不计入。
+    const startsAt = new Date('2026-07-10T01:00:00.000Z');
+    const temporaryMemberId = members[2].id;
+    await seedParticipationLedger(prisma, {
+      activityId,
+      actorUserId: superAdmin.id,
+      rows: [
+        { memberId: temporaryMemberId, date: startsAt, hours: '1.5', points: '0.5' },
+        { memberId: memberDId, date: startsAt, hours: '2.5', points: '2' },
         {
-          sheetId: pendingSheet.id,
-          memberId: memberAId,
-          roleCode: 'member',
-          checkInAt: new Date('2026-07-10T01:00:00.000Z'),
-          checkOutAt: new Date('2026-07-10T07:00:00.000Z'),
-          serviceHours: '6',
-          attendanceStatusCode: 'present',
-          contributionPoints: '9',
-        },
-        // 无任何报名的临时参加者。
-        {
-          sheetId: approvedSheet.id,
-          memberId: members[2].id,
-          roleCode: 'member',
-          checkInAt: new Date('2026-07-10T01:00:00.000Z'),
-          checkOutAt: new Date('2026-07-10T02:30:00.000Z'),
-          serviceHours: '1.5',
-          attendanceStatusCode: 'present',
-          contributionPoints: '0.5',
-        },
-        // 同 member、同北京日两条 2 分：活动原始贡献=4，生涯封顶贡献=3。
-        {
-          sheetId: approvedSheet.id,
           memberId: memberDId,
-          roleCode: 'member',
-          checkInAt: new Date('2026-07-10T02:00:00.000Z'),
-          checkOutAt: new Date('2026-07-10T04:30:00.000Z'),
-          serviceHours: '2.5',
-          attendanceStatusCode: 'present',
-          contributionPoints: '2',
-        },
-        {
-          sheetId: approvedSheet.id,
-          memberId: memberDId,
-          roleCode: 'member',
-          checkInAt: new Date('2026-07-10T05:00:00.000Z'),
-          checkOutAt: new Date('2026-07-10T08:00:00.000Z'),
-          serviceHours: '3',
-          attendanceStatusCode: 'present',
-          contributionPoints: '2',
-        },
-        // 软删 approved record 不参与任何口径。
-        {
-          sheetId: approvedSheet.id,
-          memberId: memberDId,
-          roleCode: 'member',
-          checkInAt: new Date('2026-07-11T01:00:00.000Z'),
-          checkOutAt: new Date('2026-07-11T10:00:00.000Z'),
-          serviceHours: '9',
-          attendanceStatusCode: 'present',
-          contributionPoints: '9',
-          deletedAt: new Date('2026-07-12T00:00:00.000Z'),
+          date: new Date('2026-07-11T01:00:00.000Z'),
+          hours: '3',
+          points: '2',
+          credited: '1',
         },
       ],
     });
+    for (const [memberId, hours] of [
+      [temporaryMemberId, 1.5],
+      [memberDId, 5.5],
+    ] as const) {
+      const identity = await prisma.activityParticipationIdentity.findFirstOrThrow({
+        where: { activityId, memberId },
+      });
+      await seedClosedSegment(prisma, identity, superAdmin.id, startsAt, hours, 'committed');
+      if (memberId === temporaryMemberId) {
+        // A historical source retains its anchor even when there is no live registration.
+        await prisma.activityRegistration.update({
+          where: { id: identity.registrationId },
+          data: { deletedAt: startsAt },
+        });
+      }
+    }
+    const pendingRegistration = await prisma.activityRegistration.findFirstOrThrow({
+      where: { activityId, memberId: memberAId },
+    });
+    const pendingIdentity = await seedParticipationIdentity(
+      prisma,
+      pendingRegistration.id,
+      startsAt,
+    );
+    await seedClosedSegment(prisma, pendingIdentity, superAdmin.id, startsAt, 6, 'draft');
 
     superAdminAuth = (await loginAs(app, 'pmx-super-admin')).authHeader;
     bareUserAuth = (await loginAs(app, 'pmx-bare-user')).authHeader;
@@ -194,7 +163,7 @@ describe('participation metrics F1-F4', () => {
     await app.close();
   });
 
-  it('F1: pending record 算 attended、不算 no-show；时长小计仍只计 approved', async () => {
+  it('F1: 草稿服务段算到场；工时只读 committed 账本', async () => {
     const res = await request(httpServer(app))
       .get(`/api/admin/v1/activities/${activityId}/reconciliation`)
       .set('Authorization', superAdminAuth);
@@ -245,7 +214,7 @@ describe('participation metrics F1-F4', () => {
     expectBizError(unauthenticated, BizCode.UNAUTHORIZED);
   });
 
-  it('F2: 报名/实到/到场率正确，时长贡献与直方图仅计 approved records', async () => {
+  it('F2: 报名/实到/到场率正确，时长贡献与直方图只计 committed 账本', async () => {
     const res = await request(httpServer(app))
       .get(`/api/admin/v1/activities/${activityId}/participation-summary`)
       .set('Authorization', superAdminAuth);
@@ -268,11 +237,11 @@ describe('participation metrics F1-F4', () => {
       noShowCount: 1,
       attendanceRate: 0.6667,
       totalServiceHours: '7',
-      totalContributionPoints: '4.5',
+      totalContributionPoints: '3.5',
       durationHistogram: {
         under2Hours: 1,
-        from2To4Hours: 2,
-        from4To8Hours: 0,
+        from2To4Hours: 0,
+        from4To8Hours: 1,
         atLeast8Hours: 0,
       },
       feedback: { count: 0, avgRating: null },
@@ -283,7 +252,7 @@ describe('participation metrics F1-F4', () => {
     ).toBe(counts.total);
   });
 
-  it('F3: 个人累计 approved-only，贡献值与既有 contribution-summary 严格等值', async () => {
+  it('F3: 个人累计 committed-only，贡献值与既有 contribution-summary 严格等值', async () => {
     const [participation, contribution] = await Promise.all([
       request(httpServer(app))
         .get(`/api/admin/v1/members/${memberDId}/participation-summary`)
@@ -300,11 +269,9 @@ describe('participation metrics F1-F4', () => {
       activityCount: 1,
       recordCount: 2,
       contributionPoints: '3',
-      // 第 7 批第 ②-a 刀纯加法新增;本夹具不造账本分录,故四个值恒 "0"
-      // (顺带是一条「无账本时不返 null」的正对照)。上面四个数字一字未改。
       ledgerTotals: {
-        committedServiceHours: '0',
-        committedContributionPoints: '0',
+        committedServiceHours: '5.5',
+        committedContributionPoints: '3',
         inFlightServiceHours: '0',
         inFlightContributionPoints: '0',
       },
@@ -327,8 +294,8 @@ describe('participation metrics F1-F4', () => {
       recordCount: 2,
       contributionPoints: '3',
       ledgerTotals: {
-        committedServiceHours: '0',
-        committedContributionPoints: '0',
+        committedServiceHours: '5.5',
+        committedContributionPoints: '3',
         inFlightServiceHours: '0',
         inFlightContributionPoints: '0',
       },

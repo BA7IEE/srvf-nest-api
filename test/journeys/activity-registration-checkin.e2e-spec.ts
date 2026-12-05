@@ -3,11 +3,7 @@ import { resolve } from 'node:path';
 
 import { Logger } from '@nestjs/common';
 
-import {
-  JOURNEY_2_KNOWN_GAP,
-  JOURNEY_2_REVIEW_TRIGGER,
-  runActivityRegistrationCheckInJourney,
-} from '../support/journey-activity-registration-checkin';
+import { runActivityRegistrationCheckInJourney } from '../support/journey-activity-registration-checkin';
 import { createJourneyRuntime, type JourneyRuntime } from '../support/journey-runtime';
 
 const ROUTE_AUTHZ_MANIFEST_PATH = resolve(__dirname, '../../docs/ai-harness/ROUTE_AUTHZ.md');
@@ -36,14 +32,14 @@ function countManifestUndeclaredRoutes(): number {
   }, 0);
 }
 
-describe('旅程金五条② 活动报名审批签到（当前真实部分链）', () => {
+describe('旅程金五条② 活动报名审批签到（现代扫码）', () => {
   let runtime: JourneyRuntime;
   let log: jest.SpyInstance;
 
   beforeAll(async () => {
     // createJourneyRuntime 走与生产相同的 Nest bootstrap；借此同时验证 report Guard 在启动时盘点。
     log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
-    runtime = await createJourneyRuntime();
+    runtime = await createJourneyRuntime({ modernAttendance: true });
   });
 
   afterAll(async () => {
@@ -51,7 +47,7 @@ describe('旅程金五条② 活动报名审批签到（当前真实部分链）
     log.mockRestore();
   });
 
-  it('经真实 HTTP 留下 ActivityCheckIn 证据，并登记结算账本的具名缺口', async () => {
+  it('经真实 HTTP 留下 AttendancePunchEvent 证据，重放保持同一事件', async () => {
     // 禁止改回硬编码计数：每个回填面都必须让 Guard 静态库存与生成 manifest 的
     // truth source 同步，而不是再为一个实例数字改既有旅程断言。
     const manifestUndeclaredRouteCount = countManifestUndeclaredRoutes();
@@ -69,10 +65,8 @@ describe('旅程金五条② 活动报名审批签到（当前真实部分链）
     expect(result.checkInRegistrationId).toBe(result.registrationId);
     expect(result.replayCheckInId).toBe(result.checkInId);
     expect(result.checkInCount).toBe(1);
-    expect(result.knownGap).toBe(JOURNEY_2_KNOWN_GAP);
-    expect(result.reviewTrigger).toBe(JOURNEY_2_REVIEW_TRIGGER);
 
-    // 变异红证据：若合法重试不再返回同一 ActivityCheckIn，或一报名可生成多条证据，id/count
+    // 变异红证据：若合法重试不再返回同一 AttendancePunchEvent，或一报名可生成多条证据，id/count
     // 任一断言都会变红；该探针不通过 Prisma 伪造 punch 或结算事实。
   });
 });

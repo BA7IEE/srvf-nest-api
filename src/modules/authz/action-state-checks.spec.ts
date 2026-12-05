@@ -1,6 +1,5 @@
 import { ActivityRegistrationStateMachine } from '../activity-registrations/activity-registration-state-machine';
 import { ActivityStateMachine } from '../activities/activity-state-machine';
-import { AttendanceSheetStateMachine } from '../attendances/attendance-sheet-state-machine';
 import { buildActionStateChecks } from './action-state-checks';
 
 // F3/C3(路线图 §4 C3 / D8;2026-07-04):action→状态机只读校验注册表单测。
@@ -9,28 +8,15 @@ import { buildActionStateChecks } from './action-state-checks';
 
 describe('buildActionStateChecks(action→状态机只读注册表)', () => {
   const checks = buildActionStateChecks({
-    attendanceSheet: new AttendanceSheetStateMachine(),
     activity: new ActivityStateMachine(),
     activityRegistration: new ActivityRegistrationStateMachine(),
   });
 
-  it('注册面 = 15 项(attendance_sheet 9 + activity 3 + activity_registration 3),resourceType 对齐', () => {
-    expect(checks.size).toBe(15);
+  it('注册面 = 6 项(activity 3 + activity_registration 3),resourceType 对齐', () => {
+    expect(checks.size).toBe(6);
     const byType = (t: string): string[] =>
       [...checks.entries()].filter(([, c]) => c.resourceType === t).map(([a]) => a);
-    expect(byType('attendance_sheet').sort()).toEqual(
-      [
-        'attendance.approve.sheet',
-        'attendance.delete.sheet',
-        'attendance.final-approve.sheet',
-        'attendance.final-reject.sheet',
-        'attendance.final-return.sheet',
-        'attendance.reopen.sheet',
-        'attendance.reject.sheet',
-        'attendance.return.sheet',
-        'attendance.update.sheet',
-      ].sort(),
-    );
+    expect(byType('attendance_sheet')).toEqual([]);
     expect(byType('activity').sort()).toEqual(
       ['activity.cancel.record', 'activity.publish.record', 'activity.update.record'].sort(),
     );
@@ -41,30 +27,6 @@ describe('buildActionStateChecks(action→状态机只读注册表)', () => {
         'activity-registration.reject.record',
       ].sort(),
     );
-  });
-
-  it('attendance:终审仅 pending_final_review 可行;一级审批仅 pending 可行(与状态机 decide 对齐)', () => {
-    const finalApprove = checks.get('attendance.final-approve.sheet')!;
-    expect(finalApprove.decide('pending_final_review')).toBe(true);
-    expect(finalApprove.decide('pending')).toBe(false);
-    expect(finalApprove.decide('approved')).toBe(false);
-
-    const approve = checks.get('attendance.approve.sheet')!;
-    expect(approve.decide('pending')).toBe(true);
-    expect(approve.decide('pending_final_review')).toBe(false);
-
-    const edit = checks.get('attendance.update.sheet')!;
-    expect(edit.decide('pending')).toBe(true);
-    expect(edit.decide('returned')).toBe(true);
-    expect(edit.decide('approved')).toBe(false);
-
-    expect(checks.get('attendance.return.sheet')!.decide('pending')).toBe(true);
-    expect(checks.get('attendance.return.sheet')!.decide('returned')).toBe(false);
-    expect(checks.get('attendance.final-return.sheet')!.decide('pending_final_review')).toBe(true);
-
-    const reopen = checks.get('attendance.reopen.sheet')!;
-    expect(reopen.decide('approved')).toBe(true);
-    expect(reopen.decide('pending')).toBe(false);
   });
 
   it('activity:终态 update 入口可进（字段白名单由 service 判）；cancel 仅 draft|published；publish 仅 draft', () => {

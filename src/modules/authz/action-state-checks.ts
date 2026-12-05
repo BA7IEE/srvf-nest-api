@@ -6,10 +6,6 @@ import type {
   ActivityStateAction,
   ActivityStateMachine,
 } from '../activities/activity-state-machine';
-import type {
-  AttendanceSheetStateMachine,
-  AttendanceSheetTransitionAction,
-} from '../attendances/attendance-sheet-state-machine';
 import type { AuthzReason } from './authz.types';
 
 // F3/C3「action-state/batch」(路线图 §4 C3 / D8;2026-07-04):action 权限码 → 状态机只读校验注册表。
@@ -19,7 +15,7 @@ import type { AuthzReason } from './authz.types';
 // 不允许 → reason='state_forbidden'。未注册 action 零状态校验(注册表即全集,不做通配 —— 镜像
 // action-constraints.ts 边界哲学:判不了 = 不判)。
 //
-// **D8 模块环规避(路线图预警项,此处为其落地方式)**:三个 StateMachine 均为零依赖纯决策类
+// **D8 模块环规避(路线图预警项,此处为其落地方式)**:两个 StateMachine 均为零依赖纯决策类
 // (不持有 DB / audit / DTO),本文件只做 **TS 类型级 import**(import type),实例经 authz.module
 // providers 独立注入(与业务模块各自的实例互不相干,无状态故等价)—— authz 模块**不** import 任何
 // 业务 Nest module,不成模块环(AuthzModule 叶子铁律不破)。若未来某状态机长出依赖,须回到 D8
@@ -38,21 +34,16 @@ export interface ActionStateCheck {
 }
 
 export interface ActionStateMachines {
-  attendanceSheet: AttendanceSheetStateMachine;
   activity: ActivityStateMachine;
   activityRegistration: ActivityRegistrationStateMachine;
 }
 
-// 注册面 = 三个既有状态机动作与权限码的既有对应(各 service 判权位点的 action 码 × 状态机 decide 动作;
-// 见 attendances/activities/activity-registrations 各 service):
-//   attendance_sheet 9 项 / activity 3 项(delete 无状态机动作,不注册)/ activity_registration 3 项。
+// 注册面 = 两个既有状态机动作与权限码的既有对应(各 service 判权位点的 action 码 × 状态机 decide 动作;
+// 见 activities/activity-registrations 各 service):
+//   activity 3 项(delete 无状态机动作,不注册)/ activity_registration 3 项。
 export function buildActionStateChecks(
   machines: ActionStateMachines,
 ): ReadonlyMap<string, ActionStateCheck> {
-  const sheet = (action: AttendanceSheetTransitionAction): ActionStateCheck => ({
-    resourceType: 'attendance_sheet',
-    decide: (statusCode) => machines.attendanceSheet.decide(action, statusCode).allowed,
-  });
   const activity = (action: ActivityStateAction): ActionStateCheck => ({
     resourceType: 'activity',
     decide: (statusCode) => machines.activity.decide(action, statusCode).allowed,
@@ -63,15 +54,6 @@ export function buildActionStateChecks(
   });
 
   return new Map<string, ActionStateCheck>([
-    ['attendance.update.sheet', sheet('edit')],
-    ['attendance.delete.sheet', sheet('softDelete')],
-    ['attendance.approve.sheet', sheet('approve')],
-    ['attendance.reject.sheet', sheet('reject')],
-    ['attendance.return.sheet', sheet('firstReturn')],
-    ['attendance.final-approve.sheet', sheet('finalApprove')],
-    ['attendance.final-reject.sheet', sheet('finalReject')],
-    ['attendance.final-return.sheet', sheet('finalReturn')],
-    ['attendance.reopen.sheet', sheet('reopen')],
     ['activity.update.record', activity('update')],
     ['activity.publish.record', activity('publish')],
     ['activity.cancel.record', activity('cancel')],

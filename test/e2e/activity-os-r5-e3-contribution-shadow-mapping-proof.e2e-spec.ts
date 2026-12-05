@@ -1,15 +1,11 @@
-import { currentMigrationInventory } from '../helpers/migration-inventory';
+import {
+  deployPreRetirementMigrations,
+  readPreRetirementShadowRoleSql,
+  PRE_RETIREMENT_MIGRATION_COUNT,
+} from '../helpers/pre-retirement-migration-prefix';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  cpSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-} from 'node:fs';
+import { cpSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -17,7 +13,6 @@ import { loadTestEnv } from '../setup/load-env';
 import { assertTestDatabaseUrl } from '../setup/test-db';
 import { deriveTestDbName, deriveWorkerTestDbName } from '../setup/worktree-db';
 import { createTestApp } from '../setup/test-app';
-import { resetDb } from '../setup/reset-db';
 import { PrismaService } from '../../src/database/prisma.service';
 import { truncateAuditLogsTestOnly } from '../helpers/audit-logs-cleanup';
 import appConfig from '../../src/config/app.config';
@@ -46,7 +41,7 @@ import {
   ContributionShadowService,
   resolveShadowMappingAtSource,
   resolveShadowSelectionAtSource,
-} from '../../src/modules/attendances/contribution-shadow.service';
+} from '../fixtures/pre-attendance-retirement/contribution-shadow.service';
 import {
   activityContributionPolicySelectionHash,
   createActivityContributionPolicySelectionDocument,
@@ -56,14 +51,12 @@ import {
   hashLegacySource,
   type ShadowComparisonInput,
   type ShadowMappingApplicationInput,
-} from '../../src/modules/attendances/contribution-shadow-evidence.write.service';
+} from '../fixtures/pre-attendance-retirement/contribution-shadow-evidence.write.service';
 
 // Fixed pre-29.12 SQL reference; do not derive it from the candidate migration.
 import { installScratchDatabaseLease } from '../helpers/scratch-database-lease';
 
-const CURRENT_MIGRATION_COUNT = currentMigrationInventory().count;
-
-const scratchLifecycle = installScratchDatabaseLease(process.env.SRVF_E3_D2_MAPPING_W98 === '1');
+const scratchLifecycle = installScratchDatabaseLease(true);
 
 const SOURCE_HASH_REFERENCE_SQL = `CREATE FUNCTION pg_temp.reference_source_hash_fn(v "ContributionShadowLegacySourceAnchor") RETURNS TEXT
 LANGUAGE sql IMMUTABLE AS $$
@@ -459,8 +452,6 @@ function approvalMatchesManifest(
     jsonb_populate_record(NULL::"ContributionShadowMappingApproval", ${literal(row)}),
     ${literal(manifest)}, ${index}, ${text(actor)}, ${text(registrationTime)}::timestamptz)`);
 }
-
-const dedicated = process.env.SRVF_E3_D2_MAPPING_W98 === '1';
 
 function policyFixture() {
   return {
@@ -881,10 +872,7 @@ function twoActualMappingGroupsSql() {
     runtimeRole: fixtureRole('runtime'),
     manifest,
   }).replaceAll("'", "''");
-  const script = readFileSync(
-    join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-    'utf8',
-  );
+  const script = readPreRetirementShadowRoleSql();
   // Only this fixture's SQL identifiers are renamed. Manifest and selection
   // digests are regenerated above/below, never mechanically edited.
   const sourceStart = actualSourceApprovalFixture().indexOf('    INSERT INTO "Member"');
@@ -1008,10 +996,7 @@ function registrationAuthorityFixtureSql(
     runtimeRole: runtime,
     manifest,
   }).replaceAll("'", "''");
-  const script = readFileSync(
-    join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-    'utf8',
-  );
+  const script = readPreRetirementShadowRoleSql();
   return fixtureStatement(`SET LOCAL srvf.shadow_acl_database = 'app_test_w98';
     ${bootstrap ? `SET LOCAL srvf.shadow_acl_action = 'bootstrap'; ${script}` : ''}
     SET LOCAL srvf.shadow_registration_authority = '${authority}';
@@ -1079,34 +1064,17 @@ describe('E3-2 D2 mapping schema construction', () => {
   const previous = { worker: process.env.JEST_WORKER_ID, url: process.env.DATABASE_URL };
   let committedAclFixture = false;
   beforeAll(async () => {
-    if (dedicated) {
-      process.env.JEST_WORKER_ID = '98';
-      loadTestEnv();
-      assertTestDatabaseUrl(process.env.DATABASE_URL);
-      if (deriveTestDbName() !== deriveWorkerTestDbName(98))
-        throw new Error('unexpected mapping proof target');
-      await scratchLifecycle.drop('98');
-      await scratchLifecycle.create(deriveTestDbName());
-      execFileSync(
-        'pnpm',
-        ['exec', 'prisma', 'migrate', 'deploy', '--schema', 'prisma/schema.prisma'],
-        { env: process.env, stdio: 'pipe' },
-      );
-    } else {
-      // Serial nightly suites share a worker database. Start this SQL fixture
-      // suite from the same complete business-data boundary as other E2E suites.
-      const app = await createTestApp();
-      try {
-        await resetDb(app);
-      } finally {
-        await app.close();
-      }
-    }
+    process.env.JEST_WORKER_ID = '98';
+    loadTestEnv();
     assertTestDatabaseUrl(process.env.DATABASE_URL);
+    if (deriveTestDbName() !== deriveWorkerTestDbName(98))
+      throw new Error('unexpected mapping proof target');
+    await scratchLifecycle.drop('98');
+    await scratchLifecycle.create(deriveTestDbName());
+    deployPreRetirementMigrations();
   }, 120_000);
 
   afterAll(async () => {
-    if (!dedicated && !committedAclFixture) return;
     try {
       await scratchLifecycle.drop(process.env.JEST_WORKER_ID!);
       if (committedAclFixture) {
@@ -1138,14 +1106,6 @@ describe('E3-2 D2 mapping schema construction', () => {
           },
         );
         committedAclFixture = false;
-      }
-      if (!dedicated) {
-        await scratchLifecycle.create(fixtureDatabase());
-        execFileSync(
-          'pnpm',
-          ['exec', 'prisma', 'migrate', 'deploy', '--schema', 'prisma/schema.prisma'],
-          { env: process.env, stdio: 'pipe' },
-        );
       }
     } finally {
       if (previous.worker === undefined) delete process.env.JEST_WORKER_ID;
@@ -1540,12 +1500,12 @@ describe('E3-2 D2 mapping schema construction', () => {
     expect(result.accepted + result.rejected).toBe(result.cases);
   });
 
-  it('cold-replays 136 migrations and leaves all new evidence tables empty', () => {
+  it('cold-replays the pre-retirement migrations and leaves all new evidence tables empty', () => {
     expect(
       sql(
         'SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
       ),
-    ).toBe(String(CURRENT_MIGRATION_COUNT));
+    ).toBe(String(PRE_RETIREMENT_MIGRATION_COUNT));
     for (const table of [
       'ContributionShadowMappingApproval',
       'ContributionShadowMappingApplication',
@@ -1605,10 +1565,7 @@ describe('E3-2 D2 mapping schema construction', () => {
   });
 
   it('preserves historical approval evidence after operational registration authority is closed', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(
       sql(`BEGIN; ${actualSourceApprovalFixture()}
       SET LOCAL srvf.shadow_acl_action = 'close'; ${script}
@@ -2960,10 +2917,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   });
 
   it('keeps runtime proof available after registrar EXECUTE is closed, without granting business writes', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(
       sql(`BEGIN; ${actualSourceApprovalFixture()} ${actualSelectionFixtureSql()}
       SET LOCAL srvf.shadow_acl_action='close'; ${script}
@@ -3149,10 +3103,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   it('ACL close withdraws the function grant and binding without deleting evidence', () => {
     const { manifest, fixtureSql } = registrationReferencesFixture();
     const literal = JSON.stringify(manifest).replaceAll("'", "''");
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(
       sql(`BEGIN; ${fixtureSql} ${registrationHumanFixtureSql()}
       ${registrationAuthorityFixtureSql(manifest)}
@@ -3170,10 +3121,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   });
 
   it('ACL script refuses missing target before creating roles', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(() =>
       sql(`BEGIN; SET LOCAL srvf.shadow_acl_action = 'bootstrap'; ${script} ROLLBACK;`),
     ).toThrow('shadow ACL explicit target and action required');
@@ -3183,10 +3131,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   });
 
   it('ACL script refuses bootstrap reuse instead of replacing an existing role', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(() =>
       sql(`BEGIN; SET LOCAL srvf.shadow_acl_database = 'app_test_w98';
       SET LOCAL srvf.shadow_acl_action = 'bootstrap';
@@ -3196,10 +3141,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
 
   it('registrar cannot reinstall authority with caller-controlled settings or the ACL script', () => {
     const { manifest, fixtureSql } = registrationReferencesFixture();
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(() =>
       sql(`BEGIN; ${fixtureSql} ${registrationHumanFixtureSql()}
       ${registrationAuthorityFixtureSql(manifest)}
@@ -3226,10 +3168,7 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   });
 
   it('bootstrap alone grants neither a binding nor registrar execution or login', () => {
-    const script = readFileSync(
-      join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
-      'utf8',
-    );
+    const script = readPreRetirementShadowRoleSql();
     expect(
       sql(`BEGIN; SET LOCAL srvf.shadow_acl_database = 'app_test_w98';
       SET LOCAL srvf.shadow_acl_action = 'bootstrap'; ${script}
@@ -4267,7 +4206,6 @@ set-copy-comparison,set-attempt,set-record-0001,set-sheet,ref-member,ref-activit
   });
 
   it('preserves a nonempty source/audit/attendance chain across 134→135', async () => {
-    if (!dedicated) return;
     assertTestDatabaseUrl(process.env.DATABASE_URL);
     if (deriveTestDbName() !== deriveWorkerTestDbName(98))
       throw new Error('unexpected upgrade target');

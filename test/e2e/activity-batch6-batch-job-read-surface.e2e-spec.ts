@@ -85,7 +85,7 @@ describe('activity batch6 后台任务读面(§6.13)与撤权对抗', () => {
           data: {
             memberNo,
             ...memberIdentityData(realName),
-            gradeCode: 'L1',
+            gradeCode: 'level-1',
             status: MemberStatus.ACTIVE,
           },
           select: { id: true },

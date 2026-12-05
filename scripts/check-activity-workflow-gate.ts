@@ -64,7 +64,7 @@ export const V11_DELEGATES = [
   'activitySettlementClosureRevision',
 ] as const;
 
-/** 旧考勤写路径 —— 合同 §16.2 第二项点名的 ActivityCheckIn / AttendanceSheet 链。 */
+/** Prisma members removed by attendance retirement. */
 export const LEGACY_DELEGATES = ['activityCheckIn', 'attendanceSheet', 'attendanceRecord'] as const;
 
 const WRITE_METHODS = new Set([
@@ -80,12 +80,6 @@ const WRITE_METHODS = new Set([
 
 export const V11_ASSERT = 'assertV11WriteAllowed';
 export const LEGACY_ASSERT = 'assertLegacyWriteAllowed';
-/**
- * 存量考勤账本化转换刀(P1-28 第 7 批② A 案,2026-08-27 拍板)的第三判闸位。
- * 它是**唯一被允许在只读维护窗写结算真相链**的写方(§16.3「停旧写之后、开闸之前」),
- * 语义上与上面两个 assert 互斥(常规闸关 / 闸开都被它拒,20159)——
- * C2 接受它作为 v11 写的合法判闸位,但**不**放宽另两条:运行时入口仍必须调 V11_ASSERT。
- */
 export const CONVERSION_ASSERT = 'assertLegacyLedgerConversionAllowed';
 export const READ_SOURCE = 'participationReadSource';
 
@@ -114,30 +108,6 @@ export const DECLARED_TEST_CONFIGS: Record<string, string> = {
 };
 
 export const REVERSE_GATE_MARKERS = ['contribution-calculator'];
-
-/**
- * 「结算量」列 —— C8 判「这个查询是不是对外产出工时/贡献值」的锚点。
- *
- * 选列而不是选文件名:旧链内部那些 `attendanceRecord` 读取要的是 id / 状态 / 时间段
- * (拿来做校验和状态机),压根不碰结算量。实测全仓 30 处 attendanceRecord 读取里
- * 只有 7 处 select 了这两列 —— 判据的定义域因此是**结构事实**,不是命名约定。
- */
-export const SETTLEMENT_COLUMNS = ['serviceHours', 'contributionPoints'] as const;
-
-/** Prisma 读方法 —— 与 `WRITE_METHODS` 互补。 */
-const READ_METHODS = new Set([
-  'findMany',
-  'findFirst',
-  'findUnique',
-  'findFirstOrThrow',
-  'findUniqueOrThrow',
-  'count',
-  'aggregate',
-  'groupBy',
-]);
-
-/** 参与真相的旧链表 —— C8 的看守对象。 */
-const PARTICIPATION_DELEGATE = 'attendanceRecord';
 
 /** production-like 下空值即 fail-fast 的启动点(仓库内可见的两处)。 */
 export const SMOKE_WORKFLOW_FILE = ['.github', 'workflows', 'docker-smoke.yml'].join('/');
@@ -174,10 +144,7 @@ type MethodInfo = {
   name: string;
   isPublic: boolean;
   writesV11: boolean;
-  writesLegacy: boolean;
   callsV11Assert: boolean;
-  callsLegacyAssert: boolean;
-  callsConversionAssert: boolean;
   /** 同文件内被本方法调用的其它方法(this.foo(...))。 */
   calls: Set<string>;
 };
@@ -198,10 +165,7 @@ function analyzeFile(fileName: string, text: string): Map<string, MethodInfo> {
         name,
         isPublic,
         writesV11: false,
-        writesLegacy: false,
         callsV11Assert: false,
-        callsLegacyAssert: false,
-        callsConversionAssert: false,
         calls: new Set(),
       };
 
@@ -213,12 +177,8 @@ function analyzeFile(fileName: string, text: string): Map<string, MethodInfo> {
           if (WRITE_METHODS.has(fnName) && ts.isPropertyAccessExpression(callee.expression)) {
             const delegate = callee.expression.name.getText(source);
             if ((V11_DELEGATES as readonly string[]).includes(delegate)) info.writesV11 = true;
-            if ((LEGACY_DELEGATES as readonly string[]).includes(delegate))
-              info.writesLegacy = true;
           }
           if (fnName === V11_ASSERT) info.callsV11Assert = true;
-          if (fnName === LEGACY_ASSERT) info.callsLegacyAssert = true;
-          if (fnName === CONVERSION_ASSERT) info.callsConversionAssert = true;
           // this.foo(...) —— 文件内调用图
           if (callee.expression.kind === ts.SyntaxKind.ThisKeyword) info.calls.add(fnName);
         }
@@ -237,168 +197,32 @@ function analyzeFile(fileName: string, text: string): Map<string, MethodInfo> {
   return methods;
 }
 
-type SettlementRead = { line: number; columns: string[] };
-
-type ReadFaceInfo = {
-  name: string;
-  reads: SettlementRead[];
-  /** 本作用域(或它调用的作用域)写了受控链 ⇒ 属链内部,不是对外读面。 */
-  writesGatedChain: boolean;
-  /** 本作用域(或同一调用链上的邻居)问了闸。 */
-  referencesGate: boolean;
-  /** Direct seeds never receive propagated values: shared helpers must not connect sibling readers. */
-  directReferencesGate: boolean;
-  /** 是不是 class method —— C2 的判闸位只覆盖 class method,自由函数是它的盲区。 */
-  isMethod: boolean;
-  calls: Set<string>;
-};
-
-/**
- * 按**函数粒度**分析一个文件里的「结算量读面」—— C8 专用。
- *
- * 与 `analyzeFile` 的区别:那个只看 class method(闸位判在类上),
- * 而结算量读面里有自由函数(如 team-join 的封顶核)和赋给 const 的箭头,
- * 只看 method 会**结构性漏掉**它们 —— 那正是本判据要防的「漏进家族」。
- */
-function analyzeSettlementReadFaces(fileName: string, text: string): Map<string, ReadFaceInfo> {
+/** Detect removed Prisma members and literal SQL dependencies in production source. */
+function retiredAttendanceReferences(fileName: string, text: string): string[] {
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
-  const scopes = new Map<string, ReadFaceInfo>();
-
-  const ensure = (name: string): ReadFaceInfo => {
-    const existing = scopes.get(name);
-    if (existing !== undefined) return existing;
-    const created: ReadFaceInfo = {
-      name,
-      reads: [],
-      writesGatedChain: false,
-      referencesGate: false,
-      directReferencesGate: false,
-      isMethod: false,
-      calls: new Set(),
-    };
-    scopes.set(name, created);
-    return created;
-  };
-
-  /**
-   * 最近的**具名**外层作用域。匿名回调(典型:`$transaction(async (tx) => {...})`)
-   * 透传给它的宿主方法 —— 否则 `approve()` 里那次 R31 校验读会挂在一个无名作用域上,
-   * 与同一方法里的 `attendanceSheet.update` 分家,豁免判断当场失真。
-   */
-  const enclosingName = (node: ts.Node): string => {
-    for (let cur: ts.Node | undefined = node.parent; cur !== undefined; cur = cur.parent) {
-      if (
-        (ts.isMethodDeclaration(cur) || ts.isFunctionDeclaration(cur)) &&
-        cur.name !== undefined
-      ) {
-        const name = cur.name.getText(source);
-        if (ts.isMethodDeclaration(cur)) ensure(name).isMethod = true;
-        return name;
-      }
-      if (
-        (ts.isArrowFunction(cur) || ts.isFunctionExpression(cur)) &&
-        ts.isVariableDeclaration(cur.parent)
-      ) {
-        return cur.parent.name.getText(source);
-      }
-    }
-    return '<module>';
-  };
-
+  const removed = new Set<string>([...LEGACY_DELEGATES, LEGACY_ASSERT, CONVERSION_ASSERT]);
+  const findings: string[] = [];
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const callee = node.expression;
-      const fnName = callee.name.getText(source);
-      const scope = ensure(enclosingName(node));
-
-      // <anything>.attendanceRecord.<readMethod>({ ... select: { serviceHours ... } })
-      if (
-        READ_METHODS.has(fnName) &&
-        ts.isPropertyAccessExpression(callee.expression) &&
-        callee.expression.name.getText(source) === PARTICIPATION_DELEGATE
-      ) {
-        const columns = new Set<string>();
-        const dig = (n: ts.Node): void => {
-          if (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) {
-            const key = n.name.getText(source);
-            if ((SETTLEMENT_COLUMNS as readonly string[]).includes(key)) columns.add(key);
-          }
-          ts.forEachChild(n, dig);
-        };
-        node.arguments.forEach(dig);
-        if (columns.size > 0) {
-          scope.reads.push({
-            line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
-            columns: [...columns].sort(),
-          });
-        }
-      }
-
-      // 受控链写入 ⇒ 本作用域属链内部
-      if (WRITE_METHODS.has(fnName) && ts.isPropertyAccessExpression(callee.expression)) {
-        const delegate = callee.expression.name.getText(source);
-        if (
-          (V11_DELEGATES as readonly string[]).includes(delegate) ||
-          (LEGACY_DELEGATES as readonly string[]).includes(delegate)
-        ) {
-          scope.writesGatedChain = true;
-        }
-      }
-
-      if (fnName === READ_SOURCE) scope.directReferencesGate = true;
-      if (callee.expression.kind === ts.SyntaxKind.ThisKeyword) scope.calls.add(fnName);
-    }
-    // 裸函数调用 foo(...) —— 自由函数之间的边
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-      ensure(enclosingName(node)).calls.add(node.expression.text);
+    const name = ts.isPropertyAccessExpression(node)
+      ? node.name.text
+      : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+        ? node.argumentExpression.text
+        : undefined;
+    const oldSql =
+      (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) &&
+      /\b(?:FROM|JOIN|INTO|UPDATE|TRUNCATE)\s+(?:(?:"public"|public)\.)?(?:"AttendanceSheet"|"AttendanceRecord"|"?activity_check_ins"?)(?=\W|$)/i.test(
+        node.text,
+      );
+    if ((name !== undefined && removed.has(name)) || oldSql) {
+      const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+      findings.push(`${fileName}:${line + 1} 引用了退役考勤依赖(${name ?? 'SQL 表'})`);
     }
     ts.forEachChild(node, visit);
   };
-  ts.forEachChild(source, visit);
-
-  // Writes propagate upward. Gate evidence uses separate one-direction closures seeded only
-  // by direct calls; alternating directions would connect ungated siblings through a shared helper.
-  for (let i = 0; i <= scopes.size; i += 1) {
-    let changed = false;
-    for (const info of scopes.values()) {
-      for (const calleeName of info.calls) {
-        const callee = scopes.get(calleeName);
-        if (callee === undefined) continue;
-        if (callee.writesGatedChain && !info.writesGatedChain) {
-          info.writesGatedChain = true;
-          changed = true;
-        }
-      }
-    }
-    if (!changed) break;
-  }
-  const upward = new Set(
-    [...scopes.values()].filter((s) => s.directReferencesGate).map((s) => s.name),
-  );
-  const downward = new Set(upward);
-  for (let i = 0; i <= scopes.size; i += 1) {
-    let changed = false;
-    for (const info of scopes.values()) {
-      for (const callee of info.calls) {
-        if (!scopes.has(callee)) continue;
-        if (upward.has(callee) && !upward.has(info.name)) {
-          upward.add(info.name);
-          changed = true;
-        }
-        if (downward.has(info.name) && !downward.has(callee)) {
-          downward.add(callee);
-          changed = true;
-        }
-      }
-    }
-    if (!changed) break;
-  }
-  for (const info of scopes.values())
-    info.referencesGate = upward.has(info.name) || downward.has(info.name);
-  return scopes;
+  visit(source);
+  return findings;
 }
 
-/** 把「体内含受控写」沿文件内调用图向上传播到公开入口。 */
 function propagate(methods: Map<string, MethodInfo>): void {
   for (let i = 0; i <= methods.size; i += 1) {
     let changed = false;
@@ -410,10 +234,6 @@ function propagate(methods: Map<string, MethodInfo>): void {
           info.writesV11 = true;
           changed = true;
         }
-        if (target.writesLegacy && !info.writesLegacy) {
-          info.writesLegacy = true;
-          changed = true;
-        }
       }
     }
     if (!changed) break;
@@ -422,11 +242,7 @@ function propagate(methods: Map<string, MethodInfo>): void {
 
 export type Counts = {
   v11GatedEntries: number;
-  /** 转换刀写方(P1-28 第 7 批②):以 CONVERSION_ASSERT 为判闸位的 v11 写入口数。 */
-  conversionGatedEntries: number;
-  legacyGatedEntries: number;
   v11Files: number;
-  legacyFiles: number;
   readFiles: number;
   /** C5:providers 里含受闸 service、因而必须 import 闸模块的模块数。 */
   gateDependentModules: number;
@@ -434,8 +250,7 @@ export type Counts = {
   declaredTestRoots: number;
   /** C7:production-like 下空值即 fail-fast 的配置项数量。 */
   productionRequiredEnv: number;
-  /** C8:受「必须问闸」看守的结算量读面数(函数粒度)。 */
-  settlementReadFaces: number;
+  scannedProductionFiles: number;
 };
 
 /**
@@ -493,21 +308,18 @@ export function runCriteria(
   // ── C2:无漏网写路径 ──
   const counts: Counts = {
     v11GatedEntries: 0,
-    conversionGatedEntries: 0,
-    legacyGatedEntries: 0,
     v11Files: 0,
-    legacyFiles: 0,
     readFiles: 0,
     gateDependentModules: 0,
     declaredTestRoots: 0,
     productionRequiredEnv: 0,
-    settlementReadFaces: 0,
+    scannedProductionFiles: files.length,
   };
   for (const file of files) {
     const r = rel(file);
     if (r === GATE_FILE) continue;
     const text = readSource(file);
-    const touchesAny = [...V11_DELEGATES, ...LEGACY_DELEGATES].some((d) => text.includes(`.${d}.`));
+    const touchesAny = V11_DELEGATES.some((d) => text.includes(`.${d}.`));
     if (!touchesAny) continue;
 
     const methods = analyzeFile(r, text);
@@ -517,22 +329,10 @@ export function runCriteria(
       if (!info.isPublic) continue;
       if (info.writesV11) {
         if (info.callsV11Assert) counts.v11GatedEntries += 1;
-        else if (info.callsConversionAssert) {
-          // 转换刀写方:判闸位是 CONVERSION_ASSERT(只读维护窗唯一放行态)。
-          // ⚠️ 只认「点名调用了 CONVERSION_ASSERT」——不是放宽 writesV11 的普遍要求。
-          counts.conversionGatedEntries += 1;
-        } else
-          findings.push({
-            criterion: 'C2',
-            detail: `${r} 的公开入口 ${info.name}() 可达「结算真相链」写,却没有调 ${V11_ASSERT}() —— 闸关时这条写路径会绕过 cutover gate。`,
-          });
-      }
-      if (info.writesLegacy) {
-        if (info.callsLegacyAssert) counts.legacyGatedEntries += 1;
         else
           findings.push({
             criterion: 'C2',
-            detail: `${r} 的公开入口 ${info.name}() 可达旧考勤写,却没有调 ${LEGACY_ASSERT}() —— 闸开时这条写路径会绕过 cutover gate。`,
+            detail: `${r} 的公开入口 ${info.name}() 可达「结算真相链」写,却没有调 ${V11_ASSERT}() —— 闸关时这条写路径会绕过 cutover gate。`,
           });
       }
     }
@@ -543,7 +343,6 @@ export function runCriteria(
     if (rel(file) === GATE_FILE) continue;
     const text = readSource(file);
     if (text.includes(`${V11_ASSERT}(`)) counts.v11Files += 1;
-    if (text.includes(`${LEGACY_ASSERT}(`)) counts.legacyFiles += 1;
     if (text.includes(`${READ_SOURCE}(`)) counts.readFiles += 1;
   }
   if (counts.v11GatedEntries === 0)
@@ -551,20 +350,10 @@ export function runCriteria(
       criterion: 'C2',
       detail: `没有任何受闸 v11 写入口 —— C2 这一面对当前实现是空扫(判据没扫到东西)。`,
     });
-  if (counts.conversionGatedEntries === 0)
-    findings.push({
-      criterion: 'C2',
-      detail: `没有任何以 ${CONVERSION_ASSERT}() 为判闸位的写入口 —— 转换刀这一面没有接上闸(或判据没扫到它)。`,
-    });
   if (counts.v11Files === 0)
     findings.push({
       criterion: 'C3',
       detail: `没有任何生产代码调用 ${V11_ASSERT}() —— 新写路径这一项没有接上闸。`,
-    });
-  if (counts.legacyFiles === 0)
-    findings.push({
-      criterion: 'C3',
-      detail: `没有任何生产代码调用 ${LEGACY_ASSERT}() —— 旧写路径这一项没有接上闸。`,
     });
   if (counts.readFiles === 0)
     findings.push({
@@ -586,12 +375,7 @@ export function runCriteria(
     const r = rel(file);
     if (r === GATE_FILE) continue;
     const text = readSource(file);
-    if (
-      !text.includes(`${V11_ASSERT}(`) &&
-      !text.includes(`${LEGACY_ASSERT}(`) &&
-      !text.includes(`${READ_SOURCE}(`)
-    )
-      continue;
+    if (!text.includes(`${V11_ASSERT}(`) && !text.includes(`${READ_SOURCE}(`)) continue;
     const src = ts.createSourceFile(r, text, ts.ScriptTarget.Latest, true);
     const collect = (node: ts.Node): void => {
       if (ts.isClassDeclaration(node) && node.name !== undefined)
@@ -793,60 +577,10 @@ export function runCriteria(
     }
   }
 
-  // ── C8:凡「对外产出工时/贡献值」的读面,都必须问闸 ──
-  //
-  // 🔴 本条由第六轮评审 B-01 倒逼。v1.1 闸落地时全仓**只有一处读面接了闸**,
-  //    另外几处「对外产出工时」的读面一处也没接;而 C3 只断言「至少有一个文件调过
-  //    闸的读面方法(见 READ_SOURCE 常量)」—— **一处接了就绿**,对「第二、第三处漏进来」
-  //    ⚠️ 本注释**刻意不写那个方法名的字面量**:C3 按裸文本数 readFiles,
-  //       判据文件里提一嘴就会把自己算进去(本仓栽过「结构断言 grep 到自己散文」的账)。
-  //    结构性失明。这与本仓已登记的「漏进家族」缺陷同形。
-  //
-  // ## 怎么区分「对外汇总读面」与「旧链内部读写」
-  //
-  // **不用文件名启发式**(`*-query.service.ts` 之类 —— 那种判据加一个新目录就瞎)。
-  // 靠两个结构事实:
-  //
-  //   ① **这个查询要了哪些列**:只有 select 里出现 `serviceHours` / `contributionPoints`
-  //      的 `attendanceRecord` 读取才算结算量读面。旧链内部读的是 id / 状态 / 时间段,
-  //      拿来做校验和状态机。实测:全仓 30 处 attendanceRecord 读取,只有 7 处要了结算列。
-  //   ② **这个函数写不写受控链**:写了就是链内部。例:`attendance-review.approve()`
-  //      确实 select 了 contributionPoints,但那只是 R31 的非空校验,而同一方法里
-  //      `attendanceSheet.update` 在写旧链 ⇒ 豁免。写侧本来就由 C2 按
-  //      `assertLegacyWriteAllowed` 管着,不需要再问读面闸。
-  //
-  // 反向闸领地整体豁免,且**复用 C4 的同一份 `REVERSE_GATE_MARKERS`** ——
-  // 于是 C4(那里不许问闸)与 C8(这里必须问闸)**按构造不可能互相矛盾**:
-  // 一份清单同时驱动两条判据,改一处两处一起动,不会出现「两边都说自己对」。
-  //
-  // 扫描面是 `collectProdFiles()` **现取**,不写死文件名 —— 将来冒出第 5 处读面,
-  // 本条自动把它圈进来,不需要有人记得回来改清单。
+  // C8 forbids former read/write dependencies even inside helpers or gated methods.
   for (const file of files) {
-    const r = rel(file);
-    if (r === GATE_FILE) continue;
-    // 反向闸领地:恒按 approved 算,接了闸反而由 C4 判红。
-    if (REVERSE_GATE_MARKERS.some((g) => r.includes(g))) continue;
-    const text = readSource(file);
-    if (!text.includes(PARTICIPATION_DELEGATE)) continue;
-
-    for (const info of analyzeSettlementReadFaces(r, text).values()) {
-      if (info.reads.length === 0) continue;
-      // 链内部读写:由 C2 的写侧判闸位管,读面闸与它无关。
-      //
-      // ⚠️ 豁免**只给 class method** —— 因为 C2 的判闸位分析(`analyzeFile`)只遍历
-      //    class method,自由函数是它结构上的盲区。若在这里连自由函数一起豁免,
-      //    一个「既写旧链又读结算量」的自由函数就会同时逃过 C2 和 C8,两条判据
-      //    各自以为对方管着。宁可在这里多红一次(fail-closed),也不留这种交叉空档。
-      if (info.writesGatedChain && info.isMethod) continue;
-      counts.settlementReadFaces += 1;
-      if (info.referencesGate) continue;
-      const where = info.reads
-        .map((read) => `第 ${read.line} 行取 ${read.columns.join(' / ')}`)
-        .join(';');
-      findings.push({
-        criterion: 'C8',
-        detail: `${r} 的 ${info.name}() 从 ${PARTICIPATION_DELEGATE} 读结算量(${where})并对外产出,却没有问闸(${READ_SOURCE}())—— 闸开后本读面会继续用旧真相出数,而同一实例的其它读面已切到已入账账本,同一个人在两个页面拿到两个数字。修法:照 participation-summary-query.service.ts 的三元范式接闸。`,
-      });
+    for (const detail of retiredAttendanceReferences(rel(file), readSource(file))) {
+      findings.push({ criterion: 'C8', detail });
     }
   }
 
@@ -861,13 +595,6 @@ export function runCriteria(
 // 「读文件 / 写正则 / 造 overrides」的能力。
 // ============================================================================
 
-/** C3 当前读面文件 —— 变异必须全部摘掉才会红；实际发现仍由 C8 动态扫描。 */
-export const READ_FACE_SUMMARY = 'src/modules/attendances/participation-summary-query.service.ts';
-export const READ_FACE_ACTIVITY_PARTICIPATION =
-  'src/modules/activities/activity-participation-query.service.ts';
-export const READ_FACE_META_OVERVIEW = 'src/modules/meta/participation-overview-query.service.ts';
-export const READ_FACE_TEAM_JOIN = 'src/modules/team-join/team-join-progress.ts';
-
 /** 按仓库相对路径读源码。spec 侧唯一被允许的读取入口。 */
 export function readSource(relPath: string): string {
   return readFileSync(join(REPO_ROOT, relPath), 'utf8');
@@ -879,24 +606,11 @@ export interface WorkflowMutationControl {
   findings: Finding[];
 }
 
-/**
- * C3 正对照:**当前全部读源调用点脱闸** ⇒ C3 必红。
- *
- * ⚠️ 2026-08-21(第六轮评审 B-01)起,这条变异必须**摘掉全部三处读面的闸**才会红。
- *    原因正是 C3 的粒度:它只断言「全仓至少有一个文件调过闸的读面方法」,
- *    **一处接了就绿**。当年只有一处读面接闸时,摘掉那一处就红;如今有三处,
- *    摘掉一处剩下两处仍然 >0。⇒ **C3 对「第二、第三处漏进来」结构性失明**,
- *    这正是 C8 存在的理由。两条判据粒度不同、都要留着。
- *    R5 新增 team-join 贡献核文件后，变异同步覆盖四处；以上三处是当年的历史数量。
- */
+/** Remove remaining references to the canonical read-source API. */
 export function controlAllReadFacesDetached(): WorkflowMutationControl {
   let changed = true;
   const overrides: Record<string, string> = {};
   for (const target of [
-    READ_FACE_SUMMARY,
-    READ_FACE_ACTIVITY_PARTICIPATION,
-    READ_FACE_META_OVERVIEW,
-    READ_FACE_TEAM_JOIN,
     'src/modules/team-join/team-join-applications.app.service.ts',
     'src/modules/activities/contribution-milestone-recorder.ts',
   ]) {
@@ -935,3 +649,4 @@ export function controlEnvExampleMissingRequired(): WorkflowMutationControl {
     findings: runCriteria({ [ENV_EXAMPLE_FILE]: next }).findings,
   };
 }
+export const MIN_SCANNED_PRODUCTION_FILES = 100;

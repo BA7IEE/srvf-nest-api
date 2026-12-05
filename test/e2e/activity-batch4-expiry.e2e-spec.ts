@@ -84,7 +84,7 @@ describe('activity batch4 expiry', () => {
       data: {
         memberNo: `B4-${suffix.toUpperCase()}`,
         ...memberIdentityData(`Batch4 ${label}`),
-        gradeCode: 'L1',
+        gradeCode: 'level-1',
         status: MemberStatus.ACTIVE,
       },
       select: { id: true },

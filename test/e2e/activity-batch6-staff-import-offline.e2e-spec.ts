@@ -78,7 +78,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
           data: {
             memberNo: 'B6-ONSITE-APPLICANT',
             ...memberIdentityData('Batch6 Onsite Applicant'),
-            gradeCode: 'L1',
+            gradeCode: 'level-1',
             status: MemberStatus.ACTIVE,
           },
           select: { id: true },
@@ -87,7 +87,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
           data: {
             memberNo: 'B6-ONSITE-OTHER-APPLICANT',
             ...memberIdentityData('Batch6 Onsite Other Applicant'),
-            gradeCode: 'L1',
+            gradeCode: 'level-1',
             status: MemberStatus.ACTIVE,
           },
           select: { id: true },
@@ -96,7 +96,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
           data: {
             memberNo: 'B6-ONSITE-OPERATOR',
             ...memberIdentityData('Batch6 Onsite Operator'),
-            gradeCode: 'L1',
+            gradeCode: 'level-1',
             status: MemberStatus.ACTIVE,
           },
           select: { id: true },

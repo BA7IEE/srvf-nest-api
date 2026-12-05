@@ -1,215 +1,363 @@
 import { randomUUID } from 'node:crypto';
-
+import { ConfigService } from '@nestjs/config';
 import { MemberStatus, Role } from '@prisma/client';
 import request from 'supertest';
-
+import type { JwtConfig } from '../../src/config/jwt.config';
+import { ActivitiesModule } from '../../src/modules/activities/activities.module';
+import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
+import { LedgerReadyBatchCommitter } from '../../src/modules/activities/ledger-ready-batch-committer.service';
+import {
+  digestAttendanceQrToken,
+  signAttendanceQrToken,
+} from '../../src/modules/attendances/attendance-qr-token';
+import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
 import { httpServer } from '../helpers/http-server';
-import { journeyPrisma, type JourneyRuntime } from './journey-runtime';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
+import { journeyPrisma, type JourneyRuntime } from './journey-runtime';
 
-const ADMIN_ACTIVITIES = '/api/admin/v1/activities';
-const CHECK_IN_LOCATION = { longitude: 114, latitude: 22, accuracy: 5 };
-
-/**
- * 当前生产链没有 AttendancePunchEvent 的写入口；结算/账本读的是该事件，不能由 journey
- * 直接造数冒充已经打通。punch 生产入口合入 main 后，按此触发器扩展为全链版。
- */
-export const JOURNEY_2_KNOWN_GAP =
-  '结算到贡献值账本缺 AttendancePunchEvent 生产写入口，当前链路物理不可达';
-export const JOURNEY_2_REVIEW_TRIGGER = 'punch 生产入口合入 main 时扩展为全链版';
-
-interface JourneyHttpResponse {
-  readonly status: number;
-  readonly body: { code?: number; message?: string; data?: unknown };
+function freezeClock(now: Date): void {
+  jest.useFakeTimers({
+    now,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
 }
 
-function requireStatus(response: JourneyHttpResponse, expected: number, action: string): void {
-  if (response.status !== expected) {
-    throw new Error(
-      `${action} expected HTTP ${expected}, got ${response.status}: ${JSON.stringify(response.body)}`,
-    );
-  }
-}
-
-async function prepareActivityRegistrationFixture(runtime: JourneyRuntime): Promise<{
-  readonly applicantAuth: string;
-  readonly organizationId: string;
-  readonly activityTypeCode: string;
-}> {
-  const prisma = journeyPrisma(runtime);
-  // Login DTO 限 username ≤32；UUID 只取紧凑前缀，仍足以隔离本 spec 的夹具。
-  const tag = `journey2-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
-  const nodeTypeCode = `${tag}-node`;
-  const activityTypeCode = `${tag}-type`;
-
-  const [nodeType, activityType] = await Promise.all([
-    // journey-direct-write: ambient — 字典底座,不属于「报名 → 签到」这条被验链
-    prisma.dictType.create({
-      data: { code: 'node_type', label: '旅程二组织节点类型' },
-      select: { id: true },
-    }),
-    // journey-direct-write: ambient — 同上
-    prisma.dictType.create({
-      data: { code: 'activity_type', label: '旅程二活动类型' },
-      select: { id: true },
-    }),
-  ]);
-  await Promise.all([
-    // journey-direct-write: ambient — 同上
-    prisma.dictItem.create({
-      data: { typeId: nodeType.id, code: nodeTypeCode, label: '旅程二组织节点' },
-    }),
-    // journey-direct-write: ambient — 同上
-    prisma.dictItem.create({
-      data: { typeId: activityType.id, code: activityTypeCode, label: '旅程二活动类型' },
-    }),
-  ]);
-
-  // Admin create 必须落在非根节点；组织树本身仍属于 test/support 的前置夹具。
-  // journey-direct-write: ambient — 组织树底座,不属于被验链
-  const root = await prisma.organization.create({
-    data: { name: `${tag} 根节点`, nodeTypeCode },
-    select: { id: true },
-  });
-  // journey-direct-write: ambient — 同上
-  const organization = await prisma.organization.create({
-    data: { name: `${tag} 承办队`, nodeTypeCode, parentId: root.id },
-    select: { id: true },
-  });
-
-  const user = await createTestUser(runtime.app, {
-    username: `${tag}-applicant`,
-    role: Role.USER,
-  });
-  // journey-direct-write: ambient — 队员建档属招新链(另有 journey 验),不是本链
-  const member = await prisma.member.create({
-    data: {
-      memberNo: `${tag}-member`,
-      ...memberIdentityData('旅程二报名队员'),
-      status: MemberStatus.ACTIVE,
-    },
-    select: { id: true },
-  });
-  // journey-direct-write: ambient — 账号与队员关联,同属招新链
-  await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
-
-  return {
-    applicantAuth: (await loginAs(runtime.app, user.username)).authHeader,
-    organizationId: organization.id,
-    activityTypeCode,
-  };
-}
-
-export interface ActivityRegistrationCheckInJourneyResult {
-  readonly activityId: string;
-  readonly registrationId: string;
-  readonly checkInId: string;
-  readonly checkInRegistrationId: string;
-  readonly replayCheckInId: string;
-  readonly checkInCount: number;
-  readonly knownGap: string;
-  readonly reviewTrigger: string;
-}
-
-/**
- * 金五条②当前真实部分链：活动 → 报名 → 审批 → ActivityCheckIn 打卡证据。
- *
- * 造数仅限字典、组织和用户前置事实；活动、报名、审批和签到均经生产 HTTP 路径推进。
- */
+/** Only identity/organization/rule prerequisites are inserted; all activity facts are produced by the API. */
 export async function runActivityRegistrationCheckInJourney(
   runtime: JourneyRuntime,
-): Promise<ActivityRegistrationCheckInJourneyResult> {
-  const fixture = await prepareActivityRegistrationFixture(runtime);
-  const now = Date.now();
-  const created = await request(httpServer(runtime.app))
-    .post(ADMIN_ACTIVITIES)
-    .set('Authorization', runtime.adminAuth)
-    .send({
-      title: '旅程二活动报名签到',
-      activityTypeCode: fixture.activityTypeCode,
-      allocationModeCode: 'first_come',
-      organizationId: fixture.organizationId,
-      startAt: new Date(now - 60_000).toISOString(),
-      endAt: new Date(now + 60 * 60_000).toISOString(),
-      registrationDeadline: new Date(now + 30 * 60_000).toISOString(),
-      location: '旅程二真实签到点',
-      isPublicRegistration: true,
-      requiresInsurance: false,
-      locationLongitude: CHECK_IN_LOCATION.longitude,
-      locationLatitude: CHECK_IN_LOCATION.latitude,
+  options?: { username: string; memberId: string; startsAt: Date; points: '2' | '3' },
+) {
+  const db = journeyPrisma(runtime);
+  const tag = 'j2-' + randomUUID().slice(0, 8);
+  const start = options?.startsAt ?? new Date(Date.now() + 86_400_000);
+  const at = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
+  const hours = options ? 2 : 1;
+  const end = at(hours * 60);
+  await seedActivityResponsibilitySystemRoles(runtime.app);
+
+  // journey-direct-write: ambient — organization, dictionaries and accounts belong to fixture setup.
+  const root = await db.organization.create({
+    data: { name: tag + '-root', nodeTypeCode: 'root' },
+  });
+  const organization = await db.organization.create({
+    data: { name: tag + '-team', nodeTypeCode: 'team', parentId: root.id },
+  });
+  await db.organizationClosure.createMany({
+    data: [
+      { ancestorId: root.id, descendantId: root.id, depth: 0 },
+      { ancestorId: root.id, descendantId: organization.id, depth: 1 },
+      { ancestorId: organization.id, descendantId: organization.id, depth: 0 },
+    ],
+  });
+  const activityType = await db.dictType.upsert({
+    where: { code: 'activity_type' },
+    create: { code: 'activity_type', label: '活动类型' },
+    update: {},
+  });
+  const activityTypeCode = tag + '-type';
+  await db.dictItem.create({
+    data: { typeId: activityType.id, code: activityTypeCode, label: tag },
+  });
+  if (options) {
+    await db.contributionRule.create({
+      data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: options.points },
     });
-  requireStatus(created, 201, '创建旅程二活动');
-  const activityId = String((created.body.data as { id?: string } | undefined)?.id ?? '');
-  if (!activityId) throw new Error('创建旅程二活动未返回 id');
-
-  const published = await request(httpServer(runtime.app))
-    .patch(`${ADMIN_ACTIVITIES}/${activityId}/publish`)
-    .set('Authorization', runtime.adminAuth)
-    .send({ requiresInsuranceConfirmed: true });
-  requireStatus(published, 200, '发布旅程二活动');
-  if ((published.body.data as { statusCode?: string } | undefined)?.statusCode !== 'published') {
-    throw new Error(`旅程二活动未发布: ${JSON.stringify(published.body)}`);
   }
-
-  const submitted = await request(httpServer(runtime.app))
-    .post(`/api/app/v1/activities/${activityId}/registrations`)
-    .set('Authorization', fixture.applicantAuth)
-    .send({
-      operationKey: `journey-2-registration-${randomUUID()}`,
+  async function account(suffix: string, role: Role) {
+    const username = tag + '-' + suffix;
+    const user = await createTestUser(runtime.app, { username, role });
+    const member = await db.member.create({
+      data: {
+        ...memberIdentityData(username),
+        memberNo: username,
+        gradeCode: 'level-3',
+        status: MemberStatus.ACTIVE,
+      },
+    });
+    await db.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+    await db.memberOrganizationMembership.create({
+      data: { memberId: member.id, organizationId: organization.id, startedAt: at(-120) },
+    });
+    return username;
+  }
+  const owner = await account('owner', Role.SUPER_ADMIN);
+  const applicant = options?.username ?? (await account('participant', Role.USER));
+  const finalReviewer = options
+    ? (await createTestUser(runtime.app, { username: tag + '-final', role: Role.SUPER_ADMIN }))
+        .username
+    : undefined;
+  const server = httpServer(runtime.app);
+  async function post(path: string, username: string, body: object, status = 200) {
+    const { authHeader } = await loginAs(runtime.app, username);
+    return (
+      await request(server).post(path).set('Authorization', authHeader).send(body).expect(status)
+    ).body.data;
+  }
+  const ownerPath = '/api/app/v1/my/managed-activities';
+  try {
+    freezeClock(at(-90));
+    const created = await post(
+      ownerPath,
+      owner,
+      {
+        title: tag,
+        activityTypeCode,
+        organizationId: organization.id,
+        allocationModeCode: 'qualification_rank',
+        registrationModeCode: options ? 'invitation_only' : 'open_apply',
+        visibilityCode: options ? 'invitation' : 'internal',
+        isPublicRegistration: !options,
+        defaultLocationRequired: false,
+        archiveWaitingDays: 0,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+        registrationDeadline: at(-45).toISOString(),
+        location: tag,
+        capacity: 1,
+      },
+      201,
+    );
+    const activityId = created.activity.id as string;
+    const managed = ownerPath + '/' + activityId;
+    const session = await post(
+      managed + '/sessions',
+      owner,
+      {
+        code: 'session',
+        name: tag,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+        locationText: tag,
+        capacity: 1,
+        locationRequired: false,
+        checkInOpenAt: at(-10).toISOString(),
+        checkInCloseAt: at(10).toISOString(),
+        checkOutOpenAt: at(hours * 60 - 10).toISOString(),
+        checkOutCloseAt: at(hours * 60 + 10).toISOString(),
+      },
+      201,
+    );
+    const sessionId = session.sessionId as string;
+    const sessionPath = managed + '/sessions/' + sessionId;
+    const position = await post(
+      sessionPath + '/positions',
+      owner,
+      {
+        code: 'member',
+        name: tag,
+        attendanceRoleCode: 'member',
+        capacity: 1,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+      },
+      201,
+    );
+    const positionId = position.positionId as string;
+    await request(server)
+      .put(managed + '/metric-selection')
+      .set('Authorization', (await loginAs(runtime.app, owner)).authHeader)
+      .send({
+        operationKey: tag + '-metric',
+        expectedRevision: 0,
+        metricSelection: { metricRequirementCode: 'not_required', metricSetPointer: null },
+      })
+      .expect(200);
+    const review = await post(managed + '/publish-reviews', owner, {
+      operationKey: tag + '-publish',
+      confirmation: true,
+    });
+    const admin = 'journey-super-admin';
+    await post('/api/admin/v1/activity-publish-reviews/' + review.id + '/approve', admin, {
+      operationKey: tag + '-publish-approve',
+      requiresInsuranceConfirmed: true,
+    });
+    const appActivity = '/api/app/v1/activities/' + activityId;
+    const registrationBody = {
+      operationKey: tag + '-register',
       formVersion: null,
       answers: [],
-      preferences: [],
+      preferences: [{ sessionId, positionIds: [positionId] }],
+    };
+    let registrationPath = appActivity + '/registrations';
+    if (options) {
+      // Before team join, this applicant may participate by a targeted invitation only.
+      const { invitationId } = await post(
+        managed + '/invitations',
+        owner,
+        {
+          memberId: options.memberId,
+          sessionId,
+          positionId,
+          expiresAt: at(-45).toISOString(),
+        },
+        201,
+      );
+      registrationPath = '/api/app/v1/my/activity-invitations/' + invitationId + '/accept';
+    }
+    const registration = await post(registrationPath, applicant, registrationBody, 201);
+    const registrationId = registration.registrationId as string;
+    await request(server)
+      .patch(managed + '/registrations/' + registrationId + '/approve')
+      .set('Authorization', (await loginAs(runtime.app, owner)).authHeader)
+      .send({})
+      .expect(200);
+    freezeClock(at(-30));
+    const allocation = await post(
+      managed + '/allocation-batches',
+      owner,
+      {
+        operationKey: tag + '-allocate',
+        sessionId,
+        positionId,
+      },
+      201,
+    );
+    await post(
+      managed +
+        '/allocation-batches/' +
+        (allocation.batch?.batchId ?? allocation.batchId) +
+        '/commit',
+      owner,
+      { operationKey: tag + '-allocate-commit' },
+    );
+
+    async function qr(actionCode: 'check_in' | 'check_out') {
+      const action = actionCode.replace('_', '-');
+      const issued = await post(
+        sessionPath + '/qr-credentials/' + action + '/issue',
+        owner,
+        {
+          operationKey: tag + '-qr-' + action,
+        },
+        201,
+      );
+      const credential = await db.attendanceQrCredential.findUniqueOrThrow({
+        where: { id: issued.credentialId },
+      });
+      const jwt = runtime.app.get(ConfigService).getOrThrow<JwtConfig>('jwt');
+      const token = signAttendanceQrToken(
+        { ...credential, credentialId: credential.id, actionCode },
+        jwt.secret,
+      );
+      if (digestAttendanceQrToken(token) !== credential.tokenDigest)
+        throw new Error('QR token digest mismatch');
+      return token;
+    }
+    const checkInToken = await qr('check_in');
+    const checkOutToken = options ? await qr('check_out') : '';
+    freezeClock(start);
+    const punchPath = appActivity + '/sessions/' + sessionId + '/punches/';
+    const checkInBody = { qrToken: checkInToken, eventKey: tag + '-punch-in' };
+    const checkedIn = await post(punchPath + 'check-in', applicant, checkInBody, 201);
+    const replay = await post(punchPath + 'check-in', applicant, checkInBody, 201);
+    const evidence = await db.attendancePunchEvent.findUniqueOrThrow({
+      where: { id: checkedIn.eventId },
+      select: { participationIdentity: { select: { registrationId: true } } },
     });
-  requireStatus(submitted, 201, '提交旅程二报名');
-  const registrationId = String(
-    (submitted.body.data as { registrationId?: string } | undefined)?.registrationId ?? '',
-  );
-  if (!registrationId) throw new Error('提交旅程二报名未返回 registrationId');
-
-  const approved = await request(httpServer(runtime.app))
-    .patch(`${ADMIN_ACTIVITIES}/${activityId}/registrations/${registrationId}/approve`)
-    .set('Authorization', runtime.adminAuth)
-    .send({ reviewNote: '旅程二审核通过' });
-  requireStatus(approved, 200, '审核通过旅程二报名');
-  if ((approved.body.data as { statusCode?: string } | undefined)?.statusCode !== 'pass') {
-    throw new Error(`旅程二报名未进入 pass: ${JSON.stringify(approved.body)}`);
+    const checkInCount = await db.attendancePunchEvent.count({
+      where: { participationIdentity: { registrationId }, eventTypeCode: 'check_in' },
+    });
+    if (options && finalReviewer) {
+      freezeClock(end);
+      const checkedOut = await post(
+        punchPath + 'check-out',
+        applicant,
+        { qrToken: checkOutToken, eventKey: tag + '-punch-out' },
+        201,
+      );
+      await db.participantServiceSegmentRevision.findFirstOrThrow({
+        where: {
+          sourceCheckInEventId: checkedIn.eventId,
+          sourceCloseEventId: checkedOut.eventId,
+          statusCode: 'draft',
+          resultCode: 'valid',
+          checkOutAt: end,
+        },
+      });
+      freezeClock(at(hours * 60 + 20));
+      const seal = await post(managed + '/evidence-seals', owner, {});
+      const draft = await post(managed + '/settlement/generate', owner, {
+        operationKey: tag + '-generate',
+      });
+      const submitted = await post(managed + '/settlement/submit', owner, {
+        operationKey: tag + '-submit',
+        expectedDraftVersion: draft.settlementVersion,
+        evidenceSealId: seal.sealId ?? seal.id,
+        confirmation: true,
+      });
+      const settlementVersionId = submitted.settlementVersionId as string;
+      const reviewPath = '/api/admin/v1/attendance-settlements/' + settlementVersionId;
+      const reviewBody = {
+        evidenceSealId: submitted.evidenceSealId ?? seal.sealId ?? seal.id,
+        evidenceRevision: submitted.evidenceRevision,
+        populationRevision: submitted.populationRevision,
+        workflowRevision: submitted.workflowRevision,
+        contentHash: submitted.contentHash,
+      };
+      await post(reviewPath + '/first-approve', admin, {
+        ...reviewBody,
+        operationKey: tag + '-first',
+      });
+      await post(reviewPath + '/final-approve', finalReviewer, {
+        ...reviewBody,
+        operationKey: tag + '-final',
+      });
+      jest.useRealTimers();
+      const postingBatch = await db.ledgerPostingBatch.findFirstOrThrow({
+        where: { settlementVersionId },
+      });
+      const worker = runtime.app.get(ActivityBatchWorker);
+      for (let iteration = 0; iteration < 6; iteration += 1) {
+        const current = await db.ledgerPostingBatch.findUniqueOrThrow({
+          where: { id: postingBatch.id },
+        });
+        if (current.statusCode === 'ready') break;
+        await worker.drainOnce();
+      }
+      await runtime.app
+        .select(ActivitiesModule)
+        .get(LedgerReadyBatchCommitter, { strict: true })
+        .commitReadyBatch(postingBatch.id);
+      const closed = await post(managed + '/settlement/close', owner, {
+        operationKey: tag + '-close',
+        expectedSettlementVersionId: settlementVersionId,
+        expectedPostingBatchId: postingBatch.id,
+      });
+      if (closed.outcome !== 'closed') throw new Error('journey settlement did not close');
+      const ledger = await db.participationLedgerEntry.aggregate({
+        where: {
+          postingBatchId: postingBatch.id,
+          identity: { registrationId },
+          postingBatch: { statusCode: 'committed' },
+        },
+        _sum: { creditedPointsDelta: true },
+      });
+      if (ledger._sum.creditedPointsDelta?.toString() !== options.points) {
+        throw new Error('journey posted an unexpected credited contribution');
+      }
+    }
+    return {
+      activityId,
+      registrationId,
+      checkInId: checkedIn.eventId as string,
+      checkInRegistrationId: evidence.participationIdentity.registrationId,
+      replayCheckInId: replay.eventId as string,
+      checkInCount,
+    };
+  } finally {
+    jest.useRealTimers();
   }
-
-  const checkInPath = `/api/app/v1/my/activities/${activityId}/check-in`;
-  const checkedIn = await request(httpServer(runtime.app))
-    .post(checkInPath)
-    .set('Authorization', fixture.applicantAuth)
-    .send(CHECK_IN_LOCATION);
-  requireStatus(checkedIn, 200, '旅程二本人签到');
-  const checkInId = String((checkedIn.body.data as { id?: string } | undefined)?.id ?? '');
-  const checkInRegistrationId = String(
-    (checkedIn.body.data as { registrationId?: string } | undefined)?.registrationId ?? '',
-  );
-  if (!checkInId || !checkInRegistrationId) {
-    throw new Error(`旅程二签到未返回完整 ActivityCheckIn 证据: ${JSON.stringify(checkedIn.body)}`);
-  }
-
-  // 真 HTTP 重试而非 fixture 查询：同一报名的首次与合法重试都必须返回当前证据。
-  const replayed = await request(httpServer(runtime.app))
-    .post(checkInPath)
-    .set('Authorization', fixture.applicantAuth)
-    .send(CHECK_IN_LOCATION);
-  requireStatus(replayed, 200, '旅程二签到重试');
-  const replayCheckInId = String((replayed.body.data as { id?: string } | undefined)?.id ?? '');
-
-  const checkInCount = await journeyPrisma(runtime).activityCheckIn.count({
-    where: { registrationId, deletedAt: null },
-  });
-  return {
-    activityId,
-    registrationId,
-    checkInId,
-    checkInRegistrationId,
-    replayCheckInId,
-    checkInCount,
-    knownGap: JOURNEY_2_KNOWN_GAP,
-    reviewTrigger: JOURNEY_2_REVIEW_TRIGGER,
-  };
 }

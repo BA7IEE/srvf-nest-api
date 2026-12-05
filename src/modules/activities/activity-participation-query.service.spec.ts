@@ -1,8 +1,7 @@
-import { Prisma, Role, UserStatus } from '@prisma/client';
+import { Role, UserStatus } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import type { PrismaService } from '../../database/prisma.service';
 import type { ActivityFeedbacksQueryService } from '../activity-feedbacks/activity-feedbacks-query.service';
-import type { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import type { LedgerQueryService } from './ledger-query.service';
 import type { AuthzService } from '../authz/authz.service';
 import type { RbacService } from '../permissions/rbac.service';
@@ -25,18 +24,13 @@ describe('ActivityParticipationQueryService feedback aggregate integration', () 
     const registrationFindMany = jest
       .fn()
       .mockResolvedValue([{ id: 'registration-1', memberId: 'member-1', statusCode: 'pass' }]);
-    const attendanceFindMany = jest.fn().mockResolvedValue([
-      {
-        memberId: 'member-1',
-        serviceHours: new Prisma.Decimal(2),
-        contributionPoints: new Prisma.Decimal(1),
-        sheet: { statusCode: 'approved' },
-      },
-    ]);
+    const attendanceFindMany = jest
+      .fn()
+      .mockResolvedValue([{ identity: { memberId: 'member-1' } }]);
     const prisma = {
       activity: { findFirst: activityFindFirst },
       activityRegistration: { findMany: registrationFindMany },
-      attendanceRecord: { findMany: attendanceFindMany },
+      participantServiceSegmentRevision: { findMany: attendanceFindMany },
       $transaction: jest.fn((run: (tx: unknown) => unknown) => run({})),
     } as unknown as PrismaService;
     const authzExplain = jest.fn().mockResolvedValue({ allow: true, reason: 'allowed' });
@@ -46,17 +40,16 @@ describe('ActivityParticipationQueryService feedback aggregate integration', () 
     const feedbacks = {
       aggregateForActivity: feedbackAggregate,
     } as unknown as ActivityFeedbacksQueryService;
-    // 闸关(默认)下取数逐字不变 —— 故 ledgerQuery 给一个「被调用即失败」的替身:
-    // 本用例若哪天走进了账本分支,会当场炸,而不是悄悄换了口径还全绿。
     const ledgerQuery = {
-      sumCommittedByMemberForActivities: jest.fn(() => {
-        throw new Error('闸关时不应触碰账本读面');
-      }),
+      sumCommittedByMemberForActivities: jest.fn().mockResolvedValue([
+        {
+          activityId: 'activity-1',
+          memberId: 'member-1',
+          serviceHours: '2',
+          creditedPoints: '1',
+        },
+      ]),
     } as unknown as LedgerQueryService;
-    const gate = {
-      isV11Enabled: jest.fn().mockReturnValue(false),
-      participationReadSource: jest.fn().mockReturnValue('approved-attendance'),
-    } as unknown as ActivityWorkflowGate;
     const participationTimeTruth = {
       readOfficialTotalsInTx: jest.fn().mockResolvedValue(null),
     } as unknown as ParticipationTimeTruthQueryService;
@@ -67,7 +60,6 @@ describe('ActivityParticipationQueryService feedback aggregate integration', () 
       feedbacks,
       ledgerQuery,
       participationTimeTruth,
-      gate,
     );
 
     const result = await service.participationSummary('activity-1', CURRENT_USER);
@@ -91,16 +83,6 @@ describe('ActivityParticipationQueryService feedback aggregate integration', () 
         findMany: jest.fn().mockResolvedValue([
           { id: 'registration-1', memberId: 'member-1', statusCode: 'pass' },
           { id: 'registration-2', memberId: 'member-2', statusCode: 'pass' },
-        ]),
-      },
-      attendanceRecord: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            memberId: 'member-1',
-            serviceHours: new Prisma.Decimal(9),
-            contributionPoints: new Prisma.Decimal(1.5),
-            sheet: { statusCode: 'approved' },
-          },
         ]),
       },
       participantServiceSegmentRevision: {
@@ -139,10 +121,6 @@ describe('ActivityParticipationQueryService feedback aggregate integration', () 
       } as unknown as ActivityFeedbacksQueryService,
       ledgerQuery,
       participationTimeTruth,
-      {
-        isV11Enabled: jest.fn().mockReturnValue(true),
-        participationReadSource: jest.fn().mockReturnValue('committed-ledger'),
-      } as unknown as ActivityWorkflowGate,
     );
 
     const result = await service.participationSummary('activity-1', CURRENT_USER);

@@ -243,7 +243,6 @@ export class LedgerPostingService {
       this.prisma,
       async (tx) =>
         await this.commitBatchProtocol(tx, activityId, input, currentUser, auditMeta, {
-          conversion: false,
           ordinaryCommitSelection: selection,
         }).catch((error: unknown) => this.timeLedger.rethrowConstraint(error)),
       selection.e4RootId === null ? 'standard' : 'e4-native-ledger-commit',
@@ -278,38 +277,10 @@ export class LedgerPostingService {
     // 新结算真相链禁止落库 —— 否则就是合同点名禁止的「新打卡＋旧结算」混合态。
     this.activityWorkflowGate.assertV11WriteAllowed();
     return this.commitBatchProtocol(tx, activityId, input, currentUser, auditMeta, {
-      conversion: false,
       readyV3CorrectionReceipt,
     }).catch((error: unknown) => this.timeLedger.rethrowConstraint(error));
   }
 
-  /**
-   * ⭐ 存量考勤账本化转换刀(P1-28 第 7 批② A 案,2026-08-27 拍板)的提交入口。
-   *
-   * 与 `commitBatchWithin` 共用**同一份协议体**(本文件私有 `commitBatchProtocol`),
-   * 只有两处刻意差异,均由 `options.conversion` 承载:
-   *   ① 判闸位换成 `assertLegacyLedgerConversionAllowed()`—— 唯一放行态是只读维护窗
-   *      (§16.3「停旧写之后、开闸之前」);常规闸关与闸开都拒(20159);
-   *   ② 跳过 ⑪ 的 settlement-posted 通知 intent:回填不是新结算,向历史活动负责人
-   *      逐活动重发「已入账」是追溯性骚扰;账本事实 / day-state / audit 全部照写。
-   *
-   * 判据:既有结算链 e2e 对 `commitBatchWithin` 行为零变化(协议体逐字搬运的正对照);
-   * 转换刀 e2e 对本入口三态判闸(闸关拒 / 闸开拒 / 只读窗放行)。
-   */
-  async commitConvertedBatchWithin(
-    tx: PrismaTx,
-    activityId: string,
-    input: LedgerCommitInput,
-    currentUser: CurrentUserPayload,
-    auditMeta: AuditMeta,
-  ): Promise<LedgerCommitResult> {
-    this.activityWorkflowGate.assertLegacyLedgerConversionAllowed();
-    return this.commitBatchProtocol(tx, activityId, input, currentUser, auditMeta, {
-      conversion: true,
-    }).catch((error: unknown) => this.timeLedger.rethrowConstraint(error));
-  }
-
-  /** `commitBatchWithin` / `commitConvertedBatchWithin` 的共享协议体(逐字,判闸位已外置)。 */
   private async commitBatchProtocol(
     tx: PrismaTx,
     activityId: string,
@@ -317,7 +288,6 @@ export class LedgerPostingService {
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
     options: {
-      conversion: boolean;
       readyV3CorrectionReceipt?: ReadyV3CorrectionReceiptAnchor;
       ordinaryCommitSelection?: OrdinaryCommitSelection;
     },
@@ -372,11 +342,9 @@ export class LedgerPostingService {
         }
       }
       if (correctionFact.nativeUnchanged) {
-        if (options.conversion) throw new BizException(BizCode.ACTIVITY_TIME_LEDGER_SOURCE_INVALID);
         await this.timeLedgerAccess.authorizeCorrection(tx, currentUser.id);
       }
       if (correction) {
-        if (options.conversion) throw new BizException(BizCode.ACTIVITY_TIME_LEDGER_SOURCE_INVALID);
         await this.timeLedgerAccess.authorizeCorrection(tx, currentUser.id);
         // A fresh V3 outer correction has just inserted its receipt in this
         // transaction.  That INSERT trigger already validated the full set;
@@ -393,7 +361,6 @@ export class LedgerPostingService {
       }
       const timeSource = correction ? null : await this.timeLedger.sourceKind(tx, batch);
       if (timeSource) {
-        if (options.conversion) throw new BizException(BizCode.ACTIVITY_TIME_LEDGER_SOURCE_INVALID);
         if (timeSource === 'policy')
           await this.timeLedgerAccess.authorize(
             tx,
@@ -411,7 +378,7 @@ export class LedgerPostingService {
 
       const native = frozenContributionRegime(version.contributionRegimeCode) === 'policy_v1';
       if (native) {
-        if (options.conversion || !this.contributions)
+        if (!this.contributions)
           throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_SOURCE_NOT_READY);
         this.contributions.assertNativeWriteAllowed();
       }
@@ -464,12 +431,11 @@ export class LedgerPostingService {
       const hasApplications = await this.assertNoCrossActivitySegmentOverlap(
         tx,
         activityId,
-        options.conversion ? [] : potentialCrossingMemberIds,
+        potentialCrossingMemberIds,
       );
-      const milestoneSnapshots =
-        options.conversion || !hasApplications
-          ? []
-          : await this.notifications.captureContributionBefore(tx, potentialCrossingMemberIds);
+      const milestoneSnapshots = !hasApplications
+        ? []
+        : await this.notifications.captureContributionBefore(tx, potentialCrossingMemberIds);
 
       // ===== ⑦ day-state:缺行补齐 + 按 (memberId, ledgerDate) 排序 FOR UPDATE =====
       await this.createMissingDayStates(tx, deltas);
@@ -507,12 +473,7 @@ export class LedgerPostingService {
             batch.settlementVersionId,
           );
         await this.timeLedger.assertComplete(tx, batch);
-      } else if (
-        !correctionFact.hasApplication &&
-        !correction &&
-        !options.conversion &&
-        (await hasTimeCutover(tx))
-      ) {
+      } else if (!correctionFact.hasApplication && !correction && (await hasTimeCutover(tx))) {
         if (native) throw new BizException(BizCode.ACTIVITY_TIME_LEDGER_NOT_READY);
         const identityIds = await createOrdinaryTimeRoot(
           tx,
@@ -614,27 +575,23 @@ export class LedgerPostingService {
       };
 
       // ⑪ 通知 intent —— **必须在本事务内**(本仓 Outbox 铁律)。
-      //    转换刀(conversion: true)刻意跳过:回填不是新结算,向历史活动负责人
-      //    逐活动重发「已入账」是追溯性骚扰;账本事实 / day-state / audit 全部照写。
-      if (!options.conversion) {
-        await this.notifications.recordContributionAfter(tx, batch.id, milestoneSnapshots);
-        await this.notifications.enqueuePosted(tx, {
-          activityId,
-          activityTitle: activity.title,
-          settlementVersionId: version.id,
-          settlementVersion: version.version,
-          postingBatchId: batch.id,
-          memberCount: memberIds.length,
-          cohort: await freezeResponsibility(tx, {
-            cohortKey: `settlement-ledger-commit:${batch.id}`,
-            aggregateType: 'activity',
-            aggregateIds: [activityId],
-            basisRef: [`postingBatch:${batch.id}`],
-            memberIds: [await this.readOwnerMemberId(tx, activityId)],
-            at: now,
-          }),
-        });
-      }
+      await this.notifications.recordContributionAfter(tx, batch.id, milestoneSnapshots);
+      await this.notifications.enqueuePosted(tx, {
+        activityId,
+        activityTitle: activity.title,
+        settlementVersionId: version.id,
+        settlementVersion: version.version,
+        postingBatchId: batch.id,
+        memberCount: memberIds.length,
+        cohort: await freezeResponsibility(tx, {
+          cohortKey: `settlement-ledger-commit:${batch.id}`,
+          aggregateType: 'activity',
+          aggregateIds: [activityId],
+          basisRef: [`postingBatch:${batch.id}`],
+          memberIds: [await this.readOwnerMemberId(tx, activityId)],
+          at: now,
+        }),
+      });
 
       // ⑫ audit —— 刻意放**最后一步**:它是 DoD「原子切换」那条判据的落点
       //    (e2e 让它抛错,断言上面全部回滚)。

@@ -65,7 +65,6 @@ function setup(useDefault = false) {
     undefined!,
     undefined!,
     undefined!,
-    undefined!,
   );
   return {
     service,

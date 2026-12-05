@@ -950,8 +950,6 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     // 二维码
     'attendanceQrCredential',
     // 打卡
-    'activityCheckIn',
-    'attendanceSheet',
     'activityParticipationIdentity',
     'activityParticipationRevision',
     'attendancePunchEvent',
@@ -1946,6 +1944,12 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       endAt: FUTURE_END,
     });
     const expiredAt = new Date('2020-01-01T00:00:00.000Z');
+    const validUntil = new Date('2099-12-31T00:00:00.000Z');
+    const session = await createSession(internal.id);
+    const positionSession = await createSession(internal.id);
+    const position = await createSessionPosition(internal.id, positionSession.id);
+    const otherSession = await createSession(internal.id);
+    const otherPosition = await createSessionPosition(internal.id, otherSession.id);
     await prisma.activityInvitation.createMany({
       data: [
         {
@@ -1969,9 +1973,26 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
         },
         {
           activityId: internal.id,
-          memberId: other.memberId,
+          memberId: viewer.memberId,
+          sessionId: session.id,
           statusCode: 'pending',
-          expiresAt: new Date('2099-12-31T00:00:00.000Z'),
+          expiresAt: validUntil,
+        },
+        {
+          activityId: internal.id,
+          memberId: viewer.memberId,
+          sessionId: positionSession.id,
+          positionId: position.id,
+          statusCode: 'pending',
+          expiresAt: validUntil,
+        },
+        {
+          activityId: internal.id,
+          memberId: other.memberId,
+          sessionId: otherSession.id,
+          positionId: otherPosition.id,
+          statusCode: 'pending',
+          expiresAt: validUntil,
         },
       ],
     });
@@ -1997,6 +2018,8 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     expect(acceptedDetail.body.data.myInvitations).toEqual([
       expect.objectContaining({
         scope: 'activity',
+        sessionId: null,
+        positionId: null,
         status: 'accepted',
         expiresAt: expiredAt.toISOString(),
       }),
@@ -2006,14 +2029,33 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       .get(`/api/app/v1/activities/${internal.id}`)
       .set('Authorization', viewer.auth);
     expect(internalDetail.status).toBe(200);
-    expect(internalDetail.body.data.myInvitations).toEqual([
-      expect.objectContaining({
-        scope: 'activity',
-        status: 'expired',
-        expiresAt: expiredAt.toISOString(),
-      }),
-    ]);
-    expect(JSON.stringify(internalDetail.body.data.myInvitations)).not.toContain(other.memberId);
+    const summaries = internalDetail.body.data.myInvitations;
+    expect(summaries).toHaveLength(3);
+    expect(summaries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          scope: 'activity',
+          sessionId: null,
+          positionId: null,
+          status: 'expired',
+          expiresAt: expiredAt.toISOString(),
+        }),
+        expect.objectContaining({
+          scope: 'session',
+          sessionId: session.id,
+          positionId: null,
+          status: 'pending',
+        }),
+        expect.objectContaining({
+          scope: 'position',
+          sessionId: positionSession.id,
+          positionId: position.id,
+          status: 'pending',
+        }),
+      ]),
+    );
+    expect(JSON.stringify(summaries)).not.toContain(other.memberId);
+    expect(JSON.stringify(summaries)).not.toContain(otherPosition.id);
   });
 
   it('applies q/type/date/organization inside the same published-and-visible directory fence', async () => {

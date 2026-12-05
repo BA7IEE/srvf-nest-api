@@ -39,19 +39,8 @@ const ROLE_PERMISSION_CONTRACT = {
     'activity.publish.record',
     'activity-review.return.request',
   ],
-  'attendance-first-reviewer': [
-    'attendance.read.sheet',
-    'attendance.approve.sheet',
-    'attendance.reject.sheet',
-    'attendance.return.sheet',
-  ],
-  'attendance-final-reviewer': [
-    'attendance.read.sheet',
-    'attendance.final-approve.sheet',
-    'attendance.final-reject.sheet',
-    'attendance.reopen.sheet',
-    'attendance.final-return.sheet',
-  ],
+  'attendance-first-reviewer': ['attendance.read.sheet', 'activity.settlement-first-review.record'],
+  'attendance-final-reviewer': ['attendance.read.sheet', 'activity.settlement-final-review.record'],
   'activity-cross-org-initiator': ['activity.create.cross-org'],
 } as const;
 
@@ -69,16 +58,12 @@ const BIZ_ADMIN_FORBIDDEN_ACTIVITY_CODES = [
   'activity-registration.reject.record',
   'activity-registration.cancel.record',
   'activity-registration.reopen.record',
-  'attendance.create.sheet',
-  'attendance.update.sheet',
-  'attendance.delete.sheet',
-  'attendance.approve.sheet',
-  'attendance.reject.sheet',
-  'attendance.return.sheet',
-  'attendance.final-approve.sheet',
-  'attendance.final-reject.sheet',
-  'attendance.reopen.sheet',
-  'attendance.final-return.sheet',
+  'activity.settlement-generate.record',
+  'activity.settlement-update-draft.record',
+  'activity.settlement-submit.record',
+  'activity.settlement-first-review.record',
+  'activity.settlement-final-review.record',
+  'activity.settlement-close.record',
 ] as const;
 
 export const LOCAL_ACTIVITY_FRONTEND_ORGANIZATIONS = [
@@ -325,9 +310,9 @@ type FixtureDatabaseClient = Pick<
   | 'activity'
   | 'activityPublishReview'
   | 'activityRegistration'
-  | 'activityCheckIn'
-  | 'attendanceSheet'
-  | 'attendanceRecord'
+  | 'attendancePunchEvent'
+  | 'participantServiceSegmentRevision'
+  | 'participationLedgerEntry'
   | 'activityFeedback'
   | 'dictType'
 >;
@@ -1573,14 +1558,14 @@ async function verifyFixtureDatabaseState(db: FixtureDatabaseClient): Promise<{
     db.activity.count(),
     db.activityPublishReview.count(),
     db.activityRegistration.count(),
-    db.activityCheckIn.count(),
-    db.attendanceSheet.count(),
-    db.attendanceRecord.count(),
+    db.attendancePunchEvent.count(),
+    db.participantServiceSegmentRevision.count(),
+    db.participationLedgerEntry.count(),
     db.activityFeedback.count(),
   ]);
   if (businessRecordCounts.some((count) => count !== 0)) {
     throw new LocalActivityFrontendFixtureError(
-      `fixture verify：专用库不是初始空业务态（activity/review/registration/check-in/sheet/record/feedback=${businessRecordCounts.join(
+      `fixture verify：专用库不是初始空业务态（activity/review/registration/punch/segment/ledger/feedback=${businessRecordCounts.join(
         '/',
       )}）；请执行 guarded rebuild`,
     );

@@ -102,23 +102,15 @@ export class ActivityStatusCommandService {
               : BizCode.ACTIVITY_STATUS_INVALID,
           );
         }
-        const [reviewCount, registrationCount, attendanceSheetCount, checkInCount, identityCount] =
-          await Promise.all([
-            tx.activityPublishReview.count({ where: { activityId: current.id } }),
-            tx.activityRegistration.count({ where: { activityId: current.id } }),
-            tx.attendanceSheet.count({ where: { activityId: current.id } }),
-            tx.activityCheckIn.count({ where: { activityId: current.id } }),
-            tx.activityParticipationIdentity.count({ where: { activityId: current.id } }),
-          ]);
+        const [reviewCount, registrationCount, identityCount] = await Promise.all([
+          tx.activityPublishReview.count({ where: { activityId: current.id } }),
+          tx.activityRegistration.count({ where: { activityId: current.id } }),
+          tx.activityParticipationIdentity.count({ where: { activityId: current.id } }),
+        ]);
         if (reviewCount > 0) {
           throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
         }
-        if (
-          registrationCount > 0 ||
-          attendanceSheetCount > 0 ||
-          checkInCount > 0 ||
-          identityCount > 0
-        ) {
+        if (registrationCount > 0 || identityCount > 0) {
           throw new BizException(BizCode.ACTIVITY_PARTICIPATION_EXISTS_DELETE_FORBIDDEN);
         }
       } else {
@@ -131,18 +123,18 @@ export class ActivityStatusCommandService {
           throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
         }
 
-        const [activeRegistrations, attendanceSheets] = await Promise.all([
+        const [activeRegistrations, participationIdentities] = await Promise.all([
           tx.activityRegistration.count({
             where: notDeletedWhere({
               activityId: current.id,
               statusCode: { in: [...ACTIVE_REGISTRATION_STATUS_CODES] },
             }),
           }),
-          tx.attendanceSheet.count({
-            where: notDeletedWhere({ activityId: current.id }),
+          tx.activityParticipationIdentity.count({
+            where: { activityId: current.id },
           }),
         ]);
-        if (activeRegistrations > 0 || attendanceSheets > 0) {
+        if (activeRegistrations > 0 || participationIdentities > 0) {
           throw new BizException(BizCode.ACTIVITY_PARTICIPATION_EXISTS_DELETE_FORBIDDEN);
         }
       }
@@ -184,8 +176,13 @@ export class ActivityStatusCommandService {
       if (dto.requiresInsuranceConfirmed !== true) {
         throw new BizException(BizCode.BAD_REQUEST);
       }
-      await this.publishReviewService.compatibilityPublish(id, dto, currentUser, auditMeta);
-      return this.access.findOne(id, currentUser);
+      const review = await this.publishReviewService.compatibilityPublish(
+        id,
+        dto,
+        currentUser,
+        auditMeta,
+      );
+      return this.presentSubmittedActivity(review.activityId);
     }
     await this.access.assertCanOrThrow(currentUser, 'activity.publish.record', {
       type: 'activity',
@@ -270,6 +267,13 @@ export class ActivityStatusCommandService {
     });
   }
 
+  // Only used after the review submission has authorized the initiator and committed.
+  // The ordinary detail endpoint still hides drafts from USER.
+  private async presentSubmittedActivity(activityId: string): Promise<ActivityResponseDto> {
+    const row = await this.access.findActivityOrThrow(activityId);
+    return toResponseDto(row, await this.images.signImages(row));
+  }
+
   async publishWithAudienceTags(
     id: string,
     dto: PublishActivityWithAudienceTagsDto,
@@ -289,13 +293,13 @@ export class ActivityStatusCommandService {
     // 本刀之前的形状;非空才进交集。稳定序与标签码同处置,便于事后对账与幂等哈希。
     const audienceOrganizationIds = [...(dto.audienceOrganizationIds ?? [])].sort();
     if (this.config.activityResponsibilityWorkflow.enabled) {
-      await this.publishReviewService.compatibilityPublishWithAudienceTags(
+      const review = await this.publishReviewService.compatibilityPublishWithAudienceTags(
         id,
         { requiresInsuranceConfirmed: true, audienceTagCodes, audienceOrganizationIds },
         currentUser,
         auditMeta,
       );
-      return this.access.findOne(id, currentUser);
+      return this.presentSubmittedActivity(review.activityId);
     }
 
     return this.prisma.$transaction(async (tx) => {

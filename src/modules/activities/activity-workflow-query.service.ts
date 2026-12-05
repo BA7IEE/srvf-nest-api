@@ -7,10 +7,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthzService } from '../authz/authz.service';
-import {
-  ActivityClosurePolicy,
-  type ActivityAttendanceWorkflowCounts,
-} from './activity-closure-policy';
+import { ActivityClosurePolicy } from './activity-closure-policy';
 import type {
   AppManagedActivitiesQueryDto,
   AppManagedActivityDetailDto,
@@ -44,7 +41,7 @@ export const managedActivitySelect = {
   // P2-14 刀 A:封面 / 图集按 key 现签(不读裸 URL 遗留列)。
   coverImageKey: true,
   galleryImageKeys: true,
-  attendanceDeclaredCompleteAt: true,
+  currentClosureRevision: true,
   createdAt: true,
   updatedAt: true,
   initiator: {
@@ -75,7 +72,6 @@ export const managedActivitySelect = {
   _count: {
     select: {
       registrations: { where: { deletedAt: null } },
-      attendanceSheets: { where: { deletedAt: null } },
     },
   },
 } as const satisfies Prisma.ActivitySelect;
@@ -83,20 +79,6 @@ export const managedActivitySelect = {
 export type ManagedActivityRow = Prisma.ActivityGetPayload<{
   select: typeof managedActivitySelect;
 }>;
-
-type AttendanceStatusGroup = {
-  activityId: string;
-  statusCode: string;
-  _count: { _all: number };
-};
-
-const EMPTY_ATTENDANCE_COUNTS: ActivityAttendanceWorkflowCounts = {
-  total: 0,
-  pending: 0,
-  returned: 0,
-  pendingFinalReview: 0,
-  unresolved: 0,
-};
 
 @Injectable()
 export class ActivityWorkflowQueryService {
@@ -138,32 +120,24 @@ export class ActivityWorkflowQueryService {
       this.prisma.activity.count({ where }),
     ]);
     const activityIds = rows.map((row) => row.id);
-    const [registrationGroups, attendanceGroups] =
+    const registrationGroups =
       activityIds.length === 0
-        ? [[], []]
-        : await Promise.all([
-            this.prisma.activityRegistration.groupBy({
-              by: ['activityId', 'statusCode'],
-              where: {
-                activityId: { in: activityIds },
-                deletedAt: null,
-                statusCode: { in: ['pending', 'waitlisted'] },
-              },
-              _count: { _all: true },
-            }),
-            this.prisma.attendanceSheet.groupBy({
-              by: ['activityId', 'statusCode'],
-              where: { activityId: { in: activityIds }, deletedAt: null },
-              _count: { _all: true },
-            }),
-          ]);
+        ? []
+        : await this.prisma.activityRegistration.groupBy({
+            by: ['activityId', 'statusCode'],
+            where: {
+              activityId: { in: activityIds },
+              deletedAt: null,
+              statusCode: { in: ['pending', 'waitlisted'] },
+            },
+            _count: { _all: true },
+          });
     const pendingByActivity = new Map<string, number>();
     for (const group of registrationGroups) {
       if (group.statusCode === 'pending') {
         pendingByActivity.set(group.activityId, group._count._all);
       }
     }
-    const attendanceByActivity = this.indexAttendanceCounts(attendanceGroups);
     const now = new Date();
 
     return {
@@ -175,8 +149,7 @@ export class ActivityWorkflowQueryService {
             : assignment?.responsibilityType === 'collaborator'
               ? 'collaborator'
               : 'initiator';
-        const attendance = attendanceByActivity.get(row.id) ?? EMPTY_ATTENDANCE_COUNTS;
-        const closure = this.closurePolicy.decide(this.toClosureInput(row, attendance), now);
+        const closure = this.closurePolicy.decide(this.toClosureInput(row), now);
         return {
           activityId: row.id,
           title: row.title,
@@ -185,7 +158,7 @@ export class ActivityWorkflowQueryService {
           endAt: row.endAt,
           relationship,
           pendingRegistrations: pendingByActivity.get(row.id) ?? 0,
-          unresolvedAttendanceSheets: attendance.unresolved,
+          unresolvedAttendanceSheets: 0,
           nextAction: closure.nextAction,
           // AC-004「长期未处理草稿在工作台**提示**」的后端半格。
           // 判据与归档闸共用 `isStaleDraft` —— 两处各写一遍必然漂移,而漂移的形态是
@@ -205,26 +178,17 @@ export class ActivityWorkflowQueryService {
     user: CurrentUserPayload,
   ): Promise<AppManagedActivityDetailDto> {
     const row = await this.loadManaged(activityId, memberId, user.role);
-    const [registrationGroups, attendanceGroups] = await Promise.all([
-      this.prisma.activityRegistration.groupBy({
-        by: ['statusCode'],
-        where: {
-          activityId,
-          deletedAt: null,
-          statusCode: { in: ['pending', 'waitlisted'] },
-        },
-        _count: { _all: true },
-      }),
-      this.prisma.attendanceSheet.groupBy({
-        by: ['activityId', 'statusCode'],
-        where: { activityId, deletedAt: null },
-        _count: { _all: true },
-      }),
-    ]);
+    const registrationGroups = await this.prisma.activityRegistration.groupBy({
+      by: ['statusCode'],
+      where: {
+        activityId,
+        deletedAt: null,
+        statusCode: { in: ['pending', 'waitlisted'] },
+      },
+      _count: { _all: true },
+    });
     const registrationCount = (statusCode: string) =>
       registrationGroups.find((group) => group.statusCode === statusCode)?._count._all ?? 0;
-    const attendance =
-      this.indexAttendanceCounts(attendanceGroups).get(activityId) ?? EMPTY_ATTENDANCE_COUNTS;
     const owner = row.responsibilityAssignments.find(
       (assignment) => assignment.responsibilityType === 'owner',
     );
@@ -232,7 +196,7 @@ export class ActivityWorkflowQueryService {
       (assignment) => assignment.memberId === memberId,
     );
     const latest = row.publishReviews[0] ?? null;
-    const closure = this.closurePolicy.decide(this.toClosureInput(row, attendance));
+    const closure = this.closurePolicy.decide(this.toClosureInput(row));
 
     return {
       activity: await this.toProjection(row),
@@ -281,11 +245,11 @@ export class ActivityWorkflowQueryService {
       counts: {
         pendingRegistrations: registrationCount('pending'),
         waitlistedRegistrations: registrationCount('waitlisted'),
-        attendanceSheets: attendance.total,
-        unresolvedAttendanceSheets: attendance.unresolved,
+        attendanceSheets: 0,
+        unresolvedAttendanceSheets: 0,
       },
       closure: {
-        attendanceDeclaredCompleteAt: row.attendanceDeclaredCompleteAt,
+        attendanceDeclaredCompleteAt: null,
         ...closure,
       },
     };
@@ -330,32 +294,12 @@ export class ActivityWorkflowQueryService {
     return activity;
   }
 
-  private indexAttendanceCounts(
-    groups: AttendanceStatusGroup[],
-  ): Map<string, ActivityAttendanceWorkflowCounts> {
-    const result = new Map<string, ActivityAttendanceWorkflowCounts>();
-    for (const group of groups) {
-      const current = result.get(group.activityId) ?? { ...EMPTY_ATTENDANCE_COUNTS };
-      const count = group._count._all;
-      current.total += count;
-      if (group.statusCode === 'pending') current.pending += count;
-      if (group.statusCode === 'returned') current.returned += count;
-      if (group.statusCode === 'pending_final_review') current.pendingFinalReview += count;
-      if (!['approved', 'rejected', 'final_rejected'].includes(group.statusCode)) {
-        current.unresolved += count;
-      }
-      result.set(group.activityId, current);
-    }
-    return result;
-  }
-
-  private toClosureInput(row: ManagedActivityRow, attendance: ActivityAttendanceWorkflowCounts) {
+  private toClosureInput(row: ManagedActivityRow) {
     return {
       statusCode: row.statusCode,
       endAt: row.endAt,
-      attendanceDeclaredCompleteAt: row.attendanceDeclaredCompleteAt,
+      currentClosureRevision: row.currentClosureRevision,
       latestPublishReviewStatus: row.publishReviews[0]?.status ?? null,
-      attendance,
     };
   }
 

@@ -58,14 +58,9 @@ required_reviewer_permissions(role_code, permission_code) AS (
     ('activity-publish-reviewer', 'activity.publish.record'),
     ('activity-publish-reviewer', 'activity-review.return.request'),
     ('attendance-first-reviewer', 'attendance.read.sheet'),
-    ('attendance-first-reviewer', 'attendance.approve.sheet'),
-    ('attendance-first-reviewer', 'attendance.reject.sheet'),
-    ('attendance-first-reviewer', 'attendance.return.sheet'),
+    ('attendance-first-reviewer', 'activity.settlement-first-review.record'),
     ('attendance-final-reviewer', 'attendance.read.sheet'),
-    ('attendance-final-reviewer', 'attendance.final-approve.sheet'),
-    ('attendance-final-reviewer', 'attendance.final-reject.sheet'),
-    ('attendance-final-reviewer', 'attendance.reopen.sheet'),
-    ('attendance-final-reviewer', 'attendance.final-return.sheet')
+    ('attendance-final-reviewer', 'activity.settlement-final-review.record')
 ),
 effective_reviewer_bindings AS (
   SELECT role.code, rb.id

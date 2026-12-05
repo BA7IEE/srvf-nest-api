@@ -6,7 +6,6 @@ import { BizException } from '../exceptions/biz.exception';
 export type StatusClaimTarget =
   | 'activity'
   | 'activityRegistration'
-  | 'attendanceSheet'
   | 'certificate'
   | 'recruitmentApplication'
   | 'teamJoinApplication';
@@ -45,13 +44,6 @@ export async function claimAtStatus(
     case 'activityRegistration':
       claimed = await tx.$queryRaw(Prisma.sql`
         SELECT "id" FROM "ActivityRegistration"
-        WHERE "id" = ${id} AND "statusCode" = ${expectedStatus} AND "deletedAt" IS NULL
-        FOR NO KEY UPDATE
-      `);
-      break;
-    case 'attendanceSheet':
-      claimed = await tx.$queryRaw(Prisma.sql`
-        SELECT "id" FROM "AttendanceSheet"
         WHERE "id" = ${id} AND "statusCode" = ${expectedStatus} AND "deletedAt" IS NULL
         FOR NO KEY UPDATE
       `);

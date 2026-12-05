@@ -348,7 +348,10 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       where: { username: managerUsername },
       select: { id: true },
     });
-    await grantGlobal(manager.id, 'manual-chain-draft-edit', ['activity.update.record']);
+    await grantGlobal(manager.id, 'manual-chain-draft-edit', [
+      'activity.update.record',
+      'activity-registration.approve.record',
+    ]);
     freezeSystemTime(T_BEFORE_DEADLINE);
     const ownerAuth = (await loginAs(app, managerUsername)).authHeader;
     const applicantAuth = (await loginAs(app, applicantUsername)).authHeader;
@@ -427,6 +430,22 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
     ).expect(201);
     expect(registered.body.code).toBe(0);
     const registrationId = registered.body.data.registrationId as string;
+    const adminRegistrations = `/api/admin/v1/activities/${activityId}/registrations`;
+    const legacyApproval = await request(server)
+      .patch(`${adminRegistrations}/${registrationId}/approve`)
+      .set('Authorization', ownerAuth)
+      .send({})
+      .expect(409);
+    expect(legacyApproval.body.code).toBe(21038);
+    const bulkApproval = await request(server)
+      .patch(`${adminRegistrations}/bulk-approve`)
+      .set('Authorization', ownerAuth)
+      .send({ ids: [registrationId] })
+      .expect(200);
+    expect(bulkApproval.body.data).toMatchObject({
+      succeeded: [],
+      failed: [{ id: registrationId, code: 21038 }],
+    });
     const approved = await request(server)
       .patch(`${managed}/registrations/${registrationId}/approve`)
       .set('Authorization', ownerAuth)
@@ -767,6 +786,8 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       select: {
         sourceCheckInEventId: true,
         sourceCloseEventId: true,
+        checkInAt: true,
+        checkOutAt: true,
         statusCode: true,
         resultCode: true,
       },
@@ -782,8 +803,34 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       expect.objectContaining({
         sourceCheckInEventId: checkInEventId,
         sourceCloseEventId: checkOutEventId,
+        checkInAt: T_CHECK_IN,
+        checkOutAt: T_CHECK_OUT,
+        resultCode: 'valid',
       }),
     ]);
+
+    const managerEvidenceAuth = (await loginAs(app, managerUsername)).authHeader;
+    const managerEvidence = await request(httpServer(app))
+      .get('/api/app/v1/my/managed-activities/' + activityId + '/check-ins')
+      .set('Authorization', managerEvidenceAuth)
+      .expect(200);
+    expect(managerEvidence.body.data.total).toBe(1);
+    expect(managerEvidence.body.data.items[0]).toMatchObject({
+      activityId,
+      checkInAt: T_CHECK_IN.toISOString(),
+      checkOutAt: T_CHECK_OUT.toISOString(),
+    });
+    expect(managerEvidence.body.data.items[0]).not.toHaveProperty('checkInLongitude');
+
+    const reviewerEvidenceAuth = (await loginAs(app, firstReviewerUsername)).authHeader;
+    const adminEvidence = await request(httpServer(app))
+      .get('/api/admin/v1/activities/' + activityId + '/check-ins')
+      .set('Authorization', reviewerEvidenceAuth)
+      .expect(200);
+    expect(adminEvidence.body.data.total).toBe(1);
+    expect(adminEvidence.body.data.items[0].id).toBe(managerEvidence.body.data.items[0].id);
+    expect(adminEvidence.body.data.items[0]).not.toHaveProperty('checkInLongitude');
+    expect(adminEvidence.body.data.items[0]).not.toHaveProperty('checkOutAccuracy');
 
     // ---------- 第 11 站:封场 ----------
     freezeSystemTime(T_AFTER_END);
@@ -956,6 +1003,15 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       settlementVersionId,
       evidenceSealId,
     });
+
+    const memberAuthAfterClose = (await loginAs(app, applicantUsername)).authHeader;
+    const summary = await request(httpServer(app))
+      .get('/api/app/v1/my/participation-summary')
+      .set('Authorization', memberAuthAfterClose)
+      .expect(200);
+    expect(summary.body.data.activityCount).toBeGreaterThan(0);
+    expect(summary.body.data.recordCount).toBeGreaterThan(0);
+    expect(Number(summary.body.data.totalServiceHours)).toBeGreaterThan(0);
   }, 600_000);
 
   /**

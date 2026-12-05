@@ -1,10 +1,11 @@
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
 import { PrismaService } from '../../src/database/prisma.service';
 import { ActivityRegistrationsService } from '../../src/modules/activity-registrations/activity-registrations.service';
-import { AttendancesService } from '../../src/modules/attendances/attendances.service';
+import { AdminSettlementReadService } from '../../src/modules/activities/admin-settlement-read.service';
 import { AuditLogsService } from '../../src/modules/audit-logs/audit-logs.service';
 import type { AuditLogEvent, AuditMeta } from '../../src/modules/audit-logs/audit-logs.types';
 import { CertificatesService } from '../../src/modules/certificates/certificates.service';
@@ -38,7 +39,7 @@ const AUDIT_META: AuditMeta = {
 };
 
 const QUALIFICATION_FILTER_VALUE = 'audit-cert-type-raw-9f1';
-const ATTENDANCE_FILTER_VALUE = 'pending';
+const ATTENDANCE_FILTER_VALUE = 'approved';
 const REGISTRATION_SCOPE_FILTER_VALUE = 'all' as const;
 const RECRUITMENT_STATUS_FILTER_VALUE = 'manual_review';
 const RECRUITMENT_RISK_FILTER_VALUE = 'high';
@@ -90,7 +91,7 @@ type OrdinaryReadCase =
   | 'member-insurance'
   | 'certificate-list'
   | 'certificate-qualification'
-  | 'attendance-list'
+  | 'settlement-list'
   | 'recruitment-list';
 
 describe('sensitive-read audit unification (C-2)', () => {
@@ -102,7 +103,7 @@ describe('sensitive-read audit unification (C-2)', () => {
   let emergencyContacts: EmergencyContactsService;
   let memberInsurances: MemberInsurancesService;
   let certificates: CertificatesService;
-  let attendances: AttendancesService;
+  let settlements: AdminSettlementReadService;
   let registrations: ActivityRegistrationsService;
   let recruitmentQueries: RecruitmentApplicationsQueryService;
   let recruitmentClaims: RecruitmentCertificateClaimsService;
@@ -123,7 +124,7 @@ describe('sensitive-read audit unification (C-2)', () => {
     emergencyContacts = app.get(EmergencyContactsService);
     memberInsurances = app.get(MemberInsurancesService);
     certificates = app.get(CertificatesService);
-    attendances = app.get(AttendancesService);
+    settlements = app.get(AdminSettlementReadService);
     registrations = app.get(ActivityRegistrationsService);
     recruitmentQueries = app.get(RecruitmentApplicationsQueryService);
     recruitmentClaims = app.get(RecruitmentCertificateClaimsService);
@@ -226,12 +227,10 @@ describe('sensitive-read audit unification (C-2)', () => {
       },
       select: { id: true },
     });
-    await prisma.attendanceSheet.create({
-      data: {
-        activityId: activity.id,
-        submitterUserId: actor.id,
-        statusCode: ATTENDANCE_FILTER_VALUE,
-      },
+    await seedParticipationLedger(prisma, {
+      activityId: activity.id,
+      actorUserId: actor.id,
+      rows: [],
     });
 
     const cycle = await prisma.recruitmentCycle.create({
@@ -321,9 +320,8 @@ describe('sensitive-read audit unification (C-2)', () => {
           actor,
           AUDIT_META,
         );
-      case 'attendance-list':
-        return attendances.list(
-          fixtures.activityId,
+      case 'settlement-list':
+        return settlements.list(
           { page: 1, pageSize: 20, statusCode: ATTENDANCE_FILTER_VALUE },
           actor,
           AUDIT_META,
@@ -356,8 +354,7 @@ describe('sensitive-read audit unification (C-2)', () => {
       actor,
       AUDIT_META,
     );
-    await attendances.list(
-      fixtures.activityId,
+    await settlements.list(
       { page: 1, pageSize: 20, statusCode: ATTENDANCE_FILTER_VALUE },
       actor,
       AUDIT_META,
@@ -445,8 +442,11 @@ describe('sensitive-read audit unification (C-2)', () => {
       // 审计仍只记「按哪些字段筛的」,不记筛选值 —— 字段名换了,这条不变量没换。
       filterFields: ['criterionType', 'criterionCode'],
     });
-    expect(contextFor('attendance-sheet.read.other', 'list').extra).toEqual({
-      operation: 'list',
+    expect(rowFor('attendance-sheet.read.other', 'settlement-list').resourceType).toBe(
+      'attendance_settlement_version',
+    );
+    expect(contextFor('attendance-sheet.read.other', 'settlement-list').extra).toEqual({
+      operation: 'settlement-list',
       count: 1,
       filterFields: ['statusCode'],
     });
@@ -517,7 +517,7 @@ describe('sensitive-read audit unification (C-2)', () => {
     'member-insurance',
     'certificate-list',
     'certificate-qualification',
-    'attendance-list',
+    'settlement-list',
     'recruitment-list',
   ])('%s rejects the read result when audit persistence rejects', async (name) => {
     const auditError = new Error(`audit unavailable: ${name}`);

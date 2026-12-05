@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../../database/database.module';
 import { ActivityRegistrationStateMachine } from '../activity-registrations/activity-registration-state-machine';
 import { ActivityStateMachine } from '../activities/activity-state-machine';
-import { AttendanceSheetStateMachine } from '../attendances/attendance-sheet-state-machine';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { ActionStateController } from './action-state.controller';
 import { ActionStateService } from './action-state.service';
@@ -40,7 +39,6 @@ import { ResourceResolverService } from './resource-resolver.service';
     ResourceResolverService,
     AuthzExplainService,
     ActionStateService,
-    AttendanceSheetStateMachine,
     ActivityStateMachine,
     ActivityRegistrationStateMachine,
   ],

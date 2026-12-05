@@ -58,7 +58,7 @@ describe('activity batch4 whole-cancel canonical lifecycle', () => {
       data: {
         memberNo: `B4-CANCEL-${suffix.toUpperCase()}`,
         ...memberIdentityData(`Batch4 cancel ${label}`),
-        gradeCode: 'L1',
+        gradeCode: 'level-1',
         status: MemberStatus.ACTIVE,
       },
       select: { id: true },

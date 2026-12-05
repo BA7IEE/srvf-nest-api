@@ -10,8 +10,6 @@ import { ActivitiesService } from '../../src/modules/activities/activities.servi
 import { ActivityPositionsService } from '../../src/modules/activities/activity-positions.service';
 import { AppActivitiesService } from '../../src/modules/activities/app-activities.service';
 import type { AuditMeta } from '../../src/modules/audit-logs/audit-logs.types';
-import { AppActivityCheckInsService } from '../../src/modules/attendances/app-activity-check-ins.service';
-import { AttendancesService } from '../../src/modules/attendances/attendances.service';
 import { MetaService } from '../../src/modules/meta/meta.service';
 import { createTestUser } from '../fixtures/users.fixture';
 import { resetDb } from '../setup/reset-db';
@@ -195,8 +193,6 @@ describe('activity registration waitlist', () => {
   let activityPositions: ActivityPositionsService;
   let appActivities: AppActivitiesService;
   let dashboard: MetaService;
-  let appCheckIns: AppActivityCheckInsService;
-  let attendancesB: AttendancesService;
   let organizationId: string;
   let admin: CurrentUserPayload;
   let sequence = 0;
@@ -215,8 +211,6 @@ describe('activity registration waitlist', () => {
     activityPositions = app.get(ActivityPositionsService);
     appActivities = app.get(AppActivitiesService);
     dashboard = app.get(MetaService);
-    appCheckIns = app.get(AppActivityCheckInsService);
-    attendancesB = appB.get(AttendancesService);
 
     const adminUser = await createTestUser(app, {
       username: 'waitlist-super-admin',
@@ -1526,154 +1520,7 @@ describe('activity registration waitlist', () => {
     }
   });
 
-  it('F2 PG链：root Registration → submit direct waiter(持 Activity SHARE) → cancel direct waiter(submit Activity)', async () => {
-    const activityId = await createActivity(5, 'attendance-cancel-race');
-    const memberId = await createMember('attendance-cancel-member');
-    const registration = await seedRegistration(activityId, memberId, 'pass');
-    const serverNow = Date.now();
-    const checkInAt = new Date(serverNow - 2 * 3_600_000);
-    const checkOutAt = new Date(serverNow - 3_600_000);
-    await prisma.activity.update({
-      where: { id: activityId },
-      data: {
-        startAt: new Date(serverNow - 3 * 3_600_000),
-        endAt: new Date(serverNow + 3_600_000),
-      },
-    });
-    const [poolA, poolB] = await Promise.all([backendIdentity(prisma), backendIdentity(prismaB)]);
-    expect(poolA.databaseName).toBe(poolB.databaseName);
-    expect(poolA.pid).not.toBe(poolB.pid);
-
-    const rootReached = deferred();
-    const releaseRoot = deferred();
-    let root!: { pid: number; databaseName: string };
-    const blocker = prisma.$transaction(
-      async (tx) => {
-        const rows = await tx.$queryRaw<Array<{ pid: number; databaseName: string }>>(Prisma.sql`
-          SELECT pg_backend_pid() AS pid, current_database() AS "databaseName"
-          FROM "ActivityRegistration"
-          WHERE "id" = ${registration.id}
-          FOR UPDATE
-        `);
-        root = rows[0];
-        rootReached.resolve();
-        await releaseRoot.promise;
-      },
-      { timeout: BLOCKER_TIMEOUT_MS },
-    );
-
-    let submitPromise: ReturnType<AttendancesService['submit']> | undefined;
-    let cancelPromise: ReturnType<ActivityRegistrationsService['cancelAdmin']> | undefined;
-    let primaryFailure: unknown;
-    let cleanupFailure: unknown;
-    try {
-      await withTimeout(rootReached.promise, 'attendance root blocker', BLOCKER_TIMEOUT_MS);
-      submitPromise = attendancesB.submit(
-        activityId,
-        {
-          records: [
-            {
-              memberId,
-              roleCode: 'member',
-              checkInAt: checkInAt.toISOString(),
-              checkOutAt: checkOutAt.toISOString(),
-              attendanceStatusCode: 'present',
-              registrationId: registration.id,
-            },
-          ],
-        },
-        admin,
-        AUDIT_META,
-      );
-      const submitWaiter = await waitForDirectWaiter(
-        prisma,
-        root.pid,
-        submitPromise,
-        '%FROM "ActivityRegistration"%FOR NO KEY UPDATE%',
-      );
-      expect(submitWaiter.databaseName).toBe(root.databaseName);
-      expect(submitWaiter.blockingPids).toContain(root.pid);
-      cancelPromise = registrations.cancelAdmin(activityId, registration.id, {}, admin, AUDIT_META);
-      const cancelWaiter = await waitForDirectWaiter(
-        prismaB,
-        submitWaiter.pid,
-        cancelPromise,
-        '%FROM "Activity"%FOR UPDATE%',
-        [root.pid],
-      );
-      expect(cancelWaiter.pid).not.toBe(submitWaiter.pid);
-      expect(cancelWaiter.databaseName).toBe(root.databaseName);
-      expect(cancelWaiter.blockingPids).toContain(submitWaiter.pid);
-      releaseRoot.resolve();
-      const results = await withTimeout(
-        Promise.allSettled([submitPromise, cancelPromise]),
-        'attendance submit and cancellation',
-        OPERATION_TIMEOUT_MS,
-      );
-
-      // 本测试杀死「submit 普通读到 pass 后暂停，cancel 见 record=0 先提交，submit 再插 record」错误；
-      // 实际 PG 链跨对象：submit 持 Activity SHARE 并等 Registration root，cancel 的 Activity
-      // FOR UPDATE 直接等 submit；释放后 submit 先提交 record，cancel 锁后由 21033 拒绝。
-      expect(results[0].status).toBe('fulfilled');
-      if (results[0].status !== 'fulfilled') throw results[0].reason;
-      expect(results[1]).toEqual(
-        expect.objectContaining({
-          status: 'rejected',
-          reason: expect.objectContaining({ biz: BizCode.ACTIVITY_REGISTRATION_HAS_ATTENDANCE }),
-        }),
-      );
-      expect(JSON.stringify(results[1])).not.toContain('40P01');
-      expect(
-        await prisma.activityRegistration.findUniqueOrThrow({
-          where: { id: registration.id },
-          select: { statusCode: true },
-        }),
-      ).toEqual({ statusCode: 'pass' });
-      expect(
-        await prisma.attendanceRecord.count({
-          where: { registrationId: registration.id, deletedAt: null },
-        }),
-      ).toBe(1);
-      expect(
-        await prisma.auditLog.count({
-          where: { resourceId: registration.id, event: 'registration.cancel' },
-        }),
-      ).toBe(0);
-      expect(
-        await prisma.auditLog.count({
-          where: { resourceId: results[0].value.id, event: 'attendance-sheet.submit' },
-        }),
-      ).toBe(1);
-      expect(
-        await prisma.notification.count({
-          where: { recipientMemberId: memberId },
-        }),
-      ).toBe(0);
-    } catch (error) {
-      primaryFailure = error;
-    } finally {
-      releaseRoot.resolve();
-      try {
-        await settleAllWithTimeout(
-          [
-            blocker,
-            ...(submitPromise ? [submitPromise.catch(() => undefined)] : []),
-            ...(cancelPromise ? [cancelPromise.catch(() => undefined)] : []),
-          ],
-          'attendance cancellation cleanup',
-        );
-      } catch (cleanupError) {
-        cleanupFailure = cleanupError;
-      }
-    }
-    if (primaryFailure !== undefined) {
-      if (cleanupFailure !== undefined) preservePrimaryFailure(primaryFailure, cleanupFailure);
-      throwFailure(primaryFailure);
-    }
-    if (cleanupFailure !== undefined) throwFailure(cleanupFailure);
-  });
-
-  it('活动取消联动 pending+waitlisted→cancelled；waitlisted 仍不能签到', async () => {
+  it('活动取消联动 pending+waitlisted→cancelled', async () => {
     const activityId = await createActivity(3, 'activity-cancel');
     const pending = await seedRegistration(
       activityId,
@@ -1700,16 +1547,5 @@ describe('activity registration waitlist', () => {
         { id: pass.id, statusCode: 'pass' },
       ]),
     );
-
-    const checkInActivityId = await createActivity(1, 'waitlisted-check-in');
-    const checkInUser = await createMemberUser('check-in');
-    await seedRegistration(checkInActivityId, checkInUser.memberId, 'waitlisted');
-    await expect(
-      appCheckIns.checkIn(
-        checkInActivityId,
-        { longitude: 114.1, latitude: 22.5 },
-        checkInUser.user,
-      ),
-    ).rejects.toMatchObject({ biz: BizCode.ATTENDANCE_REGISTRATION_INVALID });
   });
 });

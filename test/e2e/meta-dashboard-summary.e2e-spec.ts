@@ -15,37 +15,7 @@ import { memberIdentityData } from '../helpers/member-identity.fixture';
 // GAP-003(handoff/admin-web.md §4;goal「GAP-003 收口」):
 // GET admin/v1/meta/dashboard-summary 工作台/首页待办汇总 e2e。
 //
-// 角色用**真 seed**(子进程,沿 meta-resolve-labels.e2e-spec.ts 范式)——
-// 需要真实 biz-admin / ops-admin 两个内置角色的实际码集,不能用 test/fixtures/rbac.fixture.ts
-// 那份轻量 ops-admin-only fixture(只覆盖 PR-1~PR-4B 时代的码,不含业务面 activity-registration/
-// attendance 码)。
-//
-// ⚠️ 重要发现(亲核 prisma/seed.ts,非本 PR 引入的行为):goal 原文权限矩阵写「SA 全见 /
-// ops-admin 全见 / 仅持 registration 读码者只见该块 / 零权限空对象」。亲核 seed.ts 后:
-// `activity-registration.read.record` / `attendance.read.sheet` 是**业务面**码,归属
-// biz-admin(73 码集,seed.ts:3119 注释「activity-registration 5 + attendance 8」),
-// **不在** ops-admin(94 码,运营/系统面:rbac.*/dict.*/org.*/attachment-config.*/
-// storage-setting.*/user.*/audit-log.*/sms/wechat/realname/authz/announcement-import/
-// meta.resolve.label)的绑定集合内。即 ops-admin 实际只能看到 activities 裸块,与「全见」
-// 描述不符。这不是本端点的缺陷,而是既有业务面/运营面码分层的既定事实(与
-// admin-web.md §2.3 「两个扁平列表 GLOBAL-only」的权限来源完全一致——那两个列表本身也
-// 只认 activity-registration.read.record / attendance.read.sheet,ops-admin 一样调不通)。
-// 故本文件用 **biz-admin** 承载「全见」人设(与两个扁平列表的真实权限来源一致),
-// 另外**追加**一个真 ops-admin 用例验证其确实只见 activities 裸块 —— 比 goal 原文矩阵
-// 覆盖更全,且不掩盖这处事实纠正(已在 PR body 登记)。
-//
-// 覆盖:
-//   ① 裸 token 缺失 → 401
-//   ② SUPER_ADMIN 三块全见(rbac.can 短路)
-//   ③ biz-admin(持两码)三块全见
-//   ④ ops-admin(不持两码)只见 activities 裸块 —— 证实 codeless 设计意图,非缺口
-//   ⑤ 仅持 activity-registration.read.record 的自定义角色 → 只见 registrations + activities
-//   ⑥ 零权限 ADMIN(无任何角色绑定)→ 只见 activities(非字面空对象,见 codeless 说明)
-//   ⑦ org-readonly(副队长@SMRT)summary 与 scoped 扁平列表对账
-//   ⑧ group-readonly(副组长@SMRT 子组)summary 与 scoped 扁平列表对账
-//   ⑨ 有码但无组织范围返回两个零值块,不报错
-//   ⑩ GLOBAL 计数对账:registrations.{pending,waitlisted} / attendanceSheets.{pending,pendingFinalReview} /
-//      activities.published 与对应列表端点同条件 total 严格相等
+// Use the real role seed to compare scoped dashboard counts against registration lists.
 
 const SEED_ENV = {
   APP_ENV: 'test',
@@ -96,52 +66,29 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     auth: string,
     expected: {
       registrations: { pending: number; waitlisted: number };
-      attendanceSheets: {
-        pending: number;
-        pendingFirstReview?: number;
-        pendingFinalReview: number;
-      };
     },
   ): Promise<void> {
-    const [summary, pendingRegistrations, waitlistedRegistrations, pendingSheets, finalSheets] =
-      await Promise.all([
-        getSummary(auth),
-        request(httpServer(app))
-          .get('/api/admin/v1/registrations')
-          .query({ statusCode: 'pending' })
-          .set('Authorization', auth),
-        request(httpServer(app))
-          .get('/api/admin/v1/registrations')
-          .query({ statusCode: 'waitlisted' })
-          .set('Authorization', auth),
-        request(httpServer(app))
-          .get('/api/admin/v1/attendance-sheets')
-          .query({ statusCode: 'pending' })
-          .set('Authorization', auth),
-        request(httpServer(app))
-          .get('/api/admin/v1/attendance-sheets')
-          .query({ statusCode: 'pending_final_review' })
-          .set('Authorization', auth),
-      ]);
+    const [summary, pendingRegistrations, waitlistedRegistrations] = await Promise.all([
+      getSummary(auth),
+      request(httpServer(app))
+        .get('/api/admin/v1/registrations')
+        .query({ statusCode: 'pending' })
+        .set('Authorization', auth),
+      request(httpServer(app))
+        .get('/api/admin/v1/registrations')
+        .query({ statusCode: 'waitlisted' })
+        .set('Authorization', auth),
+    ]);
 
-    for (const res of [
-      summary,
-      pendingRegistrations,
-      waitlistedRegistrations,
-      pendingSheets,
-      finalSheets,
-    ]) {
+    for (const res of [summary, pendingRegistrations, waitlistedRegistrations]) {
       expect(res.status).toBe(200);
     }
     expect(summary.body.data.registrations).toEqual(expected.registrations);
-    expect(summary.body.data.attendanceSheets).toEqual(expected.attendanceSheets);
     expect(summary.body.data.activities).toEqual({ published: 3, pendingCompletion: 1 });
     expect(pendingRegistrations.body.data.total).toBe(summary.body.data.registrations.pending);
     expect(waitlistedRegistrations.body.data.total).toBe(
       summary.body.data.registrations.waitlisted,
     );
-    expect(pendingSheets.body.data.total).toBe(summary.body.data.attendanceSheets.pending);
-    expect(finalSheets.body.data.total).toBe(summary.body.data.attendanceSheets.pendingFinalReview);
   }
 
   beforeAll(async () => {
@@ -329,7 +276,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
 
     const actPublished1 = await mkActivity('dashsum活动·已发布1', 'published');
     const actPublished2 = await mkActivity('dashsum活动·已发布2', 'published', groupOrganizationId);
-    const actDraft = await mkActivity('dashsum活动·草稿', 'draft', groupOrganizationId);
+    await mkActivity('dashsum活动·草稿', 'draft', groupOrganizationId);
     const actOutside = await mkActivity('dashsum活动·范围外', 'published', outsideOrganizationId);
     await prisma.activity.update({
       where: { id: actPublished1.id },
@@ -367,17 +314,6 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     await mkRegistration(actOutside.id, regMembers[6].id, 'pending');
     await mkRegistration(actOutside.id, regMembers[7].id, 'waitlisted');
     // GLOBAL pending=4/waitlisted=2；org-readonly pending=3/waitlisted=1；group-readonly 各 1。
-
-    const mkSheet = (activityId: string, statusCode: string) =>
-      prisma.attendanceSheet.create({ data: { activityId, submitterUserId, statusCode } });
-
-    await mkSheet(actPublished1.id, 'pending');
-    await mkSheet(actPublished2.id, 'pending');
-    await mkSheet(actDraft.id, 'pending_final_review');
-    await mkSheet(actPublished1.id, 'approved');
-    await mkSheet(actPublished2.id, 'rejected');
-    await mkSheet(actOutside.id, 'pending');
-    // GLOBAL pending=3/final=1；org-readonly pending=2/final=1；group-readonly 各 1。
 
     await prisma.activityPublishReview.createMany({
       data: [
@@ -427,11 +363,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     expect(res.body.code).toBe(0);
     const data = res.body.data;
     expect(data.registrations).toEqual({ pending: 4, waitlisted: 2 });
-    expect(data.attendanceSheets).toEqual({
-      pending: 3,
-      pendingFirstReview: 3,
-      pendingFinalReview: 1,
-    });
+    expect(data).not.toHaveProperty('attendanceSheets');
     expect(data.activityPublishReviews).toEqual({ pending: 2 });
     expect(data.activities).toEqual({ published: 3, pendingCompletion: 1 });
   });
@@ -441,10 +373,7 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     expect(res.status).toBe(200);
     const data = res.body.data;
     expect(data.registrations).toEqual({ pending: 4, waitlisted: 2 });
-    expect(data.attendanceSheets).toEqual({
-      pending: 3,
-      pendingFinalReview: 1,
-    });
+    expect(data).not.toHaveProperty('attendanceSheets');
     expect(data).not.toHaveProperty('activityPublishReviews');
     expect(data.activities).toEqual({ published: 3, pendingCompletion: 1 });
   });
@@ -485,37 +414,27 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     });
   });
 
-  it('⑧ scoped 一审员得到独立的一审待办数，且仍保留兼容读计数', async () => {
+  it('⑧ scoped 结算一审员不再收到旧考勤单待办', async () => {
     const res = await getSummary(firstReviewerAuth);
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({
-      attendanceSheets: {
-        pending: 2,
-        pendingFirstReview: 2,
-        pendingFinalReview: 1,
-      },
-      activities: { published: 3, pendingCompletion: 1 },
-    });
+    expect(res.body.data).toEqual({ activities: { published: 3, pendingCompletion: 1 } });
   });
 
-  it('⑨ org-readonly(副队长@SMRT)的 summary 与其 scoped 报名/考勤列表一致', async () => {
+  it('⑨ org-readonly(副队长@SMRT)的 summary 与其 scoped 报名列表一致', async () => {
     await expectScopedSummaryMatchesLists(orgReadonlyAuth, {
       registrations: { pending: 3, waitlisted: 1 },
-      attendanceSheets: { pending: 2, pendingFinalReview: 1 },
     });
   });
 
-  it('⑩ group-readonly(副组长@子组)的 summary 与其 scoped 报名/考勤列表一致', async () => {
+  it('⑩ group-readonly(副组长@子组)的 summary 与其 scoped 报名列表一致', async () => {
     await expectScopedSummaryMatchesLists(groupReadonlyAuth, {
       registrations: { pending: 1, waitlisted: 1 },
-      attendanceSheets: { pending: 1, pendingFinalReview: 1 },
     });
   });
 
-  it('⑪ 有码但无组织范围时保留两个零值块，且与 scoped 空列表一致', async () => {
+  it('⑪ 有码但无组织范围时保留零值报名块，且与 scoped 空列表一致', async () => {
     await expectScopedSummaryMatchesLists(emptyScopeAuth, {
       registrations: { pending: 0, waitlisted: 0 },
-      attendanceSheets: { pending: 0, pendingFinalReview: 0 },
     });
   });
 
@@ -539,22 +458,6 @@ describe('GET admin/v1/meta/dashboard-summary(GAP-003 工作台/首页待办汇�
     expect(waitlistedRes.status).toBe(200);
     expect(waitlistedRes.body.data.total).toBe(data.registrations.waitlisted);
     expect(waitlistedRes.body.data.total).toBe(2);
-
-    const sheetPendingRes = await request(httpServer(app))
-      .get('/api/admin/v1/attendance-sheets')
-      .query({ statusCode: 'pending' })
-      .set('Authorization', superAdminAuth);
-    expect(sheetPendingRes.status).toBe(200);
-    expect(sheetPendingRes.body.data.total).toBe(data.attendanceSheets.pending);
-    expect(sheetPendingRes.body.data.total).toBe(3);
-
-    const sheetFinalRes = await request(httpServer(app))
-      .get('/api/admin/v1/attendance-sheets')
-      .query({ statusCode: 'pending_final_review' })
-      .set('Authorization', superAdminAuth);
-    expect(sheetFinalRes.status).toBe(200);
-    expect(sheetFinalRes.body.data.total).toBe(data.attendanceSheets.pendingFinalReview);
-    expect(sheetFinalRes.body.data.total).toBe(1);
 
     const activitiesRes = await request(httpServer(app))
       .get('/api/admin/v1/activities')

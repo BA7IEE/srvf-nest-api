@@ -8,7 +8,6 @@ import { RbacService } from '../permissions/rbac.service';
 import { ActivityCheckInQueryService } from './activity-check-in-query.service';
 import {
   AdminActivityCheckInListItemDto,
-  AttendanceSheetDraftDto,
   ListActivityCheckInsQueryDto,
 } from './activity-check-ins.dto';
 
@@ -48,13 +47,5 @@ export class AdminActivityCheckInsService {
   ): Promise<PageResultDto<AdminActivityCheckInListItemDto>> {
     await this.assertCanReadActivity(activityId, currentUser);
     return this.query.list(activityId, query);
-  }
-
-  async attendanceSheetDraft(
-    activityId: string,
-    currentUser: CurrentUserPayload,
-  ): Promise<AttendanceSheetDraftDto> {
-    await this.assertCanReadActivity(activityId, currentUser);
-    return this.query.attendanceSheetDraft(activityId);
   }
 }

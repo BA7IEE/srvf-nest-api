@@ -1,3 +1,5 @@
+import { lockMembersForWrite } from '../../src/common/prisma/member-advisory-lock.util';
+import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
 import { LedgerQueryService } from '../../src/modules/activities/ledger-query.service';
 import { ActivityWorkflowGate } from '../../src/common/activity-workflow/activity-workflow.gate';
 import type { INestApplication } from '@nestjs/common';
@@ -7,7 +9,6 @@ import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { BizException } from '../../src/common/exceptions/biz.exception';
 import { PrismaService } from '../../src/database/prisma.service';
 import type { AuditMeta } from '../../src/modules/audit-logs/audit-logs.types';
-import { AttendancesService } from '../../src/modules/attendances/attendances.service';
 import { TeamJoinApplicationsService } from '../../src/modules/team-join/team-join-applications.service';
 import { TeamJoinEnrollmentService } from '../../src/modules/team-join/team-join-enrollment.service';
 import { computeContribution } from '../../src/modules/team-join/team-join-progress';
@@ -16,21 +17,8 @@ import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
-// M1(并发复审 P1):markGate / evaluate 此前**完全不取 member 线性化键**,
-// 而两者的状态迁移都建立在 `computeContribution` 的读数上 —— 那是跨 Sheet 的 member 聚合,
-// 与 attendances 的 finalApprove / reopen 是同一份事实的三个写方。
-//
-// 缺键的后果是教科书式 write skew:
-//   · evaluate(approved=true) 读到「≥5 满足」的同时 reopen 正在把某张 approved Sheet 撤回,
-//     两个事务各写各的 → 留下一条 **approved 却欠贡献**的申请(final join 时才 28241,
-//     中间这段时间管理台显示「待入队」,是假的);
-//   · markGate 标末次 gate 时读到旧的 4 分 → 把行按回 `joining`,而并发 finalApprove 刚把
-//     总分推到 5 —— 门槛全齐、分数够了,行却卡在 joining,要再标一次 gate 才会自己走出来。
-//
-// 修法只有一个位置是对的:**member 键在前、Application 行锁在后**,与 final join 同序。
-// 反过来写(先锁 Application 行、再取键)不是风格问题而是死锁 —— 用例 ⑤ 把它钉成可复现的
-// 40P01:final join 持键并在步骤 9 反向争同人 sibling 申请的行锁,而 markGate 恰好持着那把行锁。
-
+// Competing transactions hold the same member key as ledger posting before
+// publishing a new committed balance. The team-join service must wait and reread.
 const META: AuditMeta = {
   requestId: 'team-join-gate-evaluate-member-lock-concurrency',
   ip: '127.0.0.1',
@@ -69,13 +57,11 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
   let prismaA: PrismaService;
   let prismaB: PrismaService;
   let applicationsB: TeamJoinApplicationsService;
-  let attendancesA: AttendancesService;
   let enrollmentA: TeamJoinEnrollmentService;
   let admin: CurrentUserPayload;
   let adminUserId: string;
   let submitterUserId: string;
-  let reviewerUserId: string;
-  let activityId: string;
+  let organizationId: string;
   let seq = 0;
 
   async function countAdvisoryWaiters(): Promise<number> {
@@ -139,19 +125,6 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
     });
   }
 
-  /**
-   * `audit_logs` 表级 SHARE 锁 —— 与 INSERT 需要的 RowExclusiveLock 冲突。
-   * attendances 的 finalApprove / reopen 都在「取 member 键 + 改 Sheet」之后、提交之前写一条
-   * audit,所以按住这张表就把它们钉在**持键且已改状态、但尚未提交**的位置上。
-   * 没有它,用例 ③④ 的红只是概率:谁先提交是时序决定的,先提交的那一方会让另一方
-   * 读到正确的新事实,bug 自己藏起来(K3 首版用例就这样在修复前意外通过过)。
-   */
-  function holdAuditLogInserts(): Barrier {
-    return holdInOwnTransaction(async (tx) => {
-      await tx.$executeRawUnsafe('LOCK TABLE "audit_logs" IN SHARE MODE');
-    });
-  }
-
   /** 等被测事务进入锁等待;它若直接跑完也放行(那是另一条合法交错,由结果断言兜底)。 */
   async function untilParkedOrSettled(
     pending: Promise<unknown>,
@@ -211,64 +184,29 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
     return member.id;
   }
 
-  /** 已生效的历史贡献值(approved sheet);每北京日封顶 3,所以每次单独占一天。 */
-  async function giveApprovedContribution(
+  async function seedContribution(
     memberId: string,
     points: string,
-    checkInAt: Date,
-  ): Promise<string> {
-    const sheet = await prismaA.attendanceSheet.create({
-      data: { activityId, submitterUserId, statusCode: 'approved' },
-      select: { id: true },
-    });
-    await prismaA.attendanceRecord.create({
+    date: Date,
+    status: 'committed' | 'preparing' = 'committed',
+  ) {
+    const activity = await prismaA.activity.create({
       data: {
-        sheetId: sheet.id,
-        memberId,
-        roleCode: 'member',
-        checkInAt,
-        checkOutAt: new Date(checkInAt.getTime() + 3600_000),
-        serviceHours: '1.00',
-        attendanceStatusCode: 'present',
-        contributionPoints: points,
+        title: 'M1 contribution activity',
+        activityTypeCode: 'm1-act',
+        organizationId,
+        startAt: date,
+        endAt: new Date(date.getTime() + 3_600_000),
+        location: '深圳',
+        statusCode: 'completed',
       },
     });
-    return sheet.id;
-  }
-
-  /** 待终审 Sheet:终审人 ≠ 提交人(22074)且 ≠ 一级审核人(22075)。 */
-  async function createPendingFinalReviewSheet(
-    memberId: string,
-    points: string,
-    checkInAt: Date,
-  ): Promise<string> {
-    const sheet = await prismaA.attendanceSheet.create({
-      data: {
-        activityId,
-        submitterUserId,
-        lastSubmittedByUserId: submitterUserId,
-        lastSubmittedAt: new Date(),
-        reviewerUserId,
-        reviewedAt: new Date(),
-        statusCode: 'pending_final_review',
-        version: 1,
-        records: {
-          create: [
-            {
-              memberId,
-              roleCode: 'member',
-              checkInAt,
-              checkOutAt: new Date(checkInAt.getTime() + 3600_000),
-              serviceHours: new Prisma.Decimal(1),
-              attendanceStatusCode: 'present',
-              contributionPoints: new Prisma.Decimal(points),
-            },
-          ],
-        },
-      },
-      select: { id: true },
+    return seedParticipationLedger(prismaA, {
+      activityId: activity.id,
+      actorUserId: submitterUserId,
+      status,
+      rows: [{ memberId, date, points }],
     });
-    return sheet.id;
   }
 
   async function createApplication(
@@ -301,7 +239,7 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
 
   /**
    * §DoD 全库不变量:任何 `approved` 申请,其队员在该轮 cutoff 前的封顶贡献值都必须 ≥5。
-   * 这正是 evaluate × reopen 那条 write skew 的落地形态 —— 它留下的行光看状态是合法的,
+   * 这正是 evaluate × 账本冲正 那条 write skew 的落地形态 —— 它留下的行光看状态是合法的,
    * 只有把状态和贡献值放在一起算才看得出来。
    */
   async function assertEveryApprovedApplicationSatisfiesContribution(): Promise<void> {
@@ -334,7 +272,6 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
     prismaA = appA.get(PrismaService);
     prismaB = appB.get(PrismaService);
     applicationsB = appB.get(TeamJoinApplicationsService);
-    attendancesA = appA.get(AttendancesService);
     enrollmentA = appA.get(TeamJoinEnrollmentService);
 
     const submitter = await prismaA.user.create({
@@ -347,16 +284,6 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
       select: { id: true },
     });
     submitterUserId = submitter.id;
-    const reviewer = await prismaA.user.create({
-      data: {
-        username: 'm1-reviewer',
-        passwordHash: TEST_PASSWORD_HASH,
-        role: Role.ADMIN,
-        status: UserStatus.ACTIVE,
-      },
-      select: { id: true },
-    });
-    reviewerUserId = reviewer.id;
     const adminRow = await prismaA.user.create({
       data: {
         username: 'm1-super-admin',
@@ -375,27 +302,12 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
       memberId: null,
     };
 
-    const organizationId = (
+    organizationId = (
       await prismaA.organization.create({
         data: { name: 'M1 Org', nodeTypeCode: 'm1-node', status: 'ACTIVE' },
         select: { id: true },
       })
     ).id;
-    activityId = (
-      await prismaA.activity.create({
-        data: {
-          title: 'M1 Activity',
-          activityTypeCode: 'm1-act',
-          organizationId,
-          startAt: DAY_A,
-          endAt: DAY_C,
-          location: '深圳',
-          statusCode: 'completed',
-        },
-        select: { id: true },
-      })
-    ).id;
-
     // final join 写 gradeCode='level-1',依赖 member_grade 字典(resetDb 已 truncate)。
     const gradeType = await prismaA.dictType.create({
       data: { code: 'member_grade', label: '队员级别' },
@@ -424,8 +336,8 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
     async () => {
       const memberId = await makeMember();
       const cycleId = await makeCycle();
-      await giveApprovedContribution(memberId, '3.00', DAY_A);
-      await giveApprovedContribution(memberId, '2.00', DAY_B);
+      await seedContribution(memberId, '3.00', DAY_A);
+      await seedContribution(memberId, '2.00', DAY_B);
       const applicationId = await createApplication(
         cycleId,
         memberId,
@@ -465,8 +377,8 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
     async () => {
       const memberId = await makeMember();
       const cycleId = await makeCycle();
-      await giveApprovedContribution(memberId, '3.00', DAY_A);
-      await giveApprovedContribution(memberId, '2.00', DAY_B);
+      await seedContribution(memberId, '3.00', DAY_A);
+      await seedContribution(memberId, '2.00', DAY_B);
       const applicationId = await createApplication(
         cycleId,
         memberId,
@@ -502,12 +414,12 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
   );
 
   it(
-    '③ 行为位:evaluate(true) × reopen —— 不得留下 approved 却欠贡献的申请',
+    '③ 行为位:evaluate(true) × 账本冲正 —— 不得留下 approved 却欠贡献的申请',
     async () => {
       const memberId = await makeMember();
       const cycleId = await makeCycle();
-      await giveApprovedContribution(memberId, '3.00', DAY_A);
-      const revokedSheetId = await giveApprovedContribution(memberId, '2.00', DAY_B);
+      await seedContribution(memberId, '3.00', DAY_A);
+      const priorBatch = await seedContribution(memberId, '2.00', DAY_B);
       const applicationId = await createApplication(
         cycleId,
         memberId,
@@ -527,12 +439,32 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
         ).points.toString(),
       ).toBe('5');
 
-      // reopen 先出发,被钉在「已取 member 键 + 已把 Sheet 撤回 pending + 尚未提交」的位置。
-      const barrier = holdAuditLogInserts();
-      await barrier.ready;
-      const reopening = attendancesA.reopen(revokedSheetId, { reason: 'M1 撤回重算' }, admin, META);
-      reopening.catch(() => undefined);
-      await untilParkedOrSettled(reopening, countAnyLockWaiters, 1);
+      const original = await prismaA.participationLedgerEntry.findFirstOrThrow({
+        where: { postingBatchId: priorBatch.id, entryTypeCode: 'contribution_credit' },
+      });
+      const barrier = holdInOwnTransaction(async (tx) => {
+        await lockMembersForWrite(tx, [memberId]);
+        await tx.participationLedgerEntry.create({
+          data: {
+            postingBatchId: priorBatch.id,
+            entryKey: original.entryKey + ':reversal',
+            operationKey: original.operationKey + ':reversal',
+            memberId,
+            activityId: original.activityId,
+            sessionId: original.sessionId,
+            participationIdentityId: original.participationIdentityId,
+            resultRevisionId: original.resultRevisionId,
+            ledgerDate: original.ledgerDate,
+            entryTypeCode: 'contribution_reversal',
+            serviceHoursDelta: 0,
+            recognizedPointsDelta: original.recognizedPointsDelta.negated(),
+            creditedPointsDelta: original.creditedPointsDelta.negated(),
+            cappedOutPointsDelta: original.cappedOutPointsDelta.negated(),
+            reversesEntryId: original.id,
+          },
+        });
+      });
+      await Promise.race([barrier.ready, barrier.done]);
 
       const evaluating = applicationsB.evaluate(
         applicationId,
@@ -543,16 +475,14 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
       );
       evaluating.catch(() => undefined);
       try {
-        // 修复后:evaluate 卡在 reopen 持有的 member 键上(第 2 个 waiter)。
-        // 修复前:它一路读到「仍是 5 分」并写 approved,只在写 audit 时才被表锁挡住 ——
-        // 同样是第 2 个 waiter,所以这里不做结构断言,判据全在下面的结果上。
-        await untilParkedOrSettled(evaluating, countAnyLockWaiters, 2);
+        expect(
+          await untilParkedOrSettled(evaluating, countAdvisoryWaiters, 1),
+        ).toBeGreaterThanOrEqual(1);
       } finally {
         barrier.release();
         await barrier.done;
       }
-      const [reopenResult, evaluateResult] = await Promise.allSettled([reopening, evaluating]);
-      expect(reopenResult.status).toBe('fulfilled');
+      const [evaluateResult] = await Promise.allSettled([evaluating]);
 
       // 撤回后总分 3 < 5。修复前 evaluate 基于「撤回尚未提交」的快照通过,留下 approved 欠贡献行。
       expect(
@@ -577,13 +507,13 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
   );
 
   it(
-    '④ 行为位:markGate(末次) × finalApprove —— 门槛齐且分够时不得把行按回 joining',
+    '④ 行为位:markGate(末次) × 批次入账 —— 门槛齐且分够时不得把行按回 joining',
     async () => {
       const memberId = await makeMember();
       const cycleId = await makeCycle();
-      await giveApprovedContribution(memberId, '3.00', DAY_A);
-      await giveApprovedContribution(memberId, '1.00', DAY_B);
-      const pendingSheetId = await createPendingFinalReviewSheet(memberId, '1.00', DAY_C);
+      await seedContribution(memberId, '3.00', DAY_A);
+      await seedContribution(memberId, '1.00', DAY_B);
+      const pendingBatch = await seedContribution(memberId, '1.00', DAY_C, 'preparing');
       const applicationId = await createApplication(
         cycleId,
         memberId,
@@ -602,12 +532,18 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
         ).points.toString(),
       ).toBe('4');
 
-      // finalApprove 先出发,被钉在「已取 member 键 + 已把 Sheet 置 approved + 尚未提交」。
-      const barrier = holdAuditLogInserts();
-      await barrier.ready;
-      const approving = attendancesA.finalApprove(pendingSheetId, {}, admin, META);
-      approving.catch(() => undefined);
-      await untilParkedOrSettled(approving, countAnyLockWaiters, 1);
+      const barrier = holdInOwnTransaction(async (tx) => {
+        await lockMembersForWrite(tx, [memberId]);
+        await tx.ledgerPostingBatch.update({
+          where: { id: pendingBatch.id },
+          data: {
+            statusCode: 'committed',
+            committedAt: new Date(),
+            committedByUserId: adminUserId,
+          },
+        });
+      });
+      await Promise.race([barrier.ready, barrier.done]);
 
       const marking = applicationsB.markGate(
         applicationId,
@@ -618,14 +554,14 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
       );
       marking.catch(() => undefined);
       try {
-        await untilParkedOrSettled(marking, countAnyLockWaiters, 2);
+        expect(await untilParkedOrSettled(marking, countAdvisoryWaiters, 1)).toBeGreaterThanOrEqual(
+          1,
+        );
       } finally {
         barrier.release();
         await barrier.done;
       }
-      const [approveResult, markResult] = await Promise.allSettled([approving, marking]);
-      expect(approveResult.status).toBe('fulfilled');
-      expect(markResult.status).toBe('fulfilled');
+      await marking;
 
       expect(
         (
@@ -661,8 +597,8 @@ describe('markGate / evaluate × 贡献值写方并发(M1 · member-first 锁序
           select: { id: true },
         })
       ).id;
-      await giveApprovedContribution(memberId, '3.00', DAY_A);
-      await giveApprovedContribution(memberId, '2.00', DAY_B);
+      await seedContribution(memberId, '3.00', DAY_A);
+      await seedContribution(memberId, '2.00', DAY_B);
 
       const joinCycleId = await makeCycle();
       const approvedId = await prismaA.teamJoinApplication

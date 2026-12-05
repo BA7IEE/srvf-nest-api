@@ -58,7 +58,7 @@ describe('activity batch4 allocation runtime', () => {
         data: {
           memberNo: 'B4-ALLOCATION-MANAGER',
           ...memberIdentityData('Batch4 Allocation Manager'),
-          gradeCode: 'L1',
+          gradeCode: 'level-1',
           status: MemberStatus.ACTIVE,
         },
         select: { id: true },
@@ -67,7 +67,7 @@ describe('activity batch4 allocation runtime', () => {
         data: {
           memberNo: 'B4-ALLOCATION-APPLICANT',
           ...memberIdentityData('Batch4 Allocation Applicant'),
-          gradeCode: 'L1',
+          gradeCode: 'level-1',
           status: MemberStatus.ACTIVE,
         },
         select: { id: true },
@@ -298,8 +298,8 @@ describe('activity batch4 allocation runtime', () => {
       allocationModeCode: 'first_come',
       capacity: 1,
     });
-    const head = await createActiveApplicant(`${label}-head`, 'L1');
-    const runnerUp = await createActiveApplicant(`${label}-runner`, 'L1');
+    const head = await createActiveApplicant(`${label}-head`, 'level-1');
+    const runnerUp = await createActiveApplicant(`${label}-runner`, 'level-1');
     const body = {
       formVersion: null,
       answers: [],
@@ -478,7 +478,7 @@ describe('activity batch4 allocation runtime', () => {
       data: {
         memberNo: `B4-FIRST-COME-SECOND-${sequence}`,
         ...memberIdentityData('Batch4 First Come Second'),
-        gradeCode: 'L1',
+        gradeCode: 'level-1',
         status: MemberStatus.ACTIVE,
       },
       select: { id: true },
@@ -577,7 +577,7 @@ describe('activity batch4 allocation runtime', () => {
         },
       ],
     });
-    const second = await createActiveApplicant('fc-independent', 'L1');
+    const second = await createActiveApplicant('fc-independent', 'level-1');
     const firstSubmission = await request(httpServer(app))
       .post(registrationPath(scenario.activityId))
       .set('Authorization', applicantAuth)
@@ -765,7 +765,7 @@ describe('activity batch4 allocation runtime', () => {
 
     // ② 反向:第二个人同样报三场 ⇒ 活动位变 2、人次变 6。
     //    ①排除"每场各占一个活动位"的坏实现,②排除"活动位写死成 1"的坏实现。
-    const second = await createActiveApplicant('ac022-second', 'L1');
+    const second = await createActiveApplicant('ac022-second', 'level-1');
     const secondSubmission = await request(httpServer(app))
       .post(registrationPath(scenario.activityId))
       .set('Authorization', second.auth)
@@ -789,8 +789,8 @@ describe('activity batch4 allocation runtime', () => {
       allocationModeCode: 'first_come',
       capacity: 1,
     });
-    const second = await createActiveApplicant('fc-review-2', 'L1');
-    const third = await createActiveApplicant('fc-review-3', 'L1');
+    const second = await createActiveApplicant('fc-review-2', 'level-1');
+    const third = await createActiveApplicant('fc-review-3', 'level-1');
     const submissionBody = {
       formVersion: null,
       answers: [],
@@ -979,7 +979,7 @@ describe('activity batch4 allocation runtime', () => {
       data: {
         memberNo: `B4-RANK-SECOND-${sequence}`,
         ...memberIdentityData('Batch4 Rank Second'),
-        gradeCode: 'L2',
+        gradeCode: 'level-2',
         status: MemberStatus.ACTIVE,
       },
       select: { id: true },
@@ -1000,7 +1000,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'warn',
               operator: 'in',
-              valueJson: { codes: ['L2'] },
+              valueJson: { codes: ['level-2'] },
               warnScore: 20,
               sortOrder: 1,
             },
@@ -1008,7 +1008,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'warn',
               operator: 'in',
-              valueJson: { codes: ['L2'] },
+              valueJson: { codes: ['level-2'] },
               warnScore: 7,
               sortOrder: 2,
             },
@@ -1016,7 +1016,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'warn',
               operator: 'in',
-              valueJson: { codes: ['L2'] },
+              valueJson: { codes: ['level-2'] },
               warnScore: 0,
               sortOrder: 3,
             },
@@ -1136,7 +1136,7 @@ describe('activity batch4 allocation runtime', () => {
 
   it('freezes fail candidates for audit but excludes them from rank allocation and waitlists', async () => {
     const scenario = await createCandidateScenario({ allocationModeCode: 'qualification_rank' });
-    const passing = await createActiveApplicant('rank-fail-control', 'L2');
+    const passing = await createActiveApplicant('rank-fail-control', 'level-2');
     const submissionBody = {
       formVersion: null,
       answers: [],
@@ -1164,7 +1164,7 @@ describe('activity batch4 allocation runtime', () => {
             ruleTypeCode: 'grade',
             enforcementCode: 'block',
             operator: 'in',
-            valueJson: { codes: ['L2'] },
+            valueJson: { codes: ['level-2'] },
             warnScore: null,
             sortOrder: 1,
           },
@@ -1233,7 +1233,7 @@ describe('activity batch4 allocation runtime', () => {
 
   it('uses acceptedAt then UTF-8 participation identity to break equal rank scores', async () => {
     const scenario = await createCandidateScenario({ allocationModeCode: 'qualification_rank' });
-    const second = await createActiveApplicant('rank-tiebreak', 'L1');
+    const second = await createActiveApplicant('rank-tiebreak', 'level-1');
     const submissionBody = {
       formVersion: null,
       answers: [],
@@ -1876,7 +1876,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'warn',
               operator: 'in',
-              valueJson: { codes: ['L4'] },
+              valueJson: { codes: ['level-4'] },
               warnScore: 10,
               sortOrder: 1,
             },
@@ -1884,7 +1884,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'warn',
               operator: 'in',
-              valueJson: { codes: ['L3', 'L4'] },
+              valueJson: { codes: ['level-3', 'level-4'] },
               warnScore: 10,
               sortOrder: 2,
             },
@@ -1892,7 +1892,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'warn',
               operator: 'in',
-              valueJson: { codes: ['L2', 'L3', 'L4'] },
+              valueJson: { codes: ['level-2', 'level-3', 'level-4'] },
               warnScore: 10,
               sortOrder: 3,
             },
@@ -1906,10 +1906,10 @@ describe('activity batch4 allocation runtime', () => {
       data: { statusCode: 'active' },
     });
     const [firstA, secondA, firstB, secondB] = await Promise.all([
-      createActiveApplicant('queue-a-first', 'L4'),
-      createActiveApplicant('queue-a-second', 'L3'),
-      createActiveApplicant('queue-b-first', 'L2'),
-      createActiveApplicant('queue-b-second', 'L1'),
+      createActiveApplicant('queue-a-first', 'level-4'),
+      createActiveApplicant('queue-a-second', 'level-3'),
+      createActiveApplicant('queue-b-first', 'level-2'),
+      createActiveApplicant('queue-b-second', 'level-1'),
     ]);
     const submits = [
       { applicant: firstA, positionId: scenario.positionId, key: 'a-first' },
@@ -2028,7 +2028,7 @@ describe('activity batch4 allocation runtime', () => {
         capacity: 1,
       },
     });
-    const first = await createActiveApplicant('fallback-first', 'L2');
+    const first = await createActiveApplicant('fallback-first', 'level-2');
     const ruleSet = await prisma.activityQualificationRuleSet.create({
       data: {
         activityId: scenario.activityId,
@@ -2039,7 +2039,7 @@ describe('activity batch4 allocation runtime', () => {
             ruleTypeCode: 'grade',
             enforcementCode: 'warn',
             operator: 'in',
-            valueJson: { codes: ['L2'] },
+            valueJson: { codes: ['level-2'] },
             warnScore: 10,
             sortOrder: 1,
           },
@@ -2154,7 +2154,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'warn',
               operator: 'in',
-              valueJson: { codes: ['L4'] },
+              valueJson: { codes: ['level-4'] },
               warnScore: 10,
               sortOrder: 1,
             },
@@ -2162,7 +2162,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'warn',
               operator: 'in',
-              valueJson: { codes: ['L3', 'L4'] },
+              valueJson: { codes: ['level-3', 'level-4'] },
               warnScore: 10,
               sortOrder: 2,
             },
@@ -2170,7 +2170,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'warn',
               operator: 'in',
-              valueJson: { codes: ['L2', 'L3', 'L4'] },
+              valueJson: { codes: ['level-2', 'level-3', 'level-4'] },
               warnScore: 10,
               sortOrder: 3,
             },
@@ -2184,10 +2184,10 @@ describe('activity batch4 allocation runtime', () => {
       data: { statusCode: 'active' },
     });
     const [firstA, secondA, firstB, secondB] = await Promise.all([
-      createActiveApplicant('promotion-a-first', 'L4'),
-      createActiveApplicant('promotion-a-second', 'L3'),
-      createActiveApplicant('promotion-b-first', 'L2'),
-      createActiveApplicant('promotion-b-second', 'L1'),
+      createActiveApplicant('promotion-a-first', 'level-4'),
+      createActiveApplicant('promotion-a-second', 'level-3'),
+      createActiveApplicant('promotion-b-first', 'level-2'),
+      createActiveApplicant('promotion-b-second', 'level-1'),
     ]);
     const submissions = [
       { applicant: firstA, positionId: scenario.positionId, key: 'a-first' },
@@ -2306,7 +2306,7 @@ describe('activity batch4 allocation runtime', () => {
       },
       select: { id: true },
     });
-    const second = await createActiveApplicant('void-drift-second', 'L2');
+    const second = await createActiveApplicant('void-drift-second', 'level-2');
     const ruleSet = await prisma.activityQualificationRuleSet.create({
       data: {
         activityId: scenario.activityId,
@@ -2317,7 +2317,7 @@ describe('activity batch4 allocation runtime', () => {
             ruleTypeCode: 'grade',
             enforcementCode: 'warn',
             operator: 'in',
-            valueJson: { codes: ['L1'] },
+            valueJson: { codes: ['level-1'] },
             warnScore: 10,
             sortOrder: 1,
           },
@@ -2643,7 +2643,7 @@ describe('activity batch4 allocation runtime', () => {
       ).resolves.toBe(0);
     }
 
-    // ① 硬资格:申请人 gradeCode = 'L1',规则只放行 'level-1' ⇒ block。
+    // ① 硬资格:申请人 gradeCode = 'level-1',规则只放行 'level-2' ⇒ block。
     const qualification = await invitedScenario('qualification');
     // ⚠️ `active` 的规则集在 DB 上是**冻结**的(`activity_qualification_rule_parent_frozen`),
     //    规则只能在 draft 期插入 ⇒ 先建 draft 带规则,再翻 active。沿资格 spec 的既有做法。
@@ -2658,7 +2658,7 @@ describe('activity batch4 allocation runtime', () => {
               ruleTypeCode: 'grade',
               enforcementCode: 'block',
               operator: 'in',
-              valueJson: { codes: ['level-1'] },
+              valueJson: { codes: ['level-2'] },
               sortOrder: 1,
             },
           ],
@@ -2809,7 +2809,7 @@ describe('activity batch4 allocation runtime', () => {
       data: {
         memberNo: `B4-LOTTERY-SECOND-${sequence}`,
         ...memberIdentityData('Batch4 Lottery Second'),
-        gradeCode: 'L1',
+        gradeCode: 'level-1',
         status: MemberStatus.ACTIVE,
       },
       select: { id: true },

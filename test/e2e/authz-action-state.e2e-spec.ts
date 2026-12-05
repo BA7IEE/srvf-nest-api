@@ -74,9 +74,6 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
   let opsAuth: string; // ADMIN + ops-admin(持 action-state 码;无 attendance 业务码 → no_permission)
   let plainAdminAuth: string;
 
-  let submitterUserId: string; // 单据提交人(≠ 任何调用者;避免自审约束干扰状态层用例)
-  let sheetPendingId: string;
-  let sheetPendingFinalId: string;
   let activityPublishedId: string;
   let activityCancelledId: string;
   let regPendingId: string;
@@ -90,8 +87,6 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     await createTestUser(app, { username: 'ast-sa', role: Role.SUPER_ADMIN });
     const admin = await createTestUser(app, { username: 'ast-adm', role: Role.ADMIN });
     await createTestUser(app, { username: 'ast-adm-plain', role: Role.ADMIN });
-    const submitter = await createTestUser(app, { username: 'ast-submitter', role: Role.ADMIN });
-    submitterUserId = submitter.id;
     saAuth = (await loginAs(app, 'ast-sa')).authHeader;
     opsAuth = (await loginAs(app, 'ast-adm')).authHeader;
     plainAdminAuth = (await loginAs(app, 'ast-adm-plain')).authHeader;
@@ -100,7 +95,7 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     await seedActionStateCodeAndBind(prisma, seed.opsAdminRoleId);
     await grantOpsAdminToUser(app, admin.id, seed.opsAdminRoleId);
 
-    // participation 基线:org → activities(published / cancelled)→ sheets / registrations
+    // participation 基线:org → activities(published / cancelled)→ registrations
     const org = await prisma.organization.create({
       data: { name: 'AST Org', nodeTypeCode: 'rescue-team' },
       select: { id: true },
@@ -122,17 +117,6 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     const actCancelled = await mkActivity('AST 已取消活动', 'cancelled');
     activityPublishedId = actPublished.id;
     activityCancelledId = actCancelled.id;
-
-    const sheetPending = await prisma.attendanceSheet.create({
-      data: { activityId: actPublished.id, submitterUserId, statusCode: 'pending' },
-      select: { id: true },
-    });
-    const sheetPendingFinal = await prisma.attendanceSheet.create({
-      data: { activityId: actPublished.id, submitterUserId, statusCode: 'pending_final_review' },
-      select: { id: true },
-    });
-    sheetPendingId = sheetPending.id;
-    sheetPendingFinalId = sheetPendingFinal.id;
 
     const member = await prisma.member.create({
       data: { memberNo: 'ast-m1', ...memberIdentityData('AST 队员甲') },
@@ -172,9 +156,9 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
           .send({
             items: [
               {
-                action: 'attendance.read.sheet',
-                resourceType: 'attendance_sheet',
-                resourceId: sheetPendingId,
+                action: 'activity.read.record',
+                resourceType: 'activity',
+                resourceId: activityPublishedId,
               },
             ],
           }),
@@ -183,18 +167,18 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
       expectBizError(
         await postBatch(plainAdminAuth, [
           {
-            action: 'attendance.read.sheet',
-            resourceType: 'attendance_sheet',
-            resourceId: sheetPendingId,
+            action: 'activity.read.record',
+            resourceType: 'activity',
+            resourceId: activityPublishedId,
           },
         ]),
         BizCode.RBAC_FORBIDDEN,
       );
       const sa = await postBatch(saAuth, [
         {
-          action: 'attendance.read.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
+          action: 'activity.read.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
         },
       ]);
       expect(sa.status).toBe(200);
@@ -204,43 +188,6 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
   // ============ allowed = authz ∧ 状态机(SA 调用者:判权恒过 → 隔离状态层) ============
 
   describe('状态机只读复核(state_forbidden 各资源型;SA 调用者隔离状态层)', () => {
-    it('attendance:pending_final_review 可终审;pending 不可终审(state_forbidden)但可一级审', async () => {
-      const res = await postBatch(saAuth, [
-        {
-          action: 'attendance.final-approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingFinalId,
-        },
-        {
-          action: 'attendance.final-approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
-        },
-        {
-          action: 'attendance.approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
-        },
-      ]);
-      expect(res.status).toBe(200);
-      const items = res.body.data.items;
-      expect(items[0]).toEqual({
-        action: 'attendance.final-approve.sheet',
-        resourceType: 'attendance_sheet',
-        resourceId: sheetPendingFinalId,
-        allowed: true,
-        reason: 'super_admin_pass',
-      });
-      expect(items[1]).toEqual({
-        action: 'attendance.final-approve.sheet',
-        resourceType: 'attendance_sheet',
-        resourceId: sheetPendingId,
-        allowed: false,
-        reason: 'state_forbidden',
-      });
-      expect(items[2]).toMatchObject({ allowed: true });
-    });
-
     it('activity:cancelled 不可 cancel 但可进 update 入口（字段白名单由 service 判）；published 可 cancel；draft 才可 publish', async () => {
       const res = await postBatch(saAuth, [
         {
@@ -295,12 +242,12 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
       expect(items[2]).toMatchObject({ allowed: true });
     });
 
-    it('未注册 action(attendance.read.sheet)零状态校验:approved 等任意态照常 allow', async () => {
+    it('未注册 action(activity.read.record)零状态校验', async () => {
       const res = await postBatch(saAuth, [
         {
-          action: 'attendance.read.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
+          action: 'activity.read.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
         },
       ]);
       expect(res.body.data.items[0]).toMatchObject({ allowed: true, reason: 'super_admin_pass' });
@@ -310,18 +257,18 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
   // ============ authz deny 原样归因(判权先于状态层) ============
 
   describe('authz deny 原样归因(11 值;状态层不掩盖判权结论)', () => {
-    it('ops-admin 调用者无 attendance 业务码:pending_final_review 单据仍 no_permission(非 state_forbidden)', async () => {
+    it('ops-admin 无活动发布业务码：先返回 no_permission，不返回 state_forbidden', async () => {
       const res = await postBatch(opsAuth, [
         {
-          action: 'attendance.final-approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingFinalId,
+          action: 'activity.publish.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
         },
       ]);
       expect(res.body.data.items[0]).toEqual({
-        action: 'attendance.final-approve.sheet',
-        resourceType: 'attendance_sheet',
-        resourceId: sheetPendingFinalId,
+        action: 'activity.publish.record',
+        resourceType: 'activity',
+        resourceId: activityPublishedId,
         allowed: false,
         reason: 'no_permission',
       });
@@ -330,8 +277,8 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     it('资源不存在:非 SA → resource_not_found(200 数据);SA 短路不被解析失败掀翻(沿 PR8 §5.2 行为锁)', async () => {
       const nonSa = await postBatch(opsAuth, [
         {
-          action: 'attendance.read.sheet',
-          resourceType: 'attendance_sheet',
+          action: 'activity.read.record',
+          resourceType: 'activity',
           resourceId: NONEXISTENT_ID,
         },
       ]);
@@ -344,38 +291,12 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
       // 状态层判不了(无 resource)不判 —— 本端点纯消费 explain,不为批量壳新增 fail-close 语义。
       const sa = await postBatch(saAuth, [
         {
-          action: 'attendance.read.sheet',
-          resourceType: 'attendance_sheet',
+          action: 'activity.read.record',
+          resourceType: 'activity',
           resourceId: NONEXISTENT_ID,
         },
       ]);
       expect(sa.body.data.items[0]).toMatchObject({ allowed: true, reason: 'super_admin_pass' });
-    });
-
-    it('SA 自审约束穿透短路:自己提交的单据 final-approve → self_approval_forbidden(判权层否决,不进状态层)', async () => {
-      const saUser = await prisma.user.findFirstOrThrow({
-        where: { username: 'ast-sa' },
-        select: { id: true },
-      });
-      const ownSheet = await prisma.attendanceSheet.create({
-        data: {
-          activityId: activityPublishedId,
-          submitterUserId: saUser.id,
-          statusCode: 'pending_final_review',
-        },
-        select: { id: true },
-      });
-      const res = await postBatch(saAuth, [
-        {
-          action: 'attendance.final-approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: ownSheet.id,
-        },
-      ]);
-      expect(res.body.data.items[0]).toMatchObject({
-        allowed: false,
-        reason: 'self_approval_forbidden',
-      });
     });
   });
 
@@ -385,9 +306,9 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     it('三元组(action,resourceType,resourceId)逐项回显;跨资源类型混排 + allow/deny/state_forbidden 混排下响应顺序与请求一致', async () => {
       const requestItems = [
         {
-          action: 'attendance.read.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
+          action: 'activity.read.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
         },
         {
           action: 'activity.cancel.record',
@@ -400,9 +321,9 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
           resourceId: regPassId, // state_forbidden(已过审不可再批)
         },
         {
-          action: 'attendance.final-approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId, // state_forbidden(未到终审态)
+          action: 'activity.publish.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId, // state_forbidden(已发布不可再发布)
         },
       ];
       const res = await postBatch(saAuth, requestItems);
@@ -426,9 +347,9 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     it('allow 分支:带 key 的 item 在响应里原样回显该 key', async () => {
       const res = await postBatch(saAuth, [
         {
-          action: 'attendance.read.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
+          action: 'activity.read.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
           key: 'row-allow',
         },
       ]);
@@ -438,9 +359,9 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     it('deny(no_permission)分支:带 key 的 item 在响应里原样回显该 key', async () => {
       const res = await postBatch(opsAuth, [
         {
-          action: 'attendance.final-approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingFinalId,
+          action: 'activity.publish.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
           key: 'row-deny',
         },
       ]);
@@ -454,9 +375,9 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     it('state_forbidden 分支:带 key 的 item 在响应里原样回显该 key', async () => {
       const res = await postBatch(saAuth, [
         {
-          action: 'attendance.final-approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
+          action: 'activity.publish.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
           key: 'row-state-forbidden',
         },
       ]);
@@ -470,9 +391,9 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     it('不带 key → 响应对应 item 不出现 key 字段(而非 key:undefined)', async () => {
       const res = await postBatch(saAuth, [
         {
-          action: 'attendance.read.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
+          action: 'activity.read.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
         },
       ]);
       expect('key' in res.body.data.items[0]).toBe(false);
@@ -481,20 +402,20 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
     it('混合(同批部分 item 带 key、部分不带)→ 逐 item 各自独立正确、互不污染', async () => {
       const res = await postBatch(saAuth, [
         {
-          action: 'attendance.read.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
+          action: 'activity.read.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
           key: 'mixed-0',
         },
         {
-          action: 'attendance.approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
+          action: 'activity.update.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
         },
         {
-          action: 'attendance.final-approve.sheet',
-          resourceType: 'attendance_sheet',
-          resourceId: sheetPendingId,
+          action: 'activity.publish.record',
+          resourceType: 'activity',
+          resourceId: activityPublishedId,
           key: 'mixed-2',
         },
       ]);
@@ -510,23 +431,27 @@ describe('F3/C3 authz/action-state/batch(批量业务态闸)', () => {
   describe('入参校验与 reason 枚举契约', () => {
     it('>200 / 空 items / action 非法 / type ∉ 14 类 → 400', async () => {
       const tooMany = Array.from({ length: 201 }, () => ({
-        action: 'attendance.read.sheet',
-        resourceType: 'attendance_sheet',
-        resourceId: sheetPendingId,
+        action: 'activity.read.record',
+        resourceType: 'activity',
+        resourceId: activityPublishedId,
       }));
       const lax = { strictMessage: false } as const;
       expectBizError(await postBatch(saAuth, tooMany), BizCode.BAD_REQUEST, lax);
       expectBizError(await postBatch(saAuth, []), BizCode.BAD_REQUEST, lax);
       expectBizError(
         await postBatch(saAuth, [
-          { action: 'BAD', resourceType: 'attendance_sheet', resourceId: sheetPendingId },
+          { action: 'BAD', resourceType: 'activity', resourceId: activityPublishedId },
         ]),
         BizCode.BAD_REQUEST,
         lax,
       );
       expectBizError(
         await postBatch(saAuth, [
-          { action: 'attendance.read.sheet', resourceType: 'bogus', resourceId: sheetPendingId },
+          {
+            action: 'activity.read.record',
+            resourceType: 'bogus',
+            resourceId: activityPublishedId,
+          },
         ]),
         BizCode.BAD_REQUEST,
         lax,

@@ -64,7 +64,7 @@ describe('disposable CI source binding, no database or authentication', () => {
     ).toThrow();
   });
 
-  it.each([0, 155, 156, 157])(
+  it.each([0, 155, 156, 157, 160])(
     'rejects migration source drift at index %s before building a binding',
     (index) => {
       const scratch = mkdtempSync(join(tmpdir(), 'r5-ci-source-'));
@@ -115,6 +115,12 @@ describe('disposable CI source binding, no database or authentication', () => {
         'fcc2cf586bfd63ea0d4ae28cf09d79be64377c06881afa30e0fcc0545c7a9899',
       'public.astr_parent_anchor_guard()':
         'e83ae793d1c0394705acc7bc5ea7220970bad1834eefdadedd15620a3da774bd',
+      'public.csar_insert_guard_fn()':
+        '80e63087f1ce7dddd5d6b158d1617dd6305b36d3cc461633f1e5e3e0cacd1dab',
+      'public.cscr_insert_guard_fn()':
+        '2bf36e84a01c7d5c8d6ecae2165c0f8ba252937d41dd5cff23b69efebab24b84',
+      'public.cslsa_insert_guard_fn()':
+        'cd6eca0e762fce6da1ced214d885172ac8367956dfc56a72a80ba9169372549a',
     };
     expect(built.base.functions.filter((row) => !added.has(String(row.signature)))).toEqual(
       frozen.catalogs.base.functions.map((row) => {
