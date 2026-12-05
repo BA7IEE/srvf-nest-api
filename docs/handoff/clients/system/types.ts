@@ -3,11 +3,11 @@
 // surface: System 系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:3ca765a392bc2096ca061862b89b577560bf4f359f2b5a95c17b49934adfeb47
+// inputDigest: sha256:5270315951cbb5df24acb8ba30eecb5439ec06bcf7f261d5d19ff4cac8f48976
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
-import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, PageResultDto } from '../shared/types';
-export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, PageResultDto };
+import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto } from '../shared/types';
+export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto };
 
 export interface AssignUserRoleDto {
   "roleCode": string;
@@ -82,32 +82,6 @@ export interface AuditLogResponseDto {
   "event": string;
   "context": AuditContextDto;
   "success": boolean;
-}
-
-export interface ContributionPolicyCategoryRuleDto {
-  "timeCategoryCode": "volunteer_service" | "training" | "organization" | "non_creditable";
-  "durationBands": ContributionPolicyDurationBandDto[];
-}
-
-export interface ContributionPolicyDefinitionDto {
-  "defaultResult": ContributionPolicyResultDto;
-  "roleRules": ContributionPolicyRoleRuleDto[];
-}
-
-export interface ContributionPolicyDurationBandDto {
-  "recognizedPoints": string;
-  "explanationCode": string;
-  "maxSecondsInclusive": number | null;
-}
-
-export interface ContributionPolicyResultDto {
-  "recognizedPoints": string;
-  "explanationCode": string;
-}
-
-export interface ContributionPolicyRoleRuleDto {
-  "attendanceRoleCode": string;
-  "categoryRules": ContributionPolicyCategoryRuleDto[];
 }
 
 export interface ContributionRuleResponseDto {

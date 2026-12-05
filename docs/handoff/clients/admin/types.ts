@@ -3,11 +3,11 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:3ca765a392bc2096ca061862b89b577560bf4f359f2b5a95c17b49934adfeb47
+// inputDigest: sha256:5270315951cbb5df24acb8ba30eecb5439ec06bcf7f261d5d19ff4cac8f48976
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
-import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
-export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto };
+import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
+export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto };
 
 export interface ActionStateBatchDto {
   "items": ActionStateItemDto[];
@@ -107,6 +107,39 @@ export interface ActivityPositionResponseDto {
   "sortOrder": number;
   "createdAt": string;
   "updatedAt": string;
+}
+
+export interface ActivityPublishReviewReferencedContributionPolicyDto {
+  "policyId": string;
+  "versionId": string;
+  "version": number;
+  "schemaVersion": 1;
+  "evaluatorVersion": 1;
+  "definitionHash": string;
+  "effectiveFrom": string;
+  "effectiveUntil": string | null;
+  "definition": ContributionPolicyDefinitionDto;
+}
+
+export interface ActivityPublishReviewReferencedPoliciesResponseDto {
+  "reviewId": string;
+  "activityId": string;
+  "snapshotSchemaVersion": number;
+  "snapshotHash": string;
+  "timePolicies": ActivityPublishReviewReferencedTimePolicyDto[];
+  "contributionPolicies": ActivityPublishReviewReferencedContributionPolicyDto[];
+}
+
+export interface ActivityPublishReviewReferencedTimePolicyDto {
+  "policyId": string;
+  "versionId": string;
+  "version": number;
+  "schemaVersion": 1;
+  "evaluatorVersion": 1;
+  "definitionHash": string;
+  "effectiveFrom": string;
+  "effectiveUntil": string | null;
+  "definition": TimePolicyDefinitionDto;
 }
 
 export interface ActivityReconciliationDto {

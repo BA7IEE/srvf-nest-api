@@ -3,7 +3,7 @@
 // surface: shared —— 被两个及以上 surface 共用的类型(唯一定义处)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:3ca765a392bc2096ca061862b89b577560bf4f359f2b5a95c17b49934adfeb47
+// inputDigest: sha256:5270315951cbb5df24acb8ba30eecb5439ec06bcf7f261d5d19ff4cac8f48976
 
 /** 统一响应 envelope —— 全仓契约恒为 { code, message, data }。 */
 export interface ApiEnvelope<T> {
@@ -153,6 +153,32 @@ export interface ContentReadListItemDto {
   "viewCount": number;
   "publishedAt"?: Record<string, unknown> | null;
   "createdAt": string;
+}
+
+export interface ContributionPolicyCategoryRuleDto {
+  "timeCategoryCode": "volunteer_service" | "training" | "organization" | "non_creditable";
+  "durationBands": ContributionPolicyDurationBandDto[];
+}
+
+export interface ContributionPolicyDefinitionDto {
+  "defaultResult": ContributionPolicyResultDto;
+  "roleRules": ContributionPolicyRoleRuleDto[];
+}
+
+export interface ContributionPolicyDurationBandDto {
+  "recognizedPoints": string;
+  "explanationCode": string;
+  "maxSecondsInclusive": number | null;
+}
+
+export interface ContributionPolicyResultDto {
+  "recognizedPoints": string;
+  "explanationCode": string;
+}
+
+export interface ContributionPolicyRoleRuleDto {
+  "attendanceRoleCode": string;
+  "categoryRules": ContributionPolicyCategoryRuleDto[];
 }
 
 export interface PageResultDto {
