@@ -392,6 +392,15 @@ describe('activity batch5 punch runtime', () => {
   it('uses real registration, QR signing, the 29:59/30:00 boundary, and segment projection end to end', async () => {
     const scenario = await createScenario();
     await submitApplicant(scenario);
+    const statePath = `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`;
+    const before = await request(httpServer(app))
+      .get(statePath)
+      .set('Authorization', applicantAuth);
+    expect(before.status).toBe(200);
+    expect(before.body.data).toMatchObject({
+      isPresent: false,
+      attendanceStatus: 'not_checked_in',
+    });
     const [checkInIssued, checkOutIssued] = await Promise.all([
       issueCredential(scenario, 'check-in', `batch5-runtime-in-issue-${++sequence}`),
       issueCredential(scenario, 'check-out', `batch5-runtime-out-issue-${++sequence}`),
@@ -422,7 +431,11 @@ describe('activity batch5 punch runtime', () => {
       )
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader);
     expect(state.status).toBe(200);
-    expect(state.body.data).toMatchObject({ isPresent: true, nextAllowedAction: 'check_out' });
+    expect(state.body.data).toMatchObject({
+      isPresent: true,
+      attendanceStatus: 'present',
+      nextAllowedAction: 'check_out',
+    });
 
     freezeSystemTime(new Date('2099-12-15T08:29:59.000Z'));
     const tooSoon = await request(httpServer(app))
@@ -461,7 +474,11 @@ describe('activity batch5 punch runtime', () => {
         select: { evidenceRevision: true },
       }),
     ]);
-    expect(stateAfter.body.data).toMatchObject({ isPresent: false, nextAllowedAction: 'check_in' });
+    expect(stateAfter.body.data).toMatchObject({
+      isPresent: false,
+      attendanceStatus: 'checked_out',
+      nextAllowedAction: 'check_in',
+    });
     expect(segments).toEqual([
       expect.objectContaining({ statusCode: 'superseded', resultCode: 'valid', checkOutAt: null }),
       expect.objectContaining({
@@ -864,12 +881,36 @@ describe('activity batch5 punch runtime', () => {
     expect(voided.status).toBe(201);
     expect(voided.body.data).toMatchObject({ eventTypeCode: 'void' });
 
+    const afterVoid = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader);
+    expect(afterVoid.status).toBe(200);
+    expect(afterVoid.body.data).toMatchObject({
+      isPresent: false,
+      attendanceStatus: 'not_checked_in',
+      nextAllowedAction: 'check_in',
+    });
+
     freezeSystemTime(new Date('2099-12-15T08:02:00.000Z'));
     const correctedCheckIn = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
       .send({ qrToken: token, eventKey: `batch5-void-corrected-check-in-${++sequence}` });
     expect(correctedCheckIn.status).toBe(201);
+
+    const afterCorrected = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader);
+    expect(afterCorrected.status).toBe(200);
+    expect(afterCorrected.body.data).toMatchObject({
+      isPresent: true,
+      attendanceStatus: 'present',
+      nextAllowedAction: 'check_out',
+    });
 
     const [events, currentSegment] = await Promise.all([
       prisma.attendancePunchEvent.findMany({

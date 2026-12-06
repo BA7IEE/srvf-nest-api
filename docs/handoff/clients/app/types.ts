@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:72b94beb341fa64b1fdb0ccf58a5a28de1c392ce4ec1f3b851311d04b1364d16
+// inputDigest: sha256:3dd51637afea481413f883ba1b4030e1b5251301c7228befdb6fefcbc18534cd
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -584,6 +584,7 @@ export interface AppActivityPunchReceiptDto {
 }
 
 export interface AppActivityPunchStateDto {
+  "attendanceStatus": "not_checked_in" | "present" | "checked_out";
   "locationRequired": boolean;
   "isPresent": boolean;
   "checkInAt"?: string | null;

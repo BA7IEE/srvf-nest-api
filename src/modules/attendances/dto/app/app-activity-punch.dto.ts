@@ -82,6 +82,12 @@ export class AppActivityPunchReceiptDto {
 }
 
 export class AppActivityPunchStateDto {
+  @ApiProperty({
+    enum: ['not_checked_in', 'present', 'checked_out'],
+    description: '本人在该场次的当前考勤状态',
+  })
+  attendanceStatus!: 'not_checked_in' | 'present' | 'checked_out';
+
   @ApiProperty({ description: '下一次打卡当前是否需要定位；提交时服务端仍会重新核验' })
   locationRequired!: boolean;
 
