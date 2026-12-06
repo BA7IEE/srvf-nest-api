@@ -1,5 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsString, Length, MaxLength, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsString, Length, MaxLength, MinLength } from 'class-validator';
+import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 
 export class AppManagedOnsiteSessionParamsDto {
   @ApiProperty({ minLength: 8, maxLength: 64, description: '负责人管理的活动 ID' })
@@ -56,4 +57,45 @@ export class CorrectAppManagedOnsitePunchDto {
   @MinLength(1)
   @MaxLength(500)
   reason!: string;
+}
+
+export class AppManagedPunchEventsQueryDto extends PaginationQueryDto {}
+
+export class AppManagedPunchEventDto {
+  @ApiProperty({ description: '现场事件 ID，用于更正；不是服务段 ID' }) eventId!: string;
+  @ApiProperty() participationIdentityId!: string;
+  @ApiProperty() memberLabel!: string;
+  @ApiProperty({ enum: ['check_in', 'check_out', 'early_departure_close'] })
+  eventType!: string;
+  @ApiProperty({ type: Date }) occurredAt!: Date;
+  @ApiProperty({ enum: ['active', 'voided', 'replaced'] })
+  state!: 'active' | 'voided' | 'replaced';
+  @ApiProperty({ description: '读取时可尝试更正；提交时仍须重新判权和校验' })
+  canCorrect!: boolean;
+}
+
+export class AppManagedCorrectionReceiptQueryDto {
+  @ApiProperty({ minLength: 1, maxLength: 128 })
+  @IsString()
+  @Length(1, 128)
+  operationKey!: string;
+
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @Length(8, 64)
+  targetEventId!: string;
+
+  @ApiProperty({ enum: ['void', 'replace'] })
+  @IsIn(['void', 'replace'])
+  actionCode!: 'void' | 'replace';
+}
+
+export class AppManagedCorrectionReceiptDto {
+  @ApiProperty({ enum: ['committed', 'unknown'], description: 'unknown 不表示未提交或可重试' })
+  status!: 'committed' | 'unknown';
+  @ApiPropertyOptional() eventId?: string;
+  @ApiPropertyOptional() targetEventId?: string;
+  @ApiPropertyOptional() participationIdentityId?: string;
+  @ApiPropertyOptional({ enum: ['void', 'replace'] }) actionCode?: 'void' | 'replace';
+  @ApiPropertyOptional({ type: Date }) occurredAt?: Date;
 }
