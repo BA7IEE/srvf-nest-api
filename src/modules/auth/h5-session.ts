@@ -51,7 +51,7 @@ export function requireSameOriginH5(req: Request, res: Response): void {
   }
 }
 
-export function h5ThrottleKey(handler: 'login' | 'refresh') {
+export function h5ThrottleKey(handler: 'login' | 'refresh' | 'loginBySms') {
   return (context: ExecutionContext, tracker: string, name: string): string => {
     const http = context.switchToHttp();
     requireSameOriginH5(http.getRequest<Request>(), http.getResponse<Response>());

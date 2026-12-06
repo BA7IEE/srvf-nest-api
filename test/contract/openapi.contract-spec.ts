@@ -208,6 +208,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/auth/v1/refresh'],
   ['post', '/api/auth/v1/logout'],
   ['post', '/api/auth/v1/h5/login'],
+  ['post', '/api/auth/v1/h5/login-sms'],
   ['post', '/api/auth/v1/h5/login-wecom'],
   ['post', '/api/auth/v1/h5/refresh'],
   ['post', '/api/auth/v1/h5/logout'],
