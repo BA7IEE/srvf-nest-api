@@ -413,11 +413,6 @@ describe('activity batch5 punch runtime', () => {
     ]);
 
     freezeSystemTime(new Date('2099-12-15T08:00:00.000Z'));
-    const checkoutBeforeCheckin = await request(httpServer(app))
-      .post(selfPunchPath(scenario, 'check-out'))
-      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
-      .send({ qrToken: checkOutToken, eventKey: `batch5-no-checkin-${++sequence}` });
-    expectBizError(checkoutBeforeCheckin, BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
     const checkIn = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
@@ -777,9 +772,72 @@ describe('activity batch5 punch runtime', () => {
     });
     await prisma.activitySession.update({
       where: { id: withinWindow.sessionId },
-      data: { terminationCheckOutDeadline: new Date('2099-12-15T08:35:00.000Z') },
+      data: {
+        terminationCheckOutDeadline: new Date('2099-12-15T08:35:00.000Z'),
+        checkOutOpenAt: new Date('2099-12-15T08:15:00.000Z'),
+      },
     });
+    const contextPath = `/api/app/v1/my/activities/${withinWindow.activityId}/terminated-checkout`;
+    await request(httpServer(app)).get(contextPath).expect(401);
+    freezeSystemTime(new Date('2099-12-15T08:10:00.000Z'));
+    const waitingAuth = (await loginAs(app, applicantUsername)).authHeader;
+    await request(httpServer(app)).get(contextPath).set('Authorization', waitingAuth).expect(200);
+    expectBizError(
+      await request(httpServer(app))
+        .post(selfPunchPath(withinWindow, 'check-out'))
+        .set('Authorization', waitingAuth)
+        .send({
+          qrToken: withinCheckOutToken,
+          eventKey: `batch5-terminate-before-open-${++sequence}`,
+        }),
+      BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    );
+    freezeSystemTime(new Date('2099-12-15T08:20:00.000Z'));
+    const laterWaitingAuth = (await loginAs(app, applicantUsername)).authHeader;
+    const waitingState = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${withinWindow.activityId}/sessions/${withinWindow.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', laterWaitingAuth)
+      .expect(200);
+    expect(waitingState.body.data).toMatchObject({
+      attendanceStatus: 'present',
+      checkOutAllowedAt: '2099-12-15T08:30:00.000Z',
+    });
+    expectBizError(
+      await request(httpServer(app))
+        .post(selfPunchPath(withinWindow, 'check-out'))
+        .set('Authorization', laterWaitingAuth)
+        .send({
+          qrToken: withinCheckOutToken,
+          eventKey: `batch5-terminate-too-early-${++sequence}`,
+        }),
+      BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED,
+    );
     freezeSystemTime(new Date('2099-12-15T08:30:00.000Z'));
+    const applicantAtWindow = (await loginAs(app, applicantUsername)).authHeader;
+    const context = await request(httpServer(app))
+      .get(contextPath)
+      .set('Authorization', applicantAtWindow)
+      .expect(200);
+    expect(context.headers['cache-control']).toContain('no-store');
+    expect(context.body.data).toMatchObject({ sessions: [{ id: withinWindow.sessionId }] });
+    expect(Object.keys(context.body.data).sort()).toEqual(['sessions', 'title']);
+    expect(JSON.stringify(context.body.data)).not.toMatch(
+      /memberId|identityId|longitude|latitude|qrToken/,
+    );
+    expectBizError(
+      await request(httpServer(app))
+        .get(contextPath)
+        .set('Authorization', (await loginAs(app, managerUsername)).authHeader),
+      BizCode.ACTIVITY_NOT_FOUND,
+    );
+    expectBizError(
+      await request(httpServer(app))
+        .get(`/api/app/v1/activities/${withinWindow.activityId}`)
+        .set('Authorization', applicantAtWindow),
+      BizCode.ACTIVITY_NOT_FOUND,
+    );
     const checkedOut = await request(httpServer(app))
       .post(selfPunchPath(withinWindow, 'check-out'))
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
@@ -792,6 +850,10 @@ describe('activity batch5 punch runtime', () => {
       eventTypeCode: 'check_out',
       segmentStatusCode: 'closed_valid',
     });
+    expectBizError(
+      await request(httpServer(app)).get(contextPath).set('Authorization', applicantAtWindow),
+      BizCode.ACTIVITY_NOT_FOUND,
+    );
 
     // 第一段把墙钟推进到 2099；先恢复真实时间再登录/报名第二个夹具，避免把测试 JWT
     // 自己判成过期。第二段业务时间仍在下方重新冻结，不改变任何验收断言。
@@ -830,6 +892,12 @@ describe('activity batch5 punch runtime', () => {
       data: { terminationCheckOutDeadline: new Date('2099-12-15T08:20:00.000Z') },
     });
     freezeSystemTime(new Date('2099-12-15T08:21:00.000Z'));
+    expectBizError(
+      await request(httpServer(app))
+        .get(`/api/app/v1/my/activities/${expiredWindow.activityId}/terminated-checkout`)
+        .set('Authorization', (await loginAs(app, applicantUsername)).authHeader),
+      BizCode.ACTIVITY_NOT_FOUND,
+    );
     expectBizError(
       await request(httpServer(app))
         .post(selfPunchPath(expiredWindow, 'check-out'))

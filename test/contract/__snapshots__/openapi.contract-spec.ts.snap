@@ -10191,6 +10191,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "not_checked_in",
           "present",
           "checked_out",
+          "early_departed",
         ],
         "type": "string",
       },
@@ -10215,6 +10216,24 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "isPresent": {
         "description": "当前是否存在开放服务段",
         "type": "boolean",
+      },
+      "lastCheckInAt": {
+        "description": "最新有效服务段签到时间",
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "lastCheckOutAt": {
+        "description": "最新有效服务段正常签退时间；提前离场时为空",
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "lastEndedAt": {
+        "description": "最新有效服务段结束时间，包含正常签退或提前离场",
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
       },
       "locationRequired": {
         "description": "下一次打卡当前是否需要定位；提交时服务端仍会重新核验",
@@ -18829,6 +18848,67 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "contributionPoints",
       "contributionSatisfied",
       "createdAt",
+    ],
+    "type": "object",
+  },
+  "AppTerminatedCheckoutDto": {
+    "properties": {
+      "sessions": {
+        "items": {
+          "$ref": "#/components/schemas/AppTerminatedCheckoutSessionDto",
+        },
+        "type": "array",
+      },
+      "title": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "title",
+      "sessions",
+    ],
+    "type": "object",
+  },
+  "AppTerminatedCheckoutSessionDto": {
+    "properties": {
+      "checkOutCloseAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "checkOutOpenAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "endAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "id": {
+        "type": "string",
+      },
+      "locationRequired": {
+        "type": "boolean",
+      },
+      "locationText": {
+        "type": "string",
+      },
+      "name": {
+        "type": "string",
+      },
+      "startAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "name",
+      "startAt",
+      "endAt",
+      "locationText",
+      "locationRequired",
+      "checkOutOpenAt",
+      "checkOutCloseAt",
     ],
     "type": "object",
   },
@@ -112726,6 +112806,165 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       "summary": "窗口内创建或更新本人活动评价 [auth]",
       "tags": [
         "Mobile - My Activity Feedback",
+      ],
+    },
+  },
+  "/api/app/v1/my/activities/{activityId}/terminated-checkout": {
+    "get": {
+      "operationId": "AppTerminatedCheckoutController_context",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "activityId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/AppTerminatedCheckoutDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "读取本人终止活动中仍可签退的场次 [auth]",
+      "tags": [
+        "Mobile - My Activity Punches",
       ],
     },
   },
