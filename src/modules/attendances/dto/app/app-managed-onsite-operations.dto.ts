@@ -134,15 +134,6 @@ export class AppManagedProxyPunchReceiptQueryDto {
   @IsString()
   @Length(1, 128)
   eventKey!: string;
-
-  @ApiProperty({ minLength: 8, maxLength: 64 })
-  @IsString()
-  @Length(8, 64)
-  participationIdentityId!: string;
-
-  @ApiProperty({ enum: ['check_in', 'check_out'] })
-  @IsIn(['check_in', 'check_out'])
-  actionCode!: 'check_in' | 'check_out';
 }
 
 export class AppManagedBulkPunchReceiptQueryDto {
@@ -151,10 +142,6 @@ export class AppManagedBulkPunchReceiptQueryDto {
   @Length(1, 96)
   @Matches(/^[A-Za-z0-9_-]+$/u)
   operationKey!: string;
-
-  @ApiProperty({ enum: ['check_in', 'check_out'] })
-  @IsIn(['check_in', 'check_out'])
-  actionCode!: 'check_in' | 'check_out';
 }
 
 export class AppManagedProxyPunchLookupDto {
@@ -169,6 +156,12 @@ export class AppManagedProxyPunchLookupDto {
 
   @ApiPropertyOptional({ description: '已提交的发生时间', format: 'date-time' })
   occurredAt?: Date;
+
+  @ApiPropertyOptional({ description: '已提交事件对应的参与身份 ID' })
+  participationIdentityId?: string;
+
+  @ApiPropertyOptional({ enum: ['check_in', 'check_out'] })
+  actionCode?: 'check_in' | 'check_out';
 }
 
 export class AppManagedBulkPunchLookupDto {
@@ -183,6 +176,9 @@ export class AppManagedBulkPunchLookupDto {
 
   @ApiPropertyOptional({ description: '任务当前状态' })
   jobStatus?: string;
+
+  @ApiPropertyOptional({ enum: ['check_in', 'check_out'] })
+  actionCode?: 'check_in' | 'check_out';
 }
 
 // AC-068「500/2000/10000 人不要求业务人员手工拆 200 人数组」。

@@ -170321,6 +170321,17 @@
             "format": "date-time",
             "type": "string",
             "description": "已提交的发生时间"
+          },
+          "participationIdentityId": {
+            "type": "string",
+            "description": "已提交事件对应的参与身份 ID"
+          },
+          "actionCode": {
+            "type": "string",
+            "enum": [
+              "check_in",
+              "check_out"
+            ]
           }
         },
         "required": [
@@ -170334,24 +170345,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
-          },
-          "participationIdentityId": {
-            "type": "string",
-            "minLength": 8,
-            "maxLength": 64
-          },
-          "actionCode": {
-            "type": "string",
-            "enum": [
-              "check_in",
-              "check_out"
-            ]
           }
         },
         "required": [
-          "eventKey",
-          "participationIdentityId",
-          "actionCode"
+          "eventKey"
         ]
       },
       "AppManagedBulkPunchLookupDto": {
@@ -170372,6 +170369,13 @@
           "jobStatus": {
             "type": "string",
             "description": "任务当前状态"
+          },
+          "actionCode": {
+            "type": "string",
+            "enum": [
+              "check_in",
+              "check_out"
+            ]
           }
         },
         "required": [
@@ -170386,18 +170390,10 @@
             "minLength": 1,
             "maxLength": 96,
             "pattern": "^[A-Za-z0-9_-]+$"
-          },
-          "actionCode": {
-            "type": "string",
-            "enum": [
-              "check_in",
-              "check_out"
-            ]
           }
         },
         "required": [
-          "operationKey",
-          "actionCode"
+          "operationKey"
         ]
       },
       "AppManagedOnsiteBatchJobReceiptDto": {

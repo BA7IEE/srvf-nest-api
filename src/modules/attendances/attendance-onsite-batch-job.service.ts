@@ -129,9 +129,13 @@ export class AttendanceOnsiteBatchJobService {
     activityId: string;
     sessionId: string;
     operationKey: string;
-    actionCode: 'check_in' | 'check_out';
     currentUser: CurrentUserPayload;
-  }): Promise<{ status: 'committed' | 'unknown'; jobId?: string; jobStatus?: string }> {
+  }): Promise<{
+    status: 'committed' | 'unknown';
+    jobId?: string;
+    jobStatus?: string;
+    actionCode?: 'check_in' | 'check_out';
+  }> {
     if (!ONSITE_BULK_OPERATION_KEY_PATTERN.test(args.operationKey)) {
       throw new BizException(BizCode.BAD_REQUEST);
     }
@@ -161,12 +165,16 @@ export class AttendanceOnsiteBatchJobService {
         !job ||
         !isOnsiteBulkPayload(job.payload) ||
         job.payload.actorUserId !== args.currentUser.id ||
-        job.payload.actorMemberId !== args.currentUser.memberId ||
-        job.payload.actionCode !== args.actionCode
+        job.payload.actorMemberId !== args.currentUser.memberId
       ) {
         return { status: 'unknown' };
       }
-      return { status: 'committed', jobId: job.id, jobStatus: job.statusCode };
+      return {
+        status: 'committed',
+        jobId: job.id,
+        jobStatus: job.statusCode,
+        actionCode: job.payload.actionCode,
+      };
     });
   }
 

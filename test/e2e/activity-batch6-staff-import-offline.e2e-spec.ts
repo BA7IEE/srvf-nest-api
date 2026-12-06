@@ -455,8 +455,8 @@ describe('activity batch6 staff/import/offline runtime', () => {
     const base = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${scenario.sessionId}`;
     const eventKey = `lookup-proxy-${++sequence}`;
     const operationKey = `lookup-bulk-${++sequence}`;
-    const query = { eventKey, participationIdentityId: identity, actionCode: 'check_in' };
-    const bulkQuery = { operationKey, actionCode: 'check_in' };
+    const query = { eventKey };
+    const bulkQuery = { operationKey };
     const lookup = (body: object, auth = managerAuth) =>
       request(httpServer(app))
         .post(`${base}/proxy-punch-receipt`)
@@ -473,11 +473,27 @@ describe('activity batch6 staff/import/offline runtime', () => {
     const punch = await request(httpServer(app))
       .post(`${base}/proxy-punch`)
       .set('Authorization', managerAuth)
-      .send({ ...query, reason: '现场本人确认' })
+      .send({
+        ...query,
+        participationIdentityId: identity,
+        actionCode: 'check_in',
+        reason: '现场本人确认',
+      })
       .expect(201);
     const committed = (await lookup(query).expect(200)).body.data as Record<string, unknown>;
-    expect(committed).toMatchObject({ status: 'committed', eventId: punch.body.data.eventId });
-    expect(Object.keys(committed).sort()).toEqual(['eventId', 'occurredAt', 'status']);
+    expect(committed).toMatchObject({
+      status: 'committed',
+      eventId: punch.body.data.eventId,
+      participationIdentityId: identity,
+      actionCode: 'check_in',
+    });
+    expect(Object.keys(committed).sort()).toEqual([
+      'actionCode',
+      'eventId',
+      'occurredAt',
+      'participationIdentityId',
+      'status',
+    ]);
     const pendingKey = `lookup-in-flight-${++sequence}`;
     let inserted!: () => void;
     let release!: () => void;
@@ -518,23 +534,57 @@ describe('activity batch6 staff/import/offline runtime', () => {
     expect((await lookup({ ...query, eventKey: pendingKey }).expect(200)).body.data).toEqual({
       status: 'unknown',
     });
-    expect((await lookup({ ...query, actionCode: 'check_out' }).expect(200)).body.data).toEqual({
+    expect((await lookup({ eventKey: 'unknown-key' }).expect(200)).body.data).toEqual({
       status: 'unknown',
     });
 
     const created = await request(httpServer(app))
       .post(`${base}/bulk-punch-jobs`)
       .set('Authorization', managerAuth)
-      .send({ ...bulkQuery, reason: '现场本人确认', participationIdentityIds: [identity] })
+      .send({
+        ...bulkQuery,
+        actionCode: 'check_in',
+        reason: '现场本人确认',
+        participationIdentityIds: [identity],
+      })
       .expect(201);
     expect((await bulkLookup(bulkQuery).expect(200)).body.data).toEqual({
       status: 'committed',
       jobId: created.body.data.jobId,
       jobStatus: 'pending',
+      actionCode: 'check_in',
     });
+    expect((await bulkLookup({ operationKey: 'unknown-key' }).expect(200)).body.data).toEqual({
+      status: 'unknown',
+    });
+    const other = await createScenario();
+    const otherBase = `/api/app/v1/my/managed-activities/${other.activityId}/onsite/sessions/${other.sessionId}`;
     expect(
-      (await bulkLookup({ ...bulkQuery, actionCode: 'check_out' }).expect(200)).body.data,
+      (
+        await request(httpServer(app))
+          .post(`${otherBase}/proxy-punch-receipt`)
+          .set('Authorization', managerAuth)
+          .send(query)
+          .expect(200)
+      ).body.data,
     ).toEqual({ status: 'unknown' });
+    expect(
+      (
+        await request(httpServer(app))
+          .post(`${otherBase}/bulk-punch-receipt`)
+          .set('Authorization', managerAuth)
+          .send(bulkQuery)
+          .expect(200)
+      ).body.data,
+    ).toEqual({ status: 'unknown' });
+    const wrongSession = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${other.sessionId}`;
+    expectBizError(
+      await request(httpServer(app))
+        .post(`${wrongSession}/proxy-punch-receipt`)
+        .set('Authorization', managerAuth)
+        .send(query),
+      BizCode.BAD_REQUEST,
+    );
     expectBizError(await lookup(query, applicantAuth), BizCode.RBAC_FORBIDDEN);
 
     const operatorIdentity = await submitMember(scenario, {
@@ -557,28 +607,27 @@ describe('activity batch6 staff/import/offline runtime', () => {
     expect((await bulkLookup(bulkQuery, operatorAuth).expect(200)).body.data).toEqual({
       status: 'unknown',
     });
-    const operatorQuery = {
-      ...query,
-      eventKey: `lookup-operator-${++sequence}`,
-      participationIdentityId: operatorIdentity,
-    };
+    const operatorQuery = { eventKey: `lookup-operator-${++sequence}` };
     await request(httpServer(app))
       .post(`${base}/proxy-punch`)
       .set('Authorization', operatorAuth)
-      .send({ ...operatorQuery, reason: '现场本人确认' })
+      .send({
+        ...operatorQuery,
+        participationIdentityId: operatorIdentity,
+        actionCode: 'check_in',
+        reason: '现场本人确认',
+      })
       .expect(201);
     expect((await lookup(operatorQuery, operatorAuth).expect(200)).body.data.status).toBe(
       'committed',
     );
-    const operatorBulk = {
-      operationKey: `lookup-operator-bulk-${++sequence}`,
-      actionCode: 'check_in',
-    };
+    const operatorBulk = { operationKey: `lookup-operator-bulk-${++sequence}` };
     await request(httpServer(app))
       .post(`${base}/bulk-punch-jobs`)
       .set('Authorization', operatorAuth)
       .send({
         ...operatorBulk,
+        actionCode: 'check_in',
         reason: '现场本人确认',
         participationIdentityIds: [operatorIdentity],
       })

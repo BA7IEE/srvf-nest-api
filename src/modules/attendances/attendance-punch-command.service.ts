@@ -151,11 +151,15 @@ export class AttendancePunchCommandService {
   async lookupProxyReceipt(args: {
     activityId: string;
     sessionId: string;
-    participationIdentityId: string;
-    actionCode: SelfAction;
     eventKey: string;
     currentUser: CurrentUserPayload;
-  }): Promise<{ status: 'committed' | 'unknown'; eventId?: string; occurredAt?: Date }> {
+  }): Promise<{
+    status: 'committed' | 'unknown';
+    eventId?: string;
+    occurredAt?: Date;
+    participationIdentityId?: string;
+    actionCode?: SelfAction;
+  }> {
     return this.prisma.$transaction(async (tx) => {
       const activity = await tx.activity.findFirst({
         where: { id: args.activityId, deletedAt: null },
@@ -173,18 +177,23 @@ export class AttendancePunchCommandService {
           eventKey: args.eventKey,
           activityId: args.activityId,
           sessionId: args.sessionId,
-          participationIdentityId: args.participationIdentityId,
-          eventTypeCode: args.actionCode,
+          eventTypeCode: { in: ['check_in', 'check_out'] },
           sourceCode: 'proxy',
           operatorUserId: args.currentUser.id,
           operatorMemberId: args.currentUser.memberId,
         },
-        select: { id: true, occurredAt: true },
+        select: { id: true, occurredAt: true, participationIdentityId: true, eventTypeCode: true },
       });
       // An unknown key may still be in flight; absence is never evidence of non-commit.
-      return event
-        ? { status: 'committed', eventId: event.id, occurredAt: event.occurredAt }
-        : { status: 'unknown' };
+      if (!event || (event.eventTypeCode !== 'check_in' && event.eventTypeCode !== 'check_out'))
+        return { status: 'unknown' };
+      return {
+        status: 'committed',
+        eventId: event.id,
+        occurredAt: event.occurredAt,
+        participationIdentityId: event.participationIdentityId,
+        actionCode: event.eventTypeCode,
+      };
     });
   }
 

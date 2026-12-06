@@ -13761,6 +13761,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedBulkPunchLookupDto": {
     "properties": {
+      "actionCode": {
+        "enum": [
+          "check_in",
+          "check_out",
+        ],
+        "type": "string",
+      },
       "jobId": {
         "description": "已创建的任务 ID",
         "type": "string",
@@ -13785,13 +13792,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedBulkPunchReceiptQueryDto": {
     "properties": {
-      "actionCode": {
-        "enum": [
-          "check_in",
-          "check_out",
-        ],
-        "type": "string",
-      },
       "operationKey": {
         "maxLength": 96,
         "minLength": 1,
@@ -13801,7 +13801,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "operationKey",
-      "actionCode",
     ],
     "type": "object",
   },
@@ -14464,6 +14463,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedProxyPunchLookupDto": {
     "properties": {
+      "actionCode": {
+        "enum": [
+          "check_in",
+          "check_out",
+        ],
+        "type": "string",
+      },
       "eventId": {
         "description": "已提交的事件 ID",
         "type": "string",
@@ -14471,6 +14477,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "occurredAt": {
         "description": "已提交的发生时间",
         "format": "date-time",
+        "type": "string",
+      },
+      "participationIdentityId": {
+        "description": "已提交事件对应的参与身份 ID",
         "type": "string",
       },
       "status": {
@@ -14489,28 +14499,14 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedProxyPunchReceiptQueryDto": {
     "properties": {
-      "actionCode": {
-        "enum": [
-          "check_in",
-          "check_out",
-        ],
-        "type": "string",
-      },
       "eventKey": {
         "maxLength": 128,
         "minLength": 1,
         "type": "string",
       },
-      "participationIdentityId": {
-        "maxLength": 64,
-        "minLength": 8,
-        "type": "string",
-      },
     },
     "required": [
       "eventKey",
-      "participationIdentityId",
-      "actionCode",
     ],
     "type": "object",
   },
