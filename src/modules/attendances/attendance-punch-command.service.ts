@@ -374,6 +374,18 @@ export class AttendancePunchCommandService {
             select: { id: true },
           });
           if (correction) throw new BizException(BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED);
+          // A QR reference identifies a credential, so an old scan and a new
+          // attempt share the same key. Replay only while that original check-in
+          // still owns an open segment; after checkout it must not report a new arrival.
+          if ((link || shortLink) && input.actionCode === 'check_in') {
+            const events = await this.eventsForIdentity(tx, identity.id);
+            const projection = this.project(events, session);
+            const stillOpen = projection.segments.some(
+              (segment) =>
+                segment.sourceCheckInEventId === existing.id && segment.checkOutAt === null,
+            );
+            if (!stillOpen) throw new BizException(BizCode.ATTENDANCE_QR_CHECK_IN_ALREADY_ENDED);
+          }
           return this.replaySelfEvent({
             existing,
             input,

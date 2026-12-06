@@ -71,6 +71,7 @@ export class AppActivityPunchesController {
     BizCode.ATTENDANCE_PUNCH_LOCATION_OUT_OF_RANGE,
     BizCode.ATTENDANCE_PUNCH_OPEN_SEGMENT_EXISTS,
     BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED,
+    BizCode.ATTENDANCE_QR_CHECK_IN_ALREADY_ENDED,
   )
   async checkIn(
     @Param() params: AppActivityPunchParamsDto,

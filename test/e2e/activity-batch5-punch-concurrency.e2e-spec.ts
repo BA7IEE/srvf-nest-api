@@ -383,6 +383,117 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     return `${landing}#${body}.${tag}`;
   }
 
+  it('records whether a checked-out member can re-enter using the original or a newly issued short QR', async () => {
+    const scenario = await createScenario();
+    await prismaA.activitySession.update({
+      where: { id: scenario.sessionId },
+      data: {
+        checkInCloseAt: new Date(Date.now() + 120 * 60_000),
+        checkOutCloseAt: new Date(Date.now() + 120 * 60_000),
+      },
+    });
+    const firstToken = await registerAndIssue(scenario);
+    const firstLink = shortLinkFor(firstToken, Date.now() + 90 * 60_000);
+    const first = await request(httpServer(appA))
+      .post(punchPath(scenario))
+      .set('Authorization', applicantAuthA)
+      .send({ qrToken: firstLink, eventKey: 'isolated-return-first' })
+      .expect(201);
+    const retry = await request(httpServer(appA))
+      .post(punchPath(scenario))
+      .set('Authorization', applicantAuthA)
+      .send({ qrToken: firstLink, eventKey: 'isolated-return-retry' })
+      .expect(201);
+    expect(retry.body.data.eventId).toBe(first.body.data.eventId);
+    const checkoutToken = await issueToken(scenario, 'check-out');
+    try {
+      freezeSystemTime(new Date(Date.now() + 31 * 60_000));
+      const memberAuth = (await loginAs(appA, applicantUsername)).authHeader;
+      const ownerAuth = (await loginAs(appA, managerUsername)).authHeader;
+      await request(httpServer(appA))
+        .post(punchPath(scenario).replace(/check-in$/, 'check-out'))
+        .set('Authorization', memberAuth)
+        .send({
+          qrToken: shortLinkFor(checkoutToken, Date.now() + 60_000),
+          eventKey: 'isolated-return-checkout',
+        })
+        .expect(201);
+      const before = await prismaA.attendancePunchEvent.count({
+        where: { activityId: scenario.activityId },
+      });
+      const identity = await prismaA.activityParticipationIdentity.findUniqueOrThrow({
+        where: {
+          activityId_sessionId_memberId: {
+            activityId: scenario.activityId,
+            sessionId: scenario.sessionId,
+            memberId: applicantMemberId,
+          },
+        },
+      });
+      const beforeSegments = await prismaA.participantServiceSegmentRevision.count({
+        where: { participationIdentityId: identity.id },
+      });
+      const beforeEvidence = await prismaA.activityEvidenceState.findUniqueOrThrow({
+        where: { activityId: scenario.activityId },
+        select: { evidenceRevision: true, version: true },
+      });
+      const beforeAudits = await prismaA.auditLog.count({
+        where: { resourceType: 'activity', resourceId: scenario.activityId },
+      });
+      const again = await request(httpServer(appA))
+        .post(punchPath(scenario))
+        .set('Authorization', memberAuth)
+        .send({ qrToken: firstLink, eventKey: 'isolated-return-old-code' })
+        .expect(409);
+      expect(again.body.code).toBe(22101);
+      expect(
+        await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+      ).toBe(before);
+      expect(
+        await prismaA.participantServiceSegmentRevision.count({
+          where: { participationIdentityId: identity.id },
+        }),
+      ).toBe(beforeSegments);
+      expect(
+        await prismaA.activityEvidenceState.findUniqueOrThrow({
+          where: { activityId: scenario.activityId },
+          select: { evidenceRevision: true, version: true },
+        }),
+      ).toEqual(beforeEvidence);
+      expect(
+        await prismaA.auditLog.count({
+          where: { resourceType: 'activity', resourceId: scenario.activityId },
+        }),
+      ).toBe(beforeAudits);
+      const statePath = punchPath(scenario).replace(/punches\/check-in$/, 'my-punch-state');
+      const state = await request(httpServer(appA))
+        .get(statePath)
+        .set('Authorization', memberAuth)
+        .expect(200);
+      expect(state.body.data.attendanceStatus).toBe('checked_out');
+      const newToken = await issueToken(scenario, 'check-in', ownerAuth);
+      const returned = await request(httpServer(appA))
+        .post(punchPath(scenario))
+        .set('Authorization', memberAuth)
+        .send({
+          qrToken: shortLinkFor(newToken, Date.now() + 60_000),
+          eventKey: 'isolated-return-new-code',
+        })
+        .expect(201);
+      expect(returned.body.data.eventId).not.toBe(first.body.data.eventId);
+      expect(
+        await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+      ).toBe(before + 1);
+      const current = await request(httpServer(appA))
+        .get(statePath)
+        .set('Authorization', memberAuth)
+        .expect(200);
+      expect(current.body.data.attendanceStatus).toBe('present');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('resolves a short QR only for an eligible member, without recording a punch or leaking failures', async () => {
     const scenario = await createScenario();
     const token = await registerAndIssue(scenario);
