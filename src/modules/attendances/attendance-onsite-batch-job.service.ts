@@ -140,12 +140,12 @@ export class AttendanceOnsiteBatchJobService {
       throw new BizException(BizCode.BAD_REQUEST);
     }
     return this.prisma.$transaction(async (tx) => {
+      await this.assertManagedAttendance(tx, args.activityId, args.currentUser);
       const activity = await tx.activity.findFirst({
         where: { id: args.activityId, deletedAt: null },
         select: { id: true },
       });
       if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-      await this.assertManagedAttendance(tx, args.activityId, args.currentUser);
       const session = await tx.activitySession.findFirst({
         where: { id: args.sessionId, activityId: args.activityId, deletedAt: null },
         select: { id: true },

@@ -586,6 +586,23 @@ describe('activity batch6 staff/import/offline runtime', () => {
       BizCode.BAD_REQUEST,
     );
     expectBizError(await lookup(query, applicantAuth), BizCode.RBAC_FORBIDDEN);
+    const missingBase = `/api/app/v1/my/managed-activities/nonexistent-activity-123456/onsite/sessions/${scenario.sessionId}`;
+    for (const [suffix, body] of [
+      ['proxy-punch-receipt', query],
+      ['bulk-punch-receipt', bulkQuery],
+    ] as const) {
+      const existingUnauthorized = await request(httpServer(app))
+        .post(`${base}/${suffix}`)
+        .set('Authorization', applicantAuth)
+        .send(body);
+      const missingUnauthorized = await request(httpServer(app))
+        .post(`${missingBase}/${suffix}`)
+        .set('Authorization', applicantAuth)
+        .send(body);
+      expect(existingUnauthorized.status).toBe(missingUnauthorized.status);
+      expect(existingUnauthorized.body.code).toBe(missingUnauthorized.body.code);
+      expectBizError(missingUnauthorized, BizCode.RBAC_FORBIDDEN);
+    }
 
     const operatorIdentity = await submitMember(scenario, {
       auth: operatorAuth,
