@@ -409,11 +409,36 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     expect(
       await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
     ).toBe(0);
+    // A valid short checkout reference must not create attendance without an open segment.
+    const earlyCheckoutToken = await issueToken(scenario, 'check-out');
+    const earlyCheckoutLink = shortLinkFor(earlyCheckoutToken, Date.now() + 60_000);
+    expect((await resolve(earlyCheckoutLink, applicantAuthA)).body.data.actionCode).toBe(
+      'check_out',
+    );
+    expectBizError(
+      await request(httpServer(appA))
+        .post(punchPath(scenario).replace(/check-in$/, 'check-out'))
+        .set('Authorization', applicantAuthA)
+        .send({ qrToken: earlyCheckoutLink, eventKey: 'short-qr-no-open-segment' }),
+      BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT,
+    );
+    expect(
+      await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(0);
     const punch = await request(httpServer(appA))
       .post(punchPath(scenario))
       .set('Authorization', applicantAuthA)
       .send({ qrToken: good, eventKey: 'short-qr-self-punch' });
     expect(punch.status).toBe(201);
+    const duplicate = await request(httpServer(appB))
+      .post(punchPath(scenario))
+      .set('Authorization', applicantAuthB)
+      .send({ qrToken: good, eventKey: 'short-qr-self-punch-again' })
+      .expect(201);
+    expect(duplicate.body.data.eventId).toBe(punch.body.data.eventId);
+    expect(
+      await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(1);
     await prismaA.activitySession.update({
       where: { id: scenario.sessionId },
       data: { checkOutCloseAt: new Date(Date.now() + 60 * 60_000) },
