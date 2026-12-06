@@ -477,7 +477,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
     expect(listed.headers['cache-control']).toBe('no-store');
     expect(listed.body.data).toMatchObject({ total: 2, page: 1, pageSize: 1 });
     expect(listed.body.data.items).toHaveLength(1);
-    expect(Object.keys(listed.body.data.items[0]).sort()).toEqual(
+    expect(Object.keys(listed.body.data.items[0] as Record<string, unknown>).sort()).toEqual(
       [
         'canCorrect',
         'eventId',
