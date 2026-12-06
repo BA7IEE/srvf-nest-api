@@ -250,9 +250,27 @@ export class LedgerQueryService {
   ): Promise<AppLedgerAttendanceSegmentDto[]> {
     const start = new Date(entry.ledgerDate + 'T00:00:00+08:00');
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-    // Classified credits use the source revisions frozen in their own posting batch.
-    // Older native credits can only use segments stamped with the exact same batch.
+    // Match frozen allocations on the ledger day. Older native credits have no allocation
+    // receipts, so only use their own batch's committed segments.
     return this.prisma.$queryRaw<AppLedgerAttendanceSegmentDto[]>`
+      WITH frozen_allocations AS (
+        SELECT s."allocationRevisionId", s."sourceSegmentId", s."sourceSegmentRevision"
+        FROM "ParticipationTimeLedgerEntry" t
+        JOIN "ParticipantSettlementTimeBucketSource" s
+          ON s."bucketId" = t."bucketId" AND s."timeRevisionId" = t."timeRevisionId"
+        WHERE t."postingBatchId" = ${entry.postingBatchId}
+          AND t."activityId" = ${entry.activityId}
+          AND t."participationIdentityId" = ${entry.participationIdentityId}
+          AND t."categoryCode" = 'volunteer_service'
+          AND s."rawRecognizedMilliseconds" > 0
+        UNION ALL
+        SELECT b."allocationRevisionId", b."sourceSegmentId", b."sourceSegmentRevision"
+        FROM "CorrectionTimeSourceProof" p
+        JOIN "CorrectionTimeAllocationBinding" b ON b."proofId" = p.id
+        WHERE p."postingBatchId" = ${entry.postingBatchId}
+          AND p."activityId" = ${entry.activityId}
+          AND b."participationIdentityId" = ${entry.participationIdentityId}
+      )
       SELECT r."checkInAt", r."checkOutAt", CASE
         WHEN close_event."eventTypeCode" IN ('check_out', 'early_departure_close')
           AND close_event."occurredAt" = r."checkOutAt"
@@ -262,10 +280,12 @@ export class LedgerQueryService {
       END AS "closeKind"
       FROM "ParticipantServiceSegmentRevision" r
       JOIN "AttendancePunchEvent" check_in_event ON check_in_event.id = r."sourceCheckInEventId"
-      JOIN "AttendancePunchEvent" close_event ON close_event.id = r."sourceCloseEventId"
+      LEFT JOIN "AttendancePunchEvent" close_event
+        ON close_event.id = r."sourceCloseEventId"
+        AND close_event."participationIdentityId" = r."participationIdentityId"
       WHERE r."participationIdentityId" = ${entry.participationIdentityId}
         AND check_in_event."participationIdentityId" = r."participationIdentityId"
-        AND close_event."participationIdentityId" = r."participationIdentityId"
+        AND (r."sourceCloseEventId" IS NULL OR close_event.id IS NOT NULL)
         AND r."statusCode" IN ('committed', 'superseded')
         AND r."checkInAt" < ${end}
         AND r."checkOutAt" > ${start}
@@ -273,15 +293,11 @@ export class LedgerQueryService {
         AND (
           EXISTS (
             SELECT 1
-            FROM "ParticipationTimeLedgerEntry" t
-            JOIN "ParticipantSettlementTimeBucketSource" s
-              ON s."bucketId" = t."bucketId" AND s."timeRevisionId" = t."timeRevisionId"
-            WHERE t."postingBatchId" = ${entry.postingBatchId}
-              AND t."activityId" = ${entry.activityId}
-              AND t."participationIdentityId" = r."participationIdentityId"
-              AND t."categoryCode" = 'volunteer_service'
-              AND s."sourceSegmentId" = r.id AND s."sourceSegmentRevision" = r.revision
-              AND s."rawRecognizedMilliseconds" > 0
+            FROM frozen_allocations a
+            JOIN "ParticipantTimeAllocationSlice" s ON s."allocationRevisionId" = a."allocationRevisionId"
+            WHERE a."sourceSegmentId" = r.id AND a."sourceSegmentRevision" = r.revision
+              AND s."categoryCode" = 'volunteer_service'
+              AND s."startAt" < ${end} AND s."endAt" > ${start}
           )
           OR (
             r."effectiveBatchId" = ${entry.postingBatchId}
