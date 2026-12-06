@@ -205,6 +205,54 @@ export class AttendancePunchCommandService {
     });
   }
 
+  async lookupEarlyDepartureReceipt(args: {
+    activityId: string;
+    sessionId: string;
+    eventKey: string;
+    currentUser: CurrentUserPayload;
+  }): Promise<{
+    status: 'committed' | 'unknown';
+    eventId?: string;
+    occurredAt?: Date;
+    participationIdentityId?: string;
+    actionCode?: 'early_departure_close';
+  }> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.access.assertManagedAttendance(tx, args.activityId, args.currentUser);
+      const activity = await tx.activity.findFirst({
+        where: { id: args.activityId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      const session = await tx.activitySession.findFirst({
+        where: { id: args.sessionId, activityId: args.activityId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!session) throw new BizException(BizCode.BAD_REQUEST);
+      const event = await tx.attendancePunchEvent.findFirst({
+        where: {
+          eventKey: args.eventKey,
+          activityId: args.activityId,
+          sessionId: args.sessionId,
+          eventTypeCode: 'early_departure_close',
+          sourceCode: 'correction',
+          operatorUserId: args.currentUser.id,
+          operatorMemberId: args.currentUser.memberId,
+        },
+        select: { id: true, occurredAt: true, participationIdentityId: true },
+      });
+      // A missing event may be in flight; never claim it is safe to retry.
+      if (!event) return { status: 'unknown' };
+      return {
+        status: 'committed',
+        eventId: event.id,
+        occurredAt: event.occurredAt,
+        participationIdentityId: event.participationIdentityId,
+        actionCode: 'early_departure_close',
+      };
+    });
+  }
+
   async resolveShortQrReference(
     qrToken: string,
     user: CurrentUserPayload,
