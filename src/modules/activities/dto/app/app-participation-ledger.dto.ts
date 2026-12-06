@@ -26,6 +26,12 @@ export class AppParticipationLedgerEntryDto {
   @ApiProperty()
   sessionId!: string;
 
+  @ApiProperty({ type: String, nullable: true, description: '本人分录对应的活动名称；不可用时为 null' })
+  activityTitle!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: '本人分录对应的场次名称；不可用时为 null' })
+  sessionName!: string | null;
+
   @ApiProperty()
   participationIdentityId!: string;
 

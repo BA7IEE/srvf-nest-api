@@ -16258,6 +16258,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "activityId": {
         "type": "string",
       },
+      "activityTitle": {
+        "description": "本人分录对应的活动名称；不可用时为 null",
+        "nullable": true,
+        "type": "string",
+      },
       "attendanceSegments": {
         "description": "仅单笔明细返回可核对的本人出勤区间。空数组表示无可关联的出勤区间。",
         "items": {
@@ -16294,11 +16299,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "sessionId": {
         "type": "string",
       },
+      "sessionName": {
+        "description": "本人分录对应的场次名称；不可用时为 null",
+        "nullable": true,
+        "type": "string",
+      },
     },
     "required": [
       "entryKey",
       "activityId",
       "sessionId",
+      "activityTitle",
+      "sessionName",
       "participationIdentityId",
       "ledgerDate",
       "entryTypeCode",

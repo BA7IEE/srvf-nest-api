@@ -1085,6 +1085,14 @@ describe('第 2 批第 ⑨b 刀 —— 审核与账本读面', () => {
       batchStatus: 'committed',
       ledgerDate: '2020-07-01',
       memberId: appMemberId,
+      title: '本人已结束活动',
+    });
+    await prisma.activity.update({
+      where: { id: own.activityId },
+      data: { statusCode: 'completed' },
+    });
+    const ownSession = await prisma.activitySession.findFirstOrThrow({
+      where: { activityId: own.activityId },
     });
     const other = await createLedgerFixture({ batchStatus: 'committed', ledgerDate: '2020-07-02' });
 
@@ -1118,7 +1126,14 @@ describe('第 2 批第 ⑨b 刀 —— 审核与账本读面', () => {
     expect(ownDetail.status).toBe(200);
     expect(ownDetail.body.data).toMatchObject({
       total: 1,
-      items: [{ entryKey: ownCredit, attendanceSegments: [] }],
+      items: [
+        {
+          entryKey: ownCredit,
+          activityTitle: '本人已结束活动',
+          sessionName: ownSession.name,
+          attendanceSegments: [],
+        },
+      ],
     });
     expect(foreignDetail.status).toBe(200);
     expect(foreignDetail.body.data).toMatchObject({ items: [], total: 0 });
