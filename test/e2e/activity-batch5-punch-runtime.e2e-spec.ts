@@ -392,6 +392,17 @@ describe('activity batch5 punch runtime', () => {
   it('uses real registration, QR signing, the 29:59/30:00 boundary, and segment projection end to end', async () => {
     const scenario = await createScenario();
     await submitApplicant(scenario);
+    const statePath = `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`;
+    const before = await request(httpServer(app))
+      .get(statePath)
+      .set('Authorization', applicantAuth);
+    expect(before.status).toBe(200);
+    expect(before.body.data).toMatchObject({
+      isPresent: false,
+      attendanceStatus: 'not_checked_in',
+      lastCheckInAt: null,
+      lastCheckOutAt: null,
+    });
     const [checkInIssued, checkOutIssued] = await Promise.all([
       issueCredential(scenario, 'check-in', `batch5-runtime-in-issue-${++sequence}`),
       issueCredential(scenario, 'check-out', `batch5-runtime-out-issue-${++sequence}`),
@@ -402,6 +413,11 @@ describe('activity batch5 punch runtime', () => {
     ]);
 
     freezeSystemTime(new Date('2099-12-15T08:00:00.000Z'));
+    const checkoutBeforeCheckin = await request(httpServer(app))
+      .post(selfPunchPath(scenario, 'check-out'))
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+      .send({ qrToken: checkOutToken, eventKey: `batch5-no-checkin-${++sequence}` });
+    expectBizError(checkoutBeforeCheckin, BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
     const checkIn = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
@@ -422,7 +438,13 @@ describe('activity batch5 punch runtime', () => {
       )
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader);
     expect(state.status).toBe(200);
-    expect(state.body.data).toMatchObject({ isPresent: true, nextAllowedAction: 'check_out' });
+    expect(state.body.data).toMatchObject({
+      isPresent: true,
+      attendanceStatus: 'present',
+      nextAllowedAction: 'check_out',
+      lastCheckInAt: '2099-12-15T08:00:00.000Z',
+      lastCheckOutAt: null,
+    });
 
     freezeSystemTime(new Date('2099-12-15T08:29:59.000Z'));
     const tooSoon = await request(httpServer(app))
@@ -461,7 +483,13 @@ describe('activity batch5 punch runtime', () => {
         select: { evidenceRevision: true },
       }),
     ]);
-    expect(stateAfter.body.data).toMatchObject({ isPresent: false, nextAllowedAction: 'check_in' });
+    expect(stateAfter.body.data).toMatchObject({
+      isPresent: false,
+      attendanceStatus: 'checked_out',
+      nextAllowedAction: 'check_in',
+      lastCheckInAt: '2099-12-15T08:00:00.000Z',
+      lastCheckOutAt: '2099-12-15T08:30:00.000Z',
+    });
     expect(segments).toEqual([
       expect.objectContaining({ statusCode: 'superseded', resultCode: 'valid', checkOutAt: null }),
       expect.objectContaining({
@@ -472,6 +500,68 @@ describe('activity batch5 punch runtime', () => {
     ]);
     expect(String(segments[1].serviceHours)).toBe('0.5');
     expect(evidence.evidenceRevision).toBe(2);
+  });
+
+  it('projects the next action location rule from the current position or the open segment position', async () => {
+    const scenario = await createScenario({ longitude: 114.1, latitude: 22.5 });
+    await prisma.activitySessionPosition.update({
+      where: { id: scenario.positionId },
+      data: { locationRequired: true, radiusMeters: 100 },
+    });
+    await submitApplicant(scenario);
+    const issued = await issueCredential(scenario, 'check-in', `location-issue-${++sequence}`);
+    const token = await tokenForCredential(issued.body.data.credentialId as string);
+    freezeSystemTime(new Date('2099-12-15T08:00:00.000Z'));
+    const auth = (await loginAs(app, applicantUsername)).authHeader;
+    const statePath = `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`;
+    const before = await request(httpServer(app)).get(statePath).set('Authorization', auth);
+    expect(before.status).toBe(200);
+    expect(before.body.data).toMatchObject({
+      nextAllowedAction: 'check_in',
+      locationRequired: true,
+    });
+    expect(JSON.stringify(before.body.data)).not.toMatch(
+      /longitude|latitude|positionId|radiusMeters/,
+    );
+    const other = await request(httpServer(app))
+      .get(statePath)
+      .set('Authorization', (await loginAs(app, managerUsername)).authHeader);
+    expectBizError(other, BizCode.ATTENDANCE_REGISTRATION_INVALID);
+
+    const punch = await request(httpServer(app))
+      .post(selfPunchPath(scenario, 'check-in'))
+      .set('Authorization', auth)
+      .send({
+        qrToken: token,
+        eventKey: `location-in-${++sequence}`,
+        longitude: 114.1,
+        latitude: 22.5,
+      });
+    expect(punch.status).toBe(201);
+    const replacement = await prisma.activitySessionPosition.create({
+      data: {
+        activityId: scenario.activityId,
+        sessionId: scenario.sessionId,
+        code: `location-new-${++sequence}`,
+        name: 'replacement',
+        attendanceRoleCode: 'volunteer',
+        locationRequired: false,
+      },
+    });
+    const identityId = await participationIdentityIdFor(scenario);
+    await prisma.activityParticipationIdentity.update({
+      where: { id: identityId },
+      data: { currentPositionId: replacement.id },
+    });
+    const afterChange = await request(httpServer(app)).get(statePath).set('Authorization', auth);
+    expect(afterChange.status).toBe(200);
+    expect(afterChange.body.data).toMatchObject({
+      nextAllowedAction: 'check_out',
+      locationRequired: true,
+    });
+    expect(JSON.stringify(afterChange.body.data)).not.toMatch(
+      /longitude|latitude|positionId|radiusMeters/,
+    );
   });
 
   it('renders protected SVG and applies the frozen required-location policy without leaking coordinates', async () => {
@@ -589,6 +679,19 @@ describe('activity batch5 punch runtime', () => {
       segmentStatusCode: 'closed_zero',
     });
 
+    const earlyState = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+      .expect(200);
+    expect(earlyState.body.data).toMatchObject({
+      attendanceStatus: 'early_departed',
+      lastCheckInAt: '2099-12-15T08:00:00.000Z',
+      lastCheckOutAt: null,
+      lastEndedAt: '2099-12-15T08:10:00.000Z',
+    });
+
     freezeSystemTime(new Date('2099-12-15T08:11:00.000Z'));
     const secondCheckIn = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
@@ -606,6 +709,17 @@ describe('activity batch5 punch runtime', () => {
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
       .send({ qrToken: checkOutToken, eventKey: `batch5-reentry-final-check-out-${++sequence}` });
     expect(finalCheckOut.status).toBe(201);
+    const multiState = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+      .expect(200);
+    expect(multiState.body.data).toMatchObject({
+      attendanceStatus: 'checked_out',
+      lastCheckInAt: '2099-12-15T08:11:00.000Z',
+      lastCheckOutAt: '2099-12-15T08:41:00.000Z',
+    });
 
     const segments = await prisma.participantServiceSegmentRevision.findMany({
       where: { participationIdentityId: identityId, statusCode: { not: 'superseded' } },
@@ -802,12 +916,38 @@ describe('activity batch5 punch runtime', () => {
     expect(voided.status).toBe(201);
     expect(voided.body.data).toMatchObject({ eventTypeCode: 'void' });
 
+    const afterVoid = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader);
+    expect(afterVoid.status).toBe(200);
+    expect(afterVoid.body.data).toMatchObject({
+      isPresent: false,
+      attendanceStatus: 'not_checked_in',
+      nextAllowedAction: 'check_in',
+      lastCheckInAt: null,
+      lastCheckOutAt: null,
+    });
+
     freezeSystemTime(new Date('2099-12-15T08:02:00.000Z'));
     const correctedCheckIn = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
       .send({ qrToken: token, eventKey: `batch5-void-corrected-check-in-${++sequence}` });
     expect(correctedCheckIn.status).toBe(201);
+
+    const afterCorrected = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader);
+    expect(afterCorrected.status).toBe(200);
+    expect(afterCorrected.body.data).toMatchObject({
+      isPresent: true,
+      attendanceStatus: 'present',
+      nextAllowedAction: 'check_out',
+    });
 
     const [events, currentSegment] = await Promise.all([
       prisma.attendancePunchEvent.findMany({

@@ -82,6 +82,39 @@ export class AppActivityPunchReceiptDto {
 }
 
 export class AppActivityPunchStateDto {
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Date,
+    format: 'date-time',
+    description: '最新有效服务段签到时间',
+  })
+  lastCheckInAt!: Date | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Date,
+    format: 'date-time',
+    description: '最新有效服务段正常签退时间；提前离场时为空',
+  })
+  lastCheckOutAt!: Date | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Date,
+    format: 'date-time',
+    description: '最新有效服务段结束时间，包含正常签退或提前离场',
+  })
+  lastEndedAt!: Date | null;
+
+  @ApiProperty({
+    enum: ['not_checked_in', 'present', 'checked_out', 'early_departed'],
+    description: '本人在该场次的当前考勤状态',
+  })
+  attendanceStatus!: 'not_checked_in' | 'present' | 'checked_out' | 'early_departed';
+
+  @ApiProperty({ description: '下一次打卡当前是否需要定位；提交时服务端仍会重新核验' })
+  locationRequired!: boolean;
+
   @ApiProperty({ description: '当前是否存在开放服务段' })
   isPresent!: boolean;
 

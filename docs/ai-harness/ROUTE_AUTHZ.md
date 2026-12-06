@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:8154e2c57d80f325e2c1632118c51c4aacb3c1085f6bf84bf3f0506771ee8ea8 |
-| endpoint count | 650 |
-| legacy [auth] count | 176 |
+| inputDigest | sha256:a73973b37cf8eef7a9375d1b5bfc21f2085ead098ea036790eead91671c0c8e8 |
+| endpoint count | 653 |
+| legacy [auth] count | 179 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -30,7 +30,7 @@
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
 | admin | 306 | 306 | 0 |
-| app | 197 | 197 | 0 |
+| app | 200 | 200 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 27 | 27 | 0 |
 | open | 16 | 16 | 0 |
@@ -42,7 +42,7 @@
 |---|---:|
 | public | 38 |
 | rbac | 436 |
-| auth | 176 |
+| auth | 179 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -74,10 +74,10 @@
 | app tag family | Mobile - Managed Activities (38) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1298 |
 | app tag family | Mobile - Managed Activity Allocation Batches (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135 |
 | app tag family | Mobile - Managed Activity Attendance QR (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:52 |
-| app tag family | Mobile - Managed Activity Attendances (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:32 |
+| app tag family | Mobile - Managed Activity Attendances (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:35 |
 | app tag family | Mobile - Managed Activity Guests (5) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:57 |
 | app tag family | Mobile - Managed Activity Metrics (3) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metrics.controller.ts:91 |
-| app tag family | Mobile - Managed Activity Onsite Operations (13) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:651 |
+| app tag family | Mobile - Managed Activity Onsite Operations (15) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:712 |
 | app tag family | Mobile - Managed Activity Onsite Participations (1) | LOGIN_SCOPED; admission=app-member; codes=activity-registration.create.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-onsite-participations.controller.ts:34 |
 | app tag family | Mobile - Managed Activity Onsite Punches (3) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-punches.controller.ts:111 |
 | app tag family | Mobile - Managed Activity Positions (4) | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-positions.controller.ts:139 |
@@ -116,7 +116,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:8154e2c57d80f325e2c1632118c51c4aacb3c1085f6bf84bf3f0506771ee8ea8",
+  "inputDigest": "sha256:a73973b37cf8eef7a9375d1b5bfc21f2085ead098ea036790eead91671c0c8e8",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -4095,6 +4095,22 @@
       "routeKey": "GET /api/app/v1/my/managed-activities/:activityId/sessions",
       "controller": "AppManagedActivitiesController",
       "handler": "listSessions",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/managed-activities/:activityId/sessions/:sessionId/attendance-roster",
+      "controller": "AppManagedActivityAttendancesController",
+      "handler": "listSessionRoster",
       "legacy": "auth",
       "policy": {
         "admission": "app-member",
@@ -9644,6 +9660,22 @@
       }
     },
     {
+      "routeKey": "POST /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/bulk-punch-receipt",
+      "controller": "AppManagedActivityOnsiteOperationsController",
+      "handler": "lookupBulkPunch",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "POST /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/early-departure-close",
       "controller": "AppManagedActivityOnsitePunchesController",
       "handler": "earlyClose",
@@ -9695,6 +9727,22 @@
       "routeKey": "POST /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/proxy-punch",
       "controller": "AppManagedActivityOnsiteOperationsController",
       "handler": "proxyPunch",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "POST /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/proxy-punch-receipt",
+      "controller": "AppManagedActivityOnsiteOperationsController",
+      "handler": "lookupProxyPunch",
       "legacy": "auth",
       "policy": {
         "admission": "app-member",
@@ -12501,16 +12549,16 @@
 | GET | /api/app/v1/my/managed-activities | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:233; src/modules/activities/controllers/app-managed-activities.controller.ts:247 |
 | GET | /api/app/v1/my/managed-activities/:activityId | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1242; src/modules/activities/controllers/app-managed-activities.controller.ts:1261 |
 | GET | /api/app/v1/my/managed-activities/:activityId/allocation-batches/:batchId | Mobile - Managed Activity Allocation Batches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135; src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:156 |
-| GET | /api/app/v1/my/managed-activities/:activityId/check-ins | Mobile - Managed Activity Attendances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:32; src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:54 |
+| GET | /api/app/v1/my/managed-activities/:activityId/check-ins | Mobile - Managed Activity Attendances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:35; src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:57 |
 | GET | /api/app/v1/my/managed-activities/:activityId/collaborator-options | Mobile - Managed Activity Responsibilities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:73; src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:96 |
 | GET | /api/app/v1/my/managed-activities/:activityId/contribution-policy-selection | Mobile - Managed Activity Contribution Policy Selection | rbac | RBAC; admission=app-member; codes=activity.contribution-policy.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-contribution-policy-selection.controller.ts:70; src/modules/activities/controllers/app-managed-activity-contribution-policy-selection.controller.ts:92 |
 | GET | /api/app/v1/my/managed-activities/:activityId/ending-workbench | Mobile - Managed Activities | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:190; src/modules/activities/controllers/app-managed-activities.controller.ts:209 |
 | GET | /api/app/v1/my/managed-activities/:activityId/invitations | Mobile - Managed Activity Guests | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:57; src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:79 |
 | GET | /api/app/v1/my/managed-activities/:activityId/metric-candidates/:candidateId | Mobile - Managed Activity Metric Candidates | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:71; src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:93 |
 | GET | /api/app/v1/my/managed-activities/:activityId/metric-selection | Mobile - Managed Activity Metrics | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metrics.controller.ts:91; src/modules/activities/controllers/app-managed-activity-metrics.controller.ts:108 |
-| GET | /api/app/v1/my/managed-activities/:activityId/onsite/bulk-punch-jobs/:jobId | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:651; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:673 |
-| GET | /api/app/v1/my/managed-activities/:activityId/onsite/import-previews/:previewId | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:619; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:642 |
-| GET | /api/app/v1/my/managed-activities/:activityId/onsite/offline-review-items | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:232; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:260 |
+| GET | /api/app/v1/my/managed-activities/:activityId/onsite/bulk-punch-jobs/:jobId | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:712; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:734 |
+| GET | /api/app/v1/my/managed-activities/:activityId/onsite/import-previews/:previewId | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:680; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:703 |
+| GET | /api/app/v1/my/managed-activities/:activityId/onsite/offline-review-items | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:237; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:265 |
 | GET | /api/app/v1/my/managed-activities/:activityId/outcome-confirmed | Mobile - Managed Activity Outcome Finalizations | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:104; src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:116 |
 | GET | /api/app/v1/my/managed-activities/:activityId/outcome-report | Mobile - Managed Activities | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:167; src/modules/activities/controllers/app-managed-activities.controller.ts:187 |
 | GET | /api/app/v1/my/managed-activities/:activityId/outcomes | Mobile - Managed Activity Outcomes | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:75; src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:95 |
@@ -12521,6 +12569,7 @@
 | GET | /api/app/v1/my/managed-activities/:activityId/registrations | Mobile - Managed Activity Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-registrations.controller.ts:53; src/modules/activity-registrations/controllers/app-managed-activity-registrations.controller.ts:75 |
 | GET | /api/app/v1/my/managed-activities/:activityId/responsibilities | Mobile - Managed Activity Responsibilities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:51; src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:70 |
 | GET | /api/app/v1/my/managed-activities/:activityId/sessions | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:660; src/modules/activities/controllers/app-managed-activities.controller.ts:681 |
+| GET | /api/app/v1/my/managed-activities/:activityId/sessions/:sessionId/attendance-roster | Mobile - Managed Activity Attendances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:60; src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:82 |
 | GET | /api/app/v1/my/managed-activities/:activityId/sessions/:sessionId/positions | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:788; src/modules/activities/controllers/app-managed-activities.controller.ts:809 |
 | GET | /api/app/v1/my/managed-activities/:activityId/sessions/:sessionId/qr-credentials | Mobile - Managed Activity Attendance QR | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:52; src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:73 |
 | GET | /api/app/v1/my/managed-activities/:activityId/settlement | Mobile - Managed Activities | rbac | RBAC; admission=-; codes=activity.settlement-generate.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1051; src/modules/activities/controllers/app-managed-activities.controller.ts:1072 |
@@ -12812,19 +12861,21 @@
 | POST | /api/app/v1/my/managed-activities/:activityId/invitations/:invitationId/revoke | Mobile - Managed Activity Guests | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:112; src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:138 |
 | POST | /api/app/v1/my/managed-activities/:activityId/metric-candidates | Mobile - Managed Activity Metric Candidates | rbac | RBAC; admission=app-member; codes=activity.outcome.calculate; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:34; src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:64 |
 | POST | /api/app/v1/my/managed-activities/:activityId/onsite-participations | Mobile - Managed Activity Onsite Participations | auth | LOGIN_SCOPED; admission=app-member; codes=activity-registration.create.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-onsite-participations.controller.ts:34; src/modules/activity-registrations/controllers/app-managed-activity-onsite-participations.controller.ts:66 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/import-previews/:previewId/execute | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:578; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:605 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/offline-packages/:packageId/revoke | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:137; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:163 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/offline-packages/:packageId/upload | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:175; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:211 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/offline-review-items/:reviewItemId/approve | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:270; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:303 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/offline-review-items/:reviewItemId/reject | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:315; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:340 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/import-previews/:previewId/execute | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:639; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:666 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/offline-packages/:packageId/revoke | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:142; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:168 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/offline-packages/:packageId/upload | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:180; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:216 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/offline-review-items/:reviewItemId/approve | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:275; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:308 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/offline-review-items/:reviewItemId/reject | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:320; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:345 |
 | POST | /api/app/v1/my/managed-activities/:activityId/onsite/punch-events/:eventId/replace | Mobile - Managed Activity Onsite Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-punches.controller.ts:111; src/modules/attendances/controllers/app-managed-activity-onsite-punches.controller.ts:137 |
 | POST | /api/app/v1/my/managed-activities/:activityId/onsite/punch-events/:eventId/void | Mobile - Managed Activity Onsite Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-punches.controller.ts:74; src/modules/attendances/controllers/app-managed-activity-onsite-punches.controller.ts:100 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/bulk-punch-jobs | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:456; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:485 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/bulk-punch-jobs | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:517; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:546 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/bulk-punch-receipt | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:488; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:514 |
 | POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/early-departure-close | Mobile - Managed Activity Onsite Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-punches.controller.ts:36; src/modules/attendances/controllers/app-managed-activity-onsite-punches.controller.ts:63 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/import-previews | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:505; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:560 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/offline-packages | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:98; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:125 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/proxy-punch | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:406; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:438 |
-| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/staff-scan | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:352; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:388 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/import-previews | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:566; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:621 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/offline-packages | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:103; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:130 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/proxy-punch | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:411; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:443 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/proxy-punch-receipt | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:461; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:485 |
+| POST | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/staff-scan | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:357; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:393 |
 | POST | /api/app/v1/my/managed-activities/:activityId/outcome-confirmations | Mobile - Managed Activity Outcome Finalizations | rbac | RBAC; admission=app-member; codes=activity.outcome.confirm; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:37; src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:52 |
 | POST | /api/app/v1/my/managed-activities/:activityId/outcome-corrections | Mobile - Managed Activity Outcome Finalizations | rbac | RBAC; admission=app-member; codes=activity.outcome.correct; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:59; src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:74 |
 | POST | /api/app/v1/my/managed-activities/:activityId/outcome-corrections/:outcomeRevisionId/cancel | Mobile - Managed Activity Outcome Finalizations | rbac | RBAC; admission=app-member; codes=activity.outcome.correct; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:81; src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:97 |

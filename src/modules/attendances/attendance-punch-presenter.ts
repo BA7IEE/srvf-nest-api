@@ -33,6 +33,11 @@ export class AttendancePunchPresenter {
   }
 
   presentState(input: {
+    lastCheckInAt: Date | null;
+    lastCheckOutAt: Date | null;
+    lastEndedAt: Date | null;
+    attendanceStatus: 'not_checked_in' | 'present' | 'checked_out' | 'early_departed';
+    locationRequired: boolean;
     isPresent: boolean;
     checkInAt: Date | null;
     checkOutAllowedAt: Date | null;
@@ -42,6 +47,11 @@ export class AttendancePunchPresenter {
     serverTime: Date;
   }): AppActivityPunchStateDto {
     return {
+      lastCheckInAt: input.lastCheckInAt,
+      lastCheckOutAt: input.lastCheckOutAt,
+      lastEndedAt: input.lastEndedAt,
+      attendanceStatus: input.attendanceStatus,
+      locationRequired: input.locationRequired,
       isPresent: input.isPresent,
       checkInAt: input.checkInAt,
       checkOutAllowedAt: input.checkOutAllowedAt,

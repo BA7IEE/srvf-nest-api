@@ -33,6 +33,10 @@ import type {
   AppActivityPunchReceiptDto,
   AppActivityPunchStateDto,
 } from './dto/app/app-activity-punch.dto';
+import {
+  MIN_ATTENDANCE_DURATION_MS,
+  OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
+} from './official-attendance-segment';
 
 type PrismaTx = Prisma.TransactionClient;
 type SelfAction = 'check_in' | 'check_out';
@@ -131,8 +135,6 @@ export interface OfflinePunchWithinTransactionResult {
   replayed: boolean;
 }
 
-const THIRTY_MINUTES_MS = 30 * 60_000;
-
 @Injectable()
 export class AttendancePunchCommandService {
   constructor(
@@ -148,6 +150,55 @@ export class AttendancePunchCommandService {
     // 活动 v1.1 cutover gate —— 新结算真相链的判闸依据(合同 §16.2 单轨)。
     private readonly activityWorkflowGate: ActivityWorkflowGate,
   ) {}
+
+  async lookupProxyReceipt(args: {
+    activityId: string;
+    sessionId: string;
+    eventKey: string;
+    currentUser: CurrentUserPayload;
+  }): Promise<{
+    status: 'committed' | 'unknown';
+    eventId?: string;
+    occurredAt?: Date;
+    participationIdentityId?: string;
+    actionCode?: SelfAction;
+  }> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.access.assertManagedAttendance(tx, args.activityId, args.currentUser);
+      const activity = await tx.activity.findFirst({
+        where: { id: args.activityId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      const session = await tx.activitySession.findFirst({
+        where: { id: args.sessionId, activityId: args.activityId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!session) throw new BizException(BizCode.BAD_REQUEST);
+      const event = await tx.attendancePunchEvent.findFirst({
+        where: {
+          eventKey: args.eventKey,
+          activityId: args.activityId,
+          sessionId: args.sessionId,
+          eventTypeCode: { in: ['check_in', 'check_out'] },
+          sourceCode: 'proxy',
+          operatorUserId: args.currentUser.id,
+          operatorMemberId: args.currentUser.memberId,
+        },
+        select: { id: true, occurredAt: true, participationIdentityId: true, eventTypeCode: true },
+      });
+      // An unknown key may still be in flight; absence is never evidence of non-commit.
+      if (!event || (event.eventTypeCode !== 'check_in' && event.eventTypeCode !== 'check_out'))
+        return { status: 'unknown' };
+      return {
+        status: 'committed',
+        eventId: event.id,
+        occurredAt: event.occurredAt,
+        participationIdentityId: event.participationIdentityId,
+        actionCode: event.eventTypeCode,
+      };
+    });
+  }
 
   async selfPunch(input: SelfPunchInput): Promise<AppActivityPunchReceiptDto> {
     // 活动 v1.1 单一 cutover gate(合同 §16.2):闸未开时本实例仍按旧口径结算,
@@ -229,7 +280,7 @@ export class AttendancePunchCommandService {
         } else {
           if (!open)
             throw new BizException(BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
-          if (now.getTime() - open.checkInAt.getTime() < THIRTY_MINUTES_MS) {
+          if (now.getTime() - open.checkInAt.getTime() < MIN_ATTENDANCE_DURATION_MS) {
             throw new BizException(BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED);
           }
         }
@@ -478,7 +529,7 @@ export class AttendancePunchCommandService {
       if (open) throw new BizException(BizCode.ATTENDANCE_PUNCH_OPEN_SEGMENT_EXISTS);
     } else {
       if (!open) throw new BizException(BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
-      if (input.deviceTime.getTime() - open.checkInAt.getTime() < THIRTY_MINUTES_MS) {
+      if (input.deviceTime.getTime() - open.checkInAt.getTime() < MIN_ATTENDANCE_DURATION_MS) {
         throw new BizException(BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED);
       }
     }
@@ -589,35 +640,75 @@ export class AttendancePunchCommandService {
     sessionId: string;
     memberId: string;
   }): Promise<AppActivityPunchStateDto> {
-    const identity = await this.prisma.activityParticipationIdentity.findFirst({
-      where: { activityId: args.activityId, sessionId: args.sessionId, memberId: args.memberId },
-      select: { id: true },
-    });
-    if (!identity) throw new BizException(BizCode.ATTENDANCE_REGISTRATION_INVALID);
-    const open = await this.prisma.participantServiceSegmentRevision.findFirst({
-      where: {
-        participationIdentityId: identity.id,
-        statusCode: { not: 'superseded' },
-        checkOutAt: null,
+    return this.prisma.$transaction(
+      async (tx) => {
+        const identity = await tx.activityParticipationIdentity.findFirst({
+          where: {
+            activityId: args.activityId,
+            sessionId: args.sessionId,
+            memberId: args.memberId,
+          },
+          select: { id: true, currentPositionId: true },
+        });
+        if (!identity) throw new BizException(BizCode.ATTENDANCE_REGISTRATION_INVALID);
+        const open = await tx.participantServiceSegmentRevision.findFirst({
+          where: {
+            participationIdentityId: identity.id,
+            ...OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
+            checkOutAt: null,
+          },
+          select: {
+            checkInAt: true,
+            sourceCheckInEvent: {
+              select: { distance: true, geoVerified: true, lowAccuracy: true, positionId: true },
+            },
+          },
+          orderBy: [{ checkInAt: 'desc' }, { id: 'desc' }],
+        });
+        const closed = open
+          ? null
+          : await tx.participantServiceSegmentRevision.findFirst({
+              where: {
+                participationIdentityId: identity.id,
+                ...OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
+                checkOutAt: { not: null },
+              },
+              select: { checkInAt: true, checkOutAt: true, resultCode: true },
+              orderBy: [{ checkOutAt: 'desc' }, { id: 'desc' }],
+            });
+        const positionId = open ? open.sourceCheckInEvent.positionId : identity.currentPositionId;
+        const locationRule = await this.lockLocationRule(
+          tx,
+          args.activityId,
+          args.sessionId,
+          positionId,
+        );
+        const now = new Date();
+        return this.presenter.presentState({
+          lastCheckInAt: open?.checkInAt ?? closed?.checkInAt ?? null,
+          lastCheckOutAt: open || closed?.resultCode !== 'valid' ? null : closed.checkOutAt,
+          lastEndedAt: open ? null : (closed?.checkOutAt ?? null),
+          attendanceStatus: open
+            ? 'present'
+            : !closed
+              ? 'not_checked_in'
+              : closed.resultCode === 'early_departure_zero'
+                ? 'early_departed'
+                : 'checked_out',
+          locationRequired: locationRule.required,
+          isPresent: open !== null,
+          checkInAt: open?.checkInAt ?? null,
+          checkOutAllowedAt: open
+            ? new Date(open.checkInAt.getTime() + MIN_ATTENDANCE_DURATION_MS)
+            : null,
+          distanceMeters: this.numberOrNull(open?.sourceCheckInEvent.distance ?? null),
+          geoVerified: open?.sourceCheckInEvent.geoVerified ?? false,
+          lowAccuracy: open?.sourceCheckInEvent.lowAccuracy ?? false,
+          serverTime: now,
+        });
       },
-      select: {
-        checkInAt: true,
-        sourceCheckInEvent: {
-          select: { distance: true, geoVerified: true, lowAccuracy: true },
-        },
-      },
-      orderBy: [{ checkInAt: 'desc' }, { id: 'desc' }],
-    });
-    const now = new Date();
-    return this.presenter.presentState({
-      isPresent: open !== null,
-      checkInAt: open?.checkInAt ?? null,
-      checkOutAllowedAt: open ? new Date(open.checkInAt.getTime() + THIRTY_MINUTES_MS) : null,
-      distanceMeters: this.numberOrNull(open?.sourceCheckInEvent.distance ?? null),
-      geoVerified: open?.sourceCheckInEvent.geoVerified ?? false,
-      lowAccuracy: open?.sourceCheckInEvent.lowAccuracy ?? false,
-      serverTime: now,
-    });
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   private async writeManagedOnlinePunch(
@@ -667,7 +758,7 @@ export class AttendancePunchCommandService {
       if (open) throw new BizException(BizCode.ATTENDANCE_PUNCH_OPEN_SEGMENT_EXISTS);
     } else {
       if (!open) throw new BizException(BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
-      if (occurredAt.getTime() - open.checkInAt.getTime() < THIRTY_MINUTES_MS) {
+      if (occurredAt.getTime() - open.checkInAt.getTime() < MIN_ATTENDANCE_DURATION_MS) {
         throw new BizException(BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED);
       }
     }

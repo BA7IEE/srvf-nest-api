@@ -1,7 +1,8 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ApiBizErrorResponse,
+  ApiWrappedOkResponse,
   ApiWrappedPageResponse,
 } from '../../../common/decorators/api-response.decorator';
 import {
@@ -17,7 +18,9 @@ import {
   AppManagedActivityCheckInDto,
   AppManagedActivityCheckInsQueryDto,
   AppManagedAttendanceActivityParamsDto,
+  AppManagedSessionRosterPageDto,
 } from '../dto/app/app-managed-attendance.dto';
+import { AppManagedOnsiteSessionParamsDto } from '../dto/app/app-managed-onsite-punch.dto';
 import { LoginScoped } from '../../../common/decorators/route-authz.decorator';
 
 @ApiTags('Mobile - Managed Activity Attendances')
@@ -52,6 +55,31 @@ export class AppManagedActivityAttendancesController {
   ): Promise<PageResultDto<AppManagedActivityCheckInDto>> {
     await this.assertAppAccess(user);
     return this.service.listCheckIns(params.activityId, query, user);
+  }
+
+  @Get('sessions/:sessionId/attendance-roster')
+  @Header('Cache-Control', 'no-store')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '考勤责任人分页查看本场次名单与代签可选动作 [auth]' })
+  @ApiWrappedOkResponse(AppManagedSessionRosterPageDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+  )
+  async listSessionRoster(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: AppManagedOnsiteSessionParamsDto,
+    @Query() query: AppManagedActivityCheckInsQueryDto,
+  ): Promise<AppManagedSessionRosterPageDto> {
+    await this.assertAppAccess(user);
+    return this.service.listSessionRoster(params.activityId, params.sessionId, query, user);
   }
 
   private async assertAppAccess(user: CurrentUserPayload): Promise<void> {
