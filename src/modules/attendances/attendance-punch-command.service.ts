@@ -322,13 +322,21 @@ export class AttendancePunchCommandService {
             : input.dto.eventKey;
         const existing = await this.findEventByKey(tx, eventKey);
         if (existing && !link && !shortLink && payload) {
-          return this.replaySelfEvent({
+          // Verify the original request identity before revealing whether its
+          // event was corrected; an unrelated reused key must still conflict.
+          const receipt = this.replaySelfEvent({
             existing,
             input,
             identity,
             session,
             qrVersion: payload.credentialVersion,
           });
+          const correction = await tx.attendancePunchEvent.findFirst({
+            where: { supersedesEventId: existing.id, eventTypeCode: { in: ['void', 'replace'] } },
+            select: { id: true },
+          });
+          if (correction) throw new BizException(BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED);
+          return receipt;
         }
 
         this.assertActivityAllowsPunch(activity, input.actionCode);
@@ -374,6 +382,18 @@ export class AttendancePunchCommandService {
             select: { id: true },
           });
           if (correction) throw new BizException(BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED);
+          // A QR reference identifies a credential, so an old scan and a new
+          // attempt share the same key. Replay only while that original check-in
+          // still owns an open segment; after checkout it must not report a new arrival.
+          if ((link || shortLink) && input.actionCode === 'check_in') {
+            const events = await this.eventsForIdentity(tx, identity.id);
+            const projection = this.project(events, session);
+            const stillOpen = projection.segments.some(
+              (segment) =>
+                segment.sourceCheckInEventId === existing.id && segment.checkOutAt === null,
+            );
+            if (!stillOpen) throw new BizException(BizCode.ATTENDANCE_QR_CHECK_IN_ALREADY_ENDED);
+          }
           return this.replaySelfEvent({
             existing,
             input,
