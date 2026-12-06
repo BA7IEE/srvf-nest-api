@@ -639,7 +639,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
       'committed',
     );
     const operatorBulk = { operationKey: `lookup-operator-bulk-${++sequence}` };
-    await request(httpServer(app))
+    const operatorCreated = await request(httpServer(app))
       .post(`${base}/bulk-punch-jobs`)
       .set('Authorization', operatorAuth)
       .send({
@@ -660,6 +660,18 @@ describe('activity batch6 staff/import/offline runtime', () => {
       .expect(200);
     expectBizError(await lookup(operatorQuery, operatorAuth), BizCode.RBAC_FORBIDDEN);
     expectBizError(await bulkLookup(operatorBulk, operatorAuth), BizCode.RBAC_FORBIDDEN);
+    // Finish exactly the jobs created by this scenario so later worker tests do not claim them.
+    const worker = app.get(ActivityBatchWorker);
+    await expect(worker.drainOnce()).resolves.toMatchObject({
+      jobClaimed: true,
+      jobId: created.body.data.jobId,
+      itemsFailed: 1,
+    });
+    await expect(worker.drainOnce()).resolves.toMatchObject({
+      jobClaimed: true,
+      jobId: operatorCreated.body.data.jobId,
+      itemsSkipped: 1,
+    });
   });
 
   it('lists only the requested session roster and agrees with official punch evidence', async () => {
