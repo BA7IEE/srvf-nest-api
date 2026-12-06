@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:69401a29bb302cfeb706f0ae9d40e38e9c601dd2ae0e93bf5e243f40352d8bbb
+// inputDigest: sha256:621e3eb21e20ed6912a925dafce22640c443e178206c135fbd5bbd1e7a224017
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1399,6 +1399,21 @@ export interface AppManagedBulkPunchSelectionDto {
   "positionId"?: string;
 }
 
+export interface AppManagedCorrectionReceiptDto {
+  "status": "committed" | "unknown";
+  "eventId"?: string;
+  "targetEventId"?: string;
+  "participationIdentityId"?: string;
+  "actionCode"?: "void" | "replace";
+  "occurredAt"?: string;
+}
+
+export interface AppManagedCorrectionReceiptQueryDto {
+  "operationKey": string;
+  "targetEventId": string;
+  "actionCode": "void" | "replace";
+}
+
 export interface AppManagedImportExecuteDto {
   "operationKey": string;
   "fileDigest": string;
@@ -1553,6 +1568,16 @@ export interface AppManagedPublishReviewSummaryDto {
   "status"?: "pending" | "approved" | "returned" | "withdrawn" | "cancelled" | null;
   "reviewNote"?: string | null;
   "canDirectPublish": boolean;
+}
+
+export interface AppManagedPunchEventDto {
+  "eventId": string;
+  "participationIdentityId": string;
+  "memberLabel": string;
+  "eventType": "check_in" | "check_out" | "early_departure_close";
+  "occurredAt": string;
+  "state": "active" | "voided" | "replaced";
+  "canCorrect": boolean;
 }
 
 export interface AppManagedRegistrationBulkFailureDto {
