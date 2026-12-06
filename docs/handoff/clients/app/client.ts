@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:081710f9e5571fde1e34a6b44b027d49604f0523f45d5b011de0614590be1219
+// inputDigest: sha256:72b94beb341fa64b1fdb0ccf58a5a28de1c392ce4ec1f3b851311d04b1364d16
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -194,6 +194,8 @@ import type {
   AppManagedRegistrationPositionDto,
   AppManagedResponsibilitiesDto,
   AppManagedResponsibilityAssignmentDto,
+  AppManagedSessionRosterItemDto,
+  AppManagedSessionRosterPageDto,
   AppManagedStaffScanDto,
   AppManagedStaffScanManualConfirmationDto,
   AppMeAccountDto,
@@ -942,6 +944,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 软删本人 draft 活动场次 [auth] */
     AppManagedActivitiesControllerDeleteSession(activityId: string, sessionId: string): Promise<ApiEnvelope<AppManagedActivitySessionDto>> {
       return fetcher<AppManagedActivitySessionDto>({ method: "DELETE", path: `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}` });
+    },
+    /** 考勤责任人分页查看本场次名单与代签可选动作 [auth] */
+    AppManagedActivityAttendancesControllerListSessionRoster(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<AppManagedSessionRosterPageDto>> {
+      return fetcher<AppManagedSessionRosterPageDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}/attendance-roster`, query });
     },
     /** App 分页查看本人草稿场次岗位 [auth] */
     AppManagedActivitiesControllerListSessionPositions(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedActivitySessionPositionDto[] }>> {

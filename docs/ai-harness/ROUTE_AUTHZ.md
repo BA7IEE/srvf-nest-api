@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:8154e2c57d80f325e2c1632118c51c4aacb3c1085f6bf84bf3f0506771ee8ea8 |
-| endpoint count | 650 |
-| legacy [auth] count | 176 |
+| inputDigest | sha256:bea1520c2d3f33fa62911824f2a2e0169e606d6652736b093e56d480c000237a |
+| endpoint count | 651 |
+| legacy [auth] count | 177 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -30,7 +30,7 @@
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
 | admin | 306 | 306 | 0 |
-| app | 197 | 197 | 0 |
+| app | 198 | 198 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 27 | 27 | 0 |
 | open | 16 | 16 | 0 |
@@ -42,7 +42,7 @@
 |---|---:|
 | public | 38 |
 | rbac | 436 |
-| auth | 176 |
+| auth | 177 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -74,7 +74,7 @@
 | app tag family | Mobile - Managed Activities (38) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1298 |
 | app tag family | Mobile - Managed Activity Allocation Batches (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135 |
 | app tag family | Mobile - Managed Activity Attendance QR (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:52 |
-| app tag family | Mobile - Managed Activity Attendances (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:32 |
+| app tag family | Mobile - Managed Activity Attendances (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:35 |
 | app tag family | Mobile - Managed Activity Guests (5) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:57 |
 | app tag family | Mobile - Managed Activity Metrics (3) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metrics.controller.ts:91 |
 | app tag family | Mobile - Managed Activity Onsite Operations (13) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:651 |
@@ -116,7 +116,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:8154e2c57d80f325e2c1632118c51c4aacb3c1085f6bf84bf3f0506771ee8ea8",
+  "inputDigest": "sha256:bea1520c2d3f33fa62911824f2a2e0169e606d6652736b093e56d480c000237a",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -4095,6 +4095,22 @@
       "routeKey": "GET /api/app/v1/my/managed-activities/:activityId/sessions",
       "controller": "AppManagedActivitiesController",
       "handler": "listSessions",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/managed-activities/:activityId/sessions/:sessionId/attendance-roster",
+      "controller": "AppManagedActivityAttendancesController",
+      "handler": "listSessionRoster",
       "legacy": "auth",
       "policy": {
         "admission": "app-member",
@@ -12501,7 +12517,7 @@
 | GET | /api/app/v1/my/managed-activities | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:233; src/modules/activities/controllers/app-managed-activities.controller.ts:247 |
 | GET | /api/app/v1/my/managed-activities/:activityId | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1242; src/modules/activities/controllers/app-managed-activities.controller.ts:1261 |
 | GET | /api/app/v1/my/managed-activities/:activityId/allocation-batches/:batchId | Mobile - Managed Activity Allocation Batches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135; src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:156 |
-| GET | /api/app/v1/my/managed-activities/:activityId/check-ins | Mobile - Managed Activity Attendances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:32; src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:54 |
+| GET | /api/app/v1/my/managed-activities/:activityId/check-ins | Mobile - Managed Activity Attendances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:35; src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:57 |
 | GET | /api/app/v1/my/managed-activities/:activityId/collaborator-options | Mobile - Managed Activity Responsibilities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:73; src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:96 |
 | GET | /api/app/v1/my/managed-activities/:activityId/contribution-policy-selection | Mobile - Managed Activity Contribution Policy Selection | rbac | RBAC; admission=app-member; codes=activity.contribution-policy.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-contribution-policy-selection.controller.ts:70; src/modules/activities/controllers/app-managed-activity-contribution-policy-selection.controller.ts:92 |
 | GET | /api/app/v1/my/managed-activities/:activityId/ending-workbench | Mobile - Managed Activities | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:190; src/modules/activities/controllers/app-managed-activities.controller.ts:209 |
@@ -12521,6 +12537,7 @@
 | GET | /api/app/v1/my/managed-activities/:activityId/registrations | Mobile - Managed Activity Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-registrations.controller.ts:53; src/modules/activity-registrations/controllers/app-managed-activity-registrations.controller.ts:75 |
 | GET | /api/app/v1/my/managed-activities/:activityId/responsibilities | Mobile - Managed Activity Responsibilities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:51; src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:70 |
 | GET | /api/app/v1/my/managed-activities/:activityId/sessions | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:660; src/modules/activities/controllers/app-managed-activities.controller.ts:681 |
+| GET | /api/app/v1/my/managed-activities/:activityId/sessions/:sessionId/attendance-roster | Mobile - Managed Activity Attendances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:60; src/modules/attendances/controllers/app-managed-activity-attendances.controller.ts:82 |
 | GET | /api/app/v1/my/managed-activities/:activityId/sessions/:sessionId/positions | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:788; src/modules/activities/controllers/app-managed-activities.controller.ts:809 |
 | GET | /api/app/v1/my/managed-activities/:activityId/sessions/:sessionId/qr-credentials | Mobile - Managed Activity Attendance QR | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:52; src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:73 |
 | GET | /api/app/v1/my/managed-activities/:activityId/settlement | Mobile - Managed Activities | rbac | RBAC; admission=-; codes=activity.settlement-generate.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1051; src/modules/activities/controllers/app-managed-activities.controller.ts:1072 |

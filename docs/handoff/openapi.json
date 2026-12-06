@@ -99029,6 +99029,203 @@
         ]
       }
     },
+    "/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}/attendance-roster": {
+      "get": {
+        "operationId": "AppManagedActivityAttendancesController_listSessionRoster",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "负责人管理的活动 ID",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "场次 ID",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "页码",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "description": "每页数量",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppManagedSessionRosterPageDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "考勤责任人分页查看本场次名单与代签可选动作 [auth]",
+        "tags": [
+          "Mobile - Managed Activity Attendances"
+        ]
+      }
+    },
     "/api/app/v1/activities/{activityId}/sessions/{sessionId}/punches/check-in": {
       "post": {
         "operationId": "AppActivityPunchesController_checkIn",
@@ -168794,6 +168991,74 @@
           "updatedAt"
         ]
       },
+      "AppManagedSessionRosterItemDto": {
+        "type": "object",
+        "properties": {
+          "participationIdentityId": {
+            "type": "string"
+          },
+          "memberLabel": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_checked_in",
+              "present",
+              "checked_out"
+            ]
+          },
+          "allowedAction": {
+            "type": "string",
+            "enum": [
+              "check_in",
+              "check_out"
+            ],
+            "nullable": true
+          },
+          "locationRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "participationIdentityId",
+          "memberLabel",
+          "positionName",
+          "state",
+          "allowedAction",
+          "locationRequired"
+        ]
+      },
+      "AppManagedSessionRosterPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppManagedSessionRosterItemDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
       "AppActivityPunchReceiptDto": {
         "type": "object",
         "properties": {
@@ -168903,6 +169168,10 @@
       "AppActivityPunchStateDto": {
         "type": "object",
         "properties": {
+          "locationRequired": {
+            "type": "boolean",
+            "description": "下一次打卡当前是否需要定位；提交时服务端仍会重新核验"
+          },
           "isPresent": {
             "type": "boolean",
             "description": "当前是否存在开放服务段"
@@ -168941,6 +169210,7 @@
           }
         },
         "required": [
+          "locationRequired",
           "isPresent",
           "geoVerified",
           "lowAccuracy",
