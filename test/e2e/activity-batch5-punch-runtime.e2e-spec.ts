@@ -474,6 +474,68 @@ describe('activity batch5 punch runtime', () => {
     expect(evidence.evidenceRevision).toBe(2);
   });
 
+  it('projects the next action location rule from the current position or the open segment position', async () => {
+    const scenario = await createScenario({ longitude: 114.1, latitude: 22.5 });
+    await prisma.activitySessionPosition.update({
+      where: { id: scenario.positionId },
+      data: { locationRequired: true, radiusMeters: 100 },
+    });
+    await submitApplicant(scenario);
+    const issued = await issueCredential(scenario, 'check-in', `location-issue-${++sequence}`);
+    const token = await tokenForCredential(issued.body.data.credentialId as string);
+    freezeSystemTime(new Date('2099-12-15T08:00:00.000Z'));
+    const auth = (await loginAs(app, applicantUsername)).authHeader;
+    const statePath = `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`;
+    const before = await request(httpServer(app)).get(statePath).set('Authorization', auth);
+    expect(before.status).toBe(200);
+    expect(before.body.data).toMatchObject({
+      nextAllowedAction: 'check_in',
+      locationRequired: true,
+    });
+    expect(JSON.stringify(before.body.data)).not.toMatch(
+      /longitude|latitude|positionId|radiusMeters/,
+    );
+    const other = await request(httpServer(app))
+      .get(statePath)
+      .set('Authorization', (await loginAs(app, managerUsername)).authHeader);
+    expectBizError(other, BizCode.ATTENDANCE_REGISTRATION_INVALID);
+
+    const punch = await request(httpServer(app))
+      .post(selfPunchPath(scenario, 'check-in'))
+      .set('Authorization', auth)
+      .send({
+        qrToken: token,
+        eventKey: `location-in-${++sequence}`,
+        longitude: 114.1,
+        latitude: 22.5,
+      });
+    expect(punch.status).toBe(201);
+    const replacement = await prisma.activitySessionPosition.create({
+      data: {
+        activityId: scenario.activityId,
+        sessionId: scenario.sessionId,
+        code: `location-new-${++sequence}`,
+        name: 'replacement',
+        attendanceRoleCode: 'volunteer',
+        locationRequired: false,
+      },
+    });
+    const identityId = await participationIdentityIdFor(scenario);
+    await prisma.activityParticipationIdentity.update({
+      where: { id: identityId },
+      data: { currentPositionId: replacement.id },
+    });
+    const afterChange = await request(httpServer(app)).get(statePath).set('Authorization', auth);
+    expect(afterChange.status).toBe(200);
+    expect(afterChange.body.data).toMatchObject({
+      nextAllowedAction: 'check_out',
+      locationRequired: true,
+    });
+    expect(JSON.stringify(afterChange.body.data)).not.toMatch(
+      /longitude|latitude|positionId|radiusMeters/,
+    );
+  });
+
   it('renders protected SVG and applies the frozen required-location policy without leaking coordinates', async () => {
     const scenario = await createScenario({
       locationRequired: true,

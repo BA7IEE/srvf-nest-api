@@ -588,37 +588,52 @@ export class AttendancePunchCommandService {
     sessionId: string;
     memberId: string;
   }): Promise<AppActivityPunchStateDto> {
-    const identity = await this.prisma.activityParticipationIdentity.findFirst({
-      where: { activityId: args.activityId, sessionId: args.sessionId, memberId: args.memberId },
-      select: { id: true },
-    });
-    if (!identity) throw new BizException(BizCode.ATTENDANCE_REGISTRATION_INVALID);
-    const open = await this.prisma.participantServiceSegmentRevision.findFirst({
-      where: {
-        participationIdentityId: identity.id,
-        statusCode: { not: 'superseded' },
-        checkOutAt: null,
+    return this.prisma.$transaction(
+      async (tx) => {
+        const identity = await tx.activityParticipationIdentity.findFirst({
+          where: {
+            activityId: args.activityId,
+            sessionId: args.sessionId,
+            memberId: args.memberId,
+          },
+          select: { id: true, currentPositionId: true },
+        });
+        if (!identity) throw new BizException(BizCode.ATTENDANCE_REGISTRATION_INVALID);
+        const open = await tx.participantServiceSegmentRevision.findFirst({
+          where: {
+            participationIdentityId: identity.id,
+            statusCode: { not: 'superseded' },
+            checkOutAt: null,
+          },
+          select: {
+            checkInAt: true,
+            sourceCheckInEvent: {
+              select: { distance: true, geoVerified: true, lowAccuracy: true, positionId: true },
+            },
+          },
+          orderBy: [{ checkInAt: 'desc' }, { id: 'desc' }],
+        });
+        const positionId = open ? open.sourceCheckInEvent.positionId : identity.currentPositionId;
+        const locationRule = await this.lockLocationRule(
+          tx,
+          args.activityId,
+          args.sessionId,
+          positionId,
+        );
+        const now = new Date();
+        return this.presenter.presentState({
+          locationRequired: locationRule.required,
+          isPresent: open !== null,
+          checkInAt: open?.checkInAt ?? null,
+          checkOutAllowedAt: open ? new Date(open.checkInAt.getTime() + MIN_ATTENDANCE_DURATION_MS) : null,
+          distanceMeters: this.numberOrNull(open?.sourceCheckInEvent.distance ?? null),
+          geoVerified: open?.sourceCheckInEvent.geoVerified ?? false,
+          lowAccuracy: open?.sourceCheckInEvent.lowAccuracy ?? false,
+          serverTime: now,
+        });
       },
-      select: {
-        checkInAt: true,
-        sourceCheckInEvent: {
-          select: { distance: true, geoVerified: true, lowAccuracy: true },
-        },
-      },
-      orderBy: [{ checkInAt: 'desc' }, { id: 'desc' }],
-    });
-    const now = new Date();
-    return this.presenter.presentState({
-      isPresent: open !== null,
-      checkInAt: open?.checkInAt ?? null,
-      checkOutAllowedAt: open
-        ? new Date(open.checkInAt.getTime() + MIN_ATTENDANCE_DURATION_MS)
-        : null,
-      distanceMeters: this.numberOrNull(open?.sourceCheckInEvent.distance ?? null),
-      geoVerified: open?.sourceCheckInEvent.geoVerified ?? false,
-      lowAccuracy: open?.sourceCheckInEvent.lowAccuracy ?? false,
-      serverTime: now,
-    });
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   private async writeManagedOnlinePunch(
