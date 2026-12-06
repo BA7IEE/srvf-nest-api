@@ -828,7 +828,10 @@ describe('activity batch5 punch runtime', () => {
       .expect(200);
     expect(context.headers['cache-control']).toContain('no-store');
     expect(context.body.data).toMatchObject({ sessions: [{ id: withinWindow.sessionId }] });
-    expect(Object.keys(context.body.data).sort()).toEqual(['sessions', 'title']);
+    expect(Object.keys(context.body.data as Record<string, unknown>).sort()).toEqual([
+      'sessions',
+      'title',
+    ]);
     expect(JSON.stringify(context.body.data)).not.toMatch(
       /memberId|identityId|longitude|latitude|qrToken/,
     );
