@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:d77b269c067d28c6be0326101ad460865e1b5a47268ac9e48f93ce608e96d224
+// inputDigest: sha256:a0b7f228ace2b94254ea2266fcbfb4456b49ea94c9342355c905155518acf965
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -2420,6 +2420,22 @@ export interface AppTeamJoinApplicationDto {
   "createdAt": string;
 }
 
+export interface AppTerminatedCheckoutDto {
+  "title": string;
+  "sessions": AppTerminatedCheckoutSessionDto[];
+}
+
+export interface AppTerminatedCheckoutSessionDto {
+  "id": string;
+  "name": string;
+  "startAt": string;
+  "endAt": string;
+  "locationText": string;
+  "locationRequired": boolean;
+  "checkOutOpenAt": string;
+  "checkOutCloseAt": string;
+}
+
 export interface AppTimeCorrectionCategoryDto {
   "categoryCode": "volunteer_service" | "training" | "organization" | "non_creditable";
   "reversalSecondsTotal": string;
@@ -3207,6 +3223,16 @@ export interface RegistrationFormChoiceInputDto {
 
 export interface RejectAppManagedRegistrationDto {
   "reviewNote": string;
+}
+
+export interface ResolveAttendanceQrReferenceDto {
+  "qrToken": string;
+}
+
+export interface ResolvedAttendanceQrReferenceDto {
+  "activityId": string;
+  "sessionId": string;
+  "actionCode": "check_in" | "check_out";
 }
 
 export interface RevokeAppManagedActivityInvitationDto {

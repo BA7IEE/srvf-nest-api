@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:a73973b37cf8eef7a9375d1b5bfc21f2085ead098ea036790eead91671c0c8e8 |
-| endpoint count | 653 |
-| legacy [auth] count | 179 |
+| inputDigest | sha256:779b5355f00a3f51ad9e5818345d5608db259dc4e8a21440b93d05ca20bbc7ca |
+| endpoint count | 655 |
+| legacy [auth] count | 181 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -30,7 +30,7 @@
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
 | admin | 306 | 306 | 0 |
-| app | 200 | 200 | 0 |
+| app | 202 | 202 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 27 | 27 | 0 |
 | open | 16 | 16 | 0 |
@@ -42,7 +42,7 @@
 |---|---:|
 | public | 38 |
 | rbac | 436 |
-| auth | 179 |
+| auth | 181 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -87,7 +87,7 @@
 | app tag family | Mobile - My Activity Batch Jobs (5) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:47 |
 | app tag family | Mobile - My Activity Feedback (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-feedbacks/controllers/app-activity-feedbacks.controller.ts:55 |
 | app tag family | Mobile - My Activity Invitations (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:36 |
-| app tag family | Mobile - My Activity Punches (3) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:122 |
+| app tag family | Mobile - My Activity Punches (5) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:136 |
 | app tag family | Mobile - My Attendance (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-participation-summary.controller.ts:22 |
 | app tag family | Mobile - My Attendance Member Credential (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:25 |
 | app tag family | Mobile - My Certificates (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:44 |
@@ -116,7 +116,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:a73973b37cf8eef7a9375d1b5bfc21f2085ead098ea036790eead91671c0c8e8",
+  "inputDigest": "sha256:779b5355f00a3f51ad9e5818345d5608db259dc4e8a21440b93d05ca20bbc7ca",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -3628,6 +3628,22 @@
       "routeKey": "GET /api/app/v1/my/activities/:activityId/feedback",
       "controller": "AppActivityFeedbacksController",
       "handler": "getMine",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/activities/:activityId/terminated-checkout",
+      "controller": "AppTerminatedCheckoutController",
+      "handler": "context",
       "legacy": "auth",
       "policy": {
         "admission": "app-member",
@@ -9246,6 +9262,22 @@
       }
     },
     {
+      "routeKey": "POST /api/app/v1/my/attendance/qr-reference/resolve",
+      "controller": "AppAttendanceQrReferenceController",
+      "handler": "resolve",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "POST /api/app/v1/my/managed-activities",
       "controller": "AppManagedActivitiesController",
       "handler": "create",
@@ -12525,7 +12557,7 @@
 | GET | /api/admin/v1/users/options | Admin - Users | rbac | RBAC; admission=-; codes=user.read.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:77; src/modules/users/users.controller.ts:89 |
 | GET | /api/app/v1/activities | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:50; src/modules/activities/controllers/app-activities.controller.ts:65 |
 | GET | /api/app/v1/activities/:activityId/positions | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:97; src/modules/activities/controllers/app-activities.controller.ts:117 |
-| GET | /api/app/v1/activities/:activityId/sessions/:sessionId/my-punch-state | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:122; src/modules/attendances/controllers/app-activity-punches.controller.ts:143 |
+| GET | /api/app/v1/activities/:activityId/sessions/:sessionId/my-punch-state | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:136; src/modules/attendances/controllers/app-activity-punches.controller.ts:157 |
 | GET | /api/app/v1/activities/:id | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:147; src/modules/activities/controllers/app-activities.controller.ts:170 |
 | GET | /api/app/v1/activities/:id/registration-insurance | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:124; src/modules/activities/controllers/app-activities.controller.ts:142 |
 | GET | /api/app/v1/activities/available | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:72; src/modules/activities/controllers/app-activities.controller.ts:89 |
@@ -12542,6 +12574,7 @@
 | GET | /api/app/v1/me/wecom | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:563; src/modules/users/controllers/app-me.controller.ts:576 |
 | GET | /api/app/v1/my/activities | Mobile - My Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:113; src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:131 |
 | GET | /api/app/v1/my/activities/:activityId/feedback | Mobile - My Activity Feedback | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-feedbacks/controllers/app-activity-feedbacks.controller.ts:55; src/modules/activity-feedbacks/controllers/app-activity-feedbacks.controller.ts:74 |
+| GET | /api/app/v1/my/activities/:activityId/terminated-checkout | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:192; src/modules/attendances/controllers/app-activity-punches.controller.ts:207 |
 | GET | /api/app/v1/my/activity-batch-jobs | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:47; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:61 |
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:64; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:83 |
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId/items | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:86; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:106 |
@@ -12835,8 +12868,8 @@
 | POST | /api/app/v1/activities/:activityId/registration-upload-sessions | Mobile - Activity Registration Upload Sessions | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:78; src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:106 |
 | POST | /api/app/v1/activities/:activityId/registration-upload-sessions/:sessionId/files | Mobile - Activity Registration Upload Sessions | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:109; src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:163 |
 | POST | /api/app/v1/activities/:activityId/registrations | Mobile - Activity Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-activity-registrations.controller.ts:29; src/modules/activity-registrations/controllers/app-activity-registrations.controller.ts:68 |
-| POST | /api/app/v1/activities/:activityId/sessions/:sessionId/punches/check-in | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:36; src/modules/attendances/controllers/app-activity-punches.controller.ts:69 |
-| POST | /api/app/v1/activities/:activityId/sessions/:sessionId/punches/check-out | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:79; src/modules/attendances/controllers/app-activity-punches.controller.ts:112 |
+| POST | /api/app/v1/activities/:activityId/sessions/:sessionId/punches/check-in | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:48; src/modules/attendances/controllers/app-activity-punches.controller.ts:82 |
+| POST | /api/app/v1/activities/:activityId/sessions/:sessionId/punches/check-out | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:92; src/modules/attendances/controllers/app-activity-punches.controller.ts:126 |
 | POST | /api/app/v1/me/avatar | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:302; src/modules/users/controllers/app-me.controller.ts:349 |
 | POST | /api/app/v1/me/insurances | Mobile - My Insurances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/insurances/controllers/app-me-insurances.controller.ts:69; src/modules/insurances/controllers/app-me-insurances.controller.ts:92 |
 | POST | /api/app/v1/me/phone/send-code | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:430; src/modules/users/controllers/app-me.controller.ts:461 |
@@ -12846,6 +12879,7 @@
 | POST | /api/app/v1/my/activity-invitations/:invitationId/accept | Mobile - My Activity Invitations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:36; src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:64 |
 | POST | /api/app/v1/my/activity-invitations/:invitationId/decline | Mobile - My Activity Invitations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:71; src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:95 |
 | POST | /api/app/v1/my/attendance-member-credential/render | Mobile - My Attendance Member Credential | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:25; src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:44 |
+| POST | /api/app/v1/my/attendance/qr-reference/resolve | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-attendance-qr-reference.controller.ts:44; src/modules/attendances/controllers/app-attendance-qr-reference.controller.ts:65 |
 | POST | /api/app/v1/my/managed-activities | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record,activity.create.cross-org; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:250; src/modules/activities/controllers/app-managed-activities.controller.ts:277 |
 | POST | /api/app/v1/my/managed-activities/:activityId/allocation-batches | Mobile - Managed Activity Allocation Batches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:39; src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:67 |
 | POST | /api/app/v1/my/managed-activities/:activityId/allocation-batches/:batchId/commit | Mobile - Managed Activity Allocation Batches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:70; src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:97 |

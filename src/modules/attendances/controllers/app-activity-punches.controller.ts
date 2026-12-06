@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Req,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
@@ -22,6 +32,8 @@ import {
   AppActivityPunchParamsDto,
   AppActivityPunchReceiptDto,
   AppActivityPunchStateDto,
+  AppTerminatedCheckoutDto,
+  AppTerminatedCheckoutParamsDto,
 } from '../dto/app/app-activity-punch.dto';
 
 @ApiTags('Mobile - My Activity Punches')
@@ -58,6 +70,7 @@ export class AppActivityPunchesController {
     BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED,
     BizCode.ATTENDANCE_PUNCH_LOCATION_OUT_OF_RANGE,
     BizCode.ATTENDANCE_PUNCH_OPEN_SEGMENT_EXISTS,
+    BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED,
   )
   async checkIn(
     @Param() params: AppActivityPunchParamsDto,
@@ -101,6 +114,7 @@ export class AppActivityPunchesController {
     BizCode.ATTENDANCE_PUNCH_LOCATION_OUT_OF_RANGE,
     BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT,
     BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED,
+    BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED,
   )
   async checkOut(
     @Param() params: AppActivityPunchParamsDto,
@@ -163,5 +177,35 @@ export class AppActivityPunchesController {
       ip: req.ip ?? null,
       ua: req.headers['user-agent'] ?? null,
     };
+  }
+}
+
+@ApiTags('Mobile - My Activity Punches')
+@ApiBearerAuth()
+@Controller('app/v1/my/activities/:activityId')
+export class AppTerminatedCheckoutController {
+  constructor(
+    private readonly identity: AppIdentityResolver,
+    private readonly command: AttendancePunchCommandService,
+  ) {}
+
+  @Get('terminated-checkout')
+  @Header('Cache-Control', 'no-store')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['self'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '读取本人终止活动中仍可签退的场次 [auth]' })
+  @ApiWrappedOkResponse(AppTerminatedCheckoutDto)
+  @ApiBizErrorResponse(BizCode.UNAUTHORIZED, BizCode.FORBIDDEN, BizCode.ACTIVITY_NOT_FOUND)
+  async context(
+    @Param() params: AppTerminatedCheckoutParamsDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ): Promise<AppTerminatedCheckoutDto> {
+    const access = await this.identity.resolve(user);
+    if (!access.canUseApp || !access.member) throw new BizException(BizCode.FORBIDDEN);
+    return this.command.myTerminatedCheckout(params.activityId, access.member.id);
   }
 }

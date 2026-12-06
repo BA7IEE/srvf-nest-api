@@ -1,4 +1,4 @@
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -59,6 +59,8 @@ const qrCode = require('qrcode') as QrCodeEncoder;
 @Injectable()
 export class AttendanceQrCredentialService {
   private readonly jwtSecret: string;
+  private readonly linkKey: string;
+  private readonly landing: string | undefined;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -69,6 +71,21 @@ export class AttendanceQrCredentialService {
     const jwt = config.get<JwtConfig>('jwt');
     if (!jwt) throw new Error('jwt.config 未加载');
     this.jwtSecret = jwt.secret;
+    this.linkKey = createHmac('sha256', jwt.secret).update('srvf:attendance-link:v1').digest('hex');
+    const value = config.get<string>('ATTENDANCE_QR_LANDING_URL');
+    if (typeof value === 'string' && value) {
+      const url = new URL(value);
+      const validRoute = url.hash
+        ? url.hash === '#/attendance/scan' && /^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(url.pathname)
+        : /^\/(?:[a-zA-Z0-9_-]+\/)*attendance\/scan$/.test(url.pathname);
+      const canonical = url.origin + url.pathname + url.hash;
+      if (url.protocol !== 'https:' || url.href !== canonical || !validRoute) {
+        throw new Error(
+          'ATTENDANCE_QR_LANDING_URL must point to the HTTPS attendance landing page',
+        );
+      }
+      this.landing = url.href;
+    }
   }
 
   async list(
@@ -286,7 +303,15 @@ export class AttendanceQrCredentialService {
           auditMeta: args.auditMeta,
           tx,
         });
-        return qrCode.toString(token, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 });
+        // Never put the legacy credential in a URL. Link references use a separate key,
+        // and their expiry can only shorten the credential window.
+        const expires = Math.min(credential.validUntil.getTime(), Date.now() + 15 * 60_000);
+        const value = this.landing ? this.signShortLink(credential.id, expires) : token;
+        return qrCode.toString(value, {
+          type: 'svg',
+          errorCorrectionLevel: 'M',
+          margin: this.landing ? 4 : 1,
+        });
       },
       { maxWait: 60_000, timeout: 60_000 },
     );
@@ -294,6 +319,55 @@ export class AttendanceQrCredentialService {
 
   verifyToken(token: string): AttendanceQrTokenPayload {
     return verifyAttendanceQrToken(token, this.jwtSecret);
+  }
+
+  verifyLink(value: string): AttendanceQrTokenPayload | null {
+    const prefix = this.landing && `${this.landing}#v1.`;
+    if (!prefix || !value.startsWith(prefix)) return null;
+    const reference = value.slice(prefix.length);
+    if (!/^[A-Za-z0-9_-]{1,720}\.[A-Za-z0-9_-]{43}$/u.test(reference)) {
+      throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+    }
+    return verifyAttendanceQrToken(reference, this.linkKey);
+  }
+
+  private signShortLink(credentialId: string, expiresAt: number): string {
+    if (!this.landing || !/^[A-Za-z0-9_-]{8,64}$/u.test(credentialId)) {
+      throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+    }
+    const body = `v2.${credentialId}.${Math.floor(expiresAt / 1000).toString(36)}`;
+    const tag = createHmac('sha256', this.linkKey)
+      .update(body)
+      .digest()
+      .subarray(0, 16)
+      .toString('base64url');
+    return `${this.landing}#${body}.${tag}`;
+  }
+
+  verifyShortLink(value: string): { credentialId: string; expiresAt: Date } | null {
+    const prefix = this.landing && `${this.landing}#v2.`;
+    if (!prefix || !value.startsWith(prefix)) return null;
+    const fields = /^([A-Za-z0-9_-]{8,64})\.([0-9a-z]{1,10})\.([A-Za-z0-9_-]{22})$/u.exec(
+      value.slice(prefix.length),
+    );
+    if (!fields) throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+    const body = `v2.${fields[1]}.${fields[2]}`;
+    const expected = createHmac('sha256', this.linkKey).update(body).digest().subarray(0, 16);
+    const supplied = Buffer.from(fields[3], 'base64url');
+    const seconds = Number.parseInt(fields[2], 36);
+    if (
+      supplied.length !== expected.length ||
+      supplied.toString('base64url') !== fields[3] ||
+      !timingSafeEqual(supplied, expected) ||
+      !Number.isSafeInteger(seconds) ||
+      seconds.toString(36) !== fields[2]
+    ) {
+      throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+    }
+    const expiresAt = new Date(seconds * 1000);
+    if (!Number.isFinite(expiresAt.getTime()))
+      throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+    return { credentialId: fields[1], expiresAt };
   }
 
   tokenDigest(token: string): string {

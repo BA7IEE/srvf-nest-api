@@ -729,16 +729,22 @@ describe('activity batch6 staff/import/offline runtime', () => {
       expect(row).toMatchObject({ allowedAction: 'check_in', state: 'not_checked_in' });
     }
 
-    const punch = (participationIdentityId: string) =>
+    const punch = (participationIdentityId: string, auth = managerAuth) =>
       request(httpServer(app))
         .post(`${activityUrl}/onsite/sessions/${scenario.sessionId}/proxy-punch`)
-        .set('Authorization', managerAuth)
+        .set('Authorization', auth)
         .send({
           actionCode: 'check_in',
           participationIdentityId,
           eventKey: `roster-check-in-${participationIdentityId}`,
           reason: '合成验收：现场身份已核实',
         });
+    expectBizError(await punch(identity, applicantAuth), BizCode.RBAC_FORBIDDEN);
+    expect(
+      await prisma.attendancePunchEvent.count({
+        where: { eventKey: `roster-check-in-${identity}` },
+      }),
+    ).toBe(0);
     // The managed command deliberately returns BAD_REQUEST when an identity
     // does not belong to the requested activity and session (anti-enumeration).
     expectBizError(await punch(foreign), BizCode.BAD_REQUEST);
