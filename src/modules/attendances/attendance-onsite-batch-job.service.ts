@@ -125,6 +125,59 @@ export class AttendanceOnsiteBatchJobService {
     private readonly command: AttendancePunchCommandService,
   ) {}
 
+  async lookupBulkReceipt(args: {
+    activityId: string;
+    sessionId: string;
+    operationKey: string;
+    currentUser: CurrentUserPayload;
+  }): Promise<{
+    status: 'committed' | 'unknown';
+    jobId?: string;
+    jobStatus?: string;
+    actionCode?: 'check_in' | 'check_out';
+  }> {
+    if (!ONSITE_BULK_OPERATION_KEY_PATTERN.test(args.operationKey)) {
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertManagedAttendance(tx, args.activityId, args.currentUser);
+      const activity = await tx.activity.findFirst({
+        where: { id: args.activityId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      const session = await tx.activitySession.findFirst({
+        where: { id: args.sessionId, activityId: args.activityId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!session) throw new BizException(BizCode.BAD_REQUEST);
+      const job = await tx.activityBatchJob.findFirst({
+        where: {
+          operationKey: `b6:bulk:${args.activityId}:${args.operationKey}`,
+          activityId: args.activityId,
+          sessionId: args.sessionId,
+          jobTypeCode: ONSITE_BULK_PUNCH_JOB_TYPE,
+          createdByUserId: args.currentUser.id,
+        },
+        select: { id: true, statusCode: true, payload: true },
+      });
+      if (
+        !job ||
+        !isOnsiteBulkPayload(job.payload) ||
+        job.payload.actorUserId !== args.currentUser.id ||
+        job.payload.actorMemberId !== args.currentUser.memberId
+      ) {
+        return { status: 'unknown' };
+      }
+      return {
+        status: 'committed',
+        jobId: job.id,
+        jobStatus: job.statusCode,
+        actionCode: job.payload.actionCode,
+      };
+    });
+  }
+
   async createBulkPunchJob(
     input: CreateOnsiteBulkPunchJobInput,
     currentUser: CurrentUserPayload,

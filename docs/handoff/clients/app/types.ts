@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:af72c9d049311958d648da7bf5be03d15128f0cecdca76d8f28db5fb915d1cca
+// inputDigest: sha256:13e5219c281487c8552b6552c7ef6fdf194205bf762fb937b8652a5c122dc675
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1368,6 +1368,17 @@ export interface AppManagedBulkPunchJobDto {
   "location"?: AppManagedOnsiteLocationDto;
 }
 
+export interface AppManagedBulkPunchLookupDto {
+  "status": "committed" | "unknown";
+  "jobId"?: string;
+  "jobStatus"?: string;
+  "actionCode"?: "check_in" | "check_out";
+}
+
+export interface AppManagedBulkPunchReceiptQueryDto {
+  "operationKey": string;
+}
+
 export interface AppManagedBulkPunchSelectionDto {
   "mode"?: "session-all";
   "statusCodes"?: string[];
@@ -1508,6 +1519,18 @@ export interface AppManagedProxyPunchDto {
   "participationIdentityId": string;
   "reason": string;
   "location"?: AppManagedOnsiteLocationDto;
+}
+
+export interface AppManagedProxyPunchLookupDto {
+  "status": "committed" | "unknown";
+  "eventId"?: string;
+  "occurredAt"?: string;
+  "participationIdentityId"?: string;
+  "actionCode"?: "check_in" | "check_out";
+}
+
+export interface AppManagedProxyPunchReceiptQueryDto {
+  "eventKey": string;
 }
 
 export interface AppManagedPublishReviewSummaryDto {

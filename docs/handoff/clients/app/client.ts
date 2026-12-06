@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:af72c9d049311958d648da7bf5be03d15128f0cecdca76d8f28db5fb915d1cca
+// inputDigest: sha256:13e5219c281487c8552b6552c7ef6fdf194205bf762fb937b8652a5c122dc675
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -166,6 +166,8 @@ import type {
   AppManagedAttendanceMemberDto,
   AppManagedAttendanceQrCredentialDto,
   AppManagedBulkPunchJobDto,
+  AppManagedBulkPunchLookupDto,
+  AppManagedBulkPunchReceiptQueryDto,
   AppManagedBulkPunchSelectionDto,
   AppManagedImportExecuteDto,
   AppManagedImportPreviewDto,
@@ -182,6 +184,8 @@ import type {
   AppManagedOnsiteBatchJobReceiptDto,
   AppManagedOnsiteLocationDto,
   AppManagedProxyPunchDto,
+  AppManagedProxyPunchLookupDto,
+  AppManagedProxyPunchReceiptQueryDto,
   AppManagedPublishReviewSummaryDto,
   AppManagedRegistrationBulkFailureDto,
   AppManagedRegistrationBulkResponseDto,
@@ -797,6 +801,10 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivityOnsiteOperationsControllerCreateBulkPunchJob(activityId: string, sessionId: string, body: AppManagedBulkPunchJobDto): Promise<ApiEnvelope<AppManagedOnsiteBatchJobReceiptDto>> {
       return fetcher<AppManagedOnsiteBatchJobReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/bulk-punch-jobs`, body });
     },
+    /** 按防重键只读查询本人的已创建批量代签任务；unknown 不代表未提交 [auth] */
+    AppManagedActivityOnsiteOperationsControllerLookupBulkPunch(activityId: string, sessionId: string, body: AppManagedBulkPunchReceiptQueryDto): Promise<ApiEnvelope<AppManagedBulkPunchLookupDto>> {
+      return fetcher<AppManagedBulkPunchLookupDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/bulk-punch-receipt`, body });
+    },
     /** 考勤责任人特殊提前离场闭合；固定零时长零分 [auth] */
     AppManagedActivityOnsitePunchesControllerEarlyClose(activityId: string, sessionId: string, body: EarlyDepartureCloseAppManagedOnsitePunchDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
       return fetcher<AppActivityPunchReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/early-departure-close`, body });
@@ -812,6 +820,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 考勤责任人以明确原因代为追加单人现场签到/签退事实 [auth] */
     AppManagedActivityOnsiteOperationsControllerProxyPunch(activityId: string, sessionId: string, body: AppManagedProxyPunchDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
       return fetcher<AppActivityPunchReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/proxy-punch`, body });
+    },
+    /** 按防重键只读查询本人的已提交代签回执；unknown 不代表未提交 [auth] */
+    AppManagedActivityOnsiteOperationsControllerLookupProxyPunch(activityId: string, sessionId: string, body: AppManagedProxyPunchReceiptQueryDto): Promise<ApiEnvelope<AppManagedProxyPunchLookupDto>> {
+      return fetcher<AppManagedProxyPunchLookupDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/proxy-punch-receipt`, body });
     },
     /** 考勤责任人以受控人工确认追加工作人员现场签到/签退事实 [auth] */
     AppManagedActivityOnsiteOperationsControllerStaffScan(activityId: string, sessionId: string, body: AppManagedStaffScanDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
