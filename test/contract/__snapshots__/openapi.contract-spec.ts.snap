@@ -10207,6 +10207,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "当前是否存在开放服务段",
         "type": "boolean",
       },
+      "locationRequired": {
+        "description": "下一次打卡当前是否需要定位；提交时服务端仍会重新核验",
+        "type": "boolean",
+      },
       "lowAccuracy": {
         "type": "boolean",
       },
@@ -10223,6 +10227,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
     },
     "required": [
+      "locationRequired",
       "isPresent",
       "geoVerified",
       "lowAccuracy",
