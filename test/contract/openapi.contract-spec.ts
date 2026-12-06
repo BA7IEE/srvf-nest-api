@@ -331,6 +331,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/activities/{activityId}/sessions/{sessionId}/punches/check-in'],
   ['post', '/api/app/v1/activities/{activityId}/sessions/{sessionId}/punches/check-out'],
   ['get', '/api/app/v1/activities/{activityId}/sessions/{sessionId}/my-punch-state'],
+  ['get', '/api/app/v1/my/activities/{activityId}/terminated-checkout'],
   ['post', '/api/app/v1/my/attendance-member-credential/render'],
 
   // Phase 2 P2-5a(2026-05-20):App /api/app/v1/my/* 3 只读 endpoint
@@ -1204,7 +1205,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 653;
+const EXPECTED_ROUTE_COUNT = 654;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
