@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:67833b7550ee741c402e25bf404e2f38202c95ee4dc71bd2a2967abd62e05ea9
+// inputDigest: sha256:5325e9b24a2d6c6133fd606ce7f97a52bea3a2784d16b91c53ec0dca3f44ea00
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1148,6 +1148,12 @@ export interface AppInlineCreationPlaceDto {
   "radiusMeters"?: number;
 }
 
+export interface AppLedgerAttendanceSegmentDto {
+  "checkInAt": string;
+  "checkOutAt": string;
+  "closeKind": "check_out" | "early_departure_close" | "adjusted";
+}
+
 export interface AppManagedActivityArchiveCommandDto {
   "reason"?: string;
   "operationKey": string;
@@ -1877,6 +1883,7 @@ export interface AppParticipationLedgerEntryDto {
   "recognizedPointsDelta": number;
   "creditedPointsDelta": number;
   "cappedOutPointsDelta": number;
+  "attendanceSegments"?: AppLedgerAttendanceSegmentDto[];
 }
 
 export interface AppParticipationTimeProofItemDto {
