@@ -33161,6 +33161,20 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "ResolveAttendanceQrReferenceDto": {
+    "properties": {
+      "qrToken": {
+        "description": "扫码获得的短时引用",
+        "maxLength": 4096,
+        "minLength": 1,
+        "type": "string",
+      },
+    },
+    "required": [
+      "qrToken",
+    ],
+    "type": "object",
+  },
   "ResolveLabelRefDto": {
     "properties": {
       "id": {
@@ -33220,6 +33234,29 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "approved",
+    ],
+    "type": "object",
+  },
+  "ResolvedAttendanceQrReferenceDto": {
+    "properties": {
+      "actionCode": {
+        "enum": [
+          "check_in",
+          "check_out",
+        ],
+        "type": "string",
+      },
+      "activityId": {
+        "type": "string",
+      },
+      "sessionId": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "activityId",
+      "sessionId",
+      "actionCode",
     ],
     "type": "object",
   },
@@ -107048,7 +107085,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 22085: 二维码凭证已作废; 22086: 二维码动作与当前打卡动作不匹配; 22087: 二维码版本或操作键与当前请求冲突; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22092: 当前已有未闭合服务段，不能重复签到",
+                    "description": "20030: 活动当前状态不允许此操作; 22085: 二维码凭证已作废; 22086: 二维码动作与当前打卡动作不匹配; 22087: 二维码版本或操作键与当前请求冲突; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22092: 当前已有未闭合服务段，不能重复签到; 22096: 该现场事件已被作废或替代",
                     "enum": [
                       20030,
                       22085,
@@ -107057,6 +107094,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                       22088,
                       22089,
                       22092,
+                      22096,
                     ],
                     "example": 20030,
                     "type": "integer",
@@ -107080,7 +107118,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 二维码凭证已作废(code=22085) / 二维码动作与当前打卡动作不匹配(code=22086) / 二维码版本或操作键与当前请求冲突(code=22087) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092)",
+          "description": "活动当前状态不允许此操作(code=20030) / 二维码凭证已作废(code=22085) / 二维码动作与当前打卡动作不匹配(code=22086) / 二维码版本或操作键与当前请求冲突(code=22087) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 该现场事件已被作废或替代(code=22096)",
         },
       },
       "security": [
@@ -107306,7 +107344,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 22085: 二维码凭证已作废; 22086: 二维码动作与当前打卡动作不匹配; 22087: 二维码版本或操作键与当前请求冲突; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟",
+                    "description": "20030: 活动当前状态不允许此操作; 22085: 二维码凭证已作废; 22086: 二维码动作与当前打卡动作不匹配; 22087: 二维码版本或操作键与当前请求冲突; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟; 22096: 该现场事件已被作废或替代",
                     "enum": [
                       20030,
                       22085,
@@ -107316,6 +107354,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                       22089,
                       22093,
                       22094,
+                      22096,
                     ],
                     "example": 20030,
                     "type": "integer",
@@ -107339,7 +107378,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 二维码凭证已作废(code=22085) / 二维码动作与当前打卡动作不匹配(code=22086) / 二维码版本或操作键与当前请求冲突(code=22087) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094)",
+          "description": "活动当前状态不允许此操作(code=20030) / 二维码凭证已作废(code=22085) / 二维码动作与当前打卡动作不匹配(code=22086) / 二维码版本或操作键与当前请求冲突(code=22087) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094) / 该现场事件已被作废或替代(code=22096)",
         },
       },
       "security": [
@@ -114238,6 +114277,198 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       "summary": "生成本人短时可信成员凭证 SVG；不返回 JSON token [auth]",
       "tags": [
         "Mobile - My Attendance Member Credential",
+      ],
+    },
+  },
+  "/api/app/v1/my/attendance/qr-reference/resolve": {
+    "post": {
+      "operationId": "AppAttendanceQrReferenceController_resolve",
+      "parameters": [],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResolveAttendanceQrReferenceDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/ResolvedAttendanceQrReferenceDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "22084: 二维码凭证不存在或无效",
+                    "enum": [
+                      22084,
+                    ],
+                    "example": 22084,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "二维码凭证不存在或无效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "二维码凭证不存在或无效(code=22084)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "只读解析本人可参加的短时考勤码 [auth]",
+      "tags": [
+        "Mobile - My Activity Punches",
       ],
     },
   },
