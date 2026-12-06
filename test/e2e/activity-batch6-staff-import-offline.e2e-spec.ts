@@ -449,6 +449,130 @@ describe('activity batch6 staff/import/offline runtime', () => {
     });
   });
 
+  it('only exposes the current operator’s committed early-departure receipt', async () => {
+    const scenario = await createScenario({ capacity: 2 });
+    const identity = await submitApplicant(scenario);
+    const base = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${scenario.sessionId}`;
+    const eventKey = `lookup-early-${++sequence}`;
+    const lookup = (key: string, auth = managerAuth) =>
+      request(httpServer(app))
+        .post(`${base}/early-departure-close-receipt`)
+        .set('Authorization', auth)
+        .send({ eventKey: key });
+    expect((await lookup(eventKey).expect(200)).body.data).toEqual({ status: 'unknown' });
+    const proxyKey = `lookup-early-proxy-${++sequence}`;
+    await request(httpServer(app))
+      .post(`${base}/proxy-punch`)
+      .set('Authorization', managerAuth)
+      .send({
+        eventKey: proxyKey,
+        participationIdentityId: identity,
+        actionCode: 'check_in',
+        reason: '本人现场确认',
+      })
+      .expect(201);
+    expect((await lookup(proxyKey).expect(200)).body.data).toEqual({ status: 'unknown' });
+    const created = await request(httpServer(app))
+      .post(`${base}/early-departure-close`)
+      .set('Authorization', managerAuth)
+      .send({
+        eventKey,
+        participationIdentityId: identity,
+        reason: '本人提前离场',
+      })
+      .expect(201);
+    const result = (await lookup(eventKey).expect(200)).body.data as Record<string, unknown>;
+    expect(result).toEqual({
+      status: 'committed',
+      eventId: created.body.data.eventId,
+      occurredAt: created.body.data.occurredAt,
+      participationIdentityId: identity,
+      actionCode: 'early_departure_close',
+    });
+    expectBizError(await lookup(eventKey, applicantAuth), BizCode.RBAC_FORBIDDEN);
+
+    await submitMember(scenario, { auth: operatorAuth, memberId: operatorMemberId });
+    const collaborator = await request(httpServer(app))
+      .post(`/api/admin/v1/activities/${scenario.activityId}/responsibilities/collaborators`)
+      .set('Authorization', adminAuth)
+      .send({
+        memberId: operatorMemberId,
+        canManageRegistrations: false,
+        canManageAttendance: true,
+        reason: '回执隔离验证',
+      })
+      .expect(201);
+    expect((await lookup(eventKey, operatorAuth).expect(200)).body.data).toEqual({
+      status: 'unknown',
+    });
+    await request(httpServer(app))
+      .delete(
+        `/api/admin/v1/activities/${scenario.activityId}/responsibilities/collaborators/${collaborator.body.data.id as string}`,
+      )
+      .set('Authorization', adminAuth)
+      .expect(200);
+    expectBizError(await lookup(eventKey, operatorAuth), BizCode.RBAC_FORBIDDEN);
+
+    const other = await createScenario();
+    const otherBase = `/api/app/v1/my/managed-activities/${other.activityId}/onsite/sessions/${other.sessionId}`;
+    expect(
+      (
+        await request(httpServer(app))
+          .post(`${otherBase}/early-departure-close-receipt`)
+          .set('Authorization', managerAuth)
+          .send({ eventKey })
+          .expect(200)
+      ).body.data,
+    ).toEqual({ status: 'unknown' });
+    expectBizError(
+      await request(httpServer(app))
+        .post(
+          `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${other.sessionId}/early-departure-close-receipt`,
+        )
+        .set('Authorization', managerAuth)
+        .send({ eventKey }),
+      BizCode.BAD_REQUEST,
+    );
+
+    const pendingKey = `lookup-early-inflight-${++sequence}`;
+    let inserted!: () => void;
+    let release!: () => void;
+    const insertedSignal = new Promise<void>((resolve) => {
+      inserted = resolve;
+    });
+    const releaseSignal = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const transaction = prisma
+      .$transaction(
+        async (tx) => {
+          const original = await tx.attendancePunchEvent.findUniqueOrThrow({ where: { eventKey } });
+          await tx.attendancePunchEvent.create({
+            data: { ...original, id: `early-receipt-inflight-${sequence}`, eventKey: pendingKey },
+          });
+          inserted();
+          await releaseSignal;
+          throw new Error('rollback fixture');
+        },
+        { timeout: 15_000 },
+      )
+      .catch((error: unknown) => error);
+    try {
+      await Promise.race([
+        insertedSignal,
+        transaction.then(() => {
+          throw new Error('fixture insertion failed');
+        }),
+      ]);
+      expect((await lookup(pendingKey).expect(200)).body.data).toEqual({ status: 'unknown' });
+    } finally {
+      release();
+    }
+    expect(await transaction).toBeInstanceOf(Error);
+    expect((await lookup(pendingKey).expect(200)).body.data).toEqual({ status: 'unknown' });
+    expect(await prisma.attendancePunchEvent.count({ where: { eventKey } })).toBe(1);
+  });
+
   it('only returns committed scoped proxy and bulk receipts to their still-authorized operator', async () => {
     const scenario = await createScenario({ capacity: 2 });
     const identity = await submitApplicant(scenario);

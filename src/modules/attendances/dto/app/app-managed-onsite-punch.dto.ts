@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, Length, MaxLength, MinLength } from 'class-validator';
 
 export class AppManagedOnsiteSessionParamsDto {
@@ -42,6 +42,30 @@ export class EarlyDepartureCloseAppManagedOnsitePunchDto {
   @MinLength(1)
   @MaxLength(128)
   eventKey!: string;
+}
+
+export class EarlyDepartureCloseReceiptQueryDto {
+  @ApiProperty({ minLength: 1, maxLength: 128, description: '原提前离场请求的防重键' })
+  @IsString()
+  @Length(1, 128)
+  eventKey!: string;
+}
+
+export class EarlyDepartureCloseReceiptLookupDto {
+  @ApiProperty({ enum: ['committed', 'unknown'], description: 'unknown 不表示未提交或可重新操作' })
+  status!: 'committed' | 'unknown';
+
+  @ApiPropertyOptional({ description: '已提交事件 ID' })
+  eventId?: string;
+
+  @ApiPropertyOptional({ type: Date, format: 'date-time' })
+  occurredAt?: Date;
+
+  @ApiPropertyOptional({ description: '已提交事件的参与身份 ID' })
+  participationIdentityId?: string;
+
+  @ApiPropertyOptional({ enum: ['early_departure_close'] })
+  actionCode?: 'early_departure_close';
 }
 
 export class CorrectAppManagedOnsitePunchDto {

@@ -3,7 +3,7 @@
 // surface: Open 无账号公开面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:69401a29bb302cfeb706f0ae9d40e38e9c601dd2ae0e93bf5e243f40352d8bbb
+// inputDigest: sha256:b9b2bd915eaf1d481720c8d6e4a24b188f7c0d8576729d8d9c2666d68a82d3a8
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto } from '../shared/types';

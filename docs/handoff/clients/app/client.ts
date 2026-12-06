@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:69401a29bb302cfeb706f0ae9d40e38e9c601dd2ae0e93bf5e243f40352d8bbb
+// inputDigest: sha256:b9b2bd915eaf1d481720c8d6e4a24b188f7c0d8576729d8d9c2666d68a82d3a8
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -358,6 +358,8 @@ import type {
   CreateAppTeamJoinApplicationDto,
   DeclineAppMyActivityInvitationDto,
   EarlyDepartureCloseAppManagedOnsitePunchDto,
+  EarlyDepartureCloseReceiptLookupDto,
+  EarlyDepartureCloseReceiptQueryDto,
   IssueAppManagedAttendanceQrDto,
   ManagedRegistrationFormDefinitionInputDto,
   ManagedRegistrationFormFieldGovernanceInputDto,
@@ -821,6 +823,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 考勤责任人特殊提前离场闭合；固定零时长零分 [auth] */
     AppManagedActivityOnsitePunchesControllerEarlyClose(activityId: string, sessionId: string, body: EarlyDepartureCloseAppManagedOnsitePunchDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
       return fetcher<AppActivityPunchReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/early-departure-close`, body });
+    },
+    /** 按防重键查询本人提前离场操作回执；unknown 不表示未提交 [auth] */
+    AppManagedActivityOnsitePunchesControllerEarlyCloseReceipt(activityId: string, sessionId: string, body: EarlyDepartureCloseReceiptQueryDto): Promise<ApiEnvelope<EarlyDepartureCloseReceiptLookupDto>> {
+      return fetcher<EarlyDepartureCloseReceiptLookupDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/early-departure-close-receipt`, body });
     },
     /** 考勤责任人上传并冻结 CSV 现场导入预览 [auth] */
     AppManagedActivityOnsiteOperationsControllerCreateImportPreview(activityId: string, sessionId: string): Promise<ApiEnvelope<AppManagedOnsiteBatchJobReceiptDto>> {

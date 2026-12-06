@@ -1,10 +1,11 @@
-import { Body, Controller, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import {
   ApiBizErrorResponse,
   ApiWrappedCreatedResponse,
+  ApiWrappedOkResponse,
 } from '../../../common/decorators/api-response.decorator';
 import {
   CurrentUser,
@@ -22,6 +23,8 @@ import {
   AppManagedOnsiteSessionParamsDto,
   CorrectAppManagedOnsitePunchDto,
   EarlyDepartureCloseAppManagedOnsitePunchDto,
+  EarlyDepartureCloseReceiptLookupDto,
+  EarlyDepartureCloseReceiptQueryDto,
 } from '../dto/app/app-managed-onsite-punch.dto';
 
 @ApiTags('Mobile - Managed Activity Onsite Punches')
@@ -69,6 +72,32 @@ export class AppManagedActivityOnsitePunchesController {
       currentUser: user,
       auditMeta: this.auditMeta(req),
     });
+  }
+
+  @Post('sessions/:sessionId/early-departure-close-receipt')
+  @HttpCode(200)
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '按防重键查询本人提前离场操作回执；unknown 不表示未提交 [auth]' })
+  @ApiWrappedOkResponse(EarlyDepartureCloseReceiptLookupDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+  )
+  async earlyCloseReceipt(
+    @Param() params: AppManagedOnsiteSessionParamsDto,
+    @Body() dto: EarlyDepartureCloseReceiptQueryDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ): Promise<EarlyDepartureCloseReceiptLookupDto> {
+    await this.assertAppAccess(user);
+    return this.command.lookupEarlyDepartureReceipt({ ...params, ...dto, currentUser: user });
   }
 
   @Post('punch-events/:eventId/void')
