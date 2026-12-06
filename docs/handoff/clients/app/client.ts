@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:1d184f0340e425895c3006b464f2e6efcad873165304d2ab7ee5ce07646af1e0
+// inputDigest: sha256:a0b7f228ace2b94254ea2266fcbfb4456b49ea94c9342355c905155518acf965
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -274,6 +274,8 @@ import type {
   AppSubmitActivityTimeCorrectionDto,
   AppSubmitTimeSettlementDto,
   AppTeamJoinApplicationDto,
+  AppTerminatedCheckoutDto,
+  AppTerminatedCheckoutSessionDto,
   AppTimeCorrectionCategoryDto,
   AppTimeCorrectionEntryDto,
   AppTimeCorrectionPageDto,
@@ -554,6 +556,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 窗口内创建或更新本人活动评价 [auth] */
     AppActivityFeedbacksControllerUpsertMine(activityId: string, body: UpsertActivityFeedbackDto): Promise<ApiEnvelope<AppActivityFeedbackResponseDto>> {
       return fetcher<AppActivityFeedbackResponseDto>({ method: "PUT", path: `/api/app/v1/my/activities/${activityId}/feedback`, body });
+    },
+    /** 读取本人终止活动中仍可签退的场次 [auth] */
+    AppTerminatedCheckoutControllerContext(activityId: string): Promise<ApiEnvelope<AppTerminatedCheckoutDto>> {
+      return fetcher<AppTerminatedCheckoutDto>({ method: "GET", path: `/api/app/v1/my/activities/${activityId}/terminated-checkout` });
     },
     /** App 分页查看当前责任范围内的后台批任务 [auth] */
     AppMyActivityBatchJobsControllerList(query?: { "page"?: number; "pageSize"?: number; "activityId"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppMyActivityBatchJobListItemDto[] }>> {

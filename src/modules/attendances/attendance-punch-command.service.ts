@@ -33,6 +33,7 @@ import type {
   AppActivityPunchDto,
   AppActivityPunchReceiptDto,
   AppActivityPunchStateDto,
+  AppTerminatedCheckoutDto,
 } from './dto/app/app-activity-punch.dto';
 import {
   MIN_ATTENDANCE_DURATION_MS,
@@ -838,6 +839,65 @@ export class AttendancePunchCommandService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+  }
+
+  async myTerminatedCheckout(
+    activityId: string,
+    memberId: string,
+  ): Promise<AppTerminatedCheckoutDto> {
+    const now = new Date();
+    const rows = await this.prisma.activityParticipationIdentity.findMany({
+      where: {
+        activityId,
+        memberId,
+        activity: { deletedAt: null, statusCode: 'terminated' },
+        session: {
+          deletedAt: null,
+          statusCode: 'scheduled',
+          OR: [
+            { terminationCheckOutDeadline: { gte: now } },
+            { terminationCheckOutDeadline: null, checkOutCloseAt: { gte: now } },
+          ],
+        },
+        serviceSegmentRevisions: {
+          some: {
+            ...OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
+            checkOutAt: null,
+          },
+        },
+      },
+      select: {
+        activity: { select: { title: true } },
+        session: {
+          select: {
+            id: true,
+            name: true,
+            startAt: true,
+            endAt: true,
+            locationText: true,
+            locationRequired: true,
+            checkOutOpenAt: true,
+            checkOutCloseAt: true,
+            terminationCheckOutDeadline: true,
+          },
+        },
+      },
+      orderBy: { sessionId: 'asc' },
+    });
+    if (rows.length === 0) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    return {
+      title: rows[0].activity.title,
+      sessions: rows.map(({ session }) => ({
+        id: session.id,
+        name: session.name,
+        startAt: session.startAt,
+        endAt: session.endAt,
+        locationText: session.locationText,
+        locationRequired: session.locationRequired,
+        checkOutOpenAt: session.checkOutOpenAt,
+        checkOutCloseAt: session.terminationCheckOutDeadline ?? session.checkOutCloseAt,
+      })),
+    };
   }
 
   private async writeManagedOnlinePunch(

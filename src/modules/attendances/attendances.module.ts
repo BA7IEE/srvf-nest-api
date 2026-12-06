@@ -42,7 +42,10 @@ import { AttendanceImportPreviewService } from './attendance-import-preview.serv
 import { AttendanceMetricSourceQueryService } from './attendance-metric-source-query.service';
 import { AttendanceCorrectionWriteService } from './attendance-correction-write.service';
 import { ParticipationSegmentFacade } from './participation-segment.facade';
-import { AppActivityPunchesController } from './controllers/app-activity-punches.controller';
+import {
+  AppActivityPunchesController,
+  AppTerminatedCheckoutController,
+} from './controllers/app-activity-punches.controller';
 import { AppAttendanceQrReferenceController } from './controllers/app-attendance-qr-reference.controller';
 import { AppManagedActivityAttendanceQrController } from './controllers/app-managed-activity-attendance-qr.controller';
 import { AppManagedActivityOnsitePunchesController } from './controllers/app-managed-activity-onsite-punches.controller';
@@ -69,6 +72,7 @@ import { AppMyAttendanceMemberCredentialController } from './controllers/app-my-
     AppManagedActivityAttendancesController,
     AppActivityPunchesController,
     AppAttendanceQrReferenceController,
+    AppTerminatedCheckoutController,
     AppManagedActivityAttendanceQrController,
     AppManagedActivityOnsitePunchesController,
     AppManagedActivityOnsiteOperationsController,

@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:1d184f0340e425895c3006b464f2e6efcad873165304d2ab7ee5ce07646af1e0
+// inputDigest: sha256:a0b7f228ace2b94254ea2266fcbfb4456b49ea94c9342355c905155518acf965
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -2418,6 +2418,22 @@ export interface AppTeamJoinApplicationDto {
   "evaluationNote"?: Record<string, unknown> | null;
   "eliminationStage"?: Record<string, unknown> | null;
   "createdAt": string;
+}
+
+export interface AppTerminatedCheckoutDto {
+  "title": string;
+  "sessions": AppTerminatedCheckoutSessionDto[];
+}
+
+export interface AppTerminatedCheckoutSessionDto {
+  "id": string;
+  "name": string;
+  "startAt": string;
+  "endAt": string;
+  "locationText": string;
+  "locationRequired": boolean;
+  "checkOutOpenAt": string;
+  "checkOutCloseAt": string;
 }
 
 export interface AppTimeCorrectionCategoryDto {

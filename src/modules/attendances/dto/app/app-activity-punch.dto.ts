@@ -15,6 +15,30 @@ export class AppActivityPunchParamsDto {
   sessionId!: string;
 }
 
+export class AppTerminatedCheckoutParamsDto {
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @Length(8, 64)
+  activityId!: string;
+}
+
+export class AppTerminatedCheckoutSessionDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ type: Date, format: 'date-time' }) startAt!: Date;
+  @ApiProperty({ type: Date, format: 'date-time' }) endAt!: Date;
+  @ApiProperty() locationText!: string;
+  @ApiProperty() locationRequired!: boolean;
+  @ApiProperty({ type: Date, format: 'date-time' }) checkOutOpenAt!: Date;
+  @ApiProperty({ type: Date, format: 'date-time' }) checkOutCloseAt!: Date;
+}
+
+export class AppTerminatedCheckoutDto {
+  @ApiProperty() title!: string;
+  @ApiProperty({ type: [AppTerminatedCheckoutSessionDto] })
+  sessions!: AppTerminatedCheckoutSessionDto[];
+}
+
 export class AppActivityPunchDto {
   @ApiProperty({ minLength: 1, maxLength: 4096, description: '从受保护二维码读取的完整扫码 token' })
   @IsString()
