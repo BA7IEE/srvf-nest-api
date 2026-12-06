@@ -449,6 +449,153 @@ describe('activity batch6 staff/import/offline runtime', () => {
     });
   });
 
+  it('only returns committed scoped proxy and bulk receipts to their still-authorized operator', async () => {
+    const scenario = await createScenario({ capacity: 2 });
+    const identity = await submitApplicant(scenario);
+    const base = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${scenario.sessionId}`;
+    const eventKey = `lookup-proxy-${++sequence}`;
+    const operationKey = `lookup-bulk-${++sequence}`;
+    const query = { eventKey, participationIdentityId: identity, actionCode: 'check_in' };
+    const bulkQuery = { operationKey, actionCode: 'check_in' };
+    const lookup = (body: object, auth = managerAuth) =>
+      request(httpServer(app))
+        .post(`${base}/proxy-punch-receipt`)
+        .set('Authorization', auth)
+        .send(body);
+    const bulkLookup = (body: object, auth = managerAuth) =>
+      request(httpServer(app))
+        .post(`${base}/bulk-punch-receipt`)
+        .set('Authorization', auth)
+        .send(body);
+    expect((await lookup(query).expect(200)).body.data).toEqual({ status: 'unknown' });
+    expect((await bulkLookup(bulkQuery).expect(200)).body.data).toEqual({ status: 'unknown' });
+
+    const punch = await request(httpServer(app))
+      .post(`${base}/proxy-punch`)
+      .set('Authorization', managerAuth)
+      .send({ ...query, reason: '现场本人确认' })
+      .expect(201);
+    const committed = (await lookup(query).expect(200)).body.data as Record<string, unknown>;
+    expect(committed).toMatchObject({ status: 'committed', eventId: punch.body.data.eventId });
+    expect(Object.keys(committed).sort()).toEqual(['eventId', 'occurredAt', 'status']);
+    const pendingKey = `lookup-in-flight-${++sequence}`;
+    let inserted!: () => void;
+    let release!: () => void;
+    const insertedSignal = new Promise<void>((resolve) => {
+      inserted = resolve;
+    });
+    const releaseSignal = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const transaction = prisma
+      .$transaction(
+        async (tx) => {
+          const original = await tx.attendancePunchEvent.findUniqueOrThrow({ where: { eventKey } });
+          await tx.attendancePunchEvent.create({
+            data: { ...original, id: `receipt-uncommitted-${sequence}`, eventKey: pendingKey },
+          });
+          inserted();
+          await releaseSignal;
+          throw new Error('rollback uncommitted receipt fixture');
+        },
+        { timeout: 15_000 },
+      )
+      .catch((error: unknown) => error);
+    try {
+      await Promise.race([
+        insertedSignal,
+        transaction.then(() => {
+          throw new Error('in-flight fixture failed before insertion');
+        }),
+      ]);
+      expect((await lookup({ ...query, eventKey: pendingKey }).expect(200)).body.data).toEqual({
+        status: 'unknown',
+      });
+    } finally {
+      release();
+    }
+    expect(await transaction).toBeInstanceOf(Error);
+    expect((await lookup({ ...query, eventKey: pendingKey }).expect(200)).body.data).toEqual({
+      status: 'unknown',
+    });
+    expect((await lookup({ ...query, actionCode: 'check_out' }).expect(200)).body.data).toEqual({
+      status: 'unknown',
+    });
+
+    const created = await request(httpServer(app))
+      .post(`${base}/bulk-punch-jobs`)
+      .set('Authorization', managerAuth)
+      .send({ ...bulkQuery, reason: '现场本人确认', participationIdentityIds: [identity] })
+      .expect(201);
+    expect((await bulkLookup(bulkQuery).expect(200)).body.data).toEqual({
+      status: 'committed',
+      jobId: created.body.data.jobId,
+      jobStatus: 'pending',
+    });
+    expect(
+      (await bulkLookup({ ...bulkQuery, actionCode: 'check_out' }).expect(200)).body.data,
+    ).toEqual({ status: 'unknown' });
+    expectBizError(await lookup(query, applicantAuth), BizCode.RBAC_FORBIDDEN);
+
+    const operatorIdentity = await submitMember(scenario, {
+      auth: operatorAuth,
+      memberId: operatorMemberId,
+    });
+    const collaborator = await request(httpServer(app))
+      .post(`/api/admin/v1/activities/${scenario.activityId}/responsibilities/collaborators`)
+      .set('Authorization', adminAuth)
+      .send({
+        memberId: operatorMemberId,
+        canManageRegistrations: false,
+        canManageAttendance: true,
+        reason: '验证回执权限',
+      });
+    expect(collaborator.status).toBe(201);
+    expect((await lookup(query, operatorAuth).expect(200)).body.data).toEqual({
+      status: 'unknown',
+    });
+    expect((await bulkLookup(bulkQuery, operatorAuth).expect(200)).body.data).toEqual({
+      status: 'unknown',
+    });
+    const operatorQuery = {
+      ...query,
+      eventKey: `lookup-operator-${++sequence}`,
+      participationIdentityId: operatorIdentity,
+    };
+    await request(httpServer(app))
+      .post(`${base}/proxy-punch`)
+      .set('Authorization', operatorAuth)
+      .send({ ...operatorQuery, reason: '现场本人确认' })
+      .expect(201);
+    expect((await lookup(operatorQuery, operatorAuth).expect(200)).body.data.status).toBe(
+      'committed',
+    );
+    const operatorBulk = {
+      operationKey: `lookup-operator-bulk-${++sequence}`,
+      actionCode: 'check_in',
+    };
+    await request(httpServer(app))
+      .post(`${base}/bulk-punch-jobs`)
+      .set('Authorization', operatorAuth)
+      .send({
+        ...operatorBulk,
+        reason: '现场本人确认',
+        participationIdentityIds: [operatorIdentity],
+      })
+      .expect(201);
+    expect((await bulkLookup(operatorBulk, operatorAuth).expect(200)).body.data.status).toBe(
+      'committed',
+    );
+    await request(httpServer(app))
+      .delete(
+        `/api/admin/v1/activities/${scenario.activityId}/responsibilities/collaborators/${collaborator.body.data.id as string}`,
+      )
+      .set('Authorization', adminAuth)
+      .expect(200);
+    expectBizError(await lookup(operatorQuery, operatorAuth), BizCode.RBAC_FORBIDDEN);
+    expectBizError(await bulkLookup(operatorBulk, operatorAuth), BizCode.RBAC_FORBIDDEN);
+  });
+
   it('lists only the requested session roster and agrees with official punch evidence', async () => {
     const scenario = await createScenario({ capacity: 3 });
     const other = await createScenario();

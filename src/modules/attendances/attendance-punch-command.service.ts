@@ -148,6 +148,46 @@ export class AttendancePunchCommandService {
     private readonly activityWorkflowGate: ActivityWorkflowGate,
   ) {}
 
+  async lookupProxyReceipt(args: {
+    activityId: string;
+    sessionId: string;
+    participationIdentityId: string;
+    actionCode: SelfAction;
+    eventKey: string;
+    currentUser: CurrentUserPayload;
+  }): Promise<{ status: 'committed' | 'unknown'; eventId?: string; occurredAt?: Date }> {
+    return this.prisma.$transaction(async (tx) => {
+      const activity = await tx.activity.findFirst({
+        where: { id: args.activityId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      await this.access.assertManagedAttendance(tx, args.activityId, args.currentUser);
+      const session = await tx.activitySession.findFirst({
+        where: { id: args.sessionId, activityId: args.activityId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!session) throw new BizException(BizCode.BAD_REQUEST);
+      const event = await tx.attendancePunchEvent.findFirst({
+        where: {
+          eventKey: args.eventKey,
+          activityId: args.activityId,
+          sessionId: args.sessionId,
+          participationIdentityId: args.participationIdentityId,
+          eventTypeCode: args.actionCode,
+          sourceCode: 'proxy',
+          operatorUserId: args.currentUser.id,
+          operatorMemberId: args.currentUser.memberId,
+        },
+        select: { id: true, occurredAt: true },
+      });
+      // An unknown key may still be in flight; absence is never evidence of non-commit.
+      return event
+        ? { status: 'committed', eventId: event.id, occurredAt: event.occurredAt }
+        : { status: 'unknown' };
+    });
+  }
+
   async selfPunch(input: SelfPunchInput): Promise<AppActivityPunchReceiptDto> {
     // 活动 v1.1 单一 cutover gate(合同 §16.2):闸未开时本实例仍按旧口径结算,
     // 新结算真相链禁止落库 —— 否则就是合同点名禁止的「新打卡＋旧结算」混合态。
