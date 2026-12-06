@@ -549,6 +549,38 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     }
   });
 
+  it.each(['void', 'replace'] as const)(
+    'does not replay a %s raw-token check-in with the original event key',
+    async (correction) => {
+      const scenario = await createScenario();
+      const token = await registerAndIssue(scenario);
+      const key = `raw-corrected-original-${++sequence}`;
+      const first = await request(httpServer(appA))
+        .post(punchPath(scenario))
+        .set('Authorization', applicantAuthA)
+        .send({ qrToken: token, eventKey: key })
+        .expect(201);
+      await request(httpServer(appA))
+        .post(
+          `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/punch-events/${first.body.data.eventId as string}/${correction}`,
+        )
+        .set('Authorization', managerAuthA)
+        .send({ operationKey: `raw-correction-${++sequence}`, reason: '更正现场签到' })
+        .expect(201);
+      const before = await prismaA.attendancePunchEvent.count({
+        where: { activityId: scenario.activityId },
+      });
+      const replay = await request(httpServer(appA))
+        .post(punchPath(scenario))
+        .set('Authorization', applicantAuthA)
+        .send({ qrToken: token, eventKey: key });
+      expectBizError(replay, BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED);
+      expect(
+        await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+      ).toBe(before);
+    },
+  );
+
   it('resolves a short QR only for an eligible member, without recording a punch or leaking failures', async () => {
     const scenario = await createScenario();
     const token = await registerAndIssue(scenario);

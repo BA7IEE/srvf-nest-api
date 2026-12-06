@@ -322,13 +322,21 @@ export class AttendancePunchCommandService {
             : input.dto.eventKey;
         const existing = await this.findEventByKey(tx, eventKey);
         if (existing && !link && !shortLink && payload) {
-          return this.replaySelfEvent({
+          // Verify the original request identity before revealing whether its
+          // event was corrected; an unrelated reused key must still conflict.
+          const receipt = this.replaySelfEvent({
             existing,
             input,
             identity,
             session,
             qrVersion: payload.credentialVersion,
           });
+          const correction = await tx.attendancePunchEvent.findFirst({
+            where: { supersedesEventId: existing.id, eventTypeCode: { in: ['void', 'replace'] } },
+            select: { id: true },
+          });
+          if (correction) throw new BizException(BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED);
+          return receipt;
         }
 
         this.assertActivityAllowsPunch(activity, input.actionCode);
