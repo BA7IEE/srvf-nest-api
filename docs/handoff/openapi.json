@@ -169668,12 +169668,31 @@
       "AppActivityPunchStateDto": {
         "type": "object",
         "properties": {
+          "lastCheckInAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "最新有效服务段签到时间"
+          },
+          "lastCheckOutAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "最新有效服务段正常签退时间；提前离场时为空"
+          },
+          "lastEndedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "最新有效服务段结束时间，包含正常签退或提前离场"
+          },
           "attendanceStatus": {
             "type": "string",
             "enum": [
               "not_checked_in",
               "present",
-              "checked_out"
+              "checked_out",
+              "early_departed"
             ],
             "description": "本人在该场次的当前考勤状态"
           },

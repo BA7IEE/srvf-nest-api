@@ -673,7 +673,7 @@ export class AttendancePunchCommandService {
                 ...OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
                 checkOutAt: { not: null },
               },
-              select: { id: true },
+              select: { checkInAt: true, checkOutAt: true, resultCode: true },
               orderBy: [{ checkOutAt: 'desc' }, { id: 'desc' }],
             });
         const positionId = open ? open.sourceCheckInEvent.positionId : identity.currentPositionId;
@@ -685,7 +685,16 @@ export class AttendancePunchCommandService {
         );
         const now = new Date();
         return this.presenter.presentState({
-          attendanceStatus: open ? 'present' : closed ? 'checked_out' : 'not_checked_in',
+          lastCheckInAt: open?.checkInAt ?? closed?.checkInAt ?? null,
+          lastCheckOutAt: open || closed?.resultCode !== 'valid' ? null : closed.checkOutAt,
+          lastEndedAt: open ? null : (closed?.checkOutAt ?? null),
+          attendanceStatus: open
+            ? 'present'
+            : !closed
+              ? 'not_checked_in'
+              : closed.resultCode === 'early_departure_zero'
+                ? 'early_departed'
+                : 'checked_out',
           locationRequired: locationRule.required,
           isPresent: open !== null,
           checkInAt: open?.checkInAt ?? null,
