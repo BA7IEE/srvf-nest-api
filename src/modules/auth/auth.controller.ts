@@ -183,6 +183,29 @@ export class AuthController {
   }
 
   @Public()
+  @LoginSmsThrottle()
+  @Throttle({ 'login-sms': { generateKey: h5ThrottleKey('loginBySms') } })
+  @Post('h5/login-sms')
+  @HttpCode(HttpStatus.OK)
+  @ApiHeader({ name: 'Origin', required: true, description: 'Same HTTPS origin only' })
+  @ApiOperation({ summary: 'H5 手机验证码登录：以安全 Cookie 保存续登凭据 [public]' })
+  @ApiWrappedOkResponse(H5SessionResponseDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.FORBIDDEN,
+    BizCode.SMS_CODE_INVALID,
+    BizCode.TOO_MANY_REQUESTS,
+  )
+  async loginH5BySms(
+    @Body() dto: LoginSmsDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<H5SessionResponseDto> {
+    requireSameOriginH5(req, res);
+    return sendH5Session(res, await this.loginSms.login(dto, this.buildAuditMeta(req)));
+  }
+
+  @Public()
   @RefreshThrottle()
   @Throttle({ refresh: { generateKey: h5ThrottleKey('refresh') } })
   @Post('h5/refresh')
