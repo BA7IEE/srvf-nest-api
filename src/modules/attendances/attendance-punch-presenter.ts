@@ -45,6 +45,7 @@ export class AttendancePunchPresenter {
     geoVerified: boolean;
     lowAccuracy: boolean;
     serverTime: Date;
+    actionAvailability: AppActivityPunchStateDto['actionAvailability'];
   }): AppActivityPunchStateDto {
     return {
       lastCheckInAt: input.lastCheckInAt,
@@ -60,6 +61,7 @@ export class AttendancePunchPresenter {
       lowAccuracy: input.lowAccuracy,
       serverTime: input.serverTime,
       nextAllowedAction: input.isPresent ? 'check_out' : 'check_in',
+      actionAvailability: input.actionAvailability,
     };
   }
 }

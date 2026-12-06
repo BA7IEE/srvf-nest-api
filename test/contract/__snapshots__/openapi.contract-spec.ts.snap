@@ -10077,6 +10077,56 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppActivityPunchActionAvailabilityDto": {
+    "properties": {
+      "action": {
+        "enum": [
+          "check_in",
+          "check_out",
+        ],
+        "type": "string",
+      },
+      "closesAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "opensAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "reason": {
+        "enum": [
+          "workflow_unavailable",
+          "activity_unavailable",
+          "session_unavailable",
+          "registration_ineligible",
+          "no_valid_window",
+          "minimum_duration",
+          "before_window",
+          "window_closed",
+        ],
+        "nullable": true,
+        "type": "string",
+      },
+      "status": {
+        "enum": [
+          "not_started",
+          "open",
+          "closed",
+          "unavailable",
+        ],
+        "type": "string",
+      },
+    },
+    "required": [
+      "action",
+      "status",
+      "opensAt",
+      "closesAt",
+      "reason",
+    ],
+    "type": "object",
+  },
   "AppActivityPunchDto": {
     "properties": {
       "accuracy": {
@@ -10185,6 +10235,14 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppActivityPunchStateDto": {
     "properties": {
+      "actionAvailability": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AppActivityPunchActionAvailabilityDto",
+          },
+        ],
+        "description": "按服务端时间与已知业务条件计算；扫码凭证、定位和写入时状态仍需服务端复核",
+      },
       "attendanceStatus": {
         "description": "本人在该场次的当前考勤状态",
         "enum": [
@@ -10262,6 +10320,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "lowAccuracy",
       "serverTime",
       "nextAllowedAction",
+      "actionAvailability",
     ],
     "type": "object",
   },

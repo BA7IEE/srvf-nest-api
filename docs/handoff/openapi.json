@@ -170019,6 +170019,56 @@
           "eventKey"
         ]
       },
+      "AppActivityPunchActionAvailabilityDto": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "check_in",
+              "check_out"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_started",
+              "open",
+              "closed",
+              "unavailable"
+            ]
+          },
+          "opensAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "closesAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "workflow_unavailable",
+              "activity_unavailable",
+              "session_unavailable",
+              "registration_ineligible",
+              "no_valid_window",
+              "minimum_duration",
+              "before_window",
+              "window_closed"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "status",
+          "opensAt",
+          "closesAt",
+          "reason"
+        ]
+      },
       "AppActivityPunchStateDto": {
         "type": "object",
         "properties": {
@@ -170089,6 +170139,14 @@
               "check_in",
               "check_out"
             ]
+          },
+          "actionAvailability": {
+            "description": "按服务端时间与已知业务条件计算；扫码凭证、定位和写入时状态仍需服务端复核",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppActivityPunchActionAvailabilityDto"
+              }
+            ]
           }
         },
         "required": [
@@ -170098,7 +170156,8 @@
           "geoVerified",
           "lowAccuracy",
           "serverTime",
-          "nextAllowedAction"
+          "nextAllowedAction",
+          "actionAvailability"
         ]
       },
       "ResolvedAttendanceQrReferenceDto": {

@@ -105,6 +105,44 @@ export class AppActivityPunchReceiptDto {
   nextAllowedAction!: 'check_in' | 'check_out';
 }
 
+export class AppActivityPunchActionAvailabilityDto {
+  @ApiProperty({ enum: ['check_in', 'check_out'] })
+  action!: 'check_in' | 'check_out';
+
+  @ApiProperty({ enum: ['not_started', 'open', 'closed', 'unavailable'] })
+  status!: 'not_started' | 'open' | 'closed' | 'unavailable';
+
+  @ApiProperty({ type: Date, format: 'date-time' })
+  opensAt!: Date;
+
+  @ApiProperty({ type: Date, format: 'date-time' })
+  closesAt!: Date;
+
+  @ApiProperty({
+    nullable: true,
+    enum: [
+      'workflow_unavailable',
+      'activity_unavailable',
+      'session_unavailable',
+      'registration_ineligible',
+      'no_valid_window',
+      'minimum_duration',
+      'before_window',
+      'window_closed',
+    ],
+  })
+  reason!:
+    | 'workflow_unavailable'
+    | 'activity_unavailable'
+    | 'session_unavailable'
+    | 'registration_ineligible'
+    | 'no_valid_window'
+    | 'minimum_duration'
+    | 'before_window'
+    | 'window_closed'
+    | null;
+}
+
 export class AppActivityPunchStateDto {
   @ApiPropertyOptional({
     nullable: true,
@@ -166,4 +204,10 @@ export class AppActivityPunchStateDto {
 
   @ApiProperty({ enum: ['check_in', 'check_out'] })
   nextAllowedAction!: 'check_in' | 'check_out';
+
+  @ApiProperty({
+    type: AppActivityPunchActionAvailabilityDto,
+    description: '按服务端时间与已知业务条件计算；扫码凭证、定位和写入时状态仍需服务端复核',
+  })
+  actionAvailability!: AppActivityPunchActionAvailabilityDto;
 }
