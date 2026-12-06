@@ -82,6 +82,9 @@ export class AppActivityPunchReceiptDto {
 }
 
 export class AppActivityPunchStateDto {
+  @ApiProperty({ description: '下一次打卡当前是否需要定位；提交时服务端仍会重新核验' })
+  locationRequired!: boolean;
+
   @ApiProperty({ description: '当前是否存在开放服务段' })
   isPresent!: boolean;
 
