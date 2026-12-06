@@ -455,6 +455,47 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     expectBizError(await resolve(good, applicantAuthA), BizCode.ATTENDANCE_QR_NOT_FOUND);
   });
 
+  it.each(['void', 'replace'] as const)(
+    'does not replay a %s short-QR punch',
+    async (correction) => {
+      const scenario = await createScenario();
+      const token = await registerAndIssue(scenario);
+      const shortLink = shortLinkFor(token, Date.now() + 60_000);
+      const first = await request(httpServer(appA))
+        .post(punchPath(scenario))
+        .set('Authorization', applicantAuthA)
+        .send({ qrToken: shortLink, eventKey: `short-original-${++sequence}` })
+        .expect(201);
+      await request(httpServer(appA))
+        .post(
+          `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/punch-events/${first.body.data.eventId as string}/${correction}`,
+        )
+        .set('Authorization', managerAuthA)
+        .send({ operationKey: `short-void-${++sequence}`, reason: '更正现场签到' })
+        .expect(201);
+      const replay = await request(httpServer(appA))
+        .post(punchPath(scenario))
+        .set('Authorization', applicantAuthA)
+        .send({ qrToken: shortLink, eventKey: `short-repeat-${++sequence}` });
+      expectBizError(replay, BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED);
+      if (correction === 'void') {
+        const newToken = await issueToken(scenario, 'check-in');
+        const retried = await request(httpServer(appA))
+          .post(punchPath(scenario))
+          .set('Authorization', applicantAuthA)
+          .send({
+            qrToken: shortLinkFor(newToken, Date.now() + 60_000),
+            eventKey: `short-new-${++sequence}`,
+          })
+          .expect(201);
+        expect(retried.body.data.eventId).not.toBe(first.body.data.eventId);
+      }
+      expect(
+        await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+      ).toBe(correction === 'void' ? 3 : 2);
+    },
+  );
+
   it('rejects anonymous, wrong participant, cross-session, wrong action, stale, and tampered links', async () => {
     const scenario = await createScenario();
     const other = await createScenario();

@@ -316,6 +316,11 @@ export class AttendancePunchCommandService {
         this.assertSessionWindow(session, input.actionCode, now);
 
         if (existing) {
+          const correction = await tx.attendancePunchEvent.findFirst({
+            where: { supersedesEventId: existing.id, eventTypeCode: { in: ['void', 'replace'] } },
+            select: { id: true },
+          });
+          if (correction) throw new BizException(BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED);
           return this.replaySelfEvent({
             existing,
             input,
