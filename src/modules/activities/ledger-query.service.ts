@@ -235,7 +235,35 @@ export class LedgerQueryService {
       ...(query.activityId === undefined ? {} : { activityId: query.activityId }),
       ...(query.entryKey === undefined ? {} : { entryKey: query.entryKey }),
     });
-    const items = page.items.map((entry) => this.toAppEntry(entry));
+    // Only resolve labels for committed rows already scoped to this member. Never
+    // look up names from a caller-provided activityId or entryKey directly.
+    const activityIds = [...new Set(page.items.map((entry) => entry.activityId))];
+    const sessionIds = [...new Set(page.items.map((entry) => entry.sessionId))];
+    const [activities, sessions] = page.items.length
+      ? await Promise.all([
+          this.prisma.activity.findMany({
+            where: { id: { in: activityIds }, deletedAt: null },
+            select: { id: true, title: true },
+          }),
+          this.prisma.activitySession.findMany({
+            where: { id: { in: sessionIds }, activityId: { in: activityIds }, deletedAt: null },
+            select: { id: true, activityId: true, name: true },
+          }),
+        ])
+      : [[], []];
+    const activityNames = new Map(activities.map((activity) => [activity.id, activity.title]));
+    const sessionNames = new Map(sessions.map((session) => [session.id, session]));
+    const items = page.items.map((entry) => {
+      const session = sessionNames.get(entry.sessionId);
+      return {
+        ...this.toAppEntry(entry),
+        activityTitle: activityNames.get(entry.activityId) ?? null,
+        sessionName:
+          activityNames.has(entry.activityId) && session?.activityId === entry.activityId
+            ? session.name
+            : null,
+      };
+    });
     const entry = page.items[0];
     const item = items[0];
     if (query.entryKey !== undefined && entry && item) {
@@ -771,6 +799,8 @@ export class LedgerQueryService {
       entryKey: entry.entryKey,
       activityId: entry.activityId,
       sessionId: entry.sessionId,
+      activityTitle: null,
+      sessionName: null,
       participationIdentityId: entry.participationIdentityId,
       ledgerDate: entry.ledgerDate,
       entryTypeCode: entry.entryTypeCode,

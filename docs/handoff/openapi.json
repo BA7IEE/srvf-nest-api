@@ -163936,6 +163936,16 @@
           "sessionId": {
             "type": "string"
           },
+          "activityTitle": {
+            "type": "string",
+            "nullable": true,
+            "description": "本人分录对应的活动名称；不可用时为 null"
+          },
+          "sessionName": {
+            "type": "string",
+            "nullable": true,
+            "description": "本人分录对应的场次名称；不可用时为 null"
+          },
           "participationIdentityId": {
             "type": "string"
           },
@@ -163971,6 +163981,8 @@
           "entryKey",
           "activityId",
           "sessionId",
+          "activityTitle",
+          "sessionName",
           "participationIdentityId",
           "ledgerDate",
           "entryTypeCode",
