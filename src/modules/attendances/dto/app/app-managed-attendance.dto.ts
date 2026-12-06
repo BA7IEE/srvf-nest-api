@@ -11,6 +11,24 @@ export class AppManagedAttendanceActivityParamsDto {
 
 export class AppManagedActivityCheckInsQueryDto extends PaginationQueryDto {}
 
+export class AppManagedSessionRosterItemDto {
+  @ApiProperty() participationIdentityId!: string;
+  @ApiProperty() memberLabel!: string;
+  @ApiProperty({ type: String, nullable: true }) positionName!: string | null;
+  @ApiProperty({ enum: ['not_checked_in', 'present', 'checked_out'] })
+  state!: 'not_checked_in' | 'present' | 'checked_out';
+  @ApiProperty({ enum: ['check_in', 'check_out'], nullable: true })
+  allowedAction!: 'check_in' | 'check_out' | null;
+  @ApiProperty() locationRequired!: boolean;
+}
+
+export class AppManagedSessionRosterPageDto {
+  @ApiProperty({ type: [AppManagedSessionRosterItemDto] }) items!: AppManagedSessionRosterItemDto[];
+  @ApiProperty() total!: number;
+  @ApiProperty() page!: number;
+  @ApiProperty() pageSize!: number;
+}
+
 export class AppManagedAttendanceMemberDto {
   @ApiProperty() id!: string;
   @ApiProperty() memberNo!: string;

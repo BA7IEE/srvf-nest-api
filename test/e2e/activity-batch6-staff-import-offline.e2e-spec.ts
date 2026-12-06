@@ -449,6 +449,140 @@ describe('activity batch6 staff/import/offline runtime', () => {
     });
   });
 
+  it('lists only the requested session roster and agrees with official punch evidence', async () => {
+    const scenario = await createScenario({ capacity: 3 });
+    const other = await createScenario();
+    const identity = await submitApplicant(scenario);
+    const second = await submitMember(scenario, {
+      memberId: otherApplicantMemberId,
+      auth: otherApplicantAuth,
+    });
+    const foreign = await submitApplicant(other);
+    const activityUrl = `/api/app/v1/my/managed-activities/${scenario.activityId}`;
+    const roster = (sessionId = scenario.sessionId, auth = managerAuth) =>
+      request(httpServer(app))
+        .get(`${activityUrl}/sessions/${sessionId}/attendance-roster`)
+        .set('Authorization', auth);
+
+    expectBizError(await roster(scenario.sessionId, applicantAuth), BizCode.RBAC_FORBIDDEN);
+    expectBizError(await roster(scenario.sessionId, adminAuth), BizCode.RBAC_FORBIDDEN);
+    expectBizError(await roster(other.sessionId), BizCode.BAD_REQUEST);
+    const binding = { principalId: managerMemberId, scopeActivityId: scenario.activityId };
+    await prisma.roleBinding.updateMany({
+      where: binding,
+      data: { status: BindingStatus.SUSPENDED },
+    });
+    try {
+      expectBizError(await roster(), BizCode.RBAC_FORBIDDEN);
+    } finally {
+      await prisma.roleBinding.updateMany({
+        where: binding,
+        data: { status: BindingStatus.ACTIVE },
+      });
+    }
+    const [firstPage, secondPage, emptyPage] = await Promise.all(
+      [1, 2, 3].map((page) => roster().query({ page, pageSize: 1 }).expect(200)),
+    );
+    expect(firstPage.body.data).toMatchObject({ total: 2, page: 1, pageSize: 1 });
+    expect(secondPage.body.data).toMatchObject({ total: 2, page: 2, pageSize: 1 });
+    expect(emptyPage.body.data.items).toEqual([]);
+    const rows = [firstPage.body.data.items[0], secondPage.body.data.items[0]] as Array<{
+      participationIdentityId: string;
+    }>;
+    expect(rows.map((row) => row.participationIdentityId).sort()).toEqual(
+      [identity, second].sort(),
+    );
+    for (const row of rows) {
+      expect(Object.keys(row).sort()).toEqual([
+        'allowedAction',
+        'locationRequired',
+        'memberLabel',
+        'participationIdentityId',
+        'positionName',
+        'state',
+      ]);
+      expect(row).toMatchObject({ allowedAction: 'check_in', state: 'not_checked_in' });
+    }
+
+    const punch = (participationIdentityId: string) =>
+      request(httpServer(app))
+        .post(`${activityUrl}/onsite/sessions/${scenario.sessionId}/proxy-punch`)
+        .set('Authorization', managerAuth)
+        .send({
+          actionCode: 'check_in',
+          participationIdentityId,
+          eventKey: `roster-check-in-${participationIdentityId}`,
+          reason: '合成验收：现场身份已核实',
+        });
+    // The managed command deliberately returns BAD_REQUEST when an identity
+    // does not belong to the requested activity and session (anti-enumeration).
+    expectBizError(await punch(foreign), BizCode.BAD_REQUEST);
+    expect(
+      await prisma.attendancePunchEvent.count({
+        where: { eventKey: `roster-check-in-${foreign}` },
+      }),
+    ).toBe(0);
+    await punch(identity).expect(201);
+    await punch(identity).expect(201);
+
+    // A later assignment change must not relabel an already-open service
+    // segment: sign-out still uses the position captured at check-in.
+    const originalPosition = await prisma.activitySessionPosition.findUniqueOrThrow({
+      where: { id: scenario.positionId },
+      select: { name: true },
+    });
+    const changedPosition = await prisma.activitySessionPosition.create({
+      data: {
+        activityId: scenario.activityId,
+        sessionId: scenario.sessionId,
+        code: `roster-changed-position-${++sequence}`,
+        name: '现场更换的岗位',
+        attendanceRoleCode: 'volunteer',
+        locationRequired: true,
+      },
+      select: { id: true },
+    });
+    await prisma.activityParticipationIdentity.update({
+      where: { id: identity },
+      data: { currentPositionId: changedPosition.id },
+    });
+
+    const readRoster = async () => (await roster().expect(200)).body.data.items;
+    expect(await readRoster()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          participationIdentityId: identity,
+          state: 'present',
+          allowedAction: null,
+          positionName: originalPosition.name,
+          locationRequired: false,
+        }),
+      ]),
+    );
+    const evidence = () =>
+      request(httpServer(app))
+        .get(`${activityUrl}/check-ins`)
+        .set('Authorization', managerAuth)
+        .expect(200);
+    expect((await evidence()).body.data.items).toMatchObject([{ checkOutAt: null }]);
+
+    await request(httpServer(app))
+      .post(`${activityUrl}/onsite/sessions/${scenario.sessionId}/early-departure-close`)
+      .set('Authorization', managerAuth)
+      .send({
+        participationIdentityId: identity,
+        eventKey: `roster-close-${identity}`,
+        reason: '合成验收提前离场',
+      })
+      .expect(201);
+    expect(await readRoster()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ participationIdentityId: identity, state: 'checked_out' }),
+      ]),
+    );
+    expect((await evidence()).body.data.items).toMatchObject([{ checkOutAt: expect.any(String) }]);
+  });
+
   it('red-first: bulk punch freezes a canonical selected-identity set into a replayable worker job', async () => {
     const scenario = await createScenario();
     const participationIdentityId = await submitApplicant(scenario);

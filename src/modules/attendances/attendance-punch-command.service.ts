@@ -33,6 +33,7 @@ import type {
   AppActivityPunchReceiptDto,
   AppActivityPunchStateDto,
 } from './dto/app/app-activity-punch.dto';
+import { MIN_ATTENDANCE_DURATION_MS } from './official-attendance-segment';
 
 type PrismaTx = Prisma.TransactionClient;
 type SelfAction = 'check_in' | 'check_out';
@@ -131,8 +132,6 @@ export interface OfflinePunchWithinTransactionResult {
   replayed: boolean;
 }
 
-const THIRTY_MINUTES_MS = 30 * 60_000;
-
 @Injectable()
 export class AttendancePunchCommandService {
   constructor(
@@ -229,7 +228,7 @@ export class AttendancePunchCommandService {
         } else {
           if (!open)
             throw new BizException(BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
-          if (now.getTime() - open.checkInAt.getTime() < THIRTY_MINUTES_MS) {
+          if (now.getTime() - open.checkInAt.getTime() < MIN_ATTENDANCE_DURATION_MS) {
             throw new BizException(BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED);
           }
         }
@@ -478,7 +477,7 @@ export class AttendancePunchCommandService {
       if (open) throw new BizException(BizCode.ATTENDANCE_PUNCH_OPEN_SEGMENT_EXISTS);
     } else {
       if (!open) throw new BizException(BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
-      if (input.deviceTime.getTime() - open.checkInAt.getTime() < THIRTY_MINUTES_MS) {
+      if (input.deviceTime.getTime() - open.checkInAt.getTime() < MIN_ATTENDANCE_DURATION_MS) {
         throw new BizException(BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED);
       }
     }
@@ -612,7 +611,9 @@ export class AttendancePunchCommandService {
     return this.presenter.presentState({
       isPresent: open !== null,
       checkInAt: open?.checkInAt ?? null,
-      checkOutAllowedAt: open ? new Date(open.checkInAt.getTime() + THIRTY_MINUTES_MS) : null,
+      checkOutAllowedAt: open
+        ? new Date(open.checkInAt.getTime() + MIN_ATTENDANCE_DURATION_MS)
+        : null,
       distanceMeters: this.numberOrNull(open?.sourceCheckInEvent.distance ?? null),
       geoVerified: open?.sourceCheckInEvent.geoVerified ?? false,
       lowAccuracy: open?.sourceCheckInEvent.lowAccuracy ?? false,
@@ -667,7 +668,7 @@ export class AttendancePunchCommandService {
       if (open) throw new BizException(BizCode.ATTENDANCE_PUNCH_OPEN_SEGMENT_EXISTS);
     } else {
       if (!open) throw new BizException(BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
-      if (occurredAt.getTime() - open.checkInAt.getTime() < THIRTY_MINUTES_MS) {
+      if (occurredAt.getTime() - open.checkInAt.getTime() < MIN_ATTENDANCE_DURATION_MS) {
         throw new BizException(BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED);
       }
     }

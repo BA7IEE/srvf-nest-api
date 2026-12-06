@@ -15,9 +15,7 @@ import {
   ListActivityCheckInsQueryDto,
 } from './activity-check-ins.dto';
 
-/** Current official segments that should surface on check-in evidence lists. */
-const OFFICIAL_SEGMENT_STATUS_CODES = ['draft', 'committed'] as const;
-const OFFICIAL_SEGMENT_RESULT_CODES = ['valid', 'early_departure_zero'] as const;
+import { OFFICIAL_ATTENDANCE_SEGMENT_WHERE } from './official-attendance-segment';
 
 const OFFICIAL_SEGMENT_LIST_SELECT = {
   id: true,
@@ -63,8 +61,7 @@ export class ActivityCheckInQueryService {
     query: ListActivityCheckInsQueryDto,
   ): Promise<PageResultDto<AdminActivityCheckInListItemDto>> {
     const where = {
-      statusCode: { in: [...OFFICIAL_SEGMENT_STATUS_CODES] },
-      resultCode: { in: [...OFFICIAL_SEGMENT_RESULT_CODES] },
+      ...OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
       identity: { activityId },
     } satisfies Prisma.ParticipantServiceSegmentRevisionWhereInput;
     const [segments, total] = await this.prisma.$transaction([
