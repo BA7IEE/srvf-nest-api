@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } from '@prisma/client';
@@ -7,7 +8,10 @@ import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import type { JwtConfig } from '../../src/config/jwt.config';
 import { PrismaService } from '../../src/database/prisma.service';
 import { AttendancePunchAuditRecorder } from '../../src/modules/attendances/attendance-punch-audit-recorder';
-import { signAttendanceQrToken } from '../../src/modules/attendances/attendance-qr-token';
+import {
+  signAttendanceQrToken,
+  verifyAttendanceQrToken,
+} from '../../src/modules/attendances/attendance-qr-token';
 import { expectBizError } from '../helpers/biz-code.assert';
 import { loginAs } from '../fixtures/auth.fixture';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
@@ -39,6 +43,8 @@ describe('activity batch5 punch multi-instance concurrency', () => {
   let managerAuthB: string;
   let activityOwnerRoleId: string;
   let sequence = 0;
+  const landing = 'https://attendance.example.test/h5/attendance/scan';
+  const previousLanding = process.env.ATTENDANCE_QR_LANDING_URL;
 
   beforeAll(async () => {
     // 第 7 批第 ③ 刀 —— 活动 v1.1 单一 cutover gate(合同 §16.2)。本 spec 驱动的是
@@ -46,6 +52,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     // 闸关(默认 = 今天的行为)时这些写入口一律回 20153。故此处显式置真,
     // **断言一字未改** —— 改的只是这个 spec 声明自己跑在哪一侧闸。
     process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
+    process.env.ATTENDANCE_QR_LANDING_URL = landing;
     jest.setTimeout(90_000);
     appA = await createTestApp();
     appB = await createTestApp();
@@ -126,7 +133,9 @@ describe('activity batch5 punch multi-instance concurrency', () => {
   });
   afterAll(async () => {
     delete process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
-    await Promise.all([appA.close(), appB.close()]);
+    if (previousLanding === undefined) delete process.env.ATTENDANCE_QR_LANDING_URL;
+    else process.env.ATTENDANCE_QR_LANDING_URL = previousLanding;
+    await Promise.all([appA?.close(), appB?.close()]);
   });
 
   function punchPath(scenario: Scenario): string {
@@ -347,6 +356,180 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     jest.setSystemTime(now);
   }
 
+  function linkFor(token: string, expiresAt: number): string {
+    const config = appA.get(ConfigService).getOrThrow<JwtConfig>('jwt');
+    const scope = verifyAttendanceQrToken(token, config.secret);
+    const key = createHmac('sha256', config.secret).update('srvf:attendance-link:v1').digest('hex');
+    return `${landing}#v1.${signAttendanceQrToken(
+      {
+        ...scope,
+        validFrom: new Date(0),
+        validUntil: new Date(expiresAt),
+      },
+      key,
+    )}`;
+  }
+
+  function shortLinkFor(token: string, expiresAt: number): string {
+    const config = appA.get(ConfigService).getOrThrow<JwtConfig>('jwt');
+    const scope = verifyAttendanceQrToken(token, config.secret);
+    const key = createHmac('sha256', config.secret).update('srvf:attendance-link:v1').digest('hex');
+    const body = `v2.${scope.credentialId}.${Math.floor(expiresAt / 1000).toString(36)}`;
+    const tag = createHmac('sha256', key)
+      .update(body)
+      .digest()
+      .subarray(0, 16)
+      .toString('base64url');
+    return `${landing}#${body}.${tag}`;
+  }
+
+  it('resolves a short QR only for an eligible member, without recording a punch or leaking failures', async () => {
+    const scenario = await createScenario();
+    const token = await registerAndIssue(scenario);
+    const good = shortLinkFor(token, Date.now() + 60_000);
+    const resolve = (qrToken: string, auth?: string) => {
+      const req = request(httpServer(appA)).post('/api/app/v1/my/attendance/qr-reference/resolve');
+      if (auth) req.set('Authorization', auth);
+      return req.send({ qrToken });
+    };
+    expect((await resolve(good)).status).toBe(401);
+    const result = await resolve(good, applicantAuthA);
+    expect(result.status).toBe(200);
+    expect(result.body.data).toEqual({
+      activityId: scenario.activityId,
+      sessionId: scenario.sessionId,
+      actionCode: 'check_in',
+    });
+    const errors = await Promise.all([
+      resolve(good, otherApplicantAuthA),
+      resolve(good + 'x', applicantAuthA),
+      resolve(shortLinkFor(token, Date.now() - 1000), applicantAuthA),
+    ]);
+    for (const error of errors) expectBizError(error, BizCode.ATTENDANCE_QR_NOT_FOUND);
+    expect(
+      await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(0);
+    const punch = await request(httpServer(appA))
+      .post(punchPath(scenario))
+      .set('Authorization', applicantAuthA)
+      .send({ qrToken: good, eventKey: 'short-qr-self-punch' });
+    expect(punch.status).toBe(201);
+    await prismaA.activitySession.update({
+      where: { id: scenario.sessionId },
+      data: { checkOutCloseAt: new Date(Date.now() + 60 * 60_000) },
+    });
+    const checkoutToken = await issueToken(scenario, 'check-out');
+    try {
+      freezeSystemTime(new Date(Date.now() + 31 * 60_000));
+      const refreshedAuth = (await loginAs(appA, applicantUsername)).authHeader;
+      const checkoutLink = shortLinkFor(checkoutToken, Date.now() + 60_000);
+      const checkoutResolved = await resolve(checkoutLink, refreshedAuth);
+      expect(checkoutResolved.body.data).toEqual({
+        activityId: scenario.activityId,
+        sessionId: scenario.sessionId,
+        actionCode: 'check_out',
+      });
+      await request(httpServer(appA))
+        .post(punchPath(scenario).replace(/check-in$/, 'check-out'))
+        .set('Authorization', refreshedAuth)
+        .send({ qrToken: checkoutLink, eventKey: 'short-qr-self-checkout' })
+        .expect(201);
+    } finally {
+      jest.useRealTimers();
+    }
+    const credential = await prismaA.attendanceQrCredential.findFirstOrThrow({
+      where: {
+        activityId: scenario.activityId,
+        sessionId: scenario.sessionId,
+        actionCode: 'check_in',
+      },
+      select: { id: true },
+    });
+    await request(httpServer(appA))
+      .post(
+        `/api/app/v1/my/managed-activities/${scenario.activityId}/qr-credentials/${credential.id}/revoke`,
+      )
+      .set('Authorization', managerAuthA)
+      .send({ operationKey: `short-revoke-${++sequence}`, reason: '短码撤销验证' })
+      .expect(200);
+    expectBizError(await resolve(good, applicantAuthA), BizCode.ATTENDANCE_QR_NOT_FOUND);
+  });
+
+  it('rejects anonymous, wrong participant, cross-session, wrong action, stale, and tampered links', async () => {
+    const scenario = await createScenario();
+    const other = await createScenario();
+    const token = await registerAndIssue(scenario);
+    const checkOutToken = await issueToken(scenario, 'check-out');
+    const good = linkFor(token, Date.now() + 60_000);
+    const post = (path: string, qrToken: string, auth?: string) => {
+      const req = request(httpServer(appA)).post(path);
+      if (auth) req.set('Authorization', auth);
+      return req.send({ qrToken, eventKey: 'link-negative-test' });
+    };
+    const ownPath = punchPath(scenario);
+    expect((await post(ownPath, good)).status).toBe(401);
+    const cases = [
+      [ownPath, good, otherApplicantAuthA, BizCode.ATTENDANCE_REGISTRATION_INVALID],
+      [
+        punchPath({ ...scenario, sessionId: other.sessionId }),
+        good,
+        applicantAuthA,
+        BizCode.ATTENDANCE_QR_NOT_FOUND,
+      ],
+      [
+        ownPath.replace(/check-in$/, 'check-out'),
+        good,
+        applicantAuthA,
+        BizCode.ATTENDANCE_QR_ACTION_MISMATCH,
+      ],
+      [
+        ownPath.replace(/check-in$/, 'check-out'),
+        linkFor(checkOutToken, Date.now() + 60_000),
+        applicantAuthA,
+        BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT,
+      ],
+      [ownPath, linkFor(token, Date.now() - 1), applicantAuthA, BizCode.ATTENDANCE_QR_NOT_FOUND],
+      [ownPath, good + 'x', applicantAuthA, BizCode.ATTENDANCE_QR_NOT_FOUND],
+      [ownPath, good.replace('#v1.', '#v2.'), applicantAuthA, BizCode.ATTENDANCE_QR_NOT_FOUND],
+    ] as const;
+    for (const [path, value, auth, code] of cases) {
+      expectBizError(await post(path, value, auth), code);
+    }
+    await prismaA.activitySession.update({
+      where: { id: scenario.sessionId },
+      data: { locationRequired: true, radiusMeters: 100, longitude: 114.05, latitude: 22.55 },
+    });
+    expectBizError(
+      await post(ownPath, good, applicantAuthA),
+      BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED,
+    );
+    expect(
+      await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(0);
+  });
+
+  it('allows only one write across two instances even with new links and request keys', async () => {
+    const scenario = await createScenario();
+    const token = await registerAndIssue(scenario);
+    const expiry = Date.now() + 60_000;
+    const [left, right] = await Promise.all([
+      request(httpServer(appA))
+        .post(punchPath(scenario))
+        .set('Authorization', applicantAuthA)
+        .send({ qrToken: linkFor(token, expiry), eventKey: 'link-client-a' }),
+      request(httpServer(appB))
+        .post(punchPath(scenario))
+        .set('Authorization', applicantAuthB)
+        .send({ qrToken: linkFor(token, expiry + 1), eventKey: 'link-client-b' }),
+    ]);
+    expect(left.status).toBe(201);
+    expect(right.status).toBe(201);
+    expect(right.body.data).toEqual(left.body.data);
+    expect(
+      await prismaA.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(1);
+  });
+
   it('proves two Nest apps hold independent PostgreSQL connections', async () => {
     expect(appA.getHttpServer()).not.toBe(appB.getHttpServer());
     expect(prismaA).not.toBe(prismaB);
@@ -468,6 +651,11 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         }),
     ]);
     expect(revoked.status).toBe(200);
+    const revokedLink = await request(httpServer(appA))
+      .post(punchPath(raceScenario))
+      .set('Authorization', applicantAuthA)
+      .send({ qrToken: linkFor(raceToken, Date.now() + 60_000), eventKey: 'after-revoke-link' });
+    expectBizError(revokedLink, BizCode.ATTENDANCE_QR_REVOKED);
     if (punch.status === 201) {
       expect(punch.body.data).toMatchObject({
         eventTypeCode: 'check_in',

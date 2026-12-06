@@ -33161,6 +33161,20 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "ResolveAttendanceQrReferenceDto": {
+    "properties": {
+      "qrToken": {
+        "description": "扫码获得的短时引用",
+        "maxLength": 4096,
+        "minLength": 1,
+        "type": "string",
+      },
+    },
+    "required": [
+      "qrToken",
+    ],
+    "type": "object",
+  },
   "ResolveLabelRefDto": {
     "properties": {
       "id": {
@@ -33220,6 +33234,29 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "approved",
+    ],
+    "type": "object",
+  },
+  "ResolvedAttendanceQrReferenceDto": {
+    "properties": {
+      "actionCode": {
+        "enum": [
+          "check_in",
+          "check_out",
+        ],
+        "type": "string",
+      },
+      "activityId": {
+        "type": "string",
+      },
+      "sessionId": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "activityId",
+      "sessionId",
+      "actionCode",
     ],
     "type": "object",
   },
@@ -114238,6 +114275,198 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       "summary": "生成本人短时可信成员凭证 SVG；不返回 JSON token [auth]",
       "tags": [
         "Mobile - My Attendance Member Credential",
+      ],
+    },
+  },
+  "/api/app/v1/my/attendance/qr-reference/resolve": {
+    "post": {
+      "operationId": "AppAttendanceQrReferenceController_resolve",
+      "parameters": [],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResolveAttendanceQrReferenceDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/ResolvedAttendanceQrReferenceDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "22084: 二维码凭证不存在或无效",
+                    "enum": [
+                      22084,
+                    ],
+                    "example": 22084,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "二维码凭证不存在或无效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "二维码凭证不存在或无效(code=22084)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "只读解析本人可参加的短时考勤码 [auth]",
+      "tags": [
+        "Mobile - My Activity Punches",
       ],
     },
   },

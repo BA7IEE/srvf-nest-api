@@ -516,6 +516,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // 活动责任闭环 PR-8:负责人/考勤协办 App 考勤管理薄壳；App DTO 与 Admin 物理隔离。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/check-ins'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}/attendance-roster'],
+  ['post', '/api/app/v1/my/attendance/qr-reference/resolve'],
 
   // Phase 2 P2-5b(2026-05-20):App /api/app/v1/my/registrations 2 写 endpoint
   // 沿 docs/app-api-p2-5-registrations-review.md §13.7 + D-P2-5-5 / D-P2-5-8 / D-P2-5-9 /
@@ -1196,7 +1197,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 651;
+const EXPECTED_ROUTE_COUNT = 652;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

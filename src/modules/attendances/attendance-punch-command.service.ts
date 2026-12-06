@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { Prisma } from '@prisma/client';
@@ -36,6 +37,8 @@ import type {
 import { MIN_ATTENDANCE_DURATION_MS } from './official-attendance-segment';
 
 type PrismaTx = Prisma.TransactionClient;
+const LINK_EVENT_PREFIX = 'qr-link:';
+
 type SelfAction = 'check_in' | 'check_out';
 type ManagedAction = 'early_departure_close' | 'void' | 'replace';
 type CommandAction = SelfAction | ManagedAction;
@@ -148,21 +151,99 @@ export class AttendancePunchCommandService {
     private readonly activityWorkflowGate: ActivityWorkflowGate,
   ) {}
 
+  async resolveShortQrReference(
+    qrToken: string,
+    user: CurrentUserPayload,
+  ): Promise<{
+    activityId: string;
+    sessionId: string;
+    actionCode: SelfAction;
+  }> {
+    try {
+      const reference = this.qrCredentials.verifyShortLink(qrToken);
+      if (!reference || user.memberId === null || new Date() >= reference.expiresAt) {
+        throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+      }
+      return await this.prisma.$transaction(async (tx) => {
+        const target = await tx.attendanceQrCredential.findUnique({
+          where: { id: reference.credentialId },
+          select: { activityId: true, sessionId: true },
+        });
+        if (!target) throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+        const activity = await this.access.lockActivity(tx, target.activityId, [
+          'published',
+          'terminated',
+        ]);
+        const session = await this.access.lockSession(tx, target.activityId, target.sessionId);
+        const identity = await this.access.lockIdentityByMember(
+          tx,
+          target.activityId,
+          target.sessionId,
+          user.memberId!,
+        );
+        const credential = await this.access.lockQrCredential(
+          tx,
+          reference.credentialId,
+          target.activityId,
+          target.sessionId,
+        );
+        await this.access.assertActiveMemberCredentialSubject(tx, user.id, user.memberId!);
+        const now = new Date();
+        if (
+          credential.statusCode !== 'active' ||
+          now >= reference.expiresAt ||
+          now < credential.validFrom ||
+          now > credential.validUntil ||
+          (credential.actionCode !== 'check_in' && credential.actionCode !== 'check_out')
+        ) {
+          throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+        }
+        this.assertActivityAllowsPunch(activity, credential.actionCode);
+        this.assertSessionWindow(session, credential.actionCode, now);
+        if (
+          credential.actionCode === 'check_in' &&
+          (!identity.populationIncluded || identity.currentStatusCode !== 'pass')
+        ) {
+          throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+        }
+        return {
+          activityId: target.activityId,
+          sessionId: target.sessionId,
+          actionCode: credential.actionCode,
+        };
+      });
+    } catch (error) {
+      // Do not let a caller distinguish absent, expired, revoked or unauthorized references.
+      if (error instanceof BizException) throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+      throw error;
+    }
+  }
+
   async selfPunch(input: SelfPunchInput): Promise<AppActivityPunchReceiptDto> {
     // 活动 v1.1 单一 cutover gate(合同 §16.2):闸未开时本实例仍按旧口径结算,
     // 新结算真相链禁止落库 —— 否则就是合同点名禁止的「新打卡＋旧结算」混合态。
     this.activityWorkflowGate.assertV11WriteAllowed();
     if (input.currentUser.memberId === null) throw new BizException(BizCode.FORBIDDEN);
+    let link;
+    let shortLink;
     let payload;
     try {
-      payload = this.qrCredentials.verifyToken(input.dto.qrToken);
+      shortLink = this.qrCredentials.verifyShortLink(input.dto.qrToken);
+      link = shortLink ? null : this.qrCredentials.verifyLink(input.dto.qrToken);
+      payload = shortLink ? null : (link ?? this.qrCredentials.verifyToken(input.dto.qrToken));
     } catch {
       throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
     }
-    if (payload.actionCode !== input.actionCode) {
+    if (!link && !shortLink && input.dto.eventKey.startsWith(LINK_EVENT_PREFIX)) {
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
+    if (payload && payload.actionCode !== input.actionCode) {
       throw new BizException(BizCode.ATTENDANCE_QR_ACTION_MISMATCH);
     }
-    if (payload.activityId !== input.activityId || payload.sessionId !== input.sessionId) {
+    if (
+      payload &&
+      (payload.activityId !== input.activityId || payload.sessionId !== input.sessionId)
+    ) {
       throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
     }
 
@@ -179,8 +260,15 @@ export class AttendancePunchCommandService {
           input.sessionId,
           input.currentUser.memberId!,
         );
-        const existing = await this.findEventByKey(tx, input.dto.eventKey);
-        if (existing) {
+        const eventKey =
+          link || shortLink
+            ? LINK_EVENT_PREFIX +
+              createHash('sha256')
+                .update(JSON.stringify([(link ?? shortLink)!.credentialId, identity.memberId]))
+                .digest('hex')
+            : input.dto.eventKey;
+        const existing = await this.findEventByKey(tx, eventKey);
+        if (existing && !link && !shortLink && payload) {
           return this.replaySelfEvent({
             existing,
             input,
@@ -195,7 +283,7 @@ export class AttendancePunchCommandService {
         const now = new Date();
         const credential = await this.access.lockQrCredential(
           tx,
-          payload.credentialId,
+          (payload ?? shortLink)!.credentialId,
           input.activityId,
           input.sessionId,
         );
@@ -203,13 +291,23 @@ export class AttendancePunchCommandService {
           throw new BizException(BizCode.ATTENDANCE_QR_REVOKED);
         if (credential.statusCode !== 'active')
           throw new BizException(BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW);
-        if (credential.credentialVersion !== payload.credentialVersion) {
+        if (payload && credential.credentialVersion !== payload.credentialVersion) {
           throw new BizException(BizCode.ATTENDANCE_QR_VERSION_CONFLICT);
         }
         if (credential.actionCode !== input.actionCode) {
           throw new BizException(BizCode.ATTENDANCE_QR_ACTION_MISMATCH);
         }
-        if (credential.tokenDigest !== this.qrCredentials.tokenDigest(input.dto.qrToken)) {
+        if (
+          !link &&
+          !shortLink &&
+          credential.tokenDigest !== this.qrCredentials.tokenDigest(input.dto.qrToken)
+        ) {
+          throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+        }
+        if (link && now >= new Date(link.validUntil)) {
+          throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
+        }
+        if (shortLink && now >= shortLink.expiresAt) {
           throw new BizException(BizCode.ATTENDANCE_QR_NOT_FOUND);
         }
         if (now < credential.validFrom || now > credential.validUntil) {
@@ -217,8 +315,34 @@ export class AttendancePunchCommandService {
         }
         this.assertSessionWindow(session, input.actionCode, now);
 
+        if (existing) {
+          return this.replaySelfEvent({
+            existing,
+            input,
+            identity,
+            session,
+            qrVersion: credential.credentialVersion,
+          });
+        }
+
         const priorEvents = await this.eventsForIdentity(tx, identity.id);
         const projection = this.project(priorEvents, session);
+        if (
+          (link || shortLink) &&
+          priorEvents.some(
+            (event) =>
+              event.qrCredentialId === credential.id &&
+              event.eventTypeCode === input.actionCode &&
+              event.sourceCode === 'self_qr',
+          )
+        ) {
+          throw new BizException(
+            input.actionCode === 'check_in'
+              ? BizCode.ATTENDANCE_PUNCH_OPEN_SEGMENT_EXISTS
+              : BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT,
+          );
+        }
+
         const open = projection.segments.find((segment) => segment.checkOutAt === null) ?? null;
         if (input.actionCode === 'check_in') {
           if (!identity.populationIncluded || identity.currentStatusCode !== 'pass') {
@@ -301,7 +425,7 @@ export class AttendancePunchCommandService {
             geoVerified: location.geoVerified,
             outOfRange: location.outOfRange,
             lowAccuracy: location.lowAccuracy,
-            eventKey: input.dto.eventKey,
+            eventKey,
             requestHash,
             supersedesEventId: null,
             evidenceRevision,
