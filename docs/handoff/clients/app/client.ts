@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:67833b7550ee741c402e25bf404e2f38202c95ee4dc71bd2a2967abd62e05ea9
+// inputDigest: sha256:5325e9b24a2d6c6133fd606ce7f97a52bea3a2784d16b91c53ec0dca3f44ea00
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -146,6 +146,7 @@ import type {
   AppGateStatusDto,
   AppInitialActivityPublishReviewResponseDto,
   AppInlineCreationPlaceDto,
+  AppLedgerAttendanceSegmentDto,
   AppManagedActivityArchiveCommandDto,
   AppManagedActivityCancelCommandDto,
   AppManagedActivityCheckInDto,
@@ -1131,7 +1132,7 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<ActivityPublishReviewResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/withdraw-publish-review` });
     },
     /** 我的已生效参与账本（分页，可选 activityId） [auth] */
-    AppMyParticipationLedgerControllerList(query?: { "page"?: number; "pageSize"?: number; "activityId"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppParticipationLedgerEntryDto[] }>> {
+    AppMyParticipationLedgerControllerList(query?: { "page"?: number; "pageSize"?: number; "activityId"?: string; "entryKey"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppParticipationLedgerEntryDto[] }>> {
       return fetcher<PageResultDto & { "items": AppParticipationLedgerEntryDto[] }>({ method: "GET", path: "/api/app/v1/my/participation-ledger", query });
     },
     /** 我的参与累计(时长/活动次数/记录数；生涯贡献：闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff；恒本人范围) [auth] */

@@ -1,8 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 
 import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
+
+export class AppLedgerAttendanceSegmentDto {
+  @ApiProperty({ format: 'date-time' })
+  checkInAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkOutAt!: Date;
+
+  @ApiProperty({ enum: ['check_out', 'early_departure_close', 'adjusted'] })
+  closeKind!: 'check_out' | 'early_departure_close' | 'adjusted';
+}
 
 /** App self 账本只含本人可见的业务投影，不返回 memberId 或内部 batch 指针。 */
 export class AppParticipationLedgerEntryDto {
@@ -35,6 +46,12 @@ export class AppParticipationLedgerEntryDto {
 
   @ApiProperty()
   cappedOutPointsDelta!: number;
+
+  @ApiPropertyOptional({
+    type: [AppLedgerAttendanceSegmentDto],
+    description: '仅单笔明细返回可核对的本人出勤区间。空数组表示无可关联的出勤区间。',
+  })
+  attendanceSegments?: AppLedgerAttendanceSegmentDto[];
 }
 
 export class ListAppMyParticipationLedgerQueryDto extends PaginationQueryDto {
@@ -43,4 +60,11 @@ export class ListAppMyParticipationLedgerQueryDto extends PaginationQueryDto {
   @IsString()
   @MaxLength(64)
   activityId?: string;
+
+  @ApiPropertyOptional({ description: '查询本人单笔已生效分录及其出勤区间', maxLength: 192 })
+  @OmittableOnly()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(192)
+  entryKey?: string;
 }

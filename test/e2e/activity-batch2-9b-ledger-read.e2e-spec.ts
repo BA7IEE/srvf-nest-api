@@ -1104,6 +1104,28 @@ describe('第 2 批第 ⑨b 刀 —— 审核与账本读面', () => {
     expect(appResponse.status).toBe(200);
     expect(itemKeys(appResponse)).toEqual(expect.arrayContaining(own.entryKeys));
     expect(intersection(itemKeys(appResponse), other.entryKeys)).toEqual([]);
+    const ownCredit = own.entryKeys.find((key) => key.endsWith(':service_credit'))!;
+    const otherCredit = other.entryKeys.find((key) => key.endsWith(':service_credit'))!;
+    const readEntry = (entryKey: string) =>
+      request(httpServer(app))
+        .get('/api/app/v1/my/participation-ledger')
+        .query({ page: 1, pageSize: 20, entryKey })
+        .set('Authorization', appAuthHeader);
+    const [ownDetail, foreignDetail] = await Promise.all([
+      readEntry(ownCredit),
+      readEntry(otherCredit),
+    ]);
+    expect(ownDetail.status).toBe(200);
+    expect(ownDetail.body.data).toMatchObject({
+      total: 1,
+      items: [{ entryKey: ownCredit, attendanceSegments: [] }],
+    });
+    expect(foreignDetail.status).toBe(200);
+    expect(foreignDetail.body.data).toMatchObject({ items: [], total: 0 });
+    const [listedOwnCredit] = appResponse.body.data.items.filter(
+      (item: { entryKey: string }) => item.entryKey === ownCredit,
+    );
+    expect(listedOwnCredit).not.toHaveProperty('attendanceSegments');
     expect(deniedExisting.status).toBe(403);
     expect(deniedMissing.status).toBe(403);
     expect(deniedExisting.body.code).toBe(deniedMissing.body.code);
