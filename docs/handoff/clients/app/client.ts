@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:d77b269c067d28c6be0326101ad460865e1b5a47268ac9e48f93ce608e96d224
+// inputDigest: sha256:1d184f0340e425895c3006b464f2e6efcad873165304d2ab7ee5ce07646af1e0
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -369,6 +369,8 @@ import type {
   PutAppManagedRegistrationFormDto,
   RegistrationFormChoiceInputDto,
   RejectAppManagedRegistrationDto,
+  ResolveAttendanceQrReferenceDto,
+  ResolvedAttendanceQrReferenceDto,
   ReviewMetricDefinitionDto,
   ReviewMetricSetDto,
   RevokeAppManagedActivityInvitationDto,
@@ -584,6 +586,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 生成本人短时可信成员凭证 SVG；不返回 JSON token [auth] */
     AppMyAttendanceMemberCredentialControllerRender(): Promise<ApiEnvelope<void>> {
       return fetcher<void>({ method: "POST", path: "/api/app/v1/my/attendance-member-credential/render" });
+    },
+    /** 只读解析本人可参加的短时考勤码 [auth] */
+    AppAttendanceQrReferenceControllerResolve(body: ResolveAttendanceQrReferenceDto): Promise<ApiEnvelope<ResolvedAttendanceQrReferenceDto>> {
+      return fetcher<ResolvedAttendanceQrReferenceDto>({ method: "POST", path: "/api/app/v1/my/attendance/qr-reference/resolve", body });
     },
     /** 我的证书列表(本人 pending / verified / expired / rejected 全部可见;分页 + 可选 certStatusCode / certTypeCode 过滤) [auth] */
     AppMyCertificatesControllerListMyCertificates(query?: { "page"?: number; "pageSize"?: number; "certStatusCode"?: "pending" | "verified" | "expired" | "rejected"; "certCategoryCode"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppMyCertificateDto[] }>> {

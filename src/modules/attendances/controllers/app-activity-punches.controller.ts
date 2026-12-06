@@ -58,6 +58,7 @@ export class AppActivityPunchesController {
     BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED,
     BizCode.ATTENDANCE_PUNCH_LOCATION_OUT_OF_RANGE,
     BizCode.ATTENDANCE_PUNCH_OPEN_SEGMENT_EXISTS,
+    BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED,
   )
   async checkIn(
     @Param() params: AppActivityPunchParamsDto,
@@ -101,6 +102,7 @@ export class AppActivityPunchesController {
     BizCode.ATTENDANCE_PUNCH_LOCATION_OUT_OF_RANGE,
     BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT,
     BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED,
+    BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED,
   )
   async checkOut(
     @Param() params: AppActivityPunchParamsDto,
