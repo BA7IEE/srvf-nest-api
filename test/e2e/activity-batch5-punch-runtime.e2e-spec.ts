@@ -400,6 +400,8 @@ describe('activity batch5 punch runtime', () => {
     expect(before.body.data).toMatchObject({
       isPresent: false,
       attendanceStatus: 'not_checked_in',
+      lastCheckInAt: null,
+      lastCheckOutAt: null,
     });
     const [checkInIssued, checkOutIssued] = await Promise.all([
       issueCredential(scenario, 'check-in', `batch5-runtime-in-issue-${++sequence}`),
@@ -411,6 +413,11 @@ describe('activity batch5 punch runtime', () => {
     ]);
 
     freezeSystemTime(new Date('2099-12-15T08:00:00.000Z'));
+    const checkoutBeforeCheckin = await request(httpServer(app))
+      .post(selfPunchPath(scenario, 'check-out'))
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+      .send({ qrToken: checkOutToken, eventKey: `batch5-no-checkin-${++sequence}` });
+    expectBizError(checkoutBeforeCheckin, BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
     const checkIn = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
@@ -435,6 +442,8 @@ describe('activity batch5 punch runtime', () => {
       isPresent: true,
       attendanceStatus: 'present',
       nextAllowedAction: 'check_out',
+      lastCheckInAt: '2099-12-15T08:00:00.000Z',
+      lastCheckOutAt: null,
     });
 
     freezeSystemTime(new Date('2099-12-15T08:29:59.000Z'));
@@ -478,6 +487,8 @@ describe('activity batch5 punch runtime', () => {
       isPresent: false,
       attendanceStatus: 'checked_out',
       nextAllowedAction: 'check_in',
+      lastCheckInAt: '2099-12-15T08:00:00.000Z',
+      lastCheckOutAt: '2099-12-15T08:30:00.000Z',
     });
     expect(segments).toEqual([
       expect.objectContaining({ statusCode: 'superseded', resultCode: 'valid', checkOutAt: null }),
@@ -668,6 +679,19 @@ describe('activity batch5 punch runtime', () => {
       segmentStatusCode: 'closed_zero',
     });
 
+    const earlyState = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+      .expect(200);
+    expect(earlyState.body.data).toMatchObject({
+      attendanceStatus: 'early_departed',
+      lastCheckInAt: '2099-12-15T08:00:00.000Z',
+      lastCheckOutAt: null,
+      lastEndedAt: '2099-12-15T08:10:00.000Z',
+    });
+
     freezeSystemTime(new Date('2099-12-15T08:11:00.000Z'));
     const secondCheckIn = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
@@ -685,6 +709,17 @@ describe('activity batch5 punch runtime', () => {
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
       .send({ qrToken: checkOutToken, eventKey: `batch5-reentry-final-check-out-${++sequence}` });
     expect(finalCheckOut.status).toBe(201);
+    const multiState = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+      .expect(200);
+    expect(multiState.body.data).toMatchObject({
+      attendanceStatus: 'checked_out',
+      lastCheckInAt: '2099-12-15T08:11:00.000Z',
+      lastCheckOutAt: '2099-12-15T08:41:00.000Z',
+    });
 
     const segments = await prisma.participantServiceSegmentRevision.findMany({
       where: { participationIdentityId: identityId, statusCode: { not: 'superseded' } },
@@ -891,6 +926,8 @@ describe('activity batch5 punch runtime', () => {
       isPresent: false,
       attendanceStatus: 'not_checked_in',
       nextAllowedAction: 'check_in',
+      lastCheckInAt: null,
+      lastCheckOutAt: null,
     });
 
     freezeSystemTime(new Date('2099-12-15T08:02:00.000Z'));
