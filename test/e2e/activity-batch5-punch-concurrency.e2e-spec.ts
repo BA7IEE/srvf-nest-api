@@ -383,6 +383,74 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     return `${landing}#${body}.${tag}`;
   }
 
+  it('reports authoritative window state for the current member over HTTP', async () => {
+    const scenario = await createScenario();
+    const token = await registerAndIssue(scenario);
+    const path = punchPath(scenario).replace(/punches\/check-in$/, 'my-punch-state');
+    const read = async () =>
+      (await request(httpServer(appA)).get(path).set('Authorization', applicantAuthA).expect(200))
+        .body.data;
+    const initial = await read();
+    expect(initial.nextAllowedAction).toBe('check_in');
+    expect(initial.actionAvailability).toMatchObject({
+      action: 'check_in',
+      status: 'open',
+      reason: null,
+    });
+    expect(new Date(String(initial.serverTime)).getTime()).toBeLessThanOrEqual(Date.now());
+    const unauthorized = await request(httpServer(appA))
+      .get(path)
+      .set('Authorization', otherApplicantAuthA);
+    expect(unauthorized.status).not.toBe(200);
+    expect(unauthorized.body.data?.actionAvailability).toBeUndefined();
+    await prismaA.activitySession.update({
+      where: { id: scenario.sessionId },
+      data: { checkInCloseAt: new Date(Date.now() - 1000) },
+    });
+    expect((await read()).actionAvailability).toMatchObject({
+      status: 'closed',
+      reason: 'window_closed',
+    });
+    await prismaA.activitySession.update({
+      where: { id: scenario.sessionId },
+      data: {
+        checkInCloseAt: new Date(Date.now() + 60 * 60_000),
+        checkOutCloseAt: new Date(Date.now() + 60 * 60_000),
+      },
+    });
+    expect((await read()).actionAvailability.status).toBe('open');
+    await request(httpServer(appA))
+      .post(punchPath(scenario))
+      .set('Authorization', applicantAuthA)
+      .send({ qrToken: token, eventKey: 'authoritative-window-checkin' })
+      .expect(201);
+    const present = await read();
+    expect(present.nextAllowedAction).toBe('check_out');
+    expect(present.actionAvailability).toMatchObject({
+      action: 'check_out',
+      status: 'not_started',
+      reason: 'minimum_duration',
+    });
+    await prismaA.activity.update({
+      where: { id: scenario.activityId },
+      data: { statusCode: 'terminated' },
+    });
+    const terminated = await read();
+    expect(terminated.actionAvailability).toMatchObject({
+      action: 'check_out',
+      status: 'not_started',
+      reason: 'minimum_duration',
+    });
+    await prismaA.activitySession.update({
+      where: { id: scenario.sessionId },
+      data: { terminationCheckOutDeadline: new Date(Date.now() + 10 * 60_000) },
+    });
+    expect((await read()).actionAvailability).toMatchObject({
+      status: 'unavailable',
+      reason: 'no_valid_window',
+    });
+  });
+
   it('records whether a checked-out member can re-enter using the original or a newly issued short QR', async () => {
     const scenario = await createScenario();
     await prismaA.activitySession.update({

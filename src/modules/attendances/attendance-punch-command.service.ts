@@ -12,6 +12,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AttendancePunchAuditRecorder } from './attendance-punch-audit-recorder';
 import { AttendancePunchLocationPolicy } from './attendance-punch-location-policy';
 import { AttendancePunchPresenter } from './attendance-punch-presenter';
+import { punchAvailability } from './attendance-punch-availability';
 import {
   createAttendancePunchRequestHash,
   createManagedOnlineAttendancePunchRequestHash,
@@ -798,7 +799,12 @@ export class AttendancePunchCommandService {
             sessionId: args.sessionId,
             memberId: args.memberId,
           },
-          select: { id: true, currentPositionId: true },
+          select: {
+            id: true,
+            currentPositionId: true,
+            currentStatusCode: true,
+            populationIncluded: true,
+          },
         });
         if (!identity) throw new BizException(BizCode.ATTENDANCE_REGISTRATION_INVALID);
         const open = await tx.participantServiceSegmentRevision.findFirst({
@@ -834,7 +840,47 @@ export class AttendancePunchCommandService {
           positionId,
         );
         const now = new Date();
+        const session = await tx.activitySession.findFirst({
+          where: { id: args.sessionId, activityId: args.activityId, deletedAt: null },
+          select: {
+            statusCode: true,
+            checkInOpenAt: true,
+            checkInCloseAt: true,
+            checkOutOpenAt: true,
+            checkOutCloseAt: true,
+            terminationCheckOutDeadline: true,
+            activity: { select: { statusCode: true, deletedAt: true } },
+          },
+        });
+        if (!session) throw new BizException(BizCode.BAD_REQUEST);
+        let workflowWritable = true;
+        try {
+          this.activityWorkflowGate.assertV11WriteAllowed();
+        } catch (error) {
+          if (
+            !(error instanceof BizException) ||
+            (error.biz !== BizCode.ACTIVITY_WORKFLOW_READONLY_MAINTENANCE &&
+              error.biz !== BizCode.ACTIVITY_V11_WORKFLOW_NOT_ENABLED)
+          )
+            throw error;
+          workflowWritable = false;
+        }
         return this.presenter.presentState({
+          actionAvailability: punchAvailability({
+            now,
+            checkedInAt: open?.checkInAt ?? null,
+            workflowWritable,
+            registrationEligible:
+              identity.populationIncluded && identity.currentStatusCode === 'pass',
+            activityStatus: session.activity.statusCode,
+            activityDeleted: session.activity.deletedAt !== null,
+            sessionStatus: session.statusCode,
+            checkInOpenAt: session.checkInOpenAt,
+            checkInCloseAt: session.checkInCloseAt,
+            checkOutOpenAt: session.checkOutOpenAt,
+            checkOutCloseAt: session.checkOutCloseAt,
+            terminationCheckOutDeadline: session.terminationCheckOutDeadline,
+          }),
           lastCheckInAt: open?.checkInAt ?? closed?.checkInAt ?? null,
           lastCheckOutAt: open || closed?.resultCode !== 'valid' ? null : closed.checkOutAt,
           lastEndedAt: open ? null : (closed?.checkOutAt ?? null),
