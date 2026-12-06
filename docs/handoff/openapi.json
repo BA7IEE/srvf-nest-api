@@ -749,6 +749,170 @@
         ]
       }
     },
+    "/api/auth/v1/h5/login-sms": {
+      "post": {
+        "operationId": "AuthController_loginH5BySms",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Same HTTPS origin only",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginSmsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/H5SessionResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000) / 验证码错误或已失效(code=24010)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000,
+                        24010
+                      ],
+                      "description": "40000: 请求参数错误; 24010: 验证码错误或已失效",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁，请稍后再试(code=42900)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        42900
+                      ],
+                      "description": "42900: 请求过于频繁，请稍后再试",
+                      "example": 42900
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求过于频繁，请稍后再试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "H5 手机验证码登录：以安全 Cookie 保存续登凭据 [public]",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/auth/v1/h5/refresh": {
       "post": {
         "description": "无请求体；只读续登 Cookie。成功轮换 Cookie，不延长绝对有效期；10007 清 Cookie。",
@@ -137246,6 +137410,25 @@
           "expiresIn"
         ]
       },
+      "LoginSmsDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "description": "账号绑定的大陆手机号(11 位;须与 send-code 时一致)",
+            "example": "13800001234"
+          },
+          "code": {
+            "type": "string",
+            "description": "6 位数字验证码",
+            "example": "123456"
+          }
+        },
+        "required": [
+          "phone",
+          "code"
+        ]
+      },
       "LogoutAllResponseDto": {
         "type": "object",
         "properties": {
@@ -137483,25 +137666,6 @@
         },
         "required": [
           "phone"
-        ]
-      },
-      "LoginSmsDto": {
-        "type": "object",
-        "properties": {
-          "phone": {
-            "type": "string",
-            "description": "账号绑定的大陆手机号(11 位;须与 send-code 时一致)",
-            "example": "13800001234"
-          },
-          "code": {
-            "type": "string",
-            "description": "6 位数字验证码",
-            "example": "123456"
-          }
-        },
-        "required": [
-          "phone",
-          "code"
         ]
       },
       "WechatLoginResponseDto": {
@@ -163936,6 +164100,16 @@
           "sessionId": {
             "type": "string"
           },
+          "activityTitle": {
+            "type": "string",
+            "nullable": true,
+            "description": "本人分录对应的活动名称；不可用时为 null"
+          },
+          "sessionName": {
+            "type": "string",
+            "nullable": true,
+            "description": "本人分录对应的场次名称；不可用时为 null"
+          },
           "participationIdentityId": {
             "type": "string"
           },
@@ -163971,6 +164145,8 @@
           "entryKey",
           "activityId",
           "sessionId",
+          "activityTitle",
+          "sessionName",
           "participationIdentityId",
           "ledgerDate",
           "entryTypeCode",
