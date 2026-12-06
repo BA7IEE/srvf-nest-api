@@ -169668,6 +169668,15 @@
       "AppActivityPunchStateDto": {
         "type": "object",
         "properties": {
+          "attendanceStatus": {
+            "type": "string",
+            "enum": [
+              "not_checked_in",
+              "present",
+              "checked_out"
+            ],
+            "description": "本人在该场次的当前考勤状态"
+          },
           "locationRequired": {
             "type": "boolean",
             "description": "下一次打卡当前是否需要定位；提交时服务端仍会重新核验"
@@ -169710,6 +169719,7 @@
           }
         },
         "required": [
+          "attendanceStatus",
           "locationRequired",
           "isPresent",
           "geoVerified",

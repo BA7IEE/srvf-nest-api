@@ -33,7 +33,10 @@ import type {
   AppActivityPunchReceiptDto,
   AppActivityPunchStateDto,
 } from './dto/app/app-activity-punch.dto';
-import { MIN_ATTENDANCE_DURATION_MS } from './official-attendance-segment';
+import {
+  MIN_ATTENDANCE_DURATION_MS,
+  OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
+} from './official-attendance-segment';
 
 type PrismaTx = Prisma.TransactionClient;
 type SelfAction = 'check_in' | 'check_out';
@@ -651,7 +654,7 @@ export class AttendancePunchCommandService {
         const open = await tx.participantServiceSegmentRevision.findFirst({
           where: {
             participationIdentityId: identity.id,
-            statusCode: { not: 'superseded' },
+            ...OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
             checkOutAt: null,
           },
           select: {
@@ -662,6 +665,17 @@ export class AttendancePunchCommandService {
           },
           orderBy: [{ checkInAt: 'desc' }, { id: 'desc' }],
         });
+        const closed = open
+          ? null
+          : await tx.participantServiceSegmentRevision.findFirst({
+              where: {
+                participationIdentityId: identity.id,
+                ...OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
+                checkOutAt: { not: null },
+              },
+              select: { id: true },
+              orderBy: [{ checkOutAt: 'desc' }, { id: 'desc' }],
+            });
         const positionId = open ? open.sourceCheckInEvent.positionId : identity.currentPositionId;
         const locationRule = await this.lockLocationRule(
           tx,
@@ -671,10 +685,13 @@ export class AttendancePunchCommandService {
         );
         const now = new Date();
         return this.presenter.presentState({
+          attendanceStatus: open ? 'present' : closed ? 'checked_out' : 'not_checked_in',
           locationRequired: locationRule.required,
           isPresent: open !== null,
           checkInAt: open?.checkInAt ?? null,
-          checkOutAllowedAt: open ? new Date(open.checkInAt.getTime() + MIN_ATTENDANCE_DURATION_MS) : null,
+          checkOutAllowedAt: open
+            ? new Date(open.checkInAt.getTime() + MIN_ATTENDANCE_DURATION_MS)
+            : null,
           distanceMeters: this.numberOrNull(open?.sourceCheckInEvent.distance ?? null),
           geoVerified: open?.sourceCheckInEvent.geoVerified ?? false,
           lowAccuracy: open?.sourceCheckInEvent.lowAccuracy ?? false,

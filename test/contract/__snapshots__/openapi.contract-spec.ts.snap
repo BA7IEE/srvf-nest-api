@@ -10185,6 +10185,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppActivityPunchStateDto": {
     "properties": {
+      "attendanceStatus": {
+        "description": "本人在该场次的当前考勤状态",
+        "enum": [
+          "not_checked_in",
+          "present",
+          "checked_out",
+        ],
+        "type": "string",
+      },
       "checkInAt": {
         "format": "date-time",
         "nullable": true,
@@ -10227,6 +10236,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
     },
     "required": [
+      "attendanceStatus",
       "locationRequired",
       "isPresent",
       "geoVerified",
