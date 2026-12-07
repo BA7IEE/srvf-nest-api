@@ -638,13 +638,13 @@ describe('audit-logs 写入迁移', () => {
         extra: { operation: string; count: number; maskLevel: string };
       };
       expect(context).toEqual({
-        requestId: expect.any(String),
+        requestId: res.headers['x-request-id'],
         ip: expect.any(String),
         ua: 'audit-migrations-sensitive-read',
         extra: { operation: 'list', count: returnedCount, maskLevel: 'plain' },
       });
-      expect(context.requestId.length).toBeGreaterThan(0);
-      expect(JSON.stringify(context)).not.toMatch(
+      expect(context.requestId).toMatch(/^[a-zA-Z0-9_-]{8,128}$/);
+      expect(JSON.stringify({ ...context, requestId: null })).not.toMatch(
         /pii|name|phone|mobile|id.?card|policy|object.?key|signed.?url|url|token|credential/i,
       );
     });
@@ -676,20 +676,20 @@ describe('audit-logs 写入迁移', () => {
         extra: { operation: string; count: number };
       };
       expect(context).toEqual({
-        requestId: expect.any(String),
+        requestId: res.headers['x-request-id'],
         ip: expect.any(String),
         ua: 'audit-migrations-sensitive-read',
         extra: { operation: 'list', count: returnedCount },
       });
-      expect(context.requestId.length).toBeGreaterThan(0);
-      expect(JSON.stringify(context)).not.toMatch(
+      expect(context.requestId).toMatch(/^[a-zA-Z0-9_-]{8,128}$/);
+      expect(JSON.stringify({ ...context, requestId: null })).not.toMatch(
         /pii|name|phone|mobile|id.?card|policy|object.?key|signed.?url|url|token|credential/i,
       );
     });
 
     it('GET certificates qualification-flag:恰好写入 1 条最小化 read audit', async () => {
       await truncateAuditLogsTestOnly(app);
-      await request(httpServer(app))
+      const res = await request(httpServer(app))
         .get(`/api/admin/v1/members/${memberId}/certificates/qualification-flag`)
         .query({ criterionType: 'category', criterionCode: certTypeCode })
         .set('Authorization', adminAuth)
@@ -713,7 +713,7 @@ describe('audit-logs 写入迁移', () => {
         extra: { operation: string; filterFields: string[] };
       };
       expect(context).toEqual({
-        requestId: expect.any(String),
+        requestId: res.headers['x-request-id'],
         ip: expect.any(String),
         ua: 'audit-migrations-sensitive-read',
         extra: {
@@ -721,8 +721,8 @@ describe('audit-logs 写入迁移', () => {
           filterFields: ['criterionType', 'criterionCode'],
         },
       });
-      expect(context.requestId.length).toBeGreaterThan(0);
-      const serializedContext = JSON.stringify(context);
+      expect(context.requestId).toMatch(/^[a-zA-Z0-9_-]{8,128}$/);
+      const serializedContext = JSON.stringify({ ...context, requestId: null });
       expect(serializedContext).not.toContain(certTypeCode);
       expect(serializedContext).not.toMatch(
         /qualified|pii|name|phone|mobile|id.?card|policy|object.?key|signed.?url|url|token|credential/i,
@@ -732,7 +732,7 @@ describe('audit-logs 写入迁移', () => {
     it('GET certificate detail:恰好写入 1 条 certificate.read.other', async () => {
       const c = await createCert();
       await truncateAuditLogsTestOnly(app);
-      await request(httpServer(app))
+      const res = await request(httpServer(app))
         .get(`/api/admin/v1/members/${memberId}/certificates/${c.id}`)
         .set('Authorization', adminAuth)
         .set('User-Agent', 'audit-migrations-sensitive-read')
@@ -755,15 +755,15 @@ describe('audit-logs 写入迁移', () => {
         extra: { operation: string; maskLevel: string };
       };
       expect(context).toEqual({
-        requestId: expect.any(String),
+        requestId: res.headers['x-request-id'],
         ip: expect.any(String),
         ua: 'audit-migrations-sensitive-read',
         // PR-1 §15.3:读审计增记本次给的是明文还是掩码(此处 adminAuth 持
         // certificate.read.sensitive 故为 plain);编号本身仍不入审计。
         extra: { operation: 'detail', maskLevel: 'plain' },
       });
-      expect(context.requestId.length).toBeGreaterThan(0);
-      expect(JSON.stringify(context)).not.toMatch(
+      expect(context.requestId).toMatch(/^[a-zA-Z0-9_-]{8,128}$/);
+      expect(JSON.stringify({ ...context, requestId: null })).not.toMatch(
         /pii|name|phone|mobile|id.?card|policy|object.?key|signed.?url|url|token|credential/i,
       );
     });
