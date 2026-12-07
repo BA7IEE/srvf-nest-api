@@ -21,6 +21,24 @@ import {
 import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 
+export class AppActivityTimePolicyReadinessDto {
+  @ApiProperty({ minimum: 0, description: '本次核对的当前政策选择修订' })
+  revision!: number;
+
+  @ApiProperty({
+    type: Date,
+    format: 'date-time',
+    description: '当前活动配置核对时间，不代表历史签到快照或发布审批通过',
+  })
+  checkedAt!: Date;
+
+  @ApiProperty({
+    type: [String],
+    description: '当前时长政策问题代码。客户端对未知代码提示重新核对，空数组仅代表当前时长政策核对通过。',
+  })
+  issueCodes!: string[];
+}
+
 export class AppActivityTimePolicyPointerDto {
   @ApiProperty({ minLength: 1, maxLength: 64 })
   @IsString()

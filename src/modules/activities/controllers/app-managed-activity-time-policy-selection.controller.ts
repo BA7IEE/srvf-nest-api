@@ -14,9 +14,11 @@ import {
 import { PageResultDto } from '../../../common/dto/pagination.dto';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
 import { ActivityTimePolicySelectionQueryService } from '../activity-time-policy-selection-query.service';
+import { ActivityTimePolicyReadinessQueryService } from '../activity-time-policy-readiness-query.service';
 import { ActivityTimePolicySelectionService } from '../activity-time-policy-selection.service';
 import {
   AppActivityTimePolicyOptionDto,
+  AppActivityTimePolicyReadinessDto,
   AppActivityTimePolicyOptionsQueryDto,
   AppActivityTimePolicySelectionQueryDto,
   AppActivityTimePolicySelectionResponseDto,
@@ -33,6 +35,7 @@ export class AppManagedActivityTimePolicySelectionController {
   constructor(
     private readonly service: ActivityTimePolicySelectionService,
     private readonly queries: ActivityTimePolicySelectionQueryService,
+    private readonly readiness: ActivityTimePolicyReadinessQueryService,
   ) {}
 
   @Get('time-policy-options')
@@ -64,6 +67,31 @@ export class AppManagedActivityTimePolicySelectionController {
       },
       user,
     );
+  }
+
+  @Get(':activityId/time-policy-readiness')
+  @RequiresPermission('activity.time-policy.read', {
+    admission: 'app-member',
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @ApiOperation({
+    summary:
+      '核对本人活动当前时长政策准备情况，不代表历史签到快照或发布审批 [rbac: activity.time-policy.read]',
+  })
+  @ApiWrappedOkResponse(AppActivityTimePolicyReadinessDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.ACTIVITY_TIME_POLICY_SELECTION_REFERENCE_UNAVAILABLE,
+  )
+  readinessOf(
+    @Param() params: AppManagedActivityParamsDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.readiness.get(params.activityId, user);
   }
 
   @Get(':activityId/time-policy-selection')
