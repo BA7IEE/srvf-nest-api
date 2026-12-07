@@ -4183,7 +4183,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.settlement-final-review.record': {
       displayName: '结算终审',
       businessDescription:
-        '这项功能当前未启用。开启后:对一审通过的结算做最后一道确认,通过之后系统才开始准备把服务时长和贡献值记到每个人账上。不能审自己提交的,也不能审自己一审过的；同一权限还用于审核、准备及提交已批准的事实更正，申请人不得自审且每一步仍须复核当前活动和目标资格。',
+        '这项功能当前未启用。开启后:对一审通过的结算做最后一道确认,通过之后系统才开始准备把服务时长和贡献值记到每个人账上。不能审自己提交的,也不能审自己一审过的；同一权限还用于审核、准备及提交已批准的事实更正，申请人不得自审且每一步仍须复核当前活动和目标资格。原准备人可以按活动找回本人提交的后台更正任务、查看进度，在系统确认尚未生效后重试。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23520,

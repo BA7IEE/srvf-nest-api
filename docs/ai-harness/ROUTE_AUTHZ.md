@@ -16,8 +16,8 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:311c295d236410c3a0c36910030986c1c55b7fe65b0e0e0cc2677869d5954ebd |
-| endpoint count | 660 |
+| inputDigest | sha256:33747be9f946edfe8f94a850f44eb4872866c9da946a930dec9aa8c73d24ac92 |
+| endpoint count | 661 |
 | legacy [auth] count | 185 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
@@ -30,7 +30,7 @@
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
 | admin | 306 | 306 | 0 |
-| app | 207 | 207 | 0 |
+| app | 208 | 208 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 27 | 27 | 0 |
 | open | 16 | 16 | 0 |
@@ -41,7 +41,7 @@
 | marker | count |
 |---|---:|
 | public | 38 |
-| rbac | 437 |
+| rbac | 438 |
 | auth | 185 |
 | unclassified | 0 |
 
@@ -116,7 +116,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:311c295d236410c3a0c36910030986c1c55b7fe65b0e0e0cc2677869d5954ebd",
+  "inputDigest": "sha256:33747be9f946edfe8f94a850f44eb4872866c9da946a930dec9aa8c73d24ac92",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -4272,6 +4272,27 @@
         "require": "all",
         "scopes": [
           "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/managed-activities/:activityId/time-correction-jobs",
+      "controller": "AppManagedActivityTimeCorrectionJobsController",
+      "handler": "list",
+      "legacy": "rbac",
+      "policy": {
+        "admission": "app-member",
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "activity.settlement-final-review.record",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "org-scope"
         ],
         "engine": "authz-scoped"
       }
@@ -12227,8 +12248,8 @@
 | `activity-responsibility.override.record` | 23 | DELETE /api/admin/v1/activities/:activityId/responsibilities/collaborators/:assignmentId · DELETE /api/app/v1/my/managed-activities/:activityId/collaborators/:assignmentId · DELETE /api/app/v1/my/managed-activities/:activityId/positions/:activityPositionId · GET /api/admin/v1/activities/:activityId/responsibilities · PATCH /api/app/v1/my/managed-activities/:activityId/positions/:activityPositionId · POST /api/admin/v1/activities/:activityId/responsibilities/assign-initiator · POST /api/admin/v1/activities/:activityId/responsibilities/claim · POST /api/admin/v1/activities/:activityId/responsibilities/collaborators · POST /api/admin/v1/activities/:activityId/responsibilities/transfer · POST /api/app/v1/my/managed-activities · POST /api/app/v1/my/managed-activities/:activityId/archive · POST /api/app/v1/my/managed-activities/:activityId/cancel · POST /api/app/v1/my/managed-activities/:activityId/clone · POST /api/app/v1/my/managed-activities/:activityId/collaborators · POST /api/app/v1/my/managed-activities/:activityId/evidence-seals · POST /api/app/v1/my/managed-activities/:activityId/positions · POST /api/app/v1/my/managed-activities/:activityId/terminate · POST /api/app/v1/my/managed-activities/:activityId/transfer-initiator · POST /api/app/v1/my/managed-activities/:activityId/transfer-owner · POST /api/app/v1/my/managed-activities/:activityId/unarchive · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional |
 | `attendance.read.sheet` | 14 | GET /api/admin/v1/activities/:activityId/check-ins · GET /api/admin/v1/activities/:activityId/feedback-summary · GET /api/admin/v1/activities/:activityId/feedbacks · GET /api/admin/v1/activities/:activityId/participation-ledger · GET /api/admin/v1/activities/:activityId/participation-summary · GET /api/admin/v1/activities/:activityId/reconciliation · GET /api/admin/v1/attendance-settlements · GET /api/admin/v1/attendance-settlements/:id/posting-batch · GET /api/admin/v1/attendance-settlements/:settlementVersionId/review-detail · GET /api/admin/v1/members/:memberId/contribution-summary · GET /api/admin/v1/members/:memberId/participation-ledger · GET /api/admin/v1/members/:memberId/participation-summary · GET /api/admin/v1/members/:memberId/participation-time-proof · GET /api/admin/v1/meta/participation-overview |
 | `activity.time-settlement.read` | 10 | GET /api/app/v1/my/managed-activities/:activityId/time-corrections · GET /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId · GET /api/app/v1/my/managed-activities/:activityId/time-settlement · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/allocations/:allocationRevisionId · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/buckets · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/ledger · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/shadow · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/sources · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/sources · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/versions/:settlementVersionId/correction-ledger |
+| `activity.settlement-final-review.record` | 9 | GET /api/app/v1/my/managed-activities/:activityId/time-correction-jobs · GET /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId · POST /api/admin/v1/attendance-settlements/:id/final-approve · POST /api/admin/v1/attendance-settlements/:id/final-return · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId/retry · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/prepare · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/review |
 | `activity.update.record` | 9 | DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId · PATCH /api/admin/v1/activities/:activityId/positions/:activityPositionId · PATCH /api/admin/v1/activities/:id · POST /api/admin/v1/activities/:activityId/positions · PUT /api/admin/v1/activities/:id/cover · PUT /api/admin/v1/activities/:id/gallery · PUT /api/admin/v1/activities/:id/metric-selection · PUT /api/admin/v1/activities/:id/simple-draft · PUT /api/app/v1/my/managed-activities/:activityId/metric-selection |
-| `activity.settlement-final-review.record` | 8 | GET /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId · POST /api/admin/v1/attendance-settlements/:id/final-approve · POST /api/admin/v1/attendance-settlements/:id/final-return · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId/retry · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/prepare · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/review |
 | `activity-registration.read.record` | 7 | GET /api/admin/v1/activities/:activityId/participation-summary · GET /api/admin/v1/activities/:activityId/reconciliation · GET /api/admin/v1/activities/:activityId/registrations · GET /api/admin/v1/activities/:activityId/registrations/export · GET /api/admin/v1/members/:memberId/registrations · GET /api/admin/v1/meta/participation-overview · GET /api/admin/v1/registrations |
 | `activity.create.cross-org` | 7 | PATCH /api/app/v1/my/managed-activities/:activityId · POST /api/app/v1/my/managed-activities · POST /api/app/v1/my/managed-activities/:activityId/clone · POST /api/app/v1/my/managed-activities/:activityId/transfer-initiator · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional |
 | `activity.outcome.read` | 7 | GET /api/app/v1/my/managed-activities/:activityId/ending-workbench · GET /api/app/v1/my/managed-activities/:activityId/metric-candidates/:candidateId · GET /api/app/v1/my/managed-activities/:activityId/outcome-confirmed · GET /api/app/v1/my/managed-activities/:activityId/outcome-report · GET /api/app/v1/my/managed-activities/:activityId/outcomes · GET /api/app/v1/my/managed-activities/:activityId/outcomes/:outcomeRevisionId · POST /api/app/v1/my/managed-activities/outcome-reports/query |
@@ -12696,9 +12717,10 @@
 | GET | /api/app/v1/my/managed-activities/:activityId/settlement/items | Mobile - Managed Activities | rbac | RBAC; admission=-; codes=activity.settlement-generate.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1075; src/modules/activities/controllers/app-managed-activities.controller.ts:1097 |
 | GET | /api/app/v1/my/managed-activities/:activityId/settlement/versions/:versionId | Mobile - Managed Activities | rbac | RBAC; admission=-; codes=activity.settlement-generate.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1143; src/modules/activities/controllers/app-managed-activities.controller.ts:1164 |
 | GET | /api/app/v1/my/managed-activities/:activityId/template-resolution | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1219; src/modules/activities/controllers/app-managed-activities.controller.ts:1239 |
+| GET | /api/app/v1/my/managed-activities/:activityId/time-correction-jobs | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:62; src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:79 |
 | GET | /api/app/v1/my/managed-activities/:activityId/time-corrections | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.time-settlement.read; require=all; scopes=org-scope,responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:92; src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:107 |
 | GET | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.time-settlement.read; require=all; scopes=org-scope,responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:110; src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:127 |
-| GET | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:81; src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:99 |
+| GET | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:105; src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:123 |
 | GET | /api/app/v1/my/managed-activities/:activityId/time-policy-readiness | Mobile - Managed Activity Time Policy Selection | rbac | RBAC; admission=app-member; codes=activity.time-policy.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-policy-selection.controller.ts:72; src/modules/activities/controllers/app-managed-activity-time-policy-selection.controller.ts:94 |
 | GET | /api/app/v1/my/managed-activities/:activityId/time-policy-selection | Mobile - Managed Activity Time Policy Selection | rbac | RBAC; admission=app-member; codes=activity.time-policy.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-policy-selection.controller.ts:97; src/modules/activities/controllers/app-managed-activity-time-policy-selection.controller.ts:119 |
 | GET | /api/app/v1/my/managed-activities/:activityId/time-settlement | Mobile - Managed Activity Time Settlement | rbac | RBAC; admission=app-member; codes=activity.time-settlement.read; require=all; scopes=org-scope,responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-settlement.controller.ts:96; src/modules/activities/controllers/app-managed-activity-time-settlement.controller.ts:109 |
@@ -13022,8 +13044,8 @@
 | POST | /api/app/v1/my/managed-activities/:activityId/terminate | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:310; src/modules/activities/controllers/app-managed-activities.controller.ts:337 |
 | POST | /api/app/v1/my/managed-activities/:activityId/time-corrections | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-submit.record,activity.time-settlement.prepare; require=all; scopes=org-scope,responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:70; src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:89 |
 | POST | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:214; src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:234 |
-| POST | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:58; src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:77 |
-| POST | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId/retry | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:103; src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:122 |
+| POST | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:82; src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:101 |
+| POST | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId/retry | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:127; src/modules/activities/controllers/app-managed-activity-time-correction-jobs.controller.ts:146 |
 | POST | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/prepare | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:186; src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:205 |
 | POST | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/resubmit | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-submit.record,activity.time-settlement.prepare; require=all; scopes=org-scope,responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:158; src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:177 |
 | POST | /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/review | Mobile - Managed Activity Fact Corrections | rbac | RBAC; admission=app-member; codes=activity.settlement-final-review.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:130; src/modules/activities/controllers/app-managed-activity-time-correction.controller.ts:149 |
