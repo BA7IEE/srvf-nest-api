@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:541b5ef714b27972743c4d51182bdfd3be579e308cf24265c91f5c9c206e35cc
+// inputDigest: sha256:b6b54b9aa99851b326258093e700e4fbf497170ef548869e7eb7d8a6f3897dd5
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理

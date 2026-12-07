@@ -16465,6 +16465,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "活动外键(Activity.id;前端可拿此 id 走 P2-4 详情)",
         "type": "string",
       },
+      "activityTitle": {
+        "description": "所属活动名称；活动不可公开查看时仍供本人核对",
+        "type": "string",
+      },
       "cancelReason": {
         "description": "取消原因(L1 对本人)",
         "nullable": true,
@@ -16507,7 +16511,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "object",
       },
       "sessionResults": {
-        "description": "本人逐场的当前正式分配结果；无场次参与身份时为空，不包含未报名场次。",
+        "description": "本人逐场的当前正式分配结果；不包含未报名、尚无结果或已取消的场次。",
         "items": {
           "$ref": "#/components/schemas/AppMyRegistrationSessionResultDto",
         },
@@ -16537,6 +16541,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "registeredAt",
       "createdAt",
       "updatedAt",
+      "activityTitle",
       "sessionResults",
     ],
     "type": "object",
@@ -16692,8 +16697,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppMyRegistrationSessionResultDto": {
     "properties": {
+      "positionName": {
+        "description": "实际分配的岗位名称；没有有效岗位时为 null",
+        "nullable": true,
+        "type": "string",
+      },
       "sessionId": {
         "description": "本人参与身份对应的活动场次 ID",
+        "type": "string",
+      },
+      "sessionName": {
+        "description": "场次名称",
         "type": "string",
       },
       "statusCode": {
@@ -16707,6 +16721,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "sessionId",
+      "sessionName",
+      "positionName",
       "statusCode",
     ],
     "type": "object",
