@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:63ccdbe677e06889051ff0f4538071cba6b3a18e606a6609db07e4c6bc8e4ad2
+// inputDigest: sha256:8a12e17f07c4b87d6abc3a9758333ad6bba65a41ff46ca0598a211d4a1a1d98c
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -104,6 +104,7 @@ import type {
   AppActivityTimeCorrectionCommitResultDto,
   AppActivityTimeCorrectionDetailDto,
   AppActivityTimeCorrectionJobDto,
+  AppActivityTimeCorrectionJobLinkDto,
   AppActivityTimeCorrectionListItemDto,
   AppActivityTimeCorrectionPrepareResultDto,
   AppActivityTimeCorrectionResubmitResultDto,
@@ -1080,6 +1081,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 负责人提前终止已开始的 published 活动 [auth] */
     AppManagedActivitiesControllerTerminate(activityId: string, body: AppManagedActivityTerminateCommandDto): Promise<ApiEnvelope<AppActivityLifecycleResultDto>> {
       return fetcher<AppActivityLifecycleResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/terminate`, body });
+    },
+    /** 按活动找回本人提交的后台更正任务 [rbac: activity.settlement-final-review.record] */
+    AppManagedActivityTimeCorrectionJobsControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "requestId"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppActivityTimeCorrectionJobLinkDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppActivityTimeCorrectionJobLinkDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/time-correction-jobs`, query });
     },
     /** 分页读取事实更正申请摘要 [rbac: activity.time-settlement.read] */
     AppManagedActivityTimeCorrectionControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "baseSettlementVersionId"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppActivityTimeCorrectionListItemDto[] }>> {

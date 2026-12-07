@@ -1,4 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
+import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, MaxLength, MinLength } from 'class-validator';
 import { AppActivityTimeCorrectionParamsDto } from './app-activity-time-correction.dto';
 
@@ -26,4 +28,19 @@ export class AppActivityTimeCorrectionJobDto {
   @ApiProperty({ description: '受保护的执行／恢复围栏轮次，不表示业务提交次数' }) attempt!: number;
   @ApiProperty({ description: '仅已独立确认未生效且旧 worker 已失效时允许人工重试' })
   retryAllowed!: boolean;
+}
+
+export class ListAppActivityTimeCorrectionJobsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ minLength: 8, maxLength: 64 })
+  @OmittableOnly()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  requestId?: string;
+}
+
+export class AppActivityTimeCorrectionJobLinkDto {
+  @ApiProperty() requestId!: string;
+  @ApiProperty() jobId!: string;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
 }
