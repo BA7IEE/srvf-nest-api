@@ -34,7 +34,8 @@ export class AppActivityTimePolicyReadinessDto {
 
   @ApiProperty({
     type: [String],
-    description: '当前时长政策问题代码。客户端对未知代码提示重新核对，空数组仅代表当前时长政策核对通过。',
+    description:
+      '当前时长政策问题代码。客户端对未知代码提示重新核对，空数组仅代表当前时长政策核对通过。',
   })
   issueCodes!: string[];
 }
