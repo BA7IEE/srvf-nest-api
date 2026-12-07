@@ -2,7 +2,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:8a12e17f07c4b87d6abc3a9758333ad6bba65a41ff46ca0598a211d4a1a1d98c
+// inputDigest: sha256:541b5ef714b27972743c4d51182bdfd3be579e308cf24265c91f5c9c206e35cc
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -43,6 +43,7 @@ import type {
   WecomAuthorizeDto,
   WecomAuthorizeResponseDto,
   WecomBindDto,
+  WecomLoginAuthorizeDto,
   WecomLoginResponseDto,
 } from './types';
 
@@ -95,7 +96,7 @@ export function createAuthClient(fetcher: Fetcher) {
       return fetcher<WecomLoginResponseDto>({ method: "POST", path: "/api/auth/v1/login-wecom", body });
     },
     /** 签发企业微信 OAuth 登录授权 URL(snsapi_base;state 一次性 5 分钟) [public] */
-    AuthControllerAuthorizeWecomLogin(body: WecomAuthorizeDto): Promise<ApiEnvelope<WecomAuthorizeResponseDto>> {
+    AuthControllerAuthorizeWecomLogin(body: WecomLoginAuthorizeDto): Promise<ApiEnvelope<WecomAuthorizeResponseDto>> {
       return fetcher<WecomAuthorizeResponseDto>({ method: "POST", path: "/api/auth/v1/login-wecom/authorize", body });
     },
     /** 撤销该 refresh family 内全部未过期且未撤销 token(幂等;不吊销 access) [public] */

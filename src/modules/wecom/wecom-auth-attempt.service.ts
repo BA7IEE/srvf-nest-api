@@ -15,6 +15,8 @@ import {
   type WecomAttemptPurpose,
 } from './wecom.types';
 
+import { sealScanReturn, unsealScanReturn, WECOM_SCAN_PATH } from './wecom-scan-return';
+
 // 企业微信接入 T3(2026-08-02):OAuth state / binding ticket 一次性凭证台账
 // (冻结稿 §5.3 + §9.5;下称"冻结稿")
 //
@@ -62,6 +64,7 @@ export interface ConsumedWecomAttempt {
   purpose: WecomAttemptPurpose;
   returnPath: string;
   subjectUserId: string | null;
+  scanFragment?: string;
 }
 
 /** binding ticket 预检(不消费)命中的行。 */
@@ -91,6 +94,7 @@ export class WecomAuthAttemptService {
     purpose: WecomAttemptPurpose;
     subjectUserId: string | null;
     returnPath: string;
+    scanFragment?: string;
   }): Promise<{ state: string; browserNonce: string; expiresAt: Date }> {
     // §5.3 规则 5:randomBytes(32).toString('hex') = 64 个 [0-9a-f] 字符、256-bit 熵。
     // B1:随机的是 **nonce**,state 由它派生 —— 于是"持有 state"不蕴含"持有 nonce"。
@@ -98,6 +102,10 @@ export class WecomAuthAttemptService {
     const state = deriveWecomStateFromBrowserNonce(browserNonce);
     const expiresAt = new Date(Date.now() + WECOM_OAUTH_STATE_TTL_MS);
 
+    const sealedScanReturn =
+      input.purpose === WECOM_ATTEMPT_PURPOSE.LOGIN && input.returnPath === WECOM_SCAN_PATH
+        ? sealScanReturn(input.scanFragment, browserNonce)
+        : undefined;
     await this.prisma.wecomAuthAttempt.create({
       data: {
         purpose: input.purpose,
@@ -106,6 +114,7 @@ export class WecomAuthAttemptService {
           input.purpose === WECOM_ATTEMPT_PURPOSE.BIND_SELF ? input.subjectUserId : null,
         stateHash: hashOneTimeSecret(state),
         returnPath: input.returnPath,
+        ...(sealedScanReturn ? { sealedScanReturn } : {}),
         stateExpiresAt: expiresAt,
       },
       select: { id: true },
@@ -134,7 +143,8 @@ export class WecomAuthAttemptService {
     purpose: WecomAttemptPurpose;
     browserNonce: string | null;
   }): Promise<ConsumedWecomAttempt | null> {
-    if (!matchesWecomBrowserNonce(input.state, input.browserNonce)) return null;
+    const nonce = input.browserNonce;
+    if (!nonce || !matchesWecomBrowserNonce(input.state, nonce)) return null;
 
     const stateHash = hashOneTimeSecret(input.state);
     const now = new Date();
@@ -154,14 +164,29 @@ export class WecomAuthAttemptService {
     // 赢家才回读。stateHash @unique,故这次 findUnique 必然命中刚被自己改过的那一行。
     const row = await this.prisma.wecomAuthAttempt.findUnique({
       where: { stateHash },
-      select: { id: true, purpose: true, returnPath: true, subjectUserId: true },
+      select: {
+        id: true,
+        purpose: true,
+        returnPath: true,
+        subjectUserId: true,
+        sealedScanReturn: true,
+      },
     });
     if (row === null) return null;
+    const scanFragment = unsealScanReturn(row.sealedScanReturn, nonce);
+    if (row.sealedScanReturn) {
+      await this.prisma.wecomAuthAttempt.update({
+        where: { id: row.id },
+        data: { sealedScanReturn: null },
+        select: { id: true },
+      });
+    }
     return {
       id: row.id,
       purpose: row.purpose as WecomAttemptPurpose,
       returnPath: row.returnPath,
       subjectUserId: row.subjectUserId,
+      ...(scanFragment ? { scanFragment } : {}),
     };
   }
 
@@ -329,7 +354,7 @@ export function deriveWecomStateFromBrowserNonce(browserNonce: string): string {
  *
  * 比对走 `timingSafeEqual`:两边都是定长 64 字符 hex,长度不等即判否。
  */
-function matchesWecomBrowserNonce(state: string, browserNonce: string | null): boolean {
+export function matchesWecomBrowserNonce(state: string, browserNonce: string | null): boolean {
   const candidate = browserNonce ?? randomBytes(WECOM_OAUTH_STATE_BYTES).toString('hex');
   const derived = Buffer.from(deriveWecomStateFromBrowserNonce(candidate), 'utf8');
   const presented = Buffer.from(state, 'utf8');

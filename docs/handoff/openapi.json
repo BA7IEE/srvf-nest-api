@@ -3374,7 +3374,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WecomAuthorizeDto"
+                "$ref": "#/components/schemas/WecomLoginAuthorizeDto"
               }
             }
           }
@@ -140593,7 +140593,7 @@
           "expiresAt"
         ]
       },
-      "WecomAuthorizeDto": {
+      "WecomLoginAuthorizeDto": {
         "type": "object",
         "properties": {
           "returnPath": {
@@ -140601,6 +140601,10 @@
             "description": "登录成功后前端回跳的**站内相对路径**;省略则用默认值。拒绝绝对 URL / 协议相对 `//` / 反斜杠 / 控制字符 / userinfo / query 里的 token-like key(开放重定向防线,冻结稿 §6.2)",
             "example": "/activities",
             "maxLength": 512
+          },
+          "scanFragment": {
+            "type": "string",
+            "description": "短时考勤扫码片段，只随登录授权请求体发送"
           }
         }
       },
@@ -140629,6 +140633,10 @@
           "returnPath": {
             "type": "string",
             "description": "authorize 时登记的站内回跳路径(已过安全校验)"
+          },
+          "scanFragment": {
+            "type": "string",
+            "description": "短时扫码片段，仅供内存中的一次性回跳"
           }
         },
         "required": [
@@ -140674,6 +140682,10 @@
           "returnPath": {
             "type": "string",
             "description": "Validated in-app path saved when authorization was started"
+          },
+          "scanFragment": {
+            "type": "string",
+            "description": "短时扫码片段，仅供内存中的一次性回跳"
           }
         },
         "required": [
@@ -140723,6 +140735,17 @@
           "phone",
           "smsCode"
         ]
+      },
+      "WecomAuthorizeDto": {
+        "type": "object",
+        "properties": {
+          "returnPath": {
+            "type": "string",
+            "description": "登录成功后前端回跳的**站内相对路径**;省略则用默认值。拒绝绝对 URL / 协议相对 `//` / 反斜杠 / 控制字符 / userinfo / query 里的 token-like key(开放重定向防线,冻结稿 §6.2)",
+            "example": "/activities",
+            "maxLength": 512
+          }
+        }
       },
       "PageResultDto": {
         "type": "object",
