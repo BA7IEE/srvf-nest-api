@@ -3017,7 +3017,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.outcome.read': {
       displayName: '查看活动成果',
       businessDescription:
-        '真人查看有权活动的成果历史、明细、当前唯一正式成果、系统指标候选、结束工作台摘要及正式成果单活动或有界批量报告；新更正草稿不替代正式读面，报告不跨活动求和。无管理员角色直通，不自动授予内建角色。',
+        '真人查看有权活动的成果历史、明细、当前唯一正式成果、系统指标候选、可选指标规则的名称和当前修订、结束工作台摘要及正式成果单活动或有界批量报告；新更正草稿不替代正式读面，报告不跨活动求和。无管理员角色直通，不自动授予内建角色。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 191,

@@ -144,6 +144,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/admin/v1/activity-metric-rule-bindings'],
   ['get', '/api/admin/v1/activity-metric-rule-bindings'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/metric-candidates'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/metric-candidates'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/metric-candidates/{candidateId}'],
   // C1 D2b/D1-3: global template versions + App initiation options + independent metric/time selections.
   ['get', '/api/admin/v1/activity-template-versions'],
@@ -1221,7 +1222,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 661;
+const EXPECTED_ROUTE_COUNT = 662;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -3369,6 +3370,19 @@ describe('OpenAPI 契约快照', () => {
     }
     const path = '/api/app/v1/my/managed-activities/{activityId}/metric-candidates';
     expect(doc.paths[path].post?.responses?.['201']).toBeDefined();
+    expect(doc.paths[path].get?.responses?.['200']).toBeDefined();
+    const directory = schemas.AppActivityMetricCandidateDirectoryDto as OpenApiSchema;
+    expect(directory.properties?.candidates).toMatchObject({ maxItems: 20 });
+    expect(
+      Object.keys(
+        (schemas.AppActivityMetricCandidateSummaryDto as OpenApiSchema).properties ?? {},
+      ).sort(),
+    ).toEqual(['candidateId', 'createdAt', 'revision']);
+    expect(
+      Object.keys(
+        (schemas.AppActivityMetricCandidateOptionDto as OpenApiSchema).properties ?? {},
+      ).sort(),
+    ).toEqual(['bindingId', 'metricDefinitionId', 'name', 'ruleCode']);
     expect(doc.paths[`${path}/{candidateId}`].get?.responses?.['200']).toBeDefined();
   });
 

@@ -8675,6 +8675,87 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppActivityMetricCandidateDirectoryDto": {
+    "properties": {
+      "calculationStatus": {
+        "enum": [
+          "ready",
+          "not_required",
+          "unconfigured",
+          "set_unavailable",
+          "no_rules",
+          "read_only",
+        ],
+        "type": "string",
+      },
+      "candidates": {
+        "items": {
+          "$ref": "#/components/schemas/AppActivityMetricCandidateSummaryDto",
+        },
+        "maxItems": 20,
+        "type": "array",
+      },
+      "latestCandidateRevision": {
+        "minimum": 0,
+        "type": "number",
+      },
+      "latestOutcomeRevision": {
+        "minimum": 0,
+        "type": "number",
+      },
+      "metricSetDefinitionHash": {
+        "type": "string",
+      },
+      "metricSetVersionId": {
+        "type": "string",
+      },
+      "nextBeforeRevision": {
+        "minimum": 1,
+        "type": "number",
+      },
+      "rules": {
+        "items": {
+          "$ref": "#/components/schemas/AppActivityMetricCandidateOptionDto",
+        },
+        "type": "array",
+      },
+    },
+    "required": [
+      "latestCandidateRevision",
+      "latestOutcomeRevision",
+      "calculationStatus",
+      "rules",
+      "candidates",
+    ],
+    "type": "object",
+  },
+  "AppActivityMetricCandidateOptionDto": {
+    "properties": {
+      "bindingId": {
+        "type": "string",
+      },
+      "metricDefinitionId": {
+        "type": "string",
+      },
+      "name": {
+        "type": "string",
+      },
+      "ruleCode": {
+        "enum": [
+          "actual_participant_count_v1",
+          "actual_participation_hours_v1",
+        ],
+        "type": "string",
+      },
+    },
+    "required": [
+      "bindingId",
+      "metricDefinitionId",
+      "name",
+      "ruleCode",
+    ],
+    "type": "object",
+  },
   "AppActivityMetricCandidateResultDto": {
     "properties": {
       "activityId": {
@@ -8739,6 +8820,27 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "sourceCode",
       "valueCount",
       "sourceCount",
+      "createdAt",
+    ],
+    "type": "object",
+  },
+  "AppActivityMetricCandidateSummaryDto": {
+    "properties": {
+      "candidateId": {
+        "type": "string",
+      },
+      "createdAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "revision": {
+        "minimum": 1,
+        "type": "number",
+      },
+    },
+    "required": [
+      "candidateId",
+      "revision",
       "createdAt",
     ],
     "type": "object",
@@ -123885,6 +123987,207 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
     },
   },
   "/api/app/v1/my/managed-activities/{activityId}/metric-candidates": {
+    "get": {
+      "operationId": "AppManagedActivityMetricCandidatesController_list",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "activityId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+          },
+        },
+        {
+          "in": "query",
+          "name": "beforeRevision",
+          "required": false,
+          "schema": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/AppActivityMetricCandidateDirectoryDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20188: 活动成果引用不存在或不可访问",
+                    "enum": [
+                      20188,
+                    ],
+                    "example": 20188,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动成果引用不存在或不可访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动成果引用不存在或不可访问(code=20188)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "读取活动可用计算规则及候选目录 [rbac: activity.outcome.read]",
+      "tags": [
+        "Mobile - Managed Activity Metric Candidates",
+      ],
+    },
     "post": {
       "operationId": "AppManagedActivityMetricCandidatesController_calculate",
       "parameters": [

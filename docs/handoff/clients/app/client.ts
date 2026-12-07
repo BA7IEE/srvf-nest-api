@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:b4fa4ccd314f1ba696e8d1e864833c1a7f136ae10703203deb695cda41b190d9
+// inputDigest: sha256:63ccdbe677e06889051ff0f4538071cba6b3a18e606a6609db07e4c6bc8e4ad2
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -57,7 +57,10 @@ import type {
   AppActivityInvitationDto,
   AppActivityLifecycleResultDto,
   AppActivityMetricCandidateDetailDto,
+  AppActivityMetricCandidateDirectoryDto,
+  AppActivityMetricCandidateOptionDto,
   AppActivityMetricCandidateResultDto,
+  AppActivityMetricCandidateSummaryDto,
   AppActivityMetricCandidateValueDto,
   AppActivityMetricSelectionInputDto,
   AppActivityMetricSelectionResponseDto,
@@ -757,6 +760,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 活动负责人或报名协办撤回未过期的 pending 邀请 [auth] */
     AppManagedActivityGuestsControllerRevokeInvitation(activityId: string, invitationId: string, body: RevokeAppManagedActivityInvitationDto): Promise<ApiEnvelope<AppActivityInvitationDto>> {
       return fetcher<AppActivityInvitationDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/invitations/${invitationId}/revoke`, body });
+    },
+    /** 读取活动可用计算规则及候选目录 [rbac: activity.outcome.read] */
+    AppManagedActivityMetricCandidatesControllerList(activityId: string, query?: { "beforeRevision"?: number }): Promise<ApiEnvelope<AppActivityMetricCandidateDirectoryDto>> {
+      return fetcher<AppActivityMetricCandidateDirectoryDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/metric-candidates`, query });
     },
     /** 计算并保留指标候选；不确认成果 [rbac: activity.outcome.calculate] */
     AppManagedActivityMetricCandidatesControllerCalculate(activityId: string, body: AppCalculateActivityMetricCandidateDto): Promise<ApiEnvelope<AppActivityMetricCandidateResultDto>> {

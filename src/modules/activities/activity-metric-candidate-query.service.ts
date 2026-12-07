@@ -9,6 +9,13 @@ import { parseMetricCandidateReceipt } from './activity-metric-candidate-command
 import { ActivityMetricCandidateSourceQuery } from './activity-metric-candidate-source.query';
 import { presentMetricCandidate } from './activity-metric-candidate-presenter';
 import { replayRetainedMetricCandidate } from './activity-metric-candidate-replay';
+import { assertMetricSelectionReference } from './activity-metric-selection';
+import { metricDefinitionDocument } from './activity-metric-presenter';
+import { resolveActivityMetricRuleBinding } from './activity-metric-rule';
+import type { AppActivityMetricCandidateDirectoryDto } from './dto/app/app-activity-metric-candidate.dto';
+
+const PAGE_SIZE = 20;
+
 @Injectable()
 export class ActivityMetricCandidateQueryService {
   constructor(
@@ -16,6 +23,143 @@ export class ActivityMetricCandidateQueryService {
     private readonly access: ActivityOutcomeAccessService,
     private readonly source: ActivityMetricCandidateSourceQuery,
   ) {}
+
+  async list(
+    activityId: string,
+    beforeRevision: number | undefined,
+    user: CurrentUserPayload,
+  ): Promise<AppActivityMetricCandidateDirectoryDto> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const { activity } = await this.access.authorize(
+          tx,
+          user,
+          activityId,
+          'activity.outcome.read',
+        );
+        const rows = await tx.activityMetricCandidate.findMany({
+          where: {
+            activityId,
+            ...(beforeRevision === undefined ? {} : { candidateRevision: { lt: beforeRevision } }),
+          },
+          orderBy: { candidateRevision: 'desc' },
+          select: { id: true, candidateRevision: true, createdAt: true },
+          take: PAGE_SIZE + 1,
+        });
+        const latest =
+          beforeRevision === undefined
+            ? rows[0]
+            : await tx.activityMetricCandidate.findFirst({
+                where: { activityId },
+                orderBy: { candidateRevision: 'desc' },
+                select: { candidateRevision: true },
+              });
+        const outcome = await tx.activityOutcomeRevision.findFirst({
+          where: { activityId },
+          orderBy: { revision: 'desc' },
+          select: { revision: true },
+        });
+        const directory: AppActivityMetricCandidateDirectoryDto = {
+          latestCandidateRevision: latest?.candidateRevision ?? 0,
+          latestOutcomeRevision: outcome?.revision ?? 0,
+          calculationStatus: 'read_only',
+          rules: [],
+          candidates: rows.slice(0, PAGE_SIZE).map((row) => ({
+            candidateId: row.id,
+            revision: row.candidateRevision,
+            createdAt: row.createdAt.toISOString(),
+          })),
+          ...(rows.length > PAGE_SIZE
+            ? { nextBeforeRevision: rows[PAGE_SIZE - 1].candidateRevision }
+            : {}),
+        };
+        if (!['draft', 'published', 'completed', 'terminated'].includes(activity.statusCode))
+          return directory;
+        try {
+          await this.access.authorize(tx, user, activityId, 'activity.outcome.calculate');
+        } catch (error) {
+          if (
+            error instanceof BizException &&
+            error.biz.code === BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE.code
+          )
+            return directory;
+          throw error;
+        }
+        if (activity.metricRequirementCode !== 'required') {
+          directory.calculationStatus =
+            activity.metricRequirementCode === 'not_required' ? 'not_required' : 'unconfigured';
+          return directory;
+        }
+        directory.calculationStatus = 'set_unavailable';
+        if (!activity.selectedMetricSetVersionId || !activity.selectedMetricSetDefinitionHash)
+          return directory;
+        const set = await tx.activityMetricSetVersion.findUnique({
+          where: { id: activity.selectedMetricSetVersionId },
+          include: {
+            items: {
+              include: {
+                metricDefinition: { include: { ruleBindings: { orderBy: { id: 'asc' } } } },
+              },
+              take: 101,
+              orderBy: { sortOrder: 'asc' },
+            },
+          },
+        });
+        if (!set || !set.items.length || set.items.length > 100) return directory;
+        try {
+          assertMetricSelectionReference(
+            {
+              metricRequirementCode: 'required',
+              metricSetPointer: {
+                id: set.id,
+                code: set.code,
+                version: set.version,
+                schemaVersion: 1,
+                definitionHash: activity.selectedMetricSetDefinitionHash,
+              },
+            },
+            set,
+          );
+        } catch (error) {
+          if (error instanceof TypeError) return directory;
+          throw error;
+        }
+        for (const { metricDefinition: definition } of set.items) {
+          for (const binding of definition.ruleBindings) {
+            try {
+              const expected = resolveActivityMetricRuleBinding(
+                definition.id,
+                metricDefinitionDocument(definition),
+                binding.definitionHash,
+                binding.ruleCode,
+                binding.evaluatorVersion,
+              );
+              if (
+                expected.bindingHash !== binding.bindingHash ||
+                expected.ruleDigest !== binding.ruleDigest ||
+                expected.unitCode !== binding.unitCode ||
+                expected.scale !== binding.scale
+              )
+                continue;
+              directory.rules.push({
+                bindingId: binding.id,
+                metricDefinitionId: definition.id,
+                name: definition.name,
+                ruleCode: expected.ruleCode,
+              });
+            } catch (error) {
+              if (!(error instanceof TypeError)) throw error;
+            }
+          }
+        }
+        directory.calculationStatus = directory.rules.length ? 'ready' : 'no_rules';
+        directory.metricSetVersionId = set.id;
+        directory.metricSetDefinitionHash = set.definitionHash;
+        return directory;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
 
   async get(activityId: string, candidateId: string, user: CurrentUserPayload) {
     return this.prisma.$transaction(

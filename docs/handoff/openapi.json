@@ -43134,6 +43134,207 @@
         "tags": [
           "Mobile - Managed Activity Metric Candidates"
         ]
+      },
+      "get": {
+        "operationId": "AppManagedActivityMetricCandidatesController_list",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "beforeRevision",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 2147483647,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppActivityMetricCandidateDirectoryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动成果引用不存在或不可访问(code=20188)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20188
+                      ],
+                      "description": "20188: 活动成果引用不存在或不可访问",
+                      "example": 20188
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动成果引用不存在或不可访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "读取活动可用计算规则及候选目录 [rbac: activity.outcome.read]",
+        "tags": [
+          "Mobile - Managed Activity Metric Candidates"
+        ]
       }
     },
     "/api/app/v1/my/managed-activities/{activityId}/metric-candidates/{candidateId}": {
@@ -150852,6 +151053,108 @@
           "metricSetVersionId",
           "metricSetDefinitionHash",
           "bindingIds"
+        ]
+      },
+      "AppActivityMetricCandidateOptionDto": {
+        "type": "object",
+        "properties": {
+          "bindingId": {
+            "type": "string"
+          },
+          "metricDefinitionId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ruleCode": {
+            "type": "string",
+            "enum": [
+              "actual_participant_count_v1",
+              "actual_participation_hours_v1"
+            ]
+          }
+        },
+        "required": [
+          "bindingId",
+          "metricDefinitionId",
+          "name",
+          "ruleCode"
+        ]
+      },
+      "AppActivityMetricCandidateSummaryDto": {
+        "type": "object",
+        "properties": {
+          "candidateId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "candidateId",
+          "revision",
+          "createdAt"
+        ]
+      },
+      "AppActivityMetricCandidateDirectoryDto": {
+        "type": "object",
+        "properties": {
+          "latestCandidateRevision": {
+            "type": "number",
+            "minimum": 0
+          },
+          "latestOutcomeRevision": {
+            "type": "number",
+            "minimum": 0
+          },
+          "calculationStatus": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "not_required",
+              "unconfigured",
+              "set_unavailable",
+              "no_rules",
+              "read_only"
+            ]
+          },
+          "metricSetVersionId": {
+            "type": "string"
+          },
+          "metricSetDefinitionHash": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppActivityMetricCandidateOptionDto"
+            }
+          },
+          "candidates": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppActivityMetricCandidateSummaryDto"
+            }
+          },
+          "nextBeforeRevision": {
+            "type": "number",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "latestCandidateRevision",
+          "latestOutcomeRevision",
+          "calculationStatus",
+          "rules",
+          "candidates"
         ]
       },
       "AppActivityMetricCandidateValueDto": {
