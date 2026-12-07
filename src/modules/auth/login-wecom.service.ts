@@ -114,6 +114,7 @@ export class LoginWecomService {
       purpose: WECOM_ATTEMPT_PURPOSE.LOGIN,
       subjectUserId: null,
       returnPath: dto.returnPath,
+      callbackClient: dto.callbackClient,
       defaultReturnPath: WECOM_DEFAULT_LOGIN_RETURN_PATH,
       scanFragment: dto.scanFragment,
     });
@@ -134,6 +135,7 @@ export class LoginWecomService {
       purpose: WECOM_ATTEMPT_PURPOSE.BIND_SELF,
       subjectUserId: currentUser.id,
       returnPath: dto.returnPath,
+      callbackClient: dto.callbackClient,
       defaultReturnPath: WECOM_DEFAULT_BIND_SELF_RETURN_PATH,
     });
   }
@@ -356,6 +358,7 @@ export class LoginWecomService {
     returnPath: string | undefined;
     defaultReturnPath: string;
     scanFragment?: string;
+    callbackClient?: WecomAuthorizeDto['callbackClient'];
   }): Promise<IssuedWecomAuthorize> {
     // returnPath 校验在**签发之前** —— 不合法就不该建 attempt 行,
     // 否则畸形 returnPath 会以每次请求一行的速度堆进台账。
@@ -380,6 +383,7 @@ export class LoginWecomService {
           agentId: ctx.agentId,
           webBaseUrl: ctx.webBaseUrl,
           state,
+          callbackClient: input.callbackClient,
         }),
         expiresAt: expiresAt.toISOString(),
       },

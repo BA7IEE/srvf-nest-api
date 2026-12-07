@@ -140596,6 +140596,14 @@
       "WecomLoginAuthorizeDto": {
         "type": "object",
         "properties": {
+          "callbackClient": {
+            "type": "string",
+            "description": "企业微信回调入口；省略时兼容旧版 H5",
+            "enum": [
+              "legacy",
+              "srvf-app"
+            ]
+          },
           "returnPath": {
             "type": "string",
             "description": "登录成功后前端回跳的**站内相对路径**;省略则用默认值。拒绝绝对 URL / 协议相对 `//` / 反斜杠 / 控制字符 / userinfo / query 里的 token-like key(开放重定向防线,冻结稿 §6.2)",
@@ -140739,6 +140747,14 @@
       "WecomAuthorizeDto": {
         "type": "object",
         "properties": {
+          "callbackClient": {
+            "type": "string",
+            "description": "企业微信回调入口；省略时兼容旧版 H5",
+            "enum": [
+              "legacy",
+              "srvf-app"
+            ]
+          },
           "returnPath": {
             "type": "string",
             "description": "登录成功后前端回跳的**站内相对路径**;省略则用默认值。拒绝绝对 URL / 协议相对 `//` / 反斜杠 / 控制字符 / userinfo / query 里的 token-like key(开放重定向防线,冻结稿 §6.2)",

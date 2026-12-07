@@ -179,6 +179,12 @@ export const WECOM_OAUTH_CODE_MAX_BYTES = 512;
 // 这个 path 由代码固定拼接、不可配置 —— `webBaseUrl` 只允许 origin(见 wecom-settings.service
 // isValidWebBaseUrl)正是为了这条:允许配置里带 path,配置面就成了改回跳目标的入口。
 export const WECOM_OAUTH_CALLBACK_PATH = '/auth/wecom/callback';
+export const WECOM_CALLBACK_CLIENT = { LEGACY: 'legacy', SRVF_APP: 'srvf-app' } as const;
+export type WecomCallbackClient =
+  (typeof WECOM_CALLBACK_CLIENT)[keyof typeof WECOM_CALLBACK_CLIENT];
+
+// Keep OAuth query parameters on the existing no-access-log relay.
+const WECOM_APP_CALLBACK_PATH = '/auth/wecom/callback?client=srvf-app';
 
 // 默认 returnPath(§6.2:login 走前台首页;bind_self 走账号安全页)
 export const WECOM_DEFAULT_LOGIN_RETURN_PATH = '/';
@@ -322,11 +328,16 @@ export function buildWecomAuthorizeUrl(input: {
   agentId: number;
   webBaseUrl: string;
   state: string;
+  callbackClient?: WecomCallbackClient;
 }): string {
   // webBaseUrl 已由 settings 写入口保证为 origin(无 path / query / fragment);
   // 这里仍去掉可能的结尾斜杠,避免拼出 `https://x//auth/wecom/callback`。
   const origin = input.webBaseUrl.replace(/\/+$/, '');
-  const redirectUri = `${origin}${WECOM_OAUTH_CALLBACK_PATH}`;
+  const callbackPath =
+    input.callbackClient === WECOM_CALLBACK_CLIENT.SRVF_APP
+      ? WECOM_APP_CALLBACK_PATH
+      : WECOM_OAUTH_CALLBACK_PATH;
+  const redirectUri = `${origin}${callbackPath}`;
   return (
     `${WECOM_OAUTH_AUTHORIZE_URL}` +
     `?appid=${encodeURIComponent(input.corpId)}` +
