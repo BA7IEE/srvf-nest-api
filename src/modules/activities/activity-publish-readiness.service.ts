@@ -745,7 +745,20 @@ export class ActivityPublishReadinessService {
     if (!isValidDate(referenceTime)) {
       throw new TypeError('referenceTime must be a valid Date');
     }
-    const facts = await this.prisma.$transaction((tx) => this.loadFacts(tx, activityId));
+    return this.prisma.$transaction((tx) =>
+      this.evaluateWithinTransaction(tx, activityId, referenceTime),
+    );
+  }
+
+  async evaluateWithinTransaction(
+    tx: PrismaTx,
+    activityId: string,
+    referenceTime: Date,
+  ): Promise<ActivityPublishReadinessResult> {
+    if (!isValidDate(referenceTime)) {
+      throw new TypeError('referenceTime must be a valid Date');
+    }
+    const facts = await this.loadFacts(tx, activityId);
     return evaluateActivityPublishReadiness(facts, referenceTime);
   }
 

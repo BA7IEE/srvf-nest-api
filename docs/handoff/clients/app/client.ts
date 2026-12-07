@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:b9b2bd915eaf1d481720c8d6e4a24b188f7c0d8576729d8d9c2666d68a82d3a8
+// inputDigest: sha256:9407e7dcab35c3632a5a396e96612ceef79aed45f062518230c2dbeb365e171c
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -108,6 +108,7 @@ import type {
   AppActivityTimeCorrectionSubmitResultDto,
   AppActivityTimePolicyOptionDto,
   AppActivityTimePolicyPointerDto,
+  AppActivityTimePolicyReadinessDto,
   AppActivityTimePolicySelectionChangeDto,
   AppActivityTimePolicySelectionItemDto,
   AppActivityTimePolicySelectionResponseDto,
@@ -1091,6 +1092,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 审核事实更正；提交人不得自审 [rbac: activity.settlement-final-review.record] */
     AppManagedActivityTimeCorrectionControllerReview(activityId: string, requestId: string, body: AppReviewActivityTimeCorrectionDto): Promise<ApiEnvelope<AppActivityTimeCorrectionReviewResultDto>> {
       return fetcher<AppActivityTimeCorrectionReviewResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/time-corrections/${requestId}/review`, body });
+    },
+    /** 核对本人活动当前时长政策准备情况，不代表历史签到快照或发布审批 [rbac: activity.time-policy.read] */
+    AppManagedActivityTimePolicySelectionControllerReadinessOf(activityId: string): Promise<ApiEnvelope<AppActivityTimePolicyReadinessDto>> {
+      return fetcher<AppActivityTimePolicyReadinessDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/time-policy-readiness` });
     },
     /** 分页读取本人 managed 活动的时长政策选择 [rbac: activity.time-policy.read] */
     AppManagedActivityTimePolicySelectionControllerGet(activityId: string, query?: { "page"?: number; "pageSize"?: number; "revision"?: number }): Promise<ApiEnvelope<AppActivityTimePolicySelectionResponseDto>> {

@@ -158,6 +158,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/metric-selection'],
   ['put', '/api/app/v1/my/managed-activities/{activityId}/metric-selection'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/time-policy-selection'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/time-policy-readiness'],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/time-policy-selection'],
   ['get', '/api/app/v1/my/managed-activities/contribution-policy-options'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/contribution-policy-selection'],
@@ -1210,7 +1211,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 656;
+const EXPECTED_ROUTE_COUNT = 657;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

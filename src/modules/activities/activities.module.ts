@@ -100,6 +100,7 @@ import { AppManagedActivityTimePolicySelectionController } from './controllers/a
 import { ActivityTimePolicySelectionAccess } from './activity-time-policy-selection-access';
 import { ActivityTimePolicySelectionAuditRecorder } from './activity-time-policy-selection-audit-recorder';
 import { ActivityTimePolicySelectionQueryService } from './activity-time-policy-selection-query.service';
+import { ActivityTimePolicyReadinessQueryService } from './activity-time-policy-readiness-query.service';
 import { ActivityTimePolicySelectionService } from './activity-time-policy-selection.service';
 import { AdminActivityContributionPolicySelectionController } from './controllers/admin-activity-contribution-policy-selection.controller';
 import { AppManagedActivityContributionPolicySelectionController } from './controllers/app-managed-activity-contribution-policy-selection.controller';
@@ -355,6 +356,7 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     ActivityTimePolicySelectionAuditRecorder,
     ActivityTimePolicySelectionService,
     ActivityTimePolicySelectionQueryService,
+    ActivityTimePolicyReadinessQueryService,
     ActivityContributionPolicySelectionAccess,
     ActivityContributionPolicySelectionAuditRecorder,
     ActivityContributionPolicySelectionService,
