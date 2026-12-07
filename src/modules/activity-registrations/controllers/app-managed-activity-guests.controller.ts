@@ -30,6 +30,7 @@ import { ActivityInvitationService } from '../activity-invitation.service';
 import { ActivityVisitorService } from '../activity-visitor.service';
 import {
   AppActivityInvitationDto,
+  AppRegistrationMemberOptionDto,
   AppManagedActivityInvitationActivityParamsDto,
   AppManagedActivityInvitationParamsDto,
   AppManagedActivityInvitationsQueryDto,
@@ -53,6 +54,31 @@ export class AppManagedActivityGuestsController {
     private readonly invitations: ActivityInvitationService,
     private readonly visitors: ActivityVisitorService,
   ) {}
+
+  @Get('registration-member-options')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: 'App 报名管理选择本活动可邀请的队员 [auth]' })
+  @ApiWrappedPageResponse(AppRegistrationMemberOptionDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+  )
+  async listRegistrationMemberOptions(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: AppManagedActivityInvitationActivityParamsDto,
+    @Query() query: AppManagedActivityInvitationsQueryDto,
+  ): Promise<PageResultDto<AppRegistrationMemberOptionDto>> {
+    await this.assertAppAccess(user);
+    return this.invitations.listRegistrationMemberOptions(params.activityId, query, user);
+  }
 
   @Get('invitations')
   @LoginScoped({

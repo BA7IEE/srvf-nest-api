@@ -1,3 +1,4 @@
+import { formatMemberLabel } from '../../common/identity/member-label.util';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -18,6 +19,7 @@ import {
 import type {
   ActivityInvitationScope,
   AppActivityInvitationDto,
+  AppRegistrationMemberOptionDto,
   AppManagedActivityInvitationsQueryDto,
   CreateAppManagedActivityInvitationDto,
   DeclineAppMyActivityInvitationDto,
@@ -55,6 +57,54 @@ export class ActivityInvitationService {
     private readonly audit: ActivityInvitationAuditRecorder,
     private readonly registrationCommands: RegistrationCommandService,
   ) {}
+
+  async listRegistrationMemberOptions(
+    activityId: string,
+    query: AppManagedActivityInvitationsQueryDto,
+    currentUser: CurrentUserPayload,
+  ): Promise<PageResultDto<AppRegistrationMemberOptionDto>> {
+    await this.assertAction(currentUser, 'activity-registration.read.record', activityId);
+    return this.prisma.$transaction(async (tx) => {
+      const { organizationId } = await this.assertManagedResponsibility(
+        tx,
+        activityId,
+        currentUser,
+      );
+      const now = new Date();
+      const where: Prisma.MemberWhereInput = {
+        status: MemberStatus.ACTIVE,
+        deletedAt: null,
+        users: { some: { status: 'ACTIVE', deletedAt: null } },
+        OR: [
+          { activityRegistrations: { some: { activityId, statusCode: 'pass', deletedAt: null } } },
+          {
+            memberOrganizationMemberships: {
+              some: {
+                organizationId,
+                status: 'ACTIVE',
+                deletedAt: null,
+                startedAt: { lte: now },
+                OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+              },
+            },
+          },
+        ],
+      };
+      const rows = await tx.member.findMany({
+        where,
+        select: { id: true, memberNo: true, realName: true, nickname: true },
+        orderBy: [{ memberNo: 'asc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      });
+      return {
+        items: rows.map((row) => ({ id: row.id, label: formatMemberLabel(row) })),
+        total: await tx.member.count({ where }),
+        page: query.page,
+        pageSize: query.pageSize,
+      };
+    });
+  }
 
   async list(
     activityId: string,
@@ -411,7 +461,7 @@ export class ActivityInvitationService {
     tx: PrismaTx,
     activityId: string,
     currentUser: CurrentUserPayload,
-  ): Promise<void> {
+  ): Promise<{ organizationId: string }> {
     if (currentUser.memberId === null) {
       throw new BizException(BizCode.RBAC_FORBIDDEN);
     }
@@ -427,9 +477,10 @@ export class ActivityInvitationService {
           },
         },
       },
-      select: { id: true },
+      select: { organizationId: true },
     });
     if (activity === null) throw new BizException(BizCode.RBAC_FORBIDDEN);
+    return activity;
   }
 
   private async assertActiveTargetMember(tx: PrismaTx, memberId: string): Promise<void> {
