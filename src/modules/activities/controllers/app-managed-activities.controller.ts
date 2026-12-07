@@ -664,7 +664,7 @@ export class AppManagedActivitiesController {
     scopes: ['responsibility'],
     engine: 'authz-scoped',
   })
-  @ApiOperation({ summary: 'App 分页查看本人草稿活动的场次 [auth]' })
+  @ApiOperation({ summary: 'App 分页查看发起或有报名管理职责的活动场次 [auth]' })
   @ApiWrappedPageResponse(AppManagedActivitySessionDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
@@ -792,7 +792,7 @@ export class AppManagedActivitiesController {
     scopes: ['responsibility'],
     engine: 'authz-scoped',
   })
-  @ApiOperation({ summary: 'App 分页查看本人草稿场次岗位 [auth]' })
+  @ApiOperation({ summary: 'App 分页查看发起或有报名管理职责的活动场次岗位 [auth]' })
   @ApiWrappedPageResponse(AppManagedActivitySessionPositionDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,

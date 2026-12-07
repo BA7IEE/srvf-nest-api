@@ -361,6 +361,92 @@ describe('App managed activities core', () => {
     expect(withdrawn.body.data.status).toBe('withdrawn');
   });
 
+  it('scopes structure reads to registration managers and the count to managed detail', async () => {
+    const initiator = await createMember('structure-origin');
+    const owner = await createMember('structure-owner');
+    const registration = await createMember('structure-reg');
+    const attendance = await createMember('structure-check');
+    const outsider = await createMember('structure-other');
+    const activityId = await createManagedDraft(initiator, 'Structure lookup');
+    const foreignId = await createManagedDraft(initiator, 'Foreign structure lookup');
+    await addLiveSession(initiator, activityId);
+    await addLiveSession(initiator, foreignId);
+    const first = await prisma.activitySession.findFirstOrThrow({ where: { activityId } });
+    const foreign = await prisma.activitySession.findFirstOrThrow({
+      where: { activityId: foreignId },
+    });
+    const session = { ...first, id: undefined, createdAt: undefined, updatedAt: undefined };
+    await prisma.activitySession.createMany({
+      data: Array.from({ length: 101 }, (_, index) => ({
+        ...session,
+        code: `lookup-${index + 2}`,
+        name: `场次 ${index + 2}`,
+        sortOrder: index + 1,
+        deletedAt: index === 100 ? new Date() : null,
+      })),
+    });
+    await prisma.activitySessionPosition.createMany({
+      data: Array.from({ length: 101 }, (_, index) => ({
+        activityId,
+        sessionId: first.id,
+        code: `lookup-${index + 1}`,
+        name: `岗位 ${index + 1}`,
+        attendanceRoleCode,
+        sortOrder: index,
+      })),
+    });
+    await prisma.activityResponsibilityAssignment.createMany({
+      data: [owner, registration, attendance].map((actor) => ({
+        activityId,
+        memberId: actor.memberId,
+        assignedByUserId: initiator.userId,
+        source: actor === owner ? 'transfer' : 'delegation',
+        responsibilityType: actor === owner ? 'owner' : 'collaborator',
+        canManageRegistrations: actor !== attendance,
+        canManageAttendance: actor !== registration,
+      })),
+    });
+    const base = `/api/app/v1/my/managed-activities/${activityId}`;
+    const sessions = `${base}/sessions`;
+    const positions = `${sessions}/${first.id}/positions`;
+    const get = (path: string, auth: string) =>
+      request(httpServer(app)).get(path).set('Authorization', auth);
+
+    for (const actor of [initiator, owner, registration]) {
+      for (const [path, code] of [
+        [sessions, 'lookup-101'],
+        [positions, 'lookup-101'],
+      ]) {
+        const page = await get(path, actor.auth).query({ page: 2, pageSize: 100 }).expect(200);
+        expect(page.body.data).toMatchObject({ total: 101, items: [{ code }] });
+        expect(page.body.data.items).toHaveLength(1);
+      }
+    }
+    const overview = await get(base, attendance.auth).expect(200);
+    expect(overview.body.data.counts.sessions).toBe(101);
+    for (const path of [sessions, positions]) {
+      await get(path, attendance.auth).expect(404);
+      await get(path, outsider.auth).expect(404);
+    }
+    await get(base, outsider.auth).expect(404);
+    await get(`${sessions}/${foreign.id}/positions`, registration.auth).expect(404);
+    await request(httpServer(app))
+      .delete(`${sessions}/${first.id}`)
+      .set('Authorization', registration.auth)
+      .expect(404);
+
+    await prisma.activityResponsibilityAssignment.updateMany({
+      where: { activityId },
+      data: { status: 'revoked', endedAt: new Date(), endedByUserId: initiator.userId },
+    });
+    for (const actor of [owner, registration, attendance]) {
+      for (const path of [base, sessions, positions]) {
+        await get(path, actor.auth).expect(404);
+      }
+    }
+    await get(sessions, initiator.auth).expect(200);
+  });
+
   it('AC-005 clears registrationDeadline to database NULL without a 1970 projection', async () => {
     const manager = await createMember('deadline-clear');
     const activityId = await createManagedDraft(manager, 'Registration deadline can be cleared');

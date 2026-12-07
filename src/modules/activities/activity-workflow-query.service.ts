@@ -72,6 +72,7 @@ export const managedActivitySelect = {
   _count: {
     select: {
       registrations: { where: { deletedAt: null } },
+      sessions: { where: { deletedAt: null } },
     },
   },
 } as const satisfies Prisma.ActivitySelect;
@@ -243,6 +244,7 @@ export class ActivityWorkflowQueryService {
         canDirectPublish: false,
       },
       counts: {
+        sessions: row._count.sessions,
         pendingRegistrations: registrationCount('pending'),
         waitlistedRegistrations: registrationCount('waitlisted'),
         attendanceSheets: 0,

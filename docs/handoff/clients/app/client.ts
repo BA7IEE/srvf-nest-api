@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:edbab90f36ecd5f2074e03bc96098067f544f193548c5d22cb045ca3931af64a
+// inputDigest: sha256:5caa43cbbd6c00ed8f66b7acc34929e7a9b9839152b3f815e6d571e2e0020914
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -977,7 +977,7 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivitiesControllerWithdrawReview(activityId: string): Promise<ApiEnvelope<ActivityPublishReviewResponseDto>> {
       return fetcher<ActivityPublishReviewResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/reviews/withdraw` });
     },
-    /** App 分页查看本人草稿活动的场次 [auth] */
+    /** App 分页查看发起或有报名管理职责的活动场次 [auth] */
     AppManagedActivitiesControllerListSessions(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedActivitySessionDto[] }>> {
       return fetcher<PageResultDto & { "items": AppManagedActivitySessionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions`, query });
     },
@@ -997,7 +997,7 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivityAttendancesControllerListSessionRoster(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<AppManagedSessionRosterPageDto>> {
       return fetcher<AppManagedSessionRosterPageDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}/attendance-roster`, query });
     },
-    /** App 分页查看本人草稿场次岗位 [auth] */
+    /** App 分页查看发起或有报名管理职责的活动场次岗位 [auth] */
     AppManagedActivitiesControllerListSessionPositions(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedActivitySessionPositionDto[] }>> {
       return fetcher<PageResultDto & { "items": AppManagedActivitySessionPositionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}/positions`, query });
     },

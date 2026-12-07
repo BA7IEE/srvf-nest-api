@@ -70186,7 +70186,7 @@
             "bearer": []
           }
         ],
-        "summary": "App 分页查看本人草稿活动的场次 [auth]",
+        "summary": "App 分页查看发起或有报名管理职责的活动场次 [auth]",
         "tags": [
           "Mobile - Managed Activities"
         ]
@@ -71174,7 +71174,7 @@
             "bearer": []
           }
         ],
-        "summary": "App 分页查看本人草稿场次岗位 [auth]",
+        "summary": "App 分页查看发起或有报名管理职责的活动场次岗位 [auth]",
         "tags": [
           "Mobile - Managed Activities"
         ]
@@ -161064,6 +161064,10 @@
       "AppManagedActivityCountsDto": {
         "type": "object",
         "properties": {
+          "sessions": {
+            "type": "number",
+            "description": "未删除场次数"
+          },
           "pendingRegistrations": {
             "type": "number"
           },
