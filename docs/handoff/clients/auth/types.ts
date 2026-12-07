@@ -3,7 +3,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:d6fcb13913be86b4802c89b4c857aac40cc16c0aacbae010d389c478bf2b7379
+// inputDigest: sha256:a90369b3c875d302834b2f108074d9de15f1bf559eb9afd5c1fedb6342613681
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher } from '../shared/types';
@@ -145,6 +145,7 @@ export interface WechatLoginResponseDto {
 }
 
 export interface WecomAuthorizeDto {
+  "callbackClient"?: "legacy" | "srvf-app";
   "returnPath"?: string;
 }
 
@@ -160,6 +161,7 @@ export interface WecomBindDto {
 }
 
 export interface WecomLoginAuthorizeDto {
+  "callbackClient"?: "legacy" | "srvf-app";
   "returnPath"?: string;
   "scanFragment"?: string;
 }
