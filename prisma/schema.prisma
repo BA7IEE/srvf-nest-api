@@ -5568,6 +5568,7 @@ model WecomAuthAttempt {
   returnPath      String
   stateExpiresAt  DateTime
   stateConsumedAt DateTime?
+  sealedScanReturn String?
 
   bindingTicketHash String?   @unique // sha256(原始 ticket);原始值仅在 bindingRequired 响应里出现一次
   corpId            String?

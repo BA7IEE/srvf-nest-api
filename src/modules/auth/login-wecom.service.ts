@@ -33,6 +33,7 @@ import type {
   SendPasswordResetCodeResponseDto,
   SendWecomBindCodeDto,
   WecomAuthorizeDto,
+  WecomLoginAuthorizeDto,
   WecomAuthorizeResponseDto,
   WecomBindDto,
   WecomLoginResponseDto,
@@ -108,12 +109,13 @@ export class LoginWecomService {
    * pre-auth:任何人都能拿到一个 authorize URL —— 这不泄露任何账号信息,
    * URL 里只有企业配置(CorpID / AgentID)与一个随机 state。
    */
-  async authorizeForLogin(dto: WecomAuthorizeDto): Promise<IssuedWecomAuthorize> {
+  async authorizeForLogin(dto: WecomLoginAuthorizeDto): Promise<IssuedWecomAuthorize> {
     return this.createAuthorizeUrl({
       purpose: WECOM_ATTEMPT_PURPOSE.LOGIN,
       subjectUserId: null,
       returnPath: dto.returnPath,
       defaultReturnPath: WECOM_DEFAULT_LOGIN_RETURN_PATH,
+      scanFragment: dto.scanFragment,
     });
   }
 
@@ -210,6 +212,7 @@ export class LoginWecomService {
         bindingTicket: issued.bindingTicket,
         session: null,
         returnPath: attempt.returnPath,
+        ...(attempt.scanFragment ? { scanFragment: attempt.scanFragment } : {}),
       };
     }
 
@@ -244,6 +247,7 @@ export class LoginWecomService {
       bindingTicket: null,
       session,
       returnPath: attempt.returnPath,
+      ...(attempt.scanFragment ? { scanFragment: attempt.scanFragment } : {}),
     };
   }
 
@@ -351,6 +355,7 @@ export class LoginWecomService {
     subjectUserId: string | null;
     returnPath: string | undefined;
     defaultReturnPath: string;
+    scanFragment?: string;
   }): Promise<IssuedWecomAuthorize> {
     // returnPath 校验在**签发之前** —— 不合法就不该建 attempt 行,
     // 否则畸形 returnPath 会以每次请求一行的速度堆进台账。
@@ -364,6 +369,7 @@ export class LoginWecomService {
       purpose: input.purpose,
       subjectUserId: input.subjectUserId,
       returnPath,
+      scanFragment: input.scanFragment,
     });
 
     return {

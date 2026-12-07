@@ -59,6 +59,10 @@ const LOG_REDACT_PATHS: readonly string[] = [
   'delegatedToken',
   'credentialSecret',
   // 请求 body 中的敏感字段(若将来配置打 body,这里兜底屏蔽)
+  'req.body.scanFragment',
+  'res.body.data.scanFragment',
+  'res.body.scanFragment',
+  'scanFragment',
   'req.body.password',
   'req.body.oldPassword',
   'req.body.newPassword',
@@ -80,6 +84,7 @@ const LOG_REDACT_PATHS: readonly string[] = [
   '*.passwordHash',
   '*.token',
   '*.qrToken',
+  '*.scanFragment',
   '*.accessToken',
   '*.refreshToken',
   '*.stepUpToken',

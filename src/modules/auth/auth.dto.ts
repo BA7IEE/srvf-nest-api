@@ -15,6 +15,7 @@ import {
 
 import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { MAINLAND_PHONE_PATTERN, SMS_CODE_LENGTH } from '../sms/sms.constants';
+import { WECOM_SCAN_FRAGMENT } from '../wecom/wecom-scan-return';
 import { WECOM_RETURN_PATH_MAX_LENGTH } from '../wecom/wecom.constants';
 
 // 登录入参严格按 ARCHITECTURE.md §6 / §7.6:仅 username + password,
@@ -442,6 +443,15 @@ export class WecomAuthorizeDto {
   returnPath?: string;
 }
 
+export class WecomLoginAuthorizeDto extends WecomAuthorizeDto {
+  @ApiPropertyOptional({ description: '短时考勤扫码片段，只随登录授权请求体发送' })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(102)
+  @Matches(WECOM_SCAN_FRAGMENT, { message: '考勤扫码片段格式无效' })
+  scanFragment?: string;
+}
+
 export class WecomAuthorizeResponseDto {
   @ApiProperty({
     description:
@@ -495,6 +505,9 @@ export class WecomLoginResponseDto {
 
   @ApiProperty({ description: 'authorize 时登记的站内回跳路径(已过安全校验)' })
   returnPath!: string;
+
+  @ApiPropertyOptional({ description: '短时扫码片段，仅供内存中的一次性回跳' })
+  scanFragment?: string;
 }
 
 export class SendWecomBindCodeDto {

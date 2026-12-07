@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ExecutionContext } from '@nestjs/common';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { CookieOptions, Request, Response } from 'express';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -34,6 +34,9 @@ export class H5WecomLoginResponseDto {
 
   @ApiProperty({ description: 'Validated in-app path saved when authorization was started' })
   returnPath!: string;
+
+  @ApiPropertyOptional({ description: '短时扫码片段，仅供内存中的一次性回跳' })
+  scanFragment?: string;
 }
 
 export function requireSameOriginH5(req: Request, res: Response): void {
