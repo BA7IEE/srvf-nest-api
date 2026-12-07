@@ -1,9 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { AppManagedActivityParamsDto } from '../dto/app/app-managed-activity.dto';
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ApiBizErrorResponse,
   ApiWrappedCreatedResponse,
   ApiWrappedOkResponse,
+  ApiWrappedPageResponse,
 } from '../../../common/decorators/api-response.decorator';
 import {
   CurrentUser,
@@ -20,6 +22,8 @@ import {
 import {
   AppActivityTimeCorrectionJobDto,
   AppActivityTimeCorrectionJobParamsDto,
+  AppActivityTimeCorrectionJobLinkDto,
+  ListAppActivityTimeCorrectionJobsQueryDto,
 } from '../dto/app/app-activity-time-correction-job.dto';
 import { HumanCorrectionAuthorityUnavailableError } from '../human-correction-intent';
 
@@ -51,11 +55,31 @@ const ERRORS = [
 
 @ApiTags('Mobile - Managed Activity Fact Corrections')
 @ApiBearerAuth()
-@Controller('app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs')
+@Controller('app/v1/my/managed-activities/:activityId')
 export class AppManagedActivityTimeCorrectionJobsController {
   constructor(private readonly jobs: ActivityTimeCorrectionBackgroundService) {}
 
-  @Post()
+  @Get('time-correction-jobs')
+  @RequiresPermission('activity.settlement-final-review.record', {
+    admission: 'app-member',
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['org-scope'],
+  })
+  @ApiOperation({
+    summary: '按活动找回本人提交的后台更正任务 [rbac: activity.settlement-final-review.record]',
+  })
+  @ApiWrappedPageResponse(AppActivityTimeCorrectionJobLinkDto)
+  @ApiBizErrorResponse(...ERRORS)
+  list(
+    @Param() params: AppManagedActivityParamsDto,
+    @Query() query: ListAppActivityTimeCorrectionJobsQueryDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return translateAuthority(() => this.jobs.list(params.activityId, query, user));
+  }
+
+  @Post('time-corrections/:requestId/commit-jobs')
   @RequiresPermission('activity.settlement-final-review.record', {
     admission: 'app-member',
     require: 'all',
@@ -78,7 +102,7 @@ export class AppManagedActivityTimeCorrectionJobsController {
     );
   }
 
-  @Get(':jobId')
+  @Get('time-corrections/:requestId/commit-jobs/:jobId')
   @RequiresPermission('activity.settlement-final-review.record', {
     admission: 'app-member',
     require: 'all',
@@ -100,7 +124,7 @@ export class AppManagedActivityTimeCorrectionJobsController {
     );
   }
 
-  @Post(':jobId/retry')
+  @Post('time-corrections/:requestId/commit-jobs/:jobId/retry')
   @HttpCode(200)
   @RequiresPermission('activity.settlement-final-review.record', {
     admission: 'app-member',

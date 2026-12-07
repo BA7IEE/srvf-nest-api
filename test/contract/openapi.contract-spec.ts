@@ -98,6 +98,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/resubmit'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/prepare'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/commit'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/time-correction-jobs'],
   [
     'post',
     '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/commit-jobs',
@@ -3592,13 +3593,14 @@ describe('OpenAPI 契约快照', () => {
       [prefix + '/{requestId}/resubmit', 'post', '201'],
       [prefix + '/{requestId}/prepare', 'post', '200'],
       [prefix + '/{requestId}/commit', 'post', '200'],
+      ['/api/app/v1/my/managed-activities/{activityId}/time-correction-jobs', 'get', '200'],
       [prefix + '/{requestId}/commit-jobs', 'post', '201'],
       [prefix + '/{requestId}/commit-jobs/{jobId}', 'get', '200'],
       [prefix + '/{requestId}/commit-jobs/{jobId}/retry', 'post', '200'],
     ] as const;
     expect(
       Object.keys(doc.paths)
-        .filter((path) => path.includes('/time-corrections'))
+        .filter((path) => path.startsWith(prefix) || path.endsWith('/time-correction-jobs'))
         .sort(),
     ).toEqual([...new Set(routes.map(([path]) => path))].sort());
     for (const [path, method, success] of routes) {
