@@ -1,24 +1,47 @@
-import { ApiProperty, PickType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, Length } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 
-import { AppManagedActivitySessionDto } from '../../../activities/dto/app/app-managed-activity-draft.dto';
+export class AppManagedOnsiteSessionDto {
+  @ApiProperty()
+  sessionId!: string;
 
-export class AppManagedOnsiteSessionDto extends PickType(AppManagedActivitySessionDto, [
-  'sessionId',
-  'code',
-  'name',
-  'startAt',
-  'endAt',
-  'checkInOpenAt',
-  'checkInCloseAt',
-  'checkOutOpenAt',
-  'checkOutCloseAt',
-  'locationRequired',
-  'radiusMeters',
-  'lateGraceMinutes',
-  'earlyLeaveThresholdMinutes',
-] as const) {}
+  @ApiProperty()
+  code!: string;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  startAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  endAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkInOpenAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkInCloseAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkOutOpenAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkOutCloseAt!: Date;
+
+  @ApiProperty()
+  locationRequired!: boolean;
+
+  @ApiPropertyOptional({ nullable: true, type: Number })
+  radiusMeters!: number | null;
+
+  @ApiProperty()
+  lateGraceMinutes!: number;
+
+  @ApiProperty()
+  earlyLeaveThresholdMinutes!: number;
+}
 
 export class AppManagedAttendanceActivityParamsDto {
   @ApiProperty({ minLength: 8, maxLength: 64 })

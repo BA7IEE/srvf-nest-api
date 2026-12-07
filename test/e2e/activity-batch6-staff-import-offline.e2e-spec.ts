@@ -463,7 +463,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
     const result = await current(managerAuth).expect(200);
     expect(result.headers['cache-control']).toBe('no-store');
     expect(result.body.data).toMatchObject({ total: 1, items: [{ sessionId }] });
-    expect(Object.keys(result.body.data.items[0]).sort()).toEqual([
+    expect(Object.keys(result.body.data.items[0] as Record<string, unknown>).sort()).toEqual([
       'checkInCloseAt',
       'checkInOpenAt',
       'checkOutCloseAt',
