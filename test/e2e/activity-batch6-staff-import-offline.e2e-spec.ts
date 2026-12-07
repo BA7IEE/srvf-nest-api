@@ -573,6 +573,223 @@ describe('activity batch6 staff/import/offline runtime', () => {
     expect(await prisma.attendancePunchEvent.count({ where: { eventKey } })).toBe(1);
   });
 
+  it('lists scoped original events and resolves only the operator’s committed correction receipt', async () => {
+    const scenario = await createScenario({ capacity: 3 });
+    const identity = await submitApplicant(scenario);
+    const otherIdentity = await submitMember(scenario, {
+      auth: otherApplicantAuth,
+      memberId: otherApplicantMemberId,
+    });
+    const base = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite`;
+    const session = `${base}/sessions/${scenario.sessionId}`;
+    const punch = async (participationIdentityId: string) =>
+      request(httpServer(app))
+        .post(`${session}/proxy-punch`)
+        .set('Authorization', managerAuth)
+        .send({
+          actionCode: 'check_in',
+          eventKey: `review-punch-${++sequence}`,
+          participationIdentityId,
+          reason: '现场核对',
+        })
+        .expect(201);
+    const first = await punch(identity);
+    const second = await punch(otherIdentity);
+    const list = (auth = managerAuth, suffix = '') =>
+      request(httpServer(app)).get(`${session}/punch-events${suffix}`).set('Authorization', auth);
+    const listed = await list(managerAuth, '?page=1&pageSize=1').expect(200);
+    expect(listed.headers['cache-control']).toBe('no-store');
+    expect(listed.body.data).toMatchObject({ total: 2, page: 1, pageSize: 1 });
+    expect(listed.body.data.items).toHaveLength(1);
+    expect(Object.keys(listed.body.data.items[0] as Record<string, unknown>).sort()).toEqual(
+      [
+        'canCorrect',
+        'eventId',
+        'eventType',
+        'memberLabel',
+        'occurredAt',
+        'participationIdentityId',
+        'state',
+      ].sort(),
+    );
+    const next = await list(managerAuth, '?page=2&pageSize=1').expect(200);
+    expect(new Set([listed.body.data.items[0].eventId, next.body.data.items[0].eventId])).toEqual(
+      new Set([first.body.data.eventId, second.body.data.eventId]),
+    );
+    expectBizError(await list(applicantAuth), BizCode.RBAC_FORBIDDEN);
+    const operationKey = `review-void-${++sequence}`;
+    const query = { operationKey, targetEventId: first.body.data.eventId, actionCode: 'void' };
+    const lookup = (body: object, auth = managerAuth) =>
+      request(httpServer(app))
+        .post(`${session}/correction-receipt`)
+        .set('Authorization', auth)
+        .send(body);
+    expect((await lookup(query).expect(200)).body.data).toEqual({ status: 'unknown' });
+    const correction = await request(httpServer(app))
+      .post(`${base}/punch-events/${first.body.data.eventId}/void`)
+      .set('Authorization', managerAuth)
+      .send({ operationKey, reason: '更正现场记录' })
+      .expect(201);
+    expect((await lookup(query).expect(200)).body.data).toMatchObject({
+      status: 'committed',
+      eventId: correction.body.data.eventId,
+      targetEventId: first.body.data.eventId,
+      participationIdentityId: identity,
+      actionCode: 'void',
+    });
+    expect((await lookup({ ...query, actionCode: 'replace' }).expect(200)).body.data).toEqual({
+      status: 'unknown',
+    });
+    expect(
+      (await lookup({ ...query, targetEventId: second.body.data.eventId }).expect(200)).body.data,
+    ).toEqual({ status: 'unknown' });
+    expectBizError(await lookup(query, applicantAuth), BizCode.RBAC_FORBIDDEN);
+    const pendingKey = `review-inflight-${++sequence}`;
+    let inserted!: () => void;
+    let release!: () => void;
+    const insertedSignal = new Promise<void>((resolve) => {
+      inserted = resolve;
+    });
+    const releaseSignal = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const transaction = prisma
+      .$transaction(
+        async (tx) => {
+          const original = await tx.attendancePunchEvent.findUniqueOrThrow({
+            where: { eventKey: operationKey },
+          });
+          await tx.attendancePunchEvent.create({
+            data: {
+              ...original,
+              id: `review-inflight-${sequence}`,
+              eventKey: pendingKey,
+              supersedesEventId: second.body.data.eventId,
+              participationIdentityId: otherIdentity,
+              memberId: otherApplicantMemberId,
+            },
+          });
+          inserted();
+          await releaseSignal;
+          throw new Error('rollback isolated fixture');
+        },
+        { timeout: 15_000 },
+      )
+      .catch((error: unknown) => error);
+    try {
+      await Promise.race([
+        insertedSignal,
+        transaction.then((error) => {
+          throw error;
+        }),
+      ]);
+      expect(
+        (
+          await lookup({
+            ...query,
+            targetEventId: second.body.data.eventId,
+            operationKey: pendingKey,
+          }).expect(200)
+        ).body.data,
+      ).toEqual({
+        status: 'unknown',
+      });
+    } finally {
+      release();
+    }
+    expect(await transaction).toBeInstanceOf(Error);
+    expect(
+      (
+        await lookup({
+          ...query,
+          targetEventId: second.body.data.eventId,
+          operationKey: pendingKey,
+        }).expect(200)
+      ).body.data,
+    ).toEqual({
+      status: 'unknown',
+    });
+    const after = await list().expect(200);
+    expect(after.body.data.items).toContainEqual(
+      expect.objectContaining({
+        eventId: first.body.data.eventId,
+        state: 'voided',
+        canCorrect: false,
+      }),
+    );
+    expect(after.body.data.items).toContainEqual(
+      expect.objectContaining({
+        eventId: second.body.data.eventId,
+        state: 'active',
+        canCorrect: true,
+      }),
+    );
+    expect(after.body.data.total).toBe(2);
+    const replaceKey = `review-replace-${++sequence}`;
+    const replacement = await request(httpServer(app))
+      .post(`${base}/punch-events/${second.body.data.eventId}/replace`)
+      .set('Authorization', managerAuth)
+      .send({ operationKey: replaceKey, reason: '更正签到时间' })
+      .expect(201);
+    expect(
+      (
+        await lookup({
+          operationKey: replaceKey,
+          targetEventId: second.body.data.eventId,
+          actionCode: 'replace',
+        }).expect(200)
+      ).body.data,
+    ).toMatchObject({
+      status: 'committed',
+      eventId: replacement.body.data.eventId,
+      actionCode: 'replace',
+    });
+    expect((await list().expect(200)).body.data.items).toContainEqual(
+      expect.objectContaining({
+        eventId: second.body.data.eventId,
+        state: 'replaced',
+        canCorrect: false,
+      }),
+    );
+    await submitMember(scenario, { auth: operatorAuth, memberId: operatorMemberId });
+    const collaborator = await request(httpServer(app))
+      .post(`/api/admin/v1/activities/${scenario.activityId}/responsibilities/collaborators`)
+      .set('Authorization', adminAuth)
+      .send({
+        memberId: operatorMemberId,
+        canManageRegistrations: false,
+        canManageAttendance: true,
+        reason: '回执范围验证',
+      })
+      .expect(201);
+    await prisma.roleBinding.create({
+      data: {
+        principalType: PrincipalType.MEMBER,
+        principalId: operatorMemberId,
+        roleId: activityOwnerRoleId,
+        scopeType: BindingScopeType.ACTIVITY,
+        scopeActivityId: scenario.activityId,
+        status: BindingStatus.ACTIVE,
+      },
+    });
+    expect((await lookup(query, operatorAuth).expect(200)).body.data).toEqual({
+      status: 'unknown',
+    });
+    await request(httpServer(app))
+      .delete(
+        `/api/admin/v1/activities/${scenario.activityId}/responsibilities/collaborators/${collaborator.body.data.id as string}`,
+      )
+      .set('Authorization', adminAuth)
+      .expect(200);
+    expectBizError(await lookup(query, operatorAuth), BizCode.RBAC_FORBIDDEN);
+    const other = await createScenario();
+    const wrong = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${other.sessionId}/punch-events`;
+    expectBizError(
+      await request(httpServer(app)).get(wrong).set('Authorization', managerAuth),
+      BizCode.BAD_REQUEST,
+    );
+  });
+
   it('only returns committed scoped proxy and bulk receipts to their still-authorized operator', async () => {
     const scenario = await createScenario({ capacity: 2 });
     const identity = await submitApplicant(scenario);

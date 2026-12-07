@@ -25,6 +25,7 @@ import { AppManagedActivityAttendancesController } from './controllers/app-manag
 import { ParticipationSummaryQueryService } from './participation-summary-query.service';
 import { AttendancePunchAuditRecorder } from './attendance-punch-audit-recorder';
 import { AttendancePunchCommandService } from './attendance-punch-command.service';
+import { AttendancePunchReviewService } from './attendance-punch-review.service';
 import { AttendancePunchAccessService } from './attendance-punch-access.service';
 import { AttendancePunchLocationPolicy } from './attendance-punch-location-policy';
 import { AttendancePunchPresenter } from './attendance-punch-presenter';
@@ -49,6 +50,7 @@ import {
 import { AppAttendanceQrReferenceController } from './controllers/app-attendance-qr-reference.controller';
 import { AppManagedActivityAttendanceQrController } from './controllers/app-managed-activity-attendance-qr.controller';
 import { AppManagedActivityOnsitePunchesController } from './controllers/app-managed-activity-onsite-punches.controller';
+import { AppManagedPunchReviewController } from './controllers/app-managed-punch-review.controller';
 import { AppManagedActivityOnsiteOperationsController } from './controllers/app-managed-activity-onsite-operations.controller';
 import { AppMyAttendanceMemberCredentialController } from './controllers/app-my-attendance-member-credential.controller';
 
@@ -75,6 +77,7 @@ import { AppMyAttendanceMemberCredentialController } from './controllers/app-my-
     AppTerminatedCheckoutController,
     AppManagedActivityAttendanceQrController,
     AppManagedActivityOnsitePunchesController,
+    AppManagedPunchReviewController,
     AppManagedActivityOnsiteOperationsController,
     AppMyAttendanceMemberCredentialController,
   ],
@@ -104,6 +107,7 @@ import { AppMyAttendanceMemberCredentialController } from './controllers/app-my-
     AttendanceImportAttachmentService,
     AttendanceImportPreviewService,
     AttendancePunchCommandService,
+    AttendancePunchReviewService,
     AttendancePunchAccessService,
     AttendancePunchLocationPolicy,
     AttendancePunchPresenter,
