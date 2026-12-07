@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:2a66895ad07ca060e02f6dd50c1bd439ca27ee97db4d0669f9785c955b0da802
+// inputDigest: sha256:edbab90f36ecd5f2074e03bc96098067f544f193548c5d22cb045ca3931af64a
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -187,6 +187,7 @@ import type {
   AppManagedOfflineUploadDto,
   AppManagedOnsiteBatchJobReceiptDto,
   AppManagedOnsiteLocationDto,
+  AppManagedOnsiteSessionDto,
   AppManagedProxyPunchDto,
   AppManagedProxyPunchLookupDto,
   AppManagedProxyPunchReceiptQueryDto,
@@ -815,6 +816,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 考勤责任人追加作废事实，不覆盖原现场事件 [auth] */
     AppManagedActivityOnsitePunchesControllerVoidEvent(activityId: string, eventId: string, body: CorrectAppManagedOnsitePunchDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
       return fetcher<AppActivityPunchReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/punch-events/${eventId}/void`, body });
+    },
+    /** 考勤责任人分页查看现场作业场次与考勤窗口 [auth] */
+    AppManagedActivityAttendancesControllerListOnsiteSessions(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedOnsiteSessionDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppManagedOnsiteSessionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions`, query });
     },
     /** 考勤责任人创建可重放的现场批量代签任务（id 列表或 selection 选择条件，二选一） [auth] */
     AppManagedActivityOnsiteOperationsControllerCreateBulkPunchJob(activityId: string, sessionId: string, body: AppManagedBulkPunchJobDto): Promise<ApiEnvelope<AppManagedOnsiteBatchJobReceiptDto>> {

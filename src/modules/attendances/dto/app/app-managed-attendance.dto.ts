@@ -1,6 +1,47 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, Length } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
+
+export class AppManagedOnsiteSessionDto {
+  @ApiProperty()
+  sessionId!: string;
+
+  @ApiProperty()
+  code!: string;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  startAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  endAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkInOpenAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkInCloseAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkOutOpenAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkOutCloseAt!: Date;
+
+  @ApiProperty()
+  locationRequired!: boolean;
+
+  @ApiPropertyOptional({ nullable: true, type: Number })
+  radiusMeters!: number | null;
+
+  @ApiProperty()
+  lateGraceMinutes!: number;
+
+  @ApiProperty()
+  earlyLeaveThresholdMinutes!: number;
+}
 
 export class AppManagedAttendanceActivityParamsDto {
   @ApiProperty({ minLength: 8, maxLength: 64 })

@@ -13,6 +13,7 @@ import {
   AppManagedActivityCheckInDto,
   AppManagedActivityCheckInsQueryDto,
   AppManagedSessionRosterItemDto,
+  AppManagedOnsiteSessionDto,
 } from './dto/app/app-managed-attendance.dto';
 import {
   MIN_ATTENDANCE_DURATION_MS,
@@ -46,6 +47,65 @@ export class AppManagedActivityAttendancesService {
     if (!assignment) throw new BizException(BizCode.RBAC_FORBIDDEN);
   }
 
+  private async assertCanReadSheet(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    user: CurrentUserPayload,
+  ) {
+    await this.assertAttendanceResponsibility(activityId, user, tx);
+    if (
+      !(await this.authz.can(
+        user,
+        'attendance.read.sheet',
+        { type: 'activity', id: activityId },
+        tx,
+      ))
+    ) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+  }
+
+  async listOnsiteSessions(
+    activityId: string,
+    { page, pageSize }: AppManagedActivityCheckInsQueryDto,
+    user: CurrentUserPayload,
+  ): Promise<PageResultDto<AppManagedOnsiteSessionDto>> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.assertCanReadSheet(tx, activityId, user);
+        const where = { activityId, deletedAt: null, activity: { deletedAt: null } };
+        const rows = await tx.activitySession.findMany({
+          where,
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            startAt: true,
+            endAt: true,
+            checkInOpenAt: true,
+            checkInCloseAt: true,
+            checkOutOpenAt: true,
+            checkOutCloseAt: true,
+            locationRequired: true,
+            radiusMeters: true,
+            lateGraceMinutes: true,
+            earlyLeaveThresholdMinutes: true,
+          },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        });
+        return {
+          items: rows.map(({ id, ...session }) => ({ sessionId: id, ...session })),
+          total: await tx.activitySession.count({ where }),
+          page,
+          pageSize,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   async listSessionRoster(
     activityId: string,
     sessionId: string,
@@ -54,14 +114,7 @@ export class AppManagedActivityAttendancesService {
   ): Promise<PageResultDto<AppManagedSessionRosterItemDto>> {
     return this.prisma.$transaction(
       async (tx) => {
-        await this.assertAttendanceResponsibility(activityId, user, tx);
-        const canRead = await this.authz.can(
-          user,
-          'attendance.read.sheet',
-          { type: 'activity', id: activityId },
-          tx,
-        );
-        if (!canRead) throw new BizException(BizCode.RBAC_FORBIDDEN);
+        await this.assertCanReadSheet(tx, activityId, user);
         const session = await tx.activitySession.findFirst({
           where: { id: sessionId, activityId, deletedAt: null, activity: { deletedAt: null } },
           select: {

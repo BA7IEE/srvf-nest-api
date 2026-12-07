@@ -19,6 +19,7 @@ import {
   AppManagedActivityCheckInsQueryDto,
   AppManagedAttendanceActivityParamsDto,
   AppManagedSessionRosterPageDto,
+  AppManagedOnsiteSessionDto,
 } from '../dto/app/app-managed-attendance.dto';
 import { AppManagedOnsiteSessionParamsDto } from '../dto/app/app-managed-onsite-punch.dto';
 import { LoginScoped } from '../../../common/decorators/route-authz.decorator';
@@ -55,6 +56,31 @@ export class AppManagedActivityAttendancesController {
   ): Promise<PageResultDto<AppManagedActivityCheckInDto>> {
     await this.assertAppAccess(user);
     return this.service.listCheckIns(params.activityId, query, user);
+  }
+
+  @Get('onsite/sessions')
+  @Header('Cache-Control', 'no-store')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '考勤责任人分页查看现场作业场次与考勤窗口 [auth]' })
+  @ApiWrappedPageResponse(AppManagedOnsiteSessionDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+  )
+  async listOnsiteSessions(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: AppManagedAttendanceActivityParamsDto,
+    @Query() query: AppManagedActivityCheckInsQueryDto,
+  ): Promise<PageResultDto<AppManagedOnsiteSessionDto>> {
+    await this.assertAppAccess(user);
+    return this.service.listOnsiteSessions(params.activityId, query, user);
   }
 
   @Get('sessions/:sessionId/attendance-roster')

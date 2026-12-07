@@ -449,6 +449,51 @@ describe('activity batch6 staff/import/offline runtime', () => {
     });
   });
 
+  it('limits onsite sessions to current attendance responsibility without granting draft access', async () => {
+    const { activityId, sessionId } = await createScenario();
+    const base = '/api/app/v1/my/managed-activities/' + activityId;
+    const current = (auth: string) =>
+      request(httpServer(app))
+        .get(base + '/onsite/sessions')
+        .set('Authorization', auth);
+    await request(httpServer(app))
+      .get(base + '/sessions')
+      .set('Authorization', managerAuth)
+      .expect(404);
+    const result = await current(managerAuth).expect(200);
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.body.data).toMatchObject({ total: 1, items: [{ sessionId }] });
+    expect(Object.keys(result.body.data.items[0] as Record<string, unknown>).sort()).toEqual([
+      'checkInCloseAt',
+      'checkInOpenAt',
+      'checkOutCloseAt',
+      'checkOutOpenAt',
+      'code',
+      'earlyLeaveThresholdMinutes',
+      'endAt',
+      'lateGraceMinutes',
+      'locationRequired',
+      'name',
+      'radiusMeters',
+      'sessionId',
+      'startAt',
+    ]);
+    await request(httpServer(app))
+      .get(base + '/onsite/sessions?page=2&pageSize=1')
+      .set('Authorization', managerAuth)
+      .expect(200)
+      .expect((r) => expect(r.body.data.items).toEqual([]));
+    await request(httpServer(app))
+      .get(base + '/onsite/sessions')
+      .expect(401);
+    expectBizError(await current(applicantAuth), BizCode.RBAC_FORBIDDEN);
+    await prisma.activityResponsibilityAssignment.updateMany({
+      where: { activityId, memberId: managerMemberId },
+      data: { status: 'ended', endedAt: new Date(), endedByUserId: managerUserId },
+    });
+    expectBizError(await current(managerAuth), BizCode.RBAC_FORBIDDEN);
+  });
+
   it('only exposes the current operator’s committed early-departure receipt', async () => {
     const scenario = await createScenario({ capacity: 2 });
     const identity = await submitApplicant(scenario);
