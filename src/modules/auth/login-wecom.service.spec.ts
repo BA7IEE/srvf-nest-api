@@ -95,6 +95,38 @@ function makeHarness() {
 
 type Harness = ReturnType<typeof makeHarness>;
 
+describe('LoginWecomService — authorization callback', () => {
+  it.each([undefined, 'srvf-app'] as const)(
+    'selects the fixed callback without changing attempt scope (%s)',
+    async (callbackClient) => {
+      const { service, wecom, attempts } = makeHarness();
+      const webBaseUrl = 'https://srvf.example.org';
+      wecom.getAuthorizeContext.mockResolvedValue({ corpId: 'ww-corp', agentId: 1, webBaseUrl });
+      attempts.createAttempt.mockResolvedValue({
+        state: VALID_STATE,
+        browserNonce: NONCE,
+        expiresAt: new Date('2099-01-01'),
+      });
+
+      const issued = await service.authorizeForLogin({
+        callbackClient,
+        returnPath: '/attendance/scan',
+      });
+      expect(new URL(issued.dto.authorizeUrl).searchParams.get('redirect_uri')).toBe(
+        webBaseUrl +
+          (callbackClient ? '/auth/wecom/callback?client=srvf-app' : '/auth/wecom/callback'),
+      );
+      expect(issued.browserNonce).toBe(NONCE);
+      expect(attempts.createAttempt).toHaveBeenCalledWith({
+        purpose: 'login',
+        subjectUserId: null,
+        returnPath: '/attendance/scan',
+        scanFragment: undefined,
+      });
+    },
+  );
+});
+
 describe('LoginWecomService — 36010 单一出口(B3 分支 instrumentation)', () => {
   beforeEach(() => jest.clearAllMocks());
 

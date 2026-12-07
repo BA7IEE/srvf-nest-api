@@ -756,9 +756,7 @@ export class AuthController {
   ): Promise<WecomAuthorizeResponseDto> {
     // B1:登录态换绑同样绑定发起浏览器。Cookie 名与登录流程**刻意不同** ——
     // 同一浏览器里两条流程并存时不该互相冲掉(purpose 在台账层本来就是隔离的)。
-    const issued = await this.loginWecom.authorizeForBindSelf(currentUser, {
-      returnPath: dto.returnPath,
-    });
+    const issued = await this.loginWecom.authorizeForBindSelf(currentUser, dto);
     setWecomBrowserNonceCookie(res, WECOM_BIND_NONCE_COOKIE, issued.browserNonce);
     return issued.dto;
   }
