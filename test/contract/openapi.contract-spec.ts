@@ -98,6 +98,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/resubmit'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/prepare'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/commit'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/time-correction-jobs'],
   [
     'post',
     '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/commit-jobs',
@@ -1222,7 +1223,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 662;
+const EXPECTED_ROUTE_COUNT = 663;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -3607,13 +3608,14 @@ describe('OpenAPI 契约快照', () => {
       [prefix + '/{requestId}/resubmit', 'post', '201'],
       [prefix + '/{requestId}/prepare', 'post', '200'],
       [prefix + '/{requestId}/commit', 'post', '200'],
+      ['/api/app/v1/my/managed-activities/{activityId}/time-correction-jobs', 'get', '200'],
       [prefix + '/{requestId}/commit-jobs', 'post', '201'],
       [prefix + '/{requestId}/commit-jobs/{jobId}', 'get', '200'],
       [prefix + '/{requestId}/commit-jobs/{jobId}/retry', 'post', '200'],
     ] as const;
     expect(
       Object.keys(doc.paths)
-        .filter((path) => path.includes('/time-corrections'))
+        .filter((path) => path.startsWith(prefix) || path.endsWith('/time-correction-jobs'))
         .sort(),
     ).toEqual([...new Set(routes.map(([path]) => path))].sort());
     for (const [path, method, success] of routes) {
