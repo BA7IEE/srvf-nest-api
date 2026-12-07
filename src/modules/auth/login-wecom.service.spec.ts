@@ -113,7 +113,8 @@ describe('LoginWecomService — authorization callback', () => {
         returnPath: '/attendance/scan',
       });
       expect(new URL(issued.dto.authorizeUrl).searchParams.get('redirect_uri')).toBe(
-        webBaseUrl + (callbackClient ? '/auth/wecom/callback?client=srvf-app' : '/auth/wecom/callback'),
+        webBaseUrl +
+          (callbackClient ? '/auth/wecom/callback?client=srvf-app' : '/auth/wecom/callback'),
       );
       expect(issued.browserNonce).toBe(NONCE);
       expect(attempts.createAttempt).toHaveBeenCalledWith({
