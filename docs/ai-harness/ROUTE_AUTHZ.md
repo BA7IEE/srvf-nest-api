@@ -16,8 +16,8 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:223d0d04b151cc69aa44aa4eeef9bd22b5e6298c294ab4b9498d49ac8c854734 |
-| endpoint count | 660 |
+| inputDigest | sha256:d8ac3aa8893af7ca13362eea604263de54436572c00447826c488b70b11558f2 |
+| endpoint count | 661 |
 | legacy [auth] count | 185 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
@@ -30,7 +30,7 @@
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
 | admin | 306 | 306 | 0 |
-| app | 207 | 207 | 0 |
+| app | 208 | 208 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 27 | 27 | 0 |
 | open | 16 | 16 | 0 |
@@ -41,7 +41,7 @@
 | marker | count |
 |---|---:|
 | public | 38 |
-| rbac | 437 |
+| rbac | 438 |
 | auth | 185 |
 | unclassified | 0 |
 
@@ -116,7 +116,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:223d0d04b151cc69aa44aa4eeef9bd22b5e6298c294ab4b9498d49ac8c854734",
+  "inputDigest": "sha256:d8ac3aa8893af7ca13362eea604263de54436572c00447826c488b70b11558f2",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -3851,6 +3851,27 @@
         "admission": "app-member",
         "mode": "LOGIN_SCOPED",
         "codes": [],
+        "require": "all",
+        "scopes": [
+          "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/managed-activities/:activityId/metric-candidates",
+      "controller": "AppManagedActivityMetricCandidatesController",
+      "handler": "list",
+      "legacy": "rbac",
+      "policy": {
+        "admission": "app-member",
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "activity.outcome.read",
+            "scope": null
+          }
+        ],
         "require": "all",
         "scopes": [
           "responsibility"
@@ -12228,10 +12249,10 @@
 | `attendance.read.sheet` | 14 | GET /api/admin/v1/activities/:activityId/check-ins · GET /api/admin/v1/activities/:activityId/feedback-summary · GET /api/admin/v1/activities/:activityId/feedbacks · GET /api/admin/v1/activities/:activityId/participation-ledger · GET /api/admin/v1/activities/:activityId/participation-summary · GET /api/admin/v1/activities/:activityId/reconciliation · GET /api/admin/v1/attendance-settlements · GET /api/admin/v1/attendance-settlements/:id/posting-batch · GET /api/admin/v1/attendance-settlements/:settlementVersionId/review-detail · GET /api/admin/v1/members/:memberId/contribution-summary · GET /api/admin/v1/members/:memberId/participation-ledger · GET /api/admin/v1/members/:memberId/participation-summary · GET /api/admin/v1/members/:memberId/participation-time-proof · GET /api/admin/v1/meta/participation-overview |
 | `activity.time-settlement.read` | 10 | GET /api/app/v1/my/managed-activities/:activityId/time-corrections · GET /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId · GET /api/app/v1/my/managed-activities/:activityId/time-settlement · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/allocations/:allocationRevisionId · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/buckets · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/ledger · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/shadow · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/sources · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/sources · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/versions/:settlementVersionId/correction-ledger |
 | `activity.update.record` | 9 | DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId · PATCH /api/admin/v1/activities/:activityId/positions/:activityPositionId · PATCH /api/admin/v1/activities/:id · POST /api/admin/v1/activities/:activityId/positions · PUT /api/admin/v1/activities/:id/cover · PUT /api/admin/v1/activities/:id/gallery · PUT /api/admin/v1/activities/:id/metric-selection · PUT /api/admin/v1/activities/:id/simple-draft · PUT /api/app/v1/my/managed-activities/:activityId/metric-selection |
+| `activity.outcome.read` | 8 | GET /api/app/v1/my/managed-activities/:activityId/ending-workbench · GET /api/app/v1/my/managed-activities/:activityId/metric-candidates · GET /api/app/v1/my/managed-activities/:activityId/metric-candidates/:candidateId · GET /api/app/v1/my/managed-activities/:activityId/outcome-confirmed · GET /api/app/v1/my/managed-activities/:activityId/outcome-report · GET /api/app/v1/my/managed-activities/:activityId/outcomes · GET /api/app/v1/my/managed-activities/:activityId/outcomes/:outcomeRevisionId · POST /api/app/v1/my/managed-activities/outcome-reports/query |
 | `activity.settlement-final-review.record` | 8 | GET /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId · POST /api/admin/v1/attendance-settlements/:id/final-approve · POST /api/admin/v1/attendance-settlements/:id/final-return · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId/retry · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/prepare · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/review |
 | `activity-registration.read.record` | 7 | GET /api/admin/v1/activities/:activityId/participation-summary · GET /api/admin/v1/activities/:activityId/reconciliation · GET /api/admin/v1/activities/:activityId/registrations · GET /api/admin/v1/activities/:activityId/registrations/export · GET /api/admin/v1/members/:memberId/registrations · GET /api/admin/v1/meta/participation-overview · GET /api/admin/v1/registrations |
 | `activity.create.cross-org` | 7 | PATCH /api/app/v1/my/managed-activities/:activityId · POST /api/app/v1/my/managed-activities · POST /api/app/v1/my/managed-activities/:activityId/clone · POST /api/app/v1/my/managed-activities/:activityId/transfer-initiator · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional |
-| `activity.outcome.read` | 7 | GET /api/app/v1/my/managed-activities/:activityId/ending-workbench · GET /api/app/v1/my/managed-activities/:activityId/metric-candidates/:candidateId · GET /api/app/v1/my/managed-activities/:activityId/outcome-confirmed · GET /api/app/v1/my/managed-activities/:activityId/outcome-report · GET /api/app/v1/my/managed-activities/:activityId/outcomes · GET /api/app/v1/my/managed-activities/:activityId/outcomes/:outcomeRevisionId · POST /api/app/v1/my/managed-activities/outcome-reports/query |
 | `recruitment-application.read.record` | 7 | GET /api/admin/v1/recruitment/applications · GET /api/admin/v1/recruitment/applications/:applicationId/certificate-claims · GET /api/admin/v1/recruitment/applications/:id · GET /api/admin/v1/recruitment/certificate-claims/:id · GET /api/admin/v1/recruitment/cycles/:id/publicity-list · GET /api/admin/v1/recruitment/cycles/:id/stats · POST /api/admin/v1/recruitment/applications/export |
 | `member.read.record` | 6 | GET /api/admin/v1/members · GET /api/admin/v1/members/:id · GET /api/admin/v1/members/:id/audience-tags · GET /api/admin/v1/members/:id/official-portrait · GET /api/admin/v1/members/options · GET /api/admin/v1/organizations/:orgId/members/options |
 | `org.read.node` | 6 | GET /api/admin/v1/organizations · GET /api/admin/v1/organizations/:id · GET /api/admin/v1/organizations/options · GET /api/admin/v1/organizations/tree · GET /api/admin/v1/organizations/tree-options · GET /api/admin/v1/organizations/tree-with-summary |
@@ -12672,7 +12693,8 @@
 | GET | /api/app/v1/my/managed-activities/:activityId/contribution-policy-selection | Mobile - Managed Activity Contribution Policy Selection | rbac | RBAC; admission=app-member; codes=activity.contribution-policy.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-contribution-policy-selection.controller.ts:70; src/modules/activities/controllers/app-managed-activity-contribution-policy-selection.controller.ts:92 |
 | GET | /api/app/v1/my/managed-activities/:activityId/ending-workbench | Mobile - Managed Activities | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:190; src/modules/activities/controllers/app-managed-activities.controller.ts:209 |
 | GET | /api/app/v1/my/managed-activities/:activityId/invitations | Mobile - Managed Activity Guests | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:57; src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:79 |
-| GET | /api/app/v1/my/managed-activities/:activityId/metric-candidates/:candidateId | Mobile - Managed Activity Metric Candidates | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:71; src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:93 |
+| GET | /api/app/v1/my/managed-activities/:activityId/metric-candidates | Mobile - Managed Activity Metric Candidates | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:73; src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:95 |
+| GET | /api/app/v1/my/managed-activities/:activityId/metric-candidates/:candidateId | Mobile - Managed Activity Metric Candidates | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:98; src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:120 |
 | GET | /api/app/v1/my/managed-activities/:activityId/metric-selection | Mobile - Managed Activity Metrics | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metrics.controller.ts:91; src/modules/activities/controllers/app-managed-activity-metrics.controller.ts:108 |
 | GET | /api/app/v1/my/managed-activities/:activityId/onsite/bulk-punch-jobs/:jobId | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:712; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:734 |
 | GET | /api/app/v1/my/managed-activities/:activityId/onsite/import-previews/:previewId | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:680; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:703 |
@@ -12981,7 +13003,7 @@
 | POST | /api/app/v1/my/managed-activities/:activityId/evidence-seals | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:627; src/modules/activities/controllers/app-managed-activities.controller.ts:657 |
 | POST | /api/app/v1/my/managed-activities/:activityId/invitations | Mobile - Managed Activity Guests | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:82; src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:109 |
 | POST | /api/app/v1/my/managed-activities/:activityId/invitations/:invitationId/revoke | Mobile - Managed Activity Guests | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:112; src/modules/activity-registrations/controllers/app-managed-activity-guests.controller.ts:138 |
-| POST | /api/app/v1/my/managed-activities/:activityId/metric-candidates | Mobile - Managed Activity Metric Candidates | rbac | RBAC; admission=app-member; codes=activity.outcome.calculate; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:34; src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:64 |
+| POST | /api/app/v1/my/managed-activities/:activityId/metric-candidates | Mobile - Managed Activity Metric Candidates | rbac | RBAC; admission=app-member; codes=activity.outcome.calculate; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:36; src/modules/activities/controllers/app-managed-activity-metric-candidates.controller.ts:66 |
 | POST | /api/app/v1/my/managed-activities/:activityId/onsite-participations | Mobile - Managed Activity Onsite Participations | auth | LOGIN_SCOPED; admission=app-member; codes=activity-registration.create.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-onsite-participations.controller.ts:34; src/modules/activity-registrations/controllers/app-managed-activity-onsite-participations.controller.ts:66 |
 | POST | /api/app/v1/my/managed-activities/:activityId/onsite/import-previews/:previewId/execute | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:639; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:666 |
 | POST | /api/app/v1/my/managed-activities/:activityId/onsite/offline-packages/:packageId/revoke | Mobile - Managed Activity Onsite Operations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:142; src/modules/attendances/controllers/app-managed-activity-onsite-operations.controller.ts:168 |

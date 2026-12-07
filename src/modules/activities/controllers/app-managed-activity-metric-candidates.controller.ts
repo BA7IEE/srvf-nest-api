@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import {
@@ -18,6 +18,8 @@ import {
   AppActivityMetricCandidateDetailDto,
   AppActivityMetricCandidateDetailParamsDto,
   AppActivityMetricCandidateParamsDto,
+  AppActivityMetricCandidateDirectoryDto,
+  AppActivityMetricCandidateDirectoryQueryDto,
   AppActivityMetricCandidateResultDto,
   AppCalculateActivityMetricCandidateDto,
 } from '../dto/app/app-activity-metric-candidate.dto';
@@ -66,6 +68,31 @@ export class AppManagedActivityMetricCandidatesController {
       ip: req.ip ?? null,
       ua: req.headers['user-agent'] ?? null,
     });
+  }
+
+  @Get(':activityId/metric-candidates')
+  @RequiresPermission('activity.outcome.read', {
+    admission: 'app-member',
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @ApiOperation({
+    summary: '读取活动可用计算规则及候选目录 [rbac: activity.outcome.read]',
+  })
+  @ApiWrappedOkResponse(AppActivityMetricCandidateDirectoryDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE,
+  )
+  list(
+    @Param() params: AppActivityMetricCandidateParamsDto,
+    @Query() query: AppActivityMetricCandidateDirectoryQueryDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.queries.list(params.activityId, query.beforeRevision, user);
   }
 
   @Get(':activityId/metric-candidates/:candidateId')

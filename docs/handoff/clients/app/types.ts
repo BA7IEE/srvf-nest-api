@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:5caa43cbbd6c00ed8f66b7acc34929e7a9b9839152b3f815e6d571e2e0020914
+// inputDigest: sha256:eef11253e2060d42212d2d5d3eccce981df268ff950527bc7dd13e30f62d906e
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -330,6 +330,24 @@ export interface AppActivityMetricCandidateDetailDto {
   "values": AppActivityMetricCandidateValueDto[];
 }
 
+export interface AppActivityMetricCandidateDirectoryDto {
+  "latestCandidateRevision": number;
+  "latestOutcomeRevision": number;
+  "calculationStatus": "ready" | "not_required" | "unconfigured" | "set_unavailable" | "no_rules" | "read_only";
+  "metricSetVersionId"?: string;
+  "metricSetDefinitionHash"?: string;
+  "rules": AppActivityMetricCandidateOptionDto[];
+  "candidates": AppActivityMetricCandidateSummaryDto[];
+  "nextBeforeRevision"?: number;
+}
+
+export interface AppActivityMetricCandidateOptionDto {
+  "bindingId": string;
+  "metricDefinitionId": string;
+  "name": string;
+  "ruleCode": "actual_participant_count_v1" | "actual_participation_hours_v1";
+}
+
 export interface AppActivityMetricCandidateResultDto {
   "schemaVersion": 1;
   "candidateId": string;
@@ -341,6 +359,12 @@ export interface AppActivityMetricCandidateResultDto {
   "sourceCode": "system";
   "valueCount": number;
   "sourceCount": number;
+  "createdAt": string;
+}
+
+export interface AppActivityMetricCandidateSummaryDto {
+  "candidateId": string;
+  "revision": number;
   "createdAt": string;
 }
 
