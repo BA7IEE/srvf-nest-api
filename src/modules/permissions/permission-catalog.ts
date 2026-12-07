@@ -3056,7 +3056,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.time-policy.read': {
       displayName: '查看活动时长政策选择',
       businessDescription:
-        '真人查看有权活动的时长政策选择和解析摘要；显式授权、当前组织范围及活动资格同时满足，不自动授予内建角色。',
+        '查看有权活动的时长政策选择、解析摘要以及场次和岗位的政策覆盖问题。须同时具备显式授权、当前组织范围和活动资格，不自动授予内建角色。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 194,
