@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:5caa43cbbd6c00ed8f66b7acc34929e7a9b9839152b3f815e6d571e2e0020914
+// inputDigest: sha256:b4fa4ccd314f1ba696e8d1e864833c1a7f136ae10703203deb695cda41b190d9
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';

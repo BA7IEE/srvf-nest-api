@@ -422,6 +422,34 @@ describe('App managed activities core', () => {
         expect(page.body.data.items).toHaveLength(1);
       }
     }
+    const options = base + '/registration-member-options';
+    await get(options, registration.auth).expect(403);
+    const role = await prisma.rbacRole.findUniqueOrThrow({
+      where: { code: 'activity-registration-collaborator' },
+    });
+    const assignment = await prisma.activityResponsibilityAssignment.findFirstOrThrow({
+      where: { activityId, memberId: registration.memberId },
+    });
+    await prisma.roleBinding.create({
+      data: {
+        principalType: PrincipalType.MEMBER,
+        principalId: registration.memberId,
+        roleId: role.id,
+        scopeType: BindingScopeType.ACTIVITY,
+        scopeActivityId: activityId,
+        status: 'ACTIVE',
+        note: 'system:activity-responsibility:' + assignment.id,
+        createdByUserId: initiator.userId,
+      },
+    });
+    const invitee = await createMember('eligible-invitee');
+    const candidates = await get(options, registration.auth).query({ pageSize: 100 }).expect(200);
+    expect(candidates.body.data.items).toContainEqual({
+      id: invitee.memberId,
+      label: expect.any(String),
+    });
+    await get(base + '/collaborator-options', registration.auth).expect(404);
+    await get(options, attendance.auth).expect(403);
     const overview = await get(base, attendance.auth).expect(200);
     expect(overview.body.data.counts.sessions).toBe(101);
     for (const path of [sessions, positions]) {
@@ -444,6 +472,7 @@ describe('App managed activities core', () => {
         await get(path, actor.auth).expect(404);
       }
     }
+    await get(options, registration.auth).expect(403);
     await get(sessions, initiator.auth).expect(200);
   });
 

@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:5caa43cbbd6c00ed8f66b7acc34929e7a9b9839152b3f815e6d571e2e0020914
+// inputDigest: sha256:b4fa4ccd314f1ba696e8d1e864833c1a7f136ae10703203deb695cda41b190d9
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -247,6 +247,7 @@ import type {
   AppRegistrationFormDto,
   AppRegistrationFormFieldDto,
   AppRegistrationInsuranceEligibilityDto,
+  AppRegistrationMemberOptionDto,
   AppRegistrationUploadAttachmentDto,
   AppRegistrationUploadSessionCreatedDto,
   AppReviewActivityTimeCorrectionDto,
@@ -940,6 +941,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 直改本人 draft 活动报名表定义；已发布活动须走变更审核 [auth] */
     AppManagedActivitiesControllerPutRegistrationForm(activityId: string, body: PutAppManagedRegistrationFormDto): Promise<ApiEnvelope<AppManagedRegistrationFormDto>> {
       return fetcher<AppManagedRegistrationFormDto>({ method: "PUT", path: `/api/app/v1/my/managed-activities/${activityId}/registration-form`, body });
+    },
+    /** App 报名管理选择本活动可邀请的队员 [auth] */
+    AppManagedActivityGuestsControllerListRegistrationMemberOptions(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppRegistrationMemberOptionDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppRegistrationMemberOptionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/registration-member-options`, query });
     },
     /** App 活动负责人或报名协办查看报名列表 [auth] */
     AppManagedActivityRegistrationsControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedRegistrationListItemDto[] }>> {

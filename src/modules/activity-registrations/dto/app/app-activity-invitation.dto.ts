@@ -5,6 +5,14 @@ import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 export const ACTIVITY_INVITATION_SCOPE_VALUES = ['activity', 'session', 'position'] as const;
 export type ActivityInvitationScope = (typeof ACTIVITY_INVITATION_SCOPE_VALUES)[number];
 
+export class AppRegistrationMemberOptionDto {
+  @ApiProperty({ description: '队员编号标识' })
+  id!: string;
+
+  @ApiProperty({ description: '用于选择的队员编号、姓名及称呼' })
+  label!: string;
+}
+
 export class AppManagedActivityInvitationActivityParamsDto {
   @ApiProperty({ description: '活动 id', minLength: 8, maxLength: 64 })
   @IsString()
