@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:8a12e17f07c4b87d6abc3a9758333ad6bba65a41ff46ca0598a211d4a1a1d98c
+// inputDigest: sha256:b6b54b9aa99851b326258093e700e4fbf497170ef548869e7eb7d8a6f3897dd5
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1944,6 +1944,7 @@ export interface AppMyRegistrationDetailDto {
   "cancelReason"?: Record<string, unknown> | null;
   "createdAt": string;
   "updatedAt": string;
+  "activityTitle": string;
   "sessionResults": AppMyRegistrationSessionResultDto[];
 }
 
@@ -1979,6 +1980,8 @@ export interface AppMyRegistrationListItemDto {
 
 export interface AppMyRegistrationSessionResultDto {
   "sessionId": string;
+  "sessionName": string;
+  "positionName": string | null;
   "statusCode": "allocated" | "waitlisted" | "unallocated";
 }
 

@@ -55,6 +55,7 @@ const APP_MY_REG_LIST_KEYS = [
 // GET 详情追加 sessionResults；写响应仍沿用 AppMyRegistrationDto。
 const APP_MY_REG_DETAIL_KEYS = [
   'activityId',
+  'activityTitle',
   'cancelReason',
   'cancelledAt',
   'createdAt',
@@ -506,6 +507,7 @@ describe('App /api/app/v1/my/* (P2-5a 只读 3 endpoint)', () => {
         expect(data).not.toHaveProperty(forbidden);
       }
       expect(data.id).toBe(reg.id);
+      expect(data.activityTitle).toBe(`P2-5a published det-${u}`);
       expect(data.statusCode).toBe('reject');
       expect(data.waitlistPosition).toBeNull();
       expect(data.sessionResults).toEqual([]);
@@ -539,19 +541,27 @@ describe('App /api/app/v1/my/* (P2-5a 只读 3 endpoint)', () => {
       const startAt = new Date('2099-01-01T08:00:00Z');
       const endAt = new Date('2099-01-01T12:00:00Z');
       const cases = [
-        { current: 'pass', expected: 'allocated', isOwner: true },
-        { current: 'waitlisted', expected: 'waitlisted', isOwner: true },
-        { current: 'pending', expected: 'unallocated', isOwner: true },
+        { current: 'pass', expected: 'allocated', position: '服务引导', isOwner: true },
+        { current: 'settled', expected: 'allocated', isOwner: true },
+        {
+          current: 'waitlisted',
+          expected: 'waitlisted',
+          position: '不应显示的候补岗位',
+          isOwner: true,
+        },
+        { current: 'pending', isOwner: true },
         { current: 'not_selected', expected: 'unallocated', isOwner: true },
-        { current: 'pass', expected: 'allocated', isOwner: false },
+        { current: 'cancelled', isOwner: true },
+        { current: 'pass', expected: 'allocated', position: '不应显示的他人岗位', isOwner: false },
       ];
       const sessionResults = [];
-      for (const [sortOrder, { current, expected, isOwner }] of cases.entries()) {
+      for (const [sortOrder, { current, expected, position, isOwner }] of cases.entries()) {
+        const sessionName = `Projection ${sortOrder}`;
         const { id: sessionId } = await prisma.activitySession.create({
           data: {
             activityId: activity.id,
             code: `projection-${sortOrder}`,
-            name: `Projection ${sortOrder}`,
+            name: sessionName,
             sortOrder,
             startAt,
             endAt,
@@ -566,6 +576,17 @@ describe('App /api/app/v1/my/* (P2-5a 只读 3 endpoint)', () => {
           },
           select: { id: true },
         });
+        const assigned = position
+          ? await prisma.activitySessionPosition.create({
+              data: {
+                activityId: activity.id,
+                sessionId,
+                code: 'projection',
+                name: position,
+                attendanceRoleCode: 'volunteer',
+              },
+            })
+          : null;
         await prisma.activityParticipationIdentity.create({
           data: {
             activityId: activity.id,
@@ -573,15 +594,28 @@ describe('App /api/app/v1/my/* (P2-5a 只读 3 endpoint)', () => {
             memberId: isOwner ? owner.memberId : other.memberId,
             registrationId: isOwner ? reg.id : otherReg.id,
             currentStatusCode: current,
+            currentPositionId: assigned?.id,
           },
         });
-        if (isOwner) sessionResults.push({ sessionId, statusCode: expected });
+        if (isOwner && expected) {
+          sessionResults.push({
+            sessionId,
+            sessionName,
+            statusCode: expected,
+            positionName: expected === 'allocated' ? (position ?? null) : null,
+          });
+        }
       }
 
+      await prisma.activity.update({ where: { id: activity.id }, data: { deletedAt: new Date() } });
       const path = `/api/app/v1/my/registrations/${reg.id}`;
       const response = await get(path, owner.authHeader);
       expect(response.status).toBe(200);
-      expect(response.body.data).toMatchObject({ statusCode: 'pass', waitlistPosition: null });
+      expect(response.body.data).toMatchObject({
+        activityTitle: `P2-5a published sessions-${u}`,
+        statusCode: 'pass',
+        waitlistPosition: null,
+      });
       expect(response.body.data.sessionResults).toEqual(sessionResults);
       expectBizError(await get(path, other.authHeader), BizCode.ACTIVITY_REGISTRATION_NOT_FOUND);
     });

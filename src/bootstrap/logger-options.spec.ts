@@ -378,6 +378,21 @@ describe('LOG_REDACT_PATHS — 整体属性', () => {
   });
 });
 
+it('redacts the scan continuation on the authorize request and OAuth response', () => {
+  const loggerOptions = buildLoggerModuleParams(fakeAppCfg).pinoHttp as LoggerOptions;
+  const lines: string[] = [];
+  const logger = pino({ redact: loggerOptions.redact }, { write: (line) => lines.push(line) });
+  logger.info({
+    req: { body: { scanFragment: 'synthetic-scan-fragment' } },
+    res: { body: { data: { scanFragment: 'synthetic-scan-fragment' } } },
+  });
+  expect(lines[0]).not.toContain('synthetic-scan-fragment');
+  expect(JSON.parse(lines[0])).toMatchObject({
+    req: { body: { scanFragment: '[REDACTED]' } },
+    res: { body: { data: { scanFragment: '[REDACTED]' } } },
+  });
+});
+
 describe('HTTP request serializer — query values never enter automatic logs', () => {
   it('captures method/pathname/status/responseTime/reqId/userId without query or originalUrl', async () => {
     const lines: string[] = [];

@@ -1,11 +1,12 @@
 import type { Request, Response } from 'express';
+import { deriveWecomStateFromBrowserNonce } from '../wecom/wecom-auth-attempt.service';
 import { AuthController } from './auth.controller';
 import { WECOM_LOGIN_NONCE_COOKIE } from './wecom-browser-nonce';
 
 describe('H5 WeCom callback', () => {
   const code = 'synthetic-oauth-code';
-  const state = 'a'.repeat(64);
-  const nonce = 'n'.repeat(43);
+  const nonce = 'a'.repeat(64);
+  const state = deriveWecomStateFromBrowserNonce(nonce);
 
   function fixture(origin = 'https://app.example.test') {
     const login = jest.fn();
@@ -68,6 +69,17 @@ describe('H5 WeCom callback', () => {
       f.controller.loginH5ByWecom({ code, state }, f.request, f.express),
     ).rejects.toThrow();
     expect(f.login).not.toHaveBeenCalled();
+    expect(f.response.cookie).not.toHaveBeenCalled();
+  });
+
+  it('does not clear another tab’s newer OAuth cookie on a stale callback', async () => {
+    const f = fixture();
+    const staleState = deriveWecomStateFromBrowserNonce('b'.repeat(64));
+    f.login.mockRejectedValue(new Error('invalid state'));
+    await expect(
+      f.controller.loginH5ByWecom({ code, state: staleState }, f.request, f.express),
+    ).rejects.toThrow('invalid state');
+    expect(f.response.clearCookie).not.toHaveBeenCalled();
     expect(f.response.cookie).not.toHaveBeenCalled();
   });
 

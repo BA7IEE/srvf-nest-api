@@ -3374,7 +3374,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WecomAuthorizeDto"
+                "$ref": "#/components/schemas/WecomLoginAuthorizeDto"
               }
             }
           }
@@ -140593,7 +140593,7 @@
           "expiresAt"
         ]
       },
-      "WecomAuthorizeDto": {
+      "WecomLoginAuthorizeDto": {
         "type": "object",
         "properties": {
           "returnPath": {
@@ -140601,6 +140601,10 @@
             "description": "登录成功后前端回跳的**站内相对路径**;省略则用默认值。拒绝绝对 URL / 协议相对 `//` / 反斜杠 / 控制字符 / userinfo / query 里的 token-like key(开放重定向防线,冻结稿 §6.2)",
             "example": "/activities",
             "maxLength": 512
+          },
+          "scanFragment": {
+            "type": "string",
+            "description": "短时考勤扫码片段，只随登录授权请求体发送"
           }
         }
       },
@@ -140629,6 +140633,10 @@
           "returnPath": {
             "type": "string",
             "description": "authorize 时登记的站内回跳路径(已过安全校验)"
+          },
+          "scanFragment": {
+            "type": "string",
+            "description": "短时扫码片段，仅供内存中的一次性回跳"
           }
         },
         "required": [
@@ -140674,6 +140682,10 @@
           "returnPath": {
             "type": "string",
             "description": "Validated in-app path saved when authorization was started"
+          },
+          "scanFragment": {
+            "type": "string",
+            "description": "短时扫码片段，仅供内存中的一次性回跳"
           }
         },
         "required": [
@@ -140723,6 +140735,17 @@
           "phone",
           "smsCode"
         ]
+      },
+      "WecomAuthorizeDto": {
+        "type": "object",
+        "properties": {
+          "returnPath": {
+            "type": "string",
+            "description": "登录成功后前端回跳的**站内相对路径**;省略则用默认值。拒绝绝对 URL / 协议相对 `//` / 反斜杠 / 控制字符 / userinfo / query 里的 token-like key(开放重定向防线,冻结稿 §6.2)",
+            "example": "/activities",
+            "maxLength": 512
+          }
+        }
       },
       "PageResultDto": {
         "type": "object",
@@ -174451,6 +174474,15 @@
             "type": "string",
             "description": "本人参与身份对应的活动场次 ID"
           },
+          "sessionName": {
+            "type": "string",
+            "description": "场次名称"
+          },
+          "positionName": {
+            "type": "string",
+            "description": "实际分配的岗位名称；没有有效岗位时为 null",
+            "nullable": true
+          },
           "statusCode": {
             "type": "string",
             "enum": [
@@ -174462,6 +174494,8 @@
         },
         "required": [
           "sessionId",
+          "sessionName",
+          "positionName",
           "statusCode"
         ]
       },
@@ -174528,8 +174562,12 @@
             "type": "string",
             "description": "更新时间"
           },
+          "activityTitle": {
+            "type": "string",
+            "description": "所属活动名称；活动不可公开查看时仍供本人核对"
+          },
           "sessionResults": {
-            "description": "本人逐场的当前正式分配结果；无场次参与身份时为空，不包含未报名场次。",
+            "description": "本人逐场的当前正式分配结果；不包含未报名、尚无结果或已取消的场次。",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AppMyRegistrationSessionResultDto"
@@ -174544,6 +174582,7 @@
           "registeredAt",
           "createdAt",
           "updatedAt",
+          "activityTitle",
           "sessionResults"
         ]
       },
