@@ -1095,9 +1095,7 @@ describe('activity batch4 allocation runtime', () => {
         .set('Authorization', auth)
         .expect(200);
     const beforeAllocation = await readOwnResults(firstRegistration.id, applicantAuth);
-    expect(beforeAllocation.body.data.sessionResults).toEqual([
-      { sessionId: scenario.sessionId, statusCode: 'unallocated' },
-    ]);
+    expect(beforeAllocation.body.data.sessionResults).toEqual([]);
     const committed = await request(httpServer(app))
       .post(`${allocationBatchesPath(scenario.activityId)}/${batchId}/commit`)
       .set('Authorization', managerAuth)
@@ -1109,10 +1107,20 @@ describe('activity batch4 allocation runtime', () => {
       readOwnResults(secondRegistration.id, secondAuth),
     ]);
     expect(waitlisted.body.data.sessionResults).toEqual([
-      { sessionId: scenario.sessionId, statusCode: 'waitlisted' },
+      {
+        sessionId: scenario.sessionId,
+        sessionName: `Allocation Session ${sequence}`,
+        statusCode: 'waitlisted',
+        positionName: null,
+      },
     ]);
     expect(allocated.body.data.sessionResults).toEqual([
-      { sessionId: scenario.sessionId, statusCode: 'allocated' },
+      {
+        sessionId: scenario.sessionId,
+        sessionName: `Allocation Session ${sequence}`,
+        statusCode: 'allocated',
+        positionName: `Allocation Position ${sequence}`,
+      },
     ]);
 
     const [firstIdentity, secondIdentity] = await Promise.all([

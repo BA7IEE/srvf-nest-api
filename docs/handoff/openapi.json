@@ -174107,6 +174107,15 @@
             "type": "string",
             "description": "本人参与身份对应的活动场次 ID"
           },
+          "sessionName": {
+            "type": "string",
+            "description": "场次名称"
+          },
+          "positionName": {
+            "type": "string",
+            "description": "实际分配的岗位名称；没有有效岗位时为 null",
+            "nullable": true
+          },
           "statusCode": {
             "type": "string",
             "enum": [
@@ -174118,6 +174127,8 @@
         },
         "required": [
           "sessionId",
+          "sessionName",
+          "positionName",
           "statusCode"
         ]
       },
@@ -174184,8 +174195,12 @@
             "type": "string",
             "description": "更新时间"
           },
+          "activityTitle": {
+            "type": "string",
+            "description": "所属活动名称；活动不可公开查看时仍供本人核对"
+          },
           "sessionResults": {
-            "description": "本人逐场的当前正式分配结果；无场次参与身份时为空，不包含未报名场次。",
+            "description": "本人逐场的当前正式分配结果；不包含未报名、尚无结果或已取消的场次。",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AppMyRegistrationSessionResultDto"
@@ -174200,6 +174215,7 @@
           "registeredAt",
           "createdAt",
           "updatedAt",
+          "activityTitle",
           "sessionResults"
         ]
       },
