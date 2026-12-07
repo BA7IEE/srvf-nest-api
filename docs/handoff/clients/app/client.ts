@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:edbab90f36ecd5f2074e03bc96098067f544f193548c5d22cb045ca3931af64a
+// inputDigest: sha256:b4fa4ccd314f1ba696e8d1e864833c1a7f136ae10703203deb695cda41b190d9
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -247,6 +247,7 @@ import type {
   AppRegistrationFormDto,
   AppRegistrationFormFieldDto,
   AppRegistrationInsuranceEligibilityDto,
+  AppRegistrationMemberOptionDto,
   AppRegistrationUploadAttachmentDto,
   AppRegistrationUploadSessionCreatedDto,
   AppReviewActivityTimeCorrectionDto,
@@ -941,6 +942,10 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivitiesControllerPutRegistrationForm(activityId: string, body: PutAppManagedRegistrationFormDto): Promise<ApiEnvelope<AppManagedRegistrationFormDto>> {
       return fetcher<AppManagedRegistrationFormDto>({ method: "PUT", path: `/api/app/v1/my/managed-activities/${activityId}/registration-form`, body });
     },
+    /** App 报名管理选择本活动可邀请的队员 [auth] */
+    AppManagedActivityGuestsControllerListRegistrationMemberOptions(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppRegistrationMemberOptionDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppRegistrationMemberOptionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/registration-member-options`, query });
+    },
     /** App 活动负责人或报名协办查看报名列表 [auth] */
     AppManagedActivityRegistrationsControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedRegistrationListItemDto[] }>> {
       return fetcher<PageResultDto & { "items": AppManagedRegistrationListItemDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/registrations`, query });
@@ -977,7 +982,7 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivitiesControllerWithdrawReview(activityId: string): Promise<ApiEnvelope<ActivityPublishReviewResponseDto>> {
       return fetcher<ActivityPublishReviewResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/reviews/withdraw` });
     },
-    /** App 分页查看本人草稿活动的场次 [auth] */
+    /** App 分页查看发起或有报名管理职责的活动场次 [auth] */
     AppManagedActivitiesControllerListSessions(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedActivitySessionDto[] }>> {
       return fetcher<PageResultDto & { "items": AppManagedActivitySessionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions`, query });
     },
@@ -997,7 +1002,7 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivityAttendancesControllerListSessionRoster(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<AppManagedSessionRosterPageDto>> {
       return fetcher<AppManagedSessionRosterPageDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}/attendance-roster`, query });
     },
-    /** App 分页查看本人草稿场次岗位 [auth] */
+    /** App 分页查看发起或有报名管理职责的活动场次岗位 [auth] */
     AppManagedActivitiesControllerListSessionPositions(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedActivitySessionPositionDto[] }>> {
       return fetcher<PageResultDto & { "items": AppManagedActivitySessionPositionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}/positions`, query });
     },

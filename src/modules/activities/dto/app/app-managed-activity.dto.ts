@@ -463,6 +463,9 @@ export class AppManagedPublishReviewSummaryDto {
 }
 
 export class AppManagedActivityCountsDto {
+  @ApiPropertyOptional({ description: '未删除场次数' })
+  sessions?: number;
+
   @ApiProperty()
   pendingRegistrations!: number;
 

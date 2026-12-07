@@ -378,6 +378,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['put', '/api/app/v1/my/managed-activities/{activityId}/qualification-rules'],
   // 第 4 批⑦：负责人/报名协办管理邀请与独立访客名单；本人拒绝固定在 self surface。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/invitations'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/registration-member-options'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/invitations'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/invitations/{invitationId}/revoke'],
   // 第 4 批分配核心：本人接受邀请仍走 canonical 报名；负责人仅对 rank/lottery 冻结、提交或作废批次。
@@ -1220,7 +1221,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 660;
+const EXPECTED_ROUTE_COUNT = 661;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

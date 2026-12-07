@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:edbab90f36ecd5f2074e03bc96098067f544f193548c5d22cb045ca3931af64a
+// inputDigest: sha256:b4fa4ccd314f1ba696e8d1e864833c1a7f136ae10703203deb695cda41b190d9
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1216,6 +1216,7 @@ export interface AppManagedActivityClosureDto {
 }
 
 export interface AppManagedActivityCountsDto {
+  "sessions"?: number;
   "pendingRegistrations": number;
   "waitlistedRegistrations": number;
   "attendanceSheets": number;
@@ -2160,6 +2161,11 @@ export interface AppRegistrationFormFieldDto {
 export interface AppRegistrationInsuranceEligibilityDto {
   "required": boolean;
   "eligible": boolean;
+}
+
+export interface AppRegistrationMemberOptionDto {
+  "id": string;
+  "label": string;
 }
 
 export interface AppRegistrationUploadAttachmentDto {
