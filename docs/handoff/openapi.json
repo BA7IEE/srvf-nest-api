@@ -99223,6 +99223,212 @@
         ]
       }
     },
+    "/api/app/v1/my/managed-activities/{activityId}/onsite/sessions": {
+      "get": {
+        "operationId": "AppManagedActivityAttendancesController_listOnsiteSessions",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "页码",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "description": "每页数量",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/PageResultDto"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "items",
+                            "total",
+                            "page",
+                            "pageSize"
+                          ],
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/AppManagedOnsiteSessionDto"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "考勤责任人分页查看现场作业场次与考勤窗口 [auth]",
+        "tags": [
+          "Mobile - Managed Activity Attendances"
+        ]
+      }
+    },
     "/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}/attendance-roster": {
       "get": {
         "operationId": "AppManagedActivityAttendancesController_listSessionRoster",
@@ -170680,6 +170886,71 @@
           "outOfRange",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "AppManagedOnsiteSessionDto": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "startAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "checkInOpenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "checkInCloseAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "checkOutOpenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "checkOutCloseAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "locationRequired": {
+            "type": "boolean"
+          },
+          "radiusMeters": {
+            "type": "number",
+            "nullable": true
+          },
+          "lateGraceMinutes": {
+            "type": "number"
+          },
+          "earlyLeaveThresholdMinutes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sessionId",
+          "code",
+          "name",
+          "startAt",
+          "endAt",
+          "checkInOpenAt",
+          "checkInCloseAt",
+          "checkOutOpenAt",
+          "checkOutCloseAt",
+          "locationRequired",
+          "lateGraceMinutes",
+          "earlyLeaveThresholdMinutes"
         ]
       },
       "AppManagedSessionRosterItemDto": {

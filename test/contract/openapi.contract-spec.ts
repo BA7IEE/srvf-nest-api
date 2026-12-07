@@ -471,6 +471,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // 活动业务改造 v1.1 第 3 批第一刀：草稿场次/新表岗位嵌套 CRUD。
   // 只允许发起人（SUPER_ADMIN 兜底）操作 draft；published 直写返回 change-review-required。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/sessions'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/sessions'],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}'],
   ['delete', '/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}'],
@@ -1219,7 +1220,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 659;
+const EXPECTED_ROUTE_COUNT = 660;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

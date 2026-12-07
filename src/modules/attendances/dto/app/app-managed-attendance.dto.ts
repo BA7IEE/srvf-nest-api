@@ -1,6 +1,24 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, PickType } from '@nestjs/swagger';
 import { IsString, Length } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
+
+import { AppManagedActivitySessionDto } from '../../../activities/dto/app/app-managed-activity-draft.dto';
+
+export class AppManagedOnsiteSessionDto extends PickType(AppManagedActivitySessionDto, [
+  'sessionId',
+  'code',
+  'name',
+  'startAt',
+  'endAt',
+  'checkInOpenAt',
+  'checkInCloseAt',
+  'checkOutOpenAt',
+  'checkOutCloseAt',
+  'locationRequired',
+  'radiusMeters',
+  'lateGraceMinutes',
+  'earlyLeaveThresholdMinutes',
+] as const) {}
 
 export class AppManagedAttendanceActivityParamsDto {
   @ApiProperty({ minLength: 8, maxLength: 64 })
