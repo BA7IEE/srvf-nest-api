@@ -73,14 +73,27 @@ class AppMyRegistrationSessionResultDto {
   @ApiProperty({ description: '本人参与身份对应的活动场次 ID' })
   sessionId!: string;
 
+  @ApiProperty({ description: '场次名称' })
+  sessionName!: string;
+
+  @ApiProperty({
+    description: '实际分配的岗位名称；没有有效岗位时为 null',
+    type: String,
+    nullable: true,
+  })
+  positionName!: string | null;
+
   @ApiProperty({ enum: sessionResultStatuses })
   statusCode!: (typeof sessionResultStatuses)[number];
 }
 
 export class AppMyRegistrationDetailDto extends AppMyRegistrationDto {
+  @ApiProperty({ description: '所属活动名称；活动不可公开查看时仍供本人核对' })
+  activityTitle!: string;
+
   @ApiProperty({
     type: [AppMyRegistrationSessionResultDto],
-    description: '本人逐场的当前正式分配结果；无场次参与身份时为空，不包含未报名场次。',
+    description: '本人逐场的当前正式分配结果；不包含未报名、尚无结果或已取消的场次。',
   })
   sessionResults!: AppMyRegistrationSessionResultDto[];
 }
