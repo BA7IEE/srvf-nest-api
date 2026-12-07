@@ -3,7 +3,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:a0b7f228ace2b94254ea2266fcbfb4456b49ea94c9342355c905155518acf965
+// inputDigest: sha256:d6fcb13913be86b4802c89b4c857aac40cc16c0aacbae010d389c478bf2b7379
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher } from '../shared/types';
@@ -23,6 +23,7 @@ export interface H5WecomLoginResponseDto {
   "bindingRequired": boolean;
   "session": H5SessionResponseDto;
   "returnPath": string;
+  "scanFragment"?: string;
 }
 
 export interface IntegrationTokenResponseDto {
@@ -158,9 +159,15 @@ export interface WecomBindDto {
   "smsCode": string;
 }
 
+export interface WecomLoginAuthorizeDto {
+  "returnPath"?: string;
+  "scanFragment"?: string;
+}
+
 export interface WecomLoginResponseDto {
   "bindingRequired": boolean;
   "bindingTicket": Record<string, unknown> | null;
   "session": LoginResponseDto;
   "returnPath": string;
+  "scanFragment"?: string;
 }

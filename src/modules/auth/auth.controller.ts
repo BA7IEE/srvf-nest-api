@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Header, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
@@ -49,6 +49,7 @@ import {
   WechatBindDto,
   WechatLoginResponseDto,
   WecomAuthorizeDto,
+  WecomLoginAuthorizeDto,
   WecomAuthorizeResponseDto,
   WecomBindDto,
   WecomLoginResponseDto,
@@ -56,6 +57,7 @@ import {
 import { LoginSmsService } from './login-sms.service';
 import { LoginWechatService } from './login-wechat.service';
 import { LoginWecomService } from './login-wecom.service';
+import { matchesWecomBrowserNonce } from '../wecom/wecom-auth-attempt.service';
 import { PasswordResetService } from './password-reset.service';
 import { IdentityStepUpService } from './identity-step-up.service';
 import {
@@ -597,13 +599,13 @@ export class AuthController {
     BizCode.TOO_MANY_REQUESTS,
   )
   async authorizeWecomLogin(
-    @Body() dto: WecomAuthorizeDto,
+    @Body() dto: WecomLoginAuthorizeDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<WecomAuthorizeResponseDto> {
     // B1:同一次 authorize 产出两个原值,去向严格分开 ——
     // `state` 进 URL(会经企业微信重定向暴露),nonce 只进 `__Host-` Cookie。
     // 响应体里没有 nonce,也不该有(见 IssuedWecomAuthorize 的注释)。
-    const issued = await this.loginWecom.authorizeForLogin({ returnPath: dto.returnPath });
+    const issued = await this.loginWecom.authorizeForLogin(dto);
     setWecomBrowserNonceCookie(res, WECOM_LOGIN_NONCE_COOKIE, issued.browserNonce);
     return issued.dto;
   }
@@ -614,6 +616,7 @@ export class AuthController {
   @Public()
   @LoginWecomThrottle()
   @Post('login-wecom')
+  @Header('Cache-Control', 'no-store')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: '企业微信 OAuth code 登录(已绑同构发 token;未绑返 bindingRequired + ticket) [public]',
@@ -660,6 +663,7 @@ export class AuthController {
       bindingRequired: result.bindingRequired,
       session: result.session ? sendH5Session(res, result.session) : null,
       returnPath: result.returnPath,
+      ...(result.scanFragment ? { scanFragment: result.scanFragment } : {}),
     };
   }
 
@@ -668,10 +672,10 @@ export class AuthController {
     // B1:浏览器归属证据来自 `__Host-` Cookie,不是 body ——
     // 放 body 里等于让攻击者连这一半也能自己填。
     const browserNonce = readWecomBrowserNonce(req, WECOM_LOGIN_NONCE_COOKIE);
-    // state 是一次性的,对应的 nonce 无论本次成败都不该再留在浏览器里
-    // (成功 = 已消费;失败 = 这个浏览器本来就配不上它)。
-    // 放在 await 之前:失败路径会抛异常,写在后面就只有成功路径清得掉。
-    clearWecomBrowserNonceCookie(res, WECOM_LOGIN_NONCE_COOKIE);
+    // 清除本次 state 对应的 nonce；旧标签的回调不能清掉另一标签较新的 nonce。
+    if (matchesWecomBrowserNonce(dto.state, browserNonce)) {
+      clearWecomBrowserNonceCookie(res, WECOM_LOGIN_NONCE_COOKIE);
+    }
     return this.loginWecom.login(safeDto, browserNonce, this.buildAuditMeta(req));
   }
 
