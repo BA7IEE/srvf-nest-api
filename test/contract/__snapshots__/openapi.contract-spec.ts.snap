@@ -13120,6 +13120,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "pendingRegistrations": {
         "type": "number",
       },
+      "sessions": {
+        "description": "未删除场次数",
+        "type": "number",
+      },
       "unresolvedAttendanceSheets": {
         "type": "number",
       },
@@ -136583,7 +136587,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "App 分页查看本人草稿活动的场次 [auth]",
+      "summary": "App 分页查看发起或有报名管理职责的活动场次 [auth]",
       "tags": [
         "Mobile - Managed Activities",
       ],
@@ -137768,7 +137772,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "App 分页查看本人草稿场次岗位 [auth]",
+      "summary": "App 分页查看发起或有报名管理职责的活动场次岗位 [auth]",
       "tags": [
         "Mobile - Managed Activities",
       ],
