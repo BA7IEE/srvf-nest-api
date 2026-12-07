@@ -193,9 +193,9 @@
       "description": "sha256:73032e23e7d1b3bb236d72480279763e1d66e2bb9b079be777a11a2692ce1407"
     },
     "activity.time-policy.read": {
-      "endpoints": 3,
-      "surface": "sha256:28859a65ee21b6c45344d3ef21b7274b1b538d54c2d65c8e45416b9e6882ca0f",
-      "description": "sha256:eda9acd05a59aa809f9694d4f4941977eebc7a3e35c138e2a98eb6a35100fc6d"
+      "endpoints": 4,
+      "surface": "sha256:f06b018030480d3375976ebfdd1ea484a98d46e164b8aff9cb80c5d7cc0be74f",
+      "description": "sha256:d9eb67467987c0949abdd442de8f327f3128edaac6db910447cf8d3f7141309e"
     },
     "activity.time-policy.select": {
       "endpoints": 2,
