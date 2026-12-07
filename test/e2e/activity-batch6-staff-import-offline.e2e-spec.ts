@@ -450,17 +450,31 @@ describe('activity batch6 staff/import/offline runtime', () => {
   });
 
   it('limits onsite sessions to current attendance responsibility without granting draft access', async () => {
-    const { activityId, sessionId } = await createScenario();
+    const scenario = await createScenario();
+    const { activityId, sessionId } = scenario;
     const base = '/api/app/v1/my/managed-activities/' + activityId;
     const current = (auth: string) =>
       request(httpServer(app))
         .get(base + '/onsite/sessions')
         .set('Authorization', auth);
+    const registrationSessions = (auth: string) =>
+      request(httpServer(app))
+        .get(base + '/sessions')
+        .set('Authorization', auth);
+    await registrationSessions(managerAuth).expect(200);
+    await submitMember(scenario, { auth: operatorAuth, memberId: operatorMemberId });
     await request(httpServer(app))
-      .get(base + '/sessions')
-      .set('Authorization', managerAuth)
-      .expect(404);
-    const result = await current(managerAuth).expect(200);
+      .post(`/api/admin/v1/activities/${activityId}/responsibilities/collaborators`)
+      .set('Authorization', adminAuth)
+      .send({
+        memberId: operatorMemberId,
+        canManageRegistrations: false,
+        canManageAttendance: true,
+        reason: '仅协助考勤',
+      })
+      .expect(201);
+    await registrationSessions(operatorAuth).expect(404);
+    const result = await current(operatorAuth).expect(200);
     expect(result.headers['cache-control']).toBe('no-store');
     expect(result.body.data).toMatchObject({ total: 1, items: [{ sessionId }] });
     expect(Object.keys(result.body.data.items[0] as Record<string, unknown>).sort()).toEqual([
