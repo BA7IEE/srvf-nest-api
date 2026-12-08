@@ -206,7 +206,11 @@ export function projectE4NestedPlan(value: unknown, durationMs: number): Plan {
 }
 
 /** Bounded private log input. Same PID only; malformed matching records fail closed. */
-export function projectE4ServerLogs(text: string, pid: number): Plan[] {
+export function projectE4ServerLogs(
+  text: string,
+  pid: number,
+  project = projectE4NestedPlan,
+): Plan[] {
   if (!Number.isSafeInteger(pid) || pid <= 0 || Buffer.byteLength(text) > byteLimit)
     throw new Error('E4_LOG_INPUT');
   const plans: Plan[] = [];
@@ -252,7 +256,7 @@ export function projectE4ServerLogs(text: string, pid: number): Plan[] {
         } catch {
           throw new Error('E4_LOG_JSON');
         }
-        plans.push(projectE4NestedPlan(parsed, duration));
+        plans.push(project(parsed, duration));
         pending = false;
         if (
           plans.length > 32 ||
@@ -331,7 +335,7 @@ function logErrorReason(error: unknown, fallback: LogReason): LogReason {
   }
   return fallback;
 }
-async function dockerLogs(since: string, until: string): Promise<string> {
+export async function dockerLogs(since: string, until: string): Promise<string> {
   const result = await runFile(
     'docker',
     ['logs', '--since', since, '--until', until, 'u-nest-api-postgres'],
