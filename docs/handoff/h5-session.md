@@ -1,6 +1,6 @@
 # H5 同源 HTTPS 会话
 
-这是后端 Draft PR 的对接说明，不代表已上线。字段和错误响应见 [OpenAPI](openapi.json)；
+本文描述 main 的 H5 会话接口，密码会话见[接口回归](../../test/e2e/auth-h5-session.e2e-spec.ts)，企微会话见[控制器测试](../../src/modules/auth/h5-wecom.controller.spec.ts)。实际部署另行核对。字段和错误响应见 [OpenAPI](openapi.json)；
 现有 JSON 登录客户端和 `open/v1` 无账号链均无需改动。
 
 | 操作       | 相对路径                       | 前端处理                                                                                                                      |

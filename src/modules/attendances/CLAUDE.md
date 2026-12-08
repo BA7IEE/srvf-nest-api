@@ -1,68 +1,9 @@
-# attendances — 考勤、贡献与现场事实
+# attendances — 场次考勤与现场事实
 
-Sheet状态只经attendance-sheet-state-machine，submit只建pending Sheet，
-不直写Activity.completed；活动完结归activities.complete。不顺手大拆service或移动既有surface。
+现行入口见[场次考勤与授权](../../../docs/reference/attendance-authz-wecom.md)。旧 Sheet 状态机、双审与旧 GPS 写链属于退役前版本，维护当前代码请从本模块注册的控制器开始。
 
-## 旧考勤写链与并发
+## QR、代签与离线
 
-- submit/edit/softDelete/resubmit的Activity锁覆盖Admin/managed每条surface，
-  不挂在managed判断的单边分支。managed先按managedActivityId锁/判权，不能先泄露Sheet存在性；
-  Admin从Sheet得到activityId再取同锁。
-- edit/delete/approve/reject/finalApprove/finalReject/reopen先claimAtStatus
-  （条件FOR NO KEY UPDATE）再重读Sheet，随后version/previousSnapshot/records/audit before
-  只用锁后行，并发败者不先破坏子行。合法迁移仍由状态机判。
-- submit/edit对registration排序去重claim(expected=pass)，再同批复读活动/Member/状态/岗位窗；
-  不“只claim不复读”。与pass cancel均Activity→Registration，后到取消遇live record须21033。
-- submit/edit重叠查询前用共享lockMembersForWrite取排序去重member键；
-  队员维度只有这一把advisory键，不复制SQL。finalApprove/reopen在Sheet claim之后、
-  贡献before快照之前取同键，不能倒序造成与edit死锁。
-  四条取member键路径用runMemberLinearizedTransaction，显式ReadCommitted和有界lock_timeout，
-  锁超时40901，不靠提高事务timeout解决convoy。
-- finalApprove按cycleYear批量computeContributionBatch、enqueueMany，单人/批量共用贡献核，
-  不恢复逐人SQL、不用after-rawDelta反推before。
-  DB未加range exclusion/btree_gist是已接受边界，仅保证应用事务锁，不宣称直连SQL也受保护。
-- cancelled活动保留存量resubmit/reopen/approve/finalApprove；
-  submit和edit的records分支拒20122。唯一判定ActivityParticipationPolicy.canChangeAttendanceRecords，
-  只拒cancelled且在Activity锁内；不扩大到draft/published/completed。
-
-## 记录、判权与审计
-
-attendance-record.policy是纯值校验，不收client，批量IN查询与锁后复读留service。
-顺序是错误码契约：角色码→状态码→队员存在→保险缺报名→报名活动→报名队员/pass→
-normalize→时间窗→未来签退。submit/edit同一now，未来checkOutAt拒22079；
-输入不收contributionPoints，ContributionCalculator无规则计0。
-requiresInsurance时registrationId必须同活动/成员/pass；这不证明历史报名保险已独立核验。
-岗位有独立窗就用岗位窗，否则活动窗；无报名只在无需保险时允许。
-草稿角色沿岗位attendanceRoleCode，无岗member，忘签退回岗位endAt；不另造计算核。
-
-一级审核禁原提交人/最近重提人自审22081；
-终审自审22074、一级与终审同人22075，SA也拒。
-ATTENDANCE_ALLOW_SAME_REVIEWER仅兼容解析，不放开；reopen不受审核约束。
-final动作共用assertFinalReviewAuthzOrThrow，scoped终审角色或SA，biz-admin无终审码。
-资源缺失只对GLOBAL持码者回旧NOT_FOUND，其余30100。
-活动嵌套面带activity ref，单Sheet动作带sheet ref，队员轴带member ref；
-总表scope按activity.organizationId下推并与用户过滤求交。
-
-QueryService只收已计算scope，不注入rbac/authz、不exports；跨模块读仍经service判权。
-响应统一attendance-presenter（含Decimal→string）。
-业务写和list/findOne/reviewDetail的fail-closed读取审计统一recorder，
-读extra仅operation/count/filterFields。
-自助签到/签退成功刻意零audit（不可变ActivityCheckIn即事实）；
-新增管理端改删签到必须审计，不能误用此豁免。
-
-firstReturn/finalReturn/finalApprove通知与状态/audit同事务enqueue，失败整体回滚。
-退回收件人为active考勤责任人与当前提交人Member去重；终审按record保留多时段。
-pending_final_review时计算最新joining application/cycle的capped before，
-approved后同事务算after；里程碑key为team-join-contribution-met:{applicationId}:{threshold}，
-普通结果key沿attendance-final:{sheetId}:{finalReviewedAt}:{recordId}。
-
-## GPS、QR与离线
-
-- ActivityCheckInLocationPolicy唯一geofence：合法完整活动/请求坐标，
-  未舍入Haversine距离<=配置半径才写；accuracy仅证据，不改变半径。
-  活动定位/策略坐标/超范围22080，DTO非法40000，均零派生写。
-  已有合法winner在位置判断前幂等200，不被非法重试覆盖；新行geoVerified=true/outOfRange=false，
-  不回填历史或改变Admin手工考勤。
 - AttendancePunchCommandService唯一PunchEvent writer/Activity根事务，
   access层仅消费调用方tx；锁序Activity→Session→Identity→QR/Event。
   QR服务只签发/作废/受保护render并同锁复核职责。

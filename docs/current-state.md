@@ -5,9 +5,7 @@
 
 ## 生产仍为 NO-GO
 
-- 企业微信 `loginEnabled` / `messageEnabled` 尚不可开启。域名已注册、队长换证已完成，
-  备案仍待推进；真实 HTTPS Cookie、双标签并发、上游耗时及 OAuth 全链未验。
-  T6 真机验证后还须总评审。第三刀免的是单独复审，不是这次总评审。
+- 测试站已取得企微登录、绑定及通知卡片回接的手机回执。正式环境须独立核对可信域、回调和出口，并分别验证身份与消息通道；启用由维护者批准。实现见[当前接入说明](reference/attendance-authz-wecom.md)。
 - 前端与 API 必须同 origin。现有 `__Host-`/HttpOnly/SameSite=Lax Cookie 方案不支持直接改成跨 origin；
   变更拓扑前须重新评审，不自行打开 credentialed CORS。
 - 2026-08-20 的 PG16、镜像与 readiness 验证仅为 `APP_ENV=smoke` 第一阶段，不是生产验收。
