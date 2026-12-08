@@ -1,5 +1,7 @@
 # 文档入口
 
+> 旧方案涉及考勤、角色或企微时，先查[当前接入说明](reference/attendance-authz-wecom.md)。
+
 - [协作规则](../AGENTS.md)：命令、架构与授权边界。
 - [现实状态](current-state.md)：生产开关、现场待办和已定业务边界。
 - [开发与交付](process.md)、[维护者手册](maintainer-guide.md)。

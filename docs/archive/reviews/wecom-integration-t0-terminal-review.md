@@ -1,5 +1,7 @@
 # SRVF 企业微信接入 T0 终态评审稿 v1.2（WeCom Integration Terminal Review）
 
+> 历史评审记录。客户端回调和现行权限请查[当前接入说明](../../reference/attendance-authz-wecom.md)。
+
 > **建议仓库路径**：`docs/archive/reviews/wecom-integration-t0-terminal-review.md`  
 > **状态**：**已冻结**(2026-07-29 维护者「按推荐」整体冻结 `D-WC-1..31`)；不回改，偏离须另出 superseding 评审稿。  
 > **本次修订（2026-07-29）**：依据企业微信官方《构造网页授权链接》《获取访问用户身份》（2026-04-22）《获取 access_token》《发送应用消息》（2025-09-24）《全局错误码》（2026-07-14）《访问频率限制》《获取指定应用详情》完成协议校准：修正 OAuth 身份接口路径与小写字段；固化 `agentid`、state、code、回调桥接、Token 刷新、`agent/get` 诊断、文本卡片限制、发送回执与重试分类；新增 `D-WC-31`，把可信 IP、可信域名与接口许可明确为上线配置门禁，不再阻塞 T0 设计冻结。  

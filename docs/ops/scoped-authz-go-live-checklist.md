@@ -1,5 +1,7 @@
 # SRVF API — scoped-authz 终态上线初始化清单(组织职务 + 分管 + scoped RBAC + 统一鉴权)
 
+> 历史上线清单涉及旧单据时，按现行路由逐项核对。见[当前接入说明](../reference/attendance-authz-wecom.md)。
+
 > **性质**:维护者 / 运营侧一次性上线初始化 SOP(沿 [`cos-production-rollout-checklist.md`](cos-production-rollout-checklist.md) 范式),**不是**周期性运维任务——本清单只在项目从 pre-production 首次进入真实运营(录入真实队员 + 落真实组织任命)这一时刻执行一遍。
 > **权威源**:架构与判权语义见冻结评审稿(已归档,全序列实施完成)[`org-position-scoped-authz-terminal-design-review.md`](../archive/reviews/org-position-scoped-authz-terminal-design-review.md);权限地图 + BD-2 绑定参数样例见 [`RBAC_MAP.md` §5](../ai-harness/RBAC_MAP.md);前端对接契约见 [`docs/handoff/admin-web.md`](../handoff/admin-web.md) §2.1 / §2.6。
 > **背景**:终态 scoped-authz 序列(PR1–PR12 + 摘码微刀 #482)已于 v0.34.0 全量落地,但截至编写时项目**尚未进入生产**——本清单描述的组织/任职/分管/终审绑定录入动作至今未在任何环境执行过,这里是从零开始的完整初始化顺序。

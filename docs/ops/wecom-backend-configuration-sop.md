@@ -3,7 +3,7 @@
 > **谁在什么时候读它**:维护者(SUPER_ADMIN 本人),在企业微信身份链**第一次**进生产之前,以及此后每次需要重配凭证 / 换可信 IP / 回滚身份链时。
 > **读完要能做成什么**:把企业微信自建应用从零配到「10–30 人试点成员能在企业微信工作台里点开 SRVF 并免密进入」,每一步都有一条**可以自己判断过没过**的判据;以及在出问题时用一次开关操作把身份链干净地关掉。
 >
-> **需求真相源**:冻结稿 [`wecom-integration-t0-terminal-review.md`](../archive/reviews/wecom-integration-t0-terminal-review.md) §15.1(身份链 GO 条件)/ §15.4(回滚)/ §0.5(五条业务口径)。冲突以冻结稿为准。
+> **需求真相源**:冻结稿 [`wecom-integration-t0-terminal-review.md`](../archive/reviews/wecom-integration-t0-terminal-review.md) §15.1(身份链 GO 条件)/ §15.4(回滚)/ §0.5(五条业务口径)。冻结稿保留试点约定；当前回调、开关和接口行为见[当前接入说明](../reference/attendance-authz-wecom.md)。
 > **消息链**不在本文:见 [`wecom-message-channel-rollout.md`](wecom-message-channel-rollout.md)。**试点名单与留证**见 [`wecom-pilot-playbook.md`](wecom-pilot-playbook.md)。**故障演练**见 [`wecom-failure-injection-drills.md`](wecom-failure-injection-drills.md)。
 
 ---
@@ -425,7 +425,7 @@ curl -X PATCH https://<API_HOST>/api/system/v1/wecom-settings -H "Authorization:
 | 步骤 | 期望 |
 |---|---|
 | 点开应用 | 落到 `<webBaseUrl>` 的 H5 页 |
-| 页面发起授权 | 跳转企业微信授权页并自动回跳 `<webBaseUrl>/auth/wecom/callback?code=…&state=…` |
+| 页面发起授权 | 跳转企业微信授权页并自动回到固定回调页；新版队员端回调携带 `client=srvf-app`，并由企微附加 code 和 state |
 | 落地页 POST 换会话 | 首次(未绑定):`bindingRequired:true` + 一次性 `bindingTicket`;已绑定:`bindingRequired:false` + `session` |
 
 ✅ **判据**:能走到「拿到 `bindingTicket` 或 `session`」。**走到这里 = §6 可信域名这一条过了。**
