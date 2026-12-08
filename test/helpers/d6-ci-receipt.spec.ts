@@ -48,7 +48,8 @@ describe('D6 receipt CI collection', () => {
       ],
     });
     expect(JSON.stringify(result)).not.toContain(secret);
-    expect(result.plans?.[0].nodes[0].values.at(-1)).toBe(895);
+    if (!('plans' in result)) throw new Error('Expected a captured plan');
+    expect(result.plans[0].nodes[0].values.at(-1)).toBe(895);
   });
   it('retains coverage if only nested plans completed before cancellation', async () => {
     const result = await collect(events.slice(0, 2), async () =>
