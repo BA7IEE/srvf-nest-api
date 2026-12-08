@@ -7,7 +7,7 @@ const config: Config = {
   testRegex: [
     'src/.*(?<!\\.e2e)\\.spec\\.ts$',
     '/test/setup/test-run-scope\\.spec\\.ts$',
-    '/test/helpers/(e4-assert143-lifecycle|e4-owned-migration-process)\\.spec\\.ts$',
+    '/test/helpers/(d6-ci-receipt|e4-assert143-lifecycle|e4-owned-migration-process)\\.spec\\.ts$',
   ],
   testPathIgnorePatterns: [
     '/node_modules/',

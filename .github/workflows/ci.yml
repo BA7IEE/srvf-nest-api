@@ -153,6 +153,8 @@ jobs:
         if: matrix.shard == 1
         run: pnpm test:contract
       - name: E2E tests
+        env:
+          SRVF_D6_RECEIPT_EVIDENCE: '1'
         shell: bash
         run: |
           set -o pipefail
@@ -162,6 +164,19 @@ jobs:
           if grep -q 'failed to exit gracefully' tmp/e2e.log; then
             echo "::warning::Jest worker did not exit gracefully; inspect app.close(). Leak detection remains in nightly-e2e-leaks.yml."
           fi
+
+      - name: Collect the D6 receipt plan after the test transaction ends
+        if: ${{ always() && hashFiles('tmp/d6-receipt/events.jsonl') != '' }}
+        run: pnpm exec tsx scripts/collect-d6-ci-receipt.ts
+      - name: Preserve sanitized D6 receipt evidence
+        if: ${{ always() && hashFiles('tmp/d6-receipt/events.jsonl') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: d6-receipt-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: |
+            tmp/d6-receipt/safe-events.jsonl
+            tmp/d6-receipt/plans.json
+          retention-days: 14
 
   r5-human-ci:
     name: Authenticated Human V3

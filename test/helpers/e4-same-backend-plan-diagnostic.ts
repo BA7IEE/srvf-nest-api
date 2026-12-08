@@ -206,7 +206,12 @@ export function projectE4NestedPlan(value: unknown, durationMs: number): Plan {
 }
 
 /** Bounded private log input. Same PID only; malformed matching records fail closed. */
-export function projectE4ServerLogs(text: string, pid: number): Plan[] {
+export function projectE4ServerLogs(
+  text: string,
+  pid: number,
+  project = projectE4NestedPlan,
+  partialTail?: () => void,
+): Plan[] {
   if (!Number.isSafeInteger(pid) || pid <= 0 || Buffer.byteLength(text) > byteLimit)
     throw new Error('E4_LOG_INPUT');
   const plans: Plan[] = [];
@@ -218,7 +223,11 @@ export function projectE4ServerLogs(text: string, pid: number): Plan[] {
     pending = false;
   for (const line of text.split('\n')) {
     const header = /^\d{4}-\d{2}-\d{2} [^\n]{1,50} \[(\d+)\] [A-Z]+: /u.exec(line);
-    if (header && pending) throw new Error('E4_LOG_UNCLOSED');
+    if (header && pending) {
+      if (!partialTail || !plans.length) throw new Error('E4_LOG_UNCLOSED');
+      partialTail();
+      pending = false;
+    }
     const match =
       /^\d{4}-\d{2}-\d{2} [^\n]{1,50} \[(\d+)\] LOG: {2}duration: ([0-9.]+) ms {2}plan:\s*$/u.exec(
         line,
@@ -252,7 +261,7 @@ export function projectE4ServerLogs(text: string, pid: number): Plan[] {
         } catch {
           throw new Error('E4_LOG_JSON');
         }
-        plans.push(projectE4NestedPlan(parsed, duration));
+        plans.push(project(parsed, duration));
         pending = false;
         if (
           plans.length > 32 ||
@@ -264,7 +273,8 @@ export function projectE4ServerLogs(text: string, pid: number): Plan[] {
       }
     }
   }
-  if (pending || plans.length === 0) throw new Error('E4_LOG_MISSING');
+  if (plans.length === 0 || (pending && !partialTail)) throw new Error('E4_LOG_MISSING');
+  if (pending) partialTail?.();
   return plans;
 }
 
@@ -331,7 +341,7 @@ function logErrorReason(error: unknown, fallback: LogReason): LogReason {
   }
   return fallback;
 }
-async function dockerLogs(since: string, until: string): Promise<string> {
+export async function dockerLogs(since: string, until: string): Promise<string> {
   const result = await runFile(
     'docker',
     ['logs', '--since', since, '--until', until, 'u-nest-api-postgres'],

@@ -1,5 +1,6 @@
 import { BindingScopeType, PrincipalType, Role, UserStatus, Prisma } from '@prisma/client';
 import { performance } from 'node:perf_hooks';
+import { observeD6Receipt } from '../helpers/d6-ci-receipt';
 import appConfig, { type AppConfig } from '../../src/config/app.config';
 import { E4EngineRequestWaitDiagnostic } from '../helpers/e4-engine-request-wait-diagnostic';
 import { observeTestEngineTransactions } from '../helpers/engine-transaction-observation';
@@ -100,6 +101,10 @@ describe('D6 classified ledger through real preparation and commit', () => {
       let transactions: ReturnType<typeof observeTestEngineTransactions> | undefined;
       let waits: E4EngineRequestWaitDiagnostic | undefined;
       let observationUnknown = false;
+      const receipt =
+        observeThisPrepare && process.env.SRVF_D6_RECEIPT_EVIDENCE === '1'
+          ? observeD6Receipt(timeSettlement, f.db)
+          : undefined;
       if (observeThisPrepare) {
         try {
           const engine = Reflect.get(f.db, '_engine') as object;
@@ -110,8 +115,11 @@ describe('D6 classified ledger through real preparation and commit', () => {
           observationUnknown = true;
         }
       }
+      let prepareOutcome: 'ok' | 'error' = 'error';
       try {
-        return await prepare(...args);
+        const result = await prepare(...args);
+        prepareOutcome = 'ok';
+        return result;
       } catch (error) {
         // Fixed diagnostic fields only; never expose SQL, IDs, URLs or raw error messages.
         prepareFailure = JSON.stringify({
@@ -135,6 +143,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
       } finally {
         if (observeThisPrepare) {
           // Observation cannot replace the original prepare result/error or its cleanup.
+          receipt?.restore(prepareOutcome);
           for (const cleanup of [
             () => waits?.finish(),
             () => waits?.restore(),
