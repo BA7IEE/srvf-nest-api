@@ -3,7 +3,7 @@ import { collect, readEvents } from '../../scripts/collect-d6-ci-receipt';
 const at = '2026-01-01T00:00:00.000Z';
 const events = [
   { event: 'start', at, pid: 17 },
-  { event: 'wait', at, pid: 17 },
+  { event: 'wait', at, pid: 17, elapsedMs: 5, type: null, wait: null, blockers: [] },
   { event: 'end', at, pid: 17, outcome: 'ok', elapsedMs: 900 },
 ];
 const secret = 'private-filter-value';
@@ -75,5 +75,42 @@ describe('D6 receipt CI collection', () => {
       events: [events[0]],
       partial: true,
     });
+  });
+  it('keeps already projected frames when the next same-backend frame is cut off', async () => {
+    const truncated =
+      '2026-01-01 00:00:00.000 UTC [17] LOG:  duration: 900 ms  plan:\n{"Query Text":"' + secret;
+    const result = await collect(events, async () => frame(17, 'nested ' + secret) + truncated);
+    expect(result).toMatchObject({
+      status: 'NESTED_ONLY',
+      partialPlans: true,
+      plans: [{ role: 'NESTED' }],
+    });
+    expect(JSON.stringify(result)).not.toContain(secret);
+  });
+  it('rejects unexpected values and projects safe fields before publishing events or plans', async () => {
+    const lines = [
+      { event: 'prepare', at, sql: secret },
+      { event: 'end', at, pid: 17, outcome: secret, elapsedMs: 1 },
+      { event: 'prepare-end', at, reached: true, outcome: secret },
+      {
+        event: 'wait',
+        at,
+        pid: 17,
+        elapsedMs: 5,
+        type: 'Lock',
+        wait: secret,
+        blockers: [23],
+        raw: secret,
+      },
+      { event: 'start', at, pid: secret },
+      { event: secret, at },
+    ];
+    const parsed = readEvents(lines.map((row) => JSON.stringify(row)).join('\n'));
+    expect(parsed.partial).toBe(true);
+    expect(parsed.events).toEqual([
+      { event: 'prepare', at },
+      { event: 'wait', at, pid: 17, elapsedMs: 5, type: 'Lock', wait: 'OTHER', blockers: [23] },
+    ]);
+    expect(JSON.stringify(await collect(lines))).not.toContain(secret);
   });
 });

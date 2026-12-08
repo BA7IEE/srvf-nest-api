@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import type { ActivityTimeSettlementService } from '../../src/modules/activities/activity-time-settlement.service';
+import { projectD6Event } from './d6-ci-event';
 import { assertTestDatabaseUrl } from '../setup/test-db';
 
 export const evidenceDirectory = 'tmp/d6-receipt';
@@ -9,11 +10,10 @@ export const evidenceDirectory = 'tmp/d6-receipt';
 // Fixed fields only. A diagnostic I/O failure must never replace the business result.
 function note(event: string, fields: Record<string, unknown> = {}) {
   try {
+    const row = projectD6Event({ event, at: new Date().toISOString(), ...fields });
+    if (!row) return;
     mkdirSync(evidenceDirectory, { recursive: true });
-    appendFileSync(
-      evidenceDirectory + '/events.jsonl',
-      JSON.stringify({ event, at: new Date().toISOString(), ...fields }) + '\n',
-    );
+    appendFileSync(evidenceDirectory + '/events.jsonl', JSON.stringify(row) + '\n');
   } catch {
     console.info('D6 receipt evidence unavailable');
   }

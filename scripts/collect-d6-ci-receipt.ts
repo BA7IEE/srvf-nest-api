@@ -1,3 +1,4 @@
+import { projectD6Event, type D6Event } from '../test/helpers/d6-ci-event';
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
   dockerLogs,
@@ -42,14 +43,8 @@ function receiptPlan(raw: unknown, durationMs: number) {
   return plan;
 }
 
-type Event = {
-  event: string;
-  at: string;
-  pid?: number | null;
-  elapsedMs?: number;
-  outcome?: string;
-};
-export async function collect(events: Event[], logs = dockerLogs) {
+export async function collect(input: unknown[], logs = dockerLogs) {
+  let events = input.map(projectD6Event).filter((event): event is D6Event => event !== undefined);
   // A CLI retry in the same workspace may contain an earlier prepare.
   events = events.slice(Math.max(0, events.map((e) => e.event).lastIndexOf('prepare')));
   const prepareOutcome = events.find((e) => e.event === 'prepare-end')?.outcome ?? 'interrupted';
@@ -73,9 +68,13 @@ export async function collect(events: Event[], logs = dockerLogs) {
     receiptWallMs: end?.elapsedMs ?? null,
   };
   try {
-    const plans = projectE4ServerLogs(await logs(start.at, until), start.pid, receiptPlan);
+    let partialPlans = false;
+    const plans = projectE4ServerLogs(await logs(start.at, until), start.pid, receiptPlan, () => {
+      partialPlans = true;
+    });
     return {
       ...coverage,
+      partialPlans,
       status: plans.some((p) => p.role === 'RECEIPT_INSERT') ? 'CAPTURED' : 'NESTED_ONLY',
       // Positions match the existing E4 projection; expressions and bind values are never emitted.
       nodeFields: [
@@ -111,13 +110,13 @@ export async function collect(events: Event[], logs = dockerLogs) {
   }
 }
 
-export function readEvents(text: string): { events: Event[]; partial: boolean } {
-  const events: Event[] = [];
+export function readEvents(text: string): { events: D6Event[]; partial: boolean } {
+  const events: D6Event[] = [];
   let partial = false;
   for (const line of text.trimEnd().split('\n')) {
     try {
-      const row = JSON.parse(line) as Event;
-      if (typeof row?.event !== 'string' || !Number.isFinite(Date.parse(row.at))) throw new Error();
+      const row = projectD6Event(JSON.parse(line));
+      if (!row) throw new Error();
       events.push(row);
     } catch {
       partial = true;
@@ -129,6 +128,7 @@ export function readEvents(text: string): { events: Event[]; partial: boolean } 
 if (require.main === module) {
   const dir = 'tmp/d6-receipt';
   const { events, partial } = readEvents(readFileSync(dir + '/events.jsonl', 'utf8'));
+  writeFileSync(dir + '/safe-events.jsonl', events.map((e) => JSON.stringify(e) + '\n').join(''));
   void collect(events)
     .then((result) => {
       writeFileSync(

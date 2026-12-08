@@ -210,6 +210,7 @@ export function projectE4ServerLogs(
   text: string,
   pid: number,
   project = projectE4NestedPlan,
+  partialTail?: () => void,
 ): Plan[] {
   if (!Number.isSafeInteger(pid) || pid <= 0 || Buffer.byteLength(text) > byteLimit)
     throw new Error('E4_LOG_INPUT');
@@ -222,7 +223,11 @@ export function projectE4ServerLogs(
     pending = false;
   for (const line of text.split('\n')) {
     const header = /^\d{4}-\d{2}-\d{2} [^\n]{1,50} \[(\d+)\] [A-Z]+: /u.exec(line);
-    if (header && pending) throw new Error('E4_LOG_UNCLOSED');
+    if (header && pending) {
+      if (!partialTail || !plans.length) throw new Error('E4_LOG_UNCLOSED');
+      partialTail();
+      pending = false;
+    }
     const match =
       /^\d{4}-\d{2}-\d{2} [^\n]{1,50} \[(\d+)\] LOG: {2}duration: ([0-9.]+) ms {2}plan:\s*$/u.exec(
         line,
@@ -268,7 +273,8 @@ export function projectE4ServerLogs(
       }
     }
   }
-  if (pending || plans.length === 0) throw new Error('E4_LOG_MISSING');
+  if (plans.length === 0 || (pending && !partialTail)) throw new Error('E4_LOG_MISSING');
+  if (pending) partialTail?.();
   return plans;
 }
 

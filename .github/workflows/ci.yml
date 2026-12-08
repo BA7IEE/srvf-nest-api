@@ -166,7 +166,7 @@ jobs:
           fi
 
       - name: Collect the D6 receipt plan after the test transaction ends
-        if: ${{ !cancelled() && hashFiles('tmp/d6-receipt/events.jsonl') != '' }}
+        if: ${{ always() && hashFiles('tmp/d6-receipt/events.jsonl') != '' }}
         run: pnpm exec tsx scripts/collect-d6-ci-receipt.ts
       - name: Preserve sanitized D6 receipt evidence
         if: ${{ always() && hashFiles('tmp/d6-receipt/events.jsonl') != '' }}
@@ -174,7 +174,7 @@ jobs:
         with:
           name: d6-receipt-${{ github.run_attempt }}-shard-${{ matrix.shard }}
           path: |
-            tmp/d6-receipt/events.jsonl
+            tmp/d6-receipt/safe-events.jsonl
             tmp/d6-receipt/plans.json
           retention-days: 14
 
