@@ -333,39 +333,28 @@ export class ActivityTimeSettlementQueryService {
         a."manualReason", a."allocationHash", a."sliceCount", a."createdAt", a."createdByUserId",
         a."settlementDraftVersionId", a."settlementEvidenceSealId", a."settlementEvidenceRevision",
         a."settlementPopulationRevision", a."settlementWorkflowRevision", a."settlementDraftContentHash"`;
-    const latest = forLocking
-      ? await tx.$queryRaw<LockAllocation[]>`
-      SELECT a.*
+    // The allocation identity foreign key fixes its activity. Keep the activity
+    // check after LIMIT 1 so PostgreSQL can look up the latest row by identity and
+    // segment without considering an activity-wide scan inside each LATERAL call.
+    const latestQuery = Prisma.sql`
+      SELECT ${columns}
       FROM (
         SELECT DISTINCT identity, segment
         FROM jsonb_to_recordset(${keys}::jsonb) AS input(identity TEXT, segment TEXT)
       ) k
       CROSS JOIN LATERAL (
-        SELECT ${columns}
+        SELECT a.*
         FROM "ParticipantTimeAllocationRevision" a
-        WHERE a."activityId" = ${proof.activityId}
-          AND a."participationIdentityId" = k.identity AND a."segmentKey" = k.segment
+        WHERE a."participationIdentityId" = k.identity AND a."segmentKey" = k.segment
         ORDER BY a.revision DESC
         LIMIT 1
       ) a
-      ORDER BY a."participationIdentityId", a."segmentKey"
-    `
-      : await tx.$queryRaw<AllocationBasis[]>`
-      SELECT a.*
-      FROM (
-        SELECT DISTINCT identity, segment
-        FROM jsonb_to_recordset(${keys}::jsonb) AS input(identity TEXT, segment TEXT)
-      ) k
-      CROSS JOIN LATERAL (
-        SELECT ${columns}
-        FROM "ParticipantTimeAllocationRevision" a
-        WHERE a."activityId" = ${proof.activityId}
-          AND a."participationIdentityId" = k.identity AND a."segmentKey" = k.segment
-        ORDER BY a.revision DESC
-        LIMIT 1
-      ) a
+      WHERE a."activityId" = ${proof.activityId}
       ORDER BY a."participationIdentityId", a."segmentKey"
     `;
+    const latest = forLocking
+      ? await tx.$queryRaw<LockAllocation[]>(latestQuery)
+      : await tx.$queryRaw<AllocationBasis[]>(latestQuery);
     if (latest.reduce((sum, row) => sum + row.sliceCount, 0) > TIME_SETTLEMENT_LIMITS.slices)
       throw new TimeSettlementPolicyError('scale_limit');
     return {

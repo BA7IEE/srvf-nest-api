@@ -14,20 +14,27 @@ import { LedgerReadyBatchCommitter } from './ledger-ready-batch-committer.servic
 import { HumanCorrectionItemAuthority } from './human-correction-item-authority';
 
 describe('Human correction background transport and worker contract (no database)', () => {
-  it('declares exactly accept, progress and explicit retry, each under current Human final-review qualification', () => {
+  it('declares discovery, acceptance, progress and explicit retry, each under current Human final-review qualification', () => {
     const controller = AppManagedActivityTimeCorrectionJobsController;
     expect(Reflect.getMetadata(PATH_METADATA, controller)).toBe(
-      'app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs',
+      'app/v1/my/managed-activities/:activityId',
     );
     expect(Object.getOwnPropertyNames(controller.prototype).sort()).toEqual([
       'constructor',
       'detail',
       'enqueue',
+      'list',
       'retry',
     ]);
-    for (const name of ['enqueue', 'detail', 'retry'] as const) {
+    for (const [name, path] of Object.entries({
+      list: 'time-correction-jobs',
+      enqueue: 'time-corrections/:requestId/commit-jobs',
+      detail: 'time-corrections/:requestId/commit-jobs/:jobId',
+      retry: 'time-corrections/:requestId/commit-jobs/:jobId/retry',
+    })) {
       const method: unknown = Object.getOwnPropertyDescriptor(controller.prototype, name)?.value;
       if (typeof method !== 'function') throw new Error('declared method is missing');
+      expect(Reflect.getMetadata(PATH_METADATA, method)).toBe(path);
       expect(Reflect.getMetadata(ROUTE_AUTHZ_DECLARATION_KEY, method)).toEqual([
         {
           admission: 'app-member',

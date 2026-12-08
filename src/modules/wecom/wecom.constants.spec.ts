@@ -1,3 +1,5 @@
+import { validateSync } from 'class-validator';
+import { WecomAuthorizeDto, WecomLoginAuthorizeDto } from '../auth/auth.dto';
 import {
   buildWecomAuthorizeUrl,
   isAcceptableWecomOAuthCode,
@@ -147,6 +149,33 @@ describe('buildWecomAuthorizeUrl', () => {
     webBaseUrl: 'https://srvf.example.org',
     state: 'a'.repeat(WECOM_OAUTH_STATE_HEX_LENGTH),
   };
+
+  it.each([undefined, 'legacy', 'srvf-app'] as const)(
+    'uses a fixed callback on the configured origin for %s',
+    (callbackClient) => {
+      const url = new URL(buildWecomAuthorizeUrl({ ...base, callbackClient }));
+      expect(url.searchParams.get('redirect_uri')).toBe(
+        base.webBaseUrl +
+          (callbackClient === 'srvf-app'
+            ? '/auth/wecom/callback?client=srvf-app'
+            : WECOM_OAUTH_CALLBACK_PATH),
+      );
+    },
+  );
+
+  it.each([WecomAuthorizeDto, WecomLoginAuthorizeDto])(
+    'validates the callback client enum for %p',
+    (Dto) => {
+      for (const callbackClient of [undefined, 'legacy', 'srvf-app']) {
+        expect(validateSync(Object.assign(new Dto(), { callbackClient }))).toEqual([]);
+      }
+      for (const callbackClient of [null, 'https://example.org', '/h5/srvfapp/', ['srvf-app']]) {
+        expect(validateSync(Object.assign(new Dto(), { callbackClient }))).toEqual(
+          expect.arrayContaining([expect.objectContaining({ property: 'callbackClient' })]),
+        );
+      }
+    },
+  );
 
   it('参数顺序与形态逐字符合冻结稿 §6.2', () => {
     expect(buildWecomAuthorizeUrl(base)).toBe(

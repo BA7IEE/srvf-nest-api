@@ -157,6 +157,26 @@ describe('D1-3 time-policy readiness facts', () => {
     expect(timePolicyIssueCodes(retiredResult)).toEqual(['TIME_POLICY_REFERENCE_UNAVAILABLE']);
     expect(timePolicyIssueCodes(uncoveredResult)).toEqual(['TIME_POLICY_COVERAGE_INCOMPLETE']);
     expect(timePolicyIssueCodes(staleTargetResult)).toEqual(['TIME_POLICY_TARGET_INVALID']);
+    for (const [index, activityId] of activityIds.entries()) {
+      const response = await request(httpServer(fixture.app))
+        .get(`${D13_APP}/${activityId}/time-policy-readiness`)
+        .set('Authorization', fixture.creator.auth)
+        .expect(200);
+      expect(response.body.data).toEqual({
+        revision: index === 0 ? 0 : 1,
+        checkedAt: expect.any(String),
+        issueCodes: timePolicyIssueCodes(await readiness.evaluate(activityId, new Date())),
+      });
+      expect(Number.isFinite(Date.parse(response.body.data.checkedAt as string))).toBe(true);
+    }
+    await request(httpServer(fixture.app))
+      .get(`${D13_APP}/${unconfigured.activityId}/time-policy-readiness`)
+      .expect(401);
+    const other = await request(httpServer(fixture.app))
+      .get(`${D13_APP}/${unconfigured.activityId}/time-policy-readiness`)
+      .set('Authorization', fixture.reviewer.auth);
+    expect([400, 403, 404]).toContain(other.status);
+    expect(JSON.stringify(other.body)).not.toContain('TIME_POLICY_UNREPRESENTABLE');
     await expect(readiness.evaluate(resolved.activityId, REFERENCE_TIME)).resolves.toEqual(
       resolvedResult,
     );

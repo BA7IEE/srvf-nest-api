@@ -1,29 +1,41 @@
 import { Injectable } from '@nestjs/common';
-import { toMemberLabelFields } from '../../common/identity/member-label.util';
+import { Prisma } from '@prisma/client';
+import { formatMemberLabel, toMemberLabelFields } from '../../common/identity/member-label.util';
+import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import type { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
+import { AuthzService } from '../authz/authz.service';
 import { AdminActivityCheckInsService } from './admin-activity-check-ins.service';
 import {
   AppManagedActivityCheckInDto,
   AppManagedActivityCheckInsQueryDto,
+  AppManagedSessionRosterItemDto,
+  AppManagedOnsiteSessionDto,
 } from './dto/app/app-managed-attendance.dto';
+import {
+  MIN_ATTENDANCE_DURATION_MS,
+  OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
+} from './official-attendance-segment';
 
 @Injectable()
 export class AppManagedActivityAttendancesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly checkIns: AdminActivityCheckInsService,
+    private readonly authz: AuthzService,
+    private readonly workflow: ActivityWorkflowGate,
   ) {}
 
   private async assertAttendanceResponsibility(
     activityId: string,
     currentUser: CurrentUserPayload,
+    db: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
     if (!currentUser.memberId) throw new BizException(BizCode.RBAC_FORBIDDEN);
-    const assignment = await this.prisma.activityResponsibilityAssignment.findFirst({
+    const assignment = await db.activityResponsibilityAssignment.findFirst({
       where: {
         activityId,
         memberId: currentUser.memberId,
@@ -33,6 +45,180 @@ export class AppManagedActivityAttendancesService {
       select: { id: true },
     });
     if (!assignment) throw new BizException(BizCode.RBAC_FORBIDDEN);
+  }
+
+  private async assertCanReadSheet(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    user: CurrentUserPayload,
+  ) {
+    await this.assertAttendanceResponsibility(activityId, user, tx);
+    if (
+      !(await this.authz.can(
+        user,
+        'attendance.read.sheet',
+        { type: 'activity', id: activityId },
+        tx,
+      ))
+    ) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+  }
+
+  async listOnsiteSessions(
+    activityId: string,
+    { page, pageSize }: AppManagedActivityCheckInsQueryDto,
+    user: CurrentUserPayload,
+  ): Promise<PageResultDto<AppManagedOnsiteSessionDto>> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.assertCanReadSheet(tx, activityId, user);
+        const where = { activityId, deletedAt: null, activity: { deletedAt: null } };
+        const rows = await tx.activitySession.findMany({
+          where,
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            startAt: true,
+            endAt: true,
+            checkInOpenAt: true,
+            checkInCloseAt: true,
+            checkOutOpenAt: true,
+            checkOutCloseAt: true,
+            locationRequired: true,
+            radiusMeters: true,
+            lateGraceMinutes: true,
+            earlyLeaveThresholdMinutes: true,
+          },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        });
+        return {
+          items: rows.map(({ id, ...session }) => ({ sessionId: id, ...session })),
+          total: await tx.activitySession.count({ where }),
+          page,
+          pageSize,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async listSessionRoster(
+    activityId: string,
+    sessionId: string,
+    { page, pageSize }: AppManagedActivityCheckInsQueryDto,
+    user: CurrentUserPayload,
+  ): Promise<PageResultDto<AppManagedSessionRosterItemDto>> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.assertCanReadSheet(tx, activityId, user);
+        const session = await tx.activitySession.findFirst({
+          where: { id: sessionId, activityId, deletedAt: null, activity: { deletedAt: null } },
+          select: {
+            statusCode: true,
+            activity: { select: { statusCode: true } },
+            checkInOpenAt: true,
+            checkInCloseAt: true,
+            checkOutOpenAt: true,
+            checkOutCloseAt: true,
+            terminationCheckOutDeadline: true,
+            locationRequired: true,
+          },
+        });
+        if (!session) throw new BizException(BizCode.BAD_REQUEST);
+
+        const where = {
+          activityId,
+          sessionId,
+          OR: [
+            { populationIncluded: true, currentStatusCode: 'pass' },
+            // A withdrawn participant with an open segment can still sign out.
+            {
+              serviceSegmentRevisions: {
+                some: { ...OFFICIAL_ATTENDANCE_SEGMENT_WHERE, checkOutAt: null },
+              },
+            },
+          ],
+        } satisfies Prisma.ActivityParticipationIdentityWhereInput;
+        const rows = await tx.activityParticipationIdentity.findMany({
+          where,
+          orderBy: { id: 'asc' },
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+          select: {
+            id: true,
+            member: { select: { memberNo: true, realName: true, nickname: true } },
+            position: { select: { name: true, locationRequired: true } },
+            serviceSegmentRevisions: {
+              where: OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
+              orderBy: [
+                { checkOutAt: { sort: 'desc', nulls: 'first' } },
+                { checkInAt: 'desc' },
+                { id: 'desc' },
+              ],
+              take: 1,
+              select: {
+                checkInAt: true,
+                checkOutAt: true,
+                sourceCheckInEvent: {
+                  select: { position: { select: { name: true, locationRequired: true } } },
+                },
+              },
+            },
+          },
+        });
+        const total = await tx.activityParticipationIdentity.count({ where });
+        const now = new Date();
+        const activityStatus = session.activity.statusCode;
+        const writable =
+          session.statusCode === 'scheduled' &&
+          this.workflow.isV11Enabled() &&
+          !this.workflow.isReadonlyMaintenance();
+        const inWindow =
+          writable &&
+          activityStatus === 'published' &&
+          now >= session.checkInOpenAt &&
+          now <= session.checkInCloseAt;
+        const outWindow =
+          writable &&
+          (activityStatus === 'published' || activityStatus === 'terminated') &&
+          now >= session.checkOutOpenAt &&
+          now <= (session.terminationCheckOutDeadline ?? session.checkOutCloseAt);
+
+        return {
+          page,
+          pageSize,
+          total,
+          items: rows.map((row): AppManagedSessionRosterItemDto => {
+            const segment = row.serviceSegmentRevisions[0];
+            const open = segment?.checkOutAt === null;
+            const position = open ? segment.sourceCheckInEvent.position : row.position;
+            let allowedAction: AppManagedSessionRosterItemDto['allowedAction'] = null;
+            if (
+              open &&
+              outWindow &&
+              now.getTime() - segment.checkInAt.getTime() >= MIN_ATTENDANCE_DURATION_MS
+            ) {
+              allowedAction = 'check_out';
+            } else if (!open && inWindow) {
+              allowedAction = 'check_in';
+            }
+            return {
+              participationIdentityId: row.id,
+              memberLabel: formatMemberLabel(row.member),
+              positionName: position?.name ?? null,
+              state: open ? 'present' : segment ? 'checked_out' : 'not_checked_in',
+              allowedAction,
+              locationRequired: position?.locationRequired ?? session.locationRequired,
+            };
+          }),
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async listCheckIns(

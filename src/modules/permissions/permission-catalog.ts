@@ -3017,7 +3017,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.outcome.read': {
       displayName: '查看活动成果',
       businessDescription:
-        '真人查看有权活动的成果历史、明细、当前唯一正式成果、系统指标候选、结束工作台摘要及正式成果单活动或有界批量报告；新更正草稿不替代正式读面，报告不跨活动求和。无管理员角色直通，不自动授予内建角色。',
+        '真人查看有权活动的成果历史、明细、当前唯一正式成果、系统指标候选、可选指标规则的名称和当前修订、结束工作台摘要及正式成果单活动或有界批量报告；新更正草稿不替代正式读面，报告不跨活动求和。无管理员角色直通，不自动授予内建角色。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 191,
@@ -3056,7 +3056,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.time-policy.read': {
       displayName: '查看活动时长政策选择',
       businessDescription:
-        '真人查看有权活动的时长政策选择和解析摘要；显式授权、当前组织范围及活动资格同时满足，不自动授予内建角色。',
+        '查看有权活动的时长政策选择、解析摘要以及场次和岗位的政策覆盖问题。须同时具备显式授权、当前组织范围和活动资格，不自动授予内建角色。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 194,
@@ -4183,7 +4183,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.settlement-final-review.record': {
       displayName: '结算终审',
       businessDescription:
-        '这项功能当前未启用。开启后:对一审通过的结算做最后一道确认,通过之后系统才开始准备把服务时长和贡献值记到每个人账上。不能审自己提交的,也不能审自己一审过的；同一权限还用于审核、准备及提交已批准的事实更正，申请人不得自审且每一步仍须复核当前活动和目标资格。',
+        '这项功能当前未启用。开启后:对一审通过的结算做最后一道确认,通过之后系统才开始准备把服务时长和贡献值记到每个人账上。不能审自己提交的,也不能审自己一审过的；同一权限还用于审核、准备及提交已批准的事实更正，申请人不得自审且每一步仍须复核当前活动和目标资格。原准备人可以按活动找回本人提交的后台更正任务、查看进度，在系统确认尚未生效后重试。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23520,

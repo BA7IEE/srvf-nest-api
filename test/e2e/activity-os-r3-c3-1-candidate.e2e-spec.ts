@@ -28,6 +28,7 @@ import {
   signAttendanceOfflineEvent,
   type AttendanceOfflinePackageTokenPayload,
 } from '../../src/modules/attendances/attendance-offline-package-token';
+import type { AppActivityMetricCandidateDirectoryDto } from '../../src/modules/activities/dto/app/app-activity-metric-candidate.dto';
 import { parseMetricCandidateReceipt } from '../../src/modules/activities/activity-metric-candidate-command';
 import { parseMetricRuleBindingReceipt } from '../../src/modules/activities/activity-metric-rule-binding-command';
 import { parseMetricReceipt } from '../../src/modules/activities/activity-metric-command';
@@ -284,6 +285,7 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
       await post(base(row.id), command()),
       BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE,
     );
+    expectBizError(await get(base(row.id)), BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE);
     expect(await prisma.activityMetricCandidate.count()).toBe(0);
   });
   it('rejects unavailable source rather than fabricating a zero result', async () => {
@@ -297,7 +299,29 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
     // Test-instance stub only; no environment or deployment Gate is changed.
     jest.spyOn(app.get(ActivityWorkflowGate), 'isV11Enabled').mockReturnValue(true);
     const row = await activity();
-    const body = command();
+    const initial = (await get(base(row.id)).expect(200)).body
+      .data as AppActivityMetricCandidateDirectoryDto;
+    expect(initial).toEqual({
+      calculationStatus: 'ready',
+      latestCandidateRevision: 0,
+      latestOutcomeRevision: 0,
+      metricSetVersionId: setId,
+      metricSetDefinitionHash: setHash,
+      rules: [
+        {
+          bindingId,
+          metricDefinitionId: definitionId,
+          name: '人数',
+          ruleCode: 'actual_participant_count_v1',
+        },
+      ],
+      candidates: [],
+    });
+    const body = {
+      ...command(initial.latestCandidateRevision),
+      expectedOutcomeRevision: initial.latestOutcomeRevision,
+      bindingIds: initial.rules.map((rule) => rule.bindingId),
+    };
     const response = await post(base(row.id), body).expect(201);
     const id = (response.body.data as { candidateId: string }).candidateId;
     const receipt = parseMetricCandidateReceipt(response.body.data, row.id, id);
@@ -307,7 +331,13 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
       await post(base(row.id), { ...body, expectedOutcomeRevision: 1 }),
       BizCode.ACTIVITY_METRIC_CANDIDATE_COMMAND_CONFLICT,
     );
-    const detail = await get(`${base(row.id)}/${id}`).expect(200);
+    const reopened = (await get(base(row.id)).expect(200)).body
+      .data as AppActivityMetricCandidateDirectoryDto;
+    expect(reopened.latestCandidateRevision).toBe(1);
+    expect(reopened.candidates).toEqual([
+      { candidateId: id, revision: 1, createdAt: receipt.createdAt },
+    ]);
+    const detail = await get(`${base(row.id)}/${reopened.candidates[0].candidateId}`).expect(200);
     expect(detail.body.data).toMatchObject({
       freshness: 'fresh',
       reproducible: true,

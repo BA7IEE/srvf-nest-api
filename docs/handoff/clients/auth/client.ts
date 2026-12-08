@@ -2,7 +2,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:75f4be4da39fa972e696e9cdc32e36b7a179335fc45e8d8590e5015f8b6b8fca
+// inputDigest: sha256:c0aa57d28e5b252a56ac4275b4eb5b3a0bd0051c08d2f220aae1ef3918f69d51
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -43,6 +43,7 @@ import type {
   WecomAuthorizeDto,
   WecomAuthorizeResponseDto,
   WecomBindDto,
+  WecomLoginAuthorizeDto,
   WecomLoginResponseDto,
 } from './types';
 
@@ -57,6 +58,10 @@ export function createAuthClient(fetcher: Fetcher) {
     /** H5 同源 HTTPS 密码登录 [public] */
     AuthControllerLoginH5(body: LoginDto): Promise<ApiEnvelope<H5SessionResponseDto>> {
       return fetcher<H5SessionResponseDto>({ method: "POST", path: "/api/auth/v1/h5/login", body });
+    },
+    /** H5 手机验证码登录：以安全 Cookie 保存续登凭据 [public] */
+    AuthControllerLoginH5BySms(body: LoginSmsDto): Promise<ApiEnvelope<H5SessionResponseDto>> {
+      return fetcher<H5SessionResponseDto>({ method: "POST", path: "/api/auth/v1/h5/login-sms", body });
     },
     /** H5 企业微信回接：已绑定身份登录队员端 [public] */
     AuthControllerLoginH5ByWecom(body: LoginWecomDto): Promise<ApiEnvelope<H5WecomLoginResponseDto>> {
@@ -91,7 +96,7 @@ export function createAuthClient(fetcher: Fetcher) {
       return fetcher<WecomLoginResponseDto>({ method: "POST", path: "/api/auth/v1/login-wecom", body });
     },
     /** 签发企业微信 OAuth 登录授权 URL(snsapi_base;state 一次性 5 分钟) [public] */
-    AuthControllerAuthorizeWecomLogin(body: WecomAuthorizeDto): Promise<ApiEnvelope<WecomAuthorizeResponseDto>> {
+    AuthControllerAuthorizeWecomLogin(body: WecomLoginAuthorizeDto): Promise<ApiEnvelope<WecomAuthorizeResponseDto>> {
       return fetcher<WecomAuthorizeResponseDto>({ method: "POST", path: "/api/auth/v1/login-wecom/authorize", body });
     },
     /** 撤销该 refresh family 内全部未过期且未撤销 token(幂等;不吊销 access) [public] */

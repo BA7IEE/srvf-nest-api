@@ -129,6 +129,58 @@ export class AppManagedProxyPunchDto {
   location?: AppManagedOnsiteLocationDto;
 }
 
+export class AppManagedProxyPunchReceiptQueryDto {
+  @ApiProperty({ minLength: 1, maxLength: 128 })
+  @IsString()
+  @Length(1, 128)
+  eventKey!: string;
+}
+
+export class AppManagedBulkPunchReceiptQueryDto {
+  @ApiProperty({ minLength: 1, maxLength: 96, pattern: '^[A-Za-z0-9_-]+$' })
+  @IsString()
+  @Length(1, 96)
+  @Matches(/^[A-Za-z0-9_-]+$/u)
+  operationKey!: string;
+}
+
+export class AppManagedProxyPunchLookupDto {
+  @ApiProperty({
+    enum: ['committed', 'unknown'],
+    description: 'unknown 不代表未提交或可重试新操作',
+  })
+  status!: 'committed' | 'unknown';
+
+  @ApiPropertyOptional({ description: '已提交的事件 ID' })
+  eventId?: string;
+
+  @ApiPropertyOptional({ description: '已提交的发生时间', format: 'date-time' })
+  occurredAt?: Date;
+
+  @ApiPropertyOptional({ description: '已提交事件对应的参与身份 ID' })
+  participationIdentityId?: string;
+
+  @ApiPropertyOptional({ enum: ['check_in', 'check_out'] })
+  actionCode?: 'check_in' | 'check_out';
+}
+
+export class AppManagedBulkPunchLookupDto {
+  @ApiProperty({
+    enum: ['committed', 'unknown'],
+    description: 'unknown 不代表未提交或可重试新操作',
+  })
+  status!: 'committed' | 'unknown';
+
+  @ApiPropertyOptional({ description: '已创建的任务 ID' })
+  jobId?: string;
+
+  @ApiPropertyOptional({ description: '任务当前状态' })
+  jobStatus?: string;
+
+  @ApiPropertyOptional({ enum: ['check_in', 'check_out'] })
+  actionCode?: 'check_in' | 'check_out';
+}
+
 // AC-068「500/2000/10000 人不要求业务人员手工拆 200 人数组」。
 //
 // 这里**没有**把 500 改大 —— 合同追踪矩阵 I55 明写现有 200/500 人批量「当前合理，保留现有

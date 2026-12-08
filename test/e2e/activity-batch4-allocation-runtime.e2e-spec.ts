@@ -1081,12 +1081,47 @@ describe('activity batch4 allocation runtime', () => {
     );
 
     const batchId = prepared.body.data.batch.batchId as string;
+    const [firstRegistration, secondRegistration] = await Promise.all(
+      [applicantMemberId, secondMember.id].map((memberId) =>
+        prisma.activityRegistration.findFirstOrThrow({
+          where: { activityId: scenario.activityId, memberId },
+          select: { id: true },
+        }),
+      ),
+    );
+    const readOwnResults = (registrationId: string, auth: string) =>
+      request(httpServer(app))
+        .get(`/api/app/v1/my/registrations/${registrationId}`)
+        .set('Authorization', auth)
+        .expect(200);
+    const beforeAllocation = await readOwnResults(firstRegistration.id, applicantAuth);
+    expect(beforeAllocation.body.data.sessionResults).toEqual([]);
     const committed = await request(httpServer(app))
       .post(`${allocationBatchesPath(scenario.activityId)}/${batchId}/commit`)
       .set('Authorization', managerAuth)
       .send({ operationKey: `batch4-rank-commit-${sequence}` });
     expect(committed.status).toBe(200);
     expect(committed.body.data.batch.statusCode).toBe('committed');
+    const [waitlisted, allocated] = await Promise.all([
+      readOwnResults(firstRegistration.id, applicantAuth),
+      readOwnResults(secondRegistration.id, secondAuth),
+    ]);
+    expect(waitlisted.body.data.sessionResults).toEqual([
+      {
+        sessionId: scenario.sessionId,
+        sessionName: `Allocation Session ${sequence}`,
+        statusCode: 'waitlisted',
+        positionName: null,
+      },
+    ]);
+    expect(allocated.body.data.sessionResults).toEqual([
+      {
+        sessionId: scenario.sessionId,
+        sessionName: `Allocation Session ${sequence}`,
+        statusCode: 'allocated',
+        positionName: `Allocation Position ${sequence}`,
+      },
+    ]);
 
     const [firstIdentity, secondIdentity] = await Promise.all([
       prisma.activityParticipationIdentity.findFirstOrThrow({

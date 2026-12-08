@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } from '@prisma/client';
@@ -31,6 +32,8 @@ describe('activity batch5 punch runtime', () => {
   let applicantMemberId: string;
   let activityOwnerRoleId: string;
   let sequence = 0;
+  const landing = 'https://app.srvf.team/h5/srvfapp/#/attendance/scan';
+  const previousLanding = process.env.ATTENDANCE_QR_LANDING_URL;
 
   beforeAll(async () => {
     // 第 7 批第 ③ 刀 —— 活动 v1.1 单一 cutover gate(合同 §16.2)。本 spec 驱动的是
@@ -38,6 +41,7 @@ describe('activity batch5 punch runtime', () => {
     // 闸关(默认 = 今天的行为)时这些写入口一律回 20153。故此处显式置真,
     // **断言一字未改** —— 改的只是这个 spec 声明自己跑在哪一侧闸。
     process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
+    process.env.ATTENDANCE_QR_LANDING_URL = landing;
     jest.setTimeout(90_000);
     app = await createTestApp();
     await resetDb(app);
@@ -83,6 +87,8 @@ describe('activity batch5 punch runtime', () => {
 
   afterAll(async () => {
     delete process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+    if (previousLanding === undefined) delete process.env.ATTENDANCE_QR_LANDING_URL;
+    else process.env.ATTENDANCE_QR_LANDING_URL = previousLanding;
     await app.close();
   });
 
@@ -392,6 +398,17 @@ describe('activity batch5 punch runtime', () => {
   it('uses real registration, QR signing, the 29:59/30:00 boundary, and segment projection end to end', async () => {
     const scenario = await createScenario();
     await submitApplicant(scenario);
+    const statePath = `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`;
+    const before = await request(httpServer(app))
+      .get(statePath)
+      .set('Authorization', applicantAuth);
+    expect(before.status).toBe(200);
+    expect(before.body.data).toMatchObject({
+      isPresent: false,
+      attendanceStatus: 'not_checked_in',
+      lastCheckInAt: null,
+      lastCheckOutAt: null,
+    });
     const [checkInIssued, checkOutIssued] = await Promise.all([
       issueCredential(scenario, 'check-in', `batch5-runtime-in-issue-${++sequence}`),
       issueCredential(scenario, 'check-out', `batch5-runtime-out-issue-${++sequence}`),
@@ -422,7 +439,13 @@ describe('activity batch5 punch runtime', () => {
       )
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader);
     expect(state.status).toBe(200);
-    expect(state.body.data).toMatchObject({ isPresent: true, nextAllowedAction: 'check_out' });
+    expect(state.body.data).toMatchObject({
+      isPresent: true,
+      attendanceStatus: 'present',
+      nextAllowedAction: 'check_out',
+      lastCheckInAt: '2099-12-15T08:00:00.000Z',
+      lastCheckOutAt: null,
+    });
 
     freezeSystemTime(new Date('2099-12-15T08:29:59.000Z'));
     const tooSoon = await request(httpServer(app))
@@ -461,7 +484,13 @@ describe('activity batch5 punch runtime', () => {
         select: { evidenceRevision: true },
       }),
     ]);
-    expect(stateAfter.body.data).toMatchObject({ isPresent: false, nextAllowedAction: 'check_in' });
+    expect(stateAfter.body.data).toMatchObject({
+      isPresent: false,
+      attendanceStatus: 'checked_out',
+      nextAllowedAction: 'check_in',
+      lastCheckInAt: '2099-12-15T08:00:00.000Z',
+      lastCheckOutAt: '2099-12-15T08:30:00.000Z',
+    });
     expect(segments).toEqual([
       expect.objectContaining({ statusCode: 'superseded', resultCode: 'valid', checkOutAt: null }),
       expect.objectContaining({
@@ -472,6 +501,68 @@ describe('activity batch5 punch runtime', () => {
     ]);
     expect(String(segments[1].serviceHours)).toBe('0.5');
     expect(evidence.evidenceRevision).toBe(2);
+  });
+
+  it('projects the next action location rule from the current position or the open segment position', async () => {
+    const scenario = await createScenario({ longitude: 114.1, latitude: 22.5 });
+    await prisma.activitySessionPosition.update({
+      where: { id: scenario.positionId },
+      data: { locationRequired: true, radiusMeters: 100 },
+    });
+    await submitApplicant(scenario);
+    const issued = await issueCredential(scenario, 'check-in', `location-issue-${++sequence}`);
+    const token = await tokenForCredential(issued.body.data.credentialId as string);
+    freezeSystemTime(new Date('2099-12-15T08:00:00.000Z'));
+    const auth = (await loginAs(app, applicantUsername)).authHeader;
+    const statePath = `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`;
+    const before = await request(httpServer(app)).get(statePath).set('Authorization', auth);
+    expect(before.status).toBe(200);
+    expect(before.body.data).toMatchObject({
+      nextAllowedAction: 'check_in',
+      locationRequired: true,
+    });
+    expect(JSON.stringify(before.body.data)).not.toMatch(
+      /longitude|latitude|positionId|radiusMeters/,
+    );
+    const other = await request(httpServer(app))
+      .get(statePath)
+      .set('Authorization', (await loginAs(app, managerUsername)).authHeader);
+    expectBizError(other, BizCode.ATTENDANCE_REGISTRATION_INVALID);
+
+    const punch = await request(httpServer(app))
+      .post(selfPunchPath(scenario, 'check-in'))
+      .set('Authorization', auth)
+      .send({
+        qrToken: token,
+        eventKey: `location-in-${++sequence}`,
+        longitude: 114.1,
+        latitude: 22.5,
+      });
+    expect(punch.status).toBe(201);
+    const replacement = await prisma.activitySessionPosition.create({
+      data: {
+        activityId: scenario.activityId,
+        sessionId: scenario.sessionId,
+        code: `location-new-${++sequence}`,
+        name: 'replacement',
+        attendanceRoleCode: 'volunteer',
+        locationRequired: false,
+      },
+    });
+    const identityId = await participationIdentityIdFor(scenario);
+    await prisma.activityParticipationIdentity.update({
+      where: { id: identityId },
+      data: { currentPositionId: replacement.id },
+    });
+    const afterChange = await request(httpServer(app)).get(statePath).set('Authorization', auth);
+    expect(afterChange.status).toBe(200);
+    expect(afterChange.body.data).toMatchObject({
+      nextAllowedAction: 'check_out',
+      locationRequired: true,
+    });
+    expect(JSON.stringify(afterChange.body.data)).not.toMatch(
+      /longitude|latitude|positionId|radiusMeters/,
+    );
   });
 
   it('renders protected SVG and applies the frozen required-location policy without leaking coordinates', async () => {
@@ -589,6 +680,19 @@ describe('activity batch5 punch runtime', () => {
       segmentStatusCode: 'closed_zero',
     });
 
+    const earlyState = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+      .expect(200);
+    expect(earlyState.body.data).toMatchObject({
+      attendanceStatus: 'early_departed',
+      lastCheckInAt: '2099-12-15T08:00:00.000Z',
+      lastCheckOutAt: null,
+      lastEndedAt: '2099-12-15T08:10:00.000Z',
+    });
+
     freezeSystemTime(new Date('2099-12-15T08:11:00.000Z'));
     const secondCheckIn = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
@@ -606,6 +710,17 @@ describe('activity batch5 punch runtime', () => {
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
       .send({ qrToken: checkOutToken, eventKey: `batch5-reentry-final-check-out-${++sequence}` });
     expect(finalCheckOut.status).toBe(201);
+    const multiState = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+      .expect(200);
+    expect(multiState.body.data).toMatchObject({
+      attendanceStatus: 'checked_out',
+      lastCheckInAt: '2099-12-15T08:11:00.000Z',
+      lastCheckOutAt: '2099-12-15T08:41:00.000Z',
+    });
 
     const segments = await prisma.participantServiceSegmentRevision.findMany({
       where: { participationIdentityId: identityId, statusCode: { not: 'superseded' } },
@@ -663,14 +778,102 @@ describe('activity batch5 punch runtime', () => {
     });
     await prisma.activitySession.update({
       where: { id: withinWindow.sessionId },
-      data: { terminationCheckOutDeadline: new Date('2099-12-15T08:35:00.000Z') },
+      data: {
+        terminationCheckOutDeadline: new Date('2099-12-15T08:35:00.000Z'),
+        checkOutOpenAt: new Date('2099-12-15T08:15:00.000Z'),
+      },
     });
+    const contextPath = `/api/app/v1/my/activities/${withinWindow.activityId}/terminated-checkout`;
+    await request(httpServer(app)).get(contextPath).expect(401);
+    freezeSystemTime(new Date('2099-12-15T08:10:00.000Z'));
+    const waitingAuth = (await loginAs(app, applicantUsername)).authHeader;
+    await request(httpServer(app)).get(contextPath).set('Authorization', waitingAuth).expect(200);
+    expectBizError(
+      await request(httpServer(app))
+        .post(selfPunchPath(withinWindow, 'check-out'))
+        .set('Authorization', waitingAuth)
+        .send({
+          qrToken: withinCheckOutToken,
+          eventKey: `batch5-terminate-before-open-${++sequence}`,
+        }),
+      BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    );
+    freezeSystemTime(new Date('2099-12-15T08:20:00.000Z'));
+    const laterWaitingAuth = (await loginAs(app, applicantUsername)).authHeader;
+    const waitingState = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${withinWindow.activityId}/sessions/${withinWindow.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', laterWaitingAuth)
+      .expect(200);
+    expect(waitingState.body.data).toMatchObject({
+      attendanceStatus: 'present',
+      checkOutAllowedAt: '2099-12-15T08:30:00.000Z',
+    });
+    expectBizError(
+      await request(httpServer(app))
+        .post(selfPunchPath(withinWindow, 'check-out'))
+        .set('Authorization', laterWaitingAuth)
+        .send({
+          qrToken: withinCheckOutToken,
+          eventKey: `batch5-terminate-too-early-${++sequence}`,
+        }),
+      BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED,
+    );
     freezeSystemTime(new Date('2099-12-15T08:30:00.000Z'));
+    const applicantAtWindow = (await loginAs(app, applicantUsername)).authHeader;
+    const context = await request(httpServer(app))
+      .get(contextPath)
+      .set('Authorization', applicantAtWindow)
+      .expect(200);
+    expect(context.headers['cache-control']).toContain('no-store');
+    expect(context.body.data).toMatchObject({ sessions: [{ id: withinWindow.sessionId }] });
+    expect(Object.keys(context.body.data as Record<string, unknown>).sort()).toEqual([
+      'sessions',
+      'title',
+    ]);
+    expect(JSON.stringify(context.body.data)).not.toMatch(
+      /memberId|identityId|longitude|latitude|qrToken/,
+    );
+    expectBizError(
+      await request(httpServer(app))
+        .get(contextPath)
+        .set('Authorization', (await loginAs(app, managerUsername)).authHeader),
+      BizCode.ACTIVITY_NOT_FOUND,
+    );
+    expectBizError(
+      await request(httpServer(app))
+        .get(`/api/app/v1/activities/${withinWindow.activityId}`)
+        .set('Authorization', applicantAtWindow),
+      BizCode.ACTIVITY_NOT_FOUND,
+    );
+    // 同时验证短码解析与终止后签退，避免两项各自通过但组合不可用。
+    const jwtConfig = app.get(ConfigService).getOrThrow<JwtConfig>('jwt');
+    const linkKey = createHmac('sha256', jwtConfig.secret)
+      .update('srvf:attendance-link:v1')
+      .digest('hex');
+    const body = `v2.${withinCheckOut.body.data.credentialId as string}.${Math.floor(new Date('2099-12-15T08:35:00.000Z').getTime() / 1000).toString(36)}`;
+    const tag = createHmac('sha256', linkKey)
+      .update(body)
+      .digest()
+      .subarray(0, 16)
+      .toString('base64url');
+    const shortLink = `${landing}#${body}.${tag}`;
+    const resolved = await request(httpServer(app))
+      .post('/api/app/v1/my/attendance/qr-reference/resolve')
+      .set('Authorization', applicantAtWindow)
+      .send({ qrToken: shortLink })
+      .expect(200);
+    expect(resolved.body.data).toMatchObject({
+      activityId: withinWindow.activityId,
+      sessionId: withinWindow.sessionId,
+      actionCode: 'check_out',
+    });
     const checkedOut = await request(httpServer(app))
       .post(selfPunchPath(withinWindow, 'check-out'))
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
       .send({
-        qrToken: withinCheckOutToken,
+        qrToken: shortLink,
         eventKey: `batch5-terminate-window-check-out-${++sequence}`,
       });
     expect(checkedOut.status).toBe(201);
@@ -678,6 +881,10 @@ describe('activity batch5 punch runtime', () => {
       eventTypeCode: 'check_out',
       segmentStatusCode: 'closed_valid',
     });
+    expectBizError(
+      await request(httpServer(app)).get(contextPath).set('Authorization', applicantAtWindow),
+      BizCode.ACTIVITY_NOT_FOUND,
+    );
 
     // 第一段把墙钟推进到 2099；先恢复真实时间再登录/报名第二个夹具，避免把测试 JWT
     // 自己判成过期。第二段业务时间仍在下方重新冻结，不改变任何验收断言。
@@ -716,6 +923,12 @@ describe('activity batch5 punch runtime', () => {
       data: { terminationCheckOutDeadline: new Date('2099-12-15T08:20:00.000Z') },
     });
     freezeSystemTime(new Date('2099-12-15T08:21:00.000Z'));
+    expectBizError(
+      await request(httpServer(app))
+        .get(`/api/app/v1/my/activities/${expiredWindow.activityId}/terminated-checkout`)
+        .set('Authorization', (await loginAs(app, applicantUsername)).authHeader),
+      BizCode.ACTIVITY_NOT_FOUND,
+    );
     expectBizError(
       await request(httpServer(app))
         .post(selfPunchPath(expiredWindow, 'check-out'))
@@ -802,12 +1015,38 @@ describe('activity batch5 punch runtime', () => {
     expect(voided.status).toBe(201);
     expect(voided.body.data).toMatchObject({ eventTypeCode: 'void' });
 
+    const afterVoid = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader);
+    expect(afterVoid.status).toBe(200);
+    expect(afterVoid.body.data).toMatchObject({
+      isPresent: false,
+      attendanceStatus: 'not_checked_in',
+      nextAllowedAction: 'check_in',
+      lastCheckInAt: null,
+      lastCheckOutAt: null,
+    });
+
     freezeSystemTime(new Date('2099-12-15T08:02:00.000Z'));
     const correctedCheckIn = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
       .send({ qrToken: token, eventKey: `batch5-void-corrected-check-in-${++sequence}` });
     expect(correctedCheckIn.status).toBe(201);
+
+    const afterCorrected = await request(httpServer(app))
+      .get(
+        `/api/app/v1/activities/${scenario.activityId}/sessions/${scenario.sessionId}/my-punch-state`,
+      )
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader);
+    expect(afterCorrected.status).toBe(200);
+    expect(afterCorrected.body.data).toMatchObject({
+      isPresent: true,
+      attendanceStatus: 'present',
+      nextAllowedAction: 'check_out',
+    });
 
     const [events, currentSegment] = await Promise.all([
       prisma.attendancePunchEvent.findMany({

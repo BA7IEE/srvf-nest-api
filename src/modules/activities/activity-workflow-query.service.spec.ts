@@ -299,10 +299,12 @@ describe('ActivityWorkflowQueryService', () => {
       initiator: null,
       responsibilityAssignments: [],
       publishReviews: [],
-    } as never);
+      _count: { registrations: 0, sessions: 101 },
+    });
 
     const result = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
 
     expect(result.activity).toEqual(expect.objectContaining({ allocationModeCode: 'lottery' }));
+    expect(result.counts.sessions).toBe(101);
   });
 });

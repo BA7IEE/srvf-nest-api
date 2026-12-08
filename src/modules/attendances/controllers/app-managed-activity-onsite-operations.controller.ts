@@ -5,6 +5,7 @@ import {
   Controller,
   ExceptionFilter,
   Get,
+  HttpCode,
   Param,
   PayloadTooLargeException,
   Post,
@@ -41,6 +42,10 @@ import { AppActivityPunchReceiptDto } from '../dto/app/app-activity-punch.dto';
 import { AppManagedOnsiteSessionParamsDto } from '../dto/app/app-managed-onsite-punch.dto';
 import {
   AppManagedProxyPunchDto,
+  AppManagedProxyPunchReceiptQueryDto,
+  AppManagedProxyPunchLookupDto,
+  AppManagedBulkPunchReceiptQueryDto,
+  AppManagedBulkPunchLookupDto,
   AppManagedBulkPunchJobDto,
   AppManagedImportPreviewFormDto,
   AppManagedImportExecuteDto,
@@ -451,6 +456,62 @@ export class AppManagedActivityOnsiteOperationsController {
       currentUser: user,
       auditMeta: this.auditMeta(req),
     });
+  }
+
+  @Post('sessions/:sessionId/proxy-punch-receipt')
+  @HttpCode(200)
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '按防重键只读查询本人的已提交代签回执；unknown 不代表未提交 [auth]' })
+  @ApiWrappedOkResponse(AppManagedProxyPunchLookupDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_STATUS_INVALID,
+  )
+  async lookupProxyPunch(
+    @Param() params: AppManagedOnsiteSessionParamsDto,
+    @Body() dto: AppManagedProxyPunchReceiptQueryDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ): Promise<AppManagedProxyPunchLookupDto> {
+    await this.assertAppAccess(user);
+    return this.command.lookupProxyReceipt({ ...params, ...dto, currentUser: user });
+  }
+
+  @Post('sessions/:sessionId/bulk-punch-receipt')
+  @HttpCode(200)
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({
+    summary: '按防重键只读查询本人的已创建批量代签任务；unknown 不代表未提交 [auth]',
+  })
+  @ApiWrappedOkResponse(AppManagedBulkPunchLookupDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_STATUS_INVALID,
+  )
+  async lookupBulkPunch(
+    @Param() params: AppManagedOnsiteSessionParamsDto,
+    @Body() dto: AppManagedBulkPunchReceiptQueryDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ): Promise<AppManagedBulkPunchLookupDto> {
+    await this.assertAppAccess(user);
+    return this.batchJobs.lookupBulkReceipt({ ...params, ...dto, currentUser: user });
   }
 
   @Post('sessions/:sessionId/bulk-punch-jobs')

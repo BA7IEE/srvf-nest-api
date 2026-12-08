@@ -50,7 +50,8 @@ import {
   ActivityPublishReviewResponseDto,
   ActivityTemplateResolutionResponseDto,
   ChangeReviewDto,
-  SubmitActivityPublishReviewDto,
+  SubmitAppInitialActivityPublishReviewDto,
+  AppInitialActivityPublishReviewResponseDto,
 } from '../activity-publish-review.dto';
 import {
   AppActivityInitiationOrganizationOptionDto,
@@ -663,7 +664,7 @@ export class AppManagedActivitiesController {
     scopes: ['responsibility'],
     engine: 'authz-scoped',
   })
-  @ApiOperation({ summary: 'App 分页查看本人草稿活动的场次 [auth]' })
+  @ApiOperation({ summary: 'App 分页查看发起或有报名管理职责的活动场次 [auth]' })
   @ApiWrappedPageResponse(AppManagedActivitySessionDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
@@ -791,7 +792,7 @@ export class AppManagedActivitiesController {
     scopes: ['responsibility'],
     engine: 'authz-scoped',
   })
-  @ApiOperation({ summary: 'App 分页查看本人草稿场次岗位 [auth]' })
+  @ApiOperation({ summary: 'App 分页查看发起或有报名管理职责的活动场次岗位 [auth]' })
   @ApiWrappedPageResponse(AppManagedActivitySessionPositionDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
@@ -1329,7 +1330,7 @@ export class AppManagedActivitiesController {
   })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'App 发起人提交初次发布审核；服务端冻结 canonical 快照 [auth]' })
-  @ApiWrappedOkResponse(ActivityPublishReviewResponseDto)
+  @ApiWrappedOkResponse(AppInitialActivityPublishReviewResponseDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
     BizCode.UNAUTHORIZED,
@@ -1340,15 +1341,23 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_ALLOCATION_MODE_INCONSISTENT,
     BizCode.ACTIVITY_METRIC_SELECTION_INVALID,
     BizCode.ACTIVITY_METRIC_REFERENCE_UNAVAILABLE,
+    BizCode.REGISTRATION_FORM_VERSION_INVALID,
   )
   async createPublishReview(
     @CurrentUser() user: CurrentUserPayload,
     @Param() params: AppManagedActivityParamsDto,
-    @Body() dto: SubmitActivityPublishReviewDto,
+    @Body() dto: SubmitAppInitialActivityPublishReviewDto,
     @Req() req: Request,
-  ): Promise<ActivityPublishReviewResponseDto> {
+  ): Promise<AppInitialActivityPublishReviewResponseDto> {
     await this.resolveMemberId(user);
-    return this.service.submitInitialProposal(params.activityId, dto, user, this.auditMeta(req));
+    const review = await this.service.submitInitialProposal(
+      params.activityId,
+      dto,
+      user,
+      this.auditMeta(req),
+    );
+    const { operationKey, expectedRegistrationFormVersion } = dto;
+    return { ...review, operationKey, expectedRegistrationFormVersion };
   }
 
   @Post(':activityId/change-reviews')

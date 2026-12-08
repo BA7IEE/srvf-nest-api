@@ -25,6 +25,7 @@ import { AppManagedActivityAttendancesController } from './controllers/app-manag
 import { ParticipationSummaryQueryService } from './participation-summary-query.service';
 import { AttendancePunchAuditRecorder } from './attendance-punch-audit-recorder';
 import { AttendancePunchCommandService } from './attendance-punch-command.service';
+import { AttendancePunchReviewService } from './attendance-punch-review.service';
 import { AttendancePunchAccessService } from './attendance-punch-access.service';
 import { AttendancePunchLocationPolicy } from './attendance-punch-location-policy';
 import { AttendancePunchPresenter } from './attendance-punch-presenter';
@@ -42,9 +43,14 @@ import { AttendanceImportPreviewService } from './attendance-import-preview.serv
 import { AttendanceMetricSourceQueryService } from './attendance-metric-source-query.service';
 import { AttendanceCorrectionWriteService } from './attendance-correction-write.service';
 import { ParticipationSegmentFacade } from './participation-segment.facade';
-import { AppActivityPunchesController } from './controllers/app-activity-punches.controller';
+import {
+  AppActivityPunchesController,
+  AppTerminatedCheckoutController,
+} from './controllers/app-activity-punches.controller';
+import { AppAttendanceQrReferenceController } from './controllers/app-attendance-qr-reference.controller';
 import { AppManagedActivityAttendanceQrController } from './controllers/app-managed-activity-attendance-qr.controller';
 import { AppManagedActivityOnsitePunchesController } from './controllers/app-managed-activity-onsite-punches.controller';
+import { AppManagedPunchReviewController } from './controllers/app-managed-punch-review.controller';
 import { AppManagedActivityOnsiteOperationsController } from './controllers/app-managed-activity-onsite-operations.controller';
 import { AppMyAttendanceMemberCredentialController } from './controllers/app-my-attendance-member-credential.controller';
 
@@ -67,8 +73,11 @@ import { AppMyAttendanceMemberCredentialController } from './controllers/app-my-
     AppMyParticipationSummaryController,
     AppManagedActivityAttendancesController,
     AppActivityPunchesController,
+    AppAttendanceQrReferenceController,
+    AppTerminatedCheckoutController,
     AppManagedActivityAttendanceQrController,
     AppManagedActivityOnsitePunchesController,
+    AppManagedPunchReviewController,
     AppManagedActivityOnsiteOperationsController,
     AppMyAttendanceMemberCredentialController,
   ],
@@ -98,6 +107,7 @@ import { AppMyAttendanceMemberCredentialController } from './controllers/app-my-
     AttendanceImportAttachmentService,
     AttendanceImportPreviewService,
     AttendancePunchCommandService,
+    AttendancePunchReviewService,
     AttendancePunchAccessService,
     AttendancePunchLocationPolicy,
     AttendancePunchPresenter,

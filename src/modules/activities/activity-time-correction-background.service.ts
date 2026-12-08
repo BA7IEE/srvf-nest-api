@@ -23,7 +23,12 @@ import {
 } from './correction-background-job';
 import { parseCorrectionChangeSet } from './correction-change-set';
 import type { AppCommitActivityTimeCorrectionDto } from './dto/app/app-activity-time-correction.dto';
-import type { AppActivityTimeCorrectionJobDto } from './dto/app/app-activity-time-correction-job.dto';
+import type { PageResultDto } from '../../common/dto/pagination.dto';
+import type {
+  AppActivityTimeCorrectionJobDto,
+  AppActivityTimeCorrectionJobLinkDto,
+  ListAppActivityTimeCorrectionJobsQueryDto,
+} from './dto/app/app-activity-time-correction-job.dto';
 
 type Tx = Prisma.TransactionClient;
 const JOB_SELECT = {
@@ -186,6 +191,47 @@ export class ActivityTimeCorrectionBackgroundService {
       }
     }
     throw new BizException(BizCode.CORRECTION_OPERATION_KEY_CONFLICT);
+  }
+
+  async list(
+    activityId: string,
+    { page, pageSize, requestId }: ListAppActivityTimeCorrectionJobsQueryDto,
+    user: CurrentUserPayload,
+  ): Promise<PageResultDto<AppActivityTimeCorrectionJobLinkDto>> {
+    this.items.assertClient(this.prisma);
+    return this.prisma.$transaction(
+      async (tx) => {
+        const where: Prisma.ActivityBatchJobWhereInput = {
+          activityId,
+          jobTypeCode: HUMAN_CORRECTION_JOB_TYPE,
+          createdByUserId: user.id,
+          ...(requestId === undefined
+            ? {}
+            : { payload: { path: ['requestId'], equals: requestId } }),
+        };
+        const rows = await tx.activityBatchJob.findMany({
+          where,
+          select: { ...JOB_SELECT, createdAt: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        });
+        const items = [];
+        for (const job of rows) {
+          const payload = this.checkedPayload(job);
+          await this.access.authorizeCommit(tx, user, activityId, payload.baseSettlementVersionId);
+          await this.requireTarget(tx, payload);
+          await this.items.readInTx(tx, job.id, payload);
+          items.push({
+            requestId: payload.requestId,
+            jobId: job.id,
+            createdAt: job.createdAt.toISOString(),
+          });
+        }
+        return { items, total: await tx.activityBatchJob.count({ where }), page, pageSize };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async detail(activityId: string, requestId: string, jobId: string, user: CurrentUserPayload) {
@@ -441,7 +487,12 @@ export class ActivityTimeCorrectionBackgroundService {
     lockIntent = false,
   ) {
     const job = await tx.activityBatchJob.findFirst({
-      where: { id: jobId, activityId, jobTypeCode: HUMAN_CORRECTION_JOB_TYPE },
+      where: {
+        id: jobId,
+        activityId,
+        jobTypeCode: HUMAN_CORRECTION_JOB_TYPE,
+        createdByUserId: user.id,
+      },
       select: JOB_SELECT,
     });
     if (!job) throw new BizException(BizCode.NOT_FOUND);

@@ -15,6 +15,30 @@ export class AppActivityPunchParamsDto {
   sessionId!: string;
 }
 
+export class AppTerminatedCheckoutParamsDto {
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @Length(8, 64)
+  activityId!: string;
+}
+
+export class AppTerminatedCheckoutSessionDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ type: Date, format: 'date-time' }) startAt!: Date;
+  @ApiProperty({ type: Date, format: 'date-time' }) endAt!: Date;
+  @ApiProperty() locationText!: string;
+  @ApiProperty() locationRequired!: boolean;
+  @ApiProperty({ type: Date, format: 'date-time' }) checkOutOpenAt!: Date;
+  @ApiProperty({ type: Date, format: 'date-time' }) checkOutCloseAt!: Date;
+}
+
+export class AppTerminatedCheckoutDto {
+  @ApiProperty() title!: string;
+  @ApiProperty({ type: [AppTerminatedCheckoutSessionDto] })
+  sessions!: AppTerminatedCheckoutSessionDto[];
+}
+
 export class AppActivityPunchDto {
   @ApiProperty({ minLength: 1, maxLength: 4096, description: '从受保护二维码读取的完整扫码 token' })
   @IsString()
@@ -81,7 +105,78 @@ export class AppActivityPunchReceiptDto {
   nextAllowedAction!: 'check_in' | 'check_out';
 }
 
+export class AppActivityPunchActionAvailabilityDto {
+  @ApiProperty({ enum: ['check_in', 'check_out'] })
+  action!: 'check_in' | 'check_out';
+
+  @ApiProperty({ enum: ['not_started', 'open', 'closed', 'unavailable'] })
+  status!: 'not_started' | 'open' | 'closed' | 'unavailable';
+
+  @ApiProperty({ type: Date, format: 'date-time' })
+  opensAt!: Date;
+
+  @ApiProperty({ type: Date, format: 'date-time' })
+  closesAt!: Date;
+
+  @ApiProperty({
+    nullable: true,
+    enum: [
+      'workflow_unavailable',
+      'activity_unavailable',
+      'session_unavailable',
+      'registration_ineligible',
+      'no_valid_window',
+      'minimum_duration',
+      'before_window',
+      'window_closed',
+    ],
+  })
+  reason!:
+    | 'workflow_unavailable'
+    | 'activity_unavailable'
+    | 'session_unavailable'
+    | 'registration_ineligible'
+    | 'no_valid_window'
+    | 'minimum_duration'
+    | 'before_window'
+    | 'window_closed'
+    | null;
+}
+
 export class AppActivityPunchStateDto {
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Date,
+    format: 'date-time',
+    description: '最新有效服务段签到时间',
+  })
+  lastCheckInAt!: Date | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Date,
+    format: 'date-time',
+    description: '最新有效服务段正常签退时间；提前离场时为空',
+  })
+  lastCheckOutAt!: Date | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Date,
+    format: 'date-time',
+    description: '最新有效服务段结束时间，包含正常签退或提前离场',
+  })
+  lastEndedAt!: Date | null;
+
+  @ApiProperty({
+    enum: ['not_checked_in', 'present', 'checked_out', 'early_departed'],
+    description: '本人在该场次的当前考勤状态',
+  })
+  attendanceStatus!: 'not_checked_in' | 'present' | 'checked_out' | 'early_departed';
+
+  @ApiProperty({ description: '下一次打卡当前是否需要定位；提交时服务端仍会重新核验' })
+  locationRequired!: boolean;
+
   @ApiProperty({ description: '当前是否存在开放服务段' })
   isPresent!: boolean;
 
@@ -109,4 +204,10 @@ export class AppActivityPunchStateDto {
 
   @ApiProperty({ enum: ['check_in', 'check_out'] })
   nextAllowedAction!: 'check_in' | 'check_out';
+
+  @ApiProperty({
+    type: AppActivityPunchActionAvailabilityDto,
+    description: '按服务端时间与已知业务条件计算；扫码凭证、定位和写入时状态仍需服务端复核',
+  })
+  actionAvailability!: AppActivityPunchActionAvailabilityDto;
 }

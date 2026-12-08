@@ -15,7 +15,12 @@ import {
 
 import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { MAINLAND_PHONE_PATTERN, SMS_CODE_LENGTH } from '../sms/sms.constants';
-import { WECOM_RETURN_PATH_MAX_LENGTH } from '../wecom/wecom.constants';
+import { WECOM_SCAN_FRAGMENT } from '../wecom/wecom-scan-return';
+import {
+  WECOM_CALLBACK_CLIENT,
+  WECOM_RETURN_PATH_MAX_LENGTH,
+  type WecomCallbackClient,
+} from '../wecom/wecom.constants';
 
 // 登录入参严格按 ARCHITECTURE.md §6 / §7.6:仅 username + password,
 // 不支持 email / 手机号 / 验证码登录。
@@ -423,6 +428,14 @@ export class WechatBindDto {
 // 3. 未绑定响应**不含** hasPhone / 手机号尾号 / 账号状态(§6.2 规则 9 防枚举)。
 
 export class WecomAuthorizeDto {
+  @ApiPropertyOptional({
+    description: '企业微信回调入口；省略时兼容旧版 H5',
+    enum: WECOM_CALLBACK_CLIENT,
+  })
+  @OmittableOnly()
+  @IsEnum(WECOM_CALLBACK_CLIENT)
+  callbackClient?: WecomCallbackClient;
+
   @ApiProperty({
     description:
       '登录成功后前端回跳的**站内相对路径**;省略则用默认值。' +
@@ -440,6 +453,15 @@ export class WecomAuthorizeDto {
   @IsString()
   @MaxLength(WECOM_RETURN_PATH_MAX_LENGTH)
   returnPath?: string;
+}
+
+export class WecomLoginAuthorizeDto extends WecomAuthorizeDto {
+  @ApiPropertyOptional({ description: '短时考勤扫码片段，只随登录授权请求体发送' })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(102)
+  @Matches(WECOM_SCAN_FRAGMENT, { message: '考勤扫码片段格式无效' })
+  scanFragment?: string;
 }
 
 export class WecomAuthorizeResponseDto {
@@ -495,6 +517,9 @@ export class WecomLoginResponseDto {
 
   @ApiProperty({ description: 'authorize 时登记的站内回跳路径(已过安全校验)' })
   returnPath!: string;
+
+  @ApiPropertyOptional({ description: '短时扫码片段，仅供内存中的一次性回跳' })
+  scanFragment?: string;
 }
 
 export class SendWecomBindCodeDto {

@@ -1,6 +1,47 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, Length } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
+
+export class AppManagedOnsiteSessionDto {
+  @ApiProperty()
+  sessionId!: string;
+
+  @ApiProperty()
+  code!: string;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  startAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  endAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkInOpenAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkInCloseAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkOutOpenAt!: Date;
+
+  @ApiProperty({ format: 'date-time' })
+  checkOutCloseAt!: Date;
+
+  @ApiProperty()
+  locationRequired!: boolean;
+
+  @ApiPropertyOptional({ nullable: true, type: Number })
+  radiusMeters!: number | null;
+
+  @ApiProperty()
+  lateGraceMinutes!: number;
+
+  @ApiProperty()
+  earlyLeaveThresholdMinutes!: number;
+}
 
 export class AppManagedAttendanceActivityParamsDto {
   @ApiProperty({ minLength: 8, maxLength: 64 })
@@ -10,6 +51,24 @@ export class AppManagedAttendanceActivityParamsDto {
 }
 
 export class AppManagedActivityCheckInsQueryDto extends PaginationQueryDto {}
+
+export class AppManagedSessionRosterItemDto {
+  @ApiProperty() participationIdentityId!: string;
+  @ApiProperty() memberLabel!: string;
+  @ApiProperty({ type: String, nullable: true }) positionName!: string | null;
+  @ApiProperty({ enum: ['not_checked_in', 'present', 'checked_out'] })
+  state!: 'not_checked_in' | 'present' | 'checked_out';
+  @ApiProperty({ enum: ['check_in', 'check_out'], nullable: true })
+  allowedAction!: 'check_in' | 'check_out' | null;
+  @ApiProperty() locationRequired!: boolean;
+}
+
+export class AppManagedSessionRosterPageDto {
+  @ApiProperty({ type: [AppManagedSessionRosterItemDto] }) items!: AppManagedSessionRosterItemDto[];
+  @ApiProperty() total!: number;
+  @ApiProperty() page!: number;
+  @ApiProperty() pageSize!: number;
+}
 
 export class AppManagedAttendanceMemberDto {
   @ApiProperty() id!: string;

@@ -144,6 +144,8 @@ function matches(row: Record<string, unknown>, where: Record<string, unknown>): 
       return Array.isArray(value) && value.some((entry) => isRecord(entry) && matches(row, entry));
     const actual = row[key];
     if (!isRecord(value)) return actual === value;
+    if (Array.isArray(value.path) && value.path[0] === 'requestId')
+      return isRecord(actual) && actual.requestId === value.equals;
     if ('in' in value) return Array.isArray(value.in) && value.in.includes(actual);
     if ('not' in value) return actual !== value.not;
     return isRecord(actual) && matches(actual, value);
@@ -198,6 +200,9 @@ async function fixture(disabled = false) {
   const findJob = ({ where }: { where: Record<string, unknown> }) =>
     Promise.resolve(state.job && matches(state.job, where) ? structuredClone(state.job) : null);
   const jobs = {
+    count: jest.fn(async (input: { where: Record<string, unknown> }) =>
+      (await findJob(input)) ? 1 : 0,
+    ),
     findUnique: jest.fn(findJob),
     findFirst: jest.fn(findJob),
     findMany: jest.fn(({ where }: { where: Record<string, unknown> }) =>
@@ -207,6 +212,7 @@ async function fixture(disabled = false) {
       const payload = parseHumanCorrectionJobPayload(data.payload);
       state.job = {
         id: 'job-original',
+        createdAt: new Date('2026-11-01T00:00:00Z'),
         jobTypeCode: String(data.jobTypeCode),
         activityId: String(data.activityId),
         postingBatchId: String(data.postingBatchId),
@@ -615,6 +621,33 @@ describe('Human correction durable acceptance and recovery (no database)', () =>
       });
     },
   );
+
+  it('rediscovers the original task without specifying a job or base version, without a write', async () => {
+    const f = await fixture();
+    const accepted = await f.enqueue();
+    const query = { page: 1, pageSize: 20 };
+    await expect(f.service.list(activityId, query, { ...originalActor })).resolves.toEqual({
+      ...query,
+      total: 1,
+      items: [{ requestId, jobId: accepted.jobId, createdAt: '2026-11-01T00:00:00.000Z' }],
+    });
+    await expect(
+      f.service.list(activityId, { ...query, requestId }, originalActor),
+    ).resolves.toMatchObject({ total: 1 });
+    await expect(
+      f.service.list(activityId, { ...query, requestId: 'other-request' }, originalActor),
+    ).resolves.toMatchObject({ total: 0, items: [] });
+    f.access.authorizeCommit.mockClear();
+    await expect(
+      f.service.list(activityId, query, { ...originalActor, id: 'other-reviewer' }),
+    ).resolves.toMatchObject({ total: 0, items: [] });
+    expect(f.access.authorizeCommit).not.toHaveBeenCalled();
+    const revoked = new BizException(BizCode.RBAC_FORBIDDEN);
+    f.access.authorizeCommit.mockRejectedValue(revoked);
+    await expect(f.service.list(activityId, query, originalActor)).rejects.toBe(revoked);
+    expect(f.jobs.create).toHaveBeenCalledTimes(1);
+    expect(f.commitCommand).not.toHaveBeenCalled();
+  });
 
   it('denies a different actor without treating knowledge of the job ID as authorization', async () => {
     const f = await fixture();

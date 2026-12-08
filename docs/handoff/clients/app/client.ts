@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:75f4be4da39fa972e696e9cdc32e36b7a179335fc45e8d8590e5015f8b6b8fca
+// inputDigest: sha256:c0aa57d28e5b252a56ac4275b4eb5b3a0bd0051c08d2f220aae1ef3918f69d51
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -57,7 +57,10 @@ import type {
   AppActivityInvitationDto,
   AppActivityLifecycleResultDto,
   AppActivityMetricCandidateDetailDto,
+  AppActivityMetricCandidateDirectoryDto,
+  AppActivityMetricCandidateOptionDto,
   AppActivityMetricCandidateResultDto,
+  AppActivityMetricCandidateSummaryDto,
   AppActivityMetricCandidateValueDto,
   AppActivityMetricSelectionInputDto,
   AppActivityMetricSelectionResponseDto,
@@ -80,6 +83,7 @@ import type {
   AppActivityOutcomeValueDto,
   AppActivityOutcomeValueInputDto,
   AppActivityPositionDto,
+  AppActivityPunchActionAvailabilityDto,
   AppActivityPunchDto,
   AppActivityPunchReceiptDto,
   AppActivityPunchStateDto,
@@ -100,6 +104,7 @@ import type {
   AppActivityTimeCorrectionCommitResultDto,
   AppActivityTimeCorrectionDetailDto,
   AppActivityTimeCorrectionJobDto,
+  AppActivityTimeCorrectionJobLinkDto,
   AppActivityTimeCorrectionListItemDto,
   AppActivityTimeCorrectionPrepareResultDto,
   AppActivityTimeCorrectionResubmitResultDto,
@@ -107,6 +112,7 @@ import type {
   AppActivityTimeCorrectionSubmitResultDto,
   AppActivityTimePolicyOptionDto,
   AppActivityTimePolicyPointerDto,
+  AppActivityTimePolicyReadinessDto,
   AppActivityTimePolicySelectionChangeDto,
   AppActivityTimePolicySelectionItemDto,
   AppActivityTimePolicySelectionResponseDto,
@@ -144,7 +150,9 @@ import type {
   AppEmergencyTimePolicySelectionInputDto,
   AppEvidenceSealResultDto,
   AppGateStatusDto,
+  AppInitialActivityPublishReviewResponseDto,
   AppInlineCreationPlaceDto,
+  AppLedgerAttendanceSegmentDto,
   AppManagedActivityArchiveCommandDto,
   AppManagedActivityCancelCommandDto,
   AppManagedActivityCheckInDto,
@@ -164,7 +172,11 @@ import type {
   AppManagedAttendanceMemberDto,
   AppManagedAttendanceQrCredentialDto,
   AppManagedBulkPunchJobDto,
+  AppManagedBulkPunchLookupDto,
+  AppManagedBulkPunchReceiptQueryDto,
   AppManagedBulkPunchSelectionDto,
+  AppManagedCorrectionReceiptDto,
+  AppManagedCorrectionReceiptQueryDto,
   AppManagedImportExecuteDto,
   AppManagedImportPreviewDto,
   AppManagedImportPreviewItemDto,
@@ -179,8 +191,12 @@ import type {
   AppManagedOfflineUploadDto,
   AppManagedOnsiteBatchJobReceiptDto,
   AppManagedOnsiteLocationDto,
+  AppManagedOnsiteSessionDto,
   AppManagedProxyPunchDto,
+  AppManagedProxyPunchLookupDto,
+  AppManagedProxyPunchReceiptQueryDto,
   AppManagedPublishReviewSummaryDto,
+  AppManagedPunchEventDto,
   AppManagedRegistrationBulkFailureDto,
   AppManagedRegistrationBulkResponseDto,
   AppManagedRegistrationDto,
@@ -192,6 +208,8 @@ import type {
   AppManagedRegistrationPositionDto,
   AppManagedResponsibilitiesDto,
   AppManagedResponsibilityAssignmentDto,
+  AppManagedSessionRosterItemDto,
+  AppManagedSessionRosterPageDto,
   AppManagedStaffScanDto,
   AppManagedStaffScanManualConfirmationDto,
   AppMeAccountDto,
@@ -209,8 +227,10 @@ import type {
   AppMyInsuranceDto,
   AppMyParticipationLedgerTotalsDto,
   AppMyParticipationSummaryDto,
+  AppMyRegistrationDetailDto,
   AppMyRegistrationDto,
   AppMyRegistrationListItemDto,
+  AppMyRegistrationSessionResultDto,
   AppOutcomeCorrectionValueDto,
   AppOutcomeFinalizationAnchorsDto,
   AppOutcomeFinalizationSelectionDto,
@@ -231,6 +251,7 @@ import type {
   AppRegistrationFormDto,
   AppRegistrationFormFieldDto,
   AppRegistrationInsuranceEligibilityDto,
+  AppRegistrationMemberOptionDto,
   AppRegistrationUploadAttachmentDto,
   AppRegistrationUploadSessionCreatedDto,
   AppReviewActivityTimeCorrectionDto,
@@ -264,6 +285,8 @@ import type {
   AppSubmitActivityTimeCorrectionDto,
   AppSubmitTimeSettlementDto,
   AppTeamJoinApplicationDto,
+  AppTerminatedCheckoutDto,
+  AppTerminatedCheckoutSessionDto,
   AppTimeCorrectionCategoryDto,
   AppTimeCorrectionEntryDto,
   AppTimeCorrectionPageDto,
@@ -345,6 +368,8 @@ import type {
   CreateAppTeamJoinApplicationDto,
   DeclineAppMyActivityInvitationDto,
   EarlyDepartureCloseAppManagedOnsitePunchDto,
+  EarlyDepartureCloseReceiptLookupDto,
+  EarlyDepartureCloseReceiptQueryDto,
   IssueAppManagedAttendanceQrDto,
   ManagedRegistrationFormDefinitionInputDto,
   ManagedRegistrationFormFieldGovernanceInputDto,
@@ -359,6 +384,8 @@ import type {
   PutAppManagedRegistrationFormDto,
   RegistrationFormChoiceInputDto,
   RejectAppManagedRegistrationDto,
+  ResolveAttendanceQrReferenceDto,
+  ResolvedAttendanceQrReferenceDto,
   ReviewMetricDefinitionDto,
   ReviewMetricSetDto,
   RevokeAppManagedActivityInvitationDto,
@@ -367,7 +394,7 @@ import type {
   SendMyPhoneCodeResponseDto,
   SetAppManagedActivityCoverDto,
   SetAppManagedActivityGalleryDto,
-  SubmitActivityPublishReviewDto,
+  SubmitAppInitialActivityPublishReviewDto,
   TransferAppManagedActivityInitiatorDto,
   TransferAppManagedActivityOwnerDto,
   UpdateAppManagedActivityDto,
@@ -543,6 +570,10 @@ export function createAppClient(fetcher: Fetcher) {
     AppActivityFeedbacksControllerUpsertMine(activityId: string, body: UpsertActivityFeedbackDto): Promise<ApiEnvelope<AppActivityFeedbackResponseDto>> {
       return fetcher<AppActivityFeedbackResponseDto>({ method: "PUT", path: `/api/app/v1/my/activities/${activityId}/feedback`, body });
     },
+    /** 读取本人终止活动中仍可签退的场次 [auth] */
+    AppTerminatedCheckoutControllerContext(activityId: string): Promise<ApiEnvelope<AppTerminatedCheckoutDto>> {
+      return fetcher<AppTerminatedCheckoutDto>({ method: "GET", path: `/api/app/v1/my/activities/${activityId}/terminated-checkout` });
+    },
     /** App 分页查看当前责任范围内的后台批任务 [auth] */
     AppMyActivityBatchJobsControllerList(query?: { "page"?: number; "pageSize"?: number; "activityId"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppMyActivityBatchJobListItemDto[] }>> {
       return fetcher<PageResultDto & { "items": AppMyActivityBatchJobListItemDto[] }>({ method: "GET", path: "/api/app/v1/my/activity-batch-jobs", query });
@@ -574,6 +605,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 生成本人短时可信成员凭证 SVG；不返回 JSON token [auth] */
     AppMyAttendanceMemberCredentialControllerRender(): Promise<ApiEnvelope<void>> {
       return fetcher<void>({ method: "POST", path: "/api/app/v1/my/attendance-member-credential/render" });
+    },
+    /** 只读解析本人可参加的短时考勤码 [auth] */
+    AppAttendanceQrReferenceControllerResolve(body: ResolveAttendanceQrReferenceDto): Promise<ApiEnvelope<ResolvedAttendanceQrReferenceDto>> {
+      return fetcher<ResolvedAttendanceQrReferenceDto>({ method: "POST", path: "/api/app/v1/my/attendance/qr-reference/resolve", body });
     },
     /** 我的证书列表(本人 pending / verified / expired / rejected 全部可见;分页 + 可选 certStatusCode / certTypeCode 过滤) [auth] */
     AppMyCertificatesControllerListMyCertificates(query?: { "page"?: number; "pageSize"?: number; "certStatusCode"?: "pending" | "verified" | "expired" | "rejected"; "certCategoryCode"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppMyCertificateDto[] }>> {
@@ -727,6 +762,10 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivityGuestsControllerRevokeInvitation(activityId: string, invitationId: string, body: RevokeAppManagedActivityInvitationDto): Promise<ApiEnvelope<AppActivityInvitationDto>> {
       return fetcher<AppActivityInvitationDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/invitations/${invitationId}/revoke`, body });
     },
+    /** 读取活动可用计算规则及候选目录 [rbac: activity.outcome.read] */
+    AppManagedActivityMetricCandidatesControllerList(activityId: string, query?: { "beforeRevision"?: number }): Promise<ApiEnvelope<AppActivityMetricCandidateDirectoryDto>> {
+      return fetcher<AppActivityMetricCandidateDirectoryDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/metric-candidates`, query });
+    },
     /** 计算并保留指标候选；不确认成果 [rbac: activity.outcome.calculate] */
     AppManagedActivityMetricCandidatesControllerCalculate(activityId: string, body: AppCalculateActivityMetricCandidateDto): Promise<ApiEnvelope<AppActivityMetricCandidateResultDto>> {
       return fetcher<AppActivityMetricCandidateResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/metric-candidates`, body });
@@ -787,13 +826,29 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivityOnsitePunchesControllerVoidEvent(activityId: string, eventId: string, body: CorrectAppManagedOnsitePunchDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
       return fetcher<AppActivityPunchReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/punch-events/${eventId}/void`, body });
     },
+    /** 考勤责任人分页查看现场作业场次与考勤窗口 [auth] */
+    AppManagedActivityAttendancesControllerListOnsiteSessions(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedOnsiteSessionDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppManagedOnsiteSessionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions`, query });
+    },
     /** 考勤责任人创建可重放的现场批量代签任务（id 列表或 selection 选择条件，二选一） [auth] */
     AppManagedActivityOnsiteOperationsControllerCreateBulkPunchJob(activityId: string, sessionId: string, body: AppManagedBulkPunchJobDto): Promise<ApiEnvelope<AppManagedOnsiteBatchJobReceiptDto>> {
       return fetcher<AppManagedOnsiteBatchJobReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/bulk-punch-jobs`, body });
     },
+    /** 按防重键只读查询本人的已创建批量代签任务；unknown 不代表未提交 [auth] */
+    AppManagedActivityOnsiteOperationsControllerLookupBulkPunch(activityId: string, sessionId: string, body: AppManagedBulkPunchReceiptQueryDto): Promise<ApiEnvelope<AppManagedBulkPunchLookupDto>> {
+      return fetcher<AppManagedBulkPunchLookupDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/bulk-punch-receipt`, body });
+    },
+    /** 按原操作键查询本人的考勤更正回执，unknown 不表示未提交 [auth] */
+    AppManagedPunchReviewControllerReceipt(activityId: string, sessionId: string, body: AppManagedCorrectionReceiptQueryDto): Promise<ApiEnvelope<AppManagedCorrectionReceiptDto>> {
+      return fetcher<AppManagedCorrectionReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/correction-receipt`, body });
+    },
     /** 考勤责任人特殊提前离场闭合；固定零时长零分 [auth] */
     AppManagedActivityOnsitePunchesControllerEarlyClose(activityId: string, sessionId: string, body: EarlyDepartureCloseAppManagedOnsitePunchDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
       return fetcher<AppActivityPunchReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/early-departure-close`, body });
+    },
+    /** 按防重键查询本人提前离场操作回执；unknown 不表示未提交 [auth] */
+    AppManagedActivityOnsitePunchesControllerEarlyCloseReceipt(activityId: string, sessionId: string, body: EarlyDepartureCloseReceiptQueryDto): Promise<ApiEnvelope<EarlyDepartureCloseReceiptLookupDto>> {
+      return fetcher<EarlyDepartureCloseReceiptLookupDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/early-departure-close-receipt`, body });
     },
     /** 考勤责任人上传并冻结 CSV 现场导入预览 [auth] */
     AppManagedActivityOnsiteOperationsControllerCreateImportPreview(activityId: string, sessionId: string): Promise<ApiEnvelope<AppManagedOnsiteBatchJobReceiptDto>> {
@@ -806,6 +861,14 @@ export function createAppClient(fetcher: Fetcher) {
     /** 考勤责任人以明确原因代为追加单人现场签到/签退事实 [auth] */
     AppManagedActivityOnsiteOperationsControllerProxyPunch(activityId: string, sessionId: string, body: AppManagedProxyPunchDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
       return fetcher<AppActivityPunchReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/proxy-punch`, body });
+    },
+    /** 按防重键只读查询本人的已提交代签回执；unknown 不代表未提交 [auth] */
+    AppManagedActivityOnsiteOperationsControllerLookupProxyPunch(activityId: string, sessionId: string, body: AppManagedProxyPunchReceiptQueryDto): Promise<ApiEnvelope<AppManagedProxyPunchLookupDto>> {
+      return fetcher<AppManagedProxyPunchLookupDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/proxy-punch-receipt`, body });
+    },
+    /** 考勤责任人分页查看本场次可更正事件 [auth] */
+    AppManagedPunchReviewControllerList(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedPunchEventDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppManagedPunchEventDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/punch-events`, query });
     },
     /** 考勤责任人以受控人工确认追加工作人员现场签到/签退事实 [auth] */
     AppManagedActivityOnsiteOperationsControllerStaffScan(activityId: string, sessionId: string, body: AppManagedStaffScanDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
@@ -860,8 +923,8 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<AppManagedActivityPositionDto>({ method: "DELETE", path: `/api/app/v1/my/managed-activities/${activityId}/positions/${activityPositionId}` });
     },
     /** App 发起人提交初次发布审核；服务端冻结 canonical 快照 [auth] */
-    AppManagedActivitiesControllerCreatePublishReview(activityId: string, body: SubmitActivityPublishReviewDto): Promise<ApiEnvelope<ActivityPublishReviewResponseDto>> {
-      return fetcher<ActivityPublishReviewResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/publish-reviews`, body });
+    AppManagedActivitiesControllerCreatePublishReview(activityId: string, body: SubmitAppInitialActivityPublishReviewDto): Promise<ApiEnvelope<AppInitialActivityPublishReviewResponseDto>> {
+      return fetcher<AppInitialActivityPublishReviewResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/publish-reviews`, body });
     },
     /** 生成受保护且不可缓存的 SVG 二维码二进制内容 [auth] */
     AppManagedActivityAttendanceQrControllerRender(activityId: string, credentialId: string): Promise<ApiEnvelope<void>> {
@@ -886,6 +949,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 直改本人 draft 活动报名表定义；已发布活动须走变更审核 [auth] */
     AppManagedActivitiesControllerPutRegistrationForm(activityId: string, body: PutAppManagedRegistrationFormDto): Promise<ApiEnvelope<AppManagedRegistrationFormDto>> {
       return fetcher<AppManagedRegistrationFormDto>({ method: "PUT", path: `/api/app/v1/my/managed-activities/${activityId}/registration-form`, body });
+    },
+    /** App 报名管理选择本活动可邀请的队员 [auth] */
+    AppManagedActivityGuestsControllerListRegistrationMemberOptions(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppRegistrationMemberOptionDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppRegistrationMemberOptionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/registration-member-options`, query });
     },
     /** App 活动负责人或报名协办查看报名列表 [auth] */
     AppManagedActivityRegistrationsControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedRegistrationListItemDto[] }>> {
@@ -923,7 +990,7 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivitiesControllerWithdrawReview(activityId: string): Promise<ApiEnvelope<ActivityPublishReviewResponseDto>> {
       return fetcher<ActivityPublishReviewResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/reviews/withdraw` });
     },
-    /** App 分页查看本人草稿活动的场次 [auth] */
+    /** App 分页查看发起或有报名管理职责的活动场次 [auth] */
     AppManagedActivitiesControllerListSessions(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedActivitySessionDto[] }>> {
       return fetcher<PageResultDto & { "items": AppManagedActivitySessionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions`, query });
     },
@@ -939,7 +1006,11 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivitiesControllerDeleteSession(activityId: string, sessionId: string): Promise<ApiEnvelope<AppManagedActivitySessionDto>> {
       return fetcher<AppManagedActivitySessionDto>({ method: "DELETE", path: `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}` });
     },
-    /** App 分页查看本人草稿场次岗位 [auth] */
+    /** 考勤责任人分页查看本场次名单与代签可选动作 [auth] */
+    AppManagedActivityAttendancesControllerListSessionRoster(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<AppManagedSessionRosterPageDto>> {
+      return fetcher<AppManagedSessionRosterPageDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}/attendance-roster`, query });
+    },
+    /** App 分页查看发起或有报名管理职责的活动场次岗位 [auth] */
     AppManagedActivitiesControllerListSessionPositions(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedActivitySessionPositionDto[] }>> {
       return fetcher<PageResultDto & { "items": AppManagedActivitySessionPositionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}/positions`, query });
     },
@@ -1011,6 +1082,10 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivitiesControllerTerminate(activityId: string, body: AppManagedActivityTerminateCommandDto): Promise<ApiEnvelope<AppActivityLifecycleResultDto>> {
       return fetcher<AppActivityLifecycleResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/terminate`, body });
     },
+    /** 按活动找回本人提交的后台更正任务 [rbac: activity.settlement-final-review.record] */
+    AppManagedActivityTimeCorrectionJobsControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "requestId"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppActivityTimeCorrectionJobLinkDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppActivityTimeCorrectionJobLinkDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/time-correction-jobs`, query });
+    },
     /** 分页读取事实更正申请摘要 [rbac: activity.time-settlement.read] */
     AppManagedActivityTimeCorrectionControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "baseSettlementVersionId"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppActivityTimeCorrectionListItemDto[] }>> {
       return fetcher<PageResultDto & { "items": AppActivityTimeCorrectionListItemDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/time-corrections`, query });
@@ -1050,6 +1125,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 审核事实更正；提交人不得自审 [rbac: activity.settlement-final-review.record] */
     AppManagedActivityTimeCorrectionControllerReview(activityId: string, requestId: string, body: AppReviewActivityTimeCorrectionDto): Promise<ApiEnvelope<AppActivityTimeCorrectionReviewResultDto>> {
       return fetcher<AppActivityTimeCorrectionReviewResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/time-corrections/${requestId}/review`, body });
+    },
+    /** 核对本人活动当前时长政策准备情况，不代表历史签到快照或发布审批 [rbac: activity.time-policy.read] */
+    AppManagedActivityTimePolicySelectionControllerReadinessOf(activityId: string): Promise<ApiEnvelope<AppActivityTimePolicyReadinessDto>> {
+      return fetcher<AppActivityTimePolicyReadinessDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/time-policy-readiness` });
     },
     /** 分页读取本人 managed 活动的时长政策选择 [rbac: activity.time-policy.read] */
     AppManagedActivityTimePolicySelectionControllerGet(activityId: string, query?: { "page"?: number; "pageSize"?: number; "revision"?: number }): Promise<ApiEnvelope<AppActivityTimePolicySelectionResponseDto>> {
@@ -1128,7 +1207,7 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<ActivityPublishReviewResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/withdraw-publish-review` });
     },
     /** 我的已生效参与账本（分页，可选 activityId） [auth] */
-    AppMyParticipationLedgerControllerList(query?: { "page"?: number; "pageSize"?: number; "activityId"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppParticipationLedgerEntryDto[] }>> {
+    AppMyParticipationLedgerControllerList(query?: { "page"?: number; "pageSize"?: number; "activityId"?: string; "entryKey"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppParticipationLedgerEntryDto[] }>> {
       return fetcher<PageResultDto & { "items": AppParticipationLedgerEntryDto[] }>({ method: "GET", path: "/api/app/v1/my/participation-ledger", query });
     },
     /** 我的参与累计(时长/活动次数/记录数；生涯贡献：闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff；恒本人范围) [auth] */
@@ -1148,8 +1227,8 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<AppMyRegistrationDto>({ method: "POST", path: "/api/app/v1/my/registrations", body });
     },
     /** 我的报名详情(owner 校验:memberId !== currentUser.memberId 统一返 404 防侧信道) [auth] */
-    AppMyRegistrationsControllerFindMy(id: string): Promise<ApiEnvelope<AppMyRegistrationDto>> {
-      return fetcher<AppMyRegistrationDto>({ method: "GET", path: `/api/app/v1/my/registrations/${id}` });
+    AppMyRegistrationsControllerFindMy(id: string): Promise<ApiEnvelope<AppMyRegistrationDetailDto>> {
+      return fetcher<AppMyRegistrationDetailDto>({ method: "GET", path: `/api/app/v1/my/registrations/${id}` });
     },
     /** 取消本人报名(pending|pass → cancelled;reject / cancelled / 他人 / 软删 / 不存在统一返 404 防侧信道或 21030) [auth] */
     AppMyRegistrationsControllerCancelMy(id: string, body: CancelAppMyRegistrationDto): Promise<ApiEnvelope<AppMyRegistrationDto>> {

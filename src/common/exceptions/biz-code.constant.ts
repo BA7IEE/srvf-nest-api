@@ -2636,6 +2636,12 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
+  ATTENDANCE_QR_CHECK_IN_ALREADY_ENDED: {
+    code: 22101,
+    message: '这张签到码已用于本次已结束的考勤',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+
   // contribution_rules 模块业务级(230xx + 231xx)。批次 5-A 引入(2026-05-12)。
   // 详见 docs:批次5-A_贡献值规则CRUD_API前评审.md v1.1 §5(BizCode 锁定 紧凑版)+ §2.2 E3。
   // 段位选择:baseline §1.1 v0.4 "未规划模块从 230xx 起" → v0.5 收口段位归属为 contribution_rules。

@@ -4,6 +4,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { ActivityOutcomeAccessService } from './activity-outcome-access.service';
 import { ActivityMetricCandidateQueryService } from './activity-metric-candidate-query.service';
+import { fingerprintActivityMetricSetDefinition } from './activity-metric-set-definition';
 import { ActivityMetricCandidateSourceQuery } from './activity-metric-candidate-source.query';
 import {
   fingerprintActivityMetricDefinition,
@@ -96,14 +97,41 @@ describe('C3-1 retained candidate read', () => {
         sourceFingerprint: digest.sourceFingerprints[i],
       })),
     };
+    const setItem = {
+      key: 'people',
+      sortOrder: 0,
+      required: true,
+      metricDefinitionId: 'definition',
+    };
+    const setSpec = { schemaVersion: 1, code: 'people_set', version: 1, name: '活动人数' };
+    const set = {
+      ...setSpec,
+      id: 'set',
+      statusCode: 'active',
+      definitionHash: fingerprintActivityMetricSetDefinition({
+        ...setSpec,
+        items: [{ ...setItem, definitionHash: hash }],
+      }).definitionHash,
+      items: [
+        {
+          ...setItem,
+          metricDefinition: { ...binding.definition, id: 'definition', ruleBindings: [binding] },
+        },
+      ],
+    };
     const activity = {
+      statusCode: 'draft',
       metricRequirementCode: 'required',
       selectedMetricSetVersionId: 'set',
       selectedMetricSetDefinitionHash: candidate.metricSetDefinitionHash,
     };
     const db = {
+      activityMetricSetVersion: { findUnique: jest.fn().mockResolvedValue(set) },
       $queryRaw: jest.fn().mockResolvedValue([]),
-      activityMetricCandidate: { findFirst: jest.fn().mockResolvedValue(candidate) },
+      activityMetricCandidate: {
+        findFirst: jest.fn().mockResolvedValue(candidate),
+        findMany: jest.fn().mockResolvedValue([candidate]),
+      },
       activityOutcomeRevision: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     const tx = db as unknown as Prisma.TransactionClient;
@@ -117,16 +145,82 @@ describe('C3-1 retained candidate read', () => {
       access as unknown as ActivityOutcomeAccessService,
       source as unknown as ActivityMetricCandidateSourceQuery,
     );
-    const run = () =>
-      service.get('activity', 'candidate', {
-        id: 'actor',
-        username: 'actor',
-        role: Role.USER,
-        status: UserStatus.ACTIVE,
-        memberId: 'member',
-      });
-    return { candidate, activity, db, tx, access, source, run };
+    const user = {
+      id: 'actor',
+      username: 'actor',
+      role: Role.USER,
+      status: UserStatus.ACTIVE,
+      memberId: 'member',
+    };
+    return {
+      candidate,
+      activity,
+      set,
+      db,
+      tx,
+      access,
+      source,
+      run: () => service.get('activity', 'candidate', user),
+      list: (cursor?: number) => service.list('activity', cursor, user),
+    };
   }
+  it('lists named rules and revision anchors without reading participation sources', async () => {
+    const f = fixture();
+    f.activity.selectedMetricSetDefinitionHash = f.set.definitionHash;
+    f.db.activityOutcomeRevision.findFirst.mockResolvedValue({ revision: 4 });
+    const result = await f.list();
+    expect(result).toEqual({
+      latestCandidateRevision: 1,
+      latestOutcomeRevision: 4,
+      calculationStatus: 'ready',
+      metricSetVersionId: 'set',
+      metricSetDefinitionHash: f.set.definitionHash,
+      rules: [
+        {
+          bindingId: 'binding',
+          metricDefinitionId: 'definition',
+          name: '人数',
+          ruleCode: 'actual_participant_count_v1',
+        },
+      ],
+      candidates: [
+        { candidateId: 'candidate', revision: 1, createdAt: f.candidate.createdAt.toISOString() },
+      ],
+    });
+    expect(f.source.readTrusted).not.toHaveBeenCalled();
+    expect(f.access.authorize).toHaveBeenNthCalledWith(
+      1,
+      f.tx,
+      expect.any(Object),
+      'activity',
+      'activity.outcome.read',
+    );
+    expect(f.access.authorize).toHaveBeenNthCalledWith(
+      2,
+      f.tx,
+      expect.any(Object),
+      'activity',
+      'activity.outcome.calculate',
+    );
+  });
+  it('authorizes before reading any candidate; read-only users cannot discover rule bindings', async () => {
+    const f = fixture();
+    const denied = new BizException(BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE);
+    f.access.authorize.mockRejectedValueOnce(denied);
+    await expect(f.list()).rejects.toBe(denied);
+    expect(f.db.activityMetricCandidate.findMany).not.toHaveBeenCalled();
+
+    f.access.authorize
+      .mockResolvedValueOnce({ activity: f.activity })
+      .mockRejectedValueOnce(denied);
+    await expect(f.list(3)).resolves.toMatchObject({ calculationStatus: 'read_only', rules: [] });
+    expect(f.db.activityMetricCandidate.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { activityId: 'activity', candidateRevision: { lt: 3 } },
+      }),
+    );
+    expect(f.db.activityMetricSetVersion.findUnique).not.toHaveBeenCalled();
+  });
   it('replays historical inputs and projects only safe values', async () => {
     const f = fixture();
     const result = await f.run();

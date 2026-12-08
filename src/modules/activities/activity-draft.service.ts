@@ -102,7 +102,7 @@ export class ActivityDraftService {
     query: AppManagedActivitySessionsQueryDto,
     user: CurrentUserPayload,
   ): Promise<PageResultDto<AppManagedActivitySessionDto>> {
-    await this.loadManagedActivity(activityId, user);
+    await this.assertStructureReadAccess(activityId, user);
     const where = { activityId, deletedAt: null };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.activitySession.findMany({
@@ -304,7 +304,7 @@ export class ActivityDraftService {
     query: AppManagedActivitySessionPositionsQueryDto,
     user: CurrentUserPayload,
   ): Promise<PageResultDto<AppManagedActivitySessionPositionDto>> {
-    await this.loadManagedActivity(activityId, user);
+    await this.assertStructureReadAccess(activityId, user);
     const session = await this.prisma.activitySession.findFirst({
       where: { id: sessionId, activityId, deletedAt: null },
       select: { id: true },
@@ -545,16 +545,24 @@ export class ActivityDraftService {
     };
   }
 
-  private async loadManagedActivity(
+  private async assertStructureReadAccess(
     activityId: string,
     user: CurrentUserPayload,
-  ): Promise<DraftActivityRow> {
-    const activity = await this.prisma.activity.findFirst({
-      where: this.managedActivityWhere(activityId, user),
-      select: DRAFT_ACTIVITY_SELECT,
-    });
+  ): Promise<void> {
+    const where: Prisma.ActivityWhereInput = { id: activityId, deletedAt: null };
+    if (user.role !== Role.SUPER_ADMIN) {
+      const memberId = this.currentMemberId(user);
+      where.OR = [
+        { initiatorMemberId: memberId },
+        {
+          responsibilityAssignments: {
+            some: { memberId, status: 'active', canManageRegistrations: true },
+          },
+        },
+      ];
+    }
+    const activity = await this.prisma.activity.findFirst({ where, select: { id: true } });
     if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    return activity;
   }
 
   private async lockManagedDraftActivity(

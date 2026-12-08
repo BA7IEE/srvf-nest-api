@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -13,6 +14,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 import type { ActivityMetricRuleCode } from '../../activity-metric-rule';
 
 export class AppActivityMetricCandidateParamsDto {
@@ -108,4 +110,50 @@ export class AppActivityMetricCandidateDetailDto extends AppActivityMetricCandid
   @ApiProperty({ description: '保留的历史输入与规则能否复算原值' }) reproducible!: boolean;
   @ApiProperty({ type: [AppActivityMetricCandidateValueDto], maxItems: 100 })
   values!: AppActivityMetricCandidateValueDto[];
+}
+
+export class AppActivityMetricCandidateDirectoryQueryDto {
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: 2147483647 })
+  @OmittableOnly()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  beforeRevision?: number;
+}
+
+export class AppActivityMetricCandidateOptionDto {
+  @ApiProperty() bindingId!: string;
+  @ApiProperty() metricDefinitionId!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: ['actual_participant_count_v1', 'actual_participation_hours_v1'] })
+  ruleCode!: ActivityMetricRuleCode;
+}
+
+export class AppActivityMetricCandidateSummaryDto {
+  @ApiProperty() candidateId!: string;
+  @ApiProperty({ minimum: 1 }) revision!: number;
+  @ApiProperty({ type: String, format: 'date-time' }) createdAt!: string;
+}
+
+export class AppActivityMetricCandidateDirectoryDto {
+  @ApiProperty({ minimum: 0 }) latestCandidateRevision!: number;
+  @ApiProperty({ minimum: 0 }) latestOutcomeRevision!: number;
+  @ApiProperty({
+    enum: ['ready', 'not_required', 'unconfigured', 'set_unavailable', 'no_rules', 'read_only'],
+  })
+  calculationStatus!:
+    | 'ready'
+    | 'not_required'
+    | 'unconfigured'
+    | 'set_unavailable'
+    | 'no_rules'
+    | 'read_only';
+  @ApiPropertyOptional() metricSetVersionId?: string;
+  @ApiPropertyOptional() metricSetDefinitionHash?: string;
+  @ApiProperty({ type: [AppActivityMetricCandidateOptionDto] })
+  rules!: AppActivityMetricCandidateOptionDto[];
+  @ApiProperty({ type: [AppActivityMetricCandidateSummaryDto], maxItems: 20 })
+  candidates!: AppActivityMetricCandidateSummaryDto[];
+  @ApiPropertyOptional({ minimum: 1 }) nextBeforeRevision?: number;
 }

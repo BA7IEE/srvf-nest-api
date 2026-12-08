@@ -98,6 +98,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/resubmit'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/prepare'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/commit'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/time-correction-jobs'],
   [
     'post',
     '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/commit-jobs',
@@ -144,6 +145,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/admin/v1/activity-metric-rule-bindings'],
   ['get', '/api/admin/v1/activity-metric-rule-bindings'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/metric-candidates'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/metric-candidates'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/metric-candidates/{candidateId}'],
   // C1 D2b/D1-3: global template versions + App initiation options + independent metric/time selections.
   ['get', '/api/admin/v1/activity-template-versions'],
@@ -158,6 +160,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/metric-selection'],
   ['put', '/api/app/v1/my/managed-activities/{activityId}/metric-selection'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/time-policy-selection'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/time-policy-readiness'],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/time-policy-selection'],
   ['get', '/api/app/v1/my/managed-activities/contribution-policy-options'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/contribution-policy-selection'],
@@ -208,6 +211,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/auth/v1/refresh'],
   ['post', '/api/auth/v1/logout'],
   ['post', '/api/auth/v1/h5/login'],
+  ['post', '/api/auth/v1/h5/login-sms'],
   ['post', '/api/auth/v1/h5/login-wecom'],
   ['post', '/api/auth/v1/h5/refresh'],
   ['post', '/api/auth/v1/h5/logout'],
@@ -330,6 +334,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/activities/{activityId}/sessions/{sessionId}/punches/check-in'],
   ['post', '/api/app/v1/activities/{activityId}/sessions/{sessionId}/punches/check-out'],
   ['get', '/api/app/v1/activities/{activityId}/sessions/{sessionId}/my-punch-state'],
+  ['get', '/api/app/v1/my/activities/{activityId}/terminated-checkout'],
   ['post', '/api/app/v1/my/attendance-member-credential/render'],
 
   // Phase 2 P2-5a(2026-05-20):App /api/app/v1/my/* 3 只读 endpoint
@@ -375,6 +380,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['put', '/api/app/v1/my/managed-activities/{activityId}/qualification-rules'],
   // 第 4 批⑦：负责人/报名协办管理邀请与独立访客名单；本人拒绝固定在 self surface。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/invitations'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/registration-member-options'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/invitations'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/invitations/{invitationId}/revoke'],
   // 第 4 批分配核心：本人接受邀请仍走 canonical 报名；负责人仅对 rank/lottery 冻结、提交或作废批次。
@@ -400,8 +406,20 @@ const EXPECTED_ROUTES: ReadonlyArray<
     'post',
     '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/early-departure-close',
   ],
+  [
+    'post',
+    '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/early-departure-close-receipt',
+  ],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/onsite/punch-events/{eventId}/void'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/onsite/punch-events/{eventId}/replace'],
+  [
+    'get',
+    '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/punch-events',
+  ],
+  [
+    'post',
+    '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/correction-receipt',
+  ],
   // 第 6 批：工作人员扫码（可信成员凭证或受控人工确认）、责任人代签、可重放的批任务，及
   // 文件摘要/解析器版本/预览摘要三重冻结的 CSV 导入。所有 managed 写入仍在 Activity 根事务
   // 内重验 canManageAttendance；B6-2 追加确定性离线包、单事件上传与安全复核 wire。
@@ -456,6 +474,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // 活动业务改造 v1.1 第 3 批第一刀：草稿场次/新表岗位嵌套 CRUD。
   // 只允许发起人（SUPER_ADMIN 兜底）操作 draft；published 直写返回 change-review-required。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/sessions'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/sessions'],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}'],
   ['delete', '/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}'],
@@ -514,6 +533,16 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/registrations/bulk-reject'],
   // 活动责任闭环 PR-8:负责人/考勤协办 App 考勤管理薄壳；App DTO 与 Admin 物理隔离。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/check-ins'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}/attendance-roster'],
+  [
+    'post',
+    '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/proxy-punch-receipt',
+  ],
+  [
+    'post',
+    '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/bulk-punch-receipt',
+  ],
+  ['post', '/api/app/v1/my/attendance/qr-reference/resolve'],
 
   // Phase 2 P2-5b(2026-05-20):App /api/app/v1/my/registrations 2 写 endpoint
   // 沿 docs/app-api-p2-5-registrations-review.md §13.7 + D-P2-5-5 / D-P2-5-8 / D-P2-5-9 /
@@ -1194,7 +1223,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 649;
+const EXPECTED_ROUTE_COUNT = 663;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -2500,8 +2529,16 @@ describe('OpenAPI 契约快照', () => {
     ]);
     expect(selection.properties?.metricRequirementCode?.enum).toEqual(['not_required', 'required']);
     expect(initial?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(
-      '#/components/schemas/SubmitActivityPublishReviewDto',
+      '#/components/schemas/SubmitAppInitialActivityPublishReviewDto',
     );
+    const initialSubmit = schemas.SubmitAppInitialActivityPublishReviewDto as OpenApiSchema;
+    expect(initialSubmit.properties?.expectedRegistrationFormVersion).toMatchObject({
+      type: 'integer',
+      minimum: 1,
+      nullable: true,
+    });
+    expect(initialSubmit.required?.slice().sort()).toEqual(['confirmation', 'operationKey']);
+    expect(change.properties).not.toHaveProperty('expectedRegistrationFormVersion');
     expect(update?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(
       '#/components/schemas/ChangeReviewDto',
     );
@@ -2509,6 +2546,7 @@ describe('OpenAPI 契约快照', () => {
       expect.arrayContaining([
         BizCode.ACTIVITY_METRIC_SELECTION_INVALID.code,
         BizCode.ACTIVITY_METRIC_REFERENCE_UNAVAILABLE.code,
+        BizCode.REGISTRATION_FORM_VERSION_INVALID.code,
       ]),
     );
     expect(documented4xxCodes(update)).toEqual(
@@ -3333,6 +3371,19 @@ describe('OpenAPI 契约快照', () => {
     }
     const path = '/api/app/v1/my/managed-activities/{activityId}/metric-candidates';
     expect(doc.paths[path].post?.responses?.['201']).toBeDefined();
+    expect(doc.paths[path].get?.responses?.['200']).toBeDefined();
+    const directory = schemas.AppActivityMetricCandidateDirectoryDto as OpenApiSchema;
+    expect(directory.properties?.candidates).toMatchObject({ maxItems: 20 });
+    expect(
+      Object.keys(
+        (schemas.AppActivityMetricCandidateSummaryDto as OpenApiSchema).properties ?? {},
+      ).sort(),
+    ).toEqual(['candidateId', 'createdAt', 'revision']);
+    expect(
+      Object.keys(
+        (schemas.AppActivityMetricCandidateOptionDto as OpenApiSchema).properties ?? {},
+      ).sort(),
+    ).toEqual(['bindingId', 'metricDefinitionId', 'name', 'ruleCode']);
     expect(doc.paths[`${path}/{candidateId}`].get?.responses?.['200']).toBeDefined();
   });
 
@@ -3557,13 +3608,14 @@ describe('OpenAPI 契约快照', () => {
       [prefix + '/{requestId}/resubmit', 'post', '201'],
       [prefix + '/{requestId}/prepare', 'post', '200'],
       [prefix + '/{requestId}/commit', 'post', '200'],
+      ['/api/app/v1/my/managed-activities/{activityId}/time-correction-jobs', 'get', '200'],
       [prefix + '/{requestId}/commit-jobs', 'post', '201'],
       [prefix + '/{requestId}/commit-jobs/{jobId}', 'get', '200'],
       [prefix + '/{requestId}/commit-jobs/{jobId}/retry', 'post', '200'],
     ] as const;
     expect(
       Object.keys(doc.paths)
-        .filter((path) => path.includes('/time-corrections'))
+        .filter((path) => path.startsWith(prefix) || path.endsWith('/time-correction-jobs'))
         .sort(),
     ).toEqual([...new Set(routes.map(([path]) => path))].sort());
     for (const [path, method, success] of routes) {

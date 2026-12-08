@@ -15,7 +15,10 @@ import { ActivityRegistrationsService } from './activity-registrations.service';
 import { ActivityRegistrationWaitlistQueryService } from './activity-registration-waitlist-query.service';
 import { ListMyRegistrationsQueryDto } from './activity-registrations.dto';
 import { AppMyRegistrationListItemDto } from './dto/app/app-my-registration-list-item.dto';
-import { AppMyRegistrationDto } from './dto/app/app-my-registration.dto';
+import {
+  AppMyRegistrationDetailDto,
+  AppMyRegistrationDto,
+} from './dto/app/app-my-registration.dto';
 import { CancelAppMyRegistrationDto } from './dto/app/cancel-app-my-registration.dto';
 import { CreateAppMyRegistrationDto } from './dto/app/create-app-my-registration.dto';
 import { ListAppMyRegistrationsQueryDto } from './dto/app/list-app-my-registrations-query.dto';
@@ -106,12 +109,78 @@ export class AppMyRegistrationsService {
 
   // ============ GET /api/app/v1/my/registrations/:id(P2-5a)============
 
-  async findMyForApp(id: string, currentUser: CurrentUserPayload): Promise<AppMyRegistrationDto> {
+  async findMyForApp(
+    id: string,
+    currentUser: CurrentUserPayload,
+  ): Promise<AppMyRegistrationDetailDto> {
     await this.assertCanUseAppOrThrow(currentUser);
     // thin-wrap 既有 findMy(owner 校验 + 404 防侧信道沿现状)
     const reg = await this.registrationsService.findMy(id, currentUser);
-    const waitlistPosition = await this.waitlistQuery.getPosition(reg);
-    return AppMyRegistrationsService.toAppDetailDto(reg, waitlistPosition);
+    const [waitlistPosition, activity, participations] = await Promise.all([
+      this.waitlistQuery.getPosition(reg),
+      this.prisma.activity.findUniqueOrThrow({
+        where: { id: reg.activityId },
+        select: { title: true },
+      }),
+      this.prisma.activityParticipationIdentity.findMany({
+        where: {
+          registrationId: reg.id,
+          activityId: reg.activityId,
+          memberId: reg.memberId,
+          session: { deletedAt: null },
+          currentStatusCode: {
+            in: [
+              'pass',
+              'attended',
+              'settled',
+              'waitlisted',
+              'not_selected',
+              'rejected',
+              'waitlist_expired',
+            ],
+          },
+        },
+        select: {
+          sessionId: true,
+          currentStatusCode: true,
+          session: { select: { name: true } },
+          position: { select: { name: true, deletedAt: true } },
+        },
+        orderBy: [{ session: { sortOrder: 'asc' } }, { sessionId: 'asc' }],
+      }),
+    ]);
+    return {
+      ...AppMyRegistrationsService.toAppDetailDto(reg, waitlistPosition),
+      activityTitle: activity.title,
+      // The live identity reflects committed allocation, promotion and cancellation;
+      // a prepared candidate or the aggregate registration header does not.
+      sessionResults: participations.map(({ sessionId, currentStatusCode, session, position }) => {
+        const statusCode = AppMyRegistrationsService.toSessionResultStatus(currentStatusCode);
+        return {
+          sessionId,
+          sessionName: session.name,
+          statusCode,
+          // The current position pointer is anchored to this activity and session by a composite FK.
+          positionName:
+            statusCode === 'allocated' && position?.deletedAt === null ? position.name : null,
+        };
+      }),
+    };
+  }
+
+  private static toSessionResultStatus(
+    status: string,
+  ): AppMyRegistrationDetailDto['sessionResults'][number]['statusCode'] {
+    switch (status) {
+      case 'pass':
+      case 'attended':
+      case 'settled':
+        return 'allocated';
+      case 'waitlisted':
+        return 'waitlisted';
+      default:
+        return 'unallocated';
+    }
   }
 
   // ============ GET /api/app/v1/my/activities(P2-5a)============
