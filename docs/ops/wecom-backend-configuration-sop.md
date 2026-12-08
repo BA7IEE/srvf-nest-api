@@ -426,9 +426,11 @@ curl -X PATCH https://<API_HOST>/api/system/v1/wecom-settings -H "Authorization:
 |---|---|
 | 点开应用 | 落到 `<webBaseUrl>` 的 H5 页 |
 | 页面发起授权 | 跳转企业微信授权页并自动回到固定回调页；新版队员端回调携带 `client=srvf-app`，并由企微附加 code 和 state |
-| 落地页 POST 换会话 | 首次(未绑定):`bindingRequired:true` + 一次性 `bindingTicket`;已绑定:`bindingRequired:false` + `session` |
+| 落地页 POST 换会话 | 按客户端配置选择下列模式；两种模式的企微浏览器链路均要求同源 HTTPS。 |
+| Token 模式：`POST /api/auth/v1/login-wecom` | 未绑定：`bindingRequired:true` + 一次性 `bindingTicket`；已绑定：`bindingRequired:false` + `session`。 |
+| H5 同源会话：`POST /api/auth/v1/h5/login-wecom` | 未绑定：`bindingRequired:true`、`session:null`，不下发 `bindingTicket`；先登录队员账号，再到「账号与安全」绑定。已绑定：`bindingRequired:false` + `session`，续登凭证由同源 Cookie 承载。 |
 
-✅ **判据**:能走到「拿到 `bindingTicket` 或 `session`」。**走到这里 = §6 可信域名这一条过了。**
+✅ **判据**:企微授权回跳后收到所用模式的预期响应，即通过 §6 可信域名实跑；H5 同源会话未绑定时不以拿到票据作为判据。
 ❌ **不符怎么办**:
 
 - 企业微信客户端里直接报错、根本没回跳 ⇒ 可信域名(§6);
