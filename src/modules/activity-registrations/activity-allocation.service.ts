@@ -988,8 +988,8 @@ export class ActivityAllocationService {
               throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
           }
         } else {
+          // No participation changes were applied, so preserve the current registration status.
           assertPreparingCandidates(batch, candidates);
-          candidates.forEach((candidate) => registrationIds.add(candidate.registrationId));
         }
         if (populationChanged) {
           await this.lifecycle.incrementPopulationRevisionInTransactionTrusted(tx, activityId, now);
