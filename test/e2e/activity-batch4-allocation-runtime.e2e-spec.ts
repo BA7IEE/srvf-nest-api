@@ -1537,6 +1537,78 @@ describe('activity batch4 allocation runtime', () => {
     ).toEqual([201, BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED.httpStatus]);
   });
 
+  it('preserves a cancelled registration when its uncommitted allocation batch is voided', async () => {
+    const scenario = await createCandidateScenario({ allocationModeCode: 'qualification_rank' });
+    const submitted = await request(httpServer(app))
+      .post(registrationPath(scenario.activityId))
+      .set('Authorization', applicantAuth)
+      .send({
+        operationKey: `preserve-void-submit-${sequence}`,
+        formVersion: null,
+        answers: [],
+        preferences: [{ sessionId: scenario.sessionId, positionIds: [scenario.positionId] }],
+      });
+    expect(submitted.status).toBe(201);
+    const registrationId = submitted.body.data.registrationId as string;
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { registrationDeadline: new Date('2020-01-01T00:00:00.000Z') },
+    });
+    const batch = await request(httpServer(app))
+      .post(allocationBatchesPath(scenario.activityId))
+      .set('Authorization', managerAuth)
+      .send({
+        operationKey: `preserve-void-prepare-${sequence}`,
+        sessionId: scenario.sessionId,
+        positionId: scenario.positionId,
+      });
+    expect(batch.status).toBe(201);
+    expect(batch.body.data.batch.candidates).toHaveLength(1);
+    const batchId = batch.body.data.batch.batchId as string;
+    const registrationPathForMember = `/api/app/v1/my/registrations/${registrationId}`;
+    const cancelled = await request(httpServer(app))
+      .patch(`${registrationPathForMember}/cancel`)
+      .set('Authorization', applicantAuth)
+      .send({ cancelReason: 'withdraw before the frozen batch is applied' });
+    expect(cancelled.status).toBe(200);
+
+    const readRegistration = () =>
+      prisma.activityRegistration.findUniqueOrThrow({
+        where: { id: registrationId },
+        select: {
+          statusCode: true,
+          statusSummaryCode: true,
+          cancelledAt: true,
+          currentRevision: true,
+        },
+      });
+    const cancellation = await readRegistration();
+    expect(cancellation.statusCode).toBe('cancelled');
+    expect(cancellation.statusSummaryCode).toBe('cancelled');
+    expect(cancellation.cancelledAt).not.toBeNull();
+
+    const voided = await request(httpServer(app))
+      .post(`${allocationBatchesPath(scenario.activityId)}/${batchId}/void`)
+      .set('Authorization', managerAuth)
+      .send({
+        operationKey: `preserve-void-command-${sequence}`,
+        reason: 'discard unapplied batch',
+      });
+    expect(voided.status).toBe(200);
+    expect(voided.body.data.batch.statusCode).toBe('voided');
+    expect(await readRegistration()).toEqual(cancellation);
+    const memberReadback = await request(httpServer(app))
+      .get(registrationPathForMember)
+      .set('Authorization', applicantAuth);
+    expect(memberReadback.status).toBe(200);
+    expect(memberReadback.body.data.statusCode).toBe('cancelled');
+    expect(
+      await prisma.capacityReservation.count({
+        where: { activityId: scenario.activityId, status: 'active' },
+      }),
+    ).toBe(0);
+  });
+
   it('fails closed with zero commit writes when a frozen candidate cancels and reapplies', async () => {
     const scenario = await createCandidateScenario({ allocationModeCode: 'qualification_rank' });
     const submissionBody = {
