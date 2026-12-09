@@ -100,7 +100,10 @@ export function tsType(schema: unknown, used: Set<string>, depth = 0): string {
       .filter((t) => t !== 'unknown');
     const inline = node.properties ? objectLiteral(node, used, depth + 1) : null;
     const all = inline ? [...parts, inline] : parts;
-    return all.length === 0 ? 'unknown' : all.join(' & ');
+    if (all.length === 0) return 'unknown';
+    const intersection = all.join(' & ');
+    // Keep the union grouped when used as an array item or intersection part.
+    return node.nullable === true ? `(${intersection} | null)` : intersection;
   }
   if (Array.isArray(node.oneOf) || Array.isArray(node.anyOf)) {
     const list = (node.oneOf ?? node.anyOf) as unknown[];

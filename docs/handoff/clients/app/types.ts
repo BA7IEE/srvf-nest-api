@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
+// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, RegistrationAttachmentDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -133,7 +133,7 @@ export interface AppActivityContributionPolicySelectionScopeDto {
 
 export interface AppActivityContributionPolicySelectionValueDto {
   "mode": "inherit" | "explicit";
-  "pointer": AppActivityContributionPolicyPointerDto;
+  "pointer": (AppActivityContributionPolicyPointerDto | null);
 }
 
 export interface AppActivityControlPlaneStatusDto {
@@ -184,7 +184,7 @@ export interface AppActivityDetailDto {
   "registrationMode"?: Record<string, unknown> | null;
   "publicRegistrationOpen": boolean;
   "formVersion"?: number | null;
-  "registrationForm"?: AppRegistrationFormDto;
+  "registrationForm"?: (AppRegistrationFormDto | null);
   "myInvitations": AppActivityDetailInvitationDto[];
   "qualification": AppActivityQualificationDto;
   "sessions": AppActivityDetailSessionDto[];
@@ -279,7 +279,7 @@ export interface AppActivityFeedbackDto {
 }
 
 export interface AppActivityFeedbackResponseDto {
-  "feedback": AppActivityFeedbackDto;
+  "feedback": (AppActivityFeedbackDto | null);
   "canSubmit": boolean;
   "windowClosesAt": string;
 }
@@ -381,13 +381,13 @@ export interface AppActivityMetricCandidateValueDto {
 
 export interface AppActivityMetricSelectionInputDto {
   "metricRequirementCode": "not_required" | "required";
-  "metricSetPointer": AppActivityMetricSetPointerDto;
+  "metricSetPointer": (AppActivityMetricSetPointerDto | null);
 }
 
 export interface AppActivityMetricSelectionResponseDto {
   "activityId": string;
   "metricRequirementCode": "unconfigured" | "not_required" | "required";
-  "metricSetPointer": AppActivityMetricSetPointerDto;
+  "metricSetPointer": (AppActivityMetricSetPointerDto | null);
   "metricSelectionRevision": number;
   "metricSetName": string | null;
   "selectable": boolean;
@@ -396,7 +396,7 @@ export interface AppActivityMetricSelectionResponseDto {
 export interface AppActivityMetricSelectionResultDto {
   "activityId": string;
   "metricRequirementCode": "not_required" | "required";
-  "metricSetPointer": AppActivityMetricSetPointerDto;
+  "metricSetPointer": (AppActivityMetricSetPointerDto | null);
   "metricSelectionRevision": number;
 }
 
@@ -906,7 +906,7 @@ export interface AppActivityTimePolicySelectionScopeDto {
 
 export interface AppActivityTimePolicySelectionValueDto {
   "mode": "inherit" | "explicit";
-  "pointer": AppActivityTimePolicyPointerDto;
+  "pointer": (AppActivityTimePolicyPointerDto | null);
 }
 
 export interface AppActivityVisitorDto {
@@ -1094,7 +1094,7 @@ export interface AppCreationTimePolicySelectionInputDto {
 
 export interface AppCreationTimePolicySelectionValueDto {
   "mode": "inherit" | "explicit";
-  "pointer": AppCreationTimePolicyPointerDto;
+  "pointer": (AppCreationTimePolicyPointerDto | null);
 }
 
 export interface AppCreationTimePolicySessionOverrideDto {
@@ -1255,9 +1255,9 @@ export interface AppManagedActivityCountsDto {
 
 export interface AppManagedActivityDetailDto {
   "activity": AppManagedActivityProjectionDto;
-  "initiator"?: AppManagedMemberSummaryDto;
-  "owner"?: AppManagedMemberSummaryDto;
-  "myResponsibility"?: AppManagedMyResponsibilityDto;
+  "initiator"?: (AppManagedMemberSummaryDto | null);
+  "owner"?: (AppManagedMemberSummaryDto | null);
+  "myResponsibility"?: (AppManagedMyResponsibilityDto | null);
   "publishReview": AppManagedPublishReviewSummaryDto;
   "counts": AppManagedActivityCountsDto;
   "closure": AppManagedActivityClosureDto;
@@ -1693,7 +1693,7 @@ export interface AppManagedRegistrationFormFieldGovernanceDto {
 export interface AppManagedRegistrationListItemDto {
   "registrationId": string;
   "activityId": string;
-  "activityPosition": AppManagedRegistrationPositionDto;
+  "activityPosition": (AppManagedRegistrationPositionDto | null);
   "member": AppManagedRegistrationMemberDto;
   "statusCode": string;
   "waitlistPosition": number | null;
@@ -1718,8 +1718,8 @@ export interface AppManagedRegistrationPositionDto {
 
 export interface AppManagedResponsibilitiesDto {
   "activityId": string;
-  "initiator"?: AppManagedMemberSummaryDto;
-  "owner"?: AppManagedResponsibilityAssignmentDto;
+  "initiator"?: (AppManagedMemberSummaryDto | null);
+  "owner"?: (AppManagedResponsibilityAssignmentDto | null);
   "collaborators": AppManagedResponsibilityAssignmentDto[];
   "legacyUnassigned": boolean;
 }
@@ -1832,7 +1832,7 @@ export interface AppMyActivityBatchJobDetailDto {
   "jobId": string;
   "jobTypeCode": "settlement_prepare" | "bulk_proxy" | "import_preview" | "import_execute" | "export" | "notification_expand" | "reconciliation";
   "activity": AppMyActivityBatchJobActivityDto;
-  "createdBy": AppMyActivityBatchJobCreatorDto;
+  "createdBy": (AppMyActivityBatchJobCreatorDto | null);
   "statusCode": "pending" | "processing" | "succeeded" | "partial_failed" | "failed" | "cancelled" | "dead";
   "total": number;
   "succeeded": number;
@@ -1860,7 +1860,7 @@ export interface AppMyActivityBatchJobListItemDto {
   "jobId": string;
   "jobTypeCode": "settlement_prepare" | "bulk_proxy" | "import_preview" | "import_execute" | "export" | "notification_expand" | "reconciliation";
   "activity": AppMyActivityBatchJobActivityDto;
-  "createdBy": AppMyActivityBatchJobCreatorDto;
+  "createdBy": (AppMyActivityBatchJobCreatorDto | null);
   "statusCode": "pending" | "processing" | "succeeded" | "partial_failed" | "failed" | "cancelled" | "dead";
   "total": number;
   "succeeded": number;
@@ -2465,12 +2465,12 @@ export interface AppSettlementVersionPointerDto {
 export interface AppSettlementWorkbenchResponseDto {
   "contributionProof"?: AppContributionProofDto;
   "activityId": string;
-  "run"?: AppSettlementRunSummaryDto;
-  "seal"?: AppSettlementSealSummaryDto;
-  "draft"?: AppSettlementVersionPointerDto;
-  "submitted"?: AppSettlementVersionPointerDto;
-  "posted"?: AppSettlementVersionPointerDto;
-  "closure"?: AppSettlementClosureSummaryDto;
+  "run"?: (AppSettlementRunSummaryDto | null);
+  "seal"?: (AppSettlementSealSummaryDto | null);
+  "draft"?: (AppSettlementVersionPointerDto | null);
+  "submitted"?: (AppSettlementVersionPointerDto | null);
+  "posted"?: (AppSettlementVersionPointerDto | null);
+  "closure"?: (AppSettlementClosureSummaryDto | null);
   "gaps": AppSettlementGapDto[];
 }
 
@@ -2803,9 +2803,9 @@ export interface AppTimeSettlementSpecialIntervalsDto {
 export interface AppTimeSettlementWorkbenchDto {
   "contributionProof"?: AppContributionProofDto;
   "activityId": string;
-  "run": AppTimeSettlementRunDto;
-  "draft": AppTimeSettlementDraftDto;
-  "latestRevision": AppTimeSettlementRevisionDto;
+  "run": (AppTimeSettlementRunDto | null);
+  "draft": (AppTimeSettlementDraftDto | null);
+  "latestRevision": (AppTimeSettlementRevisionDto | null);
   "ready": boolean;
   "blockers": AppTimeSettlementBlockerDto[];
 }
@@ -2921,7 +2921,7 @@ export interface ChangeReviewContributionPolicySelectionScopeDto {
 
 export interface ChangeReviewContributionPolicySelectionValueDto {
   "mode": "inherit" | "explicit";
-  "pointer": ChangeReviewContributionPolicyPointerDto;
+  "pointer": (ChangeReviewContributionPolicyPointerDto | null);
 }
 
 export interface ChangeReviewDto {
@@ -2930,7 +2930,7 @@ export interface ChangeReviewDto {
   "activityPatch": UpdateAppManagedActivityDto;
   "sessions": ChangeReviewSessionCollectionsDto;
   "positions": ChangeReviewSessionPositionCollectionsDto;
-  "registrationForm"?: ManagedRegistrationFormDefinitionInputDto;
+  "registrationForm"?: (ManagedRegistrationFormDefinitionInputDto | null);
   "qualificationRuleSets"?: ChangeReviewQualificationRuleSetCollectionsDto;
   "metricSelection"?: AppActivityMetricSelectionInputDto;
   "expectedMetricSelectionRevision"?: number;
@@ -3086,7 +3086,7 @@ export interface ChangeReviewTimePolicySelectionScopeDto {
 
 export interface ChangeReviewTimePolicySelectionValueDto {
   "mode": "inherit" | "explicit";
-  "pointer": ChangeReviewTimePolicyPointerDto;
+  "pointer": (ChangeReviewTimePolicyPointerDto | null);
 }
 
 export interface CommitAppManagedActivityAllocationBatchDto {
@@ -3276,7 +3276,7 @@ export interface ManagedRegistrationFormFieldInputDto {
   "maxLength"?: number | null;
   "maxSelections"?: number | null;
   "options"?: RegistrationFormChoiceInputDto[] | null;
-  "governance"?: ManagedRegistrationFormFieldGovernanceInputDto;
+  "governance"?: (ManagedRegistrationFormFieldGovernanceInputDto | null);
 }
 
 export interface MarkNotificationReadResponseDto {
@@ -3320,7 +3320,7 @@ export interface PutAppManagedActivityQualificationRulesDto {
 }
 
 export interface PutAppManagedRegistrationFormDto {
-  "form": ManagedRegistrationFormDefinitionInputDto;
+  "form": (ManagedRegistrationFormDefinitionInputDto | null);
 }
 
 export interface RegistrationFormChoiceInputDto {

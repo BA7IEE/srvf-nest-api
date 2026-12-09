@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "repository": "BA7IEE/srvf-nest-api",
+    "commit": "ced1cc52446a50d2f9d4cd494d1faacbacca5677",
+    "path": "docs/handoff/clients"
+  },
+  "inputDigest": "sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2",
+  "files": {
+    "admin/client.ts": "sha256:6b9cba69f0fe07dd586e6852d4e8da47c40aa5ae1f473c594f089710a1ef99e3",
+    "admin/types.ts": "sha256:7a891ba4e5a2c9d43ebc7d5334d6d4fc1ca8cca1bea72536fed95350429c5539",
+    "app/client.ts": "sha256:fff6a66b2e03d7199f51efc13891e126d3cdca3400fc3185b1421a797a5e9090",
+    "app/types.ts": "sha256:12a5de177e0ad47b3b0040dedf1bafca86ad26fddc25f489a44c30109a3728bb",
+    "auth/client.ts": "sha256:a8beebfe517a8faba33fb56151efd21cae319001af2e5543a4f3b57ea87815c9",
+    "auth/types.ts": "sha256:d7d70a7f2499fbed2f75611c822541cf8d24fa0e20f82baaca1e985e0d4c2c79",
+    "integration/client.ts": "sha256:311b54cec494ab6ed9b8b9e5afd50e861aab1b3cd37e0f758e5d21b203b9e559",
+    "integration/types.ts": "sha256:73333821626d3f1817367c0cdd90495be33866d2ae0f6458bebc39d9545c2666",
+    "open/client.ts": "sha256:381bd3c57740828c4a2ba2079ed55d0ea59fe251551a844c580b545d1900c8c2",
+    "open/types.ts": "sha256:0723aa0eec757a1311bcc136168b284b8462dce2c5a3c010fb08513d406fd3fa",
+    "shared/types.ts": "sha256:dfcf543320faf1aac055ef05052955b171f23c659980ba3e38cd0af1459b3c2f",
+    "system/client.ts": "sha256:288a3405511b8ed0d374060c6bd171a02cbef38840def9a1e84391745cbbb484",
+    "system/types.ts": "sha256:f77487d73ed6ea81aa2ddd9970df1acb5aac7f14dae2747ad7abf812ca91c54f"
+  }
+}

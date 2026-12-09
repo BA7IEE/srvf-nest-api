@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
+// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto, RegistrationAttachmentDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -194,16 +194,16 @@ export interface ActivityRegistrationCountsDto {
 export interface ActivityRegistrationListItemDto {
   "id": string;
   "activityId": string;
-  "activityPosition": ActivityRegistrationActivityPositionDto;
+  "activityPosition": (ActivityRegistrationActivityPositionDto | null);
   "memberId": string;
-  "memberNo"?: Record<string, unknown> | null;
-  "memberRealName"?: Record<string, unknown> | null;
-  "memberLabel"?: Record<string, unknown> | null;
+  "memberNo"?: string | null;
+  "memberRealName"?: string | null;
+  "memberLabel"?: string | null;
   "statusCode": string;
   "waitlistPosition": number | null;
   "registeredAt": string;
-  "reviewedAt"?: Record<string, unknown> | null;
-  "cancelledAt"?: Record<string, unknown> | null;
+  "reviewedAt"?: string | null;
+  "cancelledAt"?: string | null;
   "createdAt": string;
 }
 
@@ -213,13 +213,13 @@ export interface ActivityRegistrationResponseDto {
   "memberId": string;
   "statusCode": string;
   "registeredAt": string;
-  "reviewedBy"?: Record<string, unknown> | null;
-  "reviewedAt"?: Record<string, unknown> | null;
-  "reviewNote"?: Record<string, unknown> | null;
+  "reviewedBy"?: string | null;
+  "reviewedAt"?: string | null;
+  "reviewNote"?: string | null;
   "extras"?: Record<string, unknown> | null;
-  "cancelledByUserId"?: Record<string, unknown> | null;
-  "cancelledAt"?: Record<string, unknown> | null;
-  "cancelReason"?: Record<string, unknown> | null;
+  "cancelledByUserId"?: string | null;
+  "cancelledAt"?: string | null;
+  "cancelReason"?: string | null;
   "createdAt": string;
   "updatedAt": string;
 }
@@ -266,8 +266,8 @@ export interface ActivityResponseDto {
 
 export interface ActivityResponsibilitiesResponseDto {
   "activityId": string;
-  "initiator": ActivityResponsibilityMemberDto;
-  "owner": ActivityResponsibilityAssignmentDto;
+  "initiator": (ActivityResponsibilityMemberDto | null);
+  "owner": (ActivityResponsibilityAssignmentDto | null);
   "collaborators": ActivityResponsibilityAssignmentDto[];
   "legacyUnassigned": boolean;
 }
@@ -382,7 +382,7 @@ export interface AdminActivityContributionPolicySelectionScopeDto {
 
 export interface AdminActivityContributionPolicySelectionValueDto {
   "mode": "inherit" | "explicit";
-  "pointer": AdminActivityContributionPolicyPointerDto;
+  "pointer": (AdminActivityContributionPolicyPointerDto | null);
 }
 
 export interface AdminActivityFeedbackListItemDto {
@@ -441,13 +441,13 @@ export interface AdminActivityMetricRuleBindingResultDto {
 
 export interface AdminActivityMetricSelectionInputDto {
   "metricRequirementCode": "not_required" | "required";
-  "metricSetPointer": AdminActivityMetricSetPointerDto;
+  "metricSetPointer": (AdminActivityMetricSetPointerDto | null);
 }
 
 export interface AdminActivityMetricSelectionResponseDto {
   "activityId": string;
   "metricRequirementCode": "unconfigured" | "not_required" | "required";
-  "metricSetPointer": AdminActivityMetricSetPointerDto;
+  "metricSetPointer": (AdminActivityMetricSetPointerDto | null);
   "metricSelectionRevision": number;
   "metricSetName": string | null;
   "selectable": boolean;
@@ -456,7 +456,7 @@ export interface AdminActivityMetricSelectionResponseDto {
 export interface AdminActivityMetricSelectionResultDto {
   "activityId": string;
   "metricRequirementCode": "not_required" | "required";
-  "metricSetPointer": AdminActivityMetricSetPointerDto;
+  "metricSetPointer": (AdminActivityMetricSetPointerDto | null);
   "metricSelectionRevision": number;
 }
 
@@ -495,20 +495,20 @@ export interface AdminActivityTemplateDefinitionV1Dto {
 export interface AdminActivityTemplateDefinitionV2Dto {
   "activity": AdminTemplateActivityDefinitionDto;
   "sessions": AdminTemplateSessionDefinitionDto[];
-  "registrationForm": AdminTemplateRegistrationFormDto;
+  "registrationForm": (AdminTemplateRegistrationFormDto | null);
 }
 
 export interface AdminActivityTemplateDefinitionV3Dto {
   "activity": AdminTemplateActivityDefinitionDto;
   "sessions": AdminTemplateSessionDefinitionDto[];
-  "registrationForm": AdminTemplateRegistrationFormDto;
+  "registrationForm": (AdminTemplateRegistrationFormDto | null);
   "metricSelection": AdminActivityMetricSelectionInputDto;
 }
 
 export interface AdminActivityTemplateDefinitionV4Dto {
   "activity": AdminTemplateActivityDefinitionDto;
   "sessions": AdminTemplateSessionDefinitionDto[];
-  "registrationForm": AdminTemplateRegistrationFormDto;
+  "registrationForm": (AdminTemplateRegistrationFormDto | null);
   "metricSelection": AdminActivityMetricSelectionInputDto;
   "timePolicySelection": AdminTemplateTimePolicySelectionDto;
 }
@@ -516,7 +516,7 @@ export interface AdminActivityTemplateDefinitionV4Dto {
 export interface AdminActivityTemplateDefinitionV5Dto {
   "activity": AdminTemplateActivityDefinitionDto;
   "sessions": AdminTemplateSessionDefinitionDto[];
-  "registrationForm": AdminTemplateRegistrationFormDto;
+  "registrationForm": (AdminTemplateRegistrationFormDto | null);
   "metricSelection": AdminActivityMetricSelectionInputDto;
   "timePolicySelection": AdminTemplateTimePolicySelectionDto;
   "contributionPolicySelection": AdminTemplateContributionPolicySelectionDto;
@@ -622,7 +622,7 @@ export interface AdminActivityTimePolicySelectionScopeDto {
 
 export interface AdminActivityTimePolicySelectionValueDto {
   "mode": "inherit" | "explicit";
-  "pointer": AdminActivityTimePolicyPointerDto;
+  "pointer": (AdminActivityTimePolicyPointerDto | null);
 }
 
 export interface AdminAttendanceSettlementListItemDto {
@@ -634,7 +634,7 @@ export interface AdminAttendanceSettlementListItemDto {
   "reviewStage": "first" | "final" | null;
   "submittedAt"?: string | null;
   "postingBatchStatusCode"?: string | null;
-  "submittedBy": AdminSettlementSubmitterDto;
+  "submittedBy": (AdminSettlementSubmitterDto | null);
   "activity"?: AdminSettlementActivitySummaryDto;
 }
 
@@ -818,23 +818,23 @@ export interface AdminRegistrationExpandedMemberDto {
   "realName": string;
   "nickname": string | null;
   "label": string;
-  "gradeCode"?: Record<string, unknown> | null;
+  "gradeCode"?: string | null;
 }
 
 export interface AdminRegistrationListItemDto {
   "id": string;
   "activityId": string;
-  "activityPosition": ActivityRegistrationActivityPositionDto;
-  "activityTitle"?: Record<string, unknown> | null;
+  "activityPosition": (ActivityRegistrationActivityPositionDto | null);
+  "activityTitle"?: string | null;
   "memberId": string;
-  "memberNo"?: Record<string, unknown> | null;
-  "memberRealName"?: Record<string, unknown> | null;
-  "memberLabel"?: Record<string, unknown> | null;
+  "memberNo"?: string | null;
+  "memberRealName"?: string | null;
+  "memberLabel"?: string | null;
   "statusCode": string;
   "waitlistPosition": number | null;
   "registeredAt": string;
-  "reviewedAt"?: Record<string, unknown> | null;
-  "cancelledAt"?: Record<string, unknown> | null;
+  "reviewedAt"?: string | null;
+  "cancelledAt"?: string | null;
   "createdAt": string;
   "member"?: AdminRegistrationExpandedMemberDto;
   "activity"?: AdminRegistrationExpandedActivityDto;
@@ -952,7 +952,7 @@ export interface AdminSettlementReturnCommandDto {
 }
 
 export interface AdminSettlementReviewDetailDto {
-  "results": AdminSettlementFrozenResultsPageDto;
+  "results": (AdminSettlementFrozenResultsPageDto | null);
   "contributionProof"?: AdminContributionProofDto;
   "version": AdminSettlementReviewVersionDto;
   "diff": AdminSettlementReviewDiffDto;
@@ -1075,7 +1075,7 @@ export interface AdminSimpleDraftResponseDto {
   "location": string;
   "instance": AdminSimpleActivityInstanceDto;
   "statusCode": string;
-  "review": AdminSimpleDraftReviewDto;
+  "review": (AdminSimpleDraftReviewDto | null);
   "editable": boolean;
   "draftHash": string;
   "selectedTemplateVersionId": string;
@@ -1586,7 +1586,7 @@ export interface CertificateStandardOptionItemDto {
   "levelCode"?: string | null;
   "isInternal": boolean;
   "currentlyRecognized": boolean;
-  "currentPolicy"?: CertificateStandardOptionPolicyDto;
+  "currentPolicy"?: (CertificateStandardOptionPolicyDto | null);
 }
 
 export interface CertificateStandardOptionPolicyDto {
@@ -2902,8 +2902,8 @@ export interface RecruitmentCertificateClaimAdminDto {
   "status": "SUBMITTED" | "NEEDS_INFO" | "APPROVED" | "REJECTED" | "PROMOTED" | "WITHDRAWN";
   "categoryHintCode": string;
   "rawCertificateName"?: string | null;
-  "suggestedStandard"?: ClaimStandardSummaryDto;
-  "standard"?: ClaimStandardSummaryDto;
+  "suggestedStandard"?: (ClaimStandardSummaryDto | null);
+  "standard"?: (ClaimStandardSummaryDto | null);
   "recognitionPolicyId"?: string | null;
   "recognitionIssuerId"?: string | null;
   "issuingOrg"?: string | null;

@@ -1068,8 +1068,9 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "cancelledAt": {
         "description": "取消时间",
+        "format": "date-time",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "createdAt": {
         "description": "创建时间",
@@ -1087,17 +1088,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "memberLabel": {
         "description": "队员统一展示标签 \`编号 · 姓名(外号)\`(冗余字段,便于前端展示)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "memberNo": {
         "description": "队员编号(冗余字段,便于前端展示)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "memberRealName": {
         "description": "队员真实姓名(冗余字段,便于前端展示)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "registeredAt": {
         "description": "报名时间",
@@ -1106,8 +1107,9 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "reviewedAt": {
         "description": "审核时间",
+        "format": "date-time",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "statusCode": {
         "description": "报名状态字典 code",
@@ -1140,17 +1142,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "cancelReason": {
         "description": "取消原因",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "cancelledAt": {
         "description": "取消时间",
+        "format": "date-time",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "cancelledByUserId": {
         "description": "取消操作 User.id(取消时写入)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "createdAt": {
         "description": "创建时间",
@@ -1180,17 +1183,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "reviewNote": {
         "description": "审核备注 / 拒绝理由",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "reviewedAt": {
         "description": "审核时间",
+        "format": "date-time",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "reviewedBy": {
         "description": "审核人 User.id",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "statusCode": {
         "description": "报名状态字典 code(registration_status:pending / pass / reject / cancelled / waitlisted)",
@@ -4447,7 +4451,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "gradeCode": {
         "description": "等级字典 code",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "id": {
         "description": "队员主键(cuid)",
@@ -4509,12 +4513,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "activityTitle": {
         "description": "活动标题(跨轴上下文;软删活动仍可读)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "cancelledAt": {
         "description": "取消时间",
+        "format": "date-time",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "createdAt": {
         "description": "创建时间",
@@ -4540,17 +4545,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "memberLabel": {
         "description": "队员统一展示标签 \`编号 · 姓名(外号)\`(冗余字段,便于前端展示)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "memberNo": {
         "description": "队员编号(冗余字段,便于前端展示)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "memberRealName": {
         "description": "队员真实姓名(冗余字段,便于前端展示)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "registeredAt": {
         "description": "报名时间",
@@ -4559,8 +4564,9 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "reviewedAt": {
         "description": "审核时间",
+        "format": "date-time",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "statusCode": {
         "description": "报名状态字典 code",
