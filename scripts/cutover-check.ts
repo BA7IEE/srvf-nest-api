@@ -971,7 +971,7 @@ export function judgeContractVersionRegistry(
   if (registryText === null) {
     return {
       ok: false,
-      evidence: [`登记表 ${VERSION_REGISTRY} **不存在** ⇒ 四端回执无处可填,这条彻底无从取证。`],
+      evidence: [`历史登记表 ${VERSION_REGISTRY} **不存在**，无法回溯原回执。`],
     };
   }
   const rows = parseRegistryRows(registryText);
@@ -1008,10 +1008,7 @@ export function judgeContractVersionRegistry(
   if (notReported.length > 0) evidence.push(`从未回执(无从核对):${notReported.join('、')}`);
   const ok = missing.length === 0 && mismatched.length === 0 && notReported.length === 0;
   evidence.push(
-    ok
-      ? '五端均已取证且一致 —— 但这仍是**证词**,不是本仓可复算的事实 ⇒ 结论由维护者拍板,判据不代劳。'
-      : `需要的证据:上列各端在**自己仓里**对引入的 client 目录跑 \`grep -r contractVersion\`,` +
-          `取到其编译所用契约版本,填进 ${VERSION_REGISTRY} §4 对应行(填法见该文件 §2 / §3)。`,
+    '上列为历史回执。当前队员端、管理端源码由 pnpm contract:report <队员端检出> <管理端检出> 比对；部署版本和切流仍单独核验。',
   );
   return { ok, evidence };
 }
@@ -2042,7 +2039,7 @@ export function positiveControls(): Control[] {
     },
     {
       id: '5b',
-      desc: '登记表**不存在** ⇒ 必红(要说出「无处可填」,不许静默)',
+      desc: '历史登记表**不存在** ⇒ 必红(不能静默丢失旧证据)',
       must: 'red',
       run: () => judgeContractVersionRegistry(null, '7.7.7'),
     },
@@ -2845,7 +2842,7 @@ function buildItems(signoff: SignoffState, acceptance: AcceptanceEvidence): Item
         eviSub(
           '5b',
           'B',
-          '五端支持同一 contract version(登记表读数)',
+          '五端支持同一 contract version(历史证据与部署确认)',
           judgeContractVersionRegistry(readOrNull(VERSION_REGISTRY), pkg.version).evidence.slice(),
         ),
       ],
