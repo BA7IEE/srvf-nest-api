@@ -3,7 +3,7 @@
 // surface: shared —— 被两个及以上 surface 共用的类型(唯一定义处)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
+// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
 
 /** 统一响应 envelope —— 全仓契约恒为 { code, message, data }。 */
 export interface ApiEnvelope<T> {
@@ -230,5 +230,5 @@ export interface UserResponseDto {
   "lastLoginAt"?: Record<string, unknown> | null;
   "updatedAt": string;
   "memberId"?: Record<string, unknown> | null;
-  "member"?: UserLinkedMemberDto;
+  "member"?: (UserLinkedMemberDto | null);
 }

@@ -65,13 +65,13 @@ export class ActivityRegistrationResponseDto {
   @ApiProperty({ description: '报名时间' })
   registeredAt!: Date;
 
-  @ApiPropertyOptional({ description: '审核人 User.id', nullable: true })
+  @ApiPropertyOptional({ description: '审核人 User.id', nullable: true, type: String })
   reviewedBy!: string | null;
 
-  @ApiPropertyOptional({ description: '审核时间', nullable: true })
+  @ApiPropertyOptional({ description: '审核时间', nullable: true, type: Date })
   reviewedAt!: Date | null;
 
-  @ApiPropertyOptional({ description: '审核备注 / 拒绝理由', nullable: true })
+  @ApiPropertyOptional({ description: '审核备注 / 拒绝理由', nullable: true, type: String })
   reviewNote!: string | null;
 
   @ApiPropertyOptional({
@@ -85,13 +85,14 @@ export class ActivityRegistrationResponseDto {
   @ApiPropertyOptional({
     description: '取消操作 User.id(取消时写入)',
     nullable: true,
+    type: String,
   })
   cancelledByUserId!: string | null;
 
-  @ApiPropertyOptional({ description: '取消时间', nullable: true })
+  @ApiPropertyOptional({ description: '取消时间', nullable: true, type: Date })
   cancelledAt!: Date | null;
 
-  @ApiPropertyOptional({ description: '取消原因', nullable: true })
+  @ApiPropertyOptional({ description: '取消原因', nullable: true, type: String })
   cancelReason!: string | null;
 
   @ApiProperty({ description: '创建时间' })
@@ -119,15 +120,24 @@ export class ActivityRegistrationListItemDto {
   @ApiProperty({ description: '队员外键' })
   memberId!: string;
 
-  @ApiPropertyOptional({ description: '队员编号(冗余字段,便于前端展示)', nullable: true })
+  @ApiPropertyOptional({
+    description: '队员编号(冗余字段,便于前端展示)',
+    nullable: true,
+    type: String,
+  })
   memberNo!: string | null;
 
-  @ApiPropertyOptional({ description: '队员真实姓名(冗余字段,便于前端展示)', nullable: true })
+  @ApiPropertyOptional({
+    description: '队员真实姓名(冗余字段,便于前端展示)',
+    nullable: true,
+    type: String,
+  })
   memberRealName!: string | null;
 
   @ApiPropertyOptional({
     description: '队员统一展示标签 `编号 · 姓名(外号)`(冗余字段,便于前端展示)',
     nullable: true,
+    type: String,
   })
   memberLabel!: string | null;
 
@@ -144,10 +154,10 @@ export class ActivityRegistrationListItemDto {
   @ApiProperty({ description: '报名时间' })
   registeredAt!: Date;
 
-  @ApiPropertyOptional({ description: '审核时间', nullable: true })
+  @ApiPropertyOptional({ description: '审核时间', nullable: true, type: Date })
   reviewedAt!: Date | null;
 
-  @ApiPropertyOptional({ description: '取消时间', nullable: true })
+  @ApiPropertyOptional({ description: '取消时间', nullable: true, type: Date })
   cancelledAt!: Date | null;
 
   @ApiProperty({ description: '创建时间' })
@@ -175,7 +185,7 @@ export class AdminRegistrationExpandedMemberDto {
   })
   label!: string;
 
-  @ApiPropertyOptional({ description: '等级字典 code', nullable: true })
+  @ApiPropertyOptional({ description: '等级字典 code', nullable: true, type: String })
   gradeCode!: string | null;
 }
 
@@ -214,21 +224,34 @@ export class AdminRegistrationListItemDto {
   })
   activityPosition!: ActivityRegistrationActivityPositionDto | null;
 
-  @ApiPropertyOptional({ description: '活动标题(跨轴上下文;软删活动仍可读)', nullable: true })
+  @ApiPropertyOptional({
+    description: '活动标题(跨轴上下文;软删活动仍可读)',
+    nullable: true,
+    type: String,
+  })
   activityTitle!: string | null;
 
   @ApiProperty({ description: '队员外键' })
   memberId!: string;
 
-  @ApiPropertyOptional({ description: '队员编号(冗余字段,便于前端展示)', nullable: true })
+  @ApiPropertyOptional({
+    description: '队员编号(冗余字段,便于前端展示)',
+    nullable: true,
+    type: String,
+  })
   memberNo!: string | null;
 
-  @ApiPropertyOptional({ description: '队员真实姓名(冗余字段,便于前端展示)', nullable: true })
+  @ApiPropertyOptional({
+    description: '队员真实姓名(冗余字段,便于前端展示)',
+    nullable: true,
+    type: String,
+  })
   memberRealName!: string | null;
 
   @ApiPropertyOptional({
     description: '队员统一展示标签 `编号 · 姓名(外号)`(冗余字段,便于前端展示)',
     nullable: true,
+    type: String,
   })
   memberLabel!: string | null;
 
@@ -245,10 +268,10 @@ export class AdminRegistrationListItemDto {
   @ApiProperty({ description: '报名时间' })
   registeredAt!: Date;
 
-  @ApiPropertyOptional({ description: '审核时间', nullable: true })
+  @ApiPropertyOptional({ description: '审核时间', nullable: true, type: Date })
   reviewedAt!: Date | null;
 
-  @ApiPropertyOptional({ description: '取消时间', nullable: true })
+  @ApiPropertyOptional({ description: '取消时间', nullable: true, type: Date })
   cancelledAt!: Date | null;
 
   @ApiProperty({ description: '创建时间' })

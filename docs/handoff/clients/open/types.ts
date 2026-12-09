@@ -3,7 +3,7 @@
 // surface: Open 无账号公开面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
+// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto } from '../shared/types';
@@ -89,14 +89,14 @@ export interface RecruitmentOcrCardWarningsDto {
 }
 
 export interface RecruitmentOcrDetailDto {
-  "sex"?: RecruitmentOcrFieldDto;
-  "nation"?: RecruitmentOcrFieldDto;
-  "birth"?: RecruitmentOcrFieldDto;
-  "address"?: RecruitmentOcrFieldDto;
-  "authority"?: RecruitmentOcrFieldDto;
-  "validDate"?: RecruitmentOcrFieldDto;
+  "sex"?: (RecruitmentOcrFieldDto | null);
+  "nation"?: (RecruitmentOcrFieldDto | null);
+  "birth"?: (RecruitmentOcrFieldDto | null);
+  "address"?: (RecruitmentOcrFieldDto | null);
+  "authority"?: (RecruitmentOcrFieldDto | null);
+  "validDate"?: (RecruitmentOcrFieldDto | null);
   "documentType"?: Record<string, unknown> | null;
-  "cardWarnings"?: RecruitmentOcrCardWarningsDto;
+  "cardWarnings"?: (RecruitmentOcrCardWarningsDto | null);
 }
 
 export interface RecruitmentOcrFieldDto {
@@ -112,7 +112,7 @@ export interface RecruitmentOcrRecognizeResponseDto {
   "antiForgeryWarnings": string[];
   "documentCategory"?: Record<string, unknown> | null;
   "hint"?: Record<string, unknown> | null;
-  "ocrDetail"?: RecruitmentOcrDetailDto;
+  "ocrDetail"?: (RecruitmentOcrDetailDto | null);
 }
 
 export interface RecruitmentQueryByPhoneDto {
