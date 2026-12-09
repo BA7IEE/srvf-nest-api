@@ -35,13 +35,10 @@ import { mimeToExt } from './mime-to-ext';
 
 export type SafeAttachment = Prisma.AttachmentGetPayload<{ select: typeof attachmentSelect }>;
 
-export const REGISTRATION_UPLOAD_ALLOWED_MIME = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'application/pdf',
-]);
-export const REGISTRATION_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+export {
+  REGISTRATION_UPLOAD_ALLOWED_MIME,
+  REGISTRATION_UPLOAD_MAX_BYTES,
+} from './attachment-validation';
 export const ATTENDANCE_IMPORT_PREVIEW_OWNER_TYPE = 'attendance-import-preview';
 export const ATTENDANCE_IMPORT_PREVIEW_MIME = 'text/csv';
 export const ATTENDANCE_IMPORT_PREVIEW_MAX_BYTES = 10 * 1024 * 1024;

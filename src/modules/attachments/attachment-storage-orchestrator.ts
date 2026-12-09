@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type StorageObject } from '@prisma/client';
@@ -35,6 +35,10 @@ import type {
   StorageObjectLocator,
   UploadUrlResult,
 } from '../storage/storage.types';
+import {
+  REGISTRATION_UPLOAD_ALLOWED_MIME,
+  REGISTRATION_UPLOAD_MAX_BYTES,
+} from './attachment-validation';
 import { AttachmentAuditRecorder } from './attachment-audit-recorder';
 import {
   lockContentPublishBoundary,
@@ -143,6 +147,48 @@ export class AttachmentStorageOrchestrator {
     ) {
       return { body: null, actualSize: attachment.size };
     }
+    return this.readBoundAttachmentBytes(attachment);
+  }
+
+  async readRegistrationAnswerBytes(answerId: string, attachmentId: string): Promise<Buffer> {
+    const attachment = await this.prisma.attachment.findFirst({
+      where: {
+        id: attachmentId,
+        ownerId: answerId,
+        ownerType: 'registration-form-answer',
+        OR: [{ expireAt: null }, { expireAt: { gt: new Date() } }],
+      },
+      select: { id: true, key: true, size: true, mime: true, etag: true, checksum: true },
+    });
+    if (
+      !attachment ||
+      !REGISTRATION_UPLOAD_ALLOWED_MIME.has(attachment.mime) ||
+      attachment.size <= 0 ||
+      attachment.size > REGISTRATION_UPLOAD_MAX_BYTES
+    ) {
+      throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+    }
+    const { body } = await this.readBoundAttachmentBytes(attachment, true);
+    const etag = attachment.etag?.replace(/^"|"$/g, '').toLowerCase();
+    if (
+      !body ||
+      (attachment.checksum &&
+        createHash('sha256').update(body).digest('hex') !== attachment.checksum.toLowerCase()) ||
+      (etag && /^[a-f0-9]{32}$/.test(etag) && createHash('md5').update(body).digest('hex') !== etag)
+    ) {
+      throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
+    }
+    return body;
+  }
+
+  private async readBoundAttachmentBytes(
+    attachment: {
+      id: string;
+      key: string;
+      size: number;
+    },
+    verifyHead = false,
+  ): Promise<{ body: Buffer | null; actualSize: number | null }> {
     const object = await this.prisma.storageObject.findUnique({ where: { key: attachment.key } });
     if (
       !object ||
@@ -164,6 +210,7 @@ export class AttachmentStorageOrchestrator {
       if (!head.exists || head.size === undefined || head.size !== attachment.size) {
         return { body: null, actualSize: head.size ?? null };
       }
+      if (verifyHead) assertHeadMatchesObject(object, head);
       const body = await pinnedProviderOf(this.provider).readObjectPrefixAt(
         locator,
         attachment.key,

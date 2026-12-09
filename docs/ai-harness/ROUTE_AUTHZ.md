@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:1a7e1da9a5f0d97aa03e098b3e22c05f5ee21db8eff6dcd9956bc449e8861526 |
-| endpoint count | 663 |
-| legacy [auth] count | 186 |
+| inputDigest | sha256:ea4f77f646c1c80c58b96e3c8bf4bb407aa395c0fef9fa423189ed7dc4793495 |
+| endpoint count | 667 |
+| legacy [auth] count | 188 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -29,8 +29,8 @@
 
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
-| admin | 306 | 306 | 0 |
-| app | 210 | 210 | 0 |
+| admin | 308 | 308 | 0 |
+| app | 212 | 212 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 27 | 27 | 0 |
 | open | 16 | 16 | 0 |
@@ -41,8 +41,8 @@
 | marker | count |
 |---|---:|
 | public | 38 |
-| rbac | 439 |
-| auth | 186 |
+| rbac | 441 |
+| auth | 188 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -93,7 +93,7 @@
 | app tag family | Mobile - My Certificates (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:44 |
 | app tag family | Mobile - My Insurances (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/insurances/controllers/app-me-insurances.controller.ts:124 |
 | app tag family | Mobile - My Participation Ledger (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-my-participation-ledger.controller.ts:38 |
-| app tag family | Mobile - My Registrations (5) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:113 |
+| app tag family | Mobile - My Registrations (7) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:113 |
 | app tag family | Mobile - My Team Join (3) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/team-join/team-join-applications.app.controller.ts:75 |
 | app tag family | Mobile - Notifications (6) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:52 |
 | auth/system/integration individual | GET /api/integration/v1/me | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=-; principals=SERVICE,DELEGATED | code | src/modules/integration-api/integration-api.controller.ts:22; src/modules/integration-api/integration-api.controller.ts:33 |
@@ -116,7 +116,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:1a7e1da9a5f0d97aa03e098b3e22c05f5ee21db8eff6dcd9956bc449e8861526",
+  "inputDigest": "sha256:ea4f77f646c1c80c58b96e3c8bf4bb407aa395c0fef9fa423189ed7dc4793495",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -1073,6 +1073,44 @@
         "require": "all",
         "scopes": [],
         "engine": "rbac-global"
+      }
+    },
+    {
+      "routeKey": "GET /api/admin/v1/activities/:activityId/registrations/:id/attachments",
+      "controller": "ReviewRegistrationAttachmentsController",
+      "handler": "list",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "activity-registration.approve.record",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/admin/v1/activities/:activityId/registrations/:id/attachments/:answerId/download",
+      "controller": "ReviewRegistrationAttachmentsController",
+      "handler": "download",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "activity-registration.approve.record",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [],
+        "engine": "authz-scoped"
       }
     },
     {
@@ -4805,6 +4843,38 @@
       "routeKey": "GET /api/app/v1/my/registrations/:id",
       "controller": "AppMyRegistrationsController",
       "handler": "findMy",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/registrations/:id/attachments",
+      "controller": "MyRegistrationAttachmentsController",
+      "handler": "list",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/registrations/:id/attachments/:answerId/download",
+      "controller": "MyRegistrationAttachmentsController",
+      "handler": "download",
       "legacy": "auth",
       "policy": {
         "admission": "app-member",
@@ -12302,6 +12372,7 @@
 | `position-assignment.read.record` | 5 | GET /api/admin/v1/members/:memberId/position-assignments · GET /api/admin/v1/organizations/:orgId/position-assignments · GET /api/admin/v1/position-assignments · GET /api/admin/v1/position-assignments/:id · POST /api/admin/v1/position-assignments/preview |
 | `activity-metric.manage.definition` | 4 | POST /api/admin/v1/activity-metric-definitions · POST /api/admin/v1/activity-metric-definitions/:id/activate · POST /api/admin/v1/activity-metric-definitions/:id/retire · PUT /api/admin/v1/activity-metric-definitions/:id/draft |
 | `activity-metric.manage.set` | 4 | POST /api/admin/v1/activity-metric-sets · POST /api/admin/v1/activity-metric-sets/:id/activate · POST /api/admin/v1/activity-metric-sets/:id/retire · PUT /api/admin/v1/activity-metric-sets/:id/draft |
+| `activity-registration.approve.record` | 4 | GET /api/admin/v1/activities/:activityId/registrations/:id/attachments · GET /api/admin/v1/activities/:activityId/registrations/:id/attachments/:answerId/download · PATCH /api/admin/v1/activities/:activityId/registrations/:id/approve · PATCH /api/admin/v1/activities/:activityId/registrations/bulk-approve |
 | `activity-template.manage.version` | 4 | POST /api/admin/v1/activity-template-versions · POST /api/admin/v1/activity-template-versions/:id/activate · POST /api/admin/v1/activity-template-versions/:id/retire · PUT /api/admin/v1/activity-template-versions/:id/draft |
 | `activity-time-policy.manage.version` | 4 | POST /api/admin/v1/activity-time-policies · POST /api/admin/v1/activity-time-policies/:id/versions · POST /api/admin/v1/activity-time-policies/:id/versions/:versionId/activate · POST /api/admin/v1/activity-time-policies/:id/versions/:versionId/retire |
 | `activity-time-policy.read.catalog` | 4 | GET /api/admin/v1/activity-time-policies · GET /api/admin/v1/activity-time-policies/:id · GET /api/admin/v1/activity-time-policies/:id/versions · GET /api/admin/v1/activity-time-policies/:id/versions/:versionId |
@@ -12331,7 +12402,6 @@
 | `service-principal.read.record` | 3 | GET /api/system/v1/service-principals · GET /api/system/v1/service-principals/:id · GET /api/system/v1/service-principals/:id/credentials |
 | `team-insurance-policy.read.record` | 3 | GET /api/admin/v1/team-insurance-policies · GET /api/admin/v1/team-insurance-policies/:id · GET /api/admin/v1/team-insurance-policies/:id/members |
 | `user.read.account` | 3 | GET /api/admin/v1/users · GET /api/admin/v1/users/:id · GET /api/admin/v1/users/options |
-| `activity-registration.approve.record` | 2 | PATCH /api/admin/v1/activities/:activityId/registrations/:id/approve · PATCH /api/admin/v1/activities/:activityId/registrations/bulk-approve |
 | `activity-registration.create.record` | 2 | POST /api/admin/v1/activities/:activityId/registrations · POST /api/app/v1/my/managed-activities/:activityId/onsite-participations |
 | `activity-registration.reject.record` | 2 | PATCH /api/admin/v1/activities/:activityId/registrations/:id/reject · PATCH /api/admin/v1/activities/:activityId/registrations/bulk-reject |
 | `activity-template.read.catalog` | 2 | GET /api/admin/v1/activity-template-versions · GET /api/admin/v1/activity-template-versions/:id |
@@ -12579,6 +12649,8 @@
 | GET | /api/admin/v1/activities/:activityId/positions/:activityPositionId | Admin - Activity Positions | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:69; src/modules/activities/controllers/admin-activity-positions.controller.ts:80 |
 | GET | /api/admin/v1/activities/:activityId/reconciliation | Admin - Activities | auth | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-participation.controller.ts:55; src/modules/activities/controllers/admin-activity-participation.controller.ts:76 |
 | GET | /api/admin/v1/activities/:activityId/registrations | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:99; src/modules/activity-registrations/activity-registrations.controller.ts:119 |
+| GET | /api/admin/v1/activities/:activityId/registrations/:id/attachments | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/activity-registrations/controllers/registration-attachments.controller.ts:82; src/modules/activity-registrations/controllers/registration-attachments.controller.ts:94 |
+| GET | /api/admin/v1/activities/:activityId/registrations/:id/attachments/:answerId/download | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/activity-registrations/controllers/registration-attachments.controller.ts:100; src/modules/activity-registrations/controllers/registration-attachments.controller.ts:122 |
 | GET | /api/admin/v1/activities/:activityId/registrations/export | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:161; src/modules/activity-registrations/activity-registrations.controller.ts:185 |
 | GET | /api/admin/v1/activities/:activityId/responsibilities | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:52; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:71 |
 | GET | /api/admin/v1/activities/:id | Admin - Activities | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/activities.controller.ts:141; src/modules/activities/activities.controller.ts:152 |
@@ -12782,6 +12854,8 @@
 | GET | /api/app/v1/my/participation-time-proof | Mobile - My Participation Ledger | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-my-participation-ledger.controller.ts:55; src/modules/activities/controllers/app-my-participation-ledger.controller.ts:77 |
 | GET | /api/app/v1/my/registrations | Mobile - My Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:65; src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:81 |
 | GET | /api/app/v1/my/registrations/:id | Mobile - My Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:86; src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:108 |
+| GET | /api/app/v1/my/registrations/:id/attachments | Mobile - My Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/registration-attachments.controller.ts:35; src/modules/activity-registrations/controllers/registration-attachments.controller.ts:47 |
+| GET | /api/app/v1/my/registrations/:id/attachments/:answerId/download | Mobile - My Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/registration-attachments.controller.ts:50; src/modules/activity-registrations/controllers/registration-attachments.controller.ts:72 |
 | GET | /api/app/v1/notifications | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:52; src/modules/notifications/notification-app.controller.ts:68 |
 | GET | /api/app/v1/notifications/:id | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:128; src/modules/notifications/notification-app.controller.ts:144 |
 | GET | /api/app/v1/notifications/subscriptions/status | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:94; src/modules/notifications/notification-app.controller.ts:110 |

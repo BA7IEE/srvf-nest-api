@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:c0aa57d28e5b252a56ac4275b4eb5b3a0bd0051c08d2f220aae1ef3918f69d51
+// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -350,6 +350,7 @@ import type {
   RecruitmentStatsThresholdDto,
   RecruitmentStatsThresholdItemDto,
   RecruitmentStatsTodayDto,
+  RegistrationAttachmentDto,
   RejectCertificateDto,
   RejectRegistrationDto,
   ReplaceMemberAudienceTagsDto,
@@ -535,6 +536,14 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 审核通过(pending → pass;capacity 复核) [rbac: activity-registration.approve.record] */
     ActivityRegistrationsAdminControllerApprove(activityId: string, id: string, body: ApproveRegistrationDto): Promise<ApiEnvelope<ActivityRegistrationResponseDto>> {
       return fetcher<ActivityRegistrationResponseDto>({ method: "PATCH", path: `/api/admin/v1/activities/${activityId}/registrations/${id}/approve`, body });
+    },
+    /** 查看审批权限范围内的报名附件清单 [rbac: activity-registration.approve.record] */
+    ReviewRegistrationAttachmentsControllerList(activityId: string, id: string): Promise<ApiEnvelope<RegistrationAttachmentDto[]>> {
+      return fetcher<RegistrationAttachmentDto[]>({ method: "GET", path: `/api/admin/v1/activities/${activityId}/registrations/${id}/attachments` });
+    },
+    /** 下载审批权限范围内的报名附件 [rbac: activity-registration.approve.record] */
+    ReviewRegistrationAttachmentsControllerDownload(activityId: string, id: string, answerId: string): Promise<ApiEnvelope<void>> {
+      return fetcher<void>({ method: "GET", path: `/api/admin/v1/activities/${activityId}/registrations/${id}/attachments/${answerId}/download` });
     },
     /** 管理员代取消(pending|pass → cancelled;cancelled 释放名额;已有考勤记录 → 拒) [rbac: activity-registration.cancel.record] */
     ActivityRegistrationsAdminControllerCancel(activityId: string, id: string, body: CancelRegistrationDto): Promise<ApiEnvelope<ActivityRegistrationResponseDto>> {

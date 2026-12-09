@@ -331,6 +331,10 @@ export class AttachmentsService {
     return this.imports.attendanceImportPreviewUploadResponseTrusted(...args);
   }
 
+  readRegistrationAnswerBytesTrusted(answerId: string, attachmentId: string): Promise<Buffer> {
+    return this.storageConsistency.readRegistrationAnswerBytes(answerId, attachmentId);
+  }
+
   async readAttendanceImportPreviewBytesOutsideTransactionTrusted(
     ...args: Parameters<
       AttachmentImportPreviewUploadService['readAttendanceImportPreviewBytesOutsideTransactionTrusted']

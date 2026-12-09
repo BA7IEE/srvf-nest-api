@@ -3,7 +3,7 @@
 // surface: shared —— 被两个及以上 surface 共用的类型(唯一定义处)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:c0aa57d28e5b252a56ac4275b4eb5b3a0bd0051c08d2f220aae1ef3918f69d51
+// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
 
 /** 统一响应 envelope —— 全仓契约恒为 { code, message, data }。 */
 export interface ApiEnvelope<T> {
@@ -186,6 +186,13 @@ export interface PageResultDto {
   "total": number;
   "page": number;
   "pageSize": number;
+}
+
+export interface RegistrationAttachmentDto {
+  "id": string;
+  "label": string;
+  "originalName": string;
+  "sizeBytes": number;
 }
 
 export interface ReviewMetricDefinitionDto {
