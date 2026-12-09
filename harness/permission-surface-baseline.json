@@ -23,9 +23,9 @@
       "description": "sha256:f18e84e0aae32f045f3b4e05a37b97223713072b70b3ef547a985429cfa2d5e8"
     },
     "activity-registration.approve.record": {
-      "endpoints": 2,
-      "surface": "sha256:54fa5cfe6035936096d74832f9ef13c6e31bc900cdd36f54c182ce6163c6ddbf",
-      "description": "sha256:e52223dfb26e215ed2104e471508321d149da10f35f3ae3387898a3748892d86"
+      "endpoints": 4,
+      "surface": "sha256:d1a4f6ec8c8c3399c6a9f444193949992bd23038e4a15323a8fa34b565dd9874",
+      "description": "sha256:7dff601228fa2f2bd18e5edf2275f9037e126670adbb20d96bd8363e67f7efc5"
     },
     "activity-registration.cancel.record": {
       "endpoints": 1,

@@ -347,6 +347,8 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // (PR review 强查 controller.ts 无 diff)。
   ['get', '/api/app/v1/my/registrations'],
   ['get', '/api/app/v1/my/registrations/{id}'],
+  ['get', '/api/app/v1/my/registrations/{id}/attachments'],
+  ['get', '/api/app/v1/my/registrations/{id}/attachments/{answerId}/download'],
   ['get', '/api/app/v1/my/activities'],
 
   // 活动责任闭环 PR-6:App 我发起或承担责任的活动；与既有 `/my/activities`
@@ -883,6 +885,11 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // 审计刀 5 F6：字面段先于 :id，逐条独立复用单条 approve/reject 全语义。
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/bulk-approve'],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/bulk-reject'],
+  ['get', '/api/admin/v1/activities/{activityId}/registrations/{id}/attachments'],
+  [
+    'get',
+    '/api/admin/v1/activities/{activityId}/registrations/{id}/attachments/{answerId}/download',
+  ],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/approve'],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/reject'],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/cancel'],
@@ -1223,7 +1230,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 663;
+const EXPECTED_ROUTE_COUNT = 667;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

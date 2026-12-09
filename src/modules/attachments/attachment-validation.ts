@@ -142,3 +142,11 @@ export function detectPii(input: PiiCheckInput): boolean {
   }
   return false;
 }
+
+export const REGISTRATION_UPLOAD_ALLOWED_MIME = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+]);
+export const REGISTRATION_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;

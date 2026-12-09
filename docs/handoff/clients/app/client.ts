@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:c0aa57d28e5b252a56ac4275b4eb5b3a0bd0051c08d2f220aae1ef3918f69d51
+// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -382,6 +382,7 @@ import type {
   PrepareAppManagedActivityAllocationBatchDto,
   PutAppManagedActivityQualificationRulesDto,
   PutAppManagedRegistrationFormDto,
+  RegistrationAttachmentDto,
   RegistrationFormChoiceInputDto,
   RejectAppManagedRegistrationDto,
   ResolveAttendanceQrReferenceDto,
@@ -1229,6 +1230,14 @@ export function createAppClient(fetcher: Fetcher) {
     /** 我的报名详情(owner 校验:memberId !== currentUser.memberId 统一返 404 防侧信道) [auth] */
     AppMyRegistrationsControllerFindMy(id: string): Promise<ApiEnvelope<AppMyRegistrationDetailDto>> {
       return fetcher<AppMyRegistrationDetailDto>({ method: "GET", path: `/api/app/v1/my/registrations/${id}` });
+    },
+    /** 查看本人当前报名附件清单 [auth] */
+    MyRegistrationAttachmentsControllerList(id: string): Promise<ApiEnvelope<RegistrationAttachmentDto[]>> {
+      return fetcher<RegistrationAttachmentDto[]>({ method: "GET", path: `/api/app/v1/my/registrations/${id}/attachments` });
+    },
+    /** 下载本人当前报名附件 [auth] */
+    MyRegistrationAttachmentsControllerDownload(id: string, answerId: string): Promise<ApiEnvelope<void>> {
+      return fetcher<void>({ method: "GET", path: `/api/app/v1/my/registrations/${id}/attachments/${answerId}/download` });
     },
     /** 取消本人报名(pending|pass → cancelled;reject / cancelled / 他人 / 软删 / 不存在统一返 404 防侧信道或 21030) [auth] */
     AppMyRegistrationsControllerCancelMy(id: string, body: CancelAppMyRegistrationDto): Promise<ApiEnvelope<AppMyRegistrationDto>> {

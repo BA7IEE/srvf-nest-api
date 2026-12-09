@@ -1,3 +1,8 @@
+import { RegistrationAttachmentService } from './registration-attachment.service';
+import {
+  MyRegistrationAttachmentsController,
+  ReviewRegistrationAttachmentsController,
+} from './controllers/registration-attachments.controller';
 import { Module } from '@nestjs/common';
 import { InsurancesModule } from '../insurances/insurances.module';
 import { DatabaseModule } from '../../database/database.module';
@@ -86,6 +91,8 @@ import { AppManagedActivityAllocationBatchesController } from './controllers/app
     AdminRegistrationsController,
     AdminMemberRegistrationsController,
     AppMyRegistrationsController,
+    MyRegistrationAttachmentsController,
+    ReviewRegistrationAttachmentsController,
     AppManagedActivityRegistrationsController,
     AppRegistrationUploadSessionsController,
     AppActivityRegistrationsController,
@@ -96,6 +103,7 @@ import { AppManagedActivityAllocationBatchesController } from './controllers/app
   ],
   providers: [
     ActivityRegistrationAccessService,
+    RegistrationAttachmentService,
     ActivityRegistrationCreateService,
     ActivityRegistrationReviewService,
     ActivityRegistrationsService,
