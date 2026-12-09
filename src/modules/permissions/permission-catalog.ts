@@ -4077,7 +4077,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity-registration.approve.record': {
       displayName: '报名审核通过',
       businessDescription:
-        '让一条待审的报名通过,这个人就正式占住名额并收到通知。名额满了会被拦下,要求保险的活动没有有效保险也过不了。',
+        '让一条待审的报名通过,这个人就正式占住名额并收到通知。名额满了会被拦下,要求保险的活动没有有效保险也过不了。也可查看和下载管辖范围内、报名表允许审核人员查看的附件。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-registration',
       sortOrder: 22010,
