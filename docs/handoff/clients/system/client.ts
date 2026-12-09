@@ -2,7 +2,7 @@
 // surface: System 系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
+// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -385,8 +385,8 @@ export function createSystemClient(fetcher: Fetcher) {
       return fetcher<ReloadRbacResponseDto>({ method: "POST", path: "/api/system/v1/rbac/reload", body });
     },
     /** 读 Realname Verification Settings singleton row(不存在返 data=null;不抛 BizCode;不回显凭证) [rbac: realname-setting.read.singleton] */
-    RealnameSettingsControllerGet(): Promise<ApiEnvelope<RealnameSettingsResponseDto>> {
-      return fetcher<RealnameSettingsResponseDto>({ method: "GET", path: "/api/system/v1/realname-settings" });
+    RealnameSettingsControllerGet(): Promise<ApiEnvelope<(RealnameSettingsResponseDto | null)>> {
+      return fetcher<(RealnameSettingsResponseDto | null)>({ method: "GET", path: "/api/system/v1/realname-settings" });
     },
     /** upsert 更新实名核验设置(不存在则创建 default providerType=DEV_STUB;production-like 拒绝 DEV_STUB;**拒绝**任何凭证字段;事务提交后任一实例下一次调用直读 PostgreSQL 新值,无需 invalidate/reload/restart) [rbac: realname-setting.update.singleton] */
     RealnameSettingsControllerUpdate(body: UpdateRealnameSettingsDto): Promise<ApiEnvelope<RealnameSettingsResponseDto>> {
@@ -469,8 +469,8 @@ export function createSystemClient(fetcher: Fetcher) {
       return fetcher<PageResultDto & { "items": SmsSendLogResponseDto[] }>({ method: "GET", path: "/api/system/v1/sms-send-logs", query });
     },
     /** 读 SMS Settings singleton row(不存在返 data=null;不抛 BizCode;不回显凭证) [rbac: sms-setting.read.singleton] */
-    SmsSettingsControllerGet(): Promise<ApiEnvelope<SmsSettingsResponseDto>> {
-      return fetcher<SmsSettingsResponseDto>({ method: "GET", path: "/api/system/v1/sms-settings" });
+    SmsSettingsControllerGet(): Promise<ApiEnvelope<(SmsSettingsResponseDto | null)>> {
+      return fetcher<(SmsSettingsResponseDto | null)>({ method: "GET", path: "/api/system/v1/sms-settings" });
     },
     /** upsert 更新 SMS Settings(不存在则创建 default providerType=DEV_STUB;production-like 拒绝 DEV_STUB;**拒绝**任何凭证字段;事务提交后任一实例下一次调用直读 PostgreSQL 新值,无需 invalidate/reload/restart) [rbac: sms-setting.update.singleton] */
     SmsSettingsControllerUpdate(body: UpdateSmsSettingsDto): Promise<ApiEnvelope<SmsSettingsResponseDto>> {
@@ -481,8 +481,8 @@ export function createSystemClient(fetcher: Fetcher) {
       return fetcher<SmsSettingsResponseDto>({ method: "POST", path: "/api/system/v1/sms-settings/reset-credentials", body });
     },
     /** 读 Storage Settings singleton row(沿 Q-11-1:不存在返 data=null;不抛 BizCode;不回显凭证) [rbac: storage-setting.read.singleton] */
-    StorageSettingsControllerGet(): Promise<ApiEnvelope<StorageSettingsResponseDto>> {
-      return fetcher<StorageSettingsResponseDto>({ method: "GET", path: "/api/system/v1/storage-settings" });
+    StorageSettingsControllerGet(): Promise<ApiEnvelope<(StorageSettingsResponseDto | null)>> {
+      return fetcher<(StorageSettingsResponseDto | null)>({ method: "GET", path: "/api/system/v1/storage-settings" });
     },
     /** upsert 更新 Storage Settings(沿 Q-11-1 + Q-11-17:不存在则创建 default;providerType 缺省 LOCAL;**拒绝**任何凭证字段;事务提交后任一实例下一次调用直读 PostgreSQL 新值,无需 invalidate/reload/restart) [rbac: storage-setting.update.singleton] */
     StorageSettingsControllerUpdate(body: UpdateStorageSettingsDto): Promise<ApiEnvelope<StorageSettingsResponseDto>> {
@@ -505,8 +505,8 @@ export function createSystemClient(fetcher: Fetcher) {
       return fetcher<UserRoleResponseDto>({ method: "DELETE", path: `/api/system/v1/users/${userId}/roles/${roleId}` });
     },
     /** 读 WeChat Settings singleton row(不存在返 data=null;不抛 BizCode;不回显凭证) [rbac: wechat-setting.read.singleton] */
-    WechatSettingsControllerGet(): Promise<ApiEnvelope<WechatSettingsResponseDto>> {
-      return fetcher<WechatSettingsResponseDto>({ method: "GET", path: "/api/system/v1/wechat-settings" });
+    WechatSettingsControllerGet(): Promise<ApiEnvelope<(WechatSettingsResponseDto | null)>> {
+      return fetcher<(WechatSettingsResponseDto | null)>({ method: "GET", path: "/api/system/v1/wechat-settings" });
     },
     /** upsert 更新 WeChat Settings(不存在则创建 default providerType=DEV_STUB;production-like 拒绝 DEV_STUB;**拒绝**任何凭证字段;事务提交后任一实例下一次调用直读 PostgreSQL 新值,无需 invalidate/reload/restart) [rbac: wechat-setting.update.singleton] */
     WechatSettingsControllerUpdate(body: UpdateWechatSettingsDto): Promise<ApiEnvelope<WechatSettingsResponseDto>> {
@@ -517,8 +517,8 @@ export function createSystemClient(fetcher: Fetcher) {
       return fetcher<WechatSettingsResponseDto>({ method: "POST", path: "/api/system/v1/wechat-settings/reset-credentials", body });
     },
     /** 读 WeCom Settings singleton row(不存在返 data=null;不抛 BizCode;不回显凭证,corpId 仅掩码) [rbac: wecom-setting.read.singleton] */
-    WecomSettingsControllerGet(): Promise<ApiEnvelope<WecomSettingsResponseDto>> {
-      return fetcher<WecomSettingsResponseDto>({ method: "GET", path: "/api/system/v1/wecom-settings" });
+    WecomSettingsControllerGet(): Promise<ApiEnvelope<(WecomSettingsResponseDto | null)>> {
+      return fetcher<(WecomSettingsResponseDto | null)>({ method: "GET", path: "/api/system/v1/wecom-settings" });
     },
     /** upsert 更新 WeCom Settings(不存在则创建 default providerType=DEV_STUB;production-like 拒绝 DEV_STUB;loginEnabled/messageEnabled=true 必须 enabled=true;webBaseUrl 仅 origin 且 production 必须 HTTPS;corpId 仅在 active identity=0 时可改否则 36020;**拒绝**任何凭证字段;事务提交后任一实例下一次调用直读 PostgreSQL 新值,无需 invalidate/reload/restart) [rbac: wecom-setting.update.singleton] */
     WecomSettingsControllerUpdate(body: UpdateWecomSettingsDto): Promise<ApiEnvelope<WecomSettingsResponseDto>> {

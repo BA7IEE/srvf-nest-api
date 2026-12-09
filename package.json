@@ -46,6 +46,7 @@
     "cutover:check": "tsx scripts/cutover-check.ts",
     "cutover:check:selftest": "tsx scripts/cutover-check.ts --selftest",
     "cutover:check:signoff": "tsx scripts/cutover-check.ts --signoff",
+    "contract:report": "node scripts/contract-digest/check.mjs report",
     "agent:check:api": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:contract && pnpm docs:openapi:check && pnpm docs:feclient:check && pnpm docs:authz:check",
     "agent:check:full": "pnpm agent:check:api && pnpm build && pnpm test:e2e && pnpm test:journeys",
     "audit:production": "pnpm audit --prod --audit-level high",

@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
+// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -1050,8 +1050,8 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<MemberOffboardImpactResponseDto>({ method: "GET", path: `/api/admin/v1/members/${id}/offboard-impact` });
     },
     /** 当前生效的队员标准照(无则返 null;另按调用者的组织数据范围过滤) [rbac: member.read.record] */
-    MembersControllerGetOfficialPortrait(id: string): Promise<ApiEnvelope<MemberOfficialPortraitDto>> {
-      return fetcher<MemberOfficialPortraitDto>({ method: "GET", path: `/api/admin/v1/members/${id}/official-portrait` });
+    MembersControllerGetOfficialPortrait(id: string): Promise<ApiEnvelope<(MemberOfficialPortraitDto | null)>> {
+      return fetcher<(MemberOfficialPortraitDto | null)>({ method: "GET", path: `/api/admin/v1/members/${id}/official-portrait` });
     },
     /** 上传 / 替换队员标准照(multipart;旧版转 SUPERSEDED 同事务保留;另按组织数据范围判权) [rbac: member-portrait.manage.record] */
     MembersControllerUploadOfficialPortrait(id: string): Promise<ApiEnvelope<MemberOfficialPortraitDto>> {

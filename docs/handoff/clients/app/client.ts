@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
+// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -880,8 +880,8 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<AppActivityOutcomeFinalizationResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/outcome-confirmations`, body });
     },
     /** 读取当前唯一正式成果，无正式成果返回 null [rbac: activity.outcome.read] */
-    AppManagedActivityOutcomeFinalizationsControllerGet(activityId: string): Promise<ApiEnvelope<AppActivityOutcomeConfirmedDto>> {
-      return fetcher<AppActivityOutcomeConfirmedDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/outcome-confirmed` });
+    AppManagedActivityOutcomeFinalizationsControllerGet(activityId: string): Promise<ApiEnvelope<(AppActivityOutcomeConfirmedDto | null)>> {
+      return fetcher<(AppActivityOutcomeConfirmedDto | null)>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/outcome-confirmed` });
     },
     /** 准备完整更正草稿，保留当前正式成果 [rbac: activity.outcome.correct] */
     AppManagedActivityOutcomeFinalizationsControllerPrepare(activityId: string, body: AppPrepareActivityOutcomeCorrectionDto): Promise<ApiEnvelope<AppActivityOutcomeFinalizationResultDto>> {
@@ -944,12 +944,12 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<AppActivityQualificationRulesDto>({ method: "PUT", path: `/api/app/v1/my/managed-activities/${activityId}/qualification-rules`, body });
     },
     /** App 获取本人 managed 活动当前报名表定义 [auth] */
-    AppManagedActivitiesControllerGetRegistrationForm(activityId: string): Promise<ApiEnvelope<AppManagedRegistrationFormDto>> {
-      return fetcher<AppManagedRegistrationFormDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/registration-form` });
+    AppManagedActivitiesControllerGetRegistrationForm(activityId: string): Promise<ApiEnvelope<(AppManagedRegistrationFormDto | null)>> {
+      return fetcher<(AppManagedRegistrationFormDto | null)>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/registration-form` });
     },
     /** App 直改本人 draft 活动报名表定义；已发布活动须走变更审核 [auth] */
-    AppManagedActivitiesControllerPutRegistrationForm(activityId: string, body: PutAppManagedRegistrationFormDto): Promise<ApiEnvelope<AppManagedRegistrationFormDto>> {
-      return fetcher<AppManagedRegistrationFormDto>({ method: "PUT", path: `/api/app/v1/my/managed-activities/${activityId}/registration-form`, body });
+    AppManagedActivitiesControllerPutRegistrationForm(activityId: string, body: PutAppManagedRegistrationFormDto): Promise<ApiEnvelope<(AppManagedRegistrationFormDto | null)>> {
+      return fetcher<(AppManagedRegistrationFormDto | null)>({ method: "PUT", path: `/api/app/v1/my/managed-activities/${activityId}/registration-form`, body });
     },
     /** App 报名管理选择本活动可邀请的队员 [auth] */
     AppManagedActivityGuestsControllerListRegistrationMemberOptions(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppRegistrationMemberOptionDto[] }>> {
