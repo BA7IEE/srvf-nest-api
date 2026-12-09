@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import type { PrismaService } from '../../database/prisma.service';
 import type { AttachmentsService } from '../attachments/attachments.service';
@@ -10,7 +11,7 @@ describe('RegistrationAttachmentService', () => {
   const self = { type: 'self' } as const;
   const reviewer = { type: 'reviewer', activityId: 'activity-a' } as const;
   const findFirst = jest.fn();
-  const findMany = jest.fn();
+  const findMany = jest.fn<Promise<unknown[]>, [Prisma.RegistrationFormAnswerFindManyArgs]>();
   const owner = jest.fn();
   const can = jest.fn();
   const identity = jest.fn();
