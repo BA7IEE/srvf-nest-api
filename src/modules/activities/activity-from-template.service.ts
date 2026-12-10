@@ -1,3 +1,4 @@
+import { assertActivityMarkdownReferences } from './activity-markdown';
 import { createHash } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -33,6 +34,7 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
 import { ActivityInitiationPolicy } from './activity-initiation-policy';
 import {
   parseSimpleActivityInstance,
+  simpleActivityOverrideColumns,
   simpleDraftLayout,
   type SimpleActivityInstance,
 } from './activity-simple-draft-plan';
@@ -115,6 +117,7 @@ export interface MaterializedActivityFromTemplate {
   readonly definitionHash: string;
   readonly actor?: CurrentUserPayload;
   readonly revalidateSimpleCreation?: () => Promise<CurrentUserPayload>;
+  readonly simpleLocationPolicy?: { locationRequired: boolean; radiusMeters: number | null };
   /** The outer command supplies its real source receipt/review before persisting this fact. */
   readonly timePolicySelectionInitialization?: {
     readonly selection: ActivityTimePolicySelectionDocument;
@@ -693,7 +696,7 @@ export class ActivityFromTemplateService {
     this.allocationModes.assertValidMode(definition.activity.allocationModeCode);
     this.access.assertStartEndValid(args.input.startAt, args.input.endAt);
     const materializedInput =
-      args.instance === undefined
+      args.instance?.registrationDeadline === undefined
         ? args.input
         : {
             ...args.input,
@@ -704,7 +707,7 @@ export class ActivityFromTemplateService {
           };
     this.access.assertRegistrationDeadlineValid(
       materializedInput.registrationDeadline,
-      args.input.endAt,
+      args.input.startAt,
     );
     const sessions = args.simple
       ? this.materializeSimpleSessions(
@@ -723,13 +726,14 @@ export class ActivityFromTemplateService {
       BizCode.ACTIVITY_TYPE_CODE_INVALID,
       args.tx,
     );
-    if (
-      definition.activity.genderRequirementCode !== undefined &&
-      definition.activity.genderRequirementCode !== null
-    ) {
+    const genderRequirementCode =
+      args.instance?.genderRequirementCode === undefined
+        ? definition.activity.genderRequirementCode
+        : args.instance.genderRequirementCode;
+    if (genderRequirementCode !== undefined && genderRequirementCode !== null) {
       await this.access.assertDictItemValid(
         DICT_TYPE_GENDER_REQUIREMENT,
-        definition.activity.genderRequirementCode,
+        genderRequirementCode,
         BizCode.ACTIVITY_GENDER_REQUIREMENT_CODE_INVALID,
         args.tx,
       );
@@ -756,6 +760,9 @@ export class ActivityFromTemplateService {
                 args.tx,
               )
           : undefined;
+    if (args.instance?.content !== undefined) {
+      await assertActivityMarkdownReferences(args.tx, null, args.instance.content);
+    }
     const created = await args.tx.activity.create({
       data: {
         ...this.activityCreateData({
@@ -766,13 +773,7 @@ export class ActivityFromTemplateService {
           requestHash,
           initiatorMemberId,
         }),
-        ...(args.instance === undefined
-          ? {}
-          : {
-              capacity: args.instance.capacity,
-              description: args.instance.description,
-              registrationNotes: args.instance.registrationNotes,
-            }),
+        ...(args.instance === undefined ? {} : simpleActivityOverrideColumns(args.instance)),
         ...(hasMetricSelection(definition)
           ? metricSelectionColumns(definition.metricSelection)
           : {}),
@@ -896,6 +897,16 @@ export class ActivityFromTemplateService {
                 ).actor),
           }
         : {}),
+      ...(args.simple && args.instance?.defaultLocationRequired !== undefined
+        ? {
+            simpleLocationPolicy: {
+              locationRequired: args.instance.defaultLocationRequired,
+              radiusMeters: args.instance.defaultLocationRequired
+                ? (created.defaultCheckInRadiusMeters ?? this.config.attendance.checkInRadiusMeters)
+                : null,
+            },
+          }
+        : {}),
       ...(timePolicySelectionInitialization ? { timePolicySelectionInitialization } : {}),
       ...(contributionPolicySelectionInitialization
         ? { contributionPolicySelectionInitialization }
@@ -931,7 +942,7 @@ export class ActivityFromTemplateService {
     }
     return {
       templateVersionId: requireString(input.templateVersionId, 8, 64),
-      title: requireString(input.title, 1, 200),
+      title: requireString(input.title, 1, 100),
       organizationId: requireString(input.organizationId, 8, 64),
       startAt: requireDate(input.startAt),
       endAt: requireDate(input.endAt),
@@ -1139,6 +1150,8 @@ export class ActivityFromTemplateService {
     const session = {
       ...source,
       ...layout.session,
+      checkInCloseAt: endAt,
+      checkOutCloseAt: endAt,
       positions: [{ ...source.positions[0], ...layout.position }],
     };
     this.assertSessionValid(session, startAt, endAt);
@@ -1154,10 +1167,10 @@ export class ActivityFromTemplateService {
     return definition.sessions.map((session) => {
       const startAt = addMinutes(activityStartAt, session.startOffsetMinutes);
       const endAt = addMinutes(activityStartAt, session.endOffsetMinutes);
-      const checkInOpenAt = addMinutes(startAt, session.checkInOpenOffsetMinutes);
-      const checkInCloseAt = addMinutes(startAt, session.checkInCloseOffsetMinutes);
-      const checkOutOpenAt = addMinutes(endAt, session.checkOutOpenOffsetMinutes);
-      const checkOutCloseAt = addMinutes(endAt, session.checkOutCloseOffsetMinutes);
+      const checkInOpenAt = activityStartAt;
+      const checkInCloseAt = activityEndAt;
+      const checkOutOpenAt = activityStartAt;
+      const checkOutCloseAt = activityEndAt;
       const preparationStartAt =
         session.preparationStartOffsetMinutes === undefined ||
         session.preparationStartOffsetMinutes === null

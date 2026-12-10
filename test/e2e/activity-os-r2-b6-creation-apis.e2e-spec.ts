@@ -208,7 +208,7 @@ describe('B6 quick and professional creation: real root transactions', () => {
     ]);
   }
 
-  async function template() {
+  async function template(locationText = '模板场次地点') {
     const definition = {
       activity: { allocationModeCode: 'first_come', capacity: 10 },
       sessions: [
@@ -217,7 +217,7 @@ describe('B6 quick and professional creation: real root transactions', () => {
           name: '上午场',
           startOffsetMinutes: 0,
           endOffsetMinutes: 120,
-          locationText: '模板场次地点',
+          locationText,
           capacity: 10,
           checkInOpenOffsetMinutes: 0,
           checkInCloseOffsetMinutes: 30,
@@ -457,6 +457,66 @@ describe('B6 quick and professional creation: real root transactions', () => {
       BizCode.ACTIVITY_CREATE_FROM_TEMPLATE_OPERATION_KEY_CONFLICT,
     );
   });
+
+  it.each([
+    ['同址场次', '活动集合点', undefined, [114.05, 22.55]],
+    ['独立模板地址', '另一集合点', undefined, [null, null]],
+    ['显式场次地点', '活动集合点', { longitude: 114.06, latitude: 22.56 }, [114.06, 22.56]],
+    ['显式无坐标场次地点', '活动集合点', null, [null, null]],
+  ] as const)(
+    'quick projects the selected point only for %s',
+    async (_, locationText, scoped, expected) => {
+      const templateVersionId = await template(locationText);
+      const place = (
+        addressText: string,
+        coordinate?: { longitude: number; latitude: number },
+      ) => ({
+        roleCode: 'primary',
+        visibilityCode: 'staff',
+        inline: {
+          name: addressText,
+          addressText,
+          checkInEligible: false,
+          ...(coordinate === undefined
+            ? {}
+            : { coordinate: { ...coordinate, coordinateSystemCode: 'wgs84' } }),
+        },
+      });
+      const response = await post('from-template', {
+        operationKey: unique('quick-point'),
+        title: '带选点的快速创建',
+        organizationId,
+        startAt: START,
+        endAt: END,
+        location: '活动集合点',
+        templateVersionId,
+        confirmedCapacity: 10,
+        defaultPlaceVisibilityCode: 'staff',
+        places: [
+          place('活动集合点', { longitude: 114.05, latitude: 22.55 }),
+          ...(scoped === undefined
+            ? []
+            : [{ ...place('指定场次集合点', scoped ?? undefined), sessionCode: 'morning' }]),
+        ],
+      }).expect(201);
+      const activityId = (response.body as CreationResponse).data.activity.activityId;
+      const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
+      const session = await prisma.activitySession.findFirstOrThrow({ where: { activityId } });
+      const sessionPlace = await prisma.activityPlace.findFirstOrThrow({
+        where: { activityId, sessionId: session.id, roleCode: 'primary' },
+      });
+      const point = (longitude: typeof session.longitude, latitude: typeof session.latitude) => [
+        longitude?.toNumber() ?? null,
+        latitude?.toNumber() ?? null,
+      ];
+      expect(point(activity.locationLongitude, activity.locationLatitude)).toEqual([114.05, 22.55]);
+      expect(point(session.longitude, session.latitude)).toEqual(expected);
+      expect(point(sessionPlace.longitude, sessionPlace.latitude)).toEqual(expected);
+      expect(sessionPlace.coordinateSystemCode).toBe(expected[0] === null ? null : 'wgs84');
+      expect(session.locationText).toBe(scoped === undefined ? locationText : '指定场次集合点');
+      expect(sessionPlace.addressText).toBe(session.locationText);
+    },
+  );
 
   it('quick rejects capacity override and a place failure rolls A6 materialization back', async () => {
     const templateVersionId = await template();

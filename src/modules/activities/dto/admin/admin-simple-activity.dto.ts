@@ -1,3 +1,4 @@
+import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -25,47 +26,85 @@ import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 import { AdminSimpleActivityPlaceDto } from './admin-simple-activity-place.dto';
 
 export class AdminSimpleActivityInstanceDto {
-  @ApiProperty({
+  @ApiPropertyOptional({
     description: '本次实例人数，null 明确不限；不修改模板容量',
     nullable: true,
     type: Number,
     minimum: 1,
     maximum: 2147483647,
   })
-  @ValidateIf((_, value: unknown) => value !== null)
+  @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
   @IsInt()
   @Min(1)
   @Max(2147483647)
-  capacity!: number | null;
-  @ApiProperty({
+  capacity?: number | null;
+  @ApiPropertyOptional({
     description: '本次报名截止；null 明确不限',
     type: String,
     format: 'date-time',
     nullable: true,
   })
-  @ValidateIf((_, value: unknown) => value !== null)
+  @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
   @IsDateString()
-  registrationDeadline!: string | null;
-  @ApiProperty({
+  registrationDeadline?: string | null;
+  @ApiPropertyOptional({
     description: '本次活动说明；null 清空',
     type: String,
     nullable: true,
     maxLength: 2000,
   })
-  @ValidateIf((_, value: unknown) => value !== null)
+  @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
   @IsString()
   @MaxLength(2000)
-  description!: string | null;
-  @ApiProperty({
+  description?: string | null;
+  @ApiPropertyOptional({
     description: '本次参与准备；null 清空',
     type: String,
     nullable: true,
     maxLength: 2000,
   })
-  @ValidateIf((_, value: unknown) => value !== null)
+  @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
   @IsString()
   @MaxLength(2000)
-  registrationNotes!: string | null;
+  registrationNotes?: string | null;
+
+  @ApiPropertyOptional(ACTIVITY_MARKDOWN_SCHEMA)
+  @OmittableOnly()
+  @IsObject()
+  content?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ nullable: true, type: String, maxLength: 64 })
+  @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  genderRequirementCode?: string | null;
+
+  @ApiPropertyOptional()
+  @OmittableOnly()
+  @IsBoolean()
+  requiresInsurance?: boolean;
+
+  @ApiPropertyOptional({ enum: ['open_apply', 'invitation_only', 'admin_only', 'paused'] })
+  @OmittableOnly()
+  @IsIn(['open_apply', 'invitation_only', 'admin_only', 'paused'])
+  registrationModeCode?: string;
+
+  @ApiPropertyOptional({ enum: ['internal', 'invitation'] })
+  @OmittableOnly()
+  @IsIn(['internal', 'invitation'])
+  visibilityCode?: string;
+
+  @ApiPropertyOptional()
+  @OmittableOnly()
+  @IsBoolean()
+  defaultLocationRequired?: boolean;
+
+  @ApiPropertyOptional({ nullable: true, type: Number, minimum: 1 })
+  @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
+  @IsInt()
+  @Min(1)
+  defaultCheckInRadiusMeters?: number | null;
 }
 
 export class AdminSimpleActivityFactsDto {

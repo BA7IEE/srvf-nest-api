@@ -1,3 +1,4 @@
+import { isActivityMarkdown } from './activity-markdown';
 import { Injectable } from '@nestjs/common';
 import { toMemberLabelFields } from '../../common/identity/member-label.util';
 import { Role, type Prisma } from '@prisma/client';
@@ -28,6 +29,12 @@ export const managedActivitySelect = {
   endAt: true,
   location: true,
   description: true,
+  registrationNotes: true,
+  registrationDeadline: true,
+  genderRequirementCode: true,
+  locationLongitude: true,
+  locationLatitude: true,
+  content: true,
   capacity: true,
   statusCode: true,
   workflowRevision: true,
@@ -306,7 +313,11 @@ export class ActivityWorkflowQueryService {
   }
 
   private async toProjection(row: ManagedActivityRow): Promise<AppManagedActivityProjectionDto> {
-    const signed = await this.images.signImages(row);
+    const content = isActivityMarkdown(row.content) ? row.content : null;
+    const [signed, imageUrls] = await Promise.all([
+      this.images.signImages(row),
+      content ? this.images.markdownImageUrls(row.id, content.body) : null,
+    ]);
     return {
       id: row.id,
       title: row.title,
@@ -317,6 +328,15 @@ export class ActivityWorkflowQueryService {
       endAt: row.endAt,
       location: row.location,
       description: row.description,
+      registrationNotes: row.registrationNotes,
+      registrationDeadline: row.registrationDeadline,
+      genderRequirementCode: row.genderRequirementCode,
+      locationLongitude: row.locationLongitude == null ? null : Number(row.locationLongitude),
+      locationLatitude: row.locationLatitude == null ? null : Number(row.locationLatitude),
+      content,
+      contentImageUrls: Object.fromEntries(
+        [...(imageUrls ?? [])].flatMap(([id, url]) => (url ? [[id, url]] : [])),
+      ),
       capacity: row.capacity,
       statusCode: row.statusCode,
       workflowRevision: row.workflowRevision,

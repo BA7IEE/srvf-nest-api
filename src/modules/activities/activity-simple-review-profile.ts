@@ -39,7 +39,9 @@ const same = (actual: unknown, expected: unknown) =>
 export function matchesSimpleReviewProfile(
   facts: SimpleReviewFacts,
   template: SimpleReviewTemplate,
+  confirmedPlaces?: readonly { sessionId: string | null; roleCode: string; addressText: string }[],
 ): boolean {
+  const currentDraftHashVerified = confirmedPlaces !== undefined;
   if (
     facts.sessions.length !== 1 ||
     template.sessions.length !== 1 ||
@@ -75,6 +77,22 @@ export function matchesSimpleReviewProfile(
     coverImageUrl: null,
     galleryImageUrls: null,
   };
+  // The simple screen explicitly displays these fields and submits no data patch.
+  // The caller verifies the complete, locked draft hash before allowing the override.
+  if (currentDraftHashVerified) {
+    Object.assign(activity, {
+      genderRequirementCode: a.genderRequirementCode,
+      isPublicRegistration: a.isPublicRegistration,
+      requiresInsurance: a.requiresInsurance,
+      registrationModeCode: a.registrationModeCode,
+      visibilityCode: a.visibilityCode,
+      defaultLocationRequired: a.defaultLocationRequired,
+      defaultCheckInRadiusMeters: a.defaultCheckInRadiusMeters,
+      content: a.content,
+      locationLongitude: a.locationLongitude,
+      locationLatitude: a.locationLatitude,
+    });
+  }
   if (!same(a, activity)) return false;
   const s = facts.sessions[0],
     t = template.sessions[0];
@@ -130,8 +148,26 @@ export function matchesSimpleReviewProfile(
     sortOrder: t.sortOrder,
     positions: [position],
   };
+  if (confirmedPlaces !== undefined) {
+    const confirmedAddress = (role: string) =>
+      confirmedPlaces.find((place) => place.sessionId === s.sessionId && place.roleCode === role)
+        ?.addressText ?? null;
+    Object.assign(session, {
+      meetingPoint: confirmedAddress('meeting'),
+      executionPoint: confirmedAddress('execution'),
+      evacuationPoint: confirmedAddress('evacuation'),
+      longitude: s.longitude,
+      latitude: s.latitude,
+      locationRequired: s.locationRequired,
+      radiusMeters: s.radiusMeters,
+      locationPolicySourceCode: s.locationPolicySourceCode,
+    });
+  }
   if (!same(s, session)) return false;
-  if (!same(facts.registrationForm?.definition ?? null, template.registrationForm ?? null))
+  if (
+    !currentDraftHashVerified &&
+    !same(facts.registrationForm?.definition ?? null, template.registrationForm ?? null)
+  )
     return false;
   const metric = template.metricSelection ?? {
     metricRequirementCode: 'not_required',

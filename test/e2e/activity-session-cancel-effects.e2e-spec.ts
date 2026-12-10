@@ -727,8 +727,13 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
     };
     let bIdentityRevisionCountBefore: number;
     let populationRevisionBefore: number;
-    const rescheduledCheckInOpen = '2099-08-01T01:00:00.000Z';
-    const rescheduledCheckInClose = '2099-08-01T02:30:00.000Z';
+    const punchTimeFields = {
+      checkInOpenAt: true,
+      checkInCloseAt: true,
+      checkOutOpenAt: true,
+      checkOutCloseAt: true,
+    } as const;
+    let sessionAPunchTimesBefore: Record<keyof typeof punchTimeFields, Date>;
 
     beforeAll(async () => {
       sequence += 1;
@@ -752,6 +757,10 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
       await selectNotRequired(activityId);
       sessionA = await createSession(activityId, `${suffix}-a`);
       sessionB = await createSession(activityId, `${suffix}-b`);
+      sessionAPunchTimesBefore = await prisma.activitySession.findUniqueOrThrow({
+        where: { id: sessionA },
+        select: punchTimeFields,
+      });
 
       const initial = await request(httpServer(app))
         .post(`/api/app/v1/my/managed-activities/${activityId}/publish-reviews`)
@@ -787,7 +796,7 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
           })
         )?.populationRevision ?? 0;
 
-      // 改期:只动 A 的四个时间窗(startAt/endAt 连带),其余一切不动。
+      // 改期只提交 A 的场次起止。
       const submitted = await request(httpServer(app))
         .post(`/api/app/v1/my/managed-activities/${activityId}/change-reviews`)
         .set('Authorization', creatorAuth)
@@ -802,10 +811,6 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
                 sessionId: sessionA,
                 startAt: '2099-08-01T01:30:00.000Z',
                 endAt: '2099-08-01T04:30:00.000Z',
-                checkInOpenAt: rescheduledCheckInOpen,
-                checkInCloseAt: rescheduledCheckInClose,
-                checkOutOpenAt: '2099-08-01T03:30:00.000Z',
-                checkOutCloseAt: '2099-08-01T04:30:00.000Z',
               },
             ],
             cancel: [],
@@ -816,17 +821,20 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
       await approveReview(submitted.body.data.id as string, `reschedule-${suffix}`).expect(200);
     });
 
-    it('改期场次的时间窗落库(改期路径本身此前全仓零测试)', async () => {
+    it('改期后的场次起止落库，四个旧时间字段保留原值', async () => {
       const session = await prisma.activitySession.findUniqueOrThrow({
         where: { id: sessionA },
-        select: { startAt: true, checkInOpenAt: true, statusCode: true },
+        select: { ...punchTimeFields, startAt: true, endAt: true, statusCode: true },
       });
-      expect(session.startAt.toISOString()).toBe('2099-08-01T01:30:00.000Z');
-      expect(session.checkInOpenAt.toISOString()).toBe(rescheduledCheckInOpen);
-      expect(session.statusCode).toBe('scheduled');
+      expect(session).toEqual({
+        ...sessionAPunchTimesBefore,
+        startAt: new Date('2099-08-01T01:30:00.000Z'),
+        endAt: new Date('2099-08-01T04:30:00.000Z'),
+        statusCode: 'scheduled',
+      });
     });
 
-    it('旧二维码作废(revokeReason=场次改期)+ 按新窗口重签版本 +1(拍板:作废旧码重签)', async () => {
+    it('旧二维码作废，重签仍使用活动起止时间', async () => {
       const oldA = await prisma.attendanceQrCredential.findUniqueOrThrow({
         where: { id: credentialA },
         select: { statusCode: true, revokeReason: true },
@@ -841,8 +849,8 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
       expect(activeA).toHaveLength(2); // check_in / check_out 各一条
       const checkIn = activeA.find((row) => row.actionCode === 'check_in');
       expect(checkIn?.credentialVersion).toBe(2);
-      expect(checkIn?.validFrom.toISOString()).toBe(rescheduledCheckInOpen);
-      expect(checkIn?.validUntil.toISOString()).toBe(rescheduledCheckInClose);
+      expect(checkIn?.validFrom.toISOString()).toBe('2099-08-01T01:00:00.000Z');
+      expect(checkIn?.validUntil.toISOString()).toBe('2099-08-01T05:00:00.000Z');
     });
 
     it('「只影响该场次」:B 的二维码/时间窗/报名修订/结算人口全部纹丝不动(反向)', async () => {

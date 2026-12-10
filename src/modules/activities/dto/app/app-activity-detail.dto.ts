@@ -1,3 +1,4 @@
+import { ACTIVITY_MARKDOWN_SCHEMA, type ActivityMarkdown } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ACTIVITY_PHASE_VALUES, type ActivityPhase } from '../../activity-phase';
 import { AppRegistrationFormDto } from './app-registration-form.dto';
@@ -139,6 +140,9 @@ export class AppActivityDetailDto {
     nullable: true,
   })
   description!: string | null;
+
+  @ApiPropertyOptional({ ...ACTIVITY_MARKDOWN_SCHEMA, nullable: true })
+  content?: ActivityMarkdown | null;
 
   @ApiProperty({
     description: '活动类型字典 code(typeCode=activity_type)',

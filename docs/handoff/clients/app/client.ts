@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
+// inputDigest: sha256:d7a6644720ec50bc4e7e635a892fc3f9c38aaef20336c0aa3b261b5ce6f149a8
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -119,6 +119,7 @@ import type {
   AppActivityTimePolicySelectionResultDto,
   AppActivityTimePolicySelectionScopeDto,
   AppActivityTimePolicySelectionValueDto,
+  AppActivityTypeOptionDto,
   AppActivityVisitorDto,
   AppAvailableActivityListItemDto,
   AppCalculateActivityMetricCandidateDto,
@@ -177,6 +178,8 @@ import type {
   AppManagedBulkPunchSelectionDto,
   AppManagedCorrectionReceiptDto,
   AppManagedCorrectionReceiptQueryDto,
+  AppManagedImageUploadDto,
+  AppManagedImageUploadReceiptDto,
   AppManagedImportExecuteDto,
   AppManagedImportPreviewDto,
   AppManagedImportPreviewItemDto,
@@ -351,6 +354,7 @@ import type {
   ChangeReviewTimePolicySelectionScopeDto,
   ChangeReviewTimePolicySelectionValueDto,
   CommitAppManagedActivityAllocationBatchDto,
+  ConfirmUploadDto,
   ContentAttachmentDto,
   ContentReadDetailDto,
   ContentReadListItemDto,
@@ -405,6 +409,7 @@ import type {
   UpdateAppMeInsuranceDto,
   UpdateAppSelfProfileDto,
   UpdateAppTeamJoinTargetsDto,
+  UploadUrlResponseDto,
   UpsertActivityFeedbackDto,
   UserLinkedMemberDto,
   UserResponseDto,
@@ -574,6 +579,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 读取本人终止活动中仍可签退的场次 [auth] */
     AppTerminatedCheckoutControllerContext(activityId: string): Promise<ApiEnvelope<AppTerminatedCheckoutDto>> {
       return fetcher<AppTerminatedCheckoutDto>({ method: "GET", path: `/api/app/v1/my/activities/${activityId}/terminated-checkout` });
+    },
+    /** 活动创建可选的已启用类型 [auth] */
+    AppActivityAuthoringOptionsControllerListActivityTypes(): Promise<ApiEnvelope<AppActivityTypeOptionDto[]>> {
+      return fetcher<AppActivityTypeOptionDto[]>({ method: "GET", path: "/api/app/v1/my/activity-authoring/activity-types" });
     },
     /** App 分页查看当前责任范围内的后台批任务 [auth] */
     AppMyActivityBatchJobsControllerList(query?: { "page"?: number; "pageSize"?: number; "activityId"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppMyActivityBatchJobListItemDto[] }>> {
@@ -750,6 +759,14 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 设 / 清本人 managed 活动图集(每个 id 须为本活动附件;[] 清空) [auth] */
     AppManagedActivitiesControllerSetGallery(activityId: string, body: SetAppManagedActivityGalleryDto): Promise<ApiEnvelope<AppManagedActivityDetailDto>> {
       return fetcher<AppManagedActivityDetailDto>({ method: "PUT", path: `/api/app/v1/my/managed-activities/${activityId}/gallery`, body });
+    },
+    /** 确认本人活动图片上传并返回活动附件 ID [auth] */
+    AppManagedActivityImagesControllerConfirm(activityId: string, body: ConfirmUploadDto): Promise<ApiEnvelope<AppManagedImageUploadReceiptDto>> {
+      return fetcher<AppManagedImageUploadReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/image-confirm-upload`, body });
+    },
+    /** 申请本人活动图片上传地址 [auth] */
+    AppManagedActivityImagesControllerUploadUrl(activityId: string, body: AppManagedImageUploadDto): Promise<ApiEnvelope<UploadUrlResponseDto>> {
+      return fetcher<UploadUrlResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/image-upload-url`, body });
     },
     /** App 活动负责人或报名协办查看邀请列表 [auth] */
     AppManagedActivityGuestsControllerListInvitations(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppActivityInvitationDto[] }>> {

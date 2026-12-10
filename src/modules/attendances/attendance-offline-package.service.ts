@@ -122,7 +122,7 @@ export class AttendanceOfflinePackageService {
             input.sessionId,
           );
           const now = new Date();
-          if (now >= session.checkOutCloseAt) throw new BizException(BizCode.BAD_REQUEST);
+          if (now >= session.activity.endAt) throw new BizException(BizCode.BAD_REQUEST);
           const liveDevicePackage = await tx.offlinePackage.findFirst({
             where: {
               activityId: input.activityId,
@@ -163,7 +163,7 @@ export class AttendanceOfflinePackageService {
           const packageVersion = (maximumVersion._max.packageVersion ?? 0) + 1;
           const packageId = randomUUID();
           const chainAnchorHash = randomBytes(32).toString('hex');
-          const validUntil = session.checkOutCloseAt;
+          const validUntil = session.activity.endAt;
           const uploadUntil = new Date(validUntil.getTime() + DAY_MS);
           const payload: AttendanceOfflinePackageTokenPayload = {
             v: 1,

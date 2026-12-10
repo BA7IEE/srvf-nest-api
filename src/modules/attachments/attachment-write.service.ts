@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -363,6 +363,30 @@ export class AttachmentWriteService {
         }
         return this.storageConsistency.prepareDeleteInTransaction(tx, deleteInput);
       });
+    } else if (row.ownerType === 'activity') {
+      await this.storageConsistency.ensureAttachmentDeleteReady(row.id);
+      eventKey = await this.prisma.$transaction(async (tx) => {
+        // Same lock order as the draft body writer and review approval: Activity → Attachment.
+        await tx.$queryRaw(Prisma.sql`
+          SELECT "id" FROM "Activity" WHERE "id" = ${row.ownerId} FOR UPDATE
+        `);
+        const activity = await tx.activity.findUnique({
+          where: { id: row.ownerId },
+          select: { content: true },
+        });
+        const content = activity?.content;
+        if (
+          content &&
+          typeof content === 'object' &&
+          !Array.isArray(content) &&
+          content.format === 'markdown' &&
+          typeof content.body === 'string' &&
+          extractAttachmentPlaceholderIds(content.body).includes(row.id)
+        ) {
+          throw new BizException(BizCode.CONTENT_ATTACHMENT_IN_USE);
+        }
+        return this.storageConsistency.prepareDeleteInTransaction(tx, deleteInput);
+      });
     } else {
       eventKey = await this.storageConsistency.prepareDelete(deleteInput);
     }
@@ -379,10 +403,68 @@ export class AttachmentWriteService {
     throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
   }
 
+  /** The App facade can sign images only for the caller's existing draft or published activity. */
+  async createManagedActivityImageUploadUrl(
+    activityId: string,
+    dto: Pick<GenerateUploadUrlDto, 'originalName' | 'mime' | 'sizeBytes'>,
+    user: CurrentUserPayload,
+  ): Promise<UploadUrlResponseDto> {
+    this.assertActivityImageMime(dto.mime);
+    await this.assertManagedImageActivity(activityId, user, this.prisma);
+    return this.signUpload({ ...dto, ownerType: 'activity', ownerId: activityId }, user, true);
+  }
+
+  async confirmManagedActivityImageUpload(
+    activityId: string,
+    dto: ConfirmUploadDto,
+    user: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ): Promise<{ id: string }> {
+    const row = await this.resolveUpload(dto, user, auditMeta, activityId);
+    return { id: row.id };
+  }
+
+  private assertActivityImageMime(mime: string): void {
+    if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(mime)) {
+      throw new BizException(BizCode.ATTACHMENT_MIME_NOT_ALLOWED);
+    }
+  }
+
+  private async assertManagedImageActivity(
+    activityId: string,
+    user: CurrentUserPayload,
+    client: Prisma.TransactionClient,
+  ): Promise<void> {
+    if (!this.cfg.activityResponsibilityWorkflow.enabled) {
+      throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+    }
+    if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
+    const row = await client.activity.findFirst({
+      where: {
+        id: activityId,
+        deletedAt: null,
+        ...(user.role === Role.SUPER_ADMIN ? {} : { initiatorMemberId: user.memberId }),
+      },
+      select: { statusCode: true },
+    });
+    if (!row) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    if (row.statusCode !== 'draft' && row.statusCode !== 'published') {
+      throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+    }
+  }
+
   // POST /api/admin/v1/attachments/upload-url
   async createUploadUrl(
     dto: GenerateUploadUrlDto,
     user: CurrentUserPayload,
+  ): Promise<UploadUrlResponseDto> {
+    return this.signUpload(dto, user, false);
+  }
+
+  private async signUpload(
+    dto: GenerateUploadUrlDto,
+    user: CurrentUserPayload,
+    managedActivity: boolean,
   ): Promise<UploadUrlResponseDto> {
     if (isInternalRegistrationAttachmentOwner(dto.ownerType)) {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
@@ -396,7 +478,7 @@ export class AttachmentWriteService {
       user,
     );
     const action = `attachment.upload.${dto.ownerType}${scope ? '.' + scope : ''}`;
-    await this.access.assertRbacAllowed(user, action, resource);
+    if (!managedActivity) await this.access.assertRbacAllowed(user, action, resource);
     await this.access.assertMimeAllowed(dto.ownerType, dto.mime);
     await this.access.assertSizeAllowed(dto.ownerType, dto.sizeBytes);
     // PII 检测:upload-url 仅检 originalName(Q-10-5 不接受 description / tags)
@@ -460,11 +542,31 @@ export class AttachmentWriteService {
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<AttachmentResponseDto> {
+    const row = await this.resolveUpload(dto, user, auditMeta);
+    return this.access.toResponseDto(row);
+  }
+
+  private async resolveUpload(
+    dto: ConfirmUploadDto,
+    user: CurrentUserPayload,
+    auditMeta: AuditMeta,
+    managedActivityId?: string,
+  ): Promise<SafeAttachment> {
     // Generic direct-confirm remains a public wrapper, but it now shares the exact guard,
     // transaction-aware prepare, Provider evidence, and transaction-aware finalizer used by the
     // Content facade. Only this wrapper owns its two short transactions.
     const guarded = await this.confirms.issueUploadConfirmGuard(dto, user);
     const guardedState = this.confirms.requireUploadConfirmContext(guarded, 'guarded');
+    if (managedActivityId !== undefined) {
+      if (
+        guardedState.identity.ownerType !== 'activity' ||
+        guardedState.identity.ownerId !== managedActivityId
+      ) {
+        throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+      }
+      this.assertActivityImageMime(guardedState.identity.mime);
+      await this.assertManagedImageActivity(managedActivityId, user, this.prisma);
+    }
     let prepared: object;
     if (isContentAttachmentOwnerType(guardedState.identity.ownerType)) {
       prepared = await this.prisma.$transaction(async (tx) => {
@@ -506,6 +608,10 @@ export class AttachmentWriteService {
     );
 
     const finalized = await this.prisma.$transaction(async (tx) => {
+      if (managedActivityId !== undefined) {
+        await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${managedActivityId} AND "deletedAt" IS NULL FOR UPDATE`;
+        await this.assertManagedImageActivity(managedActivityId, user, tx);
+      }
       if (isContentAttachmentOwnerType(verifiedState.identity.ownerType)) {
         // The generic Attachment endpoint accepts Content tokens too. It must participate in the
         // same root-lock fence as the Content wrapper or it becomes a publish-vs-confirm bypass.
@@ -519,6 +625,6 @@ export class AttachmentWriteService {
     const finalizedState = this.confirms.requireUploadConfirmContext(finalized, 'finalized');
 
     // === Step 9-10:返完整 dto(toResponseDto 内已调 generateDownloadUrl 填 accessUrl;沿 PR #90) ===
-    return this.access.toResponseDto(finalizedState.row);
+    return finalizedState.row;
   }
 }

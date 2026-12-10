@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:6a3ea309d471416800538817d80f63803f472c97071f164559809daa06932ff7
+// inputDigest: sha256:d7a6644720ec50bc4e7e635a892fc3f9c38aaef20336c0aa3b261b5ce6f149a8
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -162,6 +162,10 @@ import type {
   AdminUpdateActivityTemplateVersionDto,
   AnnouncementImportRequestDto,
   AnnouncementImportResultDto,
+  AppManagedRegistrationFormDto,
+  AppManagedRegistrationFormFieldDto,
+  AppManagedRegistrationFormFieldGovernanceDto,
+  AppRegistrationFormChoiceDto,
   ApproveActivityPublishReviewDto,
   ApproveRegistrationDto,
   AssignLegacyActivityInitiatorDto,
@@ -268,6 +272,9 @@ import type {
   ImportSupervisionRowDto,
   ImportSupervisionRowResultDto,
   JoinTeamJoinApplicationDto,
+  ManagedRegistrationFormDefinitionInputDto,
+  ManagedRegistrationFormFieldGovernanceInputDto,
+  ManagedRegistrationFormFieldInputDto,
   MarkGateDto,
   MarkThresholdDto,
   MatchedGrantDto,
@@ -337,6 +344,7 @@ import type {
   PublicityListResponseDto,
   PublishActivityDto,
   PublishActivityWithAudienceTagsDto,
+  PutAppManagedRegistrationFormDto,
   QualificationFlagResponseDto,
   RecruitmentApplicationAdminDto,
   RecruitmentCertificateClaimAdminDto,
@@ -351,6 +359,7 @@ import type {
   RecruitmentStatsThresholdItemDto,
   RecruitmentStatsTodayDto,
   RegistrationAttachmentDto,
+  RegistrationFormChoiceInputDto,
   RejectCertificateDto,
   RejectRegistrationDto,
   ReplaceMemberAudienceTagsDto,
@@ -636,6 +645,14 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 按会员受众标签发布活动(空数组面向全部有效会员；开关关闭时 503) [rbac: activity.publish.record] */
     ActivitiesControllerPublishWithAudienceTags(id: string, body: PublishActivityWithAudienceTagsDto): Promise<ApiEnvelope<ActivityResponseDto>> {
       return fetcher<ActivityResponseDto>({ method: "PATCH", path: `/api/admin/v1/activities/${id}/publish-with-audience-tags`, body });
+    },
+    /** 读取有权编辑的活动报名表 [rbac: activity.update.record] */
+    AdminActivityRegistrationFormControllerGet(id: string): Promise<ApiEnvelope<AppManagedRegistrationFormDto>> {
+      return fetcher<AppManagedRegistrationFormDto>({ method: "GET", path: `/api/admin/v1/activities/${id}/registration-form` });
+    },
+    /** 更新活动草稿的报名表版本 [rbac: activity.update.record] */
+    AdminActivityRegistrationFormControllerPut(id: string, body: PutAppManagedRegistrationFormDto): Promise<ApiEnvelope<AppManagedRegistrationFormDto>> {
+      return fetcher<AppManagedRegistrationFormDto>({ method: "PUT", path: `/api/admin/v1/activities/${id}/registration-form`, body });
     },
     /** 本人简单活动最终事实、并发指纹和真实审核状态 [auth] */
     AdminSimpleActivitiesControllerGet(id: string): Promise<ApiEnvelope<AdminSimpleDraftResponseDto>> {

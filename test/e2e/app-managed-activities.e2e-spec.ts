@@ -498,6 +498,32 @@ describe('App managed activities core', () => {
     ).resolves.toEqual({ registrationDeadline: null });
   });
 
+  it('keeps the stored punch times when a manager edits the dates of an existing draft session', async () => {
+    const owner = await createMember('preserve-punch-times');
+    const activityId = await createManagedDraft(owner, 'Edit existing session dates');
+    await addLiveSession(owner, activityId);
+    const { id, checkInOpenAt, checkInCloseAt, checkOutOpenAt, checkOutCloseAt } =
+      await prisma.activitySession.findFirstOrThrow({ where: { activityId } });
+    const startAt = '2099-10-01T01:30:00.000Z';
+    const endAt = '2099-10-01T04:30:00.000Z';
+
+    await request(httpServer(app))
+      .patch(`/api/app/v1/my/managed-activities/${activityId}/sessions/${id}`)
+      .set('Authorization', owner.auth)
+      .send({ startAt, endAt })
+      .expect(200);
+
+    const saved = await prisma.activitySession.findUniqueOrThrow({ where: { id } });
+    expect(saved).toMatchObject({
+      startAt: new Date(startAt),
+      endAt: new Date(endAt),
+      checkInOpenAt,
+      checkInCloseAt,
+      checkOutOpenAt,
+      checkOutCloseAt,
+    });
+  });
+
   it('rejects an A-member moving a draft to B without cross-org grant', async () => {
     const owner = await createMember('cross-org-denied');
     const activityId = await createManagedDraft(owner, 'Cross-org denied draft');
@@ -933,7 +959,7 @@ describe('App managed activities core', () => {
   // 八格里 场次 / 岗位 / 名额 / 表单 / 资格 五格已各有 published 直写被拒的真用例;
   // **可见性**与**签到规则**这两格此前从来没有任何用例把它们发出去过 ——
   // 代码上它们本就在 `PUBLISHED_ACTIVITY_DISPLAY_FIELD_SET`(= description /
-  // registrationNotes / content 三个字段)之外、会被拒,但"会拒"与"证明它拒了"是两件事:
+  // registrationNotes 两个字段)之外、会被拒,但"会拒"与"证明它拒了"是两件事:
   // 谁把 `visibilityCode` 加进那个白名单,今天全仓一条用例都不会红。
   //
   // ⚠️ 第八格「计分规则」**不在**本用例内:全仓没有按活动写计分规则的接口

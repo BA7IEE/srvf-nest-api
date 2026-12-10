@@ -35633,6 +35633,1118 @@
         ]
       }
     },
+    "/api/admin/v1/activities/{id}/registration-form": {
+      "get": {
+        "operationId": "AdminActivityRegistrationFormController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "资源主键(cuid 字符串)",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "example": "cl9z3a8b00000abcd1234efgh",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "type": "object",
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/AppManagedRegistrationFormDto"
+                        }
+                      ],
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100
+                      ],
+                      "description": "30100: 无权执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001
+                      ],
+                      "description": "20001: 活动不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "活动当前状态不允许此操作(code=20030)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20030
+                      ],
+                      "description": "20030: 活动当前状态不允许此操作",
+                      "example": 20030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "读取有权编辑的活动报名表 [rbac: activity.update.record]",
+        "tags": [
+          "Admin - Activity Registration Form"
+        ]
+      },
+      "put": {
+        "operationId": "AdminActivityRegistrationFormController_put",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "资源主键(cuid 字符串)",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "example": "cl9z3a8b00000abcd1234efgh",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutAppManagedRegistrationFormDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "type": "object",
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/AppManagedRegistrationFormDto"
+                        }
+                      ],
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100
+                      ],
+                      "description": "30100: 无权执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001
+                      ],
+                      "description": "20001: 活动不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "已发布活动修改需先提交审核(code=20037) / 活动已有待处理的发布审核(code=20032) / 活动当前状态不允许此操作(code=20030)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20037,
+                        20032,
+                        20030
+                      ],
+                      "description": "20037: 已发布活动修改需先提交审核; 20032: 活动已有待处理的发布审核; 20030: 活动当前状态不允许此操作",
+                      "example": 20037
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "已发布活动修改需先提交审核"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "更新活动草稿的报名表版本 [rbac: activity.update.record]",
+        "tags": [
+          "Admin - Activity Registration Form"
+        ]
+      }
+    },
+    "/api/app/v1/my/activity-authoring/activity-types": {
+      "get": {
+        "operationId": "AppActivityAuthoringOptionsController_listActivityTypes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AppActivityTypeOptionDto"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "活动创建可选的已启用类型 [auth]",
+        "tags": [
+          "App - Activity Authoring Options"
+        ]
+      }
+    },
+    "/api/app/v1/my/managed-activities/{activityId}/image-upload-url": {
+      "post": {
+        "operationId": "AppManagedActivityImagesController_uploadUrl",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "Activity.id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppManagedImageUploadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UploadUrlResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000) / 附件 MIME 类型不在白名单(code=13012) / 附件大小超过上限(code=13013)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000,
+                        13012,
+                        13013
+                      ],
+                      "description": "40000: 请求参数错误; 13012: 附件 MIME 类型不在白名单; 13013: 附件大小超过上限",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001
+                      ],
+                      "description": "20001: 活动不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "活动当前状态不允许此操作(code=20030)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20030
+                      ],
+                      "description": "20030: 活动当前状态不允许此操作",
+                      "example": 20030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "申请本人活动图片上传地址 [auth]",
+        "tags": [
+          "App - Managed Activity Images"
+        ]
+      }
+    },
+    "/api/app/v1/my/managed-activities/{activityId}/image-confirm-upload": {
+      "post": {
+        "operationId": "AppManagedActivityImagesController_confirm",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "Activity.id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmUploadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppManagedImageUploadReceiptDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001) / 附件不存在(code=13001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001,
+                        13001
+                      ],
+                      "description": "20001: 活动不存在; 13001: 附件不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "活动当前状态不允许此操作(code=20030)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20030
+                      ],
+                      "description": "20030: 活动当前状态不允许此操作",
+                      "example": 20030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "附件存储操作处理中,请稍后重试(code=13034)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        13034
+                      ],
+                      "description": "13034: 附件存储操作处理中,请稍后重试",
+                      "example": 13034
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "附件存储操作处理中,请稍后重试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "确认本人活动图片上传并返回活动附件 ID [auth]",
+        "tags": [
+          "App - Managed Activity Images"
+        ]
+      }
+    },
     "/api/app/v1/my/managed-activities/{activityId}/time-settlement": {
       "get": {
         "operationId": "AppManagedActivityTimeSettlementController_workbench",
@@ -69287,7 +70399,7 @@
             }
           },
           "409": {
-            "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030)",
+            "description": "已发布活动修改需先提交审核(code=20037) / 活动已有待处理的发布审核(code=20032) / 活动当前状态不允许此操作(code=20030)",
             "content": {
               "application/json": {
                 "schema": {
@@ -69302,9 +70414,10 @@
                       "type": "integer",
                       "enum": [
                         20037,
+                        20032,
                         20030
                       ],
-                      "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作",
+                      "description": "20037: 已发布活动修改需先提交审核; 20032: 活动已有待处理的发布审核; 20030: 活动当前状态不允许此操作",
                       "example": 20037
                     },
                     "message": {
@@ -148522,6 +149635,419 @@
           "residualActiveSupervisions"
         ]
       },
+      "AppRegistrationFormChoiceDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ]
+      },
+      "AppManagedRegistrationFormFieldGovernanceDto": {
+        "type": "object",
+        "properties": {
+          "purposeCode": {
+            "type": "string",
+            "enum": [
+              "transport_logistics",
+              "accommodation_logistics",
+              "dietary_accommodation",
+              "equipment_clothing",
+              "activity_specific_note",
+              "file_confirmation"
+            ]
+          },
+          "dataClassCode": {
+            "type": "string",
+            "enum": [
+              "ordinary",
+              "sensitive"
+            ]
+          },
+          "retentionPolicyCode": {
+            "type": "string",
+            "enum": [
+              "activity_lifecycle"
+            ]
+          },
+          "maskingPolicyCode": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          "prefillSourceCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "B3 固定为 NULL"
+          }
+        },
+        "required": [
+          "purposeCode",
+          "dataClassCode",
+          "retentionPolicyCode",
+          "maskingPolicyCode",
+          "prefillSourceCode"
+        ]
+      },
+      "AppManagedRegistrationFormFieldDto": {
+        "type": "object",
+        "properties": {
+          "fieldCode": {
+            "type": "string"
+          },
+          "typeCode": {
+            "type": "string",
+            "enum": [
+              "short_text",
+              "long_text",
+              "number",
+              "date",
+              "single_choice",
+              "multi_choice",
+              "file",
+              "confirmation"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "helpText": {
+            "type": "string",
+            "nullable": true
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "visibilityCode": {
+            "type": "string",
+            "enum": [
+              "self_and_registration_staff",
+              "self_and_owner",
+              "self_only"
+            ]
+          },
+          "exportable": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "minValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "maxValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "minLength": {
+            "type": "number",
+            "nullable": true
+          },
+          "maxLength": {
+            "type": "number",
+            "nullable": true
+          },
+          "maxSelections": {
+            "type": "number",
+            "nullable": true
+          },
+          "options": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppRegistrationFormChoiceDto"
+            }
+          },
+          "governance": {
+            "$ref": "#/components/schemas/AppManagedRegistrationFormFieldGovernanceDto"
+          }
+        },
+        "required": [
+          "fieldCode",
+          "typeCode",
+          "label",
+          "required",
+          "visibilityCode",
+          "exportable",
+          "sortOrder"
+        ]
+      },
+      "AppManagedRegistrationFormDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppManagedRegistrationFormFieldDto"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "fields"
+        ]
+      },
+      "RegistrationFormChoiceInputDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ]
+      },
+      "ManagedRegistrationFormFieldGovernanceInputDto": {
+        "type": "object",
+        "properties": {
+          "purposeCode": {
+            "type": "string",
+            "enum": [
+              "transport_logistics",
+              "accommodation_logistics",
+              "dietary_accommodation",
+              "equipment_clothing",
+              "activity_specific_note",
+              "file_confirmation"
+            ]
+          },
+          "dataClassCode": {
+            "type": "string",
+            "enum": [
+              "ordinary",
+              "sensitive"
+            ]
+          },
+          "retentionPolicyCode": {
+            "type": "string",
+            "enum": [
+              "activity_lifecycle"
+            ]
+          },
+          "maskingPolicyCode": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          "prefillSourceCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "B3 固定为 NULL，禁止档案预填"
+          }
+        },
+        "required": [
+          "purposeCode",
+          "dataClassCode",
+          "retentionPolicyCode",
+          "maskingPolicyCode",
+          "prefillSourceCode"
+        ]
+      },
+      "ManagedRegistrationFormFieldInputDto": {
+        "type": "object",
+        "properties": {
+          "fieldCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "typeCode": {
+            "type": "string",
+            "enum": [
+              "short_text",
+              "long_text",
+              "number",
+              "date",
+              "single_choice",
+              "multi_choice",
+              "file",
+              "confirmation"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "helpText": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "visibilityCode": {
+            "type": "string",
+            "enum": [
+              "self_and_registration_staff",
+              "self_and_owner",
+              "self_only"
+            ]
+          },
+          "exportable": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minValue": {
+            "type": "number",
+            "nullable": true
+          },
+          "maxValue": {
+            "type": "number",
+            "nullable": true
+          },
+          "minLength": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0
+          },
+          "maxLength": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0
+          },
+          "maxSelections": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1
+          },
+          "options": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegistrationFormChoiceInputDto"
+            }
+          },
+          "governance": {
+            "nullable": true,
+            "description": "完整治理对象；NULL 或省略仅可用于全表 legacy definition",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ManagedRegistrationFormFieldGovernanceInputDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "fieldCode",
+          "typeCode",
+          "label",
+          "required",
+          "visibilityCode",
+          "exportable",
+          "sortOrder"
+        ]
+      },
+      "ManagedRegistrationFormDefinitionInputDto": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagedRegistrationFormFieldInputDto"
+            }
+          }
+        },
+        "required": [
+          "fields"
+        ]
+      },
+      "PutAppManagedRegistrationFormDto": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ManagedRegistrationFormDefinitionInputDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "form"
+        ]
+      },
+      "AppActivityTypeOptionDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ]
+      },
+      "AppManagedImageUploadDto": {
+        "type": "object",
+        "properties": {
+          "originalName": {
+            "type": "string",
+            "description": "原始文件名(PII 检测;入 token claims;不进 Provider key)",
+            "maxLength": 255
+          },
+          "mime": {
+            "type": "string",
+            "description": "MIME 类型(走 attachment_mime_configs 白名单)",
+            "maxLength": 128
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "文件大小(字节;走 attachment_size_limit_configs 上限)"
+          }
+        },
+        "required": [
+          "originalName",
+          "mime",
+          "sizeBytes"
+        ]
+      },
+      "AppManagedImageUploadReceiptDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
       "AppTimeSettlementSourceDto": {
         "type": "object",
         "properties": {
@@ -155394,7 +156920,7 @@
             "type": "string",
             "description": "活动标题；紧急模式只填写简短任务名",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 100
           },
           "organizationId": {
             "type": "string",
@@ -155417,6 +156943,11 @@
             "description": "地点文字；紧急模式仅限粗略地点，不填精确坐标",
             "minLength": 1,
             "maxLength": 200
+          },
+          "registrationDeadline": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
           },
           "templateVersionId": {
             "type": "string",
@@ -155831,187 +157362,6 @@
           "positions"
         ]
       },
-      "RegistrationFormChoiceInputDto": {
-        "type": "object",
-        "properties": {
-          "value": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100
-          },
-          "label": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          }
-        },
-        "required": [
-          "value",
-          "label"
-        ]
-      },
-      "ManagedRegistrationFormFieldGovernanceInputDto": {
-        "type": "object",
-        "properties": {
-          "purposeCode": {
-            "type": "string",
-            "enum": [
-              "transport_logistics",
-              "accommodation_logistics",
-              "dietary_accommodation",
-              "equipment_clothing",
-              "activity_specific_note",
-              "file_confirmation"
-            ]
-          },
-          "dataClassCode": {
-            "type": "string",
-            "enum": [
-              "ordinary",
-              "sensitive"
-            ]
-          },
-          "retentionPolicyCode": {
-            "type": "string",
-            "enum": [
-              "activity_lifecycle"
-            ]
-          },
-          "maskingPolicyCode": {
-            "type": "string",
-            "enum": [
-              "none"
-            ]
-          },
-          "prefillSourceCode": {
-            "type": "string",
-            "nullable": true,
-            "description": "B3 固定为 NULL，禁止档案预填"
-          }
-        },
-        "required": [
-          "purposeCode",
-          "dataClassCode",
-          "retentionPolicyCode",
-          "maskingPolicyCode",
-          "prefillSourceCode"
-        ]
-      },
-      "ManagedRegistrationFormFieldInputDto": {
-        "type": "object",
-        "properties": {
-          "fieldCode": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "typeCode": {
-            "type": "string",
-            "enum": [
-              "short_text",
-              "long_text",
-              "number",
-              "date",
-              "single_choice",
-              "multi_choice",
-              "file",
-              "confirmation"
-            ]
-          },
-          "label": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200
-          },
-          "helpText": {
-            "type": "string",
-            "nullable": true,
-            "maxLength": 500
-          },
-          "required": {
-            "type": "boolean"
-          },
-          "visibilityCode": {
-            "type": "string",
-            "enum": [
-              "self_and_registration_staff",
-              "self_and_owner",
-              "self_only"
-            ]
-          },
-          "exportable": {
-            "type": "boolean"
-          },
-          "sortOrder": {
-            "type": "number",
-            "minimum": 0
-          },
-          "minValue": {
-            "type": "number",
-            "nullable": true
-          },
-          "maxValue": {
-            "type": "number",
-            "nullable": true
-          },
-          "minLength": {
-            "type": "number",
-            "nullable": true,
-            "minimum": 0
-          },
-          "maxLength": {
-            "type": "number",
-            "nullable": true,
-            "minimum": 0
-          },
-          "maxSelections": {
-            "type": "number",
-            "nullable": true,
-            "minimum": 1
-          },
-          "options": {
-            "nullable": true,
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RegistrationFormChoiceInputDto"
-            }
-          },
-          "governance": {
-            "nullable": true,
-            "description": "完整治理对象；NULL 或省略仅可用于全表 legacy definition",
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ManagedRegistrationFormFieldGovernanceInputDto"
-              }
-            ]
-          }
-        },
-        "required": [
-          "fieldCode",
-          "typeCode",
-          "label",
-          "required",
-          "visibilityCode",
-          "exportable",
-          "sortOrder"
-        ]
-      },
-      "ManagedRegistrationFormDefinitionInputDto": {
-        "type": "object",
-        "properties": {
-          "fields": {
-            "minItems": 1,
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ManagedRegistrationFormFieldInputDto"
-            }
-          }
-        },
-        "required": [
-          "fields"
-        ]
-      },
       "AppActivityQualificationRuleInputDto": {
         "type": "object",
         "properties": {
@@ -156143,7 +157493,7 @@
             "type": "string",
             "description": "活动标题；紧急模式只填写简短任务名",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 100
           },
           "organizationId": {
             "type": "string",
@@ -156238,6 +157588,34 @@
             "type": "string",
             "description": "报名说明",
             "maxLength": 2000
+          },
+          "content": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown"
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 50000
+              }
+            }
+          },
+          "locationLongitude": {
+            "type": "number",
+            "description": "WGS84 经度",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "locationLatitude": {
+            "type": "number",
+            "description": "WGS84 纬度",
+            "minimum": -90,
+            "maximum": 90
           },
           "isPublicRegistration": {
             "type": "boolean",
@@ -156363,7 +157741,7 @@
             "type": "string",
             "description": "活动标题；紧急模式只填写简短任务名",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 100
           },
           "organizationId": {
             "type": "string",
@@ -156683,14 +158061,56 @@
             "description": "本次参与准备；null 清空",
             "nullable": true,
             "maxLength": 2000
+          },
+          "content": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown"
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 50000
+              }
+            }
+          },
+          "genderRequirementCode": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 64
+          },
+          "requiresInsurance": {
+            "type": "boolean"
+          },
+          "registrationModeCode": {
+            "type": "string",
+            "enum": [
+              "open_apply",
+              "invitation_only",
+              "admin_only",
+              "paused"
+            ]
+          },
+          "visibilityCode": {
+            "type": "string",
+            "enum": [
+              "internal",
+              "invitation"
+            ]
+          },
+          "defaultLocationRequired": {
+            "type": "boolean"
+          },
+          "defaultCheckInRadiusMeters": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1
           }
-        },
-        "required": [
-          "capacity",
-          "registrationDeadline",
-          "description",
-          "registrationNotes"
-        ]
+        }
       },
       "AdminSimplePlaceCoordinateDto": {
         "type": "object",
@@ -158238,7 +159658,7 @@
           "title": {
             "type": "string",
             "description": "活动标题(必填)",
-            "maxLength": 200
+            "maxLength": 100
           },
           "activityTypeCode": {
             "type": "string",
@@ -158283,7 +159703,8 @@
           },
           "capacity": {
             "type": "number",
-            "description": "名额上限(NULL = 不限名额;>= 1)"
+            "description": "名额上限(NULL = 不限名额;>= 1)",
+            "nullable": true
           },
           "genderRequirementCode": {
             "type": "string",
@@ -158348,8 +159769,19 @@
           },
           "content": {
             "type": "object",
-            "description": "正文内容(Json)",
-            "additionalProperties": true
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown"
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 50000
+              }
+            }
           },
           "locationLongitude": {
             "type": "number",
@@ -158376,7 +159808,7 @@
           "title": {
             "type": "string",
             "description": "活动标题",
-            "maxLength": 200
+            "maxLength": 100
           },
           "activityTypeCode": {
             "type": "string",
@@ -158484,8 +159916,19 @@
           },
           "content": {
             "type": "object",
-            "description": "正文内容",
-            "additionalProperties": true
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown"
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 50000
+              }
+            }
           },
           "locationLongitude": {
             "type": "number",
@@ -158530,21 +159973,18 @@
         "properties": {
           "requiresInsuranceConfirmed": {
             "type": "boolean",
-            "description": "确认已核对本活动保险要求；只能为 true",
-            "example": true
+            "description": "旧版兼容字段，服务端忽略",
+            "deprecated": true
           }
-        },
-        "required": [
-          "requiresInsuranceConfirmed"
-        ]
+        }
       },
       "PublishActivityWithAudienceTagsDto": {
         "type": "object",
         "properties": {
           "requiresInsuranceConfirmed": {
             "type": "boolean",
-            "description": "确认已核对本活动保险要求；只能为 true",
-            "example": true
+            "description": "旧版兼容字段，服务端忽略",
+            "deprecated": true
           },
           "audienceTagCodes": {
             "description": "会员受众标签 code 集合；空数组表示全部有效会员",
@@ -158566,7 +160006,6 @@
           }
         },
         "required": [
-          "requiresInsuranceConfirmed",
           "audienceTagCodes"
         ]
       },
@@ -158611,6 +160050,10 @@
           },
           "registrationMode": {
             "type": "object",
+            "nullable": true
+          },
+          "coverImageUrl": {
+            "type": "string",
             "nullable": true
           },
           "createdAt": {
@@ -158779,21 +160222,6 @@
         "required": [
           "required",
           "eligible"
-        ]
-      },
-      "AppRegistrationFormChoiceDto": {
-        "type": "object",
-        "properties": {
-          "value": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "value",
-          "label"
         ]
       },
       "AppRegistrationFormFieldDto": {
@@ -159139,6 +160567,23 @@
           "description": {
             "type": "object",
             "description": "活动描述 / 摘要(纯文本;富正文 content 字段不返)",
+            "nullable": true
+          },
+          "content": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown"
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 50000
+              }
+            },
             "nullable": true
           },
           "activityTypeCode": {
@@ -160378,7 +161823,8 @@
           },
           "requiresInsuranceConfirmed": {
             "type": "boolean",
-            "example": true
+            "description": "旧版兼容字段，服务端忽略",
+            "deprecated": true
           },
           "operationKey": {
             "type": "string",
@@ -160386,10 +161832,7 @@
             "minLength": 8,
             "maxLength": 128
           }
-        },
-        "required": [
-          "requiresInsuranceConfirmed"
-        ]
+        }
       },
       "ReturnActivityPublishReviewDto": {
         "type": "object",
@@ -162393,6 +163836,50 @@
             "type": "string",
             "nullable": true
           },
+          "registrationNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "registrationDeadline": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "genderRequirementCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "locationLongitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "locationLatitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "content": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown"
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 50000
+              }
+            },
+            "nullable": true
+          },
+          "contentImageUrls": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "capacity": {
             "type": "number",
             "nullable": true
@@ -162690,7 +164177,7 @@
         "properties": {
           "title": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 100
           },
           "activityTypeCode": {
             "type": "string",
@@ -162756,7 +164243,8 @@
           },
           "capacity": {
             "type": "number",
-            "minimum": 1
+            "minimum": 1,
+            "nullable": true
           },
           "genderRequirementCode": {
             "type": "string",
@@ -162783,7 +164271,19 @@
           },
           "content": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown"
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 50000
+              }
+            }
           },
           "locationLongitude": {
             "type": "number"
@@ -162988,173 +164488,6 @@
             "maxLength": 64
           }
         }
-      },
-      "AppManagedRegistrationFormFieldGovernanceDto": {
-        "type": "object",
-        "properties": {
-          "purposeCode": {
-            "type": "string",
-            "enum": [
-              "transport_logistics",
-              "accommodation_logistics",
-              "dietary_accommodation",
-              "equipment_clothing",
-              "activity_specific_note",
-              "file_confirmation"
-            ]
-          },
-          "dataClassCode": {
-            "type": "string",
-            "enum": [
-              "ordinary",
-              "sensitive"
-            ]
-          },
-          "retentionPolicyCode": {
-            "type": "string",
-            "enum": [
-              "activity_lifecycle"
-            ]
-          },
-          "maskingPolicyCode": {
-            "type": "string",
-            "enum": [
-              "none"
-            ]
-          },
-          "prefillSourceCode": {
-            "type": "string",
-            "nullable": true,
-            "description": "B3 固定为 NULL"
-          }
-        },
-        "required": [
-          "purposeCode",
-          "dataClassCode",
-          "retentionPolicyCode",
-          "maskingPolicyCode",
-          "prefillSourceCode"
-        ]
-      },
-      "AppManagedRegistrationFormFieldDto": {
-        "type": "object",
-        "properties": {
-          "fieldCode": {
-            "type": "string"
-          },
-          "typeCode": {
-            "type": "string",
-            "enum": [
-              "short_text",
-              "long_text",
-              "number",
-              "date",
-              "single_choice",
-              "multi_choice",
-              "file",
-              "confirmation"
-            ]
-          },
-          "label": {
-            "type": "string"
-          },
-          "helpText": {
-            "type": "string",
-            "nullable": true
-          },
-          "required": {
-            "type": "boolean"
-          },
-          "visibilityCode": {
-            "type": "string",
-            "enum": [
-              "self_and_registration_staff",
-              "self_and_owner",
-              "self_only"
-            ]
-          },
-          "exportable": {
-            "type": "boolean"
-          },
-          "sortOrder": {
-            "type": "number"
-          },
-          "minValue": {
-            "type": "string",
-            "nullable": true
-          },
-          "maxValue": {
-            "type": "string",
-            "nullable": true
-          },
-          "minLength": {
-            "type": "number",
-            "nullable": true
-          },
-          "maxLength": {
-            "type": "number",
-            "nullable": true
-          },
-          "maxSelections": {
-            "type": "number",
-            "nullable": true
-          },
-          "options": {
-            "nullable": true,
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AppRegistrationFormChoiceDto"
-            }
-          },
-          "governance": {
-            "$ref": "#/components/schemas/AppManagedRegistrationFormFieldGovernanceDto"
-          }
-        },
-        "required": [
-          "fieldCode",
-          "typeCode",
-          "label",
-          "required",
-          "visibilityCode",
-          "exportable",
-          "sortOrder"
-        ]
-      },
-      "AppManagedRegistrationFormDto": {
-        "type": "object",
-        "properties": {
-          "version": {
-            "type": "number",
-            "minimum": 1
-          },
-          "fields": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AppManagedRegistrationFormFieldDto"
-            }
-          }
-        },
-        "required": [
-          "version",
-          "fields"
-        ]
-      },
-      "PutAppManagedRegistrationFormDto": {
-        "type": "object",
-        "properties": {
-          "form": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ManagedRegistrationFormDefinitionInputDto"
-              }
-            ]
-          }
-        },
-        "required": [
-          "form"
-        ]
       },
       "SetAppManagedActivityCoverDto": {
         "type": "object",
@@ -163458,6 +164791,14 @@
           },
           "evacuationPoint": {
             "type": "string",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
             "nullable": true
           },
           "capacity": {
@@ -164872,7 +166213,7 @@
         "properties": {
           "title": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 100
           },
           "activityTypeCode": {
             "type": "string",
@@ -164963,7 +166304,19 @@
           },
           "content": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown"
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 50000
+              }
+            }
           },
           "locationLongitude": {
             "type": "number"

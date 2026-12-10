@@ -110,7 +110,11 @@ describe('B6 creation place snapshot writer', () => {
         activityId: 'activity-1',
         sessions: [{ id: 'session-1', code: 'morning', locationText: '场次集合点' }],
         places: [],
-        fallback: { location: '活动集合点', visibilityCode: 'accepted' },
+        fallback: {
+          location: '活动集合点',
+          visibilityCode: 'accepted',
+          inheritSameAddressPoint: true,
+        },
       }),
     ).toBe(2);
     expect(writes.map((row) => [row.sessionId, row.addressText])).toEqual([
@@ -130,6 +134,84 @@ describe('B6 creation place snapshot writer', () => {
     expect(tx.activitySession.update).toHaveBeenCalledWith({
       where: { id: 'session-1' },
       data: { locationText: '场次集合点' },
+    });
+  });
+
+  it('inherits the activity point only for same-address fallback sessions without an existing point', async () => {
+    const { client, tx, writes } = fixture();
+    const root = inline({
+      inline: {
+        name: '集合点',
+        addressText: '同一集合点',
+        checkInEligible: false,
+        coordinate: { longitude: 114.05, latitude: 22.55, coordinateSystemCode: 'wgs84' },
+      },
+    });
+    const scope = { id: 'explicit', code: 'explicit', locationText: '同一集合点' };
+    const scoped = inline({
+      sessionCode: scope.code,
+      inline: {
+        ...root.inline!,
+        addressText: '指定场次集合点',
+        coordinate: { longitude: 114.06, latitude: 22.56, coordinateSystemCode: 'wgs84' },
+      },
+    });
+    await writeCreationPlaces(client, {
+      activityId: 'activity-1',
+      sessions: [
+        { id: 'same', code: 'same', locationText: '同一集合点 ' },
+        { id: 'independent', code: 'independent', locationText: '独立集合点' },
+        {
+          id: 'existing',
+          code: 'existing',
+          locationText: '同一集合点',
+          hasLegacyCoordinates: true,
+        },
+        scope,
+      ],
+      places: [scoped, root],
+      fallback: {
+        location: '同一集合点',
+        visibilityCode: 'accepted',
+        inheritSameAddressPoint: true,
+      },
+    });
+
+    expect(tx.activity.update).toHaveBeenCalledWith({
+      where: { id: 'activity-1' },
+      data: {
+        location: '同一集合点',
+        locationLongitude: '114.0500000',
+        locationLatitude: '22.5500000',
+      },
+    });
+    expect(writes.find((row) => row.sessionId === 'same')).toMatchObject({
+      longitude: '114.0500000',
+      latitude: '22.5500000',
+      coordinateSystemCode: 'wgs84',
+      visibilityCode: 'accepted',
+    });
+    expect(tx.activitySession.update).toHaveBeenCalledWith({
+      where: { id: 'same' },
+      data: { locationText: '同一集合点 ', longitude: '114.0500000', latitude: '22.5500000' },
+    });
+    for (const [id, locationText] of [
+      ['independent', '独立集合点'],
+      ['existing', '同一集合点'],
+    ]) {
+      expect(writes.find((row) => row.sessionId === id)).toMatchObject({
+        longitude: null,
+        latitude: null,
+        coordinateSystemCode: null,
+      });
+      expect(tx.activitySession.update).toHaveBeenCalledWith({
+        where: { id },
+        data: { locationText },
+      });
+    }
+    expect(tx.activitySession.update).toHaveBeenCalledWith({
+      where: { id: 'explicit' },
+      data: { locationText: '指定场次集合点', longitude: '114.0600000', latitude: '22.5600000' },
     });
   });
 

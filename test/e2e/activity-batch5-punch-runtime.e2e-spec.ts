@@ -153,7 +153,7 @@ describe('activity batch5 punch runtime', () => {
         capacity: 1,
         checkInOpenAt: new Date(FUTURE_START.getTime() - 30 * 60_000),
         checkInCloseAt: new Date(FUTURE_START.getTime() + 30 * 60_000),
-        // Window overlap is contractual; it makes the 29:59 / 30:00 rule independently testable.
+        // Keep deliberately permissive legacy columns to exercise the activity time guard.
         checkOutOpenAt: FUTURE_START,
         checkOutCloseAt: new Date(FUTURE_END.getTime() + 30 * 60_000),
         longitude: input?.longitude ?? null,
@@ -375,7 +375,11 @@ describe('activity batch5 punch runtime', () => {
       .send({ qrToken: token, eventKey: `batch5-mismatch-activity-${++sequence}` });
     expectBizError(wrongActivity, BizCode.ATTENDANCE_QR_NOT_FOUND);
 
-    freezeSystemTime(new Date('2099-12-15T07:29:59.000Z'));
+    expect(issued.body.data).toMatchObject({
+      validFrom: FUTURE_START.toISOString(),
+      validUntil: FUTURE_END.toISOString(),
+    });
+    freezeSystemTime(new Date('2099-12-15T07:45:00.000Z'));
     const outsideWindow = await request(httpServer(app))
       .post(selfPunchPath(scenario, 'check-in'))
       .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
@@ -393,6 +397,36 @@ describe('activity batch5 punch runtime', () => {
     expect(eventCount).toBe(0);
     expect(evidence.evidenceRevision).toBe(0);
     expect(otherEventCount).toBe(0);
+  });
+
+  it('rejects checkout after the activity end even inside the old checkout period', async () => {
+    const scenario = await createScenario();
+    await submitApplicant(scenario);
+    const [entry, exit] = await Promise.all([
+      issueCredential(scenario, 'check-in', `batch5-activity-period-in-${++sequence}`),
+      issueCredential(scenario, 'check-out', `batch5-activity-period-out-${++sequence}`),
+    ]);
+    const [entryToken, exitToken] = await Promise.all([
+      tokenForCredential(entry.body.data.credentialId as string),
+      tokenForCredential(exit.body.data.credentialId as string),
+    ]);
+    freezeSystemTime(FUTURE_START);
+    await request(httpServer(app))
+      .post(selfPunchPath(scenario, 'check-in'))
+      .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+      .send({ qrToken: entryToken, eventKey: `batch5-period-entry-${++sequence}` })
+      .expect(201);
+    freezeSystemTime(new Date(FUTURE_END.getTime() + 60_000));
+    expectBizError(
+      await request(httpServer(app))
+        .post(selfPunchPath(scenario, 'check-out'))
+        .set('Authorization', (await loginAs(app, applicantUsername)).authHeader)
+        .send({ qrToken: exitToken, eventKey: `batch5-period-exit-${++sequence}` }),
+      BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    );
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(1);
   });
 
   it('uses real registration, QR signing, the 29:59/30:00 boundary, and segment projection end to end', async () => {
@@ -796,7 +830,7 @@ describe('activity batch5 punch runtime', () => {
           qrToken: withinCheckOutToken,
           eventKey: `batch5-terminate-before-open-${++sequence}`,
         }),
-      BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+      BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED,
     );
     freezeSystemTime(new Date('2099-12-15T08:20:00.000Z'));
     const laterWaitingAuth = (await loginAs(app, applicantUsername)).authHeader;
@@ -920,7 +954,10 @@ describe('activity batch5 punch runtime', () => {
     });
     await prisma.activitySession.update({
       where: { id: expiredWindow.sessionId },
-      data: { terminationCheckOutDeadline: new Date('2099-12-15T08:20:00.000Z') },
+      data: {
+        terminationCheckOutDeadline: new Date('2099-12-15T08:20:00.000Z'),
+        checkOutOpenAt: new Date('2099-12-15T10:00:00.000Z'),
+      },
     });
     freezeSystemTime(new Date('2099-12-15T08:21:00.000Z'));
     expectBizError(

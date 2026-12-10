@@ -4022,7 +4022,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.update.record': {
       displayName: '修改活动',
       businessDescription:
-        '改活动的标题、时间、地点、名额这些,顺带也管活动岗位的增删改。改了时间或地点会给所有在报名的人发通知;调大名额会自动把候补的人递补进来。也管草稿活动的指标选择；仍须满足活动范围、草稿管理资格、无待处理发布审核和版本校验。',
+        '改活动的标题、时间、地点、名额这些,顺带也管活动岗位的增删改。改了时间或地点会给所有在报名的人发通知;调大名额会自动把候补的人递补进来。也管草稿活动的指标选择；仍须满足活动范围、草稿管理资格、无待处理发布审核和版本校验。还可查看活动报名表、修改草稿的报名表题目。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20570,

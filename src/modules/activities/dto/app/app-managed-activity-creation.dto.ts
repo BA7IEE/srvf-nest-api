@@ -194,10 +194,10 @@ export class AppActivityCreationRequestDto {
   @MaxLength(128)
   operationKey!: string;
 
-  @ApiProperty({ description: '活动标题；紧急模式只填写简短任务名', minLength: 1, maxLength: 200 })
+  @ApiProperty({ description: '活动标题；紧急模式只填写简短任务名', minLength: 1, maxLength: 100 })
   @IsString()
   @MinLength(1)
-  @MaxLength(200)
+  @MaxLength(100)
   title!: string;
 
   @ApiProperty({ description: '目标组织 ID，必须有效且不是根组织', minLength: 8, maxLength: 64 })
@@ -226,6 +226,11 @@ export class AppActivityCreationRequestDto {
 }
 
 export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
+  @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
+  @ValidateIf((_, value: unknown) => value !== undefined && value !== null)
+  @IsDateString()
+  registrationDeadline?: string | null;
+
   @ApiProperty({
     description: '精确 Template Version ID，不接受 Family ID',
     minLength: 8,

@@ -112,13 +112,12 @@ describe('simple instance facts and approved single-session layout', () => {
       undefined,
       null,
       { ...instance, unknown: true },
-      { capacity: 1 },
       { ...instance, capacity: 0 },
       { ...instance, capacity: 1.5 },
       { ...instance, capacity: 2147483648 },
       { ...instance, description: 'a'.repeat(2001) },
     ]) {
-      expectBiz(() => parseSimpleActivityInstance(value), BizCode.BAD_REQUEST);
+      expectBiz(() => parseSimpleActivityInstance(value, true), BizCode.BAD_REQUEST);
     }
   });
 
@@ -139,15 +138,12 @@ describe('simple instance facts and approved single-session layout', () => {
       ],
     };
     const plan = simpleDraftLayout(explicit, start, end, 5, '新地点');
-    expect(plan.session).toMatchObject({
+    expect(plan.session).toEqual({
       startAt: start,
       endAt: end,
       capacity: 5,
       locationText: '新地点',
-      checkInOpenAt: start,
-      checkInCloseAt: new Date('2099-09-01T00:20:00Z'),
-      checkOutOpenAt: new Date('2099-09-01T02:40:00Z'),
-      checkOutCloseAt: end,
+      preparationStartAt: null,
     });
     expect(plan.position).toEqual({ startAt: start, endAt: end, capacity: 5 });
     expect(simpleDraftLayout(definition, start, end, null, '地点').position).toEqual({
@@ -159,27 +155,18 @@ describe('simple instance facts and approved single-session layout', () => {
     expect(definition.activity.capacity).toBe(2);
   });
 
-  it('uses the shared Beijing day boundary, independently of the UTC calendar date', () => {
-    expect(
-      simpleDraftLayout(
-        definition,
-        new Date('2099-09-01T23:30:00Z'),
-        new Date('2099-09-02T01:30:00Z'),
-        2,
-        '地点',
-      ).session.startAt.toISOString(),
-    ).toBe('2099-09-01T23:30:00.000Z');
-    expectBiz(
-      () =>
-        simpleDraftLayout(
-          definition,
-          new Date('2099-09-01T14:00:00Z'),
-          new Date('2099-09-01T16:00:00Z'),
-          2,
-          '地点',
-        ),
-      BizCode.BAD_REQUEST,
-    );
+  it('allows a single session across multiple Beijing dates', () => {
+    const start = new Date('2099-09-01T14:00:00Z');
+    const end = new Date('2099-09-03T16:00:00Z');
+    const plan = simpleDraftLayout(definition, start, end, 2, '地点');
+    expect(plan.session).toMatchObject({ startAt: start, endAt: end });
+  });
+
+  it('keeps template instance fields unless creation explicitly overrides them', () => {
+    expect(parseSimpleActivityInstance({ requiresInsurance: true })).toEqual({
+      requiresInsurance: true,
+    });
+    expectBiz(() => parseSimpleActivityInstance({ capacity: 1 }, true), BizCode.BAD_REQUEST);
   });
 
   it.each([
@@ -215,19 +202,15 @@ describe('simple instance facts and approved single-session layout', () => {
     expectBiz(() => simpleDraftLayout(value, start, end, 5, '地点'), BizCode.BAD_REQUEST);
   });
 
-  it('does not widen the activity envelope to accommodate an illegal approved window', () => {
-    const invalid = {
+  it('does not project stored punch columns into a draft update', () => {
+    const legacyTemplate = {
       ...definition,
       sessions: [{ ...definition.sessions[0], checkInOpenOffsetMinutes: -5 }],
     };
-    expectBiz(
-      () => simpleDraftLayout(invalid, start, end, 5, '地点'),
-      BizCode.ACTIVITY_SESSION_WINDOW_INVALID,
+    expect(simpleDraftLayout(legacyTemplate, start, end, 5, '地点')).toEqual(
+      simpleDraftLayout(definition, start, end, 5, '地点'),
     );
-    expectBiz(
-      () => simpleDraftLayout(definition, start, new Date('2099-09-02T01:00:00Z'), 5, '地点'),
-      BizCode.BAD_REQUEST,
-    );
+    expectBiz(() => simpleDraftLayout(definition, start, start, 5, '地点'), BizCode.BAD_REQUEST);
   });
 
   it('uses stable key ordering and binds all provided draft dependency facts', () => {

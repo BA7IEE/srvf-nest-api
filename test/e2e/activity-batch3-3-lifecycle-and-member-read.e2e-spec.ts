@@ -1593,6 +1593,66 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     );
   });
 
+  it.each([
+    { name: '延后且未结束', oldEndMinutes: -60, newEndMinutes: 60, canSeal: false },
+    { name: '提前且已结束', oldEndMinutes: 60, newEndMinutes: -60, canSeal: true },
+    { name: '延后且已结束', oldEndMinutes: -180, newEndMinutes: -60, canSeal: true },
+  ])(
+    'seals a rescheduled activity according to its new end time: $name',
+    async ({ name, oldEndMinutes, newEndMinutes, canSeal }) => {
+      const owner = await createMember('rescheduled-seal');
+      const now = await databaseNow();
+      const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+      const startAt = at(-300);
+      const activity = await createActivity({
+        title: `合成改期封场 ${name}`,
+        statusCode: 'published',
+        initiatorMemberId: owner.memberId,
+        startAt,
+        endAt: at(oldEndMinutes),
+      });
+      await assignOwner(activity.id, owner);
+      const session = await createSession(activity.id, { startAt, endAt: at(oldEndMinutes) });
+      const legacyTimeFields = {
+        checkInOpenAt: true,
+        checkInCloseAt: true,
+        checkOutOpenAt: true,
+        checkOutCloseAt: true,
+      } as const;
+      const where = { id: session.id };
+      const originalTimes = await prisma.activitySession.findUniqueOrThrow({
+        where,
+        select: legacyTimeFields,
+      });
+
+      // Model the saved result of a reschedule. The session may end before the activity does.
+      const endAt = at(newEndMinutes);
+      await prisma.$transaction([
+        prisma.activity.update({ where: { id: activity.id }, data: { endAt } }),
+        prisma.activitySession.update({ where, data: { endAt: at(newEndMinutes - 90) } }),
+      ]);
+      const sealed = await request(httpServer(app))
+        .post(managedPath(activity.id, 'evidence-seals'))
+        .set('Authorization', owner.auth)
+        .send({});
+      const sealRows = await prisma.evidenceSeal.findMany({
+        where: { activityId: activity.id },
+        select: { id: true, allWindowsClosedAt: true },
+      });
+      if (canSeal) {
+        expect(sealed.status).toBe(200);
+        expect(sealed.body.data.allWindowsClosedAt).toBe(endAt.toISOString());
+        expect(sealRows).toEqual([{ id: sealed.body.data.sealId, allWindowsClosedAt: endAt }]);
+      } else {
+        expectBizError(sealed, BizCode.EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN);
+        expect(sealRows).toHaveLength(0);
+      }
+      await expect(
+        prisma.activitySession.findUniqueOrThrow({ where, select: legacyTimeFields }),
+      ).resolves.toEqual(originalTimes);
+    },
+  );
+
   // ===== 4. 队员目录/详情：published-only + invitation 防枚举 + batch4 form seam =====
 
   it('shows only published internal/invited activities and hides invitation misses and every terminal state as 404-style', async () => {

@@ -79,6 +79,25 @@ import { attachmentSelect } from './attachments.select';
 // (fail-close;沿 docs/reference/soft-delete-transactions.md §10 / baseline 安全默认拒绝;
 // 由 13012 命中)
 
+const ACTIVITY_MARKDOWN_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
+export function findActivityMarkdownImageRows(
+  client: Pick<Prisma.TransactionClient, 'attachment'>,
+  activityId: string,
+  ids: readonly string[],
+) {
+  return client.attachment.findMany({
+    where: {
+      ownerType: 'activity',
+      ownerId: activityId,
+      id: { in: [...ids] },
+      mime: { in: ACTIVITY_MARKDOWN_IMAGE_MIMES },
+      OR: [{ expireAt: null }, { expireAt: { gt: new Date() } }],
+    },
+    select: { id: true, key: true, expireAt: true },
+  });
+}
+
 @Injectable()
 export class AttachmentsService {
   constructor(
@@ -95,6 +114,23 @@ export class AttachmentsService {
     @Inject(appConfig.KEY)
     private readonly cfg: ConfigType<typeof appConfig>,
   ) {}
+
+  /** Called only after activity detail visibility. Never signs a non-image or an unrelated owner. */
+  async resolveActivityMarkdownImageUrlsTrusted(
+    activityId: string,
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, string | null>> {
+    const rows = await findActivityMarkdownImageRows(this.prisma, activityId, ids);
+    const readable = await this.storageConsistency.filterMetadataVisible(rows);
+    return new Map(
+      await Promise.all(
+        readable.map(
+          async (row) =>
+            [row.id, await this.access.resolveAccessUrl(row.key, row.expireAt)] as const,
+        ),
+      ),
+    );
+  }
 
   // ===== CMS 内容模块可信只读(content-module-review §5.4;α 决议)=====
   // content 读取面在**文章可见级校验通过后**调用,取某 owner 的全部附件(已签 URL),**不**走
@@ -413,6 +449,18 @@ export class AttachmentsService {
     ...args: Parameters<AttachmentWriteService['deleteContentAttachmentTrusted']>
   ): ReturnType<AttachmentWriteService['deleteContentAttachmentTrusted']> {
     return this.writes.deleteContentAttachmentTrusted(...args);
+  }
+
+  createManagedActivityImageUploadUrl(
+    ...args: Parameters<AttachmentWriteService['createManagedActivityImageUploadUrl']>
+  ): ReturnType<AttachmentWriteService['createManagedActivityImageUploadUrl']> {
+    return this.writes.createManagedActivityImageUploadUrl(...args);
+  }
+
+  confirmManagedActivityImageUpload(
+    ...args: Parameters<AttachmentWriteService['confirmManagedActivityImageUpload']>
+  ): ReturnType<AttachmentWriteService['confirmManagedActivityImageUpload']> {
+    return this.writes.confirmManagedActivityImageUpload(...args);
   }
 
   async createUploadUrl(

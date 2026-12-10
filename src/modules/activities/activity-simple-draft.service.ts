@@ -8,6 +8,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
+import { assertActivityMarkdownReferences, isActivityMarkdown } from './activity-markdown';
 import { ActivityAccessService } from './activity-access.service';
 import { ActivityCreationService } from './activity-creation.service';
 import { mapCreationPlace, mapQuickCreation } from './activity-creation-command';
@@ -22,6 +23,7 @@ import { parseActivityMetricSelection } from './activity-metric-selection';
 import { writeSimpleDraftPlaces } from './activity-place-writer';
 import {
   parseSimpleActivityInstance,
+  simpleActivityOverrideColumns,
   simpleDraftHash,
   simpleDraftLayout,
 } from './activity-simple-draft-plan';
@@ -55,6 +57,7 @@ const ACTIVITY = {
   capacity: true,
   registrationDeadline: true,
   registrationNotes: true,
+  content: true,
   statusCode: true,
   initiatorMemberId: true,
   workflowRevision: true,
@@ -152,7 +155,7 @@ export class ActivitySimpleDraftService {
                 throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
               const template = parseStoredTemplateVersion(bundle.template);
               return (proposal) => {
-                if (!matchesSimpleReviewProfile(proposal, template))
+                if (!matchesSimpleReviewProfile(proposal, template, bundle.places))
                   throw new BizException(BizCode.ACTIVITY_SIMPLE_REVIEW_REQUIRES_PROFESSIONAL_FLOW);
               };
             },
@@ -205,7 +208,7 @@ export class ActivitySimpleDraftService {
     user: CurrentUserPayload,
     meta: AuditMeta,
   ) {
-    const instance = parseSimpleActivityInstance(input.instance);
+    const instance = parseSimpleActivityInstance(input.instance, true);
     if (!/^[0-9a-f]{64}$/u.test(input.expectedDraftHash))
       throw new BizException(BizCode.BAD_REQUEST);
     return this.prisma.$transaction(async (tx) => {
@@ -237,7 +240,7 @@ export class ActivitySimpleDraftService {
       this.access.assertStartEndValid(startAt, endAt);
       this.access.assertRegistrationDeadlineValid(
         instance.registrationDeadline === null ? null : new Date(instance.registrationDeadline),
-        endAt,
+        startAt,
       );
       const layout = simpleDraftLayout(
         selected.definition,
@@ -255,6 +258,26 @@ export class ActivitySimpleDraftService {
       );
       const session = before.sessions[0],
         position = before.positions[0];
+      if (instance.genderRequirementCode != null) {
+        await this.access.assertDictItemValid(
+          'gender_requirement',
+          instance.genderRequirementCode,
+          BizCode.ACTIVITY_GENDER_REQUIREMENT_CODE_INVALID,
+          tx,
+        );
+      }
+      if (instance.content !== undefined) {
+        await assertActivityMarkdownReferences(
+          tx,
+          activityId,
+          instance.content,
+          current.activity.content,
+        );
+      }
+      const changeLocationPolicy =
+        instance.defaultLocationRequired !== undefined ||
+        instance.defaultCheckInRadiusMeters !== undefined;
+      const locationRequired = instance.defaultLocationRequired ?? session.locationRequired;
       await tx.activity.update({
         where: { id: activityId },
         data: {
@@ -263,9 +286,7 @@ export class ActivitySimpleDraftService {
           startAt,
           endAt,
           location: input.location,
-          capacity: instance.capacity,
-          description: instance.description,
-          registrationNotes: instance.registrationNotes,
+          ...simpleActivityOverrideColumns(instance),
           registrationDeadline:
             instance.registrationDeadline === null ? null : new Date(instance.registrationDeadline),
         },
@@ -279,7 +300,32 @@ export class ActivitySimpleDraftService {
       await writeSimpleDraftPlaces(tx, {
         activityId,
         revalidate,
-        sessions: [{ id: session.id, code: session.code, locationText: input.location }],
+        sessions: [
+          {
+            id: session.id,
+            code: session.code,
+            locationText: input.location,
+            hasLegacyCoordinates: session.longitude != null && session.latitude != null,
+          },
+        ],
+        ...(changeLocationPolicy || locationRequired
+          ? {
+              simpleLocationPolicy: {
+                locationRequired,
+                locationPolicySourceCode: changeLocationPolicy
+                  ? 'activity'
+                  : session.locationPolicySourceCode,
+                radiusMeters: locationRequired
+                  ? changeLocationPolicy
+                    ? ((instance.defaultCheckInRadiusMeters === undefined
+                        ? current.activity.defaultCheckInRadiusMeters
+                        : instance.defaultCheckInRadiusMeters) ??
+                      this.config.attendance.checkInRadiusMeters)
+                    : session.radiusMeters
+                  : null,
+              },
+            }
+          : {}),
         places: places.flatMap((place) => [place, { ...place, sessionCode: session.code }]),
       });
       await revalidate();
@@ -334,6 +380,9 @@ export class ActivitySimpleDraftService {
           'registrationDeadline',
           'description',
           'registrationNotes',
+          ...Object.keys(simpleActivityOverrideColumns(instance)).filter(
+            (field) => !['capacity', 'description', 'registrationNotes'].includes(field),
+          ),
           'places',
         ],
         auditMeta: meta,
@@ -515,13 +564,6 @@ export class ActivitySimpleDraftService {
       position = positions[0];
     const sameInstant = (left: Date | null, right: Date | null) =>
       (left?.getTime() ?? null) === (right?.getTime() ?? null);
-    const windows = [
-      'checkInOpenAt',
-      'checkInCloseAt',
-      'checkOutOpenAt',
-      'checkOutCloseAt',
-      'preparationStartAt',
-    ] as const;
     if (
       position.sessionId !== session.id ||
       (activity.statusCode === 'draft' && session.statusCode !== 'scheduled') ||
@@ -532,7 +574,7 @@ export class ActivitySimpleDraftService {
       position.capacity !== activity.capacity ||
       !sameInstant(position.startAt, expected.position.startAt) ||
       !sameInstant(position.endAt, expected.position.endAt) ||
-      windows.some((field) => !sameInstant(session[field], expected.session[field])) ||
+      !sameInstant(session.preparationStartAt, expected.session.preparationStartAt) ||
       position.code !== definition.sessions[0].positions[0].code ||
       session.code !== definition.sessions[0].code
     )
@@ -632,6 +674,13 @@ export class ActivitySimpleDraftService {
         registrationDeadline: row.registrationDeadline?.toISOString() ?? null,
         description: row.description,
         registrationNotes: row.registrationNotes,
+        ...(isActivityMarkdown(row.content) ? { content: { ...row.content } } : {}),
+        genderRequirementCode: row.genderRequirementCode,
+        requiresInsurance: row.requiresInsurance,
+        registrationModeCode: row.registrationModeCode ?? undefined,
+        visibilityCode: row.visibilityCode ?? undefined,
+        defaultLocationRequired: row.defaultLocationRequired ?? undefined,
+        defaultCheckInRadiusMeters: row.defaultCheckInRadiusMeters,
       },
       statusCode: row.statusCode,
       review,

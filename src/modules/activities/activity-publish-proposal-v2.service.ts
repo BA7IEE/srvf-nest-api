@@ -1,3 +1,5 @@
+import { assertActivityMarkdown, assertActivityMarkdownReferences } from './activity-markdown';
+import { syncOrdinaryPrimaryPlace } from './activity-place-writer';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
 import { createHash } from 'node:crypto';
 
@@ -978,6 +980,14 @@ export class ActivityPublishProposalV2Service {
     const current = await this.currentState(tx, activityId, true, true, true, true, true, true);
     const activity = clone(current.activity);
     const sessions = clone(current.sessions);
+    if (dto.activityPatch.content !== undefined) {
+      await assertActivityMarkdownReferences(
+        tx,
+        activityId,
+        dto.activityPatch.content,
+        current.activity.content,
+      );
+    }
     this.applyActivityPatch(activity, dto.activityPatch as unknown as Partial<ProposalActivity>);
     this.applySessionCollections(sessions, dto);
     this.applyPositionCollections(sessions, dto);
@@ -1591,6 +1601,8 @@ export class ActivityPublishProposalV2Service {
       tx,
       activityId,
       snapshot.sessions,
+      snapshot.base.activity.startAt !== snapshot.activity.startAt ||
+        snapshot.base.activity.endAt !== snapshot.activity.endAt,
     );
     await this.applyActivity(
       tx,
@@ -1611,7 +1623,13 @@ export class ActivityPublishProposalV2Service {
         ? this.snapshotV7MetricFields(snapshot)
         : undefined,
     );
-    const sessionIds = await this.applySessions(tx, activityId, snapshot.sessions, input.at);
+    const sessionIds = await this.applySessions(
+      tx,
+      activityId,
+      snapshot.sessions,
+      input.at,
+      input.publish ? undefined : snapshot.base?.sessions,
+    );
     const positionIds = await this.applyPositions(
       tx,
       activityId,
@@ -4524,6 +4542,7 @@ export class ActivityPublishProposalV2Service {
       locationLatitude,
       ...directValues
     } = patch;
+    if (directValues.content !== undefined) assertActivityMarkdown(directValues.content);
     assignDefined(activity, directValues);
     if (startAt !== undefined) {
       activity.startAt = dateInput(startAt, BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
@@ -4913,7 +4932,7 @@ export class ActivityPublishProposalV2Service {
     if (activityStart >= activityEnd) throw new BizException(BizCode.ACTIVITY_START_END_INVALID);
     if (
       activity.registrationDeadline !== null &&
-      new Date(activity.registrationDeadline).getTime() > activityEnd.getTime()
+      new Date(activity.registrationDeadline).getTime() > activityStart.getTime()
     ) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
     }
@@ -5190,8 +5209,11 @@ export class ActivityPublishProposalV2Service {
     activityId: string,
     sessions: ProposalSession[],
     at: Date,
+    baseSessions: readonly ProposalSession[] = [],
   ): Promise<Map<string, string>> {
     const ids = new Map<string, string>();
+    // Approval verifies the signed base against the locked Activity before applying.
+    const baseById = new Map(baseSessions.map((session) => [session.sessionId, session]));
     for (const session of sessions) {
       const data = {
         name: session.name,
@@ -5230,6 +5252,10 @@ export class ActivityPublishProposalV2Service {
           where: { id: session.sessionId },
           data: { ...data, workflowRevision: { increment: 1 } },
         });
+        const base = baseById.get(session.sessionId);
+        if (base && session.statusCode === 'scheduled') {
+          await this.syncApprovedSessionPlace(tx, activityId, session.sessionId, base, session);
+        }
         ids.set(session.sessionId, session.sessionId);
       }
       if (session.statusCode === 'cancelled') {
@@ -5238,6 +5264,39 @@ export class ActivityPublishProposalV2Service {
       }
     }
     return ids;
+  }
+
+  private async syncApprovedSessionPlace(
+    tx: PrismaTx,
+    activityId: string,
+    sessionId: string,
+    base: ProposalSession,
+    target: ProposalSession,
+  ): Promise<void> {
+    // An omitted legacy field is not a request to clear a place.
+    const locationChanged =
+      base.locationText !== undefined &&
+      target.locationText !== undefined &&
+      target.locationText !== base.locationText;
+    const coordinate = (value: string | null | undefined) =>
+      value == null ? value : new Prisma.Decimal(value).toDecimalPlaces(7);
+    const longitude = coordinate(target.longitude);
+    const latitude = coordinate(target.latitude);
+    const beforeLongitude = coordinate(base.longitude);
+    const beforeLatitude = coordinate(base.latitude);
+    const coordinatesChanged =
+      longitude !== undefined &&
+      latitude !== undefined &&
+      beforeLongitude !== undefined &&
+      beforeLatitude !== undefined &&
+      (decimal(longitude) !== decimal(beforeLongitude) ||
+        decimal(latitude) !== decimal(beforeLatitude));
+    await syncOrdinaryPrimaryPlace(tx, {
+      activityId,
+      sessionId,
+      ...(locationChanged ? { addressText: target.locationText } : {}),
+      ...(coordinatesChanged ? { coordinate: { longitude, latitude } } : {}),
+    });
   }
 
   private async applyPositions(
@@ -5335,6 +5394,7 @@ export class ActivityPublishProposalV2Service {
     tx: PrismaTx,
     activityId: string,
     sessions: readonly ProposalSession[],
+    activityPeriodChanged: boolean,
   ): Promise<string[]> {
     // 旧 schemaVersion 的快照可能不带 sessions;防御性收窄 —— 没有场次就没有改期。
     const proposedKept = (sessions ?? []).filter(
@@ -5359,6 +5419,7 @@ export class ActivityPublishProposalV2Service {
       const current = byId.get(session.sessionId as string);
       if (current === undefined) continue;
       const windowChanged =
+        activityPeriodChanged ||
         new Date(session.startAt).getTime() !== current.startAt.getTime() ||
         new Date(session.endAt).getTime() !== current.endAt.getTime() ||
         new Date(session.checkInOpenAt).getTime() !== current.checkInOpenAt.getTime() ||

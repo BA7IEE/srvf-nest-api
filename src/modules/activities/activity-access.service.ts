@@ -32,7 +32,6 @@ export const TERMINAL_ACTIVITY_STATUS_CODES = new Set([
 // 「终态活动仍可改封面」这条既有行为(见 activity-cover.service.ts 文件头)。
 export const TERMINAL_ACTIVITY_UPDATE_FIELDS = new Set<keyof UpdateActivityDto>([
   'description',
-  'content',
   'registrationNotes',
 ]);
 
@@ -44,7 +43,6 @@ export const TERMINAL_ACTIVITY_UPDATE_FIELDS = new Set<keyof UpdateActivityDto>(
 export const PUBLISHED_ACTIVITY_DISPLAY_FIELDS = [
   'description',
   'registrationNotes',
-  'content',
 ] as const satisfies ReadonlyArray<keyof UpdateActivityDto>;
 export const PUBLISHED_ACTIVITY_DISPLAY_FIELD_SET = new Set<keyof UpdateActivityDto>(
   PUBLISHED_ACTIVITY_DISPLAY_FIELDS,
@@ -237,6 +235,18 @@ export class ActivityAccessService {
     if (!item) throw new BizException(biz);
   }
 
+  listAuthoringActivityTypes(): Promise<{ code: string; label: string }[]> {
+    return this.prisma.dictItem.findMany({
+      where: {
+        status: DictItemStatus.ACTIVE,
+        deletedAt: null,
+        type: { code: 'activity_type', status: DictTypeStatus.ACTIVE, deletedAt: null },
+      },
+      select: { code: true, label: true },
+      orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+    });
+  }
+
   // 校验 organization 存在 + 非根节点(R8 / D17)。
   async assertOrganizationValidAndNonRoot(organizationId: string, tx?: PrismaTx): Promise<void> {
     const client = tx ?? this.prisma;
@@ -259,8 +269,8 @@ export class ActivityAccessService {
     }
   }
 
-  assertRegistrationDeadlineValid(deadline: Date | null, endAt: Date): void {
-    if (deadline !== null && deadline.getTime() > endAt.getTime()) {
+  assertRegistrationDeadlineValid(deadline: Date | null, startAt: Date): void {
+    if (deadline !== null && (!Number.isFinite(deadline.getTime()) || deadline > startAt)) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
     }
   }

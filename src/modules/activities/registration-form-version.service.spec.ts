@@ -126,6 +126,7 @@ function harness(options: { existing?: Record<string, unknown> | null } = {}) {
     activity: {
       findFirst: jest.fn().mockResolvedValue({ statusCode: 'draft', workflowRevision: 7 }),
     },
+    activityPublishReview: { findFirst: jest.fn().mockResolvedValue(null) },
     registrationFormVersion: {
       findFirst: jest.fn().mockResolvedValue(existing),
       update: jest.fn().mockResolvedValue(storedVersion()),
@@ -138,8 +139,10 @@ function harness(options: { existing?: Record<string, unknown> | null } = {}) {
     $transaction: jest.fn((callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
   };
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
+  const access = { assertCanOrThrow: jest.fn().mockResolvedValue(undefined) };
   return {
-    service: new RegistrationFormVersionService(prisma as never, audit as never),
+    service: new RegistrationFormVersionService(prisma as never, audit as never, access as never),
+    access,
     tx,
     audit,
     prisma,
@@ -172,6 +175,42 @@ describe('currentTarget confirmation', () => {
 });
 
 describe('RegistrationFormVersionService', () => {
+  it('rechecks administrator access under the activity lock before changing the form', async () => {
+    const { service, tx, access } = harness();
+    access.assertCanOrThrow.mockRejectedValueOnce(new BizException(BizCode.RBAC_FORBIDDEN));
+
+    await expect(
+      service.putManaged('activity-form-1', input(), USER, META, 'admin'),
+    ).rejects.toMatchObject({ biz: BizCode.RBAC_FORBIDDEN });
+
+    expect(access.assertCanOrThrow).toHaveBeenCalledWith(
+      USER,
+      'activity.update.record',
+      { type: 'activity', id: 'activity-form-1' },
+      tx,
+    );
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      access.assertCanOrThrow.mock.invocationCallOrder[0],
+    );
+    expect(tx.registrationFormVersion.update).not.toHaveBeenCalled();
+    expect(tx.registrationFormVersion.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['managed', 'admin'] as const)(
+    'keeps the pending review snapshot stable when the %s surface edits the form',
+    async (surface) => {
+      const { service, tx } = harness();
+      tx.activityPublishReview.findFirst.mockResolvedValueOnce({ id: 'pending-review' });
+
+      await expect(
+        service.putManaged('activity-form-1', input(), USER, META, surface),
+      ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING });
+
+      expect(tx.registrationFormVersion.update).not.toHaveBeenCalled();
+      expect(tx.registrationFormVersion.create).not.toHaveBeenCalled();
+    },
+  );
+
   it('materializes a governed template definition only as an Activity-local draft v1', async () => {
     const { service, tx } = harness({ existing: null });
     const definition = canonicalizeRegistrationFormDefinition(governedInput().form).definition;

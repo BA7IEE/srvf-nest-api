@@ -1,3 +1,4 @@
+import { assertActivityMarkdownReferences } from './activity-markdown';
 import { Injectable } from '@nestjs/common';
 import { DictItemStatus, DictTypeStatus, Prisma, type PrismaClient } from '@prisma/client';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -64,6 +65,14 @@ export class ActivityProposalValidator {
       where: { id: activityId },
       select: proposalActivitySelect,
     });
+    if (activityPatch.content !== undefined) {
+      await assertActivityMarkdownReferences(
+        tx,
+        activityId,
+        activityPatch.content,
+        current.content,
+      );
+    }
     const activity: ActivityProposalActivity = {
       title: activityPatch.title ?? current.title,
       activityTypeCode: activityPatch.activityTypeCode ?? current.activityTypeCode,
@@ -78,7 +87,9 @@ export class ActivityProposalValidator {
       capacity: activityPatch.capacity === undefined ? current.capacity : activityPatch.capacity,
       genderRequirementCode: activityPatch.genderRequirementCode ?? current.genderRequirementCode,
       registrationDeadline:
-        activityPatch.registrationDeadline ?? current.registrationDeadline?.toISOString() ?? null,
+        activityPatch.registrationDeadline === undefined
+          ? (current.registrationDeadline?.toISOString() ?? null)
+          : activityPatch.registrationDeadline,
       registrationNotes: activityPatch.registrationNotes ?? current.registrationNotes,
       isPublicRegistration: activityPatch.isPublicRegistration ?? current.isPublicRegistration,
       requiresInsurance: activityPatch.requiresInsurance ?? current.requiresInsurance,
@@ -167,7 +178,7 @@ export class ActivityProposalValidator {
     if (
       registrationDeadline !== null &&
       (Number.isNaN(registrationDeadline.getTime()) ||
-        registrationDeadline.getTime() > endAt.getTime())
+        registrationDeadline.getTime() > startAt.getTime())
     ) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
     }

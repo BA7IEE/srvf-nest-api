@@ -1,3 +1,4 @@
+import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -136,10 +137,10 @@ export class AppActivityInitiationOrganizationOptionDto {
 
 // App 入参物理隔离；禁止从 Admin DTO 派生。薄壳再显式重组成内部 DTO。
 export class CreateAppManagedActivityDto {
-  @ApiProperty({ maxLength: 200 })
+  @ApiProperty({ maxLength: 100 })
   @IsString()
   @MinLength(1)
-  @MaxLength(200)
+  @MaxLength(100)
   title!: string;
 
   @ApiProperty({ maxLength: 64 })
@@ -217,11 +218,11 @@ export class CreateAppManagedActivityDto {
   @MaxLength(500)
   description?: string;
 
-  @ApiPropertyOptional({ minimum: 1 })
-  @IsOptional()
+  @ApiPropertyOptional({ minimum: 1, type: Number, nullable: true })
+  @ValidateIf((_, value: unknown) => value !== undefined && value !== null)
   @IsInt()
   @Min(1)
-  capacity?: number;
+  capacity?: number | null;
 
   @ApiPropertyOptional({ maxLength: 64 })
   @IsOptional()
@@ -256,7 +257,7 @@ export class CreateAppManagedActivityDto {
   @IsObject()
   registrationSchema?: Record<string, unknown>;
 
-  @ApiPropertyOptional({ type: 'object', additionalProperties: true })
+  @ApiPropertyOptional(ACTIVITY_MARKDOWN_SCHEMA)
   @IsOptional()
   @IsObject()
   content?: Record<string, unknown>;
@@ -273,11 +274,11 @@ export class CreateAppManagedActivityDto {
 }
 
 export class UpdateAppManagedActivityDto {
-  @ApiPropertyOptional({ maxLength: 200 })
+  @ApiPropertyOptional({ maxLength: 100 })
   @IsOptional()
   @IsString()
   @MinLength(1)
-  @MaxLength(200)
+  @MaxLength(100)
   title?: string;
 
   @ApiPropertyOptional({ maxLength: 64 })
@@ -392,7 +393,7 @@ export class UpdateAppManagedActivityDto {
   @IsObject()
   registrationSchema?: Record<string, unknown>;
 
-  @ApiPropertyOptional({ type: 'object', additionalProperties: true })
+  @ApiPropertyOptional(ACTIVITY_MARKDOWN_SCHEMA)
   @IsOptional()
   @IsObject()
   content?: Record<string, unknown>;
@@ -506,6 +507,27 @@ export class AppManagedActivityProjectionDto {
 
   @ApiPropertyOptional({ nullable: true, type: String })
   description!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, type: String })
+  registrationNotes?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
+  registrationDeadline?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true, type: String })
+  genderRequirementCode?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, type: Number })
+  locationLongitude?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, type: Number })
+  locationLatitude?: number | null;
+
+  @ApiPropertyOptional({ ...ACTIVITY_MARKDOWN_SCHEMA, nullable: true })
+  content?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string' } })
+  contentImageUrls?: Record<string, string>;
 
   @ApiPropertyOptional({ nullable: true, type: Number })
   capacity!: number | null;

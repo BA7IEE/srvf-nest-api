@@ -1,3 +1,4 @@
+import { activityPunchPeriod } from './activity-punch-period';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
@@ -55,10 +56,8 @@ export async function reissueSessionQrCredentialsInTransactionTrusted(
     where: { activityId: input.activityId, id: { in: sessionIds } },
     select: {
       id: true,
-      checkInOpenAt: true,
-      checkInCloseAt: true,
-      checkOutOpenAt: true,
-      checkOutCloseAt: true,
+      activity: { select: { startAt: true, endAt: true } },
+      terminationCheckOutDeadline: true,
     },
     orderBy: { id: 'asc' },
   });
@@ -97,9 +96,11 @@ export async function reissueSessionQrCredentialsInTransactionTrusted(
       const credentialVersion = nextAttendanceQrCredentialVersion(
         latest?._max.credentialVersion ?? null,
       );
-      const validFrom = actionCode === 'check_in' ? session.checkInOpenAt : session.checkOutOpenAt;
-      const validUntil =
-        actionCode === 'check_in' ? session.checkInCloseAt : session.checkOutCloseAt;
+      const { opensAt: validFrom, closesAt: validUntil } = activityPunchPeriod(
+        session.activity,
+        actionCode,
+        session.terminationCheckOutDeadline,
+      );
       const id = randomUUID();
       const token = signAttendanceQrToken(
         {
