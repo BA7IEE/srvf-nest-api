@@ -356,7 +356,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
     await grantGlobal(reviewer.id, 'manual-chain-registration-review', [
       'activity-registration.approve.record',
     ]);
-    const otherApplicant = await createAccount('manual-second-applicant', Role.USER, {
+    const otherApplicant = await createAccount('manual-applicant-2', Role.USER, {
       withMembership: true,
     });
     freezeSystemTime(T_BEFORE_DEADLINE);
