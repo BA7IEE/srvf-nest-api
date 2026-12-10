@@ -94,7 +94,7 @@ export class EvidenceSealService {
   // 不受应用进程时钟漂移影响,也不会在八步之间自己往前走。
   private async lockActivityAndReadNow(tx: PrismaTx, activityId: string): Promise<LockedActivity> {
     const rows = await tx.$queryRaw<LockedActivity[]>`
-      SELECT "workflowRevision", "endAt", "statusCode", now() AS "authoritativeNow"
+      SELECT "workflowRevision", now() AS "authoritativeNow", "endAt", "statusCode"
       FROM "Activity"
       WHERE id = ${activityId} AND "deletedAt" IS NULL
       FOR UPDATE
