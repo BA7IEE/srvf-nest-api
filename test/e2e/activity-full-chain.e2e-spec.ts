@@ -343,16 +343,25 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
     return (body.data ?? {}) as Record<string, unknown>;
   }
 
-  it('canonical pending registration survives manual approval and allocation commit through HTTP', async () => {
+  it('separates permitted admin lottery review from formal slot allocation through HTTP', async () => {
     const manager = await prisma.user.findUniqueOrThrow({
       where: { username: managerUsername },
       select: { id: true },
     });
-    await grantGlobal(manager.id, 'manual-chain-draft-edit', [
-      'activity.update.record',
+    await grantGlobal(manager.id, 'manual-chain-draft-edit', ['activity.update.record']);
+    const reviewer = await createTestUser(app, {
+      username: 'full-chain-lottery-reviewer',
+      role: Role.USER,
+    });
+    await grantGlobal(reviewer.id, 'manual-chain-registration-review', [
       'activity-registration.approve.record',
     ]);
+    const otherApplicant = await createAccount('manual-applicant-2', Role.USER, {
+      withMembership: true,
+    });
     freezeSystemTime(T_BEFORE_DEADLINE);
+    const reviewAuth = (await loginAs(app, reviewer.username)).authHeader;
+    const otherApplicantAuth = (await loginAs(app, otherApplicant.username)).authHeader;
     const ownerAuth = (await loginAs(app, managerUsername)).authHeader;
     const applicantAuth = (await loginAs(app, applicantUsername)).authHeader;
     const publisherAuth = (await loginAs(app, publishReviewerUsername)).authHeader;
@@ -363,7 +372,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       title: 'Manual approval seam',
       activityTypeCode,
       organizationId,
-      allocationModeCode: 'qualification_rank',
+      allocationModeCode: 'lottery',
       registrationModeCode: 'open_apply',
       visibilityCode: 'internal',
       defaultLocationRequired: false,
@@ -431,28 +440,53 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
     expect(registered.body.code).toBe(0);
     const registrationId = registered.body.data.registrationId as string;
     const adminRegistrations = `/api/admin/v1/activities/${activityId}/registrations`;
-    const legacyApproval = await request(server)
+    const secondRegistration = await post(
+      `/api/app/v1/activities/${activityId}/registrations`,
+      otherApplicantAuth,
+      {
+        operationKey: 'manual-register-second',
+        formVersion: null,
+        answers: [],
+        preferences: [{ sessionId, positionIds: [positionId] }],
+      },
+    ).expect(201);
+    const secondId = secondRegistration.body.data.registrationId as string;
+    await request(server)
       .patch(`${adminRegistrations}/${registrationId}/approve`)
-      .set('Authorization', ownerAuth)
+      .set('Authorization', applicantAuth)
       .send({})
-      .expect(409);
-    expect(legacyApproval.body.code).toBe(21038);
-    const bulkApproval = await request(server)
-      .patch(`${adminRegistrations}/bulk-approve`)
-      .set('Authorization', ownerAuth)
-      .send({ ids: [registrationId] })
-      .expect(200);
-    expect(bulkApproval.body.data).toMatchObject({
-      succeeded: [],
-      failed: [{ id: registrationId, code: 21038 }],
-    });
+      .expect(403);
     const approved = await request(server)
-      .patch(`${managed}/registrations/${registrationId}/approve`)
-      .set('Authorization', ownerAuth)
-      .send({})
+      .patch(`${adminRegistrations}/${registrationId}/approve`)
+      .set('Authorization', reviewAuth)
+      .send({ reviewNote: '后台异人审核' })
       .expect(200);
     expect(approved.body.code).toBe(0);
-    expect(approved.body.data).toMatchObject({ registrationId, statusCode: 'pass' });
+    const bulkApproval = await request(server)
+      .patch(`${adminRegistrations}/bulk-approve`)
+      .set('Authorization', reviewAuth)
+      .send({ ids: [secondId] })
+      .expect(200);
+    expect(bulkApproval.body.data).toEqual({ succeeded: [secondId], failed: [] });
+    expect(
+      await prisma.activityRegistration.findMany({
+        where: { id: { in: [registrationId, secondId] } },
+        select: { statusCode: true, reviewedBy: true },
+      }),
+    ).toEqual([
+      { statusCode: 'pass', reviewedBy: reviewer.id },
+      { statusCode: 'pass', reviewedBy: reviewer.id },
+    ]);
+    expect(
+      await prisma.activityParticipationIdentity.findMany({
+        where: { activityId },
+        select: { currentStatusCode: true, currentPositionId: true, capacityReservationId: true },
+      }),
+    ).toEqual([
+      { currentStatusCode: 'pending', currentPositionId: null, capacityReservationId: null },
+      { currentStatusCode: 'pending', currentPositionId: null, capacityReservationId: null },
+    ]);
+    expect(await prisma.capacityReservation.count({ where: { identity: { activityId } } })).toBe(0);
     // Header approval is not an occupancy grant. Consume the real allocation
     // protocol after its deadline; advance only the existing test application clock.
     freezeSystemTime(T_AFTER_DEADLINE);
@@ -469,23 +503,30 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
         candidates: Array<{ registrationId: string; participationIdentityId: string }>;
       };
     };
-    expect(plan.batch.candidates).toHaveLength(1);
-    expect(plan.batch.candidates[0].registrationId).toBe(registrationId);
-    const identityId = plan.batch.candidates[0].participationIdentityId;
-    expect(identityId).toEqual(expect.any(String));
+    expect(plan.batch.candidates.map((candidate) => candidate.registrationId).sort()).toEqual(
+      [registrationId, secondId].sort(),
+    );
     const committed = await post(
       `${managed}/allocation-batches/${plan.batch.batchId}/commit`,
       allocationAuth,
       { operationKey: 'manual-allocation-commit' },
     ).expect(200);
     expect(committed.body.code).toBe(0);
-    expect(committed.body.data.batch.candidates).toEqual([
-      expect.objectContaining({
-        registrationId,
-        participationIdentityId: identityId,
-        resultCode: 'allocated',
+    const allocated = (
+      committed.body.data.batch.candidates as Array<{
+        registrationId: string;
+        participationIdentityId: string;
+        resultCode: string;
+      }>
+    ).filter((candidate) => candidate.resultCode === 'allocated');
+    expect(allocated).toHaveLength(1);
+    expect([registrationId, secondId]).toContain(allocated[0].registrationId);
+    expect(
+      await prisma.activityParticipationIdentity.findUniqueOrThrow({
+        where: { id: allocated[0].participationIdentityId },
+        select: { sessionId: true, currentPositionId: true, currentStatusCode: true },
       }),
-    ]);
+    ).toEqual({ sessionId, currentPositionId: positionId, currentStatusCode: 'pass' });
   }, 60_000);
 
   it('走完 14 站并逐条钉住 8 条接缝的身份连续性', async () => {

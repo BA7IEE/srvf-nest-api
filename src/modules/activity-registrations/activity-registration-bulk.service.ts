@@ -3,6 +3,7 @@ import type { CurrentUserPayload } from '../../common/decorators/current-user.de
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
+import type { RegistrationApprovalFlow } from './activity-registration-lifecycle.service';
 import {
   BulkReviewRegistrationsDto,
   BulkReviewRegistrationsResponseDto,
@@ -24,6 +25,7 @@ export class ActivityRegistrationBulkService {
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
     authorization: RegistrationAuthorization = 'authz',
+    approvalFlow: RegistrationApprovalFlow = 'standard',
   ): Promise<BulkReviewRegistrationsResponseDto> {
     return this.execute(dto.ids, async (id) => {
       await this.registrations.approve(
@@ -33,6 +35,7 @@ export class ActivityRegistrationBulkService {
         currentUser,
         auditMeta,
         authorization,
+        approvalFlow,
       );
     });
   }

@@ -202,16 +202,21 @@ describe('ActivityRegistrationLifecycleService', () => {
         tx as never,
         input,
       );
+      const checkLegacyCapacity = jest.fn(assertLegacyCapacity);
       return {
-        approve: (authorization: 'authz' | 'managed' = 'authz') =>
+        approve: (
+          authorization: 'authz' | 'managed' = 'authz',
+          approvalFlow: 'standard' | 'deferred-review' = 'standard',
+        ) =>
           service.approveInTransactionTrusted(
             tx as never,
-            { ...input, authorization },
+            { ...input, authorization, approvalFlow },
             identities,
-            assertLegacyCapacity,
+            checkLegacyCapacity,
           ),
         tx,
         capacity,
+        checkLegacyCapacity,
       };
     }
 
@@ -314,6 +319,37 @@ describe('ActivityRegistrationLifecycleService', () => {
         await expect(approve()).rejects.toEqual(
           new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED),
         );
+        expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
+        expect(tx.activityParticipationIdentity.updateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['qualification_rank', 'lottery'])(
+      'admin formal review leaves %s allocation and capacity untouched',
+      async (allocationModeCode) => {
+        const { approve, tx, capacity, checkLegacyCapacity } = await setupApproval(['position-1']);
+        tx.activity.findFirst.mockResolvedValue({ allocationModeCode });
+
+        await expect(approve('authz', 'deferred-review')).resolves.toBeUndefined();
+
+        expect(checkLegacyCapacity).not.toHaveBeenCalled();
+        expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
+        expect(tx.activityParticipationRevision.create).not.toHaveBeenCalled();
+        expect(tx.activityParticipationIdentity.updateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['qualification_rank', 'lottery'])(
+      'admin formal review fails closed if the canonical registration revision is missing (%s)',
+      async (allocationModeCode) => {
+        const { approve, tx, capacity, checkLegacyCapacity } = await setupApproval(['position-1']);
+        tx.activity.findFirst.mockResolvedValue({ allocationModeCode });
+        tx.activityRegistrationRevision.findFirst.mockResolvedValue(null);
+
+        await expect(approve('authz', 'deferred-review')).rejects.toEqual(
+          new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED),
+        );
+        expect(checkLegacyCapacity).not.toHaveBeenCalled();
         expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
         expect(tx.activityParticipationIdentity.updateMany).not.toHaveBeenCalled();
       },
