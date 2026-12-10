@@ -9,10 +9,7 @@ const base = {
   activityStatus: 'published',
   activityDeleted: false,
   sessionStatus: 'scheduled',
-  checkInOpenAt: time(10),
-  checkInCloseAt: time(30),
-  checkOutOpenAt: time(10),
-  checkOutCloseAt: time(80),
+  activity: { startAt: time(10), endAt: time(80) },
   terminationCheckOutDeadline: null,
 };
 
@@ -20,13 +17,14 @@ describe('punchAvailability', () => {
   it('uses inclusive window endpoints and detects reopening on a fresh read', () => {
     expect(punchAvailability({ ...base, now: time(9) }).status).toBe('not_started');
     expect(punchAvailability({ ...base, now: time(10) }).status).toBe('open');
-    expect(punchAvailability({ ...base, now: time(30) }).status).toBe('open');
-    expect(punchAvailability({ ...base, now: time(31) }).status).toBe('closed');
-    expect(punchAvailability({ ...base, now: time(31), checkInCloseAt: time(40) }).status).toBe(
-      'open',
-    );
+    expect(punchAvailability({ ...base, now: time(80) }).status).toBe('open');
+    expect(punchAvailability({ ...base, now: time(81) }).status).toBe('closed');
+    expect(
+      punchAvailability({ ...base, now: time(81), activity: { ...base.activity, endAt: time(90) } })
+        .status,
+    ).toBe('open');
   });
-  it('uses both the checkout window and minimum duration', () => {
+  it('uses the activity end and minimum duration for sign-out', () => {
     const present = { ...base, checkedInAt: time(20) };
     expect(punchAvailability({ ...present, now: time(49) })).toMatchObject({
       action: 'check_out',
@@ -36,11 +34,11 @@ describe('punchAvailability', () => {
     });
     expect(punchAvailability({ ...present, now: time(50) }).status).toBe('open');
     expect(punchAvailability({ ...present, now: time(81) }).status).toBe('closed');
-    expect(punchAvailability({ ...present, checkOutCloseAt: time(49) }).reason).toBe(
-      'no_valid_window',
-    );
+    expect(
+      punchAvailability({ ...present, activity: { ...base.activity, endAt: time(49) } }).reason,
+    ).toBe('no_valid_window');
   });
-  it('honours termination and its separate checkout deadline', () => {
+  it('honours an earlier termination deadline without extending the activity', () => {
     expect(punchAvailability({ ...base, activityStatus: 'terminated' }).reason).toBe(
       'activity_unavailable',
     );
@@ -53,6 +51,15 @@ describe('punchAvailability', () => {
     };
     expect(punchAvailability(present).status).toBe('open');
     expect(punchAvailability({ ...present, now: time(56) }).status).toBe('closed');
+    expect(punchAvailability({ ...present, now: time(80) }).status).toBe('closed');
+    expect(
+      punchAvailability({ ...present, terminationCheckOutDeadline: time(100), now: time(80) })
+        .status,
+    ).toBe('open');
+    expect(
+      punchAvailability({ ...present, terminationCheckOutDeadline: time(100), now: time(81) })
+        .status,
+    ).toBe('closed');
   });
   it('does not offer unavailable writes or unqualified check-in', () => {
     expect(punchAvailability({ ...base, workflowWritable: false }).reason).toBe(

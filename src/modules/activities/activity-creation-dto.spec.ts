@@ -78,26 +78,22 @@ describe('B6 physical App DTO and explicit command mapping', () => {
     },
   );
 
-  it.each([
-    'safetyPolicy',
-    'incidentId',
-    'registrationSchema',
-    'content',
-    'statusCode',
-    'createdBy',
-  ])('professional rejects unsupported field %s', async (field) => {
-    expect(
-      (
-        await validate(
-          plainToInstance(AppProfessionalActivityCreationDto, {
-            ...professional,
-            [field]: {},
-          }),
-          validation,
-        )
-      ).length,
-    ).toBeGreaterThan(0);
-  });
+  it.each(['safetyPolicy', 'incidentId', 'registrationSchema', 'statusCode', 'createdBy'])(
+    'professional rejects unsupported field %s',
+    async (field) => {
+      expect(
+        (
+          await validate(
+            plainToInstance(AppProfessionalActivityCreationDto, {
+              ...professional,
+              [field]: {},
+            }),
+            validation,
+          )
+        ).length,
+      ).toBeGreaterThan(0);
+    },
+  );
 
   it.each([null, [], ['short'], ['member-0002', 'member-0002']])(
     'rejects invalid emergency audience %j',

@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { syncOrdinaryPrimaryPlace } from './activity-place-writer';
+import type { ConfigType } from '@nestjs/config';
+import appConfig from '../../config/app.config';
 import { DictItemStatus, DictTypeStatus, MemberStatus, Prisma, Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import type { PageResultDto } from '../../common/dto/pagination.dto';
@@ -28,6 +31,7 @@ const DRAFT_ACTIVITY_SELECT = {
   endAt: true,
   statusCode: true,
   initiatorMemberId: true,
+  defaultCheckInRadiusMeters: true,
 } as const satisfies Prisma.ActivitySelect;
 
 const SESSION_SELECT = {
@@ -95,6 +99,7 @@ export class ActivityDraftService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: ActivityDraftAuditRecorder,
+    @Inject(appConfig.KEY) private readonly config?: ConfigType<typeof appConfig>,
   ) {}
 
   async listSessions(
@@ -159,6 +164,10 @@ export class ActivityDraftService {
     await this.assertSessionCodeAvailable(tx, activityId, dto.code);
     await this.assertSessionNameAvailable(tx, activityId, dto.name);
     const input = this.createSessionInput(dto);
+    if (input.locationRequired && dto.radiusMeters === undefined) {
+      input.radiusMeters =
+        activity.defaultCheckInRadiusMeters ?? this.config?.attendance.checkInRadiusMeters ?? null;
+    }
     this.assertSessionValid(activity, input);
 
     const created = await tx.activitySession.create({
@@ -208,6 +217,14 @@ export class ActivityDraftService {
           await this.assertSessionNameAvailable(tx, activityId, dto.name, sessionId);
         }
         const input = this.mergeSessionInput(current, dto);
+        if (dto.locationRequired !== undefined && dto.radiusMeters === undefined) {
+          input.radiusMeters = input.locationRequired
+            ? (input.radiusMeters ??
+              activity.defaultCheckInRadiusMeters ??
+              this.config?.attendance.checkInRadiusMeters ??
+              null)
+            : null;
+        }
         this.assertSessionValid(activity, input);
 
         const data: Prisma.ActivitySessionUncheckedUpdateInput = {};
@@ -229,7 +246,8 @@ export class ActivityDraftService {
           data.preparationStartAt = input.preparationStartAt;
         }
         if (dto.locationRequired !== undefined) data.locationRequired = dto.locationRequired;
-        if (dto.radiusMeters !== undefined) data.radiusMeters = dto.radiusMeters;
+        if (dto.radiusMeters !== undefined || dto.locationRequired !== undefined)
+          data.radiusMeters = input.radiusMeters;
         if (dto.lateGraceMinutes !== undefined) data.lateGraceMinutes = dto.lateGraceMinutes;
         if (dto.earlyLeaveThresholdMinutes !== undefined) {
           data.earlyLeaveThresholdMinutes = dto.earlyLeaveThresholdMinutes;
@@ -240,6 +258,21 @@ export class ActivityDraftService {
           where: { id: current.id },
           data,
           select: SESSION_SELECT,
+        });
+        const locationChanged =
+          dto.locationText !== undefined && updated.locationText !== current.locationText;
+        const coordinatesChanged =
+          (dto.longitude !== undefined &&
+            updated.longitude?.toString() !== current.longitude?.toString()) ||
+          (dto.latitude !== undefined &&
+            updated.latitude?.toString() !== current.latitude?.toString());
+        await syncOrdinaryPrimaryPlace(tx, {
+          activityId,
+          sessionId: current.id,
+          ...(locationChanged ? { addressText: updated.locationText } : {}),
+          ...(coordinatesChanged
+            ? { coordinate: { longitude: updated.longitude, latitude: updated.latitude } }
+            : {}),
         });
         await reconcileEmergencyFollowUps(tx, activityId, user.id);
         await this.audit.log({
@@ -990,6 +1023,8 @@ export class ActivityDraftService {
       meetingPoint: row.meetingPoint,
       executionPoint: row.executionPoint,
       evacuationPoint: row.evacuationPoint,
+      longitude: row.longitude == null ? null : Number(row.longitude),
+      latitude: row.latitude == null ? null : Number(row.latitude),
       capacity: row.capacity,
       checkInOpenAt: row.checkInOpenAt,
       checkInCloseAt: row.checkInCloseAt,

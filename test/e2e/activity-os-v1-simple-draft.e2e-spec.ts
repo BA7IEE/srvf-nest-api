@@ -397,7 +397,13 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       editable: boolean;
     };
     expect(draft.instance.capacity).toBe(4);
-    expect(draft.session.endAt).toBe(body.endAt);
+    const originalPunchTimes = {
+      checkInOpenAt: body.startAt,
+      checkInCloseAt: body.endAt,
+      checkOutOpenAt: body.startAt,
+      checkOutCloseAt: body.endAt,
+    };
+    expect(draft.session).toMatchObject({ endAt: body.endAt, ...originalPunchTimes });
     const save = {
       title: '修改后的本次安排',
       organizationId,
@@ -432,8 +438,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         startAt: save.startAt,
         endAt: save.endAt,
         capacity: 6,
-        checkInCloseAt: '2099-09-02T00:20:00.000Z',
-        checkOutOpenAt: '2099-09-02T03:40:00.000Z',
+        ...originalPunchTimes,
       },
       position: { capacity: 6, startAt: null, endAt: null },
     });
@@ -456,6 +461,12 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     );
     draft = saved.body.data;
     const ids = saved.body.data as { session: { id: string }; position: { id: string } };
+    const savedSession = await db.activitySession.findUniqueOrThrow({
+      where: { id: ids.session.id },
+    });
+    for (const key of Object.keys(originalPunchTimes) as (keyof typeof originalPunchTimes)[]) {
+      expect(savedSession[key].toISOString()).toBe(originalPunchTimes[key]);
+    }
     const professionalSession = `/api/app/v1/my/managed-activities/${id}/sessions/${ids.session.id}`;
     const professionalPosition = `${professionalSession}/positions/${ids.position.id}`;
     const configuration = async () =>
@@ -476,12 +487,6 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         path: professionalPosition,
         change: { startAt: '2099-09-02T00:30:00.000Z', endAt: '2099-09-02T03:30:00.000Z' },
         restore: { startAt: null, endAt: null },
-      },
-      {
-        label: 'different check-in window',
-        path: professionalSession,
-        change: { checkInCloseAt: '2099-09-02T00:25:00.000Z' },
-        restore: { checkInCloseAt: '2099-09-02T00:20:00.000Z' },
       },
     ]) {
       await request(server)
@@ -1272,9 +1277,9 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
   );
 
   it.each(['activity', 'session', 'position', 'form'] as const)(
-    'simple whitelist: rejects refreshed hidden %s configuration, preserves it for professional approval',
+    'simple whitelist: permits simple form editing and preserves hidden %s configuration for professional approval',
     async (kind) => {
-      const { id, draft, read } = await confirmationDraft();
+      const { id, draft } = await confirmationDraft();
       const sessionId = draft.session.id as string;
       const positionId = draft.position.id as string;
       const managed = `/api/app/v1/my/managed-activities/${id}`;
@@ -1306,7 +1311,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
           defaultLocationRequired: true,
           defaultCheckInRadiusMeters: 250,
           archiveWaitingDays: 13,
-          content: { text: '合成新增正文' },
+          content: { format: 'markdown', body: '合成新增正文' },
           registrationSchema: { syntheticNote: { type: 'string' } },
           locationLongitude: 120.25,
           locationLatitude: 30.25,
@@ -1370,9 +1375,19 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       const edit =
         kind === 'form' ? request(httpServer(app)).put(path) : request(httpServer(app)).patch(path);
       await edit.set('Authorization', publisher.auth).send(payload).expect(200);
-      const current = (await read()).body.data;
-      expect(current.draftHash).not.toBe(draft.draftHash);
-      expect({ ...current, draftHash: null }).toEqual({ ...draft, draftHash: null });
+      const simpleRead = await request(httpServer(app))
+        .get(`${ROOT}/${id}/simple-draft`)
+        .set('Authorization', publisher.auth);
+      let newDraftHash: string | undefined;
+      if (kind === 'form') {
+        expect(simpleRead.status).toBe(200);
+        const current = simpleRead.body.data;
+        newDraftHash = current.draftHash;
+        expect(newDraftHash).not.toBe(draft.draftHash);
+        expect({ ...current, draftHash: null }).toEqual({ ...draft, draftHash: null });
+      } else {
+        expectBizError(simpleRead, BizCode.BAD_REQUEST);
+      }
       const after = await preview();
       expect(hashCanonical(after)).not.toBe(hashCanonical(before));
       const project = (snapshot: typeof after): Record<string, unknown> =>
@@ -1415,19 +1430,20 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
           .post(`${ROOT}/${id}/publish-reviews`)
           .set('Authorization', publisher.auth)
           .send(payload);
-      expectBizError(await post(body), BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
-      expect(await db.activityPublishReview.count({ where: { activityId: id } })).toBe(0);
       expectBizError(
-        await post({ ...body, expectedDraftHash: current.draftHash }),
-        BizCode.ACTIVITY_SIMPLE_REVIEW_REQUIRES_PROFESSIONAL_FLOW,
+        await post(body),
+        kind === 'form' ? BizCode.ACTIVITY_SIMPLE_DRAFT_STALE : BizCode.BAD_REQUEST,
       );
       expect(await db.activityPublishReview.count({ where: { activityId: id } })).toBe(0);
       expect(await preview()).toEqual(after);
-      const submitted = await request(httpServer(app))
-        .post(`${managed}/publish-reviews`)
-        .set('Authorization', publisher.auth)
-        .send({ operationKey: body.operationKey, confirmation: true })
-        .expect(200);
+      const submitted =
+        kind === 'form'
+          ? await post({ ...body, expectedDraftHash: newDraftHash }).expect(200)
+          : await request(httpServer(app))
+              .post(`${managed}/publish-reviews`)
+              .set('Authorization', publisher.auth)
+              .send({ operationKey: body.operationKey, confirmation: true })
+              .expect(200);
       const reviewId = submitted.body.data.id;
       const stored = await db.activityPublishReview.findUniqueOrThrow({ where: { id: reviewId } });
       expect(stored.snapshot).toEqual(JSON.parse(JSON.stringify(after)));
@@ -1698,7 +1714,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     ).toBe(0);
   });
 
-  it('simple whitelist: exact replay survives later custom form, with authorization still before replay', async () => {
+  it('simple whitelist: pending review rejects form changes while preserving exact replay, with authorization still before replay', async () => {
     const actor = await user('confirm_owner');
     const binding = await grant(actor.id, [
       'activity.create.record',
@@ -1720,25 +1736,27 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         .set('Authorization', auth)
         .send(payload);
     const first = await post(body).expect(200);
-    await request(httpServer(app))
-      .put(`/api/app/v1/my/managed-activities/${id}/registration-form`)
-      .set('Authorization', actor.auth)
-      .send({
-        form: {
-          fields: [
-            {
-              fieldCode: 'extra',
-              typeCode: 'short_text',
-              label: '新增字段',
-              required: true,
-              visibilityCode: 'self_only',
-              exportable: false,
-              sortOrder: 0,
-            },
-          ],
-        },
-      })
-      .expect(200);
+    expectBizError(
+      await request(httpServer(app))
+        .put(`/api/app/v1/my/managed-activities/${id}/registration-form`)
+        .set('Authorization', actor.auth)
+        .send({
+          form: {
+            fields: [
+              {
+                fieldCode: 'extra',
+                typeCode: 'short_text',
+                label: '新增字段',
+                required: true,
+                visibilityCode: 'self_only',
+                exportable: false,
+                sortOrder: 0,
+              },
+            ],
+          },
+        }),
+      BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    );
     const effects = await db.auditLog.count({ where: { resourceId: id } });
     expect((await post(body).expect(200)).body.data).toEqual(first.body.data);
     expectBizError(
@@ -1768,7 +1786,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     expect(await db.activityPublishReview.count({ where: { activityId: id } })).toBe(1);
     expect(
       await db.registrationFormVersion.count({ where: { activityId: id, statusCode: 'draft' } }),
-    ).toBe(1);
+    ).toBe(0);
   });
 
   async function pendingReturnReview() {
@@ -1972,5 +1990,171 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       times,
       outcome: 'DENIED_WITH_NO_RETURN_WRITES',
     };
+  });
+
+  it('shares the mobile draft and desktop-edited registration form on the same Activity', async () => {
+    await grant(publisher.id, ['activity.create.record', 'activity.update.record']);
+    const server = httpServer(app);
+    const mobile = '/api/app/v1/my/managed-activities';
+    const count = await db.activity.count();
+    const draft = {
+      title: '合成跨夜共享草稿',
+      activityTypeCode: 'training',
+      allocationModeCode: 'lottery',
+      organizationId,
+      startAt: '2099-10-01T15:30:00.000Z',
+      endAt: '2099-10-01T18:30:00.000Z',
+      registrationDeadline: '2099-10-01T15:30:00.000Z',
+      location: '合成地点',
+      description: '活动说明',
+      registrationNotes: '报名说明',
+      content: { format: 'markdown', body: '**详情正文**' },
+      capacity: null,
+      registrationModeCode: 'invitation_only',
+      visibilityCode: 'internal',
+      requiresInsurance: false,
+      defaultLocationRequired: false,
+    };
+    const created = await request(server)
+      .post(mobile)
+      .set('Authorization', publisher.auth)
+      .send(draft)
+      .expect(201);
+    const activityId = created.body.data.activity.id as string;
+    expect(await db.activity.count()).toBe(count + 1);
+    expect(await db.activity.findUnique({ where: { id: activityId } })).toMatchObject({
+      title: draft.title,
+      content: draft.content,
+      description: draft.description,
+      registrationNotes: draft.registrationNotes,
+      registrationDeadline: new Date(draft.startAt),
+      capacity: null,
+      statusCode: 'draft',
+    });
+
+    const adminForm = `${ROOT}/${activityId}/registration-form`;
+    const form = {
+      fields: [
+        {
+          fieldCode: 'prepared',
+          typeCode: 'short_text',
+          label: '准备说明',
+          required: true,
+          visibilityCode: 'self_only',
+          exportable: false,
+          sortOrder: 1,
+        },
+      ],
+    };
+    const put = await request(server)
+      .put(adminForm)
+      .set('Authorization', publisher.auth)
+      .send({ form })
+      .expect(200);
+    const read = await request(server)
+      .get(`${mobile}/${activityId}/registration-form`)
+      .set('Authorization', publisher.auth)
+      .expect(200);
+    expect(read.body.data).toEqual(put.body.data);
+    expect(await db.registrationFormVersion.count({ where: { activityId } })).toBe(1);
+    const refused = await request(server).get(adminForm).set('Authorization', outsider.auth);
+    expect([403, 404]).toContain(refused.status);
+    expect(await db.activity.count()).toBe(count + 1);
+  });
+
+  it('creates a cross-midnight desktop template draft and projects the selected place onto its session', async () => {
+    await grant(publisher.id, ['activity.create.record', 'activity.update.record']);
+    const server = httpServer(app);
+    const startAt = '2099-10-01T15:30:00.000Z';
+    const endAt = '2099-10-02T02:30:00.000Z';
+    const location = '合成地图集合点';
+    const draft = {
+      operationKey: key('create_multiday'),
+      templateVersionId: templateId,
+      title: '合成跨天模板草稿',
+      organizationId,
+      startAt,
+      endAt,
+      location,
+      defaultPlaceVisibilityCode: 'staff',
+      confirmedCapacity: 2,
+      instance: {
+        registrationDeadline: startAt,
+        defaultLocationRequired: true,
+        defaultCheckInRadiusMeters: 120,
+      },
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: {
+            name: location,
+            addressText: location,
+            coordinate: {
+              longitude: 116.4102445,
+              latitude: 39.9164043,
+              coordinateSystemCode: 'gcj02',
+            },
+            checkInEligible: true,
+          },
+        },
+      ],
+    };
+    const beforeInvalid = await db.activity.count();
+    expectBizError(
+      await request(server)
+        .post(`${ROOT}/from-template`)
+        .set('Authorization', publisher.auth)
+        .send({ ...draft, places: undefined, operationKey: key('create_without_point') }),
+      BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID,
+    );
+    expect(await db.activity.count()).toBe(beforeInvalid);
+
+    const created = await request(server)
+      .post(`${ROOT}/from-template`)
+      .set('Authorization', publisher.auth)
+      .send(draft)
+      .expect(201);
+    const activityId = created.body.data.activityId as string;
+    const activity = await db.activity.findUniqueOrThrow({ where: { id: activityId } });
+    const session = await db.activitySession.findFirstOrThrow({ where: { activityId } });
+    expect(activity.locationLongitude?.toFixed(7)).toBe('116.4040000');
+    expect(activity.locationLatitude?.toFixed(7)).toBe('39.9150000');
+    expect(activity.registrationDeadline?.toISOString()).toBe(startAt);
+    expect(session.longitude?.toFixed(7)).toBe('116.4040000');
+    expect(session.latitude?.toFixed(7)).toBe('39.9150000');
+    expect(session.endAt.toISOString()).toBe(endAt);
+    expect(session.locationRequired).toBe(true);
+    expect(session.radiusMeters).toBe(120);
+
+    await request(server)
+      .patch(`${ROOT}/${activityId}`)
+      .set('Authorization', publisher.auth)
+      .send({ location: '合成活动地址文字更正' })
+      .expect(200);
+    const rootPlace = () =>
+      db.activityPlace.findFirstOrThrow({
+        where: { activityId, sessionId: null, roleCode: 'primary' },
+      });
+    const addressEdited = await rootPlace();
+    expect(addressEdited.addressText).toBe('合成活动地址文字更正');
+    expect(addressEdited.longitude?.toFixed(7)).toBe('116.4102445');
+    expect(addressEdited.coordinateSystemCode).toBe('gcj02');
+
+    await request(server)
+      .patch(`${ROOT}/${activityId}`)
+      .set('Authorization', publisher.auth)
+      .send({ location: '合成新图钉地址', locationLongitude: 116.401, locationLatitude: 39.914 })
+      .expect(200);
+    const selected = await rootPlace();
+    expect(selected.addressText).toBe('合成新图钉地址');
+    expect(selected.longitude?.toFixed(7)).toBe('116.4010000');
+    expect(selected.latitude?.toFixed(7)).toBe('39.9140000');
+    expect(selected.coordinateSystemCode).toBe('wgs84');
+    const retainedSession = await db.activitySession.findUniqueOrThrow({
+      where: { id: session.id },
+    });
+    expect(retainedSession.longitude?.toFixed(7)).toBe('116.4040000');
+    expect(retainedSession.latitude?.toFixed(7)).toBe('39.9150000');
   });
 });

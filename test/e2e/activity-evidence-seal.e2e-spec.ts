@@ -258,8 +258,8 @@ describe('evidence seal (合同 §5.8)', () => {
     expect(row.populationRevision).toBe(0);
     expect(row.workflowRevision).toBe(0);
     expect(row.sealedByUserId).toBe(actor.id);
-    // §5.8 ③:allWindowsClosedAt = 全部有效 checkout deadline 的最大值。
-    expect(row.allWindowsClosedAt.toISOString()).toBe('2020-03-01T08:00:00.000Z');
+    // 普通场次的有效截止取活动结束时间。
+    expect(row.allWindowsClosedAt.toISOString()).toBe('2020-03-01T04:00:00.000Z');
     expect(row.populationCountBySession).toStrictEqual({ [fixture.sessionId]: 1 });
   });
 
@@ -360,8 +360,9 @@ describe('evidence seal (合同 §5.8)', () => {
 
   // ===== ③ 签退窗口 =====
 
-  it('③ 仍有场次签退窗口未过 → EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN', async () => {
-    const fixture = await createSealableActivity({ checkOutCloseAt: FUTURE });
+  it('③ 活动还没结束，即使旧签退截止已过也不能封场', async () => {
+    const fixture = await createSealableActivity();
+    await prisma.activity.update({ where: { id: fixture.activityId }, data: { endAt: FUTURE } });
     await expectRefusal(fixture.activityId, BizCode.EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN);
   });
 
@@ -374,14 +375,27 @@ describe('evidence seal (合同 §5.8)', () => {
     await expectRefusal(fixture.activityId, BizCode.EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN);
   });
 
-  it('③ 翻面:计划窗口在未来但终止截止已过 → 放行(证明读的是有效截止不是计划截止)', async () => {
+  it('③ 翻面:原计划还未结束但提前终止后的签退截止已过 → 放行', async () => {
     const fixture = await createSealableActivity({
       checkOutCloseAt: FUTURE,
       statusCode: 'terminated',
       terminationCheckOutDeadline: new Date('2020-03-01T09:00:00.000Z'),
     });
+    await prisma.activity.update({
+      where: { id: fixture.activityId },
+      data: { statusCode: 'terminated', terminatedAt: PAST, endAt: FUTURE },
+    });
     const result = await service.seal(fixture.activityId, actor, auditMeta);
     expect(result.allWindowsClosedAt.toISOString()).toBe('2020-03-01T09:00:00.000Z');
+  });
+
+  it('③ 整场提前终止后，未生成单独终止截止的场次保留原有判断', async () => {
+    const fixture = await createSealableActivity({ checkOutCloseAt: FUTURE });
+    await prisma.activity.update({
+      where: { id: fixture.activityId },
+      data: { statusCode: 'terminated', terminatedAt: PAST },
+    });
+    await expectRefusal(fixture.activityId, BizCode.EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN);
   });
 
   it('③ 翻面:已取消场次不产生签退义务 → 未来窗口也放行', async () => {

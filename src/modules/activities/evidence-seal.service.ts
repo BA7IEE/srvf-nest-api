@@ -41,12 +41,11 @@ import { EvidenceSealAuditRecorder } from './evidence-seal-audit-recorder';
 
 type PrismaTx = Prisma.TransactionClient;
 
-// 步骤 ②:一条 live 场次的签退义务。
-interface SessionDeadline {
-  sessionId: string;
+interface LockedActivity {
+  workflowRevision: number;
+  authoritativeNow: Date;
+  endAt: Date;
   statusCode: string;
-  // §3.2:场次提前终止后的**真实**签退截止;为空时回落计划签退窗口关闭时刻。
-  effectiveCheckOutDeadline: Date;
 }
 
 interface EvidenceRevisions {
@@ -93,12 +92,9 @@ export class EvidenceSealService {
   // `now()` 与行锁在**同一条语句**里取:PostgreSQL 的 `now()` = 事务开始时刻,
   // 全事务内恒定 —— 这就是 §5.8 ③ 所谓「authoritative now」:一个事务只有一个"现在",
   // 不受应用进程时钟漂移影响,也不会在八步之间自己往前走。
-  private async lockActivityAndReadNow(
-    tx: PrismaTx,
-    activityId: string,
-  ): Promise<{ workflowRevision: number; authoritativeNow: Date }> {
-    const rows = await tx.$queryRaw<Array<{ workflowRevision: number; authoritativeNow: Date }>>`
-      SELECT "workflowRevision", now() AS "authoritativeNow"
+  private async lockActivityAndReadNow(tx: PrismaTx, activityId: string): Promise<LockedActivity> {
+    const rows = await tx.$queryRaw<LockedActivity[]>`
+      SELECT "workflowRevision", now() AS "authoritativeNow", "endAt", "statusCode"
       FROM "Activity"
       WHERE id = ${activityId} AND "deletedAt" IS NULL
       FOR UPDATE
@@ -110,28 +106,29 @@ export class EvidenceSealService {
 
   // ===== §5.8 ② 重读所有 live sessions 和 termination deadlines =====
   //
-  // 「live」= 未软删(软删只发生在草稿期)且未取消。`terminated` 场次**仍然 live**:
-  // 它照样产生现场事实,只是签退截止换成 `terminationCheckOutDeadline`(§3.2)。
-  // 取消的场次没有签退义务,不参与 ③ 的判定。
+  // 普通场次用已加锁活动的当前结束时间，旧签到签退字段无需随改期重写。
+  // 终止的活动和场次继续按原规则，优先取明确的终止截止。取消的场次不参与判定。
   private async readLiveSessionDeadlines(
     tx: PrismaTx,
     activityId: string,
-  ): Promise<SessionDeadline[]> {
+    activity: Pick<LockedActivity, 'endAt' | 'statusCode'>,
+  ): Promise<Date[]> {
     const rows = await tx.activitySession.findMany({
       where: { activityId, deletedAt: null, statusCode: { not: 'cancelled' } },
       select: {
-        id: true,
         statusCode: true,
         checkOutCloseAt: true,
         terminationCheckOutDeadline: true,
       },
       orderBy: { id: 'asc' },
     });
-    return rows.map((row) => ({
-      sessionId: row.id,
-      statusCode: row.statusCode,
-      effectiveCheckOutDeadline: row.terminationCheckOutDeadline ?? row.checkOutCloseAt,
-    }));
+    return rows.map(
+      (row) =>
+        row.terminationCheckOutDeadline ??
+        (activity.statusCode === 'terminated' || row.statusCode === 'terminated'
+          ? row.checkOutCloseAt
+          : activity.endAt),
+    );
   }
 
   // ===== §5.8 ④ 之一:开放 segment 数量 =====
@@ -299,29 +296,26 @@ export class EvidenceSealService {
     this.activityWorkflowGate.assertV11WriteAllowed();
     return await this.prisma.$transaction(async (tx) => {
       // ① Activity FOR UPDATE + authoritative now。
-      const { workflowRevision, authoritativeNow } = await this.lockActivityAndReadNow(
-        tx,
-        activityId,
-      );
+      const activity = await this.lockActivityAndReadNow(tx, activityId);
+      const { workflowRevision, authoritativeNow } = activity;
       // 既有 direct/service 调用不传 authorize，语义逐字不变；HTTP 接线把负责人锚
       // 放在同一把 Activity 锁里，避免先判后封的 TOCTOU 窗口。
       if (authorize) await authorize(tx);
 
       // ② 重读 live sessions 与 termination deadlines。
-      const sessionDeadlines = await this.readLiveSessionDeadlines(tx, activityId);
+      const deadlines = await this.readLiveSessionDeadlines(tx, activityId, activity);
 
       // ③ authoritative now 必须晚于所有有效 checkout deadline。
       // 严格「晚于」:恰好等于截止那一刻不算过 —— 窗口是闭区间,那一毫秒还能签退。
-      const stillOpen = sessionDeadlines.some(
-        (row) => row.effectiveCheckOutDeadline.getTime() >= authoritativeNow.getTime(),
-      );
+      const stillOpen = deadlines.some((deadline) => deadline >= authoritativeNow);
       if (stillOpen) throw new BizException(BizCode.EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN);
 
-      const deadlines = sessionDeadlines.map((row) => row.effectiveCheckOutDeadline.getTime());
       // 零 live 场次时没有窗口可言(「都关了」真空成立),取 authoritative now ——
       // 该列 NOT NULL 必须有值,而这里不发明新的拒绝理由(见文件头偏离说明④)。
       const allWindowsClosedAt =
-        deadlines.length === 0 ? authoritativeNow : new Date(Math.max(...deadlines));
+        deadlines.length === 0
+          ? authoritativeNow
+          : new Date(Math.max(...deadlines.map((deadline) => deadline.getTime())));
 
       // ④ 开放 segment / 待人工复核 / 未处理 event effect。
       const openSegmentCount = await this.countOpenSegments(tx, activityId);

@@ -3,6 +3,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { CreationPlaceCommand } from './activity-creation-command';
 import {
+  projectPlaceCoordinate,
   selectActivityLegacyCoordinate,
   selectSessionLegacyCoordinate,
 } from './activity-place-coordinate-projection';
@@ -15,6 +16,7 @@ export interface CreationSessionPlaceScope {
   id: string;
   code: string;
   locationText: string;
+  hasLegacyCoordinates?: boolean;
 }
 
 function badPlace(): never {
@@ -25,8 +27,17 @@ interface CreationPlacesInput {
   activityId: string;
   sessions: readonly CreationSessionPlaceScope[];
   places: readonly CreationPlaceCommand[];
-  fallback?: { location: string; visibilityCode: (typeof CREATION_PLACE_VISIBILITIES)[number] };
+  fallback?: {
+    location: string;
+    visibilityCode: (typeof CREATION_PLACE_VISIBILITIES)[number];
+    inheritSameAddressPoint?: boolean;
+  };
   revalidate?: () => Promise<void>;
+  simpleLocationPolicy?: {
+    locationRequired: boolean;
+    radiusMeters: number | null;
+    locationPolicySourceCode: string;
+  };
 }
 
 /** Existing local rows keep their identities. Simple edits cannot silently remove place structure. */
@@ -49,6 +60,38 @@ export async function writeCreationPlaces(
   return writeLocalPlaces(tx, input);
 }
 
+/** Keep the primary place in the same scope in sync with ordinary draft edits. */
+export async function syncOrdinaryPrimaryPlace(
+  tx: Prisma.TransactionClient,
+  input: {
+    activityId: string;
+    sessionId: string | null;
+    addressText?: string;
+    coordinate?: { longitude: Prisma.Decimal | null; latitude: Prisma.Decimal | null };
+  },
+): Promise<void> {
+  if (input.addressText === undefined && input.coordinate === undefined) return;
+  const coordinate = input.coordinate;
+  const hasPair = coordinate?.longitude != null && coordinate.latitude != null;
+  await tx.activityPlace.updateMany({
+    where: { activityId: input.activityId, sessionId: input.sessionId, roleCode: 'primary' },
+    data: {
+      ...(input.addressText === undefined ? {} : { addressText: input.addressText }),
+      ...(coordinate === undefined
+        ? {}
+        : {
+            longitude: hasPair ? coordinate.longitude : null,
+            latitude: hasPair ? coordinate.latitude : null,
+            coordinateSystemCode: hasPair ? 'wgs84' : null,
+            providerCode: null,
+            providerPlaceId: null,
+            sourcePresetId: null,
+          }),
+      workflowRevision: { increment: 1 },
+    },
+  });
+}
+
 async function writeLocalPlaces(
   tx: Prisma.TransactionClient,
   input: CreationPlacesInput,
@@ -69,12 +112,20 @@ async function writeLocalPlaces(
     group.push(place);
     groups.set(scope, group);
   }
+  const inheritingFallbacks = new Set<string>();
   if (input.fallback) {
     const fallback = input.fallback;
     if (!CREATION_PLACE_VISIBILITIES.includes(fallback.visibilityCode)) badPlace();
     for (const scope of [null, ...sessions.keys()]) {
       if (groups.has(scope)) continue;
       const addressText = scope === null ? fallback.location : sessions.get(scope)!.locationText;
+      if (
+        fallback.inheritSameAddressPoint &&
+        scope !== null &&
+        !sessions.get(scope)?.hasLegacyCoordinates
+      ) {
+        inheritingFallbacks.add(scope);
+      }
       groups.set(scope, [
         {
           sessionCode: scope ?? undefined,
@@ -138,9 +189,34 @@ async function writeLocalPlaces(
     if (!preset) badPlace();
     presets.set(id, preset);
   }
+  const activityPrimary = groups.get(null)?.find((place) => place.roleCode === 'primary');
+  const activityPreset = activityPrimary?.presetId
+    ? presets.get(activityPrimary.presetId)
+    : undefined;
+  const activityAddress = activityPreset?.addressText ?? activityPrimary?.inline?.addressText;
+  const activityCoordinate = activityPreset ?? activityPrimary?.inline?.coordinate;
+  const inheritedPoint =
+    inheritingFallbacks.size && activityAddress && activityCoordinate
+      ? projectPlaceCoordinate({
+          longitude: activityCoordinate.longitude?.toString() ?? null,
+          latitude: activityCoordinate.latitude?.toString() ?? null,
+          coordinateSystemCode: activityCoordinate.coordinateSystemCode,
+        })
+      : undefined;
   let count = 0;
   for (const [scope, places] of groups) {
     const sessionId = scope === null ? null : sessions.get(scope)!.id;
+    const inheritedCoordinate =
+      scope !== null &&
+      inheritingFallbacks.has(scope) &&
+      sessions.get(scope)!.locationText.trim() === activityAddress?.trim() &&
+      inheritedPoint?.kind === 'projectable'
+        ? {
+            longitude: inheritedPoint.longitude,
+            latitude: inheritedPoint.latitude,
+            coordinateSystemCode: 'wgs84',
+          }
+        : {};
     const rows: ActivityPlace[] = [];
     for (const place of places) {
       const preset = place.presetId === undefined ? undefined : presets.get(place.presetId);
@@ -175,6 +251,7 @@ async function writeLocalPlaces(
         checkInEligible: local.checkInEligible,
         radiusMeters: local.radiusMeters,
         sourcePresetId: place.presetId ?? null,
+        ...inheritedCoordinate,
       };
       rows.push(
         existing === undefined
@@ -200,35 +277,65 @@ async function writeLocalPlaces(
       sessionId === null
         ? selectActivityLegacyCoordinate(input.activityId, candidates)
         : selectSessionLegacyCoordinate(input.activityId, sessionId, candidates);
-    // A failed safe projection leaves both legacy coordinates untouched (including professional input).
+    // An address-only edit must preserve the saved point, including any older scalar point
+    // edited through another entry. Only a new selection or activating geofencing projects it.
+    const coordinatesChanged =
+      existing !== undefined &&
+      rows.some((row) => {
+        const previous = prior.get(key(sessionId, row.roleCode));
+        return (
+          row.longitude?.toString() !== previous?.longitude?.toString() ||
+          row.latitude?.toString() !== previous?.latitude?.toString() ||
+          row.coordinateSystemCode !== previous?.coordinateSystemCode
+        );
+      });
+    const needsCoordinate =
+      existing === undefined ||
+      coordinatesChanged ||
+      (scope !== null &&
+        input.simpleLocationPolicy?.locationRequired &&
+        !sessions.get(scope)?.hasLegacyCoordinates);
     const coordinates =
-      projection.kind === 'projectable'
+      projection.kind === 'projectable' && needsCoordinate
         ? { longitude: projection.longitude, latitude: projection.latitude }
-        : existing === undefined
-          ? {}
-          : { longitude: null, latitude: null };
+        : coordinatesChanged
+          ? { longitude: null, latitude: null }
+          : {};
     if (sessionId === null) {
       await tx.activity.update({
         where: { id: input.activityId },
         data: {
           location: primary.addressText,
-          ...(projection.kind === 'projectable'
+          ...(projection.kind === 'projectable' && needsCoordinate
             ? {
                 locationLongitude: projection.longitude,
                 locationLatitude: projection.latitude,
               }
-            : existing === undefined
-              ? {}
-              : { locationLongitude: null, locationLatitude: null }),
+            : coordinatesChanged
+              ? { locationLongitude: null, locationLatitude: null }
+              : {}),
         },
       });
     } else {
       const roleText = (role: string) => rows.find((row) => row.roleCode === role)?.addressText;
+      const policy = input.simpleLocationPolicy;
+      if (
+        policy?.locationRequired &&
+        (policy.radiusMeters === null ||
+          !Number.isInteger(policy.radiusMeters) ||
+          policy.radiusMeters < 50 ||
+          policy.radiusMeters > 10000 ||
+          (projection.kind !== 'projectable' &&
+            (coordinatesChanged || !sessions.get(scope!)?.hasLegacyCoordinates)))
+      ) {
+        throw new BizException(BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID);
+      }
       await tx.activitySession.update({
         where: { id: sessionId },
         data: {
           locationText: primary.addressText,
           ...coordinates,
+          ...policy,
           ...(roleText('meeting') === undefined ? {} : { meetingPoint: roleText('meeting') }),
           ...(roleText('execution') === undefined ? {} : { executionPoint: roleText('execution') }),
           ...(roleText('evacuation') === undefined

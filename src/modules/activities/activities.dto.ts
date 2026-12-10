@@ -1,3 +1,4 @@
+import { ACTIVITY_MARKDOWN_SCHEMA } from './activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -6,7 +7,6 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
-  Equals,
   IsIn,
   IsInt,
   IsNumber,
@@ -310,10 +310,10 @@ export class ActivityListItemDto {
 // description 可空(Q-D14 v1.4)。capacity 可空(NULL = 不限名额)。
 // isPublicRegistration 不传走 Prisma default=true。
 export class CreateActivityDto {
-  @ApiProperty({ description: '活动标题(必填)', maxLength: 200 })
+  @ApiProperty({ description: '活动标题(必填)', maxLength: 100 })
   @IsString()
   @MinLength(1)
-  @MaxLength(200)
+  @MaxLength(100)
   title!: string;
 
   @ApiProperty({
@@ -371,11 +371,15 @@ export class CreateActivityDto {
   @MaxLength(500)
   description?: string;
 
-  @ApiPropertyOptional({ description: '名额上限(NULL = 不限名额;>= 1)' })
+  @ApiPropertyOptional({
+    description: '名额上限(NULL = 不限名额;>= 1)',
+    nullable: true,
+    type: Number,
+  })
   @IsOptional()
   @IsInt()
   @Min(1)
-  capacity?: number;
+  capacity?: number | null;
 
   @ApiPropertyOptional({
     description: '性别限制字典 code(typeCode=gender_requirement)',
@@ -457,11 +461,7 @@ export class CreateActivityDto {
   @IsObject()
   registrationSchema?: Record<string, unknown>;
 
-  @ApiPropertyOptional({
-    description: '正文内容(Json)',
-    type: 'object',
-    additionalProperties: true,
-  })
+  @ApiPropertyOptional(ACTIVITY_MARKDOWN_SCHEMA)
   @IsOptional()
   @IsObject()
   content?: Record<string, unknown>;
@@ -526,11 +526,11 @@ export class SetActivityGalleryDto {
 }
 
 export class UpdateActivityDto {
-  @ApiPropertyOptional({ description: '活动标题', maxLength: 200 })
+  @ApiPropertyOptional({ description: '活动标题', maxLength: 100 })
   @IsOptional()
   @IsString()
   @MinLength(1)
-  @MaxLength(200)
+  @MaxLength(100)
   title?: string;
 
   @ApiPropertyOptional({ description: '活动类型字典 code', maxLength: 64 })
@@ -667,11 +667,7 @@ export class UpdateActivityDto {
   @IsObject()
   registrationSchema?: Record<string, unknown>;
 
-  @ApiPropertyOptional({
-    description: '正文内容',
-    type: 'object',
-    additionalProperties: true,
-  })
+  @ApiPropertyOptional(ACTIVITY_MARKDOWN_SCHEMA)
   @IsOptional()
   @IsObject()
   content?: Record<string, unknown>;
@@ -698,22 +694,22 @@ export class CancelActivityDto {
   cancelReason?: string;
 }
 
-// 发布是高影响动作：调用方必须显式确认已核对保险要求，不能依赖缺省或 truthy 值。
+// 保留旧客户端字段；发布与保险复核不再依赖它。
 export class PublishActivityDto {
-  @ApiProperty({ description: '确认已核对本活动保险要求；只能为 true', example: true })
+  @ApiPropertyOptional({ description: '旧版兼容字段，服务端忽略', deprecated: true })
+  @OmittableOnly()
   @IsBoolean()
-  @Equals(true)
-  requiresInsuranceConfirmed!: boolean;
+  requiresInsuranceConfirmed?: boolean;
 }
 
 // B7 定向发布沿既有发布确认字段，额外接收不可重复、最多 50 个会员受众标签 code；空数组表示全体有效会员。
 // 组织定向(维护者 2026-08-25 拍板)沿同一形状追加 audienceOrganizationIds：省略 / 空数组 = 不按组织收窄；
 // 非空 = 该组织**及其全部下级**；两个维度取**交集**（都满足才收到）。
 export class PublishActivityWithAudienceTagsDto {
-  @ApiProperty({ description: '确认已核对本活动保险要求；只能为 true', example: true })
+  @ApiPropertyOptional({ description: '旧版兼容字段，服务端忽略', deprecated: true })
+  @OmittableOnly()
   @IsBoolean()
-  @Equals(true)
-  requiresInsuranceConfirmed!: boolean;
+  requiresInsuranceConfirmed?: boolean;
 
   @ApiProperty({
     description: '会员受众标签 code 集合；空数组表示全部有效会员',

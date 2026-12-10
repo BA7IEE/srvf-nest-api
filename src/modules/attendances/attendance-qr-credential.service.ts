@@ -1,3 +1,4 @@
+import { activityPunchPeriod } from './activity-punch-period';
 import { randomUUID, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
@@ -162,10 +163,11 @@ export class AttendanceQrCredentialService {
           });
         }
         const actionCode = args.actionCode as AttendanceQrActionCode;
-        const validFrom =
-          actionCode === 'check_in' ? session.checkInOpenAt : session.checkOutOpenAt;
-        const validUntil =
-          actionCode === 'check_in' ? session.checkInCloseAt : session.checkOutCloseAt;
+        const { opensAt: validFrom, closesAt: validUntil } = activityPunchPeriod(
+          session.activity,
+          actionCode,
+          session.terminationCheckOutDeadline,
+        );
         const credentialVersion = nextAttendanceQrCredentialVersion(
           latest?.credentialVersion ?? null,
         );
@@ -429,10 +431,8 @@ export class AttendanceQrCredentialService {
     activityId: string,
     sessionId: string,
   ): Promise<{
-    checkInOpenAt: Date;
-    checkInCloseAt: Date;
-    checkOutOpenAt: Date;
-    checkOutCloseAt: Date;
+    activity: { startAt: Date; endAt: Date };
+    terminationCheckOutDeadline: Date | null;
   }> {
     const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "ActivitySession"
@@ -446,10 +446,8 @@ export class AttendanceQrCredentialService {
     const session = await tx.activitySession.findFirst({
       where: { id: sessionId, activityId, deletedAt: null, statusCode: 'scheduled' },
       select: {
-        checkInOpenAt: true,
-        checkInCloseAt: true,
-        checkOutOpenAt: true,
-        checkOutCloseAt: true,
+        activity: { select: { startAt: true, endAt: true } },
+        terminationCheckOutDeadline: true,
       },
     });
     if (!session) throw new BizException(BizCode.BAD_REQUEST);

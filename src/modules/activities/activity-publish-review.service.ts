@@ -10,6 +10,7 @@ import appConfig from '../../config/app.config';
 import { AuthzService } from '../authz/authz.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
+import { revalidateActivityMarkdownForPublication } from './activity-markdown';
 import {
   ApproveActivityPublishReviewDto,
   ActivityPublishReviewResponseDto,
@@ -211,7 +212,6 @@ export class ActivityPublishReviewService {
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<ActivityPublishReviewResponseDto> {
-    if (dto.requiresInsuranceConfirmed !== true) throw new BizException(BizCode.BAD_REQUEST);
     const reviewRequestHash =
       dto.operationKey === undefined ? null : this.reviewRequestHash('approve', reviewId, dto);
     const authz = await this.authz.explain(user, 'activity.publish.record', {
@@ -265,6 +265,7 @@ export class ActivityPublishReviewService {
             endAt: true,
             registrationDeadline: true,
             initiatorMemberId: true,
+            content: true,
             allocationModeCode: true,
           },
         });
@@ -304,6 +305,7 @@ export class ActivityPublishReviewService {
             throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
           }
           ensureInitialPublishable(activity);
+          await revalidateActivityMarkdownForPublication(tx, review.activityId, activity.content);
         } else {
           if (activity.statusCode !== 'published') {
             throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
@@ -318,6 +320,12 @@ export class ActivityPublishReviewService {
             changeSnapshot.activity.organizationId,
           );
           await this.proposalValidator.validate(tx, review.activityId, changeSnapshot);
+          await revalidateActivityMarkdownForPublication(
+            tx,
+            review.activityId,
+            changeSnapshot.activity.content,
+            activity.content,
+          );
           await this.allocationModes.assertLockedActivityConsistent(tx, {
             id: review.activityId,
             allocationModeCode:
@@ -808,6 +816,7 @@ export class ActivityPublishReviewService {
       registrationDeadline: Date | null;
       initiatorMemberId: string | null;
       allocationModeCode: string;
+      content?: Prisma.JsonValue;
     },
     dto: ApproveActivityPublishReviewDto,
     reviewRequestHash: string | null,
@@ -874,6 +883,12 @@ export class ActivityPublishReviewService {
     if (!snapshot.sessions.some((session) => session.statusCode === 'scheduled')) {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_LIVE_SESSION_REQUIRED);
     }
+    await revalidateActivityMarkdownForPublication(
+      tx,
+      review.activityId,
+      snapshot.activity.content,
+      review.requestType === 'initial' ? undefined : activity.content,
+    );
 
     const now = new Date();
     // V8/V9 revisions use the review itself as their immutable origin. Migrations validate the

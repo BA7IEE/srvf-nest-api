@@ -1222,6 +1222,12 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/integration/v1/me'],
   // Integration Foundation v1 PR7:首个业务面只读接入，只暴露活动类型最小参考数据。
   ['get', '/api/integration/v1/reference/activity-types'],
+  // SRV-1: existing form and activity-scoped attachment storage shared by creation surfaces.
+  ['get', '/api/admin/v1/activities/{id}/registration-form'],
+  ['put', '/api/admin/v1/activities/{id}/registration-form'],
+  ['post', '/api/app/v1/my/managed-activities/{activityId}/image-upload-url'],
+  ['post', '/api/app/v1/my/managed-activities/{activityId}/image-confirm-upload'],
+  ['get', '/api/app/v1/my/activity-authoring/activity-types'],
 ];
 
 /**
@@ -1230,7 +1236,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 667;
+const EXPECTED_ROUTE_COUNT = 672;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -2387,18 +2393,15 @@ describe('OpenAPI 契约快照', () => {
       type: 'string',
       pattern: '^[0-9a-f]{64}$',
     });
-    expect(instance.required?.slice().sort()).toEqual([
-      'capacity',
-      'description',
-      'registrationDeadline',
-      'registrationNotes',
-    ]);
-    expect(Object.keys(instance.properties ?? {}).sort()).toEqual(
-      instance.required?.slice().sort(),
-    );
-    for (const property of Object.values(instance.properties ?? {})) {
-      expect(property.nullable).toBe(true);
+    expect(instance.required ?? []).toEqual([]);
+    for (const field of ['capacity', 'description', 'registrationDeadline', 'registrationNotes']) {
+      expect(instance.properties?.[field]?.nullable).toBe(true);
     }
+    expect(instance.properties?.content).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      properties: { format: { enum: ['markdown'] }, body: { maxLength: 50000 } },
+    });
     expect(Object.keys(submit.properties ?? {}).sort()).toEqual([
       'confirmation',
       'expectedDraftHash',
@@ -2412,6 +2415,18 @@ describe('OpenAPI 契约快照', () => {
     expect(documented4xxCodes(operation)).toContain(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE.code);
     expect(operation?.responses?.['409']).toBeDefined();
   });
+  it('Activity authoring resources require human authentication', () => {
+    for (const [method, path] of [
+      ['get', '/api/admin/v1/activities/{id}/registration-form'],
+      ['put', '/api/admin/v1/activities/{id}/registration-form'],
+      ['post', '/api/app/v1/my/managed-activities/{activityId}/image-upload-url'],
+      ['post', '/api/app/v1/my/managed-activities/{activityId}/image-confirm-upload'],
+      ['get', '/api/app/v1/my/activity-authoring/activity-types'],
+    ] as const) {
+      expect(doc.paths[path]?.[method]?.security).toEqual([{ bearer: [] }]);
+    }
+  });
+
   it('L2 Admin template options keep the exact safe summary without a full definition', () => {
     const schema = doc.components?.schemas?.AdminSimpleTemplateVersionOptionDto as OpenApiSchema;
     expect(Object.keys(schema.properties ?? {}).sort()).toEqual([
@@ -2683,8 +2698,16 @@ describe('OpenAPI 契约快照', () => {
         'location',
       ]),
     );
+    if (path === 'professional') {
+      expect(schema.properties?.content).toMatchObject({
+        type: 'object',
+        additionalProperties: false,
+        properties: { format: { enum: ['markdown'] }, body: { maxLength: 50000 } },
+      });
+    } else {
+      expect(schema.properties?.content).toBeUndefined();
+    }
     for (const forbidden of [
-      'content',
       'registrationSchema',
       'safetyPolicy',
       'incidentId',

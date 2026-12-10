@@ -1,3 +1,5 @@
+import { assertActivityMarkdown, assertActivityMarkdownReferences } from './activity-markdown';
+import { syncOrdinaryPrimaryPlace } from './activity-place-writer';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -115,7 +117,7 @@ export class ActivityWriteService {
     this.access.assertStartEndValid(startAt, endAt);
     this.access.assertRegistrationDeadlineValid(
       dto.registrationDeadline !== undefined ? nullableDate(dto.registrationDeadline) : null,
-      endAt,
+      startAt,
     );
     this.access.assertV11DraftConfiguration(dto);
   }
@@ -179,6 +181,7 @@ export class ActivityWriteService {
     }
     if (dto.registrationModeCode !== undefined) {
       data.registrationModeCode = dto.registrationModeCode;
+      data.isPublicRegistration = dto.registrationModeCode === 'open_apply';
     }
     if (dto.visibilityCode !== undefined) data.visibilityCode = dto.visibilityCode;
     if (dto.defaultCheckInRadiusMeters !== undefined) {
@@ -194,7 +197,9 @@ export class ActivityWriteService {
       data.registrationSchema = dto.registrationSchema as Prisma.InputJsonValue;
     }
     if (dto.content !== undefined) {
-      data.content = dto.content as Prisma.InputJsonValue;
+      assertActivityMarkdown(dto.content);
+      await assertActivityMarkdownReferences(tx, null, dto.content);
+      data.content = { format: dto.content.format, body: dto.content.body };
     }
     if (dto.locationLongitude !== undefined) data.locationLongitude = dto.locationLongitude;
     if (dto.locationLatitude !== undefined) data.locationLatitude = dto.locationLatitude;
@@ -281,6 +286,10 @@ export class ActivityWriteService {
         }
       }
 
+      if (current.statusCode === ACTIVITY_STATUS_PUBLISHED && dto.content !== undefined) {
+        throw new BizException(BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED);
+      }
+
       // Q-A12:cancelled 拒改(沿 ActivityStateMachine update decision)。
       const transition = this.activityStateMachine.decide('update', current.statusCode);
       if (!transition.allowed) {
@@ -341,7 +350,7 @@ export class ActivityWriteService {
             ? nullableDate(dto.registrationDeadline)
             : current.registrationDeadline;
         this.access.assertStartEndValid(nextStart, nextEnd);
-        this.access.assertRegistrationDeadlineValid(nextDeadline, nextEnd);
+        this.access.assertRegistrationDeadlineValid(nextDeadline, nextStart);
         if (dto.startAt !== undefined || dto.endAt !== undefined) {
           await this.access.assertLivePositionWindowsWithinActivity(
             current.id,
@@ -448,6 +457,7 @@ export class ActivityWriteService {
       }
       if (dto.registrationModeCode !== undefined) {
         data.registrationModeCode = dto.registrationModeCode;
+        data.isPublicRegistration = dto.registrationModeCode === 'open_apply';
       }
       if (dto.visibilityCode !== undefined) data.visibilityCode = dto.visibilityCode;
       if (dto.defaultCheckInRadiusMeters !== undefined) {
@@ -463,7 +473,9 @@ export class ActivityWriteService {
         data.registrationSchema = dto.registrationSchema as Prisma.InputJsonValue;
       }
       if (dto.content !== undefined) {
-        data.content = dto.content as Prisma.InputJsonValue;
+        assertActivityMarkdown(dto.content);
+        await assertActivityMarkdownReferences(tx, id, dto.content, current.content);
+        data.content = { format: dto.content.format, body: dto.content.body };
       }
       if (dto.locationLongitude !== undefined) data.locationLongitude = dto.locationLongitude;
       if (dto.locationLatitude !== undefined) data.locationLatitude = dto.locationLatitude;
@@ -478,6 +490,25 @@ export class ActivityWriteService {
         where: { id: current.id },
         data,
         select: activitySafeSelect,
+      });
+      const locationChanged = dto.location !== undefined && updated.location !== current.location;
+      const coordinatesChanged =
+        (dto.locationLongitude !== undefined &&
+          updated.locationLongitude?.toString() !== current.locationLongitude?.toString()) ||
+        (dto.locationLatitude !== undefined &&
+          updated.locationLatitude?.toString() !== current.locationLatitude?.toString());
+      await syncOrdinaryPrimaryPlace(tx, {
+        activityId: current.id,
+        sessionId: null,
+        ...(locationChanged ? { addressText: updated.location } : {}),
+        ...(coordinatesChanged
+          ? {
+              coordinate: {
+                longitude: updated.locationLongitude,
+                latitude: updated.locationLatitude,
+              },
+            }
+          : {}),
       });
 
       await this.activityAuditRecorder.logUpdate({

@@ -1,3 +1,4 @@
+import { isActivityMarkdown } from './activity-markdown';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma } from '@prisma/client';
 import { PageResultDto, PaginationQueryDto } from '../../common/dto/pagination.dto';
@@ -80,6 +81,7 @@ const appActivityDetailSelect = {
   id: true,
   title: true,
   description: true,
+  content: true,
   activityTypeCode: true,
   allocationModeCode: true,
   statusCode: true,
@@ -184,6 +186,7 @@ const appActivityDirectorySelect = {
   endAt: true,
   location: true,
   registrationModeCode: true,
+  coverImageKey: true,
   createdAt: true,
 } as const satisfies Prisma.ActivitySelect;
 
@@ -279,7 +282,7 @@ export class AppActivitiesService {
       this.prisma.activity.count({ where }),
     ]);
     return {
-      items: rows.map((row) => this.toDirectoryListItemDto(row)),
+      items: await Promise.all(rows.map((row) => this.toDirectoryListItemDto(row))),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -513,7 +516,10 @@ export class AppActivitiesService {
     now: Date,
     qualification: ActivityQualificationEvaluation,
   ): Promise<AppActivityDetailDto> {
-    const { coverImageUrl } = await this.images.signCover(row);
+    const [{ coverImageUrl }, content] = await Promise.all([
+      this.images.signCover(row),
+      isActivityMarkdown(row.content) ? this.images.signMarkdown(row.id, row.content) : null,
+    ]);
     const activeForm = row.registrationFormVersions[0] ?? null;
     const registrationForm = activeForm
       ? {
@@ -527,6 +533,7 @@ export class AppActivitiesService {
       id: row.id,
       title: row.title,
       description: row.description,
+      content,
       activityTypeCode: row.activityTypeCode,
       allocationMode: row.allocationModeCode,
       statusCode: row.statusCode,
@@ -605,7 +612,10 @@ export class AppActivitiesService {
     return evaluation.positions.get(positionId) ?? evaluation.activity;
   }
 
-  private toDirectoryListItemDto(row: AppActivityDirectoryRow): AppActivityDirectoryListItemDto {
+  private async toDirectoryListItemDto(
+    row: AppActivityDirectoryRow,
+  ): Promise<AppActivityDirectoryListItemDto> {
+    const cover = await this.images.signCover(row);
     return {
       id: row.id,
       title: row.title,
@@ -617,6 +627,7 @@ export class AppActivitiesService {
       location: row.location,
       registrationMode: row.registrationModeCode,
       createdAt: row.createdAt,
+      coverImageUrl: cover.coverImageUrl,
     };
   }
 }

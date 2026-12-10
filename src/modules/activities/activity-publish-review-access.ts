@@ -109,7 +109,7 @@ export function ensureProposalInvariants(activity: {
   }
   if (
     activity.registrationDeadline &&
-    activity.registrationDeadline.getTime() > activity.endAt.getTime()
+    activity.registrationDeadline.getTime() > activity.startAt.getTime()
   ) {
     throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
   }
@@ -141,6 +141,12 @@ export function ensureProposalInvariants(activity: {
   }
 }
 
+export function assertPublishRegistrationDeadlineNotPassed(deadline: Date | null, now: Date): void {
+  if (deadline !== null && deadline < now) {
+    throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
+  }
+}
+
 export function ensureInitialPublishable(activity: {
   statusCode: string;
   startAt: Date;
@@ -155,17 +161,15 @@ export function ensureInitialPublishable(activity: {
   }
   if (
     activity.registrationDeadline &&
-    activity.registrationDeadline.getTime() > activity.endAt.getTime()
+    activity.registrationDeadline.getTime() > activity.startAt.getTime()
   ) {
     throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
   }
-  const now = Date.now();
-  if (activity.endAt.getTime() <= now) {
+  const now = new Date();
+  if (activity.endAt <= now) {
     throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
   }
-  if (activity.registrationDeadline && activity.registrationDeadline.getTime() < now) {
-    throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
-  }
+  assertPublishRegistrationDeadlineNotPassed(activity.registrationDeadline, now);
 }
 
 export async function resolveActiveAudienceTagIds(

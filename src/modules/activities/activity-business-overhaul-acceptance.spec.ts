@@ -2289,16 +2289,16 @@ const TEST_GAP_2026_08_28_ACCEPTANCE_DESTINATIONS: Readonly<
   // (提交侧 20160,判定用应用时钟;封场侧刻意不加:零场次早封无害,提交侧闭住真空)。
   // red-first 证据:卸闸(判定改恒 false)⇒ 本组两条负例当场红(2 failed),装回全绿。
   // AC-010 改期格(维护者 2026-08-28 拍板「作废旧二维码重签」):改期路径本身此前
-  // 全仓零测试;联动 = 旧码作废(revokeReason=场次改期)+ 按新窗口重签版本 +1,
+  // 全仓零测试;联动 = 旧码作废(revokeReason=场次改期)，重签使用活动起止时间，
   // B 场次/名单/人口纹丝不动;通知格由既有 enqueueScheduleChange 承载(AC-066 已锚)。
   'AC-010': [
     {
       file: 'test/e2e/activity-session-cancel-effects.e2e-spec.ts',
-      needle: '改期场次的时间窗落库(改期路径本身此前全仓零测试)',
+      needle: '改期后的场次起止落库，四个旧时间字段保留原值',
     },
     {
       file: 'test/e2e/activity-session-cancel-effects.e2e-spec.ts',
-      needle: '旧二维码作废(revokeReason=场次改期)+ 按新窗口重签版本 +1(拍板:作废旧码重签)',
+      needle: '旧二维码作废，重签仍使用活动起止时间',
     },
     {
       file: 'test/e2e/activity-session-cancel-effects.e2e-spec.ts',

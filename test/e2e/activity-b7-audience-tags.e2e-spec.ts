@@ -133,7 +133,15 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
     expect(read.body.data).toEqual(replaced.body.data);
   });
 
-  it('publishes through the new B7 action with an empty tag set', async () => {
+  it.each([
+    { label: 'no deadline', deadline: null, expired: false },
+    {
+      label: 'deadline equal to activity start',
+      deadline: '2099-08-01T01:00:00.000Z',
+      expired: false,
+    },
+    { label: 'expired deadline', deadline: '2020-01-01T00:00:00.000Z', expired: true },
+  ])('checks $label when publishing with an empty tag set', async ({ deadline, expired }) => {
     const activity = await request(httpServer(app))
       .post('/api/admin/v1/activities')
       .set('Authorization', superAdminAuth)
@@ -143,7 +151,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
         organizationId,
         startAt: '2099-08-01T01:00:00.000Z',
         endAt: '2099-08-01T05:00:00.000Z',
-        registrationDeadline: '2099-07-31T12:00:00.000Z',
+        registrationDeadline: deadline,
         location: '深圳',
         allocationModeCode: 'first_come',
         isPublicRegistration: true,
@@ -163,7 +171,18 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
       .patch(`/api/admin/v1/activities/${activity.body.data.id}/publish-with-audience-tags`)
       .set('Authorization', superAdminAuth)
       .send({ requiresInsuranceConfirmed: true, audienceTagCodes: [] });
-    expect(published.status).toBe(200);
+    if (expired) {
+      expectBizError(published, BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
+      await expect(
+        prisma.activity.findUniqueOrThrow({
+          where: { id: activity.body.data.id as string },
+          select: { statusCode: true, publishedAt: true },
+        }),
+      ).resolves.toEqual({ statusCode: 'draft', publishedAt: null });
+    } else {
+      expect(published.status).toBe(200);
+      expect(published.body.data.statusCode).toBe('published');
+    }
   });
 
   it('rejects a non-public activity before changing state or creating an intent', async () => {

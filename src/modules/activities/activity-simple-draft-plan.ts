@@ -1,48 +1,175 @@
 import { createHash } from 'node:crypto';
-import { beijingDateOnly } from '../../common/datetime/date-only.util';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
+import { assertActivityMarkdown, type ActivityMarkdown } from './activity-markdown';
 import type { ActivityTemplateDefinitionV1 } from './activity-template-definition-v1';
 import { canonicalize, type CanonicalValue } from './settlement-content-hash';
 
-/** Instance facts only. Template identity, policies, eligibility and insurance are never overrides. */
+/** Explicit activity fields; omitted creation overrides keep the template's values. */
 export interface SimpleActivityInstance {
-  readonly capacity: number | null;
-  readonly registrationDeadline: string | null;
-  readonly description: string | null;
-  readonly registrationNotes: string | null;
+  readonly capacity?: number | null;
+  readonly registrationDeadline?: string | null;
+  readonly description?: string | null;
+  readonly registrationNotes?: string | null;
+  readonly content?: ActivityMarkdown;
+  readonly genderRequirementCode?: string | null;
+  readonly requiresInsurance?: boolean;
+  readonly registrationModeCode?: string;
+  readonly visibilityCode?: string;
+  readonly defaultLocationRequired?: boolean;
+  readonly defaultCheckInRadiusMeters?: number | null;
 }
 
 function invalid(): never {
   throw new BizException(BizCode.BAD_REQUEST);
 }
 
-export function parseSimpleActivityInstance(value: unknown): SimpleActivityInstance {
+const ORIGINAL_INSTANCE_FIELDS = [
+  'capacity',
+  'registrationDeadline',
+  'description',
+  'registrationNotes',
+];
+const OPTIONAL_INSTANCE_FIELDS = [
+  'content',
+  'genderRequirementCode',
+  'requiresInsurance',
+  'registrationModeCode',
+  'visibilityCode',
+  'defaultLocationRequired',
+  'defaultCheckInRadiusMeters',
+];
+
+export function parseSimpleActivityInstance(
+  value: unknown,
+  saving: true,
+): SimpleActivityInstance &
+  Required<
+    Pick<
+      SimpleActivityInstance,
+      'capacity' | 'registrationDeadline' | 'description' | 'registrationNotes'
+    >
+  >;
+export function parseSimpleActivityInstance(value: unknown): SimpleActivityInstance;
+export function parseSimpleActivityInstance(
+  value: unknown,
+  saving = false,
+): SimpleActivityInstance {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
   const input = value as Record<string, unknown>;
-  const keys = ['capacity', 'registrationDeadline', 'description', 'registrationNotes'];
-  if (Object.keys(input).length !== keys.length || keys.some((key) => !Object.hasOwn(input, key)))
+  const keys = new Set([...ORIGINAL_INSTANCE_FIELDS, ...OPTIONAL_INSTANCE_FIELDS]);
+  if (
+    Object.keys(input).some((key) => !keys.has(key)) ||
+    (saving && ORIGINAL_INSTANCE_FIELDS.some((key) => !Object.hasOwn(input, key)))
+  )
     invalid();
+
   const capacity = input.capacity;
   if (
+    capacity !== undefined &&
     capacity !== null &&
     (!Number.isInteger(capacity) || Number(capacity) < 1 || Number(capacity) > 2147483647)
   )
     invalid();
   const text = (key: string, limit: number) => {
     const value = input[key];
-    if (value !== null && (typeof value !== 'string' || value.length > limit)) invalid();
+    if (
+      value !== undefined &&
+      value !== null &&
+      (typeof value !== 'string' || value.length > limit)
+    )
+      invalid();
     return value;
   };
   const registrationDeadline = text('registrationDeadline', 64);
-  if (registrationDeadline !== null && !Number.isFinite(new Date(registrationDeadline).getTime()))
+  if (
+    typeof registrationDeadline === 'string' &&
+    !Number.isFinite(new Date(registrationDeadline).getTime())
+  )
     invalid();
+  const registrationModeCode = text('registrationModeCode', 32);
+  if (
+    registrationModeCode !== undefined &&
+    !['open_apply', 'invitation_only', 'admin_only', 'paused'].some(
+      (code) => code === registrationModeCode,
+    )
+  )
+    invalid();
+  const visibilityCode = text('visibilityCode', 32);
+  if (
+    visibilityCode !== undefined &&
+    visibilityCode !== 'internal' &&
+    visibilityCode !== 'invitation'
+  )
+    invalid();
+  const genderRequirementCode = text('genderRequirementCode', 64);
+  if (genderRequirementCode === '') invalid();
+  const boolean = (key: string) => {
+    const value = input[key];
+    if (value !== undefined && typeof value !== 'boolean') invalid();
+    return value;
+  };
+  const requiresInsurance = boolean('requiresInsurance');
+  const defaultLocationRequired = boolean('defaultLocationRequired');
+  const radius = input.defaultCheckInRadiusMeters;
+  if (
+    radius !== undefined &&
+    radius !== null &&
+    (!Number.isInteger(radius) || Number(radius) < 1 || Number(radius) > 2147483647)
+  )
+    invalid();
+  const content = input.content;
+  if (content !== undefined) assertActivityMarkdown(content);
+  const description = text('description', 2000);
+  const registrationNotes = text('registrationNotes', 2000);
   return {
-    capacity: capacity as number | null,
-    registrationDeadline:
-      registrationDeadline === null ? null : new Date(registrationDeadline).toISOString(),
-    description: text('description', 2000),
-    registrationNotes: text('registrationNotes', 2000),
+    ...(capacity === undefined ? {} : { capacity: capacity as number | null }),
+    ...(registrationDeadline === undefined
+      ? {}
+      : {
+          registrationDeadline:
+            registrationDeadline === null ? null : new Date(registrationDeadline).toISOString(),
+        }),
+    ...(description === undefined ? {} : { description }),
+    ...(registrationNotes === undefined ? {} : { registrationNotes }),
+    ...(content === undefined ? {} : { content }),
+    ...(genderRequirementCode === undefined ? {} : { genderRequirementCode }),
+    ...(requiresInsurance === undefined ? {} : { requiresInsurance }),
+    ...(registrationModeCode == null ? {} : { registrationModeCode }),
+    ...(visibilityCode === undefined ? {} : { visibilityCode }),
+    ...(defaultLocationRequired === undefined ? {} : { defaultLocationRequired }),
+    ...(radius === undefined ? {} : { defaultCheckInRadiusMeters: radius as number | null }),
+  };
+}
+
+/** Only current per-activity columns are overridden; the selected template is immutable. */
+export function simpleActivityOverrideColumns(instance: SimpleActivityInstance) {
+  return {
+    ...(instance.capacity === undefined ? {} : { capacity: instance.capacity }),
+    ...(instance.description === undefined ? {} : { description: instance.description }),
+    ...(instance.registrationNotes === undefined
+      ? {}
+      : { registrationNotes: instance.registrationNotes }),
+    ...(instance.content === undefined ? {} : { content: { ...instance.content } }),
+    ...(instance.genderRequirementCode === undefined
+      ? {}
+      : { genderRequirementCode: instance.genderRequirementCode }),
+    ...(instance.requiresInsurance === undefined
+      ? {}
+      : { requiresInsurance: instance.requiresInsurance }),
+    ...(instance.registrationModeCode === undefined
+      ? {}
+      : {
+          registrationModeCode: instance.registrationModeCode,
+          isPublicRegistration: instance.registrationModeCode === 'open_apply',
+        }),
+    ...(instance.visibilityCode === undefined ? {} : { visibilityCode: instance.visibilityCode }),
+    ...(instance.defaultLocationRequired === undefined
+      ? {}
+      : { defaultLocationRequired: instance.defaultLocationRequired }),
+    ...(instance.defaultCheckInRadiusMeters === undefined
+      ? {}
+      : { defaultCheckInRadiusMeters: instance.defaultCheckInRadiusMeters }),
   };
 }
 
@@ -85,31 +212,20 @@ export function simpleDraftLayout(
     invalid();
   if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 2147483647))
     invalid();
-  if (beijingDateOnly(startAt).getTime() !== beijingDateOnly(endAt).getTime()) invalid();
   const add = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60000);
   const planned = {
     startAt,
     endAt,
     capacity,
     locationText: location,
-    checkInOpenAt: add(startAt, session.checkInOpenOffsetMinutes),
-    checkInCloseAt: add(startAt, session.checkInCloseOffsetMinutes),
-    checkOutOpenAt: add(endAt, session.checkOutOpenOffsetMinutes),
-    checkOutCloseAt: add(endAt, session.checkOutCloseOffsetMinutes),
     preparationStartAt:
       session.preparationStartOffsetMinutes == null
         ? null
         : add(startAt, session.preparationStartOffsetMinutes),
   };
   if (
-    planned.checkInOpenAt < startAt ||
-    planned.checkOutOpenAt < startAt ||
-    planned.checkOutCloseAt > endAt ||
-    planned.checkInOpenAt > planned.checkInCloseAt ||
-    planned.checkInCloseAt > planned.checkOutCloseAt ||
-    planned.checkOutOpenAt > planned.checkOutCloseAt ||
-    (planned.preparationStartAt !== null &&
-      (planned.preparationStartAt < startAt || planned.preparationStartAt > startAt))
+    planned.preparationStartAt !== null &&
+    (planned.preparationStartAt < startAt || planned.preparationStartAt > startAt)
   )
     throw new BizException(BizCode.ACTIVITY_SESSION_WINDOW_INVALID);
   return {

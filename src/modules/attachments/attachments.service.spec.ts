@@ -249,7 +249,10 @@ function makePrismaMock() {
     findFirst: jest.fn<Promise<{ id: string; memberId: string } | null>, [unknown]>(),
     findMany: jest.fn<Promise<Array<{ id: string; memberId: string }>>, [unknown]>(),
   };
-  const activity = { findFirst: jest.fn<Promise<{ id: string } | null>, [unknown]>() };
+  const activity = {
+    findFirst: jest.fn<Promise<{ id: string; statusCode?: string } | null>, [unknown]>(),
+    findUnique: jest.fn<Promise<{ content: unknown } | null>, [unknown]>(),
+  };
   const content = {
     findFirst: jest.fn<Promise<{ id: string } | null>, [unknown]>(),
     findUnique: jest.fn<Promise<Record<string, unknown> | null>, [unknown]>(),
@@ -449,6 +452,7 @@ function makeService(
   const settings = opts.settings ?? makeSettingsMock();
   const cfg = {
     env: opts.env ?? 'test',
+    activityResponsibilityWorkflow: { enabled: true },
     storage: { encryptionKey: TEST_ENCRYPTION_KEY },
   } as unknown as ConfigType<typeof appConfig>;
   // Phase 6-B 第三域第七刀:五个新类全部传**真实实例**并喂同一组 mock ——
@@ -1024,6 +1028,25 @@ describe('AttachmentsService (characterization)', () => {
 
   // ============ F. delete:durable intent + fail-closed replay ============
   describe('delete — durable intent and authorized replay', () => {
+    it('refuses deleting a committed activity body image before preparing a storage tombstone', async () => {
+      const prisma = makePrismaMock();
+      const provider = makeProviderMock();
+      const storageConsistency = makeStorageConsistencyMock(provider, makeRecorderMock());
+      const row = makeAttachmentRow({ id: 'image1', ownerType: 'activity', ownerId: 'activity-1' });
+      prisma.attachment.findFirst.mockResolvedValue(row);
+      prisma.activity.findUnique.mockResolvedValue({
+        content: { format: 'markdown', body: '![集合点](attachment:image1)' },
+      });
+      const service = makeService(prisma, { provider, storageConsistency });
+
+      await expect(service.delete(row.id, makeCurrentUser(), META)).rejects.toMatchObject({
+        biz: BizCode.CONTENT_ATTACHMENT_IN_USE,
+      });
+      expect(prisma.$queryRaw).toHaveBeenCalled();
+      expect(storageConsistency.prepareDeleteInTransaction).not.toHaveBeenCalled();
+      expect(storageConsistency.executeEventKey).not.toHaveBeenCalled();
+    });
+
     it('删自己上传的 → 显式授权 join，执行 intent 后返回 terminal replay', async () => {
       const prisma = makePrismaMock();
       const recorder = makeRecorderMock();
@@ -2214,6 +2237,74 @@ describe('AttachmentsService (characterization)', () => {
         new BizException(BizCode.RBAC_FORBIDDEN),
       );
       expect(provider.generateUploadUrl).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('managed activity image upload', () => {
+    const actor = makeCurrentUser({ memberId: 'mem-1' });
+    const file = { originalName: 'photo.png', mime: 'image/png', sizeBytes: 1024 };
+
+    it('signs the activity owner fixed by the route for an initiator without global upload access', async () => {
+      const prisma = makePrismaMock();
+      const provider = makeProviderMock();
+      prisma.activity.findFirst.mockResolvedValue({ id: 'activity-1', statusCode: 'draft' });
+      prisma.attachmentTypeConfig.findFirst.mockResolvedValue(
+        makeTypeConfig({ ownerTable: 'activity' }),
+      );
+      const rbac = makeRbacMock(false);
+      const service = makeService(prisma, { provider, rbac });
+
+      const result = await service.createManagedActivityImageUploadUrl('activity-1', file, actor);
+      expect(result.uploadUrl).toBe('https://signed.example/upload');
+      expect(prisma.activity.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'activity-1', deletedAt: null, initiatorMemberId: 'mem-1' },
+        }),
+      );
+      expect(rbac.can).not.toHaveBeenCalled();
+    });
+
+    it('rejects a cancelled or unowned activity without signing any upload', async () => {
+      const prisma = makePrismaMock();
+      const provider = makeProviderMock();
+      const service = makeService(prisma, { provider });
+      prisma.activity.findFirst.mockResolvedValueOnce({
+        id: 'activity-1',
+        statusCode: 'cancelled',
+      });
+      prisma.activity.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        service.createManagedActivityImageUploadUrl('activity-1', file, actor),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_STATUS_INVALID));
+      await expect(
+        service.createManagedActivityImageUploadUrl('activity-2', file, actor),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_FOUND));
+      expect(provider.generateUploadUrl).not.toHaveBeenCalled();
+    });
+
+    it('rejects a signed confirmation token for another activity before storage access', async () => {
+      const prisma = makePrismaMock();
+      const provider = makeProviderMock();
+      const service = makeService(prisma, { provider });
+      const uploadToken = signUploadToken(
+        {
+          key: makeAttachmentRow().key,
+          ownerType: 'activity',
+          ownerId: 'activity-2',
+          originalName: file.originalName,
+          mime: file.mime,
+          sizeBytes: file.sizeBytes,
+          uploadedByUserId: actor.id,
+          iat: Math.floor(Date.now() / 1000),
+          exp: FAR_FUTURE_EXP,
+        },
+        TEST_ENCRYPTION_KEY,
+      );
+      await expect(
+        service.confirmManagedActivityImageUpload('activity-1', { uploadToken }, actor, META),
+      ).rejects.toEqual(new BizException(BizCode.ATTACHMENT_NOT_FOUND));
+      expect(prisma.activity.findFirst).not.toHaveBeenCalled();
+      expect(provider.headObject).not.toHaveBeenCalled();
     });
   });
 

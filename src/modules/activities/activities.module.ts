@@ -1,3 +1,8 @@
+import {
+  AdminActivityRegistrationFormController,
+  AppActivityAuthoringOptionsController,
+  AppManagedActivityImagesController,
+} from './controllers/activity-authoring-resources.controller';
 import { HumanCorrectionItemAuthority } from './human-correction-item-authority';
 import { HumanCorrectionExecutionModule } from './human-correction-execution.module';
 import { humanCorrectionHttpProviders } from './human-correction-http-providers';
@@ -260,6 +265,9 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     forwardRef(() => AttendancesModule),
   ],
   controllers: [
+    AdminActivityRegistrationFormController,
+    AppActivityAuthoringOptionsController,
+    AppManagedActivityImagesController,
     AppManagedActivityTimeSettlementController,
     AppManagedActivityTimeCorrectionController,
     AppManagedActivityTimeCorrectionJobsController,

@@ -323,8 +323,8 @@ describe('activity batch5 punch multi-instance concurrency', () => {
   }
 
   async function waitForLockWaiter(): Promise<void> {
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline) {
+    const deadline = performance.now() + 10_000;
+    while (performance.now() < deadline) {
       const [row] = await prismaB.$queryRaw<Array<{ waitingCount: number }>>`
         SELECT count(*)::int AS "waitingCount"
         FROM pg_stat_activity
@@ -407,16 +407,18 @@ describe('activity batch5 punch multi-instance concurrency', () => {
       where: { id: scenario.sessionId },
       data: { checkInCloseAt: new Date(Date.now() - 1000) },
     });
+    expect((await read()).actionAvailability.status).toBe('open');
+    await prismaA.activity.update({
+      where: { id: scenario.activityId },
+      data: { endAt: new Date(Date.now() - 1000) },
+    });
     expect((await read()).actionAvailability).toMatchObject({
       status: 'closed',
       reason: 'window_closed',
     });
-    await prismaA.activitySession.update({
-      where: { id: scenario.sessionId },
-      data: {
-        checkInCloseAt: new Date(Date.now() + 60 * 60_000),
-        checkOutCloseAt: new Date(Date.now() + 60 * 60_000),
-      },
+    await prismaA.activity.update({
+      where: { id: scenario.activityId },
+      data: { endAt: new Date(Date.now() + 60 * 60_000) },
     });
     expect((await read()).actionAvailability.status).toBe('open');
     await request(httpServer(appA))
@@ -1063,6 +1065,11 @@ describe('activity batch5 punch multi-instance concurrency', () => {
 
   it('red-first: activity cancellation waits behind the first punch and must not cancel once the punch commits', async () => {
     const scenario = await createScenario({ startOffsetMinutes: 10 });
+    // The activity allows a check-in while the future first session still allows cancellation.
+    await prismaA.activity.update({
+      where: { id: scenario.activityId },
+      data: { startAt: new Date(Date.now() - 60_000) },
+    });
     const token = await registerAndIssue(scenario);
     const audit = appA.get(AttendancePunchAuditRecorder);
     const originalLogPunch = audit.logPunch.bind(audit);
@@ -1086,7 +1093,14 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         .set('Authorization', applicantAuthA)
         .send({ qrToken: token, eventKey: `batch5-cancel-race-punch-${++sequence}` })
         .then((response) => response);
-      await punchReachedPromise;
+      await Promise.race([
+        punchReachedPromise,
+        punch.then((response) => {
+          throw new Error(
+            `check-in ended before the audit barrier: ${response.status} business ${response.body.code}`,
+          );
+        }),
+      ]);
       const cancel = request(httpServer(appB))
         .post(`/api/app/v1/my/managed-activities/${scenario.activityId}/cancel`)
         .set('Authorization', managerAuthB)
@@ -1114,7 +1128,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
   });
 
   it('rejects the Admin cancellation path when a real effective punch exists', async () => {
-    const scenario = await createScenario({ startOffsetMinutes: 10 });
+    const scenario = await createScenario();
     const token = await registerAndIssue(scenario);
     const punched = await request(httpServer(appA))
       .post(punchPath(scenario))
@@ -1144,6 +1158,11 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         loginAs(appB, adminUsername).then(({ authHeader }) => authHeader),
       ]);
       const scenario = await createScenario();
+      const endAt = new Date('2099-12-16T08:30:00.000Z');
+      await prismaA.$transaction([
+        prismaA.activity.update({ where: { id: scenario.activityId }, data: { endAt } }),
+        prismaA.activitySession.update({ where: { id: scenario.sessionId }, data: { endAt } }),
+      ]);
       await register(scenario, freshApplicantAuth);
       const [checkInToken, checkOutToken] = await Promise.all([
         issueToken(scenario, 'check-in', freshManagerAuth),
@@ -1235,7 +1254,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         },
       });
 
-      freezeSystemTime(new Date('2099-12-16T08:30:00.000Z'));
+      freezeSystemTime(endAt);
       const audit = appA.get(AttendancePunchAuditRecorder);
       const originalLogPunch = audit.logPunch.bind(audit);
       let releaseCheckout!: () => void;
@@ -1260,7 +1279,14 @@ describe('activity batch5 punch multi-instance concurrency', () => {
           .set('Authorization', freshApplicantAuth)
           .send({ qrToken: checkOutToken, eventKey: `batch5-submit-race-out-${++sequence}` })
           .then((response) => response);
-        await checkoutReachedPromise;
+        await Promise.race([
+          checkoutReachedPromise,
+          checkout.then((response) => {
+            throw new Error(
+              `check-out ended before the audit barrier: ${response.status} business ${response.body.code}`,
+            );
+          }),
+        ]);
         const submit = request(httpServer(appB))
           .post(`/api/app/v1/my/managed-activities/${scenario.activityId}/settlement/submit`)
           .set('Authorization', freshSubmitterAuth)

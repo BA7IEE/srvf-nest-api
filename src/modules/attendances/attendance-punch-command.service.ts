@@ -1,3 +1,4 @@
+import { activityPunchPeriod } from './activity-punch-period';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
@@ -897,7 +898,7 @@ export class AttendancePunchCommandService {
             checkOutOpenAt: true,
             checkOutCloseAt: true,
             terminationCheckOutDeadline: true,
-            activity: { select: { statusCode: true, deletedAt: true } },
+            activity: { select: { statusCode: true, deletedAt: true, startAt: true, endAt: true } },
           },
         });
         if (!session) throw new BizException(BizCode.BAD_REQUEST);
@@ -923,10 +924,7 @@ export class AttendancePunchCommandService {
             activityStatus: session.activity.statusCode,
             activityDeleted: session.activity.deletedAt !== null,
             sessionStatus: session.statusCode,
-            checkInOpenAt: session.checkInOpenAt,
-            checkInCloseAt: session.checkInCloseAt,
-            checkOutOpenAt: session.checkOutOpenAt,
-            checkOutCloseAt: session.checkOutCloseAt,
+            activity: session.activity,
             terminationCheckOutDeadline: session.terminationCheckOutDeadline,
           }),
           lastCheckInAt: open?.checkInAt ?? closed?.checkInAt ?? null,
@@ -964,13 +962,18 @@ export class AttendancePunchCommandService {
       where: {
         activityId,
         memberId,
-        activity: { deletedAt: null, statusCode: 'terminated' },
+        activity: {
+          deletedAt: null,
+          statusCode: 'terminated',
+          startAt: { lte: now },
+          endAt: { gte: now },
+        },
         session: {
           deletedAt: null,
           statusCode: 'scheduled',
           OR: [
             { terminationCheckOutDeadline: { gte: now } },
-            { terminationCheckOutDeadline: null, checkOutCloseAt: { gte: now } },
+            { terminationCheckOutDeadline: null },
           ],
         },
         serviceSegmentRevisions: {
@@ -981,7 +984,7 @@ export class AttendancePunchCommandService {
         },
       },
       select: {
-        activity: { select: { title: true } },
+        activity: { select: { title: true, startAt: true, endAt: true } },
         session: {
           select: {
             id: true,
@@ -1001,15 +1004,19 @@ export class AttendancePunchCommandService {
     if (rows.length === 0) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     return {
       title: rows[0].activity.title,
-      sessions: rows.map(({ session }) => ({
+      sessions: rows.map(({ session, activity }) => ({
         id: session.id,
         name: session.name,
         startAt: session.startAt,
         endAt: session.endAt,
         locationText: session.locationText,
         locationRequired: session.locationRequired,
-        checkOutOpenAt: session.checkOutOpenAt,
-        checkOutCloseAt: session.terminationCheckOutDeadline ?? session.checkOutCloseAt,
+        checkOutOpenAt: activity.startAt,
+        checkOutCloseAt: activityPunchPeriod(
+          activity,
+          'check_out',
+          session.terminationCheckOutDeadline,
+        ).closesAt,
       })),
     };
   }
@@ -1674,12 +1681,13 @@ export class AttendancePunchCommandService {
     now: Date,
     options: { ignoreUpperBound?: boolean } = {},
   ): void {
-    const from = action === 'check_in' ? session.checkInOpenAt : session.checkOutOpenAt;
-    const until =
-      action === 'check_in'
-        ? session.checkInCloseAt
-        : (session.terminationCheckOutDeadline ?? session.checkOutCloseAt);
-    if (now < from || (!options.ignoreUpperBound && now > until)) {
+    const { opensAt, closesAt } = activityPunchPeriod(
+      session.activity,
+      action,
+      session.terminationCheckOutDeadline,
+    );
+    // Staff can close a terminated activity's open segment after its punch period.
+    if (now < opensAt || (!options.ignoreUpperBound && now > closesAt)) {
       throw new BizException(BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW);
     }
   }

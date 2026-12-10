@@ -213,9 +213,9 @@
       "description": "sha256:bc3a10aa1294516041efd6512b658c503384b172610374fdd39a3efafd6bd616"
     },
     "activity.update.record": {
-      "endpoints": 9,
-      "surface": "sha256:e9c32fa0d2da3a6c90dd0f794f175af7f1f8bcffd1856c85c9a4e8322cd078e4",
-      "description": "sha256:d8729617edc88416ccc1240876c17584c8a46df0a01928f9561656cfbda59709"
+      "endpoints": 11,
+      "surface": "sha256:6226382317905121562ce2fb3b36118b42871727480183822de28039b4633c57",
+      "description": "sha256:12af0a617a33af9350f1f7d62b18bb31337cbfdcf9e4b94144f2b271c73227f7"
     },
     "announcement-import.execute.record": {
       "endpoints": 1,

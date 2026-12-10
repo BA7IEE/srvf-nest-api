@@ -56,6 +56,9 @@ export class AppActivityDirectoryListItemDto {
   @ApiPropertyOptional({ nullable: true })
   registrationMode!: string | null;
 
+  @ApiPropertyOptional({ nullable: true, type: String })
+  coverImageUrl?: string | null;
+
   @ApiProperty()
   createdAt!: Date;
 }
