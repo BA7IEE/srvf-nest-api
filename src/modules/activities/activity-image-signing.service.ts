@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
+import { extractAttachmentPlaceholderIds, rewriteBody } from '../content/content.constants';
+import type { ActivityMarkdown } from './activity-markdown';
 import { AttachmentsService } from '../attachments/attachments.service';
 
 /*
@@ -66,6 +68,18 @@ export class ActivityImageSigningService {
       coverImageUrl,
       galleryImageUrls: galleryUrls.filter((url): url is string => url !== null),
     };
+  }
+
+  async signMarkdown(activityId: string, content: ActivityMarkdown): Promise<ActivityMarkdown> {
+    const urls = await this.markdownImageUrls(activityId, content.body);
+    return { ...content, body: rewriteBody(content.body, urls) };
+  }
+
+  async markdownImageUrls(activityId: string, body: string) {
+    const ids = extractAttachmentPlaceholderIds(body);
+    return ids.length
+      ? this.attachments.resolveActivityMarkdownImageUrlsTrusted(activityId, ids)
+      : new Map<string, string>();
   }
 
   /** 列表批量:逐行调 signCover。顺序与入参一致。 */

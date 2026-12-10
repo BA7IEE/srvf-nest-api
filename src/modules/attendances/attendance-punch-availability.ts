@@ -1,3 +1,4 @@
+import { activityPunchPeriod } from './activity-punch-period';
 import { MIN_ATTENDANCE_DURATION_MS } from './official-attendance-segment';
 import type { AppActivityPunchActionAvailabilityDto } from './dto/app/app-activity-punch.dto';
 
@@ -10,26 +11,16 @@ export function punchAvailability(input: {
   activityStatus: string;
   activityDeleted: boolean;
   sessionStatus: string;
-  checkInOpenAt: Date;
-  checkInCloseAt: Date;
-  checkOutOpenAt: Date;
-  checkOutCloseAt: Date;
+  activity: { startAt: Date; endAt: Date };
   terminationCheckOutDeadline: Date | null;
 }): AppActivityPunchActionAvailabilityDto {
   const action = input.checkedInAt ? 'check_out' : 'check_in';
   const minimum = input.checkedInAt
     ? new Date(input.checkedInAt.getTime() + MIN_ATTENDANCE_DURATION_MS)
     : null;
-  const opensAt =
-    minimum && minimum > input.checkOutOpenAt
-      ? minimum
-      : action === 'check_in'
-        ? input.checkInOpenAt
-        : input.checkOutOpenAt;
-  const closesAt =
-    action === 'check_in'
-      ? input.checkInCloseAt
-      : (input.terminationCheckOutDeadline ?? input.checkOutCloseAt);
+  const period = activityPunchPeriod(input.activity, action, input.terminationCheckOutDeadline);
+  const opensAt = minimum && minimum > period.opensAt ? minimum : period.opensAt;
+  const closesAt = period.closesAt;
   let reason: AppActivityPunchActionAvailabilityDto['reason'] = null;
   if (!input.workflowWritable) reason = 'workflow_unavailable';
   else if (
@@ -48,7 +39,7 @@ export function punchAvailability(input: {
       status: 'not_started',
       opensAt,
       closesAt,
-      reason: minimum && minimum > input.checkOutOpenAt ? 'minimum_duration' : 'before_window',
+      reason: minimum && minimum > period.opensAt ? 'minimum_duration' : 'before_window',
     };
   if (input.now > closesAt)
     return { action, status: 'closed', opensAt, closesAt, reason: 'window_closed' };

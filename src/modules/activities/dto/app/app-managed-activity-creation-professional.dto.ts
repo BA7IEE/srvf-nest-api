@@ -1,3 +1,4 @@
+import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -10,6 +11,7 @@ import {
   IsIn,
   IsInt,
   IsObject,
+  IsNumber,
   IsString,
   Max,
   MaxLength,
@@ -187,6 +189,25 @@ export class AppProfessionalActivityCreationDto extends AppActivityCreationReque
   @IsString()
   @MaxLength(2000)
   registrationNotes?: string;
+
+  @ApiPropertyOptional(ACTIVITY_MARKDOWN_SCHEMA)
+  @OmittableOnly()
+  @IsObject()
+  content?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ description: 'WGS84 经度', type: Number, minimum: -180, maximum: 180 })
+  @OmittableOnly()
+  @IsNumber({ maxDecimalPlaces: 7 })
+  @Min(-180)
+  @Max(180)
+  locationLongitude?: number;
+
+  @ApiPropertyOptional({ description: 'WGS84 纬度', type: Number, minimum: -90, maximum: 90 })
+  @OmittableOnly()
+  @IsNumber({ maxDecimalPlaces: 7 })
+  @Min(-90)
+  @Max(90)
+  locationLatitude?: number;
 
   @ApiPropertyOptional({ description: '是否公开报名；沿既有草稿语义' })
   @OmittableOnly()

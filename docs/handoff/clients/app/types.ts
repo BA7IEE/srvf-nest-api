@@ -3,11 +3,11 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
+// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
-import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, RegistrationAttachmentDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
-export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, PageResultDto, RegistrationAttachmentDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto };
+import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
+export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto };
 
 export interface AccountAvatarDto {
   "attachmentId": string;
@@ -166,6 +166,8 @@ export interface AppActivityDetailDto {
   "id": string;
   "title": string;
   "description"?: Record<string, unknown> | null;
+  "content"?: { "format"?: "markdown";
+  "body"?: string } | null;
   "activityTypeCode": string;
   "allocationMode": "first_come" | "qualification_rank" | "lottery";
   "statusCode": string;
@@ -236,6 +238,7 @@ export interface AppActivityDirectoryListItemDto {
   "endAt": string;
   "location": string;
   "registrationMode"?: Record<string, unknown> | null;
+  "coverImageUrl"?: string | null;
   "createdAt": string;
 }
 
@@ -909,6 +912,11 @@ export interface AppActivityTimePolicySelectionValueDto {
   "pointer": (AppActivityTimePolicyPointerDto | null);
 }
 
+export interface AppActivityTypeOptionDto {
+  "code": string;
+  "label": string;
+}
+
 export interface AppActivityVisitorDto {
   "visitorId": string;
   "activityId": string;
@@ -1312,6 +1320,14 @@ export interface AppManagedActivityProjectionDto {
   "endAt": string;
   "location": string;
   "description"?: string | null;
+  "registrationNotes"?: string | null;
+  "registrationDeadline"?: string | null;
+  "genderRequirementCode"?: string | null;
+  "locationLongitude"?: number | null;
+  "locationLatitude"?: number | null;
+  "content"?: { "format"?: "markdown";
+  "body"?: string } | null;
+  "contentImageUrls"?: Record<string, unknown>;
   "capacity"?: number | null;
   "statusCode": string;
   "workflowRevision": number;
@@ -1339,6 +1355,8 @@ export interface AppManagedActivitySessionDto {
   "meetingPoint"?: string | null;
   "executionPoint"?: string | null;
   "evacuationPoint"?: string | null;
+  "longitude"?: number | null;
+  "latitude"?: number | null;
   "capacity"?: number | null;
   "checkInOpenAt": string;
   "checkInCloseAt": string;
@@ -1449,6 +1467,16 @@ export interface AppManagedCorrectionReceiptQueryDto {
   "operationKey": string;
   "targetEventId": string;
   "actionCode": "void" | "replace";
+}
+
+export interface AppManagedImageUploadDto {
+  "originalName": string;
+  "mime": string;
+  "sizeBytes": number;
+}
+
+export interface AppManagedImageUploadReceiptDto {
+  "id": string;
 }
 
 export interface AppManagedImportExecuteDto {
@@ -1657,37 +1685,6 @@ export interface AppManagedRegistrationDto {
   "cancelReason": string | null;
   "createdAt": string;
   "updatedAt": string;
-}
-
-export interface AppManagedRegistrationFormDto {
-  "version": number;
-  "fields": AppManagedRegistrationFormFieldDto[];
-}
-
-export interface AppManagedRegistrationFormFieldDto {
-  "fieldCode": string;
-  "typeCode": "short_text" | "long_text" | "number" | "date" | "single_choice" | "multi_choice" | "file" | "confirmation";
-  "label": string;
-  "helpText"?: string | null;
-  "required": boolean;
-  "visibilityCode": "self_and_registration_staff" | "self_and_owner" | "self_only";
-  "exportable": boolean;
-  "sortOrder": number;
-  "minValue"?: string | null;
-  "maxValue"?: string | null;
-  "minLength"?: number | null;
-  "maxLength"?: number | null;
-  "maxSelections"?: number | null;
-  "options"?: AppRegistrationFormChoiceDto[] | null;
-  "governance"?: AppManagedRegistrationFormFieldGovernanceDto;
-}
-
-export interface AppManagedRegistrationFormFieldGovernanceDto {
-  "purposeCode": "transport_logistics" | "accommodation_logistics" | "dietary_accommodation" | "equipment_clothing" | "activity_specific_note" | "file_confirmation";
-  "dataClassCode": "ordinary" | "sensitive";
-  "retentionPolicyCode": "activity_lifecycle";
-  "maskingPolicyCode": "none";
-  "prefillSourceCode": string | null;
 }
 
 export interface AppManagedRegistrationListItemDto {
@@ -2109,6 +2106,10 @@ export interface AppProfessionalActivityCreationDto {
   "genderRequirementCode"?: string;
   "registrationDeadline"?: string | null;
   "registrationNotes"?: string;
+  "content"?: { "format"?: "markdown";
+  "body"?: string };
+  "locationLongitude"?: number;
+  "locationLatitude"?: number;
   "isPublicRegistration"?: boolean;
   "requiresInsurance"?: boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
@@ -2134,6 +2135,7 @@ export interface AppQuickActivityCreationDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "registrationDeadline"?: string | null;
   "templateVersionId": string;
   "initiatorMemberId"?: string;
   "confirmedCapacity"?: number | null;
@@ -2162,11 +2164,6 @@ export interface AppRecordActivityOutcomeDto {
   "metricSetVersionId": string;
   "metricSetDefinitionHash": string;
   "values": AppActivityOutcomeValueInputDto[];
-}
-
-export interface AppRegistrationFormChoiceDto {
-  "value": string;
-  "label": string;
 }
 
 export interface AppRegistrationFormDto {
@@ -3112,14 +3109,15 @@ export interface CreateAppManagedActivityDto {
   "endAt": string;
   "location": string;
   "description"?: string;
-  "capacity"?: number;
+  "capacity"?: number | null;
   "genderRequirementCode"?: string;
   "registrationDeadline"?: string | null;
   "registrationNotes"?: string;
   "isPublicRegistration"?: boolean;
   "requiresInsurance"?: boolean;
   "registrationSchema"?: Record<string, unknown>;
-  "content"?: Record<string, unknown>;
+  "content"?: { "format"?: "markdown";
+  "body"?: string };
   "locationLongitude"?: number;
   "locationLatitude"?: number;
 }
@@ -3249,36 +3247,6 @@ export interface IssueAppManagedAttendanceQrDto {
   "operationKey": string;
 }
 
-export interface ManagedRegistrationFormDefinitionInputDto {
-  "fields": ManagedRegistrationFormFieldInputDto[];
-}
-
-export interface ManagedRegistrationFormFieldGovernanceInputDto {
-  "purposeCode": "transport_logistics" | "accommodation_logistics" | "dietary_accommodation" | "equipment_clothing" | "activity_specific_note" | "file_confirmation";
-  "dataClassCode": "ordinary" | "sensitive";
-  "retentionPolicyCode": "activity_lifecycle";
-  "maskingPolicyCode": "none";
-  "prefillSourceCode": string | null;
-}
-
-export interface ManagedRegistrationFormFieldInputDto {
-  "fieldCode": string;
-  "typeCode": "short_text" | "long_text" | "number" | "date" | "single_choice" | "multi_choice" | "file" | "confirmation";
-  "label": string;
-  "helpText"?: string | null;
-  "required": boolean;
-  "visibilityCode": "self_and_registration_staff" | "self_and_owner" | "self_only";
-  "exportable": boolean;
-  "sortOrder": number;
-  "minValue"?: number | null;
-  "maxValue"?: number | null;
-  "minLength"?: number | null;
-  "maxLength"?: number | null;
-  "maxSelections"?: number | null;
-  "options"?: RegistrationFormChoiceInputDto[] | null;
-  "governance"?: (ManagedRegistrationFormFieldGovernanceInputDto | null);
-}
-
 export interface MarkNotificationReadResponseDto {
   "read": boolean;
 }
@@ -3317,15 +3285,6 @@ export interface PrepareAppManagedActivityAllocationBatchDto {
 
 export interface PutAppManagedActivityQualificationRulesDto {
   "ruleSets": AppActivityQualificationRuleSetInputDto[];
-}
-
-export interface PutAppManagedRegistrationFormDto {
-  "form": (ManagedRegistrationFormDefinitionInputDto | null);
-}
-
-export interface RegistrationFormChoiceInputDto {
-  "value": string;
-  "label": string;
 }
 
 export interface RejectAppManagedRegistrationDto {
@@ -3405,7 +3364,8 @@ export interface UpdateAppManagedActivityDto {
   "isPublicRegistration"?: boolean;
   "requiresInsurance"?: boolean;
   "registrationSchema"?: Record<string, unknown>;
-  "content"?: Record<string, unknown>;
+  "content"?: { "format"?: "markdown";
+  "body"?: string };
   "locationLongitude"?: number;
   "locationLatitude"?: number;
 }

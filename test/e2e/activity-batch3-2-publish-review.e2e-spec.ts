@@ -242,6 +242,124 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     return position.body.data.positionId as string;
   }
 
+  it('keeps an independent session place in sync on draft save and approved change only', async () => {
+    const { activityId, sessionId: a } = await createDraftWithLiveSession();
+    const b = await createLiveSession(activityId, 'second');
+    const managed = `/api/app/v1/my/managed-activities/${activityId}`;
+    const pointA = { longitude: 113.1, latitude: 22.1 };
+    const pointB = { longitude: 114.2, latitude: 23.2 };
+    const newPoint = { longitude: 115.3, latitude: 24.3 };
+    for (const [sessionId, point] of [
+      [a, pointA],
+      [b, pointB],
+    ] as const) {
+      await prisma.activityPlace.create({
+        data: {
+          activityId,
+          sessionId,
+          roleCode: 'primary',
+          name: '集合点',
+          addressText: '深圳会场',
+          visibilityCode: 'public',
+          checkInEligible: false,
+        },
+      });
+      await request(httpServer(app))
+        .patch(`${managed}/sessions/${sessionId}`)
+        .set('Authorization', creatorAuth)
+        .send(point)
+        .expect(200);
+    }
+    await prisma.activityPlace.create({
+      data: {
+        activityId,
+        roleCode: 'primary',
+        name: '活动主点',
+        addressText: '深圳',
+        visibilityCode: 'public',
+        checkInEligible: false,
+      },
+    });
+    const readPlaces = () =>
+      prisma.activityPlace.findMany({ where: { activityId }, orderBy: { id: 'asc' } });
+    const original = (await readPlaces()).filter((place) => place.sessionId !== b);
+    async function expectPoint(address: string, point: typeof pointB) {
+      const places = await readPlaces();
+      expect(places.filter((place) => place.sessionId !== b)).toEqual(original);
+      const place = places.find((row) => row.sessionId === b)!;
+      expect([place.addressText, Number(place.longitude), Number(place.latitude)]).toEqual([
+        address,
+        point.longitude,
+        point.latitude,
+      ]);
+      const result = await request(httpServer(app))
+        .get(`${managed}/sessions?page=1&pageSize=20`)
+        .set('Authorization', creatorAuth)
+        .expect(200);
+      expect(result.body.data.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ sessionId: a, ...pointA }),
+          expect.objectContaining({ sessionId: b, locationText: address, ...point }),
+        ]),
+      );
+      const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
+      expect([activity.location, activity.locationLongitude, activity.locationLatitude]).toEqual([
+        '深圳',
+        null,
+        null,
+      ]);
+    }
+    await request(httpServer(app))
+      .patch(`${managed}/sessions/${b}`)
+      .set('Authorization', creatorAuth)
+      .send({ locationText: 'B 草稿地址' })
+      .expect(200);
+    await expectPoint('B 草稿地址', pointB);
+    const initial = await request(httpServer(app))
+      .post(`${managed}/publish-reviews`)
+      .set('Authorization', creatorAuth)
+      .send({ operationKey: 'independent-session-initial', confirmation: true })
+      .expect(200);
+    const approve = (id: string, key: string) =>
+      request(httpServer(app))
+        .post(`/api/admin/v1/activity-publish-reviews/${id}/approve`)
+        .set('Authorization', reviewerAuth)
+        .send({ operationKey: key })
+        .expect(200);
+    await approve(initial.body.data.id as string, 'independent-session-approve-initial');
+    const direct = await request(httpServer(app))
+      .patch(`${managed}/sessions/${b}`)
+      .set('Authorization', creatorAuth)
+      .send(newPoint);
+    expectBizError(direct, BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED);
+    const propose = (
+      key: string,
+      patch: { locationText: string; longitude?: number; latitude?: number },
+    ) =>
+      request(httpServer(app))
+        .post(`${managed}/change-reviews`)
+        .set('Authorization', creatorAuth)
+        .send({
+          operationKey: key,
+          confirmation: true,
+          activityPatch: {},
+          sessions: { create: [], update: [{ sessionId: b, ...patch }], cancel: [] },
+          positions: { create: [], update: [], cancel: [] },
+        })
+        .expect(200);
+    const moved = await propose('independent-session-move', {
+      locationText: 'B 新地图地点',
+      ...newPoint,
+    });
+    expect(moved.body.data.status).toBe('pending');
+    await expectPoint('B 草稿地址', pointB);
+    await approve(moved.body.data.id as string, 'independent-session-approve-move');
+    await expectPoint('B 新地图地点', newPoint);
+    const text = await propose('independent-session-text', { locationText: 'B 新文字' });
+    await approve(text.body.data.id as string, 'independent-session-approve-text');
+    await expectPoint('B 新文字', newPoint);
+  });
+
   it('hides a draft activity from a non-owner attempting a change proposal', async () => {
     const { activityId } = await createDraftWithLiveSession();
     const hidden = await request(httpServer(app))
@@ -367,6 +485,27 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     });
   });
 
+  it('blocks initial review after the registration deadline and allows a deadline equal to the start', async () => {
+    const { activityId } = await createDraftWithLiveSession();
+    const submit = () =>
+      request(httpServer(app))
+        .post(`/api/app/v1/my/managed-activities/${activityId}/publish-reviews`)
+        .set('Authorization', creatorAuth)
+        .send({ operationKey: 'batch3-2-initial-deadline', confirmation: true });
+    const activity = await prisma.activity.update({
+      where: { id: activityId },
+      data: { registrationDeadline: new Date('2020-01-01T00:00:00.000Z') },
+    });
+    expectBizError(await submit(), BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
+
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { registrationDeadline: activity.startAt },
+    });
+    const submitted = await submit().expect(200);
+    expect(submitted.body.data).toMatchObject({ status: 'pending', directPublish: false });
+  });
+
   it('submits a canonical initial proposal idempotently and requires review before publish', async () => {
     const { activityId, sessionId } = await createDraftWithLiveSession();
     const positionId = await createSessionPosition(activityId, sessionId, 'resolution');
@@ -490,11 +629,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     // P2-14 刀 A:coverImageUrl / galleryImageUrls 从本闭集移出。
     // ⚠️ 这**不是**「已发布活动不能再改封面」——它们已不是 UpdateActivityDto 的字段,
     // 改封面走 PUT :id/cover(该端点刻意不加状态闸,逐字保留原先的可直改行为)。
-    expect(PUBLISHED_ACTIVITY_DISPLAY_FIELDS).toEqual([
-      'description',
-      'registrationNotes',
-      'content',
-    ]);
+    expect(PUBLISHED_ACTIVITY_DISPLAY_FIELDS).toEqual(['description', 'registrationNotes']);
     for (const criticalField of [
       'title',
       'startAt',
@@ -503,6 +638,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       'statusCode',
       'organizationId',
       'templateVersionId',
+      'content',
     ]) {
       expect(PUBLISHED_ACTIVITY_DISPLAY_FIELDS as readonly string[]).not.toContain(criticalField);
     }
@@ -515,7 +651,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     await request(httpServer(app))
       .post(`/api/admin/v1/activity-publish-reviews/${initial.body.data.id}/approve`)
       .set('Authorization', reviewerAuth)
-      .send({ requiresInsuranceConfirmed: true, operationKey: 'batch3-2-approve-0002' })
+      .send({ operationKey: 'batch3-2-approve-0002' })
       .expect(200);
 
     const display = await request(httpServer(app))
@@ -528,6 +664,11 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       .set('Authorization', creatorAuth)
       .send({ title: '已发布活动的展示标题' });
     expectBizError(title, BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED);
+    const content = await request(httpServer(app))
+      .patch(`/api/app/v1/my/managed-activities/${activityId}`)
+      .set('Authorization', creatorAuth)
+      .send({ content: { format: 'markdown', body: '已发布的正文' } });
+    expectBizError(content, BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED);
     const critical = await request(httpServer(app))
       .patch(`/api/app/v1/my/managed-activities/${activityId}`)
       .set('Authorization', creatorAuth)
@@ -582,6 +723,93 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       .set('Authorization', reviewerAuth)
       .send({ requiresInsuranceConfirmed: true, operationKey: 'batch3-2-approve-stale' });
     expectBizError(stale, BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH);
+  });
+
+  it('revalidates activity Markdown images that expired after submission', async () => {
+    const { activityId } = await createDraftWithLiveSession();
+    const initial = await request(httpServer(app))
+      .post(`/api/app/v1/my/managed-activities/${activityId}/publish-reviews`)
+      .set('Authorization', creatorAuth)
+      .send({ operationKey: 'batch3-2-markdown-initial', confirmation: true })
+      .expect(200);
+    await request(httpServer(app))
+      .post(`/api/admin/v1/activity-publish-reviews/${initial.body.data.id}/approve`)
+      .set('Authorization', reviewerAuth)
+      .send({ operationKey: 'batch3-2-markdown-approve-initial' })
+      .expect(200);
+    const creator = await prisma.user.findUniqueOrThrow({
+      where: { username: 'batch3-slice2-creator' },
+      select: { id: true },
+    });
+    const attachment = await prisma.attachment.create({
+      data: {
+        key: 'attachments/activity-review-fixture/scene.png',
+        originalName: 'scene.png',
+        mime: 'image/png',
+        size: 7,
+        uploadedBy: creator.id,
+        ownerType: 'activity',
+        ownerId: activityId,
+      },
+    });
+    await prisma.storageObject.create({
+      data: {
+        key: attachment.key,
+        state: 'available',
+        source: 'attachment_signed_upload',
+        providerType: 'LOCAL',
+        localNamespace: 'activity-review-fixture',
+        expectedSize: 7n,
+        actualSize: 7n,
+        expectedMime: attachment.mime,
+        resourceType: 'attachment',
+        resourceId: attachment.id,
+        verifiedAt: new Date(),
+        presentAt: new Date(),
+        lastProviderCheckedAt: new Date(),
+      },
+    });
+    const content = { format: 'markdown', body: `![集合点](attachment:${attachment.id})` };
+    const proposed = await request(httpServer(app))
+      .post(`/api/app/v1/my/managed-activities/${activityId}/change-reviews`)
+      .set('Authorization', creatorAuth)
+      .send({
+        operationKey: 'batch3-2-markdown-change',
+        confirmation: true,
+        activityPatch: { content },
+        sessions: { create: [], update: [], cancel: [] },
+        positions: { create: [], update: [], cancel: [] },
+      })
+      .expect(200);
+    const reviewId = proposed.body.data.id as string;
+    const approve = () =>
+      request(httpServer(app))
+        .post(`/api/admin/v1/activity-publish-reviews/${reviewId}/approve`)
+        .set('Authorization', reviewerAuth)
+        .send({ operationKey: 'batch3-2-markdown-approve-change' });
+    const previous = await prisma.activity.findUniqueOrThrow({
+      where: { id: activityId },
+      select: { content: true },
+    });
+    await prisma.attachment.update({
+      where: { id: attachment.id },
+      data: { expireAt: new Date('2000-01-01T00:00:00Z') },
+    });
+    expectBizError(await approve(), BizCode.ATTACHMENT_NOT_FOUND);
+    expect(
+      await prisma.activity.findUniqueOrThrow({
+        where: { id: activityId },
+        select: { content: true },
+      }),
+    ).toEqual(previous);
+    await prisma.attachment.update({ where: { id: attachment.id }, data: { expireAt: null } });
+    await approve().expect(200);
+    expect(
+      await prisma.activity.findUniqueOrThrow({
+        where: { id: activityId },
+        select: { content: true },
+      }),
+    ).toEqual({ content });
   });
 
   it('applies one complete session/position collection proposal and exposes its full review detail', async () => {

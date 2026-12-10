@@ -3,7 +3,7 @@
 // surface: shared —— 被两个及以上 surface 共用的类型(唯一定义处)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
+// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
 
 /** 统一响应 envelope —— 全仓契约恒为 { code, message, data }。 */
 export interface ApiEnvelope<T> {
@@ -117,6 +117,47 @@ export interface AdminMetricTextConfigurationDto {
   "maxLength": number;
 }
 
+export interface AppManagedRegistrationFormDto {
+  "version": number;
+  "fields": AppManagedRegistrationFormFieldDto[];
+}
+
+export interface AppManagedRegistrationFormFieldDto {
+  "fieldCode": string;
+  "typeCode": "short_text" | "long_text" | "number" | "date" | "single_choice" | "multi_choice" | "file" | "confirmation";
+  "label": string;
+  "helpText"?: string | null;
+  "required": boolean;
+  "visibilityCode": "self_and_registration_staff" | "self_and_owner" | "self_only";
+  "exportable": boolean;
+  "sortOrder": number;
+  "minValue"?: string | null;
+  "maxValue"?: string | null;
+  "minLength"?: number | null;
+  "maxLength"?: number | null;
+  "maxSelections"?: number | null;
+  "options"?: AppRegistrationFormChoiceDto[] | null;
+  "governance"?: AppManagedRegistrationFormFieldGovernanceDto;
+}
+
+export interface AppManagedRegistrationFormFieldGovernanceDto {
+  "purposeCode": "transport_logistics" | "accommodation_logistics" | "dietary_accommodation" | "equipment_clothing" | "activity_specific_note" | "file_confirmation";
+  "dataClassCode": "ordinary" | "sensitive";
+  "retentionPolicyCode": "activity_lifecycle";
+  "maskingPolicyCode": "none";
+  "prefillSourceCode": string | null;
+}
+
+export interface AppRegistrationFormChoiceDto {
+  "value": string;
+  "label": string;
+}
+
+export interface ConfirmUploadDto {
+  "uploadToken": string;
+  "checksum"?: string;
+}
+
 export interface ContentAttachmentDto {
   "id": string;
   "kind": string;
@@ -181,6 +222,36 @@ export interface ContributionPolicyRoleRuleDto {
   "categoryRules": ContributionPolicyCategoryRuleDto[];
 }
 
+export interface ManagedRegistrationFormDefinitionInputDto {
+  "fields": ManagedRegistrationFormFieldInputDto[];
+}
+
+export interface ManagedRegistrationFormFieldGovernanceInputDto {
+  "purposeCode": "transport_logistics" | "accommodation_logistics" | "dietary_accommodation" | "equipment_clothing" | "activity_specific_note" | "file_confirmation";
+  "dataClassCode": "ordinary" | "sensitive";
+  "retentionPolicyCode": "activity_lifecycle";
+  "maskingPolicyCode": "none";
+  "prefillSourceCode": string | null;
+}
+
+export interface ManagedRegistrationFormFieldInputDto {
+  "fieldCode": string;
+  "typeCode": "short_text" | "long_text" | "number" | "date" | "single_choice" | "multi_choice" | "file" | "confirmation";
+  "label": string;
+  "helpText"?: string | null;
+  "required": boolean;
+  "visibilityCode": "self_and_registration_staff" | "self_and_owner" | "self_only";
+  "exportable": boolean;
+  "sortOrder": number;
+  "minValue"?: number | null;
+  "maxValue"?: number | null;
+  "minLength"?: number | null;
+  "maxLength"?: number | null;
+  "maxSelections"?: number | null;
+  "options"?: RegistrationFormChoiceInputDto[] | null;
+  "governance"?: (ManagedRegistrationFormFieldGovernanceInputDto | null);
+}
+
 export interface PageResultDto {
   "items": unknown[][];
   "total": number;
@@ -188,11 +259,20 @@ export interface PageResultDto {
   "pageSize": number;
 }
 
+export interface PutAppManagedRegistrationFormDto {
+  "form": (ManagedRegistrationFormDefinitionInputDto | null);
+}
+
 export interface RegistrationAttachmentDto {
   "id": string;
   "label": string;
   "originalName": string;
   "sizeBytes": number;
+}
+
+export interface RegistrationFormChoiceInputDto {
+  "value": string;
+  "label": string;
 }
 
 export interface ReviewMetricDefinitionDto {
@@ -209,6 +289,15 @@ export interface ReviewMetricSetDto {
   "definitionHash": string;
   "definition": AdminMetricSetDefinitionV1Dto;
   "metrics": ReviewMetricDefinitionDto[];
+}
+
+export interface UploadUrlResponseDto {
+  "key": string;
+  "uploadUrl": string;
+  "uploadHeaders": Record<string, unknown>;
+  "uploadMethod": "PUT" | "POST";
+  "expiresAt": string;
+  "uploadToken": string;
 }
 
 export interface UserLinkedMemberDto {

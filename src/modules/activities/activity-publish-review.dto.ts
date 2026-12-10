@@ -175,10 +175,10 @@ export class ApproveActivityPublishReviewDto {
   @MaxLength(500)
   reviewNote?: string;
 
-  @ApiProperty({ example: true })
+  @ApiPropertyOptional({ description: '旧版兼容字段，服务端忽略', deprecated: true })
+  @OmittableOnly()
   @IsBoolean()
-  @Equals(true)
-  requiresInsuranceConfirmed!: boolean;
+  requiresInsuranceConfirmed?: boolean;
 
   @ApiPropertyOptional({
     description: '审核操作幂等标识；V8 时长政策选择提案批准时必填',

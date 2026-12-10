@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import {
@@ -51,6 +51,64 @@ describe('ActivityPublishProposalV2Service', () => {
     assertPointersAvailableWithinTransaction: jest.fn(),
     applyPublishReviewSelectionWithinTransaction: jest.fn(),
   };
+
+  it.each(['map', 'text', 'same', 'legacy'] as const)(
+    'writes only the changed approved primary place (%s)',
+    async (mode) => {
+      const service = Object.create(ActivityPublishProposalV2Service.prototype) as {
+        applySessions(
+          tx: unknown,
+          activityId: string,
+          sessions: unknown[],
+          at: Date,
+          base: unknown[],
+        ): Promise<unknown>;
+      };
+      const tx = {
+        activitySession: { update: jest.fn() },
+        activityPlace: { updateMany: jest.fn() },
+      };
+      const a = {
+        sessionId: 'A',
+        statusCode: 'scheduled',
+        locationText: 'A',
+        longitude: '113.1',
+        latitude: '22.1',
+      };
+      const b = { ...a, sessionId: 'B', locationText: 'B', longitude: '114.2', latitude: '23.2' };
+      const target = {
+        ...b,
+        locationText: mode === 'map' || mode === 'text' ? 'B 新地址' : b.locationText,
+        longitude: { map: '115.3', text: b.longitude, same: '114.20000001', legacy: undefined }[
+          mode
+        ],
+        latitude: mode === 'map' ? '24.3' : b.latitude,
+      };
+      await service.applySessions(tx, 'activity', [a, target], new Date(), [a, b]);
+      if (mode === 'same' || mode === 'legacy') {
+        expect(tx.activityPlace.updateMany).not.toHaveBeenCalled();
+        return;
+      }
+      expect(tx.activityPlace.updateMany).toHaveBeenCalledTimes(1);
+      expect(tx.activityPlace.updateMany).toHaveBeenCalledWith({
+        where: { activityId: 'activity', sessionId: 'B', roleCode: 'primary' },
+        data: {
+          addressText: 'B 新地址',
+          ...(mode === 'map'
+            ? {
+                longitude: new Prisma.Decimal('115.3'),
+                latitude: new Prisma.Decimal('24.3'),
+                coordinateSystemCode: 'wgs84',
+                providerCode: null,
+                providerPlaceId: null,
+                sourcePresetId: null,
+              }
+            : {}),
+          workflowRevision: { increment: 1 },
+        },
+      });
+    },
+  );
 
   it('keeps governed Form targets canonical and hash-bound in every existing v3-v5 slot without changing the envelope', async () => {
     const service = new ActivityPublishProposalV2Service(
@@ -1063,7 +1121,9 @@ describe('ActivityPublishProposalV2Service', () => {
       },
     };
 
-    const result = await service.apply(tx as never, 'activity-1', {} as never, {
+    const activity = { startAt: '2099-01-01T10:00:00.000Z', endAt: '2099-01-01T12:00:00.000Z' };
+    const snapshot = { activity, sessions: [], base: { activity, sessions: [] } };
+    const result = await service.apply(tx as never, 'activity-1', snapshot as never, {
       publish: true,
       publishedByUserId: 'reviewer-1',
       at: new Date('2099-01-01T00:00:00.000Z'),
@@ -1128,13 +1188,15 @@ describe('ActivityPublishProposalV2Service', () => {
     };
 
     const frozenConfig = { templateVersionId: 'template-before-approval' };
+    const activity = { startAt: '2099-01-01T10:00:00.000Z', endAt: '2099-01-01T12:00:00.000Z' };
     const result = await service.apply(
       tx as never,
       'activity-1',
       {
         schemaVersion: 3,
-        activity: {},
+        activity,
         sessions: [],
+        base: { activity, sessions: [] },
         resolvedConfig: frozenConfig,
         registrationForm: null,
       } as never,
@@ -1206,10 +1268,16 @@ describe('ActivityPublishProposalV2Service', () => {
       },
     };
     const frozenConfig = { templateVersionId: 'template-before-approval' };
+    const activity = {
+      allocationModeCode: 'first_come',
+      startAt: '2099-01-01T10:00:00.000Z',
+      endAt: '2099-01-01T12:00:00.000Z',
+    };
     const snapshot = {
       schemaVersion: 6,
-      activity: { allocationModeCode: 'first_come' },
+      activity,
       sessions: [],
+      base: { activity, sessions: [] },
       resolvedConfig: frozenConfig,
       registrationForm: null,
       qualificationRuleSets: { ruleSets: [] },
@@ -1318,6 +1386,8 @@ describe('approved policy RuleSnapshot supplies historical allocation roles', ()
       },
     ];
     const activity = {
+      startAt: '2099-01-01T10:00:00.000Z',
+      endAt: '2099-01-01T12:00:00.000Z',
       defaultLocationRequired: null,
       defaultCheckInRadiusMeters: null,
       archiveWaitingDays: null,
@@ -1338,6 +1408,7 @@ describe('approved policy RuleSnapshot supplies historical allocation roles', ()
       schemaVersion,
       activity,
       sessions,
+      base: { activity, sessions },
       resolvedConfig: config,
       timePolicyPointers: null,
       registrationForm: null,

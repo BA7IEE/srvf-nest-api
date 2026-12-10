@@ -19,6 +19,8 @@ import {
   type RegistrationFormDefinitionMode,
 } from './registration-form-definition';
 
+import { ActivityAccessService } from './activity-access.service';
+
 type PrismaTx = Prisma.TransactionClient;
 
 const formFieldSelect = {
@@ -81,14 +83,22 @@ export class RegistrationFormVersionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: ActivityDraftAuditRecorder,
+    private readonly access: ActivityAccessService,
   ) {}
 
   async getManaged(
     activityId: string,
     user: CurrentUserPayload,
+    surface: 'managed' | 'admin' = 'managed',
   ): Promise<AppManagedRegistrationFormDto | null> {
+    if (surface === 'admin') {
+      await this.access.assertCanOrThrow(user, 'activity.update.record', {
+        type: 'activity',
+        id: activityId,
+      });
+    }
     const activity = await this.prisma.activity.findFirst({
-      where: this.managedActivityWhere(activityId, user),
+      where: this.activityWhere(activityId, user, surface),
       select: { statusCode: true },
     });
     if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
@@ -108,11 +118,12 @@ export class RegistrationFormVersionService {
     dto: PutAppManagedRegistrationFormDto,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
+    surface: 'managed' | 'admin' = 'managed',
   ): Promise<AppManagedRegistrationFormDto | null> {
     const requested = dto.form === null ? null : this.canonicalizeInput(dto.form);
     const target = requested?.target ?? null;
     return this.prisma.$transaction(async (tx) => {
-      const activity = await this.lockManagedActivity(tx, activityId, user);
+      const activity = await this.lockActivity(tx, activityId, user, surface);
       if (activity.statusCode !== 'draft') {
         throw new BizException(
           activity.statusCode === 'published'
@@ -120,6 +131,12 @@ export class RegistrationFormVersionService {
             : BizCode.ACTIVITY_STATUS_INVALID,
         );
       }
+      const pending = await tx.activityPublishReview.findFirst({
+        where: { activityId, status: 'pending' },
+        select: { id: true },
+      });
+      if (pending) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
+
       const existing = await tx.registrationFormVersion.findFirst({
         where: { activityId, statusCode: 'draft' },
         select: formVersionSelect,
@@ -441,10 +458,11 @@ export class RegistrationFormVersionService {
     });
   }
 
-  private async lockManagedActivity(
+  private async lockActivity(
     tx: PrismaTx,
     activityId: string,
     user: CurrentUserPayload,
+    surface: 'managed' | 'admin',
   ): Promise<{ statusCode: string; workflowRevision: number }> {
     const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "Activity"
@@ -452,19 +470,29 @@ export class RegistrationFormVersionService {
       FOR UPDATE
     `);
     if (rows.length !== 1) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    if (surface === 'admin') {
+      await this.access.assertCanOrThrow(
+        user,
+        'activity.update.record',
+        { type: 'activity', id: activityId },
+        tx,
+      );
+    }
     const activity = await tx.activity.findFirst({
-      where: this.managedActivityWhere(activityId, user),
+      where: this.activityWhere(activityId, user, surface),
       select: { statusCode: true, workflowRevision: true },
     });
     if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     return activity;
   }
 
-  private managedActivityWhere(
+  private activityWhere(
     activityId: string,
     user: CurrentUserPayload,
+    surface: 'managed' | 'admin',
   ): Prisma.ActivityWhereInput {
-    if (user.role === Role.SUPER_ADMIN) return { id: activityId, deletedAt: null };
+    if (surface === 'admin' || user.role === Role.SUPER_ADMIN)
+      return { id: activityId, deletedAt: null };
     if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
     return { id: activityId, deletedAt: null, initiatorMemberId: user.memberId };
   }

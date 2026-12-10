@@ -259,7 +259,7 @@ const ISSUE_DEFINITIONS = {
     domain: 'timeCapacity',
     severity: 'blocker',
     message: '报名截止时间不符合当前发布时序。',
-    resolutionHint: '将截止时间调整到活动开始前的有效窗口。',
+    resolutionHint: '将截止时间调到当前时间至活动开始之间，或留空。',
   },
   POSITION_CAPACITY_EXCEEDS_SESSION: {
     domain: 'timeCapacity',
@@ -659,7 +659,7 @@ export function evaluateActivityPublishReadiness(
     (!isValidDate(activity.registrationDeadline) ||
       !activityIntervalIsValid ||
       activity.registrationDeadline.getTime() < referenceTime.getTime() ||
-      activity.registrationDeadline.getTime() >= activity.startAt.getTime())
+      activity.registrationDeadline.getTime() > activity.startAt.getTime())
   ) {
     addIssue(issues, 'REGISTRATION_DEADLINE_INVALID', 'activity.registrationDeadline');
   }

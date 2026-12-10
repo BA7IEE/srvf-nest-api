@@ -21,6 +21,7 @@ const imagesStub = {
       })),
     ),
   ),
+  markdownImageUrls: jest.fn().mockResolvedValue(new Map()),
   signImages: jest.fn((row: { coverImageKey: string | null; galleryImageKeys: string[] }) =>
     Promise.resolve({
       coverImageUrl: row.coverImageKey === null ? null : `/uploads/${row.coverImageKey}?sig=stub`,
@@ -280,6 +281,12 @@ describe('ActivityWorkflowQueryService', () => {
       endAt: new Date('2026-07-24T02:00:00.000Z'),
       location: '深圳',
       description: null,
+      content: { format: 'markdown', body: '![正文图](attachment:sample123)' },
+      genderRequirementCode: null,
+      registrationDeadline: null,
+      registrationNotes: '报名说明',
+      locationLongitude: null,
+      locationLatitude: null,
       capacity: null,
       statusCode: 'draft',
       workflowRevision: 1,
@@ -304,7 +311,11 @@ describe('ActivityWorkflowQueryService', () => {
 
     const result = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
 
-    expect(result.activity).toEqual(expect.objectContaining({ allocationModeCode: 'lottery' }));
+    expect(result.activity).toMatchObject({
+      allocationModeCode: 'lottery',
+      registrationNotes: '报名说明',
+      content: { format: 'markdown', body: '![正文图](attachment:sample123)' },
+    });
     expect(result.counts.sessions).toBe(101);
   });
 });

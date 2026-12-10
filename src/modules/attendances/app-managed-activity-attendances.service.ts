@@ -1,3 +1,4 @@
+import { activityPunchPeriod } from './activity-punch-period';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { formatMemberLabel, toMemberLabelFields } from '../../common/identity/member-label.util';
@@ -119,11 +120,7 @@ export class AppManagedActivityAttendancesService {
           where: { id: sessionId, activityId, deletedAt: null, activity: { deletedAt: null } },
           select: {
             statusCode: true,
-            activity: { select: { statusCode: true } },
-            checkInOpenAt: true,
-            checkInCloseAt: true,
-            checkOutOpenAt: true,
-            checkOutCloseAt: true,
+            activity: { select: { statusCode: true, startAt: true, endAt: true } },
             terminationCheckOutDeadline: true,
             locationRequired: true,
           },
@@ -180,13 +177,15 @@ export class AppManagedActivityAttendancesService {
         const inWindow =
           writable &&
           activityStatus === 'published' &&
-          now >= session.checkInOpenAt &&
-          now <= session.checkInCloseAt;
+          now >= session.activity.startAt &&
+          now <= session.activity.endAt;
         const outWindow =
           writable &&
           (activityStatus === 'published' || activityStatus === 'terminated') &&
-          now >= session.checkOutOpenAt &&
-          now <= (session.terminationCheckOutDeadline ?? session.checkOutCloseAt);
+          now >= session.activity.startAt &&
+          now <=
+            activityPunchPeriod(session.activity, 'check_out', session.terminationCheckOutDeadline)
+              .closesAt;
 
         return {
           page,

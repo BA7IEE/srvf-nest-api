@@ -210,7 +210,8 @@ describe('activities 模块', () => {
       expect(res.body.data).not.toHaveProperty('deletedAt');
     });
 
-    it('SUPER_ADMIN 完整字段 + 经纬度 → 200,Decimal 序列化为 string', async () => {
+    it('SUPER_ADMIN 完整字段 + 经纬度 → 201,Decimal 序列化为 string', async () => {
+      const content = { format: 'markdown', body: '## 介绍\n\n- 活动安排' };
       const res = await request(httpServer(app))
         .post('/api/admin/v1/activities')
         .set('Authorization', superAdminAuth)
@@ -226,7 +227,7 @@ describe('activities 模块', () => {
             // P2-14 刀 A:create 不再收 coverImageUrl / galleryImageUrls 裸 URL 字段
             // (附件必须先归属本活动,而创建那一刻活动还不存在)。改走
             // PUT :id/cover 与 PUT :id/gallery,覆盖在 activity-cover-attachment.e2e-spec.ts。
-            content: { sections: ['intro', 'agenda'] },
+            content,
             registrationSchema: { fields: [] },
             locationLongitude: 114.123456,
             locationLatitude: 22.654321,
@@ -239,7 +240,7 @@ describe('activities 模块', () => {
       // 新建活动尚未设封面 / 图集 ⇒ 出参分别是 null 与空数组(不再是回显入参的裸 URL)。
       expect(res.body.data.coverImageUrl).toBeNull();
       expect(res.body.data.galleryImageUrls).toEqual([]);
-      expect(res.body.data.content).toEqual({ sections: ['intro', 'agenda'] });
+      expect(res.body.data.content).toEqual(content);
     });
 
     it('根节点 organizationId → ACTIVITY_ORGANIZATION_ROOT_FORBIDDEN', async () => {
@@ -906,17 +907,10 @@ describe('activities 模块', () => {
   // ============ PATCH /publish 状态机 ============
 
   describe('PATCH /publish', () => {
-    let draftId: string;
     let alreadyPublishedId: string;
     let cancelledId: string;
 
     beforeAll(async () => {
-      const d = await request(httpServer(app))
-        .post('/api/admin/v1/activities')
-        .set('Authorization', adminAuth)
-        .send(baseCreatePayload({ title: 'PUB-DRAFT' }));
-      draftId = d.body.data.id;
-
       const p = await request(httpServer(app))
         .post('/api/admin/v1/activities')
         .set('Authorization', adminAuth)
@@ -939,17 +933,21 @@ describe('activities 模块', () => {
     });
 
     it.each([undefined, false])(
-      'requiresInsuranceConfirmed=%s → 400 BAD_REQUEST 且活动仍为 draft',
+      'requiresInsuranceConfirmed=%s 仍可发布，保留活动的保险要求',
       async (confirmed) => {
+        const created = await request(httpServer(app))
+          .post('/api/admin/v1/activities')
+          .set('Authorization', adminAuth)
+          .send(baseCreatePayload({ title: 'PUB-INSURANCE', requiresInsurance: true }))
+          .expect(201);
         const requestBody =
           confirmed === undefined ? {} : { requiresInsuranceConfirmed: confirmed };
         const res = await request(httpServer(app))
-          .patch(`/api/admin/v1/activities/${draftId}/publish`)
+          .patch(`/api/admin/v1/activities/${created.body.data.id}/publish`)
           .set('Authorization', adminAuth)
-          .send(requestBody);
-        expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-        const row = await prisma.activity.findUniqueOrThrow({ where: { id: draftId } });
-        expect(row.statusCode).toBe('draft');
+          .send(requestBody)
+          .expect(200);
+        expect(res.body.data).toMatchObject({ statusCode: 'published', requiresInsurance: true });
       },
     );
 
@@ -989,8 +987,13 @@ describe('activities 模块', () => {
     });
 
     it('draft → published 成功;写 publishedBy/At', async () => {
+      const created = await request(httpServer(app))
+        .post('/api/admin/v1/activities')
+        .set('Authorization', adminAuth)
+        .send(baseCreatePayload({ title: 'PUB-DRAFT' }))
+        .expect(201);
       const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/activities/${draftId}/publish`)
+        .patch(`/api/admin/v1/activities/${created.body.data.id}/publish`)
         .set('Authorization', adminAuth)
         .send({ requiresInsuranceConfirmed: true });
       expect(res.status).toBe(200);

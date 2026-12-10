@@ -287,6 +287,12 @@ export class AppManagedActivitySessionDto {
   evacuationPoint!: string | null;
 
   @ApiPropertyOptional({ nullable: true, type: Number })
+  longitude?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, type: Number })
+  latitude?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, type: Number })
   capacity!: number | null;
 
   @ApiProperty({ format: 'date-time' })

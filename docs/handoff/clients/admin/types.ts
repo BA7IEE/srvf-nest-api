@@ -3,11 +3,11 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:8d5577d702494225cb4c29152c487460012d84802f34e0a4ccb0c322a1a81ed2
+// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
-import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto, RegistrationAttachmentDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
-export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto, RegistrationAttachmentDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UserLinkedMemberDto, UserResponseDto };
+import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
+export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto };
 
 export interface ActionStateBatchDto {
   "items": ActionStateItemDto[];
@@ -1031,10 +1031,18 @@ export interface AdminSimpleActivityCreationResultDto {
 }
 
 export interface AdminSimpleActivityInstanceDto {
-  "capacity": number | null;
-  "registrationDeadline": string | null;
-  "description": string | null;
-  "registrationNotes": string | null;
+  "capacity"?: number | null;
+  "registrationDeadline"?: string | null;
+  "description"?: string | null;
+  "registrationNotes"?: string | null;
+  "content"?: { "format"?: "markdown";
+  "body"?: string };
+  "genderRequirementCode"?: string | null;
+  "requiresInsurance"?: boolean;
+  "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
+  "visibilityCode"?: "internal" | "invitation";
+  "defaultLocationRequired"?: boolean;
+  "defaultCheckInRadiusMeters"?: number | null;
 }
 
 export interface AdminSimpleActivityPlaceDto {
@@ -1363,7 +1371,7 @@ export interface AnnouncementImportResultDto {
 
 export interface ApproveActivityPublishReviewDto {
   "reviewNote"?: string;
-  "requiresInsuranceConfirmed": boolean;
+  "requiresInsuranceConfirmed"?: boolean;
   "operationKey"?: string;
 }
 
@@ -1657,11 +1665,6 @@ export interface ClaimStandardSummaryDto {
   "levelCode"?: string | null;
 }
 
-export interface ConfirmUploadDto {
-  "uploadToken": string;
-  "checksum"?: string;
-}
-
 export interface ContentAdminDetailDto {
   "id": string;
   "title": string;
@@ -1738,7 +1741,7 @@ export interface CreateActivityDto {
   "endAt": string;
   "location": string;
   "description"?: string;
-  "capacity"?: number;
+  "capacity"?: number | null;
   "genderRequirementCode"?: string;
   "registrationDeadline"?: string | null;
   "registrationNotes"?: string;
@@ -1750,7 +1753,8 @@ export interface CreateActivityDto {
   "defaultLocationRequired"?: boolean | null;
   "archiveWaitingDays"?: number;
   "registrationSchema"?: Record<string, unknown>;
-  "content"?: Record<string, unknown>;
+  "content"?: { "format"?: "markdown";
+  "body"?: string };
   "locationLongitude"?: number;
   "locationLatitude"?: number;
 }
@@ -2845,11 +2849,11 @@ export interface PublicityListResponseDto {
 }
 
 export interface PublishActivityDto {
-  "requiresInsuranceConfirmed": boolean;
+  "requiresInsuranceConfirmed"?: boolean;
 }
 
 export interface PublishActivityWithAudienceTagsDto {
-  "requiresInsuranceConfirmed": boolean;
+  "requiresInsuranceConfirmed"?: boolean;
   "audienceTagCodes": string[];
   "audienceOrganizationIds"?: string[];
 }
@@ -3352,7 +3356,8 @@ export interface UpdateActivityDto {
   "defaultLocationRequired"?: boolean | null;
   "archiveWaitingDays"?: number;
   "registrationSchema"?: Record<string, unknown>;
-  "content"?: Record<string, unknown>;
+  "content"?: { "format"?: "markdown";
+  "body"?: string };
   "locationLongitude"?: number;
   "locationLatitude"?: number;
 }
@@ -3594,15 +3599,6 @@ export interface UpdateUserRoleDto {
 
 export interface UpdateUserStatusDto {
   "status": "ACTIVE" | "DISABLED";
-}
-
-export interface UploadUrlResponseDto {
-  "key": string;
-  "uploadUrl": string;
-  "uploadHeaders": Record<string, unknown>;
-  "uploadMethod": "PUT" | "POST";
-  "expiresAt": string;
-  "uploadToken": string;
 }
 
 export interface UpsertWechatSubscribeTemplateDto {

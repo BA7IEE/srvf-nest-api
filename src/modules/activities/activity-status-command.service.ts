@@ -1,4 +1,5 @@
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
+import { revalidateActivityMarkdownForPublication } from './activity-markdown';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -27,6 +28,7 @@ import {
   isFrozenCohort,
 } from './activity-recipient-freeze';
 import { ActivityPublishReviewService } from './activity-publish-review.service';
+import { assertPublishRegistrationDeadlineNotPassed } from './activity-publish-review-access';
 import { ActivityAllocationModeService } from './activity-allocation-mode.service';
 import { cancelActivityRegistrationLifecycle } from '../activity-registrations/activity-cancellation-lifecycle';
 import { resolveEffectiveFacts } from './settlement-segment-projector';
@@ -173,9 +175,6 @@ export class ActivityStatusCommandService {
     auditMeta: AuditMeta,
   ): Promise<ActivityResponseDto> {
     if (this.config.activityResponsibilityWorkflow.enabled) {
-      if (dto.requiresInsuranceConfirmed !== true) {
-        throw new BizException(BizCode.BAD_REQUEST);
-      }
       const review = await this.publishReviewService.compatibilityPublish(
         id,
         dto,
@@ -188,9 +187,6 @@ export class ActivityStatusCommandService {
       type: 'activity',
       id,
     });
-    if (dto.requiresInsuranceConfirmed !== true) {
-      throw new BizException(BizCode.BAD_REQUEST);
-    }
     return this.prisma.$transaction(async (tx) => {
       const current = await this.access.lockAndFindActivityOrThrow(id, tx);
       await this.allocationModes.assertLockedActivityConsistent(tx, current);
@@ -212,12 +208,9 @@ export class ActivityStatusCommandService {
       if (current.endAt.getTime() <= now.getTime()) {
         throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
       }
-      if (
-        current.registrationDeadline !== null &&
-        current.registrationDeadline.getTime() < now.getTime()
-      ) {
-        throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
-      }
+      this.access.assertRegistrationDeadlineValid(current.registrationDeadline, current.startAt);
+      assertPublishRegistrationDeadlineNotPassed(current.registrationDeadline, now);
+      await revalidateActivityMarkdownForPublication(tx, current.id, current.content);
 
       await claimAtStatus(tx, {
         target: 'activity',
@@ -285,9 +278,6 @@ export class ActivityStatusCommandService {
       id,
     });
     this.assertAudienceTagsHttpEnabled();
-    if (dto.requiresInsuranceConfirmed !== true) {
-      throw new BizException(BizCode.BAD_REQUEST);
-    }
     const audienceTagCodes = [...dto.audienceTagCodes].sort();
     // 组织定向(维护者 2026-08-25 拍板):省略 / 空数组 = 不按组织收窄,落库与盖章都保持
     // 本刀之前的形状;非空才进交集。稳定序与标签码同处置,便于事后对账与幂等哈希。
@@ -295,7 +285,7 @@ export class ActivityStatusCommandService {
     if (this.config.activityResponsibilityWorkflow.enabled) {
       const review = await this.publishReviewService.compatibilityPublishWithAudienceTags(
         id,
-        { requiresInsuranceConfirmed: true, audienceTagCodes, audienceOrganizationIds },
+        { audienceTagCodes, audienceOrganizationIds },
         currentUser,
         auditMeta,
       );
@@ -325,12 +315,9 @@ export class ActivityStatusCommandService {
       if (current.endAt.getTime() <= now.getTime()) {
         throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
       }
-      if (
-        current.registrationDeadline !== null &&
-        current.registrationDeadline.getTime() < now.getTime()
-      ) {
-        throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
-      }
+      this.access.assertRegistrationDeadlineValid(current.registrationDeadline, current.startAt);
+      assertPublishRegistrationDeadlineNotPassed(current.registrationDeadline, now);
+      await revalidateActivityMarkdownForPublication(tx, current.id, current.content);
 
       await claimAtStatus(tx, {
         target: 'activity',

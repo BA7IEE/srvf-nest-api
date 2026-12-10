@@ -39,20 +39,32 @@ export class ActivityCreationQuick {
     });
     const sessions = await tx.activitySession.findMany({
       where: notDeletedWhere({ activityId: materialized.created.id }),
-      select: { id: true, code: true, locationText: true },
+      select: { id: true, code: true, locationText: true, longitude: true, latitude: true },
     });
     let actor = materialized.actor;
     const placeCount = await writeCreationPlaces(tx, {
       activityId: materialized.created.id,
-      sessions,
+      sessions: sessions.map((session) => ({
+        ...session,
+        hasLegacyCoordinates: session.longitude !== null || session.latitude !== null,
+      })),
       places: simple
         ? command.places.flatMap((place) => {
             if (place.sessionCode !== undefined) throw new BizException(BizCode.BAD_REQUEST);
             return [place, { ...place, sessionCode: sessions[0].code }];
           })
         : command.places,
+      ...(materialized.simpleLocationPolicy
+        ? {
+            simpleLocationPolicy: {
+              ...materialized.simpleLocationPolicy,
+              locationPolicySourceCode: 'activity',
+            },
+          }
+        : {}),
       fallback: {
         location: command.template.location,
+        inheritSameAddressPoint: !simple,
         visibilityCode: command.defaultPlaceVisibilityCode,
       },
       ...(simple

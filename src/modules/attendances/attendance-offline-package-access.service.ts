@@ -1,3 +1,4 @@
+import { activityPunchPeriod } from './activity-punch-period';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -118,7 +119,7 @@ export class AttendanceOfflinePackageAccessService {
     tx: PrismaTx,
     activityId: string,
     sessionId: string,
-  ): Promise<{ checkOutCloseAt: Date; workflowRevision: number }> {
+  ): Promise<{ activity: { startAt: Date; endAt: Date }; workflowRevision: number }> {
     const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "ActivitySession"
       WHERE "id" = ${sessionId}
@@ -130,7 +131,7 @@ export class AttendanceOfflinePackageAccessService {
     if (locked.length !== 1) throw new BizException(BizCode.BAD_REQUEST);
     const session = await tx.activitySession.findFirst({
       where: { id: sessionId, activityId, deletedAt: null, statusCode: 'scheduled' },
-      select: { checkOutCloseAt: true, workflowRevision: true },
+      select: { activity: { select: { startAt: true, endAt: true } }, workflowRevision: true },
     });
     if (!session) throw new BizException(BizCode.BAD_REQUEST);
     return session;
@@ -269,20 +270,17 @@ export class AttendanceOfflinePackageAccessService {
     const session = await tx.activitySession.findFirst({
       where: { id: sessionId, activityId, deletedAt: null, statusCode: 'scheduled' },
       select: {
-        checkInOpenAt: true,
-        checkInCloseAt: true,
-        checkOutOpenAt: true,
-        checkOutCloseAt: true,
+        activity: { select: { startAt: true, endAt: true } },
         terminationCheckOutDeadline: true,
       },
     });
     if (!session) return false;
-    const from = action === 'check_in' ? session.checkInOpenAt : session.checkOutOpenAt;
-    const until =
-      action === 'check_in'
-        ? session.checkInCloseAt
-        : (session.terminationCheckOutDeadline ?? session.checkOutCloseAt);
-    return at >= from && at <= until;
+    const { opensAt, closesAt } = activityPunchPeriod(
+      session.activity,
+      action,
+      session.terminationCheckOutDeadline,
+    );
+    return at >= opensAt && at <= closesAt;
   }
 
   requiredReason(value: string): string {

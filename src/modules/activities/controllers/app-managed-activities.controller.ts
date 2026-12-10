@@ -477,6 +477,7 @@ export class AppManagedActivitiesController {
     BizCode.FORBIDDEN,
     BizCode.ACTIVITY_NOT_FOUND,
     BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
     BizCode.ACTIVITY_STATUS_INVALID,
   )
   async putRegistrationForm(

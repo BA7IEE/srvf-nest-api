@@ -396,11 +396,10 @@ export class ActivityPublishReviewSubmitService {
 
   async compatibilityPublish(
     activityId: string,
-    dto: { requiresInsuranceConfirmed: boolean },
+    _dto: { requiresInsuranceConfirmed?: boolean },
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<ActivityPublishReviewResponseDto> {
-    if (dto.requiresInsuranceConfirmed !== true) throw new BizException(BizCode.BAD_REQUEST);
     const pending = await this.prisma.activityPublishReview.findFirst({
       where: { activityId, requestType: 'initial', status: 'pending' },
       select: activityPublishReviewViewSelect,
@@ -431,14 +430,13 @@ export class ActivityPublishReviewSubmitService {
   async compatibilityPublishWithAudienceTags(
     activityId: string,
     dto: {
-      requiresInsuranceConfirmed: boolean;
+      requiresInsuranceConfirmed?: boolean;
       audienceTagCodes: string[];
       audienceOrganizationIds: string[];
     },
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<ActivityPublishReviewResponseDto> {
-    if (dto.requiresInsuranceConfirmed !== true) throw new BizException(BizCode.BAD_REQUEST);
     const pending = await this.prisma.activityPublishReview.findFirst({
       where: { activityId, requestType: 'initial', status: 'pending' },
       select: activityPublishReviewViewSelect,

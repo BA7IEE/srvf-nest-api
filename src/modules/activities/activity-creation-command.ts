@@ -360,6 +360,9 @@ export function mapQuickCreation(dto: AppQuickActivityCreationDto) {
       startAt: iso(dto.startAt),
       endAt: iso(dto.endAt),
       location: dto.location,
+      ...(dto.registrationDeadline === undefined
+        ? {}
+        : { registrationDeadline: dto.registrationDeadline }),
       initiatorMemberId: dto.initiatorMemberId,
       operationKey: dto.operationKey,
     },
@@ -387,6 +390,9 @@ export function mapProfessionalCreation(dto: AppProfessionalActivityCreationDto)
     genderRequirementCode: dto.genderRequirementCode,
     registrationDeadline: dateOrNull(dto.registrationDeadline),
     registrationNotes: dto.registrationNotes,
+    content: dto.content,
+    locationLongitude: dto.locationLongitude,
+    locationLatitude: dto.locationLatitude,
     isPublicRegistration: dto.isPublicRegistration,
     requiresInsurance: dto.requiresInsurance,
     registrationModeCode: dto.registrationModeCode,

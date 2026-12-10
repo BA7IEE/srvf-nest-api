@@ -198,6 +198,25 @@ function compact(result: ReturnType<typeof evaluateActivityPublishReadiness>) {
 }
 
 describe('ActivityPublishReadinessService (Activity OS R2 / B4)', () => {
+  it('报名截止可留空或等于边界，拒绝已过及晚于活动开始的截止时间', () => {
+    const { startAt } = facts().activity;
+    for (const [registrationDeadline, rejected] of [
+      [null, false],
+      [new Date(REFERENCE_TIME.getTime() - 1), true],
+      [REFERENCE_TIME, false],
+      [startAt, false],
+      [new Date(startAt.getTime() + 1), true],
+    ] as const) {
+      const result = evaluateActivityPublishReadiness(
+        facts({ activity: { registrationDeadline } }),
+        REFERENCE_TIME,
+      );
+      expect(result.blockers.some((issue) => issue.code === 'REGISTRATION_DEADLINE_INVALID')).toBe(
+        rejected,
+      );
+    }
+  });
+
   it('始终完整报告四个不可表示 blocker，并且没有墙钟或运行环境噪声', () => {
     const first = evaluateActivityPublishReadiness(facts(), REFERENCE_TIME);
     const second = evaluateActivityPublishReadiness(facts(), REFERENCE_TIME);
@@ -384,7 +403,7 @@ describe('ActivityPublishReadinessService (Activity OS R2 / B4)', () => {
       activity: {
         title: '不应进入结果的标题和地址：某人证件信息',
         activityTypeCode: 'assistance',
-        registrationDeadline: new Date('2099-03-31T23:59:59.000Z'),
+        registrationDeadline: new Date('2099-05-31T23:59:59.000Z'),
         registrationModeCode: 'not-a-mode',
         visibilityCode: null,
         requiresInsurance: true,

@@ -342,12 +342,7 @@ export class AppManagedActivitiesService {
     auditMeta: AuditMeta,
   ): Promise<AppManagedActivityDetailDto> {
     if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
-    await this.reviews.compatibilityPublish(
-      activityId,
-      { requiresInsuranceConfirmed: true },
-      user,
-      auditMeta,
-    );
+    await this.reviews.compatibilityPublish(activityId, {}, user, auditMeta);
     return this.detail(activityId, user.memberId, user);
   }
 
