@@ -464,7 +464,7 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
     const endAt = new Date(now.getTime() + 60 * 60_000);
     await prisma.activity.update({
       where: { id: row.id },
-      data: { statusCode: 'published', publishedAt: now },
+      data: { statusCode: 'published', publishedAt: now, startAt, endAt },
     });
     await prisma.activityResponsibilityAssignment.create({
       data: {
@@ -1248,7 +1248,14 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
         reason: 'C3-1 候选锁等待现场提前离场',
       })
       .then((response) => response);
-    const blockerPid = await auditEntered;
+    const blockerPid = await Promise.race([
+      auditEntered,
+      closing.then((response) => {
+        throw new Error(
+          `Expected early-close to reach the audit hook, received HTTP ${response.status}`,
+        );
+      }),
+    ]);
     const calculating = post(base(fixture.row.id), command()).then((response) => response);
     try {
       await waitFor(

@@ -511,21 +511,29 @@ describe('Activity batch3 slice1 draft foundation', () => {
       .send({ ...sessionPayload(), meetingPoint: '' });
     expectBizError(ambiguousEmptyPoint, BizCode.BAD_REQUEST, { strictMessage: false });
 
+    const managedPoint = { longitude: 114.0579, latitude: 22.5431 };
+    const sessionsPath = `/api/app/v1/my/managed-activities/${activityId}/sessions`;
     const locatedSession = await request(httpServer(app))
-      .post(`/api/app/v1/my/managed-activities/${activityId}/sessions`)
+      .post(sessionsPath)
       .set('Authorization', manager.auth)
       .send({
         ...sessionPayload(),
         code: 'coordinate-private',
-        name: '坐标不回传',
+        name: '仅活动负责人可管理的选点',
         locationRequired: true,
         radiusMeters: 100,
-        longitude: 114.0579,
-        latitude: 22.5431,
+        ...managedPoint,
       });
     expect(locatedSession.status).toBe(201);
-    expect(locatedSession.body.data).not.toHaveProperty('longitude');
-    expect(locatedSession.body.data).not.toHaveProperty('latitude');
+    expect(locatedSession.body.data).toMatchObject(managedPoint);
+
+    const ownedSessions = await request(httpServer(app))
+      .get(`${sessionsPath}?page=1&pageSize=10`)
+      .set('Authorization', manager.auth);
+    expect(ownedSessions.status).toBe(200);
+    expect(ownedSessions.body.data.items).toContainEqual(
+      expect.objectContaining({ sessionId: locatedSession.body.data.sessionId, ...managedPoint }),
+    );
   });
 
   it('uses the literal draft whitelist for every direct write and preserves the published semantic code', async () => {

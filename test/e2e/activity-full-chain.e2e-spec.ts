@@ -75,7 +75,7 @@ const WRITE_METHODS = ['create', 'createMany', 'createManyAndReturn', 'upsert'] 
  * 断点②(见交付报告):**这条链有两个时间权威**。第 1–10 站读的是应用进程时钟
  * (fake timers 能推动),第 11 站封场读的是 `SELECT now()` —— **数据库时钟**,
  * 测试端无法伪造。二者叠加的后果是:任何**未来日期**的夹具都永远封不了场
- * (库里是今天,场次签退截止在 2099 ⇒「仍有场次的签退窗口未结束」恒成立)。
+ * (库里是今天,活动结束时间在 2099 ⇒ 普通封场仍未到期)。
  * 故整条时间轴只能放在数据库的过去,再用 fake timers 在其中逐站前移应用时钟 ——
  * 这也正是 activity-settlement-closure.e2e-spec.ts 既有的 2020 口径。
  */
@@ -93,7 +93,7 @@ const MEMBERSHIP_STARTED_AT = new Date('2019-01-01T00:00:00.000Z');
 /** 逐站前移的应用时钟锚点;推进的是时钟,不是数据。 */
 const T_BEFORE_DEADLINE = new Date('2020-02-01T00:00:00.000Z');
 const T_AFTER_DEADLINE = new Date('2020-03-02T00:00:00.000Z');
-const T_CHECK_IN = new Date('2020-03-10T07:45:00.000Z');
+const T_CHECK_IN = new Date('2020-03-10T08:00:00.000Z');
 const T_CHECK_OUT = new Date('2020-03-10T11:30:00.000Z');
 const T_AFTER_END = new Date('2020-03-10T13:00:00.000Z');
 

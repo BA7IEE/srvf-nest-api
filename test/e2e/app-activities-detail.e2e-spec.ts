@@ -12,7 +12,7 @@ import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
 // Phase 2 P2-4b App /api/app/v1/activities/:id 详情 e2e。
-// 沿 docs/app-api-p2-4-activities-review.md §10.3 八类 it block;字段集恰好 13 项(沿 §5.1)。
+// 沿 docs/app-api-p2-4-activities-review.md §10.3 八类 it block;详情字段使用明确的允许集合。
 //
 // 准入沿 §6.1:JwtAuthGuard + AppIdentityResolver.resolve + canUseApp;
 // canUseApp=false → 403 FORBIDDEN(member 未关联 / INACTIVE / 软删 / Admin 无 member);
@@ -30,11 +30,12 @@ interface ResBody {
   data: Record<string, unknown>;
 }
 
-// 字段集在既有 13 项上加性补齐性别/保险/通过数/时间阶段。
+// 详情允许集合包括性别、保险、通过数、时间阶段与 Markdown 正文。
 const APP_DETAIL_KEYS = [
   'activityTypeCode',
   'allocationMode',
   'capacity',
+  'content',
   'coverImageUrl',
   'createdAt',
   'description',
@@ -63,7 +64,6 @@ const APP_DETAIL_KEYS = [
 const FORBIDDEN_KEYS_ON_DETAIL = [
   'registrationSchema',
   'galleryImageUrls',
-  'content',
   'locationLongitude',
   'locationLatitude',
   'updatedAt',
@@ -293,16 +293,18 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
   });
 
   // =====================================================
-  // 1. success published + 字段集恰好 13 项
+  // 1. success published + 详情允许字段
   // =====================================================
 
-  describe('success + 字段集恰好 13 项', () => {
-    it('200 + statusCode=published + 字段集恰好 13', async () => {
+  describe('success + 详情允许字段', () => {
+    it('200 + statusCode=published + 正文原样显示且没有审计字段', async () => {
       const { authHeader } = await setupLinkedUser({
         username: 'p24b_success_user',
         memberNo: 'P24B-S1',
       });
       const activity = await createActivity('published', 'success');
+      const content = { format: 'markdown', body: '## 集合安排\n\n- 请按时到达' };
+      await prisma.activity.update({ where: { id: activity.id }, data: { content } });
 
       const res = await get(`/api/app/v1/activities/${activity.id}`, authHeader);
       expect(res.status).toBe(200);
@@ -313,6 +315,7 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
       const data = body.data;
       expect(Object.keys(data).sort()).toEqual(APP_DETAIL_KEYS);
       expect(data.id).toBe(activity.id);
+      expect(data.content).toEqual(content);
       expect(data.statusCode).toBe('published');
       expect(data.allocationMode).toBe('first_come');
       expect(data.genderRequirementCode).toBeNull();
