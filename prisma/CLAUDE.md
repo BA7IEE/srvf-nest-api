@@ -6,7 +6,7 @@
 
 ## 变更边界
 
-- 迁移授权见 [根规则](../AGENTS.md#人工边界)。本地验证使用授权的隔离测试库。
+- 迁移授权见 [根规则](../AGENTS.md#人工边界)。本地迁移和验证只用获授权的隔离测试库，默认库与生产库均不得作为目标。
   schema 变更先说明影响的 service、DTO、Swagger、契约与兼容策略。
 - 已合入migration不可重写，修正追加新migration；命名YYYYMMDDHHMMSS_可读描述，不用auto/tmp/wip。
   不用@map/@@map擅改库表名，不引全局软删middleware/client extension。

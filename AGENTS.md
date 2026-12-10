@@ -32,7 +32,8 @@
 - 多写、先查后写和管理员保护使用同一事务；计数守护与写入同事务。锁后重读权限和业务前置。
   软删查询用 `notDeletedWhere`；唯一性预查用 `findUnique`（含软删），详情用 `findFirst`。
 - 沿六类职责边界分工。Presenter / QueryService / Policy / StateMachine / AuditRecorder / Effect
-  的具体职责见 [架构边界](docs/architecture-boundary.md)。Prisma 全局软删 extension 会改变显式查重语义，继续禁用。
+  的具体职责见 [架构边界](docs/architecture-boundary.md)。Presenter、Policy 不查库。
+  Prisma 全局软删 extension 会改变显式查重语义，继续禁用。
 - D-1：`contribution-rules` 属 System。D-5：App 准入为 memberId 非空且 User/Member 均 ACTIVE；
   capabilities 不是权限码，`/me/*` 与 `/my/*` 分离。D-6：App DTO 不派生自 Admin，
   L3 默认不返回（content 读面既有例外见 `docs/api-surface-policy.md` §9.6）。
