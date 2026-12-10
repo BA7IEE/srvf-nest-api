@@ -31,4 +31,4 @@
 
 - unit：read-scope policy + `audit-logs.service.spec.ts`
 - E2E：`audit-logs.e2e-spec.ts`（真实 Role.USER + GLOBAL RoleBinding + HTTP）与写路径回归 `audit-logs-migrations.e2e-spec.ts`
-- RBAC 任期/等价探针、contract snapshot、全量 `pnpm agent:check:full`
+- 按改动补 RBAC 任期/等价探针与契约检查。公共 CI 流程见 [开发与交付](../../../docs/process.md)。

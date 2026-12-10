@@ -1,9 +1,10 @@
 # 开发与交付
 
-1. 核对实际代码和相关测试。新工作树安装锁定依赖并生成 Prisma client。任务分工与交接见下节。
+1. 核对实际代码和相关测试。使用 `package.json` 声明的 Node 和 pnpm 版本，
+   在新工作树运行 `pnpm install --frozen-lockfile && pnpm prisma:generate`。任务分工与交接见下节。
 2. 在已授权范围内完成实现。只有新增业务决策、不可逆操作或扩大范围需要再次询问维护者。
-3. 运行相关检查，审阅 diff。日常用 `pnpm agent:check:quick`，提交前冷 lint；
-   API 变化运行 contract、OpenAPI/client freshness 与定向 E2E。全量 E2E 由 CI 运行。
+3. 运行相关检查，审阅 diff。日常用 `pnpm agent:check:quick`，跨文件规则以冷 lint 为准。
+   API 变化用 `pnpm agent:check:api`，另跑受影响的定向 E2E。全量 E2E 由 CI 运行。
 4. PR 说明问题、改后行为、验证及剩余限制。业务变更写 `changelog.d/` fragment；
    不再要求同步 CODEMAP、计数、Goal、NEXT_TASKS 或冻结稿台账。
 5. CI 的四个 required check 名保留：
@@ -11,6 +12,7 @@
    最小红区由 base 上的裁判检查，维护者人工批准。不要代点审批或把待审批写成已通过。
    Draft 转 Ready 不重复审批同一提交；修改 PR 基底时先把目标分支同步进 head，
    触发新扫描与验证，不复用旧基底的绿灯。模块 `CLAUDE.md` 本身不触发运行时代码审批。
+   [CI 工作流](../.github/workflows/ci.yml) 对纯文档差异走轻量路径，跳过的运行时任务没有产生代码测试回执。
 
 ## 任务协作与交接
 

@@ -5,13 +5,10 @@ description: 修改 SRVF controller、DTO、路由、Swagger、OpenAPI 或客户
 
 # API 变更
 
-路径均相对仓库根。先查看相关 controller/service、contract 和 `docs/api-surface-policy.md`，
-DTO/Swagger 细则在 `docs/reference/`。
+先看相关 controller、service 和契约测试。[API 分层策略](../../../docs/api-surface-policy.md)
+定义六个接口面、App 与 Admin DTO 的边界、共享例外和敏感字段出站规则。
 
-- 保持六个 canonical surface：Admin/App/Auth/System/Open/Integration，不新增 Mixed Controller。
-- App DTO 不派生自 Admin；surface-neutral 复用只沿已登记例外。raw permission 不等于 capability。
-- 物理拆分须核对 path/method/tag/访问声明/DTO/service 调用零漂移；行为变化须在用户授权范围内。
-- 同 PR 更新对应 `docs/handoff/`，运行 `pnpm docs:refresh` 并审阅生成 diff，
-  不盲目更新 contract snapshot，不输出 L3 字段。
-- 运行 `pnpm agent:check:api` 与相关定向 E2E；全量 E2E 留 CI。
-  说明破坏性变化、前端适配和未验项。
+- 物理拆分保留原服务调用和行为。需要改变契约时，逐项解释路径、访问声明及字段变化。
+- 按 [检查索引](../../../docs/ai-harness/README.md) 刷新和核对生成物，审阅快照差异。
+  业务回归和结果说明按 [开发与交付](../../../docs/process.md) 执行。
+- 核对 capability 的产品含义及 L3 字段是否有明确出站例外，说明破坏性变化、前端适配和未验项。
