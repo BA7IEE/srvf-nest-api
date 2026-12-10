@@ -6,9 +6,8 @@
 
 ## 变更边界
 
-- 不自动运行migrate dev/reset/db push，不触碰默认/生产数据库。
-  schema变更先说明影响的service/DTO/Swagger/contract与兼容策略。
-  生产仅由维护者deploy已审查migration；代码已合并或隔离库通过不等于已部署。
+- 迁移授权见 [根规则](../AGENTS.md#人工边界)。本地迁移和验证只用获授权的隔离测试库，默认库与生产库均不得作为目标。
+  schema 变更先说明影响的 service、DTO、Swagger、契约与兼容策略。
 - 已合入migration不可重写，修正追加新migration；命名YYYYMMDDHHMMSS_可读描述，不用auto/tmp/wip。
   不用@map/@@map擅改库表名，不引全局软删middleware/client extension。
 - 数据删除、回填、真实旧规则转换、shadow/Gate开启各需明确授权，
@@ -24,7 +23,9 @@
 冻结多锚记录（createdAt、无updatedAt）的复合FK须onUpdate:Restrict或有BEFORE UPDATE保护；
 Prisma省略onUpdate默认Cascade，不能让上游改编号无痕改历史。
 OfflinePackageParticipant四条既有约束名保持，别把已知RenameForeignKey差异当作可顺手修的命名。
-结构检查 `scripts/check-composite-anchor-closure.ts` 不能代替真实PG交叉锚23503负例。
+复合锚结构由 [静态检查](../scripts/check-composite-anchor-closure.ts) 及其
+[单测入口](../src/modules/activities/composite-anchor-closure.criteria.spec.ts) 核对。
+改动约束仍需真实 PostgreSQL 交叉锚 `23503` 负例。
 
 append-only事实/证明/收据按各表既有UPDATE/DELETE/TRUNCATE保护处理，不发明统一清理入口。
 来源、政策/选择版本、正式成果、贡献账和更正证据永久留存；不能用当前配置重解释历史。

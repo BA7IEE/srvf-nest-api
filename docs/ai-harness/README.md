@@ -11,9 +11,15 @@
 | [CAPABILITIES](CAPABILITIES.md) | 能力及业务合同指针 |
 | [NEXT_TASKS](NEXT_TASKS.md) | 未完事项入口；不再强制逐 PR 更新 |
 
-API 派生物使用 `pnpm docs:refresh`（OpenAPI → client；授权清单独立生成）；
-检查使用 `docs:openapi:check`、`docs:feclient:check`、`docs:authz:check`。
-RBAC 的代码不变量使用 `pnpm check:rbac`，不要求维护生成的权限地图。
+## 当前执行入口
+
+| 要核对的内容 | 执行入口 |
+|---|---|
+| 结构、DTO 和授权声明的静态规则 | `pnpm lint` 通过 [冷 lint](../../scripts/check-cold-lint.ts) 加载 [ESLint 配置](../../eslint.config.mjs) 和 [仓库规则](../../eslint.harness.mjs) |
+| 权限目录和代码中的权限声明 | `pnpm check:rbac`，见 [RBAC 检查](../../scripts/check-rbac-map.ts) |
+| OpenAPI、客户端和路由授权清单 | `pnpm docs:refresh`，用 `docs:openapi:check`、`docs:feclient:check`、`docs:authz:check` 验证生成物 |
+| 管理端与队员端源码契约 | `pnpm contract:report <队员端检出> <管理端检出>`，按 [回执指引](../handoff/contract-version-registry.md) 核对锁定文件。部署证据与切流审批单独核验 |
+| 合并、运行时回归和受保护路径 | [CI 工作流](../../.github/workflows/ci.yml) 和 [可信红区工作流](../../.github/workflows/redzone-trusted.yml)，人工步骤见 [开发与交付](../process.md) |
 
 旧 read-tax、计数、CODEMAP、架构债务/尺寸台账、冻结稿分类和事故回放已退出必过检查。
 业务验收、切换前检查、ESLint 规则与业务注册表仍有效。

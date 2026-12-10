@@ -13,40 +13,33 @@
 - 不输出密钥、JWT、完整签名 URL 或个人敏感信息。新增敏感字段先明确业务用途、查看角色/掩码、保存期限/退队清理。
 - 报告实际改动、验证结果及未完成项；局部通过不能写成全量通过，合并不能写成上线。
 
-## 命令与验证
+## 工具入口
 
-使用 Node ≥22、pnpm（版本见 `package.json`）。新工作树先 `pnpm install --frozen-lockfile && pnpm prisma:generate`。
+环境版本、命令、CI 与发版流程见 [开发与交付](docs/process.md)。日常用 `pnpm agent:check:quick`；
+涉及 API 契约用 `pnpm agent:check:api`。按实际改动选择定向行为测试，隔离库和现场验收各留证据。
 
-| 场景 | 命令 |
-|---|---|
-| 日常反馈 | `pnpm agent:check:quick`（缓存 lint、类型、单测） |
-| 提交前 / 跨文件类型变化 | `pnpm lint && pnpm typecheck`（冷 lint 为权威口径） |
-| API 契约变化 | `pnpm agent:check:api`，审阅 snapshot diff，同步 `docs/handoff/` |
-| 行为变化 | 相关单测与定向 `pnpm test:e2e <spec名>` |
-| 构建 | `pnpm build` |
+结构和授权声明的机器检查入口是 [ESLint 配置](eslint.config.mjs)、[仓库规则](eslint.harness.mjs)
+与 CI 的 `pnpm check:rbac`。生成物检查及其适用范围见 [检查索引](docs/ai-harness/README.md)。
 
-全量 E2E 留给 PR CI，避免耗尽共享机器。公共依赖变化须覆盖直接受影响模块。
-不删除业务测试或放宽断言来获得绿灯；行为契约变化须在授权范围内。修改服务编排先做 characterization。
-snapshot 每一处变化都应可解释，不能盲目 `-u`。
+公共依赖变化须覆盖直接受影响模块。修改服务编排先固定既有行为回归。
+行为契约变化须在授权范围内。审阅每处 snapshot 变化，保留已有业务断言。
 
 ## 实现边界与既定决策
 
-- Service 执行业务判权：`rbac.can()` / `authz.can()`；`AuthzDeclarationGuard` 仅校验访问声明，不替代判权。
-  活跃 `@Roles` 保持零，`RolesGuard` 保留兜底；`RbacService` 只读 GLOBAL，scope 不编码进权限码。
+- Service 执行业务判权，`AuthzDeclarationGuard` 校验访问声明。`RolesGuard` 保留兜底。
+  `RbacService` 只读 GLOBAL，scope 不编码进权限码。代码审查对照实际资源、调用者身份和作用域。
   身份和权限每请求查库，禁止跨请求缓存、TTL 或 invalidate 正确性链。
 - 多写、先查后写和管理员保护使用同一事务；计数守护与写入同事务。锁后重读权限和业务前置。
   软删查询用 `notDeletedWhere`；唯一性预查用 `findUnique`（含软删），详情用 `findFirst`。
-- 沿六类职责边界：Presenter / QueryService / Policy / StateMachine / AuditRecorder / Effect。
-  Presenter、Policy 不查库。禁止跨模块深引私有实现；不建 `*.entity.ts`、`LocalStrategy` 或 Prisma 全局软删中间件/extension。
+- 沿六类职责边界分工。Presenter / QueryService / Policy / StateMachine / AuditRecorder / Effect
+  的具体职责见 [架构边界](docs/architecture-boundary.md)。Presenter、Policy 不查库。
+  Prisma 全局软删 extension 会改变显式查重语义，继续禁用。
 - D-1：`contribution-rules` 属 System。D-5：App 准入为 memberId 非空且 User/Member 均 ACTIVE；
   capabilities 不是权限码，`/me/*` 与 `/my/*` 分离。D-6：App DTO 不派生自 Admin，
   L3 默认不返回（content 读面既有例外见 `docs/api-surface-policy.md` §9.6）。
-- P0-E：opaque refresh token + sha256；始终 rotation；family revoke；90 天绝对寿命；
-  失败统一 10007；logout 幂等且不限流；access 15 分钟自然过期；
-  九种联动撤销与主写同事务；三个 DTO zero drift。详见 `docs/reference/auth-jwt-refresh.md`。
-- 防枚举：密码登录四场景统一 10004，缺用户也跑 dummy bcrypt；SMS/微信沿 24010 泛化 200；
-  refresh 不细分失败。我方可控耗时分支归一，上游耗时仅有界缓解，残余差异为已接受决策，
-  仍须 T6 真机验证，不能用 DEV_STUB 代替。
+- 保持 [会话与防枚举合同](docs/reference/auth-jwt-refresh.md) 及
+  [认证模块约束](src/modules/auth/CLAUDE.md)。我方可控耗时分支归一，上游耗时仅有界缓解，
+  残余差异为已接受决策。第三方真实链仍须 T6 真机验证。
 - 基础设施维持两个 cron；不自行新增 Redis、queue、LLM、vector、多租户或自动数据清理。
   既定业务行为及以上决策需维护者明确授权才能重开。
 
