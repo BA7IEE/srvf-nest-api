@@ -293,18 +293,6 @@ describe('simple draft root transaction and authorization boundaries (no databas
         Object.assign(h.position, { startAt: h.activity.startAt, endAt: h.activity.endAt });
       },
     ],
-    [
-      'different check-in window',
-      (h: ReturnType<typeof fixture>) => {
-        h.session.checkInCloseAt = new Date('2099-09-01T00:25:00Z');
-      },
-    ],
-    [
-      'different check-out window',
-      (h: ReturnType<typeof fixture>) => {
-        h.session.checkOutOpenAt = new Date('2099-09-01T01:30:00Z');
-      },
-    ],
   ] as const)('rejects current professional %s without overwriting it', async (_label, change) => {
     const h = fixture(),
       input = await h.input();
@@ -319,6 +307,26 @@ describe('simple draft root transaction and authorization boundaries (no databas
     expect(h.tx.activitySession.update).not.toHaveBeenCalled();
     expect(h.tx.activitySessionPosition.update).not.toHaveBeenCalled();
     expect(h.audit.log).not.toHaveBeenCalled();
+  });
+
+  it('allows editing a simple draft and preserves all four stored punch times', async () => {
+    const h = fixture();
+    const punchTimes = {
+      checkInOpenAt: new Date('2099-09-01T00:05:00Z'),
+      checkInCloseAt: new Date('2099-09-01T00:25:00Z'),
+      checkOutOpenAt: new Date('2099-09-01T01:30:00Z'),
+      checkOutCloseAt: new Date('2099-09-01T01:55:00Z'),
+    };
+    Object.assign(h.session, punchTimes);
+
+    const input = await h.input();
+    await h.service.save(h.activity.id, input, actor, meta);
+
+    expect(h.session).toMatchObject({
+      ...punchTimes,
+      startAt: new Date(input.startAt),
+      endAt: new Date(input.endAt),
+    });
   });
 
   it('uses the same tx for parent, child, places, interval checks and audit; returns final facts', async () => {
