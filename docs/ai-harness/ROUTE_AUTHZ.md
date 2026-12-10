@@ -16,7 +16,7 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:8e8a86c9936d0d37dca09c23bf36687eb64c7af14be197503096c2f71b5c1851 |
+| inputDigest | sha256:3e0f5b4cdec108302f9e15191f3775c0013a90c87231074ba440693fed84fb57 |
 | endpoint count | 672 |
 | legacy [auth] count | 191 |
 | source of truth | normalized controller declarations |
@@ -118,7 +118,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:8e8a86c9936d0d37dca09c23bf36687eb64c7af14be197503096c2f71b5c1851",
+  "inputDigest": "sha256:3e0f5b4cdec108302f9e15191f3775c0013a90c87231074ba440693fed84fb57",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
