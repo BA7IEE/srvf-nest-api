@@ -78,6 +78,8 @@ type CurrentParticipationRevision = Prisma.ActivityParticipationRevisionGetPaylo
 
 export type RegistrationCancellationSource = 'admin' | 'self';
 
+export type RegistrationApprovalFlow = 'standard' | 'deferred-review';
+
 /**
  * Owns the cross-table projection for registration lifecycle transitions. Callers must already hold
  * the Activity root lock. The capacity kernel remains the only writer of reservations/buckets;
@@ -98,6 +100,7 @@ export class ActivityRegistrationLifecycleService {
       reviewNote: string | null;
       reviewedAt: Date;
       authorization: RegistrationAuthorization;
+      approvalFlow?: RegistrationApprovalFlow;
     },
     identities: readonly LockedParticipationLifecycle[],
     assertLegacyCapacity: () => Promise<void>,
@@ -157,7 +160,9 @@ export class ActivityRegistrationLifecycleService {
       this.failClosed();
     }
 
-    // Route Admin to formal allocation before checking capacity for legacy approval.
+    // Formal deferred review records the decision on the registration head. Only a
+    // later allocation batch may apply a position or consume capacity for its candidates.
+    if (deferredAllocation && input.approvalFlow === 'deferred-review') return;
     if (deferredAllocation && input.authorization === 'authz') {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
     }

@@ -15,7 +15,10 @@ import { InsuranceRequirementService } from '../insurances/insurance-requirement
 import { ActivityRegistrationAuditRecorder } from './activity-registration-audit-recorder';
 import { initialPreferencePositions } from './activity-allocation-policy';
 import { ActivityAllocationService } from './activity-allocation.service';
-import { ActivityRegistrationLifecycleService } from './activity-registration-lifecycle.service';
+import {
+  ActivityRegistrationLifecycleService,
+  type RegistrationApprovalFlow,
+} from './activity-registration-lifecycle.service';
 import {
   ActivityQualificationEvaluatorService,
   type ActivityQualificationEvaluation,
@@ -250,6 +253,7 @@ export class ActivityRegistrationReviewService {
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
     authorization: RegistrationAuthorization = 'authz',
+    approvalFlow: RegistrationApprovalFlow = 'standard',
   ): Promise<ActivityRegistrationResponseDto> {
     await this.access.assertCanOrThrow(currentUser, 'activity-registration.approve.record', {
       type: 'activity_registration',
@@ -344,6 +348,7 @@ export class ActivityRegistrationReviewService {
           reviewNote: dto.reviewNote ?? null,
           reviewedAt,
           authorization,
+          approvalFlow,
         },
         identities,
         async () => {

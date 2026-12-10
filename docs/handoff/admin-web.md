@@ -263,7 +263,7 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 >
 > **报名岗位列(F3)**:Admin 报名列表 item additive 返回 `activityPosition:null|{activityPositionId,name}`；代报名 body 可传 `activityPositionId`。活动有 live 岗位未传返 `21035`，不存在/跨活动/已删返 `20002`，同人报第二岗位仍返 `21002`。候补排位、取消递补与岗位扩容递补均按 `(activityId,activityPositionId)` 隔离。无 permanent identity 的 cancelled/reject legacy 头可由 Admin 同头重报并追加 revision；已有 canonical/onsite identity 时 legacy POST 返 `21038`，不得借后台面绕过 canonical 主链。含 live session 或 active Form 的 v1.1 活动仍统一 `21038`；后台代录 Form/导入及三入口共享答案校验仍未接。审核 requiresInsurance 报名时只看 head.currentRevision 对应 evidence；旧 currentRevision=0 才兼容唯一 header-only evidence，当前版本缺证据返 `26030`，后台不得手选旧证据。
 
-> **后台审核与场次分配**：已有待分配场次身份的资格排序或抽签报名，不走后台单条审核通过；返回 409/21038，批量通过则在对应失败项返回 21038。请走场次分配批次，不要要求队员重复报名。此码也用于下述旧报名缺少场次身份的情形，客户端不能仅凭错误码断定已有分配候选。负责人 App 审核及先到先得预留规则不变。
+> **后台审核与场次分配**：已有待分配场次身份的资格排序或抽签报名，可通过后台单条或批量审核。审核只确认报名，不提前选人或占用场岗名额。报名截止后，由有权负责人按场次分配批次提交录取，界面应以实际分配结果为准。下述旧报名缺少场次身份且已有场次或岗位资格规则的情形仍返回 `409/21038`。负责人 App 审核及先到先得预留规则不变。
 
 > **D83 资格 runtime（第 4 批⑪）**：报名审核 approve 在锁定活动、报名头/current revision 与全部 identity 后按当前 grade/profile/组织/证书/保险事实重新评估活动、场次和岗位资格；block 返 `409/21040`，配置漂移返 `409/21041`，两者都不得推进状态、容量、audit 或通知。旧 legacy pending 若没有 identity/preference、但后来出现 active 场次/岗位 RuleSet，Admin 与 managed approve 均返 `409/21038`，前端应引导使用 canonical 主链而不是猜测目标。managed 现场补录遇合法 active RuleSet 走同一 evaluator，block 同样零写，warn 可继续；只有 Form 仍未接通时维持 `21039`。前端不得尝试用报名历史 snapshot 推断审批资格，也不要把 `21040` 当作可通过前端改 payload 重试的参数错误。
 

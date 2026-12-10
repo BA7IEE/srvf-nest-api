@@ -214,7 +214,14 @@ export class ActivityRegistrationsAdminController {
     @CurrentUser() currentUser: CurrentUserPayload,
     @Req() req: Request,
   ): Promise<BulkReviewRegistrationsResponseDto> {
-    return this.bulk.approve(params.activityId, dto, currentUser, buildAuditMeta(req));
+    return this.bulk.approve(
+      params.activityId,
+      dto,
+      currentUser,
+      buildAuditMeta(req),
+      'authz',
+      'deferred-review',
+    );
   }
 
   @Patch('bulk-reject')
@@ -274,6 +281,8 @@ export class ActivityRegistrationsAdminController {
       dto,
       currentUser,
       buildAuditMeta(req),
+      'authz',
+      'deferred-review',
     );
   }
 
