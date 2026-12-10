@@ -1,6 +1,7 @@
 # members — 队员范围与生命周期
 
-队员轴仅管理role=USER关联账号，其他Role先返MEMBER_ACCOUNT_ROLE_NOT_MANAGEABLE、回用户轴处理。
+队员轴的账号启停、重开和离队仍以 role=USER 为账号管理边界，其他角色回用户轴处理。
+超管账号的队员绑定和解绑只能由超管执行，且只写 memberId。
 正式等级唯一谓词isFormalMemberGradeCode仅认精确level-1…level-7，不复制Set/正则或用归属推导。
 
 ## 读取与边界

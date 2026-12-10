@@ -237,11 +237,10 @@ export class MemberAccountService {
       if (lockedTarget.memberId !== null) {
         throw new BizException(BizCode.MEMBER_ACCOUNT_TARGET_ALREADY_LINKED);
       }
-      // 第三轮 review 护栏收口(§F&A-1/A-4):只认领 role=USER 且 status=ACTIVE 的悬空账号。
-      // 否则可把特权账号(ADMIN/SUPER_ADMIN)经队员轴挂到队员,此后经 updateAccountStatus /
-      // reopenAccount 停用/软删它,绕过用户轴 assertNotLastSuperAdmin + assertCanManageUser
-      // 两道刻意写死的护栏(报告 §F&A-1 攻击序列)。role 先于 status 判,诊断更精确。
-      if (lockedTarget.role !== Role.USER) {
+      // 超管可以关联已有超管账号。这里仅写 memberId，账号启停、重开和离队各自限制为 USER。
+      const canBindSuperAdmin =
+        currentUser.role === Role.SUPER_ADMIN && lockedTarget.role === Role.SUPER_ADMIN;
+      if (lockedTarget.role !== Role.USER && !canBindSuperAdmin) {
         throw new BizException(BizCode.MEMBER_ACCOUNT_TARGET_ROLE_NOT_ALLOWED);
       }
       if (lockedTarget.status !== UserStatus.ACTIVE) {
@@ -280,9 +279,12 @@ export class MemberAccountService {
       await lockLinkedUserLifecycle(tx, id);
       const linked = await tx.user.findFirst({
         where: { memberId: id, deletedAt: null },
-        select: { id: true },
+        select: { id: true, role: true },
       });
       if (!linked) throw new BizException(BizCode.MEMBER_HAS_NO_LINKED_USER);
+      if (linked.role === Role.SUPER_ADMIN && currentUser.role !== Role.SUPER_ADMIN) {
+        throw new BizException(BizCode.RBAC_FORBIDDEN);
+      }
 
       await tx.user.update({
         where: { id: linked.id },
@@ -442,10 +444,7 @@ export class MemberAccountService {
   // 改为直连 prisma 显式复刻其唯一必要副作用:禁用时撤销该 user 全部未撤销未过期
   // refresh token(revokedReason='admin-disable',auth-jwt-refresh 联动撤销场景的第二条
   // 触发路径);不做"最后一个 SUPER_ADMIN 保护":队员轴只管理 role=USER 的关联账号——下方
-  // 前置校验 linked.role===USER 拒非 USER(bind 亦只认领 role=USER+ACTIVE 悬空账号,
-  // grant/reopen 恒建 role=USER),故非 USER(含唯一能触发 last-SA 保护的 SUPER_ADMIN)在
-  // 到达这里前已被挡下(第三轮 review §F&A-1 收口;原注释"bind/grant/reopen 恒 role=USER"
-  // 的前提对 bind 不成立——bind 挂的是既有任意角色账号,故以前置校验替代该失效前提);
+  // 启停直接按锁后的关联账号角色判定。绑定超管或用户轴改角色后，特权账号仍走用户管理入口。
   // 仅当置 DISABLED 时做自我保护检查(镜像 UsersService.updateStatus,
   // 防管理员通过队员轴误禁自己绑定的账号)。第七刀补齐本入口的结构化审计:
   // user status 写、refresh 撤销与 member.account.status-change 必须同事务提交 / 回滚。

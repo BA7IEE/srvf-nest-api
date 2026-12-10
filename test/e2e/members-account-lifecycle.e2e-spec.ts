@@ -21,8 +21,8 @@ import { memberIdentityData } from '../helpers/member-identity.fixture';
 //
 // 覆盖:
 // - 绑定既有悬空账号(权限边界 / member 状态 / 目标账号状态 + 成功)
-// - 第三轮 review 护栏收口(F&A-1/A-4):bind 拒非 USER(ADMIN/SUPER_ADMIN)与非 ACTIVE 目标;
-//   已绑账号经用户轴提权为 ADMIN 后,队员轴 status/reopen 拒(MEMBER_ACCOUNT_ROLE_NOT_MANAGEABLE)
+// - 既有普通账号可按原权限绑定；只有超管可绑定超管，ADMIN 目标和非 ACTIVE 目标继续拒绝。
+//   关联 ADMIN/SUPER_ADMIN 的队员账号启停和重开仍拒绝(MEMBER_ACCOUNT_ROLE_NOT_MANAGEABLE)。
 // - 解绑(只断链,账号回悬空 ACTIVE,不停用不软删)
 // - 解绑后再开号(队员账号闭环 v2 收尾修复,2026-07-08):computeNextUsername 改探测式,
 //   修复"悬空账号仍占 username → 误撞 USERNAME_ALREADY_EXISTS"边角;全链验证新号可登录
@@ -223,25 +223,64 @@ describe('队员账号闭环 v2:完整生命周期(bind/unbind/reopen/status)', 
       );
     });
 
-    it('目标账号是 ADMIN(悬空)→ MEMBER_ACCOUNT_TARGET_ROLE_NOT_ALLOWED(第三轮 review F&A-1)', async () => {
+    it('普通管理员和超管都不能绑定 ADMIN 目标', async () => {
       const member = await newMember();
       const admin = await newDanglingUserAs(Role.ADMIN);
       expectBizError(
         await bind(member.id, admin.id, opsAdminAuth),
         BizCode.MEMBER_ACCOUNT_TARGET_ROLE_NOT_ALLOWED,
       );
+      expectBizError(
+        await bind(member.id, admin.id, superAdminAuth),
+        BizCode.MEMBER_ACCOUNT_TARGET_ROLE_NOT_ALLOWED,
+      );
     });
 
-    it('目标账号是 SUPER_ADMIN(悬空)→ 拒(阻断"经队员轴停用最后一个 SUPER_ADMIN"攻击链首步)', async () => {
+    it('普通管理员不能绑定 SUPER_ADMIN 目标', async () => {
       const member = await newMember();
       const su = await newDanglingUserAs(Role.SUPER_ADMIN);
       expectBizError(
         await bind(member.id, su.id, opsAdminAuth),
         BizCode.MEMBER_ACCOUNT_TARGET_ROLE_NOT_ALLOWED,
       );
-      // 攻击在 bind 阶段即被挡下:目标 SUPER_ADMIN 未被绑定,memberId 仍 null。
       const untouched = await prisma.user.findUniqueOrThrow({ where: { id: su.id } });
       expect(untouched.memberId).toBeNull();
+    });
+
+    it('超管能从现有账号选择器找到并绑定自己的账号，队员端读取绑定身份', async () => {
+      const member = await newMember();
+      const target = await newDanglingUserAs(Role.SUPER_ADMIN);
+      const { authHeader } = await loginAs(app, target.username);
+      const before = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+
+      const options = await request(httpServer(app))
+        .get('/api/admin/v1/users/options')
+        .query({ q: target.username })
+        .set('Authorization', authHeader);
+      expect(options.status).toBe(200);
+      expect(options.body.data.items).toContainEqual(expect.objectContaining({ id: target.id }));
+
+      const binding = await bind(member.id, target.id, authHeader);
+      expect(binding.status).toBe(200);
+      expect(binding.body.data).toMatchObject({
+        hasAccount: true,
+        userId: target.id,
+        accountStatus: UserStatus.ACTIVE,
+      });
+
+      const updated = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+      expect(updated).toMatchObject({
+        memberId: member.id,
+        username: target.username,
+        role: Role.SUPER_ADMIN,
+        status: UserStatus.ACTIVE,
+      });
+      expect(updated.passwordHash === before.passwordHash).toBe(true);
+      const me = await request(httpServer(app))
+        .get('/api/app/v1/me')
+        .set('Authorization', authHeader);
+      expect(me.status).toBe(200);
+      expect(me.body.data).toMatchObject({ memberId: member.id, canUseApp: true });
     });
 
     it('目标账号是 DISABLED 的 USER(悬空)→ MEMBER_ACCOUNT_TARGET_NOT_ACTIVE(A-4)', async () => {
@@ -490,10 +529,7 @@ describe('队员账号闭环 v2:完整生命周期(bind/unbind/reopen/status)', 
     });
 
     it('禁自我操作:currentUser 绑定的账号恰是被操作对象 → CANNOT_OPERATE_SELF', async () => {
-      // 第三轮 review 护栏收口后:bind 只认领 role=USER 账号,故自我操作场景的 actor 必须是
-      // 被授予 ops-admin RBAC 的 USER-role 账号(原用例自绑 opsAdmin〔ADMIN〕,护栏收口后其
-      // 账号已不可绑定——正是本轮要挡的 anti-pattern)。改用 USER-role self actor 后语义等价:
-      // "自己停用自己绑定的账号"仍被 CANNOT_OPERATE_SELF 挡下,且 role 护栏对 USER 放行。
+      // 使用有 ops-admin 权限的普通账号，单独验证 CANNOT_OPERATE_SELF 护栏。
       const member = await newMember();
       const selfActor = await createTestUser(app, { username: 'mal-selfop', role: Role.USER });
       await grantOpsAdminToUser(app, selfActor.id, opsAdminRoleId);
@@ -609,6 +645,75 @@ describe('队员账号闭环 v2:完整生命周期(bind/unbind/reopen/status)', 
       const untouched = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
       expect(untouched.deletedAt).toBeNull();
       expect(untouched.status).toBe(UserStatus.ACTIVE);
+    });
+  });
+
+  describe('超管关联队员后的账号保护', () => {
+    async function bindSuperAdmin() {
+      const member = await newMember();
+      const target = await newDanglingUserAs(Role.SUPER_ADMIN);
+      expect((await bind(member.id, target.id, superAdminAuth)).status).toBe(200);
+      return { member, target };
+    }
+
+    it('只有超管能解绑超管，解绑后队员端立即读到未关联身份', async () => {
+      const { member, target } = await bindSuperAdmin();
+      const { authHeader } = await loginAs(app, target.username);
+
+      expectBizError(await unbind(member.id, opsAdminAuth), BizCode.RBAC_FORBIDDEN);
+      const stillLinked = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+      expect(stillLinked.memberId).toBe(member.id);
+
+      const response = await unbind(member.id, authHeader);
+      expect(response.status).toBe(200);
+      expect(response.body.data.hasAccount).toBe(false);
+      const unchanged = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+      expect(unchanged).toMatchObject({
+        role: Role.SUPER_ADMIN,
+        status: UserStatus.ACTIVE,
+        memberId: null,
+        deletedAt: null,
+      });
+      const me = await request(httpServer(app))
+        .get('/api/app/v1/me')
+        .set('Authorization', authHeader);
+      expect(me.status).toBe(200);
+      expect(me.body.data).toMatchObject({
+        canUseApp: false,
+        appAccessReason: 'MEMBER_NOT_LINKED',
+      });
+    });
+
+    it('队员账号入口拒绝停用已关联的超管', async () => {
+      const { member, target } = await bindSuperAdmin();
+      expectBizError(
+        await setStatus(member.id, UserStatus.DISABLED, superAdminAuth),
+        BizCode.MEMBER_ACCOUNT_ROLE_NOT_MANAGEABLE,
+      );
+      const unchanged = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+      expect(unchanged).toMatchObject({
+        role: Role.SUPER_ADMIN,
+        status: UserStatus.ACTIVE,
+        memberId: member.id,
+        deletedAt: null,
+      });
+    });
+
+    it('队员账号入口拒绝重开已关联的超管', async () => {
+      const { member, target } = await bindSuperAdmin();
+      const phone = '13900007003';
+      expectBizError(
+        await reopen(member.id, phone, superAdminAuth),
+        BizCode.MEMBER_ACCOUNT_ROLE_NOT_MANAGEABLE,
+      );
+      const unchanged = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+      expect(unchanged).toMatchObject({
+        role: Role.SUPER_ADMIN,
+        status: UserStatus.ACTIVE,
+        memberId: member.id,
+        deletedAt: null,
+      });
+      expect(await prisma.user.count({ where: { phone } })).toBe(0);
     });
   });
 
