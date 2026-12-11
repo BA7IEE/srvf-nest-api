@@ -4043,23 +4043,25 @@ describe('D7-1 recognition correction real transaction', () => {
         ownerId: p.activityId,
       },
     });
-    await f.db.storageObject.create({
-      data: {
-        key: attachment.key,
-        state: 'available',
-        source: 'attachment_signed_upload',
-        providerType: 'LOCAL',
-        localNamespace: 'd13-correction-evidence',
-        expectedSize: 7n,
-        actualSize: 7n,
-        expectedMime: 'text/plain',
-        resourceType: 'attachment',
-        resourceId: attachment.id,
-        verifiedAt: new Date(),
-        presentAt: new Date(),
-        lastProviderCheckedAt: new Date(),
-      },
-    });
+    const seedEvidenceStorage = (evidence: { id: string; key: string }) =>
+      f.db.storageObject.create({
+        data: {
+          key: evidence.key,
+          state: 'available',
+          source: 'attachment_signed_upload',
+          providerType: 'LOCAL',
+          localNamespace: 'd13-correction-evidence',
+          expectedSize: 7n,
+          actualSize: 7n,
+          expectedMime: 'text/plain',
+          resourceType: 'attachment',
+          resourceId: evidence.id,
+          verifiedAt: new Date(),
+          presentAt: new Date(),
+          lastProviderCheckedAt: new Date(),
+        },
+      });
+    await seedEvidenceStorage(attachment);
     const tryDelete = (tx: Prisma.TransactionClient) =>
       f.app.get(AttachmentStorageOrchestrator).prepareDeleteInTransaction(tx, {
         attachmentId: attachment.id,
@@ -4070,48 +4072,108 @@ describe('D7-1 recognition correction real transaction', () => {
         deletedByPath: 'owner',
         auditMeta: { requestId: f.key('v2_evidence_delete'), ip: null, ua: null },
       });
-    const submitted = await request(server)
-      .post(url)
-      .set('Authorization', f.creator.auth)
-      .send({
-        participationIdentityId: null,
-        requestTypeCode: 'time',
-        requestedChangeJson: {
-          schemaVersion: 2,
-          results: [],
-          segments: [],
-          timeCorrection: {
-            baseSettlementVersionId: timeRevision.settlementVersionId,
-            baseTimeLedgerHash: root.contentHash,
-            reason: '核对分类工时和已有同场证据',
-            items: roots.map((entry) => ({
-              rootEntryId: entry.id,
-              recognizedSeconds:
-                entry.categoryCode === 'volunteer_service' ? 3540 : entry.recognizedSeconds,
-            })),
-          },
+    const otherActivity = await createD13Draft(f);
+    const foreignAttachment = await f.db.attachment.create({
+      data: {
+        key: f.key('v2_other_activity_evidence'),
+        originalName: 'other-activity-evidence.txt',
+        mime: 'text/plain',
+        size: 7,
+        uploadedBy: f.creator.id,
+        ownerType: 'activity',
+        ownerId: otherActivity.activityId,
+      },
+    });
+    await seedEvidenceStorage(foreignAttachment);
+    const payload = {
+      participationIdentityId: null,
+      requestTypeCode: 'time',
+      requestedChangeJson: {
+        schemaVersion: 2,
+        results: [],
+        segments: [],
+        timeCorrection: {
+          baseSettlementVersionId: timeRevision.settlementVersionId,
+          baseTimeLedgerHash: root.contentHash,
+          reason: '核对分类工时和已有同场证据',
+          items: roots.map((entry) => ({
+            rootEntryId: entry.id,
+            recognizedSeconds:
+              entry.categoryCode === 'volunteer_service' ? 3540 : entry.recognizedSeconds,
+          })),
         },
-        reason: '核对合成活动的已经上传文件',
-        attachmentIds: [attachment.id],
-        operationKey: f.key('v2_attachment_submit'),
-      })
-      .expect(201);
-    const created = submitted.body.data as { requestId: string; requestVersion: number };
+      },
+      reason: '核对合成活动的已经上传文件',
+    };
+    const submit = (attachmentId: string, suffix: string) =>
+      request(server)
+        .post(url)
+        .set('Authorization', f.creator.auth)
+        .send({ ...payload, attachmentIds: [attachmentId], operationKey: f.key(suffix) });
+    for (const [id, name] of [
+      [f.key('unavailable_attachment'), 'unavailable'],
+      [foreignAttachment.id, 'foreign'],
+    ]) {
+      const rejected = await submit(id, 'v2_attachment_' + name).expect(404);
+      expect(rejected.body.code).toBe(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE.code);
+    }
+    expect(
+      await f.db.attendanceCorrectionRequest.count({ where: { activityId: p.activityId } }),
+    ).toBe(0);
+
+    const submitted = await submit(attachment.id, 'v2_attachment_submit').expect(201);
+    const firstRequest = submitted.body.data as { requestId: string; requestVersion: number };
     const detail = await request(server)
-      .get(`${url}/${created.requestId}`)
+      .get(`${url}/${firstRequest.requestId}`)
       .set('Authorization', f.creator.auth)
       .expect(200);
     expect(detail.body.data).toMatchObject({
       attachmentIds: [attachment.id],
       evidenceStatusCode: 'not_frozen',
     });
-    const rollbackProbe = new Error('rollback isolated unprepared attachment delete');
-    await expect(
-      f.db.$transaction(async (tx) => {
-        expect(await tryDelete(tx)).toEqual(expect.any(String));
-        throw rollbackProbe;
+    const assertCanDeleteWithoutChangingFixture = async () => {
+      const rollbackProbe = new Error('rollback isolated unprepared attachment delete');
+      await expect(
+        f.db.$transaction(async (tx) => {
+          expect(await tryDelete(tx)).toEqual(expect.any(String));
+          throw rollbackProbe;
+        }),
+      ).rejects.toBe(rollbackProbe);
+    };
+    await request(server)
+      .post(`${url}/${firstRequest.requestId}/review`)
+      .set('Authorization', f.reviewer.auth)
+      .send({
+        actionCode: 'return',
+        expectedRequestVersion: firstRequest.requestVersion,
+        note: '请补充同场证据',
+      })
+      .expect(200);
+    await assertCanDeleteWithoutChangingFixture();
+    const returnedRequest = await f.db.attendanceCorrectionRequest.findUniqueOrThrow({
+      where: { id: firstRequest.requestId },
+      select: { statusCode: true },
+    });
+    expect(returnedRequest.statusCode).toBe('returned');
+    const resubmitted = await request(server)
+      .post(`${url}/${firstRequest.requestId}/resubmit`)
+      .set('Authorization', f.creator.auth)
+      .send({
+        ...payload,
+        attachmentIds: [attachment.id],
+        reason: '已补充同场证据说明',
+        operationKey: f.key('v2_attachment_resubmit'),
+      })
+      .expect(201);
+    const created = resubmitted.body.data as { requestId: string; requestVersion: number };
+    expect(
+      await f.db.attendanceCorrectionRequest.findUniqueOrThrow({
+        where: { id: firstRequest.requestId },
+        select: { statusCode: true },
       }),
-    ).rejects.toBe(rollbackProbe);
+    ).toEqual({ statusCode: 'voided' });
+    await assertCanDeleteWithoutChangingFixture();
+
     await request(server)
       .post(`${url}/${created.requestId}/review`)
       .set('Authorization', f.reviewer.auth)
