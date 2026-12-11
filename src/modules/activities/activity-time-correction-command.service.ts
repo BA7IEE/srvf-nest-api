@@ -24,10 +24,7 @@ import {
   type CorrectionSubmitInput,
   CorrectionApplicationService,
 } from './correction-application.service';
-import {
-  parseCorrectionChangeSet,
-  serializeCorrectionChangeSetForHash,
-} from './correction-change-set';
+import { parseCorrectionChangeSet, serializeHumanCorrectionRequest } from './correction-change-set';
 import type {
   AppCommitActivityTimeCorrectionDto,
   AppPrepareActivityTimeCorrectionDto,
@@ -205,14 +202,14 @@ export class ActivityTimeCorrectionCommandService {
     if (changeSet.schemaVersion !== 2 && changeSet.schemaVersion !== 3) {
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
     }
-    const requestedChangeJson = serializeCorrectionChangeSetForHash(changeSet);
+    const { requestedChangeJson, changeSetForHash } = serializeHumanCorrectionRequest(changeSet);
     const businessHash = fingerprintMetricEnvelope(
       `attendance-correction-request-v${changeSet.schemaVersion}`,
       {
         activityId,
         participationIdentityId: dto.participationIdentityId,
         requestTypeCode: dto.requestTypeCode,
-        requestedChangeJson,
+        requestedChangeJson: changeSetForHash,
         reason: dto.reason,
         attachmentIds: dto.attachmentIds ?? null,
       },

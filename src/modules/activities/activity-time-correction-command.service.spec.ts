@@ -3,6 +3,7 @@ import type { CurrentUserPayload } from '../../common/decorators/current-user.de
 import type { PrismaService } from '../../database/prisma.service';
 import type { CorrectionApplicationService } from './correction-application.service';
 import { ActivityTimeCorrectionCommandService } from './activity-time-correction-command.service';
+import { parseCorrectionChangeSet } from './correction-change-set';
 import type {
   AppCommitActivityTimeCorrectionDto,
   AppPrepareActivityTimeCorrectionDto,
@@ -36,6 +37,24 @@ const submitDto: AppSubmitActivityTimeCorrectionDto = {
   },
   reason: '更正时间事实',
   operationKey: 'human-correction-submit-1',
+};
+
+const resultChange = {
+  participationIdentityId: 'identity-1',
+  resultCode: 'present',
+  recognizedServiceHours: '4.00',
+  recognizedContributionPoints: '1.20',
+  adjustmentReason: '修正认定',
+  lateFlag: false,
+  earlyLeaveFlag: false,
+};
+
+const submitWithResult = {
+  ...submitDto,
+  requestedChangeJson: {
+    ...submitDto.requestedChangeJson,
+    results: [resultChange],
+  },
 };
 
 function fixture(budget?: { bulkCommit: boolean; bulkPrepare: boolean }) {
@@ -117,9 +136,55 @@ describe('D7-2 Human fact-correction command boundary', () => {
     if (!isRecord(input)) throw new Error('submit input must be a record');
     expect(input.activityId).toBe('activity');
     expect(isRecord(input.requestedChangeJson) && input.requestedChangeJson.schemaVersion).toBe(2);
-    expect(input.requestHash).toMatch(/^[a-f0-9]{64}$/);
-    expect(input.requestHash).not.toBe(HASH);
+    expect(input.requestHash).toBe(
+      'd51d06bc3eefa7033095e9079a5a4250707e975b5c22810d23046e428e5d54db',
+    );
     expect(input).not.toHaveProperty('actorUserId');
+  });
+
+  it.each(['submit', 'resubmit'] as const)(
+    'passes parser-compatible V2 result decimals to %s without changing the Human hash',
+    async (action) => {
+      const f = fixture();
+      const downstream = new Error('stop after checking immutable request body');
+      f.corrections[action].mockImplementation((input) => {
+        if (!isRecord(input)) throw new Error('request input must be a record');
+        expect(input.requestHash).toBe(
+          '417a5b98ad51820341422a51a16f4ca7092ab6f223ad3d2bcfb4beffc869e02d',
+        );
+        expect(input.requestedChangeJson).toMatchObject({ results: [resultChange] });
+        const stored: unknown = JSON.parse(JSON.stringify(input.requestedChangeJson));
+        expect(parseCorrectionChangeSet(stored)).toEqual(
+          parseCorrectionChangeSet(submitWithResult.requestedChangeJson),
+        );
+        return Promise.reject(downstream);
+      });
+      const request =
+        action === 'submit'
+          ? f.service.submit('activity', submitWithResult, actor, meta)
+          : f.service.resubmit('activity', 'original-request', submitWithResult, actor, meta);
+      await expect(request).rejects.toBe(downstream);
+      expect(f.corrections[action]).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('rejects three-digit precision in a V2 result before reaching the application', async () => {
+    const f = fixture();
+    await expect(
+      f.service.submit(
+        'activity',
+        {
+          ...submitWithResult,
+          requestedChangeJson: {
+            ...submitWithResult.requestedChangeJson,
+            results: [{ ...resultChange, recognizedServiceHours: '4.001' }],
+          },
+        },
+        actor,
+        meta,
+      ),
+    ).rejects.toMatchObject({ biz: { code: 20102 } });
+    expect(f.corrections.submit).not.toHaveBeenCalled();
   });
 
   it('binds review to the rendered request version and fingerprints the full review action', async () => {
