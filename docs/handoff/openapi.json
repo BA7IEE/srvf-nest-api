@@ -162662,6 +162662,11 @@
             "type": "number",
             "description": "详情读面返回的当前受影响参与身份人数"
           },
+          "activityTypeDisplayName": {
+            "type": "string",
+            "nullable": true,
+            "description": "该审核冻结活动类型的当前可展示名称；目录缺失时为空，冻结快照不变"
+          },
           "submittedByDisplayName": {
             "type": "string",
             "nullable": true,

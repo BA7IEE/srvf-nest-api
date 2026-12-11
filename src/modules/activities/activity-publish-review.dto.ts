@@ -125,6 +125,13 @@ export class AdminActivityPublishReviewReadResponseDto extends ActivityPublishRe
   @ApiPropertyOptional({
     type: String,
     nullable: true,
+    description: '该审核冻结活动类型的当前可展示名称；目录缺失时为空，冻结快照不变',
+  })
+  activityTypeDisplayName?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
     description: '当前可展示的实际提交人姓名或昵称，仅限该条审核读取范围',
   })
   submittedByDisplayName?: string | null;

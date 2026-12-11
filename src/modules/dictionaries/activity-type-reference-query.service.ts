@@ -28,6 +28,19 @@ const activeActivityTypeReferenceSelect = {
 export class ActivityTypeReferenceQueryService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Display names for already visible records may include disabled historical items. */
+  async findDisplayLabels(codes: string[]): Promise<Map<string, string>> {
+    if (codes.length === 0) return new Map();
+    const items = await this.prisma.dictItem.findMany({
+      where: notDeletedWhere({
+        code: { in: [...new Set(codes)] },
+        type: notDeletedWhere({ code: 'activity_type', status: DictTypeStatus.ACTIVE }),
+      }),
+      select: { code: true, label: true },
+    });
+    return new Map(items.map(({ code, label }) => [code, label]));
+  }
+
   async listActive(query: PaginationQueryDto): Promise<PageResultDto<ActiveActivityTypeReference>> {
     return this.prisma.$transaction(async (tx) => {
       const type = await tx.dictType.findFirst({

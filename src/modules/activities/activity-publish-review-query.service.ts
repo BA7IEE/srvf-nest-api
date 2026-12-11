@@ -7,6 +7,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthzService } from '../authz/authz.service';
+import { ActivityTypeReferenceQueryService } from '../dictionaries/activity-type-reference-query.service';
 import {
   AdminActivityPublishReviewReadResponseDto,
   ListActivityPublishReviewsQueryDto,
@@ -105,6 +106,7 @@ export class ActivityPublishReviewQueryService {
     private readonly prisma: PrismaService,
     private readonly authz: AuthzService,
     private readonly presenter: ActivityPublishReviewPresenter,
+    private readonly activityTypes: ActivityTypeReferenceQueryService,
   ) {}
 
   async list(
@@ -170,8 +172,9 @@ export class ActivityPublishReviewQueryService {
       }),
       this.prisma.activityPublishReview.count({ where }),
     ]);
+    const activityTypeLabels = await this.readActivityTypeLabels(rows);
     return {
-      items: rows.map((row) => this.toAdminReadDto(row)),
+      items: rows.map((row) => this.toAdminReadDto(row, activityTypeLabels)),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -206,20 +209,45 @@ export class ActivityPublishReviewQueryService {
       distinct: ['memberId'],
       select: { memberId: true },
     });
-    const metrics = await readFrozenReviewMetrics(this.prisma, row.snapshot);
+    const [metrics, activityTypeLabels] = await Promise.all([
+      readFrozenReviewMetrics(this.prisma, row.snapshot),
+      this.readActivityTypeLabels([row]),
+    ]);
     return {
-      ...this.toAdminReadDto(row),
+      ...this.toAdminReadDto(row, activityTypeLabels),
       ...(metrics.length ? { frozenMetricSets: metrics } : {}),
       changeDiff: this.changeDiff(row.snapshot),
       affectedMemberCount: affectedMembers.length,
     };
   }
 
-  private toAdminReadDto(row: AdminReviewReadRow): AdminActivityPublishReviewReadResponseDto {
+  private readActivityTypeLabels(rows: AdminReviewReadRow[]): Promise<Map<string, string>> {
+    const codes = rows.flatMap((row) => {
+      const code = this.frozenActivityTypeCode(row.snapshot);
+      return code === undefined ? [] : [code];
+    });
+    return this.activityTypes.findDisplayLabels(codes);
+  }
+
+  private frozenActivityTypeCode(snapshot: Prisma.JsonValue): string | undefined {
+    if (!this.isRecord(snapshot) || !this.isRecord(snapshot.activity)) return undefined;
+    const code = snapshot.activity.activityTypeCode;
+    return typeof code === 'string' && code.length > 0 ? code : undefined;
+  }
+
+  private toAdminReadDto(
+    row: AdminReviewReadRow,
+    activityTypeLabels: ReadonlyMap<string, string>,
+  ): AdminActivityPublishReviewReadResponseDto {
     const activity = this.isRecord(row.snapshot) ? row.snapshot.activity : null;
     const frozenOrganizationId = this.isRecord(activity) ? activity.organizationId : undefined;
+    const activityTypeCode = this.frozenActivityTypeCode(row.snapshot);
     return {
       ...this.presenter.toDto(row),
+      activityTypeDisplayName:
+        activityTypeCode === undefined
+          ? null
+          : activityTypeLabels.get(activityTypeCode)?.trim() || null,
       submittedByDisplayName:
         row.submittedBy.member?.realName.trim() || row.submittedBy.nickname?.trim() || null,
       organizationDisplayName:

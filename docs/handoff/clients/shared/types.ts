@@ -3,7 +3,7 @@
 // surface: shared —— 被两个及以上 surface 共用的类型(唯一定义处)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:7b3abc61d79e1e5c5b95e3a9b9793b41e04f67d9eaa212862b2e53bdee995fa4
+// inputDigest: sha256:2d721b8891eea5be2c2ecbe41d7aed008c254aded745518d5ae841778d9281f5
 
 /** 统一响应 envelope —— 全仓契约恒为 { code, message, data }。 */
 export interface ApiEnvelope<T> {

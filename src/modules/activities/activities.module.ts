@@ -11,6 +11,7 @@ import { ActivityWorkflowModule } from '../../common/activity-workflow/activity-
 import { DatabaseModule } from '../../database/database.module';
 import { ActivityFeedbacksModule } from '../activity-feedbacks/activity-feedbacks.module';
 import { AuthzModule } from '../authz/authz.module';
+import { DictionariesModule } from '../dictionaries/dictionaries.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { ContributionRulesModule } from '../contribution-rules/contribution-rules.module';
 import { PermissionsModule } from '../permissions/permissions.module';
@@ -249,6 +250,7 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     PermissionsModule,
     AuthModule,
     AuthzModule,
+    DictionariesModule,
     UsersModule,
     InsurancesModule,
     CertificatesModule,
