@@ -94,15 +94,19 @@ type FrozenQualification = {
   explanation: Prisma.InputJsonObject;
 };
 
+type FrozenCandidateQualification = FrozenQualification & {
+  qualifiedPositions: ReadonlyArray<string | null>;
+};
+
 type FrozenCandidate = CandidateSource &
-  FrozenQualification & {
+  FrozenCandidateQualification & {
     participationIdentityId: string;
     tieBreakKey: string;
   };
 
 type CheckedCandidate = PersistedCandidate &
   CandidateSource & {
-    frozen: FrozenQualification;
+    frozen: FrozenCandidateQualification;
   };
 
 type AllocationPromotionResult = {
@@ -199,12 +203,13 @@ export class ActivityAllocationService {
         const frozen: FrozenCandidate[] = [];
         for (const source of selected) {
           assertPendingSource(source);
-          const qualification = await this.freezeQualification({
+          const qualification = await this.freezeCandidateQualification({
             tx,
             activity,
             memberId: source.memberId,
             sessionId: dto.sessionId,
             positionId,
+            preferenceSnapshot: source.preferenceSnapshot,
             modeCode: activity.allocationModeCode,
           });
           frozen.push({
@@ -702,12 +707,13 @@ export class ActivityAllocationService {
           ) {
             throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
           }
-          const qualification = await this.freezeQualification({
+          const qualification = await this.freezeCandidateQualification({
             tx,
             activity,
             memberId: source.memberId,
             sessionId: batch.sessionId,
             positionId: batch.positionId,
+            preferenceSnapshot: source.preferenceSnapshot,
             modeCode: activity.allocationModeCode,
           });
           if (
@@ -787,6 +793,7 @@ export class ActivityAllocationService {
             participationIdentityId: candidate.participationIdentityId,
             preferenceSnapshot: candidate.preferenceSnapshot,
             batchPositionId: batch.positionId,
+            qualifiedPositions: candidate.frozen.qualifiedPositions,
           });
           const resultCode: AllocationResultCode = selection.reservation
             ? 'allocated'
@@ -1127,13 +1134,16 @@ export class ActivityAllocationService {
       participationIdentityId: string;
       preferenceSnapshot: Prisma.JsonValue | null;
       batchPositionId: string | null;
+      qualifiedPositions?: ReadonlyArray<string | null>;
     },
   ): Promise<{
     reservation: Extract<CapacityReservationReserveResult, { outcome: 'reserved' }> | null;
     positionId: string | null;
     waitlistPositionId: string | null;
   }> {
-    const positions = initialPreferencePositions(input.preferenceSnapshot, input.batchPositionId);
+    const positions =
+      input.qualifiedPositions ??
+      initialPreferencePositions(input.preferenceSnapshot, input.batchPositionId);
     for (const positionId of positions) {
       const reservation = await this.capacityReservations.reserveInTransactionTrusted(tx, {
         activityId: input.activityId,
@@ -1513,8 +1523,78 @@ export class ActivityAllocationService {
       targets: [{ sessionId: input.sessionId, positionId: input.positionId }],
       tx: input.tx,
     });
-    const projection = targetProjection(evaluation, input.sessionId, input.positionId);
     const ruleSets = await this.freezeRuleSets(input.tx, evaluation);
+    return this.freezeTargetQualification(input, evaluation, ruleSets);
+  }
+
+  private async freezeCandidateQualification(input: {
+    tx: PrismaTx;
+    activity: LockedActivity;
+    memberId: string;
+    sessionId: string;
+    positionId: string | null;
+    preferenceSnapshot: Prisma.JsonValue | null;
+    modeCode: QualificationModeCode;
+  }): Promise<FrozenCandidateQualification> {
+    const positions = initialPreferencePositions(input.preferenceSnapshot, input.positionId);
+    if (input.positionId !== null || positions[0] === null) {
+      const frozen = await this.freezeQualification(input);
+      return {
+        ...frozen,
+        qualifiedPositions: frozen.aggregateResultCode === 'fail' ? [] : positions,
+      };
+    }
+
+    const evaluation = await this.qualificationEvaluator.evaluate({
+      activity: input.activity,
+      memberId: input.memberId,
+      targets: positions.map((positionId) => ({ sessionId: input.sessionId, positionId })),
+      tx: input.tx,
+    });
+    const ruleSets = await this.freezeRuleSets(input.tx, evaluation);
+    const preferences = positions.map((positionId) => ({
+      positionId,
+      qualification: this.freezeTargetQualification(
+        { ...input, positionId },
+        evaluation,
+        ruleSets.filter(
+          (ruleSet) => ruleSet.scope.positionId === null || ruleSet.scope.positionId === positionId,
+        ),
+      ),
+    }));
+    const qualified = preferences.filter(
+      ({ qualification }) => qualification.aggregateResultCode !== 'fail',
+    );
+    // Rank by the first qualified preference. If it is full, only later qualified preferences may
+    // receive a seat or be selected as the waitlist target.
+    const preferred = (qualified[0] ?? preferences[0]).qualification;
+    return {
+      ...preferred,
+      qualifiedPositions: qualified.map(({ positionId }) => positionId),
+      qualificationSnapshotHash: sha256Canonical({
+        version: 'allocation_session_preference_qualification/v1',
+        preferences: preferences.map(
+          ({ qualification }) => qualification.qualificationSnapshotHash,
+        ),
+      }),
+      explanation: {
+        ...preferred.explanation,
+        preferences: preferences.map(({ qualification }) => qualification.explanation),
+      },
+    };
+  }
+
+  private freezeTargetQualification(
+    input: {
+      activity: LockedActivity;
+      sessionId: string;
+      positionId: string | null;
+      modeCode: QualificationModeCode;
+    },
+    evaluation: ActivityQualificationEvaluation,
+    ruleSets: AllocationQualificationRuleSetOutcome[],
+  ): FrozenQualification {
+    const projection = targetProjection(evaluation, input.sessionId, input.positionId);
     const seenRuleIds = new Set<string>();
     const warnings: number[] = [];
     for (const ruleSet of ruleSets) {

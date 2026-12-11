@@ -1714,6 +1714,123 @@ describe('activity batch4 allocation runtime', () => {
     expect(after).toEqual(before);
   });
 
+  it('revalidates actual session-batch position preferences and allocates only a qualified fallback', async () => {
+    const scenario = await createCandidateScenario({ allocationModeCode: 'qualification_rank' });
+    const twoPreferences = await createActiveApplicant('qual-fallback', 'level-2');
+    const onlyBlocked = await createActiveApplicant('qual-blocked', 'level-2');
+    const secondPosition = await prisma.activitySessionPosition.create({
+      data: {
+        activityId: scenario.activityId,
+        sessionId: scenario.sessionId,
+        code: `qualification-fallback-${sequence}`,
+        name: `Qualified fallback ${sequence}`,
+        attendanceRoleCode: 'volunteer',
+        capacity: 1,
+      },
+      select: { id: true },
+    });
+    await prisma.activityCapacityBucket.create({
+      data: {
+        activityId: scenario.activityId,
+        scopeTypeCode: 'position_participation',
+        scopeId: secondPosition.id,
+        capacity: 1,
+      },
+    });
+    const rules = await prisma.activityQualificationRuleSet.create({
+      data: {
+        activityId: scenario.activityId,
+        sessionId: scenario.sessionId,
+        positionId: scenario.positionId,
+        version: 1,
+        statusCode: 'draft',
+        rules: {
+          create: {
+            ruleTypeCode: 'grade',
+            enforcementCode: 'block',
+            operator: 'in',
+            valueJson: { codes: ['level-2'] },
+            sortOrder: 1,
+          },
+        },
+      },
+    });
+    await prisma.activityQualificationRuleSet.update({
+      where: { id: rules.id },
+      data: { statusCode: 'active' },
+    });
+    await prisma.activitySessionPosition.update({
+      where: { id: scenario.positionId },
+      data: { qualificationRuleSetId: rules.id },
+    });
+    for (const [index, applicant] of [twoPreferences, onlyBlocked].entries()) {
+      const positionIds =
+        index === 0 ? [scenario.positionId, secondPosition.id] : [scenario.positionId];
+      await request(httpServer(app))
+        .post(registrationPath(scenario.activityId))
+        .set('Authorization', applicant.auth)
+        .send({
+          operationKey: `position-qualification-submit-${sequence}-${index}`,
+          formVersion: null,
+          answers: [],
+          preferences: [{ sessionId: scenario.sessionId, positionIds }],
+        })
+        .expect(201);
+    }
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { registrationDeadline: new Date('2020-01-01T00:00:00.000Z') },
+    });
+    const route = allocationBatchesPath(scenario.activityId);
+    const prepare = (suffix: string) =>
+      request(httpServer(app))
+        .post(route)
+        .set('Authorization', managerAuth)
+        .send({
+          operationKey: `position-qualification-prepare-${suffix}`,
+          sessionId: scenario.sessionId,
+        })
+        .expect(201);
+    const initial = await prepare('before-fact-change');
+    const initialBatch = initial.body.data.batch.batchId as string;
+    await prisma.member.updateMany({
+      where: { id: { in: [twoPreferences.memberId, onlyBlocked.memberId] } },
+      data: { gradeCode: 'level-1' },
+    });
+    const stale = await request(httpServer(app))
+      .post(`${route}/${initialBatch}/commit`)
+      .set('Authorization', managerAuth)
+      .send({ operationKey: 'position-qualification-stale-commit' });
+    expect(stale.status).toBe(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED.httpStatus);
+    expect(stale.body.code).toBe(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED.code);
+    expect(
+      await prisma.capacityReservation.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(0);
+
+    await request(httpServer(app))
+      .post(`${route}/${initialBatch}/void`)
+      .set('Authorization', managerAuth)
+      .send({ operationKey: 'position-qualification-void', reason: 'refresh applicant facts' })
+      .expect(200);
+    const refreshed = await prepare('after-fact-change');
+    const refreshedBatch = refreshed.body.data.batch.batchId as string;
+    await request(httpServer(app))
+      .post(`${route}/${refreshedBatch}/commit`)
+      .set('Authorization', managerAuth)
+      .send({ operationKey: 'position-qualification-current-commit' })
+      .expect(200);
+
+    expect(await identityOf(scenario.activityId, twoPreferences.memberId)).toMatchObject({
+      currentStatusCode: 'pass',
+      currentPositionId: secondPosition.id,
+    });
+    expect(await identityOf(scenario.activityId, onlyBlocked.memberId)).toMatchObject({
+      currentStatusCode: 'not_selected',
+      currentPositionId: null,
+      capacityReservationId: null,
+    });
+  });
+
   it('fails closed with zero commit writes when only a frozen registration revision drifts', async () => {
     const scenario = await createCandidateScenario({ allocationModeCode: 'qualification_rank' });
     const submissionBody = {
