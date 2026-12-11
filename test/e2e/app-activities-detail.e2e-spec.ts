@@ -512,6 +512,36 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
             location: '',
             sessions: [{ id: session.id, locationText: '' }],
           });
+
+          // A public primary does not make a different, precisely matched staff address public.
+          await prisma.activityPlace.create({
+            data: {
+              activityId,
+              sessionId: session.id,
+              roleCode: 'primary',
+              name: '公开场次旧主地点',
+              addressText: '公开场次旧主地点',
+              visibilityCode: 'public',
+              checkInEligible: false,
+            },
+          });
+          const shadow = await get(
+            `/api/app/v1/activities/${activityId}`,
+            reader.authHeader,
+          ).expect(200);
+          expect(shadow.body.data.sessions).toMatchObject([{ id: session.id, locationText: '' }]);
+
+          await prisma.activitySession.update({
+            where: { id: session.id },
+            data: { locationText: '已批准的新公开场次地址' },
+          });
+          const nonRestrictedEdit = await get(
+            `/api/app/v1/activities/${activityId}`,
+            reader.authHeader,
+          ).expect(200);
+          expect(nonRestrictedEdit.body.data.sessions).toMatchObject([
+            { id: session.id, locationText: '已批准的新公开场次地址' },
+          ]);
         }
       },
     );

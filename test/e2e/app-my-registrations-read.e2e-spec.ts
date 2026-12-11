@@ -718,6 +718,55 @@ describe('App /api/app/v1/my/* (P2-5a 只读 3 endpoint)', () => {
       }
     });
 
+    it('AUD-0256 applies the primary place audience to my activities without changing registration status', async () => {
+      const { memberId, authHeader } = await setupLinkedUser({
+        username: 'aud0256-mine',
+        memberNo: 'AUD0256-MINE',
+      });
+      const scenarios = [
+        { code: 'staff', state: 'pass', address: '仅工作人员的合成地址', visible: '' },
+        { code: 'accepted', state: 'pending', address: '录取后可见的合成地址', visible: '' },
+        {
+          code: 'accepted',
+          state: 'pass',
+          address: '已录取的合成地址',
+          visible: '已录取的合成地址',
+        },
+        { code: 'accepted', state: 'cancelled', address: '已取消的受限地址', visible: '' },
+      ] as const;
+      const expected = [];
+      for (const scenario of scenarios) {
+        const activity = await createActivity('published', `location-${scenario.state}`);
+        await prisma.activity.update({
+          where: { id: activity.id },
+          data: { location: scenario.address },
+        });
+        await prisma.activityPlace.create({
+          data: {
+            activityId: activity.id,
+            name: scenario.address,
+            roleCode: 'primary',
+            addressText: scenario.address,
+            visibilityCode: scenario.code,
+            checkInEligible: false,
+          },
+        });
+        await createRegistration({ memberId, activityId: activity.id, statusCode: scenario.state });
+        expected.push(
+          expect.objectContaining({
+            activityId: activity.id,
+            location: scenario.visible,
+            myRegistrationStatusCode: scenario.state,
+          }),
+        );
+      }
+      const legacy = await createActivity('published', 'location-legacy');
+      await createRegistration({ memberId, activityId: legacy.id, statusCode: 'pending' });
+      expected.push(expect.objectContaining({ activityId: legacy.id, location: '梧桐山' }));
+      const response = await get('/api/app/v1/my/activities', authHeader).expect(200);
+      expect(response.body.data.items).toEqual(expect.arrayContaining(expected));
+    });
+
     it('同一永久报名头状态更新 → 取当前 pending 状态', async () => {
       const u = nextSeq();
       const { memberId, authHeader } = await setupLinkedUser({

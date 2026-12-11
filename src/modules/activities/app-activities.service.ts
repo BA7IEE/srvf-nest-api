@@ -1,4 +1,9 @@
 import { isActivityMarkdown } from './activity-markdown';
+import {
+  selectPlaceAudience,
+  visibleLocation,
+  type PlaceAudienceSelect,
+} from './app-activity-place-audience';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma } from '@prisma/client';
 import { PageResultDto, PaginationQueryDto } from '../../common/dto/pagination.dto';
@@ -44,59 +49,6 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
 //   listPositionsForMember 仅直读 ActivityRegistration 的 passCount / 当前本人 active 防重态，
 //   不调用 sibling service、不返回报名人信息
 // - 不可见活动统一 throw ACTIVITY_NOT_FOUND(D-P2-4-3 v0.1 锁定;避免存在性侧信道)
-
-function selectPlaceAudience(memberId: string) {
-  return {
-    activityPlaces: {
-      where: {
-        roleCode: 'primary',
-        OR: [{ sessionId: null }, { session: { deletedAt: null, statusCode: 'scheduled' } }],
-      },
-      select: { addressText: true, sessionId: true, visibilityCode: true },
-    },
-    responsibilityAssignments: {
-      where: { memberId, status: 'active' },
-      select: { id: true },
-      take: 1,
-    },
-    registrations: {
-      where: { memberId, statusCode: 'pass', deletedAt: null },
-      select: { id: true },
-      take: 1,
-    },
-    participationIdentities: {
-      where: { memberId, currentStatusCode: 'pass', registration: { deletedAt: null } },
-      select: { sessionId: true },
-    },
-  } as const satisfies Prisma.ActivitySelect;
-}
-
-type PlaceAudienceSelect = ReturnType<typeof selectPlaceAudience>;
-type PlaceAudience = Prisma.ActivityGetPayload<{ select: PlaceAudienceSelect }>;
-
-function visibleLocation(row: PlaceAudience, address: string, sessionId: string | null): string {
-  const scoped = row.activityPlaces.filter((place) => place.sessionId === sessionId);
-  // Historical rows may still copy a modern primary address into another scope without its own
-  // place record. Apply the matched place's audience while keeping unrelated legacy text.
-  const places = scoped.length
-    ? scoped
-    : row.activityPlaces.filter((place) => place.addressText.trim() === address.trim());
-  const visible = places.every((place) => {
-    switch (place.visibilityCode) {
-      case 'public':
-        return true;
-      case 'staff':
-        return row.responsibilityAssignments.length > 0;
-      case 'accepted':
-        return place.sessionId === null
-          ? row.registrations.length > 0 || row.participationIdentities.length > 0
-          : row.participationIdentities.some((identity) => identity.sessionId === place.sessionId);
-      default:
-        return false;
-    }
-  });
-  return visible ? address : '';
-}
 
 // 列表精简 select(沿评审稿 §8.3 + §4.1 v0.1 锁定 11 项)。
 // **不** select:description / organizationId / genderRequirementCode / isPublicRegistration /
