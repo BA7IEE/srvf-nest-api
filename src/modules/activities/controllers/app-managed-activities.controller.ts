@@ -35,7 +35,7 @@ import { ActivityCoverService } from '../activity-cover.service';
 import { ActivityEndingWorkbenchQueryService } from '../activity-ending-workbench-query.service';
 import { ActivityOutcomeReportQueryService } from '../activity-outcome-report-query.service';
 import {
-  AppActivityOutcomeReportDto,
+  AppActivityOutcomeReportDetailDto,
   AppActivityOutcomeReportBatchDto,
   AppActivityOutcomeReportQueryDto,
   AppActivityOutcomeReportEmptyQueryDto,
@@ -175,7 +175,7 @@ export class AppManagedActivitiesController {
     scopes: ['responsibility'],
   })
   @ApiOperation({ summary: '读取有权活动的正式成果报告 [rbac: activity.outcome.read]' })
-  @ApiWrappedOkResponse(AppActivityOutcomeReportDto)
+  @ApiWrappedOkResponse(AppActivityOutcomeReportDetailDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
     BizCode.UNAUTHORIZED,

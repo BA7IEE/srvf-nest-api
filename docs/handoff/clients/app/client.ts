@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:c78b1c86befc5b2237fc9b456cd7dd5b0a5229c3d5f06c5dc7f982a83b2ea0af
+// inputDigest: sha256:a2d6da7d853d8e10656f16b4fe682c138c9d25dfe60e38ce5e8d82611000b2a3
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -74,9 +74,11 @@ import type {
   AppActivityOutcomeEntryMetricDto,
   AppActivityOutcomeEvidenceDto,
   AppActivityOutcomeFinalizationResultDto,
+  AppActivityOutcomeReportActionsDto,
   AppActivityOutcomeReportBatchDto,
   AppActivityOutcomeReportConfirmedDto,
   AppActivityOutcomeReportDefinitionDto,
+  AppActivityOutcomeReportDetailDto,
   AppActivityOutcomeReportDto,
   AppActivityOutcomeReportMetricDto,
   AppActivityOutcomeReportQueryDto,
@@ -931,8 +933,8 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<AppActivityOutcomeFinalizationResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/outcome-corrections/${outcomeRevisionId}/cancel`, body });
     },
     /** 读取有权活动的正式成果报告 [rbac: activity.outcome.read] */
-    AppManagedActivitiesControllerGetOutcomeReport(activityId: string): Promise<ApiEnvelope<AppActivityOutcomeReportDto>> {
-      return fetcher<AppActivityOutcomeReportDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/outcome-report` });
+    AppManagedActivitiesControllerGetOutcomeReport(activityId: string): Promise<ApiEnvelope<AppActivityOutcomeReportDetailDto>> {
+      return fetcher<AppActivityOutcomeReportDetailDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/outcome-report` });
     },
     /** 分页读取有权活动的成果历史摘要 [rbac: activity.outcome.read] */
     AppManagedActivityOutcomesControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppActivityOutcomeSummaryDto[] }>> {

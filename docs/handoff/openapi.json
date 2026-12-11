@@ -68044,7 +68044,7 @@
                       "example": "ok"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/AppActivityOutcomeReportDto"
+                      "$ref": "#/components/schemas/AppActivityOutcomeReportDetailDto"
                     }
                   }
                 }
@@ -164910,6 +164910,84 @@
         },
         "required": [
           "activityIds"
+        ]
+      },
+      "AppActivityOutcomeReportActionsDto": {
+        "type": "object",
+        "properties": {
+          "canCorrect": {
+            "type": "boolean",
+            "description": "当前账号可准备或取消本场活动的成果更正，提交仍复核版本和证据"
+          },
+          "canConfirm": {
+            "type": "boolean",
+            "description": "当前账号可确认本场活动的成果，提交仍复核版本和证据"
+          }
+        },
+        "required": [
+          "canCorrect",
+          "canConfirm"
+        ]
+      },
+      "AppActivityOutcomeReportDetailDto": {
+        "type": "object",
+        "properties": {
+          "activityId": {
+            "type": "string",
+            "description": "当前有权活动ID"
+          },
+          "activityStatusCode": {
+            "type": "string",
+            "description": "当前活动状态"
+          },
+          "metricRequirementCode": {
+            "type": "string",
+            "description": "当前指标选择状态，不覆盖历史定义",
+            "enum": [
+              "unconfigured",
+              "not_required",
+              "required"
+            ]
+          },
+          "metricSelectionRevision": {
+            "type": "number",
+            "description": "当前指标选择修订号",
+            "minimum": 0
+          },
+          "formalStatus": {
+            "type": "string",
+            "description": "是否有现行正式成果，未确认不等于零值",
+            "enum": [
+              "confirmed",
+              "not_confirmed"
+            ]
+          },
+          "currentConfirmed": {
+            "description": "现行正式成果；无正式头为null",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AppActivityOutcomeReportConfirmedDto"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              }
+            ]
+          },
+          "actions": {
+            "$ref": "#/components/schemas/AppActivityOutcomeReportActionsDto"
+          }
+        },
+        "required": [
+          "activityId",
+          "activityStatusCode",
+          "metricRequirementCode",
+          "metricSelectionRevision",
+          "formalStatus",
+          "currentConfirmed"
         ]
       },
       "AppActivityEndingConfirmedSummaryDto": {

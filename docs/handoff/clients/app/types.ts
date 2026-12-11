@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:c78b1c86befc5b2237fc9b456cd7dd5b0a5229c3d5f06c5dc7f982a83b2ea0af
+// inputDigest: sha256:a2d6da7d853d8e10656f16b4fe682c138c9d25dfe60e38ce5e8d82611000b2a3
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -496,6 +496,11 @@ export interface AppActivityOutcomeFinalizationResultDto {
   "operationCode": "confirm_outcome" | "prepare_outcome_correction" | "cancel_outcome_correction";
 }
 
+export interface AppActivityOutcomeReportActionsDto {
+  "canCorrect": boolean;
+  "canConfirm": boolean;
+}
+
 export interface AppActivityOutcomeReportBatchDto {
   "items": AppActivityOutcomeReportDto[];
 }
@@ -526,6 +531,16 @@ export interface AppActivityOutcomeReportDefinitionDto {
   "unit": null | null;
   "options": { "code": string;
   "label": string }[] };
+}
+
+export interface AppActivityOutcomeReportDetailDto {
+  "activityId": string;
+  "activityStatusCode": string;
+  "metricRequirementCode": "unconfigured" | "not_required" | "required";
+  "metricSelectionRevision": number;
+  "formalStatus": "confirmed" | "not_confirmed";
+  "currentConfirmed": AppActivityOutcomeReportConfirmedDto | null | null;
+  "actions"?: AppActivityOutcomeReportActionsDto;
 }
 
 export interface AppActivityOutcomeReportDto {

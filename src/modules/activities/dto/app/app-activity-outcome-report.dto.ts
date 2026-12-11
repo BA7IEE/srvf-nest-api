@@ -1,4 +1,4 @@
-import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
+import { ApiExtraModels, ApiProperty, ApiPropertyOptional, getSchemaPath } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -159,6 +159,19 @@ export class AppActivityOutcomeReportDto {
   })
   currentConfirmed!: AppActivityOutcomeReportConfirmedDto | null;
 }
+export class AppActivityOutcomeReportActionsDto {
+  @ApiProperty({ description: '当前账号可准备或取消本场活动的成果更正，提交仍复核版本和证据' })
+  canCorrect!: boolean;
+
+  @ApiProperty({ description: '当前账号可确认本场活动的成果，提交仍复核版本和证据' })
+  canConfirm!: boolean;
+}
+
+export class AppActivityOutcomeReportDetailDto extends AppActivityOutcomeReportDto {
+  @ApiPropertyOptional({ type: () => AppActivityOutcomeReportActionsDto })
+  actions?: AppActivityOutcomeReportActionsDto;
+}
+
 export class AppActivityOutcomeReportBatchDto {
   @ApiProperty({
     description: '请求集合的完整报告，按活动ID排序；无权则整批拒绝',

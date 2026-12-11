@@ -9781,6 +9781,23 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppActivityOutcomeReportActionsDto": {
+    "properties": {
+      "canConfirm": {
+        "description": "当前账号可确认本场活动的成果，提交仍复核版本和证据",
+        "type": "boolean",
+      },
+      "canCorrect": {
+        "description": "当前账号可准备或取消本场活动的成果更正，提交仍复核版本和证据",
+        "type": "boolean",
+      },
+    },
+    "required": [
+      "canCorrect",
+      "canConfirm",
+    ],
+    "type": "object",
+  },
   "AppActivityOutcomeReportBatchDto": {
     "properties": {
       "items": {
@@ -10005,6 +10022,67 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "version",
       "name",
       "configuration",
+    ],
+    "type": "object",
+  },
+  "AppActivityOutcomeReportDetailDto": {
+    "properties": {
+      "actions": {
+        "$ref": "#/components/schemas/AppActivityOutcomeReportActionsDto",
+      },
+      "activityId": {
+        "description": "当前有权活动ID",
+        "type": "string",
+      },
+      "activityStatusCode": {
+        "description": "当前活动状态",
+        "type": "string",
+      },
+      "currentConfirmed": {
+        "description": "现行正式成果；无正式头为null",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AppActivityOutcomeReportConfirmedDto",
+          },
+          {
+            "enum": [
+              null,
+            ],
+            "nullable": true,
+            "type": "object",
+          },
+        ],
+      },
+      "formalStatus": {
+        "description": "是否有现行正式成果，未确认不等于零值",
+        "enum": [
+          "confirmed",
+          "not_confirmed",
+        ],
+        "type": "string",
+      },
+      "metricRequirementCode": {
+        "description": "当前指标选择状态，不覆盖历史定义",
+        "enum": [
+          "unconfigured",
+          "not_required",
+          "required",
+        ],
+        "type": "string",
+      },
+      "metricSelectionRevision": {
+        "description": "当前指标选择修订号",
+        "minimum": 0,
+        "type": "number",
+      },
+    },
+    "required": [
+      "activityId",
+      "activityStatusCode",
+      "metricRequirementCode",
+      "metricSelectionRevision",
+      "formalStatus",
+      "currentConfirmed",
     ],
     "type": "object",
   },
@@ -134563,7 +134641,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/AppActivityOutcomeReportDto",
+                    "$ref": "#/components/schemas/AppActivityOutcomeReportDetailDto",
                   },
                   "message": {
                     "example": "ok",

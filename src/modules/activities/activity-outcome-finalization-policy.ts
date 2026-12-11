@@ -7,6 +7,10 @@ export type OutcomeRevisionAnchor = {
   statusCode: string;
 };
 
+export function isOutcomeFinalizable(activityStatus: string): boolean {
+  return activityStatus === 'completed' || activityStatus === 'terminated';
+}
+
 /** New writes only: receipt replay must not re-evaluate historical write state. */
 export function assertOutcomeFinalizationAnchors(
   activityStatus: string,
@@ -15,7 +19,7 @@ export function assertOutcomeFinalizationAnchors(
   latest: OutcomeRevisionAnchor | null,
   confirmed: OutcomeRevisionAnchor | null,
 ): void {
-  if (activityStatus !== 'completed' && activityStatus !== 'terminated')
+  if (!isOutcomeFinalizable(activityStatus))
     throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
   if (
     !Number.isSafeInteger(expectedLatestRevision) ||

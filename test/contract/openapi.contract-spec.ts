@@ -3599,6 +3599,17 @@ describe('OpenAPI 契约快照', () => {
         { type: 'object', nullable: true, enum: [null] },
       ],
     });
+    const detail = schemas.AppActivityOutcomeReportDetailDto as OpenApiSchema;
+    expect(detail.properties?.actions).toMatchObject({
+      $ref: '#/components/schemas/AppActivityOutcomeReportActionsDto',
+    });
+    expect(detail.required ?? []).not.toContain('actions');
+    const actions = schemas.AppActivityOutcomeReportActionsDto as OpenApiSchema;
+    expect(actions.properties).toMatchObject({
+      canCorrect: { type: 'boolean' },
+      canConfirm: { type: 'boolean' },
+    });
+    expect(Object.keys(actions.properties ?? {}).sort()).toEqual(['canConfirm', 'canCorrect']);
     const metric = schemas.AppActivityOutcomeReportMetricDto as OpenApiSchema;
     expect(Object.keys(metric.properties ?? {}).sort()).toEqual(
       [
