@@ -25671,7 +25671,7 @@
             "bearer": []
           }
         ],
-        "summary": "列出某组织在任职务(status=ACTIVE) [rbac: position-assignment.read.record]",
+        "summary": "列出某组织当前任期内的在任职务 [rbac: position-assignment.read.record]",
         "tags": [
           "Admin - Position Assignments"
         ]
@@ -26184,7 +26184,7 @@
             "name": "status",
             "required": false,
             "in": "query",
-            "description": "按任职状态过滤(缺省 = 全部未软删,含 REVOKED 历史 —— 总表口径,与组织轴「仅 ACTIVE」刻意不同)",
+            "description": "按任职记录状态过滤(缺省为全部未软删记录，含 REVOKED 历史)",
             "schema": {
               "type": "string",
               "enum": [
@@ -26192,6 +26192,16 @@
                 "ENDED",
                 "REVOKED"
               ]
+            }
+          },
+          {
+            "name": "effectiveOnly",
+            "required": false,
+            "in": "query",
+            "description": "只保留当前任期内的有效任职，与其他筛选条件同时适用",
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           },
           {
@@ -167131,6 +167141,41 @@
           "evidenceSealId"
         ]
       },
+      "AppSettlementPostedVersionPointerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number",
+            "minimum": 1
+          },
+          "statusCode": {
+            "type": "string"
+          },
+          "evidenceSealId": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "postingBatchId": {
+            "type": "string",
+            "nullable": true,
+            "description": "已入账版本对应的正式账本批次，供关账校验"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "statusCode",
+          "evidenceSealId",
+          "postingBatchId"
+        ]
+      },
       "AppSettlementClosureSummaryDto": {
         "type": "object",
         "properties": {
@@ -167240,7 +167285,7 @@
             "type": "object",
             "allOf": [
               {
-                "$ref": "#/components/schemas/AppSettlementVersionPointerDto"
+                "$ref": "#/components/schemas/AppSettlementPostedVersionPointerDto"
               }
             ]
           },

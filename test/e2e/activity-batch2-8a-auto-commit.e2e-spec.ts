@@ -620,6 +620,26 @@ describe('第 2 批第 ⑧a 刀 —— generate dispatch → worker auto commit 
 
     const fixture = await createInitialFixture(1, { withPunches: true, withCapacity: true });
     const reviewed = await generateSubmitAndReview(fixture);
+    const root = `/api/app/v1/my/managed-activities/${reviewed.activityId}/settlement`;
+    const workbench = () =>
+      request(httpServer(app)).get(root).set('Authorization', submitter.authHeader);
+    const close = (suffix: string, versionId: string, batchId: string) =>
+      request(httpServer(app))
+        .post(`${root}/close`)
+        .set('Authorization', submitter.authHeader)
+        .send({
+          operationKey: `${reviewed.tag}-close-${suffix}`,
+          expectedSettlementVersionId: versionId,
+          expectedPostingBatchId: batchId,
+        });
+    const preCommit = await workbench().expect(200);
+    expect(preCommit.body.data.posted).toBeNull();
+    const beforePosting = await close(
+      'before-posted',
+      reviewed.settlementVersionId,
+      reviewed.batchId,
+    );
+    expectBizError(beforePosting, BizCode.ACTIVITY_CLOSURE_EXPECTED_SETTLEMENT_VERSION_MISMATCH);
 
     const drained = await drainUntilClaimed(storageActivityWorker);
     expect(drained.rounds).toBe(2);
@@ -635,14 +655,25 @@ describe('第 2 批第 ⑧a 刀 —— generate dispatch → worker auto commit 
     });
     expect(batch).toEqual({ statusCode: 'committed', committedByUserId: finalReviewer.id });
 
-    const closed = await request(httpServer(app))
-      .post(`/api/app/v1/my/managed-activities/${reviewed.activityId}/settlement/close`)
-      .set('Authorization', submitter.authHeader)
-      .send({
-        operationKey: `${reviewed.tag}-close`,
-        expectedSettlementVersionId: reviewed.settlementVersionId,
-        expectedPostingBatchId: reviewed.batchId,
-      });
+    const effective = await workbench().expect(200);
+    expect(effective.body.data.posted).toMatchObject({
+      id: reviewed.settlementVersionId,
+      postingBatchId: reviewed.batchId,
+    });
+    expect(effective.body.data.draft).not.toHaveProperty('postingBatchId');
+    const posted = effective.body.data.posted as { id: string; postingBatchId: string };
+    const draftId = effective.body.data.draft.id as string;
+    expect(draftId).not.toBe(posted.id);
+    const wrongVersion = await close('old-version', draftId, posted.postingBatchId);
+    expectBizError(wrongVersion, BizCode.ACTIVITY_CLOSURE_EXPECTED_SETTLEMENT_VERSION_MISMATCH);
+    const wrongBatch = await close('outdated-batch', posted.id, 'outdated-posting-batch');
+    expectBizError(wrongBatch, BizCode.ACTIVITY_CLOSURE_EXPECTED_POSTING_BATCH_MISMATCH);
+    expect(
+      await prisma.activitySettlementClosureRevision.count({
+        where: { activityId: reviewed.activityId },
+      }),
+    ).toBe(0);
+    const closed = await close('current-version', posted.id, posted.postingBatchId);
     expect(closed.status).toBe(200);
     expect(closed.body.data).toMatchObject({ outcome: 'closed', postingBatchId: reviewed.batchId });
     expect(closed.body.data.checks.every((check: { passed: boolean }) => check.passed)).toBe(true);

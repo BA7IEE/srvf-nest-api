@@ -19064,6 +19064,41 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppSettlementPostedVersionPointerDto": {
+    "properties": {
+      "evidenceSealId": {
+        "type": "string",
+      },
+      "id": {
+        "type": "string",
+      },
+      "postingBatchId": {
+        "description": "已入账版本对应的正式账本批次，供关账校验",
+        "nullable": true,
+        "type": "string",
+      },
+      "statusCode": {
+        "type": "string",
+      },
+      "submittedAt": {
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "version": {
+        "minimum": 1,
+        "type": "number",
+      },
+    },
+    "required": [
+      "id",
+      "version",
+      "statusCode",
+      "evidenceSealId",
+      "postingBatchId",
+    ],
+    "type": "object",
+  },
   "AppSettlementResubmitCommandDto": {
     "properties": {
       "confirmation": {
@@ -19666,7 +19701,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "posted": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/AppSettlementVersionPointerDto",
+            "$ref": "#/components/schemas/AppSettlementPostedVersionPointerDto",
           },
         ],
         "nullable": true,
@@ -90015,7 +90050,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "列出某组织在任职务(status=ACTIVE) [rbac: position-assignment.read.record]",
+      "summary": "列出某组织当前任期内的在任职务 [rbac: position-assignment.read.record]",
       "tags": [
         "Admin - Position Assignments",
       ],
@@ -90525,7 +90560,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           },
         },
         {
-          "description": "按任职状态过滤(缺省 = 全部未软删,含 REVOKED 历史 —— 总表口径,与组织轴「仅 ACTIVE」刻意不同)",
+          "description": "按任职记录状态过滤(缺省为全部未软删记录，含 REVOKED 历史)",
           "in": "query",
           "name": "status",
           "required": false,
@@ -90536,6 +90571,16 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "REVOKED",
             ],
             "type": "string",
+          },
+        },
+        {
+          "description": "只保留当前任期内的有效任职，与其他筛选条件同时适用",
+          "in": "query",
+          "name": "effectiveOnly",
+          "required": false,
+          "schema": {
+            "default": false,
+            "type": "boolean",
           },
         },
         {

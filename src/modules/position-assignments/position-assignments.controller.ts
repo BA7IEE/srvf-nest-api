@@ -59,7 +59,7 @@ export class PositionAssignmentsController {
   @Get('organizations/:orgId/position-assignments')
   @RequiresPermission('position-assignment.read.record', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({
-    summary: '列出某组织在任职务(status=ACTIVE) [rbac: position-assignment.read.record]',
+    summary: '列出某组织当前任期内的在任职务 [rbac: position-assignment.read.record]',
   })
   @ApiWrappedArrayResponse(PositionAssignmentResponseDto)
   @ApiBizErrorResponse(

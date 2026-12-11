@@ -200,6 +200,15 @@ export class AppSettlementDraftGenerationJobDto {
   settlementVersionId!: string | null;
 }
 
+export class AppSettlementPostedVersionPointerDto extends AppSettlementVersionPointerDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '已入账版本对应的正式账本批次，供关账校验',
+  })
+  postingBatchId!: string | null;
+}
+
 export class AppSettlementWorkbenchResponseDto {
   @ApiPropertyOptional({ type: () => AppSettlementDraftGenerationJobDto })
   draftGenerationJob?: AppSettlementDraftGenerationJobDto;
@@ -224,8 +233,8 @@ export class AppSettlementWorkbenchResponseDto {
   @ApiPropertyOptional({ nullable: true, type: AppSettlementVersionPointerDto })
   submitted!: AppSettlementVersionPointerDto | null;
 
-  @ApiPropertyOptional({ nullable: true, type: AppSettlementVersionPointerDto })
-  posted!: AppSettlementVersionPointerDto | null;
+  @ApiPropertyOptional({ nullable: true, type: AppSettlementPostedVersionPointerDto })
+  posted!: AppSettlementPostedVersionPointerDto | null;
 
   @ApiPropertyOptional({ nullable: true, type: AppSettlementClosureSummaryDto })
   closure!: AppSettlementClosureSummaryDto | null;

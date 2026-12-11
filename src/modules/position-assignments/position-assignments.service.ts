@@ -12,6 +12,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { lockMemberLifecycle } from '../members/member-lifecycle-lock';
 import { RbacService } from '../permissions/rbac.service';
+import { effectivePositionAssignmentWhere } from '../permissions/role-binding-validity';
 import { PositionAssignmentPolicy } from './position-assignment-policy';
 import {
   CreatePositionAssignmentDto,
@@ -120,12 +121,12 @@ export class PositionAssignmentsService {
 
   // ============ GET /api/admin/v1/organizations/:orgId/position-assignments ============
 
-  // 组织轴:列某组织当前"在任"职务(status=ACTIVE;不含历史)。
+  // 组织轴:只列任期内的有效职务。
   async listByOrganization(user: CurrentUserPayload, organizationId: string) {
     await this.assertCanOrThrow(user, 'position-assignment.read.record');
     await this.findOrganizationOrThrow(organizationId, this.prisma);
     const rows = await this.prisma.organizationPositionAssignment.findMany({
-      where: { organizationId, status: AssignmentStatus.ACTIVE, deletedAt: null },
+      where: { organizationId, ...effectivePositionAssignmentWhere(new Date()) },
       select: positionAssignmentSafeSelect,
       orderBy: [{ startedAt: 'asc' }, { createdAt: 'asc' }],
     });
@@ -337,7 +338,7 @@ export class PositionAssignmentsService {
 
   // ============ GET /api/admin/v1/position-assignments(全局分页总表) ============
 
-  // 跨组织跨队员横扫(缺省含 REVOKED 历史 —— 总表口径,与组织轴「仅 ACTIVE」刻意不同;status 过滤收窄)。
+  // 默认含 REVOKED 历史；effectiveOnly 只保留当前任期内的有效任职。
   // includeDescendants 直读 organization_closure(沿本 service create() requireMembership 既有直读范式;
   // 仅列表数据过滤,绝不进判权路径)。q 命中队员/职务/组织(relation 过滤单查询);
   // expand=member,position,organization(D6:缺省不展开,响应形状与既有端点一致,批量取回零 N+1)。
@@ -352,6 +353,7 @@ export class PositionAssignmentsService {
     if (query.memberId !== undefined) where.memberId = query.memberId;
     if (query.positionId !== undefined) where.positionId = query.positionId;
     if (query.status !== undefined) where.status = query.status;
+    if (query.effectiveOnly === true) where.AND = effectivePositionAssignmentWhere(new Date());
     if (query.organizationId !== undefined) {
       if (query.includeDescendants === true) {
         const rows = await this.prisma.organizationClosure.findMany({

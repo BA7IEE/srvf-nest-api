@@ -359,6 +359,62 @@ describe('position-assignments 任职双轴管理', () => {
       expect((memberList.body.data as Array<{ id: string }>).map((a) => a.id)).toEqual([paId]);
     });
 
+    it('在任组织与带分页的总表只显示已生效、未到期任职，旧查询保留全部未撤销记录', async () => {
+      const positionId = await newPolicyConfig('term-read');
+      const now = Date.now();
+      const date = (offsetDays: number) => new Date(now + offsetDays * 86400000).toISOString();
+      const cases = [
+        { tag: 'current-a', startedAt: date(-7) },
+        { tag: 'current-b', startedAt: date(-7), endedAt: date(7) },
+        { tag: 'upcoming', startedAt: date(3) },
+        { tag: 'expired', startedAt: date(-7), endedAt: date(-3) },
+      ];
+      const ids: string[] = [];
+      for (const { tag, ...term } of cases) {
+        const memberId = await newMember(tag);
+        const res = await appoint(adminAuth, orgTeamId, { positionId, memberId, ...term });
+        expect(res.status).toBe(201);
+        ids.push(res.body.data.id as string);
+      }
+      const [firstCurrent, secondCurrent, upcoming, expired] = ids;
+
+      const roster = await request(httpServer(app))
+        .get(`/api/admin/v1/organizations/${orgTeamId}/position-assignments`)
+        .set('Authorization', adminAuth);
+      expect(roster.status).toBe(200);
+      const rosterIds = (roster.body.data as Array<{ id: string; positionId: string }>)
+        .filter((item) => item.positionId === positionId)
+        .map((item) => item.id);
+      expect(rosterIds.sort()).toEqual([firstCurrent, secondCurrent].sort());
+
+      const list = (page: number, effectiveOnly?: boolean) =>
+        request(httpServer(app))
+          .get('/api/admin/v1/position-assignments')
+          .query({
+            page,
+            pageSize: 1,
+            positionId,
+            status: 'ACTIVE',
+            ...(effectiveOnly === undefined ? {} : { effectiveOnly }),
+          })
+          .set('Authorization', adminAuth);
+      const recent = await list(1, true);
+      const older = await list(2, true);
+      expect(recent.status).toBe(200);
+      expect(older.status).toBe(200);
+      expect(recent.body.data.total).toBe(2);
+      expect(older.body.data.total).toBe(2);
+      expect([recent.body.data.items[0].id, older.body.data.items[0].id].sort()).toEqual(
+        [firstCurrent, secondCurrent].sort(),
+      );
+      for (const effectiveOnly of [undefined, false]) {
+        const legacy = await list(1, effectiveOnly);
+        expect(legacy.status).toBe(200);
+        expect(legacy.body.data.total).toBe(4);
+        expect([upcoming, expired]).toContain(legacy.body.data.items[0].id);
+      }
+    });
+
     it('isConcurrent=true 回填', async () => {
       const memberId = await newMember('conc');
       const res = await appoint(adminAuth, orgTeamId, {

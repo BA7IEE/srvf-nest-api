@@ -351,6 +351,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
         }),
       },
       activitySettlementClosureRevision: { findFirst: jest.fn().mockResolvedValue(null) },
+      ledgerPostingBatch: { findFirst: jest.fn().mockResolvedValue({ id: 'committed-batch' }) },
       activityParticipationIdentity: { count: jest.fn().mockResolvedValue(0) },
       participantServiceSegmentRevision: { count: jest.fn().mockResolvedValue(0) },
       participantSettlementResultRevision: { findMany: jest.fn().mockResolvedValue([]) },
@@ -475,6 +476,14 @@ describe('E4 settlement HTTP read proof wiring', () => {
         mode === 'off' ? [{ gapCode: 'human_correction_background_disabled', count: 1 }] : [];
       const posted = await f.service.workbench('activity', actor);
       expect(posted.gaps).toEqual(expected);
+      expect(posted.posted?.postingBatchId).toBe('committed-batch');
+      expect(f.db.ledgerPostingBatch.findFirst).toHaveBeenCalledWith({
+        where: { settlementVersionId: 'requested-version', statusCode: 'committed' },
+        orderBy: { batchRevision: 'desc' },
+        select: { id: true },
+      });
+      f.db.ledgerPostingBatch.findFirst.mockResolvedValueOnce(null);
+      expect((await f.service.workbench('activity', actor)).posted?.postingBatchId).toBeNull();
 
       f.db.activity.findFirst.mockResolvedValue({
         workflowRevision: 0,
@@ -482,7 +491,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
         settlementRun: { ...f.run, statusCode: 'posting', currentPostedVersion: 1 },
       });
       const correcting = await f.service.workbench('activity', actor);
-      expect(correcting.posted).toMatchObject({ id: 'requested-version' });
+      expect(correcting.posted).toMatchObject({ id: 'requested-version', postingBatchId: null });
       expect(correcting.gaps).toEqual(expected);
 
       f.db.activity.findFirst.mockResolvedValue({

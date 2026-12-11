@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:2d721b8891eea5be2c2ecbe41d7aed008c254aded745518d5ae841778d9281f5
+// inputDigest: sha256:a4a89ef2c39566842702d195b61a0858b40976c6a0358094bfceed68628b9fb6
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -1348,7 +1348,7 @@ export function createAdminClient(fetcher: Fetcher) {
     MembershipsAdminControllerListForOrganization(orgId: string, query?: { "page"?: number; "pageSize"?: number; "includeDescendants"?: boolean; "membershipType"?: "PRIMARY" | "SECONDARY" | "TEMPORARY" | "SUPPORT"; "status"?: "ACTIVE" | "ENDED" | "SUSPENDED"; "q"?: string; "expand"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": MembershipResponseDto[] }>> {
       return fetcher<PageResultDto & { "items": MembershipResponseDto[] }>({ method: "GET", path: `/api/admin/v1/organizations/${orgId}/memberships`, query });
     },
-    /** 列出某组织在任职务(status=ACTIVE) [rbac: position-assignment.read.record] */
+    /** 列出某组织当前任期内的在任职务 [rbac: position-assignment.read.record] */
     PositionAssignmentsControllerListByOrganization(orgId: string): Promise<ApiEnvelope<PositionAssignmentResponseDto[]>> {
       return fetcher<PositionAssignmentResponseDto[]>({ method: "GET", path: `/api/admin/v1/organizations/${orgId}/position-assignments` });
     },
@@ -1361,7 +1361,7 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<OrganizationSupervisorDto[]>({ method: "GET", path: `/api/admin/v1/organizations/${orgId}/supervisors` });
     },
     /** 全局分页任职总表(organizationId+includeDescendants/memberId/positionId/status/q 过滤 + expand=member,position,organization;缺省含 REVOKED 历史) [rbac: position-assignment.read.record] */
-    PositionAssignmentsControllerPage(query?: { "page"?: number; "pageSize"?: number; "organizationId"?: string; "includeDescendants"?: boolean; "memberId"?: string; "positionId"?: string; "status"?: "ACTIVE" | "ENDED" | "REVOKED"; "q"?: string; "expand"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": PositionAssignmentResponseDto[] }>> {
+    PositionAssignmentsControllerPage(query?: { "page"?: number; "pageSize"?: number; "organizationId"?: string; "includeDescendants"?: boolean; "memberId"?: string; "positionId"?: string; "status"?: "ACTIVE" | "ENDED" | "REVOKED"; "effectiveOnly"?: boolean; "q"?: string; "expand"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": PositionAssignmentResponseDto[] }>> {
       return fetcher<PageResultDto & { "items": PositionAssignmentResponseDto[] }>({ method: "GET", path: "/api/admin/v1/position-assignments", query });
     },
     /** 预检任命(dry-run:任期 + 存在性/member ACTIVE + active 配置/归属/兼任/人数上限全量收集；只读时点建议) [rbac: position-assignment.read.record] */

@@ -179,7 +179,7 @@ export interface SettlementHttpWorkbenchResult {
   } | null;
   draft: SettlementHttpVersionPointer | null;
   submitted: SettlementHttpVersionPointer | null;
-  posted: SettlementHttpVersionPointer | null;
+  posted: (SettlementHttpVersionPointer & { postingBatchId: string | null }) | null;
   closure: {
     id: string;
     revision: number;
@@ -475,6 +475,15 @@ export class ActivitySettlementHttpService {
     const draft = versionAt(activity.settlementRun?.currentDraftVersion);
     const submitted = versionAt(activity.settlementRun?.currentSubmittedVersion);
     const posted = versionAt(activity.settlementRun?.currentPostedVersion);
+    const status = activity.settlementRun?.statusCode ?? 'not_started';
+    const postingBatch =
+      posted !== null && (status === 'posted' || status === 'closed')
+        ? await this.prisma.ledgerPostingBatch.findFirst({
+            where: { settlementVersionId: posted.id, statusCode: 'committed' },
+            orderBy: { batchRevision: 'desc' },
+            select: { id: true },
+          })
+        : null;
     const gaps: SettlementHttpGap[] = [];
     const sealIsStale =
       seal !== null &&
@@ -561,7 +570,6 @@ export class ActivitySettlementHttpService {
       gaps.push({ gapCode: 'human_correction_background_disabled', count: 1 });
     }
     if (contributionProof?.pending) gaps.push({ gapCode: 'contribution_pending', count: 1 });
-    const status = activity.settlementRun?.statusCode ?? 'not_started';
     const draftGenerationJob =
       seal && !sealIsStale && (status === 'not_started' || status === 'drafting')
         ? await this.drafts.currentGenerationJob(activityId, seal.id)
@@ -573,7 +581,10 @@ export class ActivitySettlementHttpService {
       seal,
       draft: draft === null ? null : this.toVersionPointer(draft),
       submitted: submitted === null ? null : this.toVersionPointer(submitted),
-      posted: posted === null ? null : this.toVersionPointer(posted),
+      posted:
+        posted === null
+          ? null
+          : { ...this.toVersionPointer(posted), postingBatchId: postingBatch?.id ?? null },
       closure,
       gaps,
       ...(contributionProof ? { contributionProof } : {}),
