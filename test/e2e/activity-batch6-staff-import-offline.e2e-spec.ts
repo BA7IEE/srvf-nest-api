@@ -487,8 +487,12 @@ describe('activity batch6 staff/import/offline runtime', () => {
     await registrationSessions(operatorAuth).expect(404);
     const result = await current(operatorAuth).expect(200);
     expect(result.headers['cache-control']).toBe('no-store');
-    expect(result.body.data).toMatchObject({ total: 1, items: [{ sessionId }] });
+    expect(result.body.data).toMatchObject({
+      total: 1,
+      items: [{ sessionId, activityStatusCode: 'published', terminationCheckOutDeadline: null }],
+    });
     expect(Object.keys(result.body.data.items[0] as Record<string, unknown>).sort()).toEqual([
+      'activityStatusCode',
       'checkInCloseAt',
       'checkInOpenAt',
       'checkOutCloseAt',
@@ -502,6 +506,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
       'radiusMeters',
       'sessionId',
       'startAt',
+      'terminationCheckOutDeadline',
     ]);
     await request(httpServer(app))
       .get(base + '/onsite/sessions?page=2&pageSize=1')
