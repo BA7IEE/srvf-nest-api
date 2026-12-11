@@ -1212,6 +1212,107 @@ describe('activity batch6 offline package exact HTTP wire and writer', () => {
     ).resolves.toBe(0);
   });
 
+  it('AUD-0075 lists an event before the immutable package window as reject-only', async () => {
+    const scenario = await createScenario();
+    await submitApplicant(scenario);
+    const { data: issued } = await issuePackage(app, managerAuth, scenario);
+    const validFrom = new Date(decodePackageToken(issued.packageToken).validFrom);
+    const deviceTime = new Date(validFrom.getTime() - 1_000);
+    const staged = await upload(
+      app,
+      managerAuth,
+      scenario,
+      issued,
+      signedUpload(issued, { deviceTime, memberCredential: memberCredential(deviceTime) }),
+    );
+    expect(staged.body.code).toBe(22099);
+    const list = await reviewList(scenario);
+    expect(list.status).toBe(200);
+    expect(list.body.data.items).toHaveLength(1);
+    const reviewId = list.body.data.items[0].id as string;
+    expect(list.body.data.items[0]).toMatchObject({
+      anomalyCode: 'time_out_of_window',
+      approvalPolicyCode: 'reject_only',
+      statusCode: 'pending',
+    });
+    await expect(
+      prisma.offlinePunchReviewItem.findUniqueOrThrow({
+        where: { id: reviewId },
+        select: { approvalPolicyCode: true, deviceTime: true },
+      }),
+    ).resolves.toEqual({ approvalPolicyCode: 'approvable', deviceTime });
+    const resolved = await request(httpServer(app))
+      .post(
+        `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/offline-review-items/` +
+          `${reviewId}/approve`,
+      )
+      .set('Authorization', managerAuth)
+      .send({
+        operationKey: `package-window-approve-${++sequence}`,
+        reason: '设备时间超出包有效期',
+      });
+    expect(resolved.body.code).toBe(BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW.code);
+    await expect(
+      prisma.attendancePunchEvent.count({ where: { offlinePackageId: issued.package.id } }),
+    ).resolves.toBe(0);
+  });
+
+  it('AUD-0075 preserves approval when only the current activity window excludes the device time', async () => {
+    const scenario = await createScenario();
+    await submitApplicant(scenario);
+    const { data: issued } = await issuePackage(app, managerAuth, scenario);
+    const validFrom = new Date(decodePackageToken(issued.packageToken).validFrom);
+    const deviceTime = new Date(validFrom.getTime() + 1_000);
+    const original = await prisma.activity.findUniqueOrThrow({
+      where: { id: scenario.activityId },
+      select: { startAt: true },
+    });
+    // Arrange timing drift between issuance and upload without altering the issued package.
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { startAt: new Date(deviceTime.getTime() + 60_000) },
+    });
+    const staged = await upload(
+      app,
+      managerAuth,
+      scenario,
+      issued,
+      signedUpload(issued, { deviceTime, memberCredential: memberCredential(deviceTime) }),
+    );
+    expect(staged.body.code).toBe(22099);
+    const list = await reviewList(scenario);
+    expect(list.status).toBe(200);
+    expect(list.body.data.items).toHaveLength(1);
+    expect(list.body.data.items[0]).toMatchObject({
+      anomalyCode: 'time_out_of_window',
+      approvalPolicyCode: 'approvable',
+      statusCode: 'pending',
+    });
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { startAt: original.startAt },
+    });
+    const reviewId = list.body.data.items[0].id as string;
+    const approval = await request(httpServer(app))
+      .post(
+        `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/offline-review-items/` +
+          `${reviewId}/approve`,
+      )
+      .set('Authorization', managerAuth)
+      .send({
+        operationKey: `activity-window-approve-${++sequence}`,
+        reason: '活动时间恢复覆盖打卡时刻',
+      });
+    expect(approval.status).toBe(201);
+    expect(approval.body.data).toMatchObject({
+      statusCode: 'approved',
+      formalPunchEventId: expect.any(String),
+    });
+    await expect(
+      prisma.attendancePunchEvent.count({ where: { offlinePackageId: issued.package.id } }),
+    ).resolves.toBe(1);
+  });
+
   it('device anchor drift becomes one reject-only review, never a second package-token disclosure', async () => {
     const scenario = await createScenario();
     await submitApplicant(scenario);

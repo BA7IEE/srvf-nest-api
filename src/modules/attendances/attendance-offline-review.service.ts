@@ -93,7 +93,10 @@ export class AttendanceOfflineReviewService {
         const [rows, total] = await Promise.all([
           tx.offlinePunchReviewItem.findMany({
             where,
-            select: OFFLINE_REVIEW_SELECT,
+            select: {
+              ...OFFLINE_REVIEW_SELECT,
+              offlinePackage: { select: { validFrom: true, validUntil: true } },
+            },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             skip: (input.page - 1) * input.pageSize,
             take: input.pageSize,
@@ -101,7 +104,21 @@ export class AttendanceOfflineReviewService {
           tx.offlinePunchReviewItem.count({ where }),
         ]);
         return {
-          items: rows.map((row) => this.presentReview(row)),
+          items: rows.map((row) => {
+            const review = this.presentReview(row);
+            // Approval always rechecks the immutable package window. Keep activity-window
+            // anomalies reviewable since that window can change after staging.
+            if (
+              row.statusCode === 'pending' &&
+              row.anomalyCode === 'time_out_of_window' &&
+              row.deviceTime !== null &&
+              (row.deviceTime < row.offlinePackage.validFrom ||
+                row.deviceTime > row.offlinePackage.validUntil)
+            ) {
+              review.approvalPolicyCode = 'reject_only';
+            }
+            return review;
+          }),
           total,
           page: input.page,
           pageSize: input.pageSize,
