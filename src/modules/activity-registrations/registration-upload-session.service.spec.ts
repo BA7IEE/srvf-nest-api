@@ -194,18 +194,12 @@ describe('RegistrationUploadSessionService', () => {
     });
     expect(policy.canRegisterByAdmin).toHaveBeenCalledTimes(1);
     expect(policy.canRegisterSelf).not.toHaveBeenCalled();
-    expect(tx.activity.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        select: expect.objectContaining({
-          invitations: expect.objectContaining({
-            where: expect.objectContaining({
-              memberId: 'upload-member-1',
-              expiresAt: expect.objectContaining({ gt: expect.any(Date) }),
-            }),
-          }),
-        }),
-      }),
-    );
+    const lookup = record(firstMockArgument(tx.activity.findFirst));
+    const invitations = record(record(lookup.select).invitations);
+    const where = record(invitations.where);
+    expect(where.memberId).toBe('upload-member-1');
+    expect(where.statusCode).toBe('pending');
+    expect(record(where.expiresAt).gt).toBeInstanceOf(Date);
   });
 
   it('refuses session creation when the current active Form has no file question', async () => {

@@ -130,7 +130,15 @@ export function tsType(schema: unknown, used: Set<string>, depth = 0): string {
       break;
     case 'array': {
       const item = tsType(node.items ?? {}, used, depth + 1);
-      base = item.includes(' | ') || item.includes(' & ') ? `(${item})[]` : `${item}[]`;
+      const declaration = ts.createSourceFile(
+        'array-item.ts',
+        `type Item = ${item}`,
+        ts.ScriptTarget.Latest,
+      ).statements[0];
+      const needsGrouping =
+        ts.isTypeAliasDeclaration(declaration) &&
+        (ts.isUnionTypeNode(declaration.type) || ts.isIntersectionTypeNode(declaration.type));
+      base = needsGrouping ? `(${item})[]` : `${item}[]`;
       break;
     }
     case 'object':

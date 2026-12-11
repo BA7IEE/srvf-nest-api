@@ -1893,6 +1893,74 @@ describe('activity batch6 staff/import/offline runtime', () => {
     });
   });
 
+  it('preserves numeric CSV line order across pagination and execution', async () => {
+    const scenario = await createScenario({ capacity: 9 });
+    const identities: string[] = [];
+    for (let index = 0; index < 9; index += 1) {
+      const username = `import-order-${sequence}-${index}`;
+      const user = await createTestUser(app, { username, role: Role.USER });
+      const member = await prisma.member.create({
+        data: {
+          memberNo: `CSV-${sequence}-${index}`,
+          ...memberIdentityData('合成导入顺序队员'),
+          gradeCode: 'level-1',
+          status: MemberStatus.ACTIVE,
+        },
+      });
+      await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+      const { authHeader } = await loginAs(app, username);
+      identities.push(await submitMember(scenario, { auth: authHeader, memberId: member.id }));
+    }
+    const at = new Date().toISOString();
+    const csv = [
+      'participationIdentityId,actionCode,occurredAt,longitude,latitude,accuracy',
+      ...identities.map((id) => `${id},check_in,${at},,,`),
+    ].join('\n');
+    const root = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite`;
+    const preview = await request(httpServer(app))
+      .post(`${root}/sessions/${scenario.sessionId}/import-previews`)
+      .set('Authorization', managerAuth)
+      .field('operationKey', `import-order-preview-${sequence}`)
+      .field('reason', '合成九行顺序复验')
+      .attach('file', Buffer.from(csv), { filename: 'numeric-lines.csv', contentType: 'text/csv' })
+      .expect(201);
+    const { jobId } = (preview.body as { data: { jobId: string } }).data;
+    const read = await request(httpServer(app))
+      .get(`${root}/import-previews/${jobId}?page=2&pageSize=5`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    const { data } = read.body as {
+      data: {
+        items: { items: Array<{ line: number }> };
+        fileDigest: string;
+        parserVersion: string;
+        previewHash: string;
+      };
+    };
+    expect(data.items.items.map(({ line }) => line)).toEqual([7, 8, 9, 10]);
+    const execution = await request(httpServer(app))
+      .post(`${root}/import-previews/${jobId}/execute`)
+      .set('Authorization', managerAuth)
+      .send({
+        operationKey: `import-order-execute-${sequence}`,
+        fileDigest: data.fileDigest,
+        parserVersion: data.parserVersion,
+        previewHash: data.previewHash,
+      })
+      .expect(201);
+    const executionId = (execution.body as { data: { jobId: string } }).data.jobId;
+    await expect(app.get(ActivityBatchWorker).drainOnce()).resolves.toMatchObject({
+      jobId: executionId,
+      itemsProcessed: 9,
+      itemsFailed: 0,
+    });
+    expect(
+      await prisma.attendancePunchEvent.count({
+        where: { activityId: scenario.activityId, sourceCode: 'import' },
+      }),
+    ).toBe(9);
+  });
+
   it('mutation: replacing the pinned CSV fails both execute boundaries with 22100 and zero PunchEvent', async () => {
     const scenario = await createScenario();
     const participationIdentityId = await submitApplicant(scenario);
