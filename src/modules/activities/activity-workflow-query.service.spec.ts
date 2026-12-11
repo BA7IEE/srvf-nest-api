@@ -335,7 +335,8 @@ describe('ActivityWorkflowQueryService', () => {
       member: {
         id: 'member-1',
         memberNo: 'M001',
-        ...memberIdentityData('Archive owner'),
+        realName: 'Archive owner',
+        nickname: null,
         gradeCode: 'level-3',
       },
     };
