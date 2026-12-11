@@ -98,22 +98,35 @@ export class AppMyActivityBatchJobsService {
         jobTypeCode: { not: HUMAN_CORRECTION_JOB_TYPE },
         activity: scopedActivityWhere(memberId),
       },
-      select: { id: true },
+      select: { id: true, jobTypeCode: true },
     });
     if (job === null) throw new BizException(BizCode.NOT_FOUND);
     const where: Prisma.ActivityBatchJobItemWhereInput = {
       jobId: job.id,
       ...(query.status === undefined ? {} : { statusCode: query.status }),
     };
+    const skip = (query.page - 1) * query.pageSize;
+    const linePattern = IMPORT_ITEM_LINE_PATTERN.get(job.jobTypeCode);
+    const items = linePattern
+      ? this.prisma.$queryRaw<ItemRow[]>(Prisma.sql`
+          SELECT "id", "itemKey", "statusCode", "attempts", "lastErrorCode", "safeMessage"
+          FROM "ActivityBatchJobItem"
+          WHERE "jobId" = ${job.id}
+          ${query.status === undefined ? Prisma.empty : Prisma.sql`AND "statusCode" = ${query.status}`}
+          ORDER BY substring("itemKey" FROM ${linePattern})::integer ASC NULLS LAST,
+                   "itemKey" ASC, "id" ASC
+          LIMIT ${query.pageSize} OFFSET ${skip}
+        `)
+      : this.prisma.activityBatchJobItem.findMany({
+          where,
+          orderBy: [{ itemKey: 'asc' }, { id: 'asc' }],
+          skip,
+          take: query.pageSize,
+          select: ITEM_SELECT,
+        });
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.activityBatchJobItem.count({ where }),
-      this.prisma.activityBatchJobItem.findMany({
-        where,
-        orderBy: [{ itemKey: 'asc' }, { id: 'asc' }],
-        skip: (query.page - 1) * query.pageSize,
-        take: query.pageSize,
-        select: ITEM_SELECT,
-      }),
+      items,
     ]);
     return {
       items: rows.map((row) => ({
@@ -327,6 +340,14 @@ const ITEM_SELECT = {
   safeMessage: true,
 } satisfies Prisma.ActivityBatchJobItemSelect;
 
+// CSV preview and execution persist these keys in AttendanceImportPreviewService.
+// The bounded capture fits an integer and leaves unrecognized keys in their existing relative order.
+const IMPORT_ITEM_LINE_PATTERN = new Map([
+  ['import_preview', '^line:([1-9][0-9]{0,8})$'],
+  ['import_execute', '^preview:[^:]+:line:([1-9][0-9]{0,8})$'],
+]);
+
+type ItemRow = Prisma.ActivityBatchJobItemGetPayload<{ select: typeof ITEM_SELECT }>;
 type JobRow = Prisma.ActivityBatchJobGetPayload<{ select: typeof JOB_SELECT }>;
 
 /**

@@ -2358,6 +2358,26 @@ describe('activity batch6 staff/import/offline runtime', () => {
         where: { activityId: scenario.activityId, sourceCode: 'import' },
       }),
     ).toBe(9);
+
+    for (const [job, keyPrefix] of [
+      [jobId, 'line:'],
+      [executionId, `preview:${jobId}:line:`],
+    ]) {
+      const items = `/api/app/v1/my/activity-batch-jobs/${job}/items`;
+      const readPage = async (page: number) => {
+        const response = await request(httpServer(app))
+          .get(`${items}?page=${page}&pageSize=8&status=succeeded`)
+          .set('Authorization', managerAuth)
+          .expect(200);
+        const { data } = response.body as { data: { total: number; items: { itemKey: string }[] } };
+        expect(data.total).toBe(9);
+        return data.items.map(({ itemKey }) => itemKey);
+      };
+      await expect(readPage(1)).resolves.toEqual(
+        [2, 3, 4, 5, 6, 7, 8, 9].map((line) => `${keyPrefix}${line}`),
+      );
+      await expect(readPage(2)).resolves.toEqual([`${keyPrefix}10`]);
+    }
   });
 
   it('mutation: replacing the pinned CSV fails both execute boundaries with 22100 and zero PunchEvent', async () => {

@@ -142,7 +142,7 @@ describe('App draft batch job compatibility', () => {
             ],
           },
         },
-        select: { id: true },
+        select: { id: true, jobTypeCode: true },
       });
       expect(f.prisma.activityBatchJobItem.count).toHaveBeenCalledWith({
         where: { jobId: 'draft-job', statusCode: 'failed' },
