@@ -175428,6 +175428,10 @@
             "type": "string",
             "nullable": true
           },
+          "earlyDeparture": {
+            "type": "boolean",
+            "description": "当前服务段按提前离场闭合，时长和贡献均为 0"
+          },
           "checkInDistance": {
             "type": "string",
             "nullable": true

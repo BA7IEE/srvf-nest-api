@@ -13509,6 +13509,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "format": "date-time",
         "type": "string",
       },
+      "earlyDeparture": {
+        "description": "当前服务段按提前离场闭合，时长和贡献均为 0",
+        "type": "boolean",
+      },
       "geoVerified": {
         "type": "boolean",
       },

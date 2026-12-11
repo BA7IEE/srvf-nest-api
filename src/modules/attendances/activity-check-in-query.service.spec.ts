@@ -166,6 +166,42 @@ describe('ActivityCheckInQueryService', () => {
       });
     });
 
+    it('only opted-in reads label an official zero-hour early departure with a closing event', async () => {
+      const prisma = makePrismaMock();
+      const { service } = makeService(prisma);
+      const segment = officialSegment({
+        id: 'early',
+        memberId: MEMBER_A.id,
+        registrationId: 'reg-a',
+        createdAt: new Date('2026-07-15T08:00:00.000Z'),
+        checkOutAt: new Date('2026-07-15T08:05:00.000Z'),
+      });
+      prisma.activity.findFirst.mockResolvedValue(ACTIVITY);
+      prisma.participantServiceSegmentRevision.findMany.mockResolvedValue([
+        { ...segment, resultCode: 'early_departure_zero' },
+        { ...segment, id: 'ordinary', resultCode: 'valid' },
+        { ...segment, id: 'old-unclassified' },
+        {
+          ...segment,
+          id: 'incomplete',
+          resultCode: 'early_departure_zero',
+          sourceCloseEvent: null,
+        },
+      ]);
+      prisma.participantServiceSegmentRevision.count.mockResolvedValue(4);
+      prisma.member.findMany.mockResolvedValue([MEMBER_A]);
+
+      const query = { page: 1, pageSize: 20 };
+      const defaultPage = await service.list(ACTIVITY.id, query);
+      expect(defaultPage.items.every((item) => !Object.hasOwn(item, 'earlyDeparture'))).toBe(true);
+
+      const appPage = await service.list(ACTIVITY.id, query, true);
+      expect(appPage.items.filter((item) => item.earlyDeparture).map((item) => item.id)).toEqual([
+        'early',
+      ]);
+      expect(appPage.items[0].checkOutAt).toEqual(segment.checkOutAt);
+    });
+
     it('list 空分页在 v11 下仍执行 members IN []，且不碰 ActivityCheckIn', async () => {
       const prisma = makePrismaMock();
       const { service } = makeService(prisma);

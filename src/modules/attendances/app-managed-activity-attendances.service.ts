@@ -232,7 +232,7 @@ export class AppManagedActivityAttendancesService {
     user: CurrentUserPayload,
   ): Promise<PageResultDto<AppManagedActivityCheckInDto>> {
     await this.assertAttendanceResponsibility(activityId, user);
-    const page = await this.checkIns.list(activityId, query, user);
+    const page = await this.checkIns.list(activityId, query, user, true);
     return {
       total: page.total,
       page: page.page,
@@ -244,6 +244,7 @@ export class AppManagedActivityAttendancesService {
         member: { id: item.member.id, ...toMemberLabelFields(item.member) },
         checkInAt: item.checkInAt,
         checkOutAt: item.checkOutAt,
+        ...(item.earlyDeparture === true ? { earlyDeparture: true } : {}),
         checkInDistance: item.checkInDistance,
         checkOutDistance: item.checkOutDistance,
         geoVerified: item.geoVerified,
