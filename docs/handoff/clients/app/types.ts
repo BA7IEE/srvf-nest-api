@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:fbe61999610c04ed25192a28d61f43a2909b1193f1f36d2dc5f9ee5669a50f7b
+// inputDigest: sha256:f95f30f8858e1f3236df9698b99fd8bc785ae1c7666f28d6479198bc42758e6f
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';

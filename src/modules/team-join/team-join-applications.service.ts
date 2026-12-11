@@ -19,6 +19,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { RbacService } from '../permissions/rbac.service';
+import { lockOrganizationForMembershipWrite } from '../organizations/organization-membership-lock';
 import {
   APP_STATUS_APPROVED,
   APP_STATUS_JOINING,
@@ -39,10 +40,12 @@ import {
   buildAdminDto,
   computeContribution,
 } from './team-join-progress';
+import { validateTargetOrgsOrThrow } from './team-join-targets';
 import type {
   EvaluateTeamJoinApplicationDto,
   MarkGateDto,
   TeamJoinApplicationAdminDto,
+  WithdrawTeamJoinEvaluationDto,
 } from './team-join.dto';
 
 // 招新三期(入队)T2(2026-06-19):入队申请 admin surface 逻辑(评审稿 §3.2 / §4)。
@@ -276,6 +279,13 @@ export class TeamJoinApplicationsService {
         throw new BizException(BizCode.TEAM_JOIN_APPLICATION_WRONG_STATE);
       }
 
+      if (
+        dto.expectedUpdatedAt !== undefined &&
+        lockedRow.updatedAt.getTime() !== Date.parse(dto.expectedUpdatedAt)
+      ) {
+        throw new BizException(BizCode.TEAM_JOIN_APPLICATION_STALE);
+      }
+
       // Preserve the public injectable effective-time contract while refusing a pre-lock instant:
       // production uses the time observed after lock acquisition, and a caller-supplied future
       // effective time remains authoritative (also fail-safe across a backward wall-clock jump).
@@ -344,6 +354,98 @@ export class TeamJoinApplicationsService {
         tx,
       });
       return buildAdminDto(updated, null, evaluationNow);
+    });
+  }
+
+  async withdrawEvaluation(
+    id: string,
+    dto: WithdrawTeamJoinEvaluationDto,
+    user: CurrentUserPayload,
+    meta: AuditMeta,
+    now: Date,
+  ): Promise<TeamJoinApplicationAdminDto> {
+    await this.assertCanOrThrow(user, 'team-join-application.evaluate.assessment');
+    return runMemberLinearizedTransaction(this.prisma, async (tx) => {
+      const row = await this.lockMemberThenApplication(tx, id);
+      if (row.statusCode !== APP_STATUS_APPROVED) {
+        throw new BizException(BizCode.TEAM_JOIN_APPLICATION_WRONG_STATE);
+      }
+      if (row.updatedAt.getTime() !== Date.parse(dto.expectedUpdatedAt)) {
+        throw new BizException(BizCode.TEAM_JOIN_APPLICATION_STALE);
+      }
+
+      let targets: string[] | undefined;
+      if (dto.targetOrganizationIds !== undefined) {
+        // 改选沿用组织选择器的权限，并锁住本轮配置及新候选直至提交。
+        await this.assertCanOrThrow(user, 'org.read.node');
+        const [cycle] = await tx.$queryRaw<
+          Array<{
+            openOrganizationIds: unknown;
+            maxTargetOrgs: number | null;
+          }>
+        >(Prisma.sql`
+          SELECT "openOrganizationIds", "maxTargetOrgs"
+          FROM "team_join_cycles"
+          WHERE "id" = ${row.cycleId} AND "deletedAt" IS NULL
+          FOR SHARE
+        `);
+        if (!cycle) throw new BizException(BizCode.TEAM_JOIN_APPLICATION_NOT_FOUND);
+        for (const target of [...new Set(dto.targetOrganizationIds)].sort()) {
+          await lockOrganizationForMembershipWrite(tx, target);
+        }
+        targets = await validateTargetOrgsOrThrow(dto.targetOrganizationIds, cycle, tx);
+      }
+
+      const evaluationNow = new Date(Math.max(now.getTime(), Date.now()));
+      const contribution = await computeContribution(
+        tx,
+        row.memberId,
+        row.cycle.year,
+        this.activityWorkflowGate,
+        this.contributionLedgerReader,
+      );
+      const marks = (row.gateMarks as GateMarks | null) ?? null;
+      const statusCode =
+        contribution.satisfied && allGeneralGatesSatisfied(marks, row.cycle.openedAt, evaluationNow)
+          ? APP_STATUS_PENDING_EVALUATION
+          : APP_STATUS_JOINING;
+      const updated = await tx.teamJoinApplication.update({
+        where: { id },
+        data: {
+          statusCode,
+          evaluatedAt: null,
+          evaluatedByUserId: null,
+          evaluationNote: null,
+          evaluationExtendedUntil: null,
+          ...(targets === undefined ? {} : { targetOrganizationIds: targets }),
+        },
+        include: TEAM_JOIN_APPLICATION_INCLUDE,
+      });
+      await this.auditLogs.log({
+        event: 'team-join-application.withdraw-evaluation',
+        actorUserId: user.id,
+        actorRoleSnap: user.role,
+        resourceType: AUDIT_RESOURCE_TYPE,
+        resourceId: row.id,
+        meta,
+        before: {
+          statusCode: row.statusCode,
+          evaluatedAt: row.evaluatedAt?.toISOString() ?? null,
+          evaluatedByUserId: row.evaluatedByUserId,
+          evaluationNote: row.evaluationNote,
+          evaluationExtendedUntil: row.evaluationExtendedUntil?.toISOString() ?? null,
+          targetOrganizationIds: row.targetOrganizationIds,
+          updatedAt: row.updatedAt.toISOString(),
+        },
+        after: {
+          statusCode: updated.statusCode,
+          targetOrganizationIds: updated.targetOrganizationIds,
+          updatedAt: updated.updatedAt.toISOString(),
+        },
+        extra: { reason: dto.reason.trim() },
+        tx,
+      });
+      return buildAdminDto(updated, contribution, evaluationNow);
     });
   }
 }

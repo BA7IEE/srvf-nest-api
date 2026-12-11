@@ -177,5 +177,6 @@ export function buildAdminDto(
     eliminationStage: row.eliminationStage,
     joinedAt: row.joinedAt,
     createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }

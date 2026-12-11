@@ -3165,7 +3165,7 @@ export const BizCode = {
   },
   TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE: {
     code: 28242,
-    message: '选定部门不在候选范围,或专业队考核未通过,无法入队',
+    message: '所选部门不符合本轮开放范围、候选范围或数量要求',
     httpStatus: HttpStatus.CONFLICT,
   },
   // 十项收口刀A(2026-07-11):gate 完成日不得晚于当天(北京日口径,允许"今天"拒"明天")——
@@ -3175,6 +3175,17 @@ export const BizCode = {
     code: 28243,
     message: 'gate 完成日期不能晚于今天',
     httpStatus: HttpStatus.BAD_REQUEST,
+  },
+
+  TEAM_JOIN_PROFESSIONAL_GATE_NOT_SATISFIED: {
+    code: 28244,
+    message: '所选专业队的对应考核尚未完成或已过期，无法入队',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+  TEAM_JOIN_APPLICATION_STALE: {
+    code: 28245,
+    message: '入队申请已经更新，请刷新后重新核对再办理',
+    httpStatus: HttpStatus.CONFLICT,
   },
 
   // content 模块业务级(290xx)。CMS 内容发布模块(第 28 模块)引入(2026-06-21;评审稿 §7)。

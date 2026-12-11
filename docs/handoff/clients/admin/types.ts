@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:fbe61999610c04ed25192a28d61f43a2909b1193f1f36d2dc5f9ee5669a50f7b
+// inputDigest: sha256:f95f30f8858e1f3236df9698b99fd8bc785ae1c7666f28d6479198bc42758e6f
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -2080,6 +2080,7 @@ export interface EvaluateRecruitmentApplicationDto {
 }
 
 export interface EvaluateTeamJoinApplicationDto {
+  "expectedUpdatedAt"?: string;
   "approved": boolean;
   "note"?: string;
   "evaluationExtendedUntil"?: string;
@@ -2241,6 +2242,7 @@ export interface ImportSupervisionRowResultDto {
 }
 
 export interface JoinTeamJoinApplicationDto {
+  "expectedUpdatedAt"?: string;
   "organizationId": string;
 }
 
@@ -3293,6 +3295,7 @@ export interface TeamJoinApplicationAdminDto {
   "eliminationStage"?: Record<string, unknown> | null;
   "joinedAt"?: Record<string, unknown> | null;
   "createdAt": string;
+  "updatedAt": string;
 }
 
 export interface TeamJoinCycleResponseDto {
@@ -3661,6 +3664,12 @@ export interface WechatSubscribeTemplateDto {
   "remarks"?: Record<string, unknown> | null;
   "updatedBy"?: Record<string, unknown> | null;
   "updatedAt": string;
+}
+
+export interface WithdrawTeamJoinEvaluationDto {
+  "expectedUpdatedAt": string;
+  "reason": string;
+  "targetOrganizationIds"?: string[];
 }
 
 export interface WorkbenchMemberSummaryDto {

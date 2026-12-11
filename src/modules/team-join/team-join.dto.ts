@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -8,12 +9,14 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Max,
   Min,
   MinLength,
 } from 'class-validator';
 
+import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import {
   ALL_GATE_CODES,
@@ -187,6 +190,11 @@ export class MarkGateDto {
 // ============ admin 综合评估 / 淘汰(单一人工闸;评审稿 §4.5)============
 
 export class EvaluateTeamJoinApplicationDto {
+  @ApiPropertyOptional({ description: '办理人查看申请时的版本时间' })
+  @OmittableOnly()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+
   @ApiProperty({
     description:
       'true=综合评估通过(pending_evaluation→approved 待入队);false=不通过/淘汰(→rejected;joining 态 false=门槛超期人工淘汰)',
@@ -208,9 +216,40 @@ export class EvaluateTeamJoinApplicationDto {
   evaluationExtendedUntil?: string;
 }
 
+// ============ admin 撤回评定 ============
+
+export class WithdrawTeamJoinEvaluationDto {
+  @ApiProperty({ description: '待入队申请当前版本时间，用于防止覆盖后来变化' })
+  @IsDateString()
+  expectedUpdatedAt!: string;
+
+  @ApiProperty({ description: '撤回评定原因', maxLength: NOTE_MAX })
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(NOTE_MAX)
+  reason!: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: '确需改选时传本轮合法候选；省略时保留原候选',
+  })
+  @OmittableOnly()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(TEAM_JOIN_MAX_TARGET_ORGS)
+  @IsString({ each: true })
+  @MaxLength(CODE_MAX, { each: true })
+  targetOrganizationIds?: string[];
+}
+
 // ============ admin 一键入队(T4;志愿者 → 队员;评审稿 §4.5)============
 
 export class JoinTeamJoinApplicationDto {
+  @ApiPropertyOptional({ description: '办理人查看申请时的版本时间' })
+  @OmittableOnly()
+  @IsDateString()
+  expectedUpdatedAt?: string;
+
   @ApiProperty({
     description:
       '最终选定目标部门 orgId(须在候选 targetOrganizationIds 中且 ACTIVE;若为专业队则对应 team-* gate 须已过)',
@@ -272,4 +311,5 @@ export class TeamJoinApplicationAdminDto {
   @ApiPropertyOptional({ nullable: true }) eliminationStage!: string | null;
   @ApiPropertyOptional({ nullable: true }) joinedAt!: Date | null;
   @ApiProperty() createdAt!: Date;
+  @ApiProperty({ description: '申请当前版本时间' }) updatedAt!: Date;
 }

@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:fbe61999610c04ed25192a28d61f43a2909b1193f1f36d2dc5f9ee5669a50f7b
+// inputDigest: sha256:f95f30f8858e1f3236df9698b99fd8bc785ae1c7666f28d6479198bc42758e6f
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -447,6 +447,7 @@ import type {
   VerifyCertificateDto,
   VoidMemberOfficialPortraitDto,
   WechatSubscribeTemplateDto,
+  WithdrawTeamJoinEvaluationDto,
   WorkbenchMemberSummaryDto,
   WorkbenchStandardSummaryDto,
 } from './types';
@@ -1630,6 +1631,10 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 一键入队(志愿者→队员):approved 申请选定单一部门 → 单事务设部门 + 级别 level-1 → joined(原子/幂等;专业队需对应 gate 过;选定部门须在候选;approved 资格不随轮关闭失效) [rbac: team-join-application.join.member] */
     TeamJoinApplicationsAdminControllerJoin(id: string, body: JoinTeamJoinApplicationDto): Promise<ApiEnvelope<TeamJoinApplicationAdminDto>> {
       return fetcher<TeamJoinApplicationAdminDto>({ method: "POST", path: `/api/admin/v1/team-join/applications/${id}/join`, body });
+    },
+    /** 撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node */
+    TeamJoinApplicationsAdminControllerWithdrawEvaluation(id: string, body: WithdrawTeamJoinEvaluationDto): Promise<ApiEnvelope<TeamJoinApplicationAdminDto>> {
+      return fetcher<TeamJoinApplicationAdminDto>({ method: "POST", path: `/api/admin/v1/team-join/applications/${id}/withdraw-evaluation`, body });
     },
     /** 入队轮分页列表 [rbac: team-join-cycle.read.record] */
     TeamJoinCyclesControllerList(query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": TeamJoinCycleResponseDto[] }>> {

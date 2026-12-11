@@ -27694,6 +27694,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "综合评估延长期(ISO;自本版起 approved 资格不随轮关闭失效,该字段仅存档)",
         "type": "string",
       },
+      "expectedUpdatedAt": {
+        "description": "办理人查看申请时的版本时间",
+        "type": "string",
+      },
       "note": {
         "description": "综合评估备注",
         "type": "string",
@@ -28589,6 +28593,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "JoinTeamJoinApplicationDto": {
     "properties": {
+      "expectedUpdatedAt": {
+        "description": "办理人查看申请时的版本时间",
+        "type": "string",
+      },
       "organizationId": {
         "description": "最终选定目标部门 orgId(须在候选 targetOrganizationIds 中且 ACTIVE;若为专业队则对应 team-* gate 须已过)",
         "type": "string",
@@ -37618,6 +37626,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         },
         "type": "array",
       },
+      "updatedAt": {
+        "description": "申请当前版本时间",
+        "format": "date-time",
+        "type": "string",
+      },
     },
     "required": [
       "id",
@@ -37628,6 +37641,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "gates",
       "generalGatesSatisfied",
       "createdAt",
+      "updatedAt",
     ],
     "type": "object",
   },
@@ -40883,6 +40897,31 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "version",
+    ],
+    "type": "object",
+  },
+  "WithdrawTeamJoinEvaluationDto": {
+    "properties": {
+      "expectedUpdatedAt": {
+        "description": "待入队申请当前版本时间，用于防止覆盖后来变化",
+        "type": "string",
+      },
+      "reason": {
+        "description": "撤回评定原因",
+        "maxLength": 500,
+        "type": "string",
+      },
+      "targetOrganizationIds": {
+        "description": "确需改选时传本轮合法候选；省略时保留原候选",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
+    },
+    "required": [
+      "expectedUpdatedAt",
+      "reason",
     ],
     "type": "object",
   },
@@ -103517,9 +103556,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "28240: 该入队申请当前状态不允许此操作",
+                    "description": "28240: 该入队申请当前状态不允许此操作; 28245: 入队申请已经更新，请刷新后重新核对再办理",
                     "enum": [
                       28240,
+                      28245,
                     ],
                     "example": 28240,
                     "type": "integer",
@@ -103543,7 +103583,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "该入队申请当前状态不允许此操作(code=28240)",
+          "description": "该入队申请当前状态不允许此操作(code=28240) / 入队申请已经更新，请刷新后重新核对再办理(code=28245)",
         },
       },
       "security": [
@@ -103987,13 +104027,15 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "28240: 该入队申请当前状态不允许此操作; 28210: 你已在队(已有部门/级别),无需再次入队; 28241: 入队门槛或贡献值已不满足,无法入队(请重新核对); 28242: 选定部门不在候选范围,或专业队考核未通过,无法入队; 26031: 本轮入队要求保险,当前队员无覆盖入队日期的有效保险,无法入队",
+                    "description": "28240: 该入队申请当前状态不允许此操作; 28210: 你已在队(已有部门/级别),无需再次入队; 28241: 入队门槛或贡献值已不满足,无法入队(请重新核对); 28242: 所选部门不符合本轮开放范围、候选范围或数量要求; 26031: 本轮入队要求保险,当前队员无覆盖入队日期的有效保险,无法入队; 28244: 所选专业队的对应考核尚未完成或已过期，无法入队; 28245: 入队申请已经更新，请刷新后重新核对再办理",
                     "enum": [
                       28240,
                       28210,
                       28241,
                       28242,
                       26031,
+                      28244,
+                      28245,
                     ],
                     "example": 28240,
                     "type": "integer",
@@ -104017,7 +104059,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "该入队申请当前状态不允许此操作(code=28240) / 你已在队(已有部门/级别),无需再次入队(code=28210) / 入队门槛或贡献值已不满足,无法入队(请重新核对)(code=28241) / 选定部门不在候选范围,或专业队考核未通过,无法入队(code=28242) / 本轮入队要求保险,当前队员无覆盖入队日期的有效保险,无法入队(code=26031)",
+          "description": "该入队申请当前状态不允许此操作(code=28240) / 你已在队(已有部门/级别),无需再次入队(code=28210) / 入队门槛或贡献值已不满足,无法入队(请重新核对)(code=28241) / 所选部门不符合本轮开放范围、候选范围或数量要求(code=28242) / 本轮入队要求保险,当前队员无覆盖入队日期的有效保险,无法入队(code=26031) / 所选专业队的对应考核尚未完成或已过期，无法入队(code=28244) / 入队申请已经更新，请刷新后重新核对再办理(code=28245)",
         },
       },
       "security": [
@@ -104026,6 +104068,249 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         },
       ],
       "summary": "一键入队(志愿者→队员):approved 申请选定单一部门 → 单事务设部门 + 级别 level-1 → joined(原子/幂等;专业队需对应 gate 过;选定部门须在候选;approved 资格不随轮关闭失效) [rbac: team-join-application.join.member]",
+      "tags": [
+        "Admin - Team Join Applications",
+      ],
+    },
+  },
+  "/api/admin/v1/team-join/applications/{id}/withdraw-evaluation": {
+    "post": {
+      "operationId": "TeamJoinApplicationsAdminController_withdrawEvaluation",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/WithdrawTeamJoinEvaluationDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/TeamJoinApplicationAdminDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "28202: 入队申请不存在; 11001: 组织节点不存在",
+                    "enum": [
+                      28202,
+                      11001,
+                    ],
+                    "example": 28202,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "入队申请不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "入队申请不存在(code=28202) / 组织节点不存在(code=11001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "28240: 该入队申请当前状态不允许此操作; 28245: 入队申请已经更新，请刷新后重新核对再办理; 28242: 所选部门不符合本轮开放范围、候选范围或数量要求; 17031: 组织节点状态非活跃,不能挂队员",
+                    "enum": [
+                      28240,
+                      28245,
+                      28242,
+                      17031,
+                    ],
+                    "example": 28240,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "该入队申请当前状态不允许此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "该入队申请当前状态不允许此操作(code=28240) / 入队申请已经更新，请刷新后重新核对再办理(code=28245) / 所选部门不符合本轮开放范围、候选范围或数量要求(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node",
       "tags": [
         "Admin - Team Join Applications",
       ],
@@ -112869,7 +113154,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "28210: 你已在队(已有部门/级别),无需再次入队; 28230: 当前没有开放的入队轮; 28203: 本轮你已发起入队申请,请勿重复发起; 28242: 选定部门不在候选范围,或专业队考核未通过,无法入队; 17031: 组织节点状态非活跃,不能挂队员",
+                    "description": "28210: 你已在队(已有部门/级别),无需再次入队; 28230: 当前没有开放的入队轮; 28203: 本轮你已发起入队申请,请勿重复发起; 28242: 所选部门不符合本轮开放范围、候选范围或数量要求; 17031: 组织节点状态非活跃,不能挂队员",
                     "enum": [
                       28210,
                       28230,
@@ -112899,7 +113184,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "你已在队(已有部门/级别),无需再次入队(code=28210) / 当前没有开放的入队轮(code=28230) / 本轮你已发起入队申请,请勿重复发起(code=28203) / 选定部门不在候选范围,或专业队考核未通过,无法入队(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
+          "description": "你已在队(已有部门/级别),无需再次入队(code=28210) / 当前没有开放的入队轮(code=28230) / 本轮你已发起入队申请,请勿重复发起(code=28203) / 所选部门不符合本轮开放范围、候选范围或数量要求(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
         },
       },
       "security": [
@@ -113257,7 +113542,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "28240: 该入队申请当前状态不允许此操作; 28242: 选定部门不在候选范围,或专业队考核未通过,无法入队; 17031: 组织节点状态非活跃,不能挂队员",
+                    "description": "28240: 该入队申请当前状态不允许此操作; 28242: 所选部门不符合本轮开放范围、候选范围或数量要求; 17031: 组织节点状态非活跃,不能挂队员",
                     "enum": [
                       28240,
                       28242,
@@ -113285,7 +113570,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "该入队申请当前状态不允许此操作(code=28240) / 选定部门不在候选范围,或专业队考核未通过,无法入队(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
+          "description": "该入队申请当前状态不允许此操作(code=28240) / 所选部门不符合本轮开放范围、候选范围或数量要求(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
         },
       },
       "security": [

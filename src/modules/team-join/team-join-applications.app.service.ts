@@ -4,7 +4,7 @@ import {
 } from './contribution-ledger-reader';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { Inject, Injectable } from '@nestjs/common';
-import { OrganizationStatus, Prisma, UserStatus } from '@prisma/client';
+import { Prisma, UserStatus } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -40,6 +40,7 @@ import {
   buildGateStatus,
   computeContribution,
 } from './team-join-progress';
+import { validateTargetOrgsOrThrow } from './team-join-targets';
 
 // 招新三期(入队)T3(2026-06-19):App 自助面逻辑(评审稿 §3.2 / E-J-5)。
 // 准入 = AppIdentityResolver(canUseApp=false → 403);self-scope 锁 currentUser.memberId、不接 path/body memberId;
@@ -121,44 +122,6 @@ export class AppMeTeamJoinService {
     return cycle;
   }
 
-  // 候选部门校验(维护者点名 T3):去重后每个 org 须存在 + ACTIVE(targetOrganizationIds 无 FK,
-  // selectedOrganizationId 才 FK RESTRICT 兜底)。返回去重后的列表。
-  private async validateTargetOrgsOrThrow(
-    orgIds: string[],
-    cycle: { openOrganizationIds: unknown; maxTargetOrgs: number | null },
-    tx: PrismaTx,
-  ): Promise<string[]> {
-    const unique = [...new Set(orgIds)];
-    // 旧轮可能存有 > 当前硬上限的历史配置;不订正存量行,所有新写校验按有效上限钳制。
-    const maxTargetOrgs = Math.min(
-      cycle.maxTargetOrgs ?? TEAM_JOIN_DEFAULT_MAX_TARGET_ORGS,
-      TEAM_JOIN_MAX_TARGET_ORGS,
-    );
-    if (unique.length > maxTargetOrgs) {
-      throw new BizException(BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
-    }
-    const orgs = await tx.organization.findMany({
-      where: { id: { in: unique }, deletedAt: null },
-      select: { id: true, status: true },
-    });
-    if (orgs.length !== unique.length) {
-      throw new BizException(BizCode.ORGANIZATION_NOT_FOUND);
-    }
-    if (orgs.some((org) => org.status !== OrganizationStatus.ACTIVE)) {
-      throw new BizException(BizCode.ORGANIZATION_INACTIVE);
-    }
-    const openOrganizationIds = Array.isArray(cycle.openOrganizationIds)
-      ? (cycle.openOrganizationIds as string[])
-      : [];
-    if (
-      openOrganizationIds.length > 0 &&
-      unique.some((orgId) => !openOrganizationIds.includes(orgId))
-    ) {
-      throw new BizException(BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
-    }
-    return unique;
-  }
-
   // ============ POST /api/app/v1/me/team-join/applications(发起入队申请)============
   async submit(
     dto: CreateAppTeamJoinApplicationDto,
@@ -190,7 +153,7 @@ export class AppMeTeamJoinService {
       await this.assertCanUseAppOrThrow(currentUser, tx);
       await this.assertNotEnrolledOrThrow(memberId, tx);
       const cycle = await this.findOpenCycleOrThrow(tx);
-      const targets = await this.validateTargetOrgsOrThrow(dto.targetOrganizationIds, cycle, tx);
+      const targets = await validateTargetOrgsOrThrow(dto.targetOrganizationIds, cycle, tx);
 
       let created: AppApplicationRow;
       try {
@@ -304,7 +267,7 @@ export class AppMeTeamJoinService {
       if (lockedRow.statusCode !== APP_STATUS_JOINING) {
         throw new BizException(BizCode.TEAM_JOIN_APPLICATION_WRONG_STATE);
       }
-      const targets = await this.validateTargetOrgsOrThrow(
+      const targets = await validateTargetOrgsOrThrow(
         dto.targetOrganizationIds,
         lockedRow.cycle,
         tx,

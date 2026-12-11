@@ -16,8 +16,8 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:16ffdec35e68d48d76caede876e49141a8ca0fb676f124c24493de621bf8619b |
-| endpoint count | 675 |
+| inputDigest | sha256:508b9acf8482010ab1c1c9901f085090317862b243f89ec499e70e415ea05016 |
+| endpoint count | 676 |
 | legacy [auth] count | 193 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
@@ -29,7 +29,7 @@
 
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
-| admin | 310 | 310 | 0 |
+| admin | 311 | 311 | 0 |
 | app | 218 | 218 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 27 | 27 | 0 |
@@ -43,7 +43,7 @@
 | public | 38 |
 | rbac | 444 |
 | auth | 193 |
-| unclassified | 0 |
+| unclassified | 1 |
 
 ## Phase 0 decision record
 
@@ -118,7 +118,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:16ffdec35e68d48d76caede876e49141a8ca0fb676f124c24493de621bf8619b",
+  "inputDigest": "sha256:508b9acf8482010ab1c1c9901f085090317862b243f89ec499e70e415ea05016",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -9257,6 +9257,25 @@
       }
     },
     {
+      "routeKey": "POST /api/admin/v1/team-join/applications/:id/withdraw-evaluation",
+      "controller": "TeamJoinApplicationsAdminController",
+      "handler": "withdrawEvaluation",
+      "legacy": "unclassified",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "team-join-application.evaluate.assessment",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [],
+        "engine": "rbac-global"
+      }
+    },
+    {
       "routeKey": "POST /api/admin/v1/team-join/cycles",
       "controller": "TeamJoinCyclesController",
       "handler": "create",
@@ -12485,7 +12504,7 @@
 
 ## Permission code surface
 
-> 每条权限码守着哪些端点。**241 条码有端点;其中 95 条守多于一个端点。**
+> 每条权限码守着哪些端点。**241 条码有端点;其中 96 条守多于一个端点。**
 >
 > ⚠️ **本节只做归因,不做检测。** 权限码总数不变**不能**证明权限说明没过期 —— 已有的码会
 > 长出新的消费入口而总数不动(B7 受众标签即实例:3 个新端点、0 个新码)。但「码长出新端点」
@@ -12589,6 +12608,7 @@
 | `recruitment-cycle.read.record` | 2 | GET /api/admin/v1/recruitment/cycles · GET /api/admin/v1/recruitment/cycles/:id |
 | `role-binding.create.record` | 2 | POST /api/admin/v1/role-bindings · POST /api/admin/v1/role-bindings/batch |
 | `team-insurance-policy.add.member` | 2 | POST /api/admin/v1/team-insurance-policies/:id/members · POST /api/admin/v1/team-insurance-policies/:id/members/add-all-active |
+| `team-join-application.evaluate.assessment` | 2 | POST /api/admin/v1/team-join/applications/:id/evaluate · POST /api/admin/v1/team-join/applications/:id/withdraw-evaluation |
 | `team-join-application.read.record` | 2 | GET /api/admin/v1/team-join/applications · GET /api/admin/v1/team-join/applications/:id |
 | `team-join-cycle.read.record` | 2 | GET /api/admin/v1/team-join/cycles · GET /api/admin/v1/team-join/cycles/:id |
 | `user.update.status` | 2 | PATCH /api/admin/v1/members/:id/account/status · PATCH /api/admin/v1/users/:id/status |
@@ -12718,7 +12738,6 @@
 | `team-insurance-policy.delete.record` | 1 | DELETE /api/admin/v1/team-insurance-policies/:id |
 | `team-insurance-policy.remove.member` | 1 | DELETE /api/admin/v1/team-insurance-policies/:id/members/:memberId |
 | `team-insurance-policy.update.record` | 1 | PATCH /api/admin/v1/team-insurance-policies/:id |
-| `team-join-application.evaluate.assessment` | 1 | POST /api/admin/v1/team-join/applications/:id/evaluate |
 | `team-join-application.join.member` | 1 | POST /api/admin/v1/team-join/applications/:id/join |
 | `team-join-application.mark.gate` | 1 | PATCH /api/admin/v1/team-join/applications/:id/gates |
 | `team-join-cycle.create.record` | 1 | POST /api/admin/v1/team-join/cycles |
@@ -12909,8 +12928,8 @@
 | GET | /api/admin/v1/team-insurance-policies | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:75; src/modules/insurances/team-insurance-policies.controller.ts:89 |
 | GET | /api/admin/v1/team-insurance-policies/:id | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:116; src/modules/insurances/team-insurance-policies.controller.ts:136 |
 | GET | /api/admin/v1/team-insurance-policies/:id/members | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:189; src/modules/insurances/team-insurance-policies.controller.ts:209 |
-| GET | /api/admin/v1/team-join/applications | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:61; src/modules/team-join/team-join-applications.admin.controller.ts:73 |
-| GET | /api/admin/v1/team-join/applications/:id | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:80; src/modules/team-join/team-join-applications.admin.controller.ts:99 |
+| GET | /api/admin/v1/team-join/applications | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:63; src/modules/team-join/team-join-applications.admin.controller.ts:75 |
+| GET | /api/admin/v1/team-join/applications/:id | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:82; src/modules/team-join/team-join-applications.admin.controller.ts:101 |
 | GET | /api/admin/v1/team-join/cycles | Admin - Team Join Cycles | rbac | RBAC; admission=-; codes=team-join-cycle.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-cycles.controller.ts:67; src/modules/team-join/team-join-cycles.controller.ts:73 |
 | GET | /api/admin/v1/team-join/cycles/:id | Admin - Team Join Cycles | rbac | RBAC; admission=-; codes=team-join-cycle.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-cycles.controller.ts:76; src/modules/team-join/team-join-cycles.controller.ts:91 |
 | GET | /api/admin/v1/users | Admin - Users | rbac | RBAC; admission=-; codes=user.read.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:64; src/modules/users/users.controller.ts:73 |
@@ -13100,7 +13119,7 @@
 | PATCH | /api/admin/v1/role-bindings/:id | Admin - Role Bindings | rbac | RBAC; admission=-; codes=role-binding.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/role-bindings/role-bindings.controller.ts:181; src/modules/role-bindings/role-bindings.controller.ts:206 |
 | PATCH | /api/admin/v1/supervision-assignments/:id | Admin - Supervision Assignments | rbac | RBAC; admission=-; codes=supervision-assignment.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/supervision-assignments/supervision-assignments.controller.ts:226; src/modules/supervision-assignments/supervision-assignments.controller.ts:248 |
 | PATCH | /api/admin/v1/team-insurance-policies/:id | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:139; src/modules/insurances/team-insurance-policies.controller.ts:162 |
-| PATCH | /api/admin/v1/team-join/applications/:id/gates | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.mark.gate; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:102; src/modules/team-join/team-join-applications.admin.controller.ts:122 |
+| PATCH | /api/admin/v1/team-join/applications/:id/gates | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.mark.gate; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:104; src/modules/team-join/team-join-applications.admin.controller.ts:124 |
 | PATCH | /api/admin/v1/team-join/cycles/:id | Admin - Team Join Cycles | rbac | RBAC; admission=-; codes=team-join-cycle.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-cycles.controller.ts:94; src/modules/team-join/team-join-cycles.controller.ts:113 |
 | PATCH | /api/admin/v1/users/:id | Admin - Users | rbac | RBAC; admission=-; codes=user.update.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:132; src/modules/users/users.controller.ts:151 |
 | PATCH | /api/admin/v1/users/:id/role | Admin - Users | rbac | RBAC; admission=-; codes=user.update.role; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:174; src/modules/users/users.controller.ts:196 |
@@ -13233,8 +13252,9 @@
 | POST | /api/admin/v1/team-insurance-policies | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:92; src/modules/insurances/team-insurance-policies.controller.ts:113 |
 | POST | /api/admin/v1/team-insurance-policies/:id/members | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.add.member; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:212; src/modules/insurances/team-insurance-policies.controller.ts:233 |
 | POST | /api/admin/v1/team-insurance-policies/:id/members/add-all-active | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.add.member; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:236; src/modules/insurances/team-insurance-policies.controller.ts:255 |
-| POST | /api/admin/v1/team-join/applications/:id/evaluate | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.evaluate.assessment; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:125; src/modules/team-join/team-join-applications.admin.controller.ts:149 |
-| POST | /api/admin/v1/team-join/applications/:id/join | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.join.member; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:152; src/modules/team-join/team-join-applications.admin.controller.ts:185 |
+| POST | /api/admin/v1/team-join/applications/:id/evaluate | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.evaluate.assessment; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:127; src/modules/team-join/team-join-applications.admin.controller.ts:152 |
+| POST | /api/admin/v1/team-join/applications/:id/join | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.join.member; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:185; src/modules/team-join/team-join-applications.admin.controller.ts:220 |
+| POST | /api/admin/v1/team-join/applications/:id/withdraw-evaluation | Admin - Team Join Applications | unclassified | RBAC; admission=-; codes=team-join-application.evaluate.assessment; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:155; src/modules/team-join/team-join-applications.admin.controller.ts:182 |
 | POST | /api/admin/v1/team-join/cycles | Admin - Team Join Cycles | rbac | RBAC; admission=-; codes=team-join-cycle.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-cycles.controller.ts:45; src/modules/team-join/team-join-cycles.controller.ts:64 |
 | POST | /api/admin/v1/users | Admin - Users | rbac | RBAC; admission=-; codes=user.create.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:92; src/modules/users/users.controller.ts:111 |
 | POST | /api/app/v1/activities/:activityId/registration-upload-sessions | Mobile - Activity Registration Upload Sessions | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:78; src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:106 |

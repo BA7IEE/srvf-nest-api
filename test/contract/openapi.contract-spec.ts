@@ -1013,6 +1013,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/admin/v1/team-join/applications/{id}'],
   ['patch', '/api/admin/v1/team-join/applications/{id}/gates'],
   ['post', '/api/admin/v1/team-join/applications/{id}/evaluate'],
+  ['post', '/api/admin/v1/team-join/applications/{id}/withdraw-evaluation'],
   // 招新三期 T4(2026-06-19;评审稿 §4.5):一键入队(设部门 + 级别 level-1),211→212。
   ['post', '/api/admin/v1/team-join/applications/{id}/join'],
   // 招新三期 T3(2026-06-19;评审稿 §3.2):app/v1/me 自助面 3 端点(发起/查进度/改候选),208→211。
@@ -1242,7 +1243,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 675;
+const EXPECTED_ROUTE_COUNT = 676;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

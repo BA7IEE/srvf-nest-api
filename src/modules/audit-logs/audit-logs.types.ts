@@ -172,6 +172,7 @@ export type AuditLogEvent =
   | 'team-join-cycle.update' // admin 开/关/改名;before/after
   | 'team-join-application.mark-gate' // admin 标 gate;before/after status;extra {gateCode, passed, generalGatesSatisfied, contributionSatisfied}
   | 'team-join-application.evaluate' // admin 综合评估/淘汰;before/after status;extra {approved, eliminationStage?}
+  | 'team-join-application.withdraw-evaluation' // 待入队撤回；保留原评定和候选，记录原因与恢复后状态
   // 招新三期(入队)T3(2026-06-19;评审稿 §3.5):App 自助发起 / 改候选部门(actorUserId = 本人 User):
   | 'team-join-application.submit' // 自助发起入队申请(after status/cycle/targetCount)
   | 'team-join-application.update-targets' // 改候选部门(before/after targetCount)

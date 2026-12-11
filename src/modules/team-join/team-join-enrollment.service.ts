@@ -172,6 +172,12 @@ export class TeamJoinEnrollmentService {
       if (app.statusCode !== APP_STATUS_APPROVED) {
         throw new BizException(BizCode.TEAM_JOIN_APPLICATION_WRONG_STATE);
       }
+      if (
+        dto.expectedUpdatedAt !== undefined &&
+        app.updatedAt.getTime() !== Date.parse(dto.expectedUpdatedAt)
+      ) {
+        throw new BizException(BizCode.TEAM_JOIN_APPLICATION_STALE);
+      }
       const insuranceEligibility = lockedCycle.requiresInsurance
         ? await this.insuranceRequirement.requireForTeamJoin(app.memberId, now, tx)
         : null;
@@ -209,7 +215,7 @@ export class TeamJoinEnrollmentService {
         requiredGate !== null &&
         !isGateSatisfied(requiredGate, marks?.[requiredGate], app.cycle.openedAt, now)
       ) {
-        throw new BizException(BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
+        throw new BizException(BizCode.TEAM_JOIN_PROFESSIONAL_GATE_NOT_SATISFIED);
       }
 
       // 5. 兜底重校验:8 通用门槛 + 贡献值仍满足(防 approved 后过期;否则 28241)
