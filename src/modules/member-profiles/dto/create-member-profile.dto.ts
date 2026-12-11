@@ -16,6 +16,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { OmittableOnly } from '../../../common/decorators/omittable-only.decorator';
 import { MedicalNoteItemDto, PHONE_PATTERN } from './member-profile.shared.dto';
 
 // ============ 入参:Create ============
@@ -277,7 +278,7 @@ export class CreateMemberProfileDto {
   noCriminalRecordSigned?: boolean;
 
   @ApiPropertyOptional({ description: '隐私授权时间(ISO 8601)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsDateString({ strict: true })
   privacyConsentSignedAt?: string;
 

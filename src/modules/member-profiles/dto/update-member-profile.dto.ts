@@ -249,12 +249,12 @@ export class UpdateMemberProfileDto {
   noCriminalRecordSigned?: boolean;
 
   @ApiPropertyOptional({ description: '是否授权个人信息使用' })
-  @IsOptional()
+  @OmittableOnly()
   @IsBoolean()
   privacyConsentSigned?: boolean;
 
   @ApiPropertyOptional({ description: '隐私授权时间(ISO 8601)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsDateString({ strict: true })
   privacyConsentSignedAt?: string;
 

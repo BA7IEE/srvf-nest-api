@@ -926,6 +926,72 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
     expect(ok.status).toBe(200);
   });
 
+  it.each([
+    'realName',
+    'idCardNumber',
+    'birthDate',
+    'genderCode',
+    'detailedAddress',
+    'cityDistrict',
+    'sourceChannel',
+    'emergencyContacts',
+    'profileExtra',
+  ])('AUD-0019 非大陆报名改资料拒绝空 %s，原报名保持完整', async (field) => {
+    const cycle = await openCycle();
+    const row = await createAppRow(cycle.id, {
+      documentTypeCode: 'passport',
+      isForeigner: true,
+      statusCode: 'manual_review',
+      idCardNumber: 'AUD0019-PASSPORT',
+      sourceChannel: '合成来源',
+      cityDistrict: '合成地区',
+      emergencyContacts: [
+        { name: '联系人甲', relation: 'parent', phone: '13900007801' },
+        { name: '联系人乙', relation: 'family', phone: '13900007802' },
+      ],
+      profileExtra: { note: '合成原值' },
+    });
+
+    const rejected = await updateApp(row.id, { [field]: null });
+    const after = await prisma.recruitmentApplication.findUniqueOrThrow({ where: { id: row.id } });
+    const auditAdded = await prisma.auditLog.count({
+      where: { event: 'recruitment-application.update', resourceId: row.id },
+    });
+    expect({
+      status: rejected.status,
+      code: rejected.body.code,
+      rowUnchanged: JSON.stringify(after) === JSON.stringify(row),
+      auditAdded,
+    }).toEqual({ status: 400, code: 40000, rowUnchanged: true, auditAdded: 0 });
+  });
+
+  it('AUD-0019 大陆人工复核改资料拒绝空证件号，仍可省略身份字段更新', async () => {
+    const cycle = await openCycle();
+    const row = await createAppRow(cycle.id, { statusCode: 'manual_review' });
+    const rejected = await updateApp(row.id, { idCardNumber: null });
+    const after = await prisma.recruitmentApplication.findUniqueOrThrow({ where: { id: row.id } });
+    const auditAdded = await prisma.auditLog.count({
+      where: { event: 'recruitment-application.update', resourceId: row.id },
+    });
+    expect({
+      status: rejected.status,
+      code: rejected.body.code,
+      rowUnchanged: JSON.stringify(after) === JSON.stringify(row),
+      auditAdded,
+    }).toEqual({ status: 400, code: 40000, rowUnchanged: true, auditAdded: 0 });
+
+    const valid = await updateApp(row.id, { detailedAddress: '测试新地址', profileExtra: {} });
+    expect(valid.status).toBe(200);
+    expect(
+      await prisma.recruitmentApplication.findUniqueOrThrow({ where: { id: row.id } }),
+    ).toMatchObject({
+      idCardNumber: row.idCardNumber,
+      birthDate: row.birthDate,
+      detailedAddress: '测试新地址',
+      profileExtra: {},
+    });
+  });
+
   it('F2-② verified 大陆改姓名(身份字段)→ 28045;manual_review 改姓名 → 200 + audit 掩码', async () => {
     const cycle = await openCycle();
     const verified = await createAppRow(cycle.id, { openid: 'dev-openid-f2-a' });
