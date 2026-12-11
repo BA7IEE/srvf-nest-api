@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { assertActivityMarkdown, assertActivityMarkdownReferences } from './activity-markdown';
 import { syncOrdinaryPrimaryPlace } from './activity-place-writer';
 import { Inject, Injectable } from '@nestjs/common';
@@ -560,10 +561,12 @@ export class ActivityWriteService {
           ]
         : [];
 
+      // Separate mutations can share the database's millisecond timestamp.
+      const eventVersion = randomUUID();
       await this.notificationProducer.enqueueScheduleChange(tx, {
         activityId: current.id,
         activityTitle: updated.title,
-        versionKey: updated.updatedAt.toISOString(),
+        versionKey: eventVersion,
         before: {
           startAt: current.startAt,
           endAt: current.endAt,
@@ -576,10 +579,10 @@ export class ActivityWriteService {
         },
         requiresInsurance: updated.requiresInsurance,
         cohort: await freezeRegistrationRoster(tx, {
-          cohortKey: `activity-change:${current.id}:${updated.updatedAt.toISOString()}`,
+          cohortKey: `activity-change:${current.id}:${eventVersion}`,
           aggregateType: 'activity',
           aggregateIds: [current.id],
-          basisRef: [`schedule:${updated.updatedAt.toISOString()}`],
+          basisRef: [`schedule:${eventVersion}`],
           memberIds: notificationMemberIds,
           at: updated.updatedAt,
         }),
@@ -588,7 +591,7 @@ export class ActivityWriteService {
         activityTitle: promotion.activityTitle,
         promoted: promotion.promoted,
         cohort: await freezeRegistrationRoster(tx, {
-          cohortKey: `waitlist-promote:activity:${current.id}:${updated.updatedAt.toISOString()}`,
+          cohortKey: `waitlist-promote:activity:${current.id}:${eventVersion}`,
           aggregateType: 'activity_registration',
           aggregateIds: promotion.promoted.map((item) => item.registrationId),
           basisRef: [`activity:${current.id}`],

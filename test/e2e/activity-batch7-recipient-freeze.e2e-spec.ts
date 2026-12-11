@@ -433,7 +433,7 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
   // `test/` 下零绑定 —— 卡点原文写的就是这一格。
   //
   // 「改期」在 src 侧的准确定义(`activity-write.service.ts` 的 `scheduleChanged`):
-  // 活动级 startAt / endAt / location 任一变化 ⇒ 以 `activity-change:<活动>:<updatedAt>`
+  // 活动级 startAt / endAt / location 任一变化 ⇒ 以 `activity-change:<活动>:<本次操作版本>`
   // 为 cohortKey 冻结**改期当刻的在册报名名册**,再逐人落 outbox intent,由 worker 异步展开。
   //
   // ⭐ 三格各自成 `it`(一个 `it` 内首个失败即停,塞一起会让后面的断言从未被执行):
@@ -447,7 +447,7 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
     roster: string[];
     /** 改期**之前**就已退出的人:任何时刻都不该收到这条改期通知。 */
     withdrawnBefore: string;
-    /** 改期后活动的 `updatedAt` —— 它就是这一批冻结的身份(cohortKey / versionKey)。 */
+    /** 改期后活动的 `updatedAt`，作为快照的实际计算时刻。 */
     updatedAt: string;
   }
 
@@ -517,6 +517,68 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
     return intents.filter((intent) => intent.eventKey.startsWith('activity-change:'));
   }
 
+  it('AUD-0092 同毫秒两次真实改期独立落库，原参数重放不重复生成通知', async () => {
+    const fixture = await publishThenReschedule('same-millisecond');
+    const fixedAt = '2099-08-02T06:00:00.123Z';
+    const newPlaces = ['时间对照 0092 地点甲', '时间对照 0092 地点乙'];
+    const changeLocation = (location: string) =>
+      request(httpServer(app))
+        .patch(`/api/admin/v1/activities/${fixture.activityId}`)
+        .set('Authorization', auth)
+        .send({ location });
+
+    await prisma.$executeRaw`
+      CREATE FUNCTION aud0092_same_activity_millisecond() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        NEW."updatedAt" := TIMESTAMP '2099-08-02 06:00:00.123';
+        RETURN NEW;
+      END;
+      $$`;
+    try {
+      await prisma.$executeRaw`
+        CREATE TRIGGER aud0092_same_activity_millisecond BEFORE UPDATE ON "Activity"
+        FOR EACH ROW WHEN (NEW.location LIKE '时间对照 0092 地点%')
+        EXECUTE FUNCTION aud0092_same_activity_millisecond()`;
+      const first = await changeLocation(newPlaces[0]);
+      const second = await changeLocation(newPlaces[1]);
+      expect([first.status, second.status]).toEqual([200, 200]);
+      expect([first.body.data.updatedAt, second.body.data.updatedAt]).toEqual([fixedAt, fixedAt]);
+
+      const replay = await changeLocation(newPlaces[1]);
+      expect(replay.status).toBe(200);
+      expect(replay.body.data.location).toBe(newPlaces[1]);
+
+      const intents = await scheduleChangeIntents(fixture.activityId);
+      const sameMillisecond = intents.filter(
+        (intent) => readRecipientFreezeStamp(intent.payload)?.computedAt === fixedAt,
+      );
+      expect(sameMillisecond).toHaveLength(fixture.roster.length * 2);
+      expect(new Set(sameMillisecond.map((intent) => intent.eventKey)).size).toBe(
+        fixture.roster.length * 2,
+      );
+      const cohorts = new Map<string, string[]>();
+      for (const intent of sameMillisecond) {
+        const stamp = readRecipientFreezeStamp(intent.payload)!;
+        const recipients = cohorts.get(stamp.cohortKey) ?? [];
+        recipients.push(intent.destinationRef);
+        cohorts.set(stamp.cohortKey, recipients);
+      }
+      expect([...cohorts.values()].map((members) => members.sort())).toEqual([
+        fixture.roster,
+        fixture.roster,
+      ]);
+      expect(
+        await prisma.activity.findUnique({
+          where: { id: fixture.activityId },
+          select: { location: true },
+        }),
+      ).toEqual({ location: newPlaces[1] });
+    } finally {
+      await prisma.$executeRaw`DROP TRIGGER IF EXISTS aud0092_same_activity_millisecond ON "Activity"`;
+      await prisma.$executeRaw`DROP FUNCTION aud0092_same_activity_millisecond()`;
+    }
+  });
+
   it('AC-066 改期即冻结:收件人恰为改期那一刻的在册报名者,改期前已退出的不在内', async () => {
     const fixture = await publishThenReschedule('roster');
 
@@ -529,11 +591,10 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
     expect(
       intents.filter((intent) => intent.destinationRef === fixture.withdrawnBefore),
     ).toHaveLength(0);
-    // eventKey 的粒度是「这一次改期 × 这个人」——版本键就是活动的 updatedAt。
+    const cohortKey = readRecipientFreezeStamp(intents[0].payload)!.cohortKey;
+    expect(cohortKey).toMatch(new RegExp(`^activity-change:${fixture.activityId}:[a-f0-9-]{36}$`));
     expect(intents.map((intent) => intent.eventKey).sort()).toEqual(
-      fixture.roster
-        .map((memberId) => `activity-change:${fixture.activityId}:${fixture.updatedAt}:${memberId}`)
-        .sort(),
+      fixture.roster.map((memberId) => `${cohortKey}:${memberId}`).sort(),
     );
   });
 
@@ -601,11 +662,16 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
     const changeIntents = await scheduleChangeIntents(fixture.activityId);
     expect(changeIntents.length).toBeGreaterThan(0);
     const changeStamps = changeIntents.map((intent) => readRecipientFreezeStamp(intent.payload));
+    const cohortPrefix = `activity-change:${fixture.activityId}:`;
+    const firstCohort = changeStamps[0]!.cohortKey;
+    expect(firstCohort.startsWith(cohortPrefix)).toBe(true);
+    const eventVersion = firstCohort.slice(cohortPrefix.length);
+    expect(eventVersion).toMatch(/^[a-f0-9-]{36}$/);
     for (const stamp of changeStamps) {
       expect(stamp).not.toBeNull();
       // 依据是**报名名册**,不是发布那批的受众标签 —— 两个事件取数源本来就不同。
       expect(stamp!.basisKind).toBe('registration-roster');
-      expect(stamp!.basisRef).toEqual([`schedule:${fixture.updatedAt}`]);
+      expect(stamp!.basisRef).toEqual([`schedule:${eventVersion}`]);
       expect(stamp!.algorithmVersion).toBe(1);
       expect(stamp!.computedAt).toBe(fixture.updatedAt);
       // 基数与真实落库行数相等 —— 「只写进去一半」时这条是唯一能看出来的判据。
@@ -613,9 +679,6 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
     }
     // 同一次改期共用一个 cohortKey:它就是「这一次改期」的身份。
     expect(new Set(changeStamps.map((stamp) => stamp!.cohortKey)).size).toBe(1);
-    expect(changeStamps[0]!.cohortKey).toBe(
-      `activity-change:${fixture.activityId}:${fixture.updatedAt}`,
-    );
 
     // 反向:发布那一批还在原地,既没被改期批吞掉,也没把改期批算进自己。
     const publishIntents = (
