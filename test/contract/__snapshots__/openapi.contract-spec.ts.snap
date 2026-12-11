@@ -2511,6 +2511,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "activityTitle": {
         "type": "string",
       },
+      "activityTypeDisplayName": {
+        "description": "该审核冻结活动类型的当前可展示名称；目录缺失时为空，冻结快照不变",
+        "nullable": true,
+        "type": "string",
+      },
       "affectedMemberCount": {
         "description": "详情读面返回的当前受影响参与身份人数",
         "type": "number",
