@@ -70013,7 +70013,7 @@
             }
           },
           "400": {
-            "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011)",
+            "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011) / 附件归属类型不合法(code=13010) / 附件大小超过上限(code=13013) / 附件 MIME 类型不在白名单(code=13012)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70028,9 +70028,12 @@
                       "type": "integer",
                       "enum": [
                         40000,
-                        20011
+                        20011,
+                        13010,
+                        13013,
+                        13012
                       ],
-                      "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点",
+                      "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点; 13010: 附件归属类型不合法; 13013: 附件大小超过上限; 13012: 附件 MIME 类型不在白名单",
                       "example": 40000
                     },
                     "message": {
@@ -70119,7 +70122,7 @@
             }
           },
           "404": {
-            "description": "活动不存在(code=20001) / 组织节点不存在(code=11001)",
+            "description": "活动不存在(code=20001) / 组织节点不存在(code=11001) / 附件不存在(code=13001)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70134,9 +70137,10 @@
                       "type": "integer",
                       "enum": [
                         20001,
-                        11001
+                        11001,
+                        13001
                       ],
-                      "description": "20001: 活动不存在; 11001: 组织节点不存在",
+                      "description": "20001: 活动不存在; 11001: 组织节点不存在; 13001: 附件不存在",
                       "example": 20001
                     },
                     "message": {
@@ -70154,7 +70158,7 @@
             }
           },
           "409": {
-            "description": "组织节点状态非活跃,不能挂队员(code=17031)",
+            "description": "组织节点状态非活跃,不能挂队员(code=17031) / 源活动正文已变化,请刷新后重新复制(code=20258) / 相同操作标识已用于不同的活动生命周期内容,请更换操作标识(code=20142)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70168,14 +70172,50 @@
                     "code": {
                       "type": "integer",
                       "enum": [
-                        17031
+                        17031,
+                        20258,
+                        20142
                       ],
-                      "description": "17031: 组织节点状态非活跃,不能挂队员",
+                      "description": "17031: 组织节点状态非活跃,不能挂队员; 20258: 源活动正文已变化,请刷新后重新复制; 20142: 相同操作标识已用于不同的活动生命周期内容,请更换操作标识",
                       "example": 17031
                     },
                     "message": {
                       "type": "string",
                       "example": "组织节点状态非活跃,不能挂队员"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "附件存储操作处理中,请稍后重试(code=13034)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        13034
+                      ],
+                      "description": "13034: 附件存储操作处理中,请稍后重试",
+                      "example": 13034
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "附件存储操作处理中,请稍后重试"
                     },
                     "data": {
                       "type": "object",
@@ -70193,7 +70233,7 @@
             "bearer": []
           }
         ],
-        "summary": "App 发起人/负责人仅复制活动配置为新 draft [auth]",
+        "summary": "App 发起人/负责人复制活动配置与正文图片为新草稿 [auth]",
         "tags": [
           "Mobile - Managed Activities"
         ]
@@ -165108,6 +165148,12 @@
       "AppManagedActivityCloneCommandDto": {
         "type": "object",
         "properties": {
+          "operationKey": {
+            "type": "string",
+            "description": "同一次复制重试时复用该标识，主动再复制时使用新标识；旧调用可省略",
+            "minLength": 8,
+            "maxLength": 128
+          },
           "title": {
             "type": "string",
             "description": "新草稿标题；未传时由服务端从源标题生成",

@@ -414,7 +414,7 @@ export class AppManagedActivitiesController {
     engine: 'authz-scoped',
   })
   @RequiresPermission('activity-responsibility.override.record', 'activity.create.cross-org')
-  @ApiOperation({ summary: 'App 发起人/负责人仅复制活动配置为新 draft [auth]' })
+  @ApiOperation({ summary: 'App 发起人/负责人复制活动配置与正文图片为新草稿 [auth]' })
   @ApiWrappedCreatedResponse(AppManagedActivityCloneResultDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
@@ -427,6 +427,13 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_ORGANIZATION_ROOT_FORBIDDEN,
     BizCode.ACTIVITY_INITIATOR_NOT_FORMAL,
     BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN,
+    BizCode.ACTIVITY_CLONE_SOURCE_CHANGED,
+    BizCode.ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT,
+    BizCode.ATTACHMENT_NOT_FOUND,
+    BizCode.ATTACHMENT_OWNER_TYPE_INVALID,
+    BizCode.ATTACHMENT_SIZE_EXCEEDED,
+    BizCode.ATTACHMENT_MIME_NOT_ALLOWED,
+    BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING,
   )
   async clone(
     @CurrentUser() user: CurrentUserPayload,

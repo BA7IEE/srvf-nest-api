@@ -1,3 +1,4 @@
+import { activityMarkdownImageWhere } from './attachment-activity-markdown-images';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -179,6 +180,39 @@ export class AttachmentStorageOrchestrator {
       throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
     }
     return body;
+  }
+
+  async readActivityMarkdownCloneImageOutsideTransaction(
+    activityId: string,
+    imageId: string,
+    assertAllowed: (image: { mime: string; size: number }) => Promise<void>,
+  ) {
+    const image = await this.prisma.attachment.findFirst({
+      where: activityMarkdownImageWhere(activityId, [imageId]),
+      select: {
+        id: true,
+        key: true,
+        expireAt: true,
+        originalName: true,
+        mime: true,
+        size: true,
+        checksum: true,
+        description: true,
+        accessLevel: true,
+        tags: true,
+      },
+    });
+    if (!image || image.size <= 0) throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+    await assertAllowed(image);
+    const { body } = await this.readBoundAttachmentBytes(image, true);
+    if (
+      !body ||
+      (image.checksum &&
+        createHash('sha256').update(body).digest('hex') !== image.checksum.toLowerCase())
+    ) {
+      throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
+    }
+    return { image, body };
   }
 
   private async readBoundAttachmentBytes(

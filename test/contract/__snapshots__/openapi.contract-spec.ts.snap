@@ -13464,6 +13464,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedActivityCloneCommandDto": {
     "properties": {
+      "operationKey": {
+        "description": "同一次复制重试时复用该标识，主动再复制时使用新标识；旧调用可省略",
+        "maxLength": 128,
+        "minLength": 8,
+        "type": "string",
+      },
       "organizationId": {
         "description": "目标发起组织；未传时复用源活动组织",
         "maxLength": 64,
@@ -122328,10 +122334,13 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点",
+                    "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点; 13010: 附件归属类型不合法; 13013: 附件大小超过上限; 13012: 附件 MIME 类型不在白名单",
                     "enum": [
                       40000,
                       20011,
+                      13010,
+                      13013,
+                      13012,
                     ],
                     "example": 40000,
                     "type": "integer",
@@ -122355,7 +122364,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011)",
+          "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011) / 附件归属类型不合法(code=13010) / 附件大小超过上限(code=13013) / 附件 MIME 类型不在白名单(code=13012)",
         },
         "401": {
           "content": {
@@ -122434,10 +122443,11 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20001: 活动不存在; 11001: 组织节点不存在",
+                    "description": "20001: 活动不存在; 11001: 组织节点不存在; 13001: 附件不存在",
                     "enum": [
                       20001,
                       11001,
+                      13001,
                     ],
                     "example": 20001,
                     "type": "integer",
@@ -122461,7 +122471,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动不存在(code=20001) / 组织节点不存在(code=11001)",
+          "description": "活动不存在(code=20001) / 组织节点不存在(code=11001) / 附件不存在(code=13001)",
         },
         "409": {
           "content": {
@@ -122469,9 +122479,11 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "17031: 组织节点状态非活跃,不能挂队员",
+                    "description": "17031: 组织节点状态非活跃,不能挂队员; 20258: 源活动正文已变化,请刷新后重新复制; 20142: 相同操作标识已用于不同的活动生命周期内容,请更换操作标识",
                     "enum": [
                       17031,
+                      20258,
+                      20142,
                     ],
                     "example": 17031,
                     "type": "integer",
@@ -122495,7 +122507,41 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "组织节点状态非活跃,不能挂队员(code=17031)",
+          "description": "组织节点状态非活跃,不能挂队员(code=17031) / 源活动正文已变化,请刷新后重新复制(code=20258) / 相同操作标识已用于不同的活动生命周期内容,请更换操作标识(code=20142)",
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "13034: 附件存储操作处理中,请稍后重试",
+                    "enum": [
+                      13034,
+                    ],
+                    "example": 13034,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "附件存储操作处理中,请稍后重试",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "附件存储操作处理中,请稍后重试(code=13034)",
         },
       },
       "security": [
@@ -122503,7 +122549,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "App 发起人/负责人仅复制活动配置为新 draft [auth]",
+      "summary": "App 发起人/负责人复制活动配置与正文图片为新草稿 [auth]",
       "tags": [
         "Mobile - Managed Activities",
       ],

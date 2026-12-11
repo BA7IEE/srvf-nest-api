@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:08ca95178310b0734ac228622a08eaad9be63abb9d3735245cc30a9249c667f7
+// inputDigest: sha256:66e151dd70690ead554296ed3fa8bf8eee700134abd70ca813901d0c5b11e67d
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -720,7 +720,7 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivityAttendancesControllerListCheckIns(activityId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedActivityCheckInDto[] }>> {
       return fetcher<PageResultDto & { "items": AppManagedActivityCheckInDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/check-ins`, query });
     },
-    /** App 发起人/负责人仅复制活动配置为新 draft [auth] */
+    /** App 发起人/负责人复制活动配置与正文图片为新草稿 [auth] */
     AppManagedActivitiesControllerClone(activityId: string, body: AppManagedActivityCloneCommandDto): Promise<ApiEnvelope<AppManagedActivityCloneResultDto>> {
       return fetcher<AppManagedActivityCloneResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/clone`, body });
     },

@@ -1,3 +1,4 @@
+import { findActivityMarkdownImageRows } from './attachment-activity-markdown-images';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -78,25 +79,6 @@ import { attachmentSelect } from './attachments.select';
 // 全局兜底:无 mime 配置 + type 无 defaultMimeWhitelist 时,**不允许**任何 mime
 // (fail-close;沿 docs/reference/soft-delete-transactions.md §10 / baseline 安全默认拒绝;
 // 由 13012 命中)
-
-const ACTIVITY_MARKDOWN_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-
-export function findActivityMarkdownImageRows(
-  client: Pick<Prisma.TransactionClient, 'attachment'>,
-  activityId: string,
-  ids: readonly string[],
-) {
-  return client.attachment.findMany({
-    where: {
-      ownerType: 'activity',
-      ownerId: activityId,
-      id: { in: [...ids] },
-      mime: { in: ACTIVITY_MARKDOWN_IMAGE_MIMES },
-      OR: [{ expireAt: null }, { expireAt: { gt: new Date() } }],
-    },
-    select: { id: true, key: true, expireAt: true },
-  });
-}
 
 @Injectable()
 export class AttachmentsService {

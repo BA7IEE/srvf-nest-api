@@ -1684,6 +1684,11 @@ export const BizCode = {
     message: '场次岗位定位策略无效',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
+  ACTIVITY_CLONE_SOURCE_CHANGED: {
+    code: 20258,
+    message: '源活动正文已变化,请刷新后重新复制',
+    httpStatus: HttpStatus.CONFLICT,
+  },
   // 第 3 批第三刀取消/提前终止各自有一组单列 operationKey + requestHash。
   // 同 key 同 canonical payload 必须重放原结果；同 key 但内容不同才走本冲突码。
   ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT: {

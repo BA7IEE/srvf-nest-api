@@ -98,9 +98,18 @@ export class AppActivityArchiveResultDto {
   archivedFromStatusCode!: string | null;
 }
 
-// clone 刻意没有 operationKey：合同 §10.3 的幂等闭集不含 clone，且 Activity 没有
-// 对应存储列；缺口 #15 仅登记，不伪造半套幂等语义。
 export class AppManagedActivityCloneCommandDto {
+  @ApiPropertyOptional({
+    description: '同一次复制重试时复用该标识，主动再复制时使用新标识；旧调用可省略',
+    minLength: 8,
+    maxLength: 128,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  operationKey?: string;
+
   @ApiPropertyOptional({ description: '新草稿标题；未传时由服务端从源标题生成', maxLength: 200 })
   @OmittableOnly()
   @IsString()
