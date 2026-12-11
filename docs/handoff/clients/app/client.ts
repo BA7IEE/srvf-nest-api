@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:e38a97ebdaa742a6bea61d7c48b73554ab0f7da5fc8f239beb28af259b3e4cdb
+// inputDigest: sha256:29f586850d7e5d9f52126049a7e18d7106ed87466055ef1657738b968279534d
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -391,6 +391,7 @@ import type {
   NotificationReadListItemDto,
   NotificationUnreadCountDto,
   PageResultDto,
+  PatchAppManagedActivityDto,
   PrepareAppManagedActivityAllocationBatchDto,
   PutAppManagedActivityQualificationRulesDto,
   PutAppManagedRegistrationFormDto,
@@ -689,7 +690,7 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<AppManagedActivityDetailDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}` });
     },
     /** App 发起人修改 draft 活动 [auth] */
-    AppManagedActivitiesControllerUpdate(activityId: string, body: UpdateAppManagedActivityDto): Promise<ApiEnvelope<AppManagedActivityDetailDto>> {
+    AppManagedActivitiesControllerUpdate(activityId: string, body: PatchAppManagedActivityDto): Promise<ApiEnvelope<AppManagedActivityDetailDto>> {
       return fetcher<AppManagedActivityDetailDto>({ method: "PATCH", path: `/api/app/v1/my/managed-activities/${activityId}`, body });
     },
     /** App 发起人删除无参与数据的 draft 活动 [auth] */

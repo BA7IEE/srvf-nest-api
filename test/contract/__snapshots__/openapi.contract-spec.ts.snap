@@ -31374,6 +31374,129 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "PatchAppManagedActivityDto": {
+    "properties": {
+      "activityTypeCode": {
+        "maxLength": 64,
+        "type": "string",
+      },
+      "allocationModeCode": {
+        "description": "活动分配方式；draft 可直改，published 须经变更审核",
+        "enum": [
+          "first_come",
+          "qualification_rank",
+          "lottery",
+        ],
+        "type": "string",
+      },
+      "archiveWaitingDays": {
+        "maximum": 365,
+        "minimum": 0,
+        "type": "number",
+      },
+      "capacity": {
+        "minimum": 1,
+        "nullable": true,
+        "type": "number",
+      },
+      "content": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 50000,
+            "type": "string",
+          },
+          "format": {
+            "enum": [
+              "markdown",
+            ],
+            "type": "string",
+          },
+        },
+        "type": "object",
+      },
+      "defaultCheckInRadiusMeters": {
+        "nullable": true,
+        "type": "number",
+      },
+      "defaultLocationRequired": {
+        "type": "boolean",
+      },
+      "description": {
+        "maxLength": 500,
+        "type": "string",
+      },
+      "endAt": {
+        "type": "string",
+      },
+      "expectedUpdatedAt": {
+        "description": "编辑草稿时读取的活动 updatedAt；旧客户端可以省略",
+        "format": "date-time",
+        "type": "string",
+      },
+      "genderRequirementCode": {
+        "maxLength": 64,
+        "type": "string",
+      },
+      "isPublicRegistration": {
+        "type": "boolean",
+      },
+      "location": {
+        "maxLength": 200,
+        "type": "string",
+      },
+      "locationLatitude": {
+        "type": "number",
+      },
+      "locationLongitude": {
+        "type": "number",
+      },
+      "organizationId": {
+        "maxLength": 64,
+        "type": "string",
+      },
+      "registrationDeadline": {
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "registrationModeCode": {
+        "enum": [
+          "open_apply",
+          "invitation_only",
+          "admin_only",
+          "paused",
+        ],
+        "type": "string",
+      },
+      "registrationNotes": {
+        "maxLength": 500,
+        "type": "string",
+      },
+      "registrationSchema": {
+        "additionalProperties": true,
+        "type": "object",
+      },
+      "requiresInsurance": {
+        "type": "boolean",
+      },
+      "startAt": {
+        "type": "string",
+      },
+      "title": {
+        "maxLength": 100,
+        "type": "string",
+      },
+      "visibilityCode": {
+        "enum": [
+          "internal",
+          "invitation",
+        ],
+        "type": "string",
+      },
+    },
+    "type": "object",
+  },
   "PermissionCatalogGroupDto": {
     "properties": {
       "code": {
@@ -120762,7 +120885,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/UpdateAppManagedActivityDto",
+              "$ref": "#/components/schemas/PatchAppManagedActivityDto",
             },
           },
         },
@@ -120944,9 +121067,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20032: 活动已有待处理的发布审核; 20152: 活动分配方式与既有分配批次不一致; 20037: 已发布活动修改需先提交审核; 17031: 组织节点状态非活跃,不能挂队员",
+                    "description": "20032: 活动已有待处理的发布审核; 20255: 活动草稿已变化，请重新读取后再保存; 20152: 活动分配方式与既有分配批次不一致; 20037: 已发布活动修改需先提交审核; 17031: 组织节点状态非活跃,不能挂队员",
                     "enum": [
                       20032,
+                      20255,
                       20152,
                       20037,
                       17031,
@@ -120973,7 +121097,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动已有待处理的发布审核(code=20032) / 活动分配方式与既有分配批次不一致(code=20152) / 已发布活动修改需先提交审核(code=20037) / 组织节点状态非活跃,不能挂队员(code=17031)",
+          "description": "活动已有待处理的发布审核(code=20032) / 活动草稿已变化，请重新读取后再保存(code=20255) / 活动分配方式与既有分配批次不一致(code=20152) / 已发布活动修改需先提交审核(code=20037) / 组织节点状态非活跃,不能挂队员(code=17031)",
         },
       },
       "security": [

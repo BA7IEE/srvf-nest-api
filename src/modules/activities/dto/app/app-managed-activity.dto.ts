@@ -433,6 +433,17 @@ export class UpdateAppManagedActivityDto {
   locationLatitude?: number;
 }
 
+export class PatchAppManagedActivityDto extends UpdateAppManagedActivityDto {
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description: '编辑草稿时读取的活动 updatedAt；旧客户端可以省略',
+  })
+  @OmittableOnly()
+  @IsDateString({ strict: true })
+  expectedUpdatedAt?: string;
+}
+
 export class AppManagedMemberSummaryDto {
   @ApiProperty()
   id!: string;

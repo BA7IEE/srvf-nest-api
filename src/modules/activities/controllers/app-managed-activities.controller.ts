@@ -66,6 +66,7 @@ import {
   CreateAppManagedActivityDto,
   SetAppManagedActivityCoverDto,
   SetAppManagedActivityGalleryDto,
+  PatchAppManagedActivityDto,
   UpdateAppManagedActivityDto,
 } from '../dto/app/app-managed-activity.dto';
 import {
@@ -1315,6 +1316,7 @@ export class AppManagedActivitiesController {
     BizCode.FORBIDDEN,
     BizCode.ACTIVITY_NOT_FOUND,
     BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
     BizCode.ACTIVITY_ALLOCATION_MODE_INCONSISTENT,
     BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED,
     BizCode.ORGANIZATION_NOT_FOUND,
@@ -1326,11 +1328,17 @@ export class AppManagedActivitiesController {
   async update(
     @CurrentUser() user: CurrentUserPayload,
     @Param() params: AppManagedActivityParamsDto,
-    @Body() dto: UpdateAppManagedActivityDto,
+    @Body() dto: PatchAppManagedActivityDto,
     @Req() req: Request,
   ): Promise<AppManagedActivityDetailDto> {
     await this.resolveMemberId(user);
-    return this.service.update(params.activityId, this.toUpdateDto(dto), user, this.auditMeta(req));
+    return this.service.update(
+      params.activityId,
+      this.toUpdateDto(dto),
+      user,
+      this.auditMeta(req),
+      dto.expectedUpdatedAt,
+    );
   }
 
   @Delete(':activityId')

@@ -266,6 +266,7 @@ export class ActivityWriteService {
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
     authorization: 'rbac' | 'managed' = 'rbac',
+    expectedDraftUpdatedAt?: string,
   ): Promise<ActivityResponseDto> {
     if (authorization === 'rbac') {
       await this.access.assertCanOrThrow(currentUser, 'activity.update.record', {
@@ -317,8 +318,15 @@ export class ActivityWriteService {
             if (pendingReview > 0) {
               throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
             }
-            this.access.assertV11DraftConfiguration(dto);
           }
+          if (
+            expectedDraftUpdatedAt !== undefined &&
+            (current.statusCode !== ACTIVITY_STATUS_DRAFT ||
+              current.updatedAt.getTime() !== Date.parse(expectedDraftUpdatedAt))
+          ) {
+            throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+          }
+          if (!publishedDisplayOnly) this.access.assertV11DraftConfiguration(dto);
         } else {
           if (!publishedDisplayOnly) {
             const pendingReview = await tx.activityPublishReview.count({
@@ -535,6 +543,9 @@ export class ActivityWriteService {
         expectedStatus: current.statusCode,
         invalidStatusBiz: BizCode.ACTIVITY_STATUS_INVALID,
       });
+      if (current.statusCode === ACTIVITY_STATUS_DRAFT && Object.keys(data).length > 0) {
+        data.updatedAt = new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1));
+      }
       const updated = await tx.activity.update({
         where: { id: current.id },
         data,

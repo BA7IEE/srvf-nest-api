@@ -76408,7 +76408,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateAppManagedActivityDto"
+                "$ref": "#/components/schemas/PatchAppManagedActivityDto"
               }
             }
           }
@@ -76584,7 +76584,7 @@
             }
           },
           "409": {
-            "description": "活动已有待处理的发布审核(code=20032) / 活动分配方式与既有分配批次不一致(code=20152) / 已发布活动修改需先提交审核(code=20037) / 组织节点状态非活跃,不能挂队员(code=17031)",
+            "description": "活动已有待处理的发布审核(code=20032) / 活动草稿已变化，请重新读取后再保存(code=20255) / 活动分配方式与既有分配批次不一致(code=20152) / 已发布活动修改需先提交审核(code=20037) / 组织节点状态非活跃,不能挂队员(code=17031)",
             "content": {
               "application/json": {
                 "schema": {
@@ -76599,11 +76599,12 @@
                       "type": "integer",
                       "enum": [
                         20032,
+                        20255,
                         20152,
                         20037,
                         17031
                       ],
-                      "description": "20032: 活动已有待处理的发布审核; 20152: 活动分配方式与既有分配批次不一致; 20037: 已发布活动修改需先提交审核; 17031: 组织节点状态非活跃,不能挂队员",
+                      "description": "20032: 活动已有待处理的发布审核; 20255: 活动草稿已变化，请重新读取后再保存; 20152: 活动分配方式与既有分配批次不一致; 20037: 已发布活动修改需先提交审核; 17031: 组织节点状态非活跃,不能挂队员",
                       "example": 20032
                     },
                     "message": {
@@ -167370,7 +167371,7 @@
           "sessions"
         ]
       },
-      "UpdateAppManagedActivityDto": {
+      "PatchAppManagedActivityDto": {
         "type": "object",
         "properties": {
           "title": {
@@ -167485,6 +167486,11 @@
           },
           "locationLatitude": {
             "type": "number"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "编辑草稿时读取的活动 updatedAt；旧客户端可以省略"
           }
         }
       },
@@ -167654,6 +167660,124 @@
           "operationKey",
           "confirmation"
         ]
+      },
+      "UpdateAppManagedActivityDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "activityTypeCode": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "allocationModeCode": {
+            "type": "string",
+            "description": "活动分配方式；draft 可直改，published 须经变更审核",
+            "enum": [
+              "first_come",
+              "qualification_rank",
+              "lottery"
+            ]
+          },
+          "organizationId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "registrationModeCode": {
+            "type": "string",
+            "enum": [
+              "open_apply",
+              "invitation_only",
+              "admin_only",
+              "paused"
+            ]
+          },
+          "visibilityCode": {
+            "type": "string",
+            "enum": [
+              "internal",
+              "invitation"
+            ]
+          },
+          "defaultLocationRequired": {
+            "type": "boolean"
+          },
+          "defaultCheckInRadiusMeters": {
+            "type": "number",
+            "nullable": true
+          },
+          "archiveWaitingDays": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 365
+          },
+          "startAt": {
+            "type": "string"
+          },
+          "endAt": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "capacity": {
+            "type": "number",
+            "minimum": 1,
+            "nullable": true
+          },
+          "genderRequirementCode": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "registrationDeadline": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "registrationNotes": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "isPublicRegistration": {
+            "type": "boolean"
+          },
+          "requiresInsurance": {
+            "type": "boolean"
+          },
+          "registrationSchema": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "content": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown"
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 50000
+              }
+            }
+          },
+          "locationLongitude": {
+            "type": "number"
+          },
+          "locationLatitude": {
+            "type": "number"
+          }
+        }
       },
       "ChangeReviewSessionCreateDto": {
         "type": "object",

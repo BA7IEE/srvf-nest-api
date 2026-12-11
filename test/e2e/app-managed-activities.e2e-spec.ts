@@ -340,6 +340,64 @@ describe('App managed activities core', () => {
     await expect(prisma.activity.count({ where: { title } })).resolves.toBe(3);
   });
 
+  it('ST1-011 rejects stale draft saves, preserves independent fields, and retains the pending review gate', async () => {
+    const manager = await createMember('draft-version-owner');
+    const activityId = await createManagedDraft(manager, 'Concurrent draft fields');
+    await addLiveSession(manager, activityId);
+    const route = `/api/app/v1/my/managed-activities/${activityId}`;
+    const get = () => request(httpServer(app)).get(route).set('Authorization', manager.auth);
+    const patch = (body: object) =>
+      request(httpServer(app)).patch(route).set('Authorization', manager.auth).send(body);
+
+    const initial = (await get().expect(200)).body.data.activity;
+    const saved = (
+      await patch({
+        description: 'Updated in window A',
+        expectedUpdatedAt: initial.updatedAt,
+      }).expect(200)
+    ).body.data.activity;
+    expect(saved.updatedAt).not.toEqual(initial.updatedAt);
+    expectBizError(
+      await patch({ title: 'Stale title', expectedUpdatedAt: initial.updatedAt }),
+      BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
+    );
+    const fresh = (
+      await patch({ title: 'Fresh title', expectedUpdatedAt: saved.updatedAt }).expect(200)
+    ).body.data.activity;
+    expect(fresh).toMatchObject({ title: 'Fresh title', description: 'Updated in window A' });
+
+    const submitted = await request(httpServer(app))
+      .post(`${route}/publish-reviews`)
+      .set('Authorization', manager.auth)
+      .send({ operationKey: `st1-011-draft-review-${sequence}`, confirmation: true })
+      .expect(200);
+    expect(submitted.body.data.status).toBe('pending');
+    expectBizError(
+      await patch({ description: 'Stale after submission', expectedUpdatedAt: fresh.updatedAt }),
+      BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    );
+    expect((await get().expect(200)).body.data.activity).toMatchObject({
+      title: 'Fresh title',
+      description: 'Updated in window A',
+    });
+
+    await request(httpServer(app))
+      .post(`/api/admin/v1/activity-publish-reviews/${submitted.body.data.id}/approve`)
+      .set('Authorization', reviewerAuth)
+      .send({ requiresInsuranceConfirmed: true, operationKey: `st1-011-draft-approve-${sequence}` })
+      .expect(200);
+    expectBizError(
+      await patch({ description: 'Stale after publication', expectedUpdatedAt: fresh.updatedAt }),
+      BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
+    );
+    const legacyPublish = (await patch({ description: 'Published description' }).expect(200)).body
+      .data.activity;
+    expect(legacyPublish).toMatchObject({
+      title: 'Fresh title',
+      description: 'Published description',
+    });
+  });
+
   it('keeps /my/activities separate and supports draft CRUD, positions and initial review withdrawal', async () => {
     const manager = await createMember('draft-manager');
     const options = await request(httpServer(app))

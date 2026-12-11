@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:e38a97ebdaa742a6bea61d7c48b73554ab0f7da5fc8f239beb28af259b3e4cdb
+// inputDigest: sha256:29f586850d7e5d9f52126049a7e18d7106ed87466055ef1657738b968279534d
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -3339,6 +3339,34 @@ export interface NotificationReadListItemDto {
 
 export interface NotificationUnreadCountDto {
   "unreadCount": number;
+}
+
+export interface PatchAppManagedActivityDto {
+  "title"?: string;
+  "activityTypeCode"?: string;
+  "allocationModeCode"?: "first_come" | "qualification_rank" | "lottery";
+  "organizationId"?: string;
+  "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
+  "visibilityCode"?: "internal" | "invitation";
+  "defaultLocationRequired"?: boolean;
+  "defaultCheckInRadiusMeters"?: number | null;
+  "archiveWaitingDays"?: number;
+  "startAt"?: string;
+  "endAt"?: string;
+  "location"?: string;
+  "description"?: string;
+  "capacity"?: number | null;
+  "genderRequirementCode"?: string;
+  "registrationDeadline"?: string | null;
+  "registrationNotes"?: string;
+  "isPublicRegistration"?: boolean;
+  "requiresInsurance"?: boolean;
+  "registrationSchema"?: Record<string, unknown>;
+  "content"?: { "format"?: "markdown";
+  "body"?: string };
+  "locationLongitude"?: number;
+  "locationLatitude"?: number;
+  "expectedUpdatedAt"?: string;
 }
 
 export interface PrepareAppManagedActivityAllocationBatchDto {

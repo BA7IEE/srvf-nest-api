@@ -207,9 +207,17 @@ export class AppManagedActivitiesService {
     dto: UpdateActivityDto,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
+    expectedDraftUpdatedAt?: string,
   ): Promise<AppManagedActivityDetailDto> {
     if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
-    await this.activities.update(activityId, dto, user, auditMeta, 'managed');
+    await this.activities.update(
+      activityId,
+      dto,
+      user,
+      auditMeta,
+      'managed',
+      expectedDraftUpdatedAt,
+    );
     return this.detail(activityId, user.memberId, user);
   }
 
