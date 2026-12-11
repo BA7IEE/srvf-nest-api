@@ -974,11 +974,12 @@ describe('announcement-import 公告导入 preview/execute', () => {
         ],
         supervisions: [{ supervisorMemberNo: dependant.memberNo, orgCode: childCode, startedAt }],
       };
-      const assertReported = (data: {
-        organizations: Array<{ status: string }>;
-        positions: Array<{ status: string }>;
-        supervisions: Array<{ status: string }>;
-      }) => {
+      const assertReported = (response: unknown) => {
+        const data = response as {
+          organizations: Array<{ status: string }>;
+          positions: Array<{ status: string }>;
+          supervisions: Array<{ status: string }>;
+        };
         expect(data.organizations.map((row) => row.status)).toEqual([
           'blocked',
           'blocked',
