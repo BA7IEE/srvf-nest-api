@@ -30,6 +30,12 @@ export class AppManagedOnsiteSessionDto {
   @ApiProperty({ format: 'date-time' })
   checkOutCloseAt!: Date;
 
+  @ApiPropertyOptional()
+  activityStatusCode?: string;
+
+  @ApiPropertyOptional({ format: 'date-time', type: String, nullable: true })
+  terminationCheckOutDeadline?: Date | null;
+
   @ApiProperty()
   locationRequired!: boolean;
 

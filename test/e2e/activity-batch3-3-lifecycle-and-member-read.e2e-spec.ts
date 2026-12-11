@@ -1,7 +1,15 @@
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
-import { MemberStatus, Prisma, Role, UserStatus } from '@prisma/client';
+import {
+  BindingScopeType,
+  BindingStatus,
+  MemberStatus,
+  Prisma,
+  PrincipalType,
+  Role,
+  UserStatus,
+} from '@prisma/client';
 import request from 'supertest';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import appConfig from '../../src/config/app.config';
@@ -29,6 +37,7 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
   let organizationId: string;
   let activityTypeCode: string;
   let attendanceRoleCode: string;
+  let activityOwnerRoleId: string;
   let sequence = 0;
 
   const FUTURE_START = new Date('2099-10-01T02:00:00.000Z');
@@ -46,7 +55,7 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
-    await seedActivityResponsibilitySystemRoles(app);
+    activityOwnerRoleId = (await seedActivityResponsibilitySystemRoles(app))['activity-owner'];
 
     const root = await prisma.organization.create({
       data: { name: 'B3 Slice3 Root', nodeTypeCode: 'b3-slice3-root' },
@@ -576,6 +585,33 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       ),
     });
 
+    const readOnsite = () =>
+      request(httpServer(app))
+        .get(`/api/app/v1/my/managed-activities/${activity.id}/onsite/sessions`)
+        .set('Authorization', owner.auth);
+    await readOnsite().expect(403);
+    await prisma.roleBinding.create({
+      data: {
+        principalType: PrincipalType.MEMBER,
+        principalId: owner.memberId,
+        roleId: activityOwnerRoleId,
+        scopeType: BindingScopeType.ACTIVITY,
+        scopeActivityId: activity.id,
+        status: BindingStatus.ACTIVE,
+      },
+    });
+    const before = await readOnsite();
+    expect(before.status).toBe(200);
+    expect(before.body.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sessionId: live.id,
+          activityStatusCode: 'published',
+          terminationCheckOutDeadline: null,
+        }),
+      ]),
+    );
+
     const response = await terminate(activity.id, owner.auth, {
       reason: '雷暴提前收场',
       operationKey: `b3-s3-termination-window-${++sequence}`,
@@ -597,6 +633,23 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     expect(
       sessionRows.find((session) => session.id === finished.id)?.terminationCheckOutDeadline,
     ).toBeNull();
+
+    const onsite = await readOnsite();
+    expect(onsite.status).toBe(200);
+    expect(onsite.body.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sessionId: live.id,
+          activityStatusCode: 'terminated',
+          terminationCheckOutDeadline: expectedDeadline.toISOString(),
+        }),
+        expect.objectContaining({
+          sessionId: finished.id,
+          activityStatusCode: 'terminated',
+          terminationCheckOutDeadline: null,
+        }),
+      ]),
+    );
 
     const credentialRows = await prisma.attendanceQrCredential.findMany({
       where: { activityId: activity.id },

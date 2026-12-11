@@ -15202,6 +15202,9 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedOnsiteSessionDto": {
     "properties": {
+      "activityStatusCode": {
+        "type": "string",
+      },
       "checkInCloseAt": {
         "format": "date-time",
         "type": "string",
@@ -15246,6 +15249,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "startAt": {
         "format": "date-time",
+        "type": "string",
+      },
+      "terminationCheckOutDeadline": {
+        "format": "date-time",
+        "nullable": true,
         "type": "string",
       },
     },

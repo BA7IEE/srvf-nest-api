@@ -175366,6 +175366,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "activityStatusCode": {
+            "type": "string"
+          },
+          "terminationCheckOutDeadline": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "locationRequired": {
             "type": "boolean"
           },

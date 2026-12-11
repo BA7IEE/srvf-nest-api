@@ -87,6 +87,8 @@ export class AppManagedActivityAttendancesService {
             checkInCloseAt: true,
             checkOutOpenAt: true,
             checkOutCloseAt: true,
+            terminationCheckOutDeadline: true,
+            activity: { select: { statusCode: true } },
             locationRequired: true,
             radiusMeters: true,
             lateGraceMinutes: true,
@@ -97,7 +99,11 @@ export class AppManagedActivityAttendancesService {
           take: pageSize,
         });
         return {
-          items: rows.map(({ id, ...session }) => ({ sessionId: id, ...session })),
+          items: rows.map(({ id, activity, ...session }) => ({
+            sessionId: id,
+            activityStatusCode: activity.statusCode,
+            ...session,
+          })),
           total: await tx.activitySession.count({ where }),
           page,
           pageSize,
