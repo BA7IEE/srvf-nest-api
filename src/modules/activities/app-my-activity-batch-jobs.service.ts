@@ -1,3 +1,7 @@
+import {
+  SETTLEMENT_DRAFT_GENERATE_JOB_ACTION,
+  SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
+} from './settlement-draft-dispatch.service';
 import { HUMAN_CORRECTION_JOB_TYPE } from './correction-background-job';
 import { LEDGER_BASELINE_EXPIRED, LEDGER_BASELINE_REPREPARED } from './ledger-preparation.service';
 import { Injectable } from '@nestjs/common';
@@ -59,9 +63,10 @@ export class AppMyActivityBatchJobsService {
         select: JOB_SELECT,
       }),
     ]);
+    const draftGenerationIds = await this.settlementDraftGenerationIds(rows);
     const now = new Date();
     return {
-      items: rows.map((row) => presentJob(row, now)),
+      items: rows.map((row) => presentJob(row, now, draftGenerationIds.has(row.id))),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -78,11 +83,29 @@ export class AppMyActivityBatchJobsService {
       select: JOB_SELECT,
     });
     if (row === null) throw new BizException(BizCode.NOT_FOUND);
+    const draftGenerationIds = await this.settlementDraftGenerationIds([row]);
     return {
-      ...presentJob(row, new Date()),
+      ...presentJob(row, new Date(), draftGenerationIds.has(row.id)),
       retryFailedAllowed: row.failed > 0 && RETRYABLE_JOB_STATUSES.has(row.statusCode),
       cancelAllowed: CANCELLABLE_JOB_STATUSES.has(row.statusCode),
     };
+  }
+
+  private async settlementDraftGenerationIds(rows: JobRow[]): Promise<Set<string>> {
+    const ids = rows
+      .filter((row) => row.jobTypeCode === SETTLEMENT_DRAFT_GENERATE_JOB_TYPE)
+      .map((row) => row.id);
+    if (ids.length === 0) return new Set();
+    // The JSON action is a database filter. Never select the task payload for this read surface.
+    const matching = await this.prisma.activityBatchJob.findMany({
+      where: {
+        id: { in: ids },
+        jobTypeCode: SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
+        payload: { path: ['action'], equals: SETTLEMENT_DRAFT_GENERATE_JOB_ACTION },
+      },
+      select: { id: true },
+    });
+    return new Set(matching.map((row) => row.id));
   }
 
   async listItems(
@@ -357,10 +380,15 @@ type JobRow = Prisma.ActivityBatchJobGetPayload<{ select: typeof JOB_SELECT }>;
  *    `availableAt`(内部调度时刻)、`attempts` 原值一律不出网 —— 它们既是内部实现细节,
  *    也是探测 worker 节奏的边信道。
  */
-function presentJob(row: JobRow, now: Date): AppMyActivityBatchJobListItemDto {
+function presentJob(
+  row: JobRow,
+  now: Date,
+  isSettlementDraftGeneration: boolean,
+): AppMyActivityBatchJobListItemDto {
   return {
     jobId: row.id,
     jobTypeCode: row.jobTypeCode,
+    ...(isSettlementDraftGeneration ? { isSettlementDraftGeneration } : {}),
     activity: {
       id: row.activity.id,
       title: row.activity.title,

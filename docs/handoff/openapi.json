@@ -170478,6 +170478,10 @@
             ],
             "description": "任务类型(§3.27 七值闭集)"
           },
+          "isSettlementDraftGeneration": {
+            "type": "boolean",
+            "description": "此批任务用于生成结算草稿时为 true"
+          },
           "activity": {
             "$ref": "#/components/schemas/AppMyActivityBatchJobActivityDto"
           },
@@ -170586,6 +170590,10 @@
               "reconciliation"
             ],
             "description": "任务类型(§3.27 七值闭集)"
+          },
+          "isSettlementDraftGeneration": {
+            "type": "boolean",
+            "description": "此批任务用于生成结算草稿时为 true"
           },
           "activity": {
             "$ref": "#/components/schemas/AppMyActivityBatchJobActivityDto"

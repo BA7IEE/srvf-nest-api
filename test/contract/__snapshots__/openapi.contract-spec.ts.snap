@@ -16523,6 +16523,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minimum": 0,
         "type": "number",
       },
+      "isSettlementDraftGeneration": {
+        "description": "此批任务用于生成结算草稿时为 true",
+        "type": "boolean",
+      },
       "jobId": {
         "description": "后台批任务 ID",
         "type": "string",
@@ -16677,6 +16681,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "失败",
         "minimum": 0,
         "type": "number",
+      },
+      "isSettlementDraftGeneration": {
+        "description": "此批任务用于生成结算草稿时为 true",
+        "type": "boolean",
       },
       "jobId": {
         "description": "后台批任务 ID",

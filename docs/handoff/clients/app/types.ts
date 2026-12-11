@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:a4a89ef2c39566842702d195b61a0858b40976c6a0358094bfceed68628b9fb6
+// inputDigest: sha256:ca68757166551c63a460899ae449edf6386c4b1e7a7da00edaa10eaf0f5ae9f7
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1886,6 +1886,7 @@ export interface AppMyActivityBatchJobCreatorDto {
 export interface AppMyActivityBatchJobDetailDto {
   "jobId": string;
   "jobTypeCode": "settlement_prepare" | "bulk_proxy" | "import_preview" | "import_execute" | "export" | "notification_expand" | "reconciliation";
+  "isSettlementDraftGeneration"?: boolean;
   "activity": AppMyActivityBatchJobActivityDto;
   "createdBy": (AppMyActivityBatchJobCreatorDto | null);
   "statusCode": "pending" | "processing" | "succeeded" | "partial_failed" | "failed" | "cancelled" | "dead";
@@ -1914,6 +1915,7 @@ export interface AppMyActivityBatchJobItemDto {
 export interface AppMyActivityBatchJobListItemDto {
   "jobId": string;
   "jobTypeCode": "settlement_prepare" | "bulk_proxy" | "import_preview" | "import_execute" | "export" | "notification_expand" | "reconciliation";
+  "isSettlementDraftGeneration"?: boolean;
   "activity": AppMyActivityBatchJobActivityDto;
   "createdBy": (AppMyActivityBatchJobCreatorDto | null);
   "statusCode": "pending" | "processing" | "succeeded" | "partial_failed" | "failed" | "cancelled" | "dead";

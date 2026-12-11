@@ -3,7 +3,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AppMyActivityBatchJobsService } from './app-my-activity-batch-jobs.service';
 
 describe('App draft batch job compatibility', () => {
-  async function fixture(statusCode = 'failed') {
+  async function fixture(statusCode = 'failed', action?: string) {
     const now = new Date('2026-01-01T00:00:00.000Z');
     const row = {
       id: 'draft-job',
@@ -47,7 +47,10 @@ describe('App draft batch job compatibility', () => {
           },
         ),
         count: jest.fn().mockResolvedValue(1),
-        findMany: jest.fn().mockResolvedValue([row]),
+        findMany: jest.fn(async (query: { select: Record<string, unknown> }) => {
+          if (Object.keys(query.select).length !== 1) return [row];
+          return action === 'settlement_draft_generate' ? [{ id: row.id }] : [];
+        }),
       },
       activityBatchJobItem: {
         count: jest.fn().mockResolvedValue(1),
@@ -113,6 +116,32 @@ describe('App draft batch job compatibility', () => {
       expect(result.items[0]).not.toHaveProperty('payload');
       expect(result.items[0]).not.toHaveProperty('retryFailedAllowed');
       expect(f.prisma.$transaction).toHaveBeenCalledTimes(1);
+    } finally {
+      await f.module.close();
+    }
+  });
+
+  it.each([
+    ['settlement_draft_generate', true],
+    ['onsite_bulk_proxy', undefined],
+  ])('labels %s from the stored action without returning payload', async (action, expected) => {
+    const f = await fixture('pending', action);
+    try {
+      const listing = await f.service.list('current-member', { page: 1, pageSize: 20 });
+      const detail = await f.service.detail('current-member', 'draft-job');
+      expect(f.prisma.activityBatchJob.findMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ['draft-job'] },
+          jobTypeCode: 'bulk_proxy',
+          payload: { path: ['action'], equals: 'settlement_draft_generate' },
+        },
+        select: { id: true },
+      });
+      for (const job of [...listing.items, detail]) {
+        expect(job.jobTypeCode).toBe('bulk_proxy');
+        expect(job.isSettlementDraftGeneration).toBe(expected);
+        expect(job).not.toHaveProperty('payload');
+      }
     } finally {
       await f.module.close();
     }

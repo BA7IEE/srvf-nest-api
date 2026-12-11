@@ -108,6 +108,9 @@ export class AppMyActivityBatchJobListItemDto {
   })
   jobTypeCode!: string;
 
+  @ApiPropertyOptional({ type: Boolean, description: '此批任务用于生成结算草稿时为 true' })
+  isSettlementDraftGeneration?: boolean;
+
   @ApiProperty({ type: AppMyActivityBatchJobActivityDto })
   activity!: AppMyActivityBatchJobActivityDto;
 
