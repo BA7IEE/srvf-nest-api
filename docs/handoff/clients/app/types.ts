@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:ef6fc2a5a5a9b430fe43d5d90db1508ca3b6c427b441d1996872332f7b75c474
+// inputDigest: sha256:1a5f7496fc595c863f8395647c9c71ed89a863ab132565b2b5de3c54713ced9f
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -463,6 +463,19 @@ export interface AppActivityOutcomeDetailDto {
   "priorRevisionId": string | null;
   "createdAt": string;
   "values": AppActivityOutcomeValueDto[];
+}
+
+export interface AppActivityOutcomeEntryContextDto {
+  "metricSetVersionId": string;
+  "metricSetDefinitionHash": string;
+  "expectedRevision": number;
+  "definitions": AppActivityOutcomeEntryMetricDto[];
+}
+
+export interface AppActivityOutcomeEntryMetricDto {
+  "metricDefinitionId": string;
+  "definition": AppActivityOutcomeDefinitionDto;
+  "required": boolean;
 }
 
 export interface AppActivityOutcomeEvidenceDto {

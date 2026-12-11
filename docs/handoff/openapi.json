@@ -43388,6 +43388,235 @@
         ]
       }
     },
+    "/api/app/v1/my/managed-activities/{activityId}/outcomes/entry-context": {
+      "get": {
+        "operationId": "AppManagedActivityOutcomesController_entryContext",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "活动 ID",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppActivityOutcomeEntryContextDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动成果引用不存在或不可访问(code=20188)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20188
+                      ],
+                      "description": "20188: 活动成果引用不存在或不可访问",
+                      "example": 20188
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动成果引用不存在或不可访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "活动成果或指标版本已变化，请刷新后重试(code=20185) / 活动当前状态不允许此操作(code=20030)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20185,
+                        20030
+                      ],
+                      "description": "20185: 活动成果或指标版本已变化，请刷新后重试; 20030: 活动当前状态不允许此操作",
+                      "example": 20185
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动成果或指标版本已变化，请刷新后重试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "读取有权录入的活动当前指标定义和成果修订号 [rbac: activity.outcome.record]",
+        "tags": [
+          "Mobile - Managed Activity Outcomes"
+        ]
+      }
+    },
     "/api/app/v1/my/managed-activities/{activityId}/outcomes/{outcomeRevisionId}": {
       "get": {
         "operationId": "AppManagedActivityOutcomesController_get",
@@ -152774,6 +153003,58 @@
           "version",
           "name",
           "configuration"
+        ]
+      },
+      "AppActivityOutcomeEntryMetricDto": {
+        "type": "object",
+        "properties": {
+          "metricDefinitionId": {
+            "type": "string",
+            "description": "所选指标集中的指标定义 ID"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/AppActivityOutcomeDefinitionDto"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "正式确认前必须填写"
+          }
+        },
+        "required": [
+          "metricDefinitionId",
+          "definition",
+          "required"
+        ]
+      },
+      "AppActivityOutcomeEntryContextDto": {
+        "type": "object",
+        "properties": {
+          "metricSetVersionId": {
+            "type": "string",
+            "description": "活动当前选择的指标集精确版本"
+          },
+          "metricSetDefinitionHash": {
+            "type": "string",
+            "description": "指标集定义校验值"
+          },
+          "expectedRevision": {
+            "type": "number",
+            "description": "已存在的成果修订号，无成果为 0",
+            "minimum": 0
+          },
+          "definitions": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppActivityOutcomeEntryMetricDto"
+            }
+          }
+        },
+        "required": [
+          "metricSetVersionId",
+          "metricSetDefinitionHash",
+          "expectedRevision",
+          "definitions"
         ]
       },
       "AppActivityOutcomeEvidenceDto": {

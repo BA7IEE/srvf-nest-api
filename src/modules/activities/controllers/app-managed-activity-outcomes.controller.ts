@@ -19,6 +19,7 @@ import { ActivityOutcomeQueryService } from '../activity-outcome-query.service';
 import {
   AppActivityOutcomeDetailDto,
   AppActivityOutcomeDetailParamsDto,
+  AppActivityOutcomeEntryContextDto,
   AppActivityOutcomeParamsDto,
   AppActivityOutcomeResultDto,
   AppActivityOutcomeSummaryDto,
@@ -93,6 +94,32 @@ export class AppManagedActivityOutcomesController {
     @CurrentUser() user: CurrentUserPayload,
   ) {
     return this.queries.list(params.activityId, query, user);
+  }
+
+  @Get(':activityId/outcomes/entry-context')
+  @RequiresPermission('activity.outcome.record', {
+    admission: 'app-member',
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @ApiOperation({
+    summary: '读取有权录入的活动当前指标定义和成果修订号 [rbac: activity.outcome.record]',
+  })
+  @ApiWrappedOkResponse(AppActivityOutcomeEntryContextDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE,
+    BizCode.ACTIVITY_OUTCOME_STALE,
+    BizCode.ACTIVITY_STATUS_INVALID,
+  )
+  entryContext(
+    @Param() params: AppActivityOutcomeParamsDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.queries.entryContext(params.activityId, user);
   }
 
   @Get(':activityId/outcomes/:outcomeRevisionId')

@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:ef6fc2a5a5a9b430fe43d5d90db1508ca3b6c427b441d1996872332f7b75c474
+// inputDigest: sha256:1a5f7496fc595c863f8395647c9c71ed89a863ab132565b2b5de3c54713ced9f
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -70,6 +70,8 @@ import type {
   AppActivityOutcomeConfirmedDto,
   AppActivityOutcomeDefinitionDto,
   AppActivityOutcomeDetailDto,
+  AppActivityOutcomeEntryContextDto,
+  AppActivityOutcomeEntryMetricDto,
   AppActivityOutcomeEvidenceDto,
   AppActivityOutcomeFinalizationResultDto,
   AppActivityOutcomeReportBatchDto,
@@ -919,6 +921,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 追加完整人工成果草稿，重试返回原创建事实 [rbac: activity.outcome.record] */
     AppManagedActivityOutcomesControllerRecord(activityId: string, body: AppRecordActivityOutcomeDto): Promise<ApiEnvelope<AppActivityOutcomeResultDto>> {
       return fetcher<AppActivityOutcomeResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/outcomes`, body });
+    },
+    /** 读取有权录入的活动当前指标定义和成果修订号 [rbac: activity.outcome.record] */
+    AppManagedActivityOutcomesControllerEntryContext(activityId: string): Promise<ApiEnvelope<AppActivityOutcomeEntryContextDto>> {
+      return fetcher<AppActivityOutcomeEntryContextDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/outcomes/entry-context` });
     },
     /** 按历史精确指标集读取同链成果明细 [rbac: activity.outcome.read] */
     AppManagedActivityOutcomesControllerGet(activityId: string, outcomeRevisionId: string): Promise<ApiEnvelope<AppActivityOutcomeDetailDto>> {

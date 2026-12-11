@@ -177,6 +177,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcome-report'],
   ['post', '/api/app/v1/my/managed-activities/outcome-reports/query'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/entry-context'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/{outcomeRevisionId}'],
   ['get', '/api/admin/v1/activities/{id}/metric-selection'],
   ['put', '/api/admin/v1/activities/{id}/metric-selection'],
@@ -1236,7 +1237,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 672;
+const EXPECTED_ROUTE_COUNT = 673;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -3310,8 +3311,27 @@ describe('OpenAPI 契约快照', () => {
     expect(Object.keys(detail.properties ?? {}).sort()).toEqual(
       [...Object.keys(summary.properties ?? {}), 'values'].sort(),
     );
+    const form = schemas.AppActivityOutcomeEntryContextDto as OpenApiSchema;
+    expect(Object.keys(form.properties ?? {}).sort()).toEqual([
+      'definitions',
+      'expectedRevision',
+      'metricSetDefinitionHash',
+      'metricSetVersionId',
+    ]);
+    expect(form.properties?.expectedRevision).toMatchObject({ minimum: 0 });
+    expect(form.properties?.definitions).toMatchObject({
+      maxItems: 100,
+      items: { $ref: '#/components/schemas/AppActivityOutcomeEntryMetricDto' },
+    });
+    const entryMetric = schemas.AppActivityOutcomeEntryMetricDto as OpenApiSchema;
+    expect(Object.keys(entryMetric.properties ?? {}).sort()).toEqual([
+      'definition',
+      'metricDefinitionId',
+      'required',
+    ]);
     const path = '/api/app/v1/my/managed-activities/{activityId}/outcomes';
     expect(doc.paths[path].post?.responses?.['201']).toBeDefined();
+    expect(doc.paths[`${path}/entry-context`].get?.responses?.['200']).toBeDefined();
     expect(doc.paths[path].get?.responses?.['200']).toBeDefined();
     expect(doc.paths[`${path}/{outcomeRevisionId}`].get?.responses?.['200']).toBeDefined();
   });

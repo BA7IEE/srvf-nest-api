@@ -16,8 +16,8 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:068621c81ff3d91e17753e46b7bdf5957efa134b6a909cf197ca38db17d51d0d |
-| endpoint count | 672 |
+| inputDigest | sha256:e27475efadd529b3841d896f45942d616cd7bb9ddc4daf1caf1839d370c62dea |
+| endpoint count | 673 |
 | legacy [auth] count | 191 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
@@ -30,7 +30,7 @@
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
 | admin | 310 | 310 | 0 |
-| app | 215 | 215 | 0 |
+| app | 216 | 216 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 27 | 27 | 0 |
 | open | 16 | 16 | 0 |
@@ -41,7 +41,7 @@
 | marker | count |
 |---|---:|
 | public | 38 |
-| rbac | 443 |
+| rbac | 444 |
 | auth | 191 |
 | unclassified | 0 |
 
@@ -118,7 +118,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:068621c81ff3d91e17753e46b7bdf5957efa134b6a909cf197ca38db17d51d0d",
+  "inputDigest": "sha256:e27475efadd529b3841d896f45942d616cd7bb9ddc4daf1caf1839d370c62dea",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -4147,6 +4147,27 @@
         "codes": [
           {
             "code": "activity.outcome.read",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/managed-activities/:activityId/outcomes/entry-context",
+      "controller": "AppManagedActivityOutcomesController",
+      "handler": "entryContext",
+      "legacy": "rbac",
+      "policy": {
+        "admission": "app-member",
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "activity.outcome.record",
             "scope": null
           }
         ],
@@ -12432,7 +12453,7 @@
 
 ## Permission code surface
 
-> 每条权限码守着哪些端点。**241 条码有端点;其中 94 条守多于一个端点。**
+> 每条权限码守着哪些端点。**241 条码有端点;其中 95 条守多于一个端点。**
 >
 > ⚠️ **本节只做归因,不做检测。** 权限码总数不变**不能**证明权限说明没过期 —— 已有的码会
 > 长出新的消费入口而总数不动(B7 受众标签即实例:3 个新端点、0 个新码)。但「码长出新端点」
@@ -12499,6 +12520,7 @@
 | `activity-template.read.catalog` | 2 | GET /api/admin/v1/activity-template-versions · GET /api/admin/v1/activity-template-versions/:id |
 | `activity.contribution-policy.select` | 2 | PATCH /api/admin/v1/activities/:id/contribution-policy-selection · PATCH /api/app/v1/my/managed-activities/:activityId/contribution-policy-selection |
 | `activity.outcome.correct` | 2 | POST /api/app/v1/my/managed-activities/:activityId/outcome-corrections · POST /api/app/v1/my/managed-activities/:activityId/outcome-corrections/:outcomeRevisionId/cancel |
+| `activity.outcome.record` | 2 | GET /api/app/v1/my/managed-activities/:activityId/outcomes/entry-context · POST /api/app/v1/my/managed-activities/:activityId/outcomes |
 | `activity.settlement-first-review.record` | 2 | POST /api/admin/v1/attendance-settlements/:id/first-approve · POST /api/admin/v1/attendance-settlements/:id/first-return |
 | `activity.time-policy.select` | 2 | PATCH /api/admin/v1/activities/:id/time-policy-selection · PATCH /api/app/v1/my/managed-activities/:activityId/time-policy-selection |
 | `attachment-config.read.mime` | 2 | GET /api/system/v1/attachment-mime-configs · GET /api/system/v1/attachment-mime-configs/:id |
@@ -12548,7 +12570,6 @@
 | `activity.delete.record` | 1 | DELETE /api/admin/v1/activities/:id |
 | `activity.outcome.calculate` | 1 | POST /api/app/v1/my/managed-activities/:activityId/metric-candidates |
 | `activity.outcome.confirm` | 1 | POST /api/app/v1/my/managed-activities/:activityId/outcome-confirmations |
-| `activity.outcome.record` | 1 | POST /api/app/v1/my/managed-activities/:activityId/outcomes |
 | `activity.settlement-close.record` | 1 | POST /api/app/v1/my/managed-activities/:activityId/settlement/close |
 | `activity.settlement-update-draft.record` | 1 | PATCH /api/app/v1/my/managed-activities/:activityId/settlement/items/:identityId |
 | `activity.time-allocation.recognize` | 1 | POST /api/app/v1/my/managed-activities/:activityId/time-settlement/allocations |
@@ -12906,8 +12927,9 @@
 | GET | /api/app/v1/my/managed-activities/:activityId/onsite/sessions/:sessionId/punch-events | Mobile - Managed Activity Onsite Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-punch-review.controller.ts:35; src/modules/attendances/controllers/app-managed-punch-review.controller.ts:57 |
 | GET | /api/app/v1/my/managed-activities/:activityId/outcome-confirmed | Mobile - Managed Activity Outcome Finalizations | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:104; src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:116 |
 | GET | /api/app/v1/my/managed-activities/:activityId/outcome-report | Mobile - Managed Activities | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:167; src/modules/activities/controllers/app-managed-activities.controller.ts:187 |
-| GET | /api/app/v1/my/managed-activities/:activityId/outcomes | Mobile - Managed Activity Outcomes | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:75; src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:95 |
-| GET | /api/app/v1/my/managed-activities/:activityId/outcomes/:outcomeRevisionId | Mobile - Managed Activity Outcomes | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:98; src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:114 |
+| GET | /api/app/v1/my/managed-activities/:activityId/outcomes | Mobile - Managed Activity Outcomes | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:76; src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:96 |
+| GET | /api/app/v1/my/managed-activities/:activityId/outcomes/:outcomeRevisionId | Mobile - Managed Activity Outcomes | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:125; src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:141 |
+| GET | /api/app/v1/my/managed-activities/:activityId/outcomes/entry-context | Mobile - Managed Activity Outcomes | rbac | RBAC; admission=app-member; codes=activity.outcome.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:99; src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:122 |
 | GET | /api/app/v1/my/managed-activities/:activityId/positions | Mobile - Managed Activity Positions | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-positions.controller.ts:52; src/modules/activities/controllers/app-managed-activity-positions.controller.ts:71 |
 | GET | /api/app/v1/my/managed-activities/:activityId/qualification-rules | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:570; src/modules/activities/controllers/app-managed-activities.controller.ts:592 |
 | GET | /api/app/v1/my/managed-activities/:activityId/registration-form | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:441; src/modules/activities/controllers/app-managed-activities.controller.ts:462 |
@@ -13234,7 +13256,7 @@
 | POST | /api/app/v1/my/managed-activities/:activityId/outcome-confirmations | Mobile - Managed Activity Outcome Finalizations | rbac | RBAC; admission=app-member; codes=activity.outcome.confirm; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:37; src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:52 |
 | POST | /api/app/v1/my/managed-activities/:activityId/outcome-corrections | Mobile - Managed Activity Outcome Finalizations | rbac | RBAC; admission=app-member; codes=activity.outcome.correct; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:59; src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:74 |
 | POST | /api/app/v1/my/managed-activities/:activityId/outcome-corrections/:outcomeRevisionId/cancel | Mobile - Managed Activity Outcome Finalizations | rbac | RBAC; admission=app-member; codes=activity.outcome.correct; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:81; src/modules/activities/controllers/app-managed-activity-outcome-finalizations.controller.ts:97 |
-| POST | /api/app/v1/my/managed-activities/:activityId/outcomes | Mobile - Managed Activity Outcomes | rbac | RBAC; admission=app-member; codes=activity.outcome.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:38; src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:68 |
+| POST | /api/app/v1/my/managed-activities/:activityId/outcomes | Mobile - Managed Activity Outcomes | rbac | RBAC; admission=app-member; codes=activity.outcome.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:39; src/modules/activities/controllers/app-managed-activity-outcomes.controller.ts:69 |
 | POST | /api/app/v1/my/managed-activities/:activityId/positions | Mobile - Managed Activity Positions | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-positions.controller.ts:74; src/modules/activities/controllers/app-managed-activity-positions.controller.ts:98 |
 | POST | /api/app/v1/my/managed-activities/:activityId/publish-reviews | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1325; src/modules/activities/controllers/app-managed-activities.controller.ts:1354 |
 | POST | /api/app/v1/my/managed-activities/:activityId/qr-credentials/:credentialId/render | Mobile - Managed Activity Attendance QR | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:148; src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:178 |
