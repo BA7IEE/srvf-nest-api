@@ -15854,6 +15854,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "string",
       },
+      "sessionResults": {
+        "description": "当前逐场录取结果；已有场次身份但暂无结果时为空，历史报名没有场次身份时省略",
+        "items": {
+          "$ref": "#/components/schemas/AppMyRegistrationSessionResultDto",
+        },
+        "type": "array",
+      },
       "statusCode": {
         "description": "报名状态字典 code",
         "type": "string",
