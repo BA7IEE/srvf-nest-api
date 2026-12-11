@@ -445,6 +445,16 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
   // DoD 1 前置 —— run 形态与锁序
   // =========================================================================
 
+  it('AUD-0076 已存在的非出席非零草稿在固化前拒绝且零写', async () => {
+    const fixture = await createSubmittable({ populationSize: 1 });
+    await prisma.participantSettlementResultRevision.updateMany({
+      where: { settlementVersionId: fixture.draftVersionId },
+      data: { resultCode: 'absent' },
+    });
+    const error = await expectRefusal(fixture, null);
+    expect(error.biz.code).toBe(20257);
+  });
+
   describe('A6 手工小时在固化前复验', () => {
     it('已存在的越界人工草稿不能绕过 PATCH 校验直接送审；失败零写', async () => {
       const fixture = await createSubmittable({ populationSize: 1 });

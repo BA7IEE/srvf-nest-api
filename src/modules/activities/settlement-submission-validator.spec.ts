@@ -20,13 +20,20 @@ function facts(overrides: Partial<SettlementSubmissionFacts> = {}): SettlementSu
     populationWithoutResultCount: 0,
     openSegmentCount: 0,
     blockedResultCount: 0,
+    hasInconsistentResultTotals: false,
     ...overrides,
   };
 }
 
 describe('validateSettlementSubmission (合同 §5.10 ④)', () => {
-  it('五条全满足 ⇒ 放行', () => {
+  it('全部判据满足 ⇒ 放行', () => {
     expect(validateSettlementSubmission(facts())).toBeNull();
+  });
+
+  it('非出席的结果认定了非零时长或贡献 ⇒ inconsistent_result_totals', () => {
+    expect(validateSettlementSubmission(facts({ hasInconsistentResultTotals: true }))).toBe(
+      'inconsistent_result_totals',
+    );
   });
 
   // ⭐ 最关键的一条:第二刀「不写结果行表达未决」的唯一执行位。

@@ -419,6 +419,88 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     };
   }
 
+  it.each([
+    ['absent', 1, 0],
+    ['absent', 0, 1],
+    ['leave', 1, 0],
+    ['exempt', 0, 1],
+  ] as const)(
+    'AUD-0076 %s 携带时长 %s 或贡献 %s 时拒绝且草稿原样',
+    async (resultCode, recognizedServiceHours, recognizedContributionPoints) => {
+      const fixture = await createSettlementFixture({ widePunchWindow: true });
+      await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
+      const before = await hoursWriteState(fixture);
+      const response = await patchDraftItem(
+        fixture,
+        fixture.participants[0].identityId,
+        fixture.draftVersion,
+        {
+          resultCode,
+          recognizedServiceHours,
+          recognizedContributionPoints,
+        },
+      );
+      expect({
+        status: response.status,
+        code: response.body.code,
+        stateUnchanged: JSON.stringify(await hoursWriteState(fixture)) === JSON.stringify(before),
+      }).toEqual({ status: 400, code: BizCode.BAD_REQUEST.code, stateUnchanged: true });
+    },
+  );
+
+  it('AUD-0076 App 送审拒绝已存在的非出席非零草稿，返回针对性提示', async () => {
+    const fixture = await createSettlementFixture();
+    await prisma.participantSettlementResultRevision.updateMany({
+      where: { settlementVersionId: fixture.draftVersionId },
+      data: { resultCode: 'leave' },
+    });
+    const before = await hoursWriteState(fixture);
+    const response = await request(httpServer(app))
+      .post(`/api/app/v1/my/managed-activities/${fixture.activityId}/settlement/submit`)
+      .set('Authorization', actorAuthHeader)
+      .send({
+        operationKey: `aud0076-submit-${fixture.activityId}`,
+        expectedDraftVersion: fixture.draftVersion,
+        evidenceSealId: before.version.evidenceSealId,
+        confirmation: true,
+      });
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT.code,
+      message: expect.stringContaining('非出席'),
+    });
+    expect(await hoursWriteState(fixture)).toEqual(before);
+    expect(
+      await prisma.attendanceSettlementVersion.count({
+        where: { settlementRun: { activityId: fixture.activityId } },
+      }),
+    ).toBe(1);
+  });
+
+  it('AUD-0076 缺席仍可按零认定且出席保留有效时长和贡献', async () => {
+    const fixture = await createSettlementFixture({ widePunchWindow: true });
+    await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
+    const identityId = fixture.participants[0].identityId;
+    const absent = await patchDraftItem(fixture, identityId, fixture.draftVersion, {
+      resultCode: 'absent',
+      recognizedServiceHours: 0,
+      recognizedContributionPoints: 0,
+    });
+    expect(absent.status).toBe(200);
+    expect(absent.body.data).toMatchObject({
+      resultCode: 'absent',
+      recognizedServiceHours: 0,
+      recognizedContributionPoints: 0,
+    });
+    const present = await patchDraftItem(fixture, identityId);
+    expect(present.status).toBe(200);
+    expect(present.body.data).toMatchObject({
+      resultCode: 'present',
+      recognizedServiceHours: 1,
+      recognizedContributionPoints: 2,
+    });
+  });
+
   it('A6：分段合计限制与合法零认定；保留冻结计算值、类型、原因和原始证据', async () => {
     const fixture = await createSettlementFixture({ widePunchWindow: true });
     const identityId = fixture.participants[0].identityId;

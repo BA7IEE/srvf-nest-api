@@ -120,6 +120,7 @@ type PrismaTx = Prisma.TransactionClient;
 export const LEDGER_APPROVED_SNAPSHOT_CHANGED = 'LEDGER_APPROVED_SNAPSHOT_CHANGED';
 export const LEDGER_PREPARE_COUNT_MISMATCH = 'LEDGER_PREPARE_COUNT_MISMATCH';
 export const LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED = 'LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED';
+export const LEDGER_RESULT_TOTALS_INCONSISTENT = 'LEDGER_RESULT_TOTALS_INCONSISTENT';
 
 const RETURN_REASON: Readonly<Record<string, string>> = {
   [LEDGER_APPROVED_SNAPSHOT_CHANGED]:
@@ -127,6 +128,8 @@ const RETURN_REASON: Readonly<Record<string, string>> = {
   [LEDGER_PREPARE_COUNT_MISMATCH]: '入账准备数量与已审版本不一致。请重新检查人员、生成草稿并送审。',
   [LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED]:
     '有认定值无法归属到服务日。请核对考勤和认定结果，再生成草稿并送审。',
+  [LEDGER_RESULT_TOTALS_INCONSISTENT]:
+    '存在非出席但仍计入时长或贡献分的人员。请检查认定结果，重新生成草稿并送审。',
 };
 
 export class LedgerPostingSnapshotDriftError extends Error {
@@ -684,6 +687,22 @@ export class LedgerPostingService {
       }
       // §3.22「一个 SettlementVersion 至多一个 committed posting batch」的锁后具名版本。
       await this.assertNoOtherCommittedBatch(tx, version.id, batch.id);
+
+      // 已由旧版准备好的普通批次不经过新的准备工作器，生效时仍要校验原结果。
+      if (!correction && !correctionFact.hasApplication && !correctionFact.nativeUnchanged) {
+        const inconsistent = await tx.participantSettlementResultRevision.findFirst({
+          where: {
+            settlementVersionId: version.id,
+            resultCode: { not: 'present' },
+            OR: [
+              { recognizedServiceHours: { not: 0 } },
+              { recognizedContributionPoints: { not: 0 } },
+            ],
+          },
+          select: { id: true },
+        });
+        if (inconsistent) throw new BizException(BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT);
+      }
 
       // ===== 分录集合复核(§5.12 ⑧ 的生效侧复验)=====
       const deltas = await this.readBatchDayDeltas(tx, batch.id);

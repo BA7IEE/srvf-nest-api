@@ -2261,6 +2261,11 @@ export const BizCode = {
     message: '活动贡献政策选择修订号已达上限',
     httpStatus: HttpStatus.CONFLICT,
   },
+  SETTLEMENT_RESULT_TOTALS_INCONSISTENT: {
+    code: 20257,
+    message: '存在非出席却认定了时长或贡献分的人员，请核对并重新送审',
+    httpStatus: HttpStatus.CONFLICT,
+  },
   ACTIVITY_OPTIONS_CANDIDATE_LIMIT_EXCEEDED: {
     code: 20183,
     message: '可选目录候选数量超过安全上限，请联系管理员整理目录',

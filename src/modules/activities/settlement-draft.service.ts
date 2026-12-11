@@ -443,6 +443,12 @@ export class SettlementDraftService {
       });
       if (identity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
 
+      if (
+        input.resultCode !== 'present' &&
+        (input.recognizedServiceHours !== 0 || input.recognizedContributionPoints !== 0)
+      ) {
+        throw new BizException(BizCode.BAD_REQUEST);
+      }
       if (frozenContributionRegime(draft.contributionRegimeCode) === 'legacy') {
         await validateManualHoursEvidence(tx, input.activityId, [input]);
       }

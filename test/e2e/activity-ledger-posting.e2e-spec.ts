@@ -1028,6 +1028,37 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
       },
     );
 
+    it.each([false, true])(
+      'AUD-0076 非出席非零已审结果明确退回，不发生成账（旧版已准备=%s）',
+      async (prepared) => {
+        const fixture = await reviewedFixture();
+        if (prepared) await prepareBatch(fixture);
+        await prisma.participantSettlementResultRevision.update({
+          where: { id: fixture.resultRevisionIds[0] },
+          data: { resultCode: 'early_departure_zero' },
+        });
+        const committer = app.get(LedgerReadyBatchCommitter);
+        if (prepared) {
+          await expectBiz(
+            committer.commitReadyBatch(fixture.batchId),
+            BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT,
+          );
+        }
+        const worker = new ActivityBatchWorker(prisma, preparation, committer, true);
+        const now = new Date();
+        await worker.drainOnce({ now });
+        await worker.drainOnce({ now: new Date(now.getTime() + 30_000) });
+        await expectReopened(fixture, /非出席但仍计入时长或贡献分/);
+        const job = await prisma.activityBatchJob.findUniqueOrThrow({
+          where: { operationKey: `${LEDGER_PREPARE_JOB_TYPE}:${fixture.batchId}` },
+        });
+        expect(job).toMatchObject({
+          statusCode: 'dead',
+          lastErrorCode: 'LEDGER_RESULT_TOTALS_INCONSISTENT',
+        });
+      },
+    );
+
     it('AUD-0257 returns a deterministic unsplittable service day without inventing a ledger date', async () => {
       const fixture = await reviewedFixture({ zeroResultByMemberIndex: { 0: 'absent' } });
       await prisma.participantSettlementResultRevision.update({
@@ -1173,6 +1204,29 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
         preparation.prepareChunk(jobId, item.id),
         BizCode.LEDGER_PREPARE_RESULT_REVISION_STATUS_INVALID,
       );
+    });
+
+    it('AUD-0076 已终审的非出席非零结果有服务段也不准备分录', async () => {
+      const fixture = await createPostingFixture({ memberCount: 1 });
+      await prisma.participantSettlementResultRevision.update({
+        where: { id: fixture.resultRevisionIds[0] },
+        data: { resultCode: 'absent' },
+      });
+      const { jobId } = await preparation.ensurePrepareJob(fixture.batchId);
+      const item = await prisma.activityBatchJobItem.findFirstOrThrow({
+        where: { jobId },
+        select: { id: true },
+      });
+      const error = await preparation.prepareChunk(jobId, item.id).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      expect({
+        code: error instanceof BizException ? error.biz.code : null,
+        entries: await prisma.participationLedgerEntry.count({
+          where: { postingBatchId: fixture.batchId },
+        }),
+      }).toEqual({ code: 20257, entries: 0 });
     });
 
     it('有认定值却一天都归不上 ⇒ 拒绝准备(20078),不猜一个日期', async () => {

@@ -170,6 +170,7 @@ export function ledgerBaselineDigest(baseline: LedgerDayStateBaseline): string {
 interface ResultRevisionRow {
   id: string;
   statusCode: string;
+  resultCode: string;
   recognizedServiceHours: Prisma.Decimal;
   recognizedContributionPoints: Prisma.Decimal;
   participationIdentityId: string;
@@ -359,6 +360,15 @@ export class LedgerPreparationService {
         // superseded = 已被更正取代。两种都是账错,不是流程问题。
         if (revisions.some((row) => row.statusCode !== 'draft')) {
           throw new BizException(BizCode.LEDGER_PREPARE_RESULT_REVISION_STATUS_INVALID);
+        }
+        if (
+          revisions.some(
+            (row) =>
+              row.resultCode !== 'present' &&
+              (!row.recognizedServiceHours.isZero() || !row.recognizedContributionPoints.isZero()),
+          )
+        ) {
+          throw new BizException(BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT);
         }
 
         const spansByIdentity = await this.readWeightBearingSpans(
@@ -746,6 +756,7 @@ export class LedgerPreparationService {
       select: {
         id: true,
         statusCode: true,
+        resultCode: true,
         recognizedServiceHours: true,
         recognizedContributionPoints: true,
         participationIdentityId: true,

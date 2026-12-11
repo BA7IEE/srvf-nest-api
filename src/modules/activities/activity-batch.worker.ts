@@ -47,6 +47,7 @@ import {
   LEDGER_APPROVED_SNAPSHOT_CHANGED,
   LEDGER_PREPARE_COUNT_MISMATCH,
   LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED,
+  LEDGER_RESULT_TOTALS_INCONSISTENT,
   LedgerPostingSnapshotDriftError,
 } from './ledger-posting.service';
 import {
@@ -304,6 +305,11 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           error.biz === BizCode.LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED
         ) {
           terminalFailure = LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED;
+        } else if (
+          error instanceof BizException &&
+          error.biz === BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT
+        ) {
+          terminalFailure = LEDGER_RESULT_TOTALS_INCONSISTENT;
         }
         await this.markItemFailed(item.id, fence, error);
         break;
@@ -388,18 +394,25 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
         const reprepared = baselineExpired
           ? await this.tryReprepareAfterBaselineDrift(finalized.postingBatchId, claimed.id, fence)
           : false;
-        const failureCode = baselineExpired ? LEDGER_BASELINE_EXPIRED : errorName(error);
+        const inconsistentTotals =
+          error instanceof BizException &&
+          error.biz === BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT;
+        const failureCode = baselineExpired
+          ? LEDGER_BASELINE_EXPIRED
+          : inconsistentTotals
+            ? LEDGER_RESULT_TOTALS_INCONSISTENT
+            : errorName(error);
         if (!reprepared) {
-          const staleSnapshot = error instanceof LedgerPostingSnapshotDriftError;
+          const terminal = inconsistentTotals || error instanceof LedgerPostingSnapshotDriftError;
           await this.releaseCommitForRetry(
             claimed.id,
             fence,
             claimed.attempts,
             now,
             failureCode,
-            staleSnapshot,
+            terminal,
           );
-          if (staleSnapshot) await this.tryReturnTerminalOrdinaryBatch(claimed);
+          if (terminal) await this.tryReturnTerminalOrdinaryBatch(claimed);
         }
         this.logger.warn(
           `activity ledger auto commit deferred job=${claimed.id} error=${failureCode}`,
@@ -498,6 +511,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
             in: [
               LEDGER_PREPARE_COUNT_MISMATCH,
               LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED,
+              LEDGER_RESULT_TOTALS_INCONSISTENT,
               LEDGER_APPROVED_SNAPSHOT_CHANGED,
             ],
           },

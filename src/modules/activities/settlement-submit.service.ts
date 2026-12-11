@@ -206,7 +206,7 @@ interface DraftVersionRow {
   contentHash?: string;
 }
 
-/** 五条判据 → 具名码。**一一对应,没有一条落到兜底码上**(那等于没具名)。 */
+/** 提交判据 → 具名码。**一一对应,没有一条落到兜底码上**(那等于没具名)。 */
 const REJECTION_TO_BIZ_CODE: Record<
   SettlementSubmissionRejection,
   (typeof BizCode)[keyof typeof BizCode]
@@ -216,6 +216,7 @@ const REJECTION_TO_BIZ_CODE: Record<
   duplicate_identity: BizCode.SETTLEMENT_SUBMIT_DUPLICATE_IDENTITY,
   open_segment: BizCode.SETTLEMENT_SUBMIT_OPEN_SEGMENT,
   missing_rule: BizCode.SETTLEMENT_SUBMIT_MISSING_RULE,
+  inconsistent_result_totals: BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT,
 };
 
 @Injectable()
@@ -343,9 +344,9 @@ export class SettlementSubmitService {
     return draft;
   }
 
-  // ===== §5.10 ④ 的五个事实(全部聚合,**与人数无关**)=====
+  // ===== §5.10 ④ 的提交判据和结果一致性(单次聚合查询)=====
   //
-  // 五条判据各读**自己那一个计数**,彼此不共享中间量 —— 这是"逐条卸掉后红集互不
+  // 各判据读取独立的聚合结果 —— 这是"逐条卸掉后红集互不
   // 重叠"的结构前提。判据本身在 `settlement-submission-validator.ts`(纯函数)。
   private async readSubmissionFacts(
     tx: PrismaTx,
@@ -360,6 +361,7 @@ export class SettlementSubmitService {
         populationWithoutResultCount: bigint;
         openSegmentCount: bigint;
         blockedResultCount: bigint;
+        hasInconsistentResultTotals: boolean;
       }>
     >`
       SELECT
@@ -397,7 +399,13 @@ export class SettlementSubmitService {
           WHERE r."settlementVersionId" = ${draftVersionId}
             AND jsonb_typeof(r."exceptionFlagsJson" -> 'blockers') = 'array'
             AND jsonb_array_length(r."exceptionFlagsJson" -> 'blockers') > 0
-        ) AS "blockedResultCount"
+        ) AS "blockedResultCount",
+        EXISTS (
+          SELECT 1 FROM "ParticipantSettlementResultRevision" r
+          WHERE r."settlementVersionId" = ${draftVersionId}
+            AND r."resultCode" <> 'present'
+            AND (r."recognizedServiceHours" <> 0 OR r."recognizedContributionPoints" <> 0)
+        ) AS "hasInconsistentResultTotals"
     `;
     const row = rows[0];
     /* istanbul ignore next -- 单行聚合恒返回一行;拿不到只可能是 SQL 被改坏 */
@@ -409,6 +417,7 @@ export class SettlementSubmitService {
       populationWithoutResultCount: Number(row.populationWithoutResultCount),
       openSegmentCount: Number(row.openSegmentCount),
       blockedResultCount: Number(row.blockedResultCount),
+      hasInconsistentResultTotals: row.hasInconsistentResultTotals,
     };
   }
 
@@ -670,7 +679,7 @@ export class SettlementSubmitService {
     //    重放请求打过来时,run 早已被第一次提交推到 `pending_first_review`。
     //    先判"只有 drafting 能提交"就会把一次合法重放判成非法 —— 而重放正是
     //    幂等要保护的那种请求(客户端超时后原样重发)。
-    //    重放也**不再跑五条校验**:它要的是"把上次那个版本原样返回",不是
+    //    重放也**不再跑提交校验**:它要的是"把上次那个版本原样返回",不是
     //    "拿现在的事实重验一遍"——现在的事实可能已经变了,那不影响
     //    "上次提交过什么"这个既成事实。
     const replay = await this.resolveIdempotency(tx, {
@@ -784,13 +793,13 @@ export class SettlementSubmitService {
       throw new BizException(BizCode.SETTLEMENT_SUBMIT_EXPECTED_EVIDENCE_SEAL_MISMATCH);
     }
 
-    // ④ 五条校验。任一不过 ⇒ 具名码拒绝,整个事务回滚(零副作用)。
+    // ④ 提交校验。任一不过 ⇒ 具名码拒绝,整个事务回滚(零副作用)。
     const facts = await this.readSubmissionFacts(tx, activityId, draft.id);
     const rejection = validateSettlementSubmission(facts);
     if (rejection !== null) throw new BizException(REJECTION_TO_BIZ_CODE[rejection]);
 
     // AC-047(合同「活动未结束……只允许整理草稿,不能提交」)的独立执行位,
-    // 刻意排在**全部既有拒绝之后**(状态闸 / 封印复验 / 版本锚点 / 五条校验):
+    // 刻意排在**全部既有拒绝之后**(状态闸 / 封印复验 / 版本锚点 / 提交校验):
     // 新闸不得改变任何既有场景的裁决码(batch5 并发 spec 期望 20055 的场景实测
     // 被前置位抢答过,CI 抓出后移到这里)。此前「窗口未关闭 / 无开放段」各有判据,
     // 唯独「活动未结束」全链无闸 —— 零 live 场次时两道既有闸双双真空,活动结束前
