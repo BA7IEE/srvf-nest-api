@@ -461,6 +461,7 @@ export class ActivitySettlementHttpService {
               submittedAt: true,
               contributionRegimeCode: true,
               contentHash: true,
+              returnFromStage: true,
             },
           });
     const versionAt = (version: number | null | undefined) =>
@@ -471,29 +472,32 @@ export class ActivitySettlementHttpService {
     const submitted = versionAt(activity.settlementRun?.currentSubmittedVersion);
     const posted = versionAt(activity.settlementRun?.currentPostedVersion);
     const gaps: SettlementHttpGap[] = [];
+    const sealIsStale =
+      seal !== null &&
+      (seal.evidenceRevision !== (activity.evidenceState?.evidenceRevision ?? 0) ||
+        seal.populationRevision !== (activity.evidenceState?.populationRevision ?? 0) ||
+        seal.workflowRevision !== activity.workflowRevision);
 
     if (activity.settlementRun === null) {
       gaps.push({ gapCode: 'settlement_run_missing', count: 1 });
     }
     if (seal === null) {
       gaps.push({ gapCode: 'evidence_seal_missing', count: 1 });
+    } else if (sealIsStale) {
+      gaps.push({ gapCode: 'evidence_seal_stale', count: 1 });
     } else if (seal.manualReviewPendingCount > 0) {
       gaps.push({ gapCode: 'manual_review_pending', count: seal.manualReviewPendingCount });
     }
     if (draft === null) {
       gaps.push({ gapCode: 'draft_missing', count: 1 });
     } else {
-      const liveEvidenceRevision = activity.evidenceState?.evidenceRevision ?? 0;
-      const livePopulationRevision = activity.evidenceState?.populationRevision ?? 0;
       if (
         seal !== null &&
-        (draft.evidenceSealId !== seal.id ||
+        (sealIsStale ||
+          draft.evidenceSealId !== seal.id ||
           draft.evidenceRevision !== seal.evidenceRevision ||
           draft.populationRevision !== seal.populationRevision ||
-          draft.workflowRevision !== seal.workflowRevision ||
-          seal.evidenceRevision !== liveEvidenceRevision ||
-          seal.populationRevision !== livePopulationRevision ||
-          seal.workflowRevision !== activity.workflowRevision)
+          draft.workflowRevision !== seal.workflowRevision)
       ) {
         gaps.push({ gapCode: 'draft_version_stale', count: 1 });
       }
@@ -542,6 +546,9 @@ export class ActivitySettlementHttpService {
             )
           : presentContributionProof(null, [])
         : undefined;
+    if (submitted?.statusCode === 'returned' && submitted.returnFromStage === null) {
+      gaps.push({ gapCode: 'posting_preparation_failed', count: 1 });
+    }
     if (contributionProof?.pending) gaps.push({ gapCode: 'contribution_pending', count: 1 });
     return {
       activityId,

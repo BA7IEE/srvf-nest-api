@@ -407,6 +407,54 @@ describe('E4 settlement HTTP read proof wiring', () => {
     expect(f.contributions.readSummaryInTx).not.toHaveBeenCalled();
   });
 
+  it('distinguishes resealing from regenerating a draft after approved evidence changes', async () => {
+    const f = setup();
+    f.version.contributionRegimeCode = 'legacy';
+    f.db.activity.findFirst.mockResolvedValue({
+      workflowRevision: 0,
+      evidenceState: { evidenceRevision: 1, populationRevision: 0 },
+      settlementRun: f.run,
+    });
+
+    const beforeReseal = await f.service.workbench('activity', actor);
+    expect(beforeReseal.gaps.map((gap) => gap.gapCode)).toEqual([
+      'evidence_seal_stale',
+      'draft_version_stale',
+    ]);
+
+    f.db.evidenceSeal.findFirst.mockResolvedValue({
+      id: 'new-seal',
+      sealRevision: 2,
+      statusCode: 'active',
+      evidenceRevision: 1,
+      populationRevision: 0,
+      workflowRevision: 0,
+      manualReviewPendingCount: 0,
+    });
+    const afterReseal = await f.service.workbench('activity', actor);
+    expect(afterReseal.gaps.map((gap) => gap.gapCode)).toEqual(['draft_version_stale']);
+  });
+
+  it('offers a fresh draft following worker return and leaves reviewer return unchanged', async () => {
+    const f = setup();
+    f.version.contributionRegimeCode = 'legacy';
+    f.db.activity.findFirst.mockResolvedValue({
+      workflowRevision: 0,
+      evidenceState: { evidenceRevision: 0, populationRevision: 0 },
+      settlementRun: { ...f.run, currentSubmittedVersion: 2 },
+    });
+    const returned = { ...f.version, version: 2, statusCode: 'returned' };
+    f.db.attendanceSettlementVersion.findMany.mockResolvedValue([f.version, returned]);
+    const recoverable = await f.service.workbench('activity', actor);
+    expect(recoverable.gaps).toEqual([{ gapCode: 'posting_preparation_failed', count: 1 }]);
+    f.db.attendanceSettlementVersion.findMany.mockResolvedValue([
+      f.version,
+      { ...returned, returnFromStage: 'final' },
+    ]);
+    const manual = await f.service.workbench('activity', actor);
+    expect(manual.gaps).toEqual([]);
+  });
+
   it('reads native draft evidence with the exact draft hash and retains explicit zero-policy proof', async () => {
     const f = setup();
     f.version.statusCode = 'draft';
