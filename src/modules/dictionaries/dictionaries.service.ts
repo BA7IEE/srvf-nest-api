@@ -6,6 +6,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
+import { CONTENT_TYPE_DICT_CODE } from '../content/content.constants';
 import { RbacService } from '../permissions/rbac.service';
 import {
   CreateDictItemDto,
@@ -74,7 +75,7 @@ const SYSTEM_PROTECTED_DICT_TYPES: ReadonlySet<string> = new Set<string>([
   'work_nature',
   'cert_type',
   'cert_sub_type',
-  'content_type',
+  CONTENT_TYPE_DICT_CODE,
   // 国标参照(items 亦受 ② 保护)。
   'gender',
   'document_type',
@@ -468,6 +469,25 @@ export class DictionariesService {
       });
       if (ownerType && ITEM_PROTECTED_DICT_TYPES.has(ownerType.code)) {
         throw new BizException(BizCode.DICT_ITEM_SYSTEM_PROTECTED);
+      }
+
+      if (ownerType?.code === CONTENT_TYPE_DICT_CODE) {
+        // 新建或切换内容分类会先取共享锁。排他锁返回后再检查已经提交的引用。
+        const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT "id" FROM "DictItem"
+          WHERE "id" = ${id} AND "deletedAt" IS NULL
+          FOR UPDATE
+        `);
+        if (locked.length === 0) {
+          throw new BizException(BizCode.DICT_ITEM_NOT_FOUND);
+        }
+        const reference = await tx.content.findFirst({
+          where: notDeletedWhere({ contentTypeCode: target.code }),
+          select: { id: true },
+        });
+        if (reference) {
+          throw new BizException(BizCode.DICT_ITEM_IN_USE);
+        }
       }
 
       const [childCount, orgCount, memberCount] = await Promise.all([

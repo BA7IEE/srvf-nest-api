@@ -1,11 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  DictItemStatus,
-  DictTypeStatus,
-  OrganizationStatus,
-  Prisma,
-  type Content,
-} from '@prisma/client';
+import { OrganizationStatus, Prisma, type Content } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PageResultDto } from '../../common/dto/pagination.dto';
@@ -103,17 +97,18 @@ export class ContentService {
     }
   }
 
-  // ===== 校验:contentTypeCode 须为 content_type 字典 ACTIVE item(评审稿 §6) =====
-  private async assertContentTypeValid(code: string): Promise<void> {
-    const item = await this.prisma.dictItem.findFirst({
-      where: notDeletedWhere({
-        code,
-        status: DictItemStatus.ACTIVE,
-        type: { code: CONTENT_TYPE_DICT_CODE, status: DictTypeStatus.ACTIVE, deletedAt: null },
-      }),
-      select: { id: true },
-    });
-    if (!item) {
+  // 和字典删除锁住同一条记录，避免校验通过后、内容落库前被删除。
+  private async lockActiveContentType(code: string, tx: Prisma.TransactionClient): Promise<void> {
+    const items = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT item."id"
+      FROM "DictItem" AS item
+      JOIN "DictType" AS type ON type."id" = item."typeId"
+      WHERE item."code" = ${code} AND type."code" = ${CONTENT_TYPE_DICT_CODE}
+        AND item."deletedAt" IS NULL AND item."status" = 'ACTIVE'
+        AND type."deletedAt" IS NULL AND type."status" = 'ACTIVE'
+      FOR SHARE OF item
+    `);
+    if (items.length === 0) {
       throw new BizException(BizCode.CONTENT_TYPE_INVALID);
     }
   }
@@ -123,6 +118,7 @@ export class ContentService {
   private async resolveVisibleOrgIds(
     visibilityCode: string,
     visibleOrganizationIds: string[] | undefined,
+    tx: Prisma.TransactionClient,
   ): Promise<string[]> {
     if (visibilityCode !== CONTENT_VISIBILITY_DEPARTMENT) {
       // 非 department 档:必须为空(传了非空即非法,避免脏数据;归一为 [])
@@ -137,7 +133,7 @@ export class ContentService {
       throw new BizException(BizCode.CONTENT_VISIBLE_ORG_INVALID);
     }
     const uniqueIds = [...new Set(ids)];
-    const found = await this.prisma.organization.findMany({
+    const found = await tx.organization.findMany({
       where: notDeletedWhere({ id: { in: uniqueIds }, status: OrganizationStatus.ACTIVE }),
       select: { id: true },
     });
@@ -154,13 +150,13 @@ export class ContentService {
     meta: AuditMeta,
   ): Promise<ContentAdminDetailDto> {
     await this.assertCanOrThrow(user, 'content.create.record');
-    await this.assertContentTypeValid(dto.contentTypeCode);
-    const visibleOrganizationIds = await this.resolveVisibleOrgIds(
-      dto.visibilityCode,
-      dto.visibleOrganizationIds,
-    );
-
     const row = await this.prisma.$transaction(async (tx) => {
+      await this.lockActiveContentType(dto.contentTypeCode, tx);
+      const visibleOrganizationIds = await this.resolveVisibleOrgIds(
+        dto.visibilityCode,
+        dto.visibleOrganizationIds,
+        tx,
+      );
       const created = await tx.content.create({
         data: {
           title: dto.title,
@@ -259,7 +255,7 @@ export class ContentService {
 
       // 校验类型 / 可见档(仅当本次有传入时)
       if (dto.contentTypeCode !== undefined) {
-        await this.assertContentTypeValid(dto.contentTypeCode);
+        await this.lockActiveContentType(dto.contentTypeCode, tx);
       }
 
       const data: Prisma.ContentUpdateInput = {};
@@ -279,6 +275,7 @@ export class ContentService {
           dto.visibleOrganizationIds !== undefined
             ? dto.visibleOrganizationIds
             : existing.visibleOrganizationIds,
+          tx,
         );
         if (dto.visibilityCode !== undefined) data.visibilityCode = dto.visibilityCode;
         data.visibleOrganizationIds = nextOrgIds;

@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import request from 'supertest';
 
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
@@ -66,6 +66,7 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let adminAuth: string; // biz-admin(承载 ADMIN 业务权限)
+  let dictAdminAuth: string;
   let userAuth: string; // 普通 USER(RBAC 边界)
   let bizAdminRoleId: string;
 
@@ -145,6 +146,8 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
     await createTestUser(app, { username: 'content_user', role: Role.USER });
     userAuth = (await loginAs(app, 'content_user')).authHeader;
 
+    await createTestUser(app, { username: 'content_dict_admin', role: Role.SUPER_ADMIN });
+    dictAdminAuth = (await loginAs(app, 'content_dict_admin')).authHeader;
     await seedContentPrereqs();
   });
 
@@ -452,6 +455,88 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
   // ============================================================================
   // ④ 字典 + 可见档校验(评审稿 §6)
   // ============================================================================
+
+  function deleteCategory(id: string) {
+    return request(httpServer(app))
+      .delete(`/api/system/v1/dict-items/${id}`)
+      .set('Authorization', dictAdminAuth);
+  }
+
+  async function createCategory(code: string) {
+    const type = await prisma.dictType.findUniqueOrThrow({ where: { code: 'content_type' } });
+    return prisma.dictItem.create({ data: { typeId: type.id, code, label: code } });
+  }
+
+  it('内容分类有非删除草稿时拒删，停用和编辑现有草稿仍可用', async () => {
+    const category = await createCategory('reference_guard');
+    const contentId = await createDraft({ contentTypeCode: category.code });
+
+    const stop = await request(httpServer(app))
+      .patch(`/api/system/v1/dict-items/${category.id}/status`)
+      .set('Authorization', dictAdminAuth)
+      .send({ status: 'INACTIVE' });
+    expect(stop.status).toBe(200);
+    expectBizError(await deleteCategory(category.id), BizCode.DICT_ITEM_IN_USE);
+
+    const edited = await request(httpServer(app))
+      .patch(`${ADMIN_CONTENTS}/${contentId}`)
+      .set('Authorization', adminAuth)
+      .send({ title: '编辑既有草稿' });
+    expect(edited.status).toBe(200);
+    expect(edited.body.data.contentTypeCode).toBe(category.code);
+    expectBizError(
+      await createContent(validCreateBody({ contentTypeCode: category.code })),
+      BizCode.CONTENT_TYPE_INVALID,
+    );
+
+    expect(
+      (
+        await request(httpServer(app))
+          .delete(`${ADMIN_CONTENTS}/${contentId}`)
+          .set('Authorization', adminAuth)
+      ).status,
+    ).toBe(200);
+    expect((await deleteCategory(category.id)).status).toBe(200);
+  });
+
+  it('内容分类删除与新建草稿互斥：删除获锁后不生成悬空引用', async () => {
+    const category = await createCategory('reference_race');
+    let createRequest: Promise<request.Response> | undefined;
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        const [holder] = await tx.$queryRaw<Array<{ pid: number }>>(Prisma.sql`
+          SELECT pg_backend_pid() AS pid FROM "DictItem" WHERE "id" = ${category.id} FOR UPDATE
+        `);
+        createRequest = createContent(validCreateBody({ contentTypeCode: category.code })).then(
+          (response) => response,
+        );
+        await waitFor(
+          async () => {
+            const [waiting] = await prisma.$queryRaw<Array<{ is_waiting: boolean }>>(Prisma.sql`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE ${holder.pid} = ANY(pg_blocking_pids(pid))
+                AND wait_event_type = 'Lock'
+                AND query LIKE '%"DictItem"%'
+            ) AS is_waiting
+          `);
+            return waiting.is_waiting;
+          },
+          { timeoutMs: 2_000, message: '创建草稿没有等待内容分类的删除锁' },
+        );
+        await tx.dictItem.update({
+          where: { id: category.id },
+          data: { deletedAt: new Date(), status: 'INACTIVE' },
+        });
+      });
+    } finally {
+      await createRequest;
+    }
+
+    expectBizError((await createRequest)!, BizCode.CONTENT_TYPE_INVALID);
+    expect(await prisma.content.count({ where: { contentTypeCode: category.code } })).toBe(0);
+  });
 
   it('⑩ contentTypeCode 非 content_type ACTIVE item → 29010(不存在 / INACTIVE)', async () => {
     expectBizError(
