@@ -11,6 +11,11 @@ import { ListAppMyActivitiesQueryDto } from '../activities/dto/app/list-app-my-a
 import { AppMyActivityListItemDto } from '../activities/dto/app/app-my-activity-list-item.dto';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AppIdentityResolver } from '../users/app-identity.resolver';
+import {
+  appRegistrationSessionSelect,
+  appRegistrationSessionStatusCodes,
+  toAppRegistrationSessionResult,
+} from './app-registration-session-result';
 import { ActivityRegistrationsService } from './activity-registrations.service';
 import { ActivityRegistrationWaitlistQueryService } from './activity-registration-waitlist-query.service';
 import { ListMyRegistrationsQueryDto } from './activity-registrations.dto';
@@ -128,24 +133,9 @@ export class AppMyRegistrationsService {
           activityId: reg.activityId,
           memberId: reg.memberId,
           session: { deletedAt: null },
-          currentStatusCode: {
-            in: [
-              'pass',
-              'attended',
-              'settled',
-              'waitlisted',
-              'not_selected',
-              'rejected',
-              'waitlist_expired',
-            ],
-          },
+          currentStatusCode: { in: appRegistrationSessionStatusCodes },
         },
-        select: {
-          sessionId: true,
-          currentStatusCode: true,
-          session: { select: { name: true } },
-          position: { select: { name: true, deletedAt: true } },
-        },
+        select: appRegistrationSessionSelect,
         orderBy: [{ session: { sortOrder: 'asc' } }, { sessionId: 'asc' }],
       }),
     ]);
@@ -154,33 +144,8 @@ export class AppMyRegistrationsService {
       activityTitle: activity.title,
       // The live identity reflects committed allocation, promotion and cancellation;
       // a prepared candidate or the aggregate registration header does not.
-      sessionResults: participations.map(({ sessionId, currentStatusCode, session, position }) => {
-        const statusCode = AppMyRegistrationsService.toSessionResultStatus(currentStatusCode);
-        return {
-          sessionId,
-          sessionName: session.name,
-          statusCode,
-          // The current position pointer is anchored to this activity and session by a composite FK.
-          positionName:
-            statusCode === 'allocated' && position?.deletedAt === null ? position.name : null,
-        };
-      }),
+      sessionResults: participations.map(toAppRegistrationSessionResult),
     };
-  }
-
-  private static toSessionResultStatus(
-    status: string,
-  ): AppMyRegistrationDetailDto['sessionResults'][number]['statusCode'] {
-    switch (status) {
-      case 'pass':
-      case 'attended':
-      case 'settled':
-        return 'allocated';
-      case 'waitlisted':
-        return 'waitlisted';
-      default:
-        return 'unallocated';
-    }
   }
 
   // ============ GET /api/app/v1/my/activities(P2-5a)============

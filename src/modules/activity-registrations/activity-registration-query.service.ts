@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
+import { appRegistrationSessionSelect } from './app-registration-session-result';
 import type {
   ExportRegistrationsQueryDto,
   ListMyRegistrationsQueryDto,
@@ -143,6 +144,14 @@ export class ActivityRegistrationQueryService {
     ]);
 
     return { items, total };
+  }
+
+  listAppSessionIdentities(activityId: string, registrationIds: string[]) {
+    return this.prisma.activityParticipationIdentity.findMany({
+      where: { activityId, registrationId: { in: registrationIds } },
+      select: { registrationId: true, ...appRegistrationSessionSelect },
+      orderBy: [{ session: { sortOrder: 'asc' } }, { sessionId: 'asc' }],
+    });
   }
 
   // GET admin/v1/registrations —— 跨活动横扫(Tier2 审批工作台)。

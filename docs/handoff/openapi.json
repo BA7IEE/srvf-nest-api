@@ -178563,6 +178563,13 @@
               }
             ]
           },
+          "sessionResults": {
+            "description": "当前逐场录取结果；已有场次身份但暂无结果时为空，历史报名没有场次身份时省略",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppMyRegistrationSessionResultDto"
+            }
+          },
           "member": {
             "description": "报名队员摘要",
             "allOf": [

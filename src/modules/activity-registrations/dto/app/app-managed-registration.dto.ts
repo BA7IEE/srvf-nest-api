@@ -11,6 +11,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
+import { AppMyRegistrationSessionResultDto } from './app-my-registration.dto';
 
 export class AppManagedRegistrationsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: '按报名状态过滤', maxLength: 64 })
@@ -76,6 +77,12 @@ export class AppManagedRegistrationListItemDto {
     type: () => AppManagedRegistrationPositionDto,
   })
   activityPosition!: AppManagedRegistrationPositionDto | null;
+
+  @ApiPropertyOptional({
+    type: [AppMyRegistrationSessionResultDto],
+    description: '当前逐场录取结果；已有场次身份但暂无结果时为空，历史报名没有场次身份时省略',
+  })
+  sessionResults?: AppMyRegistrationSessionResultDto[];
 
   @ApiProperty({ description: '报名队员摘要', type: () => AppManagedRegistrationMemberDto })
   member!: AppManagedRegistrationMemberDto;
