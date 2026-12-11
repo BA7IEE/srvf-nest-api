@@ -145,6 +145,14 @@ export class CertificateResponseDto {
   updatedAt!: Date;
 }
 
+export class CertificateStandardDisplayDto {
+  @ApiProperty({ description: '已有证书关联标准的显示名称' })
+  name!: string;
+
+  @ApiProperty({ description: '关联标准的类别字典 code' })
+  categoryCode!: string;
+}
+
 // 列表项 DTO:精简版(草案 §13.1 默认隐藏)。
 // 不返:certNumber / verifyNote / verifiedBy / verifiedAt / supersededByCertId。
 export class CertificateListItemDto {
@@ -157,6 +165,13 @@ export class CertificateListItemDto {
   // PR-4b:列表同样移除三个实例侧副本,改带 standardId / sourceCode。
   @ApiProperty({ description: '证书标准 id(类别 / 等级 / 内部属性都 join Standard 取)' })
   standardId!: string;
+
+  @ApiPropertyOptional({
+    description: '已有证书关联标准的展示信息，包含停用标准；缺失或软删时为 null',
+    type: CertificateStandardDisplayDto,
+    nullable: true,
+  })
+  standardDisplay?: CertificateStandardDisplayDto | null;
 
   @ApiProperty({ description: '来源:ADMIN 或 RECRUITMENT', enum: ['ADMIN', 'RECRUITMENT'] })
   sourceCode!: string;

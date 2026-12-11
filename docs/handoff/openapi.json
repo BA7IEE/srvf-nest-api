@@ -171837,6 +171837,23 @@
           "expectedVersion"
         ]
       },
+      "CertificateStandardDisplayDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "已有证书关联标准的显示名称"
+          },
+          "categoryCode": {
+            "type": "string",
+            "description": "关联标准的类别字典 code"
+          }
+        },
+        "required": [
+          "name",
+          "categoryCode"
+        ]
+      },
       "CertificateListItemDto": {
         "type": "object",
         "properties": {
@@ -171851,6 +171868,16 @@
           "standardId": {
             "type": "string",
             "description": "证书标准 id(类别 / 等级 / 内部属性都 join Standard 取)"
+          },
+          "standardDisplay": {
+            "description": "已有证书关联标准的展示信息，包含停用标准；缺失或软删时为 null",
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CertificateStandardDisplayDto"
+              }
+            ]
           },
           "sourceCode": {
             "type": "string",

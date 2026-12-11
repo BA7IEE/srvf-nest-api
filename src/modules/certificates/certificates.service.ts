@@ -111,8 +111,8 @@ const certificateListItemSelect = {
   issuedAt: true,
   expiredAt: true,
   certStatusCode: true,
-  // PR-4b:列表也改带 standardId(前端靠它显示「哪个标准」),旧三列已 DROP。
   standardId: true,
+  standard: { select: { name: true, categoryCode: true, deletedAt: true } },
   sourceCode: true,
   createdAt: true,
   updatedAt: true,
@@ -383,7 +383,13 @@ export class CertificatesService {
       extra: { operation: 'list', count: items.length },
     });
 
-    return items;
+    return items.map(({ standard, ...item }) => ({
+      ...item,
+      standardDisplay:
+        standard?.deletedAt === null
+          ? { name: standard.name, categoryCode: standard.categoryCode }
+          : null,
+    }));
   }
 
   // ============ findOne ============
