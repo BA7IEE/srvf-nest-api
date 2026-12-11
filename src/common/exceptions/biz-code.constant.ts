@@ -1566,6 +1566,12 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
+  SETTLEMENT_DRAFT_JOB_ALREADY_ACTIVE: {
+    code: 20259,
+    message: '这份封场凭证的草稿正在生成，请查看任务进度',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+
   // ===== 活动改造 v1.1 第 2 批第 ⑧b 刀:HTTP 版本锚点(合同 §6.14) =====
   //
   // HTTP 请求携带的是操作者刚刚确认过的版本锚点。比较必须落在既有事务、既有锁之后:

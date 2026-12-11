@@ -24,6 +24,7 @@ import { AppIdentityResolver } from '../users/app-identity.resolver';
 import {
   CreateAppTeamJoinApplicationDto,
   AppTeamJoinApplicationDto,
+  AppTeamJoinCurrentApplicationDto,
   UpdateAppTeamJoinTargetsDto,
 } from './dto/app/app-team-join.dto';
 import {
@@ -199,7 +200,7 @@ export class AppMeTeamJoinService {
 
   // ============ GET /api/app/v1/me/team-join/applications/current(查进度)============
   // self-scope:本人最近一条未软删入队申请 + 实时 gate 实况 + 贡献值汇总;无 → 404。
-  async getCurrent(currentUser: CurrentUserPayload): Promise<AppTeamJoinApplicationDto> {
+  async getCurrent(currentUser: CurrentUserPayload): Promise<AppTeamJoinCurrentApplicationDto> {
     const memberId = await this.assertCanUseAppOrThrow(currentUser);
     const row = await this.prisma.teamJoinApplication.findFirst({
       where: { memberId, deletedAt: null },
@@ -216,7 +217,22 @@ export class AppMeTeamJoinService {
       this.activityWorkflowGate,
       this.contributionLedgerReader,
     );
-    return this.toSelfDto(row, contribution, new Date());
+    const application = this.toSelfDto(row, contribution, new Date());
+    const organizationIds = [
+      ...new Set(
+        [...application.targetOrganizationIds, application.selectedOrganizationId].filter(
+          (id): id is string => typeof id === 'string' && id.length > 0,
+        ),
+      ),
+    ];
+    const organizationLabels = organizationIds.length
+      ? await this.prisma.organization.findMany({
+          where: { id: { in: organizationIds }, deletedAt: null },
+          select: { id: true, name: true },
+          orderBy: { id: 'asc' },
+        })
+      : [];
+    return { ...application, organizationLabels };
   }
 
   // ============ PATCH /api/app/v1/me/team-join/applications/:id/targets(改候选部门)============

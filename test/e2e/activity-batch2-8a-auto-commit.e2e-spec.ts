@@ -23,6 +23,7 @@ import { StorageConsistencyWorkerModule } from '../../src/modules/attachments/st
 import { NotificationOutboxWorkerModule } from '../../src/modules/notifications/notification-outbox-worker.module';
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
+import { expectBizError } from '../helpers/biz-code.assert';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
@@ -492,6 +493,113 @@ describe('第 2 批第 ⑧a 刀 —— generate dispatch → worker auto commit 
     expect((conflict as BizException).biz).toBe(BizCode.SETTLEMENT_DRAFT_OPERATION_KEY_CONFLICT);
     if (first.outcome !== 'job') throw new Error('large draft job required');
     await consumeDraftPrerequisite(storageActivityWorker, first.jobId, fixture.activityId);
+  });
+
+  it('AUD-0071 reserves only one 501-member generation for the same active seal', async () => {
+    const sample = await createInitialFixture(501);
+    const path = `/api/app/v1/my/managed-activities/${sample.activityId}/settlement`;
+    const generate = (operationKey: string) =>
+      request(httpServer(app))
+        .post(`${path}/generate`)
+        .set('Authorization', submitter.authHeader)
+        .send({ operationKey });
+    const keys = [`${sample.tag}-parallel-a`, `${sample.tag}-parallel-b`];
+    const results = await Promise.all(keys.map(generate));
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    const acceptedIndex = results.findIndex((result) => result.status === 200);
+    const accepted = results[acceptedIndex];
+    const rejected = results[1 - acceptedIndex];
+    expectBizError(rejected, BizCode.SETTLEMENT_DRAFT_JOB_ALREADY_ACTIVE);
+    expect(accepted.body.data).toMatchObject({
+      outcome: 'job',
+      statusCode: 'pending',
+      replayed: false,
+    });
+    const jobId = accepted.body.data.jobId as string;
+    const replay = await generate(keys[acceptedIndex]).expect(200);
+    expect(replay.body.data).toMatchObject({ jobId, replayed: true });
+    const report = await request(httpServer(app))
+      .get(path)
+      .set('Authorization', submitter.authHeader)
+      .expect(200);
+    expect(report.body.data).toMatchObject({
+      draft: null,
+      draftGenerationJob: { jobId, statusCode: 'pending', settlementVersionId: null },
+    });
+    expect(await prisma.activityBatchJob.count({ where: { activityId: sample.activityId } })).toBe(
+      1,
+    );
+    await consumeDraftPrerequisite(storageActivityWorker, jobId, sample.activityId);
+  });
+
+  it('AUD-0071 a new seal and a terminal failure allow deliberate generation', async () => {
+    const sample = await createInitialFixture(501);
+    const path = `/api/app/v1/my/managed-activities/${sample.activityId}/settlement`;
+    const generate = (operationKey: string) =>
+      request(httpServer(app))
+        .post(`${path}/generate`)
+        .set('Authorization', submitter.authHeader)
+        .send({ operationKey });
+    const report = () =>
+      request(httpServer(app)).get(path).set('Authorization', submitter.authHeader).expect(200);
+    const old = await generate(`${sample.tag}-old-seal`).expect(200);
+    // Model a legitimate new active seal without running an unrelated attendance edit flow.
+    await prisma.$transaction(async (tx) => {
+      await tx.activityEvidenceState.create({
+        data: { activityId: sample.activityId, evidenceRevision: 1 },
+      });
+      await tx.evidenceSeal.update({
+        where: { id: sample.sealId },
+        data: { statusCode: 'superseded' },
+      });
+      const previous = await tx.evidenceSeal.findUniqueOrThrow({ where: { id: sample.sealId } });
+      await tx.evidenceSeal.create({
+        data: {
+          activityId: sample.activityId,
+          sealRevision: 2,
+          evidenceRevision: 1,
+          populationRevision: 0,
+          workflowRevision: 0,
+          allWindowsClosedAt: previous.allWindowsClosedAt,
+          openSegmentCount: 0,
+          manualReviewPendingCount: 0,
+          populationCountDistinct: 501,
+          populationCountBySession: { [sample.sessionId]: 501 },
+          contentHash: `${sample.tag}-new-seal-hash`,
+          statusCode: 'active',
+          sealedByUserId: submitter.id,
+          sealedAt: SEAL_AT,
+        },
+      });
+    });
+    expect((await report()).body.data).not.toHaveProperty('draftGenerationJob');
+    const current = await generate(`${sample.tag}-new-seal`).expect(200);
+    const currentId = current.body.data.jobId as string;
+    expect(currentId).not.toBe(old.body.data.jobId);
+    expect((await report()).body.data.draftGenerationJob.jobId).toBe(currentId);
+    // A terminal preparation failure is fixture setup. The new queue request follows the real route.
+    await prisma.activityBatchJob.update({
+      where: { id: currentId },
+      data: { statusCode: 'failed', failed: 1 },
+    });
+    expect((await report()).body.data.draftGenerationJob).toMatchObject({
+      jobId: currentId,
+      statusCode: 'failed',
+    });
+    const retry = await generate(`${sample.tag}-retry-after-terminal`).expect(200);
+    expect(retry.body.data.jobId).not.toBe(currentId);
+    expect((await report()).body.data.draftGenerationJob).toMatchObject({
+      jobId: retry.body.data.jobId,
+      statusCode: 'pending',
+    });
+    expect(await prisma.activityBatchJob.count({ where: { activityId: sample.activityId } })).toBe(
+      3,
+    );
+    // Keep this test's deliberately unconsumed jobs out of the older worker test's queue.
+    await prisma.activityBatchJob.updateMany({
+      where: { activityId: sample.activityId, statusCode: 'pending' },
+      data: { statusCode: 'cancelled' },
+    });
   });
 
   it('storage worker 真领 job：含 >500 分流；生成→提交→一审→终审→准备→自动提交→关账', async () => {

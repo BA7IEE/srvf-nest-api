@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f95f30f8858e1f3236df9698b99fd8bc785ae1c7666f28d6479198bc42758e6f
+// inputDigest: sha256:e38a97ebdaa742a6bea61d7c48b73554ab0f7da5fc8f239beb28af259b3e4cdb
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -270,6 +270,7 @@ import type {
   AppSettlementCloseGapDto,
   AppSettlementCloseResponseDto,
   AppSettlementClosureSummaryDto,
+  AppSettlementDraftGenerationJobDto,
   AppSettlementGapDto,
   AppSettlementGenerateCommandDto,
   AppSettlementGenerateResponseDto,
@@ -293,6 +294,8 @@ import type {
   AppSubmitActivityTimeCorrectionDto,
   AppSubmitTimeSettlementDto,
   AppTeamJoinApplicationDto,
+  AppTeamJoinCurrentApplicationDto,
+  AppTeamJoinOrganizationLabelDto,
   AppTerminatedCheckoutDto,
   AppTerminatedCheckoutSessionDto,
   AppTimeCorrectionCategoryDto,
@@ -546,8 +549,8 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<AppTeamJoinApplicationDto>({ method: "POST", path: "/api/app/v1/me/team-join/applications", body });
     },
     /** 查本人当前入队进度(状态 / 各 gate 实况 / 实时贡献值 / 候选部门;无申请→404) [auth] */
-    TeamJoinApplicationsAppControllerCurrent(): Promise<ApiEnvelope<AppTeamJoinApplicationDto>> {
-      return fetcher<AppTeamJoinApplicationDto>({ method: "GET", path: "/api/app/v1/me/team-join/applications/current" });
+    TeamJoinApplicationsAppControllerCurrent(): Promise<ApiEnvelope<AppTeamJoinCurrentApplicationDto>> {
+      return fetcher<AppTeamJoinCurrentApplicationDto>({ method: "GET", path: "/api/app/v1/me/team-join/applications/current" });
     },
     /** 改候选目标部门(仅本人 + joining 态;每个 org 须存在+ACTIVE、属于本轮开放清单且不超过轮上限) [auth] */
     TeamJoinApplicationsAppControllerUpdateTargets(id: string, body: UpdateAppTeamJoinTargetsDto): Promise<ApiEnvelope<AppTeamJoinApplicationDto>> {

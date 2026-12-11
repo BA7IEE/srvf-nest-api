@@ -379,7 +379,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
       db as unknown as Dependencies[0],
       authz as unknown as Dependencies[1],
       rbac as unknown as Dependencies[2],
-      {} as Dependencies[3],
+      { currentGenerationJob: jest.fn().mockResolvedValue(null) } as unknown as Dependencies[3],
       {} as Dependencies[4],
       {} as Dependencies[5],
       reviews as unknown as Dependencies[6],

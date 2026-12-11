@@ -158,6 +158,7 @@ export interface SettlementHttpVersionPointer {
 
 export interface SettlementHttpWorkbenchResult {
   contributionProof?: ContributionProofSummary;
+  draftGenerationJob?: { jobId: string; statusCode: string; settlementVersionId: string | null };
   activityId: string;
   run: {
     id: string;
@@ -560,8 +561,14 @@ export class ActivitySettlementHttpService {
       gaps.push({ gapCode: 'human_correction_background_disabled', count: 1 });
     }
     if (contributionProof?.pending) gaps.push({ gapCode: 'contribution_pending', count: 1 });
+    const status = activity.settlementRun?.statusCode ?? 'not_started';
+    const draftGenerationJob =
+      seal && !sealIsStale && (status === 'not_started' || status === 'drafting')
+        ? await this.drafts.currentGenerationJob(activityId, seal.id)
+        : null;
     return {
       activityId,
+      ...(draftGenerationJob ? { draftGenerationJob } : {}),
       run: activity.settlementRun,
       seal,
       draft: draft === null ? null : this.toVersionPointer(draft),

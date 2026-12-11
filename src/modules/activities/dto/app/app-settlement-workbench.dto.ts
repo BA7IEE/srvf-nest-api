@@ -189,7 +189,21 @@ export class AppSettlementClosureSummaryDto {
   closedAt!: Date;
 }
 
+export class AppSettlementDraftGenerationJobDto {
+  @ApiProperty({ description: '当前封场凭证的异步草稿任务标识' })
+  jobId!: string;
+
+  @ApiProperty({ description: '草稿任务的当前状态' })
+  statusCode!: string;
+
+  @ApiProperty({ nullable: true, type: String, description: '任务生成的草稿版本' })
+  settlementVersionId!: string | null;
+}
+
 export class AppSettlementWorkbenchResponseDto {
+  @ApiPropertyOptional({ type: () => AppSettlementDraftGenerationJobDto })
+  draftGenerationJob?: AppSettlementDraftGenerationJobDto;
+
   @ApiPropertyOptional({
     description: 'native草稿贡献准备状态；历史legacy省略',
     type: () => AppContributionProofDto,

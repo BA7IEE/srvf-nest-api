@@ -979,6 +979,7 @@ export class AppManagedActivitiesController {
     BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_STALE,
     BizCode.SETTLEMENT_DRAFT_RUN_STATUS_INVALID,
     BizCode.SETTLEMENT_DRAFT_OPERATION_KEY_CONFLICT,
+    BizCode.SETTLEMENT_DRAFT_JOB_ALREADY_ACTIVE,
   )
   async generateSettlement(
     @CurrentUser() user: CurrentUserPayload,

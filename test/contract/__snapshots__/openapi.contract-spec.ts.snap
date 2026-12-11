@@ -18682,6 +18682,29 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppSettlementDraftGenerationJobDto": {
+    "properties": {
+      "jobId": {
+        "description": "当前封场凭证的异步草稿任务标识",
+        "type": "string",
+      },
+      "settlementVersionId": {
+        "description": "任务生成的草稿版本",
+        "nullable": true,
+        "type": "string",
+      },
+      "statusCode": {
+        "description": "草稿任务的当前状态",
+        "type": "string",
+      },
+    },
+    "required": [
+      "jobId",
+      "statusCode",
+      "settlementVersionId",
+    ],
+    "type": "object",
+  },
   "AppSettlementGapDto": {
     "properties": {
       "count": {
@@ -19493,6 +19516,9 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "draftGenerationJob": {
+        "$ref": "#/components/schemas/AppSettlementDraftGenerationJobDto",
+      },
       "gaps": {
         "items": {
           "$ref": "#/components/schemas/AppSettlementGapDto",
@@ -19737,6 +19763,123 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "contributionPoints",
       "contributionSatisfied",
       "createdAt",
+    ],
+    "type": "object",
+  },
+  "AppTeamJoinCurrentApplicationDto": {
+    "properties": {
+      "contributionPoints": {
+        "description": "贡献值汇总（截至入队年 3-31；闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加）",
+        "type": "string",
+      },
+      "contributionSatisfied": {
+        "description": "贡献值是否 ≥5",
+        "type": "boolean",
+      },
+      "createdAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "cycleId": {
+        "type": "string",
+      },
+      "cycleName": {
+        "type": "string",
+      },
+      "cycleYear": {
+        "type": "number",
+      },
+      "eliminationStage": {
+        "description": "淘汰环节(rejected 时)",
+        "nullable": true,
+        "type": "object",
+      },
+      "evaluationNote": {
+        "description": "综合评估备注",
+        "nullable": true,
+        "type": "object",
+      },
+      "gates": {
+        "description": "各 gate 实况(8 通用 + 4 专业队)",
+        "items": {
+          "$ref": "#/components/schemas/AppGateStatusDto",
+        },
+        "type": "array",
+      },
+      "generalGatesSatisfied": {
+        "description": "8 通用门槛是否全满足(contribution 另算)",
+        "type": "boolean",
+      },
+      "id": {
+        "type": "string",
+      },
+      "maxTargetOrgs": {
+        "description": "本轮候选部门数有效上限(未配置时默认 2;旧轮存值超过硬上限 2 时按 2 回显)",
+        "maximum": 2,
+        "minimum": 1,
+        "type": "number",
+      },
+      "openOrganizationIds": {
+        "description": "本轮开放部门清单(空=全部 ACTIVE 部门)",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
+      "organizationLabels": {
+        "description": "仅本申请当前候选及最终入队部门中可展示的名称；不含全量组织或已删除部门",
+        "items": {
+          "$ref": "#/components/schemas/AppTeamJoinOrganizationLabelDto",
+        },
+        "type": "array",
+      },
+      "selectedOrganizationId": {
+        "description": "最终选定部门(一键入队后)",
+        "nullable": true,
+        "type": "object",
+      },
+      "statusCode": {
+        "description": "joining/pending_evaluation/approved/joined/rejected",
+        "type": "string",
+      },
+      "targetOrganizationIds": {
+        "description": "候选目标部门 orgId",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
+    },
+    "required": [
+      "id",
+      "cycleId",
+      "cycleName",
+      "cycleYear",
+      "statusCode",
+      "targetOrganizationIds",
+      "openOrganizationIds",
+      "maxTargetOrgs",
+      "gates",
+      "generalGatesSatisfied",
+      "contributionPoints",
+      "contributionSatisfied",
+      "createdAt",
+      "organizationLabels",
+    ],
+    "type": "object",
+  },
+  "AppTeamJoinOrganizationLabelDto": {
+    "properties": {
+      "id": {
+        "type": "string",
+      },
+      "name": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "name",
     ],
     "type": "object",
   },
@@ -113214,7 +113357,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/AppTeamJoinApplicationDto",
+                    "$ref": "#/components/schemas/AppTeamJoinCurrentApplicationDto",
                   },
                   "message": {
                     "example": "ok",
@@ -143192,13 +143335,14 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20047: 活动尚未封场,不可生成结算草稿; 20048: 封场凭证已失效,请重新封场后再生成结算草稿; 20049: 封场凭证与当前证据/人口版本不一致,请重新封场; 20051: 当前结算状态不允许重新生成草稿; 20113: 相同操作标识已用于其它结算草稿生成内容,请更换操作标识",
+                    "description": "20047: 活动尚未封场,不可生成结算草稿; 20048: 封场凭证已失效,请重新封场后再生成结算草稿; 20049: 封场凭证与当前证据/人口版本不一致,请重新封场; 20051: 当前结算状态不允许重新生成草稿; 20113: 相同操作标识已用于其它结算草稿生成内容,请更换操作标识; 20259: 这份封场凭证的草稿正在生成，请查看任务进度",
                     "enum": [
                       20047,
                       20048,
                       20049,
                       20051,
                       20113,
+                      20259,
                     ],
                     "example": 20047,
                     "type": "integer",
@@ -143222,7 +143366,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动尚未封场,不可生成结算草稿(code=20047) / 封场凭证已失效,请重新封场后再生成结算草稿(code=20048) / 封场凭证与当前证据/人口版本不一致,请重新封场(code=20049) / 当前结算状态不允许重新生成草稿(code=20051) / 相同操作标识已用于其它结算草稿生成内容,请更换操作标识(code=20113)",
+          "description": "活动尚未封场,不可生成结算草稿(code=20047) / 封场凭证已失效,请重新封场后再生成结算草稿(code=20048) / 封场凭证与当前证据/人口版本不一致,请重新封场(code=20049) / 当前结算状态不允许重新生成草稿(code=20051) / 相同操作标识已用于其它结算草稿生成内容,请更换操作标识(code=20113) / 这份封场凭证的草稿正在生成，请查看任务进度(code=20259)",
         },
       },
       "security": [

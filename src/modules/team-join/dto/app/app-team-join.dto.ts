@@ -83,3 +83,16 @@ export class AppTeamJoinApplicationDto {
   eliminationStage!: string | null;
   @ApiProperty() createdAt!: Date;
 }
+
+export class AppTeamJoinOrganizationLabelDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+}
+
+export class AppTeamJoinCurrentApplicationDto extends AppTeamJoinApplicationDto {
+  @ApiProperty({
+    type: [AppTeamJoinOrganizationLabelDto],
+    description: '仅本申请当前候选及最终入队部门中可展示的名称；不含全量组织或已删除部门',
+  })
+  organizationLabels!: AppTeamJoinOrganizationLabelDto[];
+}

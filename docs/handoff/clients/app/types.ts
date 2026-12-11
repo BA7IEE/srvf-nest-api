@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f95f30f8858e1f3236df9698b99fd8bc785ae1c7666f28d6479198bc42758e6f
+// inputDigest: sha256:e38a97ebdaa742a6bea61d7c48b73554ab0f7da5fc8f239beb28af259b3e4cdb
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -2312,6 +2312,12 @@ export interface AppSettlementClosureSummaryDto {
   "closedAt": string;
 }
 
+export interface AppSettlementDraftGenerationJobDto {
+  "jobId": string;
+  "statusCode": string;
+  "settlementVersionId": string | null;
+}
+
 export interface AppSettlementGapDto {
   "gapCode": string;
   "count": number;
@@ -2491,6 +2497,7 @@ export interface AppSettlementVersionPointerDto {
 }
 
 export interface AppSettlementWorkbenchResponseDto {
+  "draftGenerationJob"?: AppSettlementDraftGenerationJobDto;
   "contributionProof"?: AppContributionProofDto;
   "activityId": string;
   "run"?: (AppSettlementRunSummaryDto | null);
@@ -2541,6 +2548,31 @@ export interface AppTeamJoinApplicationDto {
   "evaluationNote"?: Record<string, unknown> | null;
   "eliminationStage"?: Record<string, unknown> | null;
   "createdAt": string;
+}
+
+export interface AppTeamJoinCurrentApplicationDto {
+  "id": string;
+  "cycleId": string;
+  "cycleName": string;
+  "cycleYear": number;
+  "statusCode": string;
+  "targetOrganizationIds": string[];
+  "openOrganizationIds": string[];
+  "maxTargetOrgs": number;
+  "selectedOrganizationId"?: Record<string, unknown> | null;
+  "gates": AppGateStatusDto[];
+  "generalGatesSatisfied": boolean;
+  "contributionPoints": string;
+  "contributionSatisfied": boolean;
+  "evaluationNote"?: Record<string, unknown> | null;
+  "eliminationStage"?: Record<string, unknown> | null;
+  "createdAt": string;
+  "organizationLabels": AppTeamJoinOrganizationLabelDto[];
+}
+
+export interface AppTeamJoinOrganizationLabelDto {
+  "id": string;
+  "name": string;
 }
 
 export interface AppTerminatedCheckoutDto {

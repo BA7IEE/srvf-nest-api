@@ -353,6 +353,50 @@ describe('招新三期(入队)App 自助面 e2e', () => {
     expect(cur.body.data.cycleYear).toBe(CYCLE_YEAR);
   });
 
+  it('ST1-009 本人进度仅附当前候选和最终部门名称，隔离未知、删除和异人部门', async () => {
+    const candidate = await makeOrg();
+    const selected = await makeOrg('INACTIVE');
+    const deleted = await makeOrg();
+    const unrelated = await makeOrg();
+    const unknown = 'missing-team-join-org';
+    await prisma.organization.update({ where: { id: deleted }, data: { deletedAt: new Date() } });
+    const cycleId = await openCycle({ openOrganizationIds: [candidate, unrelated] });
+    const application = await prisma.teamJoinApplication.create({
+      data: {
+        cycleId,
+        memberId: volA.memberId,
+        statusCode: 'joined',
+        targetOrganizationIds: [candidate, deleted, unknown],
+        selectedOrganizationId: selected,
+        joinedAt: new Date(),
+      },
+    });
+    const getCurrent = (linkedUser: LinkedUser) =>
+      request(httpServer(app)).get(CURRENT).set('Authorization', linkedUser.authHeader);
+    const mine = await getCurrent(volA).expect(200);
+    expect(mine.body.data).toMatchObject({
+      id: application.id,
+      targetOrganizationIds: [candidate, deleted, unknown],
+      selectedOrganizationId: selected,
+    });
+    const allowedLabels = await prisma.organization.findMany({
+      where: { id: { in: [candidate, selected] } },
+      select: { id: true, name: true },
+      orderBy: { id: 'asc' },
+    });
+    expect(mine.body.data.organizationLabels).toEqual(allowedLabels);
+    expect(mine.body.data).not.toHaveProperty('evaluatedByUserId');
+    expect(mine.body.data).not.toHaveProperty('withdrawalReason');
+    expectBizError(await getCurrent(volB), BizCode.TEAM_JOIN_APPLICATION_NOT_FOUND);
+    const created = await submit(volB.authHeader, [unrelated]).expect(201);
+    expect(created.body.data).not.toHaveProperty('organizationLabels');
+    const theirs = await getCurrent(volB).expect(200);
+    expect(theirs.body.data.id).toBe(created.body.data.id);
+    expect(theirs.body.data.organizationLabels).toEqual([
+      { id: unrelated, name: expect.any(String) },
+    ]);
+  });
+
   // ===== 改候选 + self-scope(防 IDOR)=====
   it('⑨ 改候选部门(joining 态)成功;非本人申请 → 404', async () => {
     await openCycle();

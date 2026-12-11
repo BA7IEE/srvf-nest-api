@@ -74254,7 +74254,7 @@
             }
           },
           "409": {
-            "description": "活动尚未封场,不可生成结算草稿(code=20047) / 封场凭证已失效,请重新封场后再生成结算草稿(code=20048) / 封场凭证与当前证据/人口版本不一致,请重新封场(code=20049) / 当前结算状态不允许重新生成草稿(code=20051) / 相同操作标识已用于其它结算草稿生成内容,请更换操作标识(code=20113)",
+            "description": "活动尚未封场,不可生成结算草稿(code=20047) / 封场凭证已失效,请重新封场后再生成结算草稿(code=20048) / 封场凭证与当前证据/人口版本不一致,请重新封场(code=20049) / 当前结算状态不允许重新生成草稿(code=20051) / 相同操作标识已用于其它结算草稿生成内容,请更换操作标识(code=20113) / 这份封场凭证的草稿正在生成，请查看任务进度(code=20259)",
             "content": {
               "application/json": {
                 "schema": {
@@ -74272,9 +74272,10 @@
                         20048,
                         20049,
                         20051,
-                        20113
+                        20113,
+                        20259
                       ],
-                      "description": "20047: 活动尚未封场,不可生成结算草稿; 20048: 封场凭证已失效,请重新封场后再生成结算草稿; 20049: 封场凭证与当前证据/人口版本不一致,请重新封场; 20051: 当前结算状态不允许重新生成草稿; 20113: 相同操作标识已用于其它结算草稿生成内容,请更换操作标识",
+                      "description": "20047: 活动尚未封场,不可生成结算草稿; 20048: 封场凭证已失效,请重新封场后再生成结算草稿; 20049: 封场凭证与当前证据/人口版本不一致,请重新封场; 20051: 当前结算状态不允许重新生成草稿; 20113: 相同操作标识已用于其它结算草稿生成内容,请更换操作标识; 20259: 这份封场凭证的草稿正在生成，请查看任务进度",
                       "example": 20047
                     },
                     "message": {
@@ -139113,7 +139114,7 @@
                       "example": "ok"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/AppTeamJoinApplicationDto"
+                      "$ref": "#/components/schemas/AppTeamJoinCurrentApplicationDto"
                     }
                   }
                 }
@@ -166639,6 +166640,29 @@
           "expectedPostingBatchId"
         ]
       },
+      "AppSettlementDraftGenerationJobDto": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "当前封场凭证的异步草稿任务标识"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "草稿任务的当前状态"
+          },
+          "settlementVersionId": {
+            "type": "string",
+            "nullable": true,
+            "description": "任务生成的草稿版本"
+          }
+        },
+        "required": [
+          "jobId",
+          "statusCode",
+          "settlementVersionId"
+        ]
+      },
       "AppSettlementRunSummaryDto": {
         "type": "object",
         "properties": {
@@ -166793,6 +166817,9 @@
       "AppSettlementWorkbenchResponseDto": {
         "type": "object",
         "properties": {
+          "draftGenerationJob": {
+            "$ref": "#/components/schemas/AppSettlementDraftGenerationJobDto"
+          },
           "contributionProof": {
             "description": "native草稿贡献准备状态；历史legacy省略",
             "allOf": [
@@ -183174,6 +183201,123 @@
         },
         "required": [
           "targetOrganizationIds"
+        ]
+      },
+      "AppTeamJoinOrganizationLabelDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "AppTeamJoinCurrentApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "cycleId": {
+            "type": "string"
+          },
+          "cycleName": {
+            "type": "string"
+          },
+          "cycleYear": {
+            "type": "number"
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "joining/pending_evaluation/approved/joined/rejected"
+          },
+          "targetOrganizationIds": {
+            "description": "候选目标部门 orgId",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "openOrganizationIds": {
+            "description": "本轮开放部门清单(空=全部 ACTIVE 部门)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxTargetOrgs": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2,
+            "description": "本轮候选部门数有效上限(未配置时默认 2;旧轮存值超过硬上限 2 时按 2 回显)"
+          },
+          "selectedOrganizationId": {
+            "type": "object",
+            "description": "最终选定部门(一键入队后)",
+            "nullable": true
+          },
+          "gates": {
+            "description": "各 gate 实况(8 通用 + 4 专业队)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppGateStatusDto"
+            }
+          },
+          "generalGatesSatisfied": {
+            "type": "boolean",
+            "description": "8 通用门槛是否全满足(contribution 另算)"
+          },
+          "contributionPoints": {
+            "type": "string",
+            "description": "贡献值汇总（截至入队年 3-31；闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加）"
+          },
+          "contributionSatisfied": {
+            "type": "boolean",
+            "description": "贡献值是否 ≥5"
+          },
+          "evaluationNote": {
+            "type": "object",
+            "description": "综合评估备注",
+            "nullable": true
+          },
+          "eliminationStage": {
+            "type": "object",
+            "description": "淘汰环节(rejected 时)",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "organizationLabels": {
+            "description": "仅本申请当前候选及最终入队部门中可展示的名称；不含全量组织或已删除部门",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppTeamJoinOrganizationLabelDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "cycleId",
+          "cycleName",
+          "cycleYear",
+          "statusCode",
+          "targetOrganizationIds",
+          "openOrganizationIds",
+          "maxTargetOrgs",
+          "gates",
+          "generalGatesSatisfied",
+          "contributionPoints",
+          "contributionSatisfied",
+          "createdAt",
+          "organizationLabels"
         ]
       },
       "UpdateAppTeamJoinTargetsDto": {
