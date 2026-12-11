@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma, Role, UserStatus } from '@prisma/client';
+import request from 'supertest';
 
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
@@ -16,7 +17,9 @@ import { CORRECTION_CHANGE_SCHEMA_VERSION } from '../../src/modules/activities/c
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
 import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
 import { ActivityFeedbacksService } from '../../src/modules/activity-feedbacks/activity-feedbacks.service';
+import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
+import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
@@ -1258,7 +1261,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
      */
     async function appUserFor(memberId: string, label: string): Promise<CurrentUserPayload> {
       const user = await createTestUser(app, {
-        username: `correction-feedback-${label}-${randomUUID().slice(0, 8)}`,
+        username: `cfb-${label}-${randomUUID().slice(0, 8)}`,
         role: Role.USER,
       });
       await prisma.user.update({ where: { id: user.id }, data: { memberId } });
@@ -1271,7 +1274,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       };
     }
 
-    /** 评价面只对 `completed` 活动开放(全仓无 complete 端点,字典占位;与评价 spec 同做法)。 */
+    /** 这里从已完成的合成活动起步，让测试专注结算更正和评价的联动。 */
     async function markCompleted(activityId: string): Promise<void> {
       await prisma.activity.update({
         where: { id: activityId },
@@ -1286,18 +1289,24 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       const flippedUser = await appUserFor(flipped, 'flip');
       const untouchedUser = await appUserFor(untouched, 'keep');
 
-      // 两人都已提交过评价 —— `eligibilityCorrected` 只在"提交过、现在没资格了"时为真,
-      // 没有这一行就永远读不到那一格。
-      for (const memberId of [flipped, untouched]) {
-        await prisma.activityFeedback.create({
-          data: {
-            activityId: fixture.activityId,
-            memberId,
-            rating: 5,
-            comment: '很好',
-          },
-        });
+      const feedbackPath = `/api/app/v1/my/activities/${fixture.activityId}/feedback`;
+      const flippedLogin = await loginAs(app, flippedUser.username);
+      const untouchedLogin = await loginAs(app, untouchedUser.username);
+      for (const actor of [flippedLogin, untouchedLogin]) {
+        const submitted = await request(httpServer(app))
+          .put(feedbackPath)
+          .set('Authorization', actor.authHeader)
+          .send({ rating: 5, comment: '很好' });
+        expect(submitted.status).toBe(200);
       }
+      const feedbackBefore = await request(httpServer(app))
+        .get(feedbackPath)
+        .set('Authorization', flippedLogin.authHeader);
+      expect(feedbackBefore.status).toBe(200);
+      expect(feedbackBefore.body.data).toMatchObject({
+        canSubmit: true,
+        feedback: { rating: 5, comment: '很好', eligibilityCorrected: false },
+      });
 
       const before = await closureFacts(fixture.activityId);
       expect(before.revision).toBe(1);
@@ -1305,12 +1314,6 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       expect(before.resultCounts).toStrictEqual({ present: 2 });
       expect(Number(before.serviceHours)).toBe(8);
       expect(Number(before.contributionPoints)).toBe(2.4);
-      await expect(
-        activityFeedbacks.getMine(fixture.activityId, flippedUser),
-      ).resolves.toMatchObject({
-        canSubmit: true,
-        feedback: expect.objectContaining({ eligibilityCorrected: false }),
-      });
 
       const requestId = await submitAndApprove(
         fixture,
@@ -1342,25 +1345,20 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       expect(await dayStates([flipped])).toStrictEqual([
         { memberId: flipped, ledgerDate: LEDGER_DATE, version: 2, credited: '0.00' },
       ]);
-      // ⑤ 评价资格:被改的那位从"可评价"变成"不可评价",历史评价原样保留(不静默删)。
-      //
-      // 🔴🔴 **这里少了一格,是实测查出来的缺陷,不是本用例偷懒 —— 逐字写在这里免得后来者以为覆盖全了。**
-      //    `eligibilityCorrected`(「最新结算纠错是否已撤销本人的当前评价资格」)走真更正链时
-      //    **恒为 false**,它只在手写夹具里才会变 true:
-      //      · `wasEligibleBeforeLatestClosure()` 找旧 closure 上的结果行时带
-      //        `statusCode: 'committed'` 这个条件(`activity-feedbacks.service.ts`);
-      //      · 而真更正链在 commit 同事务里把**旧结果行一律投影成 `superseded`**
-      //        (`correction-application.service.ts` 的 `SET "statusCode" = 'superseded'`,§5.14 ⑥ 要求的);
-      //      ⇒ 两者对不上,那次查询在生产路径上永远查不到东西。
-      //    既有 AC-065 用例读到 `eligibilityCorrected: true`,是因为它的夹具**手写**两版结果行、
-      //    两版都留在 `committed`、旧 closure 只改 statusCode —— 那是真更正链从不产出的形态。
-      //    ⇒ 本刀**不修**(AGENTS §2:调研中发现的问题不顺手修,先汇报),也**不把 false 断言进来**
-      //      —— 断言 false 等于给缺陷发一张契约。已登记进 `NEXT_TASKS` P1-28 的验收分拣小节。
       await expect(
-        activityFeedbacks.getMine(fixture.activityId, flippedUser),
-      ).resolves.toMatchObject({
+        prisma.participantSettlementResultRevision.findUniqueOrThrow({
+          where: { id: fixture.resultRevisionIds[0] },
+          select: { statusCode: true },
+        }),
+      ).resolves.toEqual({ statusCode: 'superseded' });
+      // The same participant reads the original, unchanged feedback through the App endpoint.
+      const feedbackAfter = await request(httpServer(app))
+        .get(feedbackPath)
+        .set('Authorization', flippedLogin.authHeader);
+      expect(feedbackAfter.status).toBe(200);
+      expect(feedbackAfter.body.data).toMatchObject({
         canSubmit: false,
-        feedback: expect.objectContaining({ rating: 5, comment: '很好' }),
+        feedback: { ...feedbackBefore.body.data.feedback, eligibilityCorrected: true },
       });
 
       // 🔴 正对照:未被更正的那位,分数原样、评价资格原样 ——
@@ -1368,11 +1366,13 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       expect(await dayStates([untouched])).toStrictEqual([
         { memberId: untouched, ledgerDate: LEDGER_DATE, version: 2, credited: '1.20' },
       ]);
-      await expect(
-        activityFeedbacks.getMine(fixture.activityId, untouchedUser),
-      ).resolves.toMatchObject({
+      const untouchedFeedback = await request(httpServer(app))
+        .get(feedbackPath)
+        .set('Authorization', untouchedLogin.authHeader);
+      expect(untouchedFeedback.status).toBe(200);
+      expect(untouchedFeedback.body.data).toMatchObject({
         canSubmit: true,
-        feedback: expect.objectContaining({ eligibilityCorrected: false }),
+        feedback: { rating: 5, comment: '很好', eligibilityCorrected: false },
       });
     });
 
