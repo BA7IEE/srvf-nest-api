@@ -4,7 +4,7 @@ import {
 } from './contribution-ledger-reader';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { Inject, Injectable } from '@nestjs/common';
-import { OrganizationStatus, Prisma } from '@prisma/client';
+import { OrganizationStatus, Prisma, UserStatus } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -16,8 +16,10 @@ import {
 } from '../../common/prisma/member-advisory-lock.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { lockAuthSessionUser } from '../auth/auth-session-lock';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { MembershipTermStateMachine } from '../member-departments/membership-term-state-machine';
+import { lockMemberLifecycle } from '../members/member-lifecycle-lock';
 import { AppIdentityResolver } from '../users/app-identity.resolver';
 import {
   CreateAppTeamJoinApplicationDto,
@@ -71,8 +73,11 @@ export class AppMeTeamJoinService {
   ) {}
 
   // 准入:canUseApp=false（memberId=null / member 软删 / member 非 ACTIVE）→ 403。返回本人 memberId。
-  private async assertCanUseAppOrThrow(currentUser: CurrentUserPayload): Promise<string> {
-    const access = await this.appIdentity.resolve(currentUser);
+  private async assertCanUseAppOrThrow(
+    currentUser: CurrentUserPayload,
+    tx?: PrismaTx,
+  ): Promise<string> {
+    const access = await this.appIdentity.resolve(currentUser, tx);
     if (!access.canUseApp || access.member === null) {
       throw new BizException(BizCode.FORBIDDEN);
     }
@@ -169,6 +174,20 @@ export class AppMeTeamJoinService {
       // 写入发生的那一刻这个人已经是正式队员,却仍新增了一条进行中申请。
       // 键必须在读之前取:取在读之后等于没取。
       await lockMembersForWrite(tx, [memberId]);
+      // The initial App identity may have changed while waiting for the member key.
+      // Follow offboard's Member -> User lock order and recheck the same binding before writing.
+      if (
+        !(await lockMemberLifecycle(tx, memberId)) ||
+        !(await lockAuthSessionUser(tx, currentUser.id))
+      ) {
+        throw new BizException(BizCode.FORBIDDEN);
+      }
+      const liveAccount = await tx.user.findFirst({
+        where: { id: currentUser.id, memberId, status: UserStatus.ACTIVE, deletedAt: null },
+        select: { id: true },
+      });
+      if (!liveAccount) throw new BizException(BizCode.FORBIDDEN);
+      await this.assertCanUseAppOrThrow(currentUser, tx);
       await this.assertNotEnrolledOrThrow(memberId, tx);
       const cycle = await this.findOpenCycleOrThrow(tx);
       const targets = await this.validateTargetOrgsOrThrow(dto.targetOrganizationIds, cycle, tx);
