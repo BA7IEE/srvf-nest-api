@@ -23836,6 +23836,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "rawBody": {
+        "description": "编辑用 Markdown 原文，保留附件占位，不包含新签发的 URL",
+        "type": "string",
+      },
       "statusCode": {
         "type": "string",
       },
@@ -23874,6 +23878,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "id",
       "title",
       "body",
+      "rawBody",
       "contentTypeCode",
       "statusCode",
       "visibilityCode",
@@ -30557,10 +30562,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "skipped",
       "results",
     ],
-    "type": "object",
-  },
-  "Object": {
-    "properties": {},
     "type": "object",
   },
   "OrganizationOptionItemDto": {
@@ -157736,7 +157737,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/Object",
+                    "$ref": "#/components/schemas/IntegrationTokenResponseDto",
                   },
                   "message": {
                     "example": "ok",
@@ -178886,7 +178887,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/ServicePrincipalCredentialResponseDto",
+                    "items": {
+                      "$ref": "#/components/schemas/ServicePrincipalCredentialResponseDto",
+                    },
+                    "type": "array",
                   },
                   "message": {
                     "example": "ok",
@@ -179217,9 +179221,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "37001: 服务主体不存在或已删除",
+                    "description": "37001: 服务主体不存在或已删除; 37014: 凭证不存在",
                     "enum": [
                       37001,
+                      37014,
                     ],
                     "example": 37001,
                     "type": "integer",
@@ -179243,9 +179248,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "凭证不存在(code=37014)
-
-服务主体不存在或已删除(code=37001)",
+          "description": "服务主体不存在或已删除(code=37001) / 凭证不存在(code=37014)",
         },
         "409": {
           "content": {
