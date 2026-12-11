@@ -3654,6 +3654,41 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
     };
   }
 
+  it('issues the next permanent number in the same year across separate cycles', async () => {
+    const previous = await prisma.recruitmentCycle.create({
+      data: { year: 2026, name: 'previous-cycle', statusCode: 'closed', memberNoSeq: 7 },
+    });
+    await prisma.memberNoReservation.create({
+      data: { memberNo: '26007', reservedAt: new Date(), reason: 'promoted' },
+    });
+    const next = await openCycle();
+    await prisma.recruitmentApplication.create({
+      data: publicityRow({
+        cycleId: next.id,
+        realName: '合成发号',
+        idCardNumber: 'AUDIT-SEQUENCE-SYNTHETIC',
+        openid: 'audit-sequence-synthetic',
+      }),
+    });
+    const precheck = await request(httpServer(app))
+      .get(`${ADMIN_CYCLES}/${next.id}/promote-precheck`)
+      .set('Authorization', adminAuth)
+      .expect(200);
+    const precheckBody = precheck.body as { data: { rows: Array<{ proposedMemberNo: string }> } };
+    expect(precheckBody.data.rows[0]?.proposedMemberNo).toBe('26008');
+    const promoted = await promote(next.id).expect(200);
+    const promotion = promoted.body as { data: { promoted: Array<{ memberNo: string }> } };
+    expect(promotion.data.promoted.map((row) => row.memberNo)).toEqual(['26008']);
+    await expect(
+      prisma.recruitmentCycle.findUnique({ where: { id: previous.id } }),
+    ).resolves.toMatchObject({ memberNoSeq: 7 });
+    expect(
+      await prisma.memberNoReservation.count({
+        where: { memberNo: { in: ['26007', '26008'] } },
+      }),
+    ).toBe(2);
+  });
+
   it('㉜(二期 F12) promote 即时清:promoted 行 openid + reviewNote 一并置 NULL(留存 SOP 跳过 promoted 行的前提)', async () => {
     const cycle = await openCycle();
     await prisma.recruitmentApplication.createMany({

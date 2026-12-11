@@ -17,13 +17,20 @@ jest.mock('qrcode', () => ({
 const landing = 'https://attendance.example.test/h5/attendance/scan';
 const secret = 'synthetic attendance test key';
 
-function setup(url?: string) {
+function setup(
+  url?: string,
+  options: {
+    action?: 'check_in' | 'check_out';
+    terminated?: boolean;
+    elapsed?: boolean;
+  } = {},
+) {
   const now = Date.now();
   const scope = {
     credentialId: 'cmx1234567890123456789012',
     activityId: 'synthetic-activity',
     sessionId: 'synthetic-session',
-    actionCode: 'check_in' as const,
+    actionCode: options.action ?? 'check_in',
     credentialVersion: 1,
     validFrom: new Date(now - 60_000),
     validUntil: new Date(now + 60 * 60_000),
@@ -37,7 +44,18 @@ function setup(url?: string) {
     tokenDigest: digestAttendanceQrToken(token),
   };
   const tx = {
-    $queryRaw: jest.fn().mockResolvedValue([{ id: credential.id, statusCode: 'published' }]),
+    $queryRaw: jest.fn().mockResolvedValue([
+      {
+        id: credential.id,
+        statusCode: options.terminated ? 'terminated' : 'published',
+      },
+    ]),
+    activitySession: {
+      findFirst: jest.fn().mockResolvedValue({
+        activity: { startAt: new Date(now - 60_000), endAt: new Date(now + 60_000) },
+        terminationCheckOutDeadline: new Date(now + (options.elapsed ? -1 : 60_000)),
+      }),
+    },
     activityResponsibilityAssignment: { findFirst: jest.fn().mockResolvedValue({ id: 'owner' }) },
     attendanceQrCredential: { findFirst: jest.fn().mockResolvedValue(credential) },
   };
@@ -100,6 +118,21 @@ it.each([landing, 'https://attendance.example.test/h5/srvfapp/#/attendance/scan'
     expect(service.verifyToken(token)).toMatchObject({ credentialId: scope.credentialId });
   },
 );
+
+it('renders a terminated activity checkout QR only while its existing window is open', async () => {
+  await expect(setup(landing, { action: 'check_out', terminated: true }).render()).resolves.toBe(
+    '<svg/>',
+  );
+  await expect(setup(landing, { action: 'check_in', terminated: true }).render()).rejects.toThrow();
+  await expect(
+    setup(landing, {
+      action: 'check_out',
+      terminated: true,
+      elapsed: true,
+    }).render(),
+  ).rejects.toThrow();
+  expect(qr).toHaveBeenCalledTimes(1);
+});
 
 it('renders the unmodified legacy payload with no landing configuration', async () => {
   const { service, render, token } = setup();

@@ -71,6 +71,31 @@ describe('StorageConsistencyWorker JIT lease boundary', () => {
     });
   });
 
+  it('resumes normal polling after a transient reconciliation read failure', async () => {
+    const recovered = deferred();
+    const reconcileRolloutAttachments = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('transient database failure'))
+      .mockResolvedValueOnce(0);
+    const claim = jest.fn().mockImplementation(() => {
+      recovered.resolve();
+      return Promise.resolve([]);
+    });
+    const worker = new StorageConsistencyWorker(
+      { claim } as unknown as StorageObjectLedgerService,
+      { reconcileRolloutAttachments } as unknown as AttachmentStorageOrchestrator,
+    );
+    const running = worker.run();
+    try {
+      await withTimeout(recovered.promise, 'subsequent claim');
+      expect(reconcileRolloutAttachments).toHaveBeenCalledTimes(2);
+      expect(claim).toHaveBeenCalledTimes(1);
+    } finally {
+      worker.onApplicationShutdown();
+      await running;
+    }
+  });
+
   it('claims the next operation only after the current Effect settles', async () => {
     const first = operation('first');
     const second = operation('second');

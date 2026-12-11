@@ -211,6 +211,53 @@ describe('WecomRealProvider 传输层(评审 F2:B6 / B7 / SF1)', () => {
       expect(kindOf(err)).toBe('network');
     });
 
+    it('retries a disconnected token response body within the existing budget', async () => {
+      fetchSpy
+        .mockImplementationOnce(() =>
+          Promise.resolve(
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(new TypeError('stream closed'));
+                },
+              }),
+            ),
+          ),
+        )
+        .mockImplementationOnce(() =>
+          Promise.resolve(
+            jsonResponse(
+              {
+                errcode: 0,
+                access_token: 'refreshed-test-token',
+                expires_in: 7200,
+              },
+              200,
+            ),
+          ),
+        );
+      await expect(prepared().getAccessToken()).resolves.toBe('refreshed-test-token');
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports a disconnected send receipt to the outbox without replaying the send', async () => {
+      fetchSpy.mockImplementation(() =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new TypeError('stream closed'));
+              },
+            }),
+          ),
+        ),
+      );
+      const result = await prepared().sendTextCard('token', SEND_INPUT);
+      expect(result.ok).toBe(false);
+      expect(kindOf(result)).toBe('network');
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
     it('超时 → kind=timeout', async () => {
       const timeout = new Error('timed out');
       timeout.name = 'TimeoutError';
