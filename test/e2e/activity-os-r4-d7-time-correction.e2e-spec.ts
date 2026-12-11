@@ -3870,14 +3870,17 @@ describe('D7-1 recognition correction real transaction', () => {
       .set('Authorization', f.reviewer.auth)
       .send({ actionCode: 'approve', expectedRequestVersion: submitted.body.data.requestVersion })
       .expect(200);
-    const prepared = await request(httpServer(humanCorrectionTestApp(f)))
-      .post(`${url}/${submitted.body.data.requestId}/prepare`)
-      .set('Authorization', f.reviewer.auth)
-      .send({
-        expectedBaseSettlementVersionId: timeRevision.settlementVersionId,
-        operationKey: f.key('budget_prepare'),
-      })
-      .expect(200);
+    const requestId = submitted.body.data.requestId as string;
+    const prepareKey = f.key('budget_prepare');
+    const prepare = () =>
+      request(httpServer(humanCorrectionTestApp(f)))
+        .post(`${url}/${requestId}/prepare`)
+        .set('Authorization', f.reviewer.auth)
+        .send({
+          expectedBaseSettlementVersionId: timeRevision.settlementVersionId,
+          operationKey: prepareKey,
+        });
+    const prepared = await prepare().expect(200);
     const target = prepared.body.data as { applicationId: string; postingBatchId: string };
     const payload = {
       expectedBaseSettlementVersionId: timeRevision.settlementVersionId,
@@ -3887,14 +3890,89 @@ describe('D7-1 recognition correction real transaction', () => {
     };
     return {
       activityId: p.activityId,
+      requestId,
+      memberId: (
+        await f.db.activityParticipationIdentity.findUniqueOrThrow({
+          where: { id: source.participationIdentityId },
+          select: { memberId: true },
+        })
+      ).memberId,
+      reprepare: prepare,
       ...target,
-      send: () =>
+      send: (override?: Pick<typeof payload, 'correctionApplicationId' | 'postingBatchId'>) =>
         request(httpServer(humanCorrectionTestApp(f)))
-          .post(`${url}/${submitted.body.data.requestId}/commit`)
+          .post(`${url}/${requestId}/commit`)
           .set('Authorization', f.reviewer.auth)
-          .send(payload),
+          .send({ ...payload, ...override }),
     };
   }
+
+  it('AUD-0011 restores a synchronous approved V2 correction after day-state drift and posts the new batch once', async () => {
+    const f2 = await prepareHumanBudgetCorrection(2);
+    const state = await f.db.memberContributionDayState.findFirstOrThrow({
+      where: { memberId: f2.memberId },
+    });
+    const before = await f.db.participationLedgerEntry.findMany({
+      where: { postingBatchId: f2.postingBatchId },
+      orderBy: { id: 'asc' },
+    });
+    const originals = before.flatMap((e) => (e.reversesEntryId ? [e.reversesEntryId] : []));
+    expect(originals.length).toBeGreaterThan(0);
+    // A separate service-only posting can advance this day's version without changing its points.
+    await f.db.memberContributionDayState.update({
+      where: { id: state.id },
+      data: { version: { increment: 1 } },
+    });
+    const rejected = await f2.send().expect(409);
+    expect(rejected.body.code).toBe(20084);
+    expect(
+      await f.db.attendanceCorrectionRequest.findUniqueOrThrow({ where: { id: f2.requestId } }),
+    ).toMatchObject({ statusCode: 'approved' });
+    expect(
+      await f.db.ledgerPostingBatch.findUniqueOrThrow({ where: { id: f2.postingBatchId } }),
+    ).toMatchObject({ statusCode: 'failed', committedAt: null });
+    expect(
+      await f.db.correctionApplication.findUniqueOrThrow({ where: { id: f2.applicationId } }),
+    ).toMatchObject({ statusCode: 'failed' });
+    expect(
+      await f.db.ledgerEntryReversalClaim.count({ where: { originalEntryId: { in: originals } } }),
+    ).toBe(0);
+    expect(
+      await f.db.participationLedgerEntry.findMany({
+        where: { postingBatchId: f2.postingBatchId },
+        orderBy: { id: 'asc' },
+      }),
+    ).toEqual(before);
+
+    const prepared = await f2.reprepare().expect(200);
+    const { applicationId, postingBatchId } = prepared.body.data as {
+      applicationId: string;
+      postingBatchId: string;
+    };
+    expect(applicationId).not.toBe(f2.applicationId);
+    expect(postingBatchId).not.toBe(f2.postingBatchId);
+    await f2.send().expect(409); // An old command must not advance the replacement.
+    const posted = await f2
+      .send({ correctionApplicationId: applicationId, postingBatchId })
+      .expect(200);
+    expect(posted.body.data).toMatchObject({
+      applicationId,
+      postingBatchId,
+      correctionStatus: 'applied',
+    });
+    const replay = await f2
+      .send({ correctionApplicationId: applicationId, postingBatchId })
+      .expect(200);
+    expect(replay.body.data).toMatchObject({ postingBatchId, replayed: true });
+    expect(
+      await f.db.ledgerEntryReversalClaim.count({ where: { originalEntryId: { in: originals } } }),
+    ).toBe(originals.length);
+    expect(
+      await f.db.ledgerPostingBatch.count({
+        where: { settlementRun: { activityId: f2.activityId }, statusCode: 'committed' },
+      }),
+    ).toBe(2); // Original and exactly one correction.
+  });
 
   async function humanBudgetState(activityId: string) {
     const orderBy = { id: 'asc' as const };

@@ -30,7 +30,10 @@ describe('ActivityBatchWorker draft dispatch', () => {
       },
     };
     const prisma = {
-      activityBatchJob: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      activityBatchJob: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
       activityBatchJobItem: { findMany: jest.fn() },
       ledgerPostingBatch: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn(async (body: (client: typeof tx) => Promise<unknown>) => body(tx)),
@@ -210,6 +213,7 @@ describe('ActivityBatchWorker automatic ledger commit', () => {
       1,
       expect.any(Date),
       'Error',
+      false,
     );
   });
 

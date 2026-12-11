@@ -44,6 +44,12 @@ import {
 } from './ledger-preparation.service';
 import { LedgerReadyBatchCommitter } from './ledger-ready-batch-committer.service';
 import {
+  LEDGER_APPROVED_SNAPSHOT_CHANGED,
+  LEDGER_PREPARE_COUNT_MISMATCH,
+  LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED,
+  LedgerPostingSnapshotDriftError,
+} from './ledger-posting.service';
+import {
   SettlementDraftBatchService,
   SettlementDraftLeaseLostError,
 } from './settlement-draft-batch.service';
@@ -270,6 +276,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     let itemsProcessed = 0;
     let itemsSkipped = 0;
     let itemsFailed = 0;
+    let terminalFailure: string | null = null;
     for (const item of items) {
       try {
         const result = await this.preparation.prepareChunk(claimed.id, item.id, fence);
@@ -292,13 +299,22 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           };
         }
         itemsFailed += 1;
+        if (
+          error instanceof BizException &&
+          error.biz === BizCode.LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED
+        ) {
+          terminalFailure = LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED;
+        }
         await this.markItemFailed(item.id, fence, error);
         break;
       }
     }
 
     if (itemsFailed > 0) {
-      await this.releaseForRetry(claimed.id, fence, claimed.attempts, now);
+      await this.releaseForRetry(claimed.id, fence, claimed.attempts, now, terminalFailure);
+      if (terminalFailure && this.autoCommitEnabled) {
+        await this.tryReturnTerminalOrdinaryBatch(claimed);
+      }
       return {
         jobsEnqueued,
         jobClaimed: true,
@@ -312,7 +328,26 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       };
     }
 
-    const finalized = await this.preparation.finalize(claimed.id);
+    const finalized = await this.preparation.finalize(claimed.id, fence).catch((error: unknown) => {
+      if (error instanceof LedgerPrepareLeaseLostError) return null;
+      throw error;
+    });
+    if (finalized === null) {
+      return {
+        jobsEnqueued,
+        jobClaimed: true,
+        jobId: claimed.id,
+        itemsProcessed,
+        itemsSkipped,
+        itemsFailed,
+        batchStatus: null,
+        commitAttempted: false,
+        commitErrorCode: null,
+      };
+    }
+    if (finalized.batchStatus === 'failed' && this.autoCommitEnabled) {
+      await this.tryReturnTerminalOrdinaryBatch(claimed);
+    }
     if (finalized.batchStatus === 'ready' && this.autoCommitEnabled) {
       try {
         // `commitBatch` 会把成功的 settlement_prepare job 当作 baseline 明细真源。
@@ -355,7 +390,16 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           : false;
         const failureCode = baselineExpired ? LEDGER_BASELINE_EXPIRED : errorName(error);
         if (!reprepared) {
-          await this.releaseCommitForRetry(claimed.id, fence, claimed.attempts, now, failureCode);
+          const staleSnapshot = error instanceof LedgerPostingSnapshotDriftError;
+          await this.releaseCommitForRetry(
+            claimed.id,
+            fence,
+            claimed.attempts,
+            now,
+            failureCode,
+            staleSnapshot,
+          );
+          if (staleSnapshot) await this.tryReturnTerminalOrdinaryBatch(claimed);
         }
         this.logger.warn(
           `activity ledger auto commit deferred job=${claimed.id} error=${failureCode}`,
@@ -389,6 +433,18 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       commitAttempted: false,
       commitErrorCode: null,
     };
+  }
+
+  private async tryReturnTerminalOrdinaryBatch(job: {
+    id: string;
+    activityId: string;
+  }): Promise<void> {
+    try {
+      await this.committer.returnTerminalOrdinaryBatch(job.id, job.activityId);
+    } catch (error) {
+      // Terminal jobs remain durable. A later worker tick can reopen after a transient failure.
+      this.logger.warn(`activity ledger return deferred job=${job.id} error=${errorName(error)}`);
+    }
   }
 
   private async tryReprepareAfterBaselineDrift(
@@ -433,6 +489,30 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     // commit 前已把准备 job 收成 succeeded,若进程在真正 commit / ack 前崩溃,
     // batch 会保持 ready。等原 lease 过期后把**同一 job**恢复 pending,不新建、不重算。
     if (this.autoCommitEnabled) {
+      const terminal = await this.prisma.activityBatchJob.findMany({
+        where: {
+          jobTypeCode: LEDGER_PREPARE_JOB_TYPE,
+          statusCode: { in: ['failed', 'dead'] },
+          leaseOwner: null,
+          lastErrorCode: {
+            in: [
+              LEDGER_PREPARE_COUNT_MISMATCH,
+              LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED,
+              LEDGER_APPROVED_SNAPSHOT_CHANGED,
+            ],
+          },
+          postingBatch: {
+            statusCode: { in: ['preparing', 'ready', 'failed'] },
+            settlementRun: { statusCode: 'posting' },
+            settlementVersion: { statusCode: 'approved', contributionRegimeCode: 'legacy' },
+            correctionApplied: { none: {} },
+          },
+        },
+        select: { id: true, activityId: true },
+        orderBy: { createdAt: 'asc' },
+        take: ENQUEUE_SCAN_LIMIT,
+      });
+      for (const job of terminal) await this.tryReturnTerminalOrdinaryBatch(job);
       await this.prisma.activityBatchJob.updateMany({
         where: {
           jobTypeCode: LEDGER_PREPARE_JOB_TYPE,
@@ -987,8 +1067,8 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
   /**
    * 一个块失败 ⇒ 任务退回 `pending` 并退避。
    *
-   * ⚠️ **不改批次状态**:块失败是可重试的(下一轮从失败的那个块继续,已成功的块
-   * 靠 item 状态跳过)。真正让批次落 `failed` 的只有 `finalize` 里的数量不一致。
+   * 自动重试从失败块恢复。无法归属服务日是已审输入错误，保留原因后进入终态，
+   * 交回工作台核对原事实、重新生成并提交。
    *
    * 🔴 围栏与 `releaseReconciliationForRetry` 同款:过期持有者绝不能把**新一代**
    * 持有者手上的 job 清回 pending —— 那会让同一条 job 同时被两个 worker 跑。
@@ -999,8 +1079,9 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     fence: LedgerPrepareLeaseFence,
     attempts: number,
     now: Date,
+    terminalFailure: string | null,
   ): Promise<void> {
-    const exhausted = attempts >= ACTIVITY_BATCH_MAX_ATTEMPTS;
+    const exhausted = terminalFailure !== null || attempts >= ACTIVITY_BATCH_MAX_ATTEMPTS;
     const { count } = await this.prisma.activityBatchJob.updateMany({
       where: {
         id: jobId,
@@ -1009,6 +1090,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       },
       data: {
         statusCode: exhausted ? 'dead' : 'pending',
+        lastErrorCode: terminalFailure ?? undefined,
         leaseOwner: null,
         leaseExpiresAt: null,
         availableAt: exhausted
@@ -1029,8 +1111,9 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     attempts: number,
     now: Date,
     failureCode: string,
+    terminalFailure = false,
   ): Promise<void> {
-    const exhausted = attempts >= ACTIVITY_BATCH_MAX_ATTEMPTS;
+    const exhausted = terminalFailure || attempts >= ACTIVITY_BATCH_MAX_ATTEMPTS;
     const retryAt = exhausted ? null : new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS);
     const count = await this.prisma.$executeRaw`
       UPDATE "ActivityBatchJob" SET

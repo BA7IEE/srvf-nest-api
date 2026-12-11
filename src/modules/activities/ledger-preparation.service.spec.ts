@@ -368,6 +368,8 @@ describe('LedgerPreparationService finalize characterization', () => {
       data: {
         statusCode: 'failed',
         completedAt,
+        leaseOwner: null,
+        leaseExpiresAt: null,
         lastErrorCode: 'LEDGER_PREPARE_COUNT_MISMATCH',
       },
     });

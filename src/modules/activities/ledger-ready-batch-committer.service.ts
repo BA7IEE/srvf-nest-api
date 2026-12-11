@@ -27,6 +27,10 @@ export class LedgerReadyBatchCommitter {
     );
   }
 
+  async returnTerminalOrdinaryBatch(jobId: string, activityId: string): Promise<void> {
+    await this.posting.returnTerminalOrdinaryBatch(jobId, activityId);
+  }
+
   async reprepareAfterBaselineDrift(input: {
     postingBatchId: string;
     jobId: string;

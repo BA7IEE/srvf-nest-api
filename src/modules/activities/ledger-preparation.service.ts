@@ -455,13 +455,22 @@ export class LedgerPreparationService {
   // =========================================================================
   // ③ 收口(§5.12 ⑧):全部 item 成功**且数量一致** ⇒ batch 进 `ready`。
   // =========================================================================
-  async finalize(jobId: string): Promise<LedgerPrepareFinalizeResult> {
+  async finalize(
+    jobId: string,
+    fence?: LedgerPrepareLeaseFence,
+  ): Promise<LedgerPrepareFinalizeResult> {
     // 活动 v1.1 单一 cutover gate(合同 §16.2):闸未开时本实例仍按旧口径结算,
     // 新结算真相链禁止落库 —— 否则就是合同点名禁止的「新打卡＋旧结算」混合态。
     this.activityWorkflowGate.assertV11WriteAllowed();
     return await this.prisma.$transaction(
       async (tx) => {
         const job = await this.lockJob(tx, jobId);
+        if (
+          fence &&
+          (job.leaseOwner !== fence.leaseOwner || job.leaseGeneration !== fence.leaseGeneration)
+        ) {
+          throw new LedgerPrepareLeaseLostError(jobId);
+        }
         const postingBatchId = requireBatchId(job.postingBatchId);
         const afterCutover = await hasTimeCutover(tx);
         if (afterCutover) await this.lockOrdinaryTimeRootParents(tx, postingBatchId);
@@ -494,14 +503,15 @@ export class LedgerPreparationService {
 
         // 🔴 §5.12 ⑧「数量一致」:准备到的队员数必须等于批次声明的人口数。
         //    不一致时**不进 ready**,也**不留在 preparing**(那等于一个永远可能
-        //    "再试一次"的僵尸批次)—— 直接判 `failed`,让第四刀的下一次终审
-        //    另开一条新批次(它只会恢复 preparing / ready 的批次)。
+        //    "再试一次"的僵尸批次)。持久化失败后，由普通 worker 将原审版本退回，供重新送审。
         if (batch.preparedCount !== batch.totalCount) {
           await tx.activityBatchJob.update({
             where: { id: jobId },
             data: {
               statusCode: 'failed',
               completedAt: new Date(),
+              leaseOwner: null,
+              leaseExpiresAt: null,
               lastErrorCode: 'LEDGER_PREPARE_COUNT_MISMATCH',
             },
           });

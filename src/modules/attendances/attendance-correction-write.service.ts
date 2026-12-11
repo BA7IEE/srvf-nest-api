@@ -164,6 +164,22 @@ export class AttendanceCorrectionWriteService {
     });
   }
 
+  async markApplicationBaselineExpired(
+    tx: Prisma.TransactionClient,
+    correctionApplicationId: string,
+    correctionRequestId: string,
+  ): Promise<void> {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    await tx.correctionApplication.update({
+      where: { id: correctionApplicationId },
+      data: { statusCode: 'failed' },
+    });
+    await tx.attendanceCorrectionRequest.update({
+      where: { id: correctionRequestId },
+      data: { statusCode: 'approved', version: { increment: 1 } },
+    });
+  }
+
   async markApplicationCommitted(
     tx: Prisma.TransactionClient,
     correctionApplicationId: string,

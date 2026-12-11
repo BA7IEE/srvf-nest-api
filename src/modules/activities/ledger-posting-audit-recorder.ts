@@ -48,6 +48,37 @@ export class LedgerPostingAuditRecorder {
     });
   }
 
+  async logPostingReopened(args: {
+    activityId: string;
+    jobId: string;
+    postingBatchId: string;
+    settlementVersionId: string;
+    reasonCode: string;
+    finalDecisionId: string;
+    tx: Prisma.TransactionClient;
+  }): Promise<void> {
+    await this.auditLogs.log({
+      event: 'activity.publish',
+      actorUserId: null,
+      actorRoleSnap: null,
+      resourceType: 'activity',
+      resourceId: args.activityId,
+      meta: {
+        requestId: `activity-batch-worker:${args.jobId}`,
+        ip: null,
+        ua: 'activity-batch-worker',
+      },
+      extra: {
+        operation: 'settlement-ledger-return',
+        postingBatchId: args.postingBatchId,
+        settlementVersionId: args.settlementVersionId,
+        reasonCode: args.reasonCode,
+        finalDecisionId: args.finalDecisionId,
+      },
+      tx: args.tx,
+    });
+  }
+
   async log(args: {
     activityId: string;
     settlementRunId: string;
