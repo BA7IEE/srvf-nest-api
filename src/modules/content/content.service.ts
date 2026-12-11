@@ -361,10 +361,7 @@ export class ContentService {
     await this.assertCanOrThrow(user, 'content.publish.record');
 
     const row = await this.prisma.$transaction(async (tx) => {
-      const existing =
-        operation === 'publish'
-          ? await this.lockContentRoot(id, tx)
-          : await this.findOrThrow(id, tx);
+      const existing = await this.lockContentRoot(id, tx);
       const data: Prisma.ContentUpdateInput = {};
 
       if (operation === 'publish') {

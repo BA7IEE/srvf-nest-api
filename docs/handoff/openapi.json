@@ -145094,13 +145094,13 @@
             "example": "volunteer001"
           },
           "email": {
-            "type": "object",
+            "type": "string",
             "description": "邮箱(可空)",
             "example": "volunteer@example.com",
             "nullable": true
           },
           "nickname": {
-            "type": "object",
+            "type": "string",
             "description": "昵称(可空)",
             "example": "小王",
             "nullable": true
@@ -145123,31 +145123,31 @@
             ]
           },
           "memberId": {
-            "type": "object",
+            "type": "string",
             "description": "已绑定 member id(未绑定时为 null)",
             "example": "cl9z3a8b00000mxxxxxxxxxx",
             "nullable": true
           },
           "memberNo": {
-            "type": "object",
+            "type": "string",
             "description": "已绑定队员编号(终身不变;未绑定时为 null)",
             "example": "V0001",
             "nullable": true
           },
           "realName": {
-            "type": "object",
+            "type": "string",
             "description": "队员真实姓名(未绑定时为 null)",
             "example": "王小明",
             "nullable": true
           },
           "memberLabel": {
-            "type": "object",
+            "type": "string",
             "description": "统一展示标签 `编号 · 姓名(外号)`(未绑定时为 null)",
             "example": "V0001 · 王小明(小明)",
             "nullable": true
           },
           "gradeCode": {
-            "type": "object",
+            "type": "string",
             "description": "队员等级字典 code(未绑定时为 null)",
             "example": "L1",
             "nullable": true
@@ -160938,6 +160938,12 @@
           "capacity": {
             "type": "object",
             "nullable": true
+          },
+          "remainingCapacity": {
+            "type": "number",
+            "minimum": 0,
+            "nullable": true,
+            "description": "本场次岗位当前的余量；null 表示岗位未设上限，省略表示未读到有效余量"
           },
           "startAt": {
             "type": "object",

@@ -20,6 +20,14 @@ export class AppActivityDetailSessionPositionDto {
   @ApiPropertyOptional({ nullable: true })
   capacity!: number | null;
 
+  @ApiPropertyOptional({
+    type: Number,
+    minimum: 0,
+    nullable: true,
+    description: '本场次岗位当前的余量；null 表示岗位未设上限，省略表示未读到有效余量',
+  })
+  remainingCapacity?: number | null;
+
   @ApiPropertyOptional({ nullable: true })
   startAt!: Date | null;
 

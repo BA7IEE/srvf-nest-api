@@ -12,6 +12,10 @@ import request from 'supertest';
 
 import { PrismaService } from '../../src/database/prisma.service';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import { AttachmentStorageOrchestrator } from '../../src/modules/attachments/attachment-storage-orchestrator';
+import { StorageConsistencyWorker } from '../../src/modules/attachments/storage-consistency.worker';
+import { StorageObjectLedgerService } from '../../src/modules/storage/storage-object-ledger.service';
+import { AttendanceImportAttachmentService } from '../../src/modules/attendances/attendance-import-attachment.service';
 import { AttendanceImportPreviewService } from '../../src/modules/attendances/attendance-import-preview.service';
 import { expectBizError } from '../helpers/biz-code.assert';
 import type { JwtConfig } from '../../src/config/jwt.config';
@@ -1832,6 +1836,271 @@ describe('activity batch6 staff/import/offline runtime', () => {
     expect(
       await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
     ).toBe(0);
+  });
+
+  it.each(['caller replay', 'worker'] as const)(
+    'AUD-0259 %s ends the same interrupted preview without a second batch',
+    async (recovery) => {
+      const scenario = await createScenario({ capacity: 2 });
+      const identity = await submitApplicant(scenario);
+      await submitMember(scenario, { auth: operatorAuth, memberId: operatorMemberId });
+      const root = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite`;
+      const operationKey = `aud0259-preview-interrupt-${++sequence}`;
+      const csv = [
+        'participationIdentityId,actionCode,occurredAt,longitude,latitude,accuracy',
+        `${identity},check_in,${new Date().toISOString()},,,`,
+      ].join('\n');
+      const submit = (target: INestApplication, auth = managerAuth, body = csv) =>
+        request(httpServer(target))
+          .post(`${root}/sessions/${scenario.sessionId}/import-previews`)
+          .set('Authorization', auth)
+          .field('operationKey', operationKey)
+          .field('reason', '合成预览中断测试')
+          .attach('file', Buffer.from(body), { filename: 'aud0259.csv', contentType: 'text/csv' });
+      const lookup = (auth = managerPeerAuth) =>
+        request(httpServer(peerApp))
+          .post(`${root}/sessions/${scenario.sessionId}/import-preview-receipt`)
+          .set('Authorization', auth)
+          .send({ operationKey });
+
+      await request(httpServer(app))
+        .post(`/api/admin/v1/activities/${scenario.activityId}/responsibilities/collaborators`)
+        .set('Authorization', adminAuth)
+        .send({
+          memberId: operatorMemberId,
+          canManageRegistrations: false,
+          canManageAttendance: true,
+          reason: '合成预览异人对照',
+        })
+        .expect(201);
+
+      let signalReserved!: () => void;
+      let releaseUpload!: () => void;
+      const reserved = new Promise<void>((resolve) => {
+        signalReserved = resolve;
+      });
+      const uploadBlocked = new Promise<void>((resolve) => {
+        releaseUpload = resolve;
+      });
+      const uploader = app.get(AttendanceImportAttachmentService);
+      const realUpload = uploader.validateOutsideTransaction.bind(uploader);
+      const paused = jest
+        .spyOn(uploader, 'validateOutsideTransaction')
+        .mockImplementationOnce(async (input) => {
+          signalReserved();
+          await uploadBlocked;
+          return realUpload(input);
+        });
+      const original = submit(app).then((response) => response);
+      try {
+        await reserved;
+        const job = await prisma.activityBatchJob.findUniqueOrThrow({
+          where: { operationKey: `b6:import-preview:${scenario.activityId}:${operationKey}` },
+        });
+        expect(job.statusCode).toBe('pending');
+        expect((await lookup().expect(200)).body.data).toEqual({
+          status: 'recorded',
+          previewId: job.id,
+          jobStatus: 'pending',
+        });
+        expect((await submit(peerApp, managerPeerAuth).expect(201)).body.data).toMatchObject({
+          jobId: job.id,
+          statusCode: 'pending',
+          replayed: true,
+        });
+        expect((await lookup(operatorAuth).expect(200)).body.data).toEqual({ status: 'unknown' });
+        expectBizError(
+          await submit(peerApp, operatorAuth),
+          BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT,
+        );
+        expectBizError(
+          await submit(peerApp, managerPeerAuth, `${csv}\n`),
+          BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT,
+        );
+
+        const expiredAt = new Date(Date.now() - 10 * 60_000);
+        await peerPrisma.activityBatchJob.update({
+          where: { id: job.id },
+          data: { createdAt: expiredAt, leaseExpiresAt: expiredAt },
+        });
+        const result = (await lookup().expect(200)).body.data as { jobStatus: string };
+        const byId = await request(httpServer(peerApp))
+          .get(`${root}/import-previews/${job.id}?page=1&pageSize=20`)
+          .set('Authorization', managerPeerAuth)
+          .expect(200);
+        const storedAfterRead = await prisma.activityBatchJob.findUniqueOrThrow({
+          where: { id: job.id },
+        });
+        if (recovery === 'worker') {
+          // No API retry has happened, so the ordinary worker must persist the failed receipt.
+          await peerApp.get(ActivityBatchWorker).drainOnce();
+          const closed = await prisma.activityBatchJob.findUniqueOrThrow({ where: { id: job.id } });
+          expect(closed.statusCode).toBe('failed');
+        }
+        const retry = (await submit(peerApp, managerPeerAuth).expect(201)).body.data as {
+          jobId: string;
+          statusCode: string;
+        };
+        releaseUpload();
+        const originalResponse = await original;
+        const final = await prisma.activityBatchJob.findUniqueOrThrow({
+          where: { id: job.id },
+          select: { statusCode: true, lastErrorCode: true },
+        });
+        const counts = {
+          previewJobs: await prisma.activityBatchJob.count({
+            where: { activityId: scenario.activityId, jobTypeCode: 'import_preview' },
+          }),
+          importJobs: await prisma.activityBatchJob.count({
+            where: { activityId: scenario.activityId, jobTypeCode: 'import_execute' },
+          }),
+          attachments: await prisma.attachment.count({
+            where: { ownerType: 'attendance-import-preview', ownerId: job.id },
+          }),
+          rows: await prisma.activityBatchJobItem.count({ where: { jobId: job.id } }),
+          punches: await prisma.attendancePunchEvent.count({
+            where: { activityId: scenario.activityId },
+          }),
+        };
+        expect({
+          lookup: result.jobStatus,
+          byId: byId.body.data.statusCode,
+          rawAfterRead: storedAfterRead.statusCode,
+          retry: retry.statusCode,
+          returnedOriginalJob: retry.jobId === job.id,
+          oldRequestCompleted: originalResponse.body.data?.statusCode === 'succeeded',
+          final: final.statusCode,
+          counts,
+        }).toEqual({
+          lookup: 'failed',
+          byId: 'failed',
+          rawAfterRead: 'pending',
+          retry: 'failed',
+          returnedOriginalJob: true,
+          oldRequestCompleted: false,
+          final: 'failed',
+          counts: { previewJobs: 1, importJobs: 0, attachments: 0, rows: 0, punches: 0 },
+        });
+        expect(final.lastErrorCode).toBe('ATTENDANCE_IMPORT_PREVIEW_EXPIRED');
+      } finally {
+        releaseUpload();
+        await original;
+        paused.mockRestore();
+      }
+    },
+  );
+
+  it('AUD-0259 a verified late upload cannot bind after an expired read, and follows orphan cleanup', async () => {
+    const scenario = await createScenario();
+    const identity = await submitApplicant(scenario);
+    const root = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite`;
+    const operationKey = `aud0259-after-put-${++sequence}`;
+    const csv = [
+      'participationIdentityId,actionCode,occurredAt,longitude,latitude,accuracy',
+      `${identity},check_in,${new Date().toISOString()},,,`,
+    ].join('\n');
+    const storedObjects = await prisma.storageObject.findMany({ select: { id: true } });
+    let signalUploaded!: () => void;
+    let releaseUpload!: () => void;
+    const uploaded = new Promise<void>((resolve) => {
+      signalUploaded = resolve;
+    });
+    const uploadBlocked = new Promise<void>((resolve) => {
+      releaseUpload = resolve;
+    });
+    const uploader = app.get(AttendanceImportAttachmentService);
+    const realUpload = uploader.putAndVerifyOutsideTransaction.bind(uploader);
+    const paused = jest
+      .spyOn(uploader, 'putAndVerifyOutsideTransaction')
+      .mockImplementationOnce(async (prepared) => {
+        const verified = await realUpload(prepared);
+        signalUploaded();
+        await uploadBlocked;
+        return verified;
+      });
+    const original = request(httpServer(app))
+      .post(`${root}/sessions/${scenario.sessionId}/import-previews`)
+      .set('Authorization', managerAuth)
+      .field('operationKey', operationKey)
+      .field('reason', '合成验证已上传但未确认')
+      .attach('file', Buffer.from(csv), { filename: 'aud0259-late.csv', contentType: 'text/csv' })
+      .then((response) => response);
+    try {
+      await uploaded;
+      const job = await prisma.activityBatchJob.findUniqueOrThrow({
+        where: { operationKey: `b6:import-preview:${scenario.activityId}:${operationKey}` },
+      });
+      expect(job.leaseExpiresAt?.getTime()).toBeGreaterThan(Date.now());
+      const [object] = await prisma.storageObject.findMany({
+        where: {
+          id: { notIn: storedObjects.map((row) => row.id) },
+          expectedMime: 'text/csv',
+          resourceId: null,
+        },
+      });
+      expect(object).toBeDefined();
+      const provider = app.get(LocalStorageProvider);
+      expect(await provider.headObject(object.key)).toMatchObject({ exists: true });
+      await peerPrisma.activityBatchJob.update({
+        where: { id: job.id },
+        data: { leaseExpiresAt: new Date(Date.now() - 60_000) },
+      });
+      const receipt = await request(httpServer(peerApp))
+        .post(`${root}/sessions/${scenario.sessionId}/import-preview-receipt`)
+        .set('Authorization', managerPeerAuth)
+        .send({ operationKey })
+        .expect(200);
+      expect(receipt.body.data).toEqual({
+        status: 'recorded',
+        previewId: job.id,
+        jobStatus: 'failed',
+      });
+      expect(await prisma.activityBatchJob.findUnique({ where: { id: job.id } })).toMatchObject({
+        statusCode: 'pending',
+      });
+
+      // No replay or worker has written failure before the original tries to bind.
+      releaseUpload();
+      const response = await original;
+      expect(response.status).toBe(201);
+      expect(response.body.data).toMatchObject({ jobId: job.id, statusCode: 'failed' });
+      expect(await prisma.activityBatchJob.findUnique({ where: { id: job.id } })).toMatchObject({
+        statusCode: 'failed',
+        lastErrorCode: 'ATTENDANCE_IMPORT_PREVIEW_EXPIRED',
+      });
+      expect(
+        await prisma.attachment.count({
+          where: { ownerType: 'attendance-import-preview', ownerId: job.id },
+        }),
+      ).toBe(0);
+      expect(await prisma.activityBatchJobItem.count({ where: { jobId: job.id } })).toBe(0);
+      expect(await provider.headObject(object.key)).toMatchObject({ exists: true });
+
+      // Advance only the isolated storage object's existing grace deadline.
+      const cleanupDue = new Date(Date.now() - 60_000);
+      await prisma.storageObject.update({
+        where: { id: object.id },
+        data: { unboundExpiresAt: cleanupDue },
+      });
+      await prisma.storageObjectOperation.updateMany({
+        where: { storageObjectId: object.id, kind: 'attachment_upload_verify' },
+        data: { availableAt: cleanupDue },
+      });
+      const cleanupWorker = new StorageConsistencyWorker(
+        app.get(StorageObjectLedgerService),
+        app.get(AttachmentStorageOrchestrator),
+      );
+      await cleanupWorker.drainOnce({ objectKey: object.key, runReconcile: false });
+      expect(await provider.headObject(object.key)).toMatchObject({ exists: false });
+      expect(await prisma.storageObject.findUnique({ where: { id: object.id } })).toMatchObject({
+        state: 'absent',
+        resourceId: null,
+      });
+    } finally {
+      releaseUpload();
+      await original;
+      paused.mockRestore();
+    }
   });
 
   it('serializes an exact same-key import preview across two HTTP applications and PostgreSQL pools', async () => {

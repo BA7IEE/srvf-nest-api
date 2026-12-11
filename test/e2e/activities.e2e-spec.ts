@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { DictItemStatus, Role } from '@prisma/client';
+import { DictItemStatus, OrganizationStatus, Role } from '@prisma/client';
 import request from 'supertest';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
@@ -31,6 +31,7 @@ describe('activities 模块', () => {
 
   let rootOrgId: string;
   let childOrgId: string;
+  let inactiveOrgId: string;
   let activeActivityTypeCode: string;
   let inactiveActivityTypeCode: string;
   let activeGenderRequirementCode: string;
@@ -75,6 +76,16 @@ describe('activities 模块', () => {
       select: { id: true },
     });
     childOrgId = childOrg.id;
+    const inactiveOrg = await prisma.organization.create({
+      data: {
+        name: 'Inactive organizer',
+        nodeTypeCode: 'demo-child',
+        parentId: rootOrgId,
+        status: OrganizationStatus.INACTIVE,
+      },
+      select: { id: true },
+    });
+    inactiveOrgId = inactiveOrg.id;
 
     // activity_type 字典(active + inactive item)
     const actTypeDict = await prisma.dictType.create({
@@ -257,6 +268,16 @@ describe('activities 模块', () => {
         .set('Authorization', adminAuth)
         .send(baseCreatePayload({ organizationId: 'cl0000000000000000000000' }));
       expectBizError(res, BizCode.ORGANIZATION_NOT_FOUND);
+    });
+
+    it('不能为停用组织新建普通活动', async () => {
+      const title = 'AUD-0041 不应创建';
+      const res = await request(httpServer(app))
+        .post('/api/admin/v1/activities')
+        .set('Authorization', adminAuth)
+        .send(baseCreatePayload({ title, organizationId: inactiveOrgId }));
+      expectBizError(res, BizCode.ORGANIZATION_INACTIVE);
+      expect(await prisma.activity.count({ where: { title } })).toBe(0);
     });
 
     it('activityTypeCode 不存在 → ACTIVITY_TYPE_CODE_INVALID', async () => {
@@ -885,6 +906,39 @@ describe('activities 模块', () => {
         .set('Authorization', adminAuth)
         .send({ activityTypeCode: 'no-such' });
       expectBizError(res, BizCode.ACTIVITY_TYPE_CODE_INVALID);
+    });
+
+    it('不能迁入停用组织，既有活动可编辑其他资料', async () => {
+      const denied = await request(httpServer(app))
+        .patch('/api/admin/v1/activities/' + id)
+        .set('Authorization', adminAuth)
+        .send({ organizationId: inactiveOrgId });
+      expectBizError(denied, BizCode.ORGANIZATION_INACTIVE);
+      expect(await prisma.activity.findUnique({ where: { id } })).toMatchObject({
+        organizationId: childOrgId,
+      });
+
+      const historical = await prisma.activity.create({
+        data: {
+          title: '活动创建后承办组织停用',
+          activityTypeCode: activeActivityTypeCode,
+          organizationId: inactiveOrgId,
+          startAt: new Date('2099-06-01T08:00:00.000Z'),
+          endAt: new Date('2099-06-01T12:00:00.000Z'),
+          location: '梧桐山',
+          statusCode: 'draft',
+        },
+        select: { id: true },
+      });
+      const updated = await request(httpServer(app))
+        .patch('/api/admin/v1/activities/' + historical.id)
+        .set('Authorization', adminAuth)
+        .send({ title: '补正历史活动名称', organizationId: inactiveOrgId });
+      expect(updated.status).toBe(200);
+      expect(updated.body.data).toMatchObject({
+        title: '补正历史活动名称',
+        organizationId: inactiveOrgId,
+      });
     });
 
     it('改 organizationId 为根节点 → ACTIVITY_ORGANIZATION_ROOT_FORBIDDEN', async () => {

@@ -408,6 +408,104 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
       await probe(draft.id).expect(404);
     });
 
+    it('AUD-0052 reads canonical position availability from each visible session', async () => {
+      const { authHeader } = await setupLinkedUser({
+        username: 'aud0052_catalog_member',
+        memberNo: 'AUD0052-CATALOG-MEMBER',
+      });
+      const { id: activityId } = await createActivity('published', 'capacity-projection');
+      const startAt = new Date('2099-12-31T23:10:00Z');
+      const endAt = new Date('2100-01-01T00:10:00Z');
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { startAt, endAt, isPublicRegistration: true },
+      });
+      const session = (code: string, name: string, statusCode = 'scheduled') =>
+        prisma.activitySession.create({
+          data: {
+            activityId,
+            code,
+            name,
+            statusCode,
+            startAt,
+            endAt,
+            locationText: '本地合成场次',
+            locationRequired: false,
+            locationPolicySourceCode: 'activity',
+            checkInOpenAt: startAt,
+            checkInCloseAt: endAt,
+            checkOutOpenAt: startAt,
+            checkOutCloseAt: endAt,
+          },
+        });
+      const morning = await session('morning', '第一场');
+      const evening = await session('evening', '第二场');
+      const cancelled = await session('cancelled', '取消场次', 'cancelled');
+      const position = (
+        sessionId: string,
+        code: string,
+        capacity: number | null,
+        deletedAt?: Date,
+      ) =>
+        prisma.activitySessionPosition.create({
+          data: {
+            activityId,
+            sessionId,
+            code,
+            capacity,
+            deletedAt,
+            name: code === 'service' ? '同名合成岗位' : `合成岗位 ${code}`,
+            attendanceRoleCode: 'service',
+          },
+        });
+      const full = await position(morning.id, 'service', 1);
+      const room = await position(evening.id, 'service', 2);
+      const unlimited = await position(evening.id, 'unlimited', null);
+      const unresolved = await position(evening.id, 'unresolved', 3);
+      const hiddenBySession = await position(cancelled.id, 'service', 7);
+      const hiddenByDelete = await position(evening.id, 'removed', 8, new Date());
+      const legacy = await prisma.activityPosition.create({
+        data: { activityId, name: full.name, attendanceRoleCode: 'service', capacity: 9 },
+      });
+      await prisma.activityCapacityBucket.createMany({
+        data: [full, room, hiddenBySession, hiddenByDelete].map((row) => ({
+          activityId,
+          scopeId: row.id,
+          scopeTypeCode: 'position_participation',
+          capacity: row.capacity,
+          occupied: 1,
+        })),
+      });
+      const detail = await get(`/api/app/v1/activities/${activityId}`, authHeader).expect(200);
+      const returnedSessions = detail.body.data.sessions as Array<{
+        id: string;
+        positions: Array<Record<string, unknown>>;
+      }>;
+      const rows = new Map(returnedSessions.map((s) => [s.id, s.positions]));
+      expect([...rows.keys()].sort()).toEqual([morning.id, evening.id].sort());
+      expect(rows.get(morning.id)).toEqual([
+        expect.objectContaining({ id: full.id, capacity: 1, remainingCapacity: 0 }),
+      ]);
+      expect(rows.get(evening.id)).toHaveLength(3);
+      expect(rows.get(evening.id)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: room.id, capacity: 2, remainingCapacity: 1 }),
+          expect.objectContaining({ id: unlimited.id, capacity: null, remainingCapacity: null }),
+          expect.objectContaining({ id: unresolved.id, capacity: 3 }),
+        ]),
+      );
+      expect(rows.get(evening.id)?.find((p) => p.id === unresolved.id)).not.toHaveProperty(
+        'remainingCapacity',
+      );
+      expect(JSON.stringify(detail.body.data.sessions)).not.toContain(legacy.id);
+      const old = await get(`/api/app/v1/activities/${activityId}/positions`, authHeader).expect(
+        200,
+      );
+      expect(old.body.data).toEqual([
+        expect.objectContaining({ activityPositionId: legacy.id, remainingCapacity: 9 }),
+      ]);
+    });
+
     it('returns a safe failed qualification projection without creating or changing display snapshots', async () => {
       const { authHeader } = await setupLinkedUser({
         username: 'p24b_qualification_display',

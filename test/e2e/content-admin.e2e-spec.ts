@@ -10,6 +10,7 @@ import { grantBizAdminToUser, seedBizAdminPermissionsAndRole } from '../fixtures
 import { createTestUser } from '../fixtures/users.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
 import { httpServer } from '../helpers/http-server';
+import { waitFor } from '../helpers/wait-for';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 
@@ -375,6 +376,66 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
       await post(`${ADMIN_CONTENTS}/${id}/publish`),
       BizCode.CONTENT_INVALID_STATUS_TRANSITION,
     );
+  });
+
+  it('AUD-0024 同一公告并发下架和归档只有一个转换成功', async () => {
+    const id = await createDraft();
+    expect((await post(`${ADMIN_CONTENTS}/${id}/publish`)).status).toBe(200);
+
+    let announceLocked!: () => void;
+    let releaseLock!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      announceLocked = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const barrier = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "contents" WHERE id = ${id} FOR UPDATE`;
+        announceLocked();
+        await release;
+      },
+      { timeout: 10000 },
+    );
+    await Promise.race([ready, barrier]);
+
+    const transitions = Promise.all([
+      post(`${ADMIN_CONTENTS}/${id}/unpublish`),
+      post(`${ADMIN_CONTENTS}/${id}/archive`),
+    ]);
+    try {
+      await waitFor(
+        async () => {
+          const [row] = await prisma.$queryRaw<{ count: number }[]>`
+          SELECT count(*)::int FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%"contents"%'
+        `;
+          return row.count === 2;
+        },
+        { timeoutMs: 2500 },
+      );
+    } finally {
+      releaseLock();
+      await barrier;
+    }
+
+    const replies = await transitions;
+    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 409]);
+    expectBizError(
+      replies.find((reply) => reply.status === 409)!,
+      BizCode.CONTENT_INVALID_STATUS_TRANSITION,
+    );
+    const legitimate = replies.find((reply) => reply.status === 200)!;
+    const final = await prisma.content.findUniqueOrThrow({
+      where: { id },
+      select: { statusCode: true },
+    });
+    expect(final.statusCode).toBe(legitimate.body.data.statusCode);
+    expect(
+      await prisma.auditLog.count({ where: { event: 'content.publish', resourceId: id } }),
+    ).toBe(2);
   });
 
   it('⑨ archived 冻结:update 一个 archived → 29030', async () => {

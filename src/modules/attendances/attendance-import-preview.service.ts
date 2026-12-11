@@ -7,6 +7,7 @@ import type { CurrentUserPayload } from '../../common/decorators/current-user.de
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
+import { ACTIVITY_BATCH_LEASE_MS } from '../activities/activity-batch-lease';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AttendancePunchAuditRecorder } from './attendance-punch-audit-recorder';
 import { AttendancePunchCommandService } from './attendance-punch-command.service';
@@ -25,6 +26,7 @@ export const ATTENDANCE_IMPORT_CSV_MAX_ROWS = 10_000;
 export const ATTENDANCE_IMPORT_CSV_MAX_BYTES = 10 * 1024 * 1024;
 const ATTENDANCE_IMPORT_OPERATION_KEY_PATTERN = /^[A-Za-z0-9_-]{1,96}$/u;
 const ATTENDANCE_IMPORT_EXECUTE_PAYLOAD_VERSION = 1;
+const ATTENDANCE_IMPORT_PREVIEW_EXPIRED = 'ATTENDANCE_IMPORT_PREVIEW_EXPIRED';
 const ATTENDANCE_IMPORT_CSV_HEADER = [
   'participationIdentityId',
   'actionCode',
@@ -109,6 +111,13 @@ interface ParsedImportRow {
 interface ParsedImportCsv {
   rows: ParsedImportRow[];
 }
+
+interface PreviewLeaseState {
+  createdAt: Date;
+  leaseExpiresAt: Date | null;
+}
+
+class ImportPreviewExpiredError extends Error {}
 
 interface PreviewFacts {
   jobId: string;
@@ -292,6 +301,7 @@ export class AttendanceImportPreviewService {
             succeeded,
             failed,
             skipped: 0,
+            leaseExpiresAt: null,
             completedAt: await this.readAuthoritativeNow(tx),
           },
         });
@@ -318,7 +328,14 @@ export class AttendanceImportPreviewService {
         };
       });
     } catch (error) {
-      await this.markPreviewFailedAfterUploadError(reserved.facts, input.activityId, currentUser);
+      const expired = error instanceof ImportPreviewExpiredError;
+      await this.markPreviewFailedAfterUploadError(
+        reserved.facts,
+        input.activityId,
+        currentUser,
+        expired,
+      );
+      if (expired) return { ...reserved.receipt, statusCode: 'failed' };
       throw error;
     }
   }
@@ -346,6 +363,8 @@ export class AttendanceImportPreviewService {
           succeeded: true,
           failed: true,
           skipped: true,
+          createdAt: true,
+          leaseExpiresAt: true,
           payload: true,
         },
       });
@@ -362,7 +381,7 @@ export class AttendanceImportPreviewService {
       ]);
       return {
         jobId: job.id,
-        statusCode: job.statusCode,
+        statusCode: await this.readPreviewStatus(tx, job),
         total: job.total,
         succeeded: job.succeeded,
         failed: job.failed,
@@ -400,6 +419,8 @@ export class AttendanceImportPreviewService {
       throw new BizException(BizCode.BAD_REQUEST);
     }
     return this.prisma.$transaction(async (tx) => {
+      // Wait for an original request that already holds the Activity lock and is finishing.
+      await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${input.activityId} FOR SHARE`;
       await this.assertManagedAttendance(tx, input.activityId, input.currentUser);
       const session = await tx.activitySession.findFirst({
         where: {
@@ -419,7 +440,13 @@ export class AttendanceImportPreviewService {
           jobTypeCode: ATTENDANCE_IMPORT_PREVIEW_JOB_TYPE,
           createdByUserId: input.currentUser.id,
         },
-        select: { id: true, statusCode: true, payload: true },
+        select: {
+          id: true,
+          statusCode: true,
+          createdAt: true,
+          leaseExpiresAt: true,
+          payload: true,
+        },
       });
       if (
         !job ||
@@ -429,8 +456,37 @@ export class AttendanceImportPreviewService {
       ) {
         return { status: 'unknown' };
       }
-      return { status: 'recorded', previewId: job.id, jobStatus: job.statusCode };
+      return {
+        status: 'recorded',
+        previewId: job.id,
+        jobStatus: await this.readPreviewStatus(tx, job),
+      };
     });
+  }
+
+  /** Close interrupted inline previews without claiming them as execute jobs. */
+  async expireInterruptedPreviews(): Promise<void> {
+    await this.prisma.$executeRaw(Prisma.sql`
+      WITH expired AS (
+        SELECT "id"
+        FROM "ActivityBatchJob"
+        WHERE "jobTypeCode" = ${ATTENDANCE_IMPORT_PREVIEW_JOB_TYPE}
+          AND "payload"->>'action' = ${ATTENDANCE_IMPORT_PREVIEW_ACTION}
+          AND "statusCode" = 'pending'
+          AND COALESCE(
+            "leaseExpiresAt",
+            ("createdAt" AT TIME ZONE 'UTC') + ${ACTIVITY_BATCH_LEASE_MS} * INTERVAL '1 millisecond'
+          ) <= clock_timestamp()
+        ORDER BY "createdAt", "id"
+        LIMIT 20
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE "ActivityBatchJob" AS job
+      SET "statusCode" = 'failed', "completedAt" = clock_timestamp(),
+        "updatedAt" = clock_timestamp(), "leaseExpiresAt" = NULL,
+        "lastErrorCode" = ${ATTENDANCE_IMPORT_PREVIEW_EXPIRED}
+      FROM expired WHERE job."id" = expired."id"
+    `);
   }
 
   /**
@@ -1346,6 +1402,8 @@ export class AttendanceImportPreviewService {
           failed: true,
           skipped: true,
           payload: true,
+          createdAt: true,
+          leaseExpiresAt: true,
         },
       });
       if (existing !== null) {
@@ -1355,9 +1413,22 @@ export class AttendanceImportPreviewService {
           existing.jobTypeCode !== ATTENDANCE_IMPORT_PREVIEW_JOB_TYPE ||
           existing.requestHash !== requestHash ||
           !isPreviewPayload(existing.payload) ||
+          existing.payload.actorUserId !== currentUser.id ||
+          existing.payload.actorMemberId !== currentUser.memberId ||
           existing.payload.previewHash !== previewHash
         ) {
           throw new BizException(BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
+        }
+        const receipt = receiptFromJob(existing, true);
+        if (existing.statusCode === 'pending') {
+          const now = await this.readPreviewClock(tx);
+          if (previewLeaseExpired(existing, now)) {
+            await tx.activityBatchJob.updateMany({
+              where: { id: existing.id, statusCode: 'pending', requestHash },
+              data: expiredPreviewUpdate(now),
+            });
+            receipt.statusCode = 'failed';
+          }
         }
         return {
           facts: {
@@ -1369,9 +1440,10 @@ export class AttendanceImportPreviewService {
             replayed: true,
           },
           replayed: true,
-          receipt: receiptFromJob(existing, true),
+          receipt,
         };
       }
+      const now = await this.readPreviewClock(tx);
       const payload: Prisma.InputJsonObject = {
         action: ATTENDANCE_IMPORT_PREVIEW_ACTION,
         parserVersion: ATTENDANCE_IMPORT_CSV_PARSER_VERSION,
@@ -1395,7 +1467,8 @@ export class AttendanceImportPreviewService {
           total: 0,
           // import_preview 当前由服务内联推进、不经 `claimJob`,但 `availableAt` 是**列级**判定位:
           // 同一列在同一张表上被应用时钟判定,写侧一律显式,免得将来接进 worker 时静默失配。
-          availableAt: new Date(),
+          availableAt: now,
+          leaseExpiresAt: new Date(now.getTime() + ACTIVITY_BATCH_LEASE_MS),
           createdByUserId: currentUser.id,
         },
         select: { id: true },
@@ -1432,9 +1505,18 @@ export class AttendanceImportPreviewService {
     await this.lockActivityRoot(tx, activityId);
     await this.assertManagedAttendance(tx, activityId, currentUser);
     const rows = await tx.$queryRaw<
-      Array<{ id: string; requestHash: string | null; statusCode: string; action: string | null }>
+      Array<
+        PreviewLeaseState & {
+          id: string;
+          requestHash: string | null;
+          statusCode: string;
+          lastErrorCode: string | null;
+          action: string | null;
+        }
+      >
     >(Prisma.sql`
-      SELECT "id", "requestHash", "statusCode", "payload"->>'action' AS "action"
+      SELECT "id", "requestHash", "statusCode", "createdAt", "leaseExpiresAt", "lastErrorCode",
+        "payload"->>'action' AS "action"
       FROM "ActivityBatchJob"
       WHERE "id" = ${facts.jobId}
       FOR UPDATE
@@ -1444,11 +1526,17 @@ export class AttendanceImportPreviewService {
       rows.length !== 1 ||
       job === undefined ||
       job.requestHash !== facts.requestHash ||
-      job.statusCode !== 'pending' ||
       job.action !== ATTENDANCE_IMPORT_PREVIEW_ACTION
     ) {
       this.failClosed();
     }
+    if (
+      job.lastErrorCode === ATTENDANCE_IMPORT_PREVIEW_EXPIRED ||
+      (job.statusCode === 'pending' && previewLeaseExpired(job, await this.readPreviewClock(tx)))
+    ) {
+      throw new ImportPreviewExpiredError();
+    }
+    if (job.statusCode !== 'pending') this.failClosed();
     return facts;
   }
 
@@ -1482,15 +1570,36 @@ export class AttendanceImportPreviewService {
     facts: PreviewFacts,
     activityId: string,
     currentUser: CurrentUserPayload,
+    expired: boolean,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await this.lockActivityRoot(tx, activityId);
       await this.assertManagedAttendance(tx, activityId, currentUser);
+      const now = await this.readPreviewClock(tx);
       await tx.activityBatchJob.updateMany({
         where: { id: facts.jobId, statusCode: 'pending', requestHash: facts.requestHash },
-        data: { statusCode: 'failed', completedAt: await this.readAuthoritativeNow(tx) },
+        data: expired
+          ? expiredPreviewUpdate(now)
+          : { statusCode: 'failed', completedAt: now, leaseExpiresAt: null },
       });
     });
+  }
+
+  private async readPreviewClock(tx: PrismaTx): Promise<Date> {
+    // Lease checks use the database clock after acquiring the lock, not transaction start time.
+    const [row] = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS "at"`;
+    if (!row) this.failClosed();
+    return row.at;
+  }
+
+  private async readPreviewStatus(
+    tx: PrismaTx,
+    job: PreviewLeaseState & { statusCode: string },
+  ): Promise<string> {
+    if (job.statusCode === 'pending' && previewLeaseExpired(job, await this.readPreviewClock(tx))) {
+      return 'failed';
+    }
+    return job.statusCode;
   }
 
   private async lockActivityRoot(
@@ -1552,6 +1661,21 @@ export class AttendanceImportPreviewService {
   private failClosed(): never {
     throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
   }
+}
+
+function previewLeaseExpired(job: PreviewLeaseState, at: Date): boolean {
+  const deadline =
+    job.leaseExpiresAt?.getTime() ?? job.createdAt.getTime() + ACTIVITY_BATCH_LEASE_MS;
+  return deadline <= at.getTime();
+}
+
+function expiredPreviewUpdate(at: Date): Prisma.ActivityBatchJobUpdateManyMutationInput {
+  return {
+    statusCode: 'failed',
+    completedAt: at,
+    leaseExpiresAt: null,
+    lastErrorCode: ATTENDANCE_IMPORT_PREVIEW_EXPIRED,
+  };
 }
 
 function parseAttendanceImportCsv(buffer: Buffer): ParsedImportCsv {

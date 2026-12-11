@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DictItemStatus, DictTypeStatus, Prisma, Role } from '@prisma/client';
+import { DictItemStatus, DictTypeStatus, OrganizationStatus, Prisma, Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -248,17 +248,24 @@ export class ActivityAccessService {
   }
 
   // 校验 organization 存在 + 非根节点(R8 / D17)。
-  async assertOrganizationValidAndNonRoot(organizationId: string, tx?: PrismaTx): Promise<void> {
+  async assertOrganizationValidAndNonRoot(
+    organizationId: string,
+    tx?: PrismaTx,
+    options: { requireActive?: boolean } = {},
+  ): Promise<void> {
     const client = tx ?? this.prisma;
     const org = await client.organization.findFirst({
       where: notDeletedWhere({ id: organizationId }),
-      select: { id: true, parentId: true },
+      select: { id: true, parentId: true, ...(options.requireActive && { status: true }) },
     });
     if (!org) {
       throw new BizException(BizCode.ORGANIZATION_NOT_FOUND);
     }
     if (org.parentId === null) {
       throw new BizException(BizCode.ACTIVITY_ORGANIZATION_ROOT_FORBIDDEN);
+    }
+    if (options.requireActive && org.status !== OrganizationStatus.ACTIVE) {
+      throw new BizException(BizCode.ORGANIZATION_INACTIVE);
     }
   }
 

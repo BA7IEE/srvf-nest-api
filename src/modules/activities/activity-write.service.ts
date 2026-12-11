@@ -151,7 +151,9 @@ export class ActivityWriteService {
         tx,
       );
     }
-    await this.access.assertOrganizationValidAndNonRoot(dto.organizationId, tx);
+    await this.access.assertOrganizationValidAndNonRoot(dto.organizationId, tx, {
+      requireActive: true,
+    });
 
     const data: Prisma.ActivityUncheckedCreateInput = {
       title: dto.title,
@@ -322,10 +324,8 @@ export class ActivityWriteService {
         );
       }
       if (dto.organizationId !== undefined) {
-        if (
-          this.config.activityResponsibilityWorkflow.enabled &&
-          dto.organizationId !== current.organizationId
-        ) {
+        const organizationChanged = dto.organizationId !== current.organizationId;
+        if (this.config.activityResponsibilityWorkflow.enabled && organizationChanged) {
           await this.initiationPolicy.assertInitiatorEligible(
             currentUser,
             dto.organizationId,
@@ -333,7 +333,10 @@ export class ActivityWriteService {
             tx,
           );
         } else {
-          await this.access.assertOrganizationValidAndNonRoot(dto.organizationId, tx);
+          // An existing draft in an inactive organization can still be edited without changing its organizer.
+          await this.access.assertOrganizationValidAndNonRoot(dto.organizationId, tx, {
+            requireActive: organizationChanged,
+          });
         }
       }
 

@@ -3988,6 +3988,21 @@ describe('OpenAPI 契约快照', () => {
     }
   });
 
+  it('AppMe 个人资料的可空字符串仍声明为字符串', () => {
+    const me = (doc.components?.schemas?.AppMeResponseDto as OpenApiSchema | undefined)?.properties;
+    for (const field of [
+      'email',
+      'nickname',
+      'memberId',
+      'memberNo',
+      'realName',
+      'memberLabel',
+      'gradeCode',
+    ]) {
+      expect(me?.[field]).toMatchObject({ type: 'string', nullable: true });
+    }
+  });
+
   it('paths 段快照(锁定每个 operation 的响应结构)', () => {
     // 仅快照 paths,排除 info.version(随发布递增,不视作 schema 漂移)。
     expect(doc.paths).toMatchSnapshot();

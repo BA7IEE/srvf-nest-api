@@ -59,6 +59,10 @@ import {
   SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
 } from './settlement-draft-dispatch.service';
 
+import { ACTIVITY_BATCH_LEASE_MS } from './activity-batch-lease';
+
+export { ACTIVITY_BATCH_LEASE_MS } from './activity-batch-lease';
+
 export const ACTIVITY_BATCH_AUTO_COMMIT_ENABLED = Symbol('ACTIVITY_BATCH_AUTO_COMMIT_ENABLED');
 
 // ===== 活动改造 v1.1 第 2 批第五刀:`ActivityBatchWorker`(合同 §3.27)=====
@@ -93,9 +97,6 @@ export const ACTIVITY_BATCH_AUTO_COMMIT_ENABLED = Symbol('ACTIVITY_BATCH_AUTO_CO
 // B6 的 bulk 以 `payload.action='onsite_bulk_punch'` 与既有结算草稿的 legacy `bulk_proxy`
 // 严格区分；`import_execute` 只认 `payload.action='onsite_import_execute'`，preview 本身绝不被
 // worker 领取。其余 export / notification_expand 仍无空壳分支。
-
-/** 一次取活的租约时长。取活后每个 item 的事务都会重新校验围栏。 */
-export const ACTIVITY_BATCH_LEASE_MS = 5 * 60_000;
 
 /** 单个任务的最大尝试次数。用尽仍未成功 ⇒ `dead`,不再自动重试。 */
 export const ACTIVITY_BATCH_MAX_ATTEMPTS = 5;
@@ -189,6 +190,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
   async drainOnce(options: { now?: Date } = {}): Promise<ActivityBatchDrainResult> {
     const now = options.now ?? new Date();
     if (this.executionScope === 'human-correction') return this.drainHumanCorrection(now);
+    await this.importPreviews?.expireInterruptedPreviews();
     // Preserve the existing settlement worker's two-round protocol: `ensurePrepareJob` stamps
     // `availableAt = now + 1ms` off **this** round's clock, so a job created here is claimed on
     // the next immediate round rather than this one.  (It used to rely on the database clock

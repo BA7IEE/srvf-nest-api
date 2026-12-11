@@ -327,6 +327,23 @@ export class AppActivitiesService {
         throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
       }
 
+      const positionIds = row.sessions.flatMap((session) => session.positions.map(({ id }) => id));
+      const positionBuckets =
+        formalMember && row.isPublicRegistration
+          ? new Map(
+              (positionIds.length === 0
+                ? []
+                : await tx.activityCapacityBucket.findMany({
+                    where: {
+                      activityId: row.id,
+                      scopeTypeCode: 'position_participation',
+                      scopeId: { in: positionIds },
+                    },
+                    select: { scopeId: true, capacity: true, occupied: true },
+                  })
+              ).map((bucket) => [bucket.scopeId, bucket]),
+            )
+          : null;
       const qualification = await this.qualificationEvaluator.evaluate({
         activity: row,
         memberId,
@@ -346,7 +363,7 @@ export class AppActivitiesService {
         tx,
       });
 
-      return this.toDetailDto(row, passCount, invitations, now, qualification);
+      return this.toDetailDto(row, passCount, invitations, now, qualification, positionBuckets);
     });
   }
 
@@ -515,6 +532,7 @@ export class AppActivitiesService {
     invitations: AppActivityDetailInvitationRow[],
     now: Date,
     qualification: ActivityQualificationEvaluation,
+    positionBuckets: ReadonlyMap<string, { capacity: number | null; occupied: number }> | null,
   ): Promise<AppActivityDetailDto> {
     const [{ coverImageUrl }, content] = await Promise.all([
       this.images.signCover(row),
@@ -580,20 +598,32 @@ export class AppActivitiesService {
         locationRequired: session.locationRequired,
         capacity: session.capacity,
         qualification: this.sessionQualification(qualification, session.id),
-        positions: session.positions.map((position) => ({
-          id: position.id,
-          code: position.code,
-          name: position.name,
-          attendanceRoleCode: position.attendanceRoleCode,
-          capacity: position.capacity,
-          startAt: position.startAt,
-          endAt: position.endAt,
-          genderRequirementCode: position.genderRequirementCode,
-          description: position.description,
-          equipmentNotes: position.equipmentNotes,
-          sortOrder: position.sortOrder,
-          qualification: this.positionQualification(qualification, position.id),
-        })),
+        positions: session.positions.map((position) => {
+          const bucket = positionBuckets?.get(position.id);
+          const remainingCapacity =
+            positionBuckets === null
+              ? undefined
+              : position.capacity === null
+                ? null
+                : bucket?.capacity === position.capacity && bucket.occupied >= 0
+                  ? Math.max(0, bucket.capacity - bucket.occupied)
+                  : undefined;
+          return {
+            id: position.id,
+            code: position.code,
+            name: position.name,
+            attendanceRoleCode: position.attendanceRoleCode,
+            capacity: position.capacity,
+            ...(remainingCapacity === undefined ? {} : { remainingCapacity }),
+            startAt: position.startAt,
+            endAt: position.endAt,
+            genderRequirementCode: position.genderRequirementCode,
+            description: position.description,
+            equipmentNotes: position.equipmentNotes,
+            sortOrder: position.sortOrder,
+            qualification: this.positionQualification(qualification, position.id),
+          };
+        }),
       })),
     };
   }
