@@ -419,6 +419,52 @@ describe('activity batch6 offline package exact HTTP wire and writer', () => {
       .set('Authorization', managerAuth);
   }
 
+  it('AUD-0049 lets a current attendance manager find and revoke their own device package', async () => {
+    const scenario = await createScenario();
+    await submitApplicant(scenario);
+    const path = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite`;
+    const packages = `${path}/sessions/${scenario.sessionId}/offline-packages`;
+    const deviceId = `aud0049-own-device-${sequence}`;
+    const list = () => request(httpServer(app)).get(packages).set('Authorization', managerAuth);
+    const issue = () =>
+      request(httpServer(app))
+        .post(packages)
+        .set('Authorization', managerAuth)
+        .send({ deviceId, operationKey: `aud0049-issue-${++sequence}` });
+    expect((await list().expect(200)).body.data.items).toEqual([]);
+    const first = await issue().expect(201);
+    const id = first.body.data.package.id as string;
+    const active = (await list().expect(200)).body.data.items;
+    expect(active).toEqual([
+      {
+        id,
+        deviceId,
+        packageVersion: 1,
+        statusCode: 'active',
+        uploadUntil: expect.any(String),
+        nextExpectedSequence: 1,
+      },
+    ]);
+    await issue().expect(400);
+    await request(httpServer(app))
+      .post(`${path}/offline-packages/${id}/revoke`)
+      .set('Authorization', managerAuth)
+      .send({ reason: '合成设备恢复后作废', operationKey: `aud0049-revoke-${++sequence}` })
+      .expect(201);
+    const second = await issue().expect(201);
+    expect(second.body.data.package.id).not.toEqual(id);
+    const current = (await list().expect(200)).body.data.items;
+    expect(current).toEqual([
+      {
+        ...active[0],
+        id: second.body.data.package.id,
+        packageVersion: 2,
+        uploadUntil: expect.any(String),
+      },
+      { ...active[0], statusCode: 'revoked' },
+    ]);
+  });
+
   it('AC-045: issue/upload uses the unique Punch writer and exact two-pool replay without sensitive leakage', async () => {
     const scenario = await createScenario();
     const participationIdentityId = await submitApplicant(scenario);

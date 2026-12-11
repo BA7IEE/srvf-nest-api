@@ -77,6 +77,17 @@ export class AttendanceOfflinePackageService {
     return this.reviews.rejectReview(...args);
   }
 
+  async listOwnPackages(
+    input: { activityId: string; sessionId: string; page: number; pageSize: number },
+    currentUser: CurrentUserPayload,
+  ) {
+    const memberId = currentUser.memberId;
+    if (memberId === null) throw new BizException(BizCode.RBAC_FORBIDDEN);
+    return this.prisma.$transaction((tx) =>
+      this.access.listOwnPackages(tx, { ...input, memberId }),
+    );
+  }
+
   async issue(
     input: {
       activityId: string;

@@ -544,6 +544,26 @@ export class AppManagedOfflinePackageDto {
   participantSnapshotHash!: string;
 }
 
+export class AppManagedOfflinePackageListItemDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  deviceId!: string;
+
+  @ApiProperty({ minimum: 1 })
+  packageVersion!: number;
+
+  @ApiProperty({ enum: ['active', 'review_required', 'revoked', 'expired'] })
+  statusCode!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  uploadUntil!: Date;
+
+  @ApiProperty({ minimum: 1 })
+  nextExpectedSequence!: number;
+}
+
 export class AppManagedOfflinePackageIssueReceiptDto {
   @ApiProperty({ type: () => AppManagedOfflinePackageDto })
   package!: AppManagedOfflinePackageDto;

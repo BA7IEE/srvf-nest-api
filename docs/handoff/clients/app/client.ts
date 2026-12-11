@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:29f586850d7e5d9f52126049a7e18d7106ed87466055ef1657738b968279534d
+// inputDigest: sha256:1bc7a81e1f5607d9646e9cdeb193484d02938dd10d58a2fc3a086320fd40e601
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -195,6 +195,7 @@ import type {
   AppManagedOfflinePackageDto,
   AppManagedOfflinePackageIssueDto,
   AppManagedOfflinePackageIssueReceiptDto,
+  AppManagedOfflinePackageListItemDto,
   AppManagedOfflineReviewItemDto,
   AppManagedOfflineUploadDto,
   AppManagedOnsiteBatchJobReceiptDto,
@@ -888,6 +889,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 考勤责任人上传并冻结 CSV 现场导入预览 [auth] */
     AppManagedActivityOnsiteOperationsControllerCreateImportPreview(activityId: string, sessionId: string): Promise<ApiEnvelope<AppManagedOnsiteBatchJobReceiptDto>> {
       return fetcher<AppManagedOnsiteBatchJobReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/import-previews` });
+    },
+    /** 读取本人有权管理场次中自己签发的离线包状态；不返回令牌或摘要 [auth] */
+    AppManagedActivityOnsiteOperationsControllerListOwnOfflinePackages(activityId: string, sessionId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedOfflinePackageListItemDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppManagedOfflinePackageListItemDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/offline-packages`, query });
     },
     /** 签发冻结名单与规则的现场离线考勤包 [auth] */
     AppManagedActivityOnsiteOperationsControllerIssueOfflinePackage(activityId: string, sessionId: string, body: AppManagedOfflinePackageIssueDto): Promise<ApiEnvelope<AppManagedOfflinePackageIssueReceiptDto>> {
