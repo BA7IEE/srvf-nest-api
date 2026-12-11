@@ -206,7 +206,7 @@ function applyInheritedCorrectionProofIndexes(
 
   const additions = [
     ...sql.matchAll(
-      /^CREATE INDEX "(ptcm_source_proof_idx)"\n  ON ("ParticipationTimeCorrectionManifest") \(("sourceProofId")\);$/gm,
+      /^CREATE INDEX "(ptcm_source_proof_idx)"\n {2}ON ("ParticipationTimeCorrectionManifest") \(("sourceProofId")\);$/gm,
     ),
   ];
   const removals = [
