@@ -367,6 +367,7 @@ interface LockedRequest {
   baseResultRevisionId: string | null;
   baseClosureRevision: number;
   requestedChangeJson: Prisma.JsonValue;
+  attachmentIds: Prisma.JsonValue;
   statusCode: string;
   submittedByUserId: string | null;
   reviewedByUserId: string | null;
@@ -525,7 +526,7 @@ export class CorrectionApplicationService {
     return await this.prisma.$transaction(async (tx) => {
       const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRun(tx, input.activityId);
-      const actor = options?.human
+      let actor = options?.human
         ? await this.humanAccess.authorizeSubmission(
             tx,
             currentUser,
@@ -585,6 +586,13 @@ export class CorrectionApplicationService {
 
       // §3.25 partial unique 的**锁后检查**(第一道);DB partial unique 是第二道。
       await this.assertNoOpenRequest(tx, input.activityId, input.participationIdentityId);
+      if (
+        options?.human &&
+        changeSet.schemaVersion === 2 &&
+        (await this.checkCorrectionEvidenceDeclarations(tx, input.activityId, input.attachmentIds))
+      ) {
+        actor = await this.humanAccess.authorizeSubmission(tx, currentUser, input.activityId, 2);
+      }
 
       const created = await this.createRequest(tx, {
         input,
@@ -651,7 +659,7 @@ export class CorrectionApplicationService {
       const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRun(tx, input.activityId);
       const previous = await this.lockRequest(tx, input.resubmittedFromRequestId);
-      const actor = await this.humanAccess.authorizeSubmission(
+      let actor = await this.humanAccess.authorizeSubmission(
         tx,
         currentUser,
         input.activityId,
@@ -749,6 +757,13 @@ export class CorrectionApplicationService {
         input.participationIdentityId === null
           ? null
           : await this.readBaseResultRevisionId(tx, baseVersion.id, input.participationIdentityId);
+
+      if (
+        changeSet.schemaVersion === 2 &&
+        (await this.checkCorrectionEvidenceDeclarations(tx, input.activityId, input.attachmentIds))
+      ) {
+        actor = await this.humanAccess.authorizeSubmission(tx, currentUser, input.activityId, 2);
+      }
 
       // This is the point of no return for the old returned row.  Any later
       // error, including audit failure, rolls the status change back with the
@@ -1013,6 +1028,22 @@ export class CorrectionApplicationService {
           //    先写、后抛会把写一起回滚,所以本分支把置 voided 放在**独立事务**里做完再抛。
           const drift = await this.detectBaseDrift(tx, anchor.activityId, run, request);
           if (drift !== null) throw new CorrectionBaseDriftSignal(request.id);
+          if (
+            options?.human &&
+            changeSet.schemaVersion === 2 &&
+            (await this.checkCorrectionEvidenceDeclarations(
+              tx,
+              anchor.activityId,
+              request.attachmentIds,
+            ))
+          ) {
+            request.actor = await this.humanAccess.authorizePrepare(
+              tx,
+              currentUser,
+              anchor.activityId,
+              request.baseSettlementVersionId,
+            );
+          }
 
           const baseResults = await this.readBaseResults(tx, baseVersion.id);
           if (native) {
@@ -1765,11 +1796,40 @@ export class CorrectionApplicationService {
     return row;
   }
 
+  private async checkCorrectionEvidenceDeclarations(
+    tx: PrismaTx,
+    activityId: string,
+    declaration: unknown,
+  ): Promise<boolean> {
+    if (declaration === undefined || declaration === null) return false;
+    if (!Array.isArray(declaration) || declaration.some((id) => typeof id !== 'string' || !id)) {
+      throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+    }
+    const ids = [...new Set<string>(declaration)].sort();
+    if (!ids.length) return false;
+    try {
+      const attachments = await this.correctionTimeAllocation.findActivityEvidenceAttachments(
+        tx,
+        activityId,
+        ids,
+      );
+      if (attachments?.length === ids.length) return true;
+    } catch (error) {
+      if (
+        !(error instanceof BizException) ||
+        error.biz !== BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING
+      ) {
+        throw error;
+      }
+    }
+    throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+  }
+
   private async lockRequest(tx: PrismaTx, correctionRequestId: string): Promise<LockedRequest> {
     const rows = await tx.$queryRaw<LockedRequest[]>`
       SELECT id, version, "activityId", "settlementRunId", "participationIdentityId",
              "baseSettlementVersionId", "baseResultRevisionId", "baseClosureRevision",
-             "requestedChangeJson", "statusCode", "submittedByUserId",
+             "requestedChangeJson", "attachmentIds", "statusCode", "submittedByUserId",
              "reviewedByUserId", "reviewNote", "operationKey", "requestHash",
              "resubmittedFromRequestId"
       FROM "AttendanceCorrectionRequest"
@@ -2076,6 +2136,7 @@ export class CorrectionApplicationService {
         baseResultRevisionId: true,
         baseClosureRevision: true,
         requestedChangeJson: true,
+        attachmentIds: true,
         statusCode: true,
         submittedByUserId: true,
         reviewedByUserId: true,

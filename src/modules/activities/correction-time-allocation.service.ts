@@ -209,6 +209,23 @@ export class CorrectionTimeAllocationService {
     >,
   ) {}
 
+  async findActivityEvidenceAttachments(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    attachmentIds: readonly string[],
+  ) {
+    await this.attachments.lockOwnerReferenceStorageBoundaryTrusted(tx, {
+      ownerId: activityId,
+      ownerTypes: ['activity'],
+      referencedAttachmentIds: attachmentIds,
+    });
+    return this.attachments.findOwnedAttachmentsTrusted(tx, {
+      ownerId: activityId,
+      ownerTypes: ['activity'],
+      attachmentIds,
+    });
+  }
+
   /**
    * Parse the large, immutable V3 source proof before the bounded Human
    * commit transaction.  This is deliberately advisory: a missing, malformed
@@ -434,16 +451,7 @@ export class CorrectionTimeAllocationService {
       ...new Set(input.changeSet.allocations.flatMap((row) => row.evidenceAttachmentIds)),
     ].sort(compareText);
     if (attachmentIds.length > 0) {
-      await this.attachments.lockOwnerReferenceStorageBoundaryTrusted(tx, {
-        ownerId: input.activityId,
-        ownerTypes: ['activity'],
-        referencedAttachmentIds: attachmentIds,
-      });
-      const found = await this.attachments.findOwnedAttachmentsTrusted(tx, {
-        ownerId: input.activityId,
-        ownerTypes: ['activity'],
-        attachmentIds,
-      });
+      const found = await this.findActivityEvidenceAttachments(tx, input.activityId, attachmentIds);
       if (found === null || found.length !== attachmentIds.length) return invalidCorrectionFact();
     }
 

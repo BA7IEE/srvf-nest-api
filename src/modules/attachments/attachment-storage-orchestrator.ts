@@ -377,6 +377,22 @@ export class AttachmentStorageOrchestrator {
     if (immutableEvidenceReference) {
       throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
     }
+    // Ordinary V2 stores declarations on the request. A persisted application means
+    // its prepare committed; failure or voiding later must not release that evidence.
+    if (
+      current.ownerType === 'activity' &&
+      (await tx.attendanceCorrectionRequest.findFirst({
+        where: {
+          activityId: current.ownerId,
+          requestedChangeJson: { path: ['schemaVersion'], equals: 2 },
+          attachmentIds: { array_contains: [current.id] },
+          applications: { some: {} },
+        },
+        select: { id: true },
+      }))
+    ) {
+      throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
+    }
     await tx.$queryRaw(Prisma.sql`
       SELECT "id" FROM "storage_objects" WHERE "key" = ${current.key} FOR UPDATE
     `);

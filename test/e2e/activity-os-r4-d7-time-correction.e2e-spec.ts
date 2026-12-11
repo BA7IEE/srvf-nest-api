@@ -1,3 +1,4 @@
+import { AttachmentStorageOrchestrator } from '../../src/modules/attachments/attachment-storage-orchestrator';
 import { PrismaService } from '../../src/database/prisma.service';
 import { BindingScopeType, PrincipalType, Role, UserStatus, Prisma } from '@prisma/client';
 import { execFileSync } from 'node:child_process';
@@ -4026,6 +4027,158 @@ describe('D7-1 recognition correction real transaction', () => {
       });
     },
   );
+
+  it('AUD-0105 rechecks the submitted activity evidence before preparing an ordinary V2 correction', async () => {
+    const { p, timeRevision, root, roots } = await createCommittedFactCorrectionBase();
+    const server = httpServer(humanCorrectionTestApp(f));
+    const url = `${D13_APP}/${p.activityId}/time-corrections`;
+    const attachment = await f.db.attachment.create({
+      data: {
+        key: f.key('v2_correction_evidence'),
+        originalName: 'correction-evidence.txt',
+        mime: 'text/plain',
+        size: 7,
+        uploadedBy: f.creator.id,
+        ownerType: 'activity',
+        ownerId: p.activityId,
+      },
+    });
+    await f.db.storageObject.create({
+      data: {
+        key: attachment.key,
+        state: 'available',
+        source: 'attachment_signed_upload',
+        providerType: 'LOCAL',
+        localNamespace: 'd13-correction-evidence',
+        expectedSize: 7n,
+        actualSize: 7n,
+        expectedMime: 'text/plain',
+        resourceType: 'attachment',
+        resourceId: attachment.id,
+        verifiedAt: new Date(),
+        presentAt: new Date(),
+        lastProviderCheckedAt: new Date(),
+      },
+    });
+    const tryDelete = (tx: Prisma.TransactionClient) =>
+      f.app.get(AttachmentStorageOrchestrator).prepareDeleteInTransaction(tx, {
+        attachmentId: attachment.id,
+        actorUserId: f.creator.id,
+        actorRoleSnap: Role.USER,
+        allowAuthorizedJoin: true,
+        scope: 'self',
+        deletedByPath: 'owner',
+        auditMeta: { requestId: f.key('v2_evidence_delete'), ip: null, ua: null },
+      });
+    const submitted = await request(server)
+      .post(url)
+      .set('Authorization', f.creator.auth)
+      .send({
+        participationIdentityId: null,
+        requestTypeCode: 'time',
+        requestedChangeJson: {
+          schemaVersion: 2,
+          results: [],
+          segments: [],
+          timeCorrection: {
+            baseSettlementVersionId: timeRevision.settlementVersionId,
+            baseTimeLedgerHash: root.contentHash,
+            reason: '核对分类工时和已有同场证据',
+            items: roots.map((entry) => ({
+              rootEntryId: entry.id,
+              recognizedSeconds:
+                entry.categoryCode === 'volunteer_service' ? 3540 : entry.recognizedSeconds,
+            })),
+          },
+        },
+        reason: '核对合成活动的已经上传文件',
+        attachmentIds: [attachment.id],
+        operationKey: f.key('v2_attachment_submit'),
+      })
+      .expect(201);
+    const created = submitted.body.data as { requestId: string; requestVersion: number };
+    const detail = await request(server)
+      .get(`${url}/${created.requestId}`)
+      .set('Authorization', f.creator.auth)
+      .expect(200);
+    expect(detail.body.data).toMatchObject({
+      attachmentIds: [attachment.id],
+      evidenceStatusCode: 'not_frozen',
+    });
+    const rollbackProbe = new Error('rollback isolated unprepared attachment delete');
+    await expect(
+      f.db.$transaction(async (tx) => {
+        expect(await tryDelete(tx)).toEqual(expect.any(String));
+        throw rollbackProbe;
+      }),
+    ).rejects.toBe(rollbackProbe);
+    await request(server)
+      .post(`${url}/${created.requestId}/review`)
+      .set('Authorization', f.reviewer.auth)
+      .send({
+        actionCode: 'approve',
+        expectedRequestVersion: created.requestVersion,
+        note: '合成证据已核对',
+      })
+      .expect(200);
+    const prepare = (operationKey: string) =>
+      request(server)
+        .post(`${url}/${created.requestId}/prepare`)
+        .set('Authorization', f.reviewer.auth)
+        .send({
+          expectedBaseSettlementVersionId: timeRevision.settlementVersionId,
+          operationKey,
+        });
+
+    // The sole local object became unavailable between review and prepare.
+    await f.db.storageObject.update({
+      where: { key: attachment.key },
+      data: { deleteRequestedAt: new Date() },
+    });
+    const unavailable = await prepare(f.key('v2_attachment_unavailable')).expect(404);
+    expect(unavailable.body.code).toBe(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE.code);
+    expect(
+      await f.db.correctionApplication.count({ where: { correctionRequestId: created.requestId } }),
+    ).toBe(0);
+
+    // Restore this isolated fixture to exercise the valid preparation path.
+    await f.db.storageObject.update({
+      where: { key: attachment.key },
+      data: { deleteRequestedAt: null },
+    });
+    await prepare(f.key('v2_attachment_available')).expect(200);
+    const attachmentAfter = await request(server)
+      .get(`${url}/${created.requestId}`)
+      .set('Authorization', f.creator.auth)
+      .expect(200);
+    expect(attachmentAfter.body.data).toMatchObject({
+      attachmentIds: [attachment.id],
+      evidenceStatusCode: 'frozen',
+    });
+    await expect(f.db.$transaction(tryDelete)).rejects.toMatchObject({
+      biz: BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING,
+    });
+    expect(
+      await f.db.storageObject.findUniqueOrThrow({ where: { key: attachment.key } }),
+    ).toMatchObject({ state: 'available', deleteRequestedAt: null });
+
+    expect(
+      await f.db.correctionApplication.count({ where: { correctionRequestId: created.requestId } }),
+    ).toBe(1);
+    // A failed application still has the original successful preparation as evidence.
+    await f.db.correctionApplication.updateMany({
+      where: { correctionRequestId: created.requestId },
+      data: { statusCode: 'failed' },
+    });
+    await expect(f.db.$transaction(tryDelete)).rejects.toMatchObject({
+      biz: BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING,
+    });
+    expect(
+      await f.db.attendanceCorrectionRequest.findUniqueOrThrow({
+        where: { id: created.requestId },
+      }),
+    ).toMatchObject({ attachmentIds: [attachment.id] });
+  });
 
   it('AUD-0011 restores a synchronous approved V2 correction after day-state drift and posts the new batch once', async () => {
     const f2 = await prepareHumanBudgetCorrection(2);

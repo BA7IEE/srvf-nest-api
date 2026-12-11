@@ -95,6 +95,7 @@ describe('AttendanceCorrectionWriteService', () => {
         baseResultRevisionId: true,
         baseClosureRevision: true,
         requestedChangeJson: true,
+        attachmentIds: true,
         statusCode: true,
         submittedByUserId: true,
         reviewedByUserId: true,

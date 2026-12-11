@@ -130,6 +130,12 @@ export class ActivityTimeCorrectionQueryService {
       // reason/attachment fields.  Losing access never leaks a prior result.
       await this.access.authorizeRead(tx, user, activityId, request.baseSettlementVersionId);
       const sourceProof = request.applications[0]?.timeSourceProof;
+      const changeSet = fullDetail ? objectJson(request.requestedChangeJson) : null;
+      const attachmentIds = fullDetail ? stringArrayJson(request.attachmentIds) : null;
+      const frozenV2Attachments =
+        changeSet?.schemaVersion === 2 &&
+        !!attachmentIds?.length &&
+        request.applications.length > 0;
       return presentActivityTimeCorrectionDetail({
         id: request.id,
         version: request.version,
@@ -139,14 +145,14 @@ export class ActivityTimeCorrectionQueryService {
         reviewedAt: request.reviewedAt,
         participationIdentityId: fullDetail ? request.participationIdentityId : undefined,
         requestTypeCode: request.requestTypeCode,
-        requestedChangeJson: fullDetail ? objectJson(request.requestedChangeJson) : null,
+        requestedChangeJson: changeSet,
         reason: fullDetail ? request.reason : null,
-        attachmentIds: fullDetail ? stringArrayJson(request.attachmentIds) : null,
+        attachmentIds,
         reviewNote: fullDetail ? request.reviewNote : null,
         resubmittedFromRequestId: request.resubmittedFromRequestId,
         resubmittedSuccessorRequestId: request.resubmittedSuccessor?.id ?? null,
         sourceProofHash: sourceProof?.sourceSetHash ?? null,
-        evidenceStatusCode: sourceProof === undefined ? 'not_frozen' : 'frozen',
+        evidenceStatusCode: sourceProof || frozenV2Attachments ? 'frozen' : 'not_frozen',
         sourcePage:
           fullDetail && sourceProof ? await this.readSourcePage(tx, sourceProof, query) : null,
       });
