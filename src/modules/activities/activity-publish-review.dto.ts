@@ -634,6 +634,17 @@ export class ChangeReviewContributionPolicySelectionChangeDto {
  * `sessions.update` 只有一项的特例，不另设旁路 endpoint。
  */
 export class ChangeReviewDto extends SubmitActivityPublishReviewDto {
+  @ApiPropertyOptional({
+    description: '打开已发布活动的变更表单时读取到的活动版本',
+    minimum: 0,
+    maximum: 2147483647,
+  })
+  @OmittableOnly()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  expectedWorkflowRevision?: number;
+
   @ApiProperty({ type: UpdateAppManagedActivityDto })
   @IsDefined()
   @IsObject()

@@ -277,7 +277,13 @@ export class ActivityPublishReviewSubmitService {
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<ActivityPublishReviewResponseDto> {
-    const requestHash = this.submitRequestHash('change', activityId, dto);
+    // Keep the stored request hash replayable for clients that omitted the revision.
+    const { expectedWorkflowRevision, ...legacyPayload } = dto;
+    const requestHash = this.submitRequestHash(
+      'change',
+      activityId,
+      expectedWorkflowRevision === undefined ? legacyPayload : dto,
+    );
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         await lockActivity(activityId, tx);
@@ -311,6 +317,12 @@ export class ActivityPublishReviewSubmitService {
         }
         const replay = await this.findSubmitReplay(tx, dto.operationKey, requestHash);
         if (replay) return replay;
+        if (
+          expectedWorkflowRevision !== undefined &&
+          expectedWorkflowRevision !== activity.workflowRevision
+        ) {
+          throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+        }
         const pending = await tx.activityPublishReview.count({
           where: { activityId, status: 'pending' },
         });

@@ -168953,6 +168953,12 @@
             "description": "提交发布审核的明确确认；只能为 true",
             "example": true
           },
+          "expectedWorkflowRevision": {
+            "type": "number",
+            "description": "打开已发布活动的变更表单时读取到的活动版本",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
           "activityPatch": {
             "$ref": "#/components/schemas/UpdateAppManagedActivityDto"
           },

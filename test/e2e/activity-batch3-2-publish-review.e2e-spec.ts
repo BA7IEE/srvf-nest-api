@@ -627,6 +627,60 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     ]);
   });
 
+  it('rejects a change prepared on the previous published revision and preserves same-key replay', async () => {
+    const { activityId, sessionId } = await createDraftWithLiveSession();
+    const managed = `/api/app/v1/my/managed-activities/${activityId}`;
+    const current = () => request(httpServer(app)).get(managed).set('Authorization', creatorAuth);
+    const submit = (operationKey: string, expectedWorkflowRevision: number, locationText: string) =>
+      request(httpServer(app))
+        .post(`${managed}/change-reviews`)
+        .set('Authorization', creatorAuth)
+        .send({
+          operationKey,
+          expectedWorkflowRevision,
+          confirmation: true,
+          activityPatch: {},
+          sessions: { create: [], update: [{ sessionId, locationText }], cancel: [] },
+          positions: { create: [], update: [], cancel: [] },
+        });
+    const approve = (reviewId: string, operationKey: string) =>
+      request(httpServer(app))
+        .post(`/api/admin/v1/activity-publish-reviews/${reviewId}/approve`)
+        .set('Authorization', reviewerAuth)
+        .send({ operationKey });
+
+    const initial = await request(httpServer(app))
+      .post(`${managed}/publish-reviews`)
+      .set('Authorization', creatorAuth)
+      .send({ operationKey: 'st1-057-initial', confirmation: true })
+      .expect(200);
+    await approve(initial.body.data.id as string, 'st1-057-initial-approve').expect(200);
+    const opened = (await current().expect(200)).body.data.activity.workflowRevision as number;
+    const first = await submit('st1-057-first-change', opened, '新南门').expect(200);
+    await approve(first.body.data.id as string, 'st1-057-first-approve').expect(200);
+    const latest = (await current().expect(200)).body.data.activity.workflowRevision as number;
+    expect(latest).toBe(opened + 1);
+
+    const replay = await submit('st1-057-first-change', opened, '新南门').expect(200);
+    expect(replay.body.data).toMatchObject({ id: first.body.data.id, status: 'approved' });
+    expectBizError(
+      await submit('st1-057-second-change', opened, '旧标签西门'),
+      BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID,
+    );
+    expect(
+      await prisma.activityPublishReview.count({ where: { activityId, requestType: 'change' } }),
+    ).toBe(1);
+    await expect(
+      prisma.activitySession.findUniqueOrThrow({
+        where: { id: sessionId },
+        select: { locationText: true },
+      }),
+    ).resolves.toEqual({ locationText: '新南门' });
+
+    const fresh = await submit('st1-057-second-change', latest, '刷新后会场').expect(200);
+    expect(fresh.body.data).toMatchObject({ status: 'pending', baseRevision: latest });
+  });
+
   it('rejects stale change proposals and leaves critical published fields behind review', async () => {
     // P2-14 刀 A:coverImageUrl / galleryImageUrls 从本闭集移出。
     // ⚠️ 这**不是**「已发布活动不能再改封面」——它们已不是 UpdateActivityDto 的字段,
