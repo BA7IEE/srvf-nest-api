@@ -26,6 +26,35 @@ describe('R5 authenticated CI input remains fresh, source-bound and memory-only'
     expect(JSON.stringify(accepted.installed)).not.toContain('synthetic-test-only');
     expect(JSON.stringify(accepted.installed)).not.toContain('postgresql://');
   });
+  it('compiles only the correction proof index change from the pinned successor migration', () => {
+    const accepted = validateR5CiInput(sample());
+    const tables = accepted.installed.source.baseCatalog.tables as readonly {
+      name: string;
+      indexes: readonly { name: string; definition: string; unique: boolean }[];
+    }[];
+    const proofIndexes = tables
+      .find((table) => table.name === 'ParticipationTimeCorrectionManifest')
+      ?.indexes.filter((index) => index.name.startsWith('ptcm_source_proof'));
+    expect(proofIndexes).toEqual([
+      {
+        definition:
+          'CREATE INDEX ptcm_source_proof_idx ON public."ParticipationTimeCorrectionManifest" USING btree ("sourceProofId")',
+        expression: null,
+        live: true,
+        name: 'ptcm_source_proof_idx',
+        predicate: null,
+        ready: true,
+        unique: false,
+        valid: true,
+      },
+    ]);
+    expect(
+      accepted.installed.source.supplementalCatalog.tables.some(
+        (table) => table.name === 'ParticipationTimeCorrectionManifest',
+      ),
+    ).toBe(false);
+  });
+
   it.each([
     {
       name: 'historical cluster',

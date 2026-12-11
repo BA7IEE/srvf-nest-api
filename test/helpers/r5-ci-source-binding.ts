@@ -5,6 +5,7 @@ import type { HumanCorrectionInstalledConnection } from '../../src/modules/activ
 import { HUMAN_CORRECTION_BASE_CATALOG_SQL } from '../../src/modules/activities/human-correction-trusted-catalog';
 import {
   currentMigrationInventory,
+  INHERITED_CORRECTION_PROOF_MIGRATION,
   MILESTONE_MIGRATION,
   RETIRE_LEGACY_ATTENDANCE_MIGRATION,
   readFrozenMigrationCatalog as sourceCatalog,
@@ -191,6 +192,73 @@ function canonical(value: unknown): string {
   throw new Error('R5_CI_NON_CANONICAL_SOURCE');
 }
 
+/* Project only the reviewed successor's index changes into the frozen base. */
+function applyInheritedCorrectionProofIndexes(
+  catalog: Record<string, unknown>,
+  checkout: string,
+): void {
+  const migration = INHERITED_CORRECTION_PROOF_MIGRATION;
+  const sql = readFileSync(
+    resolve(checkout, 'prisma/migrations', migration.name, 'migration.sql'),
+    'utf8',
+  );
+  if (sha(sql) !== migration.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+
+  const additions = [
+    ...sql.matchAll(
+      /^CREATE INDEX "(ptcm_source_proof_idx)"\n  ON ("ParticipationTimeCorrectionManifest") \(("sourceProofId")\);$/gm,
+    ),
+  ];
+  const removals = [
+    ...sql.matchAll(/^DROP INDEX "(ptcm_source_proof_(?:anchor_key|key))";$/gm),
+  ].map((match) => match[1]);
+  if (additions.length !== 1 || removals.length !== 2 || new Set(removals).size !== 2) {
+    throw new Error('R5_CI_CORRECTION_PROOF_INDEX_SOURCE_SHAPE');
+  }
+
+  const [, name, tableName, column] = additions[0];
+  const tables = catalog.tables as { name: string; indexes: Record<string, unknown>[] }[];
+  const manifest = tables.filter((table) => table.name === tableName.slice(1, -1));
+  if (manifest.length !== 1) throw new Error('R5_CI_CORRECTION_PROOF_CATALOG_SOURCE_SHAPE');
+  const [table] = manifest;
+  const start = table.indexes.findIndex((index) => index.name === 'ptcm_source_proof_anchor_key');
+  const priorColumns = [
+    '"sourceProofId", "rootManifestId", "activityId", "settlementRunId", "sourceProofHash"',
+    column,
+  ];
+  const priorNames = ['ptcm_source_proof_anchor_key', 'ptcm_source_proof_key'];
+  const flags = {
+    expression: null,
+    predicate: null,
+    live: true,
+    ready: true,
+    valid: true,
+  };
+  if (
+    start < 0 ||
+    table.indexes.some((index) => index.name === name) ||
+    priorNames.some(
+      (priorName, index) =>
+        !table.indexes[start + index] ||
+        canonical(table.indexes[start + index]) !==
+          canonical({
+            ...flags,
+            definition: `CREATE UNIQUE INDEX ${priorName} ON public.${tableName} USING btree (${priorColumns[index]})`,
+            name: priorName,
+            unique: true,
+          }),
+    )
+  ) {
+    throw new Error('R5_CI_CORRECTION_PROOF_CATALOG_SOURCE_SHAPE');
+  }
+  table.indexes.splice(start, removals.length, {
+    ...flags,
+    definition: `CREATE INDEX ${name} ON public.${tableName} USING btree (${column})`,
+    name,
+    unique: false,
+  });
+}
+
 export interface R5CiInstanceIdentity {
   readonly database: string;
   readonly databaseOid: number;
@@ -222,12 +290,13 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
   const retired = retirementBodies(checkout);
   // Both catalogs include these functions. The verified successor migrations change
   // only their bodies; preserve each frozen owner, ACL, invoker mode and search path.
-  const link = (input: unknown): Catalog => {
+  const link = (input: unknown, includeCorrectionProofIndexes = false): Catalog => {
     const catalog = JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
     if (catalog.database !== 'CI_INSTANCE_DATABASE_NAME' || catalog.databaseOid !== 0)
       throw new Error('R5_CI_SOURCE_IDENTITY_PLACEHOLDER_CHANGED');
     catalog.database = identity.database;
     catalog.databaseOid = identity.databaseOid;
+    if (includeCorrectionProofIndexes) applyInheritedCorrectionProofIndexes(catalog, checkout);
     const functions = catalog.functions as Record<string, unknown>[];
     for (const [signature, previous, replacement] of [
       [
@@ -300,7 +369,7 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
     );
     return JSON.parse(text) as Catalog;
   };
-  const base = link(source.catalogs.base),
+  const base = link(source.catalogs.base, true),
     supplemental = link(source.catalogs.supplemental);
   const migration = readFileSync(
     resolve(
