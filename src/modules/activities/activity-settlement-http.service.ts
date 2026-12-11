@@ -554,7 +554,6 @@ export class ActivitySettlementHttpService {
     }
     if (
       posted !== null &&
-      ['posted', 'closed', 'correction_open'].includes(activity.settlementRun?.statusCode ?? '') &&
       this.config?.get<HumanCorrectionRuntimeConfig>('app.humanCorrectionBackground')?.mode ===
         'off'
     ) {

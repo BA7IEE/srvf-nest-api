@@ -471,10 +471,28 @@ describe('E4 settlement HTTP read proof wiring', () => {
         evidenceState: { evidenceRevision: 0, populationRevision: 0 },
         settlementRun: { ...f.run, statusCode: 'posted', currentPostedVersion: 1 },
       });
+      const expected =
+        mode === 'off' ? [{ gapCode: 'human_correction_background_disabled', count: 1 }] : [];
       const posted = await f.service.workbench('activity', actor);
-      expect(posted.gaps).toEqual(
-        mode === 'off' ? [{ gapCode: 'human_correction_background_disabled', count: 1 }] : [],
-      );
+      expect(posted.gaps).toEqual(expected);
+
+      f.db.activity.findFirst.mockResolvedValue({
+        workflowRevision: 0,
+        evidenceState: { evidenceRevision: 0, populationRevision: 0 },
+        settlementRun: { ...f.run, statusCode: 'posting', currentPostedVersion: 1 },
+      });
+      const correcting = await f.service.workbench('activity', actor);
+      expect(correcting.posted).toMatchObject({ id: 'requested-version' });
+      expect(correcting.gaps).toEqual(expected);
+
+      f.db.activity.findFirst.mockResolvedValue({
+        workflowRevision: 0,
+        evidenceState: { evidenceRevision: 0, populationRevision: 0 },
+        settlementRun: { ...f.run, statusCode: 'posting', currentPostedVersion: null },
+      });
+      const firstPosting = await f.service.workbench('activity', actor);
+      expect(firstPosting.posted).toBeNull();
+      expect(firstPosting.gaps).toEqual([]);
     },
   );
 
