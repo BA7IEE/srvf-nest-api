@@ -777,7 +777,7 @@ export class ActivityAllocationService {
         }
 
         const now = new Date();
-        const nextWaitlistRankByPosition = new Map<string, number>();
+        const nextWaitlistRankByPosition = new Map<string | null, number>();
         let populationChanged = false;
         const touchedRegistrationIds = new Set<string>();
         for (const candidate of allocationOrder) {
@@ -794,9 +794,6 @@ export class ActivityAllocationService {
           let waitlistRank: number | null = null;
           if (resultCode === 'waitlisted') {
             const waitlistPositionId = selection.waitlistPositionId;
-            if (waitlistPositionId === null) {
-              throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
-            }
             waitlistRank = nextWaitlistRankByPosition.get(waitlistPositionId) ?? 1;
             nextWaitlistRankByPosition.set(waitlistPositionId, waitlistRank + 1);
           }
@@ -1182,7 +1179,8 @@ export class ActivityAllocationService {
       (input.resultCode === 'waitlisted' &&
         (input.waitlistRank === null ||
           input.waitlistRank < 1 ||
-          input.waitlistPositionId === null)) ||
+          (input.batch.positionId !== null &&
+            input.waitlistPositionId !== input.batch.positionId))) ||
       (input.resultCode !== 'waitlisted' && input.waitlistRank !== null)
     ) {
       throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
@@ -1471,6 +1469,7 @@ export class ActivityAllocationService {
     sessionId: string,
     identityIds?: readonly string[],
   ): Promise<CandidateSource[]> {
+    if (identityIds?.length === 0) return [];
     const identityPredicate =
       identityIds === undefined
         ? Prisma.empty

@@ -13,6 +13,14 @@ import {
 
 describe('date-only.util', () => {
   describe('normalizeDateOnly', () => {
+    it.each(['2025-02-29', '2026-02-30', '2026-04-31T04:00:00+08:00'])(
+      'rejects the nonexistent calendar date %s before normalization',
+      (input) => expect(() => normalizeDateOnly(input)).toThrow(RangeError),
+    );
+    it('preserves an actual leap day', () => {
+      expect(normalizeDateOnly('2024-02-29').toISOString()).toBe('2024-02-29T00:00:00.000Z');
+    });
+
     it('① 纯日期 "1990-05-15" → 1990-05-15T00:00:00.000Z', () => {
       expect(normalizeDateOnly('1990-05-15').toISOString()).toBe('1990-05-15T00:00:00.000Z');
     });

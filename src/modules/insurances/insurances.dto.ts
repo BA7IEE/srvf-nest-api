@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  ValidateIf,
   MaxLength,
   Min,
   MinLength,
@@ -151,11 +152,11 @@ export class CreateTeamInsurancePolicyDto {
   policyNumber!: string;
 
   @ApiProperty({ description: '起保日期(ISO 8601;必填;业务层归一为北京日 00:00:00.000Z)' })
-  @IsDateString()
+  @IsDateString({ strict: true })
   coverageStart!: string;
 
   @ApiProperty({ description: '到期日期(ISO 8601;必填;须 ≥ 起保日期,否则 26010)' })
-  @IsDateString()
+  @IsDateString({ strict: true })
   coverageEnd!: string;
 
   @ApiPropertyOptional({ description: '备注', maxLength: 500 })
@@ -183,13 +184,13 @@ export class UpdateTeamInsurancePolicyDto {
   policyNumber?: string;
 
   @ApiPropertyOptional({ description: '起保日期(ISO 8601)' })
-  @IsOptional()
-  @IsDateString()
+  @ValidateIf((_input, value: unknown) => value !== undefined)
+  @IsDateString({ strict: true })
   coverageStart?: string;
 
   @ApiPropertyOptional({ description: '到期日期(ISO 8601;更新后须 ≥ 起保日期,否则 26010)' })
-  @IsOptional()
-  @IsDateString()
+  @ValidateIf((_input, value: unknown) => value !== undefined)
+  @IsDateString({ strict: true })
   coverageEnd?: string;
 
   @ApiPropertyOptional({ description: '备注(传空串视为清空)', maxLength: 500 })

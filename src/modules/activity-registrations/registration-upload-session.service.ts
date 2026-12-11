@@ -8,7 +8,10 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
-import { ActivityParticipationPolicy } from '../activities/activity-participation-policy';
+import {
+  ActivityParticipationPolicy,
+  type ActivityParticipationSnapshot,
+} from '../activities/activity-participation-policy';
 import {
   AttachmentsService,
   type RegistrationUploadAttachmentView,
@@ -53,9 +56,10 @@ export class RegistrationUploadSessionService {
   ): Promise<AppRegistrationUploadSessionCreatedDto> {
     return this.prisma.$transaction(async (tx) => {
       await this.lockActivity(tx, activityId, BizCode.ACTIVITY_NOT_FOUND);
-      const activity = await this.findVisibleActivity(tx, activityId, memberId);
+      const now = new Date();
+      const activity = await this.findVisibleActivity(tx, activityId, memberId, now);
       if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-      const decision = this.participationPolicy.canRegisterSelf(activity);
+      const decision = this.resolveUploadEligibility(activity, now);
       if (!decision.allowed) throw new BizException(decision.biz);
       const form = await tx.registrationFormVersion.findFirst({
         where: {
@@ -222,8 +226,9 @@ export class RegistrationUploadSessionService {
     ) {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
-    const activity = await this.findVisibleActivity(tx, input.activityId, input.memberId);
-    if (!activity || !this.participationPolicy.canRegisterSelf(activity).allowed) {
+    const now = new Date();
+    const activity = await this.findVisibleActivity(tx, input.activityId, input.memberId, now);
+    if (!activity || !this.resolveUploadEligibility(activity, now).allowed) {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
     const activeForm = await tx.registrationFormVersion.findFirst({
@@ -261,12 +266,8 @@ export class RegistrationUploadSessionService {
     tx: PrismaTx,
     activityId: string,
     memberId: string,
-  ): Promise<{
-    statusCode: string;
-    isPublicRegistration: boolean;
-    registrationDeadline: Date | null;
-    endAt: Date;
-  } | null> {
+    now: Date,
+  ): Promise<(ActivityParticipationSnapshot & { invitations: { id: string }[] }) | null> {
     return tx.activity.findFirst({
       where: {
         id: activityId,
@@ -286,8 +287,22 @@ export class RegistrationUploadSessionService {
         isPublicRegistration: true,
         registrationDeadline: true,
         endAt: true,
+        invitations: {
+          where: { memberId, statusCode: 'pending', expiresAt: { gt: now } },
+          select: { id: true },
+          take: 1,
+        },
       },
     });
+  }
+
+  private resolveUploadEligibility(
+    activity: ActivityParticipationSnapshot & { invitations: { id: string }[] },
+    now: Date,
+  ) {
+    return activity.invitations.length > 0
+      ? this.participationPolicy.canRegisterByAdmin(activity, now)
+      : this.participationPolicy.canRegisterSelf(activity, now);
   }
 
   private async findSessionAttachment(

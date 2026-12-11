@@ -12,6 +12,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { RbacService } from '../permissions/rbac.service';
 import { STORAGE_PROVIDER } from '../storage/storage.constants';
 import type { StorageProvider } from '../storage/storage.interface';
+import { memberNoHighWater } from './recruitment-number-sequence';
 import {
   APP_STATUS_PUBLICITY,
   ID_CARD_IMAGE_SIGNED_URL_TTL_SECONDS,
@@ -344,7 +345,7 @@ export class RecruitmentApplicationsQueryService {
       boundPhoneRows.map((r) => r.phone).filter((p): p is string => p != null),
     );
     const sorted = [...rows].sort(comparePromotionOrder);
-    let seq = cycle.memberNoSeq;
+    let seq = await memberNoHighWater(this.prisma, cycle.year, cycle.memberNoSeq);
     const items: PublicityListItemDto[] = decidePromotionIssuance(
       sorted,
       boundOpenids,

@@ -334,11 +334,16 @@ export class AttachmentAccessService {
       throw new BizException(BizCode.ATTACHMENT_OWNER_TYPE_INVALID);
     }
 
-    // 查 mime override(ACTIVE + 未软删)
+    const separator = mime.indexOf('/');
+    if (separator <= 0 || separator === mime.length - 1 || mime.includes('*')) {
+      throw new BizException(BizCode.ATTACHMENT_MIME_NOT_ALLOWED);
+    }
+    // 只有配置侧支持通配符。上传必须声明一个实际类型，并优先执行系统黑名单。
+    const allowedKeys = [mime, `${mime.slice(0, separator)}/*`];
     const override = await this.prisma.attachmentMimeConfig.findFirst({
       where: notDeletedWhere({
         typeConfigId: typeConfig.id,
-        mime,
+        mime: { in: allowedKeys },
         status: AttachmentMimeConfigStatus.ACTIVE,
       }),
       select: { id: true },
@@ -346,7 +351,7 @@ export class AttachmentAccessService {
     if (override) return;
 
     // 走 typeConfig.defaultMimeWhitelist 兜底
-    if (typeConfig.defaultMimeWhitelist.includes(mime)) return;
+    if (allowedKeys.some((key) => typeConfig.defaultMimeWhitelist.includes(key))) return;
 
     throw new BizException(BizCode.ATTACHMENT_MIME_NOT_ALLOWED);
   }
@@ -477,6 +482,13 @@ export class AttachmentAccessService {
     certificateMemberById?: ReadonlyMap<string, string>,
   ): Promise<boolean> {
     if (isInternalRegistrationAttachmentOwner(row.ownerType)) return false;
+    if (
+      row.ownerType === 'certificate' &&
+      certificateMemberById !== undefined &&
+      !certificateMemberById.has(row.ownerId)
+    ) {
+      return false;
+    }
     if (!ATTACHMENT_OWNER_TYPES.includes(row.ownerType as AttachmentOwnerType)) {
       // 数据库行 ownerType 不在 enum 内(理论上不该发生;防御性返 false)
       return false;

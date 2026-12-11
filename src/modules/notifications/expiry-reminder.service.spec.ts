@@ -122,7 +122,10 @@ describe('ExpiryReminderService · transactional outbox', () => {
 
       // 三处谓词必须同口径,漏一处就会「扫到却 claim 不到」空转。
       expect(whereOf(f.certificateFindFirst, 0)).toEqual({ lt: TODAY });
-      expect(whereOf(f.certificateUpdateMany, 0)).toEqual({ lt: TODAY });
+      expect(whereOf(f.certificateUpdateMany, 0)).toEqual({
+        equals: new Date('2026-07-13T00:00:00.000Z'),
+        lt: TODAY,
+      });
     });
 
     it('提醒 claim 的原子 updateMany 与外层扫描同窗口(gte today)', async () => {
@@ -135,7 +138,11 @@ describe('ExpiryReminderService · transactional outbox', () => {
 
       // 到期日 = 今天仍应进提醒窗(旧 `gt today` 会直接漏掉这条)。
       expect(summary.certificateRemindersDispatched).toBe(1);
-      expect(whereOf(f.certificateUpdateMany, 0)).toEqual({ gte: TODAY, lte: TODAY_PLUS_60 });
+      expect(whereOf(f.certificateUpdateMany, 0)).toEqual({
+        equals: TODAY,
+        gte: TODAY,
+        lte: TODAY_PLUS_60,
+      });
     });
   });
 

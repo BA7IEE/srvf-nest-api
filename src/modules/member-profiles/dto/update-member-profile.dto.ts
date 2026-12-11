@@ -35,7 +35,7 @@ export class UpdateMemberProfileDto {
 
   @ApiPropertyOptional({ description: '出生日期(ISO 8601)' })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   birthDate?: string;
 
   @ApiPropertyOptional({ description: '证件类型字典 code', maxLength: 64 })
@@ -254,7 +254,7 @@ export class UpdateMemberProfileDto {
 
   @ApiPropertyOptional({ description: '隐私授权时间(ISO 8601)' })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   privacyConsentSignedAt?: string;
 
   @ApiPropertyOptional({ description: '义工号', maxLength: 32 })

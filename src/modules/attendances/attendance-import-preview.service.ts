@@ -357,9 +357,7 @@ export class AttendanceImportPreviewService {
         tx.activityBatchJobItem.findMany({
           where: { jobId: job.id },
           select: { itemKey: true, statusCode: true, lastErrorCode: true, safeMessage: true },
-          orderBy: [{ itemKey: 'asc' }, { id: 'asc' }],
-          skip: (input.page - 1) * input.pageSize,
-          take: input.pageSize,
+          orderBy: { id: 'asc' },
         }),
       ]);
       return {
@@ -373,12 +371,15 @@ export class AttendanceImportPreviewService {
         parserVersion: payload.parserVersion,
         previewHash: payload.previewHash,
         items: {
-          items: rows.map((row) => ({
-            line: parsePreviewItemLine(row.itemKey),
-            statusCode: row.statusCode,
-            lastErrorCode: row.lastErrorCode,
-            safeMessage: row.safeMessage,
-          })),
+          items: rows
+            .map((row) => ({
+              line: parsePreviewItemLine(row.itemKey),
+              statusCode: row.statusCode,
+              lastErrorCode: row.lastErrorCode,
+              safeMessage: row.safeMessage,
+            }))
+            .sort((left, right) => left.line - right.line)
+            .slice((input.page - 1) * input.pageSize, input.page * input.pageSize),
           total,
           page: input.page,
           pageSize: input.pageSize,
@@ -442,13 +443,19 @@ export class AttendanceImportPreviewService {
     const rowsByLine = new Map(parsed.rows.map((row) => [row.line, row]));
     const candidates = await this.prisma.activityBatchJobItem.findMany({
       where: { jobId: input.jobId, statusCode: 'pending' },
-      select: { id: true },
-      orderBy: [{ itemKey: 'asc' }, { id: 'asc' }],
+      select: { id: true, itemKey: true },
+      orderBy: { id: 'asc' },
     });
+    const orderedCandidates = candidates
+      .map(({ id, itemKey }) => ({
+        id,
+        line: parseExecuteItemLine(itemKey, source.payload.previewId),
+      }))
+      .sort((left, right) => left.line - right.line);
     let itemsProcessed = 0;
     let itemsSkipped = 0;
     let itemsFailed = 0;
-    for (const candidate of candidates) {
+    for (const candidate of orderedCandidates) {
       const result = await this.processImportExecuteItem({
         ...input,
         itemId: candidate.id,
@@ -752,14 +759,11 @@ export class AttendanceImportPreviewService {
     if (rows.length !== parsed.length) {
       throw new BizException(BizCode.ATTENDANCE_IMPORT_PREVIEW_MISMATCH);
     }
-    const expected = [...parsed].sort((left, right) => left.line - right.line);
-    for (let index = 0; index < expected.length; index += 1) {
-      const row = rows[index];
-      const source = expected[index];
+    const byKey = new Map(rows.map((row) => [row.itemKey, row]));
+    for (const source of parsed) {
+      const row = byKey.get(`line:${source.line}`);
       if (
         row === undefined ||
-        source === undefined ||
-        row.itemKey !== `line:${source.line}` ||
         row.statusCode !== 'succeeded' ||
         row.resourceType !== 'activity_participation_identity' ||
         row.resourceId !== source.participationIdentityId ||

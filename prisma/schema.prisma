@@ -7219,7 +7219,7 @@ model ParticipationTimeCorrectionManifest {
   settlementVersionId     String
   rootManifestId          String
   predecessorManifestId   String?
-  sourceProofId           String?  @unique(map: "ptcm_source_proof_key")
+  sourceProofId           String?
   sourceProofHash         String?
   baseContentHash         String
   requestHash             String
@@ -7244,7 +7244,7 @@ model ParticipationTimeCorrectionManifest {
 
   @@unique([id, postingBatchId, activityId], map: "ptcm_id_batch_activity_key")
   @@unique([id, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], map: "ptcm_receipt_anchor_key")
-  @@unique([sourceProofId, rootManifestId, activityId, settlementRunId, sourceProofHash], map: "ptcm_source_proof_anchor_key")
+  @@index([sourceProofId], map: "ptcm_source_proof_idx")
   @@index([correctionRequestId], map: "ptcm_request_idx")
   @@index([activityId, settlementVersionId], map: "ptcm_activity_version_idx")
   @@index([rootManifestId], map: "ptcm_root_idx")
@@ -7722,7 +7722,7 @@ model CorrectionTimeSourceProof {
   application           CorrectionApplication                    @relation(fields: [applicationId, postingBatchId, settlementVersionId], references: [id, newPostingBatchId, newSettlementVersionId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_application_fkey")
   correctionManifest    ParticipationTimeCorrectionManifest      @relation("CorrectionTimeSourceProofManifest", fields: [correctionManifestId, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], references: [id, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_manifest_fkey")
   rootManifest          ParticipationTimeLedgerManifest          @relation(fields: [rootManifestId, activityId, settlementRunId], references: [id, activityId, settlementRunId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_root_fkey")
-  sourceManifest        ParticipationTimeCorrectionManifest?     @relation("TimeCorrectionManifestSourceProof")
+  referencingManifests   ParticipationTimeCorrectionManifest[]     @relation("TimeCorrectionManifestSourceProof")
   bindings              CorrectionTimeAllocationBinding[]
   contributionRevisions ActivitySettlementContributionRevision[]
 

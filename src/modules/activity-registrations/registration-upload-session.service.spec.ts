@@ -36,6 +36,7 @@ function firstMockArgument(mock: jest.Mock): unknown {
 function liveActivity() {
   return {
     statusCode: 'published',
+    invitations: [],
     isPublicRegistration: true,
     registrationDeadline: new Date('2099-01-01T00:00:00.000Z'),
     endAt: new Date('2099-01-02T00:00:00.000Z'),
@@ -117,7 +118,10 @@ function harness(options: { session?: Record<string, unknown>; existing?: unknow
       createdAt: new Date('2099-01-01T00:00:00.000Z'),
     }),
   };
-  const policy = { canRegisterSelf: jest.fn().mockReturnValue({ allowed: true }) };
+  const policy = {
+    canRegisterSelf: jest.fn().mockReturnValue({ allowed: true }),
+    canRegisterByAdmin: jest.fn().mockReturnValue({ allowed: true }),
+  };
   return {
     service: new RegistrationUploadSessionService(
       prisma as never,
@@ -174,6 +178,34 @@ describe('RegistrationUploadSessionService', () => {
       new BizException(BizCode.ACTIVITY_NOT_PUBLISHED_PARTICIPATION_FORBIDDEN),
     );
     expect(tx.registrationUploadSession.create).not.toHaveBeenCalled();
+  });
+
+  it('allows an invited member to open and use an attachment session for a non-public activity', async () => {
+    const { service, tx, policy } = harness();
+    tx.activity.findFirst.mockResolvedValue({
+      ...liveActivity(),
+      isPublicRegistration: false,
+      invitations: [{ id: 'own-pending-invitation' }],
+    });
+    await expect(
+      service.create('upload-activity-1', USER, 'upload-member-1'),
+    ).resolves.toMatchObject({
+      id: 'upload-session-created',
+    });
+    expect(policy.canRegisterByAdmin).toHaveBeenCalledTimes(1);
+    expect(policy.canRegisterSelf).not.toHaveBeenCalled();
+    expect(tx.activity.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          invitations: expect.objectContaining({
+            where: expect.objectContaining({
+              memberId: 'upload-member-1',
+              expiresAt: expect.objectContaining({ gt: expect.any(Date) }),
+            }),
+          }),
+        }),
+      }),
+    );
   });
 
   it('refuses session creation when the current active Form has no file question', async () => {

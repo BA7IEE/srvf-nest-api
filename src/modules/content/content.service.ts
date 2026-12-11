@@ -587,6 +587,7 @@ export class ContentService {
       title: row.title,
       summary: row.summary,
       body,
+      rawBody: row.body,
       contentTypeCode: row.contentTypeCode,
       statusCode: row.statusCode,
       visibilityCode: row.visibilityCode,

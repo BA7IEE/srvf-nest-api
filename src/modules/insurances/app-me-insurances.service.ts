@@ -187,6 +187,25 @@ export class AppMeInsurancesService {
     };
   }
 
+  private assertPolicyText(...fields: unknown[]): void {
+    if (
+      fields.some(
+        (value) => value !== undefined && (typeof value !== 'string' || value.trim() === ''),
+      )
+    ) {
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
+  }
+
+  private policyDate(input: string): Date {
+    try {
+      return normalizeDateOnly(input);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
+  }
+
   // ============ POST /api/app/v1/me/insurances ============
 
   async createMy(
@@ -195,10 +214,11 @@ export class AppMeInsurancesService {
     auditMeta: AuditMeta,
   ): Promise<AppMyInsuranceDto> {
     const memberId = await this.assertCanUseAppOrThrow(currentUser);
+    this.assertPolicyText(dto.insurerName, dto.policyNumber);
 
     const coverageStart =
-      dto.coverageStart !== undefined ? normalizeDateOnly(dto.coverageStart) : null;
-    const coverageEnd = normalizeDateOnly(dto.coverageEnd);
+      dto.coverageStart !== undefined ? this.policyDate(dto.coverageStart) : null;
+    const coverageEnd = this.policyDate(dto.coverageEnd);
     this.assertCoverageRangeValid(coverageStart, coverageEnd);
 
     return this.prisma.$transaction(async (tx) => {
@@ -241,6 +261,7 @@ export class AppMeInsurancesService {
     this.assertExpectedVersionPresent(expectedVersion);
     const memberId = await this.assertCanUseAppOrThrow(currentUser);
     this.recordExpectedVersionUsage(expectedVersion, 'update');
+    this.assertPolicyText(dto.insurerName, dto.policyNumber);
 
     return this.prisma.$transaction(async (tx) => {
       const before = await this.lockMyInsuranceOrThrow(id, memberId, tx);
@@ -248,11 +269,9 @@ export class AppMeInsurancesService {
 
       // 合并后的终态日期参与跨字段校验(只改其一也不能造成 start > end)。
       const nextStart =
-        dto.coverageStart !== undefined
-          ? normalizeDateOnly(dto.coverageStart)
-          : before.coverageStart;
+        dto.coverageStart !== undefined ? this.policyDate(dto.coverageStart) : before.coverageStart;
       const nextEnd =
-        dto.coverageEnd !== undefined ? normalizeDateOnly(dto.coverageEnd) : before.coverageEnd;
+        dto.coverageEnd !== undefined ? this.policyDate(dto.coverageEnd) : before.coverageEnd;
       this.assertCoverageRangeValid(nextStart, nextEnd);
 
       const data: Prisma.MemberInsuranceUncheckedUpdateInput = {};

@@ -125,7 +125,7 @@ export class AttendanceQrCredentialService {
     });
     return this.prisma.$transaction(
       async (tx) => {
-        await this.lockActivity(tx, args.activityId);
+        await this.lockPublishedActivity(tx, args.activityId);
         await this.assertManagedAttendance(tx, args.activityId, args.currentUser);
         const session = await this.lockSession(tx, args.activityId, args.sessionId);
         const replay = await this.findOperationReplay(tx, args.operationKey, requestHash);
@@ -240,7 +240,7 @@ export class AttendanceQrCredentialService {
     });
     return this.prisma.$transaction(
       async (tx) => {
-        await this.lockActivity(tx, args.activityId);
+        await this.lockPublishedActivity(tx, args.activityId);
         await this.assertManagedAttendance(tx, args.activityId, args.currentUser);
         const credential = await this.lockCredential(tx, args.activityId, args.credentialId);
         const replay = await this.findOperationReplay(tx, args.operationKey, requestHash);
@@ -286,9 +286,30 @@ export class AttendanceQrCredentialService {
   }): Promise<string> {
     return this.prisma.$transaction(
       async (tx) => {
-        await this.lockActivity(tx, args.activityId);
+        const activityStatus = await this.lockActivity(tx, args.activityId);
+        if (activityStatus !== 'published' && activityStatus !== 'terminated') {
+          throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+        }
         await this.assertManagedAttendance(tx, args.activityId, args.currentUser);
         const credential = await this.lockCredential(tx, args.activityId, args.credentialId);
+        if (activityStatus === 'terminated') {
+          if (credential.actionCode !== 'check_out') {
+            throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+          }
+          const session = await this.lockSession(tx, args.activityId, credential.sessionId);
+          const now = Date.now();
+          const period = activityPunchPeriod(
+            session.activity,
+            'check_out',
+            session.terminationCheckOutDeadline,
+          );
+          if (
+            now < Math.max(period.opensAt.getTime(), credential.validFrom.getTime()) ||
+            now > Math.min(period.closesAt.getTime(), credential.validUntil.getTime())
+          ) {
+            throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+          }
+        }
         if (credential.statusCode !== 'active')
           throw new BizException(BizCode.ATTENDANCE_QR_REVOKED);
         const token = this.signCredential(credential);
@@ -415,15 +436,21 @@ export class AttendanceQrCredentialService {
     return token;
   }
 
-  private async lockActivity(tx: PrismaTx, activityId: string): Promise<void> {
+  private async lockPublishedActivity(tx: PrismaTx, activityId: string): Promise<void> {
+    if ((await this.lockActivity(tx, activityId)) !== 'published') {
+      throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+    }
+  }
+
+  private async lockActivity(tx: PrismaTx, activityId: string): Promise<string> {
     const rows = await tx.$queryRaw<Array<{ id: string; statusCode: string }>>(Prisma.sql`
       SELECT "id", "statusCode" FROM "Activity"
       WHERE "id" = ${activityId} AND "deletedAt" IS NULL
       FOR UPDATE
     `);
-    if (rows.length !== 1) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    if (rows[0]?.statusCode !== 'published')
-      throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+    const activity = rows[0];
+    if (rows.length !== 1 || !activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    return activity.statusCode;
   }
 
   private async lockSession(

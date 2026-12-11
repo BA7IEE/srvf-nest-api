@@ -322,7 +322,7 @@ export class CreateMemberDto {
   //(维护者 2026-08-20 拍板),那批人的发号日是历史日期。给一个「今天」的隐式默认,
   // 会让脚本漏传时把全队发号日静默盖成导入当天,而且事后无从分辨哪些是真值。
   @ApiProperty({ description: '发号日(ISO 8601;按北京日历日归一)', example: '2020-01-15' })
-  @IsDateString()
+  @IsDateString({ strict: true })
   memberSinceDate!: string;
 
   // 同样刻意必填:字典 join_source 当前有 recruitment / manual / import 三条,
@@ -407,7 +407,7 @@ export class UpdateMemberStatusDto {
 // 校验口径与建档(`CreateMemberDto`)**逐字同源** —— 一条不松,也一条不加:
 // - memberNo:同一条 @MinLength(1) / @MaxLength(32) / @Matches 字符集;
 //   service 侧同样 `normalizeMemberNo()` → `assertMemberNoUnique()` → P2002 兜底
-// - memberSinceDate:同一个 @IsDateString();service 侧同样 `normalizeDateOnly()` 按北京日历日归一
+// - memberSinceDate:同一个 @IsDateString({ strict: true });service 侧同样 `normalizeDateOnly()` 按北京日历日归一
 // - memberOriginCode:同样只有 @IsString() + 长度,**刻意不加字典存在性校验**
 //   (`common/identity/member-origin.constant.ts`:join_source 是自由串候选字典,MP-28 起就是;
 //   当闭集校验会让「后台加了个码却订正不了」。维护者 2026-08-21 拍板:与建档逐字同口径)
@@ -434,7 +434,7 @@ export class CorrectMemberIdentityDto {
     example: '2020-01-15',
   })
   @OmittableOnly()
-  @IsDateString()
+  @IsDateString({ strict: true })
   memberSinceDate?: string;
 
   @ApiPropertyOptional({

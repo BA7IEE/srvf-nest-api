@@ -15,6 +15,7 @@ import { ServiceTokenThrottle } from '../../common/decorators/service-token-thro
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { setIntegrationLogPrincipal } from '../../bootstrap/request-id';
 import { auditMetaFromRequest } from '../audit-logs/audit-meta-from-request';
+import { IntegrationTokenResponseDto } from './integration-auth.dto';
 import { ServiceTokenService } from './service-token.service';
 
 /**
@@ -38,17 +39,13 @@ export class ServiceTokenController {
   @ApiOperation({
     summary: 'Client Credentials 换 Service Token(Basic 认证;失败五场景归一 37010) [auth]',
   })
-  @ApiWrappedCreatedResponse(Object)
+  @ApiWrappedCreatedResponse(IntegrationTokenResponseDto)
   @ApiBizErrorResponse(BizCode.SERVICE_CREDENTIAL_INVALID)
   @ApiBizErrorResponse(BizCode.INTEGRATION_API_DISABLED)
   async issue(
     @CurrentServiceClient() client: AuthenticatedServiceClient,
     @Req() req: Request,
-  ): Promise<{
-    accessToken: string;
-    tokenType: 'Bearer';
-    expiresIn: number;
-  }> {
+  ): Promise<IntegrationTokenResponseDto> {
     return this.serviceToken.issueTokenForAuthenticatedClient(client, {
       auditMeta: auditMetaFromRequest(req),
       onIssued: (actor) => setIntegrationLogPrincipal(req, actor),

@@ -538,17 +538,12 @@ export class WecomRealProvider {
       // fence:**每一次**真实外部请求紧前。抛出即原样冒泡(见上)。
       if (options.beforeEffect) await options.beforeEffect();
 
+      const signal = AbortSignal.timeout(WECOM_REQUEST_TIMEOUT_MS);
       let res: Response;
       try {
-        res = await fetch(url, { ...init, signal: AbortSignal.timeout(WECOM_REQUEST_TIMEOUT_MS) });
-      } catch (err) {
-        // ⚠️ 绝不冒泡原始 error:Node fetch 的 TypeError.cause 会带完整 URL(含 corpsecret)。
-        // 只保留归一化标签与错误**名**。
-        const timedOut = err instanceof Error && err.name === 'TimeoutError';
-        const kind = timedOut ? WECOM_ERROR_KIND.TIMEOUT : WECOM_ERROR_KIND.NETWORK;
-        const label = timedOut ? 'TIMEOUT' : 'FETCH_ERROR';
-        lastError = new WecomApiError(kind, label, `${endpoint} ${label}`);
-        this.logger.warn(`wecom ${endpoint} ${label} (attempt ${attempt})`);
+        res = await fetch(url, { ...init, signal });
+      } catch (error) {
+        lastError = this.transportError(error, signal, endpoint, attempt);
         continue;
       }
 
@@ -574,12 +569,16 @@ export class WecomRealProvider {
       let body: unknown;
       try {
         body = await res.json();
-      } catch {
-        throw new WecomApiError(
-          WECOM_ERROR_KIND.INVALID_RESPONSE,
-          'INVALID_RESPONSE',
-          `${endpoint} 响应非 JSON`,
-        );
+      } catch (error) {
+        if (error instanceof SyntaxError && !signal.aborted) {
+          throw new WecomApiError(
+            WECOM_ERROR_KIND.INVALID_RESPONSE,
+            'INVALID_RESPONSE',
+            `${endpoint} 响应非 JSON`,
+          );
+        }
+        lastError = this.transportError(error, signal, endpoint, attempt);
+        continue;
       }
       if (typeof body !== 'object' || body === null) {
         throw new WecomApiError(
@@ -608,5 +607,19 @@ export class WecomRealProvider {
       lastError ??
       new WecomApiError(WECOM_ERROR_KIND.NETWORK, 'FETCH_ERROR', `${endpoint} 重试耗尽`)
     );
+  }
+
+  private transportError(
+    error: unknown,
+    signal: AbortSignal,
+    endpoint: string,
+    attempt: number,
+  ): WecomApiError {
+    // 原始 fetch 错误可能含凭证 URL。只保留归一化类型。
+    const timedOut = signal.aborted || (error instanceof Error && error.name === 'TimeoutError');
+    const kind = timedOut ? WECOM_ERROR_KIND.TIMEOUT : WECOM_ERROR_KIND.NETWORK;
+    const label = timedOut ? 'TIMEOUT' : 'FETCH_ERROR';
+    this.logger.warn(`wecom ${endpoint} ${label} (attempt ${attempt})`);
+    return new WecomApiError(kind, label, `${endpoint} ${label}`);
   }
 }

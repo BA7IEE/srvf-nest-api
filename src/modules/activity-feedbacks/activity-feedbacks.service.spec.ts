@@ -257,9 +257,20 @@ describe('ActivityFeedbacksService App self flow', () => {
     tx.activitySettlementClosureRevision.findMany.mockResolvedValue([
       { settlementVersionId: 'settlement-version-1', postingBatchId: 'posting-batch-1' },
     ]);
-    tx.participantSettlementResultRevision.findFirst
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: 'prior-result-1' });
+    tx.participantSettlementResultRevision.findFirst.mockImplementation(
+      (args: { where: { statusCode: unknown } }) => {
+        const status = args.where.statusCode;
+        return Promise.resolve(
+          typeof status === 'object' &&
+            status !== null &&
+            'in' in status &&
+            Array.isArray(status.in) &&
+            status.in.includes('superseded')
+            ? { id: 'prior-result-1' }
+            : null,
+        );
+      },
+    );
     tx.activityFeedback.findFirst.mockResolvedValue(FEEDBACK);
     const { service } = makeService({ tx });
 
