@@ -214,9 +214,16 @@ export class ActivityContributionPolicySelectionQueryService {
             page: query.page,
             pageSize: query.pageSize,
             templateSelection: templateSelection(template, revision.templateDefinitionHash),
-            archivedPositions: positions.filter(
-              (position) => position.deletedAt !== null || position.session.deletedAt !== null,
-            ),
+            archivedPositions: positions
+              .filter(
+                (position) => position.deletedAt !== null || position.session.deletedAt !== null,
+              )
+              .map(({ id, sessionId, code, session }) => ({
+                id,
+                sessionId,
+                sessionCode: session.code,
+                positionCode: code,
+              })),
             targets: positions
               .filter(
                 (position) => position.deletedAt === null && position.session.deletedAt === null,

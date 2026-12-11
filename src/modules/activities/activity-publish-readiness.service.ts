@@ -32,7 +32,10 @@ import {
   resolveActivityContributionPolicySelection,
   type ActivityContributionPolicySelectionScope,
 } from './activity-contribution-policy-selection';
-import { readArchivedContributionPolicyPositions } from './activity-contribution-policy-selection-topology';
+import {
+  readArchivedContributionPolicyPositions,
+  readArchivedContributionPolicyTemplatePositions,
+} from './activity-contribution-policy-selection-topology';
 import {
   activityTimePolicySelectionHash,
   activityTimePolicySelectionScopeKey,
@@ -1306,12 +1309,19 @@ export class ActivityPublishReadinessService {
       if (!target || target.sessionId !== item.scope.sessionId) return ['target_invalid'];
     }
 
+    const archivedTemplateTargets = await readArchivedContributionPolicyTemplatePositions(
+      tx,
+      activityId,
+      templateSelection,
+      positionTargets,
+    );
     let resolved;
     try {
       resolved = resolveActivityContributionPolicySelection(
         effective,
         templateSelection,
         positionTargets,
+        archivedTemplateTargets,
       );
     } catch {
       return ['target_invalid'];

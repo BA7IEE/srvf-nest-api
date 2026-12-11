@@ -99,6 +99,7 @@ import {
 import {
   contributionPolicyPositionReferenceKey,
   readArchivedContributionPolicyPositions,
+  readArchivedContributionPolicyTemplatePositions,
 } from './activity-contribution-policy-selection-topology';
 import { contributionPolicyVersionDocument } from './activity-contribution-policy-presenter';
 import { ActivityContributionPolicySelectionService } from './activity-contribution-policy-selection.service';
@@ -3105,9 +3106,20 @@ export class ActivityPublishProposalV2Service {
     // The immutable selection identity and hash remain tied to their original rows. Only
     // the current effective topology drops proven archives.
     const effective = omitArchivedActivityContributionPolicyPositions(document, archived);
+    const archivedTemplateTargets = await readArchivedContributionPolicyTemplatePositions(
+      tx,
+      activityId,
+      templateSelection,
+      targets,
+    );
     let resolved;
     try {
-      resolved = resolveActivityContributionPolicySelection(effective, templateSelection, targets);
+      resolved = resolveActivityContributionPolicySelection(
+        effective,
+        templateSelection,
+        targets,
+        archivedTemplateTargets,
+      );
     } catch (error) {
       if (error instanceof TypeError) {
         throw new BizException(

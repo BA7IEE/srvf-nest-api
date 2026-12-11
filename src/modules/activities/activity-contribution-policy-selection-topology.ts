@@ -1,5 +1,10 @@
 import type { Prisma } from '@prisma/client';
-import type { ActivityContributionPolicySelectionDocument } from './activity-contribution-policy-selection';
+import {
+  contributionPolicyTemplatePositionKey,
+  type ActivityContributionPolicySelectionDocument,
+  type ActivityContributionPolicyStablePosition,
+  type ActivityContributionPolicyTemplateSelection,
+} from './activity-contribution-policy-selection';
 
 type PositionReference = { sessionId: string; positionId: string };
 
@@ -45,4 +50,32 @@ export async function readArchivedContributionPolicyPositions(
       }),
     ),
   );
+}
+
+/** Stable-code template intent survives the temporary absence of a proven archived slot. */
+export async function readArchivedContributionPolicyTemplatePositions(
+  tx: Prisma.TransactionClient,
+  activityId: string,
+  template: ActivityContributionPolicyTemplateSelection | null,
+  liveTargets: readonly ActivityContributionPolicyStablePosition[],
+): Promise<readonly ActivityContributionPolicyStablePosition[]> {
+  if (!template?.positionOverrides.length) return [];
+  const live = new Set(liveTargets.map(contributionPolicyTemplatePositionKey));
+  const removed = template.positionOverrides.filter(
+    (target) => !live.has(contributionPolicyTemplatePositionKey(target)),
+  );
+  if (removed.length === 0) return [];
+  const positions = await tx.activitySessionPosition.findMany({
+    where: {
+      activityId,
+      code: { in: [...new Set(removed.map(({ positionCode }) => positionCode))] },
+      session: {
+        activityId,
+        code: { in: [...new Set(removed.map(({ sessionCode }) => sessionCode))] },
+      },
+      OR: [{ deletedAt: { not: null } }, { session: { deletedAt: { not: null } } }],
+    },
+    select: { code: true, session: { select: { code: true } } },
+  });
+  return positions.map(({ code, session }) => ({ sessionCode: session.code, positionCode: code }));
 }

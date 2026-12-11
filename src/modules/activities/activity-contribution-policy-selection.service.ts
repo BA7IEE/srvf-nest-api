@@ -891,11 +891,12 @@ export class ActivityContributionPolicySelectionService {
     const livePositions = positions.filter(
       (position) => position.deletedAt === null && position.session.deletedAt === null,
     );
+    const archivedPositions = positions.filter(
+      (position) => position.deletedAt !== null || position.session.deletedAt !== null,
+    );
     const liveDocument = omitArchivedActivityContributionPolicyPositions(
       document,
-      positions.filter(
-        (position) => position.deletedAt !== null || position.session.deletedAt !== null,
-      ),
+      archivedPositions,
     );
     let resolved;
     try {
@@ -907,6 +908,10 @@ export class ActivityContributionPolicySelectionService {
           sessionCode: position.session.code,
           positionId: position.id,
           positionCode: position.code,
+        })),
+        archivedPositions.map(({ session, code }) => ({
+          sessionCode: session.code,
+          positionCode: code,
         })),
       );
     } catch (error) {
