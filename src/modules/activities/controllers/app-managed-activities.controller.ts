@@ -60,6 +60,8 @@ import {
   AppManagedActivityListItemDto,
   AppManagedActivityParamsDto,
   AppManagedActivityProjectionDto,
+  AppManagedDraftCreationReceiptDto,
+  AppManagedDraftCreationReceiptQueryDto,
   AppSubmitActivityChangeReviewDto,
   CreateAppManagedActivityDto,
   SetAppManagedActivityCoverDto,
@@ -267,6 +269,7 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_INITIATOR_NOT_FORMAL,
     BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN,
     BizCode.ACTIVITY_RESPONSIBILITY_WORKFLOW_NOT_ENABLED,
+    BizCode.ACTIVITY_NOT_FOUND,
   )
   async create(
     @CurrentUser() user: CurrentUserPayload,
@@ -274,7 +277,30 @@ export class AppManagedActivitiesController {
     @Req() req: Request,
   ): Promise<AppManagedActivityDetailDto> {
     await this.resolveMemberId(user);
-    return this.service.create(this.toCreateDto(dto), user, this.auditMeta(req));
+    return this.service.create(this.toCreateDto(dto), user, this.auditMeta(req), dto.operationKey);
+  }
+
+  @Get('draft-creation-receipt')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '读取当前账号的普通草稿创建回执 [auth]' })
+  @ApiWrappedOkResponse(AppManagedDraftCreationReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+  )
+  async getDraftCreationReceipt(
+    @CurrentUser() user: CurrentUserPayload,
+    @Query() query: AppManagedDraftCreationReceiptQueryDto,
+  ): Promise<AppManagedDraftCreationReceiptDto> {
+    const memberId = await this.resolveMemberId(user);
+    return this.service.readDraftCreationReceipt(memberId, user, query.operationKey);
   }
 
   @Post(':activityId/cancel')

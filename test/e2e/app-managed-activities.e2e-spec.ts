@@ -295,6 +295,51 @@ describe('App managed activities core', () => {
     return { activities, publishReviews, responsibilities, roleBindings, audits };
   }
 
+  it('AUD-0071 durable ordinary draft replays one creation and its receipt only for the same actor', async () => {
+    const owner = await createMember('durable-draft-owner');
+    const other = await createMember('durable-draft-other');
+    const title = 'Managed draft durable receipt';
+    const operationKey = 'durable-managed-draft-01';
+    const ordinary = createPayload(title);
+    const route = '/api/app/v1/my/managed-activities';
+    const create = (body: object, auth = owner.auth) =>
+      request(httpServer(app)).post(route).set('Authorization', auth).send(body);
+    const receipt = (auth: string) =>
+      request(httpServer(app))
+        .get(`${route}/draft-creation-receipt`)
+        .query({ operationKey })
+        .set('Authorization', auth);
+
+    expectBizError(await receipt(owner.auth), BizCode.ACTIVITY_NOT_FOUND);
+    const payload = { ...ordinary, operationKey };
+    const [first, replay] = await Promise.all([create(payload), create(payload)]);
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    const activityId = first.body.data.activity.id as string;
+    expect(replay.body.data.activity.id).toBe(activityId);
+    await expect(prisma.activity.count({ where: { title } })).resolves.toBe(1);
+    const owned = await receipt(owner.auth).expect(200);
+    expect(owned.body.data).toEqual({ activityId });
+    expectBizError(await receipt(other.auth), BizCode.ACTIVITY_NOT_FOUND);
+    expectBizError(await create({ ...payload, title: title + ' changed' }), BizCode.BAD_REQUEST);
+    await expect(
+      prisma.activityCreationCommandReceipt.findMany({
+        where: { actorUserId: owner.userId, operationKey },
+        select: { commandCode: true, activityId: true },
+      }),
+    ).resolves.toEqual([{ commandCode: 'create_managed_draft', activityId }]);
+    await expect(prisma.activity.count({ where: { title: { startsWith: title } } })).resolves.toBe(
+      1,
+    );
+    const later = await create({ ...ordinary, operationKey: operationKey + '-another' }).expect(
+      201,
+    );
+    expect(later.body.data.activity.id).not.toBe(activityId);
+    const legacy = await create(ordinary).expect(201);
+    expect(legacy.body.data.activity.id).not.toBe(activityId);
+    await expect(prisma.activity.count({ where: { title } })).resolves.toBe(3);
+  });
+
   it('keeps /my/activities separate and supports draft CRUD, positions and initial review withdrawal', async () => {
     const manager = await createMember('draft-manager');
     const options = await request(httpServer(app))

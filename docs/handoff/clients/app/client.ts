@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:66e151dd70690ead554296ed3fa8bf8eee700134abd70ca813901d0c5b11e67d
+// inputDigest: sha256:fbe61999610c04ed25192a28d61f43a2909b1193f1f36d2dc5f9ee5669a50f7b
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -180,6 +180,7 @@ import type {
   AppManagedBulkPunchSelectionDto,
   AppManagedCorrectionReceiptDto,
   AppManagedCorrectionReceiptQueryDto,
+  AppManagedDraftCreationReceiptDto,
   AppManagedImageUploadDto,
   AppManagedImageUploadReceiptDto,
   AppManagedImportExecuteDto,
@@ -643,6 +644,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 新创建控制面状态（非创建权限证明） [auth] */
     AppManagedActivityControlPlaneControllerStatus(): Promise<ApiEnvelope<AppActivityControlPlaneStatusDto>> {
       return fetcher<AppActivityControlPlaneStatusDto>({ method: "GET", path: "/api/app/v1/my/managed-activities/control-plane/status" });
+    },
+    /** 读取当前账号的普通草稿创建回执 [auth] */
+    AppManagedActivitiesControllerGetDraftCreationReceipt(query: { "operationKey": string }): Promise<ApiEnvelope<AppManagedDraftCreationReceiptDto>> {
+      return fetcher<AppManagedDraftCreationReceiptDto>({ method: "GET", path: "/api/app/v1/my/managed-activities/draft-creation-receipt", query });
     },
     /** App 创建紧急草稿并冻结呼叫受众（不正式发布） [auth] */
     AppManagedActivityCreationControllerEmergency(body: AppEmergencyActivityCreationDto): Promise<ApiEnvelope<AppActivityCreationResultDto>> {

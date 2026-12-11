@@ -11,6 +11,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
 import { isFormalMemberGradeCode } from '../members/member-grade';
 import { ActivityDraftService } from './activity-draft.service';
+import { MANAGED_DRAFT_CREATION_COMMAND } from './activity-creation-command';
 import type {
   CreateActivityPositionDto,
   UpdateActivityPositionDto,
@@ -158,6 +159,7 @@ export class AppManagedActivitiesService {
     dto: CreateActivityDto,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
+    operationKey?: string,
   ): Promise<AppManagedActivityDetailDto> {
     if (!this.config.activityResponsibilityWorkflow.enabled) {
       // 开关关闭 = 本部署没上责任制工作流,与「考勤声明非法」(20039)毫无关系 ——
@@ -174,8 +176,30 @@ export class AppManagedActivitiesService {
       defaultLocationRequired: dto.defaultLocationRequired ?? false,
     };
     this.assertManagedDraftConfiguration(normalizedDto);
-    const created = await this.activities.create(normalizedDto, user, auditMeta, 'managed');
+    const created = await this.activities.create(
+      normalizedDto,
+      user,
+      auditMeta,
+      'managed',
+      operationKey,
+    );
     return this.detail(created.id, user.memberId, user);
+  }
+
+  async readDraftCreationReceipt(memberId: string, user: CurrentUserPayload, operationKey: string) {
+    const receipt = await this.prisma.activityCreationCommandReceipt.findUnique({
+      where: {
+        actorUserId_commandCode_operationKey: {
+          actorUserId: user.id,
+          commandCode: MANAGED_DRAFT_CREATION_COMMAND,
+          operationKey,
+        },
+      },
+      select: { activityId: true },
+    });
+    if (!receipt) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    await this.workflowQuery.loadManaged(receipt.activityId, memberId, user.role);
+    return receipt;
   }
 
   async update(

@@ -135,8 +135,32 @@ export class AppActivityInitiationOrganizationOptionDto {
   membershipType!: 'PRIMARY' | 'SECONDARY' | 'TEMPORARY' | 'SUPPORT' | null;
 }
 
+export class AppManagedDraftCreationReceiptQueryDto {
+  @ApiProperty({ minLength: 8, maxLength: 128 })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  operationKey!: string;
+}
+
+export class AppManagedDraftCreationReceiptDto {
+  @ApiProperty()
+  activityId!: string;
+}
+
 // App 入参物理隔离；禁止从 Admin DTO 派生。薄壳再显式重组成内部 DTO。
 export class CreateAppManagedActivityDto {
+  @ApiPropertyOptional({
+    minLength: 8,
+    maxLength: 128,
+    description: '普通草稿创建操作标识；同账号同键同请求返回第一次创建的活动',
+  })
+  @OmittableOnly()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  operationKey?: string;
+
   @ApiProperty({ maxLength: 100 })
   @IsString()
   @MinLength(1)

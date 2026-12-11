@@ -559,6 +559,8 @@ function canonicalInput(input: unknown): string {
   throw new BizException(BizCode.BAD_REQUEST);
 }
 
+export const MANAGED_DRAFT_CREATION_COMMAND = 'create_managed_draft';
+
 export function creationRequestHash(mode: string, actorUserId: string, command: unknown): string {
   return createHash('sha256').update(canonicalInput({ mode, actorUserId, command })).digest('hex');
 }

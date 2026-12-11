@@ -68880,7 +68880,7 @@
             }
           },
           "404": {
-            "description": "组织节点不存在(code=11001)",
+            "description": "组织节点不存在(code=11001) / 活动不存在(code=20001)",
             "content": {
               "application/json": {
                 "schema": {
@@ -68894,9 +68894,10 @@
                     "code": {
                       "type": "integer",
                       "enum": [
-                        11001
+                        11001,
+                        20001
                       ],
-                      "description": "11001: 组织节点不存在",
+                      "description": "11001: 组织节点不存在; 20001: 活动不存在",
                       "example": 11001
                     },
                     "message": {
@@ -68988,6 +68989,199 @@
           }
         ],
         "summary": "App 正式队员创建本人作为发起人的活动草稿 [auth]",
+        "tags": [
+          "Mobile - Managed Activities"
+        ]
+      }
+    },
+    "/api/app/v1/my/managed-activities/draft-creation-receipt": {
+      "get": {
+        "operationId": "AppManagedActivitiesController_getDraftCreationReceipt",
+        "parameters": [
+          {
+            "name": "operationKey",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppManagedDraftCreationReceiptDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001
+                      ],
+                      "description": "20001: 活动不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "读取当前账号的普通草稿创建回执 [auth]",
         "tags": [
           "Mobile - Managed Activities"
         ]
@@ -164847,6 +165041,12 @@
       "CreateAppManagedActivityDto": {
         "type": "object",
         "properties": {
+          "operationKey": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "普通草稿创建操作标识；同账号同键同请求返回第一次创建的活动"
+          },
           "title": {
             "type": "string",
             "maxLength": 100
@@ -164972,6 +165172,17 @@
           "startAt",
           "endAt",
           "location"
+        ]
+      },
+      "AppManagedDraftCreationReceiptDto": {
+        "type": "object",
+        "properties": {
+          "activityId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "activityId"
         ]
       },
       "AppActivityLifecycleResultDto": {

@@ -24,6 +24,7 @@ import { ActivityInitiationPolicy } from './activity-initiation-policy';
 import { ActivityNotificationProducer } from './activity-notification-producer';
 import { freezeRegistrationRoster } from './activity-recipient-freeze';
 import { ActivityAllocationModeService } from './activity-allocation-mode.service';
+import { creationRequestHash, MANAGED_DRAFT_CREATION_COMMAND } from './activity-creation-command';
 import {
   ActivityAccessService,
   ACTIVE_REGISTRATION_STATUS_CODES,
@@ -74,10 +75,54 @@ export class ActivityWriteService {
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
     authorization: 'rbac' | 'managed' = 'rbac',
+    operationKey?: string,
   ): Promise<ActivityResponseDto> {
     await this.assertCreateAllowed(dto, currentUser, authorization);
+    const receipt =
+      authorization === 'managed' && operationKey !== undefined
+        ? {
+            actorUserId: currentUser.id,
+            commandCode: MANAGED_DRAFT_CREATION_COMMAND,
+            operationKey,
+          }
+        : null;
     return this.prisma.$transaction(async (tx) => {
+      const requestHash = receipt
+        ? creationRequestHash(receipt.commandCode, currentUser.id, dto)
+        : null;
+      if (receipt) {
+        const lockKey = JSON.stringify([
+          receipt.commandCode,
+          receipt.actorUserId,
+          receipt.operationKey,
+        ]);
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text`;
+        const existing = await tx.activityCreationCommandReceipt.findUnique({
+          where: { actorUserId_commandCode_operationKey: receipt },
+          select: { requestHash: true, activityId: true },
+        });
+        if (existing) {
+          await this.initiationPolicy.resolveInitiator(
+            currentUser,
+            dto.organizationId,
+            dto.initiatorMemberId,
+            tx,
+          );
+          if (existing.requestHash !== requestHash) throw new BizException(BizCode.BAD_REQUEST);
+          const activity = await tx.activity.findFirst({
+            where: { id: existing.activityId, deletedAt: null },
+            select: activitySafeSelect,
+          });
+          if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+          return toResponseDto(activity, await this.images.signImages(activity));
+        }
+      }
       const created = await this.materializeDraft(tx, dto, currentUser);
+      if (receipt && requestHash) {
+        await tx.activityCreationCommandReceipt.create({
+          data: { ...receipt, requestHash, activityId: created.id },
+        });
+      }
       await this.activityAuditRecorder.logCreate({
         created,
         actorUserId: currentUser.id,
