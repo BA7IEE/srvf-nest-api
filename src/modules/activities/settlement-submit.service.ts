@@ -184,6 +184,8 @@ interface LockedActivity {
   title: string;
   workflowRevision: number;
   endAt: Date;
+  statusCode: string;
+  terminatedAt: Date | null;
 }
 
 interface LockedRun {
@@ -232,7 +234,7 @@ export class SettlementSubmitService {
   // ===== ① Activity FOR UPDATE(§5.10 ①;锁序第一层)=====
   private async lockActivity(tx: PrismaTx, activityId: string): Promise<LockedActivity> {
     const rows = await tx.$queryRaw<Array<LockedActivity>>`
-      SELECT title, "workflowRevision", "endAt"
+      SELECT title, "workflowRevision", "endAt", "statusCode", "terminatedAt"
       FROM "Activity"
       WHERE id = ${activityId} AND "deletedAt" IS NULL
       FOR UPDATE
@@ -805,7 +807,13 @@ export class SettlementSubmitService {
     // 唯独「活动未结束」全链无闸 —— 零 live 场次时两道既有闸双双真空,活动结束前
     // 即可整链提交。判定用**应用时钟**(clock-authority);重放路径不经过
     // (幂等保护的是"上次提交过什么"的既成事实)。
-    if (new Date().getTime() < activity.endAt.getTime()) {
+    const now = Date.now();
+    const hasEnded =
+      now >= activity.endAt.getTime() ||
+      (activity.statusCode === 'terminated' &&
+        activity.terminatedAt !== null &&
+        activity.terminatedAt.getTime() <= now);
+    if (!hasEnded) {
       throw new BizException(BizCode.SETTLEMENT_SUBMIT_ACTIVITY_NOT_ENDED);
     }
 
