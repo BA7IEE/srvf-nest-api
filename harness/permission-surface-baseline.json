@@ -148,8 +148,8 @@
       "description": "sha256:529c7f6937b9614f59bbe06aa8c9eba47190604006f042c1ad022016e3624b28"
     },
     "activity.outcome.record": {
-      "endpoints": 1,
-      "surface": "sha256:89aeec9a39cbc261049d81f07370fe9ddcda930e351794b797edc9b66f66be8d",
+      "endpoints": 2,
+      "surface": "sha256:d14876042fd2fe314eec514eed44353e77cfb7184a019bf5d46e346e81c8afea",
       "description": "sha256:82292059a6193ac836795ff4a18eab582ee497f7229528c6e50d132e23aa6e70"
     },
     "activity.publish.record": {
