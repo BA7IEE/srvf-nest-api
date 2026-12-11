@@ -1225,9 +1225,6 @@ export class ActivityPublishProposalV2Service {
             current.sessions,
           )
         : null;
-    if (schemaVersion === 9 && currentContributionPolicy === null) {
-      throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
-    }
     return {
       workflowRevision: current.workflowRevision,
       snapshotHash:
@@ -1314,7 +1311,9 @@ export class ActivityPublishProposalV2Service {
                             current.activity,
                             this.currentV7MetricSelection(current).fields,
                             currentTimePolicy?.fields ?? { timePolicyPointers: null },
-                            currentContributionPolicy!.fields,
+                            currentContributionPolicy?.fields ?? {
+                              contributionPolicyPointers: null,
+                            },
                           ),
                         ),
     };
@@ -3231,51 +3230,61 @@ export class ActivityPublishProposalV2Service {
     const baseProposal = parseActivityPublishProposalV9ContributionPolicyFields({
       contributionPolicyPointers: snapshot.base.contributionPolicyPointers,
     }).contributionPolicyPointers;
-    const currentProposal =
-      pointer && pointer.contributionPolicySelectionRevision === proposal.selectionRevision
-        ? proposal
-        : pointer &&
-            proposal.selectionRevision === pointer.contributionPolicySelectionRevision + 1 &&
-            baseProposal?.selectionRevision === pointer.contributionPolicySelectionRevision
-          ? baseProposal
-          : null;
-    if (
-      !pointer ||
-      currentProposal === null ||
-      !pointer.currentContributionPolicySelectionRevisionId
-    ) {
-      throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_STALE);
+    if (!pointer) throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_STALE);
+    const {
+      contributionPolicySelectionRevision: currentRevision,
+      currentContributionPolicySelectionRevisionId: currentRevisionId,
+    } = pointer;
+    let templateSelection: ActivityContributionPolicyTemplateSelection | null = null;
+    if (currentRevision === 0) {
+      if (
+        currentRevisionId !== null ||
+        baseProposal !== null ||
+        proposal.selectionRevision !== 1 ||
+        !snapshot.contributionPolicySelectionExplicit
+      ) {
+        throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_STALE);
+      }
+    } else {
+      const currentProposal =
+        currentRevision === proposal.selectionRevision
+          ? proposal
+          : proposal.selectionRevision === currentRevision + 1 &&
+              baseProposal?.selectionRevision === currentRevision
+            ? baseProposal
+            : null;
+      if (currentProposal === null || !currentRevisionId) {
+        throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_STALE);
+      }
+      const revision = await tx.activityContributionPolicySelectionRevision.findFirst({
+        where: { id: currentRevisionId, activityId, revision: currentRevision },
+        select: {
+          selectionJson: true,
+          selectionHash: true,
+          itemCount: true,
+          templateId: true,
+          templateDefinitionHash: true,
+        },
+      });
+      if (!revision) {
+        throw new BizException(
+          BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_REFERENCE_UNAVAILABLE,
+        );
+      }
+      const stored = parseActivityContributionPolicySelectionDocument(revision.selectionJson);
+      if (
+        activityContributionPolicySelectionHash(stored) !== revision.selectionHash ||
+        Object.keys(stored.items).length !== revision.itemCount ||
+        revision.selectionHash !== currentProposal.proposalSelectionHash
+      ) {
+        throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_STALE);
+      }
+      templateSelection = await this.loadV9TemplateSelection(
+        tx,
+        revision.templateId,
+        revision.templateDefinitionHash,
+      );
     }
-    const revision = await tx.activityContributionPolicySelectionRevision.findFirst({
-      where: {
-        id: pointer.currentContributionPolicySelectionRevisionId,
-        activityId,
-        revision: pointer.contributionPolicySelectionRevision,
-      },
-      select: {
-        selectionJson: true,
-        selectionHash: true,
-        itemCount: true,
-        templateId: true,
-        templateDefinitionHash: true,
-      },
-    });
-    if (!revision) {
-      throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_REFERENCE_UNAVAILABLE);
-    }
-    const stored = parseActivityContributionPolicySelectionDocument(revision.selectionJson);
-    if (
-      activityContributionPolicySelectionHash(stored) !== revision.selectionHash ||
-      Object.keys(stored.items).length !== revision.itemCount ||
-      activityContributionPolicySelectionHash(stored) !== currentProposal.proposalSelectionHash
-    ) {
-      throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_STALE);
-    }
-    const templateSelection = await this.loadV9TemplateSelection(
-      tx,
-      revision.templateId,
-      revision.templateDefinitionHash,
-    );
     const frozen = await this.resolveV9ContributionPolicySelection(
       tx,
       activityId,

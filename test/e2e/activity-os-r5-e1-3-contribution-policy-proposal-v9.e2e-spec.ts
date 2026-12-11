@@ -1,5 +1,8 @@
 import request from 'supertest';
 
+import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import { expectBizError } from '../helpers/biz-code.assert';
+
 import {
   closeE13Fixture,
   createE13ActivePolicy,
@@ -51,10 +54,10 @@ describe('E1-3 V9 publish-review contribution-policy freezing', () => {
       });
   }
 
-  function approve(reviewId: string) {
+  function approve(reviewId: string, auth = fixture.reviewer.auth) {
     return request(httpServer(fixture.app))
       .post(`${E13_ADMIN}/activity-publish-reviews/${reviewId}/approve`)
-      .set('Authorization', fixture.reviewer.auth)
+      .set('Authorization', auth)
       .send({ requiresInsuranceConfirmed: true, operationKey: fixture.key('approve_v9') });
   }
 
@@ -199,5 +202,114 @@ describe('E1-3 V9 publish-review contribution-policy freezing', () => {
         where: { resourceId: draft.activityId, event: 'activity.contribution-policy.selection' },
       }),
     ).toBe(2);
+  });
+
+  it('approves the first explicit contribution policy of a published activity with an empty frozen baseline', async () => {
+    const draft = await createE13Draft(fixture, { withPosition: true });
+    const policy = await createE13ActivePolicy(fixture);
+    await selectE13MetricNotRequired(fixture, draft.activityId);
+    const initial = await request(httpServer(fixture.app))
+      .post(`/api/app/v1/my/managed-activities/${draft.activityId}/publish-reviews`)
+      .set('Authorization', fixture.creator.auth)
+      .send({ operationKey: fixture.key('initial_without_contribution'), confirmation: true })
+      .expect(200);
+    expect(initial.body.data.snapshot).toMatchObject({
+      schemaVersion: 7,
+      contributionPolicyPointers: null,
+    });
+    await approve(initial.body.data.id as string).expect(200);
+
+    expectBizError(
+      await selectRoot(draft.activityId, 0, policy),
+      BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_REFERENCE_UNAVAILABLE,
+    );
+
+    const propose = (expectedContributionPolicySelectionRevision: number) =>
+      request(httpServer(fixture.app))
+        .post(`/api/app/v1/my/managed-activities/${draft.activityId}/change-reviews`)
+        .set('Authorization', fixture.creator.auth)
+        .send({
+          operationKey: fixture.key('first_contribution_v9'),
+          confirmation: true,
+          activityPatch: {},
+          sessions: { create: [], update: [], cancel: [] },
+          positions: { create: [], update: [], cancel: [] },
+          expectedContributionPolicySelectionRevision,
+          contributionPolicySelectionChanges: [
+            {
+              scope: { layerCode: 'activity' },
+              selection: { mode: 'explicit', pointer: policy },
+            },
+          ],
+        });
+
+    expectBizError(await propose(1), BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_STALE);
+    const latestBefore = () =>
+      fixture.db.activity.findUniqueOrThrow({
+        where: { id: draft.activityId },
+        select: {
+          contributionPolicySelectionRevision: true,
+          currentContributionPolicySelectionRevisionId: true,
+        },
+      });
+    await expect(latestBefore()).resolves.toEqual({
+      contributionPolicySelectionRevision: 0,
+      currentContributionPolicySelectionRevisionId: null,
+    });
+
+    const change = await propose(0).expect(200);
+    const reviewId = change.body.data.id as string;
+    expect(change.body.data.snapshot).toMatchObject({
+      schemaVersion: 9,
+      contributionPolicySelectionExplicit: true,
+      base: { contributionPolicyPointers: null },
+      contributionPolicyPointers: {
+        selectionRevision: 1,
+        resolved: expect.arrayContaining([expect.objectContaining({ pointer: policy })]),
+      },
+    });
+    expectBizError(
+      await approve(reviewId, fixture.creator.auth),
+      BizCode.ACTIVITY_PUBLISH_REVIEW_SELF_REVIEW_FORBIDDEN,
+    );
+    await expect(latestBefore()).resolves.toEqual({
+      contributionPolicySelectionRevision: 0,
+      currentContributionPolicySelectionRevisionId: null,
+    });
+    const approval = await approve(reviewId);
+    if (approval.status !== 200) {
+      throw new Error(
+        `First published contribution policy approval failed: status=${approval.status} code=${String(approval.body?.code)}`,
+      );
+    }
+    expect(approval.body.data).toMatchObject({
+      id: reviewId,
+      status: 'approved',
+      reviewedByUserId: fixture.reviewer.id,
+    });
+
+    const selected = await fixture.db.activityContributionPolicySelectionRevision.findFirstOrThrow({
+      where: { activityId: draft.activityId, revision: 1 },
+      select: { id: true, originCode: true, publishReviewId: true, selectionHash: true },
+    });
+    expect(selected).toMatchObject({
+      originCode: 'publish_review',
+      publishReviewId: reviewId,
+      selectionHash: change.body.data.snapshot.contributionPolicyPointers.proposalSelectionHash,
+    });
+    await expect(latestBefore()).resolves.toEqual({
+      contributionPolicySelectionRevision: 1,
+      currentContributionPolicySelectionRevisionId: selected.id,
+    });
+    await expect(
+      fixture.db.activityRuleSnapshot.findMany({
+        where: { activityId: draft.activityId },
+        orderBy: { workflowRevision: 'asc' },
+        select: { workflowRevision: true, contributionPolicySelectionRevisionId: true },
+      }),
+    ).resolves.toEqual([
+      { workflowRevision: 1, contributionPolicySelectionRevisionId: null },
+      { workflowRevision: 2, contributionPolicySelectionRevisionId: selected.id },
+    ]);
   });
 });
