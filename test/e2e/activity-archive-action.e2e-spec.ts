@@ -72,6 +72,13 @@ describe('Activity archive action', () => {
     await prisma.dictItem.create({
       data: { typeId: activityType.id, code: activityTypeCode, label: '归档用训练' },
     });
+    const attendanceRole = await prisma.dictType.create({
+      data: { code: 'attendance_role', label: '考勤角色' },
+      select: { id: true },
+    });
+    await prisma.dictItem.create({
+      data: { typeId: attendanceRole.id, code: 'participant', label: '参与者' },
+    });
   });
 
   afterAll(async () => {
@@ -477,6 +484,109 @@ describe('Activity archive action', () => {
     const items = list.body.data.items as Array<{ activityId: string; staleDraft: boolean }>;
     expect(items.find((item) => item.activityId === staleId)?.staleDraft).toBe(true);
     expect(items.find((item) => item.activityId === freshId)?.staleDraft).toBe(false);
+  });
+
+  it('场次与岗位实际编辑刷新草稿，读取或失败的编辑仍不刷新', async () => {
+    const owner = await createMember('structure-edit');
+    const editedId = await createActivity({ owner, statusCode: 'draft', idleDays: 45 });
+    const untouchedId = await createActivity({ owner, statusCode: 'draft', idleDays: 45 });
+    const sessionPath = `/api/app/v1/my/managed-activities/${editedId}/sessions`;
+    const staleTime = new Date(Date.now() - 45 * 86_400_000);
+
+    async function lastEdit() {
+      const activity = await prisma.activity.findUniqueOrThrow({
+        where: { id: editedId },
+        select: { updatedAt: true },
+      });
+      return activity.updatedAt;
+    }
+
+    async function ageDraft() {
+      await prisma.activity.update({ where: { id: editedId }, data: { updatedAt: staleTime } });
+    }
+
+    async function expectRecentWrite(write: () => PromiseLike<unknown>) {
+      await ageDraft();
+      await write();
+      expect((await lastEdit()).getTime()).toBeGreaterThan(staleTime.getTime());
+    }
+
+    const session = {
+      code: 'archive-freshness-session',
+      name: '归档校验场次',
+      startAt: '2020-07-23T01:00:00.000Z',
+      endAt: '2020-07-23T05:00:00.000Z',
+      locationText: '深圳会场',
+      checkInOpenAt: '2020-07-23T01:00:00.000Z',
+      checkInCloseAt: '2020-07-23T05:00:00.000Z',
+      checkOutOpenAt: '2020-07-23T01:00:00.000Z',
+      checkOutCloseAt: '2020-07-23T05:00:00.000Z',
+      locationRequired: false,
+    };
+    const http = request(httpServer(app));
+    await expectRecentWrite(() =>
+      http.post(sessionPath).set('Authorization', owner.auth).send(session).expect(201),
+    );
+    const sessionRow = await prisma.activitySession.findFirstOrThrow({
+      where: { activityId: editedId, code: session.code },
+    });
+    const sessionItemPath = `${sessionPath}/${sessionRow.id}`;
+    await expectRecentWrite(() =>
+      http
+        .patch(sessionItemPath)
+        .set('Authorization', owner.auth)
+        .send({ name: '归档校验场次已改' })
+        .expect(200),
+    );
+
+    const positionPath = `${sessionItemPath}/positions`;
+    const position = {
+      code: 'archive-freshness-position',
+      name: '现场协作',
+      attendanceRoleCode: 'participant',
+    };
+    await expectRecentWrite(() =>
+      http.post(positionPath).set('Authorization', owner.auth).send(position).expect(201),
+    );
+    const positionRow = await prisma.activitySessionPosition.findFirstOrThrow({
+      where: { activityId: editedId, sessionId: sessionRow.id, code: position.code },
+    });
+    const positionItemPath = `${positionPath}/${positionRow.id}`;
+    await expectRecentWrite(() =>
+      http
+        .patch(positionItemPath)
+        .set('Authorization', owner.auth)
+        .send({ name: '现场协作已改' })
+        .expect(200),
+    );
+    await expectRecentWrite(() =>
+      http.delete(positionItemPath).set('Authorization', owner.auth).expect(200),
+    );
+
+    await ageDraft();
+    await http.get(sessionPath).set('Authorization', owner.auth).expect(200);
+    await http
+      .patch(sessionItemPath)
+      .set('Authorization', owner.auth)
+      .send({ endAt: '2020-07-23T01:00:00.000Z' })
+      .expect(400);
+    expect(await lastEdit()).toEqual(staleTime);
+    await expectRecentWrite(() =>
+      http.delete(sessionItemPath).set('Authorization', owner.auth).expect(200),
+    );
+
+    const list = await http
+      .get('/api/app/v1/my/managed-activities?pageSize=100')
+      .set('Authorization', owner.auth)
+      .expect(200);
+    const items = list.body.data.items as Array<{ activityId: string; staleDraft: boolean }>;
+    expect(items.find((item) => item.activityId === editedId)?.staleDraft).toBe(false);
+    expect(items.find((item) => item.activityId === untouchedId)?.staleDraft).toBe(true);
+    expectBizError(
+      await archive(owner.auth, editedId, 'op-archive-recent-structure'),
+      BizCode.ACTIVITY_ARCHIVE_DRAFT_NOT_STALE,
+    );
+    await archive(owner.auth, untouchedId, 'op-archive-untouched-structure').expect(200);
   });
 
   // ===== ⑦ 归档态是终止编辑态 =====

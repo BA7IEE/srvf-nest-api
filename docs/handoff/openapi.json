@@ -72371,7 +72371,7 @@
             }
           },
           "400": {
-            "description": "请求参数错误(code=40000) / 场次名额配置无效(code=20133) / 场次时间范围无效(code=20134) / 场次签到或签退窗口无效(code=20135) / 场次定位策略无效(code=20136)",
+            "description": "请求参数错误(code=40000) / 场次名额配置无效(code=20133) / 场次时间范围无效(code=20134) / 场次签到或签退窗口无效(code=20135) / 场次定位策略无效(code=20136) / 场次岗位时间范围无效(code=20140)",
             "content": {
               "application/json": {
                 "schema": {
@@ -72389,9 +72389,10 @@
                         20133,
                         20134,
                         20135,
-                        20136
+                        20136,
+                        20140
                       ],
-                      "description": "40000: 请求参数错误; 20133: 场次名额配置无效; 20134: 场次时间范围无效; 20135: 场次签到或签退窗口无效; 20136: 场次定位策略无效",
+                      "description": "40000: 请求参数错误; 20133: 场次名额配置无效; 20134: 场次时间范围无效; 20135: 场次签到或签退窗口无效; 20136: 场次定位策略无效; 20140: 场次岗位时间范围无效",
                       "example": 40000
                     },
                     "message": {
@@ -107666,6 +107667,189 @@
           }
         ],
         "summary": "考勤责任人创建可重放的现场批量代签任务（id 列表或 selection 选择条件，二选一） [auth]",
+        "tags": [
+          "Mobile - Managed Activity Onsite Operations"
+        ]
+      }
+    },
+    "/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/import-preview-receipt": {
+      "post": {
+        "operationId": "AppManagedActivityOnsiteOperationsController_lookupImportPreview",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "负责人管理的活动 ID",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "场次 ID",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppManagedImportPreviewReceiptQueryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppManagedImportPreviewLookupDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000) / 关联报名必须属于该活动与该队员且已审核通过(code=22076)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000,
+                        22076
+                      ],
+                      "description": "40000: 请求参数错误; 22076: 关联报名必须属于该活动与该队员且已审核通过",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "按防重键只读查询本人导入预览回执；unknown 不代表未提交 [auth]",
         "tags": [
           "Mobile - Managed Activity Onsite Operations"
         ]
@@ -175498,6 +175682,45 @@
           "operationKey",
           "actionCode",
           "reason"
+        ]
+      },
+      "AppManagedImportPreviewLookupDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "recorded",
+              "unknown"
+            ],
+            "description": "recorded 表示预览任务已留档，unknown 不代表未提交"
+          },
+          "previewId": {
+            "type": "string",
+            "description": "同一次提交的预览任务 ID"
+          },
+          "jobStatus": {
+            "type": "string",
+            "description": "预览任务当前状态"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "AppManagedImportPreviewReceiptQueryDto": {
+        "type": "object",
+        "properties": {
+          "operationKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "客户端生成的导入预览防重键，仅允许 ASCII 字母、数字、下划线和连字符"
+          }
+        },
+        "required": [
+          "operationKey"
         ]
       },
       "AppManagedImportExecuteDto": {

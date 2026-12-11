@@ -5,6 +5,8 @@ import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
 import { PUBLISHED_ACTIVITY_DISPLAY_FIELDS } from '../../src/modules/activities/activities.service';
 import { computeActivityTemplateDefinitionHash } from '../../src/modules/activities/activity-template-definition';
+import { readRecipientFreezeStamp } from '../../src/modules/activities/activity-recipient-freeze';
+import { NotificationOutboxWorker } from '../../src/modules/notifications/notification-outbox.worker';
 import { loginAs } from '../fixtures/auth.fixture';
 import { grantBizAdminToUser, seedBizAdminPermissionsAndRole } from '../fixtures/biz-admin.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
@@ -723,6 +725,138 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       .set('Authorization', reviewerAuth)
       .send({ requiresInsuranceConfirmed: true, operationKey: 'batch3-2-approve-stale' });
     expectBizError(stale, BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH);
+  });
+
+  it('AUD-0043 freezes the active signup roster when an approved change reschedules an activity', async () => {
+    const { activityId, sessionId } = await createDraftWithLiveSession();
+    const initial = await request(httpServer(app))
+      .post(`/api/app/v1/my/managed-activities/${activityId}/publish-reviews`)
+      .set('Authorization', creatorAuth)
+      .send({ operationKey: 'aud0043-publish', confirmation: true })
+      .expect(200);
+    await request(httpServer(app))
+      .post(`/api/admin/v1/activity-publish-reviews/${initial.body.data.id}/approve`)
+      .set('Authorization', reviewerAuth)
+      .send({ operationKey: 'aud0043-publish-approval' })
+      .expect(200);
+
+    // The current signup headers and their separate settlement projections model the four
+    // established roster states before the organizer changes the schedule.
+    const members = [];
+    for (const status of ['pending', 'pass', 'waitlisted', 'cancelled']) {
+      const member = await prisma.member.create({
+        data: {
+          memberNo: `aud0043-${status}`,
+          ...memberIdentityData(`AUD-0043 ${status}`),
+          gradeCode: 'level-3',
+        },
+      });
+      const user = await createTestUser(app, { username: `aud0043-${status}`, role: Role.USER });
+      await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+      const auth = (await loginAs(app, user.username)).authHeader;
+      const registration = await prisma.activityRegistration.create({
+        data: {
+          activityId,
+          memberId: member.id,
+          statusCode: status,
+          statusSummaryCode: status === 'cancelled' ? 'cancelled' : 'active',
+          sourceCode: 'self',
+          cancelledAt: status === 'cancelled' ? new Date() : null,
+        },
+      });
+      await prisma.activityParticipationIdentity.create({
+        data: {
+          activityId,
+          sessionId,
+          registrationId: registration.id,
+          memberId: member.id,
+          currentStatusCode: status,
+          populationIncluded: status === 'pass',
+        },
+      });
+      members.push({ id: member.id, registrationId: registration.id, status, auth });
+    }
+
+    const newEndAt = '2099-08-01T06:00:00.000Z';
+    const proposal = await request(httpServer(app))
+      .post(`/api/app/v1/my/managed-activities/${activityId}/change-reviews`)
+      .set('Authorization', creatorAuth)
+      .send({
+        operationKey: 'aud0043-reschedule',
+        confirmation: true,
+        activityPatch: { endAt: newEndAt },
+        sessions: { create: [], update: [{ sessionId, endAt: newEndAt }], cancel: [] },
+        positions: { create: [], update: [], cancel: [] },
+      })
+      .expect(200);
+    const reviewId = proposal.body.data.id as string;
+    const approvalPath = `/api/admin/v1/activity-publish-reviews/${reviewId}/approve`;
+    const approval = { operationKey: 'aud0043-reschedule-approval' };
+    await request(httpServer(app))
+      .post(approvalPath)
+      .set('Authorization', reviewerAuth)
+      .send(approval)
+      .expect(200);
+    const changed = await prisma.activity.findUniqueOrThrow({
+      where: { id: activityId },
+      select: { endAt: true },
+    });
+    expect(changed.endAt.toISOString()).toBe(newEndAt);
+
+    const readIntents = () =>
+      prisma.notificationOutboxIntent.findMany({
+        where: {
+          aggregateId: activityId,
+          eventKey: { startsWith: `activity-change:${activityId}:review:${reviewId}:` },
+        },
+        orderBy: { eventKey: 'asc' },
+        select: { eventKey: true, destinationRef: true, payload: true },
+      });
+    const intents = await readIntents();
+
+    // An approval replay/effect worker must continue using the original frozen snapshot.
+    await prisma.activityRegistration.update({
+      where: { id: members[0].registrationId },
+      data: { statusCode: 'cancelled', statusSummaryCode: 'cancelled', cancelledAt: new Date() },
+    });
+    await request(httpServer(app))
+      .post(approvalPath)
+      .set('Authorization', reviewerAuth)
+      .send(approval)
+      .expect(200);
+    expect(await readIntents()).toEqual(intents);
+
+    const worker = app.get(NotificationOutboxWorker);
+    for (const intent of intents) {
+      expect(intent.payload).toMatchObject({ channels: ['in-app'] });
+      expect(readRecipientFreezeStamp(intent.payload)).toMatchObject({
+        basisKind: 'registration-roster',
+        cohortKey: `activity-change:${activityId}:review:${reviewId}`,
+      });
+      await worker.drainEventKeyOrThrow(intent.eventKey);
+    }
+
+    const receipts = [];
+    for (const member of members) {
+      const inbox = await request(httpServer(app))
+        .get('/api/app/v1/notifications')
+        .set('Authorization', member.auth)
+        .expect(200);
+      const noticeCount = (inbox.body.data.items as Array<{ title: string }>).filter(
+        (item) => item.title === '活动安排已变更',
+      ).length;
+      receipts.push({
+        status: member.status,
+        queued: intents.filter((intent) => intent.destinationRef === member.id).length,
+        visibleInInbox: noticeCount,
+      });
+    }
+    expect(receipts).toEqual([
+      { status: 'pending', queued: 1, visibleInInbox: 1 },
+      { status: 'pass', queued: 1, visibleInInbox: 1 },
+      { status: 'waitlisted', queued: 1, visibleInInbox: 1 },
+      { status: 'cancelled', queued: 0, visibleInInbox: 0 },
+    ]);
   });
 
   it('revalidates activity Markdown images that expired after submission', async () => {

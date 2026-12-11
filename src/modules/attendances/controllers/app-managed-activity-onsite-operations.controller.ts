@@ -48,6 +48,8 @@ import {
   AppManagedBulkPunchLookupDto,
   AppManagedBulkPunchJobDto,
   AppManagedImportPreviewFormDto,
+  AppManagedImportPreviewLookupDto,
+  AppManagedImportPreviewReceiptQueryDto,
   AppManagedImportExecuteDto,
   AppManagedImportPreviewDto,
   AppManagedImportPreviewParamsDto,
@@ -561,6 +563,32 @@ export class AppManagedActivityOnsiteOperationsController {
       user,
       this.auditMeta(req),
     );
+  }
+
+  @Post('sessions/:sessionId/import-preview-receipt')
+  @HttpCode(200)
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '按防重键只读查询本人导入预览回执；unknown 不代表未提交 [auth]' })
+  @ApiWrappedOkResponse(AppManagedImportPreviewLookupDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ATTENDANCE_REGISTRATION_INVALID,
+  )
+  async lookupImportPreview(
+    @Param() params: AppManagedOnsiteSessionParamsDto,
+    @Body() dto: AppManagedImportPreviewReceiptQueryDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ): Promise<AppManagedImportPreviewLookupDto> {
+    await this.assertAppAccess(user);
+    return this.importPreviews.lookupPreviewReceipt({ ...params, ...dto, currentUser: user });
   }
 
   @Post('sessions/:sessionId/import-previews')

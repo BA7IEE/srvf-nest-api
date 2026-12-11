@@ -1,6 +1,13 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } from '@prisma/client';
+import {
+  BindingScopeType,
+  BindingStatus,
+  MemberStatus,
+  type Prisma,
+  PrincipalType,
+  Role,
+} from '@prisma/client';
 import request from 'supertest';
 
 import { PrismaService } from '../../src/database/prisma.service';
@@ -1703,6 +1710,128 @@ describe('activity batch6 staff/import/offline runtime', () => {
       });
     expect(changed.status).toBe(409);
     expect(changed.body.code).toBe(22088);
+  });
+
+  it('finds only the caller’s exact recorded import preview and leaves pending tasks untouched', async () => {
+    const scenario = await createScenario({ capacity: 2 });
+    const identity = await submitApplicant(scenario);
+    await submitMember(scenario, { auth: operatorAuth, memberId: operatorMemberId });
+    const root = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions`;
+    const operationKey = `preview-lookup-${++sequence}`;
+    const pendingKey = `preview-lookup-pending-${sequence}`;
+    const lookup = (key = operationKey, auth = managerAuth, sessionId = scenario.sessionId) =>
+      request(httpServer(app))
+        .post(`${root}/${sessionId}/import-preview-receipt`)
+        .set('Authorization', auth)
+        .send({ operationKey: key });
+    expect((await lookup().expect(200)).body.data).toEqual({ status: 'unknown' });
+    expectBizError(await lookup(operationKey, applicantAuth), BizCode.RBAC_FORBIDDEN);
+    expectBizError(await lookup('invalid key'), {
+      ...BizCode.BAD_REQUEST,
+      message: 'operationKey must match /^[A-Za-z0-9_-]+$/u regular expression',
+    });
+
+    const csv = [
+      'participationIdentityId,actionCode,occurredAt,longitude,latitude,accuracy',
+      `${identity},check_in,${new Date().toISOString()},,,`,
+    ].join('\n');
+    const create = (key: string) =>
+      request(httpServer(app))
+        .post(`${root}/${scenario.sessionId}/import-previews`)
+        .set('Authorization', managerAuth)
+        .field('operationKey', key)
+        .field('reason', '同一场次回执对照')
+        .attach('file', Buffer.from(csv, 'utf8'), {
+          filename: 'receipt.csv',
+          contentType: 'text/csv',
+        })
+        .expect(201);
+    const created = await create(operationKey);
+    const sameFile = await create(`preview-lookup-other-${sequence}`);
+    const previewId = created.body.data.jobId as string;
+    expect(sameFile.body.data.jobId).not.toBe(previewId);
+    expect((await lookup().expect(200)).body.data).toEqual({
+      status: 'recorded',
+      previewId,
+      jobStatus: 'succeeded',
+    });
+
+    const sourceSession = await prisma.activitySession.findUniqueOrThrow({
+      where: { id: scenario.sessionId },
+    });
+    const secondSession = await prisma.activitySession.create({
+      data: {
+        activityId: scenario.activityId,
+        code: 'preview-lookup-other-session',
+        name: '预览回执场次对照',
+        startAt: sourceSession.startAt,
+        endAt: sourceSession.endAt,
+        locationText: sourceSession.locationText,
+        checkInOpenAt: sourceSession.checkInOpenAt,
+        checkInCloseAt: sourceSession.checkInCloseAt,
+        checkOutOpenAt: sourceSession.checkOutOpenAt,
+        checkOutCloseAt: sourceSession.checkOutCloseAt,
+        locationRequired: sourceSession.locationRequired,
+        locationPolicySourceCode: sourceSession.locationPolicySourceCode,
+        statusCode: sourceSession.statusCode,
+      },
+    });
+    expect(
+      (await lookup(operationKey, managerAuth, secondSession.id).expect(200)).body.data,
+    ).toEqual({
+      status: 'unknown',
+    });
+    const other = await createScenario();
+    expectBizError(
+      await lookup(operationKey, managerAuth, other.sessionId),
+      BizCode.ATTENDANCE_REGISTRATION_INVALID,
+    );
+
+    await request(httpServer(app))
+      .post(`/api/admin/v1/activities/${scenario.activityId}/responsibilities/collaborators`)
+      .set('Authorization', adminAuth)
+      .send({
+        memberId: operatorMemberId,
+        canManageRegistrations: false,
+        canManageAttendance: true,
+        reason: '验证异人回执隔离',
+      })
+      .expect(201);
+    expect((await lookup(operationKey, operatorAuth).expect(200)).body.data).toEqual({
+      status: 'unknown',
+    });
+
+    const source = await prisma.activityBatchJob.findUniqueOrThrow({ where: { id: previewId } });
+    const pending = await prisma.activityBatchJob.create({
+      data: {
+        activityId: source.activityId,
+        sessionId: source.sessionId,
+        createdByUserId: source.createdByUserId,
+        jobTypeCode: source.jobTypeCode,
+        payload: source.payload as Prisma.InputJsonObject,
+        payloadVersion: source.payloadVersion,
+        requestHash: source.requestHash,
+        statusCode: 'pending',
+        total: 0,
+        operationKey: `b6:import-preview:${scenario.activityId}:${pendingKey}`,
+      },
+    });
+    expect((await lookup(pendingKey).expect(200)).body.data).toEqual({
+      status: 'recorded',
+      previewId: pending.id,
+      jobStatus: 'pending',
+    });
+    expect(await prisma.activityBatchJob.findUnique({ where: { id: pending.id } })).toEqual(
+      pending,
+    );
+    expect(await prisma.attachment.count({ where: { ownerId: pending.id } })).toBe(0);
+    expect(await prisma.activityBatchJobItem.count({ where: { jobId: pending.id } })).toBe(0);
+    expect(
+      await prisma.activityBatchJob.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(3);
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(0);
   });
 
   it('serializes an exact same-key import preview across two HTTP applications and PostgreSQL pools', async () => {

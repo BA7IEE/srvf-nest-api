@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:e027f963cf89bc0ef76969a6521b5682dd6298d87d29678063256895241cda5a
+// inputDigest: sha256:18e403a20b1300c49a0e4abc57553adb698adbf4db94317b296f50713ef663eb
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -186,6 +186,8 @@ import type {
   AppManagedImportPreviewDto,
   AppManagedImportPreviewItemDto,
   AppManagedImportPreviewItemPageDto,
+  AppManagedImportPreviewLookupDto,
+  AppManagedImportPreviewReceiptQueryDto,
   AppManagedMemberSummaryDto,
   AppManagedMyResponsibilityDto,
   AppManagedOfflineOperationDto,
@@ -869,6 +871,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 按防重键查询本人提前离场操作回执；unknown 不表示未提交 [auth] */
     AppManagedActivityOnsitePunchesControllerEarlyCloseReceipt(activityId: string, sessionId: string, body: EarlyDepartureCloseReceiptQueryDto): Promise<ApiEnvelope<EarlyDepartureCloseReceiptLookupDto>> {
       return fetcher<EarlyDepartureCloseReceiptLookupDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/early-departure-close-receipt`, body });
+    },
+    /** 按防重键只读查询本人导入预览回执；unknown 不代表未提交 [auth] */
+    AppManagedActivityOnsiteOperationsControllerLookupImportPreview(activityId: string, sessionId: string, body: AppManagedImportPreviewReceiptQueryDto): Promise<ApiEnvelope<AppManagedImportPreviewLookupDto>> {
+      return fetcher<AppManagedImportPreviewLookupDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/import-preview-receipt`, body });
     },
     /** 考勤责任人上传并冻结 CSV 现场导入预览 [auth] */
     AppManagedActivityOnsiteOperationsControllerCreateImportPreview(activityId: string, sessionId: string): Promise<ApiEnvelope<AppManagedOnsiteBatchJobReceiptDto>> {

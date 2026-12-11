@@ -37,6 +37,7 @@ import {
   type FrozenBroadcastAudience,
   type FrozenRecipientCohort,
 } from './activity-recipient-freeze';
+import { ACTIVE_REGISTRATION_STATUS_CODES } from './activity-access.service';
 import { ActivityAllocationModeService } from './activity-allocation-mode.service';
 import {
   ActivityPublishProposalV2Service,
@@ -1051,8 +1052,12 @@ export class ActivityPublishReviewService {
         });
       }
     } else {
-      const identities = await tx.activityParticipationIdentity.findMany({
-        where: { activityId: review.activityId, populationIncluded: true },
+      const activeRegistrations = await tx.activityRegistration.findMany({
+        where: {
+          activityId: review.activityId,
+          deletedAt: null,
+          statusCode: { in: [...ACTIVE_REGISTRATION_STATUS_CODES] },
+        },
         select: { memberId: true },
       });
       await this.notificationProducer.enqueueScheduleChange(tx, {
@@ -1067,7 +1072,7 @@ export class ActivityPublishReviewService {
           aggregateType: 'activity',
           aggregateIds: [review.activityId],
           basisRef: [`review:${review.id}`],
-          memberIds: [...new Set(identities.map((identity) => identity.memberId))],
+          memberIds: activeRegistrations.map((registration) => registration.memberId),
           at: now,
         }),
       });

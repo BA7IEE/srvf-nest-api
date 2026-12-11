@@ -388,6 +388,51 @@ export class AttendanceImportPreviewService {
     });
   }
 
+  async lookupPreviewReceipt(input: {
+    activityId: string;
+    sessionId: string;
+    operationKey: string;
+    currentUser: CurrentUserPayload;
+  }): Promise<
+    { status: 'unknown' } | { status: 'recorded'; previewId: string; jobStatus: string }
+  > {
+    if (!ATTENDANCE_IMPORT_OPERATION_KEY_PATTERN.test(input.operationKey)) {
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertManagedAttendance(tx, input.activityId, input.currentUser);
+      const session = await tx.activitySession.findFirst({
+        where: {
+          id: input.sessionId,
+          activityId: input.activityId,
+          deletedAt: null,
+          activity: { deletedAt: null },
+        },
+        select: { id: true },
+      });
+      if (session === null) throw new BizException(BizCode.ATTENDANCE_REGISTRATION_INVALID);
+      const job = await tx.activityBatchJob.findFirst({
+        where: {
+          operationKey: `b6:import-preview:${input.activityId}:${input.operationKey}`,
+          activityId: input.activityId,
+          sessionId: input.sessionId,
+          jobTypeCode: ATTENDANCE_IMPORT_PREVIEW_JOB_TYPE,
+          createdByUserId: input.currentUser.id,
+        },
+        select: { id: true, statusCode: true, payload: true },
+      });
+      if (
+        !job ||
+        !isPreviewPayload(job.payload) ||
+        job.payload.actorUserId !== input.currentUser.id ||
+        job.payload.actorMemberId !== input.currentUser.memberId
+      ) {
+        return { status: 'unknown' };
+      }
+      return { status: 'recorded', previewId: job.id, jobStatus: job.statusCode };
+    });
+  }
+
   /**
    * 把已成功的静态预览转换为一个可领取的 import_execute job。文件本体绝不进入
    * ActivityBatchJob.payload：这里和 worker 各自重新读取同一 internal attachment，

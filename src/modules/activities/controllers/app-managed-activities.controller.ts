@@ -736,6 +736,7 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_SESSION_TIME_RANGE_INVALID,
     BizCode.ACTIVITY_SESSION_WINDOW_INVALID,
     BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID,
+    BizCode.ACTIVITY_SESSION_POSITION_TIME_RANGE_INVALID,
   )
   async updateSession(
     @CurrentUser() user: CurrentUserPayload,

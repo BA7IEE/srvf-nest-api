@@ -447,6 +447,10 @@ const EXPECTED_ROUTES: ReadonlyArray<
     'post',
     '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/import-previews',
   ],
+  [
+    'post',
+    '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/import-preview-receipt',
+  ],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/onsite/import-previews/{previewId}'],
   [
     'post',
@@ -1237,7 +1241,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 673;
+const EXPECTED_ROUTE_COUNT = 674;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
