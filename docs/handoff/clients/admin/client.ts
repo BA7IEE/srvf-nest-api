@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:1c027b90b646fa835303d5e396e68d32ca0e412e9b96d31099daa66d412daf69
+// inputDigest: sha256:fc0d16fa2f9fdef0422e7fa1e98a454ee517f967476edd8815b9fbe04fdb85bf
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -1023,7 +1023,7 @@ export function createAdminClient(fetcher: Fetcher) {
     MembersControllerUpdate(id: string, body: UpdateMemberDto): Promise<ApiEnvelope<MemberResponseDto>> {
       return fetcher<MemberResponseDto>({ method: "PATCH", path: `/api/admin/v1/members/${id}`, body });
     },
-    /** 软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有 active 部门归属 / 绑定 user 则拒绝;非常规离队入口) [rbac: member.delete.record] */
+    /** 软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有在任主归属、绑定账号或进行中的入队申请则拒绝;非常规离队入口) [rbac: member.delete.record] */
     MembersControllerSoftDelete(id: string): Promise<ApiEnvelope<MemberResponseDto>> {
       return fetcher<MemberResponseDto>({ method: "DELETE", path: `/api/admin/v1/members/${id}` });
     },

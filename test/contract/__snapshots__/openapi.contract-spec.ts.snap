@@ -72193,10 +72193,13 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "15030: 队员仍有部门归属,不能删除; 15031: 队员已被 user 绑定,不能删除",
+                    "description": "15030: 队员仍有部门归属,不能删除; 15031: 队员已被 user 绑定,不能删除; 28211: 该队员有进行中的入队申请,请先完成一键入队或综合评估淘汰,再改动其身份/部门; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
                     "enum": [
                       15030,
                       15031,
+                      28211,
+                      40901,
+                      40902,
                     ],
                     "example": 15030,
                     "type": "integer",
@@ -72220,7 +72223,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "队员仍有部门归属,不能删除(code=15030) / 队员已被 user 绑定,不能删除(code=15031)",
+          "description": "队员仍有部门归属,不能删除(code=15030) / 队员已被 user 绑定,不能删除(code=15031) / 该队员有进行中的入队申请,请先完成一键入队或综合评估淘汰,再改动其身份/部门(code=28211) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
         },
       },
       "security": [
@@ -72228,7 +72231,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有 active 部门归属 / 绑定 user 则拒绝;非常规离队入口) [rbac: member.delete.record]",
+      "summary": "软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有在任主归属、绑定账号或进行中的入队申请则拒绝;非常规离队入口) [rbac: member.delete.record]",
       "tags": [
         "Admin - Members",
       ],

@@ -1,3 +1,7 @@
+import request from 'supertest';
+import { loginAs } from '../fixtures/auth.fixture';
+import { expectBizError } from '../helpers/biz-code.assert';
+import { httpServer } from '../helpers/http-server';
 import type { INestApplication } from '@nestjs/common';
 import {
   MemberStatus,
@@ -8,6 +12,7 @@ import {
   UserStatus,
 } from '@prisma/client';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
+import { lockMembersForWrite } from '../../src/common/prisma/member-advisory-lock.util';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { BizException } from '../../src/common/exceptions/biz.exception';
 import { PrismaService } from '../../src/database/prisma.service';
@@ -433,6 +438,203 @@ describe('入队身份不变量:唯一 transition(M2)', () => {
         membersA.updateStatus(volunteer.memberId, { status: MemberStatus.INACTIVE }, admin, META),
       );
       await assertEveryLiveApplicationStillReachable();
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  async function createLegacyApplicant() {
+    const index = ++seq;
+    const member = await prismaA.member.create({
+      data: {
+        memberNo: `AUD0045-${index}`,
+        ...memberIdentityData(`历史合成志愿者${index}`),
+        gradeCode: null,
+        status: MemberStatus.ACTIVE,
+      },
+    });
+    const user = await prismaA.user.create({
+      data: {
+        username: `aud0045-applicant-${index}`,
+        passwordHash: TEST_PASSWORD_HASH,
+        role: Role.USER,
+        status: UserStatus.ACTIVE,
+        memberId: member.id,
+      },
+    });
+    const auth = (await loginAs(appA, user.username)).authHeader;
+    return { member, user, auth };
+  }
+
+  it.each(LIVE_APPLICATION_STATUSES)(
+    'AUD-0045 normal member deletion cannot clear a legacy applicant in %s',
+    async (statusCode) => {
+      const { member, user, auth } = await createLegacyApplicant();
+      const adminAuth = (await loginAs(appB, admin.username)).authHeader;
+      const memberPath = `/api/admin/v1/members/${member.id}`;
+      const created = await request(httpServer(appA))
+        .post('/api/app/v1/me/team-join/applications')
+        .set('Authorization', auth)
+        .send({ targetOrganizationIds: [otherOrgId] })
+        .expect(201);
+      const applicationId = created.body.data.id as string;
+      if (statusCode !== 'joining') {
+        // The live-state matrix needs the two later states, but not new approval rules.
+        await prismaA.teamJoinApplication.update({
+          where: { id: applicationId },
+          data: { statusCode },
+        });
+      }
+      expectBizError(
+        await request(httpServer(appA)).delete(memberPath).set('Authorization', auth),
+        BizCode.RBAC_FORBIDDEN,
+      );
+      await request(httpServer(appB))
+        .post(memberPath + '/account/unbind')
+        .set('Authorization', adminAuth)
+        .send({})
+        .expect(200);
+      expect(await prismaA.user.findUnique({ where: { id: user.id } })).toMatchObject({
+        memberId: null,
+        status: UserStatus.ACTIVE,
+      });
+      expect(
+        await prismaA.memberOrganizationMembership.count({ where: { memberId: member.id } }),
+      ).toBe(0);
+      const before = await prismaA.member.findUnique({ where: { id: member.id } });
+      const applicationBefore = await prismaA.teamJoinApplication.findUnique({
+        where: { id: applicationId },
+      });
+      const deleted = await request(httpServer(appB))
+        .delete(memberPath)
+        .set('Authorization', adminAuth);
+      const target = await prismaA.member.findUnique({ where: { id: member.id } });
+      const current = await prismaA.teamJoinApplication.findUnique({
+        where: { id: applicationId },
+      });
+      expect({
+        status: deleted.status,
+        code: deleted.body.code,
+        deleted: target?.deletedAt !== null,
+        memberStatus: target?.status,
+        applicationStatus: current?.statusCode,
+      }).toEqual({
+        status: 409,
+        code: BizCode.TEAM_JOIN_MEMBER_HAS_LIVE_APPLICATION.code,
+        deleted: false,
+        memberStatus: MemberStatus.ACTIVE,
+        applicationStatus: statusCode,
+      });
+      expect(target).toEqual(before);
+      expect(current).toEqual(applicationBefore);
+      await request(httpServer(appB))
+        .get(`/api/admin/v1/team-join/applications/${applicationId}`)
+        .set('Authorization', adminAuth)
+        .expect(200);
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it.each([null, 'rejected', 'joined'] as const)(
+    'AUD-0045 member deletion retains the normal behavior for history %s',
+    async (statusCode) => {
+      const { member } = await createLegacyApplicant();
+      const adminAuth = (await loginAs(appB, admin.username)).authHeader;
+      const memberPath = `/api/admin/v1/members/${member.id}`;
+      const applicationId = statusCode ? await giveLiveApplication(member.id, statusCode) : null;
+      const history =
+        applicationId === null
+          ? null
+          : await prismaA.teamJoinApplication.findUnique({
+              where: { id: applicationId },
+            });
+      await request(httpServer(appB))
+        .post(memberPath + '/account/unbind')
+        .set('Authorization', adminAuth)
+        .send({})
+        .expect(200);
+      await request(httpServer(appB))
+        .delete(memberPath)
+        .set('Authorization', adminAuth)
+        .expect(200);
+      expect(await prismaA.member.findUnique({ where: { id: member.id } })).toMatchObject({
+        status: MemberStatus.INACTIVE,
+        deletedAt: expect.any(Date),
+      });
+      if (applicationId !== null) {
+        expect(
+          await prismaA.teamJoinApplication.findUnique({ where: { id: applicationId } }),
+        ).toEqual(history);
+      }
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    'AUD-0045 DELETE waits for the shared member key, then sees the committed live application',
+    async () => {
+      const { member } = await createLegacyApplicant();
+      const adminAuth = (await loginAs(appB, admin.username)).authHeader;
+      const path = `/api/admin/v1/members/${member.id}`;
+      await request(httpServer(appB))
+        .post(path + '/account/unbind')
+        .set('Authorization', adminAuth)
+        .send({})
+        .expect(200);
+      let signalLocked!: () => void;
+      let releaseInsertion!: () => void;
+      const locked = new Promise<void>((resolve) => {
+        signalLocked = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        releaseInsertion = resolve;
+      });
+      const insertion = prismaA.$transaction(async (tx) => {
+        // The standard submit path owns this same member key. Simulate it having
+        // reached the lock while the applicant's fixture still has no linked account.
+        await lockMembersForWrite(tx, [member.id]);
+        signalLocked();
+        await gate;
+        return tx.teamJoinApplication.create({
+          data: {
+            cycleId,
+            memberId: member.id,
+            statusCode: 'joining',
+            targetOrganizationIds: [otherOrgId],
+          },
+        });
+      });
+      await locked;
+      const deleting = request(httpServer(appB))
+        .delete(path)
+        .set('Authorization', adminAuth)
+        .then((response) => response);
+      try {
+        const deadline = Date.now() + 700;
+        let waited = false;
+        do {
+          waited = (await countAnyLockWaiters()) > 0;
+          if (!waited) await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        } while (!waited && Date.now() < deadline);
+        releaseInsertion();
+        const [application, deleted] = await Promise.all([insertion, deleting]);
+        const row = await prismaA.member.findUniqueOrThrow({ where: { id: member.id } });
+        expect({
+          waited,
+          code: deleted.body.code,
+          httpStatus: deleted.status,
+          deletedAt: row.deletedAt,
+          app: application.statusCode,
+        }).toEqual({
+          waited: true,
+          code: BizCode.TEAM_JOIN_MEMBER_HAS_LIVE_APPLICATION.code,
+          httpStatus: 409,
+          deletedAt: null,
+          app: 'joining',
+        });
+      } finally {
+        releaseInsertion();
+        await Promise.all([insertion, deleting]);
+      }
     },
     CASE_TIMEOUT_MS,
   );
