@@ -892,11 +892,17 @@ describe('activity batch4 onsite participation', () => {
     });
     const registration = await prisma.activityRegistration.findUniqueOrThrow({
       where: { id: receipt.registrationId as string },
-      select: { currentRevision: true, sourceCode: true, statusSummaryCode: true },
+      select: {
+        currentRevision: true,
+        sourceCode: true,
+        statusCode: true,
+        statusSummaryCode: true,
+      },
     });
     expect(registration).toEqual({
       currentRevision: 1,
       sourceCode: 'onsite',
+      statusCode: 'pass',
       statusSummaryCode: 'active',
     });
     const registrationRevision = await prisma.activityRegistrationRevision.findUniqueOrThrow({
@@ -1028,6 +1034,41 @@ describe('activity batch4 onsite participation', () => {
       }),
     ).toEqual({ populationRevision: 2 });
   }, 90_000);
+
+  it('can cancel an activity after onsite entries without reverting accepted participants', async () => {
+    const scenario = await createScenario({ sessionCount: 2 });
+    const target = await createTarget();
+    const first = await onsite(scenario, {
+      memberId: target.id,
+      operationKey: 'onsite-cancel-activity-a1',
+    });
+    const second = await onsite(scenario, {
+      memberId: target.id,
+      operationKey: 'onsite-cancel-activity-b1',
+      sessionIndex: 1,
+    });
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.body.data.registrationId).toBe(first.body.data.registrationId);
+
+    const cancelled = await request(httpServer(app))
+      .patch(`/api/admin/v1/activities/${scenario.activityId}/cancel`)
+      .set('Authorization', superAuth)
+      .send({ cancelReason: '验收合成活动取消' });
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body.data.statusCode).toBe('cancelled');
+    const header = await prisma.activityRegistration.findUniqueOrThrow({
+      where: { id: first.body.data.registrationId as string },
+      select: {
+        statusCode: true,
+        participationIdentities: { select: { currentStatusCode: true } },
+      },
+    });
+    expect(header).toEqual({
+      statusCode: 'pass',
+      participationIdentities: [{ currentStatusCode: 'pass' }, { currentStatusCode: 'pass' }],
+    });
+  });
 
   it('reuses a safe permanent identity, advances its immutable revision once, and never recreates it', async () => {
     const scenario = await createScenario();

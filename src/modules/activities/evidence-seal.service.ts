@@ -162,13 +162,9 @@ export class EvidenceSealService {
 
   // ===== §5.8 ④ 之三:未处理的 event effect =====
   //
-  // 「未处理」= 打卡事件已经落库,但它对服务段的影响还没被投影出来(§4.5)。两种形状:
-  //   (a) 投影型事件(check_in / check_out / early_departure_close)没有任何**非 superseded**
-  //       的 segment revision 引用它 —— 事件在那儿,段还没建;
-  //   (b) void / replace 事件的目标事件**仍然**被非 superseded 的 segment 引用 ——
-  //       §4.5「相关 event 被 void／replace → 生成新的 segment revision」尚未发生。
-  // EXISTS / NOT EXISTS 恒二值;`supersedesEventId` 可空但 `= NULL` 只会让 EXISTS 取假,
-  // 不会塌成 NULL(且 supersede shape CHECK 已保证 void/replace 行必有该值)。
+  // 现场命令只允许对原事件订正一次。原事实被订正取代后，不需要再被当前段引用。
+  // 替换事件是新的有效事实，必须进入当前服务段。作废/替代墓碑可保留原事件引用，
+  // 但任何仍计入服务的当前段都不能继续使用已被作废/替换的原事件。
   private async countUnprocessedEventEffects(tx: PrismaTx, activityId: string): Promise<number> {
     // Keep the two event-reference indexes independently usable: NOT EXISTS(A OR B)
     // equals NOT EXISTS(A) AND NOT EXISTS(B), while EXISTS(A OR B) equals either EXISTS.
@@ -179,15 +175,27 @@ export class EvidenceSealService {
       WHERE e."activityId" = ${activityId}
         AND (
           (
-            e."eventTypeCode" IN ('check_in', 'check_out', 'early_departure_close')
+            (
+              e."eventTypeCode" = 'replace'
+              OR (
+                e."eventTypeCode" IN ('check_in', 'check_out', 'early_departure_close')
+                AND NOT EXISTS (
+                  SELECT 1 FROM "AttendancePunchEvent" correction
+                  WHERE correction."supersedesEventId" = e.id
+                    AND correction."eventTypeCode" IN ('void', 'replace')
+                )
+              )
+            )
             AND NOT EXISTS (
               SELECT 1 FROM "ParticipantServiceSegmentRevision" s
               WHERE s."statusCode" <> 'superseded'
+                AND (e."eventTypeCode" <> 'replace' OR s."resultCode" NOT IN ('voided', 'replaced'))
                 AND s."sourceCheckInEventId" = e.id
             )
             AND NOT EXISTS (
               SELECT 1 FROM "ParticipantServiceSegmentRevision" s
               WHERE s."statusCode" <> 'superseded'
+                AND (e."eventTypeCode" <> 'replace' OR s."resultCode" NOT IN ('voided', 'replaced'))
                 AND s."sourceCloseEventId" = e.id
             )
           )
@@ -196,10 +204,12 @@ export class EvidenceSealService {
             AND (EXISTS (
               SELECT 1 FROM "ParticipantServiceSegmentRevision" s
               WHERE s."statusCode" <> 'superseded'
+                AND s."resultCode" NOT IN ('voided', 'replaced')
                 AND s."sourceCheckInEventId" = e."supersedesEventId"
             ) OR EXISTS (
               SELECT 1 FROM "ParticipantServiceSegmentRevision" s
               WHERE s."statusCode" <> 'superseded'
+                AND s."resultCode" NOT IN ('voided', 'replaced')
                 AND s."sourceCloseEventId" = e."supersedesEventId"
             ))
           )

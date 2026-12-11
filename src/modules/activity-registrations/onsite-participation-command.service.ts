@@ -20,7 +20,10 @@ import {
   hashOnsiteParticipationRequest,
   type OnsiteParticipationRequestHashInput,
 } from './onsite-participation-request-hash';
-import { assertRegistrationCommandHeaderStatus } from './participation-revision-state-machine';
+import {
+  assertRegistrationCommandHeaderStatus,
+  deriveRegistrationStatusSummary,
+} from './participation-revision-state-machine';
 import { decideOnsiteParticipationPass } from './onsite-participation-state-machine';
 
 type PrismaTx = Prisma.TransactionClient;
@@ -298,7 +301,15 @@ export class OnsiteParticipationCommandService {
       throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
     }
     if (canonicalHeader !== null) {
-      assertRegistrationCommandHeaderStatus(canonicalHeader.statusCode);
+      // A pass in another session must not stop an onsite entry for this session.
+      // The target identity's own status is checked above.
+      const hasActivePass = identities.some(
+        (identity) =>
+          identity.currentStatusCode === 'pass' || identity.currentStatusCode === 'attended',
+      );
+      if (canonicalHeader.statusCode !== 'pass' || !hasActivePass) {
+        assertRegistrationCommandHeaderStatus(canonicalHeader.statusCode);
+      }
     }
 
     const previousRegistrationRevision =
@@ -439,16 +450,19 @@ export class OnsiteParticipationCommandService {
     if (identityUpdate.count !== 1) {
       throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
     }
+    const status = deriveRegistrationStatusSummary([
+      ...identities.filter((row) => row.id !== identity.id).map((row) => row.currentStatusCode),
+      'pass',
+    ]);
     const headerUpdate = await input.tx.activityRegistration.updateMany({
       where: { id: header.id, currentRevision: header.currentRevision },
       data: {
         activityPositionId: null,
-        statusCode: 'pending',
+        ...status,
         registeredAt: now,
         extras: Prisma.JsonNull,
         currentRevision: registrationRevisionNumber,
         currentFormVersionId: null,
-        statusSummaryCode: 'active',
         sourceCode: 'onsite',
         reviewedBy: null,
         reviewedAt: null,
