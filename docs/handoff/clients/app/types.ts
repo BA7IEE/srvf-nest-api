@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:18e403a20b1300c49a0e4abc57553adb698adbf4db94317b296f50713ef663eb
+// inputDigest: sha256:04bf5efe6d49434dcd7e966eda66ec2db3117df300f4d17e691a380414885a6f
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -775,6 +775,7 @@ export interface AppActivityTimeCorrectionDetailDto {
   "statusCode": string;
   "submittedAt": string;
   "reviewedAt"?: Record<string, unknown> | null;
+  "participationIdentityId"?: string | null;
   "requestTypeCode": string;
   "requestedChangeJson": Record<string, unknown> | null;
   "reason": Record<string, unknown> | null;
@@ -1276,6 +1277,7 @@ export interface AppManagedActivityCountsDto {
 
 export interface AppManagedActivityDetailDto {
   "activity": AppManagedActivityProjectionDto;
+  "staleDraft"?: boolean;
   "initiator"?: (AppManagedMemberSummaryDto | null);
   "owner"?: (AppManagedMemberSummaryDto | null);
   "myResponsibility"?: (AppManagedMyResponsibilityDto | null);

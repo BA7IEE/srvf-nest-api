@@ -219,7 +219,7 @@ export class RecruitmentStatsService {
       boundPhoneRows.map((r) => r.phone).filter((p): p is string => p != null),
     );
     const sortedPublicity = [...publicityApps].sort(comparePromotionOrder);
-    const decisions = decidePromotionIssuance(sortedPublicity, boundOpenids, boundPhones);
+    const decisions = decidePromotionIssuance(sortedPublicity, boundOpenids, boundPhones, now);
     const oneClickIssuable = decisions.filter((d) => d.willIssue).length;
     const needManualBuild = decisions.length - oneClickIssuable;
 

@@ -3720,6 +3720,230 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
     };
   }
 
+  it('AUD-0085 uses the Shanghai issuance day in previews, single issuance and batch issuance', async () => {
+    const cycle = await openCycle();
+    const make = (label: string, birthDate: string) =>
+      prisma.recruitmentApplication.create({
+        data: publicityRow({
+          cycleId: cycle.id,
+          realName: label,
+          idCardNumber: `AUD0085-${label}`,
+          birthDate: new Date(birthDate),
+        }),
+      });
+    const adult = await make('A成年', '2142-12-13T00:00:00.000Z');
+    const retiring = await make('B超龄', '2099-12-13T00:00:00.000Z');
+    const senior = await make('C年满六十', '2100-12-13T00:00:00.000Z');
+    const minor = await make('D未成年', '2143-12-12T00:00:00.000Z');
+    const cases = [
+      { appRow: adult, state: '18-at-issuance' },
+      { appRow: retiring, state: '61-at-issuance' },
+      { appRow: senior, state: '60-at-issuance' },
+      { appRow: minor, state: '17-at-issuance' },
+    ];
+    function precheck(auth: string) {
+      return request(httpServer(app))
+        .get(`${ADMIN_CYCLES}/${cycle.id}/promote-precheck`)
+        .set('Authorization', auth)
+        .expect(200);
+    }
+
+    jest.useFakeTimers({
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+    try {
+      jest.setSystemTime(new Date('2160-12-12T15:59:59.000Z'));
+      const auth = (await loginAs(app, 'recruit_admin')).authHeader;
+      const before = (await precheck(auth)).body as {
+        data: { rows: Array<{ applicationId: string; willIssue: boolean }> };
+      };
+      expectBizError(await promoteSingle(adult.id, auth), BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+
+      jest.setSystemTime(new Date('2160-12-12T16:00:01.000Z'));
+      const after = (await precheck(auth)).body as {
+        data: {
+          rows: Array<{
+            applicationId: string;
+            willIssue: boolean;
+            skipReason: string | null;
+            proposedMemberNo: string | null;
+          }>;
+        };
+      };
+      const stats = await request(httpServer(app))
+        .get(`${ADMIN_CYCLES}/${cycle.id}/stats`)
+        .set('Authorization', auth)
+        .expect(200);
+      const preview = (
+        await request(httpServer(app))
+          .get(`${ADMIN_CYCLES}/${cycle.id}/publicity-list`)
+          .set('Authorization', auth)
+          .expect(200)
+      ).body as {
+        data: { items: Array<{ applicationId: string; proposedMemberNo: string | null }> };
+      };
+      const publicPreview = (
+        await request(httpServer(app)).get('/api/open/v1/recruitment/publicity').expect(200)
+      ).body as {
+        data: { items: Array<{ realName: string; proposedMemberNo: string | null }> };
+      };
+      const beforeRejectedSingles = await promotionWriteSnapshot(cycle.id, [retiring.id, minor.id]);
+      expectBizError(await promoteSingle(retiring.id, auth), BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+      expectBizError(await promoteSingle(minor.id, auth), BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+      expect(await promotionWriteSnapshot(cycle.id, [retiring.id, minor.id])).toEqual(
+        beforeRejectedSingles,
+      );
+
+      const batch = (await promote(cycle.id, auth).expect(200)).body as {
+        data: {
+          promoted: Array<{ applicationId: string; memberId: string; memberNo: string }>;
+          skipped: Array<{ applicationId: string; reason: string }>;
+        };
+      };
+      const batchMembers = await prisma.member.findMany({
+        where: { id: { in: batch.data.promoted.map((row) => row.memberId) } },
+        select: { status: true, memberNo: true, memberSinceDate: true },
+        orderBy: { memberNo: 'asc' },
+      });
+      const notificationRows = await prisma.notificationOutboxIntent.findMany({
+        where: { aggregateId: { in: cases.map((item) => item.appRow.id) } },
+        select: { aggregateId: true },
+      });
+      const finalRows = await prisma.recruitmentApplication.findMany({
+        where: { id: { in: cases.map((item) => item.appRow.id) } },
+        select: { id: true, statusCode: true, promotedMemberId: true, sensitivePurgedAt: true },
+      });
+      const summary = cases.map(({ appRow: { id, realName }, state }) => {
+        const row = after.data.rows.find((item) => item.applicationId === id);
+        return {
+          state,
+          priorEligible: before.data.rows.find((item) => item.applicationId === id)?.willIssue,
+          eligible: row?.willIssue,
+          skip: row?.skipReason,
+          previewNumber: preview.data.items.find((item) => item.applicationId === id)
+            ?.proposedMemberNo,
+          publicNumber: publicPreview.data.items.find((item) => item.realName === realName)
+            ?.proposedMemberNo,
+          issuedNumber:
+            batch.data.promoted.find((item) => item.applicationId === id)?.memberNo ?? null,
+          batchSkip: batch.data.skipped.find((item) => item.applicationId === id)?.reason ?? null,
+          status: finalRows.find((item) => item.id === id)?.statusCode,
+          hasResult: finalRows.some(
+            (item) =>
+              item.id === id && item.promotedMemberId !== null && item.sensitivePurgedAt !== null,
+          ),
+          notifications: notificationRows.filter((item) => item.aggregateId === id).length,
+        };
+      });
+      const issued = (state: string, priorEligible: boolean, number: string) => ({
+        state,
+        priorEligible,
+        eligible: true,
+        skip: null,
+        previewNumber: number,
+        publicNumber: number,
+        issuedNumber: number,
+        batchSkip: null,
+        status: 'promoted',
+        hasResult: true,
+        notifications: 1,
+      });
+      const skipped = (state: string, priorEligible: boolean) => ({
+        state,
+        priorEligible,
+        eligible: false,
+        skip: 'age-out-of-range',
+        previewNumber: null,
+        publicNumber: null,
+        issuedNumber: null,
+        batchSkip: 'age-out-of-range',
+        status: 'publicity',
+        hasResult: false,
+        notifications: 0,
+      });
+      expect(summary).toEqual([
+        issued('18-at-issuance', false, '26001'),
+        skipped('61-at-issuance', true),
+        issued('60-at-issuance', true, '26002'),
+        skipped('17-at-issuance', false),
+      ]);
+      expect(stats.body.data.issuance.oneClickIssuable).toBe(2);
+      expect(batchMembers).toEqual([
+        {
+          memberNo: '26001',
+          status: 'ACTIVE',
+          memberSinceDate: new Date('2160-12-13T00:00:00.000Z'),
+        },
+        {
+          memberNo: '26002',
+          status: 'ACTIVE',
+          memberSinceDate: new Date('2160-12-13T00:00:00.000Z'),
+        },
+      ]);
+      const ordinary = await make('E单人对照', '2129-03-07T00:00:00.000Z');
+      const single = (await promoteSingle(ordinary.id, auth).expect(200)).body as {
+        data: { memberId: string; memberNo: string };
+      };
+      expect(single.data.memberNo).toBe('26003');
+      expect(
+        await prisma.member.findUniqueOrThrow({ where: { id: single.data.memberId } }),
+      ).toMatchObject({ status: 'ACTIVE', memberSinceDate: new Date('2160-12-13T00:00:00.000Z') });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(['batch', 'single'] as const)(
+    'AUD-0085 %s rolls back issuance when the locked birthday differs',
+    async (mode) => {
+      const cycle = await openCycle();
+      const applicant = await prisma.recruitmentApplication.create({
+        data: publicityRow({
+          cycleId: cycle.id,
+          realName: '合成锁后日期复检',
+          idCardNumber: 'AUD0085-LOCKED',
+          idCardCropImageKey: 'recruitment/crop/aud0085-lock-fixture.png',
+          isForeigner: true,
+          documentTypeCode: 'passport',
+        }),
+      });
+      const before = await promotionWriteSnapshot(cycle.id, [applicant.id]);
+      // The provider seam controls when a separate transaction commits the new data.
+      // The actual HTTP request, row lock, reread, numbering and outcome use PostgreSQL.
+      const deleteSpy = jest.spyOn(storage, 'deleteObject').mockImplementationOnce(async () => {
+        await prismaB.recruitmentApplication.update({
+          where: { id: applicant.id },
+          data: { birthDate: new Date('1950-01-01T00:00:00.000Z') },
+        });
+      });
+      try {
+        const res = await (mode === 'batch' ? promote(cycle.id) : promoteSingle(applicant.id));
+        expectBizError(res, BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        expect(await promotionWriteSnapshot(cycle.id, [applicant.id])).toEqual(before);
+        expect(
+          await prisma.recruitmentApplication.findUniqueOrThrow({ where: { id: applicant.id } }),
+        ).toMatchObject({
+          birthDate: new Date('1950-01-01T00:00:00.000Z'),
+          statusCode: 'publicity',
+        });
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    },
+  );
+
   it('issues the next permanent number in the same year across separate cycles', async () => {
     const previous = await prisma.recruitmentCycle.create({
       data: { year: 2026, name: 'previous-cycle', statusCode: 'closed', memberNoSeq: 7 },

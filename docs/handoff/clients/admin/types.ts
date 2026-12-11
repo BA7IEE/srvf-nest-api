@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:18e403a20b1300c49a0e4abc57553adb698adbf4db94317b296f50713ef663eb
+// inputDigest: sha256:04bf5efe6d49434dcd7e966eda66ec2db3117df300f4d17e691a380414885a6f
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -485,6 +485,34 @@ export interface AdminActivityMetricSetResponseDto {
 export interface AdminActivityMetricVersionCommandDto {
   "operationKey": string;
   "expectedDefinitionHash": string;
+}
+
+export interface AdminActivityPublishReviewReadResponseDto {
+  "id": string;
+  "activityId": string;
+  "requestType": "initial" | "change";
+  "requestVersion": number;
+  "baseRevision": number;
+  "status": "pending" | "approved" | "returned" | "withdrawn" | "cancelled";
+  "snapshot": Record<string, unknown>;
+  "directPublish": boolean;
+  "audienceTagCodes"?: string[] | null;
+  "audienceOrganizationIds"?: string[] | null;
+  "submittedByUserId": string;
+  "submittedAt": string;
+  "reviewedByUserId": string | null;
+  "reviewedAt": string | null;
+  "reviewNote": string | null;
+  "createdAt": string;
+  "updatedAt": string;
+  "activityTitle": string;
+  "organizationId": string;
+  "initiatorMemberId": string | null;
+  "changeDiff"?: Record<string, unknown>;
+  "frozenMetricSets"?: ReviewMetricSetDto[];
+  "affectedMemberCount"?: number;
+  "submittedByDisplayName"?: string | null;
+  "organizationDisplayName"?: string | null;
 }
 
 export interface AdminActivityTemplateDefinitionV1Dto {

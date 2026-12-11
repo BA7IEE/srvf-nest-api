@@ -582,6 +582,16 @@ describe('Activity archive action', () => {
     const items = list.body.data.items as Array<{ activityId: string; staleDraft: boolean }>;
     expect(items.find((item) => item.activityId === editedId)?.staleDraft).toBe(false);
     expect(items.find((item) => item.activityId === untouchedId)?.staleDraft).toBe(true);
+    for (const [id, staleDraft] of [
+      [editedId, false],
+      [untouchedId, true],
+    ] as const) {
+      const detail = await http
+        .get(`/api/app/v1/my/managed-activities/${id}`)
+        .set('Authorization', owner.auth)
+        .expect(200);
+      expect(detail.body.data.staleDraft).toBe(staleDraft);
+    }
     expectBizError(
       await archive(owner.auth, editedId, 'op-archive-recent-structure'),
       BizCode.ACTIVITY_ARCHIVE_DRAFT_NOT_STALE,

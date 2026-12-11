@@ -625,6 +625,9 @@ export class AppManagedActivityDetailDto {
   @ApiProperty({ type: AppManagedActivityProjectionDto })
   activity!: AppManagedActivityProjectionDto;
 
+  @ApiPropertyOptional({ description: '该草稿是否已达长期未编辑归档条件' })
+  staleDraft?: boolean;
+
   @ApiPropertyOptional({ type: AppManagedMemberSummaryDto, nullable: true })
   initiator!: AppManagedMemberSummaryDto | null;
 

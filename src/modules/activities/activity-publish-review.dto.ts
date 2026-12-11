@@ -121,6 +121,22 @@ export class ActivityPublishReviewResponseDto {
   affectedMemberCount?: number;
 }
 
+export class AdminActivityPublishReviewReadResponseDto extends ActivityPublishReviewResponseDto {
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '当前可展示的实际提交人姓名或昵称，仅限该条审核读取范围',
+  })
+  submittedByDisplayName?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '该审核所关联的获准组织当前名称，冻结申请指向其他组织时为空',
+  })
+  organizationDisplayName?: string | null;
+}
+
 export class ListActivityPublishReviewsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ enum: ['pending', 'approved', 'returned', 'withdrawn', 'cancelled'] })
   @IsOptional()

@@ -2503,6 +2503,147 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AdminActivityPublishReviewReadResponseDto": {
+    "properties": {
+      "activityId": {
+        "type": "string",
+      },
+      "activityTitle": {
+        "type": "string",
+      },
+      "affectedMemberCount": {
+        "description": "详情读面返回的当前受影响参与身份人数",
+        "type": "number",
+      },
+      "audienceOrganizationIds": {
+        "description": "组织定向的目标组织 id(自动含全部下级);NULL 表示未按组织定向。与 audienceTagCodes 取交集",
+        "items": {
+          "type": "string",
+        },
+        "nullable": true,
+        "type": "array",
+      },
+      "audienceTagCodes": {
+        "description": "B7 定向发布的会员受众标签 code；NULL 表示历史广播审核",
+        "items": {
+          "type": "string",
+        },
+        "nullable": true,
+        "type": "array",
+      },
+      "baseRevision": {
+        "type": "number",
+      },
+      "changeDiff": {
+        "additionalProperties": true,
+        "description": "详情读面返回的服务端变更差异",
+        "type": "object",
+      },
+      "createdAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "directPublish": {
+        "type": "boolean",
+      },
+      "frozenMetricSets": {
+        "description": "详情中已核验的冻结指标版本与完整定义，仅包含基线或目标实际引用的版本",
+        "items": {
+          "$ref": "#/components/schemas/ReviewMetricSetDto",
+        },
+        "type": "array",
+      },
+      "id": {
+        "type": "string",
+      },
+      "initiatorMemberId": {
+        "nullable": true,
+        "type": "string",
+      },
+      "organizationDisplayName": {
+        "description": "该审核所关联的获准组织当前名称，冻结申请指向其他组织时为空",
+        "nullable": true,
+        "type": "string",
+      },
+      "organizationId": {
+        "type": "string",
+      },
+      "requestType": {
+        "enum": [
+          "initial",
+          "change",
+        ],
+        "type": "string",
+      },
+      "requestVersion": {
+        "type": "number",
+      },
+      "reviewNote": {
+        "nullable": true,
+        "type": "string",
+      },
+      "reviewedAt": {
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "reviewedByUserId": {
+        "nullable": true,
+        "type": "string",
+      },
+      "snapshot": {
+        "additionalProperties": true,
+        "type": "object",
+      },
+      "status": {
+        "enum": [
+          "pending",
+          "approved",
+          "returned",
+          "withdrawn",
+          "cancelled",
+        ],
+        "type": "string",
+      },
+      "submittedAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "submittedByDisplayName": {
+        "description": "当前可展示的实际提交人姓名或昵称，仅限该条审核读取范围",
+        "nullable": true,
+        "type": "string",
+      },
+      "submittedByUserId": {
+        "type": "string",
+      },
+      "updatedAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "activityId",
+      "requestType",
+      "requestVersion",
+      "baseRevision",
+      "status",
+      "snapshot",
+      "directPublish",
+      "submittedByUserId",
+      "submittedAt",
+      "reviewedByUserId",
+      "reviewedAt",
+      "reviewNote",
+      "createdAt",
+      "updatedAt",
+      "activityTitle",
+      "organizationId",
+      "initiatorMemberId",
+    ],
+    "type": "object",
+  },
   "AdminActivityTemplateDefinitionV1Dto": {
     "properties": {
       "activity": {
@@ -11165,6 +11306,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         ],
         "type": "string",
       },
+      "participationIdentityId": {
+        "description": "完整详情可见的原申请目标；null 表示整场活动，省略表示当前读面不可查看",
+        "nullable": true,
+        "type": "string",
+      },
       "reason": {
         "nullable": true,
         "type": "object",
@@ -13437,6 +13583,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "publishReview": {
         "$ref": "#/components/schemas/AppManagedPublishReviewSummaryDto",
+      },
+      "staleDraft": {
+        "description": "该草稿是否已达长期未编辑归档条件",
+        "type": "boolean",
       },
     },
     "required": [
@@ -56265,7 +56415,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                         "properties": {
                           "items": {
                             "items": {
-                              "$ref": "#/components/schemas/ActivityPublishReviewResponseDto",
+                              "$ref": "#/components/schemas/AdminActivityPublishReviewReadResponseDto",
                             },
                             "type": "array",
                           },
@@ -56439,7 +56589,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/ActivityPublishReviewResponseDto",
+                    "$ref": "#/components/schemas/AdminActivityPublishReviewReadResponseDto",
                   },
                   "message": {
                     "example": "ok",

@@ -208,6 +208,7 @@ export class ActivityWorkflowQueryService {
 
     return {
       activity: await this.toProjection(row),
+      staleDraft: isStaleDraft(row.statusCode, row.updatedAt, new Date()),
       // issue #1048 T1:`label` 由后端拼装,Prisma 行里没有。
       initiator:
         row.initiator === null

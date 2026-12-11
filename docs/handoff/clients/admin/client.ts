@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:18e403a20b1300c49a0e4abc57553adb698adbf4db94317b296f50713ef663eb
+// inputDigest: sha256:04bf5efe6d49434dcd7e966eda66ec2db3117df300f4d17e691a380414885a6f
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -62,6 +62,7 @@ import type {
   AdminActivityMetricSetPointerDto,
   AdminActivityMetricSetResponseDto,
   AdminActivityMetricVersionCommandDto,
+  AdminActivityPublishReviewReadResponseDto,
   AdminActivityTemplateDefinitionV1Dto,
   AdminActivityTemplateDefinitionV2Dto,
   AdminActivityTemplateDefinitionV3Dto,
@@ -727,12 +728,12 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<AdminActivityMetricCommandResponseDto>({ method: "POST", path: `/api/admin/v1/activity-metric-sets/${id}/retire`, body });
     },
     /** 发布审核工作台(按显式 reviewer RoleBinding 的组织范围过滤) [rbac: activity-review.read.request] */
-    AdminActivityPublishReviewsControllerList(query?: { "page"?: number; "pageSize"?: number; "status"?: "pending" | "approved" | "returned" | "withdrawn" | "cancelled"; "requestType"?: "initial" | "change"; "organizationId"?: string; "includeDescendants"?: boolean; "initiatorQ"?: string; "activityQ"?: string; "submittedFrom"?: string; "submittedTo"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": ActivityPublishReviewResponseDto[] }>> {
-      return fetcher<PageResultDto & { "items": ActivityPublishReviewResponseDto[] }>({ method: "GET", path: "/api/admin/v1/activity-publish-reviews", query });
+    AdminActivityPublishReviewsControllerList(query?: { "page"?: number; "pageSize"?: number; "status"?: "pending" | "approved" | "returned" | "withdrawn" | "cancelled"; "requestType"?: "initial" | "change"; "organizationId"?: string; "includeDescendants"?: boolean; "initiatorQ"?: string; "activityQ"?: string; "submittedFrom"?: string; "submittedTo"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AdminActivityPublishReviewReadResponseDto[] }>> {
+      return fetcher<PageResultDto & { "items": AdminActivityPublishReviewReadResponseDto[] }>({ method: "GET", path: "/api/admin/v1/activity-publish-reviews", query });
     },
     /** 发布审核详情 [rbac: activity-review.read.request] */
-    AdminActivityPublishReviewsControllerFindOne(id: string): Promise<ApiEnvelope<ActivityPublishReviewResponseDto>> {
-      return fetcher<ActivityPublishReviewResponseDto>({ method: "GET", path: `/api/admin/v1/activity-publish-reviews/${id}` });
+    AdminActivityPublishReviewsControllerFindOne(id: string): Promise<ApiEnvelope<AdminActivityPublishReviewReadResponseDto>> {
+      return fetcher<AdminActivityPublishReviewReadResponseDto>({ method: "GET", path: `/api/admin/v1/activity-publish-reviews/${id}` });
     },
     /** 通过待处理发布审核并发布活动 [rbac: activity.publish.record] */
     AdminActivityPublishReviewsControllerApprove(id: string, body: ApproveActivityPublishReviewDto): Promise<ApiEnvelope<ActivityPublishReviewResponseDto>> {

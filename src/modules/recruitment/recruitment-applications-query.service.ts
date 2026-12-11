@@ -273,6 +273,7 @@ export class RecruitmentApplicationsQueryService {
   async publicityList(
     cycleId: string,
     user: CurrentUserPayload,
+    now: Date = new Date(),
   ): Promise<PublicityListResponseDto> {
     await this.assertCanOrThrow(user, 'recruitment-application.read.record');
     const cycle = await this.prisma.recruitmentCycle.findFirst({
@@ -281,7 +282,7 @@ export class RecruitmentApplicationsQueryService {
     if (!cycle) {
       throw new BizException(BizCode.RECRUITMENT_CYCLE_NOT_FOUND);
     }
-    return this.buildPublicityList(cycle);
+    return this.buildPublicityList(cycle, now);
   }
 
   // ============ 十项收口刀F:公开公示名单(open/v1 无账号;拍板「后端出公开名单接口」)============
@@ -291,7 +292,9 @@ export class RecruitmentApplicationsQueryService {
   // 待人工建档者为 null;不出 applicationId / isNonMainlandDocument / needsManualBuild(内部运营语义不外露)。
   // 轮次解析:取最近(createdAt desc)存在公示中报名行的轮(公示期可能已闭轮,不锚 open 轮);
   // 无任何公示中名单 → 200 + cycleYear=null + items=[](空窗是合法状态);不记审计(公开台账类)。
-  async publicPublicityList(): Promise<PublicRecruitmentPublicityResponseDto> {
+  async publicPublicityList(
+    now: Date = new Date(),
+  ): Promise<PublicRecruitmentPublicityResponseDto> {
     const cycle = await this.prisma.recruitmentCycle.findFirst({
       where: {
         deletedAt: null,
@@ -302,7 +305,7 @@ export class RecruitmentApplicationsQueryService {
     if (!cycle) {
       return { cycleYear: null, items: [] };
     }
-    const full = await this.buildPublicityList(cycle);
+    const full = await this.buildPublicityList(cycle, now);
     return {
       cycleYear: full.cycleYear,
       items: full.items.map((i) => ({
@@ -313,7 +316,10 @@ export class RecruitmentApplicationsQueryService {
   }
 
   // 公示名单取数内核(admin 预览 + 刀F 公开名单共用;单一真相源,公示=实发的结构保证在此)。
-  private async buildPublicityList(cycle: RecruitmentCycle): Promise<PublicityListResponseDto> {
+  private async buildPublicityList(
+    cycle: RecruitmentCycle,
+    now: Date,
+  ): Promise<PublicityListResponseDto> {
     const rows = await this.prisma.recruitmentApplication.findMany({
       where: { cycleId: cycle.id, statusCode: APP_STATUS_PUBLICITY, deletedAt: null },
     });
@@ -350,6 +356,7 @@ export class RecruitmentApplicationsQueryService {
       sorted,
       boundOpenids,
       boundPhones,
+      now,
     ).map(({ app: r, willIssue }) => {
       let proposedMemberNo: string | null = null;
       if (willIssue) {

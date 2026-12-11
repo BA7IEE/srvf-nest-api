@@ -39,12 +39,10 @@ import {
   APP_STATUS_PROMOTED,
   APP_STATUS_PUBLICITY,
   MEMBER_NO_MAX_SEQ,
-  RECRUITMENT_MAX_AGE,
-  RECRUITMENT_MIN_AGE,
   comparePromotionOrder,
-  computeAge,
   decidePromotionIssuance,
   formatMemberNo,
+  isRecruitmentAgeEligible,
   toMemberProfileDocumentTypeCode,
 } from './recruitment.constants';
 import { withdrawClaimsOnApplicationTerminal } from './recruitment-application-terminal';
@@ -147,7 +145,7 @@ export class RecruitmentPromotionService {
     const sortedApps = [...apps].sort(comparePromotionOrder);
     const promotable: RecruitmentApplication[] = [];
     const skipped: PromoteSkippedItemDto[] = [];
-    for (const d of decidePromotionIssuance(sortedApps, boundOpenids, boundPhones)) {
+    for (const d of decidePromotionIssuance(sortedApps, boundOpenids, boundPhones, now)) {
       if (d.willIssue) {
         promotable.push(d.app);
       } else {
@@ -278,6 +276,7 @@ export class RecruitmentPromotionService {
     cycleId: string,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
+    now: Date = new Date(),
   ): Promise<PromotePrecheckResultDto> {
     await this.assertCanOrThrow(user, 'recruitment-application.promote.member');
 
@@ -311,6 +310,7 @@ export class RecruitmentPromotionService {
       sortedApps,
       boundOpenids,
       boundPhones,
+      now,
     ).map(({ app, willIssue, reason }) => {
       let proposedMemberNo: string | null = null;
       if (willIssue) {
@@ -399,8 +399,7 @@ export class RecruitmentPromotionService {
     // 十项收口刀A:发号前年龄闸(18-60,发号日复检)——非大陆证件此前从提交到建档全程零年龄校验
     // (submit 年龄闸包在大陆分支;F2 补录本刀同步加闸,此处兜底两通道)。大陆行提交期已校,
     // 此处为同口径复检(极端跨年发号超龄一并拒)。
-    const age = computeAge(app.birthDate, now);
-    if (age < RECRUITMENT_MIN_AGE || age > RECRUITMENT_MAX_AGE) {
+    if (!isRecruitmentAgeEligible(app.birthDate, now)) {
       throw new BizException(BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
     }
     // 锚点择优(E-U-4;占用语义沿 User openid/phone @unique 含软删,镜像 loadBoundOpenids/Phones)
@@ -511,6 +510,7 @@ export class RecruitmentPromotionService {
     tx: Prisma.TransactionClient,
     pre: RecruitmentApplication,
     channel: 'wechat' | 'phone',
+    now: Date,
   ): Promise<RecruitmentApplication> {
     await claimAtStatus(tx, {
       target: 'recruitmentApplication',
@@ -533,6 +533,9 @@ export class RecruitmentPromotionService {
     if (row.realName === null || row.birthDate === null || row.genderCode === null) {
       throw new BizException(BizCode.RECRUITMENT_PROFILE_INCOMPLETE_FOR_PROMOTE);
     }
+    if (!isRecruitmentAgeEligible(row.birthDate, now)) {
+      throw new BizException(BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+    }
     return row;
   }
 
@@ -549,7 +552,7 @@ export class RecruitmentPromotionService {
     viaPath?: string,
   ): Promise<PromotedItemDto> {
     // 锁 + CAS + 复读:自此以下所有字段都取锁内的 `a`,事务外那份 `pre` 不再参与写入。
-    const a = await this.lockPromotableApplicationOrThrow(tx, pre, channel);
+    const a = await this.lockPromotableApplicationOrThrow(tx, pre, channel, now);
 
     // Member:招新闭环优化 S5(§5.2a)即赋志愿者身份 —— gradeCode='volunteer' + 同事务建 VOL
     // 归口部门(下一步)。入队(team-join 一键入队)才软删 VOL 行、换目标部门并升 level-1。

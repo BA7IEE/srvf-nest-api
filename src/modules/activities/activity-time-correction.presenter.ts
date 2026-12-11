@@ -105,6 +105,7 @@ export function presentActivityTimeCorrectionCommit(result: CorrectionCommitResu
 
 export function presentActivityTimeCorrectionDetail(
   row: CorrectionListRow & {
+    participationIdentityId?: string | null;
     requestTypeCode: string;
     requestedChangeJson: Record<string, unknown> | null;
     reason: string | null;
@@ -124,6 +125,11 @@ export function presentActivityTimeCorrectionDetail(
 ) {
   return {
     ...presentActivityTimeCorrectionListItem(row),
+    ...(row.participationIdentityId === undefined
+      ? {}
+      : {
+          participationIdentityId: row.participationIdentityId,
+        }),
     requestTypeCode: row.requestTypeCode,
     requestedChangeJson: row.requestedChangeJson,
     reason: row.reason,

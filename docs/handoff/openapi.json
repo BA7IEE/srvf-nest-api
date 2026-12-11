@@ -58585,7 +58585,7 @@
                             "items": {
                               "type": "array",
                               "items": {
-                                "$ref": "#/components/schemas/ActivityPublishReviewResponseDto"
+                                "$ref": "#/components/schemas/AdminActivityPublishReviewReadResponseDto"
                               }
                             }
                           }
@@ -58751,7 +58751,7 @@
                       "example": "ok"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/ActivityPublishReviewResponseDto"
+                      "$ref": "#/components/schemas/AdminActivityPublishReviewReadResponseDto"
                     }
                   }
                 }
@@ -152415,6 +152415,11 @@
             "format": "date-time",
             "nullable": true
           },
+          "participationIdentityId": {
+            "type": "string",
+            "nullable": true,
+            "description": "完整详情可见的原申请目标；null 表示整场活动，省略表示当前读面不可查看"
+          },
           "requestTypeCode": {
             "type": "string"
           },
@@ -161772,6 +161777,147 @@
           }
         }
       },
+      "AdminActivityPublishReviewReadResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "activityId": {
+            "type": "string"
+          },
+          "requestType": {
+            "type": "string",
+            "enum": [
+              "initial",
+              "change"
+            ]
+          },
+          "requestVersion": {
+            "type": "number"
+          },
+          "baseRevision": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "returned",
+              "withdrawn",
+              "cancelled"
+            ]
+          },
+          "snapshot": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "directPublish": {
+            "type": "boolean"
+          },
+          "audienceTagCodes": {
+            "description": "B7 定向发布的会员受众标签 code；NULL 表示历史广播审核",
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "audienceOrganizationIds": {
+            "description": "组织定向的目标组织 id(自动含全部下级);NULL 表示未按组织定向。与 audienceTagCodes 取交集",
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "submittedByUserId": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reviewedByUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "reviewedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "reviewNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "activityTitle": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "initiatorMemberId": {
+            "type": "string",
+            "nullable": true
+          },
+          "changeDiff": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "详情读面返回的服务端变更差异"
+          },
+          "frozenMetricSets": {
+            "description": "详情中已核验的冻结指标版本与完整定义，仅包含基线或目标实际引用的版本",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewMetricSetDto"
+            }
+          },
+          "affectedMemberCount": {
+            "type": "number",
+            "description": "详情读面返回的当前受影响参与身份人数"
+          },
+          "submittedByDisplayName": {
+            "type": "string",
+            "nullable": true,
+            "description": "当前可展示的实际提交人姓名或昵称，仅限该条审核读取范围"
+          },
+          "organizationDisplayName": {
+            "type": "string",
+            "nullable": true,
+            "description": "该审核所关联的获准组织当前名称，冻结申请指向其他组织时为空"
+          }
+        },
+        "required": [
+          "id",
+          "activityId",
+          "requestType",
+          "requestVersion",
+          "baseRevision",
+          "status",
+          "snapshot",
+          "directPublish",
+          "submittedByUserId",
+          "submittedAt",
+          "reviewedByUserId",
+          "reviewedAt",
+          "reviewNote",
+          "createdAt",
+          "updatedAt",
+          "activityTitle",
+          "organizationId",
+          "initiatorMemberId"
+        ]
+      },
       "TimePolicyRoleMappingDto": {
         "type": "object",
         "properties": {
@@ -164599,6 +164745,10 @@
         "properties": {
           "activity": {
             "$ref": "#/components/schemas/AppManagedActivityProjectionDto"
+          },
+          "staleDraft": {
+            "type": "boolean",
+            "description": "该草稿是否已达长期未编辑归档条件"
           },
           "initiator": {
             "nullable": true,

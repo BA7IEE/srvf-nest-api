@@ -3907,6 +3907,126 @@ describe('D7-1 recognition correction real transaction', () => {
     };
   }
 
+  it.each([true, false])(
+    'AUD-0013 keeps the original V2 correction target on resubmit (whole activity %s)',
+    async (wholeActivity) => {
+      const { p, timeRevision, root, roots, source } = await createCommittedFactCorrectionBase();
+      const server = httpServer(humanCorrectionTestApp(f));
+      const url = `${D13_APP}/${p.activityId}/time-corrections`;
+      const target = wholeActivity ? null : source.participationIdentityId;
+      const payload = {
+        participationIdentityId: target,
+        requestTypeCode: 'time',
+        requestedChangeJson: {
+          schemaVersion: 2,
+          results: [],
+          segments: [],
+          timeCorrection: {
+            baseSettlementVersionId: timeRevision.settlementVersionId,
+            baseTimeLedgerHash: root.contentHash,
+            reason: '核对一人的分类工时',
+            items: roots.map((entry) => ({
+              rootEntryId: entry.id,
+              recognizedSeconds:
+                entry.categoryCode === 'volunteer_service' ? 3540 : entry.recognizedSeconds,
+            })),
+          },
+        },
+        reason: '核对原申请的活动或场次目标',
+      };
+      const start = await request(server)
+        .post(url)
+        .set('Authorization', f.creator.auth)
+        .send({ ...payload, operationKey: f.key('v2_target_submit') })
+        .expect(201);
+      const first = start.body.data as { requestId: string; requestVersion: number };
+      await request(server)
+        .get(`${url}/${first.requestId}`)
+        .set('Authorization', f.reviewer.auth)
+        .expect(404);
+      const readPermission = await f.db.permission.findUniqueOrThrow({
+        where: { code: 'activity.time-settlement.read' },
+      });
+      const readRole = await f.db.rbacRole.create({
+        data: { code: f.key('correction_target_reader'), displayName: '原目标详情复核测试' },
+      });
+      await f.db.rolePermission.create({
+        data: { roleId: readRole.id, permissionId: readPermission.id },
+      });
+      await f.db.roleBinding.create({
+        data: {
+          principalType: PrincipalType.USER,
+          principalId: f.reviewer.id,
+          roleId: readRole.id,
+          scopeType: BindingScopeType.ORGANIZATION,
+          scopeOrgId: f.organizationId,
+        },
+      });
+      const toReview = await request(server)
+        .get(`${url}/${first.requestId}`)
+        .set('Authorization', f.reviewer.auth)
+        .expect(200);
+      expect(toReview.body.data).toMatchObject({
+        participationIdentityId: target,
+        statusCode: 'pending',
+      });
+      await request(server)
+        .post(`${url}/${first.requestId}/review`)
+        .set('Authorization', f.reviewer.auth)
+        .send({
+          actionCode: 'return',
+          expectedRequestVersion: first.requestVersion,
+          note: '请补充原场次的依据',
+        })
+        .expect(200);
+      const detail = await request(server)
+        .get(`${url}/${first.requestId}`)
+        .set('Authorization', f.creator.auth)
+        .expect(200);
+      expect(detail.body.data).toMatchObject({
+        participationIdentityId: target,
+        statusCode: 'returned',
+      });
+      const list = await request(server).get(url).set('Authorization', f.creator.auth).expect(200);
+      const row = (list.body.data.items as Array<{ requestId: string }>).find(
+        (item) => item.requestId === first.requestId,
+      );
+      expect(row).toBeDefined();
+      expect(row).not.toHaveProperty('participationIdentityId');
+      const wrongTarget = wholeActivity ? source.participationIdentityId : null;
+      const wrong = await request(server)
+        .post(`${url}/${first.requestId}/resubmit`)
+        .set('Authorization', f.creator.auth)
+        .send({
+          ...payload,
+          participationIdentityId: wrongTarget,
+          operationKey: f.key('v2_target_wrong'),
+        })
+        .expect(400);
+      expect(wrong.body.code).toBe(BizCode.CORRECTION_CHANGE_SET_INVALID.code);
+      const submitted = await request(server)
+        .post(`${url}/${first.requestId}/resubmit`)
+        .set('Authorization', f.creator.auth)
+        .send({
+          ...payload,
+          reason: '已补充原申请目标的依据',
+          operationKey: f.key('v2_target_right'),
+        })
+        .expect(201);
+      const nextId = submitted.body.data.requestId as string;
+      expect(nextId).not.toBe(first.requestId);
+      const next = await request(server)
+        .get(`${url}/${nextId}`)
+        .set('Authorization', f.creator.auth)
+        .expect(200);
+      expect(next.body.data).toMatchObject({
+        participationIdentityId: target,
+        statusCode: 'pending',
+        resubmittedFromRequestId: first.requestId,
+      });
+    },
+  );
+
   it('AUD-0011 restores a synchronous approved V2 correction after day-state drift and posts the new batch once', async () => {
     const f2 = await prepareHumanBudgetCorrection(2);
     const state = await f.db.memberContributionDayState.findFirstOrThrow({

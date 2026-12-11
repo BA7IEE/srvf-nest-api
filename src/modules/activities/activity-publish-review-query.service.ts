@@ -8,7 +8,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthzService } from '../authz/authz.service';
 import {
-  ActivityPublishReviewResponseDto,
+  AdminActivityPublishReviewReadResponseDto,
   ListActivityPublishReviewsQueryDto,
 } from './activity-publish-review.dto';
 import {
@@ -18,6 +18,21 @@ import {
 import { parseActivityPublishProposalV7MetricFields } from './activity-publish-proposal-v7';
 import { parseActivityPublishProposalV8TimePolicyFields } from './activity-publish-proposal-v8';
 import { parseActivityPublishProposalV9ContributionPolicyFields } from './activity-publish-proposal-v9';
+
+const adminReviewReadSelect = {
+  ...activityPublishReviewViewSelect,
+  activity: {
+    select: {
+      ...activityPublishReviewViewSelect.activity.select,
+      organization: { select: { name: true } },
+    },
+  },
+  submittedBy: { select: { nickname: true, member: { select: { realName: true } } } },
+} as const satisfies Prisma.ActivityPublishReviewSelect;
+
+type AdminReviewReadRow = Prisma.ActivityPublishReviewGetPayload<{
+  select: typeof adminReviewReadSelect;
+}>;
 
 const V7_ROOT_KEYS = [
   'schemaVersion',
@@ -95,7 +110,7 @@ export class ActivityPublishReviewQueryService {
   async list(
     query: ListActivityPublishReviewsQueryDto,
     user: CurrentUserPayload,
-  ): Promise<PageResultDto<ActivityPublishReviewResponseDto>> {
+  ): Promise<PageResultDto<AdminActivityPublishReviewReadResponseDto>> {
     const scope = await this.authz.getVisibleOrganizationScope(
       user,
       'activity-review.read.request',
@@ -148,7 +163,7 @@ export class ActivityPublishReviewQueryService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.activityPublishReview.findMany({
         where,
-        select: activityPublishReviewViewSelect,
+        select: adminReviewReadSelect,
         orderBy: { submittedAt: 'desc' },
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
@@ -156,14 +171,17 @@ export class ActivityPublishReviewQueryService {
       this.prisma.activityPublishReview.count({ where }),
     ]);
     return {
-      items: rows.map((row) => this.presenter.toDto(row)),
+      items: rows.map((row) => this.toAdminReadDto(row)),
       total,
       page: query.page,
       pageSize: query.pageSize,
     };
   }
 
-  async findOne(id: string, user: CurrentUserPayload): Promise<ActivityPublishReviewResponseDto> {
+  async findOne(
+    id: string,
+    user: CurrentUserPayload,
+  ): Promise<AdminActivityPublishReviewReadResponseDto> {
     const decision = await this.authz.explain(user, 'activity-review.read.request', {
       type: 'activity_publish_review',
       id,
@@ -177,9 +195,12 @@ export class ActivityPublishReviewQueryService {
     }
     const row = await this.prisma.activityPublishReview.findUnique({
       where: { id },
-      select: activityPublishReviewViewSelect,
+      select: adminReviewReadSelect,
     });
     if (!row) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND);
+    if (decision.resource?.organizationId !== row.activity.organizationId) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
     const affectedMembers = await this.prisma.activityParticipationIdentity.findMany({
       where: { activityId: row.activityId, populationIncluded: true },
       distinct: ['memberId'],
@@ -187,10 +208,24 @@ export class ActivityPublishReviewQueryService {
     });
     const metrics = await readFrozenReviewMetrics(this.prisma, row.snapshot);
     return {
-      ...this.presenter.toDto(row),
+      ...this.toAdminReadDto(row),
       ...(metrics.length ? { frozenMetricSets: metrics } : {}),
       changeDiff: this.changeDiff(row.snapshot),
       affectedMemberCount: affectedMembers.length,
+    };
+  }
+
+  private toAdminReadDto(row: AdminReviewReadRow): AdminActivityPublishReviewReadResponseDto {
+    const activity = this.isRecord(row.snapshot) ? row.snapshot.activity : null;
+    const frozenOrganizationId = this.isRecord(activity) ? activity.organizationId : undefined;
+    return {
+      ...this.presenter.toDto(row),
+      submittedByDisplayName:
+        row.submittedBy.member?.realName.trim() || row.submittedBy.nickname?.trim() || null,
+      organizationDisplayName:
+        frozenOrganizationId === undefined || frozenOrganizationId === row.activity.organizationId
+          ? row.activity.organization.name.trim() || null
+          : null,
     };
   }
 

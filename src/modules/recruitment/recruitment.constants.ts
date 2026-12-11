@@ -212,10 +212,14 @@ export function decidePromotionIssuance<T extends PromotionIssuanceItem>(
   sortedApps: readonly T[],
   boundOpenids: ReadonlySet<string>,
   boundPhones: ReadonlySet<string>,
+  at: Date,
 ): PromotionIssuanceDecision<T>[] {
   const seenOpenids = new Set<string>();
   const seenPhones = new Set<string>();
   return sortedApps.map((app) => {
+    if (app.birthDate !== null && !isRecruitmentAgeEligible(app.birthDate, at)) {
+      return { app, willIssue: false, reason: 'age-out-of-range' };
+    }
     // 手机通道仅在无 openid 时启用(有 openid = 微信通道,phone 占用/去重不参与)。
     const usesPhoneChannel = app.openid == null && app.phone != null;
     const openidBound = app.openid != null && boundOpenids.has(app.openid);
@@ -385,6 +389,12 @@ export function computeAge(birthDate: Date, now: Date): number {
     age -= 1;
   }
   return age;
+}
+
+/** 年龄资格以发号时的北京日历日计算，起止年龄均包含。 */
+export function isRecruitmentAgeEligible(birthDate: Date, at: Date): boolean {
+  const age = computeAge(birthDate, at);
+  return age >= RECRUITMENT_MIN_AGE && age <= RECRUITMENT_MAX_AGE;
 }
 
 /** 年龄段(脱敏留存:ageGroup;提交时从生日派生,survive 留存清理) */

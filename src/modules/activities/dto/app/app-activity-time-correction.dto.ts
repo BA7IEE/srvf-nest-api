@@ -230,6 +230,12 @@ export class AppActivityTimeCorrectionListItemDto {
 }
 
 export class AppActivityTimeCorrectionDetailDto extends AppActivityTimeCorrectionListItemDto {
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '完整详情可见的原申请目标；null 表示整场活动，省略表示当前读面不可查看',
+  })
+  participationIdentityId?: string | null;
   @ApiProperty() requestTypeCode!: string;
   @ApiProperty({ type: Object, nullable: true }) requestedChangeJson!: Record<
     string,
