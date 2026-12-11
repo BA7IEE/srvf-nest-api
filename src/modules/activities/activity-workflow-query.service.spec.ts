@@ -332,7 +332,12 @@ describe('ActivityWorkflowQueryService', () => {
       responsibilityType: 'collaborator',
       canManageRegistrations: false,
       canManageAttendance: false,
-      member: null,
+      member: {
+        id: 'member-1',
+        memberNo: 'M001',
+        ...memberIdentityData('Archive owner'),
+        gradeCode: 'level-3',
+      },
     };
     const closedRow = { ...row, statusCode: 'published', currentClosureRevision: 1 };
     loadManaged.mockResolvedValue({ ...closedRow, responsibilityAssignments: [assignment] });
