@@ -111,15 +111,15 @@ describe('RecruitmentPromotionService · promote 超时硬化(bcrypt 移出事�
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       // claimAtStatus 的条件行锁:非空数组 = 锁到且状态仍是 publicity。
-      $queryRaw: jest
-        .fn()
-        .mockImplementation((query: { strings: readonly string[] }) =>
-          Promise.resolve(
-            query.strings.join(' ').includes('MemberNoReservation')
-              ? [{ sequence: 0 }]
-              : [{ id: 'locked' }],
-          ),
-        ),
+      $queryRaw: jest.fn().mockImplementation((query: { strings: readonly string[] }) => {
+        const sql = query.strings.join(' ');
+        if (sql.includes('FROM "Organization"')) {
+          return Promise.resolve([{ code: 'VOL', status: 'ACTIVE' }]);
+        }
+        return Promise.resolve(
+          sql.includes('MemberNoReservation') ? [{ sequence: 0 }] : [{ id: 'locked' }],
+        );
+      }),
       certificateStandard: {
         findFirst: jest.fn().mockResolvedValue({ categoryCode: 'first_aid' }),
       },

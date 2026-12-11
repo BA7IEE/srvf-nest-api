@@ -93,6 +93,7 @@ export class MembershipsController {
     BizCode.RBAC_FORBIDDEN,
     BizCode.MEMBERSHIP_NOT_FOUND,
     BizCode.MEMBERSHIP_ALREADY_EXISTS,
+    BizCode.ORGANIZATION_NOT_FOUND,
   )
   update(
     @CurrentUser() user: CurrentUserPayload,

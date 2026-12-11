@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { MemberStatus, OrganizationStatus, Role } from '@prisma/client';
+import { MemberStatus, OrganizationStatus, Prisma, Role } from '@prisma/client';
 import request from 'supertest';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
@@ -467,6 +467,201 @@ describe('memberships 组织归属 CRUD', () => {
         membershipType: 'PRIMARY',
       });
       expect(replacement.status).toBe(201);
+    });
+  });
+  describe('AUD-0099 organization deletion and primary memberships', () => {
+    // The test trigger stops one real HTTP transaction after its checks, before the write.
+    // The other HTTP request either finishes or is seen waiting on that exact PostgreSQL backend.
+    async function waitFor<T>(read: () => Promise<T | undefined>): Promise<T> {
+      const deadline = Date.now() + 2_500;
+      do {
+        const result = await read();
+        if (result !== undefined) return result;
+        await new Promise((resolve) => setTimeout(resolve, 12));
+      } while (Date.now() < deadline);
+      throw new Error('did not observe the expected PostgreSQL transaction state');
+    }
+
+    async function interleaveWrites(
+      pause: 'organization delete' | 'membership create',
+      remove: () => PromiseLike<request.Response>,
+      add: () => PromiseLike<request.Response>,
+    ) {
+      const checkpoint =
+        pause === 'organization delete'
+          ? Prisma.sql`UPDATE OF "deletedAt" ON "Organization"`
+          : Prisma.sql`INSERT ON "member_organization_memberships"`;
+      const table =
+        pause === 'organization delete'
+          ? Prisma.sql`"Organization"`
+          : Prisma.sql`"member_organization_memberships"`;
+      await prisma.$executeRaw`
+        CREATE FUNCTION audit_0099_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          PERFORM pg_advisory_xact_lock(990100010::bigint);
+          RETURN NEW;
+        END $$
+      `;
+      await prisma.$executeRaw(Prisma.sql`
+        CREATE TRIGGER audit_0099_wait BEFORE ${checkpoint} FOR EACH ROW EXECUTE FUNCTION audit_0099_wait()
+      `);
+
+      let acquired!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        acquired = resolve;
+      });
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const holder = prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(990100010::bigint)::text`;
+          acquired();
+          await released;
+        },
+        { timeout: 7_000 },
+      );
+      const pending: PromiseLike<unknown>[] = [];
+
+      try {
+        await Promise.race([ready, holder]);
+        const first = Promise.resolve((pause === 'organization delete' ? remove : add)());
+        pending.push(first);
+        const firstPid = await waitFor(async () => {
+          const [row] = await prisma.$queryRaw<Array<{ pid: number }>>`
+            SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = 990100010
+              AND objsubid = 1 AND NOT granted
+          `;
+          return row?.pid;
+        });
+
+        let secondResponse: request.Response | undefined;
+        const second = Promise.resolve((pause === 'organization delete' ? add : remove)()).then(
+          (response) => {
+            secondResponse = response;
+            return response;
+          },
+        );
+        pending.push(second);
+        const waited = await waitFor(async () => {
+          if (secondResponse) return false;
+          const [row] = await prisma.$queryRaw<Array<{ blocked: boolean }>>`
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+              WHERE datname = current_database() AND ${firstPid} = ANY(pg_blocking_pids(pid))) AS blocked
+          `;
+          return row?.blocked ? true : undefined;
+        });
+        release();
+        const [left, right] = await Promise.all([first, second]);
+        return pause === 'organization delete'
+          ? { deletion: left, creation: right, waited }
+          : { deletion: right, creation: left, waited };
+      } finally {
+        release();
+        await Promise.allSettled([...pending, holder]);
+        await prisma.$executeRaw(Prisma.sql`DROP TRIGGER IF EXISTS audit_0099_wait ON ${table}`);
+        await prisma.$executeRaw`DROP FUNCTION IF EXISTS audit_0099_wait()`;
+      }
+    }
+
+    async function createOrganizationRaceFixture(suffix: string) {
+      const memberId = await newMember(`AUD-0099-${suffix}`);
+      const organization = await prisma.organization.create({
+        data: { name: `AUD-0099-${suffix}`, nodeTypeCode, parentId: activeOrgIdA },
+        select: { id: true },
+      });
+      return {
+        organizationId: organization.id,
+        remove: () =>
+          request(httpServer(app))
+            .delete(`/api/admin/v1/organizations/${organization.id}`)
+            .set('Authorization', superAdminAuth),
+        add: () =>
+          postMembership(superAdminAuth, memberId, {
+            organizationId: organization.id,
+            membershipType: 'PRIMARY',
+          }),
+      };
+    }
+
+    it.each(['organization delete', 'membership create'] as const)(
+      '%s finishes first and the other write rechecks its preconditions',
+      async (firstWrite) => {
+        const { organizationId, remove, add } = await createOrganizationRaceFixture(firstWrite);
+        const { deletion, creation, waited } = await interleaveWrites(firstWrite, remove, add);
+        const org = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId } });
+        const memberships = await prisma.memberOrganizationMembership.findMany({
+          where: { organizationId, deletedAt: null },
+        });
+        const observed = {
+          waited,
+          deleted: org.deletedAt !== null,
+          activeMemberships: memberships.filter((row) => row.status === 'ACTIVE').length,
+          organizationDeletion: [deletion.status, deletion.body.code],
+          membershipCreation: [creation.status, creation.body.code],
+        };
+        expect(observed).toEqual(
+          firstWrite === 'organization delete'
+            ? {
+                waited: true,
+                deleted: true,
+                activeMemberships: 0,
+                organizationDeletion: [200, 0],
+                membershipCreation: [404, BizCode.ORGANIZATION_NOT_FOUND.code],
+              }
+            : {
+                waited: true,
+                deleted: false,
+                activeMemberships: 1,
+                organizationDeletion: [409, BizCode.ORGANIZATION_HAS_MEMBERS.code],
+                membershipCreation: [201, 0],
+              },
+        );
+      },
+      15_000,
+    );
+
+    it('preserves a secondary record without promoting it to primary on a deleted organization', async () => {
+      const { organizationId, remove } = await createOrganizationRaceFixture('promotion');
+      const memberId = await newMember('AUD-0099-secondary-member');
+      const created = await postMembership(superAdminAuth, memberId, {
+        organizationId,
+        membershipType: 'SECONDARY',
+      }).expect(201);
+      const membershipId = created.body.data.id as string;
+      const before = await prisma.memberOrganizationMembership.findUniqueOrThrow({
+        where: { id: membershipId },
+      });
+      await remove().expect(200);
+      const update = await request(httpServer(app))
+        .patch(`/api/admin/v1/members/${memberId}/memberships/${membershipId}`)
+        .set('Authorization', superAdminAuth)
+        .send({ membershipType: 'PRIMARY' });
+      expectBizError(update, BizCode.ORGANIZATION_NOT_FOUND);
+      expect(
+        await prisma.memberOrganizationMembership.findUniqueOrThrow({
+          where: { id: membershipId },
+        }),
+      ).toEqual(before);
+    });
+
+    it('allows an organization to become inactive while retaining an existing primary membership', async () => {
+      const { organizationId, add } = await createOrganizationRaceFixture('deactivate');
+      await add().expect(201);
+      await request(httpServer(app))
+        .patch(`/api/admin/v1/organizations/${organizationId}/status`)
+        .set('Authorization', superAdminAuth)
+        .send({ status: OrganizationStatus.INACTIVE })
+        .expect(200);
+      expect(
+        await prisma.organization.findUniqueOrThrow({ where: { id: organizationId } }),
+      ).toMatchObject({ status: OrganizationStatus.INACTIVE, deletedAt: null });
+      expect(
+        await prisma.memberOrganizationMembership.count({
+          where: { organizationId, status: 'ACTIVE', deletedAt: null },
+        }),
+      ).toBe(1);
     });
   });
 });

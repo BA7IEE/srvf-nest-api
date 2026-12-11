@@ -38,6 +38,7 @@ type TopologyCall =
   | 'organization.count'
   | 'organization.create'
   | 'organization.update'
+  | 'memberOrganizationMembership.count'
   | 'organizationClosure.findMany'
   | 'organizationClosure.createMany'
   | 'organizationClosure.deleteMany';
@@ -67,7 +68,7 @@ function makeService() {
       createMany: record('organizationClosure.createMany', { count: 1 }),
       deleteMany: record('organizationClosure.deleteMany', { count: 1 }),
     },
-    memberOrganizationMembership: { count: jest.fn().mockResolvedValue(0) },
+    memberOrganizationMembership: { count: record('memberOrganizationMembership.count', 0) },
   };
   const prisma = {
     $transaction: jest.fn((callback: (client: typeof tx) => Promise<unknown>) => callback(tx)),
@@ -120,15 +121,26 @@ describe('organization topology transaction lock', () => {
       name: 'softDelete',
       run: (service: OrganizationsService) => service.softDelete(USER, 'org-target', META),
     },
-  ])('$name 在第一条 Organization/OrganizationClosure SQL 前取得同一把锁', async ({ run }) => {
-    const { service, calls } = makeService();
+  ])(
+    '$name 在第一条 Organization/OrganizationClosure SQL 前取得同一把锁',
+    async ({ name, run }) => {
+      const { service, calls, tx } = makeService();
 
-    await run(service);
+      await run(service);
 
-    expect(calls[0]).toBe('$queryRaw');
-    expect(calls.filter((call) => call === '$queryRaw')).toHaveLength(1);
-    expect(calls.slice(1).some((call) => call.startsWith('organization'))).toBe(true);
-  });
+      expect(calls[0]).toBe('$queryRaw');
+      const queries = calls.filter((call) => call === '$queryRaw');
+      expect(queries).toHaveLength(name === 'softDelete' ? 2 : 1);
+      expect(calls.slice(1).some((call) => call.startsWith('organization'))).toBe(true);
+      if (name === 'softDelete') {
+        expect(calls.lastIndexOf('$queryRaw')).toBeLessThan(
+          calls.indexOf('memberOrganizationMembership.count'),
+        );
+        const [rowLockSql] = tx.$queryRaw.mock.calls[1] as [TemplateStringsArray, string];
+        expect(rowLockSql.join('')).toContain('FOR NO KEY UPDATE');
+      }
+    },
+  );
 
   it('create transaction option:复用调用方事务且仍在首条 topology SQL 前取锁', async () => {
     const { service, calls, tx, prisma } = makeService();

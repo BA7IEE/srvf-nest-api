@@ -80855,9 +80855,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "17003: 归属记录不存在",
+                    "description": "17003: 归属记录不存在; 11001: 组织节点不存在",
                     "enum": [
                       17003,
+                      11001,
                     ],
                     "example": 17003,
                     "type": "integer",
@@ -80881,7 +80882,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "归属记录不存在(code=17003)",
+          "description": "归属记录不存在(code=17003) / 组织节点不存在(code=11001)",
         },
         "409": {
           "content": {

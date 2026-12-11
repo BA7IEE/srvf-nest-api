@@ -2,7 +2,7 @@
 // surface: Open 无账号公开面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:fc0d16fa2f9fdef0422e7fa1e98a454ee517f967476edd8815b9fbe04fdb85bf
+// inputDigest: sha256:08ca95178310b0734ac228622a08eaad9be63abb9d3735245cc30a9249c667f7
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理

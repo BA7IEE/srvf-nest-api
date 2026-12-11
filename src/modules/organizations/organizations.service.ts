@@ -582,6 +582,8 @@ export class OrganizationsService {
     return runOrganizationTopologyTransaction(this.prisma, async (tx) => {
       const target = await this.findOrganizationOrThrow(id, tx);
 
+      // Membership writers take FOR SHARE before checking the target. Wait before counting.
+      await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${id} FOR NO KEY UPDATE`;
       const [childCount, memberCount] = await Promise.all([
         tx.organization.count({ where: { parentId: id, deletedAt: null } }),
         // 终态 scoped-authz PR2:HAS_MEMBERS 护栏重指向 active PRIMARY membership(= 旧单部门语义,行为逐字保持;

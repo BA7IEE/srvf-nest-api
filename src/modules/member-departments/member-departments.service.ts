@@ -15,6 +15,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { lockMemberLifecycle } from '../members/member-lifecycle-lock';
+import { lockOrganizationForMembershipWrite } from '../organizations/organization-membership-lock';
 import { RbacService } from '../permissions/rbac.service';
 import { assertEnrollmentIdentityChangeAllowed } from '../team-join/team-join-enrollment-invariant';
 import { MemberDepartmentResponseDto, SetMemberDepartmentDto } from './member-departments.dto';
@@ -168,6 +169,7 @@ export class MemberDepartmentsService {
       }
 
       // 2. organization 校验
+      await lockOrganizationForMembershipWrite(tx, dto.organizationId);
       const org = await this.findOrganizationOrThrow(dto.organizationId, tx);
       if (org.status !== OrganizationStatus.ACTIVE) {
         throw new BizException(BizCode.ORGANIZATION_INACTIVE);

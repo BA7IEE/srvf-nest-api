@@ -30,6 +30,7 @@ import {
   OUTBOX_PAYLOAD_VERSION,
 } from '../notifications/notification.constants';
 import { NotificationOutboxService } from '../notifications/notification-outbox.service';
+import { lockOrganizationForMembershipWrite } from '../organizations/organization-membership-lock';
 import { RbacService } from '../permissions/rbac.service';
 import { maskPhone } from '../sms/sms.constants';
 import { STORAGE_PROVIDER } from '../storage/storage.constants';
@@ -188,6 +189,7 @@ export class RecruitmentPromotionService {
           throw new BizException(BizCode.RECRUITMENT_VOLUNTEER_ORG_UNAVAILABLE);
         }
 
+        await this.lockVolunteerOrganizationOrThrow(tx, volOrgId);
         const startSeq = await allocateMemberNoRange(tx, cycle, n);
 
         const out: PromotedItemDto[] = [];
@@ -434,6 +436,7 @@ export class RecruitmentPromotionService {
 
     const promoted = await this.prisma.$transaction(
       async (tx) => {
+        await this.lockVolunteerOrganizationOrThrow(tx, volOrgId);
         const startSeq = await allocateMemberNoRange(tx, cycle, 1);
         const memberNo = formatMemberNo(cycle.year, startSeq + 1);
         try {
@@ -864,6 +867,16 @@ export class RecruitmentPromotionService {
   private async assertCanOrThrow(user: CurrentUserPayload, action: string): Promise<void> {
     if (!(await this.rbac.can(user, action))) {
       throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+  }
+
+  private async lockVolunteerOrganizationOrThrow(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<void> {
+    const org = await lockOrganizationForMembershipWrite(tx, id);
+    if (org?.code !== VOL_ORG_CODE || org.status !== OrganizationStatus.ACTIVE) {
+      throw new BizException(BizCode.RECRUITMENT_VOLUNTEER_ORG_UNAVAILABLE);
     }
   }
 

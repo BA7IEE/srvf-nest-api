@@ -21,6 +21,7 @@ import type { MemberOptionsResponseDto } from '../members/members.dto';
 import { MembersService } from '../members/members.service';
 import { lockMemberLifecycle } from '../members/member-lifecycle-lock';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { lockOrganizationForMembershipWrite } from '../organizations/organization-membership-lock';
 import { RbacService } from '../permissions/rbac.service';
 import { assertEnrollmentIdentityChangeAllowed } from '../team-join/team-join-enrollment-invariant';
 import {
@@ -168,6 +169,7 @@ export class MembershipsService {
       if (member.status !== MemberStatus.ACTIVE) {
         throw new BizException(BizCode.MEMBER_INACTIVE);
       }
+      await lockOrganizationForMembershipWrite(tx, dto.organizationId);
       const org = await this.findOrganizationOrThrow(dto.organizationId, tx);
       if (org.status !== OrganizationStatus.ACTIVE) {
         throw new BizException(BizCode.ORGANIZATION_INACTIVE);
@@ -242,9 +244,25 @@ export class MembershipsService {
       await lockMemberLifecycle(tx, memberId);
       const current = await tx.memberOrganizationMembership.findFirst({
         where: { id, memberId, deletedAt: null },
-        select: { id: true, status: true, startedAt: true, endedAt: true },
+        select: {
+          id: true,
+          organizationId: true,
+          membershipType: true,
+          status: true,
+          startedAt: true,
+          endedAt: true,
+        },
       });
       if (!current) throw new BizException(BizCode.MEMBERSHIP_NOT_FOUND);
+
+      if (
+        dto.membershipType === MembershipType.PRIMARY &&
+        current.membershipType !== MembershipType.PRIMARY &&
+        current.status === MembershipStatus.ACTIVE
+      ) {
+        await lockOrganizationForMembershipWrite(tx, current.organizationId);
+        await this.findOrganizationOrThrow(current.organizationId, tx);
+      }
 
       const nextTerm = {
         status: current.status,
@@ -649,6 +667,7 @@ export class MembershipsService {
       if (member.status !== MemberStatus.ACTIVE) {
         throw new BizException(BizCode.MEMBER_INACTIVE);
       }
+      await lockOrganizationForMembershipWrite(tx, dto.toOrganizationId);
       const toOrg = await this.findOrganizationOrThrow(dto.toOrganizationId, tx);
       if (toOrg.status !== OrganizationStatus.ACTIVE) {
         throw new BizException(BizCode.ORGANIZATION_INACTIVE);

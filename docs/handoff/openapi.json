@@ -110200,7 +110200,7 @@
             }
           },
           "404": {
-            "description": "归属记录不存在(code=17003)",
+            "description": "归属记录不存在(code=17003) / 组织节点不存在(code=11001)",
             "content": {
               "application/json": {
                 "schema": {
@@ -110214,9 +110214,10 @@
                     "code": {
                       "type": "integer",
                       "enum": [
-                        17003
+                        17003,
+                        11001
                       ],
-                      "description": "17003: 归属记录不存在",
+                      "description": "17003: 归属记录不存在; 11001: 组织节点不存在",
                       "example": 17003
                     },
                     "message": {
