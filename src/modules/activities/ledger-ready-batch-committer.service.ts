@@ -19,6 +19,38 @@ export class LedgerReadyBatchCommitter {
   ) {}
 
   async commitReadyBatch(postingBatchId: string): Promise<LedgerCommitResult> {
+    const actor = await this.readOriginalApprover(postingBatchId);
+    return this.posting.commitBatch(
+      { postingBatchId, operationKey: `ledger-auto-commit:${postingBatchId}` },
+      actor,
+      this.auditMeta(postingBatchId),
+    );
+  }
+
+  async reprepareAfterBaselineDrift(input: {
+    postingBatchId: string;
+    jobId: string;
+    leaseOwner: string;
+    leaseGeneration: number;
+    maxReplacements: number;
+  }): Promise<boolean> {
+    const actor = await this.readOriginalApprover(input.postingBatchId);
+    return this.posting.reprepareAfterBaselineDrift(
+      input,
+      actor,
+      this.auditMeta(input.postingBatchId),
+    );
+  }
+
+  private auditMeta(postingBatchId: string) {
+    return {
+      requestId: `activity-batch-worker:${postingBatchId}`,
+      ip: null,
+      ua: 'activity-batch-worker',
+    };
+  }
+
+  private async readOriginalApprover(postingBatchId: string) {
     const batch = await this.prisma.ledgerPostingBatch.findUnique({
       where: { id: postingBatchId },
       select: { settlementVersionId: true },
@@ -61,17 +93,6 @@ export class LedgerReadyBatchCommitter {
       throw new BizException(BizCode.LEDGER_COMMIT_FINAL_APPROVER_MISSING);
     }
 
-    return await this.posting.commitBatch(
-      {
-        postingBatchId,
-        operationKey: `ledger-auto-commit:${postingBatchId}`,
-      },
-      decision.actor,
-      {
-        requestId: `activity-batch-worker:${postingBatchId}`,
-        ip: null,
-        ua: 'activity-batch-worker',
-      },
-    );
+    return decision.actor;
   }
 }

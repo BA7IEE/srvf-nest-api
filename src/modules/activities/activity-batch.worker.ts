@@ -12,6 +12,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import {
   ONSITE_BULK_PUNCH_JOB_ACTION,
@@ -34,6 +36,7 @@ import {
   type ActivityReconciliationLeaseFence,
 } from '../activity-registrations/registration-reconciliation.service';
 import {
+  LEDGER_BASELINE_EXPIRED,
   LEDGER_PREPARE_JOB_TYPE,
   LedgerPrepareLeaseLostError,
   LedgerPreparationService,
@@ -344,11 +347,18 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           commitErrorCode: null,
         };
       } catch (error) {
-        // commitBatch 自己的事务保证任何失败都零部分生效。这里只退回**同一条 job**,
-        // 不改 ready 批次、不重算 baseline,下一轮仍会拿同一批次重试。
-        await this.releaseForRetry(claimed.id, fence, claimed.attempts, now, error);
+        // commitBatch has rolled back. Only verified day baseline drift can replace a batch.
+        const baselineExpired =
+          error instanceof BizException && error.biz === BizCode.LEDGER_COMMIT_BASELINE_CHANGED;
+        const reprepared = baselineExpired
+          ? await this.tryReprepareAfterBaselineDrift(finalized.postingBatchId, claimed.id, fence)
+          : false;
+        const failureCode = baselineExpired ? LEDGER_BASELINE_EXPIRED : errorName(error);
+        if (!reprepared) {
+          await this.releaseCommitForRetry(claimed.id, fence, claimed.attempts, now, failureCode);
+        }
         this.logger.warn(
-          `activity ledger auto commit deferred job=${claimed.id} error=${errorName(error)}`,
+          `activity ledger auto commit deferred job=${claimed.id} error=${failureCode}`,
         );
         return {
           jobsEnqueued,
@@ -357,7 +367,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           itemsProcessed,
           itemsSkipped,
           itemsFailed,
-          batchStatus: finalized.batchStatus,
+          batchStatus: reprepared ? 'failed' : finalized.batchStatus,
           commitAttempted: true,
           commitErrorCode: errorName(error),
         };
@@ -379,6 +389,24 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       commitAttempted: false,
       commitErrorCode: null,
     };
+  }
+
+  private async tryReprepareAfterBaselineDrift(
+    postingBatchId: string,
+    jobId: string,
+    fence: LedgerPrepareLeaseFence,
+  ): Promise<boolean> {
+    try {
+      return await this.committer.reprepareAfterBaselineDrift({
+        postingBatchId,
+        jobId,
+        ...fence,
+        maxReplacements: ACTIVITY_BATCH_MAX_ATTEMPTS - 1,
+      });
+    } catch (error) {
+      this.logger.warn(`activity ledger recovery deferred job=${jobId} error=${errorName(error)}`);
+      return false;
+    }
   }
 
   /**
@@ -971,7 +999,6 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     fence: LedgerPrepareLeaseFence,
     attempts: number,
     now: Date,
-    error?: unknown,
   ): Promise<void> {
     const exhausted = attempts >= ACTIVITY_BATCH_MAX_ATTEMPTS;
     const { count } = await this.prisma.activityBatchJob.updateMany({
@@ -988,11 +1015,41 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           ? undefined
           : new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS),
         completedAt: exhausted ? now : null,
-        ...(error === undefined ? {} : { lastErrorCode: errorName(error) }),
       },
     });
     if (count === 0) {
       this.logger.warn(`activity batch job ${jobId} release skipped, lease no longer held`);
+    }
+  }
+
+  /** A failed commit can only release the still-active lease on its succeeded prepare job. */
+  private async releaseCommitForRetry(
+    jobId: string,
+    fence: LedgerPrepareLeaseFence,
+    attempts: number,
+    now: Date,
+    failureCode: string,
+  ): Promise<void> {
+    const exhausted = attempts >= ACTIVITY_BATCH_MAX_ATTEMPTS;
+    const retryAt = exhausted ? null : new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS);
+    const count = await this.prisma.$executeRaw`
+      UPDATE "ActivityBatchJob" SET
+        "statusCode" = ${exhausted ? 'dead' : 'pending'},
+        "leaseOwner" = NULL,
+        "leaseExpiresAt" = NULL,
+        "availableAt" = COALESCE(${retryAt}::timestamptz, "availableAt"),
+        "completedAt" = ${exhausted ? now : null},
+        "lastErrorCode" = ${failureCode},
+        "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
+      WHERE id = ${jobId}
+        AND "jobTypeCode" = ${LEDGER_PREPARE_JOB_TYPE}
+        AND "statusCode" = 'succeeded'
+        AND "leaseOwner" = ${fence.leaseOwner}
+        AND "leaseGeneration" = ${fence.leaseGeneration}
+        AND "leaseExpiresAt" > clock_timestamp()
+    `;
+    if (count === 0) {
+      this.logger.warn(`activity ledger commit release skipped job=${jobId}, lease no longer held`);
     }
   }
 

@@ -85,6 +85,7 @@ import { ActivityTimePolicySelectionService } from './activity-time-policy-selec
 import {
   activityContributionPolicySelectionHash,
   activityContributionPolicySelectionScopeKey,
+  omitArchivedActivityContributionPolicyPositions,
   applyActivityContributionPolicySelectionChanges,
   createActivityContributionPolicySelectionDocument,
   emptyActivityContributionPolicySelectionDocument,
@@ -95,6 +96,10 @@ import {
   type ActivityContributionPolicySelectionScope,
   type ActivityContributionPolicyTemplateSelection,
 } from './activity-contribution-policy-selection';
+import {
+  contributionPolicyPositionReferenceKey,
+  readArchivedContributionPolicyPositions,
+} from './activity-contribution-policy-selection-topology';
 import { contributionPolicyVersionDocument } from './activity-contribution-policy-presenter';
 import { ActivityContributionPolicySelectionService } from './activity-contribution-policy-selection.service';
 import {
@@ -907,6 +912,7 @@ export class ActivityPublishProposalV2Service {
     );
     const contributionPolicy = await this.currentV9ContributionPolicySelection(
       tx,
+      activityId,
       current,
       current.activity,
       current.sessions,
@@ -1055,6 +1061,7 @@ export class ActivityPublishProposalV2Service {
     );
     const baseContributionPolicy = await this.currentV9ContributionPolicySelection(
       tx,
+      activityId,
       current,
       current.activity,
       current.sessions,
@@ -1062,6 +1069,7 @@ export class ActivityPublishProposalV2Service {
     );
     const targetContributionPolicy = await this.targetV9ContributionPolicySelection(
       tx,
+      activityId,
       baseContributionPolicy,
       dto,
       activity,
@@ -1210,6 +1218,7 @@ export class ActivityPublishProposalV2Service {
       schemaVersion === 9
         ? await this.currentV9ContributionPolicySelection(
             tx,
+            activityId,
             current,
             current.activity,
             current.sessions,
@@ -1336,7 +1345,55 @@ export class ActivityPublishProposalV2Service {
     );
   }
 
+  async parseStoredSnapshot(
+    tx: PrismaTx,
+    activityId: string,
+    value: Prisma.JsonValue,
+  ): Promise<ActivityPublishProposalSnapshot> {
+    if (!this.isSnapshot(value) || (value as { schemaVersion: number }).schemaVersion !== 9) {
+      return this.parseSnapshot(value);
+    }
+    try {
+      const snapshot = value as unknown as ActivityPublishProposalSnapshotV9;
+      const archived = await Promise.all(
+        [snapshot.base, snapshot].map(async (fields) => {
+          const { contributionPolicyPointers: pointers } =
+            parseActivityPublishProposalV9ContributionPolicyFields({
+              contributionPolicyPointers: fields.contributionPolicyPointers,
+            });
+          return pointers === null
+            ? []
+            : readArchivedContributionPolicyPositions(
+                tx,
+                activityId,
+                pointers.selection,
+                this.v9PositionTargets(fields.sessions),
+              );
+        }),
+      );
+      const verifiedArchives = new Set(
+        archived
+          .flat()
+          .map(({ sessionId, id }) =>
+            contributionPolicyPositionReferenceKey({ sessionId, positionId: id }),
+          ),
+      );
+      return this.parseSnapshotWithArchives(value, verifiedArchives);
+    } catch (error) {
+      if (error instanceof TypeError)
+        throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+      throw error;
+    }
+  }
+
   parseSnapshot(value: Prisma.JsonValue): ActivityPublishProposalSnapshot {
+    return this.parseSnapshotWithArchives(value, new Set());
+  }
+
+  private parseSnapshotWithArchives(
+    value: Prisma.JsonValue,
+    verifiedArchives: ReadonlySet<string>,
+  ): ActivityPublishProposalSnapshot {
     if (!this.isSnapshot(value))
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
     const snapshot = value as unknown as ActivityPublishProposalSnapshot;
@@ -1491,8 +1548,14 @@ export class ActivityPublishProposalV2Service {
             snapshot.base,
             snapshot.base.activity,
             snapshot.base.sessions,
+            verifiedArchives,
           );
-          this.assertV9ContributionPolicyTargets(snapshot, snapshot.activity, snapshot.sessions);
+          this.assertV9ContributionPolicyTargets(
+            snapshot,
+            snapshot.activity,
+            snapshot.sessions,
+            verifiedArchives,
+          );
         } catch (error) {
           if (error instanceof TypeError) {
             throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
@@ -1701,11 +1764,18 @@ export class ActivityPublishProposalV2Service {
       if (proposal === null || !input.contributionPolicyPublishReview) {
         throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
       }
+      const archived = await readArchivedContributionPolicyPositions(
+        tx,
+        activityId,
+        proposal.selection,
+        this.v9PositionTargets(snapshot.sessions),
+      );
       const physicalSelection = this.materializeV9Selection(
         proposal.selection,
         proposal.referenceKinds,
         sessionIds,
         positionIds,
+        archived,
       );
       const frozen =
         await this.contributionPolicySelections.applyPublishReviewSelectionWithinTransaction({
@@ -1736,6 +1806,7 @@ export class ActivityPublishProposalV2Service {
       );
       const physical = await this.resolveV9ContributionPolicySelection(
         tx,
+        activityId,
         frozen.selection,
         templateSelection,
         frozen.revision,
@@ -2773,6 +2844,7 @@ export class ActivityPublishProposalV2Service {
    * source, if any. A missing revision is the only legacy shape accepted here. */
   private async currentV9ContributionPolicySelection(
     tx: PrismaTx,
+    activityId: string,
     current: CurrentProposalState,
     activity: ProposalActivity,
     sessions: ProposalSession[],
@@ -2806,6 +2878,7 @@ export class ActivityPublishProposalV2Service {
       );
       const resolved = await this.resolveV9ContributionPolicySelection(
         tx,
+        activityId,
         document,
         templateSelection,
         stored.revision,
@@ -2859,6 +2932,7 @@ export class ActivityPublishProposalV2Service {
 
   private async targetV9ContributionPolicySelection(
     tx: PrismaTx,
+    activityId: string,
     base: {
       readonly revision: number;
       readonly document: ActivityContributionPolicySelectionDocument;
@@ -2882,6 +2956,7 @@ export class ActivityPublishProposalV2Service {
         fields: (
           await this.resolveV9ContributionPolicySelection(
             tx,
+            activityId,
             base.document,
             base.templateSelection,
             base.revision,
@@ -2911,7 +2986,16 @@ export class ActivityPublishProposalV2Service {
           instanceToPlain(change.selection, { exposeUnsetFields: false }),
         ),
       }));
-      next = applyActivityContributionPolicySelectionChanges(currentDocument, changes);
+      const changed = applyActivityContributionPolicySelectionChanges(currentDocument, changes);
+      next = omitArchivedActivityContributionPolicyPositions(
+        changed,
+        await readArchivedContributionPolicyPositions(
+          tx,
+          activityId,
+          changed,
+          this.v9PositionTargets(sessions),
+        ),
+      );
     } catch (error) {
       if (error instanceof TypeError) {
         throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
@@ -2928,6 +3012,7 @@ export class ActivityPublishProposalV2Service {
       fields: (
         await this.resolveV9ContributionPolicySelection(
           tx,
+          activityId,
           next,
           base?.templateSelection ?? null,
           currentRevision + 1,
@@ -3002,6 +3087,7 @@ export class ActivityPublishProposalV2Service {
 
   private async resolveV9ContributionPolicySelection(
     tx: PrismaTx,
+    activityId: string,
     document: ActivityContributionPolicySelectionDocument,
     templateSelection: ActivityContributionPolicyTemplateSelection | null,
     revision: number,
@@ -3009,20 +3095,19 @@ export class ActivityPublishProposalV2Service {
     sessions: ProposalSession[],
     revalidate: () => Promise<void>,
   ): Promise<{ readonly fields: ActivityPublishProposalV9ContributionPolicyFields }> {
+    const targets = this.v9PositionTargets(sessions);
+    const archived = await readArchivedContributionPolicyPositions(
+      tx,
+      activityId,
+      document,
+      targets,
+    );
+    // The immutable selection identity and hash remain tied to their original rows. Only
+    // the current effective topology drops proven archives.
+    const effective = omitArchivedActivityContributionPolicyPositions(document, archived);
     let resolved;
     try {
-      resolved = resolveActivityContributionPolicySelection(
-        document,
-        templateSelection,
-        sessions.flatMap((session) =>
-          session.positions.map((position) => ({
-            sessionId: this.sessionReference(session),
-            sessionCode: session.code,
-            positionId: this.positionReference(position),
-            positionCode: position.code,
-          })),
-        ),
-      );
+      resolved = resolveActivityContributionPolicySelection(effective, templateSelection, targets);
     } catch (error) {
       if (error instanceof TypeError) {
         throw new BizException(
@@ -3095,7 +3180,19 @@ export class ActivityPublishProposalV2Service {
               activityContributionPolicySelectionScopeKey(right.scope),
             ),
           ),
-          referenceKinds: this.v9ReferenceKinds(selection, frozen, sessions),
+          referenceKinds: {
+            ...this.v9ReferenceKinds(effective, frozen, sessions),
+            ...Object.fromEntries(
+              archived.map(({ id, sessionId }) => [
+                activityContributionPolicySelectionScopeKey({
+                  layerCode: 'position',
+                  sessionId,
+                  positionId: id,
+                }),
+                { sessionRefKind: 'id' as const, positionRefKind: 'id' as const },
+              ]),
+            ),
+          },
         },
       },
     };
@@ -3169,6 +3266,7 @@ export class ActivityPublishProposalV2Service {
     );
     const frozen = await this.resolveV9ContributionPolicySelection(
       tx,
+      activityId,
       proposal.selection,
       templateSelection,
       proposal.selectionRevision,
@@ -3182,6 +3280,17 @@ export class ActivityPublishProposalV2Service {
     ) {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
     }
+  }
+
+  private v9PositionTargets(sessions: ProposalSession[]) {
+    return sessions.flatMap((session) =>
+      session.positions.map((position) => ({
+        sessionId: this.sessionReference(session),
+        sessionCode: session.code,
+        positionId: this.positionReference(position),
+        positionCode: position.code,
+      })),
+    );
   }
 
   private v9Intervals(
@@ -3291,7 +3400,13 @@ export class ActivityPublishProposalV2Service {
     >,
     sessionIds: ReadonlyMap<string, string>,
     positionIds: ReadonlyMap<string, string>,
+    archived: readonly { sessionId: string; id: string }[],
   ): ActivityContributionPolicySelectionDocument {
+    const archivedKeys = new Set(
+      archived.map(({ sessionId, id }) =>
+        contributionPolicyPositionReferenceKey({ sessionId, positionId: id }),
+      ),
+    );
     try {
       const materializeReference = (
         value: string | null,
@@ -3315,6 +3430,17 @@ export class ActivityPublishProposalV2Service {
         Object.values(selection.items).map((item) => {
           const kinds = referenceKinds[activityContributionPolicySelectionScopeKey(item.scope)];
           if (!kinds) throw new TypeError('V9 selection scope lacks reference kind');
+          const { sessionId, positionId } = item.scope;
+          if (
+            sessionId !== null &&
+            positionId !== null &&
+            archivedKeys.has(contributionPolicyPositionReferenceKey({ sessionId, positionId }))
+          ) {
+            if (kinds.sessionRefKind !== 'id' || kinds.positionRefKind !== 'id') {
+              throw new TypeError('V9 archived selection must retain its physical IDs');
+            }
+            return item;
+          }
           return {
             scope: {
               layerCode: item.scope.layerCode,
@@ -4312,6 +4438,7 @@ export class ActivityPublishProposalV2Service {
     fields: ActivityPublishProposalSnapshotV9Fields,
     activity: ProposalActivity,
     sessions: ProposalSession[],
+    verifiedArchives: ReadonlySet<string>,
   ): void {
     const parsed = parseActivityPublishProposalV9ContributionPolicyFields({
       contributionPolicyPointers: fields.contributionPolicyPointers,
@@ -4340,6 +4467,17 @@ export class ActivityPublishProposalV2Service {
     for (const item of Object.values(parsed.selection.items)) {
       const key = activityContributionPolicySelectionScopeKey(item.scope);
       if (!expectedScopes.has(key)) {
+        const { sessionId, positionId } = item.scope;
+        const kinds = parsed.referenceKinds[key];
+        if (
+          item.scope.layerCode === 'position' &&
+          sessionId !== null &&
+          positionId !== null &&
+          kinds.sessionRefKind === 'id' &&
+          kinds.positionRefKind === 'id' &&
+          verifiedArchives.has(contributionPolicyPositionReferenceKey({ sessionId, positionId }))
+        )
+          continue;
         throw new TypeError('V9 selection references an unknown target');
       }
       const resolved = resolvedByScope.get(key)!;

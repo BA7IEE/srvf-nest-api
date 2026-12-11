@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma, Role } from '@prisma/client';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 
@@ -20,6 +21,32 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 @Injectable()
 export class LedgerPostingAuditRecorder {
   constructor(private readonly auditLogs: AuditLogsService) {}
+
+  async logBaselineReprepared(args: {
+    activityId: string;
+    actor: CurrentUserPayload;
+    auditMeta: AuditMeta;
+    oldPostingBatchId: string;
+    newPostingBatchId: string;
+    settlementVersionId: string;
+    tx: Prisma.TransactionClient;
+  }): Promise<void> {
+    await this.auditLogs.log({
+      event: 'activity.publish',
+      actorUserId: args.actor.id,
+      actorRoleSnap: args.actor.role,
+      resourceType: 'activity',
+      resourceId: args.activityId,
+      meta: args.auditMeta,
+      extra: {
+        operation: 'settlement-ledger-reprepare',
+        settlementVersionId: args.settlementVersionId,
+        oldPostingBatchId: args.oldPostingBatchId,
+        newPostingBatchId: args.newPostingBatchId,
+      },
+      tx: args.tx,
+    });
+  }
 
   async log(args: {
     activityId: string;

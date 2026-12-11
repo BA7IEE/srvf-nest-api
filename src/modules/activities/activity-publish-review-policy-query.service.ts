@@ -182,7 +182,11 @@ export class ActivityPublishReviewPolicyQueryService {
           select: { id: true, activityId: true, baseRevision: true, snapshot: true },
         });
         if (!review) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND);
-        const snapshot = this.proposals.parseSnapshot(review.snapshot);
+        const snapshot = await this.proposals.parseStoredSnapshot(
+          tx,
+          review.activityId,
+          review.snapshot,
+        );
         if (review.baseRevision !== snapshot.baseWorkflowRevision) invalid();
 
         const timeRoots: (ActivityPublishProposalV8TimePolicyPointers | null)[] =

@@ -1,4 +1,5 @@
 import { HUMAN_CORRECTION_JOB_TYPE } from './correction-background-job';
+import { LEDGER_BASELINE_EXPIRED, LEDGER_BASELINE_REPREPARED } from './ledger-preparation.service';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { toMemberLabelFields } from '../../common/identity/member-label.util';
@@ -306,6 +307,7 @@ const JOB_SELECT = {
   failed: true,
   skipped: true,
   attempts: true,
+  lastErrorCode: true,
   leaseExpiresAt: true,
   createdAt: true,
   startedAt: true,
@@ -377,6 +379,10 @@ function leaseStateText(row: JobRow, now: Date): string {
 
 function retryStateText(row: JobRow): string {
   if (row.statusCode === 'dead') {
+    if (row.lastErrorCode === LEDGER_BASELINE_REPREPARED)
+      return '本批次的日累计已变化，系统已创建新批次并将重新准备';
+    if (row.lastErrorCode === LEDGER_BASELINE_EXPIRED)
+      return '本批次的日累计已变化且自动恢复未完成，请联系管理员';
     return row.failed > 0
       ? '已用尽自动重试次数，需人工重试失败项'
       : '已用尽自动重试次数，请联系管理员核对批次';

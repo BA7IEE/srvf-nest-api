@@ -146,6 +146,9 @@ describe('ActivityBatchWorker automatic ledger commit', () => {
   // 0 = 已被新一代持有者接管 ⇒ 收尾写落空(第六轮评审 B-02)。
   function readyRound(commitReadyBatch: jest.Mock, fencedRows = 1, attempts = 1) {
     const prisma = {
+      $executeRaw: jest
+        .fn<Promise<number>, [TemplateStringsArray, ...unknown[]]>()
+        .mockResolvedValue(fencedRows),
       activityBatchJobItem: { findMany: jest.fn().mockResolvedValue([]) },
       activityBatchJob: {
         update: jest.fn().mockResolvedValue(undefined),
@@ -192,21 +195,21 @@ describe('ActivityBatchWorker automatic ledger commit', () => {
   });
 
   it('自动提交失败时不改 batch 状态,把同一 job 退回 pending 供下一轮重试', async () => {
-    const commitReadyBatch = jest.fn().mockRejectedValue({
-      name: 'BizException',
-      biz: { code: 20084, message: 'baseline changed' },
-    });
+    const commitReadyBatch = jest
+      .fn()
+      .mockRejectedValue(new Error('temporary commit interruption'));
     const { worker } = readyRound(commitReadyBatch);
-    const releaseForRetry = jest.fn().mockResolvedValue(undefined);
-    (worker as unknown as { releaseForRetry: jest.Mock }).releaseForRetry = releaseForRetry;
+    const releaseCommitForRetry = jest.fn().mockResolvedValue(undefined);
+    (worker as unknown as { releaseCommitForRetry: jest.Mock }).releaseCommitForRetry =
+      releaseCommitForRetry;
 
     await expect(worker.drainOnce()).resolves.toMatchObject({ batchStatus: 'ready' });
-    expect(releaseForRetry).toHaveBeenCalledWith(
+    expect(releaseCommitForRetry).toHaveBeenCalledWith(
       'job-1',
       { leaseOwner: 'worker-1', leaseGeneration: 1 },
       1,
       expect.any(Date),
-      expect.objectContaining({ name: 'BizException' }),
+      'Error',
     );
   });
 
@@ -221,16 +224,20 @@ describe('ActivityBatchWorker automatic ledger commit', () => {
       commitAttempted: true,
       commitErrorCode: 'Error',
     });
-    expect(prisma.activityBatchJob.updateMany).toHaveBeenLastCalledWith({
-      where: { id: 'job-1', leaseOwner: 'worker-1', leaseGeneration: 1 },
-      data: {
-        statusCode: 'dead',
-        leaseOwner: null,
-        leaseExpiresAt: null,
-        completedAt: now,
-        lastErrorCode: 'Error',
-      },
-    });
+    expect(prisma.activityBatchJob.updateMany).toHaveBeenCalledTimes(1);
+    const [statement, ...values] = prisma.$executeRaw.mock.calls[0];
+    expect(statement.join(' ')).toContain('"statusCode" = \'succeeded\'');
+    expect(statement.join(' ')).toContain('"leaseExpiresAt" > clock_timestamp()');
+    expect(values).toEqual([
+      'dead',
+      null,
+      now,
+      'Error',
+      'job-1',
+      'settlement_prepare',
+      'worker-1',
+      1,
+    ]);
   });
 
   // 第六轮评审 B-02:围栏落空是**正常路径**(我已不是持有者),不是异常 ——

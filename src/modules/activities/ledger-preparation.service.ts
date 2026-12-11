@@ -95,6 +95,8 @@ export const LEDGER_PREPARE_ITEM_TX_TIMEOUT_MS = 60_000;
 export const LEDGER_PREPARE_FINALIZE_TX_TIMEOUT_MS = 30_000;
 
 export const LEDGER_PREPARE_JOB_TYPE = 'settlement_prepare';
+export const LEDGER_BASELINE_REPREPARED = 'LEDGER_BASELINE_REPREPARED';
+export const LEDGER_BASELINE_EXPIRED = 'LEDGER_COMMIT_BASELINE_CHANGED';
 
 /** 段的哪些形态**参与**日拆分的权重。voided / replaced 不是有效服务事实。 */
 const WEIGHT_BEARING_SEGMENT_RESULT_CODES = ['valid', 'early_departure_zero'];

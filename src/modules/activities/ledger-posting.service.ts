@@ -34,6 +34,7 @@ import {
 } from './ledger-commit-lock-budget';
 import { dayTotalWithinCap, decimalToHundredths, fromHundredths } from './ledger-day-allocation';
 import {
+  LEDGER_BASELINE_REPREPARED,
   LEDGER_PREPARE_JOB_TYPE,
   ledgerBaselineDigest,
   ledgerBaselineKey,
@@ -247,6 +248,162 @@ export class LedgerPostingService {
         }).catch((error: unknown) => this.timeLedger.rethrowConstraint(error)),
       selection.e4RootId === null ? 'standard' : 'e4-native-ledger-commit',
     );
+  }
+
+  /**
+   * Rotates only an ordinary ready batch that the real commit protocol rejected for baseline
+   * drift. The worker retains the final approval, retries under its original fence, and can
+   * start a new preparation only while the approved version and its business facts are current.
+   */
+  async reprepareAfterBaselineDrift(
+    input: {
+      postingBatchId: string;
+      jobId: string;
+      leaseOwner: string;
+      leaseGeneration: number;
+      maxReplacements: number;
+    },
+    actor: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ): Promise<boolean> {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    const anchor = await this.prisma.ledgerPostingBatch.findUnique({
+      where: { id: input.postingBatchId },
+      select: { settlementRun: { select: { activityId: true } } },
+    });
+    if (anchor === null) return false;
+    const { activityId } = anchor.settlementRun;
+    const requestPrefix = 'ledger-baseline-reprepare:';
+    const requestKey = `${requestPrefix}${input.postingBatchId}`;
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockActivity(tx, activityId);
+      const run = await this.lockRun(tx, activityId);
+      if (run.statusCode !== 'posting') return false;
+      const version = await this.lockVersion(tx, run.id);
+      if (version.statusCode !== 'approved') return false;
+
+      // Preparation locks the job before its batch. Keep that order while taking the old
+      // worker's fence and the old batch; the Activity root serializes other business writes.
+      const currentLease = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "ActivityBatchJob"
+        WHERE id = ${input.jobId} AND "postingBatchId" = ${input.postingBatchId}
+          AND "jobTypeCode" = ${LEDGER_PREPARE_JOB_TYPE} AND "statusCode" = 'succeeded'
+          AND "leaseOwner" = ${input.leaseOwner} AND "leaseGeneration" = ${input.leaseGeneration}
+          AND "leaseExpiresAt" > clock_timestamp()
+        FOR UPDATE
+      `;
+      if (currentLease.length !== 1) return false;
+
+      const batch = await this.lockBatch(tx, input.postingBatchId);
+      if (
+        batch.settlementRunId !== run.id ||
+        batch.settlementVersionId !== version.id ||
+        batch.statusCode !== 'ready'
+      )
+        return false;
+      const correction = await this.timeCorrection.classifyBatch(tx, batch.id);
+      if (correction.hasApplication || correction.required || correction.nativeUnchanged)
+        return false;
+
+      // Reuse the same exact final-approve actor and authorization used by classified posting.
+      await this.timeLedgerAccess.authorize(tx, actor.id, activityId, version.id);
+      const [approved, activity, seal, evidence] = await Promise.all([
+        tx.attendanceSettlementVersion.findUniqueOrThrow({
+          where: { id: version.id },
+          select: {
+            evidenceSealId: true,
+            evidenceRevision: true,
+            populationRevision: true,
+            workflowRevision: true,
+          },
+        }),
+        tx.activity.findUniqueOrThrow({
+          where: { id: activityId },
+          select: { workflowRevision: true },
+        }),
+        tx.evidenceSeal.findFirst({
+          where: { activityId, statusCode: 'active' },
+          orderBy: { sealRevision: 'desc' },
+          select: { id: true },
+        }),
+        tx.activityEvidenceState.findUnique({
+          where: { activityId },
+          select: { evidenceRevision: true, populationRevision: true },
+        }),
+      ]);
+      if (
+        seal?.id !== approved.evidenceSealId ||
+        (evidence?.evidenceRevision ?? 0) !== approved.evidenceRevision ||
+        (evidence?.populationRevision ?? 0) !== approved.populationRevision ||
+        activity.workflowRevision !== approved.workflowRevision
+      )
+        return false;
+
+      const existing = await tx.ledgerPostingBatch.findFirst({
+        where: {
+          settlementVersionId: version.id,
+          id: { not: batch.id },
+          OR: [{ statusCode: { in: ['preparing', 'ready', 'committed'] } }, { requestKey }],
+        },
+        select: { id: true },
+      });
+      if (existing) return false;
+      const replacements = await tx.ledgerPostingBatch.count({
+        where: { settlementVersionId: version.id, requestKey: { startsWith: requestPrefix } },
+      });
+      if (replacements >= input.maxReplacements) return false;
+      const { _max } = await tx.ledgerPostingBatch.aggregate({
+        where: { settlementRunId: run.id },
+        _max: { batchRevision: true },
+      });
+      const original = await tx.ledgerPostingBatch.findUniqueOrThrow({
+        where: { id: batch.id },
+        select: { requestHash: true },
+      });
+      const now = new Date();
+      await tx.ledgerPostingBatch.update({
+        where: { id: batch.id },
+        data: {
+          statusCode: 'failed',
+          failedAt: now,
+          failureCount: { increment: 1 },
+          version: { increment: 1 },
+        },
+      });
+      const replacement = await tx.ledgerPostingBatch.create({
+        data: {
+          settlementRunId: run.id,
+          settlementVersionId: version.id,
+          batchRevision: (_max.batchRevision ?? 0) + 1,
+          statusCode: 'preparing',
+          requestKey,
+          requestHash: original.requestHash,
+          totalCount: batch.totalCount,
+          preparedByUserId: actor.id,
+        },
+        select: { id: true },
+      });
+      await tx.activityBatchJob.update({
+        where: { id: input.jobId },
+        data: {
+          statusCode: 'dead',
+          completedAt: now,
+          lastErrorCode: LEDGER_BASELINE_REPREPARED,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+        },
+      });
+      await this.audit.logBaselineReprepared({
+        activityId,
+        actor,
+        auditMeta,
+        oldPostingBatchId: batch.id,
+        newPostingBatchId: replacement.id,
+        settlementVersionId: version.id,
+        tx,
+      });
+      return true;
+    });
   }
 
   /**

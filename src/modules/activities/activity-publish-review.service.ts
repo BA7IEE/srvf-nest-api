@@ -830,7 +830,11 @@ export class ActivityPublishReviewService {
     if (review.requestType !== 'initial' && review.requestType !== 'change') {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
     }
-    const snapshot = this.proposalV2.parseSnapshot(review.snapshot);
+    const snapshot = await this.proposalV2.parseStoredSnapshot(
+      tx,
+      review.activityId,
+      review.snapshot,
+    );
     // V8/V9 selection revisions are database-anchored to this approval's idempotent review
     // receipt. Historical V2-V7 approvals retain their optional operationKey contract.
     if (

@@ -27,10 +27,12 @@ import { fingerprintContributionPolicyVersion } from './activity-contribution-po
 import {
   activityContributionPolicySelectionHash,
   activityContributionPolicySelectionScopeKey,
+  omitArchivedActivityContributionPolicyPositions,
   parseActivityContributionPolicySelectionDocument,
   resolveActivityContributionPolicySelection,
   type ActivityContributionPolicySelectionScope,
 } from './activity-contribution-policy-selection';
+import { readArchivedContributionPolicyPositions } from './activity-contribution-policy-selection-topology';
 import {
   activityTimePolicySelectionHash,
   activityTimePolicySelectionScopeKey,
@@ -1291,7 +1293,14 @@ export class ActivityPublishReadinessService {
     );
     const positionsById = new Map(positionTargets.map((target) => [target.positionId, target]));
     if (positionsById.size !== positionTargets.length) return ['target_invalid'];
-    for (const item of Object.values(selection.items)) {
+    const archived = await readArchivedContributionPolicyPositions(
+      tx,
+      activityId,
+      selection,
+      positionTargets,
+    );
+    const effective = omitArchivedActivityContributionPolicyPositions(selection, archived);
+    for (const item of Object.values(effective.items)) {
       if (item.scope.layerCode !== 'position') continue;
       const target = positionsById.get(item.scope.positionId!);
       if (!target || target.sessionId !== item.scope.sessionId) return ['target_invalid'];
@@ -1300,7 +1309,7 @@ export class ActivityPublishReadinessService {
     let resolved;
     try {
       resolved = resolveActivityContributionPolicySelection(
-        selection,
+        effective,
         templateSelection,
         positionTargets,
       );

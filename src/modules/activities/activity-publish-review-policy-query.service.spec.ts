@@ -102,7 +102,7 @@ describe('review-referenced policy read boundary', () => {
   };
   let prisma: { $transaction: jest.Mock };
   let authz: { explain: jest.Mock };
-  let proposals: { parseSnapshot: jest.Mock };
+  let proposals: { parseStoredSnapshot: jest.Mock };
   let snapshot: {
     schemaVersion: number;
     snapshotHash: string;
@@ -143,7 +143,9 @@ describe('review-referenced policy read boundary', () => {
       $transaction: jest.fn((fn: (client: typeof tx) => unknown) => Promise.resolve(fn(tx))),
     };
     authz = { explain: jest.fn().mockResolvedValue({ allow: true }) };
-    proposals = { parseSnapshot: jest.fn().mockImplementation(() => snapshot) };
+    proposals = {
+      parseStoredSnapshot: jest.fn().mockImplementation(() => Promise.resolve(snapshot)),
+    };
     const module = await Test.createTestingModule({
       providers: [
         ActivityPublishReviewPolicyQueryService,
@@ -236,7 +238,7 @@ describe('review-referenced policy read boundary', () => {
   });
 
   it('rejects an invalid frozen snapshot before looking up versions', async () => {
-    proposals.parseSnapshot.mockImplementation(() => {
+    proposals.parseStoredSnapshot.mockImplementation(() => {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
     });
     await expect(service.findOne('review_123', user)).rejects.toMatchObject({
