@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ActivityContributionSettlementQueryService } from './activity-contribution-settlement-query.service';
 import { ActivityTimeSettlementQueryService } from './activity-time-settlement-query.service';
 import {
@@ -14,6 +15,7 @@ import type { CurrentUserPayload } from '../../common/decorators/current-user.de
 import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
+import type { HumanCorrectionRuntimeConfig } from '../../config/app.config';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
@@ -340,6 +342,7 @@ export class ActivitySettlementHttpService {
     private readonly closure: ActivityClosureService,
     @Optional() private readonly contributions?: ActivityContributionSettlementQueryService,
     @Optional() private readonly timeQueries?: ActivityTimeSettlementQueryService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async generate(
@@ -548,6 +551,14 @@ export class ActivitySettlementHttpService {
         : undefined;
     if (submitted?.statusCode === 'returned' && submitted.returnFromStage === null) {
       gaps.push({ gapCode: 'posting_preparation_failed', count: 1 });
+    }
+    if (
+      posted !== null &&
+      ['posted', 'closed', 'correction_open'].includes(activity.settlementRun?.statusCode ?? '') &&
+      this.config?.get<HumanCorrectionRuntimeConfig>('app.humanCorrectionBackground')?.mode ===
+        'off'
+    ) {
+      gaps.push({ gapCode: 'human_correction_background_disabled', count: 1 });
     }
     if (contributionProof?.pending) gaps.push({ gapCode: 'contribution_pending', count: 1 });
     return {

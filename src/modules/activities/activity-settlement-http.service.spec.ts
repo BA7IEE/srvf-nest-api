@@ -374,6 +374,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
     };
     type Dependencies = ConstructorParameters<typeof ActivitySettlementHttpService>;
     const reviews = { firstReview: jest.fn(), finalReview: jest.fn() };
+    const config = { get: jest.fn() };
     const service = new ActivitySettlementHttpService(
       db as unknown as Dependencies[0],
       authz as unknown as Dependencies[1],
@@ -385,8 +386,9 @@ describe('E4 settlement HTTP read proof wiring', () => {
       {} as Dependencies[7],
       withContributions ? (contributions as unknown as Dependencies[8]) : undefined,
       timeQueries as unknown as Dependencies[9],
+      config as unknown as Dependencies[10],
     );
-    return { db, authz, rbac, contributions, service, version, run, reviews };
+    return { db, authz, rbac, config, contributions, service, version, run, reviews };
   }
 
   it('does not add native evidence to legacy workbench or version detail', async () => {
@@ -454,6 +456,27 @@ describe('E4 settlement HTTP read proof wiring', () => {
     const manual = await f.service.workbench('activity', actor);
     expect(manual.gaps).toEqual([]);
   });
+
+  it.each(['off', 'first-launch', undefined])(
+    'only declares the background correction feature disabled when configured off (%s)',
+    async (mode) => {
+      const f = setup();
+      f.version.contributionRegimeCode = 'legacy';
+      f.config.get.mockReturnValue(mode ? { mode } : undefined);
+      const draft = await f.service.workbench('activity', actor);
+      expect(draft.gaps).toEqual([]);
+
+      f.db.activity.findFirst.mockResolvedValue({
+        workflowRevision: 0,
+        evidenceState: { evidenceRevision: 0, populationRevision: 0 },
+        settlementRun: { ...f.run, statusCode: 'posted', currentPostedVersion: 1 },
+      });
+      const posted = await f.service.workbench('activity', actor);
+      expect(posted.gaps).toEqual(
+        mode === 'off' ? [{ gapCode: 'human_correction_background_disabled', count: 1 }] : [],
+      );
+    },
+  );
 
   it('reads native draft evidence with the exact draft hash and retains explicit zero-policy proof', async () => {
     const f = setup();
