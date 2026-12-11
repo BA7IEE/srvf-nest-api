@@ -116,8 +116,8 @@ export class ActivityMetricSelectionAccess {
     return { actor, initiatorMemberId };
   }
 
-  /** Caller owns Activity lock. Draft writer uses the existing initiator rule and SA exception. */
-  async writable(tx: Prisma.TransactionClient, actor: CurrentUserPayload, activityId: string) {
+  /** Caller holds the Activity lock. The target must still be the actor's visible draft. */
+  async editableDraft(tx: Prisma.TransactionClient, actor: CurrentUserPayload, activityId: string) {
     const row = await tx.activity.findFirst({
       where: {
         id: activityId,
@@ -134,14 +134,18 @@ export class ActivityMetricSelectionAccess {
           ? BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED
           : BizCode.ACTIVITY_STATUS_INVALID,
       );
+    return row;
+  }
+
+  async assertNoPendingReview(tx: Prisma.TransactionClient, activityId: string): Promise<void> {
     if (
       await tx.activityPublishReview.findFirst({
         where: { activityId, status: 'pending' },
         select: { id: true },
       })
-    )
+    ) {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
-    return row;
+    }
   }
 
   async readable(

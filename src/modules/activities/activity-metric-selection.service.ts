@@ -62,7 +62,7 @@ export class ActivityMetricSelectionService {
       actor = await this.access.authorizeWrite(tx, user, surface, activityId);
       await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${activityId} AND "deletedAt" IS NULL FOR UPDATE`;
       actor = await this.access.authorizeWrite(tx, user, surface, activityId);
-      const before = await this.access.writable(tx, actor, activityId);
+      const before = await this.access.editableDraft(tx, actor, activityId);
       const identity = {
         actorUserId: actor.id,
         operationCode: 'select_metric_set',
@@ -83,11 +83,13 @@ export class ActivityMetricSelectionService {
           throw new BizException(BizCode.ACTIVITY_METRIC_SELECTION_RECEIPT_INVALID);
         return parseActivityMetricSelectionReceipt(prior.resultJson, activityId);
       }
+      await this.access.assertNoPendingReview(tx, activityId);
       if (before.metricSelectionRevision !== expected || expected === 2147483647)
         throw new BizException(BizCode.ACTIVITY_METRIC_SELECTION_STALE);
       await lockMetricSelectionReference(tx, selection, async () => {
         actor = await this.access.authorizeWrite(tx, user, surface, activityId);
-        await this.access.writable(tx, actor, activityId);
+        await this.access.editableDraft(tx, actor, activityId);
+        await this.access.assertNoPendingReview(tx, activityId);
       });
       const result = { activityId, ...selection, metricSelectionRevision: expected + 1 };
       await tx.activity.update({
