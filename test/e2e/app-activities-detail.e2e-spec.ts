@@ -366,6 +366,156 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
       });
     });
 
+    it.each(['public', 'accepted', 'staff', 'command'] as const)(
+      'AUD-0256 gates compatibility addresses for a %s primary place',
+      async (visibilityCode) => {
+        const reader = await setupLinkedUser({
+          username: `aud0256_${visibilityCode}_reader`,
+          memberNo: `AUD0256-${visibilityCode}-READER`,
+        });
+        const allowed = await setupLinkedUser({
+          username: `aud0256_${visibilityCode}_eligible`,
+          memberNo: `AUD0256-${visibilityCode}-ELIGIBLE`,
+        });
+        const { id: activityId } = await createActivity('published', `AUD-0256-${visibilityCode}`);
+        const startAt = new Date('2099-12-31T20:00:00.000Z');
+        const endAt = new Date('2099-12-31T22:00:00.000Z');
+        const address = '合成主活动地点';
+        const sessionAddress = '合成场次地点';
+        await prisma.activity.update({
+          where: { id: activityId },
+          data: { startAt, endAt, isPublicRegistration: true, location: address },
+        });
+        const session = await prisma.activitySession.create({
+          data: {
+            activityId,
+            code: 'visibility',
+            name: '合成活动场次',
+            statusCode: 'scheduled',
+            startAt,
+            endAt,
+            locationText: sessionAddress,
+            locationRequired: false,
+            locationPolicySourceCode: 'activity',
+            checkInOpenAt: startAt,
+            checkInCloseAt: endAt,
+            checkOutOpenAt: startAt,
+            checkOutCloseAt: endAt,
+            longitude: 114,
+            latitude: 22,
+          },
+        });
+        await prisma.activityPlace.createMany({
+          data: [
+            { sessionId: null, addressText: address },
+            { sessionId: session.id, addressText: sessionAddress },
+          ].map((place) => ({
+            ...place,
+            activityId,
+            roleCode: 'primary',
+            name: place.addressText,
+            visibilityCode,
+            longitude: 114,
+            latitude: 22,
+            coordinateSystemCode: 'wgs84',
+            checkInEligible: false,
+          })),
+        });
+        if (visibilityCode === 'accepted') {
+          const registration = await prisma.activityRegistration.create({
+            data: { activityId, memberId: allowed.memberId, statusCode: 'pass' },
+          });
+          await prisma.activityParticipationIdentity.create({
+            data: {
+              activityId,
+              sessionId: session.id,
+              registrationId: registration.id,
+              memberId: allowed.memberId,
+              currentStatusCode: 'pass',
+              populationIncluded: true,
+            },
+          });
+        }
+        if (visibilityCode === 'staff' || visibilityCode === 'command') {
+          await prisma.activityResponsibilityAssignment.create({
+            data: {
+              activityId,
+              memberId: allowed.memberId,
+              responsibilityType: 'owner',
+              status: 'active',
+              canManageRegistrations: true,
+              canManageAttendance: true,
+              assignedByUserId: allowed.userId,
+              source: 'admin',
+            },
+          });
+        }
+
+        for (const view of [
+          { authHeader: reader.authHeader, canSee: visibilityCode === 'public' },
+          { authHeader: allowed.authHeader, canSee: visibilityCode !== 'command' },
+        ]) {
+          const expectedAddress = view.canSee ? address : '';
+          const detail = await get(`/api/app/v1/activities/${activityId}`, view.authHeader).expect(
+            200,
+          );
+          expect(detail.body.data).toMatchObject({
+            location: expectedAddress,
+            sessions: [{ id: session.id, locationText: view.canSee ? sessionAddress : '' }],
+          });
+          expect(detail.body.data).not.toHaveProperty('locationLongitude');
+          expect(detail.body.data.sessions[0]).not.toHaveProperty('longitude');
+
+          for (const path of [
+            `/api/app/v1/activities?q=AUD-0256-${visibilityCode}`,
+            '/api/app/v1/activities/available?page=1&pageSize=100',
+          ]) {
+            const result = await get(path, view.authHeader).expect(200);
+            expect(result.body.data.items).toEqual(
+              expect.arrayContaining([
+                expect.objectContaining({ id: activityId, location: expectedAddress }),
+              ]),
+            );
+          }
+        }
+
+        if (visibilityCode === 'accepted') {
+          // A historical activity-level acceptance still grants the activity address,
+          // without granting this session once its own participation is no longer accepted.
+          await prisma.activityParticipationIdentity.updateMany({
+            where: { activityId, sessionId: session.id, memberId: allowed.memberId },
+            data: { currentStatusCode: 'waitlisted', populationIncluded: false },
+          });
+          const detail = await get(
+            `/api/app/v1/activities/${activityId}`,
+            allowed.authHeader,
+          ).expect(200);
+          expect(detail.body.data).toMatchObject({
+            location: address,
+            sessions: [{ id: session.id, locationText: '' }],
+          });
+        }
+
+        if (visibilityCode === 'staff') {
+          // No per-session place row in a historical projection: carrying a copy of the
+          // current staff-only activity address must not make it visible.
+          await prisma.activityPlace.deleteMany({ where: { activityId, sessionId: session.id } });
+          await prisma.activitySession.update({
+            where: { id: session.id },
+            data: { locationText: address },
+          });
+          const detail = await get(
+            `/api/app/v1/activities/${activityId}`,
+            reader.authHeader,
+          ).expect(200);
+          expect(detail.body.data).toMatchObject({
+            location: '',
+            sessions: [{ id: session.id, locationText: '' }],
+          });
+        }
+      },
+    );
+
     it('limits insurance preflight to the signed-in member and visible published activity', async () => {
       const { authHeader } = await setupLinkedUser({
         username: 'p24_ins_member',

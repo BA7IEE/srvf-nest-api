@@ -45,6 +45,59 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
 //   不调用 sibling service、不返回报名人信息
 // - 不可见活动统一 throw ACTIVITY_NOT_FOUND(D-P2-4-3 v0.1 锁定;避免存在性侧信道)
 
+function selectPlaceAudience(memberId: string) {
+  return {
+    activityPlaces: {
+      where: {
+        roleCode: 'primary',
+        OR: [{ sessionId: null }, { session: { deletedAt: null, statusCode: 'scheduled' } }],
+      },
+      select: { addressText: true, sessionId: true, visibilityCode: true },
+    },
+    responsibilityAssignments: {
+      where: { memberId, status: 'active' },
+      select: { id: true },
+      take: 1,
+    },
+    registrations: {
+      where: { memberId, statusCode: 'pass', deletedAt: null },
+      select: { id: true },
+      take: 1,
+    },
+    participationIdentities: {
+      where: { memberId, currentStatusCode: 'pass', registration: { deletedAt: null } },
+      select: { sessionId: true },
+    },
+  } as const satisfies Prisma.ActivitySelect;
+}
+
+type PlaceAudienceSelect = ReturnType<typeof selectPlaceAudience>;
+type PlaceAudience = Prisma.ActivityGetPayload<{ select: PlaceAudienceSelect }>;
+
+function visibleLocation(row: PlaceAudience, address: string, sessionId: string | null): string {
+  const scoped = row.activityPlaces.filter((place) => place.sessionId === sessionId);
+  // Historical rows may still copy a modern primary address into another scope without its own
+  // place record. Apply the matched place's audience while keeping unrelated legacy text.
+  const places = scoped.length
+    ? scoped
+    : row.activityPlaces.filter((place) => place.addressText.trim() === address.trim());
+  const visible = places.every((place) => {
+    switch (place.visibilityCode) {
+      case 'public':
+        return true;
+      case 'staff':
+        return row.responsibilityAssignments.length > 0;
+      case 'accepted':
+        return place.sessionId === null
+          ? row.registrations.length > 0 || row.participationIdentities.length > 0
+          : row.participationIdentities.some((identity) => identity.sessionId === place.sessionId);
+      default:
+        return false;
+    }
+  });
+  return visible ? address : '';
+}
+
 // 列表精简 select(沿评审稿 §8.3 + §4.1 v0.1 锁定 11 项)。
 // **不** select:description / organizationId / genderRequirementCode / isPublicRegistration /
 // registrationNotes / registrationSchema / galleryImageUrls / content /
@@ -69,7 +122,9 @@ const appActivityListItemSelect = {
   },
 } as const satisfies Prisma.ActivitySelect;
 
-type AppActivityListRow = Prisma.ActivityGetPayload<{ select: typeof appActivityListItemSelect }>;
+type AppActivityListRow = Prisma.ActivityGetPayload<{
+  select: typeof appActivityListItemSelect & PlaceAudienceSelect;
+}>;
 
 // 详情精简 select(沿评审稿 §8.3 + §5.1 v0.1 锁定 13 项)。
 // 在 list 11 项基础上追加 description + registrationNotes。
@@ -167,7 +222,9 @@ const appActivityDetailSelect = {
   },
 } as const satisfies Prisma.ActivitySelect;
 
-type AppActivityDetailRow = Prisma.ActivityGetPayload<{ select: typeof appActivityDetailSelect }>;
+type AppActivityDetailRow = Prisma.ActivityGetPayload<{
+  select: typeof appActivityDetailSelect & PlaceAudienceSelect;
+}>;
 
 type AppActivityDetailInvitationRow = {
   id: string;
@@ -191,7 +248,7 @@ const appActivityDirectorySelect = {
 } as const satisfies Prisma.ActivitySelect;
 
 type AppActivityDirectoryRow = Prisma.ActivityGetPayload<{
-  select: typeof appActivityDirectorySelect;
+  select: typeof appActivityDirectorySelect & PlaceAudienceSelect;
 }>;
 
 @Injectable()
@@ -228,7 +285,7 @@ export class AppActivitiesService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.activity.findMany({
         where,
-        select: appActivityListItemSelect,
+        select: { ...appActivityListItemSelect, ...selectPlaceAudience(memberId) },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -274,7 +331,7 @@ export class AppActivitiesService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.activity.findMany({
         where,
-        select: appActivityDirectorySelect,
+        select: { ...appActivityDirectorySelect, ...selectPlaceAudience(memberId) },
         orderBy: [{ startAt: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
@@ -305,7 +362,7 @@ export class AppActivitiesService {
             statusCode: 'published',
             ...this.memberVisibilityWhere(memberId, now, formalMember),
           }),
-          select: appActivityDetailSelect,
+          select: { ...appActivityDetailSelect, ...selectPlaceAudience(memberId) },
         }),
         tx.activityRegistration.count({
           where: notDeletedWhere({ activityId: id, statusCode: 'pass' }),
@@ -518,7 +575,7 @@ export class AppActivitiesService {
       statusCode: row.statusCode,
       startAt: row.startAt,
       endAt: row.endAt,
-      location: row.location,
+      location: visibleLocation(row, row.location, null),
       capacity: deriveEffectiveActivityCapacity(row.capacity, row.activityPositions),
       registrationDeadline: row.registrationDeadline,
       coverImageUrl,
@@ -558,7 +615,7 @@ export class AppActivitiesService {
       phase: deriveActivityPhase(row.startAt, row.endAt),
       startAt: row.startAt,
       endAt: row.endAt,
-      location: row.location,
+      location: visibleLocation(row, row.location, null),
       capacity: deriveEffectiveActivityCapacity(row.capacity, row.activityPositions),
       registrationDeadline: row.registrationDeadline,
       registrationNotes: row.registrationNotes,
@@ -594,7 +651,7 @@ export class AppActivitiesService {
         name: session.name,
         startAt: session.startAt,
         endAt: session.endAt,
-        locationText: session.locationText,
+        locationText: visibleLocation(row, session.locationText, session.id),
         locationRequired: session.locationRequired,
         capacity: session.capacity,
         qualification: this.sessionQualification(qualification, session.id),
@@ -654,7 +711,7 @@ export class AppActivitiesService {
       statusCode: 'published',
       startAt: row.startAt,
       endAt: row.endAt,
-      location: row.location,
+      location: visibleLocation(row, row.location, null),
       registrationMode: row.registrationModeCode,
       createdAt: row.createdAt,
       coverImageUrl: cover.coverImageUrl,
