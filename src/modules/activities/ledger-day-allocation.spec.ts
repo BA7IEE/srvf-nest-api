@@ -194,6 +194,36 @@ describe('ledger day allocation —— 北京日拆分 + 日上限分配(§3.21 
   const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
   describe('① 北京日拆分:权重来自服务段,被分配的总量是认定值', () => {
+    it('跨三日服务跨度 1:1:4 时按北京日期先后分配平局余数', () => {
+      const outcome = splitRecognizedIntoDays({
+        spans: [
+          {
+            startAt: new Date('2026-10-03T01:00:00.000Z'),
+            endAt: new Date('2026-10-03T05:00:00.000Z'),
+          },
+          {
+            startAt: new Date('2026-10-02T01:00:00.000Z'),
+            endAt: new Date('2026-10-02T02:00:00.000Z'),
+          },
+          {
+            startAt: new Date('2026-10-01T01:00:00.000Z'),
+            endAt: new Date('2026-10-01T02:00:00.000Z'),
+          },
+        ],
+        recognizedServiceHours: 0.1,
+        recognizedContributionPoints: 0.1,
+        stableOrderKey: 'session:participant',
+      });
+      if (outcome.kind !== 'split') throw new Error('expected split');
+      expect(
+        outcome.rows.map((row) => [row.ledgerDate, row.serviceHours, row.recognizedPoints]),
+      ).toStrictEqual([
+        [day('2026-10-01'), 0.02, 0.02],
+        [day('2026-10-02'), 0.02, 0.02],
+        [day('2026-10-03'), 0.06, 0.06],
+      ]);
+    });
+
     it('单日单段:整块落在同一个北京日', () => {
       const outcome = splitRecognizedIntoDays({
         spans: [
@@ -497,8 +527,42 @@ describe('ledger day allocation —— 北京日拆分 + 日上限分配(§3.21 
       expect(distributeByWeight(5, [])).toStrictEqual([]);
     });
 
+    it.each([
+      [1, 1, 4],
+      [0.7, 0.7, 2.8],
+      [1e-8, 1e-8, 4e-8],
+    ])('相等余数严格按输入次序分配：%p、%p、%p', (...weights) => {
+      expect(distributeByWeight(10, weights)).toStrictEqual([2, 2, 6]);
+      expect(distributeByWeight(-10, weights)).toStrictEqual([-1, -2, -7]);
+    });
+
+    it('不会把不同的小数余数当成平局，也不把分配给零权重项', () => {
+      expect(distributeByWeight(1, [0.1, 0.10000000000000002, 0])).toStrictEqual([0, 1, 0]);
+      expect(distributeByWeight(-1, [0, 1, 1])).toStrictEqual([0, 0, -1]);
+    });
+
+    it('权重之和、乘积及负数下取整之和超出安全整数时仍保持精确', () => {
+      const limit = Number.MAX_SAFE_INTEGER;
+      const weights = [limit, limit];
+      expect(distributeByWeight(limit, weights)).toStrictEqual([
+        4_503_599_627_370_496, 4_503_599_627_370_495,
+      ]);
+      expect(distributeByWeight(-limit, weights)).toStrictEqual([
+        -4_503_599_627_370_495, -4_503_599_627_370_496,
+      ]);
+    });
+
+    it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])('拒绝非法权重 %p', (weight) => {
+      expect(() => distributeByWeight(3, [0, weight])).toThrow(RangeError);
+    });
+
+    it.each([0.1, Number.NaN, Number.MAX_SAFE_INTEGER + 1])('拒绝非安全整数总量 %p', (total) => {
+      expect(() => distributeByWeight(total, [1, 1])).toThrow(RangeError);
+    });
+
     it('权重全零(理论不可达)也不丢总量', () => {
       expect(distributeByWeight(9, [0, 0])).toStrictEqual([9, 0]);
+      expect(distributeByWeight(-9, [0, 0])).toStrictEqual([-9, 0]);
     });
   });
 });
