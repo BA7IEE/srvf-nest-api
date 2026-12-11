@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { beijingDateOnly } from '../../common/datetime/date-only.util';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -172,7 +173,7 @@ export class ParticipationOverviewQueryService {
         registrationsByActivity.get(activity.id) ?? [],
         attendeesByActivity.get(activity.id) ?? [],
       );
-      const month = activity.startAt.toISOString().slice(0, 7);
+      const month = beijingDateOnly(activity.startAt).toISOString().slice(0, 7);
       const accumulator = months.get(month) ?? {
         activityCount: 0,
         completedActivityCount: 0,

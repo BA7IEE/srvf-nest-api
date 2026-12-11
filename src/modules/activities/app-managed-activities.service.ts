@@ -9,7 +9,7 @@ import { PrismaService } from '../../database/prisma.service';
 import appConfig from '../../config/app.config';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
-import { isFormalMemberGradeCode } from '../members/member-grade';
+import { FORMAL_MEMBER_GRADE_CODES, isFormalMemberGradeCode } from '../members/member-grade';
 import { ActivityDraftService } from './activity-draft.service';
 import { MANAGED_DRAFT_CREATION_COMMAND } from './activity-creation-command';
 import type {
@@ -439,11 +439,35 @@ export class AppManagedActivitiesService {
     memberId: string,
     query: AppCollaboratorOptionsQueryDto,
   ): Promise<AppCollaboratorOptionsResponseDto> {
-    const activity = await this.workflowQuery.loadOwned(activityId, memberId);
+    // Ordinary drafts have no owner until publish. Candidate discovery for their existing
+    // initiator-transfer action is limited to the acting initiator's stable, unreviewed draft.
+    const draftTransferScope = {
+      id: activityId,
+      statusCode: 'draft',
+      deletedAt: null,
+      initiatorMemberId: memberId,
+      publishReviews: { none: { status: 'pending' } },
+      responsibilityAssignments: { none: { responsibilityType: 'owner', status: 'active' } },
+      organization: { status: OrganizationStatus.ACTIVE, deletedAt: null, parentId: { not: null } },
+    } satisfies Prisma.ActivityWhereInput;
+    const draft = this.config.activityResponsibilityWorkflow.enabled
+      ? await this.prisma.activity.findFirst({
+          where: draftTransferScope,
+          select: { organizationId: true },
+        })
+      : null;
+    const activity = draft ?? (await this.workflowQuery.loadOwned(activityId, memberId));
     const now = new Date();
     const { page, pageSize } = query;
     // trim 在 DTO 层做;trim 完是空串等同于「没搜」,免得空串 contains 变成全表扫描的噪音。
     const keyword = query.q === undefined || query.q === '' ? undefined : query.q;
+    const currentMembership = {
+      organizationId: activity.organizationId,
+      status: MembershipStatus.ACTIVE,
+      deletedAt: null,
+      startedAt: { lte: now },
+      OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+    };
 
     const where: Prisma.MemberWhereInput = {
       status: MemberStatus.ACTIVE,
@@ -452,24 +476,27 @@ export class AppManagedActivitiesService {
       activityResponsibilities: {
         none: { activityId, status: 'active' },
       },
-      OR: [
-        {
-          activityRegistrations: {
-            some: { activityId, statusCode: 'pass', deletedAt: null },
-          },
-        },
-        {
-          memberOrganizationMemberships: {
-            some: {
-              organizationId: activity.organizationId,
-              status: MembershipStatus.ACTIVE,
-              deletedAt: null,
-              startedAt: { lte: now },
-              OR: [{ endedAt: null }, { endedAt: { gt: now } }],
+      ...(draft
+        ? {
+            id: { not: memberId },
+            gradeCode: { in: [...FORMAL_MEMBER_GRADE_CODES] },
+            memberOrganizationMemberships: {
+              some: {
+                ...currentMembership,
+                organization: { activities: { some: draftTransferScope } },
+              },
             },
-          },
-        },
-      ],
+          }
+        : {
+            OR: [
+              {
+                activityRegistrations: {
+                  some: { activityId, statusCode: 'pass', deletedAt: null },
+                },
+              },
+              { memberOrganizationMemberships: { some: currentMembership } },
+            ],
+          }),
       ...(keyword === undefined
         ? {}
         : {
@@ -502,16 +529,18 @@ export class AppManagedActivitiesService {
     ]);
 
     // 空页也照发这一次查询:查询次数必须与结果多少无关(不变量 3),不能省成条件分支。
-    const participantRows = await this.prisma.activityRegistration.findMany({
-      where: {
-        activityId,
-        statusCode: 'pass',
-        deletedAt: null,
-        memberId: { in: members.map((member) => member.id) },
-      },
-      select: { memberId: true },
-      distinct: ['memberId'],
-    });
+    const participantRows = draft
+      ? []
+      : await this.prisma.activityRegistration.findMany({
+          where: {
+            activityId,
+            statusCode: 'pass',
+            deletedAt: null,
+            memberId: { in: members.map((member) => member.id) },
+          },
+          select: { memberId: true },
+          distinct: ['memberId'],
+        });
     const participantMemberIds = new Set(participantRows.map((row) => row.memberId));
     return {
       items: members.map((member) => ({

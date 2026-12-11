@@ -1,4 +1,4 @@
-const FORMAL_MEMBER_GRADE_CODES: ReadonlySet<string> = new Set([
+export const FORMAL_MEMBER_GRADE_CODES: ReadonlySet<string> = new Set([
   'level-1',
   'level-2',
   'level-3',
