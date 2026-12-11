@@ -696,6 +696,75 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
     expect(setCoverOps.length).toBe(2);
   });
 
+  it.each(['set', 'clear'] as const)(
+    'AUD-0096 archived %s 封面拒绝且内容、附件和审计不变',
+    async (operation) => {
+      const id = await createDraft();
+      const originalCover = await uploadAttachment(id, imageUpload());
+      const replacement = await uploadAttachment(
+        id,
+        imageUpload({ originalName: 'alt-cover.jpg' }),
+      );
+      const setInitial = await request(httpServer(app))
+        .put(`${ADMIN_CONTENTS}/${id}/cover`)
+        .set('Authorization', adminAuth)
+        .send({ attachmentId: originalCover.id });
+      expect(setInitial.status).toBe(200);
+      expect((await post(`${ADMIN_CONTENTS}/${id}/publish`)).status).toBe(200);
+      expect((await post(`${ADMIN_CONTENTS}/${id}/archive`)).status).toBe(200);
+      const before = await prisma.content.findUniqueOrThrow({ where: { id } });
+      expect(before).toMatchObject({
+        statusCode: 'archived',
+        coverAttachmentId: originalCover.id,
+        coverImageKey: originalCover.key,
+      });
+      const contentAttachments = () =>
+        prisma.attachment.findMany({ where: { ownerId: id }, orderBy: { id: 'asc' } });
+      const auditFilter = { resourceType: 'content', resourceId: id };
+      const beforeAttachments = await contentAttachments();
+      const beforeAudits = await prisma.auditLog.count({ where: auditFilter });
+
+      const result = await request(httpServer(app))
+        .put(`${ADMIN_CONTENTS}/${id}/cover`)
+        .set('Authorization', adminAuth)
+        .send({ attachmentId: operation === 'set' ? replacement.id : null });
+
+      expect({
+        status: result.status,
+        code: result.body.code,
+        rowUnchanged:
+          JSON.stringify(await prisma.content.findUniqueOrThrow({ where: { id } })) ===
+          JSON.stringify(before),
+        attachmentsUnchanged:
+          JSON.stringify(await contentAttachments()) === JSON.stringify(beforeAttachments),
+        addedAudits: (await prisma.auditLog.count({ where: auditFilter })) - beforeAudits,
+      }).toEqual({
+        status: 409,
+        code: BizCode.CONTENT_INVALID_STATUS_TRANSITION.code,
+        rowUnchanged: true,
+        attachmentsUnchanged: true,
+        addedAudits: 0,
+      });
+    },
+  );
+
+  it('AUD-0096 published 内容仍可设封面后清空', async () => {
+    const id = await createDraft();
+    const cover = await uploadAttachment(id, imageUpload());
+    expect((await post(`${ADMIN_CONTENTS}/${id}/publish`)).status).toBe(200);
+    for (const attachmentId of [cover.id, null]) {
+      const response = await request(httpServer(app))
+        .put(`${ADMIN_CONTENTS}/${id}/cover`)
+        .set('Authorization', adminAuth)
+        .send({ attachmentId });
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({
+        statusCode: 'published',
+        coverAttachmentId: attachmentId,
+      });
+    }
+  });
+
   it('⑳ 封面 set 非本文章 content-image 附件 → 404', async () => {
     const idA = await createDraft({ title: 'A' });
     const idB = await createDraft({ title: 'B' });

@@ -91,6 +91,12 @@ export class ContentService {
     return this.findOrThrow(id, tx);
   }
 
+  private assertEditableContent(content: Content): void {
+    if (content.statusCode === CONTENT_STATUS_ARCHIVED) {
+      throw new BizException(BizCode.CONTENT_INVALID_STATUS_TRANSITION);
+    }
+  }
+
   private assertVirginContentForAttachmentConfirm(content: Content): void {
     if (content.statusCode !== CONTENT_STATUS_DRAFT || content.publishedAt !== null) {
       throw new BizException(BizCode.CONTENT_INVALID_STATUS_TRANSITION);
@@ -249,10 +255,7 @@ export class ContentService {
 
     const row = await this.prisma.$transaction(async (tx) => {
       const existing = await this.lockContentRoot(id, tx);
-      // 更新仅 draft / published 可改;archived 冻结(评审稿 §3)
-      if (existing.statusCode === CONTENT_STATUS_ARCHIVED) {
-        throw new BizException(BizCode.CONTENT_INVALID_STATUS_TRANSITION);
-      }
+      this.assertEditableContent(existing);
 
       // 校验类型 / 可见档(仅当本次有传入时)
       if (dto.contentTypeCode !== undefined) {
@@ -488,6 +491,7 @@ export class ContentService {
 
     const row = await this.prisma.$transaction(async (tx) => {
       const existing = await this.lockContentRoot(id, tx);
+      this.assertEditableContent(existing);
       let coverImageKey: string | null = null;
       let coverAttachmentId: string | null = null;
 
