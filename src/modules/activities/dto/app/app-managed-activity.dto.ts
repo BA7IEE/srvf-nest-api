@@ -663,6 +663,12 @@ export class AppManagedActivityDetailDto {
   @ApiPropertyOptional({ description: '该草稿是否已达长期未编辑归档条件' })
   staleDraft?: boolean;
 
+  @ApiPropertyOptional({
+    description: '本活动负责人可见的结算归档条件，按当前生效关账及服务端时间判断',
+    enum: ['ready', 'waiting', 'not_closed'],
+  })
+  settledArchiveReadiness?: 'ready' | 'waiting' | 'not_closed';
+
   @ApiPropertyOptional({ type: AppManagedMemberSummaryDto, nullable: true })
   initiator!: AppManagedMemberSummaryDto | null;
 

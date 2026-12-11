@@ -18,6 +18,7 @@ import type {
 import { ActivityImageSigningService } from './activity-image-signing.service';
 import { ACTIVITY_STATUS_ARCHIVED } from './activity-state-machine';
 import { isStaleDraft } from './activity-archive-policy';
+import { ActivityArchiveService } from './activity-archive.service';
 
 export const managedActivitySelect = {
   id: true,
@@ -96,6 +97,7 @@ export class ActivityWorkflowQueryService {
     private readonly closurePolicy: ActivityClosurePolicy,
     // P2-14 刀 A:封面 / 图集现签。
     private readonly images: ActivityImageSigningService,
+    private readonly archives: ActivityArchiveService,
   ) {}
 
   async list(
@@ -205,10 +207,15 @@ export class ActivityWorkflowQueryService {
     );
     const latest = row.publishReviews[0] ?? null;
     const closure = this.closurePolicy.decide(this.toClosureInput(row));
+    const settledArchiveReadiness =
+      mine?.responsibilityType === 'owner' && closure.status === 'closed'
+        ? await this.archives.readSettledReadiness(row)
+        : undefined;
 
     return {
       activity: await this.toProjection(row),
       staleDraft: isStaleDraft(row.statusCode, row.updatedAt, new Date()),
+      ...(settledArchiveReadiness ? { settledArchiveReadiness } : {}),
       // issue #1048 T1:`label` 由后端拼装,Prisma 行里没有。
       initiator:
         row.initiator === null

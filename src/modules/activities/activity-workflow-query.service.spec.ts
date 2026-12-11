@@ -1,6 +1,7 @@
 import type { PrismaService } from '../../database/prisma.service';
 import { Role } from '@prisma/client';
 import type { AuthzService } from '../authz/authz.service';
+import type { ActivityArchiveService } from './activity-archive.service';
 import { ActivityClosurePolicy } from './activity-closure-policy';
 import { ActivityImageSigningService } from './activity-image-signing.service';
 import { ActivityWorkflowQueryService } from './activity-workflow-query.service';
@@ -95,6 +96,7 @@ describe('ActivityWorkflowQueryService', () => {
       authz,
       new ActivityClosurePolicy(),
       imagesStub,
+      {} as ActivityArchiveService,
     );
 
     const result = await service.list('member-1', { page: 1, pageSize: 25 });
@@ -134,6 +136,7 @@ describe('ActivityWorkflowQueryService', () => {
         {} as AuthzService,
         new ActivityClosurePolicy(),
         imagesStub,
+        {} as ActivityArchiveService,
       );
       return { service, activityFindMany, activityCount };
     }
@@ -203,6 +206,7 @@ describe('ActivityWorkflowQueryService', () => {
         {} as AuthzService,
         new ActivityClosurePolicy(),
         imagesStub,
+        {} as ActivityArchiveService,
       ).list('member-1', { page: 1, pageSize: 20 });
     }
 
@@ -265,13 +269,15 @@ describe('ActivityWorkflowQueryService', () => {
     const prisma = {
       activityRegistration: { groupBy: registrationGroupBy },
     } as unknown as PrismaService;
+    const readSettledReadiness = jest.fn().mockResolvedValue('waiting');
     const service = new ActivityWorkflowQueryService(
       prisma,
       {} as AuthzService,
       new ActivityClosurePolicy(),
       imagesStub,
+      { readSettledReadiness } as unknown as ActivityArchiveService,
     );
-    jest.spyOn(service, 'loadManaged').mockResolvedValue({
+    const row = {
       id: 'activity-1',
       title: 'Allocation detail',
       activityTypeCode: 'training',
@@ -307,7 +313,8 @@ describe('ActivityWorkflowQueryService', () => {
       responsibilityAssignments: [],
       publishReviews: [],
       _count: { registrations: 0, sessions: 101 },
-    });
+    } as Awaited<ReturnType<typeof service.loadManaged>>;
+    const loadManaged = jest.spyOn(service, 'loadManaged').mockResolvedValue(row);
 
     const result = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
 
@@ -317,5 +324,31 @@ describe('ActivityWorkflowQueryService', () => {
       content: { format: 'markdown', body: '![正文图](attachment:sample123)' },
     });
     expect(result.counts.sessions).toBe(101);
+    expect(result).not.toHaveProperty('settledArchiveReadiness');
+    expect(readSettledReadiness).not.toHaveBeenCalled();
+
+    const assignment = {
+      memberId: 'member-1',
+      responsibilityType: 'collaborator',
+      canManageRegistrations: false,
+      canManageAttendance: false,
+      member: null,
+    };
+    const closedRow = { ...row, statusCode: 'published', currentClosureRevision: 1 };
+    loadManaged.mockResolvedValue({ ...closedRow, responsibilityAssignments: [assignment] });
+    const collaborator = await service.detail('activity-1', 'member-1', {
+      role: Role.USER,
+    } as never);
+    expect(collaborator.closure.status).toBe('closed');
+    expect(collaborator).not.toHaveProperty('settledArchiveReadiness');
+    expect(readSettledReadiness).not.toHaveBeenCalled();
+
+    loadManaged.mockResolvedValue({
+      ...closedRow,
+      responsibilityAssignments: [{ ...assignment, responsibilityType: 'owner' }],
+    });
+    const owner = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
+    expect(owner.settledArchiveReadiness).toBe('waiting');
+    expect(readSettledReadiness).toHaveBeenCalledTimes(1);
   });
 });
