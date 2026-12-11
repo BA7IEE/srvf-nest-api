@@ -300,6 +300,15 @@ export class AttachmentUploadService {
       input.ownerTable,
       input.identity.ownerId,
     );
+    // Hold the type stable until the reference is committed. A previously committed
+    // upload can still return its existing receipt without creating a new attachment.
+    const activeType = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id" FROM "attachment_type_configs"
+      WHERE "code" = ${input.identity.ownerType}
+        AND "status" = 'ACTIVE'
+        AND "deletedAt" IS NULL
+      FOR SHARE
+    `);
     await tx.$queryRaw(Prisma.sql`
         SELECT "id" FROM "storage_objects"
         WHERE "key" = ${input.identity.key}
@@ -403,6 +412,10 @@ export class AttachmentUploadService {
       input.data.uploadedBy !== input.identity.uploadedByUserId
     ) {
       throw new StorageConsistencyInvariantError('Attachment create identity drifted');
+    }
+
+    if (activeType.length !== 1) {
+      throw new BizException(BizCode.ATTACHMENT_OWNER_TYPE_INVALID);
     }
 
     const created = await tx.attachment.create({

@@ -70,13 +70,28 @@ export class AttachmentTypeConfigsService {
   // (沿 docs/reference/soft-delete-transactions.md §10 / batch6 / RBAC roles 范式)。
   // 不存在或已软删统一抛 13020
   // (沿同节信息泄漏防御:不区分 NOT_FOUND vs DELETED;Q2 v1.0 锁)。
-  private async findActiveByIdOrThrow(id: string): Promise<SafeTypeConfig> {
-    const found = await this.prisma.attachmentTypeConfig.findFirst({
+  private async findActiveByIdOrThrow(
+    id: string,
+    client: Pick<Prisma.TransactionClient, 'attachmentTypeConfig'> = this.prisma,
+  ): Promise<SafeTypeConfig> {
+    const found = await client.attachmentTypeConfig.findFirst({
       where: notDeletedWhere({ id }),
       select: attachmentTypeConfigSelect,
     });
     if (!found) throw new BizException(BizCode.ATTACHMENT_TYPE_CONFIG_NOT_FOUND);
     return found;
+  }
+
+  private async lockTypeForTransition(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<SafeTypeConfig> {
+    await tx.$queryRaw(Prisma.sql`
+      SELECT "id" FROM "attachment_type_configs"
+      WHERE "id" = ${id} AND "deletedAt" IS NULL
+      FOR UPDATE
+    `);
+    return this.findActiveByIdOrThrow(id, tx);
   }
 
   // P2002 兜底 — DTO @MinLength + Service findUnique 预检查应已拦绝大多数,
@@ -251,21 +266,14 @@ export class AttachmentTypeConfigsService {
   ): Promise<AttachmentTypeConfigResponseDto> {
     // status 端点共用 update.type 权限点(沿 PR-2A dict-type update.* 范式)
     await this.assertCanOrThrow(currentUser, 'attachment-config.update.type');
-    // 1. 先确认活跃(沿 dictionaries `PATCH /:id/status` 范式;校验链留事务外)
-    const before = await this.findActiveByIdOrThrow(id);
-
-    // 2. V2.x Slow-6:仅 ACTIVE → INACTIVE 触发跨表引用检查(沿 Q-cross-3 A 对称防绕过)
-    //    INACTIVE → ACTIVE / 同状态等不检查(只挡破坏性变更)
-    if (
-      dto.status === AttachmentTypeConfigStatus.INACTIVE &&
-      before.status === AttachmentTypeConfigStatus.ACTIVE
-    ) {
-      await this.assertTypeNotInUse(before.code);
-    }
-
-    // 3. 事务内:改 status + audit
-    //    PR #6d Q4 拍板:before/after 仅 status 字段(状态机审计范式;沿 cert.verify/reject)
     return this.prisma.$transaction(async (tx) => {
+      const before = await this.lockTypeForTransition(tx, id);
+      if (
+        dto.status === AttachmentTypeConfigStatus.INACTIVE &&
+        before.status === AttachmentTypeConfigStatus.ACTIVE
+      ) {
+        await this.assertTypeNotInUse(tx, before.code);
+      }
       const updated = await tx.attachmentTypeConfig.update({
         where: { id },
         data: { status: dto.status },
@@ -299,21 +307,9 @@ export class AttachmentTypeConfigsService {
     auditMeta: AuditMeta,
   ): Promise<AttachmentTypeConfigResponseDto> {
     await this.assertCanOrThrow(currentUser, 'attachment-config.delete.type');
-    // 1. 先确认活跃(沿 RbacRole.softDelete 范式;
-    //    沿 docs/reference/soft-delete-transactions.md §10 信息泄漏防御:
-    //    第二次软删撞 findActiveByIdOrThrow,统一返 13020,不开 13024)
-    const existing = await this.findActiveByIdOrThrow(id);
-
-    // 2. V2.x Slow-6:跨表引用检查(对称在 updateStatus 也加;沿 Q-cross-3 A)
-    //    校验链留事务外:减小事务体积,失败回滚廉价(沿 attachments.service 范式)
-    await this.assertTypeNotInUse(existing.code);
-
-    // 3. 事务内:软删 + 同步置 INACTIVE + audit
-    //    Q7 v1.0 + V2.x Slow-6:跨表引用检查已在事务外完成(assertTypeNotInUse;沿评审 §8.1)。
-    //    mime / size override 引用通过 typeConfigId Restrict FK 隐式约束(物理删被阻止;
-    //    软删允许,Service 层不强制清理 override,沿 PR #4 / PR #5 现状)。
-    //    PR #6d Q5:resourceId=existing.id(软删 id 不变;沿 cert/emergency softDelete 范式)
-    await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await this.lockTypeForTransition(tx, id);
+      await this.assertTypeNotInUse(tx, existing.code);
       await tx.attachmentTypeConfig.update({
         where: { id },
         data: {
@@ -338,8 +334,8 @@ export class AttachmentTypeConfigsService {
         },
         tx,
       });
+      return existing;
     });
-    return existing;
   }
 
   /**
@@ -350,8 +346,8 @@ export class AttachmentTypeConfigsService {
    * 信息泄漏防御:不在异常 message / extra 暴露引用数
    * (沿 Q-cross-impl-4 A + docs/reference/soft-delete-transactions.md §10)。
    */
-  private async assertTypeNotInUse(code: string): Promise<void> {
-    const refCount = await this.prisma.attachment.count({
+  private async assertTypeNotInUse(tx: Prisma.TransactionClient, code: string): Promise<void> {
+    const refCount = await tx.attachment.count({
       where: { ownerType: code },
     });
     if (refCount > 0) {

@@ -44,11 +44,10 @@ import {
 } from './ledger-preparation.service';
 import { LedgerReadyBatchCommitter } from './ledger-ready-batch-committer.service';
 import {
-  LEDGER_APPROVED_SNAPSHOT_CHANGED,
-  LEDGER_PREPARE_COUNT_MISMATCH,
   LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED,
   LEDGER_RESULT_TOTALS_INCONSISTENT,
   LedgerPostingSnapshotDriftError,
+  ORDINARY_LEDGER_RETURN_ERROR_CODES,
 } from './ledger-posting.service';
 import {
   SettlementDraftBatchService,
@@ -509,14 +508,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           jobTypeCode: LEDGER_PREPARE_JOB_TYPE,
           statusCode: { in: ['failed', 'dead'] },
           leaseOwner: null,
-          lastErrorCode: {
-            in: [
-              LEDGER_PREPARE_COUNT_MISMATCH,
-              LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED,
-              LEDGER_RESULT_TOTALS_INCONSISTENT,
-              LEDGER_APPROVED_SNAPSHOT_CHANGED,
-            ],
-          },
+          lastErrorCode: { in: ORDINARY_LEDGER_RETURN_ERROR_CODES },
           postingBatch: {
             statusCode: { in: ['preparing', 'ready', 'failed'] },
             settlementRun: { statusCode: 'posting' },

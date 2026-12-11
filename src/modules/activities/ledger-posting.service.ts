@@ -130,7 +130,11 @@ const RETURN_REASON: Readonly<Record<string, string>> = {
     '有认定值无法归属到服务日。请核对考勤和认定结果，再生成草稿并送审。',
   [LEDGER_RESULT_TOTALS_INCONSISTENT]:
     '存在非出席但仍计入时长或贡献分的人员。请检查认定结果，重新生成草稿并送审。',
+  [`BizException:${BizCode.ATTENDANCE_TIME_OVERLAP.code}`]:
+    '同一队员在其他活动的出勤时段重叠。请先核对考勤，再重新生成草稿并送审。',
 };
+
+export const ORDINARY_LEDGER_RETURN_ERROR_CODES = Object.keys(RETURN_REASON);
 
 export class LedgerPostingSnapshotDriftError extends Error {
   constructor() {
@@ -428,7 +432,7 @@ export class LedgerPostingService {
         WHERE id = ${jobId} AND "activityId" = ${activityId}
           AND "settlementVersionId" = ${version.id} AND "jobTypeCode" = ${LEDGER_PREPARE_JOB_TYPE}
           AND "statusCode" IN ('failed', 'dead') AND "leaseOwner" IS NULL
-          AND "lastErrorCode" IN (${Prisma.join(Object.keys(RETURN_REASON))})
+          AND "lastErrorCode" IN (${Prisma.join(ORDINARY_LEDGER_RETURN_ERROR_CODES)})
         FOR UPDATE
       `;
       if (!job?.batchId) return;

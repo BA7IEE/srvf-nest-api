@@ -999,6 +999,48 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
       expect(await ledgerQuery.listCommittedEntriesForActivity(fixture.activityId)).toEqual([]);
     }
 
+    it('BE-010 closes terminal overlap with a recoverable return and leaves the committed ledger intact', async () => {
+      const earlier = await createPostingFixture({ memberCount: 1 });
+      await prepareBatch(earlier);
+      await posting.commitBatch(commitInput(earlier), actor, auditMeta);
+      const committed = await ledgerQuery.listCommittedEntriesForActivity(earlier.activityId);
+      expect(committed.length).toBeGreaterThan(0);
+
+      const overlap = await reviewedFixture({ memberIds: earlier.memberIds, recognizedPoints: 1 });
+      await prepareBatch(overlap);
+      await expectBiz(
+        posting.commitBatch(commitInput(overlap), actor, auditMeta),
+        BizCode.ATTENDANCE_TIME_OVERLAP,
+      );
+      await expectNothingTookEffect(overlap);
+
+      // The ordinary browser trial already observed exactly this exhausted job after five attempts.
+      // Reproduce the durable state to exercise the next real worker tick without waiting for backoff.
+      await prisma.activityBatchJob.update({
+        where: { operationKey: `${LEDGER_PREPARE_JOB_TYPE}:${overlap.batchId}` },
+        data: {
+          statusCode: 'dead',
+          attempts: 5,
+          lastErrorCode: `BizException:${BizCode.ATTENDANCE_TIME_OVERLAP.code}`,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          completedAt: new Date(),
+        },
+      });
+      const worker = new ActivityBatchWorker(
+        prisma,
+        preparation,
+        app.get(LedgerReadyBatchCommitter),
+        true,
+      );
+      await worker.drainOnce({ now: new Date() });
+
+      await expectReopened(overlap, /出勤时段.*重叠/);
+      expect(await ledgerQuery.listCommittedEntriesForActivity(earlier.activityId)).toEqual(
+        committed,
+      );
+    });
+
     it.each([false, true])(
       'AUD-0258 returns late attendance and never publishes the stale approval (already prepared=%s)',
       async (prepared) => {
