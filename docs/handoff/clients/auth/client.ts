@@ -2,7 +2,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
+// inputDigest: sha256:ef6fc2a5a5a9b430fe43d5d90db1508ca3b6c427b441d1996872332f7b75c474
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -24,7 +24,6 @@ import type {
   LoginWecomDto,
   LogoutAllResponseDto,
   LogoutDto,
-  Object,
   RefreshTokenDto,
   ResetPasswordBySmsDto,
   SendLoginSmsCodeDto,
@@ -120,8 +119,8 @@ export function createAuthClient(fetcher: Fetcher) {
       return fetcher<LoginResponseDto>({ method: "POST", path: "/api/auth/v1/refresh", body });
     },
     /** Client Credentials 换 Service Token(Basic 认证;失败五场景归一 37010) [auth] */
-    ServiceTokenControllerIssue(): Promise<ApiEnvelope<Object>> {
-      return fetcher<Object>({ method: "POST", path: "/api/auth/v1/service-token" });
+    ServiceTokenControllerIssue(): Promise<ApiEnvelope<IntegrationTokenResponseDto>> {
+      return fetcher<IntegrationTokenResponseDto>({ method: "POST", path: "/api/auth/v1/service-token" });
     },
     /** 使用当前密码签发 5 分钟身份绑定 step-up proof [auth] */
     AuthControllerStepUpWithPassword(body: StepUpPasswordDto): Promise<ApiEnvelope<StepUpResponseDto>> {

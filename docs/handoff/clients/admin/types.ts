@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
+// inputDigest: sha256:ef6fc2a5a5a9b430fe43d5d90db1508ca3b6c427b441d1996872332f7b75c474
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1670,6 +1670,7 @@ export interface ContentAdminDetailDto {
   "title": string;
   "summary"?: Record<string, unknown> | null;
   "body": string;
+  "rawBody": string;
   "contentTypeCode": string;
   "statusCode": string;
   "visibilityCode": string;
@@ -1892,7 +1893,7 @@ export interface CreateNotificationDto {
   "visibilityCode": "member" | "formal_member" | "department" | "management";
   "visibleOrganizationIds"?: string[];
   "pinned"?: boolean;
-  "channels"?: "in-app" | "wechat" | "wecom" | "sms"[];
+  "channels"?: ("in-app" | "wechat" | "wecom" | "sms")[];
 }
 
 export interface CreateOrganizationDto {
@@ -2363,7 +2364,7 @@ export interface MemberOffboardImpactResponseDto {
   "futureRegistrations": MemberOffboardRegistrationImpactItemDto[];
   "historicalRegistrationsWithEvidence": MemberOffboardRegistrationImpactItemDto[];
   "canOffboard": boolean;
-  "blockingReasons": "draft-initiator-handoff-required" | "active-owner-handoff-required" | "registration-cleanup-required"[];
+  "blockingReasons": ("draft-initiator-handoff-required" | "active-owner-handoff-required" | "registration-cleanup-required")[];
 }
 
 export interface MemberOffboardRegistrationImpactItemDto {
@@ -3290,7 +3291,7 @@ export interface TimePolicyDefinitionDto {
 }
 
 export interface TimePolicyEvidenceDto {
-  "requiredSources": "punch_event" | "service_segment" | "attachment"[];
+  "requiredSources": ("punch_event" | "service_segment" | "attachment")[];
   "requireManualRecognition": boolean;
 }
 
@@ -3502,7 +3503,7 @@ export interface UpdateNotificationDto {
   "visibilityCode"?: "member" | "formal_member" | "department" | "management";
   "visibleOrganizationIds"?: string[];
   "pinned"?: boolean;
-  "channels"?: "in-app" | "wechat" | "wecom" | "sms"[];
+  "channels"?: ("in-app" | "wechat" | "wecom" | "sms")[];
 }
 
 export interface UpdateOrganizationDto {

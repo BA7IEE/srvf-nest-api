@@ -3,7 +3,7 @@
 // surface: System 系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
+// inputDigest: sha256:ef6fc2a5a5a9b430fe43d5d90db1508ca3b6c427b441d1996872332f7b75c474
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto } from '../shared/types';
@@ -270,7 +270,7 @@ export interface PermissionCatalogItemDto {
   "groupCode": string;
   "sortOrder": number;
   "riskLevel": "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-  "riskTags": "READ" | "WRITE" | "DESTRUCTIVE" | "SENSITIVE_DATA" | "ACCOUNT_SECURITY" | "CREDENTIAL" | "CONTROL_PLANE" | "FINAL_APPROVAL" | "MASS_EFFECT" | "LEDGER" | "WORKFLOW_INTERNAL"[];
+  "riskTags": ("READ" | "WRITE" | "DESTRUCTIVE" | "SENSITIVE_DATA" | "ACCOUNT_SECURITY" | "CREDENTIAL" | "CONTROL_PLANE" | "FINAL_APPROVAL" | "MASS_EFFECT" | "LEDGER" | "WORKFLOW_INTERNAL")[];
   "grantPolicy": "CUSTOM_ROLE_ALLOWED" | "SUPER_ADMIN_ONLY" | "ROLE_ALLOWLIST_ONLY" | "SYSTEM_ROLE_ONLY";
   "status": "ACTIVE" | "DEPRECATED" | "INTERNAL";
   "uiVisibility": "DEFAULT" | "ADVANCED" | "HIDDEN";

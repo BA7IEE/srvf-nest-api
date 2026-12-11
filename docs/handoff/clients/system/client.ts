@@ -2,7 +2,7 @@
 // surface: System 系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
+// inputDigest: sha256:ef6fc2a5a5a9b430fe43d5d90db1508ca3b6c427b441d1996872332f7b75c474
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -449,8 +449,8 @@ export function createSystemClient(fetcher: Fetcher) {
       return fetcher<ServicePrincipalResponseDto>({ method: "PATCH", path: `/api/system/v1/service-principals/${id}`, body });
     },
     /** 凭证元数据列表(永不返回 hash / 原始 Secret) [rbac: service-principal.read.record] */
-    ServicePrincipalsControllerListCredentials(id: string): Promise<ApiEnvelope<ServicePrincipalCredentialResponseDto>> {
-      return fetcher<ServicePrincipalCredentialResponseDto>({ method: "GET", path: `/api/system/v1/service-principals/${id}/credentials` });
+    ServicePrincipalsControllerListCredentials(id: string): Promise<ApiEnvelope<ServicePrincipalCredentialResponseDto[]>> {
+      return fetcher<ServicePrincipalCredentialResponseDto[]>({ method: "GET", path: `/api/system/v1/service-principals/${id}/credentials` });
     },
     /** 为服务主体新建凭证(原始 Secret 只在本次响应出现一次) [rbac: service-principal.create.credential] */
     ServicePrincipalsControllerCreateCredential(id: string): Promise<ApiEnvelope<ServicePrincipalCredentialCreatedDto>> {

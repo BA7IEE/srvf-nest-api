@@ -161,8 +161,9 @@ const CLOCK_CRITICAL_COLUMNS: readonly ClockCriticalColumn[] = [
       },
       {
         file: 'src/modules/activities/activity-batch.worker.ts',
-        valueExpr: 'new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS)',
-        clockSource: '本轮应用时钟 + 固定退避',
+        valueExpr:
+          'exhausted ? undefined : new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS)',
+        clockSource: '仍可重试时按本轮应用时钟加固定退避；耗尽后保留原时间',
       },
       {
         file: 'src/modules/activities/activity-batch.worker.ts',

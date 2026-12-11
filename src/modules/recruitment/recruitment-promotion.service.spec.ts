@@ -775,7 +775,7 @@ describe('RecruitmentPromotionService.promotePrecheck · 预检(同源 decidePro
   });
 
   it('publicity precheck accounts for numbers burned by another cycle', async () => {
-    const { service } = buildPrecheck([papp()], { burnedSequence: 8 });
+    const { service } = buildPrecheck([papp({ id: 'next-cycle' })], { burnedSequence: 8 });
     const result = await service.promotePrecheck('cyc1', user, auditMeta);
     expect(result.rows[0]?.proposedMemberNo).toBe('26009');
   });

@@ -984,9 +984,9 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
         statusCode: exhausted ? 'dead' : 'pending',
         leaseOwner: null,
         leaseExpiresAt: null,
-        ...(exhausted
-          ? {}
-          : { availableAt: new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS) }),
+        availableAt: exhausted
+          ? undefined
+          : new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS),
         completedAt: exhausted ? now : null,
         ...(error === undefined ? {} : { lastErrorCode: errorName(error) }),
       },

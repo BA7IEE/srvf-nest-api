@@ -128,9 +128,11 @@ export function tsType(schema: unknown, used: Set<string>, depth = 0): string {
     case 'boolean':
       base = 'boolean';
       break;
-    case 'array':
-      base = tsType(node.items ?? {}, used, depth + 1) + '[]';
+    case 'array': {
+      const item = tsType(node.items ?? {}, used, depth + 1);
+      base = item.includes(' | ') || item.includes(' & ') ? `(${item})[]` : `${item}[]`;
       break;
+    }
     case 'object':
       base = node.properties ? objectLiteral(node, used, depth + 1) : 'Record<string, unknown>';
       break;

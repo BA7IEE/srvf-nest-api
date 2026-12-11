@@ -1169,6 +1169,63 @@ describe('activity batch4 allocation runtime', () => {
     );
   });
 
+  it.each([0, 3])('commits a positionless batch with %i candidates', async (candidateCount) => {
+    const scenario = await createCandidateScenario({ allocationModeCode: 'lottery' });
+    await prisma.activitySessionPosition.update({
+      where: { id: scenario.positionId },
+      data: { deletedAt: new Date() },
+    });
+    for (let index = 0; index < candidateCount; index += 1) {
+      const applicant = await createActiveApplicant(`no-position-${index}`, 'level-2');
+      const registered = await request(httpServer(app))
+        .post(registrationPath(scenario.activityId))
+        .set('Authorization', applicant.auth)
+        .send({
+          formVersion: null,
+          answers: [],
+          preferences: [{ sessionId: scenario.sessionId, positionIds: [] }],
+          operationKey: `no-position-register-${sequence}-${index}`,
+        });
+      expect(registered.status).toBe(201);
+    }
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { registrationDeadline: new Date('2020-01-01T00:00:00.000Z') },
+    });
+    const path = allocationBatchesPath(scenario.activityId);
+    const prepared = await request(httpServer(app))
+      .post(path)
+      .set('Authorization', managerAuth)
+      .send({ operationKey: `no-position-prepare-${sequence}`, sessionId: scenario.sessionId });
+    expect(prepared.status).toBe(201);
+    const batchId = prepared.body.data.batch.batchId as string;
+    const commit = () =>
+      request(httpServer(app))
+        .post(`${path}/${batchId}/commit`)
+        .set('Authorization', managerAuth)
+        .send({ operationKey: `no-position-commit-${sequence}` });
+    const committed = await commit();
+    expect(committed.status).toBe(200);
+    expect(committed.body.data.batch.statusCode).toBe('committed');
+    const candidates = await prisma.activityAllocationCandidate.findMany({
+      where: { allocationBatchId: batchId },
+      orderBy: { waitlistRank: { sort: 'asc', nulls: 'first' } },
+      select: { resultCode: true, waitlistRank: true, waitlistPositionId: true },
+    });
+    expect(candidates).toEqual(
+      candidateCount === 0
+        ? []
+        : [
+            { resultCode: 'allocated', waitlistRank: null, waitlistPositionId: null },
+            { resultCode: 'waitlisted', waitlistRank: 1, waitlistPositionId: null },
+            { resultCode: 'waitlisted', waitlistRank: 2, waitlistPositionId: null },
+          ],
+    );
+    const replay = await commit();
+    expect(replay.status).toBe(200);
+    expect(replay.body.data).toEqual(committed.body.data);
+  });
+
   it('freezes fail candidates for audit but excludes them from rank allocation and waitlists', async () => {
     const scenario = await createCandidateScenario({ allocationModeCode: 'qualification_rank' });
     const passing = await createActiveApplicant('rank-fail-control', 'level-2');

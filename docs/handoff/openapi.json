@@ -122970,7 +122970,10 @@
                       "example": "ok"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/ServicePrincipalCredentialResponseDto"
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ServicePrincipalCredentialResponseDto"
+                      }
                     }
                   }
                 }
@@ -123126,7 +123129,7 @@
             }
           },
           "404": {
-            "description": "凭证不存在(code=37014)\n\n服务主体不存在或已删除(code=37001)",
+            "description": "服务主体不存在或已删除(code=37001) / 凭证不存在(code=37014)",
             "content": {
               "application/json": {
                 "schema": {
@@ -123140,9 +123143,10 @@
                     "code": {
                       "type": "integer",
                       "enum": [
-                        37001
+                        37001,
+                        37014
                       ],
-                      "description": "37001: 服务主体不存在或已删除",
+                      "description": "37001: 服务主体不存在或已删除; 37014: 凭证不存在",
                       "example": 37001
                     },
                     "message": {
@@ -123232,7 +123236,7 @@
                       "example": "ok"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Object"
+                      "$ref": "#/components/schemas/IntegrationTokenResponseDto"
                     }
                   }
                 }
@@ -177964,10 +177968,6 @@
           "lastUsedAt"
         ]
       },
-      "Object": {
-        "type": "object",
-        "properties": {}
-      },
       "IntegrationTokenResponseDto": {
         "type": "object",
         "properties": {
@@ -182038,6 +182038,10 @@
             "type": "string",
             "description": "正文 Markdown(attachment:<id> 占位已改写为签名 URL)"
           },
+          "rawBody": {
+            "type": "string",
+            "description": "编辑用 Markdown 原文，保留附件占位，不包含新签发的 URL"
+          },
           "contentTypeCode": {
             "type": "string"
           },
@@ -182103,6 +182107,7 @@
           "id",
           "title",
           "body",
+          "rawBody",
           "contentTypeCode",
           "statusCode",
           "visibilityCode",
