@@ -562,6 +562,7 @@ export class MembersService {
   async softDelete(id: string, currentUser: CurrentUserPayload): Promise<MemberResponseDto> {
     await this.access.assertCanOrThrow(currentUser, 'member.delete.record', { type: 'member', id });
     return this.prisma.$transaction(async (tx) => {
+      await lockMemberLifecycle(tx, id);
       await this.access.findMemberOrThrow(id, tx);
 
       const [activeDeptCount, linkedUserCount] = await Promise.all([

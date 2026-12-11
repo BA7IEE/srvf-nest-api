@@ -45,7 +45,7 @@ const ZERO: ActivityClosureCheckCounts = {
     presentWithoutSegment: 0,
     zeroResultWithNonZeroTotals: 0,
     flagMismatch: 0,
-    earlyDepartureFlagMissing: 0,
+    earlyDepartureSegmentMissing: 0,
   },
   ledger: {
     committedBatchMissing: 0,

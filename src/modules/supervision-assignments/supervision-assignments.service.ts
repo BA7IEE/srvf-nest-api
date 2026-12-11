@@ -326,6 +326,11 @@ export class SupervisionAssignmentsService {
   async update(user: CurrentUserPayload, id: string, dto: UpdateSupervisionAssignmentDto) {
     await this.assertCanOrThrow(user, 'supervision-assignment.update.record');
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "organization_supervision_assignments"
+        WHERE id = ${id} AND "deletedAt" IS NULL
+        FOR UPDATE
+      `;
       const current = await tx.organizationSupervisionAssignment.findFirst({
         where: notDeletedWhere({ id }),
         select: { id: true, startedAt: true, endedAt: true },

@@ -701,6 +701,7 @@ export class ParticipationTimeTruthQueryService {
     `);
     const latestByRoot = latestManifestsByRoot(rootIds, manifests);
     const manifestIds = manifests.map((row) => row.id);
+    const rootEntryIds = roots.map((row) => row.rootEntryId);
     const corrections =
       manifestIds.length === 0
         ? []
@@ -709,9 +710,9 @@ export class ParticipationTimeTruthQueryService {
               entry."categoryCode", entry."secondsDelta"
             FROM "ParticipationTimeCorrectionEntry" entry
             WHERE entry."manifestId" IN (${Prisma.join(manifestIds)})
+              AND entry."rootEntryId" IN (${Prisma.join(rootEntryIds)})
             ORDER BY entry."manifestId", entry."rootEntryId", entry."entryTypeCode", entry.id
           `);
-    const rootEntryIds = roots.map((row) => row.rootEntryId);
     const rootSlices = await tx.$queryRaw<SliceRow[]>(Prisma.sql`
       SELECT entry.id AS "rootEntryId", NULL::text AS "proofId",
         entry."participationIdentityId", slice.id AS "sliceId", slice."categoryCode",

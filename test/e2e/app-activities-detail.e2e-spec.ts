@@ -329,6 +329,43 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
       }
     });
 
+    it('only offers scheduled sessions while preserving cancelled history', async () => {
+      const { authHeader } = await setupLinkedUser({
+        username: 'p24b_active_session',
+        memberNo: 'P24B-ACTIVE-SESSION',
+      });
+      const { id: activityId } = await createActivity('published', 'scheduled-sessions');
+      const startAt = new Date('2026-07-01T08:00:00.000Z');
+      const endAt = new Date('2026-07-01T12:00:00.000Z');
+      const base = {
+        activityId,
+        startAt,
+        endAt,
+        locationText: '梧桐山',
+        checkInOpenAt: startAt,
+        checkInCloseAt: endAt,
+        checkOutOpenAt: startAt,
+        checkOutCloseAt: endAt,
+        locationRequired: false,
+        locationPolicySourceCode: 'activity',
+      };
+      const active = await prisma.activitySession.create({
+        data: { ...base, code: 'active', name: '正常场次', statusCode: 'scheduled' },
+      });
+      const cancelled = await prisma.activitySession.create({
+        data: { ...base, code: 'cancelled', name: '已取消场次', statusCode: 'cancelled' },
+      });
+
+      const result = await get(`/api/app/v1/activities/${activityId}`, authHeader).expect(200);
+      expect(result.body.data.sessions).toEqual([expect.objectContaining({ id: active.id })]);
+      await expect(
+        prisma.activitySession.findUnique({ where: { id: cancelled.id } }),
+      ).resolves.toMatchObject({
+        deletedAt: null,
+        statusCode: 'cancelled',
+      });
+    });
+
     it('limits insurance preflight to the signed-in member and visible published activity', async () => {
       const { authHeader } = await setupLinkedUser({
         username: 'p24_ins_member',

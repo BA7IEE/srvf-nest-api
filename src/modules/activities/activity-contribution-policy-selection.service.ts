@@ -17,6 +17,7 @@ import {
   activityContributionPolicySelectionHash,
   activityContributionPolicySelectionScopeKey,
   applyActivityContributionPolicySelectionChanges,
+  omitArchivedActivityContributionPolicyPositions,
   emptyActivityContributionPolicySelectionDocument,
   parseActivityContributionPolicySelectionDocument,
   parseActivityContributionPolicySelectionItem,
@@ -268,20 +269,16 @@ export class ActivityContributionPolicySelectionService {
         await this.access.assertStandaloneWritable(tx, activityId);
 
         const current = await this.loadCurrent(tx, activity);
-        const next = applyActivityContributionPolicySelectionChanges(
+        const requested = applyActivityContributionPolicySelectionChanges(
           current.document,
           command.changes,
         );
-        const nextHash = activityContributionPolicySelectionHash(next);
-        if (nextHash === activityContributionPolicySelectionHash(current.document)) {
-          throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_UNCHANGED);
-        }
 
         await this.lockChangedTargets(tx, activityId, command.changes);
         const validation = await this.assertReferencesCurrentAndAvailable(
           tx,
           activity,
-          next,
+          requested,
           current.templateSelection,
           command.changes,
           async () => {
@@ -295,6 +292,12 @@ export class ActivityContributionPolicySelectionService {
             await this.access.assertStandaloneWritable(tx, activityId);
           },
         );
+
+        const next = validation.document;
+        const nextHash = activityContributionPolicySelectionHash(next);
+        if (nextHash === activityContributionPolicySelectionHash(current.document)) {
+          throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_UNCHANGED);
+        }
 
         const createdAt = new Date();
         const revision = await tx.activityContributionPolicySelectionRevision.create({
@@ -673,7 +676,7 @@ export class ActivityContributionPolicySelectionService {
       activity,
       current.document,
       current.templateSelection,
-      Object.values(current.document.items),
+      [],
       reauthorize,
     );
     return current.document;
@@ -847,6 +850,7 @@ export class ActivityContributionPolicySelectionService {
   ): Promise<{
     readonly targetCount: number;
     readonly pointers: readonly ActivityContributionPolicyPointer[];
+    readonly document: ActivityContributionPolicySelectionDocument;
   }> {
     const positions = await tx.activitySessionPosition.findMany({
       where: { activityId: activity.id },
@@ -884,12 +888,21 @@ export class ActivityContributionPolicySelectionService {
       }
     }
 
+    const livePositions = positions.filter(
+      (position) => position.deletedAt === null && position.session.deletedAt === null,
+    );
+    const liveDocument = omitArchivedActivityContributionPolicyPositions(
+      document,
+      positions.filter(
+        (position) => position.deletedAt !== null || position.session.deletedAt !== null,
+      ),
+    );
     let resolved;
     try {
       resolved = resolveActivityContributionPolicySelection(
-        document,
+        liveDocument,
         templateSelection,
-        positions.map((position) => ({
+        livePositions.map((position) => ({
           sessionId: position.sessionId,
           sessionCode: position.session.code,
           positionId: position.id,
@@ -904,16 +917,7 @@ export class ActivityContributionPolicySelectionService {
       }
       throw error;
     }
-    const livePositionIds = new Set(
-      positions
-        .filter((position) => position.deletedAt === null && position.session.deletedAt === null)
-        .map((position) => position.id),
-    );
-    const selected = resolved.filter(
-      (entry) =>
-        entry.pointer !== null &&
-        (entry.scope.layerCode === 'activity' || livePositionIds.has(entry.scope.positionId!)),
-    );
+    const selected = resolved.filter((entry) => entry.pointer !== null);
     const pointers = uniquePointers(selected.map((entry) => entry.pointer!));
     const policyIds = [...new Set(pointers.map((pointer) => pointer.policyId))].sort();
     const versionIds = [...new Set(pointers.map((pointer) => pointer.versionId))].sort();
@@ -978,6 +982,6 @@ export class ActivityContributionPolicySelectionService {
         throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_POLICY_UNAVAILABLE);
       }
     }
-    return { targetCount: livePositionIds.size + 1, pointers };
+    return { document: liveDocument, targetCount: livePositions.length + 1, pointers };
   }
 }

@@ -376,7 +376,11 @@ function leaseStateText(row: JobRow, now: Date): string {
 }
 
 function retryStateText(row: JobRow): string {
-  if (row.statusCode === 'dead') return '已用尽自动重试次数,需人工重试失败项';
+  if (row.statusCode === 'dead') {
+    return row.failed > 0
+      ? '已用尽自动重试次数，需人工重试失败项'
+      : '已用尽自动重试次数，请联系管理员核对批次';
+  }
   if (row.statusCode === 'cancelled') return '已取消,不再自动重试';
   if (row.statusCode === 'succeeded') return '已全部成功,无需重试';
   if (row.failed > 0) return `有 ${row.failed} 项失败,可重试失败项`;

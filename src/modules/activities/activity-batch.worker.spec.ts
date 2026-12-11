@@ -1,6 +1,10 @@
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../database/prisma.service';
-import { ACTIVITY_BATCH_AUTO_COMMIT_ENABLED, ActivityBatchWorker } from './activity-batch.worker';
+import {
+  ACTIVITY_BATCH_AUTO_COMMIT_ENABLED,
+  ACTIVITY_BATCH_MAX_ATTEMPTS,
+  ActivityBatchWorker,
+} from './activity-batch.worker';
 import { LedgerPreparationService } from './ledger-preparation.service';
 import { LedgerReadyBatchCommitter } from './ledger-ready-batch-committer.service';
 import {
@@ -140,7 +144,7 @@ describe('ActivityBatchWorker draft dispatch', () => {
 describe('ActivityBatchWorker automatic ledger commit', () => {
   // `fencedRows` = 带围栏的收尾写影响到的行数。1 = 租约仍在我手上(常态);
   // 0 = 已被新一代持有者接管 ⇒ 收尾写落空(第六轮评审 B-02)。
-  function readyRound(commitReadyBatch: jest.Mock, fencedRows = 1) {
+  function readyRound(commitReadyBatch: jest.Mock, fencedRows = 1, attempts = 1) {
     const prisma = {
       activityBatchJobItem: { findMany: jest.fn().mockResolvedValue([]) },
       activityBatchJob: {
@@ -160,7 +164,7 @@ describe('ActivityBatchWorker automatic ledger commit', () => {
       { commitReadyBatch } as never,
       true,
     ) as unknown as {
-      drainOnce(): Promise<{
+      drainOnce(options?: { now: Date }): Promise<{
         batchStatus: string | null;
         jobClaimed: boolean;
         commitAttempted: boolean;
@@ -174,6 +178,7 @@ describe('ActivityBatchWorker automatic ledger commit', () => {
       id: 'job-1',
       leaseOwner: 'worker-1',
       leaseGeneration: 1,
+      attempts,
     });
     return { worker, prisma, preparation };
   }
@@ -199,9 +204,33 @@ describe('ActivityBatchWorker automatic ledger commit', () => {
     expect(releaseForRetry).toHaveBeenCalledWith(
       'job-1',
       { leaseOwner: 'worker-1', leaseGeneration: 1 },
+      1,
       expect.any(Date),
       expect.objectContaining({ name: 'BizException' }),
     );
+  });
+
+  it('records the final failed commit as dead while preserving the prepared batch', async () => {
+    const failure = new Error('baseline changed');
+    const commitReadyBatch = jest.fn().mockRejectedValue(failure);
+    const { worker, prisma } = readyRound(commitReadyBatch, 1, ACTIVITY_BATCH_MAX_ATTEMPTS);
+    const now = new Date('2026-07-01T12:00:00.000Z');
+
+    await expect(worker.drainOnce({ now })).resolves.toMatchObject({
+      batchStatus: 'ready',
+      commitAttempted: true,
+      commitErrorCode: 'Error',
+    });
+    expect(prisma.activityBatchJob.updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'job-1', leaseOwner: 'worker-1', leaseGeneration: 1 },
+      data: {
+        statusCode: 'dead',
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        completedAt: now,
+        lastErrorCode: 'Error',
+      },
+    });
   });
 
   // 第六轮评审 B-02:围栏落空是**正常路径**(我已不是持有者),不是异常 ——

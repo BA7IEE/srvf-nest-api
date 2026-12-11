@@ -220,6 +220,27 @@ export function activityContributionPolicySelectionHash(
   });
 }
 
+/** Keep the historical manifest intact while projecting the current topology. */
+export function omitArchivedActivityContributionPolicyPositions(
+  document: ActivityContributionPolicySelectionDocument,
+  archivedPositions: readonly { id: string; sessionId: string }[],
+): ActivityContributionPolicySelectionDocument {
+  const archivedScopes = new Set(
+    archivedPositions.map((position) =>
+      activityContributionPolicySelectionScopeKey({
+        layerCode: 'position',
+        sessionId: position.sessionId,
+        positionId: position.id,
+      }),
+    ),
+  );
+  return createActivityContributionPolicySelectionDocument(
+    Object.entries(document.items)
+      .filter(([key]) => !archivedScopes.has(key))
+      .map(([, item]) => item),
+  );
+}
+
 export function sameActivityContributionPolicySelection(
   left: ActivityContributionPolicySelectionDocument,
   right: ActivityContributionPolicySelectionDocument,

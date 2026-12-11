@@ -147,7 +147,7 @@ export interface ActivityClosureCheckCounts {
     readonly presentWithoutSegment: number;
     readonly zeroResultWithNonZeroTotals: number;
     readonly flagMismatch: number;
-    readonly earlyDepartureFlagMissing: number;
+    readonly earlyDepartureSegmentMissing: number;
   };
   /** ⑦ §5.15 ⑧ / §9.2 ⑨⑩⑪:账本、日上限、重叠、对账。 */
   readonly ledger: {

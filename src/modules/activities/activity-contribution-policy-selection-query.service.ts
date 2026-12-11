@@ -177,12 +177,13 @@ export class ActivityContributionPolicySelectionQueryService {
             take: query.pageSize,
           }),
           tx.activitySessionPosition.findMany({
-            where: { activityId, deletedAt: null, session: { deletedAt: null } },
+            where: { activityId },
             select: {
               id: true,
               code: true,
               sessionId: true,
-              session: { select: { code: true } },
+              deletedAt: true,
+              session: { select: { code: true, deletedAt: true } },
             },
             orderBy: [{ sessionId: 'asc' }, { id: 'asc' }],
           }),
@@ -213,12 +214,19 @@ export class ActivityContributionPolicySelectionQueryService {
             page: query.page,
             pageSize: query.pageSize,
             templateSelection: templateSelection(template, revision.templateDefinitionHash),
-            targets: positions.map((position) => ({
-              sessionId: position.sessionId,
-              sessionCode: position.session.code,
-              positionId: position.id,
-              positionCode: position.code,
-            })),
+            archivedPositions: positions.filter(
+              (position) => position.deletedAt !== null || position.session.deletedAt !== null,
+            ),
+            targets: positions
+              .filter(
+                (position) => position.deletedAt === null && position.session.deletedAt === null,
+              )
+              .map((position) => ({
+                sessionId: position.sessionId,
+                sessionCode: position.session.code,
+                positionId: position.id,
+                positionCode: position.code,
+              })),
           });
           await this.access.authorize(
             tx,

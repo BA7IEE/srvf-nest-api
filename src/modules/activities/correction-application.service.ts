@@ -805,7 +805,6 @@ export class CorrectionApplicationService {
       const run = await this.lockRun(tx, anchor.activityId);
       const request = await this.lockRequest(tx, input.correctionRequestId);
       this.assertHumanExpectedActivityId(options, request);
-      this.assertHumanExpectedRequestVersion(options, request);
       const actor = options?.human
         ? await this.humanAccess.authorizeReview(
             tx,
@@ -820,7 +819,10 @@ export class CorrectionApplicationService {
       if (
         request.statusCode === targetStatus &&
         request.reviewedByUserId === actor.id &&
-        request.reviewNote === (input.note ?? null)
+        request.reviewNote === (input.note ?? null) &&
+        (!options?.human ||
+          options.expectedRequestVersion === request.version ||
+          options.expectedRequestVersion === request.version - 1)
       ) {
         return {
           outcome: 'reviewed' as const,
@@ -832,6 +834,7 @@ export class CorrectionApplicationService {
         };
       }
 
+      this.assertHumanExpectedRequestVersion(options, request);
       // §3.25 七值闭集里,只有 `pending` 是待审态。
       if (request.statusCode !== 'pending') {
         throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
@@ -2063,6 +2066,11 @@ export class CorrectionApplicationService {
    * 否则是 `posted`。存一列"更正前的状态"只会多一处可能与事实不符的真相源。
    */
   private async releaseRun(tx: PrismaTx, activityId: string, runId: string): Promise<string> {
+    const stillOpen = await tx.attendanceCorrectionRequest.findFirst({
+      where: { activityId, statusCode: { in: CORRECTION_OPEN_STATUSES } },
+      select: { id: true },
+    });
+    if (stillOpen !== null) return 'correction_open';
     const closure = await this.readActiveClosure(tx, activityId);
     const statusCode = closure === null ? 'posted' : 'closed';
     await tx.attendanceSettlementRun.update({

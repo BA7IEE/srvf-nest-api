@@ -4564,15 +4564,17 @@ export class ActivityPublishProposalV2Service {
   private applySessionCollections(sessions: ProposalSession[], dto: ChangeReviewDto): void {
     const seen = new Set<string>();
     for (const patch of dto.sessions.update) {
-      if (!seen.add(patch.sessionId))
+      if (seen.has(patch.sessionId))
         throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+      seen.add(patch.sessionId);
       const session = sessions.find((item) => item.sessionId === patch.sessionId);
       if (!session) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
       this.mergeSession(session, patch);
     }
     for (const item of dto.sessions.cancel) {
-      if (!seen.add(item.sessionId))
+      if (seen.has(item.sessionId))
         throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+      seen.add(item.sessionId);
       const session = sessions.find((candidate) => candidate.sessionId === item.sessionId);
       if (!session) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
       session.statusCode = 'cancelled';
@@ -4599,13 +4601,15 @@ export class ActivityPublishProposalV2Service {
     const seen = new Set<string>();
     for (const patch of dto.positions.update) {
       const key = `${patch.sessionId}:${patch.positionId}`;
-      if (!seen.add(key)) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+      if (seen.has(key)) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+      seen.add(key);
       const position = this.findPosition(sessions, patch.sessionId, patch.positionId);
       this.mergePosition(position, patch);
     }
     for (const item of dto.positions.cancel) {
       const key = `${item.sessionId}:${item.positionId}`;
-      if (!seen.add(key)) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+      if (seen.has(key)) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+      seen.add(key);
       this.findPosition(sessions, item.sessionId, item.positionId).cancelled = true;
     }
     const positionRefs = new Set<string>(
@@ -4655,9 +4659,10 @@ export class ActivityPublishProposalV2Service {
       ): void => {
         const scope = this.resolveQualificationScope(sessions, input.scope);
         const key = qualificationScopeKey(scope);
-        if (!seen.add(key)) {
+        if (seen.has(key)) {
           throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
         }
+        seen.add(key);
         if ((kind === 'create' && targets.has(key)) || (kind === 'update' && !targets.has(key))) {
           throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
         }
@@ -4671,9 +4676,10 @@ export class ActivityPublishProposalV2Service {
       for (const input of commands.cancel) {
         const scope = this.resolveQualificationScope(sessions, input.scope);
         const key = qualificationScopeKey(scope);
-        if (!seen.add(key) || !targets.has(key)) {
+        if (seen.has(key) || !targets.has(key)) {
           throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
         }
+        seen.add(key);
         targets.delete(key);
       }
     }
@@ -4939,10 +4945,12 @@ export class ActivityPublishProposalV2Service {
     const sessionCodes = new Set<string>();
     const sessionNames = new Set<string>();
     for (const session of sessions) {
-      if (!sessionCodes.add(session.code))
+      if (sessionCodes.has(session.code))
         throw new BizException(BizCode.ACTIVITY_SESSION_CODE_ALREADY_EXISTS);
-      if (!sessionNames.add(session.name))
+      if (sessionNames.has(session.name))
         throw new BizException(BizCode.ACTIVITY_SESSION_NAME_ALREADY_EXISTS);
+      sessionCodes.add(session.code);
+      sessionNames.add(session.name);
       const startAt = new Date(session.startAt);
       const endAt = new Date(session.endAt);
       if (startAt >= endAt || startAt < activityStart || endAt > activityEnd) {
@@ -4983,12 +4991,14 @@ export class ActivityPublishProposalV2Service {
       const positionCodes = new Set<string>();
       const positionNames = new Set<string>();
       for (const position of session.positions) {
-        if (!positionCodes.add(position.code)) {
+        if (positionCodes.has(position.code)) {
           throw new BizException(BizCode.ACTIVITY_SESSION_POSITION_CODE_ALREADY_EXISTS);
         }
-        if (!positionNames.add(position.name)) {
+        if (positionNames.has(position.name)) {
           throw new BizException(BizCode.ACTIVITY_SESSION_POSITION_NAME_ALREADY_EXISTS);
         }
+        positionCodes.add(position.code);
+        positionNames.add(position.name);
         if (position.cancelled) continue;
         if (
           position.capacity !== null &&

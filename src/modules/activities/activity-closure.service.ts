@@ -773,7 +773,7 @@ export class ActivityClosureService {
         presentWithoutSegment: number;
         zeroResultWithNonZeroTotals: number;
         flagMismatch: number;
-        earlyDepartureFlagMissing: number;
+        earlyDepartureSegmentMissing: number;
       }>
     >`
       SELECT
@@ -805,8 +805,14 @@ export class ActivityClosureService {
                      AND s."earlyLeaveFlag" = true)
         )::int AS "flagMismatch",
         count(*) FILTER (
-          WHERE rr."resultCode" = 'early_departure_zero' AND rr."earlyLeaveFlag" = false
-        )::int AS "earlyDepartureFlagMissing"
+          WHERE rr."resultCode" = 'early_departure_zero'
+            AND NOT EXISTS (
+              SELECT 1 FROM "ParticipantServiceSegmentRevision" s
+               WHERE s."participationIdentityId" = rr."participationIdentityId"
+                 AND s."statusCode" <> 'superseded'
+                 AND s."resultCode" = 'early_departure_zero'
+                 AND s."checkOutAt" IS NOT NULL)
+        )::int AS "earlyDepartureSegmentMissing"
       FROM "ParticipantSettlementResultRevision" rr
       WHERE rr."settlementVersionId" = ${versionAnchor}
     `;
@@ -926,7 +932,7 @@ export class ActivityClosureService {
         presentWithoutSegment: consistency?.presentWithoutSegment ?? 0,
         zeroResultWithNonZeroTotals: consistency?.zeroResultWithNonZeroTotals ?? 0,
         flagMismatch: consistency?.flagMismatch ?? 0,
-        earlyDepartureFlagMissing: consistency?.earlyDepartureFlagMissing ?? 0,
+        earlyDepartureSegmentMissing: consistency?.earlyDepartureSegmentMissing ?? 0,
       },
       ledger,
       closure: { activeClosure },

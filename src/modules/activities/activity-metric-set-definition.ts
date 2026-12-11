@@ -95,14 +95,15 @@ export function assertActivityMetricSetActivation(
     throw new TypeError('metric reference set mismatch');
   for (const item of set.items) {
     const row = rows.get(item.metricDefinitionId);
-    if (
-      !row ||
-      row.statusCode !== 'active' ||
-      row.definitionHash !== item.definitionHash ||
-      fingerprintActivityMetricDefinition(parseActivityMetricDefinition(row.definition))
-        .definitionHash !== row.definitionHash
-    ) {
+    if (!row || row.statusCode !== 'active' || row.definitionHash !== item.definitionHash) {
       throw new TypeError('metric definition is unavailable or hash mismatches');
+    }
+    const definition = parseActivityMetricDefinition(row.definition);
+    if (fingerprintActivityMetricDefinition(definition).definitionHash !== row.definitionHash) {
+      throw new TypeError('metric definition is unavailable or hash mismatches');
+    }
+    if (item.required && definition.configuration.kindCode === 'short_text') {
+      throw new TypeError(`required short text metric ${definition.code} cannot be recorded`);
     }
   }
   return set;

@@ -117,6 +117,36 @@ describe('E1-3 proposal V9 contribution policy fields', () => {
     ).toThrow('revision');
   });
 
+  it('retains the selection revision when a new position inherits the same policy', () => {
+    const base = fields(1);
+    const position = {
+      layerCode: 'position' as const,
+      sessionId: 'session-1',
+      positionId: 'new-position',
+    };
+    const target = {
+      contributionPolicyPointers: {
+        ...base.contributionPolicyPointers,
+        resolved: [
+          ...base.contributionPolicyPointers.resolved,
+          { ...base.contributionPolicyPointers.resolved[0], scope: position },
+        ],
+        referenceKinds: {
+          ...base.contributionPolicyPointers.referenceKinds,
+          [activityContributionPolicySelectionScopeKey(position)]: {
+            sessionRefKind: 'id' as const,
+            positionRefKind: 'clientRef' as const,
+          },
+        },
+      },
+    };
+    expect(sameActivityPublishProposalV9ContributionPolicyFields(base, target)).toBe(false);
+    expect(assertActivityPublishProposalV9ContributionPolicyTransition(base, target)).toBe(false);
+    expect(() =>
+      assertActivityPublishProposalV9ContributionPolicyTransition(base, fields(2)),
+    ).toThrow('revision');
+  });
+
   it('binds RuleSnapshot physical identity to the same canonical selection hash', () => {
     const proposal = fields(1).contributionPolicyPointers;
     expect(

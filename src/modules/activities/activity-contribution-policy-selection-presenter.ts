@@ -3,6 +3,7 @@ import {
   activityContributionPolicySelectionScopeKey,
   parseActivityContributionPolicySelectionDocument,
   parseActivityContributionPolicySelectionItem,
+  omitArchivedActivityContributionPolicyPositions,
   resolveActivityContributionPolicySelection,
   type ActivityContributionPolicyResolutionTarget,
   type ActivityContributionPolicySelectionDocument,
@@ -88,6 +89,7 @@ export function presentActivityContributionPolicySelection(args: {
   pageSize: number;
   templateSelection: ActivityContributionPolicyTemplateSelection | null;
   targets: readonly ActivityContributionPolicyResolutionTarget[];
+  archivedPositions?: readonly { id: string; sessionId: string }[];
 }) {
   const items = args.pageItems.map((item) => {
     const parsed = presentActivityContributionPolicySelectionItem(item);
@@ -98,7 +100,7 @@ export function presentActivityContributionPolicySelection(args: {
     return parsed;
   });
   const resolved = resolveActivityContributionPolicySelection(
-    args.document,
+    omitArchivedActivityContributionPolicyPositions(args.document, args.archivedPositions ?? []),
     args.templateSelection,
     args.targets,
   );

@@ -225,7 +225,7 @@ describe('AuthService (characterization, scoped)', () => {
       const prisma = makePrismaMock();
       const auditLogs = makeAuditLogsMock();
       const jwt = makeJwtMock();
-      prisma.user.findFirst.mockResolvedValue(makeLoginUser());
+      prisma.user.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(makeLoginUser());
       bcryptMock.compare.mockResolvedValue(true as never);
       const service = makeService(prisma, { auditLogs, jwt });
 
@@ -355,12 +355,37 @@ describe('AuthService (characterization, scoped)', () => {
       expect(auditLogs.log).not.toHaveBeenCalled();
     });
 
+    it('selects the exact legacy username and never tries another account after a bad password', async () => {
+      const prisma = makePrismaMock();
+      prisma.user.findFirst.mockResolvedValue(makeLoginUser({ id: 'u-legacy', username: 'Alice' }));
+      prisma.user.findUnique.mockResolvedValue(
+        makeSessionUser({ id: 'u-legacy', username: 'Alice' }),
+      );
+      bcryptMock.compare.mockResolvedValueOnce(true as never);
+      const service = makeService(prisma);
+
+      await expect(service.login(makeLoginDto({ username: ' Alice ' }), META)).resolves.toEqual(
+        expect.objectContaining({ accessToken: 'signed.access.jwt' }),
+      );
+      await expect(service.login(makeLoginDto({ username: 'Alice' }), META)).rejects.toEqual(
+        new BizException(BizCode.LOGIN_FAILED),
+      );
+
+      expect(prisma.user.findFirst.mock.calls).toEqual([
+        [{ where: { username: 'Alice', deletedAt: null } }],
+        [{ where: { username: 'Alice', deletedAt: null } }],
+      ]);
+      expect(prisma.member.findUnique).not.toHaveBeenCalled();
+      expect(bcryptMock.compare).toHaveBeenCalledTimes(2);
+    });
+
     it('memberNo 回查路径:username 未命中 → memberNo(trim 原大小写)→ 活跃 member 反查 user → 成功', async () => {
       const prisma = makePrismaMock();
       const auditLogs = makeAuditLogsMock();
       prisma.user.findFirst
-        .mockResolvedValueOnce(null) // 第 1 次:username 路径未命中
-        .mockResolvedValueOnce(makeLoginUser({ id: 'u-2', username: 'bob' })); // 第 2 次:memberId 反查命中
+        .mockResolvedValueOnce(null) // 原拼写的用户名未命中
+        .mockResolvedValueOnce(null) // 小写用户名未命中
+        .mockResolvedValueOnce(makeLoginUser({ id: 'u-2', username: 'bob' })); // memberId 反查命中
       prisma.user.findUnique.mockResolvedValue(makeSessionUser({ id: 'u-2', username: 'bob' }));
       prisma.member.findUnique.mockResolvedValue({ id: 'mem-1', deletedAt: null });
       bcryptMock.compare.mockResolvedValue(true as never);
@@ -373,7 +398,7 @@ describe('AuthService (characterization, scoped)', () => {
         where: { memberNo: 'SR-001' },
         select: { id: true, deletedAt: true },
       });
-      expect(prisma.user.findFirst).toHaveBeenNthCalledWith(2, {
+      expect(prisma.user.findFirst).toHaveBeenNthCalledWith(3, {
         where: { memberId: 'mem-1', deletedAt: null },
       });
       expect(res.accessToken).toBe('signed.access.jwt');
@@ -395,8 +420,8 @@ describe('AuthService (characterization, scoped)', () => {
         new BizException(BizCode.LOGIN_FAILED),
       );
 
-      // 软删 member 不触发 memberId 反查(findFirst 仅 username 路径调了 1 次)
-      expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
+      // 两种用户名均未命中；软删队员不触发 memberId 反查。
+      expect(prisma.user.findFirst).toHaveBeenCalledTimes(2);
       expect(bcryptMock.compare).toHaveBeenCalledTimes(1);
       expect(bcryptMock.compare).toHaveBeenCalledWith(
         'Secret123',

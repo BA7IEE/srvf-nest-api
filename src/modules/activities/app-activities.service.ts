@@ -103,7 +103,7 @@ const appActivityDetailSelect = {
     select: { capacity: true },
   },
   sessions: {
-    where: { deletedAt: null },
+    where: { deletedAt: null, statusCode: 'scheduled' },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true,

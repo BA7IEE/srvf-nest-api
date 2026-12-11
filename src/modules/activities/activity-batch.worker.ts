@@ -75,7 +75,7 @@ export const ACTIVITY_BATCH_AUTO_COMMIT_ENABLED = Symbol('ACTIVITY_BATCH_AUTO_CO
 //
 // prepare 收口到 `ready` 后,本类只调用 `LedgerReadyBatchCommitter`；后者从
 // `SettlementReviewAction(final/approve)` 取 actor,再调用第五刀唯一的 `commitBatch`。
-// commit 失败只把同一 prepare job 退回 pending,批次保持 ready,不重算 baseline。
+// commit 失败仍保留 ready 批次和原 baseline；同一任务用尽重试后进入 dead。
 //
 // ## 本 worker 现认 `settlement_prepare`、`reconciliation` 与 B6 的受控 `bulk_proxy` / `import_execute` 任务
 //
@@ -295,7 +295,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     }
 
     if (itemsFailed > 0) {
-      await this.releaseForRetry(claimed.id, fence, now);
+      await this.releaseForRetry(claimed.id, fence, claimed.attempts, now);
       return {
         jobsEnqueued,
         jobClaimed: true,
@@ -346,7 +346,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       } catch (error) {
         // commitBatch 自己的事务保证任何失败都零部分生效。这里只退回**同一条 job**,
         // 不改 ready 批次、不重算 baseline,下一轮仍会拿同一批次重试。
-        await this.releaseForRetry(claimed.id, fence, now, error);
+        await this.releaseForRetry(claimed.id, fence, claimed.attempts, now, error);
         this.logger.warn(
           `activity ledger auto commit deferred job=${claimed.id} error=${errorName(error)}`,
         );
@@ -483,6 +483,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     jobTypeCode: string;
     leaseOwner: string;
     leaseGeneration: number;
+    attempts: number;
     action: string | null;
   } | null> {
     const leaseOwner = `activity-batch-worker:${randomUUID()}`;
@@ -553,6 +554,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           activityId: true,
           jobTypeCode: true,
           leaseGeneration: true,
+          attempts: true,
           payload: true,
         },
       });
@@ -564,6 +566,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
         jobTypeCode: updated.jobTypeCode,
         leaseOwner,
         leaseGeneration: updated.leaseGeneration,
+        attempts: updated.attempts,
         action:
           updated.payload &&
           typeof updated.payload === 'object' &&
@@ -665,9 +668,11 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       await tx.activityBatchJob.updateMany({
         where: {
           jobTypeCode,
-          statusCode: 'processing',
           attempts: { gte: ACTIVITY_BATCH_MAX_ATTEMPTS },
-          leaseExpiresAt: { not: null, lte: now },
+          OR: [
+            { statusCode: 'pending' },
+            { statusCode: 'processing', leaseExpiresAt: { not: null, lte: now } },
+          ],
         },
         data: {
           statusCode: 'dead',
@@ -964,9 +969,11 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
   private async releaseForRetry(
     jobId: string,
     fence: LedgerPrepareLeaseFence,
+    attempts: number,
     now: Date,
     error?: unknown,
   ): Promise<void> {
+    const exhausted = attempts >= ACTIVITY_BATCH_MAX_ATTEMPTS;
     const { count } = await this.prisma.activityBatchJob.updateMany({
       where: {
         id: jobId,
@@ -974,11 +981,13 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
         leaseGeneration: fence.leaseGeneration,
       },
       data: {
-        statusCode: 'pending',
+        statusCode: exhausted ? 'dead' : 'pending',
         leaseOwner: null,
         leaseExpiresAt: null,
-        availableAt: new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS),
-        completedAt: null,
+        ...(exhausted
+          ? {}
+          : { availableAt: new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS) }),
+        completedAt: exhausted ? now : null,
         ...(error === undefined ? {} : { lastErrorCode: errorName(error) }),
       },
     });
