@@ -16,6 +16,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { OmittableOnly } from '../../../common/decorators/omittable-only.decorator';
 import { MedicalNoteItemDto, PHONE_PATTERN } from './member-profile.shared.dto';
 
 // ============ 入参:Update ============
@@ -34,7 +35,7 @@ export class UpdateMemberProfileDto {
   genderCode?: string;
 
   @ApiPropertyOptional({ description: '出生日期(ISO 8601)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsDateString({ strict: true })
   birthDate?: string;
 

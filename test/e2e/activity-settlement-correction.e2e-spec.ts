@@ -643,6 +643,34 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       expect(committed.ledger.batchStatus).toBe('committed');
     });
 
+    it('更正生成新版时保留已有异常标记和空值', async () => {
+      const fixture = await createSettledActivity();
+      const flags = { blockers: ['preserve-for-review'], note: { source: 'settlement' } };
+      await prisma.participantSettlementResultRevision.update({
+        where: { id: fixture.resultRevisionIds[0] },
+        data: { exceptionFlagsJson: flags },
+      });
+
+      const requestId = await submitAndApprove(fixture, pointsChange(fixture, '0.60'));
+      const prepared = await correction.prepare(
+        applyInput(fixture, requestId),
+        reviewer,
+        auditMeta,
+      );
+      const rows = await prisma.participantSettlementResultRevision.findMany({
+        where: { id: { in: prepared.newResultRevisionIds } },
+        select: { baseResultRevisionId: true, exceptionFlagsJson: true },
+      });
+      expect(
+        new Map(rows.map((row) => [row.baseResultRevisionId, row.exceptionFlagsJson])),
+      ).toEqual(
+        new Map([
+          [fixture.resultRevisionIds[0], flags],
+          [fixture.resultRevisionIds[1], null],
+        ]),
+      );
+    });
+
     it('🔴 ④-b 同一条原分录被冲两次 ⇒ 20107 拒绝', async () => {
       const fixture = await createSettledActivity();
       // 先把其中一条已生效分录"占住"—— 模拟它此前已被别的 committed reversal 冲回。

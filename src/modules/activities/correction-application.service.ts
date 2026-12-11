@@ -2251,13 +2251,13 @@ export class CorrectionApplicationService {
         "revision", "resultCode", "lateFlag", "earlyLeaveFlag",
         "recognizedServiceHours", "recognizedContributionPoints",
         "calculatedServiceHours", "calculatedContributionPoints",
-        "adjustmentReason", "statusCode", "baseResultRevisionId", "correctionRequestId"
+        "adjustmentReason", "exceptionFlagsJson", "statusCode", "baseResultRevisionId", "correctionRequestId"
       )
       SELECT gen_random_uuid()::text, NOW(), NOW(), ${newVersionId}, t.identity_id,
              t.revision::int, t.result_code, t.late_flag::boolean, t.early_leave_flag::boolean,
              t.recognized_hours::numeric, t.recognized_points::numeric,
              t.calculated_hours::numeric, t.calculated_points::numeric,
-             t.adjustment_reason, 'draft', t.base_revision_id, ${correctionRequestId}
+             t.adjustment_reason, t.exception_flags::jsonb, 'draft', t.base_revision_id, ${correctionRequestId}
       FROM unnest(
         ${resolved.map((row) => row.participationIdentityId)}::text[],
         ${resolved.map((row) => String(row.baseRevision + 1))}::text[],
@@ -2269,10 +2269,11 @@ export class CorrectionApplicationService {
         ${resolved.map((row) => row.calculatedServiceHours)}::text[],
         ${resolved.map((row) => row.calculatedContributionPoints)}::text[],
         ${resolved.map((row) => row.adjustmentReason)}::text[],
+        ${resolved.map((row) => (row.exceptionFlagsJson === null ? null : JSON.stringify(row.exceptionFlagsJson)))}::text[],
         ${resolved.map((row) => row.baseResultRevisionId)}::text[]
       ) AS t(identity_id, revision, result_code, late_flag, early_leave_flag,
              recognized_hours, recognized_points, calculated_hours, calculated_points,
-             adjustment_reason, base_revision_id)
+             adjustment_reason, exception_flags, base_revision_id)
       RETURNING id, "participationIdentityId"
     `;
     const byIdentity = new Map(created.map((row) => [row.participationIdentityId, row.id]));

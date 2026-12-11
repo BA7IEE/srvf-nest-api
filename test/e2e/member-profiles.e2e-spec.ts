@@ -366,6 +366,19 @@ describe('member-profiles 模块', () => {
       expect(res.body.data.volunteerNo).toBe('V123');
     });
 
+    it('显式清空必填出生日期 → 400，保留原出生日期', async () => {
+      const before = await prisma.memberProfile.findUniqueOrThrow({
+        where: { memberId: mPatchId },
+      });
+      const res = await request(httpServer(app))
+        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
+        .set('Authorization', adminAuth)
+        .send({ birthDate: null });
+      expect(res.status).toBe(400);
+      const after = await prisma.memberProfile.findUniqueOrThrow({ where: { memberId: mPatchId } });
+      expect(after.birthDate).toEqual(before.birthDate);
+    });
+
     it('medicalNotes 整体替换 → 200', async () => {
       const res = await request(httpServer(app))
         .patch(`/api/admin/v1/members/${mPatchId}/profile`)
