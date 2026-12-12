@@ -172,6 +172,11 @@ export class AppMyActivityBatchJobItemDto {
   @ApiProperty({ description: '逐项防重键' })
   itemKey!: string;
 
+  @ApiPropertyOptional({
+    description: '仅批量代签，当前仍可查看本活动现场名单且该队员仍在名单内时提供队号与姓名。',
+  })
+  memberLabel?: string;
+
   @ApiProperty({ description: '逐项状态' })
   statusCode!: string;
 

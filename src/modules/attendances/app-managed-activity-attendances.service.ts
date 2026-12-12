@@ -21,6 +21,12 @@ import {
   OFFICIAL_ATTENDANCE_SEGMENT_WHERE,
 } from './official-attendance-segment';
 
+import {
+  canReadOnsiteEvidence,
+  hasAttendanceResponsibility,
+  onsiteRosterEligibility,
+} from './onsite-roster-scope';
+
 @Injectable()
 export class AppManagedActivityAttendancesService {
   constructor(
@@ -30,38 +36,12 @@ export class AppManagedActivityAttendancesService {
     private readonly workflow: ActivityWorkflowGate,
   ) {}
 
-  private async assertAttendanceResponsibility(
-    activityId: string,
-    currentUser: CurrentUserPayload,
-    db: Prisma.TransactionClient = this.prisma,
-  ): Promise<void> {
-    if (!currentUser.memberId) throw new BizException(BizCode.RBAC_FORBIDDEN);
-    const assignment = await db.activityResponsibilityAssignment.findFirst({
-      where: {
-        activityId,
-        memberId: currentUser.memberId,
-        status: 'active',
-        canManageAttendance: true,
-      },
-      select: { id: true },
-    });
-    if (!assignment) throw new BizException(BizCode.RBAC_FORBIDDEN);
-  }
-
   private async assertCanReadOnsiteEvidence(
     tx: Prisma.TransactionClient,
     activityId: string,
     user: CurrentUserPayload,
   ) {
-    await this.assertAttendanceResponsibility(activityId, user, tx);
-    if (
-      !(await this.authz.can(
-        user,
-        'attendance.read.sheet',
-        { type: 'activity', id: activityId },
-        tx,
-      ))
-    ) {
+    if (!(await canReadOnsiteEvidence(tx, this.authz, activityId, user))) {
       throw new BizException(BizCode.RBAC_FORBIDDEN);
     }
   }
@@ -136,15 +116,7 @@ export class AppManagedActivityAttendancesService {
         const where = {
           activityId,
           sessionId,
-          OR: [
-            { populationIncluded: true, currentStatusCode: 'pass' },
-            // A withdrawn participant with an open segment can still sign out.
-            {
-              serviceSegmentRevisions: {
-                some: { ...OFFICIAL_ATTENDANCE_SEGMENT_WHERE, checkOutAt: null },
-              },
-            },
-          ],
+          ...onsiteRosterEligibility,
         } satisfies Prisma.ActivityParticipationIdentityWhereInput;
         const rows = await tx.activityParticipationIdentity.findMany({
           where,
@@ -231,7 +203,9 @@ export class AppManagedActivityAttendancesService {
     query: AppManagedActivityCheckInsQueryDto,
     user: CurrentUserPayload,
   ): Promise<PageResultDto<AppManagedActivityCheckInDto>> {
-    await this.assertAttendanceResponsibility(activityId, user);
+    if (!(await hasAttendanceResponsibility(this.prisma, activityId, user))) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
     const page = await this.checkIns.list(activityId, query, user, true);
     return {
       total: page.total,

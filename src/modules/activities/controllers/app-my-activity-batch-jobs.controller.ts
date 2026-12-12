@@ -103,7 +103,7 @@ export class AppMyActivityBatchJobsController {
     @Param() params: AppMyActivityBatchJobParamsDto,
     @Query() query: ListAppMyActivityBatchJobItemsQueryDto,
   ) {
-    return this.batchJobs.listItems(await this.resolveMemberId(user), params.jobId, query);
+    return this.batchJobs.listItems(await this.resolveMemberId(user), params.jobId, query, user);
   }
 
   @Post(':jobId/retry-failed')

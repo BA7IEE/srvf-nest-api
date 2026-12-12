@@ -6,7 +6,11 @@ import { HUMAN_CORRECTION_JOB_TYPE } from './correction-background-job';
 import { LEDGER_BASELINE_EXPIRED, LEDGER_BASELINE_REPREPARED } from './ledger-preparation.service';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { toMemberLabelFields } from '../../common/identity/member-label.util';
+import { AuthzService } from '../authz/authz.service';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { canReadOnsiteEvidence, onsiteRosterEligibility } from '../attendances/onsite-roster-scope';
+import { ONSITE_BULK_PUNCH_JOB_TYPE } from '../attendances/attendance-onsite-batch-job.service';
+import { formatMemberLabel, toMemberLabelFields } from '../../common/identity/member-label.util';
 
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -42,7 +46,10 @@ type PrismaTx = Prisma.TransactionClient;
  */
 @Injectable()
 export class AppMyActivityBatchJobsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly authz: AuthzService,
+  ) {}
 
   async list(
     memberId: string,
@@ -112,6 +119,7 @@ export class AppMyActivityBatchJobsService {
     memberId: string,
     jobId: string,
     query: ListAppMyActivityBatchJobItemsQueryDto,
+    user: CurrentUserPayload,
   ): Promise<PageResultDto<AppMyActivityBatchJobItemDto>> {
     // 先确认 job 在责任范围内 —— 否则「越权但 jobId 存在」会返回空页而不是 404,
     // 空页与「你的任务恰好没有失败项」不可区分,等于把存在性泄露成一个时序差。
@@ -121,7 +129,7 @@ export class AppMyActivityBatchJobsService {
         jobTypeCode: { not: HUMAN_CORRECTION_JOB_TYPE },
         activity: scopedActivityWhere(memberId),
       },
-      select: { id: true, jobTypeCode: true },
+      select: { id: true, activityId: true, jobTypeCode: true },
     });
     if (job === null) throw new BizException(BizCode.NOT_FOUND);
     const where: Prisma.ActivityBatchJobItemWhereInput = {
@@ -151,9 +159,14 @@ export class AppMyActivityBatchJobsService {
       this.prisma.activityBatchJobItem.count({ where }),
       items,
     ]);
+    const labels =
+      job.jobTypeCode === ONSITE_BULK_PUNCH_JOB_TYPE && user.memberId === memberId
+        ? await this.bulkRosterLabels(user, job.activityId, rows)
+        : new Map<string, string>();
     return {
       items: rows.map((row) => ({
         itemId: row.id,
+        ...(labels.has(row.itemKey) ? { memberLabel: labels.get(row.itemKey) } : {}),
         itemKey: row.itemKey,
         statusCode: row.statusCode,
         attempts: row.attempts,
@@ -164,6 +177,41 @@ export class AppMyActivityBatchJobsService {
       page: query.page,
       pageSize: query.pageSize,
     };
+  }
+
+  // 仅查当前页。任务照常可查，不从历史 payload 或已失效的名单补姓名。
+  private async bulkRosterLabels(
+    user: CurrentUserPayload,
+    activityId: string,
+    rows: ItemRow[],
+  ): Promise<Map<string, string>> {
+    const ids = rows.flatMap(({ itemKey }) => {
+      const id = /^identity:([^:]+)$/u.exec(itemKey)?.[1];
+      return id ? [id] : [];
+    });
+    if (!ids.length) return new Map();
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (!(await canReadOnsiteEvidence(tx, this.authz, activityId, user)))
+          return new Map<string, string>();
+        const current = await tx.activityParticipationIdentity.findMany({
+          where: {
+            activityId,
+            id: { in: ids },
+            session: { deletedAt: null, activity: { deletedAt: null } },
+            ...onsiteRosterEligibility,
+          },
+          select: {
+            id: true,
+            member: { select: { memberNo: true, realName: true, nickname: true } },
+          },
+        });
+        return new Map(
+          current.map(({ id, member }) => ['identity:' + id, formatMemberLabel(member)]),
+        );
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   /**

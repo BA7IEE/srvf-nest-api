@@ -16862,6 +16862,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "memberLabel": {
+        "description": "仅批量代签，当前仍可查看本活动现场名单且该队员仍在名单内时提供队号与姓名。",
+        "type": "string",
+      },
       "safeMessage": {
         "description": "已脱敏的可展示文案(§3.27)",
         "nullable": true,
