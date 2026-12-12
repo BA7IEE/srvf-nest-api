@@ -534,6 +534,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/my/managed-activities/{activityId}/transfer-owner'],
   // 活动责任闭环 PR-7:负责人/报名协办 App 报名管理薄壳，复用现有单条状态机与 bulk wrapper。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/registrations'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/answers'],
   [
     'patch',
     '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/approve',
@@ -1247,7 +1248,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 677;
+const EXPECTED_ROUTE_COUNT = 678;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

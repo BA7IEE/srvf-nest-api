@@ -65,6 +65,137 @@ export class RegistrationAttachmentService {
     });
   }
 
+  async managedAnswers(activityId: string, id: string, user: CurrentUserPayload) {
+    const memberId = user.memberId;
+    if (
+      !memberId ||
+      !(await this.authz.can(user, 'activity-registration.approve.record', {
+        type: 'activity_registration',
+        id,
+      }))
+    )
+      throw notFound();
+    const active = {
+      activityId,
+      memberId,
+      status: 'active',
+      canManageRegistrations: true,
+      member: { status: 'ACTIVE', deletedAt: null },
+    } satisfies Prisma.ActivityResponsibilityAssignmentWhereInput;
+    const role = await this.prisma.activityResponsibilityAssignment.findFirst({
+      where: active,
+      select: { id: true, responsibilityType: true },
+    });
+    if (!role) throw notFound();
+    const scope = {
+      id,
+      activityId,
+      deletedAt: null,
+      activity: { deletedAt: null, responsibilityAssignments: { some: { ...active, ...role } } },
+    };
+    const reg = await this.prisma.activityRegistration.findFirst({
+      where: scope,
+      select: { currentRevision: true, currentFormVersionId: true },
+    });
+    if (!reg) throw notFound();
+    const { currentRevision: revision, currentFormVersionId: formVersionId } = reg;
+    if (!formVersionId || revision < 1) return [];
+    const visibility = ['self_and_registration_staff'];
+    if (role.responsibilityType === 'owner') visibility.push('self_and_owner');
+    const rows = await this.prisma.registrationFormAnswer.findMany({
+      where: {
+        registrationRevision: {
+          revision,
+          formVersionId,
+          registration: {
+            ...scope,
+            currentRevision: revision,
+            currentFormVersionId: formVersionId,
+          },
+        },
+        attachmentId: null,
+        field: {
+          formVersionId,
+          visibilityCode: { in: visibility },
+          typeCode: {
+            in: [
+              'short_text',
+              'long_text',
+              'date',
+              'number',
+              'single_choice',
+              'multi_choice',
+              'confirmation',
+            ],
+          },
+          prefillSourceCode: null,
+          OR: [
+            {
+              purposeCode: null,
+              dataClassCode: null,
+              retentionPolicyCode: null,
+              maskingPolicyCode: null,
+            },
+            {
+              purposeCode: { not: null },
+              dataClassCode: 'ordinary',
+              retentionPolicyCode: 'activity_lifecycle',
+              maskingPolicyCode: 'none',
+              exportable: false,
+            },
+          ],
+        },
+      },
+      orderBy: [{ field: { sortOrder: 'asc' } }, { id: 'asc' }],
+      select: {
+        valueText: true,
+        valueNumber: true,
+        valueDate: true,
+        valueJson: true,
+        field: { select: { typeCode: true, label: true, optionsJson: true } },
+      },
+    });
+    return rows.flatMap(({ field, valueText, valueNumber, valueDate, valueJson }) => {
+      let displayValue: string | undefined;
+      switch (field.typeCode) {
+        case 'short_text':
+        case 'long_text':
+          displayValue = valueText ?? undefined;
+          break;
+        case 'number':
+          displayValue = valueNumber?.toString();
+          break;
+        case 'date':
+          displayValue = valueDate?.toISOString().slice(0, 10);
+          break;
+        case 'confirmation':
+          if (typeof valueJson === 'boolean') displayValue = valueJson ? '是' : '否';
+          break;
+        case 'single_choice':
+        case 'multi_choice': {
+          const selected = field.typeCode === 'single_choice' ? [valueJson] : valueJson;
+          if (!Array.isArray(selected) || !Array.isArray(field.optionsJson)) break;
+          const labels = new Map<string, string>();
+          for (const option of field.optionsJson) {
+            if (
+              option &&
+              typeof option === 'object' &&
+              !Array.isArray(option) &&
+              typeof option.value === 'string' &&
+              typeof option.label === 'string'
+            )
+              labels.set(option.value, option.label);
+          }
+          if (selected.every((k) => typeof k === 'string' && labels.has(k)))
+            displayValue = selected
+              .map((k) => (typeof k === 'string' ? labels.get(k) : undefined))
+              .join('、');
+        }
+      }
+      return displayValue ? [{ label: field.label, displayValue }] : [];
+    });
+  }
+
   private async findVisible(
     id: string,
     user: CurrentUserPayload,

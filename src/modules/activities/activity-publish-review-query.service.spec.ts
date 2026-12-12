@@ -3,7 +3,7 @@ import { ActivityTypeReferenceQueryService } from '../dictionaries/activity-type
 import { ActivityPublishReviewQueryService } from './activity-publish-review-query.service';
 
 const user = { id: 'reviewer' } as CurrentUserPayload;
-const query = { page: 1, pageSize: 20 };
+const query = { page: 1, pageSize: 20, includeDescendants: false };
 
 function review(id: string, activityTypeCode?: string) {
   return {

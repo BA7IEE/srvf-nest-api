@@ -1,7 +1,10 @@
+import { RegistrationAttachmentService } from '../registration-attachment.service';
+import { ManagedRegistrationAnswerDto } from '../dto/registration-attachment.dto';
 import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -14,6 +17,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import {
   ApiBizErrorResponse,
+  ApiWrappedArrayResponse,
   ApiWrappedOkResponse,
   ApiWrappedPageResponse,
 } from '../../../common/decorators/api-response.decorator';
@@ -47,6 +51,7 @@ import { LoginScoped } from '../../../common/decorators/route-authz.decorator';
 export class AppManagedActivityRegistrationsController {
   constructor(
     private readonly identity: AppIdentityResolver,
+    private readonly evidence: RegistrationAttachmentService,
     private readonly service: AppManagedActivityRegistrationsService,
   ) {}
 
@@ -73,6 +78,29 @@ export class AppManagedActivityRegistrationsController {
   ): Promise<PageResultDto<AppManagedRegistrationListItemDto>> {
     await this.assertAppAccess(user);
     return this.service.list(params.activityId, query, user);
+  }
+
+  @Get(':registrationId/answers')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'App 查看职责范围内的当前报名普通题回答 [auth]' })
+  @ApiWrappedArrayResponse(ManagedRegistrationAnswerDto)
+  @ApiBizErrorResponse(
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.ACTIVITY_REGISTRATION_NOT_FOUND,
+  )
+  async answers(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: AppManagedRegistrationParamsDto,
+  ) {
+    await this.assertAppAccess(user);
+    return this.evidence.managedAnswers(params.activityId, params.registrationId, user);
   }
 
   @Patch('bulk-approve')

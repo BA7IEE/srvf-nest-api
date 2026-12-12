@@ -116,4 +116,77 @@ describe('RegistrationAttachmentService', () => {
     await expect(service.download('registration-a', 'answer-a', user, reviewer)).rejects.toThrow();
     expect(read).not.toHaveBeenCalled();
   });
+
+  it.each(['owner', 'collaborator'])(
+    'restricts ordinary answers to current form, revision and active %s',
+    async (responsibilityType) => {
+      can.mockResolvedValue(true);
+      owner.mockResolvedValue({ id: 'assignment', responsibilityType });
+      const optionsJson = [{ value: 'code', label: '选项' }];
+      findMany.mockResolvedValue([
+        { field: { label: '题目', typeCode: 'short_text' }, valueText: '回答' },
+        { field: { label: '确认', typeCode: 'confirmation' }, valueJson: false },
+        { field: { label: '选项题', typeCode: 'multi_choice', optionsJson }, valueJson: ['code'] },
+        {
+          field: { label: '异常', typeCode: 'single_choice', optionsJson },
+          valueJson: { raw: 'no' },
+        },
+      ]);
+      expect(await service.managedAnswers('activity-a', 'registration-a', user)).toEqual([
+        { label: '题目', displayValue: '回答' },
+        { label: '确认', displayValue: '否' },
+        { label: '选项题', displayValue: '选项' },
+      ]);
+      const where = findMany.mock.calls[0][0].where;
+      expect(where).toMatchObject({
+        attachmentId: null,
+        registrationRevision: {
+          revision: 2,
+          formVersionId: 'form-a',
+          registration: {
+            activityId: 'activity-a',
+            id: 'registration-a',
+            currentRevision: 2,
+            currentFormVersionId: 'form-a',
+            activity: {
+              responsibilityAssignments: {
+                some: {
+                  memberId: 'member-a',
+                  status: 'active',
+                  canManageRegistrations: true,
+                  responsibilityType,
+                },
+              },
+            },
+          },
+        },
+        field: {
+          formVersionId: 'form-a',
+          prefillSourceCode: null,
+          visibilityCode: {
+            in:
+              responsibilityType === 'owner'
+                ? ['self_and_registration_staff', 'self_and_owner']
+                : ['self_and_registration_staff'],
+          },
+          OR: [
+            {
+              dataClassCode: null,
+              maskingPolicyCode: null,
+              purposeCode: null,
+              retentionPolicyCode: null,
+            },
+            { dataClassCode: 'ordinary', maskingPolicyCode: 'none', exportable: false },
+          ],
+        },
+      });
+    },
+  );
+  it('does not read answers without both scoped permission and active assignment', async () => {
+    can.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    owner.mockResolvedValue(null);
+    for (let i = 0; i < 2; i++)
+      await expect(service.managedAnswers('activity-a', 'registration-a', user)).rejects.toThrow();
+    expect(findMany).not.toHaveBeenCalled();
+  });
 });

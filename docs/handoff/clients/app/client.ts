@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:cf9916a281778eac11e0e9e6ce52dfceaa58c9d180565ce68587e6ab207d2057
+// inputDigest: sha256:9efca5dde757628518d2f3e5e4432fee0619056d64a7f7a2368ac2d8ea29ba55
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -387,6 +387,7 @@ import type {
   EarlyDepartureCloseReceiptLookupDto,
   EarlyDepartureCloseReceiptQueryDto,
   IssueAppManagedAttendanceQrDto,
+  ManagedRegistrationAnswerDto,
   ManagedRegistrationFormDefinitionInputDto,
   ManagedRegistrationFormFieldGovernanceInputDto,
   ManagedRegistrationFormFieldInputDto,
@@ -1012,6 +1013,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 批量拒绝活动报名；逐条独立事务并返回部分成功结果 [auth] */
     AppManagedActivityRegistrationsControllerBulkReject(activityId: string, body: BulkReviewAppManagedRegistrationsDto): Promise<ApiEnvelope<AppManagedRegistrationBulkResponseDto>> {
       return fetcher<AppManagedRegistrationBulkResponseDto>({ method: "PATCH", path: `/api/app/v1/my/managed-activities/${activityId}/registrations/bulk-reject`, body });
+    },
+    /** App 查看职责范围内的当前报名普通题回答 [auth] */
+    AppManagedActivityRegistrationsControllerAnswers(activityId: string, registrationId: string): Promise<ApiEnvelope<ManagedRegistrationAnswerDto[]>> {
+      return fetcher<ManagedRegistrationAnswerDto[]>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/registrations/${registrationId}/answers` });
     },
     /** App 活动负责人或报名协办通过待审报名 [auth] */
     AppManagedActivityRegistrationsControllerApprove(activityId: string, registrationId: string, body: ApproveAppManagedRegistrationDto): Promise<ApiEnvelope<AppManagedRegistrationDto>> {
