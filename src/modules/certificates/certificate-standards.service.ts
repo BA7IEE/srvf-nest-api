@@ -13,6 +13,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
+import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
 import { CertificateStandardAuditRecorder } from './certificate-standard-audit-recorder';
 import {
@@ -72,6 +73,7 @@ export class CertificateStandardsService {
     private readonly prisma: PrismaService,
     private readonly rbac: RbacService,
     private readonly audit: CertificateStandardAuditRecorder,
+    private readonly authz: AuthzService,
   ) {}
 
   // ============ helpers ============
@@ -86,6 +88,13 @@ export class CertificateStandardsService {
   private async assertCanReadOptions(user: CurrentUserPayload): Promise<void> {
     for (const code of STANDARD_OPTIONS_ENTRY_CODES) {
       if (await this.rbac.can(user, code)) return;
+    }
+    // §16.4 的业务入口也接受有效的组织职责。选项不含队员数据，
+    // 标准库管理仍只认 GLOBAL，实际建证、核验仍须逐个队员判权。
+    for (const code of STANDARD_OPTIONS_ENTRY_CODES) {
+      if (code === 'certificate-standard.read.record') continue;
+      const scope = await this.authz.getVisibleOrganizationScope(user, code);
+      if (scope.hasPermission && (scope.global || scope.organizationIds.length > 0)) return;
     }
     throw new BizException(BizCode.RBAC_FORBIDDEN);
   }
