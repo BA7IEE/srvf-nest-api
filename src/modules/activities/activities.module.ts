@@ -438,10 +438,7 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     // 活动改造 v1.1 第 2 批第二刀(合同 §5.9):结算草稿生成 + 服务段重建。
     // 本刀同样零端点 —— 消费方是第三刀(提交不可变版本)。
     //
-    // ⚠️ `ContributionCalculator` 在这里作为 **provider** 而不是 import AttendancesModule:
-    //    `AttendancesModule` 已经 import 了本模块,反向 import 会成环。
-    //    它无构造依赖、无状态,复用的是**同一个类**(同一套 ACTIVE pair 查找 +
-    //    「重复 pair fail-closed」不变量),不是第二套实现。
+    // 仅草稿预填使用。无需反向导入 AttendancesModule。
     ContributionCalculator,
     SettlementDraftAuditRecorder,
     SettlementDraftService,

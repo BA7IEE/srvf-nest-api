@@ -20,7 +20,7 @@
   D8-OPS 现场两次授权、证据包、结算只读及排空未执行；AI 不运行 `--execute`。
 - E3 来源/映射证明与影子复核能力已仓内交付，31 类真实映射继续 hold；
   shadow/Gate 关闭，真实业务未验收。详见 [影子对账](ops/contribution-shadow-reconciliation.md)。
-- E4/E5 默认 off，active→off 恢复旧规则管理写，永久 cutover latch 尚未实施。
+- E4 关闭时，新活动按活动类型和考勤角色匹配 ContributionRule。选择政策不等于启用 policy_v1。启用新版须单独批准并核对规则、目录及写入前置，见[贡献结算](ops/activity-contribution-settlement.md)。已冻结版本不随开关重算。
   首次上线方案为新空库，无旧业务数据转换。历史失败、验收与预算见
   [R5 发布准备](plans/activity-os-r5-limited500-release-readiness.md) 和
   [账本预算](plans/activity-os-r5-e4-ledger-commit-budget.md)；active500 边界不变。

@@ -69,7 +69,7 @@ import {
 // - 不引入 csv-stringify(no new deps);手写 escapeCsvField
 // - 默认 scope=pass;可选 scope=all
 // - 输出 UTF-8 + BOM(让 Excel 自动识别中文)
-// - 不写库 / 不落 export_logs / 不生成 AttendanceRecord(Q-A6 三条副作用禁止)
+// - 不写库 / 不落 export_logs / 不创建出勤事实(Q-A6 三条副作用禁止)
 //
 // V2 批次 6 PR #5(第二波第三步):6 处 write hook 从 `auditPlaceholder` 迁移到
 // `AuditLogsService.log()` 同事务落库;2 个事件名 `registration.create` / `registration.review`
@@ -489,7 +489,7 @@ export class ActivityRegistrationsService {
   // ============ 管理端:CSV export(Q-A6)============
 
   // 返回游标分页 async generator;controller 用 Readable.from 包成 StreamableFile。
-  // **不写库 / 不落 export_logs / 不生成 AttendanceRecord**(Q-A6 三条副作用禁止)。
+  // **不写库 / 不落 export_logs / 不创建出勤事实**(Q-A6 三条副作用禁止)。
   async exportCsv(
     activityId: string,
     query: ExportRegistrationsQueryDto,

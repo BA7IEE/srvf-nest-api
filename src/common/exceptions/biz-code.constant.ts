@@ -2323,9 +2323,7 @@ export const BizCode = {
     message: '活动名额已满',
     httpStatus: HttpStatus.CONFLICT,
   },
-  // 参与域生命周期收口⑦(v0.40.0):已考勤报名禁取消。报名已有未软删考勤记录
-  // (AttendanceRecord.registrationId 反向引用)→ cancelAdmin / cancelMy 两路均拒。
-  // 不做贡献值回滚(贡献值属考勤域;要撤销参与先走考勤面处理记录,报名取消自然解锁)。
+  // 绑定的参与身份已有打卡事件或服务段版本时，取消报名不能将证据与人员拆开。
   ACTIVITY_REGISTRATION_HAS_ATTENDANCE: {
     code: 21033,
     message: '报名已有考勤记录,不可取消',
@@ -3404,10 +3402,7 @@ export const BizCode = {
     httpStatus: HttpStatus.FORBIDDEN,
   },
 
-  // - 350xx:活动评价(activity-feedbacks)—— 审计刀 6 第三件 F2(2026-07-16;冻结稿 §4.2)。
-  //   评价资格只认 approved Sheet 内 live AttendanceRecord；活动必须 completed，窗口按
-  //   Activity.endAt + ATTENDANCE_FEEDBACK_WINDOW_DAYS。DTO 的 rating/comment 边界仍走通用 40000。
-  //   partial unique 首次并发撞 P2002 → 35002；三种业务闸给 App 精确按钮提示。
+  // 活动已完结后按当前关账版本的有效出席和正工时判定评价资格。评价期由本次关账时间起算。
   ACTIVITY_FEEDBACK_ALREADY_EXISTS: {
     code: 35002,
     message: '该活动评价已存在，请刷新后重试',

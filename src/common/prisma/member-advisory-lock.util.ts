@@ -168,7 +168,7 @@ export async function withBoundedMemberLockWait<T>(
  * - 事务级(`_xact_`):随事务提交/回滚自动释放,调用方不需要也不允许手工解锁。
  *
  * ⚠️ 取锁位置必须与既有路径同向。当前全仓约定:
- * 「Activity / AttendanceSheet 等**聚合行锁**在前,member advisory 键在后」。
+ * 「Activity 等**聚合行锁**在前,member advisory 键在后」。
  * team-join 是唯一例外且必须如此 —— 它在任何 Application 行锁之前取,
  * 否则同一队员的两条 final join 会各持一条 Application 行再反向争 Member,形成 40P01。
  */

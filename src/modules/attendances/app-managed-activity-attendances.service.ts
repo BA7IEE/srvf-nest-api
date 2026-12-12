@@ -48,7 +48,7 @@ export class AppManagedActivityAttendancesService {
     if (!assignment) throw new BizException(BizCode.RBAC_FORBIDDEN);
   }
 
-  private async assertCanReadSheet(
+  private async assertCanReadOnsiteEvidence(
     tx: Prisma.TransactionClient,
     activityId: string,
     user: CurrentUserPayload,
@@ -73,7 +73,7 @@ export class AppManagedActivityAttendancesService {
   ): Promise<PageResultDto<AppManagedOnsiteSessionDto>> {
     return this.prisma.$transaction(
       async (tx) => {
-        await this.assertCanReadSheet(tx, activityId, user);
+        await this.assertCanReadOnsiteEvidence(tx, activityId, user);
         const where = { activityId, deletedAt: null, activity: { deletedAt: null } };
         const rows = await tx.activitySession.findMany({
           where,
@@ -121,7 +121,7 @@ export class AppManagedActivityAttendancesService {
   ): Promise<PageResultDto<AppManagedSessionRosterItemDto>> {
     return this.prisma.$transaction(
       async (tx) => {
-        await this.assertCanReadSheet(tx, activityId, user);
+        await this.assertCanReadOnsiteEvidence(tx, activityId, user);
         const session = await tx.activitySession.findFirst({
           where: { id: sessionId, activityId, deletedAt: null, activity: { deletedAt: null } },
           select: {

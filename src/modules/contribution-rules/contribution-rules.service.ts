@@ -414,7 +414,6 @@ export class ContributionRulesService {
 
       // E5:schema 已在 batch 4-A 包含 deletedByUserId(prisma/schema.prisma:673);
       // 写 deletedAt + deletedByUserId;status 不强制改 INACTIVE。
-      // 注意:AttendanceRecord 软删字段集与 ContributionRule 不同,5-A 不复用 / 不混淆。
       await tx.contributionRule.update({
         where: { id },
         data: {

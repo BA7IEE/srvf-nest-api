@@ -70,6 +70,3 @@ export class AdminActivityCheckInListItemDto {
   @ApiProperty({ description: '证据最近更新时间(ISO 8601)' })
   updatedAt!: Date;
 }
-
-// 与既有 AttendanceRecordInputDto 运行时同形的独立 Admin 草稿 DTO；刻意不返回
-// contributionPoints，让既有 Sheet submit 继续执行 ContributionRule 预填。

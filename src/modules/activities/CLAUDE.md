@@ -102,6 +102,10 @@ workbench/report只读，活动稳定锁序、等待后与返回前复核，整�
 commit核精确base，先superseded再物化draft，复用ledger commit。
 prepare/commit含replay复用GLOBAL settlement-final-review，
 等待后由Users原语重读当前身份；清理仅独立批准的维护者CLI，默认只读，正式历史不删。
+生成草稿时由 ActivityContributionSettlementService.draftRegime 固定制度。
+首发隔离配置关闭 E4，新活动按 ContributionRule 预填。选择贡献政策本身不会切换计分制度。
+基础 seed 不创建实际计分规则。启用新版制度的前置见[贡献结算](../../../docs/ops/activity-contribution-settlement.md)。
+保留审批失败、退回与重做记录。关账只认可由同一结算轮次和已提交批次证明已处置的失败，不忽略其他未结任务。
 时间/贡献正式链预算、完整source/hash/guard/proof与历史失败不能因文档精简放宽；
 当前规模及未完成验收见current-state和对应R4/R5规格，不把局部CI通过当生产验收。
 
