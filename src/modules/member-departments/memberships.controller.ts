@@ -16,10 +16,9 @@ import { MembershipsService } from './memberships.service';
 import { RequiresPermission } from '../../common/decorators/route-authz.decorator';
 
 // 终态 scoped-authz PR2(2026-07-01;冻结稿 §7.1):组织归属(memberships)管理面,沿队员轴嵌套。
-// 独立 controller class(与旧 member-departments 单部门端点分列;controller 计数 +1)。
 //
 // **权限标注**:入口仅 JwtAuthGuard,**不**挂 `@Roles(...)`;全部判权在 MembershipsService 内 rbac.can()。
-// 4 码 membership.{list,set,end}.record 绑 ops-admin(沿 member-department.* 现绑;POST/PATCH 共用 set)。
+// 列表、创建/编辑、结束分别使用 membership.list、set、end 对应的权限。
 // membership.read.record 已 seed(冻结稿 §4.3;为未来 GET :id 预留),本刀无端点承接。
 
 // 从 @Req() 构造 AuditMeta(沿 position-assignments / content-admin 范式;D8 拍板不引入 ALS)。

@@ -27,8 +27,7 @@ export class AppMyParticipationSummaryController {
     engine: 'authz-scoped',
   })
   @ApiOperation({
-    summary:
-      '我的参与累计(时长/活动次数/记录数；生涯贡献：闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff；恒本人范围) [auth]',
+    summary: '我的参与累计（正式时长、已入账活动数、记录数及贡献净额） [auth]',
   })
   @ApiWrappedOkResponse(AppMyParticipationSummaryDto)
   @ApiBizErrorResponse(BizCode.UNAUTHORIZED, BizCode.FORBIDDEN)

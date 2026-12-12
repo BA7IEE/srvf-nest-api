@@ -17,7 +17,6 @@ import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { BizException } from '../../src/common/exceptions/biz.exception';
 import { PrismaService } from '../../src/database/prisma.service';
 import type { AuditMeta } from '../../src/modules/audit-logs/audit-logs.types';
-import { MemberDepartmentsService } from '../../src/modules/member-departments/member-departments.service';
 import { MembershipsService } from '../../src/modules/member-departments/memberships.service';
 import { MembersService } from '../../src/modules/members/members.service';
 import { AppMeTeamJoinService } from '../../src/modules/team-join/team-join-applications.app.service';
@@ -60,7 +59,6 @@ describe('入队身份不变量:唯一 transition(M2)', () => {
   let prismaA: PrismaService;
   let prismaB: PrismaService;
   let membersA: MembersService;
-  let memberDepartmentsA: MemberDepartmentsService;
   let membershipsA: MembershipsService;
   let appMeA: AppMeTeamJoinService;
   let membersB: MembersService;
@@ -242,7 +240,6 @@ describe('入队身份不变量:唯一 transition(M2)', () => {
     prismaA = appA.get(PrismaService);
     prismaB = appB.get(PrismaService);
     membersA = appA.get(MembersService);
-    memberDepartmentsA = appA.get(MemberDepartmentsService);
     membershipsA = appA.get(MembershipsService);
     appMeA = appA.get(AppMeTeamJoinService);
     membersB = appB.get(MembersService);
@@ -305,7 +302,7 @@ describe('入队身份不变量:唯一 transition(M2)', () => {
     await Promise.all([appA.close(), appB.close()]);
   });
 
-  // ── ① 串行路径:七个写方逐个被拒(修复前它们全都成功,并各造一条 frozen 行)──────
+  // ── ① 串行路径:现行写方逐个被拒(修复前它们全都成功,并各造一条 frozen 行)──────
   it(
     '① members.update(gradeCode) 被拒 —— 评审点名的最短路径',
     async () => {
@@ -313,32 +310,6 @@ describe('入队身份不变量:唯一 transition(M2)', () => {
       const applicationId = await giveLiveApplication(volunteer.memberId);
       await expectBlocked(volunteer, applicationId, () =>
         membersA.update(volunteer.memberId, { gradeCode: 'level-1' }, admin),
-      );
-      await assertEveryLiveApplicationStillReachable();
-    },
-    CASE_TIMEOUT_MS,
-  );
-
-  it(
-    '① member-departments.set(换 PRIMARY 部门)被拒',
-    async () => {
-      const volunteer = await createVolunteer();
-      const applicationId = await giveLiveApplication(volunteer.memberId);
-      await expectBlocked(volunteer, applicationId, () =>
-        memberDepartmentsA.set(admin, volunteer.memberId, { organizationId: otherOrgId }, META),
-      );
-      await assertEveryLiveApplicationStillReachable();
-    },
-    CASE_TIMEOUT_MS,
-  );
-
-  it(
-    '① member-departments.remove(清 PRIMARY 部门)被拒',
-    async () => {
-      const volunteer = await createVolunteer();
-      const applicationId = await giveLiveApplication(volunteer.memberId);
-      await expectBlocked(volunteer, applicationId, () =>
-        memberDepartmentsA.remove(admin, volunteer.memberId, META),
       );
       await assertEveryLiveApplicationStillReachable();
     },
@@ -641,12 +612,11 @@ describe('入队身份不变量:唯一 transition(M2)', () => {
 
   // ── ② 反向:没有 live 申请时,同样这些写方必须照常成功(闸不得变成全局禁令)────────
   it(
-    '② 无 live 申请 ⇒ 七个写方照常放行(闸只在不变量真的会破时才响)',
+    '② 无 live 申请 ⇒ 现行写方照常放行(闸只在不变量真的会破时才响)',
     async () => {
       const noApp = await createVolunteer();
       await membersA.update(noApp.memberId, { gradeCode: 'level-1' }, admin);
-      await memberDepartmentsA.set(admin, noApp.memberId, { organizationId: otherOrgId }, META);
-      await memberDepartmentsA.remove(admin, noApp.memberId, META);
+      await membershipsA.end(admin, noApp.memberId, noApp.volMembershipId, META);
       const created = await membershipsA.create(
         admin,
         noApp.memberId,

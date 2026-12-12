@@ -66,7 +66,7 @@ describe('ActivityWorkflowQueryService', () => {
         },
       ],
       publishReviews: [],
-      _count: { registrations: 0, attendanceSheets: 0 },
+      _count: { registrations: 0 },
     }));
     const activityFindMany = jest.fn().mockResolvedValue(rows);
     const activityCount = jest.fn().mockResolvedValue(rows.length);
@@ -102,10 +102,10 @@ describe('ActivityWorkflowQueryService', () => {
     const result = await service.list('member-1', { page: 1, pageSize: 25 });
 
     expect(result.items).toHaveLength(25);
+    expect(result.items[0]).not.toHaveProperty('unresolvedAttendanceSheets');
     expect(result.items[0]).toEqual(
       expect.objectContaining({
         pendingRegistrations: 2,
-        unresolvedAttendanceSheets: 0,
         nextAction: '处理活动结算',
       }),
     );
@@ -231,7 +231,7 @@ describe('ActivityWorkflowQueryService', () => {
         initiator: null,
         responsibilityAssignments: [],
         publishReviews: [],
-        _count: { registrations: 0, attendanceSheets: 0 },
+        _count: { registrations: 0 },
       };
     }
 

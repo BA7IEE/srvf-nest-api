@@ -1,7 +1,6 @@
 # authz — 授权解析边界
 
-设计来源为 `docs/archive/reviews/org-position-scoped-authz-terminal-design-review.md`
-与 `department-data-scope-v0.49.0-review.md`（同目录，后者覆盖副职/可见范围旧约定）。
+资源类型以当前解释接口和解析器的支持清单为准。职务与分管以有效任期和实际授权为准。
 Authz 解析 direct RoleBinding、职务 policy、分管三源 grant，判 scope 与域约束；
 业务列表由各模块把 organizationIds 下推到自己的查询，不在此编排列表。
 

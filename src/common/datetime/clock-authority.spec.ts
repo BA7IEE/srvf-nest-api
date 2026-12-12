@@ -316,11 +316,6 @@ const CLOCK_CRITICAL_COLUMNS: readonly ClockCriticalColumn[] = [
         clockSource: '应用时钟(本地夹具)',
       },
       {
-        file: 'src/modules/member-departments/member-departments.service.ts',
-        valueExpr: 'startedAt',
-        clockSource: '同方法内 const startedAt = new Date()(应用时钟)',
-      },
-      {
         file: 'src/modules/member-departments/memberships.service.ts',
         valueExpr: 'startedAt',
         clockSource: '同方法内 startedAt(应用时钟)',

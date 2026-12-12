@@ -108,16 +108,6 @@ export class AuditLogsService {
     await this.createLog(input);
   }
 
-  // E3-2 D2: only the legacy attendance transaction uses this narrow entry.
-  // Return the ID of this exact INSERT; callers must not infer it from time/order.
-  async logShadowProofRequired(input: AuditLogInput & { tx: PrismaTx }): Promise<string> {
-    const created = await input.tx.auditLog.create({
-      data: { ...this.createLogData(input), shadowProofRequired: true },
-      select: { id: true },
-    });
-    return created.id;
-  }
-
   /**
    * Internal evidence qualification only, not an audit detail/read-scope entry.
    * Caller must first requalify the Human in this same transaction and verify

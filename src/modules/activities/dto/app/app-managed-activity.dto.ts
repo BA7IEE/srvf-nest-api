@@ -507,12 +507,6 @@ export class AppManagedActivityCountsDto {
 
   @ApiProperty()
   waitlistedRegistrations!: number;
-
-  @ApiProperty()
-  attendanceSheets!: number;
-
-  @ApiProperty()
-  unresolvedAttendanceSheets!: number;
 }
 
 export class AppManagedActivityProjectionDto {
@@ -709,9 +703,6 @@ export class AppManagedActivityListItemDto {
 
   @ApiProperty()
   pendingRegistrations!: number;
-
-  @ApiProperty()
-  unresolvedAttendanceSheets!: number;
 
   @ApiPropertyOptional({ nullable: true, type: String })
   nextAction!: string | null;

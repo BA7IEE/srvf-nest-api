@@ -770,10 +770,6 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/admin/v1/members/{id}/offboard'],
   // 队员账号闭环 v2 批量开号(2026-07-07):+1 路由,325→326。
   ['post', '/api/admin/v1/members/accounts/bulk-grant'],
-  ['get', '/api/admin/v1/members/{memberId}/department'],
-  ['put', '/api/admin/v1/members/{memberId}/department'],
-  ['delete', '/api/admin/v1/members/{memberId}/department'],
-  // 终态 scoped-authz PR2(2026-07-01;冻结稿 §7.1):组织归属 memberships 4 端点(旧 3 department 路由保留)。
   ['get', '/api/admin/v1/members/{memberId}/memberships'],
   ['post', '/api/admin/v1/members/{memberId}/memberships'],
   ['patch', '/api/admin/v1/members/{memberId}/memberships/{id}'],
@@ -1204,12 +1200,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/admin/v1/supervision-assignments/page'],
   ['post', '/api/admin/v1/supervision-assignments/coverage-preview'],
   ['get', '/api/admin/v1/supervision-assignments/{id}'],
-  // GAP-003(handoff/admin-web.md §4;goal「GAP-003 收口」),+1 → 320。工作台/首页待办
-  //   汇总:三个可省略块(registrations.pending / attendanceSheets.{pending,
-  //   pendingFinalReview} / activities.published),零 query 参数。registrations/
-  //   attendanceSheets 各凭对应既有读码(GLOBAL 口径,与 admin/v1/registrations ·
-  //   admin/v1/attendance-sheets 两个扁平列表一致);activities 无码(沿 list 现状)。
-  //   无对应块权限时静默省略(镜像 resolve-labels),响应恒 200。扩既有 MetaController。
+  // 首页按权限展示报名待办与活动概览。
   ['get', '/api/admin/v1/meta/dashboard-summary'],
   // 审计刀 5 F5：两项读码可见组织范围求交，按 Activity.startAt UTC 月份聚合。
   ['get', '/api/admin/v1/meta/participation-overview'],
@@ -1248,7 +1239,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 678;
+const EXPECTED_ROUTE_COUNT = 675;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -1322,10 +1313,6 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   'UpdateMemberDto',
   'UpdateMemberStatusDto',
   'MemberResponseDto',
-
-  // V2 member-departments (Step 6)
-  'SetMemberDepartmentDto',
-  'MemberDepartmentResponseDto',
 
   // 终态 scoped-authz PR2(2026-07-01;冻结稿 §3.1/§7.1)memberships 组织归属
   'MembershipResponseDto',

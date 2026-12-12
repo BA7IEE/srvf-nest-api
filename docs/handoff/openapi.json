@@ -53002,7 +53002,7 @@
             "name": "includeStats",
             "required": false,
             "in": "query",
-            "description": "是否附带每行统计(registrationCount/attendanceSheetCount;默认 false)",
+            "description": "是否附带每行统计(registrationCount;默认 false)",
             "schema": {
               "default": false,
               "type": "boolean"
@@ -54209,7 +54209,7 @@
             "bearer": []
           }
         ],
-        "summary": "软删活动(存在 pending/pass 报名或未软删考勤单时拒绝，须先取消活动) [rbac: activity.delete.record]",
+        "summary": "软删活动（有待审核发布、有效报名或参与身份时拒绝） [rbac: activity.delete.record]",
         "tags": [
           "Admin - Activities"
         ]
@@ -101099,7 +101099,7 @@
             "bearer": []
           }
         ],
-        "summary": "我的参与累计(时长/活动次数/记录数；生涯贡献：闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff；恒本人范围) [auth]",
+        "summary": "我的参与累计（正式时长、已入账活动数、记录数及贡献净额） [auth]",
         "tags": [
           "Mobile - My Attendance"
         ]
@@ -109518,623 +109518,6 @@
         "summary": "生成本人短时可信成员凭证 SVG；不返回 JSON token [auth]",
         "tags": [
           "Mobile - My Attendance Member Credential"
-        ]
-      }
-    },
-    "/api/admin/v1/members/{memberId}/department": {
-      "get": {
-        "operationId": "MemberDepartmentsController_findCurrent",
-        "parameters": [
-          {
-            "name": "memberId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "example": 0,
-                      "description": "业务码,0 表示成功"
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "ok"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/MemberDepartmentResponseDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数错误(code=40000)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        40000
-                      ],
-                      "description": "40000: 请求参数错误",
-                      "example": 40000
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "请求参数错误"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或登录已失效(code=40100)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        40100
-                      ],
-                      "description": "40100: 未登录或登录已失效",
-                      "example": 40100
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "未登录或登录已失效"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "无权执行此操作(code=30100)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        30100
-                      ],
-                      "description": "30100: 无权执行此操作",
-                      "example": 30100
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "无权执行此操作"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "队员不存在(code=15001)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        15001
-                      ],
-                      "description": "15001: 队员不存在",
-                      "example": 15001
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "队员不存在"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "查队员当前部门归属(无归属返 data: null) [rbac: member-department.read.current]",
-        "tags": [
-          "Admin - Member Departments"
-        ]
-      },
-      "put": {
-        "operationId": "MemberDepartmentsController_set",
-        "parameters": [
-          {
-            "name": "memberId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetMemberDepartmentDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "example": 0,
-                      "description": "业务码,0 表示成功"
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "ok"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/MemberDepartmentResponseDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数错误(code=40000)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        40000
-                      ],
-                      "description": "40000: 请求参数错误",
-                      "example": 40000
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "请求参数错误"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或登录已失效(code=40100)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        40100
-                      ],
-                      "description": "40100: 未登录或登录已失效",
-                      "example": 40100
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "未登录或登录已失效"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "无权执行此操作(code=30100)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        30100
-                      ],
-                      "description": "30100: 无权执行此操作",
-                      "example": 30100
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "无权执行此操作"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "队员不存在(code=15001) / 组织节点不存在(code=11001)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        15001,
-                        11001
-                      ],
-                      "description": "15001: 队员不存在; 11001: 组织节点不存在",
-                      "example": 15001
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "队员不存在"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "队员状态非活跃,不能挂部门(code=17030) / 组织节点状态非活跃,不能挂队员(code=17031) / 队员已有活跃部门归属(code=17002)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        17030,
-                        17031,
-                        17002
-                      ],
-                      "description": "17030: 队员状态非活跃,不能挂部门; 17031: 组织节点状态非活跃,不能挂队员; 17002: 队员已有活跃部门归属",
-                      "example": 17030
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "队员状态非活跃,不能挂部门"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "幂等设置队员正式部门(已有归属时软删旧 + 创建新;同 org 直接返回) [rbac: member-department.set.current]",
-        "tags": [
-          "Admin - Member Departments"
-        ]
-      },
-      "delete": {
-        "operationId": "MemberDepartmentsController_remove",
-        "parameters": [
-          {
-            "name": "memberId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "example": 0,
-                      "description": "业务码,0 表示成功"
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "ok"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/MemberDepartmentResponseDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数错误(code=40000)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        40000
-                      ],
-                      "description": "40000: 请求参数错误",
-                      "example": 40000
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "请求参数错误"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或登录已失效(code=40100)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        40100
-                      ],
-                      "description": "40100: 未登录或登录已失效",
-                      "example": 40100
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "未登录或登录已失效"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "无权执行此操作(code=30100)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        30100
-                      ],
-                      "description": "30100: 无权执行此操作",
-                      "example": 30100
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "无权执行此操作"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "队员不存在(code=15001) / 队员当前无部门归属(code=17001)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        15001,
-                        17001
-                      ],
-                      "description": "15001: 队员不存在; 17001: 队员当前无部门归属",
-                      "example": 15001
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "队员不存在"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "解除当前部门归属(软删中间表行;非 SA 也可) [rbac: member-department.clear.current]",
-        "tags": [
-          "Admin - Member Departments"
         ]
       }
     },
@@ -139081,7 +138464,7 @@
             "bearer": []
           }
         ],
-        "summary": "撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node",
+        "summary": "撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node [rbac: team-join-application.evaluate.assessment]",
         "tags": [
           "Admin - Team Join Applications"
         ]
@@ -146986,7 +146369,7 @@
           },
           "extra": {
             "type": "object",
-            "description": "域特定附加(如 attendance_sheet 的 submitterUserId / lastSubmittedByUserId / reviewerUserId)",
+            "description": "资源附加信息（如 attendance_settlement_version 的 submitterUserId、reviewerUserId）",
             "additionalProperties": true
           }
         },
@@ -149863,7 +149246,7 @@
           },
           "scopeResourceType": {
             "type": "object",
-            "description": "scope 资源类型(RESOURCE 时有值,如 attendance_sheet)",
+            "description": "scope 资源类型(RESOURCE 时有值,如 activity)",
             "nullable": true
           },
           "scopeResourceId": {
@@ -150164,7 +149547,7 @@
           },
           "scopeResourceType": {
             "type": "string",
-            "description": "scope 资源类型(RESOURCE 必填,如 attendance_sheet)",
+            "description": "scope 资源类型(RESOURCE 必填,如 activity)",
             "maxLength": 64
           },
           "scopeResourceId": {
@@ -160854,10 +160237,6 @@
           "registrationCount": {
             "type": "number",
             "description": "报名人数(仅 includeStats=true 时返回)"
-          },
-          "attendanceSheetCount": {
-            "type": "number",
-            "description": "考勤单数(仅 includeStats=true 时返回)"
           }
         },
         "required": [
@@ -162561,15 +161940,15 @@
           },
           "recordCount": {
             "type": "number",
-            "description": "该活动全部未软删考勤记录数（不论 Sheet 状态）"
+            "description": "本活动有效或早退归零服务时段数，含草稿和已提交"
           },
           "approvedRecordCount": {
             "type": "number",
-            "description": "其中 approved Sheet 记录数"
+            "description": "其中已提交的服务时段数"
           },
           "totalServiceHours": {
             "type": "string",
-            "description": "approved Sheet 内 serviceHours 小计"
+            "description": "当前正式服务时长（小时，含生效更正）"
           }
         },
         "required": [
@@ -162620,15 +161999,15 @@
           },
           "recordCount": {
             "type": "number",
-            "description": "该活动全部未软删考勤记录数（不论 Sheet 状态）"
+            "description": "本活动有效或早退归零服务时段数，含草稿和已提交"
           },
           "approvedRecordCount": {
             "type": "number",
-            "description": "其中 approved Sheet 记录数"
+            "description": "其中已提交的服务时段数"
           },
           "totalServiceHours": {
             "type": "string",
-            "description": "approved Sheet 内 serviceHours 小计"
+            "description": "当前正式服务时长（小时，含生效更正）"
           }
         },
         "required": [
@@ -162661,11 +162040,11 @@
           },
           "attendedCount": {
             "type": "number",
-            "description": "pass 报名且有任意状态 Sheet 考勤记录的人数"
+            "description": "pass 报名且有有效或早退归零服务时段的人数"
           },
           "noShowCount": {
             "type": "number",
-            "description": "pass 报名且零未软删考勤记录的人数"
+            "description": "pass 报名且无有效或早退归零服务时段的人数"
           },
           "registeredParticipants": {
             "description": "pass 报名逐人核对结果",
@@ -162734,19 +162113,19 @@
         "properties": {
           "under2Hours": {
             "type": "number",
-            "description": "approved record 时长落在 [0,2) 小时的记录数"
+            "description": "按人汇总正式时长，落在 [0,2) 小时的人数"
           },
           "from2To4Hours": {
             "type": "number",
-            "description": "approved record 时长落在 [2,4) 小时的记录数"
+            "description": "按人汇总正式时长，落在 [2,4) 小时的人数"
           },
           "from4To8Hours": {
             "type": "number",
-            "description": "approved record 时长落在 [4,8) 小时的记录数"
+            "description": "按人汇总正式时长，落在 [4,8) 小时的人数"
           },
           "atLeast8Hours": {
             "type": "number",
-            "description": "approved record 时长落在 [8,∞) 小时的记录数"
+            "description": "按人汇总正式时长，落在 [8,∞) 小时的人数"
           }
         },
         "required": [
@@ -162795,11 +162174,11 @@
           },
           "attendeeCount": {
             "type": "number",
-            "description": "有任意未软删考勤记录的 distinct member 人数"
+            "description": "有有效或早退归零服务时段的去重人数"
           },
           "registeredAttendeeCount": {
             "type": "number",
-            "description": "pass 报名且有任意状态 Sheet 考勤记录的人数"
+            "description": "pass 报名且有有效或早退归零服务时段的人数"
           },
           "temporaryAttendeeCount": {
             "type": "number",
@@ -162815,14 +162194,14 @@
           },
           "totalServiceHours": {
             "type": "string",
-            "description": "approved Sheet 内未软删记录 serviceHours 合计"
+            "description": "当前正式服务时长合计（小时，含生效更正）"
           },
           "totalContributionPoints": {
             "type": "string",
-            "description": "该活动 approved Sheet 内未软删记录 contributionPoints 原始合计"
+            "description": "该活动已入账贡献净额合计"
           },
           "durationHistogram": {
-            "description": "approved record 按 serviceHours 固定四桶分布",
+            "description": "按每人的正式时长分四组统计人数",
             "allOf": [
               {
                 "$ref": "#/components/schemas/DurationHistogramDto"
@@ -165729,9 +165108,6 @@
           "pendingRegistrations": {
             "type": "number"
           },
-          "unresolvedAttendanceSheets": {
-            "type": "number"
-          },
           "nextAction": {
             "type": "string",
             "nullable": true
@@ -165749,7 +165125,6 @@
           "endAt",
           "relationship",
           "pendingRegistrations",
-          "unresolvedAttendanceSheets",
           "staleDraft"
         ]
       },
@@ -166030,19 +165405,11 @@
           },
           "waitlistedRegistrations": {
             "type": "number"
-          },
-          "attendanceSheets": {
-            "type": "number"
-          },
-          "unresolvedAttendanceSheets": {
-            "type": "number"
           }
         },
         "required": [
           "pendingRegistrations",
-          "waitlistedRegistrations",
-          "attendanceSheets",
-          "unresolvedAttendanceSheets"
+          "waitlistedRegistrations"
         ]
       },
       "AppManagedActivityClosureDto": {
@@ -168001,7 +167368,7 @@
             "type": "number",
             "minimum": 0,
             "maximum": 999.99,
-            "description": "负责人认定的手工结算小时；旧制度完整现场证据下，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。"
+            "description": "负责人认定的手工结算小时；按非分类时长结算且现场证据完整时，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。"
           },
           "recognizedContributionPoints": {
             "type": "number",
@@ -175194,7 +174561,7 @@
           },
           "feedbackRate": {
             "type": "number",
-            "description": "评价人数 / (当前 approved 考勤 distinct member ∪ 已提交评价 member)去重数；分母为 0 时为 0，四位小数",
+            "description": "评价人数 / (有有效或早退归零服务时段的队员 ∪ 已提交评价 member)去重数；分母为 0 时为 0，四位小数",
             "minimum": 0,
             "maximum": 1
           }
@@ -175731,7 +175098,7 @@
         "properties": {
           "committedServiceHours": {
             "type": "string",
-            "description": "已生效(committed 批次)服务时长小计;无数据恒为 \"0\"",
+            "description": "已入账基础时长（小时），不反映独立的时长更正;无数据恒为 \"0\"",
             "example": "6"
           },
           "committedContributionPoints": {
@@ -175792,22 +175159,22 @@
           },
           "totalServiceHours": {
             "type": "string",
-            "description": "approved Sheet 内未软删记录 serviceHours 生涯合计"
+            "description": "当前正式服务时长（小时）。启用正式认定后按有效秒合计，含已生效更正。"
           },
           "activityCount": {
             "type": "number",
-            "description": "approved Sheet 记录覆盖的 distinct activityId 数"
+            "description": "有已入账分录的活动数，按活动去重"
           },
           "recordCount": {
             "type": "number",
-            "description": "approved Sheet 内未软删考勤记录数"
+            "description": "已入账记录数，按认定版本和账本日期去重"
           },
           "contributionPoints": {
             "type": "string",
-            "description": "生涯累计贡献值（闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff）"
+            "description": "生涯累计贡献值（合计已入账贡献净额，含冲正）"
           },
           "ledgerTotals": {
-            "description": "账本口径两轴小计(已生效 / 在途);恒存在,无数据时四个值均为 \"0\"",
+            "description": "基础分录和在途小计，当前正式时长见 totalServiceHours。无数据均为 \"0\"",
             "allOf": [
               {
                 "$ref": "#/components/schemas/MemberParticipationLedgerTotalsDto"
@@ -175829,7 +175196,7 @@
         "properties": {
           "committedServiceHours": {
             "type": "string",
-            "description": "已生效(committed 批次)服务时长小计;无数据恒为 \"0\"",
+            "description": "已入账基础时长（小时），不反映独立的时长更正;无数据恒为 \"0\"",
             "example": "6"
           },
           "committedContributionPoints": {
@@ -175860,22 +175227,22 @@
         "properties": {
           "totalServiceHours": {
             "type": "string",
-            "description": "approved Sheet 内本人未软删记录 serviceHours 生涯合计"
+            "description": "当前正式服务时长（小时）。启用正式认定后按有效秒合计，含已生效更正。"
           },
           "activityCount": {
             "type": "number",
-            "description": "approved Sheet 记录覆盖的 distinct activityId 数"
+            "description": "有已入账分录的活动数，按活动去重"
           },
           "recordCount": {
             "type": "number",
-            "description": "approved Sheet 内本人未软删考勤记录数"
+            "description": "已入账记录数，按认定版本和账本日期去重"
           },
           "contributionPoints": {
             "type": "string",
-            "description": "本人生涯累计贡献值（闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff）"
+            "description": "本人生涯累计贡献值（合计已入账贡献净额，含冲正）"
           },
           "ledgerTotals": {
-            "description": "账本口径两轴小计(已生效 / 在途);恒存在,无数据时四个值均为 \"0\"",
+            "description": "基础分录和在途小计，当前正式时长见 totalServiceHours。无数据均为 \"0\"",
             "allOf": [
               {
                 "$ref": "#/components/schemas/AppMyParticipationLedgerTotalsDto"
@@ -177669,56 +177036,6 @@
           "parserVersion",
           "previewHash",
           "items"
-        ]
-      },
-      "MemberDepartmentResponseDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "主键(cuid 代理键)",
-            "example": "cl9z3a8b00000abcd1234efgh"
-          },
-          "memberId": {
-            "type": "string",
-            "description": "队员外键(指向 members.id)"
-          },
-          "organizationId": {
-            "type": "string",
-            "description": "组织节点外键(指向 organizations.id)"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string",
-            "description": "归属生效时间"
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string",
-            "description": "更新时间"
-          }
-        },
-        "required": [
-          "id",
-          "memberId",
-          "organizationId",
-          "createdAt",
-          "updatedAt"
-        ]
-      },
-      "SetMemberDepartmentDto": {
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "string",
-            "description": "目标组织节点 id(必须存在且 status=ACTIVE)",
-            "example": "cl9z3a8b00000abcd1234efgh",
-            "minLength": 8,
-            "maxLength": 64
-          }
-        },
-        "required": [
-          "organizationId"
         ]
       },
       "MembershipExpandedMemberDto": {
@@ -184031,7 +183348,7 @@
           },
           "contributionPoints": {
             "type": "object",
-            "description": "贡献值汇总（截至入队年 3-31；闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加；仅详情计算，列表为 null）",
+            "description": "贡献值汇总（截至入队年 3-31；按已入账贡献净额统计；仅详情计算，列表为 null）",
             "nullable": true
           },
           "contributionSatisfied": {
@@ -184282,7 +183599,7 @@
           },
           "contributionPoints": {
             "type": "string",
-            "description": "贡献值汇总（截至入队年 3-31；闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加）"
+            "description": "贡献值汇总（截至入队年 3-31；按已入账贡献净额统计）"
           },
           "contributionSatisfied": {
             "type": "boolean",
@@ -184408,7 +183725,7 @@
           },
           "contributionPoints": {
             "type": "string",
-            "description": "贡献值汇总（截至入队年 3-31；闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加）"
+            "description": "贡献值汇总（截至入队年 3-31；按已入账贡献净额统计）"
           },
           "contributionSatisfied": {
             "type": "boolean",

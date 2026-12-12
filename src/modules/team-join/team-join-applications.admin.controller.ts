@@ -159,7 +159,8 @@ export class TeamJoinApplicationsAdminController {
   })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: '撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node',
+    summary:
+      '撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node [rbac: team-join-application.evaluate.assessment]',
   })
   @ApiWrappedOkResponse(TeamJoinApplicationAdminDto)
   @ApiBizErrorResponse(

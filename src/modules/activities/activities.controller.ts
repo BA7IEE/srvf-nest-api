@@ -266,8 +266,7 @@ export class ActivitiesController {
   @Delete(':id')
   @RequiresPermission('activity.delete.record', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({
-    summary:
-      '软删活动(存在 pending/pass 报名或未软删考勤单时拒绝，须先取消活动) [rbac: activity.delete.record]',
+    summary: '软删活动（有待审核发布、有效报名或参与身份时拒绝） [rbac: activity.delete.record]',
   })
   @ApiWrappedOkResponse(ActivityResponseDto)
   @ApiBizErrorResponse(

@@ -222,7 +222,7 @@ export class ResolvedResourceDto {
 
   @ApiPropertyOptional({
     description:
-      '域特定附加(如 attendance_sheet 的 submitterUserId / lastSubmittedByUserId / reviewerUserId)',
+      '资源附加信息（如 attendance_settlement_version 的 submitterUserId、reviewerUserId）',
     type: 'object',
     additionalProperties: true,
   })

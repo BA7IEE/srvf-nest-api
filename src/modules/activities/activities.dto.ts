@@ -308,9 +308,6 @@ export class ActivityListItemDto {
   // F1/A6(路线图 §4;additive):仅 query.includeStats=true 时附带,批量聚合禁 N+1。
   @ApiPropertyOptional({ description: '报名人数(仅 includeStats=true 时返回)' })
   registrationCount?: number;
-
-  @ApiPropertyOptional({ description: '考勤单数(仅 includeStats=true 时返回)' })
-  attendanceSheetCount?: number;
 }
 
 // ============ 入参:Create ============
@@ -790,8 +787,7 @@ export class ListActivitiesQueryDto extends PaginationQueryDto {
 
   // F1/A6(路线图 §4;D1/D6/D7 拍板):新增可选 q(模糊命中 title)/ dateFrom+dateTo
   // (按 startAt 区间)/ includeDescendants(配合 organizationId 展开后代)/ includeStats
-  // (默认 false;true 时附带 registrationCount/attendanceSheetCount,批量聚合禁 N+1)。
-  // 旧字段/响应形状不变(additive)。
+  // (默认 false;true 时附带 registrationCount,批量聚合禁 N+1)。
   @ApiPropertyOptional({
     description: '模糊搜索(命中 title;contains + insensitive)',
     maxLength: 200,
@@ -821,7 +817,7 @@ export class ListActivitiesQueryDto extends PaginationQueryDto {
   includeDescendants?: boolean;
 
   @ApiPropertyOptional({
-    description: '是否附带每行统计(registrationCount/attendanceSheetCount;默认 false)',
+    description: '是否附带每行统计(registrationCount;默认 false)',
     default: false,
   })
   @IsOptional()

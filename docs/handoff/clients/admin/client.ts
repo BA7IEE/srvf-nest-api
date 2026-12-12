@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:c9d8f8e938cebe728148626ff6d3eeee84d1c4dff7ca83776702a77462209a25
+// inputDigest: sha256:0419469c33323cab970a737b75df019a57abd1895d8c54c34180263231b8ba8d
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -285,7 +285,6 @@ import type {
   MemberAudienceTagDto,
   MemberAudienceTagsResponseDto,
   MemberContributionSummaryDto,
-  MemberDepartmentResponseDto,
   MemberInsuranceAdminResponseDto,
   MemberInsuranceOverviewResponseDto,
   MemberInsuranceOverviewSelfItemDto,
@@ -391,7 +390,6 @@ import type {
   SetActivityCoverDto,
   SetActivityGalleryDto,
   SetContentCoverDto,
-  SetMemberDepartmentDto,
   SupervisionAssignmentResponseDto,
   SupervisionCoveragePreviewDto,
   SupervisionCoveragePreviewResponseDto,
@@ -602,7 +600,7 @@ export function createAdminClient(fetcher: Fetcher) {
     ActivitiesControllerUpdate(id: string, body: UpdateActivityDto): Promise<ApiEnvelope<ActivityResponseDto>> {
       return fetcher<ActivityResponseDto>({ method: "PATCH", path: `/api/admin/v1/activities/${id}`, body });
     },
-    /** 软删活动(存在 pending/pass 报名或未软删考勤单时拒绝，须先取消活动) [rbac: activity.delete.record] */
+    /** 软删活动（有待审核发布、有效报名或参与身份时拒绝） [rbac: activity.delete.record] */
     ActivitiesControllerSoftDelete(id: string): Promise<ApiEnvelope<ActivityResponseDto>> {
       return fetcher<ActivityResponseDto>({ method: "DELETE", path: `/api/admin/v1/activities/${id}` });
     },
@@ -1130,18 +1128,6 @@ export function createAdminClient(fetcher: Fetcher) {
     AdminMemberAttendanceControllerContributionSummary(memberId: string): Promise<ApiEnvelope<MemberContributionSummaryDto>> {
       return fetcher<MemberContributionSummaryDto>({ method: "GET", path: `/api/admin/v1/members/${memberId}/contribution-summary` });
     },
-    /** 查队员当前部门归属(无归属返 data: null) [rbac: member-department.read.current] */
-    MemberDepartmentsControllerFindCurrent(memberId: string): Promise<ApiEnvelope<MemberDepartmentResponseDto>> {
-      return fetcher<MemberDepartmentResponseDto>({ method: "GET", path: `/api/admin/v1/members/${memberId}/department` });
-    },
-    /** 幂等设置队员正式部门(已有归属时软删旧 + 创建新;同 org 直接返回) [rbac: member-department.set.current] */
-    MemberDepartmentsControllerSet(memberId: string, body: SetMemberDepartmentDto): Promise<ApiEnvelope<MemberDepartmentResponseDto>> {
-      return fetcher<MemberDepartmentResponseDto>({ method: "PUT", path: `/api/admin/v1/members/${memberId}/department`, body });
-    },
-    /** 解除当前部门归属(软删中间表行;非 SA 也可) [rbac: member-department.clear.current] */
-    MemberDepartmentsControllerRemove(memberId: string): Promise<ApiEnvelope<MemberDepartmentResponseDto>> {
-      return fetcher<MemberDepartmentResponseDto>({ method: "DELETE", path: `/api/admin/v1/members/${memberId}/department` });
-    },
     /** 列出队员紧急联系人(无分页;按 priority ASC, createdAt ASC 排序;软删项不返回) [rbac: emergency-contact.read.record] */
     EmergencyContactsControllerList(memberId: string): Promise<ApiEnvelope<EmergencyContactResponseDto[]>> {
       return fetcher<EmergencyContactResponseDto[]>({ method: "GET", path: `/api/admin/v1/members/${memberId}/emergency-contacts` });
@@ -1634,7 +1620,7 @@ export function createAdminClient(fetcher: Fetcher) {
     TeamJoinApplicationsAdminControllerJoin(id: string, body: JoinTeamJoinApplicationDto): Promise<ApiEnvelope<TeamJoinApplicationAdminDto>> {
       return fetcher<TeamJoinApplicationAdminDto>({ method: "POST", path: `/api/admin/v1/team-join/applications/${id}/join`, body });
     },
-    /** 撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node */
+    /** 撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node [rbac: team-join-application.evaluate.assessment] */
     TeamJoinApplicationsAdminControllerWithdrawEvaluation(id: string, body: WithdrawTeamJoinEvaluationDto): Promise<ApiEnvelope<TeamJoinApplicationAdminDto>> {
       return fetcher<TeamJoinApplicationAdminDto>({ method: "POST", path: `/api/admin/v1/team-join/applications/${id}/withdraw-evaluation`, body });
     },

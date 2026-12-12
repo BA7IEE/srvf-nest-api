@@ -521,28 +521,10 @@ export function parseActivityControlPlaneMode(
   return raw;
 }
 
-// 活动 v1.1 上线切换闸(合同 §16.2)。**单一 cutover gate**,统一控制三项:
-//   1. 新 Session / Participation / Punch / Settlement / Ledger 写路径是否放行;
-//   2. 旧 ActivityCheckIn / AttendanceSheet 写路径是否拒绝;
-//   3. 统计读面是否从 committed 账本 / closure 取数。
-// 合同原文:「不能拆成多个可独立开启的开关让同一实例进入『新打卡＋旧结算』混合状态。
-// 子能力可以有 UI 灰度,但业务真相切换必须单轨。」⇒ **本配置项是这三项的唯一真源**,
-// 任何一项另读别的开关都会让实例落进合同点名禁止的混合态。执行位见
-// ActivityWorkflowGate(唯一读取处)与 activity-workflow-gate-single-source 结构判据。
+// 场次考勤与结算的写入开关。关闭不会恢复其他写链，也不切换读取来源。
 export interface ActivityV11WorkflowConfig {
   enabled: boolean;
-  /**
-   * 只读维护态(合同 §16.4 第 1 条前半:「gate 切为拒绝新写」)。
-   *
-   * 🔴 **它刻意住在 `activityV11Workflow` 这个命名空间里,不是另立一个顶层配置项** ——
-   * `scripts/check-activity-workflow-gate.ts` 的 C1 判据把 `activityV11Workflow` 这个
-   * 标识符钉成「只有 `ActivityWorkflowGate` 能读」,住进来就自动继承那道执法;
-   * 另开顶层键则要新写一份同形状的判据,而那份判据落在红区里。
-   *
-   * 语义见 `ActivityWorkflowGate`:它**只做减法**(把两个写方向一起拒),
-   * 永远不放行任何原本被拒的写 ⇒ 合同 §16.2 禁止的「新打卡＋旧结算」混合态
-   * 在 `enabled × readonlyMaintenance` 的全部四态里结构上都不可能出现。
-   */
+  /** 维护期间始终拒绝写入，已入账结果仍可读。 */
   readonlyMaintenance: boolean;
 }
 

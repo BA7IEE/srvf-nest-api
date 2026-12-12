@@ -41,18 +41,8 @@ import {
 } from './memberships.dto';
 import { MembershipTermStateMachine } from './membership-term-state-machine';
 
-// 终态 scoped-authz PR2(2026-07-01;冻结稿 §3.1 / §7.1):组织归属(memberships)管理面。
-// 沿队员轴嵌套 admin/v1/members/:memberId/memberships;判权单轨 service 层 rbac.can(0 @Roles)。
-// **本表只建 + 回填 + CRUD,绝不被任何模块读作授权**(AuthzService 是 PR8)。
-//
-// 与旧单部门(member-departments)面的关系:旧面重指向到 PRIMARY 行做兼容;本面是终态全归属面,
-// 显式承载 type / 任期 / status(PRIMARY 唯一由 partial unique 兜底,SECONDARY/TEMPORARY/SUPPORT 可并存)。
-//
-// 审计留痕批(2026-07-03;review #484 G5):create / end 写 audit(inline-in-transaction,沿
-// position-assignments / supervision-assignments 范式;resourceType='membership';extra.viaPath='membership'
-// 区分旧 member-departments 入口)。**update(PATCH)不写 audit**——沿 role-binding.update /
-// supervision-assignment.update 既有先例,仅改类型 / 任期 / 原因等非建 / 终字段,不构成建 / 终事件。
-
+// 主归属由有效任期与 PRIMARY 唯一约束决定。兼任、临时和支援记录可并存。
+// 创建、结束和迁移在业务事务中留痕。迁移只记一条 membership.transfer。
 const AUDIT_RESOURCE_TYPE = 'membership';
 
 // 集中定义对外 select(全字段;永不含 deletedAt 软删内部状态)。
@@ -84,8 +74,6 @@ export class MembershipsService {
     private readonly organizations: OrganizationsService,
     private readonly members: MembersService,
   ) {}
-
-  // ============ helpers(自包含;沿 member-departments 范式,不抽共享类)============
 
   private async assertCanOrThrow(user: CurrentUserPayload, action: string): Promise<void> {
     if (!(await this.rbac.can(user, action))) {
@@ -147,7 +135,7 @@ export class MembershipsService {
 
   // ============ POST /api/admin/v1/members/:memberId/memberships ============
 
-  // 新增归属(指定 membershipType)。校验 member/org 存在且 ACTIVE(沿 member-departments set 语义)。
+  // 新增归属(指定 membershipType)。校验 member/org 存在且 ACTIVE(含当前主归属检查)。
   // PRIMARY 撞唯一 / (member,org,type) 撞唯一 → P2002 → MEMBERSHIP_ALREADY_EXISTS。
   async create(
     user: CurrentUserPayload,
@@ -644,7 +632,7 @@ export class MembershipsService {
   // **源组织不做存在性/ACTIVE 校验** —— 迁出已软删/停用组织正是 conflicts 诊断后的治理场景,源侧只认归属行。
   // 源 = 目标 → 通用 400(无迁移语义;BizCode +0,沿 goal「优先复用既有码」);
   // 目标撞同维度 ACTIVE 唯一 → P2002 → MEMBERSHIP_ALREADY_EXISTS(17004)。
-  // audit:单条 `membership.transfer` 事件(第三写入口,viaPath='membership-transfer' 沿本模块
+  // audit:单条 `membership.transfer` 事件(viaPath='membership-transfer' 沿本模块
   // CLAUDE.md「新写入口取新 viaPath 值」铁律;end+create 两腿不再各写 set/end 事件 —— 一次迁移一条留痕)。
   async transfer(
     user: CurrentUserPayload,

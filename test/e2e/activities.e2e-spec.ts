@@ -621,7 +621,7 @@ describe('activities 模块', () => {
       expect(ids).toEqual(expect.arrayContaining([activityInParent, activityInChild]));
     });
 
-    it('includeStats=true 附带 registrationCount/attendanceSheetCount(批量聚合);默认省略', async () => {
+    it('includeStats=true 附带 registrationCount(批量聚合);默认省略', async () => {
       const withStats = await request(httpServer(app))
         .get('/api/admin/v1/activities')
         .query({ organizationId: statsParentOrgId, includeStats: 'true' })
@@ -631,10 +631,10 @@ describe('activities 模块', () => {
         withStats.body.data.items as Array<{
           id: string;
           registrationCount: number;
-          attendanceSheetCount: number;
         }>
       ).find((i) => i.id === activityInParent);
-      expect(item).toMatchObject({ registrationCount: 1, attendanceSheetCount: 0 });
+      expect(item).toMatchObject({ registrationCount: 1 });
+      expect(item).not.toHaveProperty('attendanceSheetCount');
 
       const withoutStats = await request(httpServer(app))
         .get('/api/admin/v1/activities')

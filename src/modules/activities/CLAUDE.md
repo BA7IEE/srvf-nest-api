@@ -30,7 +30,7 @@
   只由projector写system-managed角色，通用API含SA不能代写。
   managed活动与报名历史surface分开；draft仅initiator直改，published仅active owner提变更。
   cancelled优先于声明/考勤，closure=cancelled/null、nextAction=null；
-  completed+已声明+有效Sheet全approved才closed。
+  归档活动为 archived；其余已发布活动以 currentClosureRevision 存在判定 closed。
 
 ## 审核、表单与版本
 

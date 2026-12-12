@@ -1,6 +1,6 @@
 # activity-registrations — 报名、身份与容量
 
-活动生命周期归activities，考勤归attendances；本模块不主动维护AttendanceRecord。
+活动生命周期归 activities，现场打卡与服务时段按场次参与身份核对。
 状态只走activity-registration-state-machine：pending→pass/reject、legacy waitlisted→pending、
 pending/waitlisted→reject、pending/pass/waitlisted→cancelled、reject→pending。
 仅pass占容量。allocation已committed/first_come的候补可由取消链在原session+position转pass，
@@ -55,7 +55,7 @@ reject/reopen不追加RegistrationRevision/evidence，漂移整体回滚。
 legacy同样沿revision链关闭；pass/active reservation保留，不复制容量DML。
 approve对cancelled/completed拒20124；reject/cancel刻意可清理残留，不加此闸。
 reopen清reviewedBy/At/Note、不发通知、不要求Member ACTIVE，后续approve必须重验。
-取消经共同assertNoParticipationEvidence依次查live AttendanceRecord/ActivityCheckIn，
+取消经共同 assertNoParticipationEvidence 检查参与身份关联的打卡事件和服务时段版本，
 任一有证据21033；不引attendances service、不删历史、不回滚贡献。
 截止闸在isPublicRegistration之后，now>deadline才20123，不按北京日取整，不限制approve。
 
@@ -99,7 +99,7 @@ reconciliation仅既有两个worker，无HTTP/新cron；Activity→job lease/fen
 QueryService只构造读查询并接scope，不判权、不exports；presenter负责字段/expand/CSV，
 不碰DB，不反依赖service；expand未知键400。
 CSV保留500行cursor async generator、BOM首chunk、Readable.from、手写escape，
-不全量内存、不加库、不写export_logs/AttendanceRecord。
+不全量内存、不加库、不写export_logs 或考勤事实。
 registration.create/review事件名保持，promote用action=promote，
 export在返generator前fail-closed audit operation=export，不移到尾部。
 

@@ -25,12 +25,11 @@
   [R5 发布准备](plans/activity-os-r5-limited500-release-readiness.md) 和
   [账本预算](plans/activity-os-r5-e4-ledger-commit-budget.md)；active500 边界不变。
 - `ACTIVITY_V11_WORKFLOW_ENABLED` 不由 AI 开启。开闸前执行 `pnpm cutover:check` 并按业务合同顺序：
-  停旧写 → 部署 migration 与同版本全套应用 → 开闸 → 全链 smoke。
+  在隔离库验证迁移链与同版程序，按授权启用当前写链并验证业务全程。
   A 项失败不能放行，B/C 项须人工确认。`--profile r5-limited500` 仅为已批准的受限首发口径。
 - AC-013/020/025 上线后按诉求立项、AC-017 搁置，四项仍为 TODO，完整合同 9a 不宣称完成。
-  旧考勤单、记录和旧打卡路径已退役。参与统计在各开关组合下均读取已提交账本；
-  已提交的旧制账本仍有效，不叠加、不二次封顶、不在空结果时回读旧表。
-  [存量考勤转换](ops/legacy-attendance-ledger-conversion.md)保留退役前历史背景。
+  考勤仅走场次打卡事件与服务时段。统计中的正式时长按有效认定结果汇总，已入账贡献只算净额。
+  关闭写入不会恢复旧接口。首次全新初始化保留迁移链，无须导入退役考勤数据。
 
 ## 其他现场待办与已定边界
 

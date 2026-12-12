@@ -127,9 +127,7 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     EmergencyContactsModule,
     CertificatesModule,
     InsurancesModule,
-    // V2 第一阶段批次 3A(2026-05-11):activities + activity-registrations(含 CSV export)。
-    // V2 第一阶段批次 3B(2026-05-11):attendances(双 model AttendanceSheet + AttendanceRecord;
-    // APD review;/me/attendance-records;触发 eventPlaceholder('attendance.recorded') approved-only)。
+    // 场次考勤由打卡事件和服务时段投影，结算后读取正式认定结果。
     ActivitiesModule,
     ActivityRegistrationsModule,
     AttendancesModule,

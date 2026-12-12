@@ -1467,7 +1467,8 @@ export class AttendanceImportPreviewService {
           total: 0,
           // import_preview 当前由服务内联推进、不经 `claimJob`,但 `availableAt` 是**列级**判定位:
           // 同一列在同一张表上被应用时钟判定,写侧一律显式,免得将来接进 worker 时静默失配。
-          availableAt: now,
+          availableAt: new Date(),
+          // 租期单独使用加锁后读出的数据库时钟，保持判过期与写入同源。
           leaseExpiresAt: new Date(now.getTime() + ACTIVITY_BATCH_LEASE_MS),
           createdByUserId: currentUser.id,
         },

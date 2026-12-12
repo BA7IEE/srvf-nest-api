@@ -198,26 +198,12 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
-  // member_departments / memberships 模块业务级(170xx + 171xx;同"组织归属"域)。详见 docs/v2-api-contract.md §5.4。
-  // 子段(对齐 baseline §1.3):
-  // - 17001:NOT_FOUND(member 当前无 active 归属;旧 department 端点)
-  // - 17002:唯一约束冲突(并发兜底,partial unique index 撞;旧 department 端点)
+  // 组织归属。17001、17002 已退役，不复用编号。
   // - 17003:NOT_FOUND(memberships :id 端点:该归属不存在 / 非本人 / 已软删;终态 scoped-authz PR2)
   // - 17004:唯一约束冲突(PRIMARY 唯一 / (member,org,type) 唯一撞;P2002 兜底;终态 scoped-authz PR2)
   // - 17030-17099:资源状态非法(member INACTIVE / organization INACTIVE)
   //
   // 复用现有错误码:MEMBER_NOT_FOUND(15001) / ORGANIZATION_NOT_FOUND(11001);
-  // 不登记 FORBIDDEN_MANAGE_MEMBER_DEPARTMENT(沿用 dict/org/members 决策)。
-  MEMBER_DEPARTMENT_NOT_FOUND: {
-    code: 17001,
-    message: '队员当前无部门归属',
-    httpStatus: HttpStatus.NOT_FOUND,
-  },
-  MEMBER_DEPARTMENT_ALREADY_EXISTS: {
-    code: 17002,
-    message: '队员已有活跃部门归属',
-    httpStatus: HttpStatus.CONFLICT,
-  },
   // 终态 scoped-authz PR2(2026-07-01;冻结稿 §3.1 / §7.1):memberships 归属 CRUD 业务码。
   // NOT_FOUND 为 :id 端点(PATCH/DELETE)必需的兜底;ALREADY_EXISTS 承接 P2002(两 partial unique 任一撞)。
   MEMBERSHIP_NOT_FOUND: {
@@ -885,11 +871,7 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
   // 批次 3B 补充(2026-05-11):activities 段 20122,attendances 提交时校验活动状态。
-  ACTIVITY_CANCELLED_ATTENDANCE_FORBIDDEN: {
-    code: 20122,
-    message: '活动已取消,禁止录入考勤',
-    httpStatus: HttpStatus.CONFLICT,
-  },
+  // 20122 已退役，不复用。
   // 活动闭环硬化(2026-06-21):报名截止时刻生效。registrationDeadline 非 null 且 now > deadline →
   // 拒报名;自助 createMy + 管理员代报名 create 两路经 assertActivityRegistrable 共用此闸
   // (App createMyForApp 薄壳经 createMy 同样拦)。approve 不加闸:截止只管报名动作,不管事后审批,

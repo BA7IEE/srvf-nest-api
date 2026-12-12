@@ -16,11 +16,8 @@ import type { ResolvedResource, ResourceRef, ResourceSensitivityLevel } from './
 // - organization:          org = 自身;status = organization.status
 // - activity:              org = activity.organizationId;activityId = 自身
 // - activity_publish_review:org 经 activity;extra = {requestType,submittedByUserId,directPublish}
-// - attendance_sheet:      org 经 activity;extra = {submitterUserId,lastSubmittedByUserId,reviewerUserId}
-//                          (自审 / 同人复核约束用)
 // - attendance_settlement_version: org 经 settlementRun→activity;extra = {submitterUserId,reviewerUserId}
 //                          (结算一审 / 终审隔离约束用)
-// - attendance_record:     org 经 sheet→activity;owner = record.memberId
 // - activity_registration: org 经 activity;owner = reg.memberId
 // - member:                org = 该 member 的 active PRIMARY membership(可 null);ownerUserId = member.user?.id
 // - member_profile:        org 经 member(PRIMARY membership);sensitivityLevel='sensitive'(PII)

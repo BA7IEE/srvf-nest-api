@@ -47,16 +47,16 @@ describe('ActivityParticipationPolicy', () => {
     });
   });
 
-  it('canSubmitAttendance: only published/completed allow', () => {
-    expect(policy.canSubmitAttendance({ statusCode: 'published' })).toEqual({ allowed: true });
-    expect(policy.canSubmitAttendance({ statusCode: 'completed' })).toEqual({ allowed: true });
-    expect(policy.canSubmitAttendance({ statusCode: 'draft' })).toEqual({
-      allowed: false,
-      biz: BizCode.ACTIVITY_NOT_PUBLISHED_PARTICIPATION_FORBIDDEN,
-    });
-    expect(policy.canSubmitAttendance({ statusCode: 'cancelled' })).toEqual({
-      allowed: false,
-      biz: BizCode.ACTIVITY_CANCELLED_ATTENDANCE_FORBIDDEN,
-    });
+  it('取消后的活动不能再受理自助或后台报名', () => {
+    const cancelled = { ...published, statusCode: 'cancelled' };
+    for (const decision of [
+      policy.canRegisterSelf(cancelled, NOW),
+      policy.canRegisterByAdmin(cancelled, NOW),
+    ]) {
+      expect(decision).toEqual({
+        allowed: false,
+        biz: BizCode.ACTIVITY_CANCELLED_REGISTRATION_FORBIDDEN,
+      });
+    }
   });
 });

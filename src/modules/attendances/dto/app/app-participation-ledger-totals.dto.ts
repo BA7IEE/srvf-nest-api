@@ -1,18 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-/**
- * 账本口径的「已生效 / 在途」两轴小计(第 7 批第 ②-a 刀,**App self surface**)。
- *
- * 与 Admin 侧 `MemberParticipationLedgerTotalsDto` **物理独立**(D-6:App DTO 禁派生自 Admin),
- * 字段名与语义逐字相同 —— 相同是**被用例钉住的**,不是靠"记得同步":
- * `test/e2e/activity-batch7-in-flight-display.e2e-spec.ts` 拿同一个队员同时打 App 面与
- * Admin 面,对这四个值做整包相等断言,任一端改算法当场红。
- *
- * 语义与「为什么不合并成一个数」的完整推导见 Admin 侧同名 DTO 的类注释。
- */
+/** 基础分录与在途分开统计。原始分录用于追溯，当前正式时长见汇总的 totalServiceHours。 */
 export class AppMyParticipationLedgerTotalsDto {
   @ApiProperty({
-    description: '已生效(committed 批次)服务时长小计;无数据恒为 "0"',
+    description: '已入账基础时长（小时），不反映独立的时长更正;无数据恒为 "0"',
     type: 'string',
     example: '6',
   })

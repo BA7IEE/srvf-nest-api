@@ -1,13 +1,11 @@
 # team-join — 资格、贡献与入队线性化
 
 负责Cycle、申请、gate/综合评估、贡献进度与final join。
-贡献来源切换与保险资格是不同既有配置，不能混为一个开关或另增开关。
+贡献值来自已入账分录，保险资格另按周期规则核对。
 
-- computeContribution/computeCappedContribution必传同一ActivityWorkflowGate与只读账本端口。
-  责任制闸关：approved考勤，北京日封顶3；闸开：仅SUM committed credited delta含冲回/重记，
-  不叠加旧分、不二次封顶、空账不fallback。cycle.year cutoff/门槛5不变，单人批量同核。
-  旧分上线前转换并逐人对账总分/cutoff，生产转换未执行。
-  旧链考勤终审通知仍同事务approved前后调用该核。新链仅正式入账<5→>=5登记达标意图，
+- computeContribution/computeCappedContribution使用只读账本端口。
+  按 committed credited delta 含冲回/重记汇总，不二次封顶，不回读打卡事件。
+  cycle.year cutoff/门槛5不变，单人批量同核。正式入账<5→>=5登记达标意图，
   人员锁后计算，永久申请/门槛事实与outbox同事务；不以可清理outbox作永久去重。
   旧申请协议NULL不可改成1；未知历史跨线只记history_pending，不补发或视为已提醒。
 - contribution-ledger-reader只声明语义；TeamJoinModule.register(reader)唯一token注入，

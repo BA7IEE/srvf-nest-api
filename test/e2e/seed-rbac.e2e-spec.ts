@@ -62,7 +62,6 @@ function runSeed(envOverrides: Record<string, string>): SeedRunResult {
 
 // 沿 prisma/seed.ts 中 ALL_PERMISSION_SEED 表(D7 v1.1 §10.2 14 rbac.* + P0-F PR-2A 20 + PR-2B 15 + PR-3B 7 + PR-4B 1);
 // 本 spec 维护独立期望集合,与 seed 内部表对照防漂移。
-// PR-2A(2026-05-18;终态 scoped-authz PR1 org 4→5):新增 20 条配置类(dict 8 + org 5 + member-department 3 + contribution 4);
 //   全部绑给 ops-admin(D1=A);D3=A 软删放宽;D4=A set/clear。
 // PR-2B(2026-05-18):新增 15 条配置类(attachment-config 12 + storage-setting 3);
 //   D2=A:storage-setting.reset.credentials 加入 Permission upsert 但**不**绑 ops-admin(SA 短路);
@@ -148,7 +147,8 @@ describe('prisma/seed.ts — RBAC bootstrap', () => {
     // PR-2A 6 module 至少各 1 条(终态 scoped-authz PR3 新增 position / position-rule)
     expect(perms.some((p) => p.module === 'dict')).toBe(true);
     expect(perms.some((p) => p.module === 'org')).toBe(true);
-    expect(perms.some((p) => p.module === 'member-department')).toBe(true);
+    expect(perms.some((p) => p.module === 'member-department')).toBe(false);
+    expect(perms.some((p) => p.module === 'membership')).toBe(true);
     expect(perms.some((p) => p.module === 'contribution')).toBe(true);
     expect(perms.some((p) => p.module === 'position')).toBe(true);
     expect(perms.some((p) => p.module === 'position-rule')).toBe(true);

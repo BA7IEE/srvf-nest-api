@@ -168,7 +168,6 @@ export class ActivityWorkflowQueryService {
           endAt: row.endAt,
           relationship,
           pendingRegistrations: pendingByActivity.get(row.id) ?? 0,
-          unresolvedAttendanceSheets: 0,
           nextAction: closure.nextAction,
           // AC-004「长期未处理草稿在工作台**提示**」的后端半格。
           // 判据与归档闸共用 `isStaleDraft` —— 两处各写一遍必然漂移,而漂移的形态是
@@ -262,8 +261,6 @@ export class ActivityWorkflowQueryService {
         sessions: row._count.sessions,
         pendingRegistrations: registrationCount('pending'),
         waitlistedRegistrations: registrationCount('waitlisted'),
-        attendanceSheets: 0,
-        unresolvedAttendanceSheets: 0,
       },
       closure: {
         attendanceDeclaredCompleteAt: null,

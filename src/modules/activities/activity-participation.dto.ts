@@ -13,16 +13,16 @@ export class ActivityParticipationIdParamDto {
 }
 
 export class DurationHistogramDto {
-  @ApiProperty({ description: 'approved record 时长落在 [0,2) 小时的记录数' })
+  @ApiProperty({ description: '按人汇总正式时长，落在 [0,2) 小时的人数' })
   under2Hours!: number;
 
-  @ApiProperty({ description: 'approved record 时长落在 [2,4) 小时的记录数' })
+  @ApiProperty({ description: '按人汇总正式时长，落在 [2,4) 小时的人数' })
   from2To4Hours!: number;
 
-  @ApiProperty({ description: 'approved record 时长落在 [4,8) 小时的记录数' })
+  @ApiProperty({ description: '按人汇总正式时长，落在 [4,8) 小时的人数' })
   from4To8Hours!: number;
 
-  @ApiProperty({ description: 'approved record 时长落在 [8,∞) 小时的记录数' })
+  @ApiProperty({ description: '按人汇总正式时长，落在 [8,∞) 小时的人数' })
   atLeast8Hours!: number;
 }
 
@@ -56,10 +56,10 @@ export class ActivityParticipationSummaryDto {
   @ApiProperty({ description: '按报名状态统计', type: ActivityRegistrationCountsDto })
   registrationCounts!: ActivityRegistrationCountsDto;
 
-  @ApiProperty({ description: '有任意未软删考勤记录的 distinct member 人数' })
+  @ApiProperty({ description: '有有效或早退归零服务时段的去重人数' })
   attendeeCount!: number;
 
-  @ApiProperty({ description: 'pass 报名且有任意状态 Sheet 考勤记录的人数' })
+  @ApiProperty({ description: 'pass 报名且有有效或早退归零服务时段的人数' })
   registeredAttendeeCount!: number;
 
   @ApiProperty({ description: '无任何未软删报名但有考勤记录的临时参加人数' })
@@ -71,17 +71,17 @@ export class ActivityParticipationSummaryDto {
   @ApiProperty({ description: '到场率=有记录 pass 人数/pass 人数，0–1，四位小数' })
   attendanceRate!: number;
 
-  @ApiProperty({ description: 'approved Sheet 内未软删记录 serviceHours 合计', type: String })
+  @ApiProperty({ description: '当前正式服务时长合计（小时，含生效更正）', type: String })
   totalServiceHours!: string;
 
   @ApiProperty({
-    description: '该活动 approved Sheet 内未软删记录 contributionPoints 原始合计',
+    description: '该活动已入账贡献净额合计',
     type: String,
   })
   totalContributionPoints!: string;
 
   @ApiProperty({
-    description: 'approved record 按 serviceHours 固定四桶分布',
+    description: '按每人的正式时长分四组统计人数',
     type: DurationHistogramDto,
   })
   durationHistogram!: DurationHistogramDto;
@@ -118,13 +118,13 @@ export class ActivityReconciliationRegisteredParticipantDto {
   @ApiProperty({ description: '核对结果', enum: ['attended', 'no-show'] })
   outcome!: 'attended' | 'no-show';
 
-  @ApiProperty({ description: '该活动全部未软删考勤记录数（不论 Sheet 状态）' })
+  @ApiProperty({ description: '本活动有效或早退归零服务时段数，含草稿和已提交' })
   recordCount!: number;
 
-  @ApiProperty({ description: '其中 approved Sheet 记录数' })
+  @ApiProperty({ description: '其中已提交的服务时段数' })
   approvedRecordCount!: number;
 
-  @ApiProperty({ description: 'approved Sheet 内 serviceHours 小计', type: String })
+  @ApiProperty({ description: '当前正式服务时长（小时，含生效更正）', type: String })
   totalServiceHours!: string;
 }
 
@@ -150,13 +150,13 @@ export class ActivityReconciliationTemporaryParticipantDto {
   @ApiProperty({ description: '核对结果', enum: ['temporary'] })
   outcome!: 'temporary';
 
-  @ApiProperty({ description: '该活动全部未软删考勤记录数（不论 Sheet 状态）' })
+  @ApiProperty({ description: '本活动有效或早退归零服务时段数，含草稿和已提交' })
   recordCount!: number;
 
-  @ApiProperty({ description: '其中 approved Sheet 记录数' })
+  @ApiProperty({ description: '其中已提交的服务时段数' })
   approvedRecordCount!: number;
 
-  @ApiProperty({ description: 'approved Sheet 内 serviceHours 小计', type: String })
+  @ApiProperty({ description: '当前正式服务时长（小时，含生效更正）', type: String })
   totalServiceHours!: string;
 }
 
@@ -170,10 +170,10 @@ export class ActivityReconciliationDto {
   @ApiProperty({ description: 'pass 报名人数' })
   passRegistrationCount!: number;
 
-  @ApiProperty({ description: 'pass 报名且有任意状态 Sheet 考勤记录的人数' })
+  @ApiProperty({ description: 'pass 报名且有有效或早退归零服务时段的人数' })
   attendedCount!: number;
 
-  @ApiProperty({ description: 'pass 报名且零未软删考勤记录的人数' })
+  @ApiProperty({ description: 'pass 报名且无有效或早退归零服务时段的人数' })
   noShowCount!: number;
 
   @ApiProperty({
