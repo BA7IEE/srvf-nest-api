@@ -350,6 +350,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
           manualReviewPendingCount: 0,
         }),
       },
+      settlementReviewAction: { findFirst: jest.fn().mockResolvedValue(null) },
       activitySettlementClosureRevision: { findFirst: jest.fn().mockResolvedValue(null) },
       ledgerPostingBatch: { findFirst: jest.fn().mockResolvedValue({ id: 'committed-batch' }) },
       activityParticipationIdentity: { count: jest.fn().mockResolvedValue(0) },
@@ -583,6 +584,29 @@ describe('E4 settlement HTTP read proof wiring', () => {
     expect(result.gaps).toEqual([{ gapCode: 'draft_missing', count: 1 }]);
   });
 
+  it.each([
+    ['actor', true],
+    ['another-reviewer', false],
+    [null, false],
+  ])(
+    'reports only whether the current reader was first reviewer of this version (%s)',
+    async (firstReviewer, expected) => {
+      const f = setup();
+      f.db.settlementReviewAction.findFirst.mockResolvedValue(
+        firstReviewer === null ? null : { actorUserId: firstReviewer },
+      );
+      const result = await f.service.reviewDetail('requested-version', actor);
+      expect(f.db.settlementReviewAction.findFirst).toHaveBeenCalledWith({
+        where: { settlementVersionId: 'requested-version', stageCode: 'first' },
+        orderBy: { actedAt: 'asc' },
+        select: { actorUserId: true },
+      });
+      expect(result).toMatchObject({ isCurrentUserFirstReviewer: expected });
+      expect(result).not.toHaveProperty('firstReviewerUserId');
+      expect(result.version).not.toHaveProperty('firstReviewerUserId');
+    },
+  );
+
   it('does not load workbench or contribution evidence after an activity permission denial', async () => {
     const f = setup();
     f.authz.explain.mockResolvedValue({ allow: false, reason: 'permission_missing' });
@@ -600,6 +624,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
       new BizException(BizCode.RBAC_FORBIDDEN),
     );
     expect(f.db.attendanceSettlementVersion.findFirst).toHaveBeenCalledTimes(1);
+    expect(f.db.settlementReviewAction.findFirst).not.toHaveBeenCalled();
     expect(f.db.evidenceSeal.findMany).not.toHaveBeenCalled();
     expect(f.db.activity.findFirst).not.toHaveBeenCalled();
     expect(f.contributions.readSummaryInTx).not.toHaveBeenCalled();

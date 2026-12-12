@@ -5270,6 +5270,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         },
         "type": "array",
       },
+      "isCurrentUserFirstReviewer": {
+        "description": "当前查看者是否已对该结算版本执行首审，不公开审核人身份",
+        "type": "boolean",
+      },
       "results": {
         "allOf": [
           {
@@ -5291,6 +5295,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
     },
     "required": [
+      "isCurrentUserFirstReviewer",
       "results",
       "version",
       "diff",

@@ -13,6 +13,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { SettlementNotificationProducer } from './settlement-notification-producer';
 import { freezeResponsibility } from './activity-recipient-freeze';
 import { SettlementReviewAuditRecorder } from './settlement-review-audit-recorder';
+import { readSettlementFirstReviewerUserId } from './settlement-review-query.service';
 import {
   compareSettlementReviewSnapshot,
   type SettlementReviewExpectation,
@@ -329,19 +330,6 @@ export class SettlementReviewService {
     if (decided !== null) throw new BizException(BizCode.SETTLEMENT_REVIEW_ALREADY_DECIDED);
   }
 
-  /** 本版本一审阶段的操作人(尚未一审时 null)。**三方分离第 ③ 条的事实源**。 */
-  private async readFirstReviewerUserId(
-    tx: PrismaTx,
-    settlementVersionId: string,
-  ): Promise<string | null> {
-    const first = await tx.settlementReviewAction.findFirst({
-      where: { settlementVersionId, stageCode: 'first' },
-      orderBy: { actedAt: 'asc' },
-      select: { actorUserId: true },
-    });
-    return first?.actorUserId ?? null;
-  }
-
   /** 四项比对的 `live` 侧:当前 active seal + 当前证据/人口版本 + 当前流程版本。 */
   private async readLiveFacts(
     tx: PrismaTx,
@@ -589,7 +577,7 @@ export class SettlementReviewService {
           };
           await this.audit.log({
             ...result,
-            firstReviewerUserId: await this.readFirstReviewerUserId(tx, version.id),
+            firstReviewerUserId: await readSettlementFirstReviewerUserId(tx, version.id),
             contentHash: version.contentHash,
             operationKey,
             requestHash,
@@ -614,7 +602,7 @@ export class SettlementReviewService {
         }
 
         // ⑧ 🔴 三方分离 —— **锁后复判**,事实全部取自本事务内、行锁之后的重读。
-        const firstReviewerUserId = await this.readFirstReviewerUserId(tx, version.id);
+        const firstReviewerUserId = await readSettlementFirstReviewerUserId(tx, version.id);
         const violation = evaluateSettlementReviewSeparation(
           stageCode,
           {

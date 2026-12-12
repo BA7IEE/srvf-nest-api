@@ -1972,7 +1972,11 @@ describe('OpenAPI 契约快照', () => {
   it('Admin 结算审核明细提供有界分页冻结结果和安全人员摘要，不混入 App DTO 或原始证据', () => {
     const schemas = doc.components?.schemas ?? {};
     const detail = schemas.AdminSettlementReviewDetailDto as OpenApiSchema;
-    expect(detail.required).toContain('results');
+    expect(detail.required).toEqual(
+      expect.arrayContaining(['results', 'isCurrentUserFirstReviewer']),
+    );
+    expect(detail.properties?.isCurrentUserFirstReviewer).toMatchObject({ type: 'boolean' });
+    expect(detail.properties).not.toHaveProperty('firstReviewerUserId');
     expect(detail.properties?.results).toMatchObject({ nullable: true });
     const page = schemas.AdminSettlementFrozenResultsPageDto as OpenApiSchema;
     expect([...(page.required ?? [])].sort()).toEqual(['items', 'page', 'pageSize', 'total']);

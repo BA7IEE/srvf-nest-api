@@ -36,6 +36,7 @@ import {
 } from './settlement-review.service';
 import { SettlementSubmitService } from './settlement-submit.service';
 import { canonicalize } from './settlement-content-hash';
+import { readSettlementFirstReviewerUserId } from './settlement-review-query.service';
 
 // 第 2 批第 ⑧b 刀唯一的 HTTP 接线层：Controller 只做 JWT / DTO / audit meta，本 service
 // 统一做端点 action 码的 Authz 判定和 canonical requestHash，再调用已交付的服务链。
@@ -252,6 +253,7 @@ export interface SettlementHttpVersionDetailResult {
 }
 
 export interface SettlementHttpReviewDetailResult extends SettlementHttpVersionDetailResult {
+  isCurrentUserFirstReviewer: boolean;
   gaps: SettlementHttpGap[];
 }
 
@@ -969,11 +971,12 @@ export class ActivitySettlementHttpService {
       ACTIVITY_SETTLEMENT_ACTION.attendanceRead,
       activityId,
     );
-    const [detail, gaps] = await Promise.all([
+    const [detail, gaps, firstReviewerUserId] = await Promise.all([
       this.loadVersionDetail(activityId, settlementVersionId),
       this.readReviewGaps(activityId),
+      readSettlementFirstReviewerUserId(this.prisma, settlementVersionId),
     ]);
-    return { ...detail, gaps };
+    return { ...detail, gaps, isCurrentUserFirstReviewer: firstReviewerUserId === currentUser.id };
   }
 
   /** 批次进度是事实投影；只有 committed 才能标为已正式生效。 */
