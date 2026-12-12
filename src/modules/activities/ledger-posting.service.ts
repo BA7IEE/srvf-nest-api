@@ -134,6 +134,7 @@ const RETURN_REASON: Readonly<Record<string, string>> = {
     '同一队员在其他活动的出勤时段重叠。请先核对考勤，再重新生成草稿并送审。',
 };
 
+export const LEDGER_REPREPARE_PREFIX = 'ledger-baseline-reprepare:';
 export const ORDINARY_LEDGER_RETURN_ERROR_CODES = Object.keys(RETURN_REASON);
 
 export class LedgerPostingSnapshotDriftError extends Error {
@@ -304,7 +305,7 @@ export class LedgerPostingService {
     });
     if (anchor === null) return false;
     const { activityId } = anchor.settlementRun;
-    const requestPrefix = 'ledger-baseline-reprepare:';
+    const requestPrefix = LEDGER_REPREPARE_PREFIX;
     const requestKey = `${requestPrefix}${input.postingBatchId}`;
     return this.prisma.$transaction(async (tx) => {
       await this.lockActivity(tx, activityId);

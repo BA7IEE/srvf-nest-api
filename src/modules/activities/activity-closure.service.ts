@@ -23,6 +23,11 @@ import {
 import { ActivityClosureNotificationProducer } from './activity-closure-notification-producer';
 import { freezeResponsibility } from './activity-recipient-freeze';
 import {
+  LEDGER_REPREPARE_PREFIX,
+  ORDINARY_LEDGER_RETURN_ERROR_CODES,
+} from './ledger-posting.service';
+import { LEDGER_BASELINE_REPREPARED, LEDGER_PREPARE_JOB_TYPE } from './ledger-preparation.service';
+import {
   ParticipationTimeTruthQueryService,
   eligibleSecondsToServiceHours,
   sumOfficialEligibleSeconds,
@@ -214,7 +219,7 @@ const REGISTRATION_NON_PARTICIPATING = [
   'withdrawn',
 ];
 
-/** 未完成作业 = 不在这两个终态里(failed / dead / partial_failed 一律算未完成 —— fail-closed)。 */
+/** 一般作业只认成功或取消。失败的入账准备必须另有同轮正式入账和已处置证据。 */
 const JOB_FINISHED = ['succeeded', 'cancelled'];
 
 /** §3.25 里「还没了结」的更正态(applied / rejected / voided 才算了结)。 */
@@ -688,7 +693,65 @@ export class ActivityClosureService {
           AS "openSegment",
         (SELECT count(*) FROM "ActivityBatchJob" j
           WHERE j."activityId" = ${activityId}
-            AND NOT (j."statusCode" = ANY(${JOB_FINISHED}::text[])))::int
+            AND NOT (j."statusCode" = ANY(${JOB_FINISHED}::text[]))
+            -- A failure remains visible in history. Only a proved disposal in this
+            -- same run, followed by a committed batch, can retire it for closure.
+            AND NOT EXISTS (
+              SELECT 1
+              FROM "LedgerPostingBatch" old_batch
+              JOIN "AttendanceSettlementVersion" old_version
+                ON old_version.id = old_batch."settlementVersionId"
+               AND old_version."settlementRunId" = old_batch."settlementRunId"
+              JOIN "LedgerPostingBatch" posted
+                ON posted."settlementRunId" = old_batch."settlementRunId"
+               AND posted.id = ${postedVersion?.committedBatchId ?? null}
+               AND posted."settlementVersionId" = ${versionAnchor}
+               AND posted."batchRevision" > old_batch."batchRevision"
+               AND posted."statusCode" = 'committed' AND posted."committedAt" IS NOT NULL
+              WHERE j."jobTypeCode" = ${LEDGER_PREPARE_JOB_TYPE}
+                AND j."operationKey" = ${LEDGER_PREPARE_JOB_TYPE + ':'} || old_batch.id
+                AND j."statusCode" IN ('failed','dead') AND j."completedAt" IS NOT NULL
+                AND j."leaseOwner" IS NULL AND j."leaseExpiresAt" IS NULL
+                AND old_batch.id = j."postingBatchId"
+                AND old_batch."settlementRunId" = ${run?.id ?? null}
+                AND old_version.id = j."settlementVersionId"
+                AND old_batch."statusCode" = 'failed' AND old_batch."failedAt" IS NOT NULL
+                AND old_batch."committedAt" IS NULL
+                AND (
+                  -- Back to draft, followed by a new review.
+                  (j."lastErrorCode" IN (${Prisma.join(ORDINARY_LEDGER_RETURN_ERROR_CODES)})
+                   AND old_version."contributionRegimeCode" = 'legacy'
+                   AND old_version."statusCode" = 'returned' AND old_version."returnFromStage" IS NULL
+                   AND old_version."returnReason" IS NOT NULL
+                   AND old_version.version < ${postedVersion?.version ?? -1}
+                   AND EXISTS (SELECT 1 FROM "SettlementReviewAction" decision
+                     WHERE decision."settlementVersionId" = old_version.id
+                       AND decision."stageCode" = 'final' AND decision."actionCode" = 'approve'))
+                  OR
+                  -- Day baseline moved. Require the exact replacement from the worker.
+                  (j."lastErrorCode" = ${LEDGER_BASELINE_REPREPARED} AND j."statusCode" = 'dead'
+                   AND EXISTS (SELECT 1 FROM "LedgerPostingBatch" replacement
+                     WHERE replacement."requestKey" = ${LEDGER_REPREPARE_PREFIX} || old_batch.id
+                       AND replacement."settlementVersionId" = old_version.id
+                       AND replacement."settlementRunId" = old_batch."settlementRunId"
+                       AND replacement."batchRevision" > old_batch."batchRevision"
+                       AND replacement."batchRevision" <= posted."batchRevision"
+                       AND (
+                         (replacement."statusCode" = 'committed' AND replacement."committedAt" IS NOT NULL
+                          AND (replacement.id = posted.id OR old_version.version < ${postedVersion?.version ?? -1}))
+                         OR
+                         -- When preparation failed again, its own job must also pass this check.
+                         (replacement."statusCode" = 'failed' AND replacement."committedAt" IS NULL
+                          AND EXISTS (SELECT 1 FROM "ActivityBatchJob" next_job
+                            WHERE next_job."operationKey" = ${LEDGER_PREPARE_JOB_TYPE + ':'} || replacement.id
+                              AND next_job."jobTypeCode" = j."jobTypeCode"
+                              AND next_job."activityId" = j."activityId"
+                              AND next_job."postingBatchId" = replacement.id
+                              AND next_job."settlementVersionId" = old_version.id
+                              AND next_job."statusCode" IN ('dead','failed')))
+                       )))
+                )
+            ))::int
           AS "unfinishedJob",
         (SELECT count(*) FROM "ActivityRegistration" r
           WHERE r."activityId" = ${activityId} AND r."deletedAt" IS NULL

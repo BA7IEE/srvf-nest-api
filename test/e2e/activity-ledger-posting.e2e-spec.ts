@@ -949,6 +949,13 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
   });
 
   describe('AUD terminal ordinary settlement recovery', () => {
+    // drainOnce claims the oldest eligible job in the entire database. The milestone
+    // rollback case intentionally leaves a ready batch. Do not process it in this fixture.
+    beforeEach(async () => {
+      await resetDb(app);
+      await seedPostingActor();
+    });
+
     async function reviewedFixture(options: Parameters<typeof createPostingFixture>[0] = {}) {
       const fixture = await createPostingFixture({
         memberCount: 1,
@@ -2686,7 +2693,7 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
       ).toBe(1);
     });
 
-    it('does not reprepare after the approved evidence changes and records the exhausted job', async () => {
+    it('does not reprepare after the approved evidence changes and returns the failed review immediately', async () => {
       const { second, oldJob, committer } = await prepareTwoActivitiesForSameDay();
       const autoCommit = new ActivityBatchWorker(prisma, preparation, committer, true);
       await prisma.activityEvidenceState.upsert({
@@ -2695,6 +2702,82 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
         update: { evidenceRevision: { increment: 1 } },
       });
 
+      // A changed approval now requires a fresh review before any baseline retry.
+      await expect(autoCommit.drainOnce({ now: new Date() })).resolves.toMatchObject({
+        jobId: oldJob.id,
+        batchStatus: 'ready',
+        commitErrorCode: 'LEDGER_APPROVED_SNAPSHOT_CHANGED',
+      });
+      await expect(
+        prisma.activityBatchJob.findUniqueOrThrow({ where: { id: oldJob.id } }),
+      ).resolves.toMatchObject({
+        statusCode: 'dead',
+        attempts: 1,
+        lastErrorCode: 'LEDGER_APPROVED_SNAPSHOT_CHANGED',
+        leaseOwner: null,
+      });
+      await expect(
+        prisma.attendanceSettlementVersion.findUniqueOrThrow({ where: { id: second.versionId } }),
+      ).resolves.toMatchObject({
+        statusCode: 'returned',
+        returnFromStage: null,
+        returnReason: expect.stringContaining('重新封场'),
+      });
+      await expect(
+        prisma.attendanceSettlementRun.findUniqueOrThrow({ where: { id: second.runId } }),
+      ).resolves.toMatchObject({
+        statusCode: 'drafting',
+        currentPostedVersion: null,
+      });
+      expect(
+        await prisma.ledgerPostingBatch.findMany({
+          where: { settlementVersionId: second.versionId },
+          select: { id: true, statusCode: true, committedAt: true },
+        }),
+      ).toEqual([{ id: second.batchId, statusCode: 'failed', committedAt: null }]);
+      expect(await ledgerQuery.listCommittedEntriesForActivity(second.activityId)).toEqual([]);
+      await expect(
+        app.get(AppMyActivityBatchJobsService).detail(second.ownerMemberId, oldJob.id),
+      ).resolves.toMatchObject({
+        statusCode: 'dead',
+        retryFailedAllowed: false,
+        cancelAllowed: false,
+      });
+    });
+
+    it('retains the exhausted baseline failure when the approved evidence is intact but the replacement limit is reached', async () => {
+      const { second, oldJob, committer } = await prepareTwoActivitiesForSameDay();
+      const autoCommit = new ActivityBatchWorker(prisma, preparation, committer, true);
+      // Represent a chain of already spent replacements. The current job is still
+      // eligible for all its retries. No changed evidence should pre-empt that path.
+      const count = ACTIVITY_BATCH_MAX_ATTEMPTS;
+      await prisma.ledgerPostingBatch.update({
+        where: { id: second.batchId },
+        data: { batchRevision: count },
+      });
+      const earlier: string[] = [];
+      for (let i = 1; i < count; i++) {
+        const row = await prisma.ledgerPostingBatch.create({
+          data: {
+            settlementRunId: second.runId,
+            settlementVersionId: second.versionId,
+            batchRevision: i,
+            statusCode: 'failed',
+            failedAt: SEAL_AT,
+            failureCount: 1,
+            totalCount: 1,
+            requestKey:
+              i === 1
+                ? 'initial-attempt:' + second.versionId
+                : 'ledger-baseline-reprepare:' + earlier[i - 2],
+          },
+        });
+        earlier.push(row.id);
+      }
+      await prisma.ledgerPostingBatch.update({
+        where: { id: second.batchId },
+        data: { requestKey: 'ledger-baseline-reprepare:' + earlier[count - 2] },
+      });
       const now = Date.now();
       for (let round = 0; round < ACTIVITY_BATCH_MAX_ATTEMPTS; round += 1) {
         await expect(
@@ -2719,9 +2802,12 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
       ).resolves.toMatchObject({ lastErrorCode: LEDGER_BASELINE_EXPIRED });
       expect(
         await prisma.ledgerPostingBatch.count({
-          where: { settlementVersionId: second.versionId },
+          where: { settlementVersionId: second.versionId, id: { notIn: earlier } },
         }),
       ).toBe(1);
+      expect(
+        await prisma.ledgerPostingBatch.count({ where: { settlementVersionId: second.versionId } }),
+      ).toBe(count);
       await expectNothingTookEffect(second);
     });
 
