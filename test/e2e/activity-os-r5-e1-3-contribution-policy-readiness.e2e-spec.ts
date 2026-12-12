@@ -1,5 +1,7 @@
 import request from 'supertest';
 
+import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import * as topology from '../../src/modules/activities/activity-contribution-policy-selection-topology';
 import {
   ActivityPublishReadinessService,
   type ActivityPublishReadinessResult,
@@ -14,6 +16,7 @@ import {
   selectE13MetricNotRequired,
   type E13Fixture,
 } from '../helpers/activity-contribution-policy.fixture';
+import { expectBizError } from '../helpers/biz-code.assert';
 import { httpServer } from '../helpers/http-server';
 
 const REFERENCE_TIME = new Date('2099-01-01T00:00:00.000Z');
@@ -130,6 +133,54 @@ describe('E1-3 contribution-policy readiness facts', () => {
       .set('Authorization', fixture.creator.auth)
       .expect(200);
 
+    // BE-007: the real delete command archives its exact position. This is a
+    // proven historical override, not a dangling pointer. It must not prevent
+    // the live activity policy from resolving or change the immutable revision.
+    const position = await fixture.db.activitySessionPosition.findUniqueOrThrow({
+      where: { id: staleTarget.positionId },
+    });
+    expect(position).toMatchObject({
+      activityId: staleTarget.activityId,
+      sessionId: staleTarget.sessionId,
+      deletedAt: expect.any(Date),
+    });
+    const archivedRevision = await fixture.db.activityContributionPolicySelectionRevision.findMany({
+      where: { activityId: staleTarget.activityId },
+    });
+    expect(archivedRevision).toHaveLength(1);
+    const archived = await readiness.evaluate(staleTarget.activityId, REFERENCE_TIME);
+    expect(contributionPolicyIssueCodes(archived)).toEqual([]);
+    await expect(
+      fixture.db.activityContributionPolicySelectionRevision.findMany({
+        where: { activityId: staleTarget.activityId },
+      }),
+    ).resolves.toEqual(archivedRevision);
+
+    // A new command still cannot target the retired position.
+    const staleWrite = await request(httpServer(fixture.app))
+      .patch(`${E13_APP}/${staleTarget.activityId}/contribution-policy-selection`)
+      .set('Authorization', fixture.creator.auth)
+      .send({
+        operationKey: fixture.key('reselect_archived'),
+        expectedRevision: 1,
+        changes: [
+          explicitContributionPolicyChange(resolvedPointer, {
+            layerCode: 'position',
+            sessionId: position.sessionId,
+            positionId: position.id,
+          }),
+        ],
+      });
+    expectBizError(
+      staleWrite,
+      BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_REFERENCE_UNAVAILABLE,
+    );
+    await expect(
+      fixture.db.activityContributionPolicySelectionRevision.findMany({
+        where: { activityId: staleTarget.activityId },
+      }),
+    ).resolves.toEqual(archivedRevision);
+
     const activityIds = [
       unconfigured.activityId,
       resolved.activityId,
@@ -155,7 +206,7 @@ describe('E1-3 contribution-policy readiness facts', () => {
       audits: await fixture.db.auditLog.count(),
     };
 
-    const [unconfiguredResult, resolvedResult, retiredResult, uncoveredResult, staleTargetResult] =
+    const [unconfiguredResult, resolvedResult, retiredResult, uncoveredResult, archivedResult] =
       await Promise.all(
         activityIds.map((activityId) => readiness.evaluate(activityId, REFERENCE_TIME)),
       );
@@ -169,9 +220,26 @@ describe('E1-3 contribution-policy readiness facts', () => {
     expect(contributionPolicyIssueCodes(uncoveredResult)).toEqual([
       'CONTRIBUTION_POLICY_COVERAGE_INCOMPLETE',
     ]);
-    expect(contributionPolicyIssueCodes(staleTargetResult)).toEqual([
-      'CONTRIBUTION_POLICY_TARGET_INVALID',
-    ]);
+    expect(archivedResult).toEqual(archived);
+
+    // The composite FK prevents manufacturing a dangling pointer in PostgreSQL.
+    // Simulate only the absence of archival proof. The real persisted selection,
+    // evaluator and all other lookups must still reject an unproven target.
+    const proof = jest
+      .spyOn(topology, 'readArchivedContributionPolicyPositions')
+      .mockResolvedValueOnce([]);
+    try {
+      const staleTargetResult = await readiness.evaluate(staleTarget.activityId, REFERENCE_TIME);
+      expect(proof).toHaveBeenCalledTimes(1);
+      expect(contributionPolicyIssueCodes(staleTargetResult)).toEqual([
+        'CONTRIBUTION_POLICY_TARGET_INVALID',
+      ]);
+    } finally {
+      proof.mockRestore();
+    }
+    await expect(readiness.evaluate(staleTarget.activityId, REFERENCE_TIME)).resolves.toEqual(
+      archived,
+    );
     await expect(readiness.evaluate(resolved.activityId, REFERENCE_TIME)).resolves.toEqual(
       resolvedResult,
     );
