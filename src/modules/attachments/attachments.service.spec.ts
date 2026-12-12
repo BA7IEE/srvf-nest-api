@@ -2282,6 +2282,76 @@ describe('AttachmentsService (characterization)', () => {
       expect(provider.generateUploadUrl).not.toHaveBeenCalled();
     });
 
+    it('keeps completed editorial uploads closed and checks outcome access for evidence only', async () => {
+      const prisma = makePrismaMock();
+      const provider = makeProviderMock();
+      prisma.activity.findFirst.mockResolvedValue({ id: 'activity-1', statusCode: 'completed' });
+      prisma.attachmentTypeConfig.findFirst.mockResolvedValue(
+        makeTypeConfig({ ownerTable: 'activity' }),
+      );
+      const service = makeService(prisma, { provider });
+      await expect(
+        service.createManagedActivityImageUploadUrl('activity-1', file, actor),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_STATUS_INVALID));
+      const access = { assertEvidenceUpload: jest.fn().mockResolvedValue(undefined) };
+      const offer = await service.createManagedActivityImageUploadUrl(
+        'activity-1',
+        file,
+        actor,
+        access,
+      );
+      expect(access.assertEvidenceUpload).toHaveBeenCalledWith(prisma, actor, 'activity-1');
+      expect(offer.uploadUrl).toBe('https://signed.example/upload');
+      access.assertEvidenceUpload.mockRejectedValue(
+        new BizException(BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE),
+      );
+      await expect(
+        service.createManagedActivityImageUploadUrl('activity-1', file, actor, access),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_STATUS_INVALID));
+      prisma.activity.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        service.createManagedActivityImageUploadUrl('activity-1', file, actor, access),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_FOUND));
+      access.assertEvidenceUpload.mockRejectedValue(new BizException(BizCode.UNAUTHORIZED));
+      await expect(
+        service.createManagedActivityImageUploadUrl('activity-1', file, actor, access),
+      ).rejects.toEqual(new BizException(BizCode.UNAUTHORIZED));
+      expect(provider.generateUploadUrl).toHaveBeenCalledTimes(1);
+    });
+
+    it('rechecks the current outcome owner after the activity lock before writing evidence', async () => {
+      const prisma = makePrismaMock();
+      const provider = makeProviderMock();
+      const storageConsistency = makeStorageConsistencyMock(provider, makeRecorderMock());
+      const service = makeService(prisma, { provider, storageConsistency });
+      prisma.activity.findFirst.mockResolvedValue({ id: 'activity-1', statusCode: 'completed' });
+      prisma.attachmentTypeConfig.findFirst.mockResolvedValue(
+        makeTypeConfig({ ownerTable: 'activity' }),
+      );
+      const unavailable = new BizException(BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE);
+      const access = {
+        assertEvidenceUpload: jest
+          .fn()
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(unavailable),
+      };
+      const dto = makeConfirmDto(
+        makeUploadToken({
+          ownerType: 'activity',
+          ownerId: 'activity-1',
+          uploadedByUserId: actor.id,
+        }),
+      );
+      await expect(
+        service.confirmManagedActivityImageUpload('activity-1', dto, actor, META, access),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_STATUS_INVALID));
+      expect(access.assertEvidenceUpload).toHaveBeenCalledTimes(2);
+      expect(prisma.$queryRaw.mock.invocationCallOrder.at(-1)).toBeLessThan(
+        access.assertEvidenceUpload.mock.invocationCallOrder[1],
+      );
+      expect(storageConsistency.finalizeUploadInTransaction).not.toHaveBeenCalled();
+    });
+
     it('rejects a signed confirmation token for another activity before storage access', async () => {
       const prisma = makePrismaMock();
       const provider = makeProviderMock();

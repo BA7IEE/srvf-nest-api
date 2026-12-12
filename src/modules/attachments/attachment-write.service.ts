@@ -32,6 +32,15 @@ import {
   isContentAttachmentOwnerType,
 } from './attachment-access.service';
 
+// Only the activity facade supplies this per-request capability. Generic uploads keep their RBAC.
+interface ActivityEvidenceAccess {
+  assertEvidenceUpload(
+    tx: Prisma.TransactionClient,
+    user: CurrentUserPayload,
+    activityId: string,
+  ): Promise<void>;
+}
+
 /*
  * 附件的**写链路**:create / update / delete(含内容附件的 trusted 删除与已解析删除)/
  * 签名上传 URL / 确认上传。
@@ -403,14 +412,15 @@ export class AttachmentWriteService {
     throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
   }
 
-  /** The App facade can sign images only for the caller's existing draft or published activity. */
+  /** Activity authoring images and outcome evidence share the same activity owner. */
   async createManagedActivityImageUploadUrl(
     activityId: string,
     dto: Pick<GenerateUploadUrlDto, 'originalName' | 'mime' | 'sizeBytes'>,
     user: CurrentUserPayload,
+    evidence?: ActivityEvidenceAccess,
   ): Promise<UploadUrlResponseDto> {
     this.assertActivityImageMime(dto.mime);
-    await this.assertManagedImageActivity(activityId, user, this.prisma);
+    await this.assertManagedImageActivity(activityId, user, this.prisma, evidence);
     return this.signUpload({ ...dto, ownerType: 'activity', ownerId: activityId }, user, true);
   }
 
@@ -419,8 +429,9 @@ export class AttachmentWriteService {
     dto: ConfirmUploadDto,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
+    evidence?: ActivityEvidenceAccess,
   ): Promise<{ id: string }> {
-    const row = await this.resolveUpload(dto, user, auditMeta, activityId);
+    const row = await this.resolveUpload(dto, user, auditMeta, { activityId, evidence });
     return { id: row.id };
   }
 
@@ -434,6 +445,7 @@ export class AttachmentWriteService {
     activityId: string,
     user: CurrentUserPayload,
     client: Prisma.TransactionClient,
+    evidence?: ActivityEvidenceAccess,
   ): Promise<void> {
     if (!this.cfg.activityResponsibilityWorkflow.enabled) {
       throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
@@ -447,10 +459,23 @@ export class AttachmentWriteService {
       },
       select: { statusCode: true },
     });
-    if (!row) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    if (row.statusCode !== 'draft' && row.statusCode !== 'published') {
-      throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+    if (row && (row.statusCode === 'draft' || row.statusCode === 'published')) return;
+    // Issuing an activity attachment grants no content-edit or publication rights.
+    if (evidence) {
+      try {
+        await evidence.assertEvidenceUpload(client, user, activityId);
+        return;
+      } catch (error) {
+        // Keep the image API's existing status/not-found response on a denied outcome check.
+        if (
+          !(error instanceof BizException) ||
+          error.biz.code !== BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE.code
+        )
+          throw error;
+      }
     }
+    if (!row) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
   }
 
   // POST /api/admin/v1/attachments/upload-url
@@ -550,22 +575,27 @@ export class AttachmentWriteService {
     dto: ConfirmUploadDto,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
-    managedActivityId?: string,
+    managed?: { activityId: string; evidence?: ActivityEvidenceAccess },
   ): Promise<SafeAttachment> {
     // Generic direct-confirm remains a public wrapper, but it now shares the exact guard,
     // transaction-aware prepare, Provider evidence, and transaction-aware finalizer used by the
     // Content facade. Only this wrapper owns its two short transactions.
     const guarded = await this.confirms.issueUploadConfirmGuard(dto, user);
     const guardedState = this.confirms.requireUploadConfirmContext(guarded, 'guarded');
-    if (managedActivityId !== undefined) {
+    if (managed) {
       if (
         guardedState.identity.ownerType !== 'activity' ||
-        guardedState.identity.ownerId !== managedActivityId
+        guardedState.identity.ownerId !== managed.activityId
       ) {
         throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
       }
       this.assertActivityImageMime(guardedState.identity.mime);
-      await this.assertManagedImageActivity(managedActivityId, user, this.prisma);
+      await this.assertManagedImageActivity(
+        managed.activityId,
+        user,
+        this.prisma,
+        managed.evidence,
+      );
     }
     let prepared: object;
     if (isContentAttachmentOwnerType(guardedState.identity.ownerType)) {
@@ -608,9 +638,9 @@ export class AttachmentWriteService {
     );
 
     const finalized = await this.prisma.$transaction(async (tx) => {
-      if (managedActivityId !== undefined) {
-        await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${managedActivityId} AND "deletedAt" IS NULL FOR UPDATE`;
-        await this.assertManagedImageActivity(managedActivityId, user, tx);
+      if (managed) {
+        await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${managed.activityId} AND "deletedAt" IS NULL FOR UPDATE`;
+        await this.assertManagedImageActivity(managed.activityId, user, tx, managed.evidence);
       }
       if (isContentAttachmentOwnerType(verifiedState.identity.ownerType)) {
         // The generic Attachment endpoint accepts Content tokens too. It must participate in the

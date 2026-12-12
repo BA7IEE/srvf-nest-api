@@ -17,6 +17,7 @@ describe('C2 outcome current explicit access', () => {
   };
   function fixture() {
     const db = {
+      activityOutcomeRevision: { findFirst: jest.fn().mockResolvedValue(null) },
       user: { findFirst: jest.fn().mockResolvedValue(actor) },
       activity: {
         findFirst: jest.fn().mockResolvedValue({
@@ -54,6 +55,64 @@ describe('C2 outcome current explicit access', () => {
     return { db, tx, identities, authz, responsibility, service, run };
   }
   const unavailable = new BizException(BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE);
+  const selected = {
+    id: 'activity',
+    organizationId: 'organization',
+    initiatorMemberId: 'previous-owner',
+    metricRequirementCode: 'required',
+    selectedMetricSetVersionId: 'v1',
+    selectedMetricSetDefinitionHash: 'h',
+  };
+
+  it.each(['completed', 'terminated', 'published'])(
+    'allows the current outcome owner to attach evidence when %s, checking record permission',
+    async (statusCode) => {
+      const f = fixture();
+      f.db.activity.findFirst.mockResolvedValue({ ...selected, statusCode });
+      await f.service.assertEvidenceUpload(f.tx, actor, 'activity');
+      expect(f.authz.getExplicitVisibleOrganizationScope).toHaveBeenCalledWith(
+        actor,
+        'activity.outcome.record',
+        f.tx,
+      );
+      expect(f.responsibility.assertOwner).toHaveBeenCalledWith(f.tx, 'activity', actor);
+      f.responsibility.assertOwner.mockRejectedValue(new BizException(BizCode.FORBIDDEN));
+      await expect(f.service.assertEvidenceUpload(f.tx, actor, 'activity')).rejects.toEqual(
+        unavailable,
+      );
+    },
+  );
+  it('requires correct rather than just record once a result is confirmed', async () => {
+    const f = fixture();
+    f.db.activity.findFirst.mockResolvedValue({ ...selected, statusCode: 'completed' });
+    f.db.activityOutcomeRevision.findFirst.mockResolvedValue({ id: 'formal' });
+    await f.service.assertEvidenceUpload(f.tx, actor, 'activity');
+    expect(f.db.activityOutcomeRevision.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { activityId: 'activity', statusCode: 'confirmed' } }),
+    );
+    expect(f.authz.getExplicitVisibleOrganizationScope).toHaveBeenCalledWith(
+      actor,
+      'activity.outcome.correct',
+      f.tx,
+    );
+    f.authz.can.mockResolvedValue(false);
+    await expect(f.service.assertEvidenceUpload(f.tx, actor, 'activity')).rejects.toEqual(
+      unavailable,
+    );
+  });
+  it.each([
+    { statusCode: 'completed', metricRequirementCode: 'not_required' },
+    { statusCode: 'completed', selectedMetricSetVersionId: null },
+    { statusCode: 'archived' },
+    { statusCode: 'cancelled' },
+    { statusCode: 'pending_review' },
+  ])('keeps invalid activity evidence context closed %o', async (change) => {
+    const f = fixture();
+    f.db.activity.findFirst.mockResolvedValue({ ...selected, ...change });
+    await expect(f.service.assertEvidenceUpload(f.tx, actor, 'activity')).rejects.toEqual(
+      unavailable,
+    );
+  });
 
   it.each(['activity.outcome.confirm', 'activity.outcome.correct'] as const)(
     'checks the exact %s permission without falling back to read or record',
