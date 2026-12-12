@@ -221,6 +221,11 @@ describe('SupervisionAssignmentsService.getSupervisionScope', () => {
       { ancestorId: 'org1', descendantId: 'grand1' },
     ]);
     const res = await svcWith(tx).getSupervisionScope(USER, 'sup1');
+    const where = argN(tx.organizationSupervisionAssignment.findMany).where;
+    expect(where).toMatchObject({
+      startedAt: { lte: expect.any(Date) as unknown },
+      OR: [{ endedAt: null }, { endedAt: { gte: expect.any(Date) as unknown } }],
+    });
     expect(res).toEqual([
       {
         supervisionAssignmentId: 's1',
@@ -297,6 +302,10 @@ describe('SupervisionAssignmentsService.getSupervisors', () => {
     ]);
     // 归属查询按祖先集 IN 过滤
     const where = argN(tx.organizationSupervisionAssignment.findMany).where ?? {};
+    expect(where).toMatchObject({
+      startedAt: { lte: expect.any(Date) as unknown },
+      OR: [{ endedAt: null }, { endedAt: { gte: expect.any(Date) as unknown } }],
+    });
     expect(where.organizationId).toEqual({ in: ['orgChild', 'orgParent'] });
   });
 
@@ -370,6 +379,7 @@ describe('SupervisionAssignmentsService.update', () => {
     const tx = makeTx();
     tx.organizationSupervisionAssignment.findFirst.mockResolvedValue({
       id: 'sup-1',
+      status: 'ACTIVE',
       startedAt: new Date('2026-07-01T00:00:00.000Z'),
       endedAt: null,
     });
@@ -383,6 +393,7 @@ describe('SupervisionAssignmentsService.update', () => {
     const tx = makeTx();
     tx.organizationSupervisionAssignment.findFirst.mockResolvedValue({
       id: 'sup-1',
+      status: 'ACTIVE',
       startedAt: new Date('2026-07-01T00:00:00.000Z'),
       endedAt: null,
     });
@@ -391,4 +402,13 @@ describe('SupervisionAssignmentsService.update', () => {
     expect((argN(tx.organizationSupervisionAssignment.update).data ?? {}).scopeMode).toBe('EXACT');
     expect(res.scopeMode).toBe('EXACT');
   });
+});
+
+it('拒绝在旧页覆盖已撤销分管的历史', async () => {
+  const tx = makeTx();
+  tx.organizationSupervisionAssignment.findFirst.mockResolvedValue(fullRow({ status: 'REVOKED' }));
+  await expect(svcWith(tx).update(USER, 'sup-1', { scopeMode: 'EXACT' })).rejects.toEqual(
+    new BizException(BizCode.SUPERVISION_ASSIGNMENT_ALREADY_ENDED),
+  );
+  expect(tx.organizationSupervisionAssignment.update).not.toHaveBeenCalled();
 });
