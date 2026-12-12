@@ -33723,6 +33723,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "reviewNote": {
+        "description": "人工复核说明，仅在报名详情中向同时有报名读取和敏感查看权限的人员提供。清理后为空。",
+        "nullable": true,
+        "type": "string",
+      },
       "riskLevel": {
         "description": "复核风险级(normal/high/system;人工队列三栏分流;可按此过滤列表)",
         "nullable": true,

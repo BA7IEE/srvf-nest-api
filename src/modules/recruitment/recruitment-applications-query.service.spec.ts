@@ -82,6 +82,42 @@ describe('RecruitmentApplicationsQueryService · S3 敏感字段分级判权', (
     return { service, prisma, rbac, auditLogs, storage };
   }
 
+  it.each([true, false])(
+    '人工复核说明仅在有敏感查看权的详情中显示 (sensitive=%s)',
+    async (sensitive) => {
+      const note = '人工复核原因仅在审核详情可见';
+      const { service, auditLogs } = buildReadService(
+        { [RECORD]: true, [SENSITIVE]: sensitive },
+        {
+          ...ROW,
+          statusCode: 'rejected',
+          reviewNote: note,
+          eliminationStage: 'manual',
+          evaluationNote: null,
+        },
+      );
+      const value = await service.detailForAdmin('app-1', ADMIN_USER, META);
+      expect(value).toMatchObject({ reviewNote: sensitive ? note : null, evaluationNote: null });
+      expect(JSON.stringify(auditLogs.log.mock.calls)).not.toContain(note);
+    },
+  );
+
+  it('已清理的资料不再返回人工复核说明，综合评定仍取独立字段', async () => {
+    const { service } = buildReadService(
+      { [RECORD]: true, [SENSITIVE]: true },
+      {
+        ...ROW,
+        reviewNote: '不得返回',
+        sensitivePurgedAt: new Date(),
+        evaluationNote: '分开保留的评定',
+      },
+    );
+    expect(await service.detailForAdmin('app-1', ADMIN_USER, META)).toMatchObject({
+      reviewNote: null,
+      evaluationNote: '分开保留的评定',
+    });
+  });
+
   // ── 详情:read.record + read.sensitive → 明文 ──
   it('详情 · 持 read.record + read.sensitive → 明文证件号/手机', async () => {
     const { service, auditLogs } = buildReadService({ [RECORD]: true, [SENSITIVE]: true });
@@ -240,6 +276,24 @@ describe('RecruitmentApplicationsQueryService.listForAdmin read audit', () => {
       auditLogs.log.mock.invocationCallOrder[0],
     );
     expect(JSON.stringify(auditLogs.log.mock.calls[0][0])).not.toContain('verified');
+    const note = '不得进入报名列表';
+    rows.push({
+      id: 'app-b',
+      statusCode: 'rejected',
+      realName: '合成',
+      reviewNote: note,
+      phone: null,
+      idCardNumber: null,
+      thresholdMarks: null,
+    });
+    const list = await service.listForAdmin(
+      { page: 1, pageSize: 20 },
+      { cycleId: 'cycle-1' },
+      user,
+      META,
+    );
+    expect(list.items).toHaveLength(1);
+    expect(JSON.stringify(list)).not.toContain(note);
   });
 });
 

@@ -182465,6 +182465,11 @@
             "type": "boolean",
             "description": "门槛是否全完成(派生;5 项标记齐 = true)"
           },
+          "reviewNote": {
+            "type": "string",
+            "description": "人工复核说明，仅在报名详情中向同时有报名读取和敏感查看权限的人员提供。清理后为空。",
+            "nullable": true
+          },
           "evaluationNote": {
             "type": "object",
             "description": "综合评定备注",

@@ -717,6 +717,13 @@ export class RecruitmentApplicationAdminDto {
   thresholdMarks!: Record<string, { at: string; by: string }> | null;
   @ApiProperty({ description: '门槛是否全完成(派生;5 项标记齐 = true)' })
   thresholdsComplete!: boolean;
+  @ApiPropertyOptional({
+    description:
+      '人工复核说明，仅在报名详情中向同时有报名读取和敏感查看权限的人员提供。清理后为空。',
+    type: String,
+    nullable: true,
+  })
+  reviewNote?: string | null;
   @ApiPropertyOptional({ description: '综合评定备注', nullable: true })
   evaluationNote!: string | null;
   @ApiPropertyOptional({

@@ -144,7 +144,11 @@ export class RecruitmentApplicationsQueryService {
       meta: auditMeta,
       extra: { operation: 'detail', maskLevel: canSensitive ? 'plain' : 'masked' },
     });
-    return toAdminApplicationDto(row, !canSensitive);
+    // 自由文本仅用于经审计的单条详情。列表、导出和写入回执继续不带说明。
+    return {
+      ...toAdminApplicationDto(row, !canSensitive),
+      reviewNote: canSensitive && !row.sensitivePurgedAt ? (row.reviewNote ?? null) : null,
+    };
   }
 
   // ============ 招新闭环优化 S6:批量导出 CSV(评审稿 §8.1;脱敏随码复用 S3 toAdminDto,零第二套)============
