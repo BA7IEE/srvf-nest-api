@@ -21,6 +21,7 @@ import {
   PermissionCatalogItemDto,
   PermissionCatalogResponseDto,
   PermissionCatalogSectionDto,
+  PermissionListItemDto,
   PermissionResponseDto,
   UpdatePermissionDto,
 } from './permissions.dto';
@@ -51,6 +52,7 @@ function buildAuditMeta(req: Request): AuditMeta {
 @ApiTags('Ops - Permissions')
 @ApiBearerAuth()
 @ApiExtraModels(
+  PermissionListItemDto,
   PermissionResponseDto,
   PermissionCatalogResponseDto,
   PermissionCatalogSectionDto,
@@ -66,12 +68,12 @@ export class PermissionsController {
   @ApiOperation({
     summary: '列出权限点(分页;按 module / resourceType 过滤) [rbac: rbac.permission.read]',
   })
-  @ApiWrappedPageResponse(PermissionResponseDto)
+  @ApiWrappedPageResponse(PermissionListItemDto)
   @ApiBizErrorResponse(BizCode.BAD_REQUEST, BizCode.UNAUTHORIZED, BizCode.RBAC_FORBIDDEN)
   list(
     @CurrentUser() user: CurrentUserPayload,
     @Query() query: ListPermissionsQueryDto,
-  ): Promise<PageResultDto<PermissionResponseDto>> {
+  ): Promise<PageResultDto<PermissionListItemDto>> {
     return this.service.list(user, query);
   }
 

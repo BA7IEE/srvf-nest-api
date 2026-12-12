@@ -232,6 +232,17 @@ describe('permissions 模块', () => {
       ).find((i) => i.code === 'attachment.view.cert');
       expect(item).toBeDefined();
       expect(item?.description).toBeNull();
+      expect(item).toHaveProperty('isSeedPermission', false);
+    });
+
+    it('分页按实际保护规则标注内置权限点', async () => {
+      const res = await request(httpServer(app))
+        .get('/api/system/v1/permissions?module=rbac&pageSize=100')
+        .set('Authorization', superAdminAuth);
+      expect(res.status).toBe(200);
+      expect(res.body.data.items).toContainEqual(
+        expect.objectContaining({ code: 'rbac.permission.read', isSeedPermission: true }),
+      );
     });
 
     it('GET 列表 → 200,分页结构正确', async () => {

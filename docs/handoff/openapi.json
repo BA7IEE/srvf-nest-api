@@ -5150,7 +5150,7 @@
                             "items": {
                               "type": "array",
                               "items": {
-                                "$ref": "#/components/schemas/PermissionResponseDto"
+                                "$ref": "#/components/schemas/PermissionListItemDto"
                               }
                             }
                           }
@@ -144006,6 +144006,64 @@
           "event",
           "context",
           "success"
+        ]
+      },
+      "PermissionListItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "主键(cuid)",
+            "example": "cl9z3a8b00000abcd1234efgh"
+          },
+          "code": {
+            "type": "string",
+            "description": "权限点 code,格式 <module>.<action>.<resource_type>[.<scope>](D2 v1.2;kebab-case 3-4 段,scope 可选)",
+            "example": "attachment.upload.cert.self"
+          },
+          "module": {
+            "type": "string",
+            "description": "模块名(冗余存储,后台 UI 按 module 分组)",
+            "example": "attachment"
+          },
+          "action": {
+            "type": "string",
+            "description": "动作",
+            "example": "upload"
+          },
+          "resourceType": {
+            "type": "string",
+            "description": "资源类型",
+            "example": "cert"
+          },
+          "description": {
+            "type": "object",
+            "description": "描述(可空;运营录入)"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "创建时间"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "更新时间"
+          },
+          "isSeedPermission": {
+            "type": "boolean",
+            "description": "是否为系统维护的内置权限点。内置项不可编辑或删除。"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "module",
+          "action",
+          "resourceType",
+          "createdAt",
+          "updatedAt",
+          "isSeedPermission"
         ]
       },
       "PermissionResponseDto": {

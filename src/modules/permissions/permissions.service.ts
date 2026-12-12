@@ -12,6 +12,7 @@ import {
   CreatePermissionDto,
   ListPermissionsQueryDto,
   PermissionCatalogResponseDto,
+  PermissionListItemDto,
   PermissionResponseDto,
   UpdatePermissionDto,
 } from './permissions.dto';
@@ -146,7 +147,7 @@ export class PermissionsService {
   async list(
     user: CurrentUserPayload,
     query: ListPermissionsQueryDto,
-  ): Promise<PageResultDto<PermissionResponseDto>> {
+  ): Promise<PageResultDto<PermissionListItemDto>> {
     await this.assertCanOrThrow(user, 'rbac.permission.read');
     const { page, pageSize, module, resourceType } = query;
     const where: Prisma.PermissionWhereInput = {
@@ -166,7 +167,12 @@ export class PermissionsService {
       }),
       this.prisma.permission.count({ where }),
     ]);
-    return { items, total, page, pageSize };
+    return {
+      items: items.map((item) => ({ ...item, isSeedPermission: isSeedPermissionCode(item.code) })),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   // P1-32 PR 2(冻结稿 §9.1):权限目录只读投影。

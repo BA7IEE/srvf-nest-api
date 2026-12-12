@@ -2,7 +2,7 @@
 // surface: System 系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:db45e1ce038c05942b9a36997ae426f1337a33e84e9551ba11a1864b31f2a687
+// inputDigest: sha256:c9d8f8e938cebe728148626ff6d3eeee84d1c4dff7ca83776702a77462209a25
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -50,6 +50,7 @@ import type {
   PermissionCatalogItemDto,
   PermissionCatalogResponseDto,
   PermissionCatalogSectionDto,
+  PermissionListItemDto,
   PermissionResponseDto,
   RbacRoleDetailResponseDto,
   RbacRoleResponseDto,
@@ -357,8 +358,8 @@ export function createSystemClient(fetcher: Fetcher) {
       return fetcher<HealthResponseDto>({ method: "GET", path: "/api/system/v1/health/ready" });
     },
     /** 列出权限点(分页;按 module / resourceType 过滤) [rbac: rbac.permission.read] */
-    PermissionsControllerList(query?: { "page"?: number; "pageSize"?: number; "module"?: string; "resourceType"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": PermissionResponseDto[] }>> {
-      return fetcher<PageResultDto & { "items": PermissionResponseDto[] }>({ method: "GET", path: "/api/system/v1/permissions", query });
+    PermissionsControllerList(query?: { "page"?: number; "pageSize"?: number; "module"?: string; "resourceType"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": PermissionListItemDto[] }>> {
+      return fetcher<PageResultDto & { "items": PermissionListItemDto[] }>({ method: "GET", path: "/api/system/v1/permissions", query });
     },
     /** 创建权限点(权限码由 seed 定义,此处不能凭空造 —— 闭包外的码抛 30106,闭包内的码 seed 后已存在抛 30002;实际不存在可成功路径) [rbac: rbac.permission.create] */
     PermissionsControllerCreate(body: CreatePermissionDto): Promise<ApiEnvelope<PermissionResponseDto>> {

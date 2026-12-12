@@ -65,11 +65,12 @@ export class PermissionResponseDto {
   updatedAt!: Date;
 }
 
+export class PermissionListItemDto extends PermissionResponseDto {
+  @ApiProperty({ type: Boolean, description: '是否为系统维护的内置权限点。内置项不可编辑或删除。' })
+  isSeedPermission!: boolean;
+}
+
 // ============ 权限目录只读投影(P1-32 PR 2;冻结稿 §9.1)============
-//
-// 🔴 **纯 additive**:本段只**新增** DTO,`PermissionResponseDto` 一个字段都没动 ——
-//    `GET /permissions`(分页)的响应体逐字保持原样,旧前端零影响。
-//
 // 形状沿冻结稿 §9.1 的 `PermissionCatalogResponseDto` / `PermissionCatalogItemDto`,
 // 两处刻意与建议稿不同,理由写在 permission-catalog.presenter.ts 头注:
 //   · 不出 `catalogVersion` / `catalogHash`(前者无事实源;后者的消费方在 PR 4b/5);

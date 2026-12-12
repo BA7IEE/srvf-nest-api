@@ -16,7 +16,7 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:0cfd996de8097bfb3a8466aaf41dcfca2ab75d689122cb13c92477ee8d4e7280 |
+| inputDigest | sha256:f65f6782cc5899f6ec941d363946ef6b7292737515d45c6d2a48da6e8f96a28b |
 | endpoint count | 678 |
 | legacy [auth] count | 195 |
 | source of truth | normalized controller declarations |
@@ -118,7 +118,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:0cfd996de8097bfb3a8466aaf41dcfca2ab75d689122cb13c92477ee8d4e7280",
+  "inputDigest": "sha256:f65f6782cc5899f6ec941d363946ef6b7292737515d45c6d2a48da6e8f96a28b",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -12832,7 +12832,7 @@
 | DELETE | /api/system/v1/contribution-rules/:id | Ops - Contribution Rules | rbac | RBAC; admission=-; codes=contribution.delete.rule; require=all; scopes=-; engine=rbac-global | code | src/modules/contribution-rules/contribution-rules.controller.ts:147; src/modules/contribution-rules/contribution-rules.controller.ts:167 |
 | DELETE | /api/system/v1/dict-items/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.delete.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:277; src/modules/dictionaries/dictionaries.controller.ts:296 |
 | DELETE | /api/system/v1/dict-types/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.delete.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:133; src/modules/dictionaries/dictionaries.controller.ts:152 |
-| DELETE | /api/system/v1/permissions/:id | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.delete; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:147; src/modules/permissions/permissions.controller.ts:166 |
+| DELETE | /api/system/v1/permissions/:id | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.delete; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:149; src/modules/permissions/permissions.controller.ts:168 |
 | DELETE | /api/system/v1/roles/:id | Ops - Roles | rbac | RBAC; admission=-; codes=rbac.role.delete; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/rbac-roles.controller.ts:156; src/modules/permissions/rbac-roles.controller.ts:176 |
 | DELETE | /api/system/v1/users/:userId/roles/:roleId | Ops - User Roles | rbac | RBAC; admission=-; codes=rbac.user-role.delete; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/user-roles.controller.ts:100; src/modules/permissions/user-roles.controller.ts:124 |
 | GET | /api/admin/v1/activities | Admin - Activities | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/activities.controller.ts:82; src/modules/activities/activities.controller.ts:94 |
@@ -13098,8 +13098,8 @@
 | GET | /api/system/v1/health | Public | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/health/health.controller.ts:53 |
 | GET | /api/system/v1/health/live | Public | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/health/health.controller.ts:63 |
 | GET | /api/system/v1/health/ready | Public | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/health/health.controller.ts:73; src/modules/health/health.controller.ts:86 |
-| GET | /api/system/v1/permissions | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.read; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:64; src/modules/permissions/permissions.controller.ts:75 |
-| GET | /api/system/v1/permissions/catalog | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.read; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:89; src/modules/permissions/permissions.controller.ts:98 |
+| GET | /api/system/v1/permissions | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.read; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:66; src/modules/permissions/permissions.controller.ts:77 |
+| GET | /api/system/v1/permissions/catalog | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.read; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:91; src/modules/permissions/permissions.controller.ts:100 |
 | GET | /api/system/v1/rbac/me/permissions | Ops - RBAC | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/permissions/rbac.controller.ts:44; src/modules/permissions/rbac.controller.ts:54 |
 | GET | /api/system/v1/realname-settings | Ops - Realname Settings | rbac | RBAC; admission=-; codes=realname-setting.read.singleton; require=all; scopes=-; engine=rbac-global | code | src/modules/realname/realname-settings.controller.ts:45; src/modules/realname/realname-settings.controller.ts:54 |
 | GET | /api/system/v1/roles | Ops - Roles | rbac | RBAC; admission=-; codes=rbac.role.read; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/rbac-roles.controller.ts:63; src/modules/permissions/rbac-roles.controller.ts:72 |
@@ -13184,7 +13184,7 @@
 | PATCH | /api/system/v1/dict-items/:id/status | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:259; src/modules/dictionaries/dictionaries.controller.ts:274 |
 | PATCH | /api/system/v1/dict-types/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:97; src/modules/dictionaries/dictionaries.controller.ts:112 |
 | PATCH | /api/system/v1/dict-types/:id/status | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:115; src/modules/dictionaries/dictionaries.controller.ts:130 |
-| PATCH | /api/system/v1/permissions/:id | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.update; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:124; src/modules/permissions/permissions.controller.ts:144 |
+| PATCH | /api/system/v1/permissions/:id | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.update; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:126; src/modules/permissions/permissions.controller.ts:146 |
 | PATCH | /api/system/v1/realname-settings | Ops - Realname Settings | rbac | RBAC; admission=-; codes=realname-setting.update.singleton; require=all; scopes=-; engine=rbac-global | code | src/modules/realname/realname-settings.controller.ts:57; src/modules/realname/realname-settings.controller.ts:70 |
 | PATCH | /api/system/v1/roles/:id | Ops - Roles | rbac | RBAC; admission=-; codes=rbac.role.update; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/rbac-roles.controller.ts:133; src/modules/permissions/rbac-roles.controller.ts:153 |
 | PATCH | /api/system/v1/service-principals/:id | system/service-principals | rbac | RBAC; admission=-; codes=service-principal.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/service-principals/service-principals.controller.ts:82; src/modules/service-principals/service-principals.controller.ts:95 |
@@ -13434,7 +13434,7 @@
 | POST | /api/system/v1/delegation-grants/:id/revoke | system/delegation-grants | rbac | RBAC; admission=-; codes=delegation-grant.revoke.record; require=all; scopes=-; engine=rbac-global | code | src/modules/delegation-grants/delegation-grants.controller.ts:94; src/modules/delegation-grants/delegation-grants.controller.ts:110 |
 | POST | /api/system/v1/dict-items | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.create.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:181; src/modules/dictionaries/dictionaries.controller.ts:199 |
 | POST | /api/system/v1/dict-types | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.create.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:63; src/modules/dictionaries/dictionaries.controller.ts:77 |
-| POST | /api/system/v1/permissions | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.create; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:101; src/modules/permissions/permissions.controller.ts:121 |
+| POST | /api/system/v1/permissions | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.create; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:103; src/modules/permissions/permissions.controller.ts:123 |
 | POST | /api/system/v1/rbac/reload | Ops - RBAC | rbac | RBAC; admission=-; codes=rbac.config.reload; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/rbac.controller.ts:57; src/modules/permissions/rbac.controller.ts:72 |
 | POST | /api/system/v1/realname-settings/reset-credentials | Ops - Realname Settings | rbac | RBAC; admission=-; codes=realname-setting.reset.credentials; require=all; scopes=-; engine=rbac-global | code | src/modules/realname/realname-settings.controller.ts:73; src/modules/realname/realname-settings.controller.ts:87 |
 | POST | /api/system/v1/roles | Ops - Roles | rbac | RBAC; admission=-; codes=rbac.role.create; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/rbac-roles.controller.ts:111; src/modules/permissions/rbac-roles.controller.ts:130 |
