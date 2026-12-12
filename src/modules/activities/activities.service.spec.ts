@@ -408,6 +408,7 @@ function makeService(
     insuranceRequirement?: InsuranceRequirementMock;
     initiationPolicy?: InitiationPolicyMock;
     workflowEnabled?: boolean;
+    activityTypeLabels?: jest.Mock<Promise<Map<string, string>>, [string[]]>;
   } = {},
 ): ActivitiesService {
   const stateMachine = opts.stateMachine ?? makeStateMachineMock(DENY_DECISION);
@@ -468,6 +469,9 @@ function makeService(
     rbacMock,
     authz as unknown as AuthzService,
     imagesMock,
+    {
+      findDisplayLabels: opts.activityTypeLabels ?? jest.fn().mockResolvedValue(new Map()),
+    } as never,
   );
   return new ActivitiesService(
     imagesMock,
@@ -903,6 +907,38 @@ describe('ActivitiesService (characterization)', () => {
       const res = await service.findOne('act-1', makeCurrentUser({ role: Role.USER }));
       expect(res.id).toBe('act-1');
       expect(res.statusCode).toBe('published');
+    });
+
+    it('已可见活动只投影其自身类型名称，未找到则返回空', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findFirst.mockResolvedValue(
+        makeActivityRow({ statusCode: 'published', activityTypeCode: 'competition_exchange' }),
+      );
+      const labels = jest
+        .fn<Promise<Map<string, string>>, [string[]]>()
+        .mockResolvedValueOnce(new Map([['competition_exchange', '赛事比武交流']]))
+        .mockResolvedValueOnce(new Map());
+      const service = makeService(prisma, { activityTypeLabels: labels });
+
+      const visible = await service.findOne('act-1', makeCurrentUser());
+      expect(visible.activityTypeCode).toBe('competition_exchange');
+      expect(visible.activityTypeDisplayName).toBe('赛事比武交流');
+      expect(labels).toHaveBeenCalledWith(['competition_exchange']);
+      expect(
+        (await service.findOne('act-1', makeCurrentUser())).activityTypeDisplayName,
+      ).toBeNull();
+    });
+
+    it('USER 不可见活动时不读取类型名称', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
+      const labels = jest.fn<Promise<Map<string, string>>, [string[]]>();
+      const service = makeService(prisma, { activityTypeLabels: labels });
+
+      await expect(service.findOne('act-1', makeCurrentUser({ role: Role.USER }))).rejects.toEqual(
+        new BizException(BizCode.ACTIVITY_NOT_FOUND),
+      );
+      expect(labels).not.toHaveBeenCalled();
     });
 
     it('ADMIN 看 draft → 返回 dto(管理面可见全部)', async () => {

@@ -224,6 +224,15 @@ export class ActivityResponseDto {
 }
 
 // 列表精简版:不返 content / galleryImageUrls / registrationSchema(评审稿 §5.1)。
+export class ActivityDetailResponseDto extends ActivityResponseDto {
+  @ApiPropertyOptional({
+    description: '当前已获授权活动的类型显示名称；找不到时为空',
+    nullable: true,
+    type: String,
+  })
+  activityTypeDisplayName!: string | null;
+}
+
 export class ActivityListItemDto {
   @ApiProperty({ description: '主键(cuid)' })
   id!: string;

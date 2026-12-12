@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:ac76402c3975dc3b2acfba5fb491ca827581ef60c4043fe75cc745225ab52be5
+// inputDigest: sha256:ed3dcb555b77ae4aaac9ac5456058a70720e877f296e6f7dbe9957aeed82d12c
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -17,6 +17,7 @@ import type {
   ActionStateBatchResponseDto,
   ActionStateItemDto,
   ActionStateResultItemDto,
+  ActivityDetailResponseDto,
   ActivityFeedbackAggregateDto,
   ActivityFeedbackRatingBucketDto,
   ActivityListItemDto,
@@ -594,8 +595,8 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<ActivityResponsibilitiesResponseDto>({ method: "POST", path: `/api/admin/v1/activities/${activityId}/responsibilities/transfer`, body });
     },
     /** 活动详情(Q-A7 USER 仅可见 published/completed,其他 → 404) [auth] */
-    ActivitiesControllerFindOne(id: string): Promise<ApiEnvelope<ActivityResponseDto>> {
-      return fetcher<ActivityResponseDto>({ method: "GET", path: `/api/admin/v1/activities/${id}` });
+    ActivitiesControllerFindOne(id: string): Promise<ApiEnvelope<ActivityDetailResponseDto>> {
+      return fetcher<ActivityDetailResponseDto>({ method: "GET", path: `/api/admin/v1/activities/${id}` });
     },
     /** 部分更新活动(completed/cancelled 仅展示字段可改;事实字段锁定) [rbac: activity.update.record] */
     ActivitiesControllerUpdate(id: string, body: UpdateActivityDto): Promise<ApiEnvelope<ActivityResponseDto>> {

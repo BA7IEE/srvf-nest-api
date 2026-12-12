@@ -29,6 +29,7 @@ import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import {
+  ActivityDetailResponseDto,
   ActivityListItemDto,
   ActivityOptionsQueryDto,
   ActivityOptionsResponseDto,
@@ -143,12 +144,12 @@ export class ActivitiesController {
   @ApiOperation({
     summary: '活动详情(Q-A7 USER 仅可见 published/completed,其他 → 404) [auth]',
   })
-  @ApiWrappedOkResponse(ActivityResponseDto)
+  @ApiWrappedOkResponse(ActivityDetailResponseDto)
   @ApiBizErrorResponse(BizCode.BAD_REQUEST, BizCode.UNAUTHORIZED, BizCode.ACTIVITY_NOT_FOUND)
   findOne(
     @Param() params: IdParamDto,
     @CurrentUser() currentUser: CurrentUserPayload,
-  ): Promise<ActivityResponseDto> {
+  ): Promise<ActivityDetailResponseDto> {
     return this.service.findOne(params.id, currentUser);
   }
 

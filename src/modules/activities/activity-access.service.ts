@@ -7,8 +7,9 @@ import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import { RbacService } from '../permissions/rbac.service';
 import { AuthzService } from '../authz/authz.service';
+import { ActivityTypeReferenceQueryService } from '../dictionaries/activity-type-reference-query.service';
 import type { ResourceRef } from '../authz/authz.types';
-import { ActivityResponseDto, CreateActivityDto, UpdateActivityDto } from './activities.dto';
+import { ActivityDetailResponseDto, CreateActivityDto, UpdateActivityDto } from './activities.dto';
 import { toResponseDto } from './activity-presenter';
 import { ActivityImageSigningService } from './activity-image-signing.service';
 
@@ -184,6 +185,7 @@ export class ActivityAccessService {
     private readonly authz: AuthzService,
     // P2-14 刀 A:封面 / 图集对外是**现签 URL**,presenter 是纯函数不能取数,故在此解析后传入。
     private readonly images: ActivityImageSigningService,
+    private readonly activityTypes: ActivityTypeReferenceQueryService,
   ) {}
 
   // Slow-4 T3(2026-06-11,评审稿 §3.5 / D-S4-8)起点;终态 scoped-authz PR12(2026-07-02;
@@ -402,7 +404,7 @@ export class ActivityAccessService {
     return found;
   }
 
-  async findOne(id: string, currentUser: CurrentUserPayload): Promise<ActivityResponseDto> {
+  async findOne(id: string, currentUser: CurrentUserPayload): Promise<ActivityDetailResponseDto> {
     const row = await this.findActivityOrThrow(id);
 
     // Q-A7:USER 看 draft / cancelled → 404(避免存在性泄漏)。
@@ -415,6 +417,11 @@ export class ActivityAccessService {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     }
 
-    return toResponseDto(row, await this.images.signImages(row));
+    const images = await this.images.signImages(row);
+    const labels = await this.activityTypes.findDisplayLabels([row.activityTypeCode]);
+    return {
+      ...toResponseDto(row, images),
+      activityTypeDisplayName: labels.get(row.activityTypeCode) ?? null,
+    };
   }
 }

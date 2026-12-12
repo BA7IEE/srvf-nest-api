@@ -53617,7 +53617,7 @@
                       "example": "ok"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/ActivityResponseDto"
+                      "$ref": "#/components/schemas/ActivityDetailResponseDto"
                     }
                   }
                 }
@@ -161057,6 +161057,235 @@
           "startAt",
           "endAt",
           "location"
+        ]
+      },
+      "ActivityDetailResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "主键(cuid)",
+            "example": "cl9z3a8b00000abcd1234efgh"
+          },
+          "title": {
+            "type": "string",
+            "description": "活动标题",
+            "example": "梧桐山轮值演练"
+          },
+          "activityTypeCode": {
+            "type": "string",
+            "description": "活动类型字典 code(typeCode=activity_type;2 级树)"
+          },
+          "allocationModeCode": {
+            "type": "string",
+            "description": "活动分配方式(新活动创建时显式选择；存量活动保留已落库值)",
+            "enum": [
+              "first_come",
+              "qualification_rank",
+              "lottery"
+            ]
+          },
+          "organizationId": {
+            "type": "string",
+            "description": "承办组织节点 Organization.id(NOT NULL;禁根节点)"
+          },
+          "initiatorMemberId": {
+            "type": "string",
+            "description": "业务发起人 Member.id",
+            "nullable": true
+          },
+          "workflowRevision": {
+            "type": "number",
+            "description": "发布/变更审核通过后的工作流修订号"
+          },
+          "startAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "开始时间(ISO 8601)"
+          },
+          "endAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "结束时间(ISO 8601)"
+          },
+          "location": {
+            "type": "string",
+            "description": "活动地点(自由文本)"
+          },
+          "description": {
+            "type": "object",
+            "description": "列表展示短说明 / 摘要(详情正文走 content;Q-D14 v1.4 可空)",
+            "nullable": true
+          },
+          "capacity": {
+            "type": "object",
+            "description": "名额上限(NULL = 不限名额)",
+            "nullable": true
+          },
+          "genderRequirementCode": {
+            "type": "object",
+            "description": "性别限制字典 code(typeCode=gender_requirement;NULL = 无限制)",
+            "nullable": true
+          },
+          "registrationDeadline": {
+            "type": "object",
+            "description": "报名截止时间(ISO 8601;NULL = 不限)",
+            "nullable": true
+          },
+          "registrationNotes": {
+            "type": "object",
+            "description": "报名补充说明",
+            "nullable": true
+          },
+          "statusCode": {
+            "type": "string",
+            "description": "活动状态字典 code(activity_status:draft / published / cancelled / completed)"
+          },
+          "phase": {
+            "type": "string",
+            "description": "按当前时间派生的阶段(upcoming / ongoing / ended)",
+            "enum": [
+              "upcoming",
+              "ongoing",
+              "ended"
+            ]
+          },
+          "publishedBy": {
+            "type": "object",
+            "description": "发布人 User.id(发布前为 null)",
+            "nullable": true
+          },
+          "publishedAt": {
+            "type": "object",
+            "description": "发布时间",
+            "nullable": true
+          },
+          "cancelledBy": {
+            "type": "object",
+            "description": "取消人 User.id(取消前为 null)",
+            "nullable": true
+          },
+          "cancelledAt": {
+            "type": "object",
+            "description": "取消时间",
+            "nullable": true
+          },
+          "cancelReason": {
+            "type": "object",
+            "description": "取消原因",
+            "nullable": true
+          },
+          "isPublicRegistration": {
+            "type": "boolean",
+            "description": "是否公开报名(默认 true)"
+          },
+          "requiresInsurance": {
+            "type": "boolean",
+            "description": "是否要求保险(默认 false;true 时报名校验队员有覆盖活动日期的有效保险,否则 26030;保险 T3,评审稿 insurance-module-review.md §4)"
+          },
+          "registrationModeCode": {
+            "type": "string",
+            "description": "报名方式",
+            "nullable": true,
+            "enum": [
+              "open_apply",
+              "invitation_only",
+              "admin_only",
+              "paused"
+            ]
+          },
+          "visibilityCode": {
+            "type": "string",
+            "description": "可见范围",
+            "nullable": true,
+            "enum": [
+              "internal",
+              "invitation"
+            ]
+          },
+          "defaultCheckInRadiusMeters": {
+            "type": "number",
+            "description": "默认签到半径(米)",
+            "nullable": true
+          },
+          "defaultLocationRequired": {
+            "type": "boolean",
+            "description": "默认是否要求定位",
+            "nullable": true
+          },
+          "archiveWaitingDays": {
+            "type": "number",
+            "description": "归档等待天数(0..365)"
+          },
+          "registrationSchema": {
+            "type": "object",
+            "description": "报名表自定义字段 schema(Json;Q-A13 不做嵌套校验)",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "coverImageUrl": {
+            "type": "object",
+            "description": "封面图片 URL(预留)",
+            "nullable": true
+          },
+          "galleryImageUrls": {
+            "type": "array",
+            "description": "相册图片 URL 数组(Json)",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "content": {
+            "type": "object",
+            "description": "正文内容(Json;前端约定结构,后端不解析)",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "locationLongitude": {
+            "type": "string",
+            "description": "经度(WGS84;Decimal(10,7);序列化为 string)",
+            "nullable": true
+          },
+          "locationLatitude": {
+            "type": "string",
+            "description": "纬度(WGS84;Decimal(10,7);序列化为 string)",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "创建时间"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "更新时间"
+          },
+          "activityTypeDisplayName": {
+            "type": "string",
+            "description": "当前已获授权活动的类型显示名称；找不到时为空",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "activityTypeCode",
+          "allocationModeCode",
+          "organizationId",
+          "initiatorMemberId",
+          "workflowRevision",
+          "startAt",
+          "endAt",
+          "location",
+          "statusCode",
+          "phase",
+          "isPublicRegistration",
+          "requiresInsurance",
+          "archiveWaitingDays",
+          "createdAt",
+          "updatedAt"
         ]
       },
       "UpdateActivityDto": {

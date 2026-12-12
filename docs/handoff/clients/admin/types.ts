@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:ac76402c3975dc3b2acfba5fb491ca827581ef60c4043fe75cc745225ab52be5
+// inputDigest: sha256:ed3dcb555b77ae4aaac9ac5456058a70720e877f296e6f7dbe9957aeed82d12c
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -31,6 +31,47 @@ export interface ActionStateResultItemDto {
   "key"?: string;
   "allowed": boolean;
   "reason": "super_admin_pass" | "matched" | "no_permission" | "out_of_scope" | "out_of_supervised_scope" | "expired_grant" | "inactive_org" | "self_approval_forbidden" | "same_reviewer_forbidden" | "sensitive_denied" | "resource_not_found" | "state_forbidden";
+}
+
+export interface ActivityDetailResponseDto {
+  "id": string;
+  "title": string;
+  "activityTypeCode": string;
+  "allocationModeCode": "first_come" | "qualification_rank" | "lottery";
+  "organizationId": string;
+  "initiatorMemberId": string | null;
+  "workflowRevision": number;
+  "startAt": string;
+  "endAt": string;
+  "location": string;
+  "description"?: Record<string, unknown> | null;
+  "capacity"?: Record<string, unknown> | null;
+  "genderRequirementCode"?: Record<string, unknown> | null;
+  "registrationDeadline"?: Record<string, unknown> | null;
+  "registrationNotes"?: Record<string, unknown> | null;
+  "statusCode": string;
+  "phase": "upcoming" | "ongoing" | "ended";
+  "publishedBy"?: Record<string, unknown> | null;
+  "publishedAt"?: Record<string, unknown> | null;
+  "cancelledBy"?: Record<string, unknown> | null;
+  "cancelledAt"?: Record<string, unknown> | null;
+  "cancelReason"?: Record<string, unknown> | null;
+  "isPublicRegistration": boolean;
+  "requiresInsurance": boolean;
+  "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused" | null;
+  "visibilityCode"?: "internal" | "invitation" | null;
+  "defaultCheckInRadiusMeters"?: number | null;
+  "defaultLocationRequired"?: boolean | null;
+  "archiveWaitingDays": number;
+  "registrationSchema"?: Record<string, unknown> | null;
+  "coverImageUrl"?: Record<string, unknown> | null;
+  "galleryImageUrls"?: string[] | null;
+  "content"?: Record<string, unknown> | null;
+  "locationLongitude"?: string | null;
+  "locationLatitude"?: string | null;
+  "createdAt": string;
+  "updatedAt": string;
+  "activityTypeDisplayName"?: string | null;
 }
 
 export interface ActivityFeedbackAggregateDto {
