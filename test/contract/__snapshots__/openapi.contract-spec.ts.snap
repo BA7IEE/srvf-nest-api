@@ -32184,6 +32184,64 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "PermissionListItemDto": {
+    "properties": {
+      "action": {
+        "description": "动作",
+        "example": "upload",
+        "type": "string",
+      },
+      "code": {
+        "description": "权限点 code,格式 <module>.<action>.<resource_type>[.<scope>](D2 v1.2;kebab-case 3-4 段,scope 可选)",
+        "example": "attachment.upload.cert.self",
+        "type": "string",
+      },
+      "createdAt": {
+        "description": "创建时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "description": {
+        "description": "描述(可空;运营录入)",
+        "type": "object",
+      },
+      "id": {
+        "description": "主键(cuid)",
+        "example": "cl9z3a8b00000abcd1234efgh",
+        "type": "string",
+      },
+      "isSeedPermission": {
+        "description": "是否为系统维护的内置权限点。内置项不可编辑或删除。",
+        "type": "boolean",
+      },
+      "module": {
+        "description": "模块名(冗余存储,后台 UI 按 module 分组)",
+        "example": "attachment",
+        "type": "string",
+      },
+      "resourceType": {
+        "description": "资源类型",
+        "example": "cert",
+        "type": "string",
+      },
+      "updatedAt": {
+        "description": "更新时间",
+        "format": "date-time",
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "code",
+      "module",
+      "action",
+      "resourceType",
+      "createdAt",
+      "updatedAt",
+      "isSeedPermission",
+    ],
+    "type": "object",
+  },
   "PermissionResponseDto": {
     "properties": {
       "action": {
@@ -177234,7 +177292,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                         "properties": {
                           "items": {
                             "items": {
-                              "$ref": "#/components/schemas/PermissionResponseDto",
+                              "$ref": "#/components/schemas/PermissionListItemDto",
                             },
                             "type": "array",
                           },
