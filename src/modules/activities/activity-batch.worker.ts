@@ -1129,7 +1129,8 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
         "leaseOwner" = NULL,
         "leaseExpiresAt" = NULL,
         "availableAt" = COALESCE(${retryAt}::timestamptz, "availableAt"),
-        "completedAt" = ${exhausted ? now : null},
+        -- completedAt is a UTC timestamp without a zone. availableAt stores an instant.
+        "completedAt" = ${exhausted ? now : null}::timestamptz AT TIME ZONE 'UTC',
         "lastErrorCode" = ${failureCode},
         "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
       WHERE id = ${jobId}

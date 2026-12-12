@@ -2789,6 +2789,17 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
           batchStatus: 'ready',
           commitErrorCode: `BizException:${BizCode.LEDGER_COMMIT_BASELINE_CHANGED.code}`,
         });
+        const job = await prisma.activityBatchJob.findUniqueOrThrow({
+          where: { id: oldJob.id },
+          select: { availableAt: true, completedAt: true },
+        });
+        const tick = now + round * (ACTIVITY_BATCH_RETRY_BACKOFF_MS + 1);
+        if (round < ACTIVITY_BATCH_MAX_ATTEMPTS - 1) {
+          expect(job.completedAt).toBeNull();
+          expect(job.availableAt.getTime()).toBe(tick + ACTIVITY_BATCH_RETRY_BACKOFF_MS);
+        } else {
+          expect(job.completedAt?.getTime()).toBe(tick);
+        }
       }
       await expect(
         app.get(AppMyActivityBatchJobsService).detail(second.ownerMemberId, oldJob.id),
