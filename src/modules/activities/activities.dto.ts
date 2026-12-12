@@ -535,6 +535,15 @@ export class SetActivityGalleryDto {
 }
 
 export class UpdateActivityDto {
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description: '草稿编辑时读取到的 updatedAt，旧客户端可以省略',
+  })
+  @OmittableOnly()
+  @IsDateString({ strict: true })
+  expectedUpdatedAt?: string;
+
   @ApiPropertyOptional({ description: '活动标题', maxLength: 100 })
   @IsOptional()
   @IsString()

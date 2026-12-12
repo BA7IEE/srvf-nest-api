@@ -319,13 +319,6 @@ export class ActivityWriteService {
               throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
             }
           }
-          if (
-            expectedDraftUpdatedAt !== undefined &&
-            (current.statusCode !== ACTIVITY_STATUS_DRAFT ||
-              current.updatedAt.getTime() !== Date.parse(expectedDraftUpdatedAt))
-          ) {
-            throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
-          }
           if (!publishedDisplayOnly) this.access.assertV11DraftConfiguration(dto);
         } else {
           if (!publishedDisplayOnly) {
@@ -340,6 +333,14 @@ export class ActivityWriteService {
             throw new BizException(BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED);
           }
         }
+      }
+
+      if (
+        expectedDraftUpdatedAt !== undefined &&
+        (current.statusCode !== ACTIVITY_STATUS_DRAFT ||
+          current.updatedAt.getTime() !== Date.parse(expectedDraftUpdatedAt))
+      ) {
+        throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
       }
 
       if (current.statusCode === ACTIVITY_STATUS_PUBLISHED && dto.content !== undefined) {

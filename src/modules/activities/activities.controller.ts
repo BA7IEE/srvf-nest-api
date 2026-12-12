@@ -177,6 +177,8 @@ export class ActivitiesController {
     BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID,
     BizCode.ACTIVITY_CAPACITY_INVALID,
     BizCode.ACTIVITY_ALLOCATION_MODE_INCONSISTENT,
+    BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
   )
   update(
     @Param() params: IdParamDto,
@@ -184,7 +186,15 @@ export class ActivitiesController {
     @CurrentUser() currentUser: CurrentUserPayload,
     @Req() req: Request,
   ): Promise<ActivityResponseDto> {
-    return this.service.update(params.id, dto, currentUser, this.buildAuditMeta(req));
+    const { expectedUpdatedAt, ...patch } = dto;
+    return this.service.update(
+      params.id,
+      patch,
+      currentUser,
+      this.buildAuditMeta(req),
+      'rbac',
+      expectedUpdatedAt,
+    );
   }
 
   // ============ P2-14 刀 A:设 / 清封面与图集 ============

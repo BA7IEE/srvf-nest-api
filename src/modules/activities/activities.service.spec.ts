@@ -957,7 +957,11 @@ describe('ActivitiesService (characterization)', () => {
       const prisma = makePrismaMock();
       const initiationPolicy = makeInitiationPolicyMock();
       prisma.dictItem.findFirst.mockResolvedValue({ id: 'di-type' });
-      prisma.organization.findFirst.mockResolvedValue({ id: 'org-1', parentId: 'root-1' });
+      prisma.organization.findFirst.mockResolvedValue({
+        id: 'org-1',
+        parentId: 'root-1',
+        status: 'ACTIVE',
+      });
       prisma.activity.create.mockResolvedValue(
         makeActivityRow({ statusCode: 'draft', initiatorMemberId: 'member-delegated' }),
       );
@@ -1056,7 +1060,11 @@ describe('ActivitiesService (characterization)', () => {
       const prisma = makePrismaMock();
       const recorder = makeRecorderMock();
       prisma.dictItem.findFirst.mockResolvedValue({ id: 'di-type' });
-      prisma.organization.findFirst.mockResolvedValue({ id: 'org-1', parentId: 'root-1' });
+      prisma.organization.findFirst.mockResolvedValue({
+        id: 'org-1',
+        parentId: 'root-1',
+        status: 'ACTIVE',
+      });
       prisma.activity.create.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
       const service = makeService(prisma, { recorder });
 
@@ -1177,6 +1185,25 @@ describe('ActivitiesService (characterization)', () => {
         prisma,
       );
       expect(prisma.activity.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects an older admin draft revision under the activity lock without writing', async () => {
+      const prisma = makePrismaMock();
+      const recorder = makeRecorderMock();
+      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
+      const service = makeService(prisma, { recorder });
+      await expect(
+        service.update(
+          'act-1',
+          makeUpdateDto(),
+          makeCurrentUser(),
+          META,
+          'rbac',
+          new Date(FIXED_START.getTime() - 1).toISOString(),
+        ),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE));
+      expect(prisma.activity.update).not.toHaveBeenCalled();
+      expect(recorder.logUpdate).not.toHaveBeenCalled();
     });
 
     it('cancelled 拒改 → 抛 decision.biz;不 update / 不审计', async () => {
