@@ -905,7 +905,7 @@ export const BizCode = {
   },
   ACTIVITY_PARTICIPATION_EXISTS_DELETE_FORBIDDEN: {
     code: 20127,
-    message: '活动已有报名或考勤记录,请先取消活动',
+    message: '该项已关联报名或考勤记录，不能删除。',
     httpStatus: HttpStatus.CONFLICT,
   },
 

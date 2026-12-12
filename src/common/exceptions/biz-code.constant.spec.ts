@@ -186,3 +186,11 @@ describe('BizCode', () => {
     });
   });
 });
+
+it('20127 明确说明引用会阻止删除，不能建议通过取消整场活动来删除岗位或场次', () => {
+  expect(BizCode.ACTIVITY_PARTICIPATION_EXISTS_DELETE_FORBIDDEN).toEqual({
+    code: 20127,
+    httpStatus: HttpStatus.CONFLICT,
+    message: '该项已关联报名或考勤记录，不能删除。',
+  });
+});

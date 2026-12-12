@@ -49404,7 +49404,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20127: 活动已有报名或考勤记录,请先取消活动",
+                    "description": "20127: 该项已关联报名或考勤记录，不能删除。",
                     "enum": [
                       20127,
                     ],
@@ -49417,7 +49417,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "object",
                   },
                   "message": {
-                    "example": "活动已有报名或考勤记录,请先取消活动",
+                    "example": "该项已关联报名或考勤记录，不能删除。",
                     "type": "string",
                   },
                 },
@@ -49430,7 +49430,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动已有报名或考勤记录,请先取消活动(code=20127)",
+          "description": "该项已关联报名或考勤记录，不能删除。(code=20127)",
         },
       },
       "security": [
@@ -120512,7 +120512,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20127: 活动已有报名或考勤记录,请先取消活动",
+                    "description": "20127: 该项已关联报名或考勤记录，不能删除。",
                     "enum": [
                       20127,
                     ],
@@ -120525,7 +120525,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "object",
                   },
                   "message": {
-                    "example": "活动已有报名或考勤记录,请先取消活动",
+                    "example": "该项已关联报名或考勤记录，不能删除。",
                     "type": "string",
                   },
                 },
@@ -120538,7 +120538,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动已有报名或考勤记录,请先取消活动(code=20127)",
+          "description": "该项已关联报名或考勤记录，不能删除。(code=20127)",
         },
       },
       "security": [
@@ -141166,7 +141166,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20127: 活动已有报名或考勤记录,请先取消活动",
+                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20127: 该项已关联报名或考勤记录，不能删除。",
                     "enum": [
                       20037,
                       20030,
@@ -141194,7 +141194,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 活动已有报名或考勤记录,请先取消活动(code=20127)",
+          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 该项已关联报名或考勤记录，不能删除。(code=20127)",
         },
       },
       "security": [
@@ -142376,7 +142376,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20127: 活动已有报名或考勤记录,请先取消活动",
+                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20127: 该项已关联报名或考勤记录，不能删除。",
                     "enum": [
                       20037,
                       20030,
@@ -142404,7 +142404,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 活动已有报名或考勤记录,请先取消活动(code=20127)",
+          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 该项已关联报名或考勤记录，不能删除。(code=20127)",
         },
       },
       "security": [
