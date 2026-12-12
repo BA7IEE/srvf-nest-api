@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { BEIJING_TIME_ZONE } from '../../common/datetime/date-only.util';
 
 import {
   NOTIFICATION_CHANNEL_IN_APP,
@@ -38,6 +39,23 @@ interface TargetedNotificationInput {
   freeze: RecipientFreezeStamp;
 }
 
+// 仅格式化给队员阅读的文字。投递键和冻结的时间仍按原始时刻生成。
+const noticeClock = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: BEIJING_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hourCycle: 'h23',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+function noticeTime(instant: Date): string {
+  const parts = new Map(noticeClock.formatToParts(instant).map(({ type, value }) => [type, value]));
+  const seconds = parts.get('second');
+  return `${parts.get('year')}-${parts.get('month')}-${parts.get('day')} ${parts.get('hour')}:${parts.get('minute')}${seconds === '00' ? '' : ':' + seconds}`;
+}
+
 @Injectable()
 export class ActivityNotificationProducer {
   constructor(private readonly outbox: NotificationOutboxService) {}
@@ -67,7 +85,7 @@ export class ActivityNotificationProducer {
           recipientMemberId: memberId,
           notificationTypeCode: 'emergency',
           title: '紧急呼叫（非正式发布）',
-          body: `「${input.title}」紧急呼叫，预计时间 ${input.startAt.toISOString()} 至 ${input.endAt.toISOString()}，粗略地点 ${input.coarseLocation}。`,
+          body: `「${input.title}」紧急呼叫，预计时间 ${noticeTime(input.startAt)} 至 ${noticeTime(input.endAt)}（北京时间），粗略地点 ${input.coarseLocation}。`,
           channels: [NOTIFICATION_CHANNEL_IN_APP],
           recipientFreeze: { ...input.cohort.stamp },
         },
@@ -104,7 +122,7 @@ export class ActivityNotificationProducer {
         payload: {
           notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_PUBLISHED,
           title: '新活动已发布',
-          body: `「${input.activityTitle}」已发布，开始时间 ${input.startAt.toISOString()}，地点 ${input.location}。${insurance}`,
+          body: `「${input.activityTitle}」已发布，开始时间 ${noticeTime(input.startAt)}（北京时间），地点 ${input.location}。${insurance}`,
           visibilityCode: NOTIFICATION_DIRECTED_VISIBILITY,
           recipientFreeze: { ...input.audience.stamp },
         },
@@ -132,7 +150,7 @@ export class ActivityNotificationProducer {
   ): Promise<void> {
     if (input.cohort.memberIds.length === 0) return;
     const insurance = input.requiresInsurance ? ' 本活动要求有效保险，请在报名前确认覆盖期。' : '';
-    const body = `「${input.activityTitle}」已发布，开始时间 ${input.startAt.toISOString()}，地点 ${input.location}。${insurance}`;
+    const body = `「${input.activityTitle}」已发布，开始时间 ${noticeTime(input.startAt)}（北京时间），地点 ${input.location}。${insurance}`;
     await this.outbox.enqueueMany(
       input.cohort.memberIds.map((memberId) => ({
         eventKey: `activity-publish-audience:${input.activityId}:${input.publishedAt.toISOString()}:${memberId}`,
@@ -334,12 +352,12 @@ export class ActivityNotificationProducer {
     const changed: string[] = [];
     if (input.before.startAt.getTime() !== input.after.startAt.getTime()) {
       changed.push(
-        `开始时间：${input.before.startAt.toISOString()} → ${input.after.startAt.toISOString()}`,
+        `开始时间：${noticeTime(input.before.startAt)} → ${noticeTime(input.after.startAt)}（北京时间）`,
       );
     }
     if (input.before.endAt.getTime() !== input.after.endAt.getTime()) {
       changed.push(
-        `结束时间：${input.before.endAt.toISOString()} → ${input.after.endAt.toISOString()}`,
+        `结束时间：${noticeTime(input.before.endAt)} → ${noticeTime(input.after.endAt)}（北京时间）`,
       );
     }
     if (input.before.location !== input.after.location) {

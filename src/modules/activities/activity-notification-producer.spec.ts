@@ -79,6 +79,29 @@ function makeFixture() {
 }
 
 describe('ActivityNotificationProducer', () => {
+  it('应急通知按北京时间跨日，零点不写24点，保留非零秒，投递键不变', async () => {
+    const { tx, outbox, producer } = makeFixture();
+    const startAt = new Date('2026-12-12T15:59:59Z');
+    await producer.enqueueEmergencyCall(tx as unknown as Prisma.TransactionClient, {
+      activityId: 'act-1',
+      initiationId: 'emergency-1',
+      title: '演练',
+      startAt,
+      endAt: new Date('2026-12-12T16:00:00Z'),
+      coarseLocation: '训练场',
+      cohort: await frozenRoster('activity-emergency:emergency-1', ['member-1'], startAt),
+    });
+    expect(outbox.enqueueMany.mock.calls[0]?.[0]).toMatchObject([
+      {
+        eventKey: 'activity-emergency:emergency-1:member-1',
+        payload: {
+          body: '「演练」紧急呼叫，预计时间 2026-12-12 23:59:59 至 2026-12-13 00:00（北京时间），粗略地点 训练场。',
+          channels: ['in-app'],
+        },
+      },
+    ]);
+  });
+
   it('公开发布:publishedAt 组成稳定 broadcast eventKey；非公开不入队', async () => {
     const { tx, outbox, producer } = makeFixture();
     const base = {
@@ -111,7 +134,7 @@ describe('ActivityNotificationProducer', () => {
         payload: {
           notificationTypeCode: 'activity-published',
           title: '新活动已发布',
-          body: '「公开演练」已发布，开始时间 2026-08-01T08:00:00.000Z，地点 梧桐山。 本活动要求有效保险，请在报名前确认覆盖期。',
+          body: '「公开演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点 梧桐山。 本活动要求有效保险，请在报名前确认覆盖期。',
           visibilityCode: 'member',
           recipientFreeze: stampOf(
             'activity-publish-audience:act-1:2026-07-27T00:00:01.000Z',
@@ -177,7 +200,7 @@ describe('ActivityNotificationProducer', () => {
             recipientMemberId: 'member-1',
             notificationTypeCode: 'activity-published',
             title: '新活动已发布',
-            body: '「受众标签演练」已发布，开始时间 2026-08-01T08:00:00.000Z，地点 梧桐山。',
+            body: '「受众标签演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点 梧桐山。',
             channels: ['in-app'],
             recipientFreeze: stampOf(
               'activity-publish-audience:act-1:2026-07-27T00:00:02.000Z',
@@ -199,7 +222,7 @@ describe('ActivityNotificationProducer', () => {
             recipientMemberId: 'member-2',
             notificationTypeCode: 'activity-published',
             title: '新活动已发布',
-            body: '「受众标签演练」已发布，开始时间 2026-08-01T08:00:00.000Z，地点 梧桐山。',
+            body: '「受众标签演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点 梧桐山。',
             channels: ['in-app'],
             recipientFreeze: stampOf(
               'activity-publish-audience:act-1:2026-07-27T00:00:02.000Z',
@@ -251,7 +274,7 @@ describe('ActivityNotificationProducer', () => {
           recipientMemberId: 'member-1',
           notificationTypeCode: 'activity-changed',
           title: '活动安排已变更',
-          body: '您报名的「改期演练」安排有变更：开始时间：2026-08-01T08:00:00.000Z → 2026-08-02T08:00:00.000Z；结束时间：2026-08-01T12:00:00.000Z → 2026-08-02T12:00:00.000Z；地点：梧桐山 → 莲花山。 保险覆盖按原日期核验，请按调整后的活动时段重新确认。',
+          body: '您报名的「改期演练」安排有变更：开始时间：2026-08-01 16:00 → 2026-08-02 16:00（北京时间）；结束时间：2026-08-01 20:00 → 2026-08-02 20:00（北京时间）；地点：梧桐山 → 莲花山。 保险覆盖按原日期核验，请按调整后的活动时段重新确认。',
           channels: ['in-app'],
           recipientFreeze: stampOf(
             'activity-change:act-1:2026-07-27T00:00:03.000Z',
