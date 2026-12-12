@@ -3,6 +3,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { ContributionProofSummary } from './activity-contribution-settlement-presenter';
 import { AdminSettlementReadService } from './admin-settlement-read.service';
+import { ParticipationTimeTruthQueryService } from './participation-time-truth-query.service';
 import { SettlementReviewQueryService } from './settlement-review-query.service';
 import {
   ACTIVITY_SETTLEMENT_ACTION,
@@ -386,9 +387,10 @@ describe('E4 settlement HTTP read proof wiring', () => {
       {} as Dependencies[5],
       reviews as unknown as Dependencies[6],
       {} as Dependencies[7],
-      withContributions ? (contributions as unknown as Dependencies[8]) : undefined,
-      timeQueries as unknown as Dependencies[9],
-      config as unknown as Dependencies[10],
+      new ParticipationTimeTruthQueryService(),
+      withContributions ? (contributions as unknown as Dependencies[9]) : undefined,
+      timeQueries as unknown as Dependencies[10],
+      config as unknown as Dependencies[11],
     );
     return { db, authz, rbac, config, contributions, service, version, run, reviews };
   }
@@ -705,4 +707,122 @@ describe('E4 settlement HTTP read proof wiring', () => {
       expect(f.authz.explain).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe('posted workbench reads current credited time without mutating the draft', () => {
+  const user = {
+    id: 'manager',
+    role: Role.USER,
+    status: UserStatus.ACTIVE,
+    username: 'manager',
+    memberId: 'owner',
+  };
+  const result = {
+    resultCode: 'present',
+    recognizedServiceHours: new Prisma.Decimal(1),
+    recognizedContributionPoints: new Prisma.Decimal(2),
+    calculatedServiceHours: new Prisma.Decimal(1),
+    calculatedContributionPoints: new Prisma.Decimal(2),
+  };
+  function workbench(state: string) {
+    const posted = state !== 'drafting';
+    const run = {
+      id: 'run',
+      currentDraftVersion: 1,
+      currentPostedVersion: posted ? 4 : null,
+      statusCode: state,
+    };
+    const identities = ['first', 'second', 'third'].map((id, i) => ({
+      id,
+      member: { id: i === 2 ? 'member2' : 'member', memberNo: id, realName: id, nickname: null },
+      session: { id, code: id, name: id },
+      settlementResultRevisions: [result],
+    }));
+    const projection = {
+      readOfficialSecondsByIdentityInTx: jest.fn().mockResolvedValue(
+        new Map([
+          ['first', 3540],
+          ['second', 2640],
+        ]),
+      ),
+    };
+    const pick = jest.fn().mockResolvedValue({ id: posted ? 'version4' : 'draft' });
+    const findMany = jest.fn().mockResolvedValue(identities);
+    const tx = {
+      activity: { findFirst: jest.fn().mockResolvedValue({ settlementRun: run }) },
+      attendanceSettlementVersion: { findFirst: pick },
+      activityParticipationIdentity: { findMany, count: jest.fn().mockResolvedValue(3) },
+    };
+    const db = {
+      ...tx,
+      $transaction: jest.fn((fn: ((client: typeof tx) => Promise<unknown>) | Promise<unknown>[]) =>
+        Array.isArray(fn) ? Promise.all(fn) : fn(tx),
+      ),
+    };
+    const args = [
+      db,
+      { explain: jest.fn().mockResolvedValue({ allow: true }) },
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      projection,
+    ];
+    const service = new ActivitySettlementHttpService(
+      ...(args as unknown as ConstructorParameters<typeof ActivitySettlementHttpService>),
+    );
+    return { service, pick, findMany, projection, db };
+  }
+  it.each(['posted', 'closed', 'correction_open'])(
+    'returns effective seconds by identity in %s without combining multiple sessions or changing points',
+    async (status) => {
+      const { service, pick, findMany, projection, db } = workbench(status);
+      const response = await service.items(
+        'activity',
+        { page: 1, pageSize: 50, result: 'present' },
+        user,
+      );
+      expect(response.items.map((r) => Math.round(r.recognizedServiceHours! * 3600))).toEqual([
+        3540, 2640, 0,
+      ]);
+      expect(response.items.map((r) => r.recognizedContributionPoints)).toEqual([2, 2, 2]);
+      expect(pick).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { settlementRunId: 'run', version: 4, statusCode: 'approved' },
+        }),
+      );
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            activityId: 'activity',
+            populationIncluded: true,
+            settlementResultRevisions: {
+              some: {
+                settlementVersionId: 'version4',
+                resultCode: 'present',
+              },
+            },
+          },
+        }),
+      );
+      expect(projection.readOfficialSecondsByIdentityInTx).toHaveBeenCalledTimes(1);
+      expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+      });
+      expect(result.recognizedServiceHours.toNumber()).toBe(1);
+    },
+  );
+  it('keeps the editable draft on the draft only', async () => {
+    const { service, pick, projection } = workbench('drafting');
+    const response = await service.items('activity', { page: 1, pageSize: 50 }, user);
+    expect(response.items.map((r) => r.recognizedServiceHours)).toEqual([1, 1, 1]);
+    expect(pick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { settlementRunId: 'run', version: 1, statusCode: 'draft' },
+      }),
+    );
+    expect(projection.readOfficialSecondsByIdentityInTx).not.toHaveBeenCalled();
+  });
 });

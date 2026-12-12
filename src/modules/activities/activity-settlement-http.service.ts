@@ -21,6 +21,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
+import { ParticipationTimeTruthQueryService } from './participation-time-truth-query.service';
 import { ActivityClosureService } from './activity-closure.service';
 import { SettlementDraftDispatchService } from './settlement-draft-dispatch.service';
 import {
@@ -343,6 +344,7 @@ export class ActivitySettlementHttpService {
     private readonly submitter: SettlementSubmitService,
     private readonly reviews: SettlementReviewService,
     private readonly closure: ActivityClosureService,
+    private readonly participationTime: ParticipationTimeTruthQueryService,
     @Optional() private readonly contributions?: ActivityContributionSettlementQueryService,
     @Optional() private readonly timeQueries?: ActivityTimeSettlementQueryService,
     @Optional() private readonly config?: ConfigService,
@@ -599,20 +601,41 @@ export class ActivitySettlementHttpService {
     currentUser: CurrentUserPayload,
   ): Promise<SettlementHttpItemsResult> {
     await this.assertCanActivity(currentUser, ACTIVITY_SETTLEMENT_ACTION.generate, activityId);
-    const activity = await this.prisma.activity.findFirst({
+    return this.prisma.$transaction((tx) => this.readItemsInTx(tx, activityId, query), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    });
+  }
+
+  private async readItemsInTx(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    query: SettlementHttpItemsQuery,
+  ): Promise<SettlementHttpItemsResult> {
+    const activity = await tx.activity.findFirst({
       where: { id: activityId, deletedAt: null },
-      select: { settlementRun: { select: { id: true, currentDraftVersion: true } } },
+      select: {
+        settlementRun: {
+          select: {
+            id: true,
+            statusCode: true,
+            currentDraftVersion: true,
+            currentPostedVersion: true,
+          },
+        },
+      },
     });
     if (activity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     const run = activity.settlementRun;
-    if (run === null || run.currentDraftVersion === null) {
+    const posted = !!run && ['posted', 'closed', 'correction_open'].includes(run.statusCode);
+    const version = posted ? run?.currentPostedVersion : run?.currentDraftVersion;
+    if (!run || version == null) {
       return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
     }
-    const draft = await this.prisma.attendanceSettlementVersion.findFirst({
-      where: { settlementRunId: run.id, version: run.currentDraftVersion, statusCode: 'draft' },
+    const selected = await tx.attendanceSettlementVersion.findFirst({
+      where: { settlementRunId: run.id, version, statusCode: posted ? 'approved' : 'draft' },
       select: { id: true },
     });
-    if (draft === null) {
+    if (selected === null) {
       return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
     }
 
@@ -623,7 +646,7 @@ export class ActivitySettlementHttpService {
     if (query.session !== undefined) where.sessionId = query.session;
     if (query.result !== undefined) {
       where.settlementResultRevisions = {
-        some: { settlementVersionId: draft.id, resultCode: query.result },
+        some: { settlementVersionId: selected.id, resultCode: query.result },
       };
     }
     if (query.q !== undefined && query.q.length > 0) {
@@ -635,8 +658,8 @@ export class ActivitySettlementHttpService {
       };
     }
 
-    const [rows, total] = await this.prisma.$transaction([
-      this.prisma.activityParticipationIdentity.findMany({
+    const [rows, total] = await Promise.all([
+      tx.activityParticipationIdentity.findMany({
         where,
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
@@ -650,7 +673,7 @@ export class ActivitySettlementHttpService {
           session: { select: { id: true, code: true, name: true } },
           member: { select: { id: true, memberNo: true, realName: true, nickname: true } },
           settlementResultRevisions: {
-            where: { settlementVersionId: draft.id },
+            where: { settlementVersionId: selected.id },
             select: {
               resultCode: true,
               recognizedServiceHours: true,
@@ -664,9 +687,12 @@ export class ActivitySettlementHttpService {
           },
         },
       }),
-      this.prisma.activityParticipationIdentity.count({ where }),
+      tx.activityParticipationIdentity.count({ where }),
     ]);
 
+    const seconds = posted
+      ? await this.participationTime.readOfficialSecondsByIdentityInTx(tx, activityId, rows)
+      : null;
     return {
       items: rows.map((row) => {
         const result = row.settlementResultRevisions[0] ?? null;
@@ -677,7 +703,13 @@ export class ActivitySettlementHttpService {
           // issue #1048 T1:`label` 由后端拼装,Prisma 行里没有。
           member: { id: row.member.id, ...toMemberLabelFields(row.member) },
           resultCode: result?.resultCode ?? null,
-          recognizedServiceHours: result?.recognizedServiceHours.toNumber() ?? null,
+          // 已入账以有效秒数换算，不逐行先舍入。草稿仍显示人工认定值，历史快照与贡献不变。
+          recognizedServiceHours:
+            result === null
+              ? null
+              : seconds
+                ? (seconds.get(row.id) ?? 0) / 3600
+                : result.recognizedServiceHours.toNumber(),
           recognizedContributionPoints: result?.recognizedContributionPoints.toNumber() ?? null,
           calculatedServiceHours: result?.calculatedServiceHours.toNumber() ?? null,
           calculatedContributionPoints: result?.calculatedContributionPoints.toNumber() ?? null,

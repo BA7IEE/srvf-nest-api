@@ -415,12 +415,52 @@ export class ParticipationTimeTruthQueryService {
     tx: Prisma.TransactionClient,
     input: OfficialParticipationTimeScope = {},
   ): Promise<OfficialParticipationTimeSnapshot | null> {
+    const snapshot = await this.readOfficialSnapshotInTx(tx, input);
+    return snapshot && { receipt: snapshot.receipt, totals: snapshot.totals };
+  }
+
+  /** 逐场次按参与身份取正式有效秒数，不能把同一人的整场合计挂到每个场次。 */
+  async readOfficialSecondsByIdentityInTx(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    identities: readonly { id: string; member: { id: string } }[],
+  ): Promise<ReadonlyMap<string, number>> {
+    if (!identities.length) return new Map();
+    const snapshot = await this.readOfficialSnapshotInTx(tx, {
+      activityIds: [activityId],
+      memberIds: [...new Set(identities.map((row) => row.member.id))],
+    });
+    if (snapshot) return snapshot.byIdentity;
+    // 未启用分类时长的活动与参与汇总相同，只计算已经提交的分录净额。
+    const rows = await tx.participationLedgerEntry.groupBy({
+      by: ['participationIdentityId'],
+      where: {
+        activityId,
+        participationIdentityId: { in: identities.map((row) => row.id) },
+        postingBatch: { statusCode: 'committed' },
+      },
+      _sum: { serviceHoursDelta: true },
+    });
+    return new Map(
+      rows.map((row) => {
+        const seconds = row._sum.serviceHoursDelta?.times(3600).toNumber() ?? 0;
+        if (!Number.isSafeInteger(seconds) || seconds < 0) invalidTruth();
+        return [row.participationIdentityId, seconds] as const;
+      }),
+    );
+  }
+
+  private async readOfficialSnapshotInTx(
+    tx: Prisma.TransactionClient,
+    input: OfficialParticipationTimeScope,
+  ) {
     const receipt = await tx.activityTimeCutoverReceipt.findUnique({
       where: { id: ACTIVITY_TIME_CUTOVER_RECEIPT_ID },
     });
     if (!receipt) return null;
     const verifiedReceipt = verifyActivityTimeCutoverReceipt(receipt);
-    if (hasEmptyOfficialScope(input)) return { receipt: verifiedReceipt, totals: [] };
+    const byIdentity = new Map<string, number>();
+    if (hasEmptyOfficialScope(input)) return { receipt: verifiedReceipt, totals: [], byIdentity };
 
     const [legacyRows, roots] = await Promise.all([
       this.readOfficialLegacy(tx, input),
@@ -469,6 +509,10 @@ export class ParticipationTimeTruthQueryService {
       const next = total.eligibleSeconds + item.recognizedSeconds;
       if (!Number.isSafeInteger(next) || next < 0) invalidTruth();
       total.eligibleSeconds = next;
+      byIdentity.set(
+        item.participationIdentityId,
+        (byIdentity.get(item.participationIdentityId) ?? 0) + item.recognizedSeconds,
+      );
     };
     for (const item of legacy) add(item);
     for (const item of classified) {
@@ -477,6 +521,7 @@ export class ParticipationTimeTruthQueryService {
 
     return {
       receipt: verifiedReceipt,
+      byIdentity,
       totals: [...totals.values()].sort(
         (left, right) =>
           left.activityId.localeCompare(right.activityId) ||
