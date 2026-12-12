@@ -3,7 +3,8 @@
 活动生命周期归 activities，现场打卡与服务时段按场次参与身份核对。
 状态只走activity-registration-state-machine：pending→pass/reject、legacy waitlisted→pending、
 pending/waitlisted→reject、pending/pass/waitlisted→cancelled、reject→pending。
-仅pass占容量。allocation已committed/first_come的候补可由取消链在原session+position转pass，
+抽签和资格排序的报名审核通过不占名额，参与身份保持 pending，分配时才核对和占用容量。
+allocation已committed/first_come的候补可由取消链在原session+position转pass，
 不开放手动/跨岗waitlisted→pass或reject→pass，不把新链套给legacy writer。
 
 ## 永久头与命令
@@ -38,7 +39,7 @@ reserve目标scheduled live Session按id→bucket(scopeTypeCode,scopeId,id)→ac
 capacity_unavailable是确定性结果，caller在同一外层事务决定waitlist及其余事实，
 不复制occupied算法。新activity-person以本批稳定最小identityId锚，旧锚保留到最后session释放。
 
-legacy create/approve先锁Activity复核全活动passCount与岗位passCount/上限，父capacity永为硬上限；
+按报名头统计的容量检查不适用于有参与身份的抽签或资格排序审核。先到先得审批仍检查名额上限；
 不恢复“create满员直接报错”。取消pass仅同岗递补1人，软删/满岗不补；
 扩容delta受父余量裁剪，null历史队列隔离，不跨岗位fallback。
 promoteActivityWaitlist只处理无永久identity的legacy head，caller tx锁Activity→Member→Registration。
