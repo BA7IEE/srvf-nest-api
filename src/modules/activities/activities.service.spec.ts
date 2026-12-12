@@ -243,7 +243,10 @@ function makePrismaMock() {
   };
   const dictItem = { findFirst: jest.fn<Promise<{ id: string } | null>, [unknown]>() };
   const organization = {
-    findFirst: jest.fn<Promise<{ id: string; parentId: string | null } | null>, [unknown]>(),
+    findFirst: jest.fn<
+      Promise<{ id: string; parentId: string | null; status?: 'ACTIVE' | 'INACTIVE' } | null>,
+      [unknown]
+    >(),
   };
   // 统一通知 L2:cancel 在同一事务内读取收件人并 enqueue durable intent；
   // 默认空(无报名者 → 零 intent),旧 characterization 用例不关心通知内容。
