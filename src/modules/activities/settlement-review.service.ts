@@ -638,7 +638,7 @@ export class SettlementReviewService {
             contentHash: version.contentHash,
           },
           live,
-          allowStaleLiveRevisions:
+          allowStaleLiveFacts:
             actionCode === 'return' &&
             frozenContributionRegime(version.contributionRegimeCode) === 'legacy',
         });

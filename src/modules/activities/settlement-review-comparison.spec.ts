@@ -84,18 +84,19 @@ describe('compareSettlementReviewSnapshot —— 审核前四项比对', () => {
     });
   });
 
-  it('still checks the live seal when returning a stale evidence revision', () => {
-    const otherFact = { activeEvidenceSealId: 'seal-2' };
-    const code = 'evidence_seal';
-    expect(
-      compareSettlementReviewSnapshot({
-        expected: expected(),
-        version,
-        live: live({ ...otherFact, evidenceRevision: 4 }),
-        allowStaleLiveRevisions: true,
-      }),
-    ).toBe(code);
-  });
+  it.each(['seal-2', null])(
+    'allows ordinary return against the reviewed version when the live seal is %s',
+    (activeEvidenceSealId) => {
+      expect(
+        compareSettlementReviewSnapshot({
+          expected: expected(),
+          version,
+          live: live({ activeEvidenceSealId, evidenceRevision: 4 }),
+          allowStaleLiveFacts: true,
+        }),
+      ).toBeNull();
+    },
+  );
 
   it('allows return after a later activity change while keeping the submitted snapshot', () => {
     expect(
@@ -103,7 +104,7 @@ describe('compareSettlementReviewSnapshot —— 审核前四项比对', () => {
         expected: expected(),
         version,
         live: live({ workflowRevision: 8 }),
-        allowStaleLiveRevisions: true,
+        allowStaleLiveFacts: true,
       }),
     ).toBeNull();
   });
@@ -114,7 +115,7 @@ describe('compareSettlementReviewSnapshot —— 审核前四项比对', () => {
         expected: expected({ workflowRevision: 6 }),
         version,
         live: live({ workflowRevision: 8 }),
-        allowStaleLiveRevisions: true,
+        allowStaleLiveFacts: true,
       }),
     ).toBe('workflow_revision');
   });

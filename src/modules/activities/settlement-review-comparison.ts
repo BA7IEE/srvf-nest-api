@@ -14,8 +14,8 @@
 //   - 只比 `expected ↔ version`,只能抓住"审核人看的是别的版本",抓不住"版本没变
 //     但现场事实在送审之后又动了"(那笔账已经不对应现在的现场);
 //   - 只比 `version ↔ live`,只能抓住现场漂移,抓不住"审核人看的是别的版本"。
-// 通过前两侧都比。退回仍绑定审核人看到的不可变版本和封场身份；
-// 现场证据、人口或流程版本的漂移不能阻止退回，否则发起人无法重封并重新送审。
+// 通过前两侧都比。退回仍绑定审核人看到的不可变版本和其封场身份；
+// 现场封场或证据、人口、流程版本的漂移不能阻止退回，否则发起人无法重新送审。
 //
 // ## 🔴 `contentHash` **只比对,不重算**(goal DoD 5 / 禁止域)
 //
@@ -82,16 +82,16 @@ export function compareSettlementReviewSnapshot(input: {
   expected: SettlementReviewExpectation;
   version: SettlementReviewVersionSnapshot;
   live: SettlementReviewLiveFacts;
-  allowStaleLiveRevisions?: boolean;
+  allowStaleLiveFacts?: boolean;
 }): SettlementReviewMismatch | null {
-  const { expected, version, live, allowStaleLiveRevisions = false } = input;
+  const { expected, version, live, allowStaleLiveFacts = false } = input;
 
   // ① seal 身份。三种不满足形态归一个码(对审核人是同一件事:去重新封场):
   //    没有 active seal / 当前 active seal 换了一张 / 审核人看的是另一张。
   if (
-    live.activeEvidenceSealId === null ||
-    live.activeEvidenceSealId !== version.evidenceSealId ||
-    expected.evidenceSealId !== version.evidenceSealId
+    expected.evidenceSealId !== version.evidenceSealId ||
+    (!allowStaleLiveFacts &&
+      (live.activeEvidenceSealId === null || live.activeEvidenceSealId !== version.evidenceSealId))
   ) {
     return 'evidence_seal';
   }
@@ -100,7 +100,7 @@ export function compareSettlementReviewSnapshot(input: {
   if (
     expected.evidenceRevision !== version.evidenceRevision ||
     expected.populationRevision !== version.populationRevision ||
-    (!allowStaleLiveRevisions &&
+    (!allowStaleLiveFacts &&
       (live.evidenceRevision !== version.evidenceRevision ||
         live.populationRevision !== version.populationRevision))
   ) {
@@ -110,7 +110,7 @@ export function compareSettlementReviewSnapshot(input: {
   // ③ 流程版本。
   if (
     expected.workflowRevision !== version.workflowRevision ||
-    (!allowStaleLiveRevisions && live.workflowRevision !== version.workflowRevision)
+    (!allowStaleLiveFacts && live.workflowRevision !== version.workflowRevision)
   ) {
     return 'workflow_revision';
   }

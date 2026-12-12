@@ -524,6 +524,47 @@ describe('ordinary settlement decisions after additional attendance evidence', (
     });
   }
 
+  for (const stage of ['first', 'final'] as const) {
+    it(`rejects ${stage} approval when the active seal has changed`, async () => {
+      const f = reviewFixture(stage);
+      f.tx.evidenceSeal.findFirst.mockResolvedValue({ id: 'seal-2' });
+      await expect(f.invoke()).rejects.toMatchObject({
+        biz: BizCode.SETTLEMENT_REVIEW_EVIDENCE_SEAL_STALE,
+      });
+      expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+      expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+    });
+
+    it(`returns the original ${stage} version when the active seal has changed`, async () => {
+      const f = reviewFixture(stage);
+      f.tx.evidenceSeal.findFirst.mockResolvedValue({ id: 'seal-2' });
+      f.input.actionCode = 'return';
+      f.input.returnReason = 'Evidence seal changed after submission';
+      await expect(f.invoke()).resolves.toMatchObject({
+        settlementVersionId: f.version.id,
+        stageCode: stage,
+        actionCode: 'return',
+        runStatusAfter: 'drafting',
+        versionStatusAfter: 'returned',
+        ledgerPostingBatchId: null,
+      });
+      expect(f.tx.settlementReviewAction.create).toHaveBeenCalledTimes(1);
+      expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+      expect(f.audit.log).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('preserves policy_v1 stale seal return rejection', async () => {
+    const f = reviewFixture('first', 'policy_v1');
+    f.tx.evidenceSeal.findFirst.mockResolvedValue({ id: 'seal-2' });
+    f.input.actionCode = 'return';
+    f.input.returnReason = 'Evidence seal changed after submission';
+    await expect(f.invoke()).rejects.toMatchObject({
+      biz: BizCode.SETTLEMENT_REVIEW_EVIDENCE_SEAL_STALE,
+    });
+    expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+  });
+
   it('preserves policy_v1 stale workflow return rejection', async () => {
     const f = reviewFixture('first', 'policy_v1', 'fixture', 5);
     f.input.actionCode = 'return';
