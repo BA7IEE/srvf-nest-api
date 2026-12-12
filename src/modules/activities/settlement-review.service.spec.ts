@@ -22,6 +22,7 @@ function reviewFixture(
   stage: SettlementReviewStage = 'first',
   regime = 'legacy',
   contributionSettlementMode: 'off' | 'fixture' = 'fixture',
+  liveWorkflowRevision = 4,
 ) {
   const events: string[] = [];
   const version = {
@@ -81,7 +82,7 @@ function reviewFixture(
       }
       if (sql.includes('FROM "Activity"')) {
         events.push('lock:activity');
-        return [{ title: 'Synthetic activity', workflowRevision: 4 }];
+        return [{ title: 'Synthetic activity', workflowRevision: liveWorkflowRevision }];
       }
       if (sql.includes('FROM "AttendanceSettlementRun"')) {
         events.push('lock:run');
@@ -440,6 +441,115 @@ describe('SettlementReviewService original transaction characterization', () => 
       if (point === 'notification') expect(f.audit.log).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('ordinary settlement decisions after additional attendance evidence', () => {
+  const driftedRevisions = [
+    { evidenceRevision: 9, populationRevision: 3 },
+    { evidenceRevision: 2, populationRevision: 9 },
+  ];
+  for (const stage of ['first', 'final'] as const) {
+    it.each(driftedRevisions)(
+      `still rejects ${stage} approval for changed live revisions %j`,
+      async (live) => {
+        const f = reviewFixture(stage);
+        f.tx.activityEvidenceState.findUnique.mockResolvedValue(live);
+
+        await expect(f.invoke()).rejects.toMatchObject({
+          biz: BizCode.SETTLEMENT_REVIEW_EVIDENCE_REVISION_CHANGED,
+        });
+        expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+        expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(driftedRevisions)(
+      `records ${stage} return of the same locked version with changed live revisions %j`,
+      async (live) => {
+        const f = reviewFixture(stage);
+        const returnReason = 'New attendance evidence was recorded';
+        f.tx.activityEvidenceState.findUnique.mockResolvedValue(live);
+        f.input.actionCode = 'return';
+        f.input.returnReason = returnReason;
+
+        await expect(f.invoke()).resolves.toMatchObject({
+          settlementVersionId: f.version.id,
+          stageCode: stage,
+          actionCode: 'return',
+          runStatusAfter: 'drafting',
+          versionStatusAfter: 'returned',
+          ledgerPostingBatchId: null,
+        });
+        expect(f.tx.settlementReviewAction.create).toHaveBeenCalledTimes(1);
+        expect(f.tx.settlementReviewAction.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              settlementVersionId: f.version.id,
+              actorUserId: f.actor.id,
+              note: returnReason,
+            }) as unknown,
+          }),
+        );
+        expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+        expect(f.audit.log).toHaveBeenCalledTimes(1);
+      },
+    );
+  }
+
+  for (const stage of ['first', 'final'] as const) {
+    it(`rejects ${stage} approval after activity workflow changes`, async () => {
+      const f = reviewFixture(stage, 'legacy', 'fixture', 5);
+      await expect(f.invoke()).rejects.toMatchObject({
+        biz: BizCode.SETTLEMENT_REVIEW_WORKFLOW_REVISION_CHANGED,
+      });
+      expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+      expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+    });
+
+    it(`returns the original ${stage} version after activity workflow changes`, async () => {
+      const f = reviewFixture(stage, 'legacy', 'fixture', 5);
+      f.input.actionCode = 'return';
+      f.input.returnReason = 'Activity changed after submission';
+      await expect(f.invoke()).resolves.toMatchObject({
+        settlementVersionId: f.version.id,
+        stageCode: stage,
+        actionCode: 'return',
+        runStatusAfter: 'drafting',
+        versionStatusAfter: 'returned',
+        ledgerPostingBatchId: null,
+      });
+      expect(f.tx.settlementReviewAction.create).toHaveBeenCalledTimes(1);
+      expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+      expect(f.audit.log).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('preserves policy_v1 stale workflow return rejection', async () => {
+    const f = reviewFixture('first', 'policy_v1', 'fixture', 5);
+    f.input.actionCode = 'return';
+    f.input.returnReason = 'Activity changed after submission';
+    await expect(f.invoke()).rejects.toMatchObject({
+      biz: BizCode.SETTLEMENT_REVIEW_WORKFLOW_REVISION_CHANGED,
+    });
+    expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['evidenceSealId', 'other-seal', BizCode.SETTLEMENT_REVIEW_EVIDENCE_SEAL_STALE],
+    ['evidenceRevision', 9, BizCode.SETTLEMENT_REVIEW_EVIDENCE_REVISION_CHANGED],
+    ['populationRevision', 9, BizCode.SETTLEMENT_REVIEW_EVIDENCE_REVISION_CHANGED],
+    ['workflowRevision', 9, BizCode.SETTLEMENT_REVIEW_WORKFLOW_REVISION_CHANGED],
+    ['contentHash', 'c'.repeat(64), BizCode.SETTLEMENT_REVIEW_CONTENT_HASH_CHANGED],
+  ] as const)('rejects return with a different reviewed %s', async (field, value, biz) => {
+    const f = reviewFixture();
+    f.tx.activityEvidenceState.findUnique.mockResolvedValue(driftedRevisions[0]);
+    f.input.actionCode = 'return';
+    f.input.returnReason = 'New attendance evidence was recorded';
+    f.input.expectation = { ...f.input.expectation, [field]: value };
+
+    await expect(f.invoke()).rejects.toMatchObject({ biz });
+    expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+  });
 });
 
 describe('E4 frozen off-mode review compatibility', () => {

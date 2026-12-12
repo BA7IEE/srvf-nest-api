@@ -626,7 +626,7 @@ export class SettlementReviewService {
         if (violation !== null) throw new BizException(SEPARATION_TO_BIZ_CODE[violation]);
 
         // ⑨ 四项比对(seal / evidence+population revision / workflowRevision / contentHash)。
-        //    🔴 contentHash **只比对不重算**。
+        // 现场新增事实时仍可退回已锁定的同一版，以便重新封场。通过继续要求现场版本一致。
         const live = await this.readLiveFacts(tx, activityId, activity.workflowRevision);
         const mismatch = compareSettlementReviewSnapshot({
           expected: input.expectation,
@@ -638,6 +638,9 @@ export class SettlementReviewService {
             contentHash: version.contentHash,
           },
           live,
+          allowStaleLiveRevisions:
+            actionCode === 'return' &&
+            frozenContributionRegime(version.contributionRegimeCode) === 'legacy',
         });
         if (mismatch !== null) throw new BizException(MISMATCH_TO_BIZ_CODE[mismatch]);
 
