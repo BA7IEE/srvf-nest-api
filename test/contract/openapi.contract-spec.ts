@@ -2498,6 +2498,11 @@ describe('OpenAPI 契约快照', () => {
     const update = doc.paths[`${appPrefix}/change-reviews`]?.post;
     const approve = doc.paths['/api/admin/v1/activity-publish-reviews/{id}/approve']?.post;
 
+    expect(change.properties?.expectedWorkflowRevision).toMatchObject({
+      type: 'number',
+      minimum: 0,
+      maximum: 2147483647,
+    });
     expect(Object.keys(change.properties ?? {}).sort()).toEqual([
       'activityPatch',
       'confirmation',
@@ -2505,6 +2510,7 @@ describe('OpenAPI 契约快照', () => {
       'expectedContributionPolicySelectionRevision',
       'expectedMetricSelectionRevision',
       'expectedTimePolicySelectionRevision',
+      'expectedWorkflowRevision',
       'metricSelection',
       'operationKey',
       'positions',
