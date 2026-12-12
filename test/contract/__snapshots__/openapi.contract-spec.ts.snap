@@ -15686,6 +15686,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "canDirectPublish": {
         "type": "boolean",
       },
+      "emergencyDraft": {
+        "description": "应急草稿仅用于补充呼叫记录，不能提交发布审核。",
+        "type": "boolean",
+      },
       "latestRequestId": {
         "nullable": true,
         "type": "string",
@@ -31226,6 +31230,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "NotificationReadDetailDto": {
     "properties": {
+      "activityId": {
+        "description": "仅限当前仍可查看的关联活动。没有可用入口时省略。",
+        "type": "string",
+      },
       "body": {
         "type": "string",
       },

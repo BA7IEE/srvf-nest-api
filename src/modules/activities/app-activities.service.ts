@@ -1,3 +1,7 @@
+import {
+  memberActivityVisibilityWhere,
+  visibleMemberActivityWhere,
+} from './app-activity-visibility';
 import { isActivityMarkdown } from './activity-markdown';
 import {
   selectPlaceAudience,
@@ -264,7 +268,7 @@ export class AppActivitiesService {
     const formalMember = await this.isFormalMember(memberId);
     const now = new Date();
     const filters: Prisma.ActivityWhereInput[] = [
-      this.memberVisibilityWhere(memberId, now, formalMember),
+      memberActivityVisibilityWhere(memberId, now, formalMember),
     ];
     if (query.q !== undefined) {
       filters.push({ title: { contains: query.q, mode: 'insensitive' } });
@@ -309,11 +313,7 @@ export class AppActivitiesService {
     return this.prisma.$transaction(async (tx) => {
       const [row, passCount, invitations] = await Promise.all([
         tx.activity.findFirst({
-          where: notDeletedWhere({
-            id,
-            statusCode: 'published',
-            ...this.memberVisibilityWhere(memberId, now, formalMember),
-          }),
+          where: visibleMemberActivityWhere(id, memberId, now, formalMember),
           select: { ...appActivityDetailSelect, ...selectPlaceAudience(memberId) },
         }),
         tx.activityRegistration.count({
@@ -380,11 +380,7 @@ export class AppActivitiesService {
     const formalMember = await this.isFormalMember(memberId);
     return this.prisma.$transaction(async (tx) => {
       const activity = await tx.activity.findFirst({
-        where: notDeletedWhere({
-          id,
-          statusCode: 'published',
-          ...this.memberVisibilityWhere(memberId, new Date(), formalMember),
-        }),
+        where: visibleMemberActivityWhere(id, memberId, new Date(), formalMember),
         select: { requiresInsurance: true, startAt: true, endAt: true },
       });
       if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
@@ -481,32 +477,6 @@ export class AppActivitiesService {
       sortOrder: activityPosition.sortOrder,
       canRegister: commonCanRegister && matchesGender(activityPosition.genderRequirementCode),
     }));
-  }
-
-  private memberVisibilityWhere(
-    memberId: string,
-    now: Date,
-    formalMember = true,
-  ): Prisma.ActivityWhereInput {
-    // `visibilityCode=null` 是 expand 期间尚未解析的旧行，沿本刀“内部读面优先复用”
-    // 收敛为 internal；只有显式 invitation 才要求本人有有效邀请记录。
-    const invitationVisibility: Prisma.ActivityWhereInput = {
-      visibilityCode: 'invitation',
-      invitations: {
-        some: {
-          memberId,
-          OR: [{ statusCode: 'accepted' }, { statusCode: 'pending', expiresAt: { gt: now } }],
-        },
-      },
-    };
-    if (!formalMember) return invitationVisibility;
-    return {
-      OR: [
-        { visibilityCode: null },
-        { visibilityCode: { not: 'invitation' } },
-        invitationVisibility,
-      ],
-    };
   }
 
   private async isFormalMember(memberId: string): Promise<boolean> {

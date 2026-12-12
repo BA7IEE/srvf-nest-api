@@ -280,6 +280,7 @@ describe('ActivityWorkflowQueryService', () => {
     const row = {
       id: 'activity-1',
       title: 'Allocation detail',
+      emergencyInitiation: null,
       activityTypeCode: 'training',
       allocationModeCode: 'lottery',
       organizationId: 'org-1',
@@ -315,6 +316,16 @@ describe('ActivityWorkflowQueryService', () => {
       _count: { registrations: 0, sessions: 101 },
     } as Awaited<ReturnType<typeof service.loadManaged>>;
     const loadManaged = jest.spyOn(service, 'loadManaged').mockResolvedValue(row);
+    const emergency = { ...row, emergencyInitiation: { id: 'emergency-1' } };
+    loadManaged.mockResolvedValueOnce(emergency);
+    const drill = await service.detail('activity-1', 'member-1', {
+      role: Role.SUPER_ADMIN,
+    } as never);
+    expect(drill.publishReview).toMatchObject({ emergencyDraft: true, canDirectPublish: false });
+    expect(drill.closure).toMatchObject({
+      status: 'draft',
+      nextAction: '完善应急草稿（不可发布）',
+    });
 
     const result = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
 
@@ -324,6 +335,8 @@ describe('ActivityWorkflowQueryService', () => {
       content: { format: 'markdown', body: '![正文图](attachment:sample123)' },
     });
     expect(result.counts.sessions).toBe(101);
+    expect(result.publishReview).not.toHaveProperty('emergencyDraft');
+    expect(result.closure.nextAction).toBe('提交发布审核');
     expect(result).not.toHaveProperty('settledArchiveReadiness');
     expect(readSettledReadiness).not.toHaveBeenCalled();
 

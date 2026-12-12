@@ -6,6 +6,7 @@ import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
+import { visibleMemberActivityWhere } from '../activities/app-activity-visibility';
 import { isFormalMemberGradeCode } from '../members/member-grade';
 import { RbacService } from '../permissions/rbac.service';
 import { AppIdentityResolver } from '../users/app-identity.resolver';
@@ -26,6 +27,9 @@ import {
   NOTIFICATION_AUDIENCE_BROADCAST,
   NOTIFICATION_AUDIENCE_DIRECTED,
   NOTIFICATION_STATUS_PUBLISHED,
+  NOTIFICATION_SOURCE_SYSTEM,
+  OUTBOX_EVENT_TARGETED_NOTIFICATION,
+  OUTBOX_EVENT_SYSTEM_BROADCAST,
 } from './notification.constants';
 import type {
   ListNotificationReadQueryDto,
@@ -153,8 +157,42 @@ export class NotificationReadService {
     const member = await this.assertCanUseAppOrThrow(currentUser);
     const ctx = await this.resolveCtx(currentUser, member);
     const row = await this.findVisibleOrThrow(ctx, member.id, id);
-    const read = await this.hasRead(member.id, id);
-    return this.toReadDetailDto(row, read);
+    const [read, activity] = await Promise.all([
+      this.hasRead(member.id, id),
+      this.linkedActivity(row, member.id, ctx),
+    ]);
+    return { ...this.toReadDetailDto(row, read), ...(activity ? { activityId: activity.id } : {}) };
+  }
+
+  // 系统站内通知使用投递意图的 id。仅在投递目标与当前可见活动都匹配时提供入口。
+  private async linkedActivity(row: Notification, memberId: string, ctx: CallerVisibilityContext) {
+    if (row.sourceType !== NOTIFICATION_SOURCE_SYSTEM) return null;
+    const target =
+      row.audienceType === NOTIFICATION_AUDIENCE_DIRECTED
+        ? {
+            eventType: OUTBOX_EVENT_TARGETED_NOTIFICATION,
+            destinationType: 'member',
+            destinationRef: memberId,
+          }
+        : {
+            eventType: OUTBOX_EVENT_SYSTEM_BROADCAST,
+            destinationType: 'visibility',
+            destinationRef: row.visibilityCode,
+          };
+    const intent = await this.prisma.notificationOutboxIntent.findFirst({
+      where: { id: row.id, aggregateType: 'activity', ...target },
+      select: { aggregateId: true },
+    });
+    if (!intent) return null;
+    return this.prisma.activity.findFirst({
+      where: visibleMemberActivityWhere(
+        intent.aggregateId,
+        memberId,
+        new Date(),
+        ctx.isFormalMember,
+      ),
+      select: { id: true },
+    });
   }
 
   // ============ 端点 11:标记已读(幂等;首插 readCount 原子 +1,P2002 兜底不重复增)============

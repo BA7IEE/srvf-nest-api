@@ -38,6 +38,7 @@ export const managedActivitySelect = {
   content: true,
   capacity: true,
   statusCode: true,
+  emergencyInitiation: { select: { id: true } },
   workflowRevision: true,
   requiresInsurance: true,
   isPublicRegistration: true,
@@ -240,6 +241,7 @@ export class ActivityWorkflowQueryService {
           }
         : null,
       publishReview: {
+        ...(row.statusCode === 'draft' && row.emergencyInitiation ? { emergencyDraft: true } : {}),
         latestRequestId: latest?.id ?? null,
         requestType:
           latest?.requestType === 'initial' || latest?.requestType === 'change'
@@ -313,6 +315,7 @@ export class ActivityWorkflowQueryService {
       statusCode: row.statusCode,
       endAt: row.endAt,
       currentClosureRevision: row.currentClosureRevision,
+      emergencyDraft: Boolean(row.emergencyInitiation),
       latestPublishReviewStatus: row.publishReviews[0]?.status ?? null,
     };
   }

@@ -165358,6 +165358,10 @@
       "AppManagedPublishReviewSummaryDto": {
         "type": "object",
         "properties": {
+          "emergencyDraft": {
+            "type": "boolean",
+            "description": "应急草稿仅用于补充呼叫记录，不能提交发布审核。"
+          },
           "latestRequestId": {
             "type": "string",
             "nullable": true
@@ -174037,6 +174041,10 @@
       "NotificationReadDetailDto": {
         "type": "object",
         "properties": {
+          "activityId": {
+            "type": "string",
+            "description": "仅限当前仍可查看的关联活动。没有可用入口时省略。"
+          },
           "id": {
             "type": "string"
           },

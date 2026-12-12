@@ -479,6 +479,9 @@ export class AppManagedMyResponsibilityDto {
 }
 
 export class AppManagedPublishReviewSummaryDto {
+  @ApiPropertyOptional({ description: '应急草稿仅用于补充呼叫记录，不能提交发布审核。' })
+  emergencyDraft?: boolean;
+
   @ApiPropertyOptional({ nullable: true, type: String })
   latestRequestId!: string | null;
 

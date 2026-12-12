@@ -415,6 +415,8 @@ export class NotificationReadListItemDto {
 
 // 详情(含 body;带 read 标志;**不自动已读**——已读由显式 mark-read 端点;评审稿 §7 端点 10)。
 export class NotificationReadDetailDto {
+  @ApiPropertyOptional({ description: '仅限当前仍可查看的关联活动。没有可用入口时省略。' })
+  activityId?: string;
   @ApiProperty() id!: string;
   @ApiProperty() title!: string;
   @ApiProperty() body!: string;
