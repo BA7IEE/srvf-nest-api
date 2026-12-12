@@ -38825,6 +38825,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "结束时间(ISO 8601)",
         "type": "string",
       },
+      "expectedUpdatedAt": {
+        "description": "草稿编辑时读取到的 updatedAt，旧客户端可以省略",
+        "format": "date-time",
+        "type": "string",
+      },
       "genderRequirementCode": {
         "description": "性别限制字典 code",
         "maxLength": 64,
@@ -49803,11 +49808,13 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 17031: 组织节点状态非活跃,不能挂队员; 20152: 活动分配方式与既有分配批次不一致",
+                    "description": "20030: 活动当前状态不允许此操作; 17031: 组织节点状态非活跃,不能挂队员; 20152: 活动分配方式与既有分配批次不一致; 20255: 活动草稿已变化，请重新读取后再保存; 20032: 活动已有待处理的发布审核",
                     "enum": [
                       20030,
                       17031,
                       20152,
+                      20255,
+                      20032,
                     ],
                     "example": 20030,
                     "type": "integer",
@@ -49831,7 +49838,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 组织节点状态非活跃,不能挂队员(code=17031) / 活动分配方式与既有分配批次不一致(code=20152)",
+          "description": "活动当前状态不允许此操作(code=20030) / 组织节点状态非活跃,不能挂队员(code=17031) / 活动分配方式与既有分配批次不一致(code=20152) / 活动草稿已变化，请重新读取后再保存(code=20255) / 活动已有待处理的发布审核(code=20032)",
         },
       },
       "security": [
