@@ -8,11 +8,11 @@
 ## 事务与 durable outbox
 
 - producer 在业务事务内写不可变 intent，enqueue 失败使业务回滚；worker/provider 重试不重放业务写。
-  招新/入队、报名审批/候补/取消、活动发布/改期/取消/审核/扩容、责任移交、考勤审核均沿此边界。
+  招新/入队、报名审批/候补/取消、活动发布/改期/取消/审核/扩容、责任移交均沿此边界。
   责任 assignment、RoleBinding、audit 和新旧 owner 两个 intent 必须同事务。
 - 稳定状态版本复用 eventKey，reopen 后的新审核产生新 key。活动结果收件人只认当前 ACTIVE owner，
   缺失时安全告警、不入队、不回退 publisher。自助取消正文只有 memberNo/displayName 安全快照，
-  缺任一字段即匿名，不用内部 ID 补位。考勤终审逐 record snapshot；
+  缺任一字段即匿名，不用内部 ID 补位。
   milestone 为 team_join_application 的固定 5 分门槛，同 application+threshold 重放须完整同内容。
 - worker 独立进程、PG `FOR UPDATE SKIP LOCKED` claim/lease/fence，provider 恒在事务外。
   不 import AppModule/ScheduleModule、不新增 cron/queue/内存幂等。

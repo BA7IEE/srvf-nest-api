@@ -162,8 +162,6 @@ export class AppManagedActivitiesService {
     operationKey?: string,
   ): Promise<AppManagedActivityDetailDto> {
     if (!this.config.activityResponsibilityWorkflow.enabled) {
-      // 开关关闭 = 本部署没上责任制工作流,与「考勤声明非法」(20039)毫无关系 ——
-      // 那是历史误用的码。
       throw new BizException(BizCode.ACTIVITY_RESPONSIBILITY_WORKFLOW_NOT_ENABLED);
     }
     if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);

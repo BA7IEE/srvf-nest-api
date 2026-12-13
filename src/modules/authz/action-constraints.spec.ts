@@ -4,9 +4,7 @@ import { ACTION_CONSTRAINTS, getConstraintsForAction } from './action-constraint
 import type { ResolvedResource } from './authz.types';
 
 // ActionConstraint 注册表单测。
-// 考勤三动作与结算一审 action 均禁提交人自审；考勤终审三动作与结算终审 action
-// 在此基础上再禁一级审核人。结算的 approve / return 共用 action，必须显式覆盖。
-// 同一人不得终审自己的一级审核结果。
+// 结算审核的通过、退回共用 action。禁止自审，一审与终审必须分人。
 
 const SETTLEMENT_FIRST_REVIEW_ACTION = 'activity.settlement-first-review.record';
 const SETTLEMENT_FINAL_REVIEW_ACTION = 'activity.settlement-final-review.record';

@@ -619,35 +619,11 @@ export class AppManagedActivityProjectionDto {
 }
 
 export class AppManagedActivityClosureDto {
-  @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
-  attendanceDeclaredCompleteAt!: Date | null;
-
   @ApiProperty({
-    enum: [
-      'draft',
-      'publish-review-pending',
-      'published',
-      'cancelled',
-      'waiting-attendance-declaration',
-      'attendance-first-review',
-      'attendance-returned',
-      'attendance-final-review',
-      'closed',
-      // 归档(2026-08-25):活动被收进抽屉,没有「下一步」。
-      'archived',
-    ],
+    description: '活动阶段。封场、认定与审核进度以结算工作台为准。',
+    enum: ['draft', 'publish-review-pending', 'published', 'cancelled', 'closed', 'archived'],
   })
-  status!:
-    | 'draft'
-    | 'publish-review-pending'
-    | 'published'
-    | 'cancelled'
-    | 'waiting-attendance-declaration'
-    | 'attendance-first-review'
-    | 'attendance-returned'
-    | 'attendance-final-review'
-    | 'closed'
-    | 'archived';
+  status!: 'draft' | 'publish-review-pending' | 'published' | 'cancelled' | 'closed' | 'archived';
 
   @ApiPropertyOptional({ nullable: true, type: String })
   nextAction!: string | null;

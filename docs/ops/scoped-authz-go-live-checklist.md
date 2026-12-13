@@ -1,6 +1,6 @@
 # SRVF API — scoped-authz 终态上线初始化清单(组织职务 + 分管 + scoped RBAC + 统一鉴权)
 
-> 历史上线清单涉及旧单据时，按现行路由逐项核对。见[当前接入说明](../reference/attendance-authz-wecom.md)。
+> **历史资料，已退出当前上线步骤。** 当时的录入与授权示例仅供追溯。当前按[现行接入说明](../reference/attendance-authz-wecom.md)和[权限说明](../ai-harness/RBAC_MAP.md)核对。
 
 > **性质**:维护者 / 运营侧一次性上线初始化 SOP(沿 [`cos-production-rollout-checklist.md`](cos-production-rollout-checklist.md) 范式),**不是**周期性运维任务——本清单只在项目从 pre-production 首次进入真实运营(录入真实队员 + 落真实组织任命)这一时刻执行一遍。
 > **权威源**:架构与判权语义见冻结评审稿(已归档,全序列实施完成)[`org-position-scoped-authz-terminal-design-review.md`](../archive/reviews/org-position-scoped-authz-terminal-design-review.md);权限地图 + BD-2 绑定参数样例见 [`RBAC_MAP.md` §5](../ai-harness/RBAC_MAP.md);前端对接契约见 [`docs/handoff/admin-web.md`](../handoff/admin-web.md) §2.1 / §2.6。
@@ -117,20 +117,7 @@ curl -X POST https://<API_HOST>/api/admin/v1/role-bindings \
 ## 6. 验收清单
 
 - [ ] **分管范围展开**:若已按公告导入分管人(如设计评审场景中"分管 SECT、SSD 的副队长")的 `SupervisionAssignment`,`GET admin/v1/members/:memberId/supervision-scope` 返回的 `expandedOrganizationIds` 应同时含两棵分管树下的全部组织
-- [ ] **authz/explain 抽查**(`POST admin/v1/authz/explain`,需调用者持 `authz.explain.decision`):
-  - 某队队长对本队某活动 sheet 的 `attendance.approve.sheet` → `decision.allow=true` / `reason='matched'` / `matchedGrant.source='position'`
-  - §5 绑定的部长对任意 sheet 的 `attendance.final-approve.sheet` → `allow=true` / `reason='matched'` / `matchedGrant.source='role_binding'`
-  - 一个只持 `biz-admin`、**未**建终审绑定的普通 `ADMIN` 对 `attendance.final-approve.sheet` → `allow=false` / `reason='no_permission'`(印证摘码后果:`biz-admin` 不再天然终审)
-  - `SUPER_ADMIN` 对同一 action → `allow=true` / `reason='super_admin_pass'`(兜底恒在)
-- [ ] **22074 自审抽验**:用 §5 绑定的终审人账号,对**自己提交**的考勤单调 `final-approve` → 期望错误码 `22074`(即使换成 `SUPER_ADMIN` 提交后自己终审,同样应是 `22074`,零例外)
-
-```bash
-curl -X POST https://<API_HOST>/api/admin/v1/authz/explain \
-  -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: application/json" \
-  -d '{"userId":"<目标 userId>","action":"attendance.final-approve.sheet","resourceRef":{"type":"attendance_sheet","id":"<sheetId>"}}'
-```
-
-全部通过 = 判权链路验收完成。
+- [ ] 按实际结算版本分别检查一审、终审和同人限制。现行入口见[权限说明](../ai-harness/RBAC_MAP.md)。
 
 ### 6.1 部门数据范围抽查
 
@@ -153,7 +140,7 @@ curl -X POST https://<API_HOST>/api/admin/v1/authz/explain \
 
 ## 7. env 项确认
 
-- [ ] `ATTENDANCE_ALLOW_SAME_REVIEWER`:已废弃，仅保留启动解析兼容；无论留空、`false` 或 `true`，运行时都禁止“一级审核人 == 终审人”，不得再把该变量当作放开手段。提交/重提人自审同样永远禁止，`SUPER_ADMIN` 也不例外
+- [ ] 同一版本的一审与终审须分人，无配置豁免。
 - [ ] **单一终审人风险**:若 §5 只建了一条绑定(如仅部长,无副部长备份),该人请假 / 离职 / 换届期间终审链会中断到只剩 `SUPER_ADMIN` 可用;建议至少两人(正副部长)同时持有 `attendance-final-reviewer` 绑定
 - [ ] `RBAC_CACHE_TTL_SECONDS` 已退役:`GLOBAL` 角色走的 `RbacService` 每请求读取当前 DB 权限事实,写后无需 invalidate / reload;§5 建的 `POSITION_ASSIGNMENT` scoped 绑定也由 `AuthzService` 实时查询
 
@@ -162,8 +149,8 @@ curl -X POST https://<API_HOST>/api/admin/v1/authz/explain \
 | 现象 | 查 | 常见原因 |
 |---|---|---|
 | 终审端点返回 `30100` | `authz/explain` 查该终审人 | §5 绑定未建 / 建错(`principalId` 不是任职 id、`scopeOrgId` 不是祖先组织)、或对应任职已被撤销 |
-| 终审端点返回 `22074` | 单据的提交人 | 提交人与终审人是同一人,这是**正确行为**(不是 bug);换人提交或换人终审 |
-| 终审端点返回 `22075` | 单据一级审核人 | 一级审核人与终审人是同一人；必须改由其他终审人处理，兼容 env 不会放开 |
+| 结算审核返回 20062 或 20063 | 该版本的提交或重提人 | 由其他有权人员审核 |
+| 结算审核返回 20064 | 该版本的一审人 | 由不同的终审人审核 |
 | 公告导入 `execute` 大量 `blocked` | 响应 `reasons[]` | 多数是缺 `memberNo`,或组织 `code` 未先声明(父组织行必须先于引用它的子行出现) |
 | 公告导入 `needs-manual` 命中率低 | §3 是否已建全队员 | `displayName` 唯一命中的前提是该队员已存在于系统 |
 

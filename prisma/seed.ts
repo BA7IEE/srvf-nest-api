@@ -1639,12 +1639,6 @@ async function seedAttachmentPermissions(prisma: PrismaClient): Promise<void> {
   );
 }
 
-// 摘码微刀(2026-07-03;RBAC_MAP §5 挂账关闭)+ v0.47.0 F2:考勤终审/撤回三码
-// 不绑 biz-admin —— 终审面只归
-// scoped 通路(attendance-final-reviewer 显式 RoleBinding,BD-2)+ SUPER_ADMIN 短路兜底
-// (自审 22074 对 SA 亦拒不受影响)。
-const ATTENDANCE_REVIEWER_ONLY_CODES = [] as const;
-
 // v0.61.0 PR-11 contract:活动动作不再由通用管理角色天然获得。两条 return 码在 expand
 // 阶段从未进入 BIZ_PERMISSION_SEED,仍纳入 targeted cleanup，防止人工/旧环境残留。
 const ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_BIZ_CODES = [
@@ -1668,7 +1662,6 @@ const ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_BIZ_CODES = [
 const ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_GROUP_CODES = [] as const;
 
 const BIZ_ADMIN_TARGETED_REMOVAL_CODES = [
-  ...ATTENDANCE_REVIEWER_ONLY_CODES,
   ...ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_BIZ_CODES,
 ] as const;
 
@@ -2314,8 +2307,8 @@ const ACTIVITY_RESPONSIBILITY_WORKFLOW_ROLE_SEED: ReadonlyArray<ActivityResponsi
     },
     {
       code: 'attendance-first-reviewer',
-      displayName: '考勤一审员',
-      description: '经显式 RoleBinding 配置的考勤一审角色；零默认持有人、零 PositionRolePolicy。',
+      displayName: '结算一审员',
+      description: '结算一审员：经显式角色绑定获得结算一审和考勤数据只读权限；不随任职自动授予。',
       permissionCodes: ['attendance.read.sheet', 'activity.settlement-first-review.record'],
     },
     {
@@ -2498,12 +2491,11 @@ async function seedActivityResponsibilityWorkflowRbac(prisma: PrismaClient): Pro
 
 // Keep the established reviewer role code and bindings for final settlement review.
 const ATTENDANCE_FINAL_REVIEWER_ROLE_CODE = 'attendance-final-reviewer';
-const ATTENDANCE_FINAL_REVIEWER_DISPLAY_NAME = '考勤终审员';
+const ATTENDANCE_FINAL_REVIEWER_DISPLAY_NAME = '结算终审员';
 const ATTENDANCE_FINAL_REVIEWER_DESCRIPTION =
   '结算终审员：经显式角色绑定获得结算终审和考勤数据只读权限；不随任职自动授予。';
 const ATTENDANCE_FINAL_REVIEWER_PERMISSION_CODES: ReadonlyArray<string> = [
   'attendance.read.sheet',
-  ...ATTENDANCE_REVIEWER_ONLY_CODES,
   'activity.settlement-final-review.record',
 ];
 
@@ -2758,10 +2750,7 @@ export async function main(): Promise<void> {
     //   码集,org-admin 借其过滤而来)均已完成。
     await seedPositionRolePolicies(prisma);
 
-    // 终态 scoped-authz PR9「考勤终审员」(2026-07-02;冻结稿场景 4 / BD-2):第 7 内置角色
-    //   attendance-final-reviewer,绑 5 条 attendance 码 + 1 条活动结算终审码;零持有、零 policy(生产绑定 =
-    //   PR11 公告导入建立真实任职后,运营经 role-bindings CRUD 显式挂)。依赖 seedBizAdminRbac
-    //   与 seedActivityResponsibilityWorkflowRbac 已把所需 attendance.* 码 upsert 进 Permission 表。
+    // 沿用现有角色代码与绑定，只提供考勤读取和活动结算终审权限。
     await seedAttendanceFinalReviewerRole(prisma);
   } finally {
     await prisma.$disconnect();
@@ -3091,7 +3080,6 @@ export const RBAC_SEED_CATALOG = Object.freeze({
     reservedSuperAdminOnlyPermissionCodes: RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES,
     bizAdminExcludedPermissionCodes: readonlyCodes([...BIZ_ADMIN_EXCLUDED_CODES]),
     bizAdminTargetedRemovalCodes: readonlyCodes(BIZ_ADMIN_TARGETED_REMOVAL_CODES),
-    attendanceReviewerOnlyCodes: readonlyCodes(ATTENDANCE_REVIEWER_ONLY_CODES),
     activityResponsibilityRemovedFromBizAdminCodes: readonlyCodes(
       ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_BIZ_CODES,
     ),

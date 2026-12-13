@@ -17,10 +17,8 @@ Authz 解析 direct RoleBinding、职务 policy、分管三源 grant，判 scope
   分管角色用 SUPERVISOR_ROLE_CODE。
 - assignment 非 ACTIVE、过任期或软删立即使其 binding 失权；
   policy.conditionJson 非 null 直接跳过，不把未实现条件当无条件允许。
-- ActionConstraint 对 SA 同样生效：一级审核/退回与 settlement-first-review 禁提交人自审；
-  终审/退回与 settlement-final-review 再禁一级和终审同人。
-  settlement 复用 submitterUserId/reviewerUserId；ATTENDANCE_ALLOW_SAME_REVIEWER 仅配置兼容，
-  true/false 都不解除该约束。未注册 action 无约束，sensitive_denied 仍是保留 reason。
+- 结算通过和退回均检查提交人、重提人和一审人。即使是超级管理员，也不得审核自己的提交或兼任同一版本的一审和终审。
+  未注册 action 无约束，sensitive_denied 仍是保留 reason。
 - 资源解析失败 null→resource_not_found，不能降级成无 scope 放行。
   member 组织只取有效 PRIMARY（ACTIVE、startedAt<=now、endedAt=null、未删）；
   recruitment 无 org/owner；广播 notification 的 org=null；

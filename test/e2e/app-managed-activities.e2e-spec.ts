@@ -1206,8 +1206,8 @@ describe('App managed activities core', () => {
       .set('Authorization', owner.auth)
       .expect(200);
     expect(detail.body.data.activity.statusCode).toBe('cancelled');
+    expect(detail.body.data.closure).not.toHaveProperty('attendanceDeclaredCompleteAt');
     expect(detail.body.data.closure).toEqual({
-      attendanceDeclaredCompleteAt: null,
       status: 'cancelled',
       nextAction: null,
     });

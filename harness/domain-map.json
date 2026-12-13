@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "1.0.0",
-  "inputDigest": "sha256:f6c92888da5dccea98ceddf0d415b6a6fed3556fb9477961187bfee47cfdc9f0",
+  "inputDigest": "sha256:e7a4da4f8da7178e4f7d35dbfea9ecad67fcd3e23684e5b9ec66542f025450a9",
   "inputClosure": {
     "algorithm": "sha256(sorted relative input path + NUL + content sha256)",
     "filesAreEnumeratedBy": "scripts/check-boundaries.ts#metadataInputs",

@@ -46,8 +46,7 @@ import { WechatSubscribeTemplateService } from './wechat-subscribe-template.serv
 // 定向 Effect 现统一由既有 outbox handler 驱动；producer 只依赖导出的 NotificationOutboxService。
 // feed 扩 buildFeedWhere(广播可见 ∪ 本人定向),recipientMemberId 定向收件人;S3 本身**不引第三个 cron/外部 queue/事件总线**。
 //
-// 统一通知 S4 活动·考勤 producer 定向触发(2026-06-25;L1-L4 durable):报名、活动、责任与
-// 考勤退回/终审 producer 均在业务事务内 enqueue，worker commit 后执行 Effect。
+// 报名、活动和责任变更在业务事务内入队，worker 在提交后投递。
 //
 // 统一通知 S5 短信兜底渠道(2026-06-27;评审稿 §4):NotificationSmsDispatchService —— admin 显式发起紧急召集短信
 // (NotificationAdminController +1 端点 send-sms,计费确认必需;新码 notification.send.sms)。复用 SmsModule

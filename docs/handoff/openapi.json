@@ -144153,7 +144153,7 @@
             "type": "object",
             "description": "中文名(取自权限目录;目录里没有该码时为 null)",
             "nullable": true,
-            "example": "考勤一审通过"
+            "example": "结算终审"
           },
           "riskLevel": {
             "type": "string",
@@ -145787,7 +145787,7 @@
           },
           "canSubmitManagedAttendance": {
             "type": "boolean",
-            "description": "是否存在可提交考勤的 active 活动责任",
+            "description": "是否具有可管理场次考勤的有效活动责任",
             "example": false
           },
           "canReviewActivityPublication": {
@@ -145797,12 +145797,12 @@
           },
           "canFirstReviewAttendance": {
             "type": "boolean",
-            "description": "是否持有有效考勤一审角色",
+            "description": "是否具备结算一审权限，具体范围以工作台为准",
             "example": false
           },
           "canFinalReviewAttendance": {
             "type": "boolean",
-            "description": "是否持有有效考勤终审角色",
+            "description": "是否具备结算终审权限，具体范围以工作台为准",
             "example": false
           }
         },
@@ -165431,22 +165431,14 @@
       "AppManagedActivityClosureDto": {
         "type": "object",
         "properties": {
-          "attendanceDeclaredCompleteAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
           "status": {
             "type": "string",
+            "description": "活动阶段。封场、认定与审核进度以结算工作台为准。",
             "enum": [
               "draft",
               "publish-review-pending",
               "published",
               "cancelled",
-              "waiting-attendance-declaration",
-              "attendance-first-review",
-              "attendance-returned",
-              "attendance-final-review",
               "closed",
               "archived"
             ]

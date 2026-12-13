@@ -264,10 +264,7 @@ export class ActivityWorkflowQueryService {
         pendingRegistrations: registrationCount('pending'),
         waitlistedRegistrations: registrationCount('waitlisted'),
       },
-      closure: {
-        attendanceDeclaredCompleteAt: null,
-        ...closure,
-      },
+      closure,
     };
   }
 

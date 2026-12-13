@@ -206,7 +206,7 @@ export class RolePermissionDiffItemDto {
   @ApiProperty({
     description: '中文名(取自权限目录;目录里没有该码时为 null)',
     nullable: true,
-    example: '考勤一审通过',
+    example: '结算终审',
   })
   displayName!: string | null;
 

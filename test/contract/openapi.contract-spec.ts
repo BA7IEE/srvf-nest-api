@@ -2610,17 +2610,13 @@ describe('OpenAPI 契约快照', () => {
     const listItemSchema = doc.components?.schemas?.AppManagedActivityListItemDto as OpenApiSchema;
     const detailSchema = doc.components?.schemas?.AppManagedActivityDetailDto as OpenApiSchema;
 
-    // 2026-08-25 归档拍板:第 10 值 `archived` 追加在**末尾**(additive,既有 9 值顺序一格未动)——
-    // 老客户端读到未知枚举值时的降级由它自己负责,而把新值插在中间会让按下标读的实现整体错位。
+    // 活动阶段与结算进度分别读取，禁止把退役的考勤声明带回现行契约。
+    expect(closureSchema?.properties).not.toHaveProperty('attendanceDeclaredCompleteAt');
     expect(closureSchema?.properties?.status?.enum).toEqual([
       'draft',
       'publish-review-pending',
       'published',
       'cancelled',
-      'waiting-attendance-declaration',
-      'attendance-first-review',
-      'attendance-returned',
-      'attendance-final-review',
       'closed',
       'archived',
     ]);

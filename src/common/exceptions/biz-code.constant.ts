@@ -855,11 +855,6 @@ export const BizCode = {
     message: '历史活动尚未指定负责人',
     httpStatus: HttpStatus.CONFLICT,
   },
-  ACTIVITY_ATTENDANCE_DECLARATION_INVALID: {
-    code: 20039,
-    message: '当前活动不能声明考勤已全部提交',
-    httpStatus: HttpStatus.CONFLICT,
-  },
   ACTIVITY_NOT_PUBLIC_REGISTRATION: {
     code: 20120,
     message: '活动未开放报名',

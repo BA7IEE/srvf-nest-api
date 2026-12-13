@@ -358,7 +358,8 @@ describe('ActivityWorkflowQueryService', () => {
     const collaborator = await service.detail('activity-1', 'member-1', {
       role: Role.USER,
     } as never);
-    expect(collaborator.closure.status).toBe('closed');
+    expect(collaborator.closure).toEqual({ status: 'closed', nextAction: null });
+    expect(collaborator.closure).not.toHaveProperty('attendanceDeclaredCompleteAt');
     expect(collaborator).not.toHaveProperty('settledArchiveReadiness');
     expect(readSettledReadiness).not.toHaveBeenCalled();
 
