@@ -87510,7 +87510,7 @@
             "bearer": []
           }
         ],
-        "summary": "新增自购保险(自报即可,无核验;保险公司/保单号/到期必填,起保可选;起保 ≤ 到期否则 26010) [auth]",
+        "summary": "新增自购保险后待审核。保险公司、保单号和到期日必填，起保日可选，晚于到期日时返回 26010 [auth]",
         "tags": [
           "Mobile - My Insurances"
         ]
@@ -171062,7 +171062,7 @@
           "coverageEnd": {
             "format": "date-time",
             "type": "string",
-            "description": "到期日期(有效性唯一依据;覆盖含当日)"
+            "description": "队保到期日（含当日），须与起保日及成员覆盖名单一起核对"
           },
           "note": {
             "type": "object",
@@ -171247,7 +171247,7 @@
           "coverageEnd": {
             "format": "date-time",
             "type": "string",
-            "description": "到期日期(有效性唯一依据;覆盖含当日)"
+            "description": "自购保险到期日（含当日），须与审核结果及已填起保日一起核对"
           },
           "createdAt": {
             "format": "date-time",
@@ -171562,7 +171562,7 @@
           "coverageEnd": {
             "format": "date-time",
             "type": "string",
-            "description": "到期日期(有效性唯一依据;覆盖含当日)"
+            "description": "自购保险到期日（含当日），须与审核结果及已填起保日一起核对"
           },
           "reviewStatusCode": {
             "type": "string",
@@ -171622,7 +171622,7 @@
           "coverageEnd": {
             "format": "date-time",
             "type": "string",
-            "description": "到期日期(有效性唯一依据;覆盖含当日)"
+            "description": "自购保险到期日（含当日），须与审核结果及已填起保日一起核对"
           },
           "createdAt": {
             "format": "date-time",
@@ -171672,7 +171672,7 @@
           },
           "coverageEnd": {
             "type": "string",
-            "description": "到期日期(ISO 8601;必填;有效性唯一依据)"
+            "description": "到期日期（ISO 8601，必填，含当日）"
           }
         },
         "required": [

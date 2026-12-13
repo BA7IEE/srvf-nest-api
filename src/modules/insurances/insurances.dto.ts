@@ -34,7 +34,7 @@ export class TeamInsurancePolicyResponseDto {
   @ApiProperty({ description: '起保日期(北京日归一 00:00:00.000Z)' })
   coverageStart!: Date;
 
-  @ApiProperty({ description: '到期日期(有效性唯一依据;覆盖含当日)' })
+  @ApiProperty({ description: '队保到期日（含当日），须与起保日及成员覆盖名单一起核对' })
   coverageEnd!: Date;
 
   @ApiPropertyOptional({ description: '备注', nullable: true })
@@ -97,7 +97,7 @@ export class MemberInsuranceAdminResponseDto {
   @ApiPropertyOptional({ description: '起保日期(可空 = 未填写,不参与起保校验)', nullable: true })
   coverageStart!: Date | null;
 
-  @ApiProperty({ description: '到期日期(有效性唯一依据;覆盖含当日)' })
+  @ApiProperty({ description: '自购保险到期日（含当日），须与审核结果及已填起保日一起核对' })
   coverageEnd!: Date;
 
   @ApiProperty({ description: '创建时间' })

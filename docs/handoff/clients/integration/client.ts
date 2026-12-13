@@ -2,7 +2,7 @@
 // surface: Integration 外部系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:468e5483cb57165403c9000bb04f5c9985c142a3d7781a9132e76d78d3285f8b
+// inputDigest: sha256:5d894b652503bbd631eea5a5193166c9f9ec1a9dcac41ea1c60c6c95e3cd28c7
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理

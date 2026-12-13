@@ -4694,15 +4694,14 @@ enum WechatProviderType {
 // 2026-06-12 goal「保险模块」拍板)。业务依据:报名"无保险信息不予通过" + 志愿者
 // 自购 + 队统一买(需求 :687/:698/:422/:452 + 顶层设计 §8 + C015)。
 // - member_insurances:自购保险,每队员多条,App 自助 CRUD(self-scope 不接 RBAC);
-//   coverageEnd 是有效性唯一依据(D-INS-5,自报即可 v1 无核验);policyNumber 无唯一约束(E-2)。
+//   新增后待审核。资格核验要求审核通过、审核记录完整并覆盖所需日期。保单号没有唯一约束。
 // - team_insurance_policies:队统一保单,一张 = 一条,admin CRUD;软删不级联覆盖行
 //   (门槛查询 join p.deletedAt IS NULL,被删保单下覆盖行自然失效,E-4)。
 // - team_insurance_coverages:保单 × 队员 join;partial unique (policyId, memberId)
 //   WHERE "deletedAt" IS NULL 由 migration.sql 末尾手写(E-3,沿 activity_registrations 范式);
 //   service 用 P2002 兜底转 26004。
 // - 字段长度上限不落 @db.VarChar,由 DTO + class-validator 承担(沿批次 1/2/3 B 路径)。
-// - 保单图不占 schema 字段:attachments 多态(ownerType + ownerId)天然支持,
-//   接线(enum 分支 + 8 权限码)挂 NEXT_TASKS 单独立项(E-20)。
+// - 当前保单接口只登记资料，未接入保单图片。
 // =============================================================================
 
 model MemberInsurance {
@@ -4715,10 +4714,10 @@ model MemberInsurance {
   insurerName      String // 保险公司;长度 128 由 DTO 约束(沿 Certificate.issuingOrg 范式)
   policyNumber     String // 保单号;长度 128 由 DTO 约束(沿 certNumber;无唯一约束,E-2)
   coverageStart    DateTime? // 起保日(可选;有值时门槛校验 coverageStart <= 活动 startAt,E-11)
-  coverageEnd      DateTime // 到期时间(必填;有效性唯一依据,D-INS-5)
+  coverageEnd      DateTime // 到期日（必填，含当日）
   expireNotifiedAt DateTime? // v0.47.0 到期提醒幂等 marker;首次命中 30 天窗口后置 now,不因改期自动清空
 
-  // D-INSURANCE v3 PR4 final。legacy(含软删)仍沿 PR1 统一 pending/v0，不推断 verified；
+  // 新增记录默认 pending/v0，审核通过须有审核人和审核时间。
   // version 非负且 pending/reviewed snapshot 组合由 migration CHECK 兜底。
   reviewStatusCode String    @default("pending") // pending / verified / rejected
   version          Int       @default(0)

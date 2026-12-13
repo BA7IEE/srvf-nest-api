@@ -17173,7 +17173,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "AppMyInsuranceDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(有效性唯一依据;覆盖含当日)",
+        "description": "自购保险到期日（含当日），须与审核结果及已填起保日一起核对",
         "format": "date-time",
         "type": "string",
       },
@@ -26044,7 +26044,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "CreateAppMeInsuranceDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(ISO 8601;必填;有效性唯一依据)",
+        "description": "到期日期（ISO 8601，必填，含当日）",
         "type": "string",
       },
       "coverageStart": {
@@ -29746,7 +29746,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "MemberInsuranceAdminResponseDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(有效性唯一依据;覆盖含当日)",
+        "description": "自购保险到期日（含当日），须与审核结果及已填起保日一起核对",
         "format": "date-time",
         "type": "string",
       },
@@ -30002,7 +30002,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "MemberInsuranceWorkbenchItemDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(有效性唯一依据;覆盖含当日)",
+        "description": "自购保险到期日（含当日），须与审核结果及已填起保日一起核对",
         "format": "date-time",
         "type": "string",
       },
@@ -38254,7 +38254,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "TeamInsurancePolicyResponseDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(有效性唯一依据;覆盖含当日)",
+        "description": "队保到期日（含当日），须与起保日及成员覆盖名单一起核对",
         "format": "date-time",
         "type": "string",
       },
@@ -111702,7 +111702,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "新增自购保险(自报即可,无核验;保险公司/保单号/到期必填,起保可选;起保 ≤ 到期否则 26010) [auth]",
+      "summary": "新增自购保险后待审核。保险公司、保单号和到期日必填，起保日可选，晚于到期日时返回 26010 [auth]",
       "tags": [
         "Mobile - My Insurances",
       ],

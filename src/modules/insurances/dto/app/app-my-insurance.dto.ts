@@ -17,7 +17,7 @@ export class AppMyInsuranceDto {
   @ApiPropertyOptional({ description: '起保日期(可空 = 未填写)', nullable: true })
   coverageStart!: Date | null;
 
-  @ApiProperty({ description: '到期日期(有效性唯一依据;覆盖含当日)' })
+  @ApiProperty({ description: '自购保险到期日（含当日），须与审核结果及已填起保日一起核对' })
   coverageEnd!: Date;
 
   @ApiProperty({ description: '创建时间' })
