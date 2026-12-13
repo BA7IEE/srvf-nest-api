@@ -124,6 +124,7 @@ function harness(options: { existing?: Record<string, unknown> | null } = {}) {
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'activity-form-1' }]),
     activity: {
+      update: jest.fn(),
       findFirst: jest.fn().mockResolvedValue({ statusCode: 'draft', workflowRevision: 7 }),
     },
     activityPublishReview: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -273,6 +274,7 @@ describe('RegistrationFormVersionService', () => {
     const { service, tx, audit } = harness();
 
     const result = await service.putManaged('activity-form-1', input(), USER, META);
+    expect(tx.activity.update).not.toHaveBeenCalled();
     expect(result).not.toBeNull();
     if (result === null) throw new Error('Expected a stored draft form');
     expect(result).toEqual(expect.objectContaining({ version: 1 }));
@@ -288,6 +290,7 @@ describe('RegistrationFormVersionService', () => {
     const { service, tx, audit } = harness();
 
     await service.putManaged('activity-form-1', input('新的题目'), USER, META);
+    expect(tx.activity.update).toHaveBeenCalledTimes(1);
 
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(tx.registrationFormVersion.update).toHaveBeenCalledWith(

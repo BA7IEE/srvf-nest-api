@@ -27,7 +27,7 @@ import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.con
  * - ❌ 不判「这个态能不能归档」—— 那是 ActivityStateMachine 的边,本类只判**量**
  *
  * 2026-12-13 确认：草稿从最后一次有效修改起，满 30 天可提醒、可人工归档。
- * 读取不重置。活动与场次、岗位的有效编辑以及撤销归档都会更新 Activity.updatedAt。
+ * 读取不重置。活动、场次、岗位、报名表与资格规则的有效编辑以及撤销归档都会更新 Activity.updatedAt。
  * 不执行自动归档、删除或终止。已关账活动仍单独按关账时刻和等待期判断。
  */
 export const STALE_DRAFT_ARCHIVE_DAYS = 30;

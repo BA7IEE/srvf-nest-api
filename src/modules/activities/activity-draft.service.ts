@@ -10,6 +10,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { ActivityDraftAuditRecorder } from './activity-draft-audit-recorder';
+import { markDraftEdited } from './activity-draft-edit';
 import { reconcileEmergencyFollowUps } from './activity-emergency-follow-up';
 import type {
   AppManagedActivitySessionDto,
@@ -137,7 +138,7 @@ export class ActivityDraftService {
       return await this.prisma.$transaction(async (tx) => {
         const activity = await this.lockManagedDraftActivity(activityId, user, tx);
         const created = await this.createSessionWithinTransaction(tx, activity, dto);
-        await this.markDraftStructureEdited(tx, activityId);
+        await markDraftEdited(tx, activityId);
         await reconcileEmergencyFollowUps(tx, activityId, user.id);
         await this.audit.log({
           activityId,
@@ -290,7 +291,7 @@ export class ActivityDraftService {
             ? { coordinate: { longitude: updated.longitude, latitude: updated.latitude } }
             : {}),
         });
-        await this.markDraftStructureEdited(tx, activityId);
+        await markDraftEdited(tx, activityId);
         await reconcileEmergencyFollowUps(tx, activityId, user.id);
         await this.audit.log({
           activityId,
@@ -334,7 +335,7 @@ export class ActivityDraftService {
         where: { activityId, sessionId, deletedAt: null },
         data: { deletedAt },
       });
-      await this.markDraftStructureEdited(tx, activityId);
+      await markDraftEdited(tx, activityId);
       await reconcileEmergencyFollowUps(tx, activityId, user.id);
       await this.audit.log({
         activityId,
@@ -391,7 +392,7 @@ export class ActivityDraftService {
       return await this.prisma.$transaction(async (tx) => {
         await this.lockManagedDraftActivity(activityId, user, tx);
         const created = await this.createPositionWithinTransaction(tx, activityId, sessionId, dto);
-        await this.markDraftStructureEdited(tx, activityId);
+        await markDraftEdited(tx, activityId);
         await reconcileEmergencyFollowUps(tx, activityId, user.id);
         await this.audit.log({
           activityId,
@@ -524,7 +525,7 @@ export class ActivityDraftService {
           data,
           select: SESSION_POSITION_SELECT,
         });
-        await this.markDraftStructureEdited(tx, activityId);
+        await markDraftEdited(tx, activityId);
         await reconcileEmergencyFollowUps(tx, activityId, user.id);
         await this.audit.log({
           activityId,
@@ -566,7 +567,7 @@ export class ActivityDraftService {
         data: { deletedAt: new Date() },
         select: SESSION_POSITION_SELECT,
       });
-      await this.markDraftStructureEdited(tx, activityId);
+      await markDraftEdited(tx, activityId);
       await reconcileEmergencyFollowUps(tx, activityId, user.id);
       await this.audit.log({
         activityId,
@@ -617,14 +618,6 @@ export class ActivityDraftService {
     }
     const activity = await this.prisma.activity.findFirst({ where, select: { id: true } });
     if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-  }
-
-  private async markDraftStructureEdited(tx: PrismaTx, activityId: string): Promise<void> {
-    await tx.activity.update({
-      where: { id: activityId },
-      data: { updatedAt: new Date() },
-      select: { id: true },
-    });
   }
 
   private async lockManagedDraftActivity(

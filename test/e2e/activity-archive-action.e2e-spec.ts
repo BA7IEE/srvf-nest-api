@@ -486,6 +486,75 @@ describe('Activity archive action', () => {
     expect(items.find((item) => item.activityId === freshId)?.staleDraft).toBe(false);
   });
 
+  it.each([
+    {
+      path: 'registration-form',
+      body: {
+        form: {
+          fields: [
+            {
+              fieldCode: 'transport',
+              typeCode: 'short_text',
+              label: '出行方式',
+              required: true,
+              visibilityCode: 'self_only',
+              exportable: false,
+              sortOrder: 1,
+              minLength: 1,
+              maxLength: 20,
+            },
+          ],
+        },
+      },
+      cleared: { form: null },
+    },
+    {
+      path: 'qualification-rules',
+      body: {
+        ruleSets: [
+          {
+            scope: { sessionId: null, positionId: null },
+            rules: [
+              {
+                ruleTypeCode: 'grade',
+                enforcementCode: 'block',
+                operator: 'in',
+                codes: ['L1'],
+                sortOrder: 10,
+              },
+            ],
+          },
+        ],
+      },
+      cleared: { ruleSets: [] },
+    },
+  ])(
+    '$path：保存与清空刷新归档时钟，读、失败及原样重试均不刷新',
+    async ({ path, body, cleared }) => {
+      const owner = await createMember('freshness-config');
+      const id = await createActivity({ owner, statusCode: 'draft', idleDays: 45 });
+      const url = `/api/app/v1/my/managed-activities/${id}/${path}`;
+      const http = request(httpServer(app));
+      const staleAt = new Date(Date.now() - 45 * 86_400_000);
+      const lastEdit = async () =>
+        (await prisma.activity.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } }))
+          .updatedAt;
+      for (const [i, payload] of [body, cleared].entries()) {
+        const start = Date.now();
+        await http.put(url).set('Authorization', owner.auth).send(payload).expect(200);
+        expect((await lastEdit()).getTime()).toBeGreaterThanOrEqual(start);
+        const blocked = await archive(owner.auth, id, `op-recent-${path}-${i}`);
+        expectBizError(blocked, BizCode.ACTIVITY_ARCHIVE_DRAFT_NOT_STALE);
+        await prisma.activity.update({ where: { id }, data: { updatedAt: staleAt } });
+        await http.get(url).set('Authorization', owner.auth).expect(200);
+        await http.put(url).set('Authorization', owner.auth).send({ invalid: true }).expect(400);
+        await http.put(url).set('Authorization', owner.auth).send(payload).expect(200);
+        expect(await lastEdit()).toEqual(staleAt);
+      }
+      expect((await archive(owner.auth, id, `op-stale-${path}`)).status).toBe(200);
+    },
+  );
+
   it('场次与岗位实际编辑刷新草稿，读取或失败的编辑仍不刷新', async () => {
     const owner = await createMember('structure-edit');
     const editedId = await createActivity({ owner, statusCode: 'draft', idleDays: 45 });
