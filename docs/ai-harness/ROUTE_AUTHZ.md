@@ -16,7 +16,7 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:cb18aadd01f3d29b1d72dcb940156adc8b57c08c3c35151c9bb65c7f139b8490 |
+| inputDigest | sha256:8e2ed7fe854050981d6fa38d26d8074b7a9fcd0fff00249d45a1d8893d30f670 |
 | endpoint count | 675 |
 | legacy [auth] count | 195 |
 | source of truth | normalized controller declarations |
@@ -92,7 +92,7 @@
 | app tag family | Mobile - My Activity Punches (5) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:137 |
 | app tag family | Mobile - My Attendance (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-participation-summary.controller.ts:22 |
 | app tag family | Mobile - My Attendance Member Credential (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:25 |
-| app tag family | Mobile - My Certificates (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:44 |
+| app tag family | Mobile - My Certificates (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:42 |
 | app tag family | Mobile - My Insurances (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/insurances/controllers/app-me-insurances.controller.ts:124 |
 | app tag family | Mobile - My Participation Ledger (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-my-participation-ledger.controller.ts:38 |
 | app tag family | Mobile - My Registrations (7) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:113 |
@@ -118,7 +118,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:cb18aadd01f3d29b1d72dcb940156adc8b57c08c3c35151c9bb65c7f139b8490",
+  "inputDigest": "sha256:8e2ed7fe854050981d6fa38d26d8074b7a9fcd0fff00249d45a1d8893d30f670",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -12929,7 +12929,7 @@
 | GET | /api/app/v1/my/activity-batch-jobs | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:47; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:61 |
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:64; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:83 |
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId/items | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:86; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:106 |
-| GET | /api/app/v1/my/certificates | Mobile - My Certificates | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:44; src/modules/certificates/controllers/app-my-certificates.controller.ts:66 |
+| GET | /api/app/v1/my/certificates | Mobile - My Certificates | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:42; src/modules/certificates/controllers/app-my-certificates.controller.ts:64 |
 | GET | /api/app/v1/my/managed-activities | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:236; src/modules/activities/controllers/app-managed-activities.controller.ts:250 |
 | GET | /api/app/v1/my/managed-activities/:activityId | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1281; src/modules/activities/controllers/app-managed-activities.controller.ts:1300 |
 | GET | /api/app/v1/my/managed-activities/:activityId/allocation-batches/:batchId | Mobile - Managed Activity Allocation Batches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135; src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:156 |

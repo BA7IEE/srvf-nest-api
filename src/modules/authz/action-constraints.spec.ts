@@ -22,7 +22,7 @@ function userPayload(id: string, role: Role = Role.ADMIN): CurrentUserPayload {
   return { id, username: `u-${id}`, role, status: UserStatus.ACTIVE, memberId: null };
 }
 
-function sheetResource(extra: Record<string, unknown>): ResolvedResource {
+function settlementResource(extra: Record<string, unknown>): ResolvedResource {
   return {
     resourceType: 'attendance_settlement_version',
     resourceId: 'settlement-1',
@@ -58,8 +58,8 @@ describe('action-constraints(§5.3 域不变量注册表)', () => {
 
   it('结算审核的两个 action 按权限码覆盖 approve 与 return：一审只禁自审，终审同时禁自审与同人', () => {
     const me = userPayload('user-a');
-    const submittedByMe = sheetResource({ submitterUserId: me.id });
-    const firstReviewedByMe = sheetResource({ reviewerUserId: me.id });
+    const submittedByMe = settlementResource({ submitterUserId: me.id });
+    const firstReviewedByMe = settlementResource({ reviewerUserId: me.id });
 
     const firstConstraints = getConstraintsForAction(SETTLEMENT_FIRST_REVIEW_ACTION);
     expect(firstConstraints[0].vetoes(me, submittedByMe, DEFAULT_CTX)).toBe(true);
@@ -75,35 +75,35 @@ describe('action-constraints(§5.3 域不变量注册表)', () => {
     expect(selfApproval.reason).toBe('self_approval_forbidden');
 
     const me = userPayload('user-a');
-    expect(selfApproval.vetoes(me, sheetResource({ submitterUserId: 'user-a' }), DEFAULT_CTX)).toBe(
-      true,
-    );
+    expect(
+      selfApproval.vetoes(me, settlementResource({ submitterUserId: 'user-a' }), DEFAULT_CTX),
+    ).toBe(true);
     expect(
       selfApproval.vetoes(
         me,
-        sheetResource({
+        settlementResource({
           submitterUserId: 'user-b',
           lastSubmittedByUserId: 'user-a',
         }),
         DEFAULT_CTX,
       ),
     ).toBe(true);
-    expect(selfApproval.vetoes(me, sheetResource({ submitterUserId: 'user-b' }), DEFAULT_CTX)).toBe(
-      false,
-    );
-    expect(selfApproval.vetoes(me, sheetResource({}), DEFAULT_CTX)).toBe(false);
+    expect(
+      selfApproval.vetoes(me, settlementResource({ submitterUserId: 'user-b' }), DEFAULT_CTX),
+    ).toBe(false);
+    expect(selfApproval.vetoes(me, settlementResource({}), DEFAULT_CTX)).toBe(false);
     // 无 ref 判权(resource=null)判不了 = 不判(goal 决断①「无 resource 退化等旧」)
     expect(selfApproval.vetoes(me, null, DEFAULT_CTX)).toBe(false);
     // SUPER_ADMIN 不豁免:约束只看事实字段,不看身份档位(服务层也不为 SA 绕过)
     expect(
       selfApproval.vetoes(
         userPayload('user-a', Role.SUPER_ADMIN),
-        sheetResource({ submitterUserId: 'user-a' }),
+        settlementResource({ submitterUserId: 'user-a' }),
         DEFAULT_CTX,
       ),
     ).toBe(true);
     expect(
-      selfApproval.vetoes(me, sheetResource({ submitterUserId: 'user-a' }), COMPAT_TRUE_CTX),
+      selfApproval.vetoes(me, settlementResource({ submitterUserId: 'user-a' }), COMPAT_TRUE_CTX),
     ).toBe(true);
   });
 
@@ -113,13 +113,13 @@ describe('action-constraints(§5.3 域不变量注册表)', () => {
     expect(sameReviewer.reason).toBe('same_reviewer_forbidden');
 
     const me = userPayload('user-a');
-    expect(sameReviewer.vetoes(me, sheetResource({ reviewerUserId: 'user-a' }), DEFAULT_CTX)).toBe(
-      true,
-    );
-    expect(sameReviewer.vetoes(me, sheetResource({ reviewerUserId: 'user-b' }), DEFAULT_CTX)).toBe(
-      false,
-    );
-    expect(sameReviewer.vetoes(me, sheetResource({ reviewerUserId: null }), DEFAULT_CTX)).toBe(
+    expect(
+      sameReviewer.vetoes(me, settlementResource({ reviewerUserId: 'user-a' }), DEFAULT_CTX),
+    ).toBe(true);
+    expect(
+      sameReviewer.vetoes(me, settlementResource({ reviewerUserId: 'user-b' }), DEFAULT_CTX),
+    ).toBe(false);
+    expect(sameReviewer.vetoes(me, settlementResource({ reviewerUserId: null }), DEFAULT_CTX)).toBe(
       false,
     );
     expect(sameReviewer.vetoes(me, null, DEFAULT_CTX)).toBe(false);
@@ -128,7 +128,7 @@ describe('action-constraints(§5.3 域不变量注册表)', () => {
   it('same_reviewer_forbidden:兼容配置 true / false 均严格否决', () => {
     const sameReviewer = getConstraintsForAction(SETTLEMENT_FINAL_REVIEW_ACTION)[1];
     const me = userPayload('user-a');
-    const resource = sheetResource({ reviewerUserId: 'user-a' });
+    const resource = settlementResource({ reviewerUserId: 'user-a' });
     expect(sameReviewer.vetoes(me, resource, DEFAULT_CTX)).toBe(true);
     expect(sameReviewer.vetoes(me, resource, COMPAT_TRUE_CTX)).toBe(true);
   });
@@ -141,13 +141,13 @@ describe('action-constraints(§5.3 域不变量注册表)', () => {
   it('两约束同时命中(submitter==reviewer==判权人)时,自审 self_approval_forbidden 优先于同人 same_reviewer_forbidden(注册顺序即优先级,首个否决即返;两个原因码均映射为 deny,非 allow/deny 翻转,静默重排风险见头注释)', () => {
     const constraints = getConstraintsForAction(SETTLEMENT_FINAL_REVIEW_ACTION);
     const me = userPayload('user-a');
-    const bothTrigger = sheetResource({ submitterUserId: 'user-a', reviewerUserId: 'user-a' });
+    const bothTrigger = settlementResource({ submitterUserId: 'user-a', reviewerUserId: 'user-a' });
 
     // 先证两条约束在此 resource 下确实都会独立否决(不是因为互斥条件导致只有一条命中)
     expect(constraints[0].vetoes(me, bothTrigger, DEFAULT_CTX)).toBe(true);
     expect(constraints[1].vetoes(me, bothTrigger, DEFAULT_CTX)).toBe(true);
 
-    // 复现 applyConstraints 的评估顺序(首个否决即返),断言胜出的是 self_approval_forbidden(22074)
+    // 复现 applyConstraints 的评估顺序(首个否决即返),断言胜出的是 self_approval_forbidden
     const firstVeto = constraints.find((c) => c.vetoes(me, bothTrigger, DEFAULT_CTX));
     expect(firstVeto?.reason).toBe('self_approval_forbidden');
   });

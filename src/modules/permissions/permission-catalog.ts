@@ -2011,7 +2011,7 @@ export const ATTENDANCE_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
     module: 'attendance',
     action: 'read',
     resourceType: 'sheet',
-    description: '查看考勤单据(列表 + 详情 + review-detail 共用 read)',
+    description: '按授权范围查看场次考勤、结算、活动评价和参与统计',
   },
 ];
 

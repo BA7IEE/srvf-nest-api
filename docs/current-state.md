@@ -9,7 +9,7 @@
 - 前端与 API 必须同 origin。现有 `__Host-`/HttpOnly/SameSite=Lax Cookie 方案不支持直接改成跨 origin；
   变更拓扑前须重新评审，不自行打开 credentialed CORS。
 - 2026-08-20 的 PG16、镜像与 readiness 验证仅为 `APP_ENV=smoke` 第一阶段，不是生产验收。
-  v0.66.0 pre-release 永久不代表可部署；生产使用 [部署 runbook](ops/server-deployment-runbook.md)。
+  v0.66.0 pre-release 永久不代表可部署；首次安装先核[空库前提和同版迁移](ops/server-deployment-runbook.md)，按[更正模块安装前提](ops/r5-human-correction-installation.md#安装前提)核对预置角色。
 - 活动 v1.1、R5、D8-OPS、保险及真实外部通道的生产启用均需维护者另行执行。
   实际 ingress/ACL、registry digest、exact deployed SHA、fleet、worker 排空、稳定窗、
   前端适配和 10a/10b 证据仍未完成。不得以离线夹具或生成契约代替现场回执。

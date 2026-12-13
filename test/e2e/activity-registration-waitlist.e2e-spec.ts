@@ -239,15 +239,8 @@ describe('activity registration waitlist', () => {
       data: { code: 'attendance_role', label: '考勤角色' },
       select: { id: true },
     });
-    const attendanceStatusType = await prisma.dictType.create({
-      data: { code: 'attendance_status', label: '考勤状态' },
-      select: { id: true },
-    });
-    await prisma.dictItem.createMany({
-      data: [
-        { typeId: attendanceRoleType.id, code: 'member', label: '队员' },
-        { typeId: attendanceStatusType.id, code: 'present', label: '出勤' },
-      ],
+    await prisma.dictItem.create({
+      data: { typeId: attendanceRoleType.id, code: 'member', label: '队员' },
     });
   });
 

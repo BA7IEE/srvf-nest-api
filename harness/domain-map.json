@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "1.0.0",
-  "inputDigest": "sha256:40ad019e409c14c3374b26e631e8e0f3c8e04f2b4a213a59ff66cdb75af5e79b",
+  "inputDigest": "sha256:f6c92888da5dccea98ceddf0d415b6a6fed3556fb9477961187bfee47cfdc9f0",
   "inputClosure": {
     "algorithm": "sha256(sorted relative input path + NUL + content sha256)",
     "filesAreEnumeratedBy": "scripts/check-boundaries.ts#metadataInputs",
@@ -954,6 +954,12 @@
       "subdomain": "lifecycle",
       "confirmed": true
     },
+    "TeamJoinContributionMilestone": {
+      "domain": "participation",
+      "ownerModule": "activities",
+      "subdomain": "lifecycle",
+      "confirmed": true
+    },
     "ParticipationLedgerEntry": {
       "domain": "participation",
       "ownerModule": "activities",
@@ -991,12 +997,6 @@
       "confirmed": true
     },
     "ActivityRegistration": {
-      "domain": "participation",
-      "ownerModule": "activity-registrations",
-      "subdomain": "registration",
-      "confirmed": true
-    },
-    "ActivityCheckIn": {
       "domain": "participation",
       "ownerModule": "activity-registrations",
       "subdomain": "registration",
@@ -1119,18 +1119,6 @@
     "ActivityFeedback": {
       "domain": "participation",
       "ownerModule": "activity-feedbacks",
-      "subdomain": "attendance",
-      "confirmed": true
-    },
-    "AttendanceSheet": {
-      "domain": "participation",
-      "ownerModule": "attendances",
-      "subdomain": "attendance",
-      "confirmed": true
-    },
-    "AttendanceRecord": {
-      "domain": "participation",
-      "ownerModule": "attendances",
       "subdomain": "attendance",
       "confirmed": true
     },
@@ -1821,7 +1809,7 @@
         "ownerDomain": "participation",
         "confirmed": true,
         "registeredBy": "R15 src/common 三件定性(维护者 2026-08-25 拍板;COMMON_GOVERNANCE.md §3.1)",
-        "why": "它编码的是「活动 v1.1 新旧真相链走哪条」这条业务真相切换,以及新结算真相写 / 旧 AttendanceSheet 写 / 统计读面取数三项受控面的单轨约束(合同 §16.2)。闸控对象 Activity / ActivityCheckIn / AttendanceSheet / 账本 / 关闭 / 更正全部属 participation,两个业务码 ACTIVITY_V11_WORKFLOW_NOT_ENABLED / ACTIVITY_LEGACY_ATTENDANCE_WRITE_CLOSED 亦然。放 common 的理由(activities 与 attendances 需共用同一实例)成立,但「理由成立」不等于「定性为技术件」。"
+        "why": "活动、考勤和结算共用写入开关和只读维护判断。关闭写入仍从已入账分录读取参与数据，不切换数据源。"
       },
       {
         "name": "member-label",
@@ -2116,18 +2104,6 @@
       "sourceDomain": "platform-access",
       "sourceModule": "authz",
       "targetDomain": "participation",
-      "prismaModel": "Activity",
-      "operation": "findFirst",
-      "sourceFile": "src/modules/authz/resource-resolver.service.ts",
-      "sourceSymbol": "ResourceResolverService.resolveAttendanceSheet",
-      "accessPath": "AttendanceSheet.select.activity",
-      "observedBy": "Phase 2 docs:boundaries R5/R6 实测",
-      "reviewTrigger": "调用形态、读取字段或属主调整时复核；语义时间窗加状态组合不得以本项豁免。"
-    },
-    {
-      "sourceDomain": "platform-access",
-      "sourceModule": "authz",
-      "targetDomain": "participation",
       "prismaModel": "AttendanceSettlementRun",
       "operation": "findFirst",
       "sourceFile": "src/modules/authz/resource-resolver.service.ts",
@@ -2157,30 +2133,6 @@
       "sourceFile": "src/modules/authz/resource-resolver.service.ts",
       "sourceSymbol": "ResourceResolverService.resolveAttendanceSettlementVersion",
       "accessPath": "AttendanceSettlementVersion.select.reviewActions",
-      "observedBy": "Phase 2 docs:boundaries R5/R6 实测",
-      "reviewTrigger": "调用形态、读取字段或属主调整时复核；语义时间窗加状态组合不得以本项豁免。"
-    },
-    {
-      "sourceDomain": "platform-access",
-      "sourceModule": "authz",
-      "targetDomain": "participation",
-      "prismaModel": "AttendanceSheet",
-      "operation": "findFirst",
-      "sourceFile": "src/modules/authz/resource-resolver.service.ts",
-      "sourceSymbol": "ResourceResolverService.resolveAttendanceRecord",
-      "accessPath": "AttendanceRecord.select.sheet",
-      "observedBy": "Phase 2 docs:boundaries R5/R6 实测",
-      "reviewTrigger": "调用形态、读取字段或属主调整时复核；语义时间窗加状态组合不得以本项豁免。"
-    },
-    {
-      "sourceDomain": "platform-access",
-      "sourceModule": "authz",
-      "targetDomain": "participation",
-      "prismaModel": "Activity",
-      "operation": "findFirst",
-      "sourceFile": "src/modules/authz/resource-resolver.service.ts",
-      "sourceSymbol": "ResourceResolverService.resolveAttendanceRecord",
-      "accessPath": "AttendanceRecord.select.sheet.select.activity",
       "observedBy": "Phase 2 docs:boundaries R5/R6 实测",
       "reviewTrigger": "调用形态、读取字段或属主调整时复核；语义时间窗加状态组合不得以本项豁免。"
     },
@@ -2361,18 +2313,6 @@
       "sourceFile": "src/modules/meta/participation-overview-query.service.ts",
       "sourceSymbol": "ParticipationOverviewQueryService.getOverview",
       "accessPath": "ActivityRegistration",
-      "observedBy": "Phase 2 docs:boundaries R5/R6 实测",
-      "reviewTrigger": "调用形态、读取字段或属主调整时复核；语义时间窗加状态组合不得以本项豁免。"
-    },
-    {
-      "sourceDomain": "platform-core",
-      "sourceModule": "meta",
-      "targetDomain": "participation",
-      "prismaModel": "AttendanceSheet",
-      "operation": "findMany",
-      "sourceFile": "src/modules/meta/participation-overview-query.service.ts",
-      "sourceSymbol": "ParticipationOverviewQueryService.getOverview",
-      "accessPath": "AttendanceRecord.select.sheet",
       "observedBy": "Phase 2 docs:boundaries R5/R6 实测",
       "reviewTrigger": "调用形态、读取字段或属主调整时复核；语义时间窗加状态组合不得以本项豁免。"
     },

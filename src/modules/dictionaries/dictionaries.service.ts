@@ -96,6 +96,7 @@ const SYSTEM_PROTECTED_DICT_TYPES: ReadonlySet<string> = new Set<string>([
   'cert_status',
   'activity_status',
   'registration_status',
+  // 退役码仅保留防误删保护。新库不初始化，打卡和结算不读取。
   'attendance_sheet_status',
   'attendance_status',
   'attendance_role',
@@ -134,6 +135,7 @@ const ITEM_PROTECTED_DICT_TYPES: ReadonlySet<string> = new Set<string>([
   'cert_status',
   'activity_status',
   'registration_status',
+  // 退役码仅保留防误删保护。新库不初始化，打卡和结算不读取。
   'attendance_sheet_status',
   'attendance_status',
   'attendance_role',

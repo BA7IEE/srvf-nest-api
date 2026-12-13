@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
 import { execSync } from 'child_process';
 import { RBAC_SEED_CATALOG } from '../../prisma/seed';
+import { DICT_REGISTRY_PATH, parseRegistry } from '../../scripts/check-dictionary-seed-registry';
 import { PrismaService } from '../../src/database/prisma.service';
 import { PROTECTED_ROLE_CODES } from '../../src/modules/permissions/protected-role-codes';
 import { RBAC_PERMISSION_SEED } from '../../src/modules/permissions/permission-catalog';
@@ -126,6 +129,43 @@ describe('prisma/seed.ts — RBAC bootstrap', () => {
       RBAC_INITIAL_OPS_ADMIN_USER_ID: '',
     });
     expect(result.code).toBe(0);
+    // 验真实 seed 子进程的写入结果，避免仅靠源码中的数组判定字典已经初始化。
+    const registry = parseRegistry(readFileSync(resolve(DICT_REGISTRY_PATH), 'utf8'));
+    expect(registry.defects).toEqual([]);
+    const stored = await prisma.dictType.findMany({
+      select: { code: true, label: true, items: { select: { code: true, label: true } } },
+    });
+    expect(stored).toHaveLength(registry.sections.size);
+    const dictCodes = stored.map((row) => row.code);
+    expect(dictCodes.sort()).toEqual([...registry.sections.keys()].sort());
+    for (const { code, label, items } of stored) {
+      const section = registry.sections.get(code);
+      if (!section) throw new Error('Unregistered dictionary: ' + code);
+      expect({ code, label }).toEqual({ code, label: section.label });
+      expect(items).toHaveLength(section.items.length);
+      expect(items).toEqual(expect.arrayContaining([...section.items]));
+    }
+    const freshAttendance = await prisma.dictType.findMany({
+      where: { code: { in: ['attendance_role', 'attendance_sheet_status', 'attendance_status'] } },
+      select: {
+        code: true,
+        items: { orderBy: { sortOrder: 'asc' }, select: { code: true } },
+      },
+    });
+    expect(freshAttendance).toEqual([
+      {
+        code: 'attendance_role',
+        items: [
+          { code: 'member' },
+          { code: 'instructor' },
+          { code: 'assistant' },
+          { code: 'coach' },
+          { code: 'front_command' },
+          { code: 'back_command' },
+          { code: 'info' },
+        ],
+      },
+    ]);
     expect(RBAC_SEED_CATALOG.permissions.rbac).toEqual(RBAC_PERMISSION_SEED);
     expect(RBAC_SEED_CATALOG.contract.reservedSuperAdminOnlyPermissionCodes).toEqual(
       RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES,

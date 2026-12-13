@@ -116,25 +116,16 @@ import { isControlPlanePermissionCode } from '../src/modules/permissions/role-de
 //   - cert_status: 4 态闭集(待核验 / 已核验 / 已失效 / 拒绝),新增态需走前评审
 // 真实 items 由队部 / TTD 后续运营层录入(Q-S1)。
 //
-// V2 第一阶段批次 3 追加(详见 docs:批次3_schema草案_activities_attendances.md v0.5 §10
-// + 决议表 v1.4):
-// 必开 6 个字典 type:activity_type / activity_status / registration_status /
-// attendance_sheet_status / attendance_status / attendance_role。
+// 活动、报名、场次结算使用 activity_type / activity_status / registration_status / attendance_role。
 //   - activity_type: 开放,**二级树**(D11);由独立函数 seedActivityTypeHierarchy 处理
 //     父子 upsert(parentId 引用同 type 父项 id)
 //   - activity_status: 闭集 4 态(D3;Q-D7 保留 completed):draft/published/cancelled/completed
 //   - registration_status: 闭集 **5 态**(F28/Q011 + Q-D15 v0.3 新增 cancelled;
 //     2026-07-15 活动候补 T0 新增 waitlisted):pending/pass/reject/cancelled/waitlisted
-//   - attendance_sheet_status: 闭集 3 态(D18,v0.4.0):pending/approved/rejected
-//     **v0.5.0 批次 4-A 扩展为 5 态**(D-S6):新增 pending_final_review + final_rejected
-//   - attendance_status: 闭集 **3 态**(D44/D51 v0.2.4 撤销 absent/leave):
-//     present/late/early_leave
 //   - attendance_role: 闭集 7 项(D13):member/instructor/assistant/coach/
 //     front_command/back_command/info
 // 风格沿批次 2:英文 code + 中文 label。
 //
-// V2 第一阶段批次 4-A 追加(详见 docs:批次4_贡献值业务规则_schema草案评审决议表 v1.0 D-S6 + 字典扩展决议表 v1.0):
-// - attendance_sheet_status 字典扩展 3 → 5 态(D-S6);见 V2_DICT_SEED 内对应条目
 // - ContributionRule **不在 seed 中预填真实规则**(字典扩展决议 §4.1 选项 A);
 //   运营计分配置由队部 / 运营后台 / 私有 seed 维护,非本 seed 职责。
 // - activity_type / attendance_role 已内置队内真实分类(2026-06-21 goal「字典内置」;
@@ -359,29 +350,6 @@ export const V2_DICT_SEED = [
       { code: 'reject', label: '未通过', sortOrder: 2 },
       { code: 'cancelled', label: '已取消', sortOrder: 3 }, // Q-D15 v0.3 新增
       { code: 'waitlisted', label: '候补中', sortOrder: 4 }, // 活动候补 T0 additive
-    ],
-  },
-  {
-    // V2 第一阶段批次 4-A 扩展(D-S6):3 态 → 5 态,新增 pending_final_review / final_rejected。
-    // approved 语义升级为"终审通过"(从原"APD 通过"升级);字段字符串值不变,仅业务语义升级,
-    // 走 PR C CHANGELOG announcement;OpenAPI snapshot 中 statusCode enum 扩展为 non-breaking。
-    // 详见 docs/批次4_贡献值业务规则_schema草案评审决议表.md v1.0 D-S6。
-    type: { code: 'attendance_sheet_status', label: '考勤单据状态', sortOrder: 14 },
-    items: [
-      { code: 'pending', label: '待 APD 审核', sortOrder: 0 },
-      { code: 'pending_final_review', label: 'APD 已审,待终审', sortOrder: 1 },
-      { code: 'approved', label: '终审通过', sortOrder: 2 },
-      { code: 'rejected', label: 'APD 驳回', sortOrder: 3 },
-      { code: 'final_rejected', label: '终审驳回', sortOrder: 4 },
-    ],
-  },
-  {
-    type: { code: 'attendance_status', label: '考勤明细状态', sortOrder: 15 },
-    // v0.2.4 D44 / D51:从 5 态收窄为 3 态;absent / leave 不进 Record(D43)
-    items: [
-      { code: 'present', label: '已到场', sortOrder: 0 },
-      { code: 'late', label: '迟到', sortOrder: 1 },
-      { code: 'early_leave', label: '早退', sortOrder: 2 },
     ],
   },
   {

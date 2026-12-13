@@ -11,7 +11,7 @@ export const ACTIVITY_CHECK_IN_RAW_RESPONSE_DENIED_FIELDS = [
   'deletedAt',
 ] as const;
 
-// App 与 Admin 列表都不得把 ActivityCheckIn.memberId 作为顶层字段回显。Admin 只在
+// App 与 Admin 列表都不得把队员 memberId 作为顶层字段回显。Admin 只在
 // member 摘要中返回 Member.id；draft 则按冻结契约显式返回 memberId。
 export const ACTIVITY_CHECK_IN_RESPONSE_DENIED_FIELDS = [
   'memberId',

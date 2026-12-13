@@ -338,6 +338,8 @@ pnpm agent:check:full
 
 ## 11. 本地快速启动
 
+首次建库须在第 5 步前核对[同版迁移清单](./docs/ops/server-deployment-runbook.md)和[五个预置角色](./docs/ops/r5-human-correction-installation.md#安装前提)。角色缺失时先完成本机隔离库准备，不得跳过迁移。
+
 > 以下步骤用于本地开发。生产部署不要照搬本节；生产迁移、Storage bootstrap、Feature Gate 与 Worker 运行必须按部署文档和 Runbook 执行。
 
 ```bash

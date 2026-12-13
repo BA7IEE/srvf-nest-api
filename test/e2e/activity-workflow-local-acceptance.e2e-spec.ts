@@ -132,18 +132,6 @@ describe('activity responsibility workflow local acceptance', () => {
         label: 'Local Participant',
       },
     });
-    const attendanceStatus = await prisma.dictType.create({
-      data: { code: 'attendance_status', label: '考勤状态' },
-      select: { id: true },
-    });
-    await prisma.dictItem.create({
-      data: {
-        typeId: attendanceStatus.id,
-        code: 'present',
-        label: '出席',
-      },
-    });
-
     publishReviewerRoleId = await ensureRole(
       'activity-publish-reviewer',
       'Local Publish Reviewer',

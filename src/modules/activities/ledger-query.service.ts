@@ -107,10 +107,8 @@ export interface MemberLedgerTotalsBreakdown {
 }
 
 /**
- * 已入账口径下的「参与面」计数 —— 第 7 批 v1.1 cutover gate 的统计读面用。
- *
- * 与 approved 考勤口径的 `activityCount` / `recordCount` 一一对位:闸开后这两个数字
- * 改由**已 committed 的账本分录**推出,而不再由 approved 的 AttendanceRecord 推出。
+ * 从已入账的参与分录统计活动数和身份对应的北京日数。
+ * 人次和日数不用于推算当前正式时长，时长以有效认定及更正结果为准。
  */
 export interface MemberCommittedParticipationCounts {
   activityCount: number;

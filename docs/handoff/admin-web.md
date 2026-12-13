@@ -346,7 +346,7 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 
 > **候补（已发 v0.53.0）**：不新增列表或手动递补端点。活动内列表与跨活动扁平列表继续使用既有 `statusCode=waitlisted` 过滤；列表项 additive `waitlistPosition:number|null`，候补从 1 开始，其余状态为 null。满员代报成功返回 waitlisted，不再返 21031。取消 pass 会自动把 FIFO 队首转 pending，capacity 调大递补 delta、改 null 递补全部；后台只需刷新列表/工作台，**不要提供 waitlisted→pass 的直通按钮**。候补可沿既有 reject/cancel 清理，approve 仍仅允许 pending。
 
-> ⚠️ 过滤参数名是 **`statusCode`**(不是草拟期写的 `status`;沿既有嵌套列表口径)。值用 registration_status / attendance_sheet_status 字典码(如 `pending`/`pass`/`approved`)。
+> 报名列表使用 `statusCode` 过滤，取值见 `registration_status`，例如 `pending`、`pass`、`waitlisted`。
 
 > **v0.49.0 scoped-authz 提示**:本页两个扁平跨轴列表已按调用者的可见组织集下推到 `activity.organizationId`。仅职务/分管派生、零 GLOBAL 绑定的用户可进入页面：队长/部长见对应组织树，组长见本组，副职与分管人只读可见；显式 `organizationId`/`includeDescendants` 与鉴权范围求交。GLOBAL 角色与 SUPER_ADMIN 仍看全量；有码但范围空返 200 空列表，无码返 `30100`。点动作仍在具体 resource ref 上独立判权，列表可见不等于拥有审批/写权限。
 

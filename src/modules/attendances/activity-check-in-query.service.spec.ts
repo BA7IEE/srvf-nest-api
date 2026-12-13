@@ -37,51 +37,6 @@ function makePresenterMock() {
         updatedAt: row.updatedAt,
       }),
     ),
-    toAttendanceSheetDraftRecordDto: jest.fn(
-      (row: Record<string, unknown>, endAt: Date, roleCode: string) => {
-        const checkOutAt = (row.checkOutAt as Date | null) ?? endAt;
-        return {
-          record: {
-            memberId: row.memberId,
-            roleCode,
-            checkInAt: row.checkInAt,
-            checkOutAt,
-            serviceHours: 1,
-            attendanceStatusCode: 'present' as const,
-            registrationId: row.registrationId,
-          },
-          flag: {
-            registrationId: row.registrationId,
-            memberId: row.memberId,
-            noCheckOut: row.checkOutAt === null,
-            outOfRange: row.outOfRange,
-            unverified: row.geoVerified === false,
-          },
-        };
-      },
-    ),
-    toAttendanceSheetDraftAbsentRegistrationDto: jest.fn(
-      (registration: Record<string, unknown>, member: Record<string, unknown>) => ({
-        registrationId: registration.id,
-        memberId: member.id,
-        memberNo: member.memberNo,
-        realName: member.realName,
-        nickname: member.nickname ?? null,
-        label: `${String(member.memberNo)} · ${String(member.realName)}`,
-      }),
-    ),
-    toAttendanceSheetDraftDto: jest.fn(
-      (
-        activityId: string,
-        mapped: Array<{ record: unknown; flag: unknown }>,
-        absentRegistrations: unknown[],
-      ) => ({
-        activityId,
-        records: mapped.map(({ record }) => record),
-        flags: mapped.map(({ flag }) => flag),
-        absentRegistrations,
-      }),
-    ),
   };
 }
 
