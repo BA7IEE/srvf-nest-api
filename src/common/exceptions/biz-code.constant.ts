@@ -2366,6 +2366,17 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
+  ACTIVITY_VISITOR_DUPLICATE: {
+    code: 21042,
+    message: '本场已有同名、同单位的访客，请核实是否为另一人',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+  ACTIVITY_VISITOR_OPERATION_KEY_CONFLICT: {
+    code: 21043,
+    message: '这次登记已保存，提交的访客信息与原记录不同',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+
   // 现行角色、时间和报名校验。原单据、明细及旧打卡错误码停用，不重新分配。
   ATTENDANCE_ROLE_CODE_INVALID: {
     code: 22051,

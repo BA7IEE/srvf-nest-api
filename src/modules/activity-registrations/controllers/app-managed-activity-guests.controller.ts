@@ -211,6 +211,8 @@ export class AppManagedActivityGuestsController {
     BizCode.RBAC_FORBIDDEN,
     BizCode.ACTIVITY_NOT_FOUND,
     BizCode.MEMBER_NOT_FOUND,
+    BizCode.ACTIVITY_VISITOR_DUPLICATE,
+    BizCode.ACTIVITY_VISITOR_OPERATION_KEY_CONFLICT,
   )
   async createVisitor(
     @CurrentUser() user: CurrentUserPayload,

@@ -26,6 +26,8 @@ function makeTx() {
     activitySession: { findFirst: jest.fn().mockResolvedValue({ id: 'session-1' }) },
     member: { findFirst: jest.fn().mockResolvedValue({ id: 'member-inviter' }) },
     activityVisitor: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({
         id: 'visitor-1',
         activityId: 'activity-1',
@@ -63,7 +65,12 @@ describe('ActivityVisitorService', () => {
     const { service, tx } = makeService({ allow: false, globalCan: false });
 
     await expect(
-      service.create('activity-1', { sessionId: 'session-1', name: '访客姓名' }, USER, META),
+      service.create(
+        'activity-1',
+        { operationKey: 'visitor-no-role', sessionId: 'session-1', name: '访客姓名' },
+        USER,
+        META,
+      ),
     ).rejects.toEqual(new BizException(BizCode.RBAC_FORBIDDEN));
     expect(tx.activityVisitor.create).not.toHaveBeenCalled();
   });
@@ -74,6 +81,7 @@ describe('ActivityVisitorService', () => {
     const result = await service.create(
       'activity-1',
       {
+        operationKey: 'visitor-create',
         sessionId: 'session-1',
         name: '访客姓名',
         organization: '访客单位',
@@ -87,6 +95,7 @@ describe('ActivityVisitorService', () => {
     expect(tx.activityVisitor.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: {
+          id: 'b881fb3eacca25b85840a4ce16e391d221da0db963bfc0e5118bb626dc9bd1f2',
           activityId: 'activity-1',
           sessionId: 'session-1',
           name: '访客姓名',
@@ -105,5 +114,33 @@ describe('ActivityVisitorService', () => {
       }),
     );
     expect(result).toMatchObject({ visitorId: 'visitor-1', activityId: 'activity-1' });
+  });
+
+  it('rechecks responsibility before replaying any visitor receipt', async () => {
+    const { service, tx, audit } = makeService();
+    tx.activity.findFirst.mockResolvedValue(null);
+    await expect(
+      service.create(
+        'activity-1',
+        { operationKey: 'already-saved', name: '测试', sessionId: 'session-1' },
+        USER,
+        META,
+      ),
+    ).rejects.toEqual(new BizException(BizCode.RBAC_FORBIDDEN));
+    expect(tx.activityVisitor.findUnique).not.toHaveBeenCalled();
+    expect(tx.activityVisitor.create).not.toHaveBeenCalled();
+    expect(audit.logVisitorCreate).not.toHaveBeenCalled();
+  });
+
+  it('keys receipts by actor and activity, never by a guest name', async () => {
+    const { service, tx } = makeService();
+    const payload = { operationKey: 'same-op', name: '同名访客', sessionId: 'session-1' };
+    await service.create('activity-1', payload, USER, META);
+    await service.create('activity-1', payload, { ...USER, id: 'other-manager' }, META);
+    await service.create('activity-2', payload, USER, META);
+    const ids = tx.activityVisitor.findUnique.mock.calls.map(
+      ([query]: [{ where: { id: string } }]) => query.where.id,
+    );
+    expect(new Set(ids).size).toBe(3);
   });
 });

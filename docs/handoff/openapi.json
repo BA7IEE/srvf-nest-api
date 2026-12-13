@@ -120888,6 +120888,41 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "本场已有同名、同单位的访客，请核实是否为另一人(code=21042) / 这次登记已保存，提交的访客信息与原记录不同(code=21043)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        21042,
+                        21043
+                      ],
+                      "description": "21042: 本场已有同名、同单位的访客，请核实是否为另一人; 21043: 这次登记已保存，提交的访客信息与原记录不同",
+                      "example": 21042
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "本场已有同名、同单位的访客，请核实是否为另一人"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -179141,6 +179176,16 @@
       "CreateAppManagedActivityVisitorDto": {
         "type": "object",
         "properties": {
+          "operationKey": {
+            "type": "string",
+            "description": "一次登记的操作键。重试沿用原键，另登记一人换新键",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "confirmDuplicate": {
+            "type": "boolean",
+            "description": "本场同名且单位相同时，负责人已核实为另一人。未确认返回 21042，不保存"
+          },
           "sessionId": {
             "type": "string",
             "description": "所属场次 id",
@@ -179168,6 +179213,7 @@
           }
         },
         "required": [
+          "operationKey",
           "sessionId",
           "name"
         ]

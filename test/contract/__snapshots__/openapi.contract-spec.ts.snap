@@ -25978,6 +25978,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "CreateAppManagedActivityVisitorDto": {
     "properties": {
+      "confirmDuplicate": {
+        "description": "本场同名且单位相同时，负责人已核实为另一人。未确认返回 21042，不保存",
+        "type": "boolean",
+      },
       "invitedByMemberId": {
         "description": "邀请该访客的现存队员 id；仅创建时校验",
         "nullable": true,
@@ -25992,6 +25996,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "operationKey": {
+        "description": "一次登记的操作键。重试沿用原键，另登记一人换新键",
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string",
+      },
       "organization": {
         "description": "访客单位",
         "nullable": true,
@@ -26005,6 +26015,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
     },
     "required": [
+      "operationKey",
       "sessionId",
       "name",
     ],
@@ -154012,6 +154023,41 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
             },
           },
           "description": "活动不存在(code=20001) / 队员不存在(code=15001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "21042: 本场已有同名、同单位的访客，请核实是否为另一人; 21043: 这次登记已保存，提交的访客信息与原记录不同",
+                    "enum": [
+                      21042,
+                      21043,
+                    ],
+                    "example": 21042,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "本场已有同名、同单位的访客，请核实是否为另一人",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "本场已有同名、同单位的访客，请核实是否为另一人(code=21042) / 这次登记已保存，提交的访客信息与原记录不同(code=21043)",
         },
       },
       "security": [

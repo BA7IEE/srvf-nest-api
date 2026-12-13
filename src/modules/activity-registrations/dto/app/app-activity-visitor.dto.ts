@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, Length } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, Length, Matches, ValidateIf } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 
 export class AppManagedActivityVisitorActivityParamsDto {
@@ -12,6 +12,23 @@ export class AppManagedActivityVisitorActivityParamsDto {
 export class AppManagedActivityVisitorsQueryDto extends PaginationQueryDto {}
 
 export class CreateAppManagedActivityVisitorDto {
+  @ApiProperty({
+    description: '一次登记的操作键。重试沿用原键，另登记一人换新键',
+    minLength: 1,
+    maxLength: 128,
+  })
+  @IsString()
+  @Length(1, 128)
+  @Matches(/\S/u)
+  operationKey!: string;
+
+  @ApiPropertyOptional({
+    description: '本场同名且单位相同时，负责人已核实为另一人。未确认返回 21042，不保存',
+  })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  confirmDuplicate?: boolean;
+
   @ApiProperty({ description: '所属场次 id', minLength: 8, maxLength: 64 })
   @IsString()
   @Length(8, 64)
@@ -19,6 +36,7 @@ export class CreateAppManagedActivityVisitorDto {
 
   @ApiProperty({ description: '访客姓名' })
   @IsString()
+  @Matches(/\S/u)
   name!: string;
 
   @ApiPropertyOptional({ description: '访客单位', nullable: true })
