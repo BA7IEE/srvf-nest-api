@@ -240,6 +240,42 @@ describe('WecomRealProvider 传输层(评审 F2:B6 / B7 / SF1)', () => {
       expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
 
+    it('收到部分响应后超时，即使上游稍后返回成功，也应释放流并把重试交给队列', async () => {
+      // 模拟已收到响应头、正文停住且底层没有随 signal 中断的情况。
+      const deadline = new AbortController();
+      const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+      let source!: ReadableStreamDefaultController<Uint8Array>;
+      const cancel = jest.fn();
+      try {
+        const response = new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              source = controller;
+              source.enqueue(new TextEncoder().encode('{"errcode":'));
+            },
+            cancel,
+          }),
+        );
+        fetchSpy.mockResolvedValue(response);
+        const pending = prepared().sendTextCard('token', SEND_INPUT);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(response.bodyUsed).toBe(true);
+        deadline.abort(new DOMException('body deadline', 'TimeoutError'));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (!cancel.mock.calls.length) {
+          source.enqueue(new TextEncoder().encode('0,"msgid":"late"}'));
+          source.close();
+        }
+        const result = await pending;
+        expect(result.ok).toBe(false);
+        expect(kindOf(result)).toBe('timeout');
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        timeout.mockRestore();
+      }
+    });
+
     it('reports a disconnected send receipt to the outbox without replaying the send', async () => {
       fetchSpy.mockImplementation(() =>
         Promise.resolve(

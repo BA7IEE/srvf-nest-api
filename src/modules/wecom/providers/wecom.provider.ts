@@ -568,7 +568,13 @@ export class WecomRealProvider {
 
       let body: unknown;
       try {
-        body = await res.json();
+        // 收到响应头后，底层流不一定会随 fetch 的信号结束。
+        // 沿用同一个请求期限，超时取消正文读取，交给已有的错误分类和重试规则。
+        const stream = res.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), {
+          signal,
+        });
+        body = await (stream ? new Response(stream) : res).json();
+        signal.throwIfAborted();
       } catch (error) {
         if (error instanceof SyntaxError && !signal.aborted) {
           throw new WecomApiError(
