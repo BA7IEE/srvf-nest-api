@@ -84,7 +84,7 @@ describe('CosStorageProvider', () => {
       const svc = new CosStorageProvider({
         getActiveSettings,
       } as unknown as StorageSettingsService);
-      COSMock.__mockInstance.getObjectUrl.mockReturnValue('https://old.example/k?sig=old');
+      COSMock.__mockInstance.getObjectUrl.mockReturnValue('https://old.example/k');
       const oldSettings = makeSettings({
         bucket: 'bucket-old',
         region: 'region-old',
@@ -107,10 +107,15 @@ describe('CosStorageProvider', () => {
         Region: 'region-old',
         Key: 'k',
         Method: 'PUT',
-        Sign: true,
-        Expires: 60,
+        Sign: false,
       });
-      await expect(pending).resolves.toMatchObject({ url: 'https://old.example/k?sig=old' });
+      const uploaded = new URL((await pending).url);
+      expect(uploaded.origin + uploaded.pathname).toBe('https://old.example/k');
+      expect(uploaded.searchParams.get('q-ak')).toBe('id-old');
+      expect(uploaded.searchParams.get('q-header-list')).toBe('content-type;host');
+      const [start, end] = uploaded.searchParams.get('q-key-time')!.split(';').map(Number);
+      expect(end - start).toBe(60);
+      expect(uploaded.searchParams.get('q-signature')).toHaveLength(40);
       expect(getActiveSettings).not.toHaveBeenCalled();
     });
   });
@@ -182,12 +187,54 @@ describe('CosStorageProvider', () => {
   });
 
   describe('generateUploadUrl', () => {
-    it('Method=PUT + Sign=true + Expires + headers 含 Content-Type', async () => {
+    it('检查实际 PUT 的上传类型、对象路径和有效期，下载仍走原 SDK', async () => {
+      // 只调本地 SDK 的 URL 计算，不连接 COS。不能仅断言返回给页面的 headers。
+      const LocalCos = jest.requireActual<typeof COS>('cos-nodejs-sdk-v5');
+      const settings = makeSettings();
+      const local = new LocalCos({
+        SecretId: settings.credentials!.secretId,
+        SecretKey: settings.credentials!.secretKey,
+      });
+      COSMock.__mockInstance.getObjectUrl.mockImplementation((args: COS.GetObjectUrlParams) =>
+        local.getObjectUrl(args),
+      );
+      const { service } = makeSettingsServiceMock(settings);
+      const svc = new CosStorageProvider(service);
+      const key = 'attachments/test/单号+1% 文件.png';
+      const now = jest.spyOn(Date, 'now').mockReturnValue(1797000000000);
+      try {
+        const image = await svc.generateUploadUrl({ key, contentType: 'image/png', expiresIn: 60 });
+        const pdf = await svc.generateUploadUrl({
+          key,
+          contentType: 'application/pdf',
+          expiresIn: 60,
+        });
+        const url = new URL(image.url);
+        const qs = url.searchParams;
+        expect(decodeURIComponent(url.pathname)).toBe('/' + key);
+        expect(qs.get('q-header-list')).toBe('content-type;host');
+        expect(qs.get('q-sign-time')).toBe('1797000000;1797000060');
+        expect(qs.get('q-key-time')).toBe(qs.get('q-sign-time'));
+        expect(image.expiresAt.getTime()).toBe(1797000060000);
+        expect(image.headers).toEqual({ 'Content-Type': 'image/png' });
+        expect(pdf.headers).toEqual({ 'Content-Type': 'application/pdf' });
+        expect(qs.get('q-signature')).toHaveLength(40);
+        expect(qs.get('q-signature') === new URL(pdf.url).searchParams.get('q-signature')).toBe(
+          false,
+        );
+        const download = await svc.generateDownloadUrl({ key, expiresIn: 60 });
+        expect(new URL(download.url).searchParams.get('q-header-list')).toBe('host');
+      } finally {
+        now.mockRestore();
+      }
+    });
+
+    it('PUT 由 SDK 寻址，返回的签名绑定 Content-Type 和有效期', async () => {
       const { service } = makeSettingsServiceMock(makeSettings());
       COSMock.__mockInstance.getObjectUrl.mockReturnValue(
-        'https://srvf-attachments-1250000000.cos.ap-shanghai.myqcloud.com/k?sig=xxx',
+        'https://uploads.example/attachments/prod/foo.png',
       );
-      const before = Date.now();
+      const before = Math.floor(Date.now() / 1000);
       const svc = new CosStorageProvider(service);
       const result = await svc.generateUploadUrl({
         key: 'attachments/prod/foo.png',
@@ -199,13 +246,18 @@ describe('CosStorageProvider', () => {
         Region: 'ap-shanghai',
         Key: 'attachments/prod/foo.png',
         Method: 'PUT',
-        Sign: true,
-        Expires: 600,
+        Sign: false,
       });
-      expect(result.url).toContain('sig=xxx');
+      const signed = new URL(result.url);
+      expect(signed.pathname).toBe('/attachments/prod/foo.png');
+      expect(signed.searchParams.get('q-header-list')).toBe('content-type;host');
+      expect(signed.searchParams.get('q-signature')).toHaveLength(40);
+      const [start, end] = signed.searchParams.get('q-sign-time')!.split(';').map(Number);
+      expect(start).toBeGreaterThanOrEqual(before);
+      expect(end - start).toBe(600);
       expect(result.method).toBe('PUT');
       expect(result.headers).toEqual({ 'Content-Type': 'image/png' });
-      expect(result.expiresAt.getTime()).toBeGreaterThanOrEqual(before + 600 * 1000);
+      expect(result.expiresAt.getTime()).toBe(end * 1000);
     });
   });
 
