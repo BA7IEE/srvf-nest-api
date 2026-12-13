@@ -51,6 +51,7 @@ const ZERO: ActivityClosureCheckCounts = {
     committedBatchMissing: 0,
     entriesInUncommittedBatch: 0,
     resultWithoutLedgerEntry: 0,
+    resultAmountMismatch: 0,
     dayCapExceeded: 0,
     duplicatePosting: 0,
     overlappingSegment: 0,
@@ -115,9 +116,22 @@ describe('activity closure checks —— 八类判定层 (合同 §5.15 ④–�
         seen.set(key, check.gapCode);
       }
     }
-    // 合计 = 2 + 2 + 5 + 6 + 5 + 4 + 7 + 1 项。数字写死:日后有人加一项而忘了
+    // 合计 = 2 + 2 + 5 + 6 + 5 + 4 + 8 + 1 项。数字写死:日后有人加一项而忘了
     // 想清楚它属于哪一类,这里会变红。
-    expect(seen.size).toBe(32);
+    expect(seen.size).toBe(33);
+  });
+
+  it('逐笔入账金额不符只阻断账本完整性检查，不冒充缺失分录', () => {
+    const gaps = collectClosureGaps({
+      ...ZERO,
+      ledger: { ...ZERO.ledger, resultAmountMismatch: 2 },
+    });
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]).toMatchObject({
+      gapCode: 'ledger_incomplete',
+      count: 2,
+      details: { resultAmountMismatch: 2, resultWithoutLedgerEntry: 0 },
+    });
   });
 
   it('每一类都有自己的 BizCode,八个码互不相同(合并成一个码 = 看不出哪一道没执法位)', () => {

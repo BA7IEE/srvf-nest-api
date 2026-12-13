@@ -803,7 +803,7 @@ export class ActivityClosureService {
         (SELECT count(*) FROM "ParticipantSettlementResultRevision" rr
            JOIN "ActivityParticipationIdentity" i ON i.id = rr."participationIdentityId"
           WHERE rr."settlementVersionId" = ${versionAnchor}
-            AND i."populationIncluded" = false)::int
+            AND (i."activityId" <> ${activityId} OR NOT i."populationIncluded"))::int
           AS "resultOutOfPopulation",
         (SELECT count(*) FROM "ParticipantSettlementResultRevision" rr
           WHERE rr."settlementVersionId" = ${versionAnchor}
@@ -887,15 +887,46 @@ export class ActivityClosureService {
         committedBatchCount: number;
         entriesInUncommittedBatch: number;
         resultWithoutLedgerEntry: number;
+        resultAmountMismatch: number;
         dayCapExceeded: number;
         duplicatePosting: number;
         overlappingSegment: number;
         capacityReconciliationMismatch: number;
       }>
     >`
+      -- 逐日核对本版补记，按结果汇总后再核对认定。更正批次的冲回属于上一版，
+      -- 不能与本版的正向分录相加，也不能拿分类时长证明的秒数改算基础分录。
+      WITH credit_day AS (
+        SELECT e."resultRevisionId", e."ledgerDate",
+               SUM(e."serviceHoursDelta") AS hours, SUM(e."recognizedPointsDelta") AS points,
+               SUM(e."creditedPointsDelta") AS credited, SUM(e."cappedOutPointsDelta") AS capped,
+               COUNT(*) FILTER (WHERE e."entryTypeCode" = 'service_credit') AS service_count,
+               COUNT(*) FILTER (WHERE e."entryTypeCode" = 'contribution_credit') AS contribution_count,
+               BOOL_AND(e."activityId" = ${activityId} AND
+                        e."participationIdentityId" = rr."participationIdentityId") AS same_identity
+          FROM "ParticipationLedgerEntry" e
+          JOIN "ParticipantSettlementResultRevision" rr ON rr.id = e."resultRevisionId"
+         WHERE e."postingBatchId" = ${postedVersion?.committedBatchId ?? ''}
+           AND e."entryTypeCode" IN ('service_credit', 'contribution_credit')
+         GROUP BY e."resultRevisionId", e."ledgerDate"
+      ), credit_result AS (
+        SELECT c."resultRevisionId", SUM(c.hours) AS hours, SUM(c.points) AS points,
+               BOOL_AND(c.same_identity AND c.service_count = 1 AND c.contribution_count = 1
+                 AND d.id IS NOT NULL AND d."memberId" = i."memberId"
+                 AND c.hours = d."serviceHours" AND c.points = d."recognizedPoints"
+                 AND c.points = c.credited + c.capped
+                 AND c.credited = d."creditedPoints" AND c.capped = d."cappedOutPoints") AS days_match
+          FROM credit_day c
+          JOIN "ParticipantSettlementResultRevision" rr ON rr.id = c."resultRevisionId"
+          JOIN "ActivityParticipationIdentity" i ON i.id = rr."participationIdentityId"
+          LEFT JOIN "ParticipantSettlementDay" d
+            ON d."resultRevisionId" = c."resultRevisionId" AND d."ledgerDate" = c."ledgerDate"
+         GROUP BY c."resultRevisionId"
+      )
       SELECT
         (SELECT count(*) FROM "LedgerPostingBatch" b
-          WHERE b."settlementVersionId" = ${versionAnchor} AND b."statusCode" = 'committed')::int
+          WHERE b."settlementVersionId" = ${versionAnchor} AND b."statusCode" = 'committed'
+            AND b."settlementRunId" = ${run?.id ?? ''})::int
           AS "committedBatchCount",
         -- §3.22:准备中 / ready 的分录对所有正常读面不可见 ⇒ 还有这种分录 = 账没记完。
         (SELECT count(*) FROM "ParticipationLedgerEntry" e
@@ -906,11 +937,13 @@ export class ActivityClosureService {
         (SELECT count(*) FROM "ParticipantSettlementResultRevision" rr
           WHERE rr."settlementVersionId" = ${versionAnchor}
             AND (rr."recognizedServiceHours" > 0 OR rr."recognizedContributionPoints" > 0)
-            AND NOT EXISTS (
-              SELECT 1 FROM "ParticipationLedgerEntry" e
-                JOIN "LedgerPostingBatch" b ON b.id = e."postingBatchId"
-               WHERE e."resultRevisionId" = rr.id AND b."statusCode" = 'committed'))::int
+            AND NOT EXISTS (SELECT 1 FROM credit_result c WHERE c."resultRevisionId" = rr.id))::int
           AS "resultWithoutLedgerEntry",
+        (SELECT count(*) FROM credit_result c
+           JOIN "ParticipantSettlementResultRevision" rr ON rr.id = c."resultRevisionId"
+          WHERE rr."settlementVersionId" <> ${versionAnchor} OR NOT c.days_match
+             OR c.hours <> rr."recognizedServiceHours"
+             OR c.points <> rr."recognizedContributionPoints")::int AS "resultAmountMismatch",
         -- §3.24 日合计 0..3 的**关账侧复核**。第五刀在 member 锁内已判过一次;
         -- 这里再读一次持久化日合计,守的是"生效之后又被别的路径改过"。
         (SELECT count(*) FROM (
@@ -956,6 +989,7 @@ export class ActivityClosureService {
       committedBatchMissing: ledgerRows?.committedBatchCount === 1 ? 0 : 1,
       entriesInUncommittedBatch: ledgerRows?.entriesInUncommittedBatch ?? 0,
       resultWithoutLedgerEntry: ledgerRows?.resultWithoutLedgerEntry ?? 0,
+      resultAmountMismatch: ledgerRows?.resultAmountMismatch ?? 0,
       dayCapExceeded: ledgerRows?.dayCapExceeded ?? 0,
       duplicatePosting: ledgerRows?.duplicatePosting ?? 0,
       overlappingSegment: ledgerRows?.overlappingSegment ?? 0,

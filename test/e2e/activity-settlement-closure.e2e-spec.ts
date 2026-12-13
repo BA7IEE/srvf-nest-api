@@ -1109,6 +1109,97 @@ describe('机器关账 —— 十二步 / 八类硬检查 (合同 §5.15 + §3.2
       expect(details.participatingRegistrationWithoutIdentity).toBe(0);
     });
 
+    it('AUD-0103 外场身份不能挂在本场已入账版本关账', async () => {
+      const f = await createClosureFixture({ memberCount: 1 });
+      const other = await createClosureFixture({ memberCount: 1 });
+      expect(f.activityId).not.toBe(other.activityId);
+      await prisma.participantSettlementResultRevision.create({
+        data: {
+          settlementVersionId: f.versionId,
+          participationIdentityId: other.identityIds[0],
+          revision: 1,
+          resultCode: 'leave',
+          recognizedServiceHours: 0,
+          recognizedContributionPoints: 0,
+          calculatedServiceHours: 0,
+          calculatedContributionPoints: 0,
+          statusCode: 'committed',
+        },
+      });
+      const details = expectOnlyGap(await runClose(f), 'settlement_incomplete');
+      expect(details.resultOutOfPopulation).toBe(1);
+      await expectNothingWritten(f);
+      await expectNothingWritten(other);
+    });
+
+    it.each(['underHours', 'underPoints', 'overHours', 'overPoints'] as const)(
+      'AUD-0104 当前认定与入账不一致 %s',
+      async (scenario) => {
+        const f = await createClosureFixture({ memberCount: 1 });
+        // Standalone input fixture: leave credit history intact. No path changes user data.
+        const point = scenario.endsWith('Points');
+        const value = scenario.startsWith('under') ? '0.01' : '-0.01';
+        await prisma.participantSettlementResultRevision.update({
+          where: { id: f.resultRevisionIds[0] },
+          data: point
+            ? {
+                recognizedContributionPoints: { increment: value },
+                calculatedContributionPoints: { increment: value },
+              }
+            : {
+                recognizedServiceHours: { increment: value },
+                calculatedServiceHours: { increment: value },
+              },
+        });
+        const details = expectOnlyGap(await runClose(f), 'ledger_incomplete');
+        expect(details.resultWithoutLedgerEntry).toBe(0);
+        expect(details.resultAmountMismatch).toBe(1);
+        await expectNothingWritten(f);
+      },
+    );
+
+    it('AUD-0104 两人成果相抵仍逐笔拒绝，避免只核整场合计', async () => {
+      const f = await createClosureFixture();
+      for (const [index, id] of f.resultRevisionIds.entries()) {
+        const increment = index === 0 ? '0.01' : '-0.01';
+        await prisma.participantSettlementResultRevision.update({
+          where: { id },
+          data: { recognizedServiceHours: { increment }, calculatedServiceHours: { increment } },
+        });
+      }
+      const details = expectOnlyGap(await runClose(f), 'ledger_incomplete');
+      expect(details.resultAmountMismatch).toBe(2);
+      await expectNothingWritten(f);
+    });
+
+    it('AUD-0104 已认定与合计相同，日分配中实得与封顶调换仍拒绝', async () => {
+      const f = await createClosureFixture({ memberCount: 1, recognizedPoints: 4 });
+      const changed = await prisma.participantSettlementDay.updateMany({
+        where: { resultRevisionId: f.resultRevisionIds[0] },
+        data: { creditedPoints: 1, cappedOutPoints: 3 },
+      });
+      expect(changed.count).toBe(1);
+      const details = expectOnlyGap(await runClose(f), 'ledger_incomplete');
+      expect(details.resultAmountMismatch).toBe(1);
+      await expectNothingWritten(f);
+    });
+
+    it('AUD-0104 单人正确入账，认定高于当日上限仍可关账', async () => {
+      const f = await createClosureFixture({ memberCount: 1, recognizedPoints: 4 });
+      const sum = await prisma.participationLedgerEntry.aggregate({
+        where: { postingBatchId: f.batchId },
+        _sum: {
+          recognizedPointsDelta: true,
+          creditedPointsDelta: true,
+          cappedOutPointsDelta: true,
+        },
+      });
+      expect(sum._sum.recognizedPointsDelta?.toString()).toBe('4');
+      expect(sum._sum.creditedPointsDelta?.toString()).toBe('3');
+      expect(sum._sum.cappedOutPointsDelta?.toString()).toBe('1');
+      expect((await runClose(f)).outcome).toBe('closed');
+    });
+
     it('⑤ 有人员结果还没 committed ⇒ 只有 settlement_incomplete(§5.15 ⑥)', async () => {
       const fixture = await createClosureFixture();
       await prisma.participantSettlementResultRevision.update({

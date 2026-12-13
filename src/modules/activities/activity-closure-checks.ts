@@ -154,6 +154,7 @@ export interface ActivityClosureCheckCounts {
     readonly committedBatchMissing: number;
     readonly entriesInUncommittedBatch: number;
     readonly resultWithoutLedgerEntry: number;
+    readonly resultAmountMismatch: number;
     readonly dayCapExceeded: number;
     readonly duplicatePosting: number;
     readonly overlappingSegment: number;
