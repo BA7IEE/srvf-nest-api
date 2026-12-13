@@ -262,7 +262,7 @@ export class AttachmentWriteService {
     return this.access.toResponseDto(updated);
   }
 
-  // DELETE /api/admin/v1/attachments/:id(Q11 v1.0:物理删,不查跨表引用)。
+  // DELETE /api/admin/v1/attachments/:id。通用入口同样执行归属对象的删除约束。
   async delete(
     id: string,
     user: CurrentUserPayload,

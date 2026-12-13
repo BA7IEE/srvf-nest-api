@@ -64,7 +64,7 @@ import { attachmentSelect } from './attachments.select';
 // - Q5 v1.0:Update 仅 description / accessLevel / tags / expireAt 四字段
 // - Q8 v1.0:detail / update / delete 软删 / 不存在 / 无权统一返 13001
 //   (沿 docs/reference/soft-delete-transactions.md §10 信息泄漏防御)
-// - Q11 v1.0:DELETE 物理删,不查跨表引用(不抛 IN_USE 13030)
+// - DELETE 按附件归属检查删除条件。内容封面和正文引用须先移除。
 // - Q13 v1.0:RBAC 写失败复用 30100;读路径用 13001 信息泄漏防御
 // - Q14 v1.0:accessUrl 占位恒返 null(Provider 接通前;沿 D7 §5.5 / §5.6)
 //
