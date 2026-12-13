@@ -918,7 +918,7 @@ export const BizCode = {
   // 全部 409:每一条都是"当前状态不允许",不是入参错。
   EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN: {
     code: 20040,
-    message: '仍有场次的签退窗口未结束,不可封场',
+    message: '尚未到封场时间。请等活动结束，提前终止的场次请等到签退截止后再试。',
     httpStatus: HttpStatus.CONFLICT,
   },
   EVIDENCE_SEAL_OPEN_SEGMENT_EXISTS: {
