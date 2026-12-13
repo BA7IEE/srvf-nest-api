@@ -1,36 +1,36 @@
 # SRVF 阶段一进行中，尚未验收
 
-更新于 2026-12-13 18:36（北京时间）。本页摘自原执行台账，用于核对独立分支和本地手测进度。未进入队友联测，无正式发布。
+更新于 2026-12-13 19:06（北京时间）。本页摘自原执行台账，用于核对独立分支和本地手测进度。未进入队友联测，无正式发布。
 
 ## 源码与运行版本
 
 | 端 | 分支 srv1/stage1-local-validation | 本次源码提交 |
 |---|---|---|
-| API | [独立分支](https://github.com/BA7IEE/srvf-nest-api/tree/srv1/stage1-local-validation) | [1aea281ae2](https://github.com/BA7IEE/srvf-nest-api/commit/1aea281ae2058802cb5de98f7a8a8825af5ab083) |
-| 管理后台 | [独立分支](https://github.com/BA7IEE/srvf-admin-web/tree/srv1/stage1-local-validation) | [d574bf271c](https://github.com/BA7IEE/srvf-admin-web/commit/d574bf271c52632c5669174ce5374fa7b139e9d2) |
-| 队员 H5 | [独立分支](https://github.com/BA7IEE/SRVFApp/tree/srv1/stage1-local-validation) | [288db9ffaa](https://github.com/BA7IEE/SRVFApp/commit/288db9ffaa3f58ef53521aacb36ed24d7c44251d) |
+| API | [独立分支](https://github.com/BA7IEE/srvf-nest-api/tree/srv1/stage1-local-validation) | [69f04a8544](https://github.com/BA7IEE/srvf-nest-api/commit/69f04a854498cc1ecb55075909dc4484d58662c7) |
+| 管理后台 | [独立分支](https://github.com/BA7IEE/srvf-admin-web/tree/srv1/stage1-local-validation) | [bb9a6f8801](https://github.com/BA7IEE/srvf-admin-web/commit/bb9a6f8801aa3726babd56b576fe5168f7c85dca) |
+| 队员 H5 | [独立分支](https://github.com/BA7IEE/SRVFApp/tree/srv1/stage1-local-validation) | [dbe0878683](https://github.com/BA7IEE/SRVFApp/commit/dbe0878683cb81c7b197354c1d1b9aa7613823dd) |
 
 API 分支另有本页的文档提交。原始提交及证据留在本地。首次同步保留 149、62、46 笔提交的顺序与各自代码树，公开副本使用 GitHub 隐私邮箱。公开历史里的 Local-Source 指向对应的本地提交。
 
-- 本地手测固定在 B146。API 与结算工作器同为 `c056e7bab76f43a9b01be99f2de98c880c9bda03`，对应公开副本 [153c156b17](https://github.com/BA7IEE/srvf-nest-api/commit/153c156b17a48437bb61c84189eb7f8c834d8626)。后台与 H5 分别按代码树 `98c46d5231c17de70a24f4bee9dac315c13b533d`、`1954e54f76d49d37079121526b24f0537353fe19` 固定，均与上表一致。
-- API 分支比运行版多一步。已移除两个失效的旧考勤配置和空转的判权参数，保留同人审核限制、定位半径及关账后的评价期。五个单测文件定向通过 406 项，尚未进入手测服务。配置用例先复现旧问题，后验证修复。其余联测继续使用 B146。
-- 契约摘要 `sha256:23c24bf2ecfb19b6c14cc93809304862610d1e841e5d98e9f359c8ffa141b908`。锁定的本地生成源 `1cf3be66e7d249853d9f14053566fe48e6831c2f` 在公开历史中对应 [2194d34cef](https://github.com/BA7IEE/srvf-nest-api/commit/2194d34cef99404d306685a5377aef8d493a9294)。生成物相同，契约锁未经备份过程改写。
+- 本地隔离候选 B147。API 和结算工作器同一构建 `82c69dff27ab896cfcb4a97f3f3a1adcd26cab2d`，后台树 `176e159055f0221022aaa685c4c329a03f969f01`，H5 树 `3f9805e6a554adc567b5e0c3fa72d3e4e6948e67`。上表三份源码与运行版逐文件相符，API 分支多出本进度文件。三个测试角色的页面及构建摘要已核对。
+- 移除两项不生效的考勤配置、无效判权参数、声明时间响应和四种旧等待状态。同步接口说明、客户端和结算审核提示。同人审核限制、定位半径、评价期保留。AUD-0143 的状态登记说明及来源校验已修复并复验。
+- 契约 `sha256:875dd6c8e895c5c1fc642a2f231b08b4f5d765b2ead92639a1d103401b4d6939`。锁定的本地生成源 `138bb516a445e571a7e5686ca60d097a9c1d9509` 对应公开副本 [8e622ee060](https://github.com/BA7IEE/srvf-nest-api/commit/8e622ee060880824d80506bf11b687ec0891d483)。本地定向核对了接口契约、生成客户端、后端单测和隔离流程、两端构建及收尾组件。未用本批结果代替未跑的检查。
 
 ## 原计划与本批变化
 
 | 原用例按编号去重 | 完整通过 | 失败待复验 | 部分完成 | 未执行 | 环境或规则阻塞 | 不适用 |
 |---|---:|---:|---:|---:|---:|---:|
-| 上次快照 | 149 | 0 | 57 | 0 | 12 | 2 |
+| 上次快照 | 152 | 0 | 54 | 0 | 12 | 2 |
 | 当前 | 152 | 0 | 54 | 0 | 12 | 2 |
-| 净变化 | +3 | 0 | −3 | 0 | 0 | 0 |
+| 净变化 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-合计 220 项。新增 M35、AM-R10（评价和更正后的资格）及 AM-S08（更正退回重提和审核）。M24 有新页面证据，真实附件仍待验。N14 和 AM-N03 保留原编号及范围依据。原 68 项、补充审查 259 个编号、独立根因和本表分别统计。此处通过指已有相应 AI 页面或技术证据，真人验收另记。
+合计 220 项。上批新增完整通过 M35、AM-R10 和 AM-S08。本批补 A16 部分证据，无整项转为通过。N14 和 AM-N03 保留原编号及范围依据。原 68 项、补充审查 259 个编号、独立根因与测试用例分别统计。AI 实测与真人验收分别记录。
 
 ## 剩余工作
 
 - ST1-062 等登录页专项授权。后台密码输错后重试成功仍可能同时出现失败提示。只修提示，复核错误、成功与退出。
 - ST1-132 已修待验。带附件按段认定已有实证，A16 还差跨日无附件对照，按实际时间封场、送审、入账，核对逐日秒数、积分和证明。
-- ST1-139 已复现。负责人活动页误导用户在闭环后处理分类时长。修复将按实际结算进度显示，补验结束前、结束后、待送审、读取失败和闭环。
+- ST1-139 已修待验。负责人页按实际结算进度提示。已实测未到期、已结束有草稿、提前终止、闭环及读取失败后重试。还需检查已认定待送审及送审页面，处理手机上行末文字被截断。
 - 旧实现清理已覆盖退役考勤字典、无效错误提示和相关说明。保留建库迁移、结算、贡献和更正审计记录。新建活动当前按 ContributionRule 计分，政策模式须按首发决定处理。
 - 54 项部分完成中，19 项涉及真实附件，14 项涉及设备与浏览器，7 项涉及招新入队，5 项涉及外部通道，8 项待核业务边界，1 项等待跨日结算。
 - 12 项阻塞中，N26 需要验收专桶，M28 需要获批的独立验证环境，AN29 需要确认申请入口。M27、AN41、AM-A02、AM-A05、AM-A06、AM-P04、AM-P05 需要明确启用范围和受控测试通道，AM-O07、AM-O08 需要真机扫码。
