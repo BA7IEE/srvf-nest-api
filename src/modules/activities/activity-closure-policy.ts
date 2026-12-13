@@ -33,9 +33,14 @@ export class ActivityClosurePolicy {
       return { status: 'closed', nextAction: null };
     }
 
+    // 提前终止或已完成的活动需要收尾。签退宽限和封场条件由结算流程单独核对。
+    const needsSettlement =
+      input.statusCode === 'terminated' ||
+      input.statusCode === 'completed' ||
+      input.endAt.getTime() < now.getTime();
     return {
       status: 'published',
-      nextAction: input.endAt.getTime() < now.getTime() ? '处理活动结算' : null,
+      nextAction: needsSettlement ? '处理活动结算' : null,
     };
   }
 }
