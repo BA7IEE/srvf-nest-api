@@ -16,7 +16,7 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:493147cebbe622a27bf659ce25c11398fe1b6c640ee8ea4fc3ce377236df981d |
+| inputDigest | sha256:5943710214b7b50503cadb5a05131d3c73697f12ef7d27b4709795b0de689f12 |
 | endpoint count | 675 |
 | legacy [auth] count | 195 |
 | source of truth | normalized controller declarations |
@@ -118,7 +118,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:493147cebbe622a27bf659ce25c11398fe1b6c640ee8ea4fc3ce377236df981d",
+  "inputDigest": "sha256:5943710214b7b50503cadb5a05131d3c73697f12ef7d27b4709795b0de689f12",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -12856,7 +12856,7 @@
 | GET | /api/admin/v1/memberships/conflicts | Admin - Memberships | rbac | RBAC; admission=-; codes=membership.list.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships-admin.controller.ts:75; src/modules/member-departments/memberships-admin.controller.ts:87 |
 | GET | /api/admin/v1/meta/dashboard-summary | Admin - Meta | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:59; src/modules/meta/meta.controller.ts:68 |
 | GET | /api/admin/v1/meta/participation-overview | Admin - Meta | auth | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:71; src/modules/meta/meta.controller.ts:86 |
-| GET | /api/admin/v1/notification-wechat-templates | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-wechat-template.admin.controller.ts:29; src/modules/notifications/notification-wechat-template.admin.controller.ts:38 |
+| GET | /api/admin/v1/notification-wechat-templates | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-wechat-template.admin.controller.ts:31; src/modules/notifications/notification-wechat-template.admin.controller.ts:40 |
 | GET | /api/admin/v1/notifications | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:91; src/modules/notifications/notification-admin.controller.ts:100 |
 | GET | /api/admin/v1/notifications/:id | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:103; src/modules/notifications/notification-admin.controller.ts:114 |
 | GET | /api/admin/v1/organizations | Admin - Organizations | rbac | RBAC; admission=-; codes=org.read.node; require=all; scopes=-; engine=rbac-global | code | src/modules/organizations/organizations.controller.ts:72; src/modules/organizations/organizations.controller.ts:81 |
@@ -13396,7 +13396,7 @@
 | PUT | /api/admin/v1/activity-template-versions/:id/draft | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:90; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:117 |
 | PUT | /api/admin/v1/contents/:id/cover | Admin - Content | rbac | RBAC; admission=-; codes=content.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:303; src/modules/content/content-admin.controller.ts:323 |
 | PUT | /api/admin/v1/members/:id/audience-tags | Admin - Members | rbac | RBAC; admission=-; codes=member.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:339; src/modules/members/members.controller.ts:356 |
-| PUT | /api/admin/v1/notification-wechat-templates/:typeCode | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.update.template; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-wechat-template.admin.controller.ts:41; src/modules/notifications/notification-wechat-template.admin.controller.ts:59 |
+| PUT | /api/admin/v1/notification-wechat-templates/:typeCode | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.update.template; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-wechat-template.admin.controller.ts:43; src/modules/notifications/notification-wechat-template.admin.controller.ts:61 |
 | PUT | /api/admin/v1/users/:id/password | Admin - Users | rbac | RBAC; admission=-; codes=user.reset.password; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:154; src/modules/users/users.controller.ts:171 |
 | PUT | /api/app/v1/me/password | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:389; src/modules/users/controllers/app-me.controller.ts:421 |
 | PUT | /api/app/v1/me/phone | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:466; src/modules/users/controllers/app-me.controller.ts:499 |

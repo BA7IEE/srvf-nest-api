@@ -41265,12 +41265,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "remarks": {
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "templateId": {
         "description": "模板 ID(null = 未配置,微信渠道不可发)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "updatedAt": {
         "format": "date-time",
@@ -41278,12 +41278,59 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "updatedBy": {
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
     },
     "required": [
       "notificationTypeCode",
+      "templateId",
       "enabled",
+      "remarks",
+      "updatedBy",
+      "updatedAt",
+    ],
+    "type": "object",
+  },
+  "WechatSubscribeTemplateListItemDto": {
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+      },
+      "notificationTypeCode": {
+        "type": "string",
+      },
+      "notificationTypeLabel": {
+        "description": "通知类型名称，已停用或移除的类型返回 null",
+        "nullable": true,
+        "type": "string",
+      },
+      "remarks": {
+        "nullable": true,
+        "type": "string",
+      },
+      "templateId": {
+        "description": "模板 ID(null = 未配置,微信渠道不可发)",
+        "nullable": true,
+        "type": "string",
+      },
+      "updatedAt": {
+        "description": "最近保存时间，尚未保存过配置时为 null",
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "updatedBy": {
+        "nullable": true,
+        "type": "string",
+      },
+    },
+    "required": [
+      "notificationTypeCode",
+      "templateId",
+      "enabled",
+      "remarks",
+      "updatedBy",
+      "notificationTypeLabel",
       "updatedAt",
     ],
     "type": "object",
@@ -84580,7 +84627,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                   },
                   "data": {
                     "items": {
-                      "$ref": "#/components/schemas/WechatSubscribeTemplateDto",
+                      "$ref": "#/components/schemas/WechatSubscribeTemplateListItemDto",
                     },
                     "type": "array",
                   },
@@ -84674,7 +84721,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "列出微信订阅模板配置(各通知类型 → templateId / 启用态;运维查哪些类型可发微信) [rbac: notification.read.record]",
+      "summary": "列出启用的通知类型及订阅模板状态，保留已失效类型的现存配置 [rbac: notification.read.record]",
       "tags": [
         "Admin - Notifications",
       ],

@@ -11,17 +11,19 @@ import {
   type CurrentUserPayload,
 } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
-import { UpsertWechatSubscribeTemplateDto, WechatSubscribeTemplateDto } from './notification.dto';
+import {
+  UpsertWechatSubscribeTemplateDto,
+  WechatSubscribeTemplateDto,
+  WechatSubscribeTemplateListItemDto,
+} from './notification.dto';
 import { WechatSubscribeTemplateService } from './wechat-subscribe-template.service';
 import { RequiresPermission } from '../../common/decorators/route-authz.decorator';
 
 // 统一通知 S2:微信订阅模板配置 admin 面(D-N3 运营可配;notificationTypeCode → templateId)。
-// 入口仅 JwtAuthGuard;R 模式 service rbac.can(读 notification.read.record / 写 notification.update.template),
-// **无 @RequirePermissions**(镜像本仓 content / notification S1 范式)。独立 base path 避与
-// admin/v1/notifications/:id 参数路由冲突。
+// 路由及服务分别校验 notification.read.record / notification.update.template。
 @ApiTags('Admin - Notifications')
 @ApiBearerAuth()
-@ApiExtraModels(WechatSubscribeTemplateDto)
+@ApiExtraModels(WechatSubscribeTemplateDto, WechatSubscribeTemplateListItemDto)
 @Controller('admin/v1/notification-wechat-templates')
 export class NotificationWechatTemplateAdminController {
   constructor(private readonly service: WechatSubscribeTemplateService) {}
@@ -30,11 +32,11 @@ export class NotificationWechatTemplateAdminController {
   @RequiresPermission('notification.read.record', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({
     summary:
-      '列出微信订阅模板配置(各通知类型 → templateId / 启用态;运维查哪些类型可发微信) [rbac: notification.read.record]',
+      '列出启用的通知类型及订阅模板状态，保留已失效类型的现存配置 [rbac: notification.read.record]',
   })
-  @ApiWrappedArrayResponse(WechatSubscribeTemplateDto)
+  @ApiWrappedArrayResponse(WechatSubscribeTemplateListItemDto)
   @ApiBizErrorResponse(BizCode.UNAUTHORIZED, BizCode.RBAC_FORBIDDEN)
-  list(@CurrentUser() user: CurrentUserPayload): Promise<WechatSubscribeTemplateDto[]> {
+  list(@CurrentUser() user: CurrentUserPayload): Promise<WechatSubscribeTemplateListItemDto[]> {
     return this.service.listForAdmin(user);
   }
 

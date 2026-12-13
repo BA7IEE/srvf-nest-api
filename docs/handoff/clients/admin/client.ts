@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:875dd6c8e895c5c1fc642a2f231b08b4f5d765b2ead92639a1d103401b4d6939
+// inputDigest: sha256:2648ae70da11aeb44a0e3ff1e41f9ad10fccb7ad0931f3f0ebd3f61d09d04dc0
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -447,6 +447,7 @@ import type {
   VerifyCertificateDto,
   VoidMemberOfficialPortraitDto,
   WechatSubscribeTemplateDto,
+  WechatSubscribeTemplateListItemDto,
   WithdrawTeamJoinEvaluationDto,
   WorkbenchMemberSummaryDto,
   WorkbenchStandardSummaryDto,
@@ -1236,9 +1237,9 @@ export function createAdminClient(fetcher: Fetcher) {
     MetaControllerResolveLabels(body: ResolveLabelsDto): Promise<ApiEnvelope<ResolveLabelsResponseDto>> {
       return fetcher<ResolveLabelsResponseDto>({ method: "POST", path: "/api/admin/v1/meta/resolve-labels", body });
     },
-    /** 列出微信订阅模板配置(各通知类型 → templateId / 启用态;运维查哪些类型可发微信) [rbac: notification.read.record] */
-    NotificationWechatTemplateAdminControllerList(): Promise<ApiEnvelope<WechatSubscribeTemplateDto[]>> {
-      return fetcher<WechatSubscribeTemplateDto[]>({ method: "GET", path: "/api/admin/v1/notification-wechat-templates" });
+    /** 列出启用的通知类型及订阅模板状态，保留已失效类型的现存配置 [rbac: notification.read.record] */
+    NotificationWechatTemplateAdminControllerList(): Promise<ApiEnvelope<WechatSubscribeTemplateListItemDto[]>> {
+      return fetcher<WechatSubscribeTemplateListItemDto[]>({ method: "GET", path: "/api/admin/v1/notification-wechat-templates" });
     },
     /** 配置某通知类型的微信模板 ID + 启用态(upsert;运营改不重部署;类型须 ∈ notification_type 字典) [rbac: notification.update.template] */
     NotificationWechatTemplateAdminControllerUpsert(typeCode: string, body: UpsertWechatSubscribeTemplateDto): Promise<ApiEnvelope<WechatSubscribeTemplateDto>> {

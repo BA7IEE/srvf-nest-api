@@ -97095,7 +97095,7 @@
                     "data": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/WechatSubscribeTemplateDto"
+                        "$ref": "#/components/schemas/WechatSubscribeTemplateListItemDto"
                       }
                     }
                   }
@@ -97177,7 +97177,7 @@
             "bearer": []
           }
         ],
-        "summary": "列出微信订阅模板配置(各通知类型 → templateId / 启用态;运维查哪些类型可发微信) [rbac: notification.read.record]",
+        "summary": "列出启用的通知类型及订阅模板状态，保留已失效类型的现存配置 [rbac: notification.read.record]",
         "tags": [
           "Admin - Notifications"
         ]
@@ -174182,7 +174182,7 @@
             "type": "string"
           },
           "templateId": {
-            "type": "object",
+            "type": "string",
             "nullable": true,
             "description": "模板 ID(null = 未配置,微信渠道不可发)"
           },
@@ -174190,11 +174190,11 @@
             "type": "boolean"
           },
           "remarks": {
-            "type": "object",
+            "type": "string",
             "nullable": true
           },
           "updatedBy": {
-            "type": "object",
+            "type": "string",
             "nullable": true
           },
           "updatedAt": {
@@ -174204,7 +174204,54 @@
         },
         "required": [
           "notificationTypeCode",
+          "templateId",
           "enabled",
+          "remarks",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "WechatSubscribeTemplateListItemDto": {
+        "type": "object",
+        "properties": {
+          "notificationTypeCode": {
+            "type": "string"
+          },
+          "templateId": {
+            "type": "string",
+            "nullable": true,
+            "description": "模板 ID(null = 未配置,微信渠道不可发)"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "remarks": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "notificationTypeLabel": {
+            "type": "string",
+            "nullable": true,
+            "description": "通知类型名称，已停用或移除的类型返回 null"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "最近保存时间，尚未保存过配置时为 null"
+          }
+        },
+        "required": [
+          "notificationTypeCode",
+          "templateId",
+          "enabled",
+          "remarks",
+          "updatedBy",
+          "notificationTypeLabel",
           "updatedAt"
         ]
       },

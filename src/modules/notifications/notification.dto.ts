@@ -521,13 +521,40 @@ export class UpsertWechatSubscribeTemplateDto {
   remarks?: string;
 }
 
-// 模板配置出参(admin list / upsert 共用)。
+// 持久化模板配置。
 export class WechatSubscribeTemplateDto {
   @ApiProperty() notificationTypeCode!: string;
-  @ApiPropertyOptional({ nullable: true, description: '模板 ID(null = 未配置,微信渠道不可发)' })
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '模板 ID(null = 未配置,微信渠道不可发)',
+  })
   templateId!: string | null;
   @ApiProperty() enabled!: boolean;
-  @ApiPropertyOptional({ nullable: true }) remarks!: string | null;
-  @ApiPropertyOptional({ nullable: true }) updatedBy!: string | null;
+  @ApiProperty({ type: String, nullable: true }) remarks!: string | null;
+  @ApiProperty({ type: String, nullable: true }) updatedBy!: string | null;
   @ApiProperty() updatedAt!: Date;
+}
+
+// 列表同时展示尚未配置模板的启用类型，不因读取而创建配置。
+export class WechatSubscribeTemplateListItemDto {
+  @ApiProperty() notificationTypeCode!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '模板 ID(null = 未配置,微信渠道不可发)',
+  })
+  templateId!: string | null;
+  @ApiProperty() enabled!: boolean;
+  @ApiProperty({ type: String, nullable: true }) remarks!: string | null;
+  @ApiProperty({ type: String, nullable: true }) updatedBy!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '通知类型名称，已停用或移除的类型返回 null',
+  })
+  notificationTypeLabel!: string | null;
+
+  @ApiProperty({ type: Date, nullable: true, description: '最近保存时间，尚未保存过配置时为 null' })
+  updatedAt!: Date | null;
 }
