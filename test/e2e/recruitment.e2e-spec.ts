@@ -5,6 +5,7 @@ import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import {
   ID_CARD_IMAGE_MAX_BYTES,
   hashPhoneVerificationToken,
+  isValidChineseId,
 } from '../../src/modules/recruitment/recruitment.constants';
 import { NotificationOutboxService } from '../../src/modules/notifications/notification-outbox.service';
 import { NotificationOutboxWorker } from '../../src/modules/notifications/notification-outbox.worker';
@@ -563,6 +564,95 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
       select: { tempNo: true },
     });
     expect(new Set(nos.map((n) => n.tempNo)).size).toBe(2);
+  });
+
+  describe('AUD-0048 招新同轮证件一致性', () => {
+    const upper = Array.from(
+      { length: 100 },
+      (_, n) => ID_MATCH_A.slice(0, 14) + String(900 + n) + 'X',
+    ).find(isValidChineseId)!;
+    const variant = ' ' + upper.toLowerCase() + ' ';
+
+    it.each([
+      [upper, variant],
+      [variant, upper],
+    ])('提交使用同一个大陆证件键，防重早于付费核验 #%#', async (first, second) => {
+      await openCycle();
+      const created = await submit(
+        validPayload({ wechatCode: 'canon-alpha', idCardNumber: first }),
+      );
+      expect(created.status).toBe(201);
+      expect(created.body.data.statusCode).toBe('verified');
+      const again = await submit(validPayload({ wechatCode: 'canon-beta', idCardNumber: second }));
+      expectBizError(again, BizCode.RECRUITMENT_DUPLICATE_APPLICATION);
+      expect(await prisma.recruitmentApplication.count()).toBe(1);
+      expect(await prisma.recruitmentApplication.count({ where: { idCardNumber: upper } })).toBe(1);
+      expect(await realnameVerifyAuditCount()).toBe(1);
+    });
+    it('编辑大陆证件与新申请共用判重口径，冲突不改本人记录', async () => {
+      const cycle = await openCycle();
+      const manual = await createAppRow(cycle.id, { statusCode: 'manual_review' });
+      const created = await submit(
+        validPayload({ wechatCode: 'canon-cross', idCardNumber: upper }),
+      );
+      expect(created.status).toBe(201);
+      expectBizError(
+        await updateApp(manual.id, { idCardNumber: variant }),
+        BizCode.RECRUITMENT_DUPLICATE_APPLICATION,
+      );
+      expect(
+        await prisma.recruitmentApplication.count({
+          where: { id: manual.id, idCardNumber: ID_MATCH_A },
+        }),
+      ).toBe(1);
+    });
+    it('编辑后按规范值保存，再次等价提交不与自身冲突', async () => {
+      const cycle = await openCycle();
+      const manual = await createAppRow(cycle.id, { statusCode: 'manual_review' });
+      const ok = await updateApp(manual.id, { idCardNumber: variant });
+      expect(ok.status).toBe(200);
+      expect(
+        await prisma.recruitmentApplication.count({
+          where: { id: manual.id, idCardNumber: upper },
+        }),
+      ).toBe(1);
+      const repeated = await updateApp(manual.id, {
+        idCardNumber: upper,
+        detailedAddress: '合成地址',
+      });
+      expect(repeated.status).toBe(200);
+      expect(
+        await prisma.recruitmentApplication.count({
+          where: { id: manual.id, idCardNumber: upper, detailedAddress: '合成地址' },
+        }),
+      ).toBe(1);
+      const conflict = await submit(
+        validPayload({ wechatCode: 'canon-back', idCardNumber: upper.toLowerCase() }),
+      );
+      expectBizError(conflict, BizCode.RECRUITMENT_DUPLICATE_APPLICATION);
+      expect(await realnameVerifyAuditCount()).toBe(0);
+    });
+    it('非大陆证件保留原大小写', async () => {
+      await openCycle();
+      const response = await submit(
+        validPayload({
+          wechatCode: 'canon-foreign',
+          documentTypeCode: 'passport',
+          idCardNumber: 'Ab9012x',
+        }),
+      );
+      expect(response.status).toBe(201);
+      const row = await prisma.recruitmentApplication.findFirstOrThrow({
+        select: { id: true, idCardNumber: true },
+      });
+      expect(row.idCardNumber).toBe('Ab9012x');
+      expect((await updateApp(row.id, { idCardNumber: 'Ab9013x' })).status).toBe(200);
+      expect(
+        await prisma.recruitmentApplication.count({
+          where: { id: row.id, idCardNumber: 'Ab9013x' },
+        }),
+      ).toBe(1);
+    });
   });
 
   // ⑤ 防重复:同轮同身份证号(非 rejected)第二次 → 28003

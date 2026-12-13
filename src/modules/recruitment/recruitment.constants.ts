@@ -348,9 +348,14 @@ export function formatTempNo(year: number, seq: number): string {
 const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
 const ID_CHECK_CODES = ['1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'];
 
+/** 大陆证件的校验、同轮判重与持久化共用此值。其他证件保留原文。 */
+export function normalizeMainlandId(idCardNumber: string): string {
+  return idCardNumber.trim().toUpperCase();
+}
+
 /** 18 位二代身份证号格式 + 校验位是否合法(校验位算法 GB 11643-1999) */
 export function isValidChineseId(idCardNumber: string): boolean {
-  const s = idCardNumber.trim().toUpperCase();
+  const s = normalizeMainlandId(idCardNumber);
   if (!/^\d{17}[\dX]$/.test(s)) return false;
   let sum = 0;
   for (let i = 0; i < 17; i++) {
