@@ -79,6 +79,49 @@ function makeFixture() {
 }
 
 describe('ActivityNotificationProducer', () => {
+  it('提前终止只给冻结名单各写一份站内信，使用真实签退截止，没有剩余场次时不承诺还能签退', async () => {
+    const { tx, outbox, producer } = makeFixture();
+    const terminatedAt = new Date('2026-08-01T15:31:03.001Z');
+    const input = {
+      activityId: 'act-1',
+      activityTitle: '晚间训练',
+      reason: '场馆闭馆',
+      terminatedAt,
+      cohort: await frozenRoster(
+        'activity-terminate:act-1:' + terminatedAt.toISOString(),
+        ['m1', 'm1'],
+        terminatedAt,
+      ),
+    };
+    await producer.enqueueTermination(tx as unknown as Prisma.TransactionClient, {
+      ...input,
+      checkoutDeadline: new Date('2026-08-01T16:01:03.001Z'),
+    });
+    expect(outbox.enqueueMany).toHaveBeenCalledTimes(1);
+    const [requests, transaction] = outbox.enqueueMany.mock.calls[0];
+    expect(transaction).toBe(tx);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      destinationRef: 'm1',
+      eventKey: 'activity-terminate:act-1:2026-08-01T15:31:03.001Z:m1',
+    });
+    const delivery = requests[0]?.payload;
+    expect(delivery).toHaveProperty('channels', ['in-app']);
+    expect(delivery).toHaveProperty(
+      'body',
+      expect.stringContaining('2026-08-02 00:01:03（北京时间）前签退'),
+    );
+    await producer.enqueueTermination(tx as unknown as Prisma.TransactionClient, {
+      ...input,
+      checkoutDeadline: null,
+    });
+    expect(outbox.enqueueMany.mock.calls[1]?.[0][0]?.payload).toEqual(
+      expect.objectContaining({
+        body: '「晚间训练」已提前终止。原因：场馆闭馆。',
+      }),
+    );
+  });
+
   it('应急通知按北京时间跨日，零点不写24点，保留非零秒，投递键不变', async () => {
     const { tx, outbox, producer } = makeFixture();
     const startAt = new Date('2026-12-12T15:59:59Z');

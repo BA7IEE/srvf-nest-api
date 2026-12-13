@@ -534,6 +534,101 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     expectBizError(terminateConflict, BizCode.ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT);
   });
 
+  it('终止时冻结受影响的名单，重放不重取、不重复，不通知已退出和过期对象', async () => {
+    const owner = await createMember('stop-owner');
+    const registered = await createMember('stop-registered');
+    const alternate = await createMember('stop-alternate');
+    const applicant = await createMember('stop-applicant');
+    const removed = await createMember('stop-cancelled');
+    const invited = await createMember('stop-invite');
+    const expired = await createMember('stop-expired');
+    const leader = await createMember('stop-leader');
+    const helper = await createMember('stop-helper');
+    const { id: activityId } = await createActivity({
+      title: '演练现场提前终止',
+      statusCode: 'published',
+      initiatorMemberId: owner.memberId,
+      startAt: PAST_START,
+      endAt: FUTURE_END,
+    });
+    await assignOwner(activityId, owner);
+    await prisma.activityResponsibilityAssignment.create({
+      data: {
+        activityId,
+        memberId: helper.memberId,
+        responsibilityType: 'collaborator',
+        canManageRegistrations: false,
+        canManageAttendance: true,
+        status: 'active',
+        assignedByUserId: owner.userId,
+        source: 'publish',
+      },
+    });
+    const slot = await createSession(activityId, { startAt: PAST_START });
+    await createSessionPosition(activityId, slot.id, leader.memberId);
+    await prisma.activityRegistration.createMany({
+      data: [
+        { activityId, memberId: registered.memberId, statusCode: 'pass' },
+        { activityId, memberId: alternate.memberId, statusCode: 'waitlisted' },
+        { activityId, memberId: applicant.memberId, statusCode: 'pending' },
+        { activityId, memberId: removed.memberId, statusCode: 'cancelled' },
+      ],
+    });
+    await prisma.activityInvitation.createMany({
+      data: [
+        { activityId, memberId: registered.memberId, statusCode: 'pending', expiresAt: FUTURE_END },
+        { activityId, memberId: invited.memberId, statusCode: 'pending', expiresAt: FUTURE_END },
+        { activityId, memberId: expired.memberId, statusCode: 'pending', expiresAt: PAST_END },
+        {
+          activityId,
+          memberId: removed.memberId,
+          statusCode: 'accepted',
+          respondedAt: new Date(),
+          expiresAt: FUTURE_END,
+        },
+      ],
+    });
+    const command = { reason: '场地临时关闭', operationKey: 'stop-audience-once' };
+    const read = () =>
+      prisma.notificationOutboxIntent.findMany({
+        where: { aggregateType: 'activity', aggregateId: activityId },
+        select: { eventKey: true, destinationRef: true, payload: true },
+        orderBy: { destinationRef: 'asc' },
+      });
+    const response = await terminate(activityId, owner.auth, command);
+    expect(response.status).toBe(200);
+    const recipients = [owner, registered, applicant, alternate, invited, leader, helper];
+    const frozen = await read();
+    expect(frozen.map(({ destinationRef }) => destinationRef).sort()).toEqual(
+      recipients.map(({ memberId }) => memberId).sort(),
+    );
+    for (const item of frozen) {
+      expect(item.payload).toMatchObject({
+        recipientMemberId: item.destinationRef,
+        notificationTypeCode: 'activity-changed',
+        title: '活动已提前终止',
+        body: expect.stringContaining(command.reason),
+        channels: ['in-app'],
+        recipientFreeze: {
+          computedAt: response.body.data.occurredAt,
+          cohortSize: recipients.length,
+        },
+      });
+    }
+    await prisma.activityInvitation.updateMany({
+      where: { activityId, memberId: invited.memberId },
+      data: { statusCode: 'revoked', revokedAt: new Date() },
+    });
+    expect((await terminate(activityId, owner.auth, command)).body.data).toEqual(
+      response.body.data,
+    );
+    expectBizError(
+      await terminate(activityId, owner.auth, { ...command, reason: '不同理由' }),
+      BizCode.ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT,
+    );
+    expect(await read()).toEqual(frozen);
+  });
+
   it('AC-015 persists a 30-minute termination checkout deadline and revokes only unfinished check-in QR credentials', async () => {
     const owner = await createMember('termination-window-owner');
     const now = await databaseNow();

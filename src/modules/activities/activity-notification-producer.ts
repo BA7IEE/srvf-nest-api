@@ -221,15 +221,55 @@ export class ActivityNotificationProducer {
     const sessionLabel =
       input.sessionNames.length === 0 ? '' : `（${input.sessionNames.join('、')}）`;
     const body = `您报名的「${input.activityTitle}」中有场次${sessionLabel}已取消，该场次的报名已自动退出、签到二维码已作废。其他场次不受影响。`;
+    await this.enqueueActivityChangeBatch(
+      tx,
+      input,
+      `activity-session-cancel:${input.activityId}:${input.versionKey}`,
+      '活动场次已取消',
+      body,
+    );
+  }
+
+  async enqueueTermination(
+    tx: PrismaTx,
+    input: {
+      activityId: string;
+      activityTitle: string;
+      terminatedAt: Date;
+      reason: string;
+      checkoutDeadline: Date | null;
+      cohort: FrozenRecipientCohort;
+    },
+  ): Promise<void> {
+    if (input.cohort.memberIds.length === 0) return;
+    const deadline = input.checkoutDeadline
+      ? `活动终止时尚未结束的场次，如已签到未签退，请于 ${noticeTime(input.checkoutDeadline)}（北京时间）前签退。`
+      : '';
+    await this.enqueueActivityChangeBatch(
+      tx,
+      input,
+      `activity-terminate:${input.activityId}:${input.terminatedAt.toISOString()}`,
+      '活动已提前终止',
+      `「${input.activityTitle}」已提前终止。原因：${input.reason}。${deadline}`,
+    );
+  }
+
+  private async enqueueActivityChangeBatch(
+    tx: PrismaTx,
+    input: { activityId: string; cohort: FrozenRecipientCohort },
+    eventPrefix: string,
+    title: string,
+    body: string,
+  ): Promise<void> {
     await this.outbox.enqueueMany(
       input.cohort.memberIds.map((memberId) => ({
-        eventKey: `activity-session-cancel:${input.activityId}:${input.versionKey}:${memberId}`,
+        eventKey: `${eventPrefix}:${memberId}`,
         eventType: OUTBOX_EVENT_TARGETED_NOTIFICATION,
         payloadVersion: OUTBOX_PAYLOAD_VERSION,
         payload: {
           recipientMemberId: memberId,
           notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_CHANGED,
-          title: '活动场次已取消',
+          title,
           body,
           channels: [NOTIFICATION_CHANNEL_IN_APP],
           recipientFreeze: { ...input.cohort.stamp },

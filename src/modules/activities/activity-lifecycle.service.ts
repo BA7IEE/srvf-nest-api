@@ -13,6 +13,8 @@ import { extractAttachmentPlaceholderIds, rewriteBody } from '../content/content
 import { assertActivityMarkdownReferences, isActivityMarkdown } from './activity-markdown';
 import { canonicalize } from './settlement-content-hash';
 import { ActivityAuditRecorder } from './activity-audit-recorder';
+import { ActivityNotificationProducer } from './activity-notification-producer';
+import { freezeTerminationRecipients } from './activity-termination-recipients';
 import { ActivityInitiationPolicy } from './activity-initiation-policy';
 import { ActivityResponsibilityPolicy } from './activity-responsibility-policy';
 import { ActivityStateMachine } from './activity-state-machine';
@@ -170,6 +172,7 @@ export class ActivityLifecycleService {
     private readonly responsibilityPolicy: ActivityResponsibilityPolicy,
     private readonly initiationPolicy: ActivityInitiationPolicy,
     private readonly auditRecorder: ActivityAuditRecorder,
+    private readonly notifications: ActivityNotificationProducer,
     private readonly evidenceSeal: EvidenceSealService,
     private readonly registrationForms: RegistrationFormVersionService,
     private readonly qualificationRules: QualificationRuleSetVersionService,
@@ -329,6 +332,14 @@ export class ActivityLifecycleService {
           tx,
         });
         if (updated.terminatedAt === null) throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+        await this.notifications.enqueueTermination(tx, {
+          activityId: current.id,
+          activityTitle: current.title,
+          terminatedAt,
+          reason: command.reason,
+          checkoutDeadline: unfinishedSessionIds.length ? terminationCheckOutDeadline : null,
+          cohort: await freezeTerminationRecipients(tx, current.id, terminatedAt),
+        });
         return {
           activityId: updated.id,
           statusCode: 'terminated',
