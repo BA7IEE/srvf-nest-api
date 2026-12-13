@@ -148,7 +148,7 @@ recruitment · registration_status · work_nature
 
 | 变量 | 出处 | 语义 | 首次上线建议 |
 |---|---|---|---|
-| `INSURANCE_ENFORCEMENT_ENABLED` | `app.config.ts:322-329` | 开启后参加活动**要求有效保险记录** | **`false`** —— 空库没有保险数据,开了没人能报名 |
+| `INSURANCE_ENFORCEMENT_ENABLED` | `insurance-requirement.service.ts` | 要求保险的活动在两档下均检查保障日期。严格档还核对自购保单的审核记录、冻结资格证据并检查最终入队 | 按[保险切换与回退流程](../deployment.md)统一显式指定。关闭严格核验仍需覆盖活动日期的保险 |
 | `STORAGE_CONSISTENCY_MODE` | `app.config.ts:538-543` | `STRICT` 只认 `available`;`JIT` 还接受 `legacy_unverified` / `provider_unknown` | **`JIT`** —— 与非生产默认一致,先不引入新失败面 |
 
 两者都是纯 env,**改了重启即可生效**,与 1.3 的不可逆完全不同。

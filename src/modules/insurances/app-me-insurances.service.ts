@@ -27,7 +27,7 @@ import { UpdateAppMeInsuranceDto } from './dto/app/update-app-me-insurance.dto';
 //   3. update/delete 按 id + 本人 memberId 查;他人 / 不存在 / 已删统一
 //      MEMBER_INSURANCE_NOT_FOUND=26001 防侧信道(E-14)。
 // 不接 RBAC(goal §1 拍板;入口仅全局 JwtAuthGuard)。
-// PR2 已开放审核/CAS compatibility，但 consumer 仍沿「任意 live self」旧语义；
+// 新增或实质修改后待审核。活动报名资格与保障日期由 InsuranceRequirementService 判定。
 // 写操作进 audit_logs(member-insurance.{create,update,delete}.self,E-9)，读不写 audit(D-P2-7-16)。
 // 日期:normalizeDateOnly 归一北京日;coverageStart > coverageEnd → 26010(E-18)。
 
