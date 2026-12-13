@@ -19,6 +19,7 @@ const at = new Date('2026-09-16T09:00:00.000Z');
 function fixture() {
   const tx = {
     $queryRaw: jest.fn(),
+    correctionApplication: { findFirst: jest.fn() },
     attendanceCorrectionRequest: {
       findMany: jest.fn(),
       count: jest.fn(),
@@ -33,6 +34,7 @@ function fixture() {
     authorizeRead: jest.fn(),
     authorizeSubmission: jest.fn(),
     authorizeReview: jest.fn(),
+    authorizePrepare: jest.fn(),
   };
   return {
     tx,
@@ -181,6 +183,7 @@ describe('D7-2 Human fact-correction query boundary', () => {
       requestVersion: 2,
       baseSettlementVersionId: 'base-one',
       statusCode: 'returned',
+      viewerAction: null,
       submittedAt: at.toISOString(),
       reviewedAt: at.toISOString(),
       requestTypeCode: 'time',
@@ -255,5 +258,86 @@ describe('D7-2 Human fact-correction query boundary', () => {
     });
     expect(f.access.authorizeReview).not.toHaveBeenCalled();
     expect(f.tx.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('time correction action for this viewer', () => {
+  it.each([
+    ['pending', 'author', null],
+    ['pending', 'summary', null],
+    ['pending', 'reviewer', 'review'],
+    ['returned', 'author', 'resubmit'],
+    ['returned', 'reviewer', null],
+    ['approved', 'author', null],
+    ['approved', 'reviewer', 'prepare'],
+    ['applying', 'otherReviewer', null],
+    ['applying', 'reviewer', 'resume'],
+    ['applied', 'reviewer', null],
+  ] as const)('projects %s for %s without actor identifiers', async (stage, who, action) => {
+    const f = fixture();
+    const request = {
+      id: 'request-one',
+      version: 3,
+      baseSettlementVersionId: 'base-one',
+      statusCode: stage,
+      submittedAt: at,
+      reviewedAt: null,
+      requestTypeCode: 'time',
+      submittedByUserId: who === 'author' ? actor.id : 'other-user',
+      requestedChangeJson: {
+        schemaVersion: 2,
+        results: [],
+        segments: [],
+        timeCorrection: {
+          baseSettlementVersionId: 'base-one',
+          baseTimeLedgerHash: 'a'.repeat(64),
+          reason: '更正说明',
+          items: [{ rootEntryId: 'root-entry', recognizedSeconds: 3540 }],
+        },
+      },
+      reason: '更正',
+      attachmentIds: [],
+      reviewNote: null,
+      resubmittedFromRequestId: null,
+      resubmittedSuccessor: null,
+      applications: [],
+    };
+    f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue(request);
+    f.access.authorizeRead.mockResolvedValue(actor);
+    f.access.authorizeSubmission.mockResolvedValue(actor);
+    if (who === 'author' || who === 'summary') {
+      f.access.authorizePrepare.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+      f.access.authorizeReview.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+    } else {
+      f.access.authorizeReview.mockResolvedValue(actor);
+      f.access.authorizePrepare.mockResolvedValue(actor);
+    }
+    f.tx.correctionApplication.findFirst.mockResolvedValue({
+      newPostingBatch: { preparedByUserId: who === 'otherReviewer' ? 'prior-actor' : actor.id },
+    });
+    const answer = await f.service.detail(
+      'activity-one',
+      'request-one',
+      { page: 1, pageSize: 20 },
+      actor,
+    );
+    expect(answer).toHaveProperty('viewerAction', action);
+    expect(answer).not.toHaveProperty('submittedByUserId');
+    expect(answer).not.toHaveProperty('preparedByUserId');
+    expect(f.access.authorizeRead).toHaveBeenCalledTimes(2);
+    if (who === 'summary') expect(answer.requestedChangeJson).toBeNull();
+    if (stage === 'returned' && who === 'author') {
+      f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue({
+        ...request,
+        resubmittedSuccessor: { id: 'subsequent' },
+      });
+      const old = await f.service.detail(
+        'activity-one',
+        'request-one',
+        { page: 1, pageSize: 20 },
+        actor,
+      );
+      expect(old).toHaveProperty('viewerAction', null);
+    }
   });
 });

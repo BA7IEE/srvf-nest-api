@@ -1,3 +1,4 @@
+import { evaluateCorrectionReviewSeparation } from './correction-review-separation';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -125,7 +126,12 @@ export class ActivityTimeCorrectionQueryService {
         activityId,
         request.baseSettlementVersionId,
       );
-      const fullDetail = await this.mayReadSensitiveDetail(tx, actor, activityId, request);
+
+      const visibility = await this.detailVisibility(tx, actor, activityId, request);
+      const fullDetail = visibility !== null;
+      const viewerAction = fullDetail
+        ? await this.availableAction(tx, actor, activityId, request, visibility)
+        : null;
       // Recheck after the precise qualification and before returning any
       // reason/attachment fields.  Losing access never leaks a prior result.
       await this.access.authorizeRead(tx, user, activityId, request.baseSettlementVersionId);
@@ -137,6 +143,7 @@ export class ActivityTimeCorrectionQueryService {
         !!attachmentIds?.length &&
         request.applications.length > 0;
       return presentActivityTimeCorrectionDetail({
+        viewerAction,
         id: request.id,
         version: request.version,
         baseSettlementVersionId: request.baseSettlementVersionId,
@@ -190,7 +197,45 @@ export class ActivityTimeCorrectionQueryService {
     };
   }
 
-  private async mayReadSensitiveDetail(
+  private async availableAction(
+    tx: Prisma.TransactionClient,
+    actor: CurrentUserPayload,
+    activityId: string,
+    request: {
+      id: string;
+      submittedByUserId: string | null;
+      baseSettlementVersionId: string;
+      statusCode: string;
+      resubmittedSuccessor: { id: string } | null;
+    },
+    visibility: 'requester' | 'reviewer',
+  ): Promise<'review' | 'resubmit' | 'prepare' | 'resume' | null> {
+    if (request.statusCode === 'pending') {
+      return visibility === 'reviewer' &&
+        evaluateCorrectionReviewSeparation(request, actor.id) === null
+        ? 'review'
+        : null;
+    }
+    if (request.statusCode === 'returned') {
+      return visibility === 'requester' && !request.resubmittedSuccessor ? 'resubmit' : null;
+    }
+    if (request.statusCode !== 'approved' && request.statusCode !== 'applying') return null;
+    try {
+      await this.access.authorizePrepare(tx, actor, activityId, request.baseSettlementVersionId);
+    } catch (error) {
+      if (!(error instanceof BizException)) throw error;
+      return null;
+    }
+    if (request.statusCode === 'approved') return 'prepare';
+    const active = await tx.correctionApplication.findFirst({
+      where: { correctionRequestId: request.id, statusCode: { in: ['preparing', 'committed'] } },
+      orderBy: { createdAt: 'asc' },
+      select: { newPostingBatch: { select: { preparedByUserId: true } } },
+    });
+    return active?.newPostingBatch.preparedByUserId === actor.id ? 'resume' : null;
+  }
+
+  private async detailVisibility(
     tx: Prisma.TransactionClient,
     actor: CurrentUserPayload,
     activityId: string,
@@ -199,22 +244,22 @@ export class ActivityTimeCorrectionQueryService {
       baseSettlementVersionId: string;
       requestedChangeJson: Prisma.JsonValue;
     },
-  ): Promise<boolean> {
+  ): Promise<'requester' | 'reviewer' | null> {
     if (request.submittedByUserId === actor.id) {
       try {
         const changeSet = parseCorrectionChangeSet(request.requestedChangeJson);
         await this.access.authorizeSubmission(tx, actor, activityId, changeSet.schemaVersion);
-        return true;
+        return 'requester';
       } catch (error) {
         if (!(error instanceof BizException)) throw error;
       }
     }
     try {
       await this.access.authorizeReview(tx, actor, activityId, request.baseSettlementVersionId);
-      return true;
+      return 'reviewer';
     } catch (error) {
       if (!(error instanceof BizException)) throw error;
-      return false;
+      return null;
     }
   }
 }

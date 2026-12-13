@@ -68,6 +68,7 @@ describe('D7-2 App fact-correction presenters', () => {
         reviewNote: null,
         resubmittedFromRequestId: null,
         resubmittedSuccessorRequestId: 'next-request',
+        viewerAction: null,
         sourceProofHash: 'a'.repeat(64),
         evidenceStatusCode: 'frozen',
         sourcePage: {
@@ -91,6 +92,7 @@ describe('D7-2 App fact-correction presenters', () => {
       reviewNote: null,
       resubmittedFromRequestId: null,
       resubmittedSuccessorRequestId: 'next-request',
+      viewerAction: null,
       sourceProofHash: 'a'.repeat(64),
       evidenceStatusCode: 'frozen',
       sourcePage: {

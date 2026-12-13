@@ -230,6 +230,14 @@ export class AppActivityTimeCorrectionListItemDto {
 }
 
 export class AppActivityTimeCorrectionDetailDto extends AppActivityTimeCorrectionListItemDto {
+  @ApiProperty({
+    type: String,
+    enum: ['review', 'resubmit', 'prepare', 'resume'],
+    nullable: true,
+    description: '本次读取时当前人员可进入的操作。空表示只读，提交时重新核验身份、状态及版本。',
+  })
+  viewerAction!: 'review' | 'resubmit' | 'prepare' | 'resume' | null;
+
   @ApiPropertyOptional({
     type: String,
     nullable: true,

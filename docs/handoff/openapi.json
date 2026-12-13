@@ -152812,6 +152812,17 @@
             "format": "date-time",
             "nullable": true
           },
+          "viewerAction": {
+            "type": "string",
+            "enum": [
+              "review",
+              "resubmit",
+              "prepare",
+              "resume"
+            ],
+            "nullable": true,
+            "description": "本次读取时当前人员可进入的操作。空表示只读，提交时重新核验身份、状态及版本。"
+          },
           "participationIdentityId": {
             "type": "string",
             "nullable": true,
@@ -152871,6 +152882,7 @@
           "baseSettlementVersionId",
           "statusCode",
           "submittedAt",
+          "viewerAction",
           "requestTypeCode",
           "requestedChangeJson",
           "reason",

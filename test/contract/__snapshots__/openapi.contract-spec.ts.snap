@@ -11681,6 +11681,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "format": "date-time",
         "type": "string",
       },
+      "viewerAction": {
+        "description": "本次读取时当前人员可进入的操作。空表示只读，提交时重新核验身份、状态及版本。",
+        "enum": [
+          "review",
+          "resubmit",
+          "prepare",
+          "resume",
+        ],
+        "nullable": true,
+        "type": "string",
+      },
     },
     "required": [
       "requestId",
@@ -11688,6 +11699,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "baseSettlementVersionId",
       "statusCode",
       "submittedAt",
+      "viewerAction",
       "requestTypeCode",
       "requestedChangeJson",
       "reason",
