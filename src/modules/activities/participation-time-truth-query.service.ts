@@ -547,8 +547,8 @@ export class ParticipationTimeTruthQueryService {
       LEFT JOIN "ParticipationTimeCorrectionManifest" correction
         ON correction."postingBatchId" = batch.id
       WHERE entry."memberId" = ${input.memberId}
-        AND entry."ledgerDate" >= ${new Date(`${input.dateFrom}T00:00:00.000Z`)}::date
-        AND entry."ledgerDate" <= ${new Date(`${input.dateTo}T00:00:00.000Z`)}::date
+        AND entry."ledgerDate" >= ${input.dateFrom}::date
+        AND entry."ledgerDate" <= ${input.dateTo}::date
         AND NOT EXISTS (
           SELECT 1 FROM "ParticipationTimeCutoverBinding" binding
           WHERE binding."rootManifestId" = COALESCE(correction."rootManifestId", ordinary.id)

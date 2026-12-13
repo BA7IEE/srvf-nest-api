@@ -8,6 +8,7 @@ import type { TimePolicyDefinition } from '../../src/modules/activities/activity
 import { ACTIVITY_TIME_CUTOVER_RECEIPT_ID } from '../../src/modules/activities/activity-time-cutover-command';
 import { EvidenceSealService } from '../../src/modules/activities/evidence-seal.service';
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
+import { LedgerQueryService } from '../../src/modules/activities/ledger-query.service';
 import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
 import { ParticipationTimeProofQueryService } from '../../src/modules/activities/participation-time-proof-query.service';
 import { ParticipationTimeTruthQueryService } from '../../src/modules/activities/participation-time-truth-query.service';
@@ -471,6 +472,22 @@ describe('D8-2 official participation time cutover', () => {
       eligibleServiceSeconds: 0,
       total: 1,
     });
+
+    // The original posting records attendance even when all recognized time is training.
+    const ledger = fixture.app.get(LedgerQueryService);
+    const query = { activityId: source.draft.activityId, page: 1, pageSize: 20 };
+    const listed = await ledger.listForCurrentMember(query, actor);
+    const credit = listed.items.find((entry) => entry.entryTypeCode === 'service_credit');
+    expect(credit).toBeDefined();
+    expect(credit).not.toHaveProperty('attendanceSegments');
+    const detail = await ledger.listForCurrentMember(
+      { ...query, entryKey: credit!.entryKey },
+      actor,
+    );
+    expect(detail.total).toBe(1);
+    expect(detail.items[0].attendanceSegments).toEqual([
+      { checkInAt: START, checkOutAt: END, closeKind: 'check_out' },
+    ]);
 
     const official = await fixture.db.$transaction((tx) =>
       fixture.app.get(ParticipationTimeTruthQueryService).readOfficialTotalsInTx(tx, {

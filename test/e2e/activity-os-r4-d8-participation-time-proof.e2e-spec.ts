@@ -646,6 +646,26 @@ describe('D8-1 formal participation time proof', () => {
       total: 2,
     });
 
+    // A date is a calendar key. The two roots must never move into an adjacent day.
+    for (const [date, legacyRecognizedSeconds, volunteerServiceSeconds] of [
+      ['2020-03-01', 0, 3600],
+      ['2020-03-02', 3600, 0],
+    ] as const) {
+      const oneDay = { ...query, dateFrom: date, dateTo: date, pageSize: 20 };
+      const proof = await request(httpServer(fixture.app))
+        .get(appUrl)
+        .query(oneDay)
+        .set('Authorization', fixture.creator.auth)
+        .expect(200);
+      expect(proof.body.data).toMatchObject({
+        legacyRecognizedSeconds,
+        volunteerServiceSeconds,
+        eligibleServiceSeconds: 3600,
+        total: 1,
+        items: [{ ledgerDate: date }],
+      });
+    }
+
     const scopedCrossMember = await request(httpServer(fixture.app))
       .get(`/api/admin/v1/members/${fixture.creator.memberId}/participation-time-proof`)
       .query({ ...query, pageSize: 100 })

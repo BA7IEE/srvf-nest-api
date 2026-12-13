@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { parseDateOnlyStrict } from '../../common/datetime/date-only.util';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -278,21 +279,20 @@ export class LedgerQueryService {
   ): Promise<AppLedgerAttendanceSegmentDto[]> {
     const start = new Date(entry.ledgerDate + 'T00:00:00+08:00');
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-    // Match frozen allocations on the ledger day. Older native credits have no allocation
-    // receipts, so only use their own batch's committed segments.
+    // Attendance explains the raw credit, including non-service categories. Only the
+    // time proof determines eligible seconds. Ordinary credits use their own batch.
     return this.prisma.$queryRaw<AppLedgerAttendanceSegmentDto[]>`
       WITH frozen_allocations AS (
-        SELECT s."allocationRevisionId", s."sourceSegmentId", s."sourceSegmentRevision"
+        SELECT s."allocationRevisionId", s."sourceSegmentId", s."sourceSegmentRevision", t."categoryCode"
         FROM "ParticipationTimeLedgerEntry" t
         JOIN "ParticipantSettlementTimeBucketSource" s
           ON s."bucketId" = t."bucketId" AND s."timeRevisionId" = t."timeRevisionId"
         WHERE t."postingBatchId" = ${entry.postingBatchId}
           AND t."activityId" = ${entry.activityId}
           AND t."participationIdentityId" = ${entry.participationIdentityId}
-          AND t."categoryCode" = 'volunteer_service'
           AND s."rawRecognizedMilliseconds" > 0
         UNION ALL
-        SELECT b."allocationRevisionId", b."sourceSegmentId", b."sourceSegmentRevision"
+        SELECT b."allocationRevisionId", b."sourceSegmentId", b."sourceSegmentRevision", NULL::text AS "categoryCode"
         FROM "CorrectionTimeSourceProof" p
         JOIN "CorrectionTimeAllocationBinding" b ON b."proofId" = p.id
         WHERE p."postingBatchId" = ${entry.postingBatchId}
@@ -324,7 +324,7 @@ export class LedgerQueryService {
             FROM frozen_allocations a
             JOIN "ParticipantTimeAllocationSlice" s ON s."allocationRevisionId" = a."allocationRevisionId"
             WHERE a."sourceSegmentId" = r.id AND a."sourceSegmentRevision" = r.revision
-              AND s."categoryCode" = 'volunteer_service'
+              AND (a."categoryCode" IS NULL OR s."categoryCode" = a."categoryCode")
               AND s."startAt" < ${end} AND s."endAt" > ${start}
           )
           OR (
@@ -846,8 +846,11 @@ function toEntryView(row: RawEntryRow): CommittedLedgerEntryView {
   };
 }
 
-function toLedgerDate(value: string): Date {
-  return new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
+// ledgerDate is a civil day, never a timestamp evaluated in the database session zone.
+function toLedgerDate(value: string): Prisma.Sql {
+  const day = value.slice(0, 10);
+  if (!parseDateOnlyStrict(day)) throw new BizException(BizCode.BAD_REQUEST);
+  return Prisma.sql`${day}::date`;
 }
 
 /** 空集的两轴小计 —— 恒返 `'0'`,不返 null、不缺字段。 */
