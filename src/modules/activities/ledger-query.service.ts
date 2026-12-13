@@ -279,24 +279,47 @@ export class LedgerQueryService {
   ): Promise<AppLedgerAttendanceSegmentDto[]> {
     const start = new Date(entry.ledgerDate + 'T00:00:00+08:00');
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-    // Attendance explains the raw credit, including non-service categories. Only the
-    // time proof determines eligible seconds. Ordinary credits use their own batch.
+    // Attendance explains this credit only. The current recognized time comes from the time proof.
+    // A duration-only correction keeps the original allocations unless it inherits a later
+    // factual correction's frozen proof. Never look up a newer revision by activity or member.
     return this.prisma.$queryRaw<AppLedgerAttendanceSegmentDto[]>`
-      WITH frozen_allocations AS (
-        SELECT s."allocationRevisionId", s."sourceSegmentId", s."sourceSegmentRevision", t."categoryCode"
+      WITH correction AS (
+        SELECT m.id, m."rootManifestId", m."sourceProofId", m."sourceProofHash", m."settlementRunId"
+        FROM "ParticipationTimeCorrectionManifest" m
+        WHERE m."postingBatchId" = ${entry.postingBatchId}
+          AND m."activityId" = ${entry.activityId}
+      ), roots AS (
+        SELECT t."bucketId", t."timeRevisionId", t."categoryCode"
         FROM "ParticipationTimeLedgerEntry" t
-        JOIN "ParticipantSettlementTimeBucketSource" s
-          ON s."bucketId" = t."bucketId" AND s."timeRevisionId" = t."timeRevisionId"
         WHERE t."postingBatchId" = ${entry.postingBatchId}
           AND t."activityId" = ${entry.activityId}
           AND t."participationIdentityId" = ${entry.participationIdentityId}
-          AND s."rawRecognizedMilliseconds" > 0
+        UNION ALL
+        SELECT t."bucketId", t."timeRevisionId", t."categoryCode"
+        FROM correction m
+        JOIN "ParticipationTimeCorrectionEntry" c ON c."manifestId" = m.id
+        JOIN "ParticipationTimeLedgerEntry" t
+          ON t.id = c."rootEntryId" AND t."manifestId" = m."rootManifestId"
+          AND t."activityId" = c."activityId" AND t."participationIdentityId" = c."participationIdentityId"
+          AND t."categoryCode" = c."categoryCode"
+        WHERE m."sourceProofId" IS NULL AND m."sourceProofHash" IS NULL
+          AND c."postingBatchId" = ${entry.postingBatchId} AND c."entryTypeCode" = 'credit'
+          AND c."activityId" = ${entry.activityId}
+          AND c."participationIdentityId" = ${entry.participationIdentityId}
+      ), frozen_allocations AS (
+        SELECT s."allocationRevisionId", s."sourceSegmentId", s."sourceSegmentRevision", t."categoryCode"
+        FROM roots t
+        JOIN "ParticipantSettlementTimeBucketSource" s
+          ON s."bucketId" = t."bucketId" AND s."timeRevisionId" = t."timeRevisionId"
+        WHERE s."rawRecognizedMilliseconds" > 0
         UNION ALL
         SELECT b."allocationRevisionId", b."sourceSegmentId", b."sourceSegmentRevision", NULL::text AS "categoryCode"
-        FROM "CorrectionTimeSourceProof" p
-        JOIN "CorrectionTimeAllocationBinding" b ON b."proofId" = p.id
-        WHERE p."postingBatchId" = ${entry.postingBatchId}
-          AND p."activityId" = ${entry.activityId}
+        FROM correction m
+        JOIN "CorrectionTimeSourceProof" p
+          ON p.id = m."sourceProofId" AND p."sourceSetHash" = m."sourceProofHash"
+          AND p."rootManifestId" = m."rootManifestId" AND p."settlementRunId" = m."settlementRunId"
+        JOIN "CorrectionTimeAllocationBinding" b ON b."proofId" = p.id AND b."activityId" = p."activityId"
+        WHERE p."activityId" = ${entry.activityId}
           AND b."participationIdentityId" = ${entry.participationIdentityId}
       )
       SELECT r."checkInAt", r."checkOutAt", CASE

@@ -1,10 +1,10 @@
 # E4 贡献政策结算：配置、证明读取与失败边界
 
-> 当前状态（2026-10-18）：后端已通过 [PR1380](https://github.com/BA7IEE/srvf-nest-api/pull/1380) 合入main，尚未部署。首发按受限500身份范围推进，原R5最大规模仍未验收。147已补充更正来源hash非NULL约束；真实PG的非空升级、NULL整笔回滚、有效V3与重放，以及preparing/pending跨进程恢复和最终native guard后授权callback拒绝回滚通过。维护者已明确审阅认可137–147并授权登记3b，完整SQL、摘要和局限见[本轮审查记录](../plans/activity-os-r5-continuation-20261018.md)。PR合并时的[发布前核验快照](../plans/activity-os-r5-pre-release-20261018.json)保留main CI未触发、完整切换检查9a仍有5个todo、依赖审计失败等事实；后续main CI、Trusted批准和实际发布准入分别核对。实际目标旧数据盘点、转换/shadow适用性、worker排空和稳定观察均NOT_RUN，生产保持NO_GO。本文不是生产启用授权。
+首发阶段一的常规验证环境关闭 E4。创建活动时可以选择贡献政策。新结算第一次生成草稿时，`ActivityContributionSettlementService.draftRegime` 再根据运行配置选定制度。选择政策本身不会启用政策结算。
 
-> 2026-10-16历史记录（不作为当前状态）：候选位于 [Draft PR1380](https://github.com/BA7IEE/srvf-nest-api/pull/1380)，未合入或部署。本地146修复仅把完整函数的 policy_bands 改为 NOT MATERIALIZED；非空145→146、冻结 oracle、小夹具正例和14项负例控制、新迁移7项与定向307项单测通过。fresh E5 已通过一次真实 V9 发布、HTTP prepare／submit／两级审核、部署 worker 首次 commit（539.788ms），正式积分0.50且零重试；详见[146证据](../plans/e4-146-validation.json)。该 fresh 基础链本轮不重跑。旧144/C专用满额run38721554302失败、145常规CI maximum prepare29.271秒后整例600秒超时及其UNKNOWN保留；145专用满额未派发；146 maximum、required CI、3b／Trusted／人工批准及 E5 生产准入当时仍未完成。
+`off` 下新结算实际使用 `legacy`。草稿生成会调用 [ContributionCalculator](../../src/modules/attendances/contribution-calculator.ts) 按活动类型和岗位查有效的 `ContributionRule`。空库的 [seed](../../prisma/seed.ts) 不预填真实规则，需核实适用规则和预期积分。后续更正继续使用原结算冻结的制度。核对一笔业务时看结算版本的 `contributionRegimeCode` 和入账分录。
 
-> 2026-10-04历史记录（不作为当前状态）：§12.20同日SQL及请求内重复工作候选已实施，125项单测、38项冷回放／守卫／旧新对拍和14项基础／回滚／更正通过；固定8,000单元／40,000引用收益probe只在AB顺序快、BA顺序慢，尚未证明一致收益。本轮原满额业务未运行，完整结算／账本、HTTP／实际锁并发及非空历史升级仍待验收，原P2028／迟提交UNKNOWN不关闭。原隔离生命周期普通回收后具名库／连接／租约均0；未重跑、最终签字、提交推送／创建PR、部署或启用任何开关。
+切换为 `active` 需要单独确认适用政策、规则初始化和运行条件，验证新活动、结算、更正、限额和积分入账后才能替换当前路径。隔离测试结果不能代替启用批准。
 
 ## 1. 配置与制度
 
@@ -18,7 +18,7 @@
 | 严格 `active` | E5 工程准入；仍要求独立 v1.1／maintenance 写门，部署须单独批准 |
 | 空值、空白、大小写／首尾空格变体、`shadow` 等 | 启动拒绝，不能把非法值默认成 off |
 
-新版本固定 `legacy` 或 `policy_v1`，不根据后续环境重新解释历史版本。off 不删除已有原生证据；已有证明读取和合法幂等回执保留，新原生写入仍拒绝。历史 legacy 及其更正保持原制度，不转换旧 ContributionRule、不补写原生证明、不重算旧积分。
+新版本固定 `legacy` 或 `policy_v1`，不根据后续环境重新解释历史版本。off 不删除已有原生证据；已有证明读取和合法幂等回执保留，新原生写入仍拒绝。已冻结为 legacy 的结算及其更正保持原制度，不转换旧 ContributionRule、不补写原生证明、不重算旧积分。
 
 E5 工程扩展仅让新 run 在原锁内来源链和冻结政策校验下选择 policy_v1。active 首发准入按全活动实际来源限制为500身份／500 current段／500 current allocation、2500物理slice、2000桶／桶来源／评价单元；政策正文最多8192字节，另有历史修订数、政策结构、来源／评价字节和跨日展开等限制。全部维度以 [NATIVE_CONTRIBUTION_LAUNCH_LIMITS](../../src/modules/activities/activity-contribution-launch-policy.ts) 及其调用处为准，超界拒绝，不能只凭人数判断可受理。原2000身份／10000段／50000切片等上限属于保留的原规模验证口径，不是受限首发准入或已验收容量。显式零政策、缺失阻塞、更正继承和 off 行为沿冻结规则，不重新拍板。active 下旧规则 create／update／softDelete 在 RBAC 后、数据库事务前返回23013／HTTP409，列表／详情和旧制度计算读取保留。active→off 恢复既有旧规则管理写；本刀没有持久化永久只读 latch，恢复执行仍需发布阶段批准。
 
@@ -82,3 +82,14 @@ D1生产依赖high/critical已清零，仍有原3项COS moderate及既有接受�
 - 本轮不改500身份/current段/current allocation、2500物理slice、2000评价等native限制；原2000/10000/50000规模NOT_VALIDATED，原超时/UNKNOWN不因小链通过而关闭。
 
 生产启用前须按[转换SOP](legacy-attendance-ledger-conversion.md)完成旧分账本化及逐人总分/cutoff对账；真实服务器身份/访问别名、服务器compose、镜像digest/SHA与fleet、迁移实际校验、旧数据/转换及shadow适用性、worker在飞/排空/稳定观察、10a/10b均NOT_RUN。仓库只有历史域名/路径，尚无经确认的部署连接；不向未知目标部署。需要止血时使用既有readonly并保留v1.1账本读源，直接关闸会读回旧考勤且恢复旧规则写，不当作无损业务回退；实际恢复另行批准。
+
+<details>
+<summary>2026 年 10 月的历史验证记录，仅供追溯</summary>
+
+> 2026-10-18 历史记录：后端已通过 [PR1380](https://github.com/BA7IEE/srvf-nest-api/pull/1380) 合入main，尚未部署。首发按受限500身份范围推进，原R5最大规模仍未验收。147已补充更正来源hash非NULL约束；真实PG的非空升级、NULL整笔回滚、有效V3与重放，以及preparing/pending跨进程恢复和最终native guard后授权callback拒绝回滚通过。维护者已明确审阅认可137–147并授权登记3b，完整SQL、摘要和局限见[本轮审查记录](../plans/activity-os-r5-continuation-20261018.md)。PR合并时的[发布前核验快照](../plans/activity-os-r5-pre-release-20261018.json)保留main CI未触发、完整切换检查9a仍有5个todo、依赖审计失败等事实；后续main CI、Trusted批准和实际发布准入分别核对。实际目标旧数据盘点、转换/shadow适用性、worker排空和稳定观察均NOT_RUN，生产保持NO_GO。本文不是生产启用授权。
+
+> 2026-10-16历史记录（不作为当前状态）：候选位于 [Draft PR1380](https://github.com/BA7IEE/srvf-nest-api/pull/1380)，未合入或部署。本地146修复仅把完整函数的 policy_bands 改为 NOT MATERIALIZED；非空145→146、冻结 oracle、小夹具正例和14项负例控制、新迁移7项与定向307项单测通过。fresh E5 已通过一次真实 V9 发布、HTTP prepare／submit／两级审核、部署 worker 首次 commit（539.788ms），正式积分0.50且零重试；详见[146证据](../plans/e4-146-validation.json)。该 fresh 基础链本轮不重跑。旧144/C专用满额run38721554302失败、145常规CI maximum prepare29.271秒后整例600秒超时及其UNKNOWN保留；145专用满额未派发；146 maximum、required CI、3b／Trusted／人工批准及 E5 生产准入当时仍未完成。
+
+> 2026-10-04历史记录（不作为当前状态）：§12.20同日SQL及请求内重复工作候选已实施，125项单测、38项冷回放／守卫／旧新对拍和14项基础／回滚／更正通过；固定8,000单元／40,000引用收益probe只在AB顺序快、BA顺序慢，尚未证明一致收益。本轮原满额业务未运行，完整结算／账本、HTTP／实际锁并发及非空历史升级仍待验收，原P2028／迟提交UNKNOWN不关闭。原隔离生命周期普通回收后具名库／连接／租约均0；未重跑、最终签字、提交推送／创建PR、部署或启用任何开关。
+
+</details>

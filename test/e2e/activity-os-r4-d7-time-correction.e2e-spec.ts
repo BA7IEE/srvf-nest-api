@@ -28,6 +28,7 @@ import { CorrectionAuditRecorder } from '../../src/modules/activities/correction
 import { CorrectionTimeAllocationService } from '../../src/modules/activities/correction-time-allocation.service';
 import { AttendanceCorrectionWriteService } from '../../src/modules/attendances/attendance-correction-write.service';
 import { ParticipationTimeCorrectionService } from '../../src/modules/activities/participation-time-correction.service';
+import { LedgerQueryService } from '../../src/modules/activities/ledger-query.service';
 import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
 import { LedgerReadyBatchCommitter } from '../../src/modules/activities/ledger-ready-batch-committer.service';
@@ -4240,6 +4241,52 @@ describe('D7-1 recognition correction real transaction', () => {
         where: { id: created.requestId },
       }),
     ).toMatchObject({ attachmentIds: [attachment.id] });
+  });
+
+  it('ST1-127 traces the ordinary correction credit to the frozen attendance without changing service or points', async () => {
+    const target = await prepareHumanBudgetCorrection(2);
+    expect(target.memberId).toBe(actor.memberId);
+    await target.send().expect(200);
+    const service = f.app.get(LedgerQueryService);
+    const query = { activityId: target.activityId, page: 1, pageSize: 20 };
+    const listed = await service.listForCurrentMember(query, actor);
+    const serviceCredits = listed.items.filter((item) => item.entryTypeCode === 'service_credit');
+    expect(serviceCredits).toHaveLength(2);
+    expect(listed.items.some((item) => item.entryTypeCode === 'service_reversal')).toBe(true);
+    expect(
+      serviceCredits.filter((item) => item.entryKey.startsWith(target.postingBatchId + ':')),
+    ).toHaveLength(1);
+    const before = await f.db.participationLedgerEntry.findMany({
+      where: { activityId: target.activityId },
+      orderBy: { id: 'asc' },
+    });
+    const expected = [{ checkInAt: START, checkOutAt: END, closeKind: 'check_out' }];
+    for (const item of listed.items) {
+      expect(item).not.toHaveProperty('attendanceSegments');
+      const detail = await service.listForCurrentMember(
+        { ...query, entryKey: item.entryKey },
+        actor,
+      );
+      expect(detail.total).toBe(1);
+      expect(detail.items[0]).toEqual({
+        ...item,
+        attendanceSegments: item.entryTypeCode === 'service_credit' ? expected : [],
+      });
+    }
+    const credited = await f.db.participationTimeCorrectionEntry.findFirstOrThrow({
+      where: {
+        postingBatchId: target.postingBatchId,
+        categoryCode: 'volunteer_service',
+        entryTypeCode: 'credit',
+      },
+    });
+    expect(credited.secondsDelta).toBe(3540);
+    expect(
+      await f.db.participationLedgerEntry.findMany({
+        where: { activityId: target.activityId },
+        orderBy: { id: 'asc' },
+      }),
+    ).toEqual(before);
   });
 
   it('AUD-0011 restores a synchronous approved V2 correction after day-state drift and posts the new batch once', async () => {
