@@ -1,4 +1,3 @@
-import { ConfigService } from '@nestjs/config';
 import {
   AssignmentStatus,
   BindingScopeType,
@@ -117,9 +116,7 @@ function setup() {
   };
   const client = tx as unknown as Prisma.TransactionClient;
   const rbac = new RbacService(never);
-  const service = new AuthzService(never, rbac, new ResourceResolverService(never), {
-    get: () => ({ attendance: { allowSameReviewer: false } }),
-  } as unknown as ConfigService);
+  const service = new AuthzService(never, rbac, new ResourceResolverService(never));
   return { service, tx, client, rbac };
 }
 

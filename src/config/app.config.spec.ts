@@ -113,6 +113,28 @@ describe.each(['production', 'smoke'] as const)('B7 %s registered config factory
     process.env = previousEnv;
   });
 
+  it.each(['true', 'false'])(
+    'ignores retired reviewer and time tolerance options (%s)',
+    (legacy) => {
+      process.env.ATTENDANCE_ALLOW_SAME_REVIEWER = legacy;
+      process.env.ATTENDANCE_WINDOW_TOLERANCE_HOURS = '48';
+      process.env.ATTENDANCE_CHECKIN_RADIUS_METERS = '240';
+      process.env.ATTENDANCE_FEEDBACK_WINDOW_DAYS = '15';
+      const { attendance } = appConfig();
+      expect(attendance).not.toHaveProperty('allowSameReviewer');
+      expect(attendance).not.toHaveProperty('windowToleranceHours');
+      expect(attendance).toMatchObject({ checkInRadiusMeters: 240, feedbackWindowDays: 15 });
+    },
+  );
+
+  it('never interprets retired window text as a current setting', () => {
+    process.env.ATTENDANCE_WINDOW_TOLERANCE_HOURS = 'retired';
+    expect(appConfig().attendance).toMatchObject({
+      checkInRadiusMeters: 500,
+      feedbackWindowDays: 30,
+    });
+  });
+
   it.each(['off', 'shadow'])('assembles %s without opening v1.1', (mode) => {
     process.env.ACTIVITY_OS_CONTROL_PLANE_MODE = mode;
     const result = appConfig();

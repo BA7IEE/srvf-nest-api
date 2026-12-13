@@ -56,8 +56,6 @@ function fakeConfig(trustedProxyCidrs: string[]): AppConfig {
     passwordChangeThrottle: { limit: 5, ttlSeconds: 60 },
     refreshThrottle: { limit: 30, ttlSeconds: 60 },
     attendance: {
-      allowSameReviewer: false,
-      windowToleranceHours: 2,
       checkInRadiusMeters: 500,
       feedbackWindowDays: 30,
     },

@@ -24,8 +24,6 @@ const fakeAppCfg: AppConfig = {
   refreshThrottle: { limit: 30, ttlSeconds: 60 },
   // 终态 scoped-authz PR9:AppConfig 新增必填字段;本 unit test 不关心终审约束,仅满足接口
   attendance: {
-    allowSameReviewer: false,
-    windowToleranceHours: 2,
     checkInRadiusMeters: 500,
     feedbackWindowDays: 30,
   },

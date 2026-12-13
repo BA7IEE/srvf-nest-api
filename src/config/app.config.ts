@@ -301,15 +301,10 @@ export interface RefreshThrottleConfig {
   ttlSeconds: number;
 }
 
-// 终态 scoped-authz PR9(2026-07-02)遗留兼容字段：
-// @deprecated 仅保留环境变量解析兼容；活动责任闭环起运行时不再读取该值放开同人复核。
 export interface AttendanceConfig {
-  allowSameReviewer: boolean;
-  // 考勤记录允许落在活动起止两侧的容差小时数；默认 2，供 submit/edit 时间窗校验。
-  windowToleranceHours: number;
   // App GPS 自助签到 geofence 半径（米）；默认 500，范围 50-10000。
   checkInRadiusMeters: number;
-  // 已完结活动评价窗口（从 Activity.endAt 起算的天数）；默认 30，范围 1-365。
+  // 已完结活动评价窗口（从 closure.closedAt 起算的天数）；默认 30，范围 1-365。
   feedbackWindowDays: number;
 }
 
@@ -886,15 +881,7 @@ export default registerAs('app', (): AppConfig => {
     ),
   };
 
-  // PR9:严格 === 'true'(沿 ENABLE_SWAGGER 范式,禁止 truthy 判断);未设 / 其它值一律 false=同人禁止。
   const attendance: AttendanceConfig = {
-    allowSameReviewer: process.env.ATTENDANCE_ALLOW_SAME_REVIEWER === 'true',
-    windowToleranceHours: parsePositiveInt(
-      process.env.ATTENDANCE_WINDOW_TOLERANCE_HOURS,
-      2,
-      'ATTENDANCE_WINDOW_TOLERANCE_HOURS',
-      { min: 0, max: 168 },
-    ),
     checkInRadiusMeters: parsePositiveInt(
       process.env.ATTENDANCE_CHECKIN_RADIUS_METERS,
       500,
