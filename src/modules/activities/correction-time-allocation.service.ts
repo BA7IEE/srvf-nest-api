@@ -1,3 +1,4 @@
+import { effectiveCorrectionAllocation } from './correction-effective-allocation';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -398,18 +399,22 @@ export class CorrectionTimeAllocationService {
 
     // Pull exactly one current allocation per source segment in a bounded set;
     // do not turn a 10,000-row correction into a per-row query loop.
-    const currentAllocationIds = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT DISTINCT ON (a."participationIdentityId", a."segmentKey") a."id"
+    const currentAllocationIds = await tx.$queryRaw<Array<{ id: string; postedSource: boolean }>>`
+      SELECT DISTINCT ON (a."participationIdentityId", a."segmentKey") a."id",
+        (a."settlementDraftVersionId" IS NOT NULL) AS "postedSource"
       FROM "ParticipantTimeAllocationRevision" a
       JOIN "ParticipantServiceSegmentRevision" s
         ON s."id" = a."sourceSegmentId"
           AND s."revision" = a."sourceSegmentRevision"
       WHERE a."activityId" = ${input.activityId}
         AND s."id" = ANY(${sourceSegmentIds}::text[])
-        AND a."settlementDraftVersionId" IS NULL
+        AND ${effectiveCorrectionAllocation}
       ORDER BY a."participationIdentityId", a."segmentKey", a."revision" DESC
     `;
     if (currentAllocationIds.length !== sourceSegments.length) return invalidCorrectionFact();
+    const postedSources = new Set(
+      currentAllocationIds.filter((row) => row.postedSource).map((row) => row.id),
+    );
     const allocationIds = currentAllocationIds.map((row) => row.id);
     await tx.$queryRaw`
       SELECT "id" FROM "ParticipantTimeAllocationRevision"
@@ -473,7 +478,7 @@ export class CorrectionTimeAllocationService {
         base.sourceSegment.id !== sourceSegment.id ||
         base.sourceSegment.revision !== sourceSegment.revision ||
         base.sourceSegment.statusCode !== 'committed' ||
-        base.settlementDraftVersionId !== null ||
+        (base.settlementDraftVersionId !== null && !postedSources.has(base.id)) ||
         base.slices.length !== base.sliceCount ||
         !slicesAreCanonical(base.slices)
       ) {

@@ -5,6 +5,7 @@ import {
   finishHumanCorrectionJob,
   type HumanCorrectionJobFence,
 } from './correction-background-job';
+import { effectiveCorrectionAllocation } from './correction-effective-allocation';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   HUMAN_CORRECTION_BACKGROUND_BUDGET,
@@ -2097,23 +2098,18 @@ export class CorrectionApplicationService {
       FROM jsonb_to_recordset(${requestedSources}::jsonb)
         AS requested("participationIdentityId" TEXT, "segmentKey" TEXT,
           "baseSegmentRevisionId" TEXT, "baseAllocationRevisionId" TEXT)
-      JOIN "ParticipantServiceSegmentRevision" segment
-        ON segment.id = requested."baseSegmentRevisionId"
-          AND segment."participationIdentityId" = requested."participationIdentityId"
-          AND segment."segmentKey" = requested."segmentKey"
-          AND segment."statusCode" = 'committed'
-          AND segment."resultCode" = 'valid'
+      JOIN "ParticipantServiceSegmentRevision" s ON s.id = requested."baseSegmentRevisionId"
+        AND s."participationIdentityId" = requested."participationIdentityId"
+        AND s."segmentKey" = requested."segmentKey"
       JOIN "ActivityParticipationIdentity" identity
-        ON identity.id = segment."participationIdentityId"
-          AND identity."activityId" = ${activityId}
-      JOIN "ParticipantTimeAllocationRevision" allocation
-        ON allocation.id = requested."baseAllocationRevisionId"
-          AND allocation."activityId" = ${activityId}
-          AND allocation."participationIdentityId" = segment."participationIdentityId"
-          AND allocation."segmentKey" = segment."segmentKey"
-          AND allocation."sourceSegmentId" = segment.id
-          AND allocation."sourceSegmentRevision" = segment.revision
-          AND allocation."settlementDraftVersionId" IS NULL
+        ON identity.id = s."participationIdentityId" AND identity."activityId" = ${activityId}
+      JOIN "ParticipantTimeAllocationRevision" a ON a.id = requested."baseAllocationRevisionId"
+        AND a."activityId" = ${activityId} AND ${effectiveCorrectionAllocation}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "ParticipantTimeAllocationRevision" newer
+        WHERE newer."activityId" = a."activityId" AND newer."sourceSegmentId" = s.id
+          AND newer."sourceSegmentRevision" = s.revision AND newer.revision > a.revision
+      )
     `;
     if ((sources?.resolved ?? 0) !== changeSet.segments.length) {
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);

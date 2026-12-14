@@ -93,6 +93,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // actions so a client cannot collapse the approval and posting boundaries.
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/time-corrections'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/segment-sources'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/review'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/resubmit'],
@@ -1239,7 +1240,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 675;
+const EXPECTED_ROUTE_COUNT = 676;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -3668,6 +3669,7 @@ describe('OpenAPI 契约快照', () => {
     const routes = [
       [prefix, 'post', '201'],
       [prefix, 'get', '200'],
+      [prefix + '/segment-sources', 'get', '200'],
       [prefix + '/{requestId}', 'get', '200'],
       [prefix + '/{requestId}/review', 'post', '200'],
       [prefix + '/{requestId}/resubmit', 'post', '201'],
@@ -3694,6 +3696,14 @@ describe('OpenAPI 契约快照', () => {
     }
 
     const schemas = doc.components?.schemas ?? {};
+    const source = schemas.AppActivityTimeCorrectionSourceDto as OpenApiSchema;
+    expect(source.required).toEqual([
+      'baseSettlementVersionId',
+      'segmentKey',
+      'checkInAt',
+      'checkOutAt',
+      'allocation',
+    ]);
     const submit = schemas.AppSubmitActivityTimeCorrectionDto as OpenApiSchema;
     expect(Object.keys(submit.properties ?? {}).sort()).toEqual([
       'attachmentIds',

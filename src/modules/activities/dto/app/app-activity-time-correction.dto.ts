@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
+import { AppTimeSettlementAllocationDetailDto } from './app-activity-time-settlement.dto';
 import { AppManagedActivityParamsDto } from './app-managed-activity.dto';
 
 const CORRECTION_REQUEST_TYPES = [
@@ -139,6 +140,28 @@ export class AppCommitActivityTimeCorrectionDto {
   @MinLength(8)
   @MaxLength(64)
   postingBatchId!: string;
+}
+
+export class AppActivityTimeCorrectionSourceQueryDto extends PaginationQueryDto {
+  @ApiProperty({ minLength: 8, maxLength: 64, description: '当前已入账的结算版本' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  baseSettlementVersionId!: string;
+  @ApiProperty({ minLength: 8, maxLength: 64, description: '本次核对的场次参与身份' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  participationIdentityId!: string;
+}
+
+export class AppActivityTimeCorrectionSourceDto {
+  @ApiProperty() baseSettlementVersionId!: string;
+  @ApiProperty() segmentKey!: string;
+  @ApiProperty({ format: 'date-time' }) checkInAt!: string;
+  @ApiProperty({ format: 'date-time' }) checkOutAt!: string;
+  @ApiProperty({ type: () => AppTimeSettlementAllocationDetailDto })
+  allocation!: AppTimeSettlementAllocationDetailDto;
 }
 
 export class AppActivityTimeCorrectionListQueryDto extends PaginationQueryDto {

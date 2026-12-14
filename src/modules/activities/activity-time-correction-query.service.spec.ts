@@ -19,6 +19,9 @@ const at = new Date('2026-09-16T09:00:00.000Z');
 function fixture() {
   const tx = {
     $queryRaw: jest.fn(),
+    attendanceSettlementVersion: { findFirst: jest.fn() },
+    participantServiceSegmentRevision: { findMany: jest.fn(), count: jest.fn() },
+    participantTimeAllocationRevision: { findMany: jest.fn() },
     correctionApplication: { findFirst: jest.fn() },
     attendanceCorrectionRequest: {
       findMany: jest.fn(),
@@ -46,6 +49,92 @@ function fixture() {
     ),
   };
 }
+
+describe('M28 effective correction sources', () => {
+  const selection = {
+    baseSettlementVersionId: 'posted-version',
+    participationIdentityId: 'identity-one',
+    page: 1,
+    pageSize: 10,
+  };
+  const unavailable = new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+  function ready() {
+    const f = fixture();
+    f.access.authorizeRead.mockResolvedValue(actor);
+    f.access.authorizeSubmission.mockResolvedValue(actor);
+    f.tx.attendanceSettlementVersion.findFirst.mockResolvedValue({
+      version: 3,
+      settlementRun: { currentPostedVersion: 3 },
+    });
+    f.tx.participantServiceSegmentRevision.findMany.mockResolvedValue([]);
+    f.tx.participantServiceSegmentRevision.count.mockResolvedValue(0);
+    return f;
+  }
+  it('reads the exact current version only after V3 qualification and rechecks before return', async () => {
+    const f = ready();
+    await expect(f.service.sources('activity-one', selection, actor)).resolves.toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+    });
+    expect(f.access.authorizeSubmission).toHaveBeenCalledWith(f.tx, actor, 'activity-one', 3);
+    expect(f.access.authorizeSubmission).toHaveBeenCalledTimes(2);
+    expect(f.access.authorizeRead).toHaveBeenCalledTimes(2);
+    expect(f.tx.participantServiceSegmentRevision.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          participationIdentityId: 'identity-one',
+          statusCode: 'committed',
+          resultCode: 'valid',
+          identity: { activityId: 'activity-one' },
+        },
+      }),
+    );
+  });
+  it('rejects version drift including after the read', async () => {
+    const f = ready();
+    f.tx.attendanceSettlementVersion.findFirst
+      .mockResolvedValueOnce({ version: 3, settlementRun: { currentPostedVersion: 3 } })
+      .mockResolvedValueOnce({ version: 3, settlementRun: { currentPostedVersion: 4 } });
+    await expect(f.service.sources('activity-one', selection, actor)).rejects.toBeInstanceOf(
+      BizException,
+    );
+  });
+  it('the read grant alone or a reviewer losing permission cannot see allocation evidence', async () => {
+    const f = ready();
+    f.access.authorizeSubmission.mockRejectedValue(unavailable);
+    f.access.authorizeReview.mockResolvedValueOnce(actor).mockRejectedValue(unavailable);
+    await expect(f.service.sources('activity-one', selection, actor)).rejects.toBe(unavailable);
+    expect(f.access.authorizeReview).toHaveBeenCalledWith(
+      f.tx,
+      actor,
+      'activity-one',
+      'posted-version',
+    );
+    f.tx.participantServiceSegmentRevision.findMany.mockClear();
+    await expect(f.service.sources('activity-one', selection, actor)).rejects.toBe(unavailable);
+    expect(f.tx.participantServiceSegmentRevision.findMany).not.toHaveBeenCalled();
+  });
+  it('does not silently omit a committed segment with no matched allocation', async () => {
+    const f = ready();
+    f.tx.participantServiceSegmentRevision.findMany.mockResolvedValue([
+      {
+        id: 'seg-a',
+        revision: 2,
+        segmentKey: '0001',
+        checkInAt: at,
+        checkOutAt: new Date(at.getTime() + 60000),
+      },
+    ]);
+    f.tx.participantServiceSegmentRevision.count.mockResolvedValue(1);
+    f.tx.$queryRaw.mockResolvedValue([]);
+    f.tx.participantTimeAllocationRevision.findMany.mockResolvedValue([]);
+    await expect(f.service.sources('activity-one', selection, actor)).rejects.toBeInstanceOf(
+      BizException,
+    );
+  });
+});
 
 describe('D7-2 Human fact-correction query boundary', () => {
   it('lists an owner-visible activity with two bounded reads and a post-read qualification check', async () => {

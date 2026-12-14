@@ -10,8 +10,11 @@ import {
   presentActivityTimeCorrectionDetail,
   presentActivityTimeCorrectionListItem,
 } from './activity-time-correction.presenter';
+import { effectiveCorrectionAllocation } from './correction-effective-allocation';
+import { presentTimeSettlementAllocation } from './activity-time-settlement.presenter';
 import { parseCorrectionChangeSet } from './correction-change-set';
 import type {
+  AppActivityTimeCorrectionSourceQueryDto,
   AppActivityTimeCorrectionDetailQueryDto,
   AppActivityTimeCorrectionListQueryDto,
 } from './dto/app/app-activity-time-correction.dto';
@@ -78,6 +81,119 @@ export class ActivityTimeCorrectionQueryService {
         page,
         pageSize,
       };
+    });
+  }
+
+  /** Only current, posted facts, qualified before and after the bounded read. */
+  async sources(
+    activityId: string,
+    query: AppActivityTimeCorrectionSourceQueryDto,
+    user: CurrentUserPayload,
+  ) {
+    const { baseSettlementVersionId, participationIdentityId, page, pageSize } = query;
+    return this.prisma.$transaction(async (tx) => {
+      const qualify = async () => {
+        const actor = await this.access.authorizeRead(
+          tx,
+          user,
+          activityId,
+          baseSettlementVersionId,
+        );
+        try {
+          await this.access.authorizeSubmission(tx, actor, activityId, 3);
+        } catch (error) {
+          if (!(error instanceof BizException)) throw error;
+          await this.access.authorizeReview(tx, actor, activityId, baseSettlementVersionId);
+        }
+        const current = await tx.attendanceSettlementVersion.findFirst({
+          where: { id: baseSettlementVersionId, settlementRun: { activityId } },
+          select: { version: true, settlementRun: { select: { currentPostedVersion: true } } },
+        });
+        if (!current || current.version !== current.settlementRun.currentPostedVersion)
+          throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+      };
+      await qualify();
+      const where = {
+        participationIdentityId,
+        identity: { activityId },
+        statusCode: 'committed',
+        resultCode: 'valid',
+      };
+      const segments = await tx.participantServiceSegmentRevision.findMany({
+        where,
+        orderBy: [{ checkInAt: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: { id: true, revision: true, segmentKey: true, checkInAt: true, checkOutAt: true },
+      });
+      const total = await tx.participantServiceSegmentRevision.count({ where });
+      const items = segments.length
+        ? await this.sourceDetails(tx, activityId, query, segments)
+        : [];
+      await qualify();
+      return { items, total, page, pageSize };
+    });
+  }
+
+  private async sourceDetails(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    query: AppActivityTimeCorrectionSourceQueryDto,
+    segments: readonly {
+      id: string;
+      revision: number;
+      segmentKey: string;
+      checkInAt: Date;
+      checkOutAt: Date | null;
+    }[],
+  ) {
+    const ids = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT DISTINCT ON (s.id) a.id
+      FROM "ParticipantServiceSegmentRevision" s
+      JOIN "ParticipantTimeAllocationRevision" a ON ${effectiveCorrectionAllocation}
+      WHERE s.id = ANY(${segments.map((segment) => segment.id)}::text[])
+        AND a."activityId"=${activityId} AND s."participationIdentityId"=${query.participationIdentityId}
+      ORDER BY s.id, a.revision DESC
+    `;
+    if (ids.length !== segments.length)
+      throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+    const rows = await tx.participantTimeAllocationRevision.findMany({
+      where: {
+        id: { in: ids.map((row) => row.id) },
+        activityId,
+        participationIdentityId: query.participationIdentityId,
+      },
+      include: {
+        slices: { orderBy: { ordinal: 'asc' }, take: 501 },
+        evidence: { orderBy: { ordinal: 'asc' }, take: 501 },
+        policyVersion: true,
+      },
+    });
+    const byId = new Map(rows.map((row) => [row.sourceSegmentId, row]));
+    return segments.map((segment) => {
+      const row = byId.get(segment.id);
+      if (
+        !row ||
+        !segment.checkOutAt ||
+        row.segmentKey !== segment.segmentKey ||
+        row.sourceSegmentRevision !== segment.revision ||
+        row.slices.length > 500 ||
+        row.evidence.length > 500
+      )
+        throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+      try {
+        return {
+          baseSettlementVersionId: query.baseSettlementVersionId,
+          segmentKey: segment.segmentKey,
+          checkInAt: segment.checkInAt.toISOString(),
+          checkOutAt: segment.checkOutAt.toISOString(),
+          allocation: presentTimeSettlementAllocation(row),
+        };
+      } catch (error) {
+        if (error instanceof TypeError)
+          throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+        throw error;
+      }
     });
   }
 

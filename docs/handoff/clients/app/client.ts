@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:eb9c7cbfcd07b36023575268948935f667a9cc28d88e67e0d3ad72b2feee05ef
+// inputDigest: sha256:db60b9600aa9d460bdaaad25b6149b833fe882ac83066d81760e04627d1a50d6
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -113,6 +113,7 @@ import type {
   AppActivityTimeCorrectionPrepareResultDto,
   AppActivityTimeCorrectionResubmitResultDto,
   AppActivityTimeCorrectionReviewResultDto,
+  AppActivityTimeCorrectionSourceDto,
   AppActivityTimeCorrectionSubmitResultDto,
   AppActivityTimePolicyOptionDto,
   AppActivityTimePolicyPointerDto,
@@ -1145,6 +1146,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 提交冻结事实更正；v3 另在服务层要求 activity.time-allocation.recognize [rbac: activity.time-settlement.prepare] */
     AppManagedActivityTimeCorrectionControllerSubmit(activityId: string, body: AppSubmitActivityTimeCorrectionDto): Promise<ApiEnvelope<AppActivityTimeCorrectionSubmitResultDto>> {
       return fetcher<AppActivityTimeCorrectionSubmitResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/time-corrections`, body });
+    },
+    /** 分页核对已入账时段与当前有效分摊，仅限可逐段申请或终审的人员 [rbac: activity.time-settlement.read] */
+    AppManagedActivityTimeCorrectionControllerSources(activityId: string, query: { "page"?: number; "pageSize"?: number; "baseSettlementVersionId": string; "participationIdentityId": string }): Promise<ApiEnvelope<PageResultDto & { "items": AppActivityTimeCorrectionSourceDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppActivityTimeCorrectionSourceDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/time-corrections/segment-sources`, query });
     },
     /** 读取一条事实更正及可见范围内的冻结差异 [rbac: activity.time-settlement.read] */
     AppManagedActivityTimeCorrectionControllerDetail(activityId: string, requestId: string, query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<AppActivityTimeCorrectionDetailDto>> {
