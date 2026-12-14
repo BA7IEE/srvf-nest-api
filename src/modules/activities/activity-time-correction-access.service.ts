@@ -119,6 +119,19 @@ export class ActivityTimeCorrectionAccessService {
     }
   }
 
+  async canReadTargetLabel(
+    tx: Prisma.TransactionClient,
+    actor: CurrentUserPayload,
+    activityId: string,
+  ) {
+    return await this.authz.can(
+      actor,
+      'attendance.read.sheet',
+      { type: 'activity', id: activityId },
+      tx,
+    );
+  }
+
   private async authorizeFinalReview(
     tx: Prisma.TransactionClient,
     user: CurrentUserPayload,

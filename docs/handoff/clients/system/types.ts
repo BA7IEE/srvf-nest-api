@@ -3,7 +3,7 @@
 // surface: System 系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:db60b9600aa9d460bdaaad25b6149b833fe882ac83066d81760e04627d1a50d6
+// inputDigest: sha256:1b0b45c64300d4bb48e85f4e805cb5b36aae5b7b888c1ae8b6d44190620b2475
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, PageResultDto } from '../shared/types';

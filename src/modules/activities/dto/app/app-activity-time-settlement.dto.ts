@@ -312,6 +312,14 @@ export class AppTimeSettlementRunDto {
   @ApiProperty() statusCode!: string;
   @ApiProperty({ type: Number, nullable: true }) currentDraftVersion!: number | null;
   @ApiProperty({ type: Number, nullable: true }) currentSubmittedVersion!: number | null;
+  @ApiPropertyOptional({
+    description: '当前已入账的结算版本。时长更正后可能不同于首次送审的时长修订。',
+  })
+  currentPostedVersionId?: string;
+  @ApiPropertyOptional({
+    description: '当前入账版本的查看人是否为活动负责人，仅用于区分操作入口。写入时重新核权。',
+  })
+  viewerIsOwner?: boolean;
 }
 export class AppTimeSettlementDraftDto {
   @ApiProperty() settlementVersionId!: string;

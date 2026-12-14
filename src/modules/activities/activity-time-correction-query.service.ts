@@ -1,4 +1,5 @@
 import { evaluateCorrectionReviewSeparation } from './correction-review-separation';
+import { formatMemberLabel } from '../../common/identity/member-label.util';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -248,6 +249,33 @@ export class ActivityTimeCorrectionQueryService {
       const viewerAction = fullDetail
         ? await this.availableAction(tx, actor, activityId, request, visibility)
         : null;
+      // A terminal reviewer may be unable to open the owner's settlement workbench.
+      // Read only this application's subject, with the same attendance-read boundary
+      // as the review list. Never return the roster or identifiers from the user table.
+      const subject =
+        visibility === 'reviewer' &&
+        request.participationIdentityId &&
+        (await this.access.canReadTargetLabel(tx, actor, activityId))
+          ? await tx.activityParticipationIdentity.findFirst({
+              where: {
+                id: request.participationIdentityId,
+                activityId,
+                settlementResultRevisions: {
+                  some: { settlementVersionId: request.baseSettlementVersionId },
+                },
+              },
+              select: {
+                member: { select: { memberNo: true, realName: true, nickname: true } },
+                session: { select: { name: true } },
+              },
+            })
+          : null;
+      const reviewTargetLabel =
+        subject &&
+        (await this.access.canReadTargetLabel(tx, actor, activityId)) &&
+        (await this.detailVisibility(tx, actor, activityId, request)) === 'reviewer'
+          ? `${formatMemberLabel(subject.member)} · ${subject.session.name}`
+          : undefined;
       // Recheck after the precise qualification and before returning any
       // reason/attachment fields.  Losing access never leaks a prior result.
       await this.access.authorizeRead(tx, user, activityId, request.baseSettlementVersionId);
@@ -260,6 +288,7 @@ export class ActivityTimeCorrectionQueryService {
         request.applications.length > 0;
       return presentActivityTimeCorrectionDetail({
         viewerAction,
+        reviewTargetLabel,
         id: request.id,
         version: request.version,
         baseSettlementVersionId: request.baseSettlementVersionId,

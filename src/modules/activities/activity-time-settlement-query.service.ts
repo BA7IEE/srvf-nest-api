@@ -47,6 +47,7 @@ export interface TimeSettlementDraftContext {
   runStatusCode: string;
   currentDraftVersion: number | null;
   currentSubmittedVersion: number | null;
+  currentPostedVersionId?: string | null;
   draftId: string | null;
   draftVersion: number | null;
   evidenceSealId: string | null;
@@ -247,7 +248,7 @@ export class ActivityTimeSettlementQueryService {
   ): Promise<TimeSettlementDraftContext | null> {
     const rows = await tx.$queryRaw<TimeSettlementDraftContext[]>`
       SELECT r.id AS "runId", r."statusCode" AS "runStatusCode", r."currentDraftVersion", r."currentSubmittedVersion",
-        d.id AS "draftId", d.version AS "draftVersion", d."evidenceSealId", d."evidenceRevision",
+        p.id AS "currentPostedVersionId", d.id AS "draftId", d.version AS "draftVersion", d."evidenceSealId", d."evidenceRevision",
         d."populationRevision", d."workflowRevision", d."contentHash" AS "draftContentHash", d."contributionRegimeCode",
         coalesce(s."statusCode" = 'active' AND s."activityId" = a.id
           AND s."evidenceRevision" = d."evidenceRevision" AND s."populationRevision" = d."populationRevision"
@@ -256,6 +257,8 @@ export class ActivityTimeSettlementQueryService {
           AND s."populationRevision" = coalesce(e."populationRevision", 0)
           AND s."openSegmentCount" = 0 AND s."manualReviewPendingCount" = 0, false) AS "sealCurrent"
       FROM "AttendanceSettlementRun" r JOIN "Activity" a ON a.id = r."activityId"
+      LEFT JOIN "AttendanceSettlementVersion" p ON p."settlementRunId" = r.id
+        AND p.version = r."currentPostedVersion" AND p."statusCode" = 'approved'
       LEFT JOIN "AttendanceSettlementVersion" d ON d."settlementRunId" = r.id
         AND d.version = r."currentDraftVersion" AND d."statusCode" = 'draft'
       LEFT JOIN "EvidenceSeal" s ON s.id = d."evidenceSealId"
@@ -531,7 +534,11 @@ export class ActivityTimeSettlementQueryService {
   private async read<T>(
     activityId: string,
     user: CurrentUserPayload,
-    work: (tx: Prisma.TransactionClient, checkVersion: (id: string) => void) => Promise<T>,
+    work: (
+      tx: Prisma.TransactionClient,
+      checkVersion: (id: string) => void,
+      isOwner: boolean,
+    ) => Promise<T>,
     reference?: { kind: 'allocation' | 'time-revision'; id: string },
   ): Promise<T> {
     try {
@@ -554,10 +561,14 @@ export class ActivityTimeSettlementQueryService {
             });
             versionId = anchor?.settlementVersionId;
           }
-          await this.access.authorize(tx, user, activityId, 'read', versionId);
-          const result = await work(tx, (id) => {
-            versionId = id;
-          });
+          const viewer = await this.access.authorize(tx, user, activityId, 'read', versionId);
+          const result = await work(
+            tx,
+            (id) => {
+              versionId = id;
+            },
+            viewer?.isOwner === true,
+          );
           await this.access.authorize(tx, user, activityId, 'read', versionId);
           return result;
         },
@@ -603,8 +614,11 @@ export class ActivityTimeSettlementQueryService {
   }
 
   async workbench(activityId: string, user: CurrentUserPayload) {
-    return await this.read(activityId, user, async (tx) => {
+    return await this.read(activityId, user, async (tx, checkVersion, isOwner) => {
       const context = await this.readDraftContextInTx(tx, activityId);
+      // A correction advances the posted version, not the original time revision.
+      // Re-authorize the exact current version before exposing its identifier.
+      if (context?.currentPostedVersionId) checkVersion(context.currentPostedVersionId);
       const latest = await tx.activitySettlementTimeRevision.findFirst({
         where: { activityId },
         orderBy: { revision: 'desc' },
@@ -654,6 +668,12 @@ export class ActivityTimeSettlementQueryService {
               statusCode: context.runStatusCode,
               currentDraftVersion: context.currentDraftVersion,
               currentSubmittedVersion: context.currentSubmittedVersion,
+              ...(context.currentPostedVersionId
+                ? {
+                    currentPostedVersionId: context.currentPostedVersionId,
+                    viewerIsOwner: isOwner,
+                  }
+                : {}),
             }
           : null,
         draft: context?.draftId

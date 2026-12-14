@@ -267,6 +267,10 @@ export class AppActivityTimeCorrectionDetailDto extends AppActivityTimeCorrectio
     description: '完整详情可见的原申请目标；null 表示整场活动，省略表示当前读面不可查看',
   })
   participationIdentityId?: string | null;
+  @ApiPropertyOptional({
+    description: '仅有权查看考勤且可核对本申请的终审人可见，限定目标队员和场次。',
+  })
+  reviewTargetLabel?: string;
   @ApiProperty() requestTypeCode!: string;
   @ApiProperty({ type: Object, nullable: true }) requestedChangeJson!: Record<
     string,

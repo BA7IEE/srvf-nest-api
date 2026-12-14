@@ -11659,6 +11659,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "reviewTargetLabel": {
+        "description": "仅有权查看考勤且可核对本申请的终审人可见，限定目标队员和场次。",
+        "type": "string",
+      },
       "reviewedAt": {
         "format": "date-time",
         "nullable": true,
@@ -21451,6 +21455,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "number",
       },
+      "currentPostedVersionId": {
+        "description": "当前已入账的结算版本。时长更正后可能不同于首次送审的时长修订。",
+        "type": "string",
+      },
       "currentSubmittedVersion": {
         "nullable": true,
         "type": "number",
@@ -21460,6 +21468,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "statusCode": {
         "type": "string",
+      },
+      "viewerIsOwner": {
+        "description": "当前入账版本的查看人是否为活动负责人，仅用于区分操作入口。写入时重新核权。",
+        "type": "boolean",
       },
     },
     "required": [

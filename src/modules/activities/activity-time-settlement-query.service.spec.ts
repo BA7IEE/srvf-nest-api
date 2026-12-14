@@ -699,6 +699,32 @@ describe('E4 time workbench contribution proof wiring', () => {
     return { db, tx, prisma, access, contributions, service, draftContext, sources, evaluate };
   }
 
+  it.each([true, false])(
+    'identifies the current posted version independently of the frozen time revision (owner=%s)',
+    async (isOwner) => {
+      const f = setup();
+      f.access.authorize.mockResolvedValue({ actor, isOwner });
+      f.draftContext.mockResolvedValue({
+        ...context,
+        runStatusCode: 'posted',
+        draftId: null,
+        currentPostedVersionId: 'corrected-version',
+      });
+      const result = await f.service.workbench('activity', actor);
+      expect(result.run).toMatchObject({
+        currentPostedVersionId: 'corrected-version',
+        viewerIsOwner: isOwner,
+      });
+      expect(f.access.authorize).toHaveBeenLastCalledWith(
+        f.tx,
+        actor,
+        'activity',
+        'read',
+        'corrected-version',
+      );
+    },
+  );
+
   it('preserves the legacy workbench shape without reading native contribution evidence', async () => {
     const f = setup();
     f.draftContext.mockResolvedValue({ ...context, contributionRegimeCode: 'legacy' });

@@ -54,7 +54,7 @@ describe('D4 current identity, explicit grants and actual responsibility', () =>
     'checks the exact %s grants in the same transaction',
     async (mode) => {
       const f = fixture();
-      await expect(f.authorize(mode)).resolves.toMatchObject({ actor });
+      await expect(f.authorize(mode)).resolves.toMatchObject({ actor, isOwner: true });
       const codes = {
         read: ['activity.time-settlement.read'],
         allocate: ['activity.time-allocation.recognize'],
@@ -135,7 +135,7 @@ describe('D4 current identity, explicit grants and actual responsibility', () =>
     f.responsibility.assertOwner.mockRejectedValue(new BizException(BizCode.FORBIDDEN));
     await expect(
       f.service.authorize(f.tx, actor, 'activity', 'read', 'version'),
-    ).resolves.toMatchObject({ actor });
+    ).resolves.toMatchObject({ actor, isOwner: false });
     expect(f.db.attendanceSettlementVersion.findFirst).toHaveBeenCalledWith({
       where: { id: 'version', settlementRun: { activityId: 'activity' } },
       orderBy: { version: 'desc' },

@@ -23,6 +23,7 @@ function fixture() {
     participantServiceSegmentRevision: { findMany: jest.fn(), count: jest.fn() },
     participantTimeAllocationRevision: { findMany: jest.fn() },
     correctionApplication: { findFirst: jest.fn() },
+    activityParticipationIdentity: { findFirst: jest.fn() },
     attendanceCorrectionRequest: {
       findMany: jest.fn(),
       count: jest.fn(),
@@ -34,6 +35,7 @@ function fixture() {
   };
   const access = {
     authorizeListRead: jest.fn(),
+    canReadTargetLabel: jest.fn(),
     authorizeRead: jest.fn(),
     authorizeSubmission: jest.fn(),
     authorizeReview: jest.fn(),
@@ -351,6 +353,59 @@ describe('D7-2 Human fact-correction query boundary', () => {
 });
 
 describe('time correction action for this viewer', () => {
+  it.each([
+    [true, true],
+    [true, false],
+    [false, false],
+  ])(
+    'limits the target label to an authorized reviewer with continuous attendance access %s/%s',
+    async (start, end) => {
+      const f = fixture();
+      f.access.authorizeRead.mockResolvedValue(actor);
+      f.access.authorizeReview.mockResolvedValue(actor);
+      f.access.canReadTargetLabel.mockResolvedValueOnce(start).mockResolvedValue(end);
+      f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue({
+        id: 'request',
+        version: 1,
+        activityId: 'activity',
+        statusCode: 'pending',
+        submittedByUserId: 'other',
+        submittedAt: at,
+        reviewedAt: null,
+        baseSettlementVersionId: 'base',
+        participationIdentityId: 'identity',
+        requestTypeCode: 'time',
+        requestedChangeJson: { schemaVersion: 3 },
+        applications: [],
+        attachmentIds: [],
+        resubmittedSuccessor: null,
+      });
+      f.tx.activityParticipationIdentity.findFirst.mockResolvedValue({
+        member: { memberNo: 'TEST', realName: '甲', nickname: null },
+        session: { name: '主场' },
+      });
+      const result = await f.service.detail(
+        'activity',
+        'request',
+        { page: 1, pageSize: 10 },
+        actor,
+      );
+      if (start && end) expect(result).toHaveProperty('reviewTargetLabel', 'TEST · 甲 · 主场');
+      else expect(result).not.toHaveProperty('reviewTargetLabel');
+      if (start)
+        expect(f.tx.activityParticipationIdentity.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              id: 'identity',
+              activityId: 'activity',
+              settlementResultRevisions: { some: { settlementVersionId: 'base' } },
+            },
+          }),
+        );
+      else expect(f.tx.activityParticipationIdentity.findFirst).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     ['pending', 'author', null],
     ['pending', 'summary', null],

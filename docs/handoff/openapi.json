@@ -151508,6 +151508,14 @@
           "currentSubmittedVersion": {
             "type": "number",
             "nullable": true
+          },
+          "currentPostedVersionId": {
+            "type": "string",
+            "description": "当前已入账的结算版本。时长更正后可能不同于首次送审的时长修订。"
+          },
+          "viewerIsOwner": {
+            "type": "boolean",
+            "description": "当前入账版本的查看人是否为活动负责人，仅用于区分操作入口。写入时重新核权。"
           }
         },
         "required": [
@@ -153166,6 +153174,10 @@
             "type": "string",
             "nullable": true,
             "description": "完整详情可见的原申请目标；null 表示整场活动，省略表示当前读面不可查看"
+          },
+          "reviewTargetLabel": {
+            "type": "string",
+            "description": "仅有权查看考勤且可核对本申请的终审人可见，限定目标队员和场次。"
           },
           "requestTypeCode": {
             "type": "string"
