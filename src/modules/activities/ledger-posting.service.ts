@@ -691,23 +691,12 @@ export class LedgerPostingService {
         throw new BizException(BizCode.LEDGER_COMMIT_VERSION_STATUS_INVALID);
       }
       // §3.22「一个 SettlementVersion 至多一个 committed posting batch」的锁后具名版本。
-      await this.assertNoOtherCommittedBatch(tx, version.id, batch.id);
-
-      // 已由旧版准备好的普通批次不经过新的准备工作器，生效时仍要校验原结果。
-      if (!correction && !correctionFact.hasApplication && !correctionFact.nativeUnchanged) {
-        const inconsistent = await tx.participantSettlementResultRevision.findFirst({
-          where: {
-            settlementVersionId: version.id,
-            resultCode: { not: 'present' },
-            OR: [
-              { recognizedServiceHours: { not: 0 } },
-              { recognizedContributionPoints: { not: 0 } },
-            ],
-          },
-          select: { id: true },
-        });
-        if (inconsistent) throw new BizException(BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT);
-      }
+      await this.assertNoOtherCommittedBatch(
+        tx,
+        version.id,
+        batch.id,
+        !correction && !correctionFact.hasApplication && !correctionFact.nativeUnchanged,
+      );
 
       // ===== 分录集合复核(§5.12 ⑧ 的生效侧复验)=====
       const deltas = await this.readBatchDayDeltas(tx, batch.id);
@@ -1000,12 +989,27 @@ export class LedgerPostingService {
     tx: PrismaTx,
     settlementVersionId: string,
     batchId: string,
+    checkOrdinaryResults: boolean,
   ): Promise<void> {
-    const other = await tx.ledgerPostingBatch.findFirst({
-      where: { settlementVersionId, statusCode: 'committed', id: { not: batchId } },
-      select: { id: true },
-    });
-    if (other !== null) throw new BizException(BizCode.LEDGER_COMMIT_VERSION_ALREADY_POSTED);
+    // 同一锁内快照复核两项互不依赖的事实。普通批次生效前仍要拦住非出席的非零认定。
+    const inconsistent = checkOrdinaryResults
+      ? Prisma.sql`EXISTS (
+          SELECT 1 FROM "ParticipantSettlementResultRevision"
+          WHERE "settlementVersionId" = ${settlementVersionId}
+            AND "resultCode" <> 'present'
+            AND ("recognizedServiceHours" <> 0 OR "recognizedContributionPoints" <> 0)
+        )`
+      : Prisma.sql`FALSE`;
+    const [facts] = await tx.$queryRaw<Array<{ alreadyPosted: boolean; inconsistent: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1 FROM "LedgerPostingBatch"
+        WHERE "settlementVersionId" = ${settlementVersionId}
+          AND "statusCode" = 'committed' AND id <> ${batchId}
+      ) AS "alreadyPosted", ${inconsistent} AS "inconsistent"
+    `;
+    if (!facts) throw new BizException(BizCode.LEDGER_COMMIT_ENTRY_SET_MISMATCH);
+    if (facts.alreadyPosted) throw new BizException(BizCode.LEDGER_COMMIT_VERSION_ALREADY_POSTED);
+    if (facts.inconsistent) throw new BizException(BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT);
   }
 
   // ===== 分录集合 =========================================================
@@ -1170,30 +1174,31 @@ export class LedgerPostingService {
       return await this.assertCorrectionSetConsistent(tx, batch, settlementVersionId);
     }
 
+    // 结算日按版本独立计数，不与成对分录联接，避免漏掉没有分录的日期。
     const [shape] = await tx.$queryRaw<
-      Array<{ entryCount: number; pairCount: number; nonCreditCount: number }>
+      Array<{ entryCount: number; pairCount: number; nonCreditCount: number; dayCount: number }>
     >`
       SELECT COUNT(*)::int AS "entryCount",
              COUNT(DISTINCT (e."resultRevisionId", e."ledgerDate"))::int AS "pairCount",
              COUNT(*) FILTER (
                WHERE e."entryTypeCode" NOT IN ('service_credit', 'contribution_credit')
-             )::int AS "nonCreditCount"
+             )::int AS "nonCreditCount",
+             (
+               SELECT COUNT(*)::int
+               FROM "ParticipantSettlementDay" d
+               JOIN "ParticipantSettlementResultRevision" rr ON rr.id = d."resultRevisionId"
+               WHERE rr."settlementVersionId" = ${settlementVersionId}
+             ) AS "dayCount"
       FROM "ParticipationLedgerEntry" e
       WHERE e."postingBatchId" = ${batch.id}
     `;
-    const [dayRows] = await tx.$queryRaw<Array<{ dayCount: number }>>`
-      SELECT COUNT(*)::int AS "dayCount"
-      FROM "ParticipantSettlementDay" d
-      JOIN "ParticipantSettlementResultRevision" rr ON rr.id = d."resultRevisionId"
-      WHERE rr."settlementVersionId" = ${settlementVersionId}
-    `;
-    if (shape === undefined || dayRows === undefined) {
+    if (shape === undefined) {
       throw new BizException(BizCode.LEDGER_COMMIT_ENTRY_SET_MISMATCH);
     }
     if (
       shape.nonCreditCount !== 0 ||
       shape.entryCount !== shape.pairCount * 2 ||
-      shape.pairCount !== dayRows.dayCount ||
+      shape.pairCount !== shape.dayCount ||
       shape.entryCount !== deltas.reduce((sum, row) => sum + row.entryCount, 0)
     ) {
       throw new BizException(BizCode.LEDGER_COMMIT_ENTRY_SET_MISMATCH);
