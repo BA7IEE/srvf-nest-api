@@ -1068,7 +1068,7 @@ export class CorrectionApplicationService {
           }
 
           // ===== §5.14 ③ 新的 SettlementVersion + Result / Segment revisions =====
-          const resolved = resolveNewResults(baseResults, changeSet);
+          const resolved = resolveNewResults(baseResults, changeSet, native);
           const newVersion = await this.createNewVersion(tx, {
             activityId: anchor.activityId,
             run,
@@ -1212,14 +1212,14 @@ export class CorrectionApplicationService {
                     )
                   : await this.authorizeApplication(tx, currentUser),
             );
-            await this.contributions.freezeCorrectionResultsInTx(tx, contribution);
-            const totals = await this.contributions.contributionTotalsInTx(tx, contribution.id);
+            const frozen = await this.contributions.freezeCorrectionResultsInTx(tx, contribution);
+            if (frozen.size !== resolved.length)
+              throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
             for (const row of resolved) {
-              row.calculatedContributionPoints =
-                row.resultCode === 'present'
-                  ? (totals.get(row.participationIdentityId) ?? '0.00')
-                  : '0.00';
-              row.recognizedContributionPoints = Number(row.calculatedContributionPoints);
+              const result = frozen.get(row.participationIdentityId);
+              if (!result) throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+              row.calculatedContributionPoints = result.calculated;
+              row.recognizedContributionPoints = Number(result.recognized);
             }
             nativeDays = await this.contributions.ledgerDaysInTx(
               tx,
@@ -3551,6 +3551,7 @@ function correctionResultsChanged(
 function resolveNewResults(
   baseResults: readonly BaseResultRow[],
   changeSet: CorrectionChangeSet,
+  native: boolean,
 ): ResolvedResult[] {
   const changeByIdentity = new Map(
     changeSet.results.map((row) => [row.participationIdentityId, row]),
@@ -3572,10 +3573,15 @@ function resolveNewResults(
       recognizedContributionPoints:
         change?.recognizedContributionPoints ??
         Number(base.recognizedContributionPoints.toString()),
-      // 「计算值」是机器算出来的事实,更正改的是**认定值** —— 逐字沿用,不动。
+      // 先继承原计算值。新版政策在更正依据固化时重新计算建议分，保留人工核定分。
       calculatedServiceHours: decimalToCanonicalString(base.calculatedServiceHours),
       calculatedContributionPoints: decimalToCanonicalString(base.calculatedContributionPoints),
-      adjustmentReason: change === undefined ? base.adjustmentReason : change.adjustmentReason,
+      // Native corrections may change an attendance flag without restating the
+      // reason for the previously approved amount. Preserve that evidence.
+      adjustmentReason:
+        change === undefined || (native && change.adjustmentReason == null)
+          ? base.adjustmentReason
+          : change.adjustmentReason,
       newResultRevisionId: '',
     };
   });

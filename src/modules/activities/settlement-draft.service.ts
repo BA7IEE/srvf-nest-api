@@ -427,7 +427,14 @@ export class SettlementDraftService {
         if (!this.contributions)
           throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_SOURCE_NOT_READY);
         this.contributions.assertNativeWriteAllowed();
-        if (input.recognizedContributionPoints !== 0)
+        // 负责人明确输入的零分和非零分均为认定。未编辑的行才等待政策初算。
+        const points = input.recognizedContributionPoints;
+        if (
+          !Number.isFinite(points) ||
+          points < 0 ||
+          points > 999.99 ||
+          Number(points.toFixed(2)) !== points
+        )
           throw new BizException(BizCode.CONTRIBUTION_RULE_POINTS_INVALID);
       }
 

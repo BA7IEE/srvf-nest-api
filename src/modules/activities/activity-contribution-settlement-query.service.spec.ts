@@ -80,6 +80,7 @@ describe('draft contribution summaries require a known current source hash', () 
       const tx = {
         activitySettlementContributionRevision: { findFirst: jest.fn().mockResolvedValue(root) },
         participantContributionEvaluation: { findMany: jest.fn().mockResolvedValue(evaluations) },
+        $queryRaw: jest.fn().mockResolvedValue([{ recognized: '2.25' }]),
       };
       const result = await new ActivityContributionSettlementQueryService().readSummaryInTx(
         tx as unknown as Prisma.TransactionClient,
@@ -155,6 +156,26 @@ describe('draft contribution summaries require a known current source hash', () 
       evaluations: [],
     });
     expect(tx.participantContributionEvaluation.findMany).not.toHaveBeenCalled();
+  });
+
+  it('reports the reviewed total without changing the frozen policy evidence', async () => {
+    const root = {
+      id: 'proof',
+      kindCode: 'submitted',
+      recognizedPointsTotal: new Prisma.Decimal(1),
+      evaluationCount: 1,
+    };
+    const tx = {
+      activitySettlementContributionRevision: { findFirst: jest.fn().mockResolvedValue(root) },
+      participantContributionEvaluation: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ recognized: '0.00' }]),
+    };
+    const result = await new ActivityContributionSettlementQueryService().readSummaryInTx(
+      tx as unknown as Prisma.TransactionClient,
+      'submitted',
+    );
+    expect(result.recognizedPointsTotal).toBe('0.00');
+    expect(root.recognizedPointsTotal.toFixed(2)).toBe('1.00');
   });
 
   it('propagates a database rejection rather than inventing an empty or zero proof', async () => {
@@ -1153,6 +1174,27 @@ describe('E4 contribution ledger day collection', () => {
       },
     ]);
   });
+
+  it.each([
+    ['0.00', ['0.00', '0.00']],
+    ['1.03', ['0.52', '0.51']],
+    ['6.01', ['3.01', '3.00']],
+  ] as const)(
+    'splits manual %s once across all units before daily caps',
+    async (total, expected) => {
+      const input = ledgerFixture();
+      input.findMany.mockResolvedValue([input.row, input.row]);
+      const entries = await new ActivityContributionSettlementQueryService().readLedgerDaysInTx(
+        {
+          participantContributionEvaluation: { findMany: input.findMany },
+        } as unknown as Prisma.TransactionClient,
+        'proof-one',
+        ['identity-one'],
+        new Map([['identity-one', total]]),
+      );
+      expect(entries.get('identity-one')?.map((day) => day.recognizedPoints)).toEqual(expected);
+    },
+  );
 
   it('sums separate evaluation units without repeating service hours', async () => {
     const input = ledgerFixture();

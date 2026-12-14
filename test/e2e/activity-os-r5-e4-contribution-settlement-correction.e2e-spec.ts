@@ -243,8 +243,15 @@ describe('E4 current correction contribution proof: actual predecessor and actua
     else process.env.ACTIVITY_V11_WORKFLOW_ENABLED = previousGate;
   });
 
-  async function base() {
-    const source = await createE4Source(f);
+  async function base(points?: number) {
+    const source = await createE4Source(
+      f,
+      points === undefined
+        ? {}
+        : {
+            manualRecognition: { serviceHours: 1, points },
+          },
+    );
     const submitted = await submitE4Time(f, source, await prepareE4Time(f, source));
     await postE4Ledger(f, submitted);
     const result = await f.db.participantSettlementResultRevision.findFirstOrThrow({
@@ -541,6 +548,45 @@ describe('E4 current correction contribution proof: actual predecessor and actua
       }),
     ).toBe(1);
   }, 120_000);
+
+  for (const points of [0, 1, 2.25, 4.25]) {
+    it(`keeps reviewed ${points} through a shorter V3 source, including a zero or a value equal to the suggestion`, async () => {
+      const b = await base(points);
+      expect(b.result.calculatedContributionPoints.toFixed(2)).toBe('1.00');
+      expect(b.result.recognizedContributionPoints.toFixed(2)).toBe(points.toFixed(2));
+      const proof = await applyTime(b, b.submitted.settlementVersionId, 3540);
+      const corrected = await f.db.participantSettlementResultRevision.findFirstOrThrow({
+        where: { settlementVersionId: proof.settlementVersionId },
+      });
+      expect(proof.recognizedPointsTotal.toFixed(2)).toBe('0.50');
+      expect(corrected.calculatedContributionPoints.toFixed(2)).toBe('0.50');
+      expect(corrected.recognizedContributionPoints.toFixed(2)).toBe(points.toFixed(2));
+      const posted = await f.db.participationLedgerEntry.findMany({
+        where: {
+          postingBatchId: proof.correctionPostingBatchId!,
+          entryTypeCode: { in: ['contribution_credit', 'contribution_reversal'] },
+        },
+        orderBy: { entryTypeCode: 'asc' },
+      });
+      expect(posted.map((row) => row.entryTypeCode)).toEqual([
+        'contribution_credit',
+        'contribution_reversal',
+      ]);
+      const awarded = Math.min(points, 3);
+      expect(posted.map((row) => row.recognizedPointsDelta.toFixed(2))).toEqual([
+        points.toFixed(2),
+        (-points).toFixed(2),
+      ]);
+      expect(posted.map((row) => row.creditedPointsDelta.toFixed(2))).toEqual([
+        awarded.toFixed(2),
+        (-awarded).toFixed(2),
+      ]);
+      const state = await f.db.memberContributionDayState.findFirstOrThrow({
+        where: { memberId: b.source.identity.memberId },
+      });
+      expect(state.committedCreditedPoints.toFixed(2)).toBe(awarded.toFixed(2));
+    }, 120_000);
+  }
 
   it('reevaluates a shortened actual V3 service source and binds the new proof to that exact application', async () => {
     const b = await base();

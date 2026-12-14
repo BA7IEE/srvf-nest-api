@@ -17,7 +17,10 @@ import { ActivityContributionSettlementService } from '../../src/modules/activit
 import type { E4Fixture } from './activity-contribution-policy.fixture';
 
 export type E4Pre155Prefix = 146 | 149 | 150 | 151 | 152 | 153;
-const currentPin = "pg_catalog.md5(complete_proc.prosrc)='8922a6d0c4642ba1c99f679cb9581065'";
+const CURRENT_NATIVE_GUARD = "pg_catalog.md5(guard_proc.prosrc)='12984e15ef4ca925e19670455fb5b635'";
+const HISTORICAL_NATIVE_GUARD =
+  "pg_catalog.md5(guard_proc.prosrc)='fa428e2eb3e733f770cbb31c15dd4720'";
+const currentPin = "pg_catalog.md5(complete_proc.prosrc)='c4c72bdbfea98e22de65fef16c723b57'";
 const frozenPin = "pg_catalog.md5(complete_proc.prosrc)='40b56bac5a571c56e589cbc549419bfa'";
 
 /** Two exact shipped query shapes only. Original bind values and every other
@@ -25,16 +28,18 @@ const frozenPin = "pg_catalog.md5(complete_proc.prosrc)='40b56bac5a571c56e589cbc
 export function pre155FirstReviewQuery(query: Prisma.Sql) {
   const hash = createHash('sha256').update(query.sql).digest('hex');
   const base =
-    hash === '730a48ca110f8bf3451e9bd25af4e3b86022da18acd39c6c743a4a022c84d752' &&
+    hash === '26c3575ed5689977a3b4dac4ef82acd570bff43e2414b823a3a22de1244810f6' &&
     query.values.length === 0;
   const barrier =
-    hash === '512426b7abf2ff9e15805ca0b1a174e61e18d89492ff2f256d3e41913723203f' &&
+    hash === '58185eee31f04609ca322a763f25e0e0e276cd4146d23ff8e6265c3bb8fd667f' &&
     query.values.length === 2 &&
     query.values.every((value) => typeof value === 'string');
   if ((!base && !barrier) || query.sql.split(currentPin).length !== 2)
     throw new Error('PRE155_REVIEW_QUERY_SCOPE_REFUSED');
   return Prisma.sql(
-    query.strings.map((part) => part.replace(currentPin, frozenPin)),
+    query.strings.map((part) =>
+      part.replace(currentPin, frozenPin).replace(CURRENT_NATIVE_GUARD, HISTORICAL_NATIVE_GUARD),
+    ),
     ...query.values,
   );
 }

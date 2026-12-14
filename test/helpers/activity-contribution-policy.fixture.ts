@@ -1041,8 +1041,8 @@ export async function createE4Source(
     timeDefinition?: TimePolicyDefinition;
     startsAt?: Date;
     endsAt?: Date;
-    recognizedServiceHours?: number;
-    additionalSession?: { startsAt: Date; endsAt: Date };
+    manualRecognition?: { serviceHours: number; points: number };
+    additionalSession?: { startsAt: Date; endsAt: Date; memberId?: string };
     withoutFrozenContribution?: boolean;
     batch?: boolean;
     beforeSeal?: (draft: E13Draft & { positionId: string }) => Promise<void>;
@@ -1330,12 +1330,19 @@ export async function createE4Source(
     },
   });
   if (additional && options.additionalSession) {
+    const memberId = options.additionalSession.memberId ?? fixture.creator.memberId;
+    const extraRegistration =
+      memberId === registration.memberId
+        ? registration
+        : await fixture.db.activityRegistration.create({
+            data: { activityId: draft.activityId, memberId, statusCode: 'pass' },
+          });
     const extraIdentity = await fixture.db.activityParticipationIdentity.create({
       data: {
         activityId: draft.activityId,
         sessionId: additional.sessionId,
-        registrationId: registration.id,
-        memberId: fixture.creator.memberId,
+        registrationId: extraRegistration.id,
+        memberId,
         currentStatusCode: 'pass',
         currentPositionId: additional.positionId,
         populationIncluded: true,
@@ -1437,16 +1444,16 @@ export async function createE4Source(
       .get(SettlementDraftService)
       .generate(draft.activityId, actor, E4_META);
   }
-  if (options.recognizedServiceHours !== undefined) {
-    // Existing independent recognition command: E4 never derives legacy hours from policy points.
+  if (options.manualRecognition) {
+    // An explicit zero is an actual override. Omit the command for automatic scoring.
     await fixture.app.get(SettlementDraftService).updateItem({
       activityId: draft.activityId,
       participationIdentityId: identity.id,
       expectedDraftVersion: generated.settlementVersion,
       resultCode: 'present',
-      recognizedServiceHours: options.recognizedServiceHours,
-      recognizedContributionPoints: 0,
-      reason: '按既有认定合同明确服务小时，贡献值仍由政策证明导出',
+      recognizedServiceHours: options.manualRecognition.serviceHours,
+      recognizedContributionPoints: options.manualRecognition.points,
+      reason: '独立核对服务时长和贡献值',
     });
     const current = await fixture.db.attendanceSettlementVersion.findFirstOrThrow({
       where: { settlementRunId: generated.settlementRunId, statusCode: 'draft' },

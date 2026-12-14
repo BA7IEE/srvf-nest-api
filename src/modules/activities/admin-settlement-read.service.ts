@@ -73,11 +73,7 @@ export class AdminSettlementReadService {
                     ?._sum.calculatedPoints?.toFixed(2) ?? '0.00')
                 : null,
               nativeRecognizedContributionPoints: rows.contributionReady
-                ? (rows.nativePoints
-                    .find(
-                      (points) => points.participationIdentityId === row.participationIdentityId,
-                    )
-                    ?._sum.recognizedPoints?.toFixed(2) ?? '0.00')
+                ? row.recognizedContributionPoints.toFixed(2)
                 : null,
               timeBuckets:
                 rows.timeState === 'ready'

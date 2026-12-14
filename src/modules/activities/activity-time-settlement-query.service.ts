@@ -634,12 +634,16 @@ export class ActivityTimeSettlementQueryService {
       }
       const contributionProof =
         context?.contributionRegimeCode === 'policy_v1'
-          ? context.draftId && context.draftContentHash && this.contributions
-            ? await this.contributions.readSummaryInTx(tx, context.draftId, {
-                draftContentHash: context.draftContentHash,
-                sourceSetHash: contributionSourceSetHash ?? null,
-              })
-            : presentContributionProof(null, [])
+          ? latest?.kindCode === 'submitted' &&
+            context.runStatusCode !== 'drafting' &&
+            this.contributions
+            ? await this.contributions.readSummaryInTx(tx, latest.settlementVersionId)
+            : context.draftId && context.draftContentHash && this.contributions
+              ? await this.contributions.readSummaryInTx(tx, context.draftId, {
+                  draftContentHash: context.draftContentHash,
+                  sourceSetHash: contributionSourceSetHash ?? null,
+                })
+              : presentContributionProof(null, [])
           : undefined;
       if (contributionProof?.pending) blockers.push({ code: 'contribution_pending', count: 1 });
       return {

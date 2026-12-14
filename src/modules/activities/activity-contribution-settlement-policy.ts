@@ -190,9 +190,9 @@ function points(value: number): string {
 }
 
 /** Actual classified coverage, not volunteer hours or a receipt creation date. */
-function distributeDays(
+export function distributeDays(
   total: number,
-  refs: readonly ContributionSourceReference[],
+  refs: readonly Pick<ContributionSourceReference, 'durationSeconds' | 'startsAt' | 'endsAt'>[],
 ): ContributionEvaluation['beijingDayPointsJson'] {
   const days = new Map<string, number>();
   for (const ref of refs) {

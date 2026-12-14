@@ -474,12 +474,26 @@ export class SettlementSubmitService {
             activityId: input.activityId,
             settlementVersionId: input.draftVersionId,
           },
-          _sum: { calculatedPoints: true, recognizedPoints: true },
+          _sum: { calculatedPoints: true, durationSeconds: true },
         })
       : [];
     const contributionByIdentity = new Map(
       contributionTotals.map((row) => [row.participationIdentityId, row._sum]),
     );
+
+    // A positive award needs actual classified coverage to identify its ledger day.
+    // Volunteer service hours can be zero for other categories such as training.
+    if (
+      input.contributionProof &&
+      rows.some(
+        (row) =>
+          row.adjustmentReason !== null &&
+          row.recognizedContributionPoints.gt(0) &&
+          (row.resultCode !== 'present' ||
+            !(contributionByIdentity.get(row.participationIdentityId)?.durationSeconds ?? 0)),
+      )
+    )
+      throw new BizException(BizCode.CONTRIBUTION_RULE_POINTS_INVALID);
 
     const items: SettlementContentItem[] = rows.map((row) => ({
       participationIdentityId: row.participationIdentityId,
@@ -490,14 +504,15 @@ export class SettlementSubmitService {
       // 🔴 四个小数列一律经 decimalToCanonicalString 变成定标度文本 ——
       //    `Number(decimal)` 那条路被 SettlementContentItem 的 string 类型挡在门外。
       recognizedServiceHours: decimalToCanonicalString(row.recognizedServiceHours),
-      recognizedContributionPoints: input.contributionProof
-        ? decimalToCanonicalString(
-            row.resultCode === 'present'
-              ? (contributionByIdentity.get(row.participationIdentityId)?.recognizedPoints ??
-                  '0.00')
-              : '0.00',
-          )
-        : decimalToCanonicalString(row.recognizedContributionPoints),
+      recognizedContributionPoints:
+        input.contributionProof && row.adjustmentReason === null
+          ? decimalToCanonicalString(
+              row.resultCode === 'present'
+                ? (contributionByIdentity.get(row.participationIdentityId)?.calculatedPoints ??
+                    '0.00')
+                : '0.00',
+            )
+          : decimalToCanonicalString(row.recognizedContributionPoints),
       calculatedServiceHours: decimalToCanonicalString(row.calculatedServiceHours),
       calculatedContributionPoints: input.contributionProof
         ? decimalToCanonicalString(
@@ -590,12 +605,15 @@ export class SettlementSubmitService {
       INSERT INTO "ParticipantSettlementResultRevision" (${columns})
       SELECT gen_random_uuid()::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ${targetVersionId},
         src."participationIdentityId", src.revision + 1, src."resultCode", src."lateFlag", src."earlyLeaveFlag", src."exceptionFlagsJson",
-        src."recognizedServiceHours", CASE WHEN src."resultCode" = 'present' THEN coalesce(c.recognized, 0) ELSE 0 END,
+        src."recognizedServiceHours", CASE
+          WHEN src."resultCode" <> 'present' THEN 0
+          WHEN src."adjustmentReason" IS NOT NULL THEN src."recognizedContributionPoints"
+          ELSE coalesce(c.calculated, 0) END,
         src."calculatedServiceHours", CASE WHEN src."resultCode" = 'present' THEN coalesce(c.calculated, 0) ELSE 0 END,
         src."adjustmentReason", src."statusCode", src.id, src."correctionRequestId"
       FROM "ParticipantSettlementResultRevision" src
       LEFT JOIN (
-        SELECT e."participationIdentityId", sum(e."recognizedPoints") AS recognized, sum(e."calculatedPoints") AS calculated
+        SELECT e."participationIdentityId", sum(e."calculatedPoints") AS calculated
         FROM "ParticipantContributionEvaluation" e
         WHERE e."contributionRevisionId" = ${contributionProof.id} AND e."activityId" = ${contributionProof.activityId}
           AND e."settlementVersionId" = ${draftVersionId}

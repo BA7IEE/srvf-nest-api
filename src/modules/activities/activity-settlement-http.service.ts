@@ -552,17 +552,26 @@ export class ActivitySettlementHttpService {
       }
     }
 
+    const reviewed = ['pending_first_review', 'pending_final_review', 'posting'].includes(status)
+      ? submitted
+      : ['posted', 'closed', 'correction_open'].includes(status)
+        ? posted
+        : null;
     const contributionProof =
-      draft?.contributionRegimeCode === 'policy_v1'
-        ? this.contributions && this.timeQueries
-          ? await this.timeQueries.readDraftContributionSummaryInTx(
-              this.prisma,
-              activityId,
-              draft.id,
-              draft.contentHash,
-            )
+      reviewed?.contributionRegimeCode === 'policy_v1'
+        ? this.contributions
+          ? await this.contributions.readSummaryInTx(this.prisma, reviewed.id)
           : presentContributionProof(null, [])
-        : undefined;
+        : draft?.contributionRegimeCode === 'policy_v1'
+          ? this.contributions && this.timeQueries
+            ? await this.timeQueries.readDraftContributionSummaryInTx(
+                this.prisma,
+                activityId,
+                draft.id,
+                draft.contentHash,
+              )
+            : presentContributionProof(null, [])
+          : undefined;
     if (submitted?.statusCode === 'returned' && submitted.returnFromStage === null) {
       gaps.push({ gapCode: 'posting_preparation_failed', count: 1 });
     }
@@ -619,6 +628,7 @@ export class ActivitySettlementHttpService {
             id: true,
             statusCode: true,
             currentDraftVersion: true,
+            currentSubmittedVersion: true,
             currentPostedVersion: true,
           },
         },
@@ -627,13 +637,24 @@ export class ActivitySettlementHttpService {
     if (activity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     const run = activity.settlementRun;
     const posted = !!run && ['posted', 'closed', 'correction_open'].includes(run.statusCode);
-    const version = posted ? run?.currentPostedVersion : run?.currentDraftVersion;
+    const submitted =
+      !!run && ['pending_first_review', 'pending_final_review', 'posting'].includes(run.statusCode);
+    const version = posted
+      ? run?.currentPostedVersion
+      : submitted
+        ? run?.currentSubmittedVersion
+        : run?.currentDraftVersion;
     if (!run || version == null) {
       return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
     }
     const selected = await tx.attendanceSettlementVersion.findFirst({
-      where: { settlementRunId: run.id, version, statusCode: posted ? 'approved' : 'draft' },
-      select: { id: true },
+      where: {
+        settlementRunId: run.id,
+        version,
+        statusCode:
+          posted || run.statusCode === 'posting' ? 'approved' : submitted ? 'submitted' : 'draft',
+      },
+      select: { id: true, contributionRegimeCode: true, contentHash: true },
     });
     if (selected === null) {
       return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
@@ -690,12 +711,49 @@ export class ActivitySettlementHttpService {
       tx.activityParticipationIdentity.count({ where }),
     ]);
 
+    // Only a current prepared policy can suggest a draft score. Before it is
+    // ready expose null for missing suggestions and preserve an explicit 0.
+    const nativeDraft = !posted && !submitted && selected.contributionRegimeCode === 'policy_v1';
+    const proof =
+      nativeDraft && this.timeQueries
+        ? await this.timeQueries.readDraftContributionSummaryInTx(
+            tx,
+            activityId,
+            selected.id,
+            selected.contentHash,
+          )
+        : null;
+    const ready = proof && !proof.pending ? proof.revisionId : null;
+    const suggestions = new Map(
+      ready
+        ? (
+            await tx.participantContributionEvaluation.groupBy({
+              by: ['participationIdentityId'],
+              where: {
+                contributionRevisionId: ready,
+                settlementVersionId: selected.id,
+                participationIdentityId: { in: rows.map((row) => row.id) },
+              },
+              _sum: { calculatedPoints: true },
+            })
+          ).map((entry) => [
+            entry.participationIdentityId,
+            entry._sum.calculatedPoints?.toNumber() ?? 0,
+          ])
+        : [],
+    );
     const seconds = posted
       ? await this.participationTime.readOfficialSecondsByIdentityInTx(tx, activityId, rows)
       : null;
     return {
       items: rows.map((row) => {
         const result = row.settlementResultRevisions[0] ?? null;
+        const pendingPoints = nativeDraft && result?.resultCode === 'present';
+        const calculated = pendingPoints
+          ? ready
+            ? (suggestions.get(row.id) ?? 0)
+            : null
+          : (result?.calculatedContributionPoints.toNumber() ?? null);
         return {
           identityId: row.id,
           decisionCode: result === null ? 'pending' : 'determined',
@@ -710,9 +768,12 @@ export class ActivitySettlementHttpService {
               : seconds
                 ? (seconds.get(row.id) ?? 0) / 3600
                 : result.recognizedServiceHours.toNumber(),
-          recognizedContributionPoints: result?.recognizedContributionPoints.toNumber() ?? null,
+          recognizedContributionPoints:
+            pendingPoints && result.adjustmentReason === null
+              ? calculated
+              : (result?.recognizedContributionPoints.toNumber() ?? null),
           calculatedServiceHours: result?.calculatedServiceHours.toNumber() ?? null,
-          calculatedContributionPoints: result?.calculatedContributionPoints.toNumber() ?? null,
+          calculatedContributionPoints: calculated,
           adjustmentReason: result?.adjustmentReason ?? null,
           lateFlag: result?.lateFlag ?? null,
           earlyLeaveFlag: result?.earlyLeaveFlag ?? null,

@@ -5,11 +5,11 @@ import {
   r5CurrentE4SourcePins,
 } from '../../test/helpers/r5-current-source-pins';
 
-describe('SQL155 source expectations and generated client boundary', () => {
+describe('Current native settlement source and generated client boundary', () => {
   it('derives the current complete-body pin from frozen source, not database metadata', () => {
     expect(r5CurrentE4SourcePins()).toEqual({
       count: currentMigrationInventory().count,
-      pin: '8922a6d0c4642ba1c99f679cb9581065',
+      pin: 'c4c72bdbfea98e22de65fef16c723b57',
     });
   });
   it('requires the exact physical table set including both SQL-owned enforcement tables', () => {

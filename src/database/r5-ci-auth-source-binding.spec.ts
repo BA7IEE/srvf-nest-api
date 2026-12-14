@@ -103,6 +103,12 @@ describe('disposable CI source binding, no database or authentication', () => {
       'public.astr_ordinary_root_allowed(text,text,text)',
     ]);
     const reviewedBodies: Record<string, string> = {
+      'public.e4_assert_complete(text,boolean)':
+        'da50aba3686a1d59b548b17bfd9be184cc07d823217db8c3472afa5a24d3fbd8',
+      'public.e4_native_version_complete_guard()':
+        '9a8dfffe1b7656fceccacc161b78a9b7106f414b68b2662f71504449cb85247a',
+      'public.e4_assert_ledger_complete(text,text)':
+        'e0a2c047030c8adcbbc837143d7e48f085747917302648c8fc107f4946df45d6',
       'public.ctsp_lifecycle_guard()':
         '3b329daf383862cd8e35d2a0f01590b49ccaad1665b705f43ff6ea6c10362478',
       'public.ctsp_assert_complete(text,boolean)':

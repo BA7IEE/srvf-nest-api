@@ -300,6 +300,21 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
     const functions = catalog.functions as Record<string, unknown>[];
     for (const [signature, previous, replacement] of [
       [
+        'public.e4_assert_complete(text,boolean)',
+        'e563d10a93339ea6195d7a004d3f37bb958b1bfdda0420e655e2242c4ef3f744',
+        'da50aba3686a1d59b548b17bfd9be184cc07d823217db8c3472afa5a24d3fbd8',
+      ],
+      [
+        'public.e4_native_version_complete_guard()',
+        '221421d35134ed488dc6485e4b3dec6f8e59fe71f5e014e96556d1413517a25a',
+        '9a8dfffe1b7656fceccacc161b78a9b7106f414b68b2662f71504449cb85247a',
+      ],
+      [
+        'public.e4_assert_ledger_complete(text,text)',
+        '1fcc9cedf78b3fd97f55c2a1d5e57a3718fc294d0b9c107679f16ba0cd1a4a17',
+        'e0a2c047030c8adcbbc837143d7e48f085747917302648c8fc107f4946df45d6',
+      ],
+      [
         'public.ctsp_lifecycle_guard()',
         '1d93e52023e7f662cd3e57822c6643b3e9792939cccdfe21b27094d75103f93f',
         '3b329daf383862cd8e35d2a0f01590b49ccaad1665b705f43ff6ea6c10362478',

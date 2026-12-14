@@ -27,6 +27,7 @@ import { parseActivityRuleSnapshotV9ContributionPolicyPointers } from './activit
 import {
   ContributionSettlementPolicyError,
   evaluateSettlementContributions,
+  distributeDays,
   type ContributionFrozenPolicy,
   type ContributionSource,
 } from './activity-contribution-settlement-policy';
@@ -566,7 +567,27 @@ export class ActivityContributionSettlementQueryService {
         explanationCode: true,
       },
     });
-    return presentContributionProof(root, evaluations);
+    // Displayed totals are per participant, not a sum of the (at most 100)
+    // evaluation details. Each detail remains the evidence for one policy unit.
+    const [amounts] = await tx.$queryRaw<Array<{ recognized: string }>>`
+      WITH suggestions AS (
+        SELECT "participationIdentityId", sum("calculatedPoints") AS points
+        FROM "ParticipantContributionEvaluation" WHERE "contributionRevisionId" = ${root.id}
+        GROUP BY "participationIdentityId"
+      )
+      SELECT coalesce(sum(CASE
+        WHEN r."resultCode" <> 'present' THEN 0
+        WHEN ${root.kindCode === 'draft'} AND r."adjustmentReason" IS NULL THEN coalesce(s.points,0)
+        ELSE r."recognizedContributionPoints" END),0)::numeric(20,2)::text AS recognized
+      FROM "ParticipantSettlementResultRevision" r
+      LEFT JOIN suggestions s ON s."participationIdentityId"=r."participationIdentityId"
+      WHERE r."settlementVersionId"=${versionId}
+    `;
+    if (!amounts) return unavailable();
+    return {
+      ...presentContributionProof(root, evaluations),
+      recognizedPointsTotal: amounts.recognized,
+    };
   }
 
   /** D7's own immutable pending source snapshots, never an invented D4 time revision. */
@@ -760,8 +781,10 @@ export class ActivityContributionSettlementQueryService {
     tx: Prisma.TransactionClient,
     contributionRevisionId: string,
     identityIds: readonly string[],
+    adjusted: ReadonlyMap<string, string> = new Map(),
   ) {
     const evaluations = await tx.participantContributionEvaluation.findMany({
+      orderBy: { evaluationUnitKey: 'asc' },
       where: { contributionRevisionId, participationIdentityId: { in: [...identityIds] } },
       select: { participationIdentityId: true, beijingDayPointsJson: true, sourceRefsJson: true },
       take: TIME_SETTLEMENT_LIMITS.slices + 1,
@@ -769,6 +792,10 @@ export class ActivityContributionSettlementQueryService {
     if (evaluations.length > TIME_SETTLEMENT_LIMITS.slices)
       throw new ContributionSettlementPolicyError('scale_limit');
     const byIdentity = new Map<string, Map<string, { amount: number; start: Date; date: Date }>>();
+    const coverage = new Map<
+      string,
+      Array<{ startsAt: string; endsAt: string; durationSeconds: number }>
+    >();
     for (const evaluation of evaluations) {
       if (
         !Array.isArray(evaluation.sourceRefsJson) ||
@@ -796,6 +823,15 @@ export class ActivityContributionSettlementQueryService {
           end.toISOString() !== ref.endsAt
         )
           return unavailable();
+        if (adjusted.has(evaluation.participationIdentityId)) {
+          const refs = coverage.get(evaluation.participationIdentityId) ?? [];
+          refs.push({
+            startsAt: ref.startsAt,
+            endsAt: ref.endsAt,
+            durationSeconds: Number(ref.durationSeconds),
+          });
+          coverage.set(evaluation.participationIdentityId, refs);
+        }
         for (const slice of splitSpanByBeijingDay(start, end)) {
           const date = slice.ledgerDate.toISOString().slice(0, 10);
           const old = earliest.get(date);
@@ -830,6 +866,21 @@ export class ActivityContributionSettlementQueryService {
         });
       }
       byIdentity.set(evaluation.participationIdentityId, days);
+    }
+    // Reallocate the one reviewed amount once across the identity's entire
+    // classified coverage. Keep the evidence timestamps for daily cap order.
+    for (const [identity, points] of adjusted) {
+      const days = byIdentity.get(identity);
+      const distribution = distributeDays(
+        decimalToHundredths(points),
+        coverage.get(identity) ?? [],
+      );
+      if (distribution.length !== (days?.size ?? 0)) return unavailable();
+      for (const part of distribution) {
+        const day = days?.get(part.ledgerDate);
+        if (!day) return unavailable();
+        day.amount = decimalToHundredths(part.recognizedPoints);
+      }
     }
     return new Map(
       [...byIdentity.entries()].map(([identity, days]) => [

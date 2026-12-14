@@ -146,14 +146,14 @@ const FIRST_REVIEW_GUARD_CATALOG = Prisma.sql`
     AND guard_proc.prokind='f' AND NOT guard_proc.prosecdef
     AND guard_language.lanname='plpgsql'
     AND guard_proc.proconfig=ARRAY['search_path=pg_catalog, public']::text[]
-    AND pg_catalog.md5(guard_proc.prosrc)='fa428e2eb3e733f770cbb31c15dd4720'
+    AND pg_catalog.md5(guard_proc.prosrc)='12984e15ef4ca925e19670455fb5b635'
     AND complete_proc.pronargs=2 AND complete_proc.pronargdefaults=1
     AND pg_catalog.pg_get_expr(complete_proc.proargdefaults,0)='true'
     AND complete_proc.prorettype='pg_catalog.void'::regtype
     AND complete_proc.prokind='f' AND NOT complete_proc.prosecdef
     AND complete_language.lanname='plpgsql'
     AND complete_proc.proconfig=ARRAY['search_path=pg_catalog, public']::text[]
-    AND pg_catalog.md5(complete_proc.prosrc)='8922a6d0c4642ba1c99f679cb9581065'
+    AND pg_catalog.md5(complete_proc.prosrc)='c4c72bdbfea98e22de65fef16c723b57'
     AND (SELECT count(*) FROM pg_catalog.pg_proc callable
       JOIN pg_catalog.pg_namespace ns ON ns.oid=callable.pronamespace
       WHERE ns.nspname IN ('pg_catalog','public') AND callable.proname='e4_assert_complete'
@@ -303,7 +303,20 @@ export class ActivityContributionSettlementService {
     this.assertNativeWriteAllowed();
     const proof = await this.assertVersionInTx(tx, settlementVersionId);
     try {
-      return await this.queries.readLedgerDaysInTx(tx, proof.id, identityIds);
+      const results = await tx.participantSettlementResultRevision.findMany({
+        where: { settlementVersionId, participationIdentityId: { in: [...identityIds] } },
+        select: {
+          participationIdentityId: true,
+          recognizedContributionPoints: true,
+          calculatedContributionPoints: true,
+        },
+      });
+      const adjusted = new Map(
+        results
+          .filter((row) => !row.recognizedContributionPoints.eq(row.calculatedContributionPoints))
+          .map((row) => [row.participationIdentityId, row.recognizedContributionPoints.toFixed(2)]),
+      );
+      return await this.queries.readLedgerDaysInTx(tx, proof.id, identityIds, adjusted);
     } catch (error) {
       return contributionSettlementError(error);
     }
@@ -576,6 +589,7 @@ export class ActivityContributionSettlementService {
     }
   }
 
+  /** Policy evaluation total only. Used by the pinned pre-155 fixture. */
   async contributionTotalsInTx(tx: Tx, proofId: string): Promise<Map<string, string>> {
     const totals = await tx.participantContributionEvaluation.groupBy({
       by: ['participationIdentityId'],
@@ -590,30 +604,52 @@ export class ActivityContributionSettlementService {
     );
   }
 
-  /** Only the newly created correction version/results, before this transaction becomes visible. */
-  async freezeCorrectionResultsInTx(
-    tx: Tx,
-    proof: ActivitySettlementContributionRevision,
-  ): Promise<void> {
+  /** Follow the immutable submission to distinguish a human award (including zero)
+   * from an automatic score. Later time-only correction reasons do not change that choice. */
+  async freezeCorrectionResultsInTx(tx: Tx, proof: ActivitySettlementContributionRevision) {
     this.assertNativeWriteAllowed();
     this.activityWorkflowGate.assertV11WriteAllowed();
     if (proof.kindCode !== 'correction')
       throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_INVALID);
-    await tx.$executeRaw`
-      WITH wanted AS MATERIALIZED (
-        SELECT r.id, CASE WHEN r."resultCode" = 'present' THEN COALESCE(e.amount, 0) ELSE 0 END AS amount
+    const frozen = await tx.$queryRaw<
+      Array<{
+        participationIdentityId: string;
+        recognized: string;
+        calculated: string;
+      }>
+    >`
+      WITH RECURSIVE lineage AS (
+          SELECT id, "kindCode", "previousContributionRevisionId", "settlementVersionId"
+          FROM "ActivitySettlementContributionRevision" WHERE id = ${proof.id}
+          UNION
+          SELECT p.id, p."kindCode", p."previousContributionRevisionId", p."settlementVersionId"
+          FROM lineage c JOIN "ActivitySettlementContributionRevision" p ON p.id = c."previousContributionRevisionId"
+          WHERE c."kindCode"='correction' AND p."settlementRunId" = ${proof.settlementRunId}
+        ), reviewed AS MATERIALIZED (
+          SELECT s."participationIdentityId", s."adjustmentReason", s."recognizedContributionPoints"
+          FROM lineage l JOIN "ParticipantSettlementResultRevision" s ON s."settlementVersionId"=l."settlementVersionId"
+          WHERE l."kindCode"='submitted'
+        ), wanted AS MATERIALIZED (
+        SELECT r.id,
+          CASE WHEN r."resultCode" = 'present' THEN COALESCE(e.amount, 0) ELSE 0 END AS calculated,
+          CASE WHEN r."resultCode" <> 'present' THEN 0
+            WHEN s."adjustmentReason" IS NOT NULL THEN s."recognizedContributionPoints"
+            ELSE COALESCE(e.amount, 0) END AS recognized
         FROM "ParticipantSettlementResultRevision" r
+        JOIN reviewed s ON s."participationIdentityId" = r."participationIdentityId"
         JOIN "CorrectionApplication" a ON a."newSettlementVersionId" = r."settlementVersionId"
           AND a.id = ${proof.correctionApplicationId} AND a."statusCode" = 'preparing'
         LEFT JOIN (
-          SELECT "participationIdentityId", SUM("recognizedPoints") AS amount
+          SELECT "participationIdentityId", SUM("calculatedPoints") AS amount
           FROM "ParticipantContributionEvaluation" WHERE "contributionRevisionId" = ${proof.id}
           GROUP BY "participationIdentityId"
         ) e ON e."participationIdentityId" = r."participationIdentityId"
         WHERE r."settlementVersionId" = ${proof.settlementVersionId} AND r."statusCode" = 'draft'
       ) UPDATE "ParticipantSettlementResultRevision" r
-      SET "recognizedContributionPoints" = wanted.amount, "calculatedContributionPoints" = wanted.amount
+      SET "recognizedContributionPoints" = wanted.recognized, "calculatedContributionPoints" = wanted.calculated
       FROM wanted WHERE r.id = wanted.id
+      RETURNING r."participationIdentityId", r."recognizedContributionPoints"::text AS recognized,
+        r."calculatedContributionPoints"::text AS calculated
     `;
     const [content] = await tx.$queryRaw<
       { hash: string }[]
@@ -623,6 +659,7 @@ export class ActivityContributionSettlementService {
       where: { id: proof.settlementVersionId },
       data: { contentHash: content.hash },
     });
+    return new Map(frozen.map((row) => [row.participationIdentityId, row]));
   }
 
   async prepareTimeInTx(
