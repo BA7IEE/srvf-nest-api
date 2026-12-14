@@ -24,6 +24,42 @@ type Catalog = HumanCorrectionInstalledConnection['source']['baseCatalog'];
 export const r5CiMigrationSources = (checkout = process.cwd()) =>
   currentMigrationInventory(checkout).migrations;
 
+// The failed-batch release is trigger-only and cannot be invoked by the runtime.
+// Derive the exact new entry from the reviewed migration. Keep every frozen pin.
+function reversalReleaseSource(checkout: string) {
+  const name = '20261214225000_release_stale_reversal_claim';
+  const source = r5CiMigrationSources(checkout).find((m) => m.name === name);
+  const sql = readFileSync(resolve(checkout, 'prisma/migrations', name, 'migration.sql'), 'utf8');
+  if (!source || sha(sql) !== source.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const matches = [
+    ...sql.matchAll(
+      /CREATE FUNCTION public\.release_voided_v2_reversal_claims\(\) RETURNS trigger\nLANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS \$\$([\s\S]*?)\$\$;/g,
+    ),
+  ];
+  if (matches.length !== 1) throw new Error('R5_CI_RELEASE_GUARD_SOURCE_SHAPE');
+  return {
+    signature: 'public.release_voided_v2_reversal_claims()',
+    owner: 'postgres',
+    language: 'plpgsql',
+    kind: 'f',
+    definer: true,
+    config: ['search_path=pg_catalog, pg_temp'],
+    acl: '{postgres=X/postgres}',
+    volatility: 'v',
+    strict: false,
+    leakproof: false,
+    parallel: 'u',
+    set: false,
+    returnType: 'trigger',
+    argNames: null,
+    argModes: null,
+    allArgTypes: null,
+    defaults: '',
+    bodyHash: sha(matches[0][1]),
+    sqlBody: null,
+  };
+}
+
 /** Exact additive source overlay. The original 155-migration catalog remains
  * byte-pinned. Expected guard definitions come only from the separately pinned
  * migration, never a target database or a relaxed catalog comparison. */
@@ -286,7 +322,7 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
   } catch {
     throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
   }
-  const additions = milestoneFunctions(checkout);
+  const additions = [reversalReleaseSource(checkout), ...milestoneFunctions(checkout)];
   const retired = retirementBodies(checkout);
   // Both catalogs include these functions. The verified successor migrations change
   // only their bodies; preserve each frozen owner, ACL, invoker mode and search path.
@@ -362,8 +398,8 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
       functions.some((row) => row.signature === ordinary.addition.signature)
     )
       throw new Error('R5_CI_MILESTONE_CATALOG_SOURCE_SHAPE');
-    // Preserve every frozen field and its PostgreSQL order; the three new
-    // team_join_* signatures sort immediately before the existing tp_* group.
+    // Preserve every frozen field and its PostgreSQL order; the release trigger
+    // and three team_join_* signatures sort immediately before the existing tp_* group.
     // astr_ordinary_root_allowed sorts immediately before astr_parent_anchor_guard.
     const withOrdinary = [
       ...functions.slice(0, ordinaryInsertion),

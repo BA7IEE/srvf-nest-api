@@ -1703,23 +1703,23 @@ export class CorrectionApplicationService {
         },
       });
       if (retired.count !== 1) return;
-      await tx.$executeRaw`
-        DELETE FROM "LedgerEntryReversalClaim" claim
-        USING "ParticipationLedgerEntry" stale
-        WHERE stale."postingBatchId" = ${expectedBatchId}
-          AND stale."reversesEntryId" = claim."originalEntryId"
-          AND NOT EXISTS (
-            SELECT 1 FROM "ParticipationLedgerEntry" other
-            JOIN "LedgerPostingBatch" batch ON batch.id = other."postingBatchId"
-            WHERE other."reversesEntryId" = claim."originalEntryId"
-              AND batch."statusCode" IN ('preparing', 'ready', 'committed')
-          )
-      `;
       await this.correctionWrites.markApplicationBaselineExpired(tx, application.id, request.id);
       await tx.attendanceSettlementVersion.update({
         where: { id: version.id },
         data: { statusCode: 'voided' },
       });
+      // The void transition retires only this stale batch's unused reservations.
+      // Refuse to reopen if the release is incomplete, including a missing migration.
+      const [reservation] = await tx.$queryRaw<Array<{ held: boolean }>>`
+        SELECT EXISTS (
+          SELECT 1 FROM "ParticipationLedgerEntry" stale
+          JOIN "LedgerEntryReversalClaim" claim ON claim."originalEntryId" = stale."reversesEntryId"
+          WHERE stale."postingBatchId" = ${expectedBatchId}
+        ) AS held
+      `;
+      if (reservation?.held !== false) {
+        throw new BizException(BizCode.CORRECTION_REVERSAL_ALREADY_CLAIMED);
+      }
       await tx.attendanceSettlementRun.update({
         where: { id: run.id },
         data: {

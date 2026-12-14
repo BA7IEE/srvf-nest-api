@@ -23,7 +23,20 @@ describe('disposable CI source binding, no database or authentication', () => {
     const built = r5CiSourceBinding(identity);
     expect(built.base.tables).toHaveLength(26);
     expect(built.supplemental.tables).toHaveLength(4);
-    expect(built.base.functions).toHaveLength(205);
+    expect(built.base.functions).toHaveLength(206);
+    expect(
+      built.base.functions.filter(
+        (f) => f.signature === 'public.release_voided_v2_reversal_claims()',
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        bodyHash: 'd989d0bc019033d6d20211bc416e13639735a31256b07777e205b7b02f4ea565',
+        definer: true,
+        acl: '{postgres=X/postgres}',
+        config: ['search_path=pg_catalog, pg_temp'],
+        returnType: 'trigger',
+      }),
+    ]);
     expect(built.base.databaseOid).toBe(10);
     expect(JSON.stringify(built.base)).not.toContain('CI_CALLER_ROLE_OID');
     expect(built.base.functions).toEqual(built.supplemental.functions);
@@ -97,6 +110,7 @@ describe('disposable CI source binding, no database or authentication', () => {
     ) as { catalogs: { base: { functions: Record<string, unknown>[] } } };
     const built = r5CiSourceBinding(identity);
     const added = new Set([
+      'public.release_voided_v2_reversal_claims()',
       'public.team_join_milestone_immutable()',
       'public.team_join_milestone_insert_guard()',
       'public.team_join_notice_protocol_immutable()',
@@ -135,6 +149,6 @@ describe('disposable CI source binding, no database or authentication', () => {
       }),
     );
     expect(r5CiMigrationSources()).toEqual(currentMigrationInventory().migrations);
-    expect(built.base.functions.filter((row) => added.has(String(row.signature)))).toHaveLength(4);
+    expect(built.base.functions.filter((row) => added.has(String(row.signature)))).toHaveLength(5);
   });
 });

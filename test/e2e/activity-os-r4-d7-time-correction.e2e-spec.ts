@@ -4300,6 +4300,16 @@ describe('D7-1 recognition correction real transaction', () => {
     });
     const originals = before.flatMap((e) => (e.reversesEntryId ? [e.reversesEntryId] : []));
     expect(originals.length).toBeGreaterThan(0);
+    const readOriginals = () =>
+      f.db.participationLedgerEntry.findMany({
+        where: { id: { in: originals } },
+        orderBy: { id: 'asc' },
+      });
+    const sourceCredits = await readOriginals();
+    expect(sourceCredits).toHaveLength(originals.length);
+    expect(
+      await f.db.ledgerEntryReversalClaim.count({ where: { originalEntryId: { in: originals } } }),
+    ).toBe(originals.length);
     // A separate service-only posting can advance this day's version without changing its points.
     await f.db.memberContributionDayState.update({
       where: { id: state.id },
@@ -4326,6 +4336,7 @@ describe('D7-1 recognition correction real transaction', () => {
       }),
     ).toEqual(before);
 
+    expect(await readOriginals()).toEqual(sourceCredits);
     const prepared = await f2.reprepare().expect(200);
     const { applicationId, postingBatchId } = prepared.body.data as {
       applicationId: string;
@@ -4349,6 +4360,30 @@ describe('D7-1 recognition correction real transaction', () => {
     expect(
       await f.db.ledgerEntryReversalClaim.count({ where: { originalEntryId: { in: originals } } }),
     ).toBe(originals.length);
+    expect(await readOriginals()).toEqual(sourceCredits);
+    const activeReversals = await f.db.participationLedgerEntry.findMany({
+      where: { postingBatchId, reversesEntryId: { not: null } },
+    });
+    expect(activeReversals.map((item) => item.reversesEntryId).sort()).toEqual(
+      [...originals].sort(),
+    );
+    for (const credit of sourceCredits) {
+      const reversal = activeReversals.find((item) => item.reversesEntryId === credit.id);
+      expect(reversal).toMatchObject({
+        activityId: credit.activityId,
+        memberId: credit.memberId,
+        participationIdentityId: credit.participationIdentityId,
+        sessionId: credit.sessionId,
+      });
+      for (const column of [
+        'serviceHoursDelta',
+        'recognizedPointsDelta',
+        'creditedPointsDelta',
+        'cappedOutPointsDelta',
+      ] as const) {
+        expect(reversal?.[column].plus(credit[column]).isZero()).toBe(true);
+      }
+    }
     expect(
       await f.db.ledgerPostingBatch.count({
         where: { settlementRun: { activityId: f2.activityId }, statusCode: 'committed' },
