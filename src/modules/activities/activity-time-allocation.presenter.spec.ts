@@ -3,7 +3,10 @@ import {
   presentParticipantTimeAllocationDetail,
   presentParticipantTimeAllocationSummary,
 } from './activity-time-allocation.presenter';
-import { buildActivityTimeAllocationManifest } from './activity-time-allocation-command';
+import {
+  buildActivityTimeAllocationManifest,
+  buildCorrectionTimeAllocationManifest,
+} from './activity-time-allocation-command';
 
 function row(): ParticipantTimeAllocationDetailRow {
   const slices = [
@@ -68,6 +71,46 @@ describe('D3 time-allocation presenter', () => {
     expect(JSON.stringify(detail)).not.toContain('createdByUserId');
     expect(JSON.stringify(detail)).not.toContain('operationKey');
     expect(JSON.stringify(detail)).not.toContain('requestHash');
+  });
+
+  it('reads a materialized correction only with its own canonical digest', () => {
+    const normal = row();
+    const { slices } = presentParticipantTimeAllocationDetail(normal);
+    const corrected = {
+      ...normal,
+      correctionPendingAllocationId: 'pending',
+      allocationHash: buildCorrectionTimeAllocationManifest(slices).allocationHash,
+    };
+    expect(presentParticipantTimeAllocationDetail(corrected).slices).toEqual(slices);
+    expect(() =>
+      presentParticipantTimeAllocationDetail({ ...corrected, correctionPendingAllocationId: null }),
+    ).toThrow('time allocation hash mismatch');
+    expect(() =>
+      presentParticipantTimeAllocationDetail({
+        ...corrected,
+        allocationHash: normal.allocationHash,
+      }),
+    ).toThrow('time allocation hash mismatch');
+    expect(() =>
+      presentParticipantTimeAllocationDetail({
+        ...corrected,
+        slices: [{ ...normal.slices[0], endAt: new Date('2026-09-12T08:59:00.000Z') }],
+      }),
+    ).toThrow('time allocation hash mismatch');
+  });
+
+  it('keeps the zero-slice exception exclusive to corrected allocations', () => {
+    const corrected = {
+      ...row(),
+      correctionPendingAllocationId: 'pending',
+      sliceCount: 0,
+      slices: [],
+      allocationHash: buildCorrectionTimeAllocationManifest([]).allocationHash,
+    };
+    expect(presentParticipantTimeAllocationDetail(corrected).slices).toEqual([]);
+    expect(() =>
+      presentParticipantTimeAllocationDetail({ ...corrected, correctionPendingAllocationId: null }),
+    ).toThrow(TypeError);
   });
 
   it('fails closed for a malformed child sequence or allocation hash', () => {
