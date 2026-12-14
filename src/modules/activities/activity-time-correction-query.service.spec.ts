@@ -382,7 +382,7 @@ describe('time correction action for this viewer', () => {
       });
       f.tx.activityParticipationIdentity.findFirst.mockResolvedValue({
         member: { memberNo: 'TEST', realName: '甲', nickname: null },
-        session: { name: '主场' },
+        sessionId: 'primary-session-76543210',
       });
       const result = await f.service.detail(
         'activity',
@@ -390,7 +390,8 @@ describe('time correction action for this viewer', () => {
         { page: 1, pageSize: 10 },
         actor,
       );
-      if (start && end) expect(result).toHaveProperty('reviewTargetLabel', 'TEST · 甲 · 主场');
+      if (start && end)
+        expect(result).toHaveProperty('reviewTargetLabel', 'TEST · 甲 · 场次尾号 76543210');
       else expect(result).not.toHaveProperty('reviewTargetLabel');
       if (start)
         expect(f.tx.activityParticipationIdentity.findFirst).toHaveBeenCalledWith(
@@ -399,6 +400,10 @@ describe('time correction action for this viewer', () => {
               id: 'identity',
               activityId: 'activity',
               settlementResultRevisions: { some: { settlementVersionId: 'base' } },
+            },
+            select: {
+              member: { select: { memberNo: true, realName: true, nickname: true } },
+              sessionId: true,
             },
           }),
         );

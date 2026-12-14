@@ -1,4 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { HumanCorrectionRuntimeConfig } from '../../config/app.config';
 import { ActivityContributionSettlementQueryService } from './activity-contribution-settlement-query.service';
 import { ContributionSettlementPolicyError } from './activity-contribution-settlement-policy';
 import {
@@ -239,6 +241,7 @@ export class ActivityTimeSettlementQueryService {
     private readonly access: ActivityTimeSettlementAccessService,
     private readonly segments: ParticipationSegmentFacade,
     @Optional() private readonly contributions?: ActivityContributionSettlementQueryService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   /** Shared read primitive. Writers must acquire Activity -> Run locks before using the proof. */
@@ -672,6 +675,10 @@ export class ActivityTimeSettlementQueryService {
                 ? {
                     currentPostedVersionId: context.currentPostedVersionId,
                     viewerIsOwner: isOwner,
+                    correctionBackgroundDisabled:
+                      this.config?.get<HumanCorrectionRuntimeConfig>(
+                        'app.humanCorrectionBackground',
+                      )?.mode === 'off',
                   }
                 : {}),
             }

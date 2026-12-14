@@ -266,7 +266,8 @@ export class ActivityTimeCorrectionQueryService {
               },
               select: {
                 member: { select: { memberNo: true, realName: true, nickname: true } },
-                session: { select: { name: true } },
+                // Human 更正角色只读取本参与身份已有的场次号，不连接场次表。
+                sessionId: true,
               },
             })
           : null;
@@ -274,7 +275,7 @@ export class ActivityTimeCorrectionQueryService {
         subject &&
         (await this.access.canReadTargetLabel(tx, actor, activityId)) &&
         (await this.detailVisibility(tx, actor, activityId, request)) === 'reviewer'
-          ? `${formatMemberLabel(subject.member)} · ${subject.session.name}`
+          ? `${formatMemberLabel(subject.member)} · 场次尾号 ${subject.sessionId.slice(-8)}`
           : undefined;
       // Recheck after the precise qualification and before returning any
       // reason/attachment fields.  Losing access never leaks a prior result.

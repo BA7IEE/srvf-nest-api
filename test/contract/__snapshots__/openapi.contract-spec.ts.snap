@@ -21451,6 +21451,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppTimeSettlementRunDto": {
     "properties": {
+      "correctionBackgroundDisabled": {
+        "description": "仅当前更正后台处理已明确关闭时为真。未提供时仍须核对后台任务。",
+        "type": "boolean",
+      },
       "currentDraftVersion": {
         "nullable": true,
         "type": "number",

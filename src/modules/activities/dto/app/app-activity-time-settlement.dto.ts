@@ -320,6 +320,10 @@ export class AppTimeSettlementRunDto {
     description: '当前入账版本的查看人是否为活动负责人，仅用于区分操作入口。写入时重新核权。',
   })
   viewerIsOwner?: boolean;
+  @ApiPropertyOptional({
+    description: '仅当前更正后台处理已明确关闭时为真。未提供时仍须核对后台任务。',
+  })
+  correctionBackgroundDisabled?: boolean;
 }
 export class AppTimeSettlementDraftDto {
   @ApiProperty() settlementVersionId!: string;
