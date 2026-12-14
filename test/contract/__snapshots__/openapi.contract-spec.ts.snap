@@ -16466,6 +16466,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "phoneMasked": {
+        "description": "本人登录手机号掩码，未绑定时为空。与队员档案联系电话分开。",
+        "nullable": true,
+        "type": "string",
+      },
+      "phoneVerified": {
+        "description": "当前绑定的登录手机号已经完成验证",
+        "type": "boolean",
+      },
       "status": {
         "description": "账号状态",
         "enum": [
@@ -16489,6 +16498,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "userId",
       "username",
       "email",
+      "phoneMasked",
+      "phoneVerified",
       "status",
       "lastLoginAt",
       "linkedMemberId",

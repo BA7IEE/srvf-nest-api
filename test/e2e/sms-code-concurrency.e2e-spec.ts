@@ -114,9 +114,10 @@ async function holdSmsCodeRow(
 async function waitForDatabaseClockAfter(prisma: PrismaService, instant: Date): Promise<void> {
   const deadline = performance.now() + 4_000;
   while (performance.now() < deadline) {
+    // Prisma 的 Date 是 timestamptz，直接转 timestamp 会带上数据库会话的时区偏移。
     const [row] = await prisma.$queryRaw<Array<{ passed: boolean }>>`
       SELECT
-        (clock_timestamp() AT TIME ZONE 'UTC') > CAST(${instant} AS timestamp) AS passed
+        (clock_timestamp() AT TIME ZONE 'UTC') > (${instant}::timestamptz AT TIME ZONE 'UTC') AS passed
     `;
     if (row?.passed === true) return;
     await new Promise((resolve) => setTimeout(resolve, 20));

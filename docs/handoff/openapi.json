@@ -145646,6 +145646,15 @@
             "example": "volunteer@example.com",
             "nullable": true
           },
+          "phoneMasked": {
+            "type": "string",
+            "description": "本人登录手机号掩码，未绑定时为空。与队员档案联系电话分开。",
+            "nullable": true
+          },
+          "phoneVerified": {
+            "type": "boolean",
+            "description": "当前绑定的登录手机号已经完成验证"
+          },
           "status": {
             "type": "string",
             "description": "账号状态",
@@ -145687,6 +145696,8 @@
           "userId",
           "username",
           "email",
+          "phoneMasked",
+          "phoneVerified",
           "status",
           "lastLoginAt",
           "linkedMemberId",

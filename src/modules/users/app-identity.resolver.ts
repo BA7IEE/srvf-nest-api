@@ -3,6 +3,7 @@ import { Member, MemberStatus, User, UserStatus, type Prisma } from '@prisma/cli
 import { recordAuthzAssertion } from '../../common/authz/authz-context';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PrismaService } from '../../database/prisma.service';
+import { maskPhone } from '../sms/sms.constants';
 import type { AppAccessReason } from './dto/app/app-access-reason';
 
 // Phase 2 P2-1 App API 准入闭包。沿 docs/app-api-phase-2-review.md §6.1 + §6.4;
@@ -48,6 +49,30 @@ export class AppIdentityResolver {
     }
 
     return { canUseApp: true, reason: null, member };
+  }
+
+  // 登录手机号只用于本人的账号页；不从队员档案推断，也不扩展通用身份快照。
+  async loadAccountForApp(userId: string) {
+    const row = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        status: true,
+        memberId: true,
+        lastLoginAt: true,
+        phone: true,
+        phoneVerifiedAt: true,
+      },
+    });
+    if (!row) return null;
+    const { phone, phoneVerifiedAt, ...account } = row;
+    return {
+      ...account,
+      phoneMasked: phone === null ? null : maskPhone(phone),
+      phoneVerified: phone !== null && phoneVerifiedAt !== null,
+    };
   }
 
   // 读 user 安全字段供 /me 拼装;字段白名单不含 passwordHash / deletedAt。

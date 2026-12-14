@@ -52,6 +52,8 @@ const APP_ME_ACCOUNT_KEYS = [
   'email',
   'lastLoginAt',
   'linkedMemberId',
+  'phoneMasked',
+  'phoneVerified',
   'status',
   'userId',
   'username',
@@ -421,7 +423,7 @@ describe('App /api/app/v1/me 三 endpoint(Phase 2 P2-1)', () => {
   // =====================================================
 
   describe('GET /api/app/v1/me/account', () => {
-    it('success: linked active member → 200,字段集 = 8;不返 role', async () => {
+    it('success: linked active member → 200,字段集 = 10;未绑定手机号不返号码和 role', async () => {
       const { memberId, authHeader } = await setupLinkedUser({
         username: 'app_me_acc_ok',
         memberNo: 'A-1',
@@ -433,6 +435,10 @@ describe('App /api/app/v1/me 三 endpoint(Phase 2 P2-1)', () => {
       const { data } = res.body as ResBody;
       expect(Object.keys(data).sort()).toEqual(APP_ME_ACCOUNT_KEYS);
       expect(data.username).toBe('app_me_acc_ok');
+      expect(data.phoneMasked).toBeNull();
+      expect(data.phoneVerified).toBe(false);
+      expect(data).not.toHaveProperty('phone');
+      expect(data).not.toHaveProperty('phoneVerifiedAt');
       expect(data.linkedMemberId).toBe(memberId);
       expect(data.canUseApp).toBe(true);
       expect(data.appAccessReason).toBeNull();
