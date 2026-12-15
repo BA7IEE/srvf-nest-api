@@ -44,6 +44,10 @@ import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
 import { ActivityRegistrationAuditRecorder } from './activity-registration-audit-recorder';
 import { ActivityRegistrationLifecycleService } from './activity-registration-lifecycle.service';
+import {
+  activityNoticeChannels,
+  type ActivityNoticeChannels,
+} from '../notifications/activity-notice-channels';
 import { ActivityRegistrationNotificationProducer } from './activity-registration-notification-producer';
 import {
   ActivityQualificationEvaluatorService,
@@ -384,6 +388,7 @@ export class ActivityAllocationService {
 
     let populationChanged = false;
     const outcomesByRegistration = new Map<string, { allocated: number; waitlisted: number }>();
+    const channels = await activityNoticeChannels(tx);
     for (const source of sources.sort(
       (left, right) =>
         compareUtf8(left.sessionId, right.sessionId) || compareUtf8(left.id, right.id),
@@ -471,6 +476,7 @@ export class ActivityAllocationService {
       outcomes[resultCode] += 1;
       outcomesByRegistration.set(source.registrationId, outcomes);
       await this.notifications.enqueueAllocationOutcome(tx, {
+        channels,
         allocationKey: `first-come:${source.registrationRevisionId}`,
         participationIdentityId: source.id,
         registrationId: source.registrationId,
@@ -541,6 +547,7 @@ export class ActivityAllocationService {
     const promoted: Array<{ registrationId: string; memberId: string }> = [];
     const touchedRegistrations = new Set<string>();
     let populationChanged = false;
+    let channels: ActivityNoticeChannels | undefined;
     for (const slot of allocationSlots.sort(
       (left, right) =>
         compareUtf8(left.sessionId, right.sessionId) ||
@@ -612,7 +619,9 @@ export class ActivityAllocationService {
       touchedRegistrations.add(candidate.registrationId);
       promoted.push({ registrationId: candidate.registrationId, memberId: candidate.memberId });
       const promotionKey = `${candidate.allocationBatchId ?? 'first-come'}:${nextRevision}`;
+      channels ??= await activityNoticeChannels(tx);
       await this.notifications.enqueueAllocationPromotion(tx, {
+        channels,
         promotionKey,
         participationIdentityId: candidate.participationIdentityId,
         registrationId: candidate.registrationId,
@@ -786,6 +795,7 @@ export class ActivityAllocationService {
         const nextWaitlistRankByPosition = new Map<string | null, number>();
         let populationChanged = false;
         const touchedRegistrationIds = new Set<string>();
+        const channels = await activityNoticeChannels(tx);
         for (const candidate of allocationOrder) {
           const selection = await this.reserveInitialPreference(tx, {
             activityId,
@@ -805,6 +815,7 @@ export class ActivityAllocationService {
             nextWaitlistRankByPosition.set(waitlistPositionId, waitlistRank + 1);
           }
           await this.persistCommittedCandidate(tx, {
+            channels,
             activity,
             batch,
             candidate,
@@ -824,6 +835,7 @@ export class ActivityAllocationService {
         }
         for (const candidate of notSelected) {
           await this.persistCommittedCandidate(tx, {
+            channels,
             activity,
             batch,
             candidate,
@@ -1163,6 +1175,7 @@ export class ActivityAllocationService {
       activity: LockedActivity;
       batch: LockedBatch;
       candidate: CheckedCandidate;
+      channels: ActivityNoticeChannels;
       resultCode: AllocationResultCode;
       waitlistRank: number | null;
       lotteryOrder: number | null;
@@ -1289,6 +1302,7 @@ export class ActivityAllocationService {
       },
     });
     await this.notifications.enqueueAllocationOutcome(tx, {
+      channels: input.channels,
       allocationKey: input.batch.id,
       participationIdentityId: input.candidate.participationIdentityId,
       registrationId: input.candidate.registrationId,

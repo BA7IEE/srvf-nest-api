@@ -12,6 +12,11 @@ import {
   OUTBOX_EVENT_TARGETED_NOTIFICATION,
   OUTBOX_PAYLOAD_VERSION,
 } from '../notifications/notification.constants';
+import { periodChanged } from './activity-notification-reschedule';
+import {
+  activityNoticeChannels,
+  type ActivityNoticeChannels,
+} from '../notifications/activity-notice-channels';
 import { NotificationOutboxService } from '../notifications/notification-outbox.service';
 import type {
   FrozenBroadcastAudience,
@@ -28,6 +33,7 @@ interface ActivityScheduleSnapshot {
 }
 
 interface TargetedNotificationInput {
+  channels: ActivityNoticeChannels;
   eventKey: string;
   aggregateType: string;
   aggregateId: string;
@@ -183,6 +189,8 @@ export class ActivityNotificationProducer {
       cohort: FrozenRecipientCohort;
     },
   ): Promise<void> {
+    if (!input.cohort.memberIds.length) return;
+    const channels = await activityNoticeChannels(tx);
     const reasonSuffix = input.cancelReason ? ` 取消原因:${input.cancelReason}` : '';
     for (const memberId of input.cohort.memberIds) {
       await this.enqueueTargeted(tx, {
@@ -191,6 +199,7 @@ export class ActivityNotificationProducer {
         aggregateId: input.activityId,
         memberId,
         notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_CHANGED,
+        channels,
         title: '活动已取消',
         body: `您报名的「${input.activityTitle}」已取消。${reasonSuffix}`,
         freeze: input.cohort.stamp,
@@ -261,6 +270,7 @@ export class ActivityNotificationProducer {
     title: string,
     body: string,
   ): Promise<void> {
+    const channels = await activityNoticeChannels(tx);
     await this.outbox.enqueueMany(
       input.cohort.memberIds.map((memberId) => ({
         eventKey: `${eventPrefix}:${memberId}`,
@@ -271,7 +281,7 @@ export class ActivityNotificationProducer {
           notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_CHANGED,
           title,
           body,
-          channels: [NOTIFICATION_CHANNEL_IN_APP],
+          channels,
           recipientFreeze: { ...input.cohort.stamp },
         },
         aggregateType: 'activity',
@@ -289,14 +299,23 @@ export class ActivityNotificationProducer {
       activityId: string;
       activityTitle: string;
       versionKey: string;
-      before: ActivityScheduleSnapshot | null;
-      after: ActivityScheduleSnapshot | null;
       requiresInsurance: boolean;
       cohort: FrozenRecipientCohort;
-    },
+    } & (
+      | { before: ActivityScheduleSnapshot; after: ActivityScheduleSnapshot }
+      | { before: null; after: null; rescheduled: 'all' | ReadonlySet<string> }
+    ),
   ): Promise<void> {
-    const before = input.before;
-    const after = input.after;
+    if (!input.cohort.memberIds.length) return;
+    const { before, after } = input;
+    const rescheduled =
+      input.before === null
+        ? input.rescheduled
+        : periodChanged(input.before, input.after)
+          ? 'all'
+          : new Set<string>();
+    const channels =
+      rescheduled === 'all' || rescheduled.size > 0 ? await activityNoticeChannels(tx) : null;
     const body =
       before === null || after === null
         ? `您报名的「${input.activityTitle}」已通过变更审核，请查看最新安排。`
@@ -313,6 +332,10 @@ export class ActivityNotificationProducer {
         aggregateId: input.activityId,
         memberId,
         notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_CHANGED,
+        channels:
+          channels && (rescheduled === 'all' || rescheduled.has(memberId))
+            ? channels
+            : [NOTIFICATION_CHANNEL_IN_APP],
         title: '活动安排已变更',
         body,
         freeze: input.cohort.stamp,
@@ -337,6 +360,7 @@ export class ActivityNotificationProducer {
     // 冻结集合是权威:递补名单在冻结之后又变长了,多出来的人**不发** ——
     // 否则这一批的实际收件人就成了两次计算的并集。
     const frozen = new Set(input.cohort.memberIds);
+    const channels = await activityNoticeChannels(tx);
     for (const item of input.promoted.filter((candidate) => frozen.has(candidate.memberId))) {
       const promotedAt = updatedAtById.get(item.registrationId);
       if (!promotedAt) {
@@ -348,6 +372,7 @@ export class ActivityNotificationProducer {
         aggregateId: item.registrationId,
         memberId: item.memberId,
         notificationTypeCode: NOTIFICATION_TYPE_REGISTRATION_RESULT,
+        channels,
         title: '候补已递补',
         body: `您报名的「${input.activityTitle}」已从候补递补，现已进入待审核。`,
         freeze: input.cohort.stamp,
@@ -375,6 +400,7 @@ export class ActivityNotificationProducer {
       aggregateId: input.reviewId,
       memberId: recipientMemberId,
       freeze: input.cohort.stamp,
+      channels: [NOTIFICATION_CHANNEL_IN_APP],
       notificationTypeCode: 'general',
       title: input.approved ? '活动发布审核已通过' : '活动发布审核已退回',
       body: input.approved
@@ -420,7 +446,7 @@ export class ActivityNotificationProducer {
           notificationTypeCode: input.notificationTypeCode,
           title: input.title,
           body: input.body,
-          channels: [NOTIFICATION_CHANNEL_IN_APP],
+          channels: input.channels,
           recipientFreeze: { ...input.freeze },
         },
         aggregateType: input.aggregateType,

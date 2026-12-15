@@ -9,6 +9,7 @@ import {
   WecomSettingsService,
   type WecomConfigurationGenerationInput,
 } from '../wecom/wecom-settings.service';
+import { wecomMessageReady } from './activity-notice-channels';
 import { WECOM_IDENTITY_STATUS } from '../wecom/wecom.types';
 // 受众资格判定(渠道无关)与 Provider 前最终闸的唯一真相 —— T5A / D-WC-19。
 // ⚠️ 本文件**禁止**直接 import `content.visibility` 的任何原语:第五条 eslint 自定义规则
@@ -94,11 +95,7 @@ export class NotificationWecomDispatchService {
   async resolveChannelReadiness(): Promise<WecomChannelReadiness> {
     const settings = await this.wecomSettings.getActiveSettings();
     if (settings === null) return { ready: false, corpId: null, webBaseUrl: null };
-    const ready =
-      settings.enabled &&
-      settings.messageEnabled &&
-      settings.corpId !== null &&
-      settings.corpId !== '';
+    const ready = wecomMessageReady(settings);
     return { ready, corpId: settings.corpId, webBaseUrl: settings.webBaseUrl };
   }
 

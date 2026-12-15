@@ -57,6 +57,7 @@ function stampOf(cohortKey: string, at: Date, cohortSize: number, basisKind: str
 
 function makeFixture() {
   const tx = {
+    wecomSettings: { findFirst: jest.fn().mockResolvedValue(null) },
     activityRegistration: {
       findMany: jest.fn().mockResolvedValue([
         {
@@ -79,6 +80,123 @@ function makeFixture() {
 }
 
 describe('ActivityNotificationProducer', () => {
+  describe('N16 只向受影响的原收件人追加企微', () => {
+    const at = new Date('2026-07-27T01:00:00Z');
+    const enabled = { enabled: true, messageEnabled: true, corpId: 'corp-sample' };
+    const roster = () => frozenRoster('cohort:one', ['member-1', 'member-2'], at);
+    const startAt = new Date('2026-08-01T08:00:00Z');
+    const endAt = new Date('2026-08-01T12:00:00Z');
+    const before = { startAt, endAt, location: '集合点' };
+    const context = { activityId: 'act-1', activityTitle: '演练', versionKey: 'review:one' };
+    it.each(['取消', '终止', '取消单场'])('%s 共用冻结名单且不逐人查开关', async (kind) => {
+      const { producer, tx, outbox } = makeFixture();
+      tx.wecomSettings.findFirst.mockResolvedValue(enabled);
+      const client = tx as unknown as Prisma.TransactionClient;
+      const input = { ...context, cohort: await roster() };
+      if (kind === '取消')
+        await producer.enqueueCancellation(client, {
+          ...input,
+          cancelledAt: at,
+          cancelReason: null,
+        });
+      else if (kind === '终止')
+        await producer.enqueueTermination(client, {
+          ...input,
+          terminatedAt: at,
+          reason: '因雨',
+          checkoutDeadline: null,
+        });
+      else await producer.enqueueSessionCancellation(client, { ...input, sessionNames: ['甲场'] });
+      const events =
+        kind === '取消'
+          ? outbox.enqueue.mock.calls.map(([entry]) => entry)
+          : outbox.enqueueMany.mock.calls[0][0];
+      expect(events.map((item) => item.destinationRef)).toEqual(['member-1', 'member-2']);
+      for (const item of events)
+        expect(item.payload).toMatchObject({
+          recipientMemberId: item.destinationRef,
+          channels: ['in-app', 'wecom'],
+        });
+      expect(tx.wecomSettings.findFirst).toHaveBeenCalledTimes(1);
+    });
+    it.each([
+      { after: { ...before, location: '新地址' }, channels: ['in-app'] },
+      {
+        after: { ...before, startAt: new Date(startAt.getTime() + 60000) },
+        channels: ['in-app', 'wecom'],
+      },
+      {
+        after: { ...before, endAt: new Date(endAt.getTime() + 60000) },
+        channels: ['in-app', 'wecom'],
+      },
+    ])('直接修改，只有时间发生变化才发企微 %j', async ({ after, channels }) => {
+      const { producer, tx, outbox } = makeFixture();
+      tx.wecomSettings.findFirst.mockResolvedValue(enabled);
+      await producer.enqueueScheduleChange(tx as unknown as Prisma.TransactionClient, {
+        ...context,
+        cohort: await roster(),
+        before,
+        after,
+        requiresInsurance: false,
+      });
+      expect(outbox.enqueue).toHaveBeenCalledTimes(2);
+      for (const [entry] of outbox.enqueue.mock.calls)
+        expect(entry.payload).toMatchObject({ channels });
+    });
+    it('逐场改期的企微名单必须与冻结名单取交集，其余人仍有原站内提醒', async () => {
+      const { producer, tx, outbox } = makeFixture();
+      tx.wecomSettings.findFirst.mockResolvedValue(enabled);
+      await producer.enqueueScheduleChange(tx as unknown as Prisma.TransactionClient, {
+        ...context,
+        cohort: await roster(),
+        before: null,
+        after: null,
+        rescheduled: new Set(['member-2', 'member-3']),
+        requiresInsurance: false,
+      });
+      expect(outbox.enqueue.mock.calls.map(([item]) => item.payload)).toMatchObject([
+        { recipientMemberId: 'member-1', channels: ['in-app'] },
+        { recipientMemberId: 'member-2', channels: ['in-app', 'wecom'] },
+      ]);
+    });
+    it('整场改期和仅编辑正文分开，不能把普通变更审核推送到企微', async () => {
+      for (const changed of [true, false]) {
+        const { producer, tx, outbox } = makeFixture();
+        tx.wecomSettings.findFirst.mockResolvedValue(enabled);
+        await producer.enqueueScheduleChange(tx as unknown as Prisma.TransactionClient, {
+          ...context,
+          cohort: await roster(),
+          before: null,
+          after: null,
+          rescheduled: changed ? 'all' : new Set<string>(),
+          requiresInsurance: false,
+        });
+        expect(outbox.enqueue).toHaveBeenCalledTimes(2);
+        for (const [entry] of outbox.enqueue.mock.calls)
+          expect(entry.payload).toMatchObject({
+            channels: changed ? ['in-app', 'wecom'] : ['in-app'],
+          });
+      }
+    });
+    it('扩容递补只发给冻结名单中的递补本人', async () => {
+      const { producer, tx, outbox } = makeFixture();
+      tx.wecomSettings.findFirst.mockResolvedValue(enabled);
+      await producer.enqueueWaitlistPromotions(tx as unknown as Prisma.TransactionClient, {
+        activityTitle: '演练',
+        cohort: await roster(),
+        promoted: [
+          { registrationId: 'reg-1', memberId: 'member-1' },
+          { registrationId: 'reg-2', memberId: 'member-3' },
+        ],
+      });
+      expect(outbox.enqueue).toHaveBeenCalledTimes(1);
+      expect(outbox.enqueue.mock.calls[0][0]).toMatchObject({
+        destinationRef: 'member-1',
+        payload: { channels: ['in-app', 'wecom'] },
+      });
+    });
+  });
+
   it('提前终止只给冻结名单各写一份站内信，使用真实签退截止，没有剩余场次时不承诺还能签退', async () => {
     const { tx, outbox, producer } = makeFixture();
     const terminatedAt = new Date('2026-08-01T15:31:03.001Z');
@@ -125,6 +243,11 @@ describe('ActivityNotificationProducer', () => {
   it('应急通知按北京时间跨日，零点不写24点，保留非零秒，投递键不变', async () => {
     const { tx, outbox, producer } = makeFixture();
     const startAt = new Date('2026-12-12T15:59:59Z');
+    tx.wecomSettings.findFirst.mockResolvedValue({
+      enabled: true,
+      messageEnabled: true,
+      corpId: 'corp-sample',
+    });
     await producer.enqueueEmergencyCall(tx as unknown as Prisma.TransactionClient, {
       activityId: 'act-1',
       initiationId: 'emergency-1',
@@ -218,6 +341,11 @@ describe('ActivityNotificationProducer', () => {
 
   it('B7 定向发布:一次 enqueueMany 写入去重后的逐会员 intent，绝不回退广播', async () => {
     const { tx, outbox, producer } = makeFixture();
+    tx.wecomSettings.findFirst.mockResolvedValue({
+      enabled: true,
+      messageEnabled: true,
+      corpId: 'corp-sample',
+    });
     await producer.enqueuePublishedWithAudienceTags(tx as unknown as Prisma.TransactionClient, {
       activityId: 'act-1',
       activityTitle: '受众标签演练',
@@ -376,6 +504,11 @@ describe('ActivityNotificationProducer', () => {
 
   it('审核结果:reviewId + reviewedAt 稳定指向事务内解析的收件人', async () => {
     const { tx, outbox, producer } = makeFixture();
+    tx.wecomSettings.findFirst.mockResolvedValue({
+      enabled: true,
+      messageEnabled: true,
+      corpId: 'corp-sample',
+    });
     await producer.enqueueReviewOutcome(tx as unknown as Prisma.TransactionClient, {
       reviewId: 'review-1',
       activityId: 'act-1',

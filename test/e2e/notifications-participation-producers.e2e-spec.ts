@@ -431,8 +431,12 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
         new Set([alice.memberId, bob.memberId]),
       );
       for (const notification of notifications) {
-        expect(notification.body).toContain('2099-08-01T08:00:00.000Z');
-        expect(notification.body).toContain('2099-08-02T08:00:00.000Z');
+        expect(notification.body).toContain(
+          '开始时间：2099-08-01 16:00 → 2099-08-02 16:00（北京时间）',
+        );
+        expect(notification.body).toContain(
+          '结束时间：2099-08-01 20:00 → 2099-08-02 20:00（北京时间）',
+        );
         expect(notification.body).toContain('S4 演示 → 莲花山');
         expect(notification.body).toContain('保险覆盖按原日期核验');
       }
@@ -840,7 +844,7 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
         authorUserId: null,
         recipientMemberId: alice.memberId,
       });
-      expect(notifs[0].channels).toEqual(['in-app']); // S4 站内为主、微信 opt-in 延后
+      expect(notifs[0].channels).toEqual(['in-app']); // 本例未启用企微消息，仍只走站内
       expect(notifs[0].title).toBe('报名已通过');
       expect(notifs[0].body).toContain('周末巡山');
 
@@ -1113,5 +1117,128 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
     });
   });
 
-  // ============ ③ 考勤终审通过 → 逐 record 本人(含贡献值) ============
+  describe('N16 业务定向通知到企微工作器（隔离发送器）', () => {
+    const corpId = 'stage-one-test-corp';
+    beforeEach(async () => {
+      await prisma.wecomSettings.create({
+        data: {
+          providerType: 'DEV_STUB',
+          enabled: true,
+          loginEnabled: false,
+          messageEnabled: true,
+          corpId,
+          webBaseUrl: 'https://app.example.test',
+          credentialConfigured: false,
+        },
+      });
+      for (const member of [alice, charlie]) {
+        await prisma.wecomIdentity.create({
+          data: {
+            userId: member.userId,
+            corpId,
+            wecomUserId: 'test-' + member.memberId,
+            status: 'active',
+            bindingSource: 'me',
+          },
+        });
+      }
+    });
+    afterEach(async () => {
+      await prisma.notificationDelivery.deleteMany({ where: { channel: 'wecom' } });
+      await prisma.wecomIdentity.deleteMany({ where: { corpId } });
+      await prisma.wecomSettings.deleteMany({ where: { corpId } });
+    });
+    const attempts = () =>
+      prisma.notificationOutboxIntent.findMany({
+        where: { eventType: 'notification.wecom-delivery' },
+      });
+    async function approve() {
+      const activityId = await seedActivity('通知演练');
+      const regId = await seedRegistration(activityId, alice.memberId, 'pending');
+      await registrations.approve(activityId, regId, {}, adminPayload, AUDIT_META);
+      return regId;
+    }
+    it('报名通过只投本人，重复消费不多投，关闭时发生的结果不迟到补发', async () => {
+      const regId = await approve();
+      expect(await attempts()).toHaveLength(0);
+      const id = await drainTargetedIntent(regId, alice.memberId);
+      const jobs = await attempts();
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0]).toMatchObject({
+        aggregateId: id,
+        destinationRef: alice.memberId,
+        payload: { notificationId: id, memberId: alice.memberId },
+      });
+      await outboxWorker.drainEventKey(jobs[0].eventKey);
+      await outboxWorker.drainEventKey(jobs[0].eventKey);
+      const deliveries = await prisma.notificationDelivery.findMany({
+        where: { channel: 'wecom' },
+      });
+      expect(deliveries).toHaveLength(1);
+      expect(deliveries[0]).toMatchObject({
+        notificationId: id,
+        memberId: alice.memberId,
+        status: 'sent',
+      });
+      expect(await feedIds(alice.auth)).toContain(id);
+      expectBizError(await feedDetail(charlie.auth, id), BizCode.NOTIFICATION_NOT_FOUND);
+      await prisma.wecomSettings.updateMany({ where: { corpId }, data: { messageEnabled: false } });
+      const disabled = await approve();
+      await prisma.wecomSettings.updateMany({ where: { corpId }, data: { messageEnabled: true } });
+      const disabledId = await drainTargetedIntent(disabled, alice.memberId);
+      expect(await feedIds(alice.auth)).toContain(disabledId);
+      expect(await attempts()).toHaveLength(1);
+    });
+
+    it('改期针对原报名人，未绑定依然可读，撤销报名者无通知，取消后关闸不外发', async () => {
+      const activityId = await seedActivity('训练调整');
+      await seedRegistration(activityId, alice.memberId, 'pass');
+      await seedRegistration(activityId, bob.memberId, 'pending');
+      await seedRegistration(activityId, charlie.memberId, 'cancelled');
+      await activities.update(
+        activityId,
+        { startAt: '2099-08-02T08:00:00Z', endAt: '2099-08-02T12:00:00Z' },
+        adminPayload,
+        AUDIT_META,
+      );
+      await drainActivityIntents(activityId);
+      const changed = await attempts();
+      expect(changed).toHaveLength(2);
+      for (const job of changed) await outboxWorker.drainEventKey(job.eventKey);
+      const deliveries = await prisma.notificationDelivery.findMany({
+        where: { channel: 'wecom' },
+      });
+      expect(deliveries).toHaveLength(2);
+      expect(deliveries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ memberId: alice.memberId, status: 'sent' }),
+          expect.objectContaining({
+            memberId: bob.memberId,
+            status: 'skipped',
+            reasonCode: 'no-wecom-identity',
+          }),
+        ]),
+      );
+      const [bobNotice] = await directedOf(bob.memberId);
+      expect(await feedIds(bob.auth)).toContain(bobNotice.id);
+      expect(await directedOf(charlie.memberId)).toHaveLength(0);
+      await activities.cancel(activityId, { cancelReason: '天气' }, adminPayload, AUDIT_META);
+      const cancelled = await prisma.notificationOutboxIntent.findMany({
+        where: { aggregateId: activityId, status: 'pending', eventType: 'notification.targeted' },
+      });
+      expect(cancelled).toHaveLength(2);
+      for (const notice of cancelled) await outboxWorker.drainEventKey(notice.eventKey);
+      const children = (await attempts()).filter((job) => job.status === 'pending');
+      expect(children).toHaveLength(2);
+      await prisma.wecomSettings.updateMany({ where: { corpId }, data: { messageEnabled: false } });
+      for (const child of children) await outboxWorker.drainEventKey(child.eventKey);
+      const skipped = await prisma.notificationDelivery.findMany({
+        where: { notificationId: { in: cancelled.map((n) => n.id) }, channel: 'wecom' },
+      });
+      expect(skipped).toHaveLength(2);
+      for (const result of skipped)
+        expect(result).toMatchObject({ status: 'skipped', reasonCode: 'channel-disabled' });
+      expect(await directedOf(charlie.memberId)).toHaveLength(0);
+    });
+  });
 });

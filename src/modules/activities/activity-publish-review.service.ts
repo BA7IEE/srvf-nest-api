@@ -28,6 +28,7 @@ import { ActivityResponsibilityService } from './activity-responsibility.service
 import { ActivityResponsibilityPolicy } from './activity-responsibility-policy';
 import { ActivityProposalValidator } from './activity-proposal-validator';
 import { ActivityProposalApplier } from './activity-proposal-applier';
+import { periodChanged, rescheduledRecipients } from './activity-notification-reschedule';
 import { ActivityNotificationProducer } from './activity-notification-producer';
 import {
   freezeAudienceTags,
@@ -484,6 +485,10 @@ export class ActivityPublishReviewService {
             versionKey: `review:${review.id}`,
             before: null,
             after: null,
+            rescheduled:
+              changeSnapshot && periodChanged(activity, changeSnapshot.activity)
+                ? 'all'
+                : new Set<string>(),
             requiresInsurance: false,
             cohort: changeCohort,
           });
@@ -1066,6 +1071,7 @@ export class ActivityPublishReviewService {
         versionKey: `review:${review.id}`,
         before: null,
         after: null,
+        rescheduled: await rescheduledRecipients(tx, review.activityId, snapshot),
         requiresInsurance: effect.requiresInsurance,
         cohort: await freezeRegistrationRoster(tx, {
           cohortKey: `activity-change:${review.activityId}:review:${review.id}`,

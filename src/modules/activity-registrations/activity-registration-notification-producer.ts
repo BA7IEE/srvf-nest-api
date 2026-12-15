@@ -11,6 +11,10 @@ import {
   OUTBOX_EVENT_TARGETED_NOTIFICATION,
   OUTBOX_PAYLOAD_VERSION,
 } from '../notifications/notification.constants';
+import {
+  activityNoticeChannels,
+  type ActivityNoticeChannels,
+} from '../notifications/activity-notice-channels';
 import { NotificationOutboxService } from '../notifications/notification-outbox.service';
 
 type PrismaTx = Prisma.TransactionClient;
@@ -24,6 +28,7 @@ export type SelfCancellationRecipientResolution =
   | 'missing-legacy-publisher';
 
 interface TargetedNotificationInput {
+  channels: ActivityNoticeChannels;
   eventKey: string;
   aggregateId: string;
   memberId: string;
@@ -84,6 +89,7 @@ export class ActivityRegistrationNotificationProducer {
       aggregateId: input.registrationId,
       memberId: input.memberId,
       notificationTypeCode: NOTIFICATION_TYPE_REGISTRATION_RESULT,
+      channels: await activityNoticeChannels(tx),
       title: passed ? '报名已通过' : '报名未通过',
       body: passed
         ? `您报名的「${activity?.title ?? '活动'}」已通过审核。${reasonSuffix}`
@@ -106,6 +112,7 @@ export class ActivityRegistrationNotificationProducer {
     const updatedAtByRegistrationId = new Map(
       promotedRows.map((row) => [row.id, row.updatedAt] as const),
     );
+    const channels = await activityNoticeChannels(tx);
     for (const item of input.promoted) {
       const promotedAt = updatedAtByRegistrationId.get(item.registrationId);
       if (!promotedAt) {
@@ -116,6 +123,7 @@ export class ActivityRegistrationNotificationProducer {
         aggregateId: item.registrationId,
         memberId: item.memberId,
         notificationTypeCode: NOTIFICATION_TYPE_REGISTRATION_RESULT,
+        channels,
         title: '候补已递补',
         body: `您报名的「${input.activityTitle}」已从候补递补，现已进入待审核。`,
       });
@@ -132,6 +140,7 @@ export class ActivityRegistrationNotificationProducer {
     input: {
       allocationKey: string;
       participationIdentityId: string;
+      channels: ActivityNoticeChannels;
       registrationId: string;
       memberId: string;
       activityTitle: string;
@@ -158,6 +167,7 @@ export class ActivityRegistrationNotificationProducer {
       aggregateId: input.registrationId,
       memberId: input.memberId,
       notificationTypeCode: NOTIFICATION_TYPE_REGISTRATION_RESULT,
+      channels: input.channels,
       title: result.title,
       body: result.body,
     });
@@ -169,6 +179,7 @@ export class ActivityRegistrationNotificationProducer {
     input: {
       promotionKey: string;
       participationIdentityId: string;
+      channels: ActivityNoticeChannels;
       registrationId: string;
       memberId: string;
       activityTitle: string;
@@ -179,6 +190,7 @@ export class ActivityRegistrationNotificationProducer {
       aggregateId: input.registrationId,
       memberId: input.memberId,
       notificationTypeCode: NOTIFICATION_TYPE_REGISTRATION_RESULT,
+      channels: input.channels,
       title: '候补已递补',
       body: `您报名的「${input.activityTitle}」已从候补递补并通过。`,
     });
@@ -233,6 +245,7 @@ export class ActivityRegistrationNotificationProducer {
       aggregateId: input.registrationId,
       memberId: recipientMemberId,
       notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_CHANGED,
+      channels: [NOTIFICATION_CHANNEL_IN_APP],
       title: '队员取消活动报名',
       body,
     });
@@ -250,7 +263,7 @@ export class ActivityRegistrationNotificationProducer {
           notificationTypeCode: input.notificationTypeCode,
           title: input.title,
           body: input.body,
-          channels: [NOTIFICATION_CHANNEL_IN_APP],
+          channels: input.channels,
         },
         aggregateType: 'activity_registration',
         aggregateId: input.aggregateId,
