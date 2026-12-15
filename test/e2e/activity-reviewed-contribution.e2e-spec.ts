@@ -29,6 +29,101 @@ describe('Reviewed contribution and immutable policy evaluation', () => {
     else process.env.ACTIVITY_V11_WORKFLOW_ENABLED = previousGate;
   });
 
+  it('applies the exchange daily limit after manual review without replacing the policy proof', async () => {
+    const source = await createE4Source(f, {
+      manualRecognition: { serviceHours: 1, points: 1.75 },
+      beforeSeal: async ({ activityId }) => {
+        await f.db.activity.update({
+          where: { id: activityId },
+          data: { activityTypeCode: 'competition_exchange' },
+        });
+      },
+    });
+    const submitted = await submitE4Time(f, source, await prepareE4Time(f, source));
+    const { batchId } = await postE4Ledger(f, submitted);
+    const proof = await f.db.activitySettlementContributionRevision.findFirstOrThrow({
+      where: { settlementVersionId: submitted.settlementVersionId },
+    });
+    const reviewed = await f.db.participantSettlementResultRevision.findFirstOrThrow({
+      where: { settlementVersionId: submitted.settlementVersionId },
+    });
+    expect(proof.regimeCode).toBe('policy_v1');
+    expect(reviewed.recognizedContributionPoints.toFixed(2)).toBe('1.75');
+    const entries = await f.db.participationLedgerEntry.findMany({
+      where: { postingBatchId: batchId, entryTypeCode: 'contribution_credit' },
+    });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].recognizedPointsDelta.toFixed(2)).toBe('1.75');
+    expect(entries[0].creditedPointsDelta.toFixed(2)).toBe('1.00');
+    expect(entries[0].cappedOutPointsDelta.toFixed(2)).toBe('0.75');
+    const [verified] = await f.db.$queryRaw<Array<{ ok: boolean }>>`
+      SELECT e4_version_content_hash(${proof.id}) = "contentHash" AS ok
+      FROM "AttendanceSettlementVersion" WHERE id=${submitted.settlementVersionId}
+    `;
+    expect(verified.ok).toBe(true);
+    expect(reviewed.exceptionFlagsJson).toMatchObject({ contributionV6: { limit: 'exchange' } });
+    const correction = f.app.get(CorrectionApplicationService);
+    const reviewer = e4Actor(f.finalReviewer);
+    const { correctionRequestId } = await correction.submit(
+      {
+        activityId: source.activityId,
+        participationIdentityId: source.identity.id,
+        requestTypeCode: 'result',
+        requestedChangeJson: {
+          schemaVersion: 1,
+          results: [
+            {
+              participationIdentityId: source.identity.id,
+              resultCode: 'present',
+              lateFlag: true,
+              earlyLeaveFlag: false,
+              recognizedServiceHours: '1.00',
+              recognizedContributionPoints: '1.75',
+              adjustmentReason: '只更正迟到标记，保留原核定',
+            },
+          ],
+          segments: [],
+        },
+        reason: '更正后按原交流类别重新核对入账上限',
+        operationKey: f.key('correction'),
+        requestHash: '9'.repeat(64),
+      },
+      e4Actor(f.creator, true),
+      E4_META,
+    );
+    await correction.review({ correctionRequestId, actionCode: 'approve' }, reviewer, E4_META);
+    const command = {
+      correctionRequestId,
+      operationKey: f.key('apply'),
+      requestHash: '8'.repeat(64),
+    };
+    const proposal = await correction.prepare(command, reviewer, E4_META);
+    expect((await correction.commit(command, reviewer, E4_META)).replayed).toBe(false);
+    expect((await correction.commit(command, reviewer, E4_META)).replayed).toBe(true);
+    const changes = await f.db.participationLedgerEntry.findMany({
+      where: {
+        postingBatchId: proposal.newPostingBatchId,
+        entryTypeCode: { in: ['contribution_reversal', 'contribution_credit'] },
+      },
+      orderBy: { entryTypeCode: 'asc' },
+    });
+    expect(
+      changes.map((row) => [
+        row.entryTypeCode,
+        row.recognizedPointsDelta.toFixed(2),
+        row.creditedPointsDelta.toFixed(2),
+        row.cappedOutPointsDelta.toFixed(2),
+      ]),
+    ).toEqual([
+      ['contribution_credit', '1.75', '1.00', '0.75'],
+      ['contribution_reversal', '-1.75', '-1.00', '-0.75'],
+    ]);
+    const day = await f.db.memberContributionDayState.findFirstOrThrow({
+      where: { memberId: source.identity.memberId },
+    });
+    expect(day.committedCreditedPoints.toFixed(2)).toBe('1.00');
+  }, 120_000);
+
   it.each([
     [0, ['0.00', '0.00'], ['0.00', '0.00']],
     [6.01, ['3.01', '3.00'], ['3.00', '3.00']],

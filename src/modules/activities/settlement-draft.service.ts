@@ -111,6 +111,14 @@ export interface SettlementDraftBatchProof {
 //    `activityTypeCode × attendanceRoleCode`,而 `member` 是仓内既有的那个基准角色。
 const DEFAULT_ATTENDANCE_ROLE_CODE = 'member';
 
+// 版本化政策另有逐日建议和证明。两种制度都按当时的活动类型与考勤角色
+// 固定入账分类，不能在后续审核、更正时再查可变的活动设置。
+type DraftContributionBasis = V6Breakdown | Pick<V6Breakdown, 'role' | 'limit'>;
+function contributionLimitBasis(activityType: string, role: string) {
+  const limit = v6Scope(activityType, role, false)?.limit;
+  return limit ? { role, limit } : undefined;
+}
+
 // 待定原因(不进 DB,只在返回值里;见文件头偏离说明)。
 const PENDING_NO_PUNCH_EVENT = 'no_punch_event';
 const PENDING_OPEN_SEGMENT = 'open_segment';
@@ -446,10 +454,7 @@ export class SettlementDraftService {
       if (identity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
       // 无打卡的待认定项在人工确认时才产生首份结果，后续若改认到场也必须使用原分类。
       const role = identity.position?.attendanceRoleCode ?? DEFAULT_ATTENDANCE_ROLE_CODE;
-      const limit =
-        draft.contributionRegimeCode === 'legacy'
-          ? v6Scope(activity.activityTypeCode, role, false)?.limit
-          : undefined;
+      const contributionV6 = contributionLimitBasis(activity.activityTypeCode, role);
 
       if (
         input.resultCode !== 'present' &&
@@ -491,7 +496,7 @@ export class SettlementDraftService {
                 recognizedContributionPoints: input.recognizedContributionPoints,
                 calculatedServiceHours: 0,
                 calculatedContributionPoints: 0,
-                ...(limit ? { exceptionFlagsJson: { contributionV6: { role, limit } } } : {}),
+                ...(contributionV6 ? { exceptionFlagsJson: { contributionV6 } } : {}),
                 adjustmentReason: reason,
                 statusCode: 'draft',
               },
@@ -961,7 +966,7 @@ export class SettlementDraftService {
     serviceSegmentCount: number;
     items: SettlementDraftItem[];
     contributionRegimeCode?: ContributionRegimeCode;
-    breakdowns: ReadonlyMap<string, V6Breakdown>;
+    breakdowns: ReadonlyMap<string, DraftContributionBasis>;
   }): string {
     // canonical:字段顺序写死在字面量里,items 已按 identityId 稳定排序 ⇒
     // 同样的事实必然得到同样的 hash(§5.10 / §5.11 要拿它跨阶段比对)。
@@ -1121,7 +1126,7 @@ export class SettlementDraftService {
       );
     }
 
-    const breakdowns =
+    const breakdowns: Map<string, DraftContributionBasis> =
       regime === 'legacy'
         ? await this.applyContributionPoints(
             tx,
@@ -1130,7 +1135,16 @@ export class SettlementDraftService {
             activity.activityTypeCode,
             projectionByIdentity,
           )
-        : new Map<string, V6Breakdown>();
+        : new Map<string, DraftContributionBasis>();
+    if (regime === 'policy_v1') {
+      for (const item of items) {
+        if (item.decision !== 'machine_determined') continue;
+        const id = item.participationIdentityId;
+        const role = roleByIdentityId.get(id) ?? DEFAULT_ATTENDANCE_ROLE_CODE;
+        const basis = contributionLimitBasis(activity.activityTypeCode, role);
+        if (basis) breakdowns.set(id, basis);
+      }
+    }
 
     if (
       batchProof &&
