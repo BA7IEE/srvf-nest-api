@@ -2,6 +2,8 @@ import { Prisma } from '@prisma/client';
 
 import { beijingDateOnly, splitSpanByBeijingDay } from '../../common/datetime/date-only.util';
 import { GLOBAL_DAILY_CONTRIBUTION_CAP } from '../team-join/team-join.constants';
+import { V6_DAILY_LIMITS, type V6Limit } from '../attendances/contribution-v6';
+import type { V6LedgerBasis } from './contribution-v6-ledger';
 
 // ===== 活动改造 v1.1 第 2 批第五刀:北京日拆分 + 日上限分配(纯函数)=====
 //
@@ -46,10 +48,12 @@ export const LEDGER_DAILY_CREDIT_CAP_HUNDREDTHS = decimalToHundredths(
 export interface LedgerServiceSpan {
   readonly startAt: Date;
   readonly endAt: Date | null;
+  readonly contributionEligible?: boolean;
 }
 
 export interface LedgerDaySplitInput {
   readonly spans: readonly LedgerServiceSpan[];
+  readonly v6?: V6LedgerBasis;
   /** 认定服务时长(小时,2 位小数)。 */
   readonly recognizedServiceHours: number;
   /** 认定贡献值(2 位小数)。 */
@@ -131,12 +135,15 @@ export function splitRecognizedIntoDays(input: LedgerDaySplitInput): LedgerDaySp
 
   // 权重 = 每个北京自然日实际占用的毫秒数(开放段没有时长,不参与)。
   const millisecondsByDate = new Map<number, number>();
+  const eligibleByDate = new Map<number, number>();
   const earliestStartByDate = new Map<number, number>();
   for (const span of input.spans) {
     if (span.endAt === null) continue;
     for (const slice of splitSpanByBeijingDay(span.startAt, span.endAt)) {
       const key = slice.ledgerDate.getTime();
       millisecondsByDate.set(key, (millisecondsByDate.get(key) ?? 0) + slice.milliseconds);
+      if (input.v6 && span.contributionEligible !== false)
+        eligibleByDate.set(key, (eligibleByDate.get(key) ?? 0) + slice.milliseconds);
       const previousStart = earliestStartByDate.get(key);
       const sliceStart = slice.startAt.getTime();
       if (previousStart === undefined || sliceStart < previousStart) {
@@ -157,7 +164,25 @@ export function splitRecognizedIntoDays(input: LedgerDaySplitInput): LedgerDaySp
   const weights = dates.map((key) => millisecondsByDate.get(key) ?? 0);
 
   const hoursByDay = distributeByWeight(hoursHundredths, weights);
-  const pointsByDay = distributeByWeight(pointsHundredths, weights);
+  // 逐日建议未经改动且仍对应原服务日时保留分档结果。人工修改总分或更正
+  // 有效区间后，仅重新分摊核定总分。工时始终由上面的原有算法分配。
+  const frozen = input.v6?.days;
+  const unchanged =
+    frozen &&
+    frozen.length === eligibleByDate.size &&
+    frozen.every((day) => eligibleByDate.get(day.date) === day.milliseconds) &&
+    frozen.reduce((sum, day) => sum + day.hundredths, 0) === pointsHundredths;
+  const contributionWeights = input.v6
+    ? dates.map((date) => eligibleByDate.get(date) ?? 0)
+    : weights;
+  if (pointsHundredths > 0 && !contributionWeights.some((value) => value > 0))
+    return { kind: 'no_service_day' };
+  const initialByDay = unchanged
+    ? new Map(frozen.map((day) => [day.date, day.hundredths]))
+    : undefined;
+  const pointsByDay = initialByDay
+    ? dates.map((date) => initialByDay.get(date) ?? 0)
+    : distributeByWeight(pointsHundredths, contributionWeights);
 
   return {
     kind: 'split',
@@ -174,6 +199,7 @@ export function splitRecognizedIntoDays(input: LedgerDaySplitInput): LedgerDaySp
 
 /** 参与日上限分配的一行(同一 member 同一 ledgerDate 内的一条服务日记录)。 */
 export interface LedgerDayCapCandidate {
+  readonly limit?: V6Limit | null;
   readonly recognizedPoints: number;
   readonly sequenceStartAt: Date;
   readonly stableOrderKey: string;
@@ -201,7 +227,9 @@ export interface LedgerDayCapAllocation {
 export function allocateDailyCredit(
   candidates: readonly LedgerDayCapCandidate[],
   priorCreditedPoints: number,
+  priorByLimitHundredths?: ReadonlyMap<V6Limit, number>,
 ): LedgerDayCapAllocation[] {
+  const usedByLimit = new Map(priorByLimitHundredths);
   const priorHundredths = toHundredths(priorCreditedPoints);
   // 基线本身可能已经等于(甚至因历史数据超过)上限 ⇒ 余额钳到 0,不出现负额度。
   let remaining = Math.max(0, LEDGER_DAILY_CREDIT_CAP_HUNDREDTHS - priorHundredths);
@@ -220,7 +248,11 @@ export function allocateDailyCredit(
   for (const { candidate, index } of order) {
     const recognized = toHundredths(candidate.recognizedPoints);
     // 认定值为负在 §3.20 的 CHECK 下不可能出现;真出现时不许它"回吐额度"。
-    const credited = recognized <= 0 ? 0 : Math.min(recognized, remaining);
+    const limit = candidate.limit;
+    const used = limit ? (usedByLimit.get(limit) ?? 0) : 0;
+    const available = limit ? Math.max(0, V6_DAILY_LIMITS[limit] - used) : remaining;
+    const credited = Math.max(0, Math.min(recognized, remaining, available));
+    if (limit) usedByLimit.set(limit, used + credited);
     remaining -= credited;
     result[index] = {
       creditedPoints: fromHundredths(credited),

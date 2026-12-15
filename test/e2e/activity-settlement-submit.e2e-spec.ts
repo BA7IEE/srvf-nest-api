@@ -1298,7 +1298,7 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
       }
     }
 
-    async function createRuleFor(fixture: SubmitFixture): Promise<void> {
+    async function createRuleFor(fixture: SubmitFixture, pointsBelow = 1.5): Promise<void> {
       const activity = await prisma.activity.findUniqueOrThrow({
         where: { id: fixture.activityId },
         select: { activityTypeCode: true },
@@ -1307,11 +1307,30 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
         data: {
           activityTypeCode: activity.activityTypeCode,
           attendanceRoleCode: 'member',
-          pointsBelow: 1.5,
+          pointsBelow,
           status: 'ACTIVE',
         },
       });
     }
+
+    it('制度明确零分可以送审，复制后计分依据、应得零分不丢失', async () => {
+      const fixture = await createSubmittable({ populationSize: 1, withDraftVersion: false });
+      await createRuleFor(fixture, 0);
+      await createFullPunchChain(fixture);
+      const draft = await draftService.generate(fixture.activityId, actor, auditMeta);
+      const submitted = await service.submit(submitInput(fixture), actor, auditMeta);
+      expect(submitted.draftVersionId).toBe(draft.settlementVersionId);
+      expect(submitted.resultRowCount).toBe(1);
+      const rows = await prisma.participantSettlementResultRevision.findMany({
+        where: { participationIdentityId: draft.items[0].participationIdentityId },
+        select: { exceptionFlagsJson: true, recognizedContributionPoints: true },
+      });
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row.exceptionFlagsJson).toEqual({ contributionRuleResult: 'explicit_zero' });
+        expect(Number(row.recognizedContributionPoints)).toBe(0);
+      }
+    });
 
     it('生成器产出的草稿(全部已认定)可以直接提交', async () => {
       const fixture = await createSubmittable({ populationSize: 1, withDraftVersion: false });

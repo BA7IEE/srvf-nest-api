@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { suggestV6, v6Scope, type V6Breakdown, type V6Participation } from './contribution-v6';
 
 // 新活动冻结 legacy 制度时，SettlementDraftService 在生成结算草稿的事务内调用。
 // 这里只预填规则分。入账准备按北京时间分日并计算可记分值，不能在这里重复封顶。
@@ -8,16 +9,19 @@ type PrismaTx = Prisma.TransactionClient;
 type PrefillRecordLike = {
   roleCode: string;
   serviceHours: number;
+  participation?: V6Participation;
 };
 
 @Injectable()
 export class ContributionCalculator {
-  // 一个活动类型与角色只接受一条生效规则。无匹配返回 0，由草稿按业务条件列出阻塞项。
+  // 有效的零分与没有匹配规则须分别处理，只有缺规则才阻塞送审。
   async applyContributionRulePrefill<T extends PrefillRecordLike>(
     records: T[],
     activityTypeCode: string,
     tx: PrismaTx,
-  ): Promise<Array<T & { contributionPoints: number }>> {
+  ): Promise<
+    Array<T & { contributionPoints: number; hasEffectiveRule: boolean; breakdown?: V6Breakdown }>
+  > {
     const rolesNeedingPrefill = [...new Set(records.map((record) => record.roleCode))];
     const candidates =
       rolesNeedingPrefill.length === 0
@@ -46,12 +50,35 @@ export class ContributionCalculator {
       candidateByRole.set(candidate.attendanceRoleCode, candidate);
     }
 
-    const result: Array<T & { contributionPoints: number }> = [];
-    for (const r of records) {
-      const points = this.computePrefilledPoints(candidateByRole.get(r.roleCode), r.serviceHours);
-      result.push({ ...r, contributionPoints: points });
-    }
-    return result;
+    const suggestions = suggestV6(
+      records.flatMap(({ roleCode, participation }) => {
+        const rule = candidateByRole.get(roleCode);
+        if (!participation || !rule) return [];
+        const scope = v6Scope(activityTypeCode, roleCode, rule.durationThreshold === null);
+        return scope
+          ? [
+              {
+                participation,
+                role: roleCode,
+                scope,
+                suggest: (hours: number) => this.computePrefilledPoints(rule, hours),
+              },
+            ]
+          : [];
+      }),
+    );
+    return records.map((record) => {
+      const rule = candidateByRole.get(record.roleCode);
+      const breakdown = record.participation && suggestions.get(record.participation.identityId);
+      return {
+        ...record,
+        breakdown,
+        contributionPoints: breakdown
+          ? breakdown.days.reduce((sum, day) => sum + day.hundredths, 0) / 100
+          : this.computePrefilledPoints(rule, record.serviceHours),
+        hasEffectiveRule: rule !== undefined,
+      };
+    });
   }
 
   protected computePrefilledPoints(

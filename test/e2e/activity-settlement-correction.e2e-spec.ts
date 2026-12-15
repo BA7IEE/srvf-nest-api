@@ -154,6 +154,9 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
     options: {
       memberCount?: number;
       recognizedPoints?: number;
+      existingMember?: string;
+      offsetHours?: number;
+      v6Limit?: 'trainee' | 'teacher' | 'exchange';
       closeIt?: boolean;
       /**
        * 这些索引的队员基础结果写成 `absent`(认定时长 / 贡献值恒 0),
@@ -171,13 +174,22 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
     sequence += 1;
     const tag = `correction-${sequence}`;
 
+    const offset = (options.offsetHours ?? 0) * 3_600_000;
+    const startsAt = new Date(SESSION_START.getTime() + offset);
+    const endsAt = new Date(SESSION_END.getTime() + offset);
+    const sealedAt = new Date(SEAL_AT.getTime() + offset);
     const activity = await prisma.activity.create({
       data: {
         title: `更正活动 ${sequence}`,
-        activityTypeCode: `activity-correction-type-${sequence}`,
+        activityTypeCode:
+          options.v6Limit === 'exchange'
+            ? 'competition_exchange'
+            : options.v6Limit
+              ? 'team_training'
+              : `activity-correction-type-${sequence}`,
         organizationId,
-        startAt: SESSION_START,
-        endAt: SESSION_END,
+        startAt: startsAt,
+        endAt: endsAt,
         location: '深圳',
         statusCode: 'published',
       },
@@ -189,13 +201,13 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         activityId: activity.id,
         code: `${tag}-s0`,
         name: `${tag} 场次`,
-        startAt: SESSION_START,
-        endAt: SESSION_END,
+        startAt: startsAt,
+        endAt: endsAt,
         locationText: '深圳',
-        checkInOpenAt: new Date(SESSION_START.getTime() - 3600_000),
-        checkInCloseAt: new Date(SESSION_START.getTime() + 3600_000),
-        checkOutOpenAt: SESSION_START,
-        checkOutCloseAt: new Date(SESSION_END.getTime() + 3600_000),
+        checkInOpenAt: new Date(startsAt.getTime() - 3600_000),
+        checkInCloseAt: new Date(startsAt.getTime() + 3600_000),
+        checkOutOpenAt: startsAt,
+        checkOutCloseAt: new Date(endsAt.getTime() + 3600_000),
         locationRequired: false,
         locationPolicySourceCode: 'session',
         statusCode: 'scheduled',
@@ -203,15 +215,18 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       select: { id: true },
     });
 
-    const memberIds = Array.from({ length: memberCount }, () => randomUUID());
-    await prisma.member.createMany({
-      data: memberIds.map((id, index) => ({
-        id,
-        memberNo: `${tag}-m${index}`,
-        ...memberIdentityData(`${tag} 队员 ${index}`),
-        gradeCode: 'level-2',
-      })),
-    });
+    const memberIds = options.existingMember
+      ? [options.existingMember]
+      : Array.from({ length: memberCount }, () => randomUUID());
+    if (!options.existingMember)
+      await prisma.member.createMany({
+        data: memberIds.map((id, index) => ({
+          id,
+          memberNo: `${tag}-m${index}`,
+          ...memberIdentityData(`${tag} 队员 ${index}`),
+          gradeCode: 'level-2',
+        })),
+      });
     const registrationIds = memberIds.map(() => randomUUID());
     await prisma.activityRegistration.createMany({
       data: registrationIds.map((id, index) => ({
@@ -250,7 +265,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         evidenceRevision: 0,
         populationRevision: 0,
         workflowRevision: 0,
-        allWindowsClosedAt: SEAL_AT,
+        allWindowsClosedAt: sealedAt,
         openSegmentCount: 0,
         manualReviewPendingCount: 0,
         populationCountDistinct: memberCount,
@@ -258,7 +273,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         contentHash: `seal-hash-${tag}`,
         statusCode: 'active',
         sealedByUserId: submitter.id,
-        sealedAt: SEAL_AT,
+        sealedAt: sealedAt,
       },
       select: { id: true },
     });
@@ -288,7 +303,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         // ⭐ 提交人 = `submitter` —— §7.5 后半句「若更正由**原结算提交人**提出仍适用」
         //    那条 red-first 就靠它成立。
         createdByUserId: submitter.id,
-        submittedAt: SEAL_AT,
+        submittedAt: sealedAt,
         statusCode: 'approved',
         operationKey: `${tag}-submit-key`,
         requestHash: `${tag}-submit-hash`,
@@ -320,8 +335,8 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
           memberId: memberIds[index],
           eventTypeCode: 'check_in',
           sourceCode: 'self_qr',
-          occurredAt: SESSION_START,
-          receivedAt: SESSION_START,
+          occurredAt: startsAt,
+          receivedAt: startsAt,
           operatorUserId: submitter.id,
           eventKey: `${tag}-in-${index}`,
           requestHash: `${tag}-in-hash-${index}`,
@@ -337,8 +352,8 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
           sourceCheckInEventId: checkIn.id,
           resultCode: 'valid',
           statusCode: 'draft',
-          checkInAt: SESSION_START,
-          checkOutAt: new Date(SESSION_START.getTime() + 2 * 3600_000),
+          checkInAt: startsAt,
+          checkOutAt: new Date(startsAt.getTime() + 2 * 3600_000),
           serviceHours: 2,
         },
       });
@@ -354,6 +369,9 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
           recognizedContributionPoints: isAbsent ? 0 : recognizedPoints,
           calculatedServiceHours: isAbsent ? 0 : recognizedHours,
           calculatedContributionPoints: isAbsent ? 0 : recognizedPoints,
+          ...(options.v6Limit
+            ? { exceptionFlagsJson: { contributionV6: { limit: options.v6Limit } } }
+            : {}),
           statusCode: 'draft',
         },
         select: { id: true },
@@ -606,6 +624,68 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       expect(closures).toEqual([
         { revision: 1, statusCode: 'superseded', supersededByCorrectionId: requestId },
         { revision: 2, statusCode: 'active', supersededByCorrectionId: null },
+      ]);
+    });
+
+    it('V6 学员跨活动封顶，保留核定值；更正先释放本次原分，另一个类别仍受全日上限约束', async () => {
+      const first = await createSettledActivity({
+        memberCount: 1,
+        recognizedPoints: 1,
+        offsetHours: -1,
+        v6Limit: 'trainee',
+      });
+      const memberId = first.memberIds[0];
+      let offsetHours = -1;
+      const next = (v6Limit: 'trainee' | 'teacher' | 'exchange', recognizedPoints: number) =>
+        createSettledActivity({
+          memberCount: 1,
+          existingMember: memberId,
+          offsetHours: (offsetHours += 4),
+          v6Limit,
+          recognizedPoints,
+        });
+      const outcome = async (activityId: string) => {
+        const entries = await prisma.participationLedgerEntry.findMany({
+          where: { activityId, entryTypeCode: 'contribution_credit', memberId },
+          select: {
+            recognizedPointsDelta: true,
+            creditedPointsDelta: true,
+            cappedOutPointsDelta: true,
+          },
+        });
+        return entries.map((entry) => [
+          Number(entry.recognizedPointsDelta),
+          Number(entry.creditedPointsDelta),
+          Number(entry.cappedOutPointsDelta),
+        ]);
+      };
+      const second = await next('trainee', 0.5);
+      expect(await outcome(second.activityId)).toEqual([[0.5, 0, 0.5]]);
+      const other = await next('teacher', 2);
+      expect(await outcome(other.activityId)).toEqual([[2, 1.5, 0.5]]);
+      const last = await next('exchange', 1);
+      expect(await outcome(last.activityId)).toEqual([[1, 0.5, 0.5]]);
+      const revise = async (fixture: CorrectionFixture, points: string) => {
+        const requestId = await submitAndApprove(fixture, pointsChange(fixture, points));
+        const result = await correction.apply(applyInput(fixture, requestId), reviewer, auditMeta);
+        expect(result.commit.correctionStatus).toBe('applied');
+      };
+      await revise(first, '0.60');
+      expect(await outcome(first.activityId)).toEqual(
+        expect.arrayContaining([
+          [1, 1, 0],
+          [0.6, 0.6, 0],
+        ]),
+      );
+      await revise(second, '0.80');
+      expect(await outcome(second.activityId)).toEqual(
+        expect.arrayContaining([
+          [0.5, 0, 0.5],
+          [0.8, 0.4, 0.4],
+        ]),
+      );
+      expect(await dayStates([memberId])).toEqual([
+        { memberId, ledgerDate: LEDGER_DATE, version: 6, credited: '3.00' },
       ]);
     });
 

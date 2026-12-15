@@ -8,6 +8,8 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { ParticipationTimeLedgerService } from './participation-time-ledger.service';
+import { readV6LedgerBasis, readCommittedV6Credits } from './contribution-v6-ledger';
+import type { V6Limit } from '../attendances/contribution-v6';
 import {
   allocateDailyCredit,
   decimalToHundredths,
@@ -15,6 +17,7 @@ import {
   splitRecognizedIntoDays,
   splitNativeRecognizedIntoDays,
   type LedgerDaySplitRow,
+  type LedgerServiceSpan,
 } from './ledger-day-allocation';
 import {
   ActivityContributionSettlementService,
@@ -168,6 +171,7 @@ export function ledgerBaselineDigest(baseline: LedgerDayStateBaseline): string {
 }
 
 interface ResultRevisionRow {
+  exceptionFlagsJson: Prisma.JsonValue;
   id: string;
   statusCode: string;
   resultCode: string;
@@ -178,6 +182,7 @@ interface ResultRevisionRow {
 }
 
 interface PreparedDayRow {
+  limit?: V6Limit | null;
   resultRevisionId: string;
   memberId: string;
   sessionId: string;
@@ -386,7 +391,9 @@ export class LedgerPreparationService {
             )
           : undefined;
         for (const revision of revisions) {
+          const v6 = readV6LedgerBasis(revision.exceptionFlagsJson);
           const input = {
+            v6,
             spans: spansByIdentity.get(revision.participationIdentityId) ?? [],
             recognizedServiceHours: Number(revision.recognizedServiceHours.toString()),
             recognizedContributionPoints: Number(revision.recognizedContributionPoints.toString()),
@@ -404,13 +411,13 @@ export class LedgerPreparationService {
             throw new BizException(BizCode.LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED);
           }
           for (const row of outcome.rows) {
-            splitRows.push(toPreparedDayRow(revision, row));
+            splitRows.push({ ...toPreparedDayRow(revision, row), limit: v6?.limit });
           }
         }
 
         // ===== §5.12 ④ 保存基线 + ⑤ 按稳定服务顺序分配日上限 =====
         const baselineByKey = await this.readDayStateBaseline(tx, splitRows);
-        this.applyDailyCap(splitRows, baselineByKey);
+        await this.applyDailyCap(tx, splitRows, baselineByKey);
 
         const dayRowsWritten = await this.writeSettlementDays(tx, splitRows);
         const entriesInserted = await this.writeLedgerEntries(tx, batch, splitRows);
@@ -754,6 +761,7 @@ export class LedgerPreparationService {
     return await tx.participantSettlementResultRevision.findMany({
       where: { settlementVersionId, identity: { memberId: { in: [...memberIds] } } },
       select: {
+        exceptionFlagsJson: true,
         id: true,
         statusCode: true,
         resultCode: true,
@@ -771,8 +779,8 @@ export class LedgerPreparationService {
   private async readWeightBearingSpans(
     tx: PrismaTx,
     identityIds: readonly string[],
-  ): Promise<Map<string, Array<{ startAt: Date; endAt: Date | null }>>> {
-    const byIdentity = new Map<string, Array<{ startAt: Date; endAt: Date | null }>>();
+  ): Promise<Map<string, LedgerServiceSpan[]>> {
+    const byIdentity = new Map<string, LedgerServiceSpan[]>();
     if (identityIds.length === 0) return byIdentity;
     const rows = await tx.participantServiceSegmentRevision.findMany({
       where: {
@@ -780,11 +788,20 @@ export class LedgerPreparationService {
         statusCode: { not: 'superseded' },
         resultCode: { in: WEIGHT_BEARING_SEGMENT_RESULT_CODES },
       },
-      select: { participationIdentityId: true, checkInAt: true, checkOutAt: true },
+      select: {
+        participationIdentityId: true,
+        checkInAt: true,
+        checkOutAt: true,
+        resultCode: true,
+      },
       orderBy: [{ checkInAt: 'asc' }, { id: 'asc' }],
     });
     for (const row of rows) {
-      const span = { startAt: row.checkInAt, endAt: row.checkOutAt };
+      const span = {
+        startAt: row.checkInAt,
+        endAt: row.checkOutAt,
+        contributionEligible: row.resultCode === 'valid',
+      };
       const bucket = byIdentity.get(row.participationIdentityId);
       if (bucket === undefined) byIdentity.set(row.participationIdentityId, [span]);
       else bucket.push(span);
@@ -835,10 +852,11 @@ export class LedgerPreparationService {
    *
    * **就地改写** `splitRows` 的 credited / cappedOut 两列(其余列不动)。
    */
-  private applyDailyCap(
+  private async applyDailyCap(
+    tx: PrismaTx,
     rows: PreparedDayRow[],
     baseline: ReadonlyMap<string, { version: number; creditedHundredths: number }>,
-  ): void {
+  ): Promise<void> {
     const byMemberDate = new Map<string, PreparedDayRow[]>();
     for (const row of rows) {
       const key = ledgerBaselineKey(row.memberId, row.ledgerDate);
@@ -846,9 +864,10 @@ export class LedgerPreparationService {
       if (bucket === undefined) byMemberDate.set(key, [row]);
       else bucket.push(row);
     }
+    const priorByLimit = await readCommittedV6Credits(tx, byMemberDate);
     for (const [key, bucket] of byMemberDate) {
       const prior = baseline.get(key)?.creditedHundredths ?? 0;
-      const allocations = allocateDailyCredit(bucket, fromHundredths(prior));
+      const allocations = allocateDailyCredit(bucket, fromHundredths(prior), priorByLimit.get(key));
       bucket.forEach((row, index) => {
         row.creditedPoints = allocations[index].creditedPoints;
         row.cappedOutPoints = allocations[index].cappedOutPoints;

@@ -8,6 +8,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { ContributionCalculator } from '../attendances/contribution-calculator';
+import { v6Scope, type V6Breakdown } from '../attendances/contribution-v6';
 import { SettlementDraftAuditRecorder } from './settlement-draft-audit-recorder';
 import {
   rebuildServiceSegments,
@@ -117,13 +118,7 @@ const PENDING_PUNCH_CHAIN_CONFLICT = 'punch_chain_conflict';
 
 // 🔴 blocker:§5.9「贡献规则按 activityType×role×version 查找;**应计分无规则标 blocker**」
 //    + 修订说明 §4「应计贡献的活动没有有效贡献规则时禁止终审」。
-//
-// ⚠️ 名字如实反映能观测到的事:复用的 `ContributionCalculator`(goal 指定必须复用,
-//    且它是只读文件)对「无规则」与「有规则但给 0 分」**返回同一个 0**,不区分二者。
-//    要区分就必须在活动模块另写一套规则查找 —— 那是 goal 明禁的。
-//    故本刀按 fail-closed 取并集:**应计分的项只要算出 0 分就标 blocker**。
-//    这严格蕴含合同要的「无规则必标」,代价是"规则确实给 0 分"的项也会被标住等人看
-//    —— 宁可多拦一条,不可少拦一条。
+// 明确计零分的制度仍须保留命中依据，送审和结算不可误作缺失规则。
 const BLOCKER_ZERO_POINTS_WITHOUT_EFFECTIVE_RULE = 'contribution_points_zero_no_effective_rule';
 
 export type SettlementDraftDecision = 'machine_determined' | 'pending';
@@ -405,7 +400,7 @@ export class SettlementDraftService {
     return await this.prisma.$transaction(async (tx) => {
       // ①② 锁序固定。`closed` 是 `posted` 下游态，下面 `!== drafting` 一次覆盖，不会
       // 因枚举漏项留出关账后的编辑旁路。
-      await this.lockActivity(tx, input.activityId);
+      const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRunForDraftUpdate(tx, input.activityId);
       if (run.statusCode !== 'drafting') {
         throw new BizException(BizCode.SETTLEMENT_DRAFT_UPDATE_RUN_STATUS_INVALID);
@@ -446,9 +441,15 @@ export class SettlementDraftService {
           activityId: input.activityId,
           populationIncluded: true,
         },
-        select: { id: true },
+        select: { id: true, position: { select: { attendanceRoleCode: true } } },
       });
       if (identity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      // 无打卡的待认定项在人工确认时才产生首份结果，后续若改认到场也必须使用原分类。
+      const role = identity.position?.attendanceRoleCode ?? DEFAULT_ATTENDANCE_ROLE_CODE;
+      const limit =
+        draft.contributionRegimeCode === 'legacy'
+          ? v6Scope(activity.activityTypeCode, role, false)?.limit
+          : undefined;
 
       if (
         input.resultCode !== 'present' &&
@@ -490,6 +491,7 @@ export class SettlementDraftService {
                 recognizedContributionPoints: input.recognizedContributionPoints,
                 calculatedServiceHours: 0,
                 calculatedContributionPoints: 0,
+                ...(limit ? { exceptionFlagsJson: { contributionV6: { role, limit } } } : {}),
                 adjustmentReason: reason,
                 statusCode: 'draft',
               },
@@ -906,26 +908,48 @@ export class SettlementDraftService {
     items: SettlementDraftItem[],
     roleByIdentityId: Map<string, string>,
     activityTypeCode: string,
-  ): Promise<void> {
+    projectionByIdentity: ReadonlyMap<string, ProjectedSegment[]>,
+  ): Promise<Map<string, V6Breakdown>> {
+    const breakdowns = new Map<string, V6Breakdown>();
+    for (const item of items) {
+      if (item.resultCode !== 'early_departure_zero') continue;
+      const role =
+        roleByIdentityId.get(item.participationIdentityId) ?? DEFAULT_ATTENDANCE_ROLE_CODE;
+      const scope = v6Scope(activityTypeCode, role, false);
+      if (scope?.limit) breakdowns.set(item.participationIdentityId, { ...scope, role, days: [] });
+    }
     const accruing = items.filter((item) => item.resultCode === 'present');
-    if (accruing.length === 0) return;
+    if (accruing.length === 0) return breakdowns;
 
     const prefilled = await this.contributionCalculator.applyContributionRulePrefill(
-      accruing.map((item) => ({
-        roleCode:
-          roleByIdentityId.get(item.participationIdentityId) ?? DEFAULT_ATTENDANCE_ROLE_CODE,
-        serviceHours: item.calculatedServiceHours,
-      })),
+      accruing.map((item) => {
+        const identityId = item.participationIdentityId;
+        const spans = (projectionByIdentity.get(identityId) ?? []).flatMap((segment) =>
+          segment.resultCode === 'valid' && segment.checkOutAt !== null
+            ? [{ startAt: segment.checkInAt, endAt: segment.checkOutAt }]
+            : [],
+        );
+        return {
+          roleCode: roleByIdentityId.get(identityId) ?? DEFAULT_ATTENDANCE_ROLE_CODE,
+          participation: { identityId, memberId: item.memberId, spans },
+          // 比较档线用原始闭合区间，避免 6 小时多 1 秒被展示精度舍到低档。
+          serviceHours:
+            spans.reduce((sum, span) => sum + (span.endAt.getTime() - span.startAt.getTime()), 0) /
+            3_600_000,
+        };
+      }),
       activityTypeCode,
       tx,
     );
 
     accruing.forEach((item, index) => {
-      const points = prefilled[index].contributionPoints;
-      item.calculatedContributionPoints = points;
-      // 🔴 「0 分且无标记」是本刀明令不得出现的形态(见 BLOCKER_… 常量注释)。
-      if (points === 0) item.blockers = [BLOCKER_ZERO_POINTS_WITHOUT_EFFECTIVE_RULE];
+      const { contributionPoints, breakdown } = prefilled[index];
+      item.calculatedContributionPoints = contributionPoints;
+      if (breakdown) breakdowns.set(item.participationIdentityId, breakdown);
+      if (!prefilled[index].hasEffectiveRule)
+        item.blockers = [BLOCKER_ZERO_POINTS_WITHOUT_EFFECTIVE_RULE];
     });
+    return breakdowns;
   }
 
   private computeContentHash(input: {
@@ -937,6 +961,7 @@ export class SettlementDraftService {
     serviceSegmentCount: number;
     items: SettlementDraftItem[];
     contributionRegimeCode?: ContributionRegimeCode;
+    breakdowns: ReadonlyMap<string, V6Breakdown>;
   }): string {
     // canonical:字段顺序写死在字面量里,items 已按 identityId 稳定排序 ⇒
     // 同样的事实必然得到同样的 hash(§5.10 / §5.11 要拿它跨阶段比对)。
@@ -955,6 +980,7 @@ export class SettlementDraftService {
         suggestedResultCode: item.suggestedResultCode,
         pendingReasons: item.pendingReasons,
         blockers: item.blockers,
+        contributionV6: input.breakdowns.get(item.participationIdentityId),
         calculatedServiceHours: item.calculatedServiceHours,
         calculatedContributionPoints: item.calculatedContributionPoints,
         lateFlag: item.lateFlag,
@@ -1095,8 +1121,16 @@ export class SettlementDraftService {
       );
     }
 
-    if (regime === 'legacy')
-      await this.applyContributionPoints(tx, items, roleByIdentityId, activity.activityTypeCode);
+    const breakdowns =
+      regime === 'legacy'
+        ? await this.applyContributionPoints(
+            tx,
+            items,
+            roleByIdentityId,
+            activity.activityTypeCode,
+            projectionByIdentity,
+          )
+        : new Map<string, V6Breakdown>();
 
     if (
       batchProof &&
@@ -1125,6 +1159,7 @@ export class SettlementDraftService {
       sessionParticipationCount,
       serviceSegmentCount: segmentStats.currentCount,
       items,
+      breakdowns,
       contributionRegimeCode: regime,
     });
 
@@ -1186,6 +1221,7 @@ export class SettlementDraftService {
       const results: Prisma.ParticipantSettlementResultRevisionCreateManyInput[] = [];
       for (const item of items) {
         if (item.decision !== 'machine_determined' || item.resultCode === null) continue;
+        const contributionV6 = breakdowns.get(item.participationIdentityId);
         results.push({
           settlementVersionId,
           participationIdentityId: item.participationIdentityId,
@@ -1194,7 +1230,15 @@ export class SettlementDraftService {
           lateFlag: item.lateFlag,
           earlyLeaveFlag: item.earlyLeaveFlag,
           exceptionFlagsJson:
-            item.blockers.length === 0 ? Prisma.DbNull : { blockers: [...item.blockers].sort() },
+            item.blockers.length > 0
+              ? { blockers: [...item.blockers].sort() }
+              : contributionV6
+                ? { contributionV6 }
+                : regime === 'legacy' &&
+                    item.resultCode === 'present' &&
+                    item.calculatedContributionPoints === 0
+                  ? { contributionRuleResult: 'explicit_zero' }
+                  : Prisma.DbNull,
           // 草稿阶段"认定值 = 计算值"(负责人还没调过);两者相等 ⇒
           // §3.20 的 adjustmentReason 必填 CHECK 不触发。
           recognizedServiceHours: item.calculatedServiceHours,

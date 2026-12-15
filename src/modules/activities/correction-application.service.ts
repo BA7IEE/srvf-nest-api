@@ -56,6 +56,8 @@ import {
   materializeCorrectionWritePhase,
   sealCorrectionWritePhase,
 } from './correction-write-phase';
+import { readV6LedgerBasis, readCommittedV6Credits } from './contribution-v6-ledger';
+import type { V6Limit } from '../attendances/contribution-v6';
 import {
   allocateDailyCredit,
   decimalToHundredths,
@@ -445,6 +447,7 @@ interface OriginalEntryRow {
 }
 
 interface ReplacementDayRow {
+  limit?: V6Limit | null;
   resultRevisionId: string;
   memberId: string;
   sessionId: string;
@@ -3111,7 +3114,9 @@ export class CorrectionApplicationService {
 
     const rows: ReplacementDayRow[] = [];
     for (const result of resolved) {
+      const v6 = readV6LedgerBasis(result.exceptionFlagsJson);
       const input = {
+        v6,
         spans: spansByIdentity.get(result.participationIdentityId) ?? [],
         recognizedServiceHours: result.recognizedServiceHours,
         recognizedContributionPoints: result.recognizedContributionPoints,
@@ -3129,6 +3134,7 @@ export class CorrectionApplicationService {
       }
       for (const row of outcome.rows) {
         rows.push({
+          limit: v6?.limit,
           resultRevisionId: result.newResultRevisionId,
           memberId: result.memberId,
           sessionId: result.sessionId,
@@ -3165,9 +3171,14 @@ export class CorrectionApplicationService {
       if (bucket === undefined) byMemberDate.set(key, [row]);
       else bucket.push(row);
     }
+    const priorByLimit = await readCommittedV6Credits(
+      tx,
+      byMemberDate,
+      originals.filter((row) => row.entryTypeCode === 'contribution_credit').map((row) => row.id),
+    );
     for (const [key, bucket] of byMemberDate) {
       const prior = (creditedByKey.get(key) ?? 0) - (reversedByKey.get(key) ?? 0);
-      const allocations = allocateDailyCredit(bucket, fromHundredths(prior));
+      const allocations = allocateDailyCredit(bucket, fromHundredths(prior), priorByLimit.get(key));
       bucket.forEach((row, index) => {
         row.creditedPoints = allocations[index].creditedPoints;
         row.cappedOutPoints = allocations[index].cappedOutPoints;
@@ -3237,7 +3248,11 @@ export class CorrectionApplicationService {
     for (const row of latestByKey.values()) {
       if (!WEIGHT_BEARING_SEGMENT_RESULT_CODES.includes(row.resultCode)) continue;
       const bucket = byIdentity.get(row.participationIdentityId);
-      const span = { startAt: row.checkInAt, endAt: row.checkOutAt };
+      const span = {
+        startAt: row.checkInAt,
+        endAt: row.checkOutAt,
+        contributionEligible: row.resultCode === 'valid',
+      };
       if (bucket === undefined) byIdentity.set(row.participationIdentityId, [span]);
       else bucket.push(span);
     }
