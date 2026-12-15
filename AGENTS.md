@@ -5,7 +5,7 @@
 
 ## 工作方式
 
-- 阅读本文件；涉及业务或部署现状时读 `docs/current-state.md`，进入模块时读当地 `CLAUDE.md`。
+- 阅读本文件；首发候选查[固定提交](docs/stage1/PROGRESS.md)，运行环境查[现场边界](docs/current-state.md)，进入模块时读当地 `CLAUDE.md`。
   细则按需读 `docs/reference/`、`docs/api-surface-policy.md` 和相关 `docs/ops/`。
 - 先查实际代码、引用链和测试，再改动。当前事实以代码、GitHub 状态和现场证据为准；
   历史文档只作证据。规则与事实冲突时说明冲突，不默默选一边。

@@ -2,7 +2,7 @@
 
 首发阶段一的常规验证环境关闭 E4。创建活动时可以选择贡献政策。新结算第一次生成草稿时，`ActivityContributionSettlementService.draftRegime` 再根据运行配置选定制度。选择政策本身不会启用政策结算。
 
-`off` 下新结算实际使用 `legacy`。草稿生成会调用 [ContributionCalculator](../../src/modules/attendances/contribution-calculator.ts) 按活动类型和岗位查有效的 `ContributionRule`。空库的 [seed](../../prisma/seed.ts) 不预填真实规则，需核实适用规则和预期积分。后续更正继续使用原结算冻结的制度。核对一笔业务时看结算版本的 `contributionRegimeCode` 和入账分录。
+`off` 下新结算实际使用 `legacy`。草稿生成会调用 [ContributionCalculator](../../src/modules/attendances/contribution-calculator.ts) 按活动类型和岗位查有效的 `ContributionRule`，再按 [V6](../../src/modules/attendances/contribution-v6.ts) 计算建议分。核定记录经两级审核后，按分类上限和每日合计 3 分入账。见[首发验证](../stage1/PROGRESS.md)。空库的 [seed](../../prisma/seed.ts) 不预填真实规则，需核实适用规则和预期积分。后续更正继续使用原结算冻结的制度。核对一笔业务时看结算版本的 `contributionRegimeCode` 和入账分录。
 
 切换为 `active` 需要单独确认适用政策、规则初始化和运行条件，验证新活动、结算、更正、限额和积分入账后才能替换当前路径。隔离测试结果不能代替启用批准。
 
@@ -81,7 +81,7 @@ D1生产依赖high/critical已清零，仍有原3项COS moderate及既有接受�
 - `pnpm cutover:check --profile r5-limited500`：显式首发机器口径，仅承接原AC013/017/020/025延期；真实Jest逐项95编号+17守护、计数/退出异常、未知/缺失/重复/skip/新TODO/失败均拒。其他A项与签字缺陷仍阻断，B/C待确认不转绿，生产结论仍NO_GO。验收登记检查源码去向，不代替同SHA真实PG/CI回执。
 - 本轮不改500身份/current段/current allocation、2500物理slice、2000评价等native限制；原2000/10000/50000规模NOT_VALIDATED，原超时/UNKNOWN不因小链通过而关闭。
 
-生产启用前须按[转换SOP](legacy-attendance-ledger-conversion.md)完成旧分账本化及逐人总分/cutoff对账；真实服务器身份/访问别名、服务器compose、镜像digest/SHA与fleet、迁移实际校验、旧数据/转换及shadow适用性、worker在飞/排空/稳定观察、10a/10b均NOT_RUN。仓库只有历史域名/路径，尚无经确认的部署连接；不向未知目标部署。需要止血时使用既有readonly并保留v1.1账本读源，直接关闸会读回旧考勤且恢复旧规则写，不当作无损业务回退；实际恢复另行批准。
+首发无旧业务数据，不执行[旧分转换](legacy-attendance-ledger-conversion.md)。既有环境变更仍需独立核对迁移、工作器排空、读源与回退点。切换开关不能恢复退役考勤写链，也不能代替恢复演练。
 
 <details>
 <summary>2026 年 10 月的历史验证记录，仅供追溯</summary>

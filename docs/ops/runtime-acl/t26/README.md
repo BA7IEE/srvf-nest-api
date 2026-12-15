@@ -1,5 +1,7 @@
 # T26 正式队员活动发起验收
 
+> 历史验收记录。旧入口已退役，原脚本 [probe.py](https://github.com/BA7IEE/srvf-nest-api/blob/1b47ac917285798a9009857dedba32836a7f7c3b/docs/ops/runtime-acl/t26/probe.py) 和 [chain.py](https://github.com/BA7IEE/srvf-nest-api/blob/1b47ac917285798a9009857dedba32836a7f7c3b/docs/ops/runtime-acl/t26/chain.py) 只供追溯。
+
 运行镜像 revision 108feebb84b85c7e4955c5af8bbfc016702e4529。通过 StrictHostKeyChecking=yes 的 SSH 在候选端调用公网 HTTPS，凭据在进程内使用。候选 srvf_staging 中 Organization 和 Activity 各有 13 行（含各状态），不能根据个人组织选项为空推断全库没有组织。
 
 | 实测 | HTTP / 业务码 | 判定 |

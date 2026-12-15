@@ -1,5 +1,7 @@
 # 文档入口
 
+- [首发候选及范围](stage1/PROGRESS.md)列出三仓固定提交、原计划统计及历史索引。
+
 > 旧方案涉及考勤、角色或企微时，先查[当前接入说明](reference/attendance-authz-wecom.md)。
 
 - [协作规则](../AGENTS.md)：命令、架构与授权边界。
