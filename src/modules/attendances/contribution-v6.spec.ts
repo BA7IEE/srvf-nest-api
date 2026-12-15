@@ -41,6 +41,23 @@ function evaluate(
 }
 describe('V6 预填按活动、实际角色和北京自然日合算', () => {
   it.each([
+    ['rescue', 'back_command', true, 'rear', 'rear'],
+    ['support', 'member', true, 'day', null],
+    ['outreach', 'member', true, 'day', null],
+    ['training', 'member', false, 'day', 'trainee'],
+    ['training', 'coach', false, 'day', 'teacher'],
+    ['training', 'assistant', false, 'day', 'staff'],
+    ['exchange', 'member', true, 'day', 'exchange'],
+    ['joint_drill', 'member', false, 'day', 'drill'],
+    ['duty_rotation', 'member', false, 'day', null],
+    ['duty_rotation', 'info', true, 'once', null],
+    ['logistics', 'member', false, 'day', null],
+    ['other', 'member', false, 'day', null],
+  ] as const)('创建页可选父类 %s/%s 的合算口径和分类限额', (type, role, flat, basis, limit) => {
+    expect(v6Scope(type, role, flat)).toEqual({ basis, limit });
+  });
+
+  it.each([
     ['rescue_mission', 'front_command', 1.5, null, 1.5],
     ['assistance', 'front_command', 1, null, 1],
     ['assembled_no_action', 'member', 0.5, null, 0.5],

@@ -17,13 +17,17 @@ type Scope = { basis: Basis; limit: V6Limit | null };
 // 只认已登记的活动类型与实际考勤角色。不从标题、岗位名或定位开关推断。
 // 分值由后台的有效配置提供。未匹配的类型继续按原配置处理，不能把缺规则当成零分。
 export function v6Scope(type: string, role: string, flatRate: boolean): Scope | undefined {
+  // 两端的活动类型列表均允许直接选择一级类型。合算和限额相同，
+  // 分值仍须命中所选类型和岗位的规则，不借用下级规则作为默认。
   switch (type) {
+    case 'rescue':
     case 'rescue_mission':
     case 'disaster_relief':
     case 'assistance':
       return role === 'back_command'
         ? { basis: 'rear', limit: 'rear' }
         : { basis: 'day', limit: null };
+    case 'training':
     case 'team_training':
     case 'external_course':
     case 'no_contribution_training':
@@ -36,12 +40,15 @@ export function v6Scope(type: string, role: string, flatRate: boolean): Scope | 
               ? 'trainee'
               : 'staff',
       };
+    case 'exchange':
     case 'competition_exchange':
     case 'key_meeting':
       return { basis: 'day', limit: 'exchange' };
+    case 'joint_drill':
     case 'external_joint_drill':
     case 'internal_multi_dept_drill':
       return { basis: 'day', limit: 'drill' };
+    case 'duty_rotation':
     case 'futian_ustation':
     case 'wutongshan_duty':
     case 'icc_duty':
@@ -49,6 +56,10 @@ export function v6Scope(type: string, role: string, flatRate: boolean): Scope | 
     case 'department_duty':
       // 轮值按次的岗位配固定分，按日的岗位配时长档线。同一个类型可分别配两种岗位。
       return { basis: flatRate ? 'once' : 'day', limit: null };
+    case 'support':
+    case 'outreach':
+    case 'logistics':
+    case 'other':
     case 'assembled_no_action':
     case 'event_support':
     case 'team_activity_support':

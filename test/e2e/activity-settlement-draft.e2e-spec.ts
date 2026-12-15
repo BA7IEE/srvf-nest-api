@@ -343,6 +343,7 @@ describe('settlement draft generation (合同 §5.9)', () => {
     it.each([
       ['event_support', 1, null, null, 1, null],
       ['team_training', 0.5, 6, 1, 1, 'trainee'],
+      ['training', 0.5, 6, 1, 1, 'trainee'],
     ] as const)(
       'V6 %s 同一人同日分两个场次合并算一次，保留两场结果及分档依据',
       async (activityTypeCode, pointsBelow, durationThreshold, pointsAbove, total, limit) => {
