@@ -168,6 +168,7 @@ describe('Human correction background transport and worker contract (no database
     };
     const prisma = {
       activityBatchJob: {
+        findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest
           .fn<Promise<{ count: number }>, [Prisma.ActivityBatchJobUpdateManyArgs]>()
           .mockResolvedValue({ count: 0 }),
@@ -181,6 +182,15 @@ describe('Human correction background transport and worker contract (no database
     };
     const worker = new ActivityBatchWorker(prisma as never, {} as never, {} as never, true);
     await expect(worker.drainOnce()).resolves.toMatchObject({ jobClaimed: false });
+    expect(prisma.activityBatchJob.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.activityBatchJob.findMany.mock.calls[0]).toMatchObject([
+      {
+        where: {
+          jobTypeCode: 'settlement_prepare',
+          postingBatch: { correctionApplied: { none: {} } },
+        },
+      },
+    ]);
     const reset = prisma.activityBatchJob.updateMany.mock.calls[0]?.[0];
     expect(reset).toMatchObject({
       where: {

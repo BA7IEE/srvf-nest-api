@@ -21,13 +21,13 @@ describe('E4 bounded migration process group', () => {
     stdout: PassThrough;
     stderr: PassThrough;
   };
-  const fakeStat = (starttime = '123456', group = '12345') => {
+  const fakeStat = (starttime = '123456', group = '12345', pid = 12345) => {
     const fields = Array<string>(52).fill('0');
     fields[0] = 'S';
     fields[1] = '1';
     fields[2] = group;
     fields[19] = starttime;
-    return '12345 (node) ' + fields.join(' ');
+    return String(pid) + ' (node) ' + fields.join(' ');
   };
   const actualFs = jest.requireActual<typeof import('node:fs')>('node:fs');
   let frames: string[];
@@ -57,7 +57,9 @@ describe('E4 bounded migration process group', () => {
       return bytes.length;
     }) as typeof writeSync);
   });
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   afterEach(() => {
+    Object.defineProperty(process, 'platform', platform);
     child.stdin.destroy();
     child.stdout.destroy();
     child.stderr.destroy();
@@ -177,16 +179,20 @@ describe('E4 bounded migration process group', () => {
     await rejected;
   });
 
+  // These two cases exercise Linux procfs. Model both the owner and child on any host.
+  function mockLinuxIdentity(childStat: () => string) {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
+    jest.mocked(readFileSync).mockImplementation(((file: unknown, ...args: unknown[]) => {
+      if (file === '/proc/12345/stat') return childStat();
+      if (file === '/proc/' + process.pid + '/stat') {
+        return fakeStat('112233', String(process.pid), process.pid);
+      }
+      return Reflect.apply(actualFs.readFileSync, actualFs, [file, ...args]);
+    }) as typeof readFileSync);
+  }
+
   it('refuses a differing group before GO without signalling an unverified group', async () => {
-    jest
-      .mocked(readFileSync)
-      .mockImplementation(((file: unknown, ...args: unknown[]) =>
-        file === '/proc/12345/stat'
-          ? fakeStat('123456', '12346')
-          : Reflect.apply(actualFs.readFileSync, actualFs, [
-              file,
-              ...args,
-            ])) as typeof readFileSync);
+    mockLinuxIdentity(() => fakeStat('123456', '12346'));
     const write = jest.spyOn(child.stdin, 'write');
     const rejected = expect(runE4OwnedMigrationProcess([], 1000)).rejects.toMatchObject({
       processCleanupUnknown: true,
@@ -199,15 +205,7 @@ describe('E4 bounded migration process group', () => {
 
   it('refuses to signal a replaced leader identity on timeout', async () => {
     let reads = 0;
-    jest
-      .mocked(readFileSync)
-      .mockImplementation(((file: unknown, ...args: unknown[]) =>
-        file === '/proc/12345/stat'
-          ? fakeStat(++reads === 1 ? '123456' : '654321')
-          : Reflect.apply(actualFs.readFileSync, actualFs, [
-              file,
-              ...args,
-            ])) as typeof readFileSync);
+    mockLinuxIdentity(() => fakeStat(++reads === 1 ? '123456' : '654321'));
     const rejected = expect(runE4OwnedMigrationProcess([], 1000)).rejects.toMatchObject({
       code: 'ETIMEDOUT',
       processCleanupUnknown: true,

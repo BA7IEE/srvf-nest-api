@@ -208,9 +208,9 @@
       "description": "sha256:c23023cf57b0f74cb2b8852e1d4c9acb62f5bfb2c06a643b575b028c26a6e2ec"
     },
     "activity.time-settlement.read": {
-      "endpoints": 10,
-      "surface": "sha256:70147ad3276ea07f8168caad17cf199dfdc2ce25b4657558c12e7909a880efff",
-      "description": "sha256:bc3a10aa1294516041efd6512b658c503384b172610374fdd39a3efafd6bd616"
+      "endpoints": 11,
+      "surface": "sha256:e41209e2f603f4f22e82369e5b38057a5b369ddad2132d3bfa3176bb1bb60804",
+      "description": "sha256:70fb9af7196fb0f487138df1a5478f2cf412c1664fb25b88d87c849e0e125d84"
     },
     "activity.update.record": {
       "endpoints": 11,

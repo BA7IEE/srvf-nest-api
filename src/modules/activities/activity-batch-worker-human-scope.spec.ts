@@ -20,7 +20,7 @@ interface ScopeFixture {
   tx: unknown;
   items: unknown;
   prisma: {
-    activityBatchJob: { updateMany: jest.Mock };
+    activityBatchJob: { updateMany: jest.Mock; findMany: jest.Mock };
     ledgerPostingBatch: { findMany: jest.Mock };
   };
   reconciliation: {
@@ -59,7 +59,10 @@ function fixture(bound = true, candidate: string | null = 'human'): ScopeFixture
   });
   const prisma = {
     $transaction: transaction,
-    activityBatchJob: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    activityBatchJob: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: jest.fn(unrelated),
+    },
     ledgerPostingBatch: {
       findMany: jest.fn((): Promise<unknown[]> => {
         unrelated();
@@ -256,6 +259,7 @@ describe('production protected Human worker family', () => {
   });
   it('unbound general identities do not claim Human while retaining ordinary sweep and reconciliation dispatch', async () => {
     const f = fixture(false, null);
+    f.prisma.activityBatchJob.findMany.mockResolvedValue([]);
     f.prisma.ledgerPostingBatch.findMany.mockResolvedValue([]);
     f.reconciliation.enqueueDueActivityStartExpiryJobs.mockResolvedValue(0);
     await expect(f.worker.drainOnce()).resolves.toMatchObject({
@@ -263,6 +267,12 @@ describe('production protected Human worker family', () => {
       jobsEnqueued: 0,
     });
     expect(f.worker.executionScope).toBe('general');
+    expect(f.prisma.activityBatchJob.findMany).toHaveBeenCalledTimes(1);
+    expect(f.prisma.activityBatchJob.findMany.mock.calls[0]).toMatchObject([
+      {
+        where: { jobTypeCode: 'settlement_prepare', statusCode: { in: ['failed', 'dead'] } },
+      },
+    ]);
     expect(f.query.mock.calls[0][0].values[0]).not.toBe(HUMAN_CORRECTION_JOB_TYPE);
     const sql = f.query.mock.calls[0][0];
     const familyParameterCount = (sql.sql.split('AND NOT')[0].match(/\?/g) ?? []).length;

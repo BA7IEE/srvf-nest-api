@@ -10,6 +10,7 @@ import {
   Length,
   MaxLength,
 } from 'class-validator';
+import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 
 // query boolean 从 GET query string 解析:原始值是字符串 'true'/'false',@Type(() => Boolean)
@@ -255,7 +256,7 @@ export class PagePositionAssignmentsQueryDto extends PaginationQueryDto {
     description: '只保留当前任期内的有效任职，与其他筛选条件同时适用',
     default: false,
   })
-  @IsOptional()
+  @OmittableOnly()
   @Transform(parseQueryBoolean)
   @IsBoolean()
   effectiveOnly?: boolean;

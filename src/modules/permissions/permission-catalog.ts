@@ -3061,7 +3061,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.time-settlement.read': {
       displayName: '查看分类时长结算',
       businessDescription:
-        '真人凭显式范围和当前负责人或实际审核资格读取冻结分类桶、证据、已提交分类时长账本、指定版本更正账本及事实更正申请摘要与可见差异；更正详情的原因与证据仅由申请人或审核资格另行复核后返回，不隐含准备权限，不自动授予内建角色。',
+        '真人凭显式范围和当前负责人或实际审核资格读取冻结分类桶、证据、已提交分类时长账本、指定版本更正账本及事实更正申请摘要与可见差异。只有可逐段申请更正或终审的人员能核对已入账时段及当前有效分摊。更正详情的原因与证据仅由申请人或审核资格另行复核后返回，不隐含准备权限，不自动授予内建角色。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 197,
