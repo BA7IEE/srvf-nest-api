@@ -12,6 +12,8 @@ import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { SettlementNotificationProducer } from './settlement-notification-producer';
 import { freezeResponsibility } from './activity-recipient-freeze';
+import { ParticipationTimeLedgerAccessService } from './participation-time-ledger-access.service';
+import { ParticipationTimeLedgerService } from './participation-time-ledger.service';
 import { SettlementReviewAuditRecorder } from './settlement-review-audit-recorder';
 import { readSettlementFirstReviewerUserId } from './settlement-review-query.service';
 import {
@@ -185,6 +187,8 @@ export class SettlementReviewService {
     private readonly notifications: SettlementNotificationProducer,
     // 活动 v1.1 cutover gate —— 新结算真相链的判闸依据(合同 §16.2 单轨)。
     private readonly activityWorkflowGate: ActivityWorkflowGate,
+    private readonly timeLedger: ParticipationTimeLedgerService,
+    private readonly timeLedgerAccess: ParticipationTimeLedgerAccessService,
     @Optional() private readonly contributions?: ActivityContributionSettlementService,
   ) {}
 
@@ -715,6 +719,25 @@ export class SettlementReviewService {
           operationKey,
           requestHash,
         });
+
+        // 分类时长入账只认本版的终审人。此时本事务已经能读到该决定，若不符合
+        // 入账条件，决定和批次一并回滚。工作器仍须在入账当时重新判权。
+        if (
+          batch &&
+          (await this.timeLedger.sourceKind(tx, {
+            id: batch.id,
+            settlementRunId: run.id,
+            settlementVersionId: version.id,
+          })) === 'policy'
+        ) {
+          try {
+            await this.timeLedgerAccess.authorize(tx, actor.id, activityId, version.id);
+          } catch (error) {
+            if (error instanceof BizException && error.biz === BizCode.FORBIDDEN)
+              throw new BizException(BizCode.RBAC_FORBIDDEN);
+            throw error;
+          }
+        }
 
         // 版本行:只写审核结论相关的三列。**append-only 的是 ReviewAction,不是 Version**
         // ——版本的 `statusCode / returnFromStage / returnReason` 本就是 §3.19 给版本行

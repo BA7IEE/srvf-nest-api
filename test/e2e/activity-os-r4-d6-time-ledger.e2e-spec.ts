@@ -1,4 +1,6 @@
 import { BindingScopeType, PrincipalType, Role, UserStatus, Prisma } from '@prisma/client';
+import { createTestUser } from '../fixtures/users.fixture';
+import { loginAs } from '../fixtures/auth.fixture';
 import { performance } from 'node:perf_hooks';
 import { observeD6Receipt } from '../helpers/d6-ci-receipt';
 import appConfig, { type AppConfig } from '../../src/config/app.config';
@@ -783,6 +785,173 @@ describe('D6 classified ledger through real preparation and commit', () => {
     }
     return p;
   }
+
+  it.each(['approve', 'return'] as const)(
+    'D team final review: activity-only scope and policy posting (%s)',
+    async (decision) => {
+      const p = await prepareSource();
+      await recognize(p);
+      const prepared = await post(p.url + '/prepare', prepareCommand(p));
+      const submitted = await post(p.url + '/submit', {
+        operationKey: f.key('scope_submit'),
+        expectedDraftVersion: p.proof.expectedDraftVersion,
+        expectedEvidenceSealId: p.proof.expectedEvidenceSealId,
+        timeRevisionId: prepared.timeRevisionId,
+        expectedBucketContentHash: prepared.bucketContentHash,
+      });
+      const time = await f.db.activitySettlementTimeRevision.findUniqueOrThrow({
+        where: { id: submitted.timeRevisionId as string },
+      });
+      const version = await f.db.attendanceSettlementVersion.findUniqueOrThrow({
+        where: { id: time.settlementVersionId },
+      });
+      const {
+        evidenceSealId,
+        evidenceRevision,
+        populationRevision,
+        workflowRevision,
+        contentHash,
+      } = version;
+      const facts = {
+        evidenceSealId,
+        evidenceRevision,
+        populationRevision,
+        workflowRevision,
+        contentHash,
+      };
+      const first = await createTestUser(f.app, { username: f.key('first'), role: Role.USER });
+      const eligible = await createTestUser(f.app, { username: f.key('final'), role: Role.USER });
+      const reviewer = async (
+        principalId: string,
+        stage: 'first' | 'final',
+        perActivity: boolean,
+      ) => {
+        const code = 'activity.settlement-' + stage + '-review.record';
+        const permission = await f.db.permission.upsert({
+          where: { code },
+          update: {},
+          create: {
+            code,
+            module: 'activity',
+            action: 'record',
+            resourceType: 'settlement-' + stage + '-review',
+          },
+        });
+        const role = await f.db.rbacRole.create({
+          data: { code: f.key(stage + '_only'), displayName: 'Settlement review scope fixture' },
+        });
+        await f.db.rolePermission.create({
+          data: { roleId: role.id, permissionId: permission.id },
+        });
+        await f.db.roleBinding.create({
+          data: {
+            principalType: PrincipalType.USER,
+            principalId,
+            roleId: role.id,
+            ...(perActivity
+              ? { scopeType: BindingScopeType.ACTIVITY, scopeActivityId: p.activityId }
+              : { scopeType: BindingScopeType.ORGANIZATION, scopeOrgId: f.organizationId }),
+          },
+        });
+      };
+      await reviewer(first.id, 'first', true);
+      await reviewer(f.reviewer.id, 'final', true);
+      await reviewer(eligible.id, 'final', false);
+      const act = (auth: string, step: string, operationKey: string) =>
+        request(httpServer(f.app))
+          .post('/api/admin/v1/attendance-settlements/' + version.id + '/' + step)
+          .set('Authorization', auth)
+          .send({ ...facts, operationKey, note: '核对分类时长' });
+      await act(
+        (await loginAs(f.app, first.username)).authHeader,
+        'first-approve',
+        f.key('first_cmd'),
+      ).expect(200);
+      const state = async () => ({
+        run: (
+          await f.db.attendanceSettlementRun.findUniqueOrThrow({
+            where: { id: time.settlementRunId },
+          })
+        ).statusCode,
+        version: (
+          await f.db.attendanceSettlementVersion.findUniqueOrThrow({ where: { id: version.id } })
+        ).statusCode,
+        final: await f.db.settlementReviewAction.count({
+          where: { settlementVersionId: version.id, stageCode: 'final' },
+        }),
+        batches: await f.db.ledgerPostingBatch.count({
+          where: { settlementVersionId: version.id },
+        }),
+        jobs: await f.db.activityBatchJob.count({
+          where: { activityId: p.activityId, jobTypeCode: 'ledger_prepare' },
+        }),
+        notices: await f.db.notificationOutboxIntent.count({
+          where: { eventKey: 'settlement-review:' + version.id + ':final' },
+        }),
+      });
+      const before = await state();
+      expect(before).toMatchObject({
+        run: 'pending_final_review',
+        version: 'submitted',
+        final: 0,
+        batches: 0,
+        jobs: 0,
+        notices: 0,
+      });
+      if (decision === 'return') {
+        await act(f.reviewer.auth, 'final-return', f.key('return_cmd')).expect(200);
+        expect(await state()).toMatchObject({
+          run: 'drafting',
+          version: 'returned',
+          final: 1,
+          batches: 0,
+          jobs: 0,
+        });
+        return;
+      }
+      const refused = await act(f.reviewer.auth, 'final-approve', f.key('invalid_final'));
+      expect({ http: refused.status, code: refused.body.code, after: await state() }).toEqual({
+        http: 403,
+        code: 30100,
+        after: before,
+      });
+      const auth = (await loginAs(f.app, eligible.username)).authHeader;
+      const key = f.key('eligible_final');
+      await act(auth, 'final-approve', key).expect(200);
+      const once = await state();
+      expect(once).toMatchObject({ run: 'posting', version: 'approved', final: 1, batches: 1 });
+      await act(auth, 'final-approve', key).expect(200);
+      expect(await state()).toEqual(once);
+      const batch = await f.db.ledgerPostingBatch.findFirstOrThrow({
+        where: { settlementVersionId: version.id },
+      });
+      const worker = f.app.get(ActivityBatchWorker);
+      for (let step = 0; step < 6; step++) {
+        const row = await f.db.ledgerPostingBatch.findUniqueOrThrow({ where: { id: batch.id } });
+        if (row.statusCode === 'ready') break;
+        await worker.drainOnce();
+      }
+      expect(
+        (await f.db.ledgerPostingBatch.findUniqueOrThrow({ where: { id: batch.id } })).statusCode,
+      ).toBe('ready');
+      await f.app.get(LedgerReadyBatchCommitter).commitReadyBatch(batch.id);
+      expect(await state()).toMatchObject({ run: 'posted', final: 1, batches: 1 });
+      expect(
+        await f.db.participationTimeLedgerManifest.count({ where: { postingBatchId: batch.id } }),
+      ).toBe(1);
+      expect(
+        await f.db.participationLedgerEntry.count({ where: { postingBatchId: batch.id } }),
+      ).toBeGreaterThan(0);
+      expect(
+        (
+          await f.db.settlementReviewAction.findFirstOrThrow({
+            where: { settlementVersionId: version.id, stageCode: 'final' },
+          })
+        ).actorUserId,
+      ).toBe(eligible.id);
+    },
+    60000,
+  );
 
   async function createClassifiedPostingFixture(timeRevisionId: string, totalCount: number) {
     const timeRevision = await f.db.activitySettlementTimeRevision.findUniqueOrThrow({

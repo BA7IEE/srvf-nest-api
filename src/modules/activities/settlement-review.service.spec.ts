@@ -2,6 +2,9 @@ import { Prisma, Role, UserStatus } from '@prisma/client';
 import type { AppConfig } from '../../config/app.config';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizException } from '../../common/exceptions/biz.exception';
+import type { ParticipationTimeLedgerService } from './participation-time-ledger.service';
+import type { ParticipationTimeLedgerAccessService } from './participation-time-ledger-access.service';
 import type { PrismaService } from '../../database/prisma.service';
 import { ActivityContributionSettlementService } from './activity-contribution-settlement.service';
 import { ActivityContributionSettlementQueryService } from './activity-contribution-settlement-query.service';
@@ -175,11 +178,15 @@ function reviewFixture(
     gate,
   );
   const full = jest.spyOn(contributions, 'assertVersionInTx');
+  const timeLedger = { sourceKind: jest.fn().mockResolvedValue(null) };
+  const timeLedgerAccess = { authorize: jest.fn().mockResolvedValue(undefined) };
   const service = new SettlementReviewService(
     { $transaction: transaction } as unknown as PrismaService,
     audit as unknown as SettlementReviewAuditRecorder,
     notifications as unknown as SettlementNotificationProducer,
     gate,
+    timeLedger as unknown as ParticipationTimeLedgerService,
+    timeLedgerAccess as unknown as ParticipationTimeLedgerAccessService,
     contributions,
   );
   const actor = {
@@ -210,6 +217,8 @@ function reviewFixture(
     service,
     contributions,
     full,
+    timeLedger,
+    timeLedgerAccess,
     tx,
     prismaTx,
     transaction,
@@ -225,6 +234,63 @@ function reviewFixture(
     config,
   };
 }
+
+describe('Final approval eligibility for classified time', () => {
+  it.each(['legacy', 'policy_v1'])(
+    'checks the exact actor and version for %s contribution',
+    async (regime) => {
+      const f = reviewFixture('final', regime);
+      f.timeLedger.sourceKind.mockResolvedValue('policy');
+      f.timeLedgerAccess.authorize.mockImplementationOnce(() => {
+        expect(f.tx.settlementReviewAction.create).toHaveBeenCalledTimes(1);
+        expect(f.notifications.enqueueReviewed).not.toHaveBeenCalled();
+        return Promise.resolve();
+      });
+      await expect(f.invoke()).resolves.toMatchObject({ runStatusAfter: 'posting' });
+      expect(f.timeLedger.sourceKind).toHaveBeenCalledWith(f.prismaTx, {
+        id: 'batch',
+        settlementRunId: 'run',
+        settlementVersionId: 'version',
+      });
+      expect(f.timeLedgerAccess.authorize).toHaveBeenCalledWith(
+        f.prismaTx,
+        f.actor.id,
+        'activity',
+        'version',
+      );
+    },
+  );
+
+  it.each([null, 'ordinary'])('keeps original review eligibility for %s time', async (kind) => {
+    const f = reviewFixture('final');
+    f.timeLedger.sourceKind.mockResolvedValue(kind);
+    await expect(f.invoke()).resolves.toMatchObject({ runStatusAfter: 'posting' });
+    expect(f.timeLedger.sourceKind).toHaveBeenCalledTimes(1);
+    expect(f.timeLedgerAccess.authorize).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new BizException(BizCode.FORBIDDEN), BizCode.RBAC_FORBIDDEN],
+    [new BizException(BizCode.UNAUTHORIZED), BizCode.UNAUTHORIZED],
+  ] as const)('returns a review error for %s before notification', async (error, expected) => {
+    const f = reviewFixture('final');
+    f.timeLedger.sourceKind.mockResolvedValue('policy');
+    f.timeLedgerAccess.authorize.mockRejectedValueOnce(error);
+    await expect(f.invoke()).rejects.toMatchObject({ biz: expected });
+    expect(f.notifications.enqueueReviewed).not.toHaveBeenCalled();
+    expect(f.audit.log).not.toHaveBeenCalled();
+    expect(f.events).not.toContain('tx:end');
+  });
+
+  it('does not turn unrelated read failures into permission errors', async () => {
+    const f = reviewFixture('final');
+    const err = new Error('database unavailable');
+    f.timeLedger.sourceKind.mockResolvedValue('policy');
+    f.timeLedgerAccess.authorize.mockRejectedValueOnce(err);
+    await expect(f.invoke()).rejects.toBe(err);
+    expect(f.notifications.enqueueReviewed).not.toHaveBeenCalled();
+  });
+});
 
 describe('SettlementReviewService original transaction characterization', () => {
   it.each(['legacy', 'policy_v1'])(
@@ -310,6 +376,9 @@ describe('SettlementReviewService original transaction characterization', () => 
             expect(f.full).toHaveBeenCalledWith(f.prismaTx, 'version');
             expect(f.events.indexOf('full')).toBeLessThan(f.events.indexOf('action'));
           } else expect(f.full).not.toHaveBeenCalled();
+          expect(f.timeLedger.sourceKind).toHaveBeenCalledTimes(
+            stage === 'final' && action === 'approve' ? 1 : 0,
+          );
           if (stage === 'final' && action === 'approve') {
             expect(result).toMatchObject({
               ledgerPostingBatchId: 'batch',
@@ -351,6 +420,7 @@ describe('SettlementReviewService original transaction characterization', () => 
       runStatusAfter: 'posting',
     });
     expect(f.full).not.toHaveBeenCalled();
+    expect(f.timeLedger.sourceKind).not.toHaveBeenCalled();
     expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
     expect(f.tx.attendanceSettlementVersion.update).not.toHaveBeenCalled();
     expect(f.tx.attendanceSettlementRun.update).not.toHaveBeenCalled();
