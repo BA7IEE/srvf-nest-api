@@ -695,7 +695,9 @@ describe('activity responsibility workflow gate=true publish review', () => {
         .get(detailPath)
         .set('Authorization', creatorAuth)
         .expect(200);
-      expect(response.body.data).toEqual(adminDetail.body.data);
+      const { activityTypeDisplayName, ...draft } = adminDetail.body.data;
+      expect(activityTypeDisplayName).toBe('发布审核训练');
+      expect(response.body.data).toEqual(draft);
       const userDetail = await request(httpServer(app))
         .get(detailPath)
         .set('Authorization', userAuth);

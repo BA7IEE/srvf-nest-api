@@ -1,3 +1,4 @@
+import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
 import { BindingScopeType, PrincipalType, Role, UserStatus, Prisma } from '@prisma/client';
 import request from 'supertest';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
@@ -322,9 +323,7 @@ describe('D7-1 real PostgreSQL lock contention', () => {
       const version = await f.db.attendanceSettlementVersion.findUniqueOrThrow({
         where: { id: job.settlementVersionId },
       });
-      const resolved = await f.db.participantSettlementResultRevision.count({
-        where: { settlementVersionId: version.id, exceptionFlagsJson: { equals: Prisma.DbNull } },
-      });
+      const resolved = await countResolvedDraftItems(f.db, version.id);
       generated = {
         settlementRunId: version.settlementRunId,
         settlementVersionId: version.id,

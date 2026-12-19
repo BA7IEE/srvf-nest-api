@@ -72,6 +72,16 @@ describe('Content attachment publish storage boundary (two real PostgreSQL pools
     await resetDb(appA);
     prismaA = appA.get(PrismaService);
     prismaB = appB.get(PrismaService);
+    // Both pools finalize against the same active content types under a row lock.
+    await prismaA.attachmentTypeConfig.createMany({
+      data: ['content-image', 'content-file'].map((code) => ({
+        code,
+        displayName: code,
+        ownerTable: 'contents',
+        defaultMimeWhitelist: ['image/png'],
+        defaultMaxSizeBytes: null,
+      })),
+    });
     attachmentsA = appA.get(AttachmentsService);
     attachmentsB = appB.get(AttachmentsService);
     contentA = appA.get(ContentService);
@@ -1120,15 +1130,7 @@ describe('Content attachment publish storage boundary (two real PostgreSQL pools
 
   it('generic Attachment confirm cannot bypass the Content publish-wins final fence', async () => {
     const intent = await createOwnerIntent('content-image');
-    const typeConfig = await prismaA.attachmentTypeConfig.create({
-      data: {
-        code: 'content-image',
-        displayName: 'Content image',
-        ownerTable: 'contents',
-        defaultMimeWhitelist: ['image/png'],
-        defaultMaxSizeBytes: null,
-      },
-    });
+
     const headStarted = deferred();
     const headRelease = deferred();
     const head = jest.spyOn(providerB, 'headObjectAt').mockImplementation(async () => {
@@ -1178,7 +1180,6 @@ describe('Content attachment publish storage boundary (two real PostgreSQL pools
       await withTimeout(confirming, 'generic content confirm cleanup').catch(() => undefined);
       head.mockRestore();
       prefix.mockRestore();
-      await prismaA.attachmentTypeConfig.delete({ where: { id: typeConfig.id } });
     }
   });
 

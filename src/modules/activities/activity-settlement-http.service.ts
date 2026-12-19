@@ -20,6 +20,7 @@ import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
+import { AppIdentityResolver } from '../users/app-identity.resolver';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { ParticipationTimeTruthQueryService } from './participation-time-truth-query.service';
 import { ActivityClosureService } from './activity-closure.service';
@@ -345,6 +346,7 @@ export class ActivitySettlementHttpService {
     private readonly reviews: SettlementReviewService,
     private readonly closure: ActivityClosureService,
     private readonly participationTime: ParticipationTimeTruthQueryService,
+    private readonly identities: AppIdentityResolver,
     @Optional() private readonly contributions?: ActivityContributionSettlementQueryService,
     @Optional() private readonly timeQueries?: ActivityTimeSettlementQueryService,
     @Optional() private readonly config?: ConfigService,
@@ -794,7 +796,14 @@ export class ActivitySettlementHttpService {
       ACTIVITY_SETTLEMENT_ACTION.updateDraft,
       input.activityId,
     );
-    const result = await this.draftItems.updateItem(input);
+    const result = await this.draftItems.updateItem(input, (tx) =>
+      this.recheckAppWriter(
+        tx,
+        currentUser,
+        ACTIVITY_SETTLEMENT_ACTION.updateDraft,
+        input.activityId,
+      ),
+    );
     return { ...result, identityId: result.participationIdentityId };
   }
 
@@ -1145,6 +1154,7 @@ export class ActivitySettlementHttpService {
       },
       currentUser,
       auditMeta,
+      (tx) => this.recheckAppWriter(tx, currentUser, ACTIVITY_SETTLEMENT_ACTION.submit, activityId),
     );
     const version = await this.prisma.attendanceSettlementVersion.findUniqueOrThrow({
       where: { id: result.settlementVersionId },
@@ -1444,6 +1454,25 @@ export class ActivitySettlementHttpService {
     // 先解析版本才能取得 service 所需 Activity id；不给未授权调用者暴露版本是否存在。
     if (version === null) throw new BizException(BizCode.RBAC_FORBIDDEN);
     return version.settlementRun.activityId;
+  }
+
+  // 等待活动、结算轮次锁时可能发生移交或账号变更。按原操作重新判权，保留合法协办。
+  private async recheckAppWriter(
+    tx: Prisma.TransactionClient,
+    currentUser: CurrentUserPayload,
+    action: string,
+    activityId: string,
+  ): Promise<CurrentUserPayload> {
+    const actor = await loadActiveUserIdentityInTx(tx, currentUser.id);
+    if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
+    if (
+      actor.memberId !== currentUser.memberId ||
+      !(await this.identities.resolve(actor, tx)).canUseApp
+    )
+      throw new BizException(BizCode.FORBIDDEN);
+    if (!(await this.authz.can(actor, action, { type: 'activity', id: activityId }, tx)))
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    return actor;
   }
 
   private async assertCanActivity(

@@ -1,3 +1,4 @@
+import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
 import {
   BindingScopeType,
   PrincipalType,
@@ -326,9 +327,7 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
       const version = await f.db.attendanceSettlementVersion.findUniqueOrThrow({
         where: { id: job.settlementVersionId },
       });
-      const resolved = await f.db.participantSettlementResultRevision.count({
-        where: { settlementVersionId: version.id, exceptionFlagsJson: { equals: Prisma.DbNull } },
-      });
+      const resolved = await countResolvedDraftItems(f.db, version.id);
       generated = {
         settlementRunId: version.settlementRunId,
         settlementVersionId: version.id,

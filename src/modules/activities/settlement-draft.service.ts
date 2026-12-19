@@ -391,6 +391,7 @@ export class SettlementDraftService {
 
   async updateItem(
     input: SettlementDraftItemUpdateInput,
+    reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
   ): Promise<SettlementDraftItemUpdateResult> {
     // 活动 v1.1 单一 cutover gate(合同 §16.2):闸未开时本实例仍按旧口径结算,
     // 新结算真相链禁止落库 —— 否则就是合同点名禁止的「新打卡＋旧结算」混合态。
@@ -410,6 +411,7 @@ export class SettlementDraftService {
       // 因枚举漏项留出关账后的编辑旁路。
       const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRunForDraftUpdate(tx, input.activityId);
+      if (reauthorizeInTx) await reauthorizeInTx(tx);
       if (run.statusCode !== 'drafting') {
         throw new BizException(BizCode.SETTLEMENT_DRAFT_UPDATE_RUN_STATUS_INVALID);
       }

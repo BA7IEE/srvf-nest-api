@@ -388,9 +388,10 @@ describe('E4 settlement HTTP read proof wiring', () => {
       reviews as unknown as Dependencies[6],
       {} as Dependencies[7],
       new ParticipationTimeTruthQueryService(),
-      withContributions ? (contributions as unknown as Dependencies[9]) : undefined,
-      timeQueries as unknown as Dependencies[10],
-      config as unknown as Dependencies[11],
+      { resolve: jest.fn() } as unknown as Dependencies[9],
+      withContributions ? (contributions as unknown as Dependencies[10]) : undefined,
+      timeQueries as unknown as Dependencies[11],
+      config as unknown as Dependencies[12],
     );
     return { db, authz, rbac, config, contributions, service, version, run, reviews };
   }

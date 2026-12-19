@@ -1,3 +1,4 @@
+import { countResolvedDraftItems, isResolvedDraftFlags } from '../helpers/resolved-draft-items';
 import { BindingScopeType, PrincipalType, Role, UserStatus, Prisma } from '@prisma/client';
 import { createTestUser } from '../fixtures/users.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
@@ -28,6 +29,7 @@ class ObservedLedgerDatabase extends PrismaClient<Prisma.PrismaClientOptions, 'q
   }
 }
 import {
+  LEDGER_PREPARE_JOB_TYPE,
   LedgerPreparationService,
   LedgerPrepareLeaseLostError,
 } from '../../src/modules/activities/ledger-preparation.service';
@@ -79,6 +81,20 @@ const DEFINITION: TimePolicyDefinition = {
   evidence: { requiredSources: [], requireManualRecognition: false },
   manualAdjustment: { enabled: true, reasonRequired: true, evidenceRequired: false },
 };
+
+it('批量结算不能把 V6 分值说明当成阻塞，也不能遗漏真实阻塞', () => {
+  const contributionV6 = {
+    limit: null,
+    days: [{ date: 20261201, milliseconds: 3600000, hundredths: 100 }],
+  };
+  expect(isResolvedDraftFlags(null)).toBe(true);
+  expect(isResolvedDraftFlags({ contributionV6 })).toBe(true);
+  expect(isResolvedDraftFlags({ contributionRuleResult: 'explicit_zero' })).toBe(true);
+  expect(isResolvedDraftFlags({ blockers: ['missing_rule'] })).toBe(false);
+  expect(isResolvedDraftFlags({ contributionV6, blockers: ['missing_rule'] })).toBe(false);
+  expect(isResolvedDraftFlags({ unknown: [] })).toBe(false);
+  expect(() => isResolvedDraftFlags({ contributionV6: { limit: null, days: [null] } })).toThrow();
+});
 
 describe('D6 classified ledger through real preparation and commit', () => {
   let f: D13Fixture;
@@ -443,9 +459,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
       const version = await f.db.attendanceSettlementVersion.findUniqueOrThrow({
         where: { id: job.settlementVersionId },
       });
-      const resolved = await f.db.participantSettlementResultRevision.count({
-        where: { settlementVersionId: version.id, exceptionFlagsJson: { equals: Prisma.DbNull } },
-      });
+      const resolved = await countResolvedDraftItems(f.db, version.id);
       generated = {
         settlementRunId: version.settlementRunId,
         settlementVersionId: version.id,
@@ -883,7 +897,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
           where: { settlementVersionId: version.id },
         }),
         jobs: await f.db.activityBatchJob.count({
-          where: { activityId: p.activityId, jobTypeCode: 'ledger_prepare' },
+          where: { activityId: p.activityId, jobTypeCode: LEDGER_PREPARE_JOB_TYPE },
         }),
         notices: await f.db.notificationOutboxIntent.count({
           where: { eventKey: 'settlement-review:' + version.id + ':final' },
@@ -935,7 +949,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
         (await f.db.ledgerPostingBatch.findUniqueOrThrow({ where: { id: batch.id } })).statusCode,
       ).toBe('ready');
       await f.app.get(LedgerReadyBatchCommitter).commitReadyBatch(batch.id);
-      expect(await state()).toMatchObject({ run: 'posted', final: 1, batches: 1 });
+      expect(await state()).toMatchObject({ run: 'posted', final: 1, batches: 1, jobs: 1 });
       expect(
         await f.db.participationTimeLedgerManifest.count({ where: { postingBatchId: batch.id } }),
       ).toBe(1);

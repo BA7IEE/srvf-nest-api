@@ -1,3 +1,4 @@
+import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
 import { AttachmentStorageOrchestrator } from '../../src/modules/attachments/attachment-storage-orchestrator';
 import { PrismaService } from '../../src/database/prisma.service';
 import { BindingScopeType, PrincipalType, Role, UserStatus, Prisma } from '@prisma/client';
@@ -1631,9 +1632,7 @@ describe('D7-1 recognition correction real transaction', () => {
       const version = await f.db.attendanceSettlementVersion.findUniqueOrThrow({
         where: { id: job.settlementVersionId },
       });
-      const resolved = await f.db.participantSettlementResultRevision.count({
-        where: { settlementVersionId: version.id, exceptionFlagsJson: { equals: Prisma.DbNull } },
-      });
+      const resolved = await countResolvedDraftItems(f.db, version.id);
       generated = {
         settlementRunId: version.settlementRunId,
         settlementVersionId: version.id,

@@ -594,7 +594,7 @@ describe('Activity batch3 slice1 draft foundation', () => {
     ).resolves.toBe(0);
   });
 
-  it('has no operationKey/templateId input and persists closed-set defaults for protected legacy App payloads', async () => {
+  it('supports an optional creation key, keeps nested and template inputs closed and persists App defaults', async () => {
     const manager = await createManager('dto-boundary');
     const legacyPayload = await request(httpServer(app))
       .post('/api/app/v1/my/managed-activities')
@@ -629,11 +629,21 @@ describe('Activity batch3 slice1 draft foundation', () => {
       .send({ ...draftPayload('B3 空闭集'), registrationModeCode: null });
     expectBizError(nullMode, BizCode.BAD_REQUEST, { strictMessage: false });
 
-    const operationKey = await request(httpServer(app))
-      .post('/api/app/v1/my/managed-activities')
-      .set('Authorization', manager.auth)
-      .send({ ...draftPayload('B3 不收 operationKey'), operationKey: 'must-not-be-accepted' });
-    expectBizError(operationKey, BizCode.BAD_REQUEST, { strictMessage: false });
+    // 普通草稿创建可重试，不能用同一个操作键提交不同内容。
+    const keyed = { ...draftPayload('B3 创建重试'), operationKey: 'managed-create-replay-b3' };
+    const send = (body: object) =>
+      request(httpServer(app))
+        .post('/api/app/v1/my/managed-activities')
+        .set('Authorization', manager.auth)
+        .send(body);
+    const initial = await send(keyed).expect(201);
+    const replay = await send(keyed).expect(201);
+    expect(replay.body.data.activity.id).toBe(initial.body.data.activity.id);
+    expectBizError(await send({ ...keyed, title: 'B3 重试时改标题' }), BizCode.BAD_REQUEST);
+    expect(await prisma.activity.count({ where: { title: keyed.title } })).toBe(1);
+    expectBizError(await send({ ...keyed, operationKey: '' }), BizCode.BAD_REQUEST, {
+      strictMessage: false,
+    });
 
     const templateId = await request(httpServer(app))
       .post('/api/app/v1/my/managed-activities')

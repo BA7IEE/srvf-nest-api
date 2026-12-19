@@ -1,3 +1,4 @@
+import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
 import { E4EngineRequestWaitDiagnostic } from '../helpers/e4-engine-request-wait-diagnostic';
 import { observeTestEngineTransactions } from '../helpers/engine-transaction-observation';
 import { assertConnectedTestDatabase } from '../setup/test-db';
@@ -372,9 +373,7 @@ describe('D7-1 pairing index probe migration regression', () => {
       const version = await f.db.attendanceSettlementVersion.findUniqueOrThrow({
         where: { id: job.settlementVersionId },
       });
-      const resolved = await f.db.participantSettlementResultRevision.count({
-        where: { settlementVersionId: version.id, exceptionFlagsJson: { equals: Prisma.DbNull } },
-      });
+      const resolved = await countResolvedDraftItems(f.db, version.id);
       generated = {
         settlementRunId: version.settlementRunId,
         settlementVersionId: version.id,

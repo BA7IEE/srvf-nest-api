@@ -661,10 +661,12 @@ export class SettlementSubmitService {
     input: SettlementSubmitInput,
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
+    reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
   ): Promise<SettlementSubmitResult> {
     this.activityWorkflowGate.assertV11WriteAllowed();
     return await this.prisma.$transaction(
-      async (tx) => await this.submitInTx(tx, input, currentUser, auditMeta),
+      async (tx) =>
+        await this.submitInTx(tx, input, currentUser, auditMeta, undefined, reauthorizeInTx),
       { timeout: SETTLEMENT_SUBMIT_TX_TIMEOUT_MS },
     );
   }
@@ -687,6 +689,7 @@ export class SettlementSubmitService {
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
     classified?: TimeSettlementSubmissionContext,
+    reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
   ): Promise<SettlementSubmitResult> {
     const { activityId, operationKey, requestHash } = input;
     // ①② 锁序固定,不得倒置。`lockRun` 只加锁不判状态 —— 状态判定见下。
@@ -694,6 +697,7 @@ export class SettlementSubmitService {
     if (classified) currentUser = await classified.reauthorize();
     const run = await this.lockRun(tx, activityId);
     if (classified) currentUser = await classified.reauthorize();
+    else if (reauthorizeInTx) currentUser = await reauthorizeInTx(tx);
 
     // ⑥ 幂等**排在状态闸之前**,这一点很容易写反:
     //    重放请求打过来时,run 早已被第一次提交推到 `pending_first_review`。

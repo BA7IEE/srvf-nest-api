@@ -889,6 +889,7 @@ describe('活动改造 v1.1 第 1 批第五刀 / 第 4 批缺口⑤ schema 约�
         'activity_allocation_candidate_batch_identity_key',
         'activity_allocation_candidate_batch_lottery_order_unique',
         'activity_allocation_candidate_batch_position_rank_unique',
+        'activity_allocation_candidate_batch_session_rank_unique',
         'activity_allocation_candidate_batch_tie_break_key',
         // 业务复合锚点闭合(第六轮评审 A-2 + B-03)新增:复合外键的被引用侧靶点。
         'activity_allocation_candidate_id_batch_identity_act_sess_key',

@@ -1,3 +1,4 @@
+import { countResolvedDraftItems } from './resolved-draft-items';
 import {
   e4HistoricalMigrationPrefix,
   E4_MIGRATION_137,
@@ -1428,9 +1429,7 @@ export async function createE4Source(
     const version = await fixture.db.attendanceSettlementVersion.findUniqueOrThrow({
       where: { id: job.settlementVersionId },
     });
-    const resolved = await fixture.db.participantSettlementResultRevision.count({
-      where: { settlementVersionId: version.id, exceptionFlagsJson: { equals: Prisma.DbNull } },
-    });
+    const resolved = await countResolvedDraftItems(fixture.db, version.id);
     generated = {
       settlementRunId: version.settlementRunId,
       settlementVersionId: version.id,
