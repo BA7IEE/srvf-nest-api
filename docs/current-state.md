@@ -1,14 +1,13 @@
 # 现实状态与生产边界
 
-[首发阶段一准入记录](stage1/PROGRESS.md)列明 B198 三仓固定提交、实际验证范围和延期项。团队联测尚未开始，完整候选还在独立分支。
+[首发验收进度](stage1/PROGRESS.md)列出本轮联测的三仓程序提交、阶段一验收范围和延期项。队友已完成主要操作。完整候选还在独立分支，未获正式发布批准。
 
 ## 环境与启用边界
 
-- 现役服务沿用清理前的程序、证书和正式库。原机隔离联测已结束，临时入口已撤，早期验收域名已退役。后续部署需另获授权。任何旧站配置都不能充当回退目标。
+- 早期验收域名已退役，阶段一临时入口已撤。队友联测站使用独立的程序和合成库。新环境不得带入联测任务页、辅助账号或演练数据。部署与切换需另获批准。
 - B198 对应独立的 168 条迁移合成库。正式安装核对目标库自己的迁移名称与校验值、角色和恢复点。正式环境不得使用演练备份、计分样本或测试身份。
 - 隔离联测已取得企微登录、绑定及通知卡片回接的手机回执。正式环境须独立核对可信域、回调和出口，并分别验证身份与消息通道；启用由维护者批准。实现见[当前接入说明](reference/attendance-authz-wecom.md)。
-- 前端与 API 必须同 origin。现有 `__Host-`/HttpOnly/SameSite=Lax Cookie 方案不支持直接改成跨 origin；
-  变更拓扑前须重新评审，不自行打开 credentialed CORS。
+- 前端与 API 走同源 HTTPS。H5 续登 Cookie 为 `__Host-srvf_h5_refresh`，启用 Secure、HttpOnly 和 SameSite=Strict。企微浏览器授权的临时 Cookie 单独使用 SameSite=Lax。变更拓扑前须重新评审，不自行打开 credentialed CORS。
 - 2026-08-20 的 PG16、镜像与 readiness 验证仅为 `APP_ENV=smoke` 第一阶段，不是生产验收。
   v0.66.0 pre-release 永久不代表可部署；首次安装先核[空库前提和同版迁移](ops/server-deployment-runbook.md)，按[更正模块安装前提](ops/r5-human-correction-installation.md#安装前提)核对预置角色。
 - 活动 v1.1、R5、D8-OPS、保险及真实外部通道的生产启用均需维护者另行执行。
