@@ -150,7 +150,7 @@ async function runAsyncPublication(
     runtime.installedConnectionPath,
     runtime.installedConnectionSha256,
   );
-  assertR5AsyncInstalledConnection(installed);
+  assertR5AsyncInstalledConnection(installed, runtime);
   assert.equal(installed.source.installedPreflightBodySha256, m.base.boundPreflightBodySha256);
   assert.equal(
     execFileSync('git', ['rev-parse', 'HEAD'], { cwd: m.checkout, encoding: 'utf8' }).trim(),
@@ -439,12 +439,12 @@ async function runAsyncPublication(
         { role: R5_ASYNC_SCOPE.caller, oid: R5_ASYNC_SCOPE.callerOid, superuser: 'off' },
       ]);
       await captureR5AsyncSessionBirth(admissionCaller, 'P', persist);
-      const { createHumanCorrectionTrustedConnection, humanCorrectionTargetSha256 } =
+      const { createHumanCorrectionTrustedConnection } =
         await import('../../src/modules/activities/human-correction-trusted-connection');
       const connection = createHumanCorrectionTrustedConnection(
         admissionCaller as unknown as import('../../src/database/prisma.service').PrismaService,
         installed,
-        humanCorrectionTargetSha256(installed),
+        runtime.approvedTargetSha256,
       );
       assert(connection);
       await admissionCaller.$transaction(

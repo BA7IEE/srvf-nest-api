@@ -116,16 +116,17 @@ describe('actual independent worker budget injection, without database', () => {
         const background = local(ActivityTimeCorrectionBackgroundService);
         const worker = local(ActivityBatchWorker);
         expect(Reflect.get(worker, 'humanCorrections')).toBe(background);
-        const execute = jest.fn((_statement: Prisma.Sql) => Promise.resolve(0));
+        const execute = jest.fn<Promise<number>, [Prisma.Sql]>().mockResolvedValue(0);
+        const updateMany = jest.fn();
         const tx = {
           $executeRaw: execute,
-          activityBatchJob: { updateMany: jest.fn() },
+          activityBatchJob: { updateMany },
         } as unknown as Prisma.TransactionClient;
         const sweep = worker['sweepDead'](tx, new Date());
         if (candidate) {
           await expect(sweep).rejects.toThrow('OrdinaryWorkerRequired');
           expect(execute).not.toHaveBeenCalled();
-          expect(tx.activityBatchJob.updateMany).not.toHaveBeenCalled();
+          expect(updateMany).not.toHaveBeenCalled();
         } else {
           await sweep;
           const statements = execute.mock.calls.map(([sql]) => sql.sql);

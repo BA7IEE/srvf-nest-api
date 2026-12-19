@@ -40,7 +40,7 @@ type Catalog = {
   readonly namespace: unknown;
 };
 export interface HumanCorrectionInstalledConnection {
-  readonly schema: 'srvf-r5-human-correction-installed-connection/v1';
+  readonly schema: 'srvf-r5-human-correction-installed-connection/v2';
   readonly status: 'INSTALLED_AND_SOURCE_VERIFIED';
   readonly approvalReference: string;
   readonly sourceQualificationReference: string;
@@ -50,6 +50,8 @@ export interface HumanCorrectionInstalledConnection {
   readonly database: Role;
   /** Required at a first-release installation, absent on the isolated P/U protocol fixture. */
   readonly ordinaryRole?: Role;
+  readonly ownerRole: Role;
+  readonly writerRole: Role;
   readonly sessionRole: Role;
   readonly callerRole: Role;
   readonly untrustedRole: Role;
@@ -70,6 +72,9 @@ type Profile = {
   sessionOid: string;
   callerOid: string;
   untrustedOid: string;
+  ownerOid: string;
+  writerOid: string;
+  ownersQualified: boolean;
   trustedQualified: boolean;
   untrustedQualified: boolean;
   canReadClusterAsSession: boolean;
@@ -122,6 +127,8 @@ export function humanCorrectionTargetSha256(
     | 'approvalReference'
     | 'database'
     | 'ordinaryRole'
+    | 'ownerRole'
+    | 'writerRole'
     | 'sessionRole'
     | 'callerRole'
     | 'untrustedRole'
@@ -133,10 +140,12 @@ export function humanCorrectionTargetSha256(
   },
 ) {
   return digest({
-    schema: 'srvf-r5-correction-target/v1',
+    schema: 'srvf-r5-correction-target/v2',
     approvalReference: input.approvalReference,
     database: input.database,
     ordinary: input.ordinaryRole ?? null,
+    owner: input.ownerRole,
+    writer: input.writerRole,
     session: input.sessionRole,
     caller: input.callerRole,
     untrusted: input.untrustedRole,
@@ -168,8 +177,9 @@ function frozenInstallation(
   let r: HumanCorrectionInstalledConnection;
   try {
     r = JSON.parse(canonical(input)) as HumanCorrectionInstalledConnection;
+    const roles = [r.ownerRole, r.writerRole, r.sessionRole, r.callerRole, r.untrustedRole];
     if (
-      r.schema !== 'srvf-r5-human-correction-installed-connection/v1' ||
+      r.schema !== 'srvf-r5-human-correction-installed-connection/v2' ||
       r.status !== 'INSTALLED_AND_SOURCE_VERIFIED' ||
       !validReference(r.approvalReference) ||
       !validReference(r.sourceQualificationReference) ||
@@ -186,16 +196,14 @@ function frozenInstallation(
       humanCorrectionTargetSha256(r) !== approvedTargetSha256 ||
       (r.ordinaryRole !== undefined &&
         (!isHumanCorrectionLaunchIdentity(r.database.name, r.ordinaryRole) ||
-          [r.sessionRole, r.callerRole, r.untrustedRole].some(
-            (role) => role.oid === r.ordinaryRole?.oid,
-          ))) ||
+          roles.some((role) => role.oid === r.ordinaryRole?.oid))) ||
+      r.ownerRole.name !== 'r5_boundary_owner_h7c6' ||
+      r.writerRole.name !== 'r5_mat_writer_20261029_q1' ||
       r.sessionRole.name !== 'r5_human_queue_login_20261030_q1' ||
       r.callerRole.name !== 'r5_boundary_caller_h7c6' ||
       r.untrustedRole.name !== 'r5_untrusted_caller_login_20261030_q1' ||
-      [r.database, r.sessionRole, r.callerRole, r.untrustedRole].some(
-        (role) => !validOid(role.oid),
-      ) ||
-      new Set([r.sessionRole.oid, r.callerRole.oid, r.untrustedRole.oid]).size !== 3 ||
+      [r.database, ...roles].some((role) => !validOid(role.oid)) ||
+      new Set(roles.map((role) => role.oid)).size !== roles.length ||
       typeof r.source.clusterSystemIdentifier !== 'string' ||
       !/^[1-9][0-9]{0,19}$/.test(r.source.clusterSystemIdentifier) ||
       !validHash(r.source.expectedCatalogSha256) ||
@@ -259,6 +267,13 @@ export function createHumanCorrectionTrustedConnection(
     const rows = await tx.$queryRaw<Profile[]>`/* human-correction-trust:profile */
       SELECT session_user::text AS "sessionUser",current_user::text AS "currentUser",
         current_database() AS "databaseName",d.oid::text AS "databaseOid",
+        o.oid::text AS "ownerOid", w.oid::text AS "writerOid",
+        (NOT(o.rolsuper OR o.rolcanlogin OR o.rolinherit OR o.rolcreatedb OR o.rolcreaterole OR o.rolbypassrls OR o.rolreplication)
+          AND NOT(w.rolsuper OR w.rolcanlogin OR w.rolinherit OR w.rolcreatedb OR w.rolcreaterole OR w.rolbypassrls OR w.rolreplication)
+          AND (SELECT count(*) FROM pg_catalog.pg_auth_members m
+               WHERE m.roleid IN (o.oid,w.oid,c.oid,p.oid,u.oid)
+                  OR m.member IN (o.oid,w.oid,c.oid,p.oid,u.oid))=2
+        ) AS "ownersQualified",
         p.oid::text AS "sessionOid",c.oid::text AS "callerOid",u.oid::text AS "untrustedOid",
         (p.rolcanlogin AND p.rolinherit AND NOT c.rolcanlogin AND NOT c.rolinherit AND p.oid<>c.oid
           AND NOT(p.rolsuper OR p.rolcreatedb OR p.rolcreaterole OR p.rolbypassrls OR p.rolreplication)
@@ -285,8 +300,10 @@ export function createHumanCorrectionTrustedConnection(
           FROM pg_catalog.pg_proc WHERE oid='public.r5_correction_boundary_preflight()'::regprocedure) AS "preflightBodySha256",
         pg_catalog.current_setting('search_path') AS "searchPath"
       FROM pg_catalog.pg_roles p CROSS JOIN pg_catalog.pg_roles c CROSS JOIN pg_catalog.pg_roles u
+        CROSS JOIN pg_catalog.pg_roles o CROSS JOIN pg_catalog.pg_roles w
         CROSS JOIN pg_catalog.pg_database d
       WHERE p.rolname=session_user AND c.rolname=${r.callerRole.name}
+        AND o.rolname=${r.ownerRole.name} AND w.rolname=${r.writerRole.name}
         AND u.rolname=${r.untrustedRole.name} AND d.datname=current_database()`;
     const row = rows[0];
     if (
@@ -298,6 +315,9 @@ export function createHumanCorrectionTrustedConnection(
       row.databaseOid !== String(r.database.oid) ||
       row.sessionOid !== String(r.sessionRole.oid) ||
       row.callerOid !== String(r.callerRole.oid) ||
+      row.ownerOid !== String(r.ownerRole.oid) ||
+      row.writerOid !== String(r.writerRole.oid) ||
+      row.ownersQualified !== true ||
       row.untrustedOid !== String(r.untrustedRole.oid) ||
       row.trustedQualified !== true ||
       row.untrustedQualified !== true ||

@@ -39,7 +39,7 @@ export const INHERITED_CORRECTION_PROOF_MIGRATION = Object.freeze({
 });
 export const HUMAN_ITEM_MIGRATION = Object.freeze({
   name: '20261220004500_isolate_human_correction_items',
-  sha256: '1576283a8952a92759213b155f72cd9254db7fa9e5a2f0f89b34786370399cdb',
+  sha256: '8ee6c54a7ed58f4b2e78266ae2b154db4a14a41ce07beb0742996fb1da34065c',
 });
 const successors: readonly MigrationSource[] = Object.freeze([
   MILESTONE_MIGRATION,

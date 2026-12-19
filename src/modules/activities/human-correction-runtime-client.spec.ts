@@ -30,6 +30,15 @@ describe('explicit Human client boundary (no database)', () => {
   ])('rejects mismatched target URL %#', (url, db, role) => {
     expect(() => assertHumanCorrectionTargetUrl(url, db, role)).toThrow('APPROVED_TARGET_URL');
   });
+  it.each(['production', 'smoke'])('requires the ordinary identity on HTTP in %s', (env) => {
+    const cfg = new ConfigService({ app: { env }, database: { url: n, humanCorrectionUrl: p } });
+    expect(
+      () =>
+        new HumanCorrectionHttpBoundary({} as PrismaService, cfg, {
+          client: {},
+        } as HumanCorrectionExecution),
+    ).toThrow('ORDINARY_TARGET_IDENTITY');
+  });
   it('splits the existing five-connection envelope without changing URL or role', () => {
     expect(() => assertHumanCorrectionPoolBudget(n, p)).not.toThrow();
   });
@@ -66,7 +75,10 @@ describe('explicit Human client boundary (no database)', () => {
       ? jest.fn().mockRejectedValue(new Error('private cleanup detail'))
       : jest.fn().mockResolvedValue(undefined);
     const client = { $disconnect: disconnect } as unknown as PrismaService;
-    const config = new ConfigService({ database: { url: n, humanCorrectionUrl: p } });
+    const config = new ConfigService({
+      app: { env: 'test' },
+      database: { url: n, humanCorrectionUrl: p },
+    });
     const guard = new HumanCorrectionHttpBoundary(ordinary, config, {
       client,
       database: { name: 'unit-db', oid: 1 },

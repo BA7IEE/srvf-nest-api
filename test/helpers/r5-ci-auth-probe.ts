@@ -91,7 +91,7 @@ async function main(): Promise<void> {
     }
     if (!rejected) throw new Error('UNTRUSTED_PROVIDER_ACCEPTED');
     const config = new ConfigService({
-      app: { contributionShadowMode: 'off' },
+      app: { env: 'test', contributionShadowMode: 'off' },
       database: { url: data.untrustedUrl, humanCorrectionUrl: data.trustedUrl },
     });
     // Only the production boundary's documented client/database inputs are

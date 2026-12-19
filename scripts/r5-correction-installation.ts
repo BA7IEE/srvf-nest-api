@@ -35,6 +35,8 @@ export function compileCorrectionInstallation(identity: R5LaunchIdentity) {
     approvalReference: identity.approvalReference,
     database: { name: identity.database, oid: identity.databaseOid },
     ordinaryRole: identity.ordinaryRole,
+    ownerRole: role(roles.owner),
+    writerRole: role(roles.writer),
     sessionRole: role(roles.trusted),
     callerRole: role(roles.caller),
     untrustedRole: role(roles.untrusted),
@@ -74,8 +76,15 @@ BEGIN
     OR (SELECT oid FROM pg_database WHERE datname=current_database()) IS DISTINCT FROM ${identity.databaseOid}::oid
     OR (SELECT system_identifier::text FROM pg_control_system()) IS DISTINCT FROM '${identity.cluster}'
     OR (SELECT jsonb_object_agg(rolname,oid::bigint) FROM pg_roles WHERE rolname IN
-        ('${Object.values(roles).join("','")}') AND NOT rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls OR rolreplication))
-        IS DISTINCT FROM ${json(identity.roles)}
+        ('${Object.values(roles).join("','")}') AND NOT rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls OR rolreplication)
+        AND rolinherit=(rolname='${roles.trusted}')) IS DISTINCT FROM ${json(identity.roles)}
+    OR (SELECT count(*) FROM pg_auth_members
+        WHERE roleid IN (${Object.values(identity.roles).join(',')})
+           OR member IN (${Object.values(identity.roles).join(',')}))<>2
+    OR NOT EXISTS(SELECT 1 FROM pg_auth_members WHERE roleid=${identity.roles[roles.caller]}
+        AND member=${identity.roles[roles.trusted]} AND inherit_option AND set_option AND NOT admin_option)
+    OR NOT EXISTS(SELECT 1 FROM pg_auth_members WHERE roleid=${identity.roles[roles.caller]}
+        AND member=${identity.roles[roles.untrusted]} AND NOT inherit_option AND set_option AND NOT admin_option)
     OR NOT EXISTS(SELECT 1 FROM pg_roles WHERE oid=${normal.oid}::oid AND rolname='${normal.name}' AND rolcanlogin
         AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls OR rolreplication OR rolinherit)
         AND NOT EXISTS(SELECT 1 FROM pg_auth_members WHERE member=${normal.oid}::oid))
@@ -149,7 +158,7 @@ COMMIT;
     )
       throw new Error('R5_DISTINCT_RECEIPTS_REQUIRED');
     return {
-      schema: 'srvf-r5-human-correction-installed-connection/v1',
+      schema: 'srvf-r5-human-correction-installed-connection/v2',
       status: 'INSTALLED_AND_SOURCE_VERIFIED',
       ...target,
       sourceQualificationReference: 'pinned-migrations-and-reviewed-launch-acl',

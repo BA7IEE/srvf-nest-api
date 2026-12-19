@@ -20,6 +20,8 @@ N 是既有普通应用账号。首发来源模型要求 N 可读写普通业务
 
 ## 目标与来源
 
+安装记录使用 v2，绑定五个角色的名称和 OID。任何一项改变都要重新审核。历史 q1 测量清单和原单一回执只供追溯，不作为本次认证或运行依据。当前 CI 使用独立的 `r5-ci-authentication.py` 认证夹具，首发另验 N、P 的 HTTP 连接与专用工作器。
+
 用锁定版本的源码及依赖运行 `pnpm exec ts-node --transpile-only scripts/r5-correction-installation.ts`，末尾加下表中的一个参数。工具从标准输入读取 JSON，仅生成材料，不连库。预期定义从经校验的迁移和源码生成，禁止用目标库的实测目录作为预期目录。
 
 输入的 `identity` 含 `database`、`databaseOid`、`cluster`（系统标识十进制字符串）、`roles`（上表精确角色名到 OID）、`ordinaryRole`（`name` 和 `oid`）及 `approvalReference`。对照审批记录独立核实这些标识。测试用的固定库名只允许用于 CI。切勿在输入中放入连接串或密钥。

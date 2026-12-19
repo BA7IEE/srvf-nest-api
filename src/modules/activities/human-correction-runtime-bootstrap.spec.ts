@@ -96,7 +96,7 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
   const sha = (value: string) => createHash('sha256').update(value).digest('hex');
   const loadRecord = (profile: HumanCorrectionRuntimeConfig) =>
     loadHumanCorrectionInstalledConnection(
-      new ConfigService({ app: { humanCorrectionBackground: profile } }),
+      new ConfigService({ app: { env: 'test', humanCorrectionBackground: profile } }),
     );
   function writeRecord(record: unknown) {
     const file = join(dir, 'installed.json'),
@@ -121,7 +121,7 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
       providers: [
         {
           provide: ConfigService,
-          useValue: new ConfigService({ app: { humanCorrectionBackground: profile } }),
+          useValue: new ConfigService({ app: { env: 'test', humanCorrectionBackground: profile } }),
         },
         { provide: PrismaService, useValue: client },
         ...humanCorrectionRuntimeProviders,
@@ -218,7 +218,7 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
     const f = fixture(),
       { profile } = writeRecord(f.record);
     const guard = new HumanCorrectionRuntimeBootstrap(
-      new ConfigService({ app: { humanCorrectionBackground: profile } }),
+      new ConfigService({ app: { env: 'test', humanCorrectionBackground: profile } }),
       f.client,
       { client: {} } as HumanCorrectionTrustedConnection,
     );
@@ -570,6 +570,22 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
   );
   describe('separate Human graph admission (actual DI, mock SQL transport)', () => {
     beforeAll(() => loadTestEnv());
+    it.each(['production', 'smoke'])(
+      'refuses an experimental profile in %s before connecting',
+      async (env) => {
+        const f = fixture(),
+          item = writeRecord(f.record);
+        const build = Test.createTestingModule({ imports: [HumanCorrectionWorkerModule] })
+          .overrideProvider(databaseConfig.KEY)
+          .useValue({ humanCorrectionUrl: humanUrl })
+          .overrideProvider(appConfig.KEY)
+          .useValue({ ...appConfig(), env, humanCorrectionBackground: item.profile })
+          .overrideProvider(HUMAN_CORRECTION_CLIENT)
+          .useValue(f.client);
+        await expect(build.compile()).rejects.toThrow('APPROVED_LAUNCH_IDENTITY');
+        expect(f.transaction).not.toHaveBeenCalled();
+      },
+    );
     it('initializes the production Human worker without constructing ordinary DB or Storage lifecycle', async () => {
       const f = fixture(true),
         item = writeRecord(f.record);

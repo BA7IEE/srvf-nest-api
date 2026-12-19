@@ -5,6 +5,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../src/database/prisma.service';
 import {
   humanCorrectionCatalogSha256,
+  humanCorrectionTargetSha256,
   type HumanCorrectionInstalledConnection,
 } from '../../src/modules/activities/human-correction-trusted-connection';
 import type { R5OwnedBackend } from './r5-setmat-backend-boundary';
@@ -24,6 +25,8 @@ export const R5_ASYNC_INSTALLED_IDENTITIES = Object.freeze({
 });
 export interface R5AsyncRuntimeManifest {
   installationReceiptSha256: string;
+  authenticationReceiptSha256: string;
+  approvedTargetSha256: string;
   installationState: 'INSTALLED_INACTIVE';
   runtimeRequirement: 'FRESH_STAGE_LOGIN_AND_LIVE_QUALIFICATION';
   installedConnectionPath: string;
@@ -31,7 +34,11 @@ export interface R5AsyncRuntimeManifest {
   /** Only an inherited anonymous pipe, never a path/env/CLI credential. */
   credentialsFd: 3;
 }
-export function assertR5AsyncInstalledConnection(r: HumanCorrectionInstalledConnection) {
+// A historical q1 install by itself never authorizes the current connection.
+export function assertR5AsyncInstalledConnection(
+  r: HumanCorrectionInstalledConnection,
+  runtime: R5AsyncRuntimeManifest,
+) {
   const i = R5_ASYNC_INSTALLED_IDENTITIES;
   assert.equal(r.database.name, i.database);
   assert.equal(r.database.oid, i.databaseOid);
@@ -45,7 +52,9 @@ export function assertR5AsyncInstalledConnection(r: HumanCorrectionInstalledConn
   }
   assert.equal(r.source.clusterSystemIdentifier, i.cluster);
   assert.equal(r.installationReceipt.sha256, i.sha256);
-  assert.equal(r.authenticationReceipt.sha256, i.sha256);
+  assert.notEqual(r.authenticationReceipt.sha256, i.sha256);
+  assert.equal(r.authenticationReceipt.sha256, runtime.authenticationReceiptSha256);
+  assert.equal(humanCorrectionTargetSha256(r), runtime.approvedTargetSha256);
 }
 export function assertR5AsyncRuntimeSource(
   r: HumanCorrectionInstalledConnection,

@@ -1,6 +1,7 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
+import { isProductionLike } from '../../config/app.config';
 import type { DatabaseConfig } from '../../config/database.config';
 import { PrismaService } from '../../database/prisma.service';
 import { ActivityTimeCorrectionAccessService } from './activity-time-correction-access.service';
@@ -35,7 +36,7 @@ export class HumanCorrectionHttpBoundary implements OnModuleInit {
         throw new HumanCorrectionClientSetupError('UNBUDGETED_SHADOW_CLIENT');
       const database = config.get<DatabaseConfig>('database');
       assertHumanCorrectionPoolBudget(database?.url, database?.humanCorrectionUrl);
-      if (config.get('app.env') === 'production' && !scope.ordinaryRole)
+      if (isProductionLike(config.getOrThrow('app.env')) && !scope.ordinaryRole)
         throw new HumanCorrectionClientSetupError('ORDINARY_TARGET_IDENTITY');
       if (scope.ordinaryRole)
         assertHumanCorrectionTargetUrl(database?.url, scope.database.name, scope.ordinaryRole.name);

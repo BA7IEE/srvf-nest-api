@@ -576,7 +576,7 @@ export function r5CiInstalledRecord(
   )
     throw new Error('R5_CI_SUCCESS_RECEIPTS_REQUIRED');
   return {
-    schema: 'srvf-r5-human-correction-installed-connection/v1',
+    schema: 'srvf-r5-human-correction-installed-connection/v2',
     status: 'INSTALLED_AND_SOURCE_VERIFIED',
     approvalReference: 'disposable-ci-authentication-only',
     sourceQualificationReference: 'checksum-pinned-migrations-and-source-catalog',
@@ -592,6 +592,8 @@ export function r5CiInstalledRecord(
     database: { name: identity.database, oid: identity.databaseOid },
     sessionRole: { name: R5_CI_ROLES.trusted, oid: identity.roles[R5_CI_ROLES.trusted] },
     callerRole: { name: R5_CI_ROLES.caller, oid: identity.roles[R5_CI_ROLES.caller] },
+    ownerRole: { name: R5_CI_ROLES.owner, oid: identity.roles[R5_CI_ROLES.owner] },
+    writerRole: { name: R5_CI_ROLES.writer, oid: identity.roles[R5_CI_ROLES.writer] },
     untrustedRole: { name: R5_CI_ROLES.untrusted, oid: identity.roles[R5_CI_ROLES.untrusted] },
     source: {
       clusterSystemIdentifier: identity.cluster,

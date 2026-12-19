@@ -17,6 +17,7 @@ import {
 } from './human-correction-runtime-client';
 import {
   parseHumanCorrectionRuntimeConfig,
+  isProductionLike,
   type HumanCorrectionRuntimeConfig,
 } from '../../config/app.config';
 import { PrismaService } from '../../database/prisma.service';
@@ -156,7 +157,7 @@ const scopedConnectionProvider: FactoryProvider<HumanCorrectionTrustedConnection
       profile.approvedTargetSha256,
     );
     if (!connection) throw new HumanCorrectionRuntimeSetupError('MISSING_CONNECTION');
-    if (config.get('app.env') === 'production') {
+    if (isProductionLike(config.getOrThrow('app.env'))) {
       if (!isHumanCorrectionLaunchIdentity(connection.database.name, connection.ordinaryRole))
         throw new HumanCorrectionRuntimeSetupError('APPROVED_LAUNCH_IDENTITY');
       assertHumanCorrectionTargetUrl(

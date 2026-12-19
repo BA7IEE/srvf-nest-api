@@ -4,6 +4,10 @@ import {
   createHumanCorrectionTrustedConnection,
   humanCorrectionTargetSha256,
 } from '../modules/activities/human-correction-trusted-connection';
+import {
+  assertR5AsyncCatalogPair,
+  R5_ASYNC_SCOPE,
+} from '../../test/helpers/r5-human-correction-async';
 import type { PrismaService } from './prisma.service';
 import {
   r5CiSourceBinding,
@@ -79,6 +83,30 @@ describe('first installation compiler (synthetic offline inputs only)', () => {
         authentication: { ...evidence.authentication, sha256: 'not-a-hash' },
       }),
     ).toThrow();
+  });
+  it.each(Object.values(R5_CI_ROLES))('invalidates old receipts when %s is recreated', (name) => {
+    const alternate = compileCorrectionInstallation({
+      ...identity,
+      roles: { ...identity.roles, [name]: 765 },
+    });
+    expect(alternate.sqlSha256).not.toBe(compiled.sqlSha256);
+    expect(alternate.targetSha256).not.toBe(compiled.targetSha256);
+    expect(() => alternate.installedRecord(evidence)).toThrow('R5_TARGET_RECEIPT_REQUIRED');
+  });
+  it('compares the independent async scope with the actual compiled pair, requiring both item tables', () => {
+    const { base, supplemental } = r5CiSourceBinding({
+      ...identity,
+      database: R5_ASYNC_SCOPE.database,
+      databaseOid: R5_ASYNC_SCOPE.databaseOid,
+    });
+    expect(() => assertR5AsyncCatalogPair(base, supplemental)).not.toThrow();
+    for (const excluded of ['ActivityBatchJobItem', 'HumanCorrectionJobItem']) {
+      const dropped = {
+        ...supplemental,
+        tables: supplemental.tables.filter((t) => t.name !== excluded),
+      };
+      expect(() => assertR5AsyncCatalogPair(base, dropped)).toThrow();
+    }
   });
   it('assigns the original exact per-column capability only to the protected item', () => {
     const launch = r5LaunchSourceBinding(identity);

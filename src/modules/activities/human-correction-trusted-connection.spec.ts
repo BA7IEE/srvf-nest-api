@@ -63,7 +63,7 @@ function fixture() {
   const base = catalog(HUMAN_CORRECTION_BASE_TABLES);
   const supplemental = catalog(HUMAN_CORRECTION_SUPPLEMENTAL_TABLES);
   const record: HumanCorrectionInstalledConnection = {
-    schema: 'srvf-r5-human-correction-installed-connection/v1',
+    schema: 'srvf-r5-human-correction-installed-connection/v2',
     status: 'INSTALLED_AND_SOURCE_VERIFIED',
     approvalReference: 'PURE_NOT_APPROVAL',
     sourceQualificationReference: 'PURE_NOT_SOURCE_REVIEW',
@@ -73,6 +73,8 @@ function fixture() {
     database,
     sessionRole: { name: 'r5_human_queue_login_20261030_q1', oid: 101 },
     callerRole: { name: 'r5_boundary_caller_h7c6', oid: 102 },
+    ownerRole: { name: 'r5_boundary_owner_h7c6', oid: 105 },
+    writerRole: { name: 'r5_mat_writer_20261029_q1', oid: 106 },
     untrustedRole: { name: 'r5_untrusted_caller_login_20261030_q1', oid: 103 },
     source: {
       clusterSystemIdentifier: '999',
@@ -113,6 +115,9 @@ function fixture() {
           sessionOid: '101',
           callerOid: '102',
           untrustedOid: '103',
+          ownerOid: '105',
+          writerOid: '106',
+          ownersQualified: true,
           trustedQualified: true,
           untrustedQualified: true,
           canReadClusterAsSession: state.canReadCluster,
@@ -311,6 +316,9 @@ describe('installed Human connection provider (pure; NOT authentication/PG evide
     { sessionOid: '102' },
     { callerOid: '101' },
     { untrustedOid: '104' },
+    { ownerOid: '322' },
+    { writerOid: '323' },
+    { ownersQualified: false },
     { trustedQualified: false },
     { untrustedQualified: false },
     { preflightBodySha256: '0'.repeat(64) },

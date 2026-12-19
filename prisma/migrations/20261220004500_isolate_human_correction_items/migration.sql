@@ -87,4 +87,14 @@ $compare$;
 REVOKE ALL ("id","createdAt","updatedAt","jobId","itemKey","statusCode","attempts","lastErrorCode",
             "safeMessage","resourceType","resourceId","payloadHash","resultReference")
   ON public."ActivityBatchJobItem" FROM r5_human_queue_login_20261030_q1;
+-- A role or PUBLIC grant must not leave the queue login with effective access.
+DO $verify_move$
+DECLARE p oid := 'r5_human_queue_login_20261030_q1'::regrole;
+BEGIN
+  IF pg_catalog.has_table_privilege(p, 'public."ActivityBatchJobItem"', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+    OR pg_catalog.has_any_column_privilege(p, 'public."ActivityBatchJobItem"', 'SELECT,INSERT,UPDATE,REFERENCES')
+  THEN RAISE EXCEPTION 'Correction login still has access to ordinary items' USING ERRCODE='42501';
+  END IF;
+END;
+$verify_move$;
 COMMIT;
