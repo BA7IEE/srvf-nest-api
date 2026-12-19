@@ -106,13 +106,14 @@ export const HUMAN_CORRECTION_SUPPLEMENTAL_TABLES = [
   'ActivityBatchJobItem',
   'ActivityInvitation',
   'ActivitySession',
+  'HumanCorrectionJobItem',
 ] as const;
 export const HUMAN_CORRECTION_SUPPLEMENTAL_COLLECTOR_SHA256 =
-  'd503b1ff46d1c56c0fd7d18bb4cb2f92b0ea6ac9cba7d333a33276b5d1427763';
+  '9173f891e6d6f97a72ffbf2d617f901cdb18680ae6ff265ed435461c21b9613a';
 export const HUMAN_CORRECTION_SUPPLEMENTAL_CATALOG_SQL = String.raw`-- READ-ONLY TEMPLATE; not executed. Run with search_path=pg_catalog after authorization.
 WITH relations AS (
  SELECT c.* FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
- WHERE n.nspname='public' AND c.relname=ANY(ARRAY['ActivityBatchJob','ActivityBatchJobItem','ActivityInvitation','ActivitySession'])
+ WHERE n.nspname='public' AND c.relname=ANY(ARRAY['ActivityBatchJob','ActivityBatchJobItem','ActivityInvitation','ActivitySession','HumanCorrectionJobItem'])
 ), f AS (
  SELECT p.* FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
  WHERE n.nspname='public' AND p.prokind IN ('f','p','w')

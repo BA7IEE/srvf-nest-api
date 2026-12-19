@@ -4,12 +4,32 @@ import type { HumanCorrectionExecution } from './human-correction-execution.modu
 import { HumanCorrectionHttpBoundary } from './human-correction-http-providers';
 import {
   assertHumanCorrectionPoolBudget,
+  assertHumanCorrectionTargetUrl,
   HumanCorrectionRuntimeClient,
 } from './human-correction-runtime-client';
 
 const n = 'postgresql://ordinary@unit.invalid/db?connection_limit=4';
 const p = 'postgresql://protected@unit.invalid/db?connection_limit=1';
 describe('explicit Human client boundary (no database)', () => {
+  const queue = 'r5_human_queue_login_20261030_q1';
+  const protectedUrl =
+    p.replace('protected', queue) + '&options=-c%20role%3Dr5_boundary_caller_h7c6';
+  it('binds each dedicated URL to its exact database, login and role', () => {
+    expect(() => assertHumanCorrectionTargetUrl(n, 'db', 'ordinary')).not.toThrow();
+    expect(() => assertHumanCorrectionTargetUrl(protectedUrl, 'db', queue)).not.toThrow();
+  });
+  it.each([
+    [n, 'other', 'ordinary'],
+    [n, 'db', queue],
+    [n + '&options=-c%20role%3Dr5_boundary_caller_h7c6', 'db', 'ordinary'],
+    [n + '&schema=other', 'db', 'ordinary'],
+    [n + '&host=other', 'db', 'ordinary'],
+    [p.replace('protected', queue), 'db', queue],
+    [protectedUrl + '&options=-c%20role%3Dother', 'db', queue],
+    [protectedUrl + '&schema=public&schema=public', 'db', queue],
+  ])('rejects mismatched target URL %#', (url, db, role) => {
+    expect(() => assertHumanCorrectionTargetUrl(url, db, role)).toThrow('APPROVED_TARGET_URL');
+  });
   it('splits the existing five-connection envelope without changing URL or role', () => {
     expect(() => assertHumanCorrectionPoolBudget(n, p)).not.toThrow();
   });

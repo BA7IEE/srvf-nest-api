@@ -32,6 +32,31 @@ function connectionUrl(raw: unknown) {
   }
 }
 
+export function assertHumanCorrectionTargetUrl(raw: unknown, database: string, login: string) {
+  const { url } = connectionUrl(raw);
+  if (
+    url.pathname !== '/' + database ||
+    url.username !== login ||
+    url.hash ||
+    [...url.searchParams.keys()].some(
+      (key) =>
+        ![
+          'connection_limit',
+          'schema',
+          'sslmode',
+          'options',
+          'pool_timeout',
+          'connect_timeout',
+        ].includes(key) || url.searchParams.getAll(key).length !== 1,
+    ) ||
+    (url.searchParams.has('schema') && url.searchParams.get('schema') !== 'public') ||
+    (login === 'r5_human_queue_login_20261030_q1'
+      ? url.searchParams.get('options') !== '-c role=r5_boundary_caller_h7c6'
+      : url.searchParams.has('options'))
+  )
+    throw new HumanCorrectionClientSetupError('APPROVED_TARGET_URL');
+}
+
 export function assertHumanCorrectionPoolBudget(normalUrl: unknown, humanUrl: unknown) {
   const n = connectionUrl(normalUrl),
     p = connectionUrl(humanUrl);

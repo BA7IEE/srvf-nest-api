@@ -14,6 +14,8 @@ import {
 } from './human-correction-trusted-catalog';
 import {
   HUMAN_CORRECTION_INSTALLED_CONNECTION,
+  HUMAN_CORRECTION_APPROVED_TARGET,
+  humanCorrectionTargetSha256,
   createHumanCorrectionTrustedConnection,
   humanCorrectionCatalogSha256,
   humanCorrectionTrustedConnectionProviders,
@@ -156,7 +158,8 @@ function fixture() {
   const transaction = jest.fn(),
     connect = jest.fn();
   const client = { $transaction: transaction, $connect: connect } as unknown as PrismaService;
-  const connection = () => createHumanCorrectionTrustedConnection(client, record)!;
+  const approved = humanCorrectionTargetSha256(record);
+  const connection = () => createHumanCorrectionTrustedConnection(client, record, approved)!;
   return {
     record,
     state,
@@ -197,6 +200,8 @@ describe('installed Human connection provider (pure; NOT authentication/PG evide
     })
       .overrideProvider(HUMAN_CORRECTION_INSTALLED_CONNECTION)
       .useValue(f.record)
+      .overrideProvider(HUMAN_CORRECTION_APPROVED_TARGET)
+      .useValue(humanCorrectionTargetSha256(f.record))
       .compile();
     const c = module.get<HumanCorrectionTrustedConnection>(HUMAN_CORRECTION_TRUSTED_CONNECTION);
     expect(c.client).toBe(f.client);
@@ -226,6 +231,25 @@ describe('installed Human connection provider (pure; NOT authentication/PG evide
     expect(f.state.role).toBe(f.record.callerRole.name);
     expect(f.state.searchPath).toBe(f.initialPath);
     await module.close();
+  });
+  it('rejects rewriting the database in both catalogs and recomputing their digest', () => {
+    const f = fixture();
+    Reflect.set(f.record.database, 'name', 'other_launch');
+    for (const catalog of [f.base, f.supplemental])
+      Reflect.set(catalog, 'database', 'other_launch');
+    Reflect.set(
+      f.record.source,
+      'expectedCatalogSha256',
+      humanCorrectionCatalogSha256(f.base, f.supplemental),
+    );
+    expect(f.connection).toThrow(HumanCorrectionQualificationError);
+    expect(f.query).not.toHaveBeenCalled();
+  });
+  it('rejects an unapproved cluster, even before opening a connection', () => {
+    const f = fixture();
+    Reflect.set(f.record.source, 'clusterSystemIdentifier', '4567');
+    expect(f.connection).toThrow(HumanCorrectionQualificationError);
+    expect(f.query).not.toHaveBeenCalled();
   });
   it.each([
     ['DRAFT', (r: HumanCorrectionInstalledConnection) => Reflect.set(r, 'status', 'DRAFT')],

@@ -280,7 +280,7 @@ async function fixture(disabled = false) {
   };
   const tx = {
     activityBatchJob: jobs,
-    activityBatchJobItem: items,
+    humanCorrectionJobItem: items,
     correctionApplication: {
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(where.id === state.target.id ? structuredClone(state.target) : null),
@@ -303,7 +303,7 @@ async function fixture(disabled = false) {
       const modeled = profile.query(input);
       if (modeled.handled) return Promise.resolve(modeled.value);
       const query = rawQuery(input, values);
-      if (query.sql.includes('FROM "ActivityBatchJobItem"')) {
+      if (query.sql.includes('FROM "HumanCorrectionJobItem"')) {
         profile.requireP();
         return Promise.resolve(
           state.item &&
@@ -1026,11 +1026,14 @@ describe('Human queue origin: API versus proposed shared SQL capabilities', () =
     const f = await originFixture();
     supplyForgedRows(f);
     f.items.updateMany.mockRejectedValue(
-      new Prisma.PrismaClientKnownRequestError('permission denied for table ActivityBatchJobItem', {
-        code: 'P2010',
-        clientVersion: '6.19.3',
-        meta: { code: '42501' },
-      }),
+      new Prisma.PrismaClientKnownRequestError(
+        'permission denied for table HumanCorrectionJobItem',
+        {
+          code: 'P2010',
+          clientVersion: '6.19.3',
+          meta: { code: '42501' },
+        },
+      ),
     );
     await expect(f.service.process(f.claim())).resolves.toBe(false);
     expect(f.commitCommand).not.toHaveBeenCalled();

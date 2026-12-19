@@ -16,6 +16,10 @@
     "name": "",
     "oid": null
   },
+  "ordinaryRole": {
+    "name": "",
+    "oid": null
+  },
   "sessionRole": {
     "name": "r5_human_queue_login_20261030_q1",
     "oid": null

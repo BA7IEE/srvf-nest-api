@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { HumanCorrectionInstalledConnection } from '../../src/modules/activities/human-correction-trusted-connection';
+import {
+  isHumanCorrectionLaunchIdentity,
+  type HumanCorrectionInstalledConnection,
+} from '../../src/modules/activities/human-correction-trusted-connection';
 import { HUMAN_CORRECTION_BASE_CATALOG_SQL } from '../../src/modules/activities/human-correction-trusted-catalog';
 import {
   currentMigrationInventory,
@@ -302,13 +305,97 @@ export interface R5CiInstanceIdentity {
   readonly roles: Readonly<Record<string, number>>;
 }
 
+type SourceTable = {
+  name: string;
+  owner: string;
+  acl: string | null;
+  columns: { acl: string | null }[];
+  constraints: { name: string; definition: string }[];
+  indexes: { name: string; definition: string }[];
+};
+
+/** Migration 169 leaves the ordinary queue in place and moves the exact
+ * column capability, including the per-column ACLs, to the protected item. */
+function projectHumanItems(tables: SourceTable[]) {
+  const old = tables.find((t) => t.name === 'ActivityBatchJobItem');
+  if (
+    !old ||
+    old.columns.length !== 13 ||
+    old.columns.some((c) => !c.acl?.startsWith('{' + R5_CI_ROLES.trusted + '='))
+  )
+    throw new Error('R5_ITEM_COLUMN_SOURCE_CHANGED');
+  const table = JSON.parse(
+    JSON.stringify(old)
+      .replaceAll('ActivityBatchJobItem', 'HumanCorrectionJobItem')
+      .replaceAll('activity_batch_job_item_', 'human_correction_job_item_'),
+  ) as SourceTable;
+  table.acl = '{postgres=arwdDxt/postgres}';
+  for (const key of table.constraints) {
+    if (key.name === 'HumanCorrectionJobItem_jobId_fkey')
+      key.definition = key.definition.replace('ON UPDATE CASCADE', 'ON UPDATE RESTRICT');
+    if (key.name === 'human_correction_job_item_key_check')
+      key.definition = `CHECK (("itemKey" = 'human-correction-commit:v2'::text))`;
+  }
+  const [primary, job] = table.indexes;
+  if (!primary || !job || job.name !== 'human_correction_job_item_job_key_key')
+    throw new Error('R5_ITEM_INDEX_SOURCE_CHANGED');
+  job.name = 'human_correction_job_item_job_key';
+  job.definition =
+    'CREATE UNIQUE INDEX human_correction_job_item_job_key ON public."HumanCorrectionJobItem" USING btree ("jobId")';
+  table.indexes = [primary, job];
+  for (const column of old.columns) column.acl = null;
+  tables.push(table);
+}
+
+/** One explicit launch ACL model. No caller-supplied SQL, column list or ACL.
+ * Redundant per-column rights and explicit duplicate public USAGE are removed
+ * under separate operator control before matching this exact catalog. */
+function projectOrdinaryAccess(tables: SourceTable[], login: string) {
+  for (const t of tables) {
+    if (t.name === 'HumanCorrectionJobItem') continue;
+    const acl = t.acl ?? '{postgres=arwdDxt/postgres}';
+    if (!acl.endsWith('}') || acl.includes(',' + login + '='))
+      throw new Error('R5_ORDINARY_SOURCE_CHANGED');
+    t.acl = acl.slice(0, -1) + ',' + login + '=arwd/' + t.owner + '}';
+  }
+}
+
+export type R5LaunchIdentity = R5CiInstanceIdentity & {
+  readonly ordinaryRole: { readonly name: string; readonly oid: number };
+  readonly approvalReference: string;
+};
+export function r5LaunchSourceBinding(identity: R5LaunchIdentity, checkout = process.cwd()) {
+  if (
+    !isHumanCorrectionLaunchIdentity(identity.database, identity.ordinaryRole) ||
+    Object.keys(identity.ordinaryRole).sort().join(',') !== 'name,oid' ||
+    Object.values(identity.roles).includes(identity.ordinaryRole.oid) ||
+    typeof identity.approvalReference !== 'string' ||
+    !/^[A-Za-z0-9][A-Za-z0-9._/-]{1,127}$/.test(identity.approvalReference) ||
+    identity.approvalReference === 'disposable-ci-authentication-only'
+  )
+    throw new Error('R5_LAUNCH_IDENTITY_REJECTED');
+  return compileBinding(identity, checkout, identity.ordinaryRole.name);
+}
+
 /** Only independently captured instance identities are variable. No target
  * catalog, body or ACL can be supplied as an expected definition. */
 export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = process.cwd()) {
+  if (identity.database !== R5_CI_DATABASE) throw new Error('R5_CI_INSTANCE_IDENTITY_REJECTED');
+  return compileBinding(identity, checkout, null);
+}
+
+function compileBinding(
+  identity: R5CiInstanceIdentity,
+  checkout: string,
+  ordinaryLogin: string | null,
+) {
   const source = sourceCatalog();
   if (
-    identity.database !== R5_CI_DATABASE ||
-    !/^[1-9][0-9]*$/.test(identity.cluster) ||
+    typeof identity.cluster !== 'string' ||
+    identity.databaseOid > 4294967295 ||
+    Object.keys(identity.roles).sort().join(',') !== Object.values(R5_CI_ROLES).sort().join(',') ||
+    Object.values(identity.roles).some((oid) => oid > 4294967295) ||
+    !/^[1-9][0-9]{0,19}$/.test(identity.cluster) ||
     !Number.isSafeInteger(identity.databaseOid) ||
     identity.databaseOid < 1 ||
     Object.values(R5_CI_ROLES).some(
@@ -332,7 +419,10 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
       throw new Error('R5_CI_SOURCE_IDENTITY_PLACEHOLDER_CHANGED');
     catalog.database = identity.database;
     catalog.databaseOid = identity.databaseOid;
+    const tables = catalog.tables as SourceTable[];
     if (includeCorrectionProofIndexes) applyInheritedCorrectionProofIndexes(catalog, checkout);
+    else projectHumanItems(tables);
+    if (ordinaryLogin) projectOrdinaryAccess(tables, ordinaryLogin);
     const functions = catalog.functions as Record<string, unknown>[];
     for (const [signature, previous, replacement] of [
       [
@@ -434,6 +524,16 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
   );
   if (matches?.length !== 1) throw new Error('R5_CI_PREFLIGHT_SOURCE_SHAPE');
   let ddl = matches[0];
+  const unboundBody = ddl.match(/ AS \$\$([\s\S]*)\$\$;$/)?.[1];
+  if (!unboundBody) throw new Error('R5_UNBOUND_BODY_SHAPE');
+  const databasePin = "current_database()<>'" + R5_CI_DATABASE + "'";
+  if (ddl.split(databasePin).length !== 2) throw new Error('R5_DATABASE_PIN_SOURCE_CHANGED');
+  // Identity has passed the strict identifier check. Never interpolate raw input.
+  if (ordinaryLogin)
+    ddl = ddl.replace(
+      databasePin,
+      "current_database() IS DISTINCT FROM (expected_catalog->>'database')",
+    );
   const literal = 'expected_catalog CONSTANT jsonb := NULL; -- R5_COMPILED_CATALOG_LITERAL';
   if (ddl.split(literal).length !== 2) throw new Error('R5_CI_NULL_SOURCE_PIN_REQUIRED');
   ddl = ddl.replace(
@@ -454,7 +554,14 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
   const body = ddl.match(/ AS \$\$([\s\S]*)\$\$;$/)?.[1];
   if (!body) throw new Error('R5_CI_BOUND_BODY_SHAPE');
   const catalogSha256 = sha(canonical({ base, supplemental }));
-  return Object.freeze({ base, supplemental, ddl, bodySha256: sha(body), catalogSha256 });
+  return Object.freeze({
+    base,
+    supplemental,
+    ddl,
+    unboundBodySha256: sha(unboundBody),
+    bodySha256: sha(body),
+    catalogSha256,
+  });
 }
 
 export function r5CiInstalledRecord(

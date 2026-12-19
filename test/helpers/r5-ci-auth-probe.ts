@@ -4,7 +4,10 @@ import { createHash } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../src/database/prisma.service';
 import { HumanCorrectionRuntimeClient } from '../../src/modules/activities/human-correction-runtime-client';
-import { createHumanCorrectionTrustedConnection } from '../../src/modules/activities/human-correction-trusted-connection';
+import {
+  createHumanCorrectionTrustedConnection,
+  humanCorrectionTargetSha256,
+} from '../../src/modules/activities/human-correction-trusted-connection';
 import { HumanCorrectionHttpBoundary } from '../../src/modules/activities/human-correction-http-providers';
 import type { HumanCorrectionExecution } from '../../src/modules/activities/human-correction-execution.module';
 import {
@@ -56,7 +59,11 @@ async function main(): Promise<void> {
   const trusted = new HumanCorrectionRuntimeClient(data.trustedUrl);
   const untrusted = new PrismaService({ datasourceUrl: data.untrustedUrl, errorFormat: 'minimal' });
   try {
-    const connection = createHumanCorrectionTrustedConnection(trusted, record);
+    const connection = createHumanCorrectionTrustedConnection(
+      trusted,
+      record,
+      humanCorrectionTargetSha256(record),
+    );
     if (!connection) throw new Error('NO_CONNECTION');
     const qualified = await trusted.$transaction(
       async (tx) => {
@@ -65,7 +72,11 @@ async function main(): Promise<void> {
       },
       { timeout: 15000 },
     );
-    const wrong = createHumanCorrectionTrustedConnection(untrusted, record);
+    const wrong = createHumanCorrectionTrustedConnection(
+      untrusted,
+      record,
+      humanCorrectionTargetSha256(record),
+    );
     let rejected = false;
     try {
       await untrusted.$transaction(

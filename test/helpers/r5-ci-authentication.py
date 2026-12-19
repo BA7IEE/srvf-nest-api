@@ -334,6 +334,8 @@ try:
     cases.append({'case': 'u-cannot-become-p', 'pass': True})
     item = authenticated(ROLES[4], passwords[1], DB, 'SET ROLE ' + ROLES[1] + '; SELECT id FROM public."ActivityBatchJobItem" LIMIT 0;', 'u-cannot-read-item', allow=True)
     assert item.returncode != 0 and 'permission denied' in item.stderr, 'U_ITEM_REJECTION'
+    item = authenticated(ROLES[4], passwords[1], DB, 'SET ROLE ' + ROLES[1] + '; SELECT id FROM public."HumanCorrectionJobItem" LIMIT 0;', 'u-cannot-read-human-item', allow=True)
+    assert item.returncode != 0 and 'permission denied' in item.stderr, 'U_ITEM_REJECTION'
     cases.append({'case': 'u-cannot-read-item-through-c', 'pass': True})
     save('AUTH-CASES.json', cases)
     auth_hash = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()

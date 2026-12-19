@@ -50,7 +50,7 @@ export const R5_ASYNC_SCOPE = Object.freeze({
   backendPolicy: 'STRICT_ALL',
   supplementaryTables: [
     'ActivityBatchJob',
-    'ActivityBatchJobItem',
+    'HumanCorrectionJobItem',
     'ActivityInvitation',
     'ActivitySession',
   ],
@@ -521,7 +521,7 @@ export interface R5AsyncAclRow {
   tableDelete: boolean;
 }
 export function assertR5AsyncItemAcl(rows: readonly R5AsyncAclRow[]) {
-  const item = rows.filter((x) => x.table === 'ActivityBatchJobItem');
+  const item = rows.filter((x) => x.table === 'HumanCorrectionJobItem');
   assert.deepEqual(item.map((x) => x.column).sort(), [...R5_ASYNC_ITEM_COLUMNS].sort());
   for (const row of item) {
     assert.equal(row.select, true, 'Item SELECT is not installed');

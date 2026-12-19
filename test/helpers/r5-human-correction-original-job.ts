@@ -201,7 +201,7 @@ export async function readR5OriginalJobInTx(
   const items = await tx.$queryRaw<R5OriginalJobState['items']>`
     SELECT id,"jobId","itemKey","statusCode",attempts,"lastErrorCode","resourceType",
       "resourceId","payloadHash","resultReference",xmin::text AS xmin
-    FROM "ActivityBatchJobItem" WHERE "jobId"=${f.jobId}`;
+    FROM "HumanCorrectionJobItem" WHERE "jobId"=${f.jobId}`;
   const state = { abortedNativeStatus: xids[0].status, jobs, items };
   assertR5OriginalJobState(state, mode);
   return {

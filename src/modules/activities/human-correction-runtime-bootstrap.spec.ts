@@ -43,14 +43,23 @@ import {
   runHumanCorrectionWorkerIfSelected,
 } from './human-correction-runtime-bootstrap';
 
+import {
+  humanCorrectionTargetSha256,
+  type HumanCorrectionInstalledConnection,
+} from './human-correction-trusted-connection';
+
 const normalUrl =
   'postgresql://ordinary@unit.invalid/app_test_r5_setmat_20261029_q1?connection_limit=4';
 const humanUrl =
-  'postgresql://r5_human_queue_login_20261030_q1@unit.invalid/app_test_r5_setmat_20261029_q1?connection_limit=1';
+  'postgresql://r5_human_queue_login_20261030_q1@unit.invalid/app_test_r5_setmat_20261029_q1?connection_limit=1&options=-c%20role%3Dr5_boundary_caller_h7c6';
 function ordinaryTransport(safe = true) {
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
-    $queryRaw: jest.fn().mockResolvedValue([{ safe }]),
+    $queryRaw: jest
+      .fn()
+      .mockImplementation((sql: TemplateStringsArray) =>
+        Promise.resolve(sql.join('').includes('AS matched') ? [{ matched: safe }] : [{ safe }]),
+      ),
   };
   const client = {
     $transaction: jest.fn(async (body: (tx: unknown) => Promise<unknown>) => body(tx)),
@@ -76,6 +85,14 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
     jest.restoreAllMocks();
     rmSync(dir, { recursive: true, force: true });
   });
+  it.each([undefined, '', '0'.repeat(64), 'bad'])(
+    'requires an independent approved target pin %#',
+    (pin) => {
+      expect(() =>
+        parseHumanCorrectionRuntimeConfig('first-launch', '/approved.json', '0'.repeat(64), pin),
+      ).toThrow('TARGET_SHA256_REQUIRED');
+    },
+  );
   const sha = (value: string) => createHash('sha256').update(value).digest('hex');
   const loadRecord = (profile: HumanCorrectionRuntimeConfig) =>
     loadHumanCorrectionInstalledConnection(
@@ -88,7 +105,12 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
     return {
       file,
       text,
-      profile: parseHumanCorrectionRuntimeConfig('first-launch', file, sha(text)),
+      profile: parseHumanCorrectionRuntimeConfig(
+        'first-launch',
+        file,
+        sha(text),
+        humanCorrectionTargetSha256(record as HumanCorrectionInstalledConnection),
+      ),
     };
   }
   async function container(
@@ -262,7 +284,12 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
         writeFileSync(file, text);
       }
       const hash = kind === 'digest' ? '0'.repeat(64) : sha(text);
-      const profile = parseHumanCorrectionRuntimeConfig('first-launch', file, hash);
+      const profile = parseHumanCorrectionRuntimeConfig(
+        'first-launch',
+        file,
+        hash,
+        humanCorrectionTargetSha256(f.record),
+      );
       await expect(container(profile, f.client)).rejects.toThrow();
       expect(f.transaction).not.toHaveBeenCalled();
     },
@@ -314,7 +341,12 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
       new ConfigService({
         app: {
           humanCorrectionBackground: enabled
-            ? parseHumanCorrectionRuntimeConfig('first-launch', '/record.json', '1'.repeat(64))
+            ? parseHumanCorrectionRuntimeConfig(
+                'first-launch',
+                '/record.json',
+                '1'.repeat(64),
+                '2'.repeat(64),
+              )
             : { mode: 'off' },
         },
       });
@@ -439,7 +471,7 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
       it.each(['test', 'production'] as const)(
         'env=%s preserves the real lifecycle and never substitutes a write or grant',
         async (env) => {
-          const f = fixture(),
+          const f = fixture(env === 'production'),
             n = ordinaryTransport();
           const record = writeRecord(f.record);
           const settings = jest.fn().mockResolvedValue(null);
@@ -487,7 +519,13 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
             .overrideProvider(appConfig.KEY)
             .useValue(cfg)
             .overrideProvider(databaseConfig.KEY)
-            .useValue({ url: normalUrl, humanCorrectionUrl: humanUrl })
+            .useValue({
+              url: normalUrl.replace('app_test_r5_setmat_20261029_q1', f.record.database.name),
+              humanCorrectionUrl: humanUrl.replace(
+                'app_test_r5_setmat_20261029_q1',
+                f.record.database.name,
+              ),
+            })
             .overrideModule(DatabaseModule)
             .useModule(ordinaryDatabaseFixture(n.client))
             .overrideProvider(HUMAN_CORRECTION_CLIENT)
@@ -533,7 +571,7 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
   describe('separate Human graph admission (actual DI, mock SQL transport)', () => {
     beforeAll(() => loadTestEnv());
     it('initializes the production Human worker without constructing ordinary DB or Storage lifecycle', async () => {
-      const f = fixture(),
+      const f = fixture(true),
         item = writeRecord(f.record);
       const cfg = {
         ...appConfig(),
@@ -541,6 +579,13 @@ describe('normal Human trusted bootstrap (no database or credential proof)', () 
         humanCorrectionBackground: item.profile,
       };
       const module = await Test.createTestingModule({ imports: [HumanCorrectionWorkerModule] })
+        .overrideProvider(databaseConfig.KEY)
+        .useValue({
+          humanCorrectionUrl: humanUrl.replace(
+            'app_test_r5_setmat_20261029_q1',
+            f.record.database.name,
+          ),
+        })
         .overrideProvider(appConfig.KEY)
         .useValue(cfg)
         .overrideProvider(HUMAN_CORRECTION_CLIENT)

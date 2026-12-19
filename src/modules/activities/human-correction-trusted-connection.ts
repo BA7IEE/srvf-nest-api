@@ -20,6 +20,7 @@ import {
 export const HUMAN_CORRECTION_INSTALLED_CONNECTION = Symbol(
   'HUMAN_CORRECTION_INSTALLED_CONNECTION',
 );
+export const HUMAN_CORRECTION_APPROVED_TARGET = Symbol('HUMAN_CORRECTION_APPROVED_TARGET');
 type Role = { readonly name: string; readonly oid: number };
 type Catalog = {
   readonly database: string;
@@ -47,6 +48,8 @@ export interface HumanCorrectionInstalledConnection {
   readonly authenticationReceipt: { readonly reference: string; readonly sha256: string };
   readonly credentialBindingReference: string;
   readonly database: Role;
+  /** Required at a first-release installation, absent on the isolated P/U protocol fixture. */
+  readonly ordinaryRole?: Role;
   readonly sessionRole: Role;
   readonly callerRole: Role;
   readonly untrustedRole: Role;
@@ -110,7 +113,56 @@ const validOid = (value: unknown) =>
 const validReference = (value: unknown) =>
   typeof value === 'string' && value.length > 0 && value === value.trim();
 
-function frozenInstallation(input: HumanCorrectionInstalledConnection) {
+/** Compile this pin offline from the separately reviewed target and source.
+ * The runtime compares it to the installation. It never obtains the expected
+ * value from that installation or by observing the connected database. */
+export function humanCorrectionTargetSha256(
+  input: Pick<
+    HumanCorrectionInstalledConnection,
+    | 'approvalReference'
+    | 'database'
+    | 'ordinaryRole'
+    | 'sessionRole'
+    | 'callerRole'
+    | 'untrustedRole'
+  > & {
+    readonly source: Pick<
+      HumanCorrectionInstalledConnection['source'],
+      'clusterSystemIdentifier' | 'expectedCatalogSha256' | 'installedPreflightBodySha256'
+    >;
+  },
+) {
+  return digest({
+    schema: 'srvf-r5-correction-target/v1',
+    approvalReference: input.approvalReference,
+    database: input.database,
+    ordinary: input.ordinaryRole ?? null,
+    session: input.sessionRole,
+    caller: input.callerRole,
+    untrusted: input.untrustedRole,
+    cluster: input.source.clusterSystemIdentifier,
+    catalog: input.source.expectedCatalogSha256,
+    preflight: input.source.installedPreflightBodySha256,
+  });
+}
+
+export function isHumanCorrectionLaunchIdentity(database: string, ordinary?: Role): boolean {
+  return (
+    typeof database === 'string' &&
+    /^[a-z][a-z0-9_]{0,62}$/.test(database) &&
+    !/^(postgres$|template[01]$|pg_|app_test|app_smoke)/.test(database) &&
+    !!ordinary &&
+    typeof ordinary.name === 'string' &&
+    /^[a-z][a-z0-9_]{0,62}$/.test(ordinary.name) &&
+    !/^(postgres$|pg_|r5_)/.test(ordinary.name) &&
+    validOid(ordinary.oid)
+  );
+}
+
+function frozenInstallation(
+  input: HumanCorrectionInstalledConnection,
+  approvedTargetSha256: string | null,
+) {
   // Detach the reviewed record: later mutation of an injected object cannot
   // change expected roles, catalog or receipt while a worker is running.
   let r: HumanCorrectionInstalledConnection;
@@ -126,7 +178,17 @@ function frozenInstallation(input: HumanCorrectionInstalledConnection) {
       !validHash(r.installationReceipt.sha256) ||
       !validReference(r.authenticationReceipt.reference) ||
       !validHash(r.authenticationReceipt.sha256) ||
-      r.database.name !== 'app_test_r5_setmat_20261029_q1' ||
+      r.installationReceipt.reference === r.authenticationReceipt.reference ||
+      r.installationReceipt.sha256 === r.authenticationReceipt.sha256 ||
+      typeof r.database.name !== 'string' ||
+      !/^[a-z][a-z0-9_]{0,62}$/.test(r.database.name) ||
+      !validHash(approvedTargetSha256) ||
+      humanCorrectionTargetSha256(r) !== approvedTargetSha256 ||
+      (r.ordinaryRole !== undefined &&
+        (!isHumanCorrectionLaunchIdentity(r.database.name, r.ordinaryRole) ||
+          [r.sessionRole, r.callerRole, r.untrustedRole].some(
+            (role) => role.oid === r.ordinaryRole?.oid,
+          ))) ||
       r.sessionRole.name !== 'r5_human_queue_login_20261030_q1' ||
       r.callerRole.name !== 'r5_boundary_caller_h7c6' ||
       r.untrustedRole.name !== 'r5_untrusted_caller_login_20261030_q1' ||
@@ -134,7 +196,8 @@ function frozenInstallation(input: HumanCorrectionInstalledConnection) {
         (role) => !validOid(role.oid),
       ) ||
       new Set([r.sessionRole.oid, r.callerRole.oid, r.untrustedRole.oid]).size !== 3 ||
-      !/^[1-9][0-9]*$/.test(r.source.clusterSystemIdentifier) ||
+      typeof r.source.clusterSystemIdentifier !== 'string' ||
+      !/^[1-9][0-9]{0,19}$/.test(r.source.clusterSystemIdentifier) ||
       !validHash(r.source.expectedCatalogSha256) ||
       !validHash(r.source.installedPreflightBodySha256)
     )
@@ -188,15 +251,16 @@ function frozenInstallation(input: HumanCorrectionInstalledConnection) {
 export function createHumanCorrectionTrustedConnection(
   client: PrismaService,
   installed: HumanCorrectionInstalledConnection | null | undefined,
+  approvedTargetSha256: string | null,
 ): HumanCorrectionTrustedConnection | null {
   if (installed == null) return null;
-  const r = frozenInstallation(installed);
+  const r = frozenInstallation(installed, approvedTargetSha256);
   const profile = async (tx: Tx, current: string) => {
     const rows = await tx.$queryRaw<Profile[]>`/* human-correction-trust:profile */
       SELECT session_user::text AS "sessionUser",current_user::text AS "currentUser",
         current_database() AS "databaseName",d.oid::text AS "databaseOid",
         p.oid::text AS "sessionOid",c.oid::text AS "callerOid",u.oid::text AS "untrustedOid",
-        (p.rolcanlogin AND NOT c.rolcanlogin AND NOT c.rolinherit AND p.oid<>c.oid
+        (p.rolcanlogin AND p.rolinherit AND NOT c.rolcanlogin AND NOT c.rolinherit AND p.oid<>c.oid
           AND NOT(p.rolsuper OR p.rolcreatedb OR p.rolcreaterole OR p.rolbypassrls OR p.rolreplication)
           AND NOT(c.rolsuper OR c.rolcreatedb OR c.rolcreaterole OR c.rolbypassrls OR c.rolreplication)
           AND (SELECT count(*) FROM pg_catalog.pg_auth_members WHERE member=p.oid)=1
@@ -213,6 +277,8 @@ export function createHumanCorrectionTrustedConnection(
           AND NOT pg_catalog.pg_has_role(u.oid,p.oid,'SET')
           AND NOT pg_catalog.has_any_column_privilege(u.oid,'public."ActivityBatchJobItem"','SELECT,INSERT,UPDATE,REFERENCES')
           AND NOT pg_catalog.has_table_privilege(u.oid,'public."ActivityBatchJobItem"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+          AND NOT pg_catalog.has_any_column_privilege(u.oid,'public."HumanCorrectionJobItem"','SELECT,INSERT,UPDATE,REFERENCES')
+          AND NOT pg_catalog.has_table_privilege(u.oid,'public."HumanCorrectionJobItem"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
         ) AS "untrustedQualified",
         pg_catalog.has_function_privilege(p.oid,'pg_catalog.pg_control_system()','EXECUTE') AS "canReadClusterAsSession",
         (SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(prosrc,'UTF8')),'hex')
@@ -246,6 +312,7 @@ export function createHumanCorrectionTrustedConnection(
     approvalReference: r.approvalReference,
     sourceQualificationReference: r.sourceQualificationReference,
     database: Object.freeze(r.database),
+    ordinaryRole: r.ordinaryRole && Object.freeze(r.ordinaryRole),
     sessionRole: Object.freeze(r.sessionRole),
     callerRole: Object.freeze(r.callerRole),
     source: Object.freeze({
@@ -329,10 +396,15 @@ export function createHumanCorrectionTrustedConnection(
 export const humanCorrectionTrustedConnectionProvider: FactoryProvider<HumanCorrectionTrustedConnection | null> =
   {
     provide: HUMAN_CORRECTION_TRUSTED_CONNECTION,
-    inject: [PrismaService, HUMAN_CORRECTION_INSTALLED_CONNECTION],
+    inject: [
+      PrismaService,
+      HUMAN_CORRECTION_INSTALLED_CONNECTION,
+      HUMAN_CORRECTION_APPROVED_TARGET,
+    ],
     useFactory: createHumanCorrectionTrustedConnection,
   };
 export const humanCorrectionTrustedConnectionProviders = [
   { provide: HUMAN_CORRECTION_INSTALLED_CONNECTION, useValue: null },
+  { provide: HUMAN_CORRECTION_APPROVED_TARGET, useValue: null },
   humanCorrectionTrustedConnectionProvider,
 ];

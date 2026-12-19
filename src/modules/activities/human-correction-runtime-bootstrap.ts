@@ -12,6 +12,7 @@ import type { Prisma } from '@prisma/client';
 import type { DatabaseConfig } from '../../config/database.config';
 import {
   HUMAN_CORRECTION_CLIENT,
+  assertHumanCorrectionTargetUrl,
   HumanCorrectionRuntimeClient,
 } from './human-correction-runtime-client';
 import {
@@ -27,7 +28,8 @@ import {
 } from './human-correction-background-budget';
 import {
   HUMAN_CORRECTION_INSTALLED_CONNECTION,
-  humanCorrectionTrustedConnectionProvider,
+  createHumanCorrectionTrustedConnection,
+  isHumanCorrectionLaunchIdentity,
   type HumanCorrectionInstalledConnection,
 } from './human-correction-trusted-connection';
 import {
@@ -53,6 +55,7 @@ function runtimeConfig(config: ConfigService): HumanCorrectionRuntimeConfig {
       value.mode,
       value.installedRecordPath,
       value.installedRecordSha256,
+      value.approvedTargetSha256,
     );
   } catch {
     throw new HumanCorrectionRuntimeSetupError('OPERATOR_CONFIG');
@@ -136,9 +139,34 @@ const clientProvider: FactoryProvider<PrismaService | null> = {
   },
 };
 
-const scopedConnectionProvider = {
-  ...humanCorrectionTrustedConnectionProvider,
-  inject: [HUMAN_CORRECTION_CLIENT, HUMAN_CORRECTION_INSTALLED_CONNECTION],
+const scopedConnectionProvider: FactoryProvider<HumanCorrectionTrustedConnection | null> = {
+  provide: HUMAN_CORRECTION_TRUSTED_CONNECTION,
+  inject: [HUMAN_CORRECTION_CLIENT, HUMAN_CORRECTION_INSTALLED_CONNECTION, ConfigService],
+  useFactory(
+    client: PrismaService | null,
+    record: HumanCorrectionInstalledConnection | null,
+    config: ConfigService,
+  ) {
+    const profile = runtimeConfig(config);
+    if (profile.mode === 'off') return null;
+    if (!client || !record) throw new HumanCorrectionRuntimeSetupError('MISSING_CONNECTION');
+    const connection = createHumanCorrectionTrustedConnection(
+      client,
+      record,
+      profile.approvedTargetSha256,
+    );
+    if (!connection) throw new HumanCorrectionRuntimeSetupError('MISSING_CONNECTION');
+    if (config.get('app.env') === 'production') {
+      if (!isHumanCorrectionLaunchIdentity(connection.database.name, connection.ordinaryRole))
+        throw new HumanCorrectionRuntimeSetupError('APPROVED_LAUNCH_IDENTITY');
+      assertHumanCorrectionTargetUrl(
+        config.get<DatabaseConfig>('database')?.humanCorrectionUrl,
+        connection.database.name,
+        connection.sessionRole.name,
+      );
+    }
+    return connection;
+  },
 };
 
 const budgetProvider: FactoryProvider<HumanCorrectionBackgroundBudget> = {

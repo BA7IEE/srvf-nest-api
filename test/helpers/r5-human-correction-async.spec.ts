@@ -781,7 +781,7 @@ function review(): R5AsyncBindingReview {
 }
 function acl() {
   return R5_ASYNC_ITEM_COLUMNS.map((column) => ({
-    table: 'ActivityBatchJobItem',
+    table: 'HumanCorrectionJobItem',
     column,
     select: true,
     insert: R5_ASYNC_ITEM_INSERT.includes(column),

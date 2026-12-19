@@ -154,7 +154,7 @@ export function pureHumanItemStore(
     ),
   };
   function lockQuery(input: unknown, values: readonly unknown[]) {
-    if (!profile.sql(input).includes('FROM "ActivityBatchJobItem"'))
+    if (!profile.sql(input).includes('FROM "HumanCorrectionJobItem"'))
       return { handled: false as const };
     profile.requireP();
     return {
@@ -167,8 +167,11 @@ export function pureHumanItemStore(
 
 /** Protocol transport only. Actual core qualification and actual Nest lifecycle
  * execute below; these mocks do not prove PG/credentials/authentication. */
-export function pureHumanRuntimeTransportFixture() {
-  const database = { name: 'app_test_r5_setmat_20261029_q1', oid: 100 };
+export function pureHumanRuntimeTransportFixture(launch = false) {
+  const database = {
+    name: launch ? 'approved_launch' : 'app_test_r5_setmat_20261029_q1',
+    oid: 100,
+  };
   const functions = [
     {
       signature: 'public.r5_correction_boundary_preflight()',
@@ -199,6 +202,7 @@ export function pureHumanRuntimeTransportFixture() {
     installationReceipt: { reference: 'PURE_NOT_INSTALLATION', sha256: '1'.repeat(64) },
     authenticationReceipt: { reference: 'PURE_NOT_AUTHENTICATION', sha256: '2'.repeat(64) },
     credentialBindingReference: 'PURE_NO_CREDENTIAL',
+    ...(launch ? { ordinaryRole: { name: 'ordinary', oid: 104 } } : {}),
     database,
     sessionRole: { name: 'r5_human_queue_login_20261030_q1', oid: 101 },
     callerRole: { name: 'r5_boundary_caller_h7c6', oid: 102 },
