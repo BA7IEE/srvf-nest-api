@@ -8,6 +8,7 @@ import {
   Inject,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isHumanCorrectionLaunchIdentity } from './human-correction-launch-identity';
 import type { Prisma } from '@prisma/client';
 import type { DatabaseConfig } from '../../config/database.config';
 import {
@@ -30,7 +31,6 @@ import {
 import {
   HUMAN_CORRECTION_INSTALLED_CONNECTION,
   createHumanCorrectionTrustedConnection,
-  isHumanCorrectionLaunchIdentity,
   type HumanCorrectionInstalledConnection,
 } from './human-correction-trusted-connection';
 import {

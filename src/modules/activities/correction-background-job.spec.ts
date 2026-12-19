@@ -62,7 +62,7 @@ function completion(itemCount = 1, jobCount = 1) {
   );
   const job = jest.fn().mockResolvedValue({ count: jobCount });
   const tx = client({
-    activityBatchJobItem: { ...store.items, updateMany: item },
+    humanCorrectionJobItem: { ...store.items, updateMany: item },
     activityBatchJob: { updateMany: job },
     $queryRaw: jest.fn((input: unknown, ...values: unknown[]) => {
       const q = profile.query(input);

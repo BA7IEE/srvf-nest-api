@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { FactoryProvider } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  isHumanCorrectionLaunchIdentity,
+  isHumanCorrectionOid as validOid,
+} from './human-correction-launch-identity';
 import { PrismaService } from '../../database/prisma.service';
 import {
   HUMAN_CORRECTION_TRUSTED_CONNECTION,
@@ -113,8 +117,6 @@ export function humanCorrectionCatalogSha256(base: unknown, supplemental: unknow
   return digest({ base, supplemental });
 }
 const validHash = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-const validOid = (value: unknown) =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 4_294_967_295;
 const validReference = (value: unknown) =>
   typeof value === 'string' && value.length > 0 && value === value.trim();
 
@@ -153,19 +155,6 @@ export function humanCorrectionTargetSha256(
     catalog: input.source.expectedCatalogSha256,
     preflight: input.source.installedPreflightBodySha256,
   });
-}
-
-export function isHumanCorrectionLaunchIdentity(database: string, ordinary?: Role): boolean {
-  return (
-    typeof database === 'string' &&
-    /^[a-z][a-z0-9_]{0,62}$/.test(database) &&
-    !/^(postgres$|template[01]$|pg_|app_test|app_smoke)/.test(database) &&
-    !!ordinary &&
-    typeof ordinary.name === 'string' &&
-    /^[a-z][a-z0-9_]{0,62}$/.test(ordinary.name) &&
-    !/^(postgres$|pg_|r5_)/.test(ordinary.name) &&
-    validOid(ordinary.oid)
-  );
 }
 
 function frozenInstallation(

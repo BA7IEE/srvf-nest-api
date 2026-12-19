@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import {
-  isHumanCorrectionLaunchIdentity,
-  type HumanCorrectionInstalledConnection,
-} from '../../src/modules/activities/human-correction-trusted-connection';
+import { isHumanCorrectionLaunchIdentity } from '../../src/modules/activities/human-correction-launch-identity';
+import type { HumanCorrectionInstalledConnection } from '../../src/modules/activities/human-correction-trusted-connection';
 import { HUMAN_CORRECTION_BASE_CATALOG_SQL } from '../../src/modules/activities/human-correction-trusted-catalog';
 import {
   currentMigrationInventory,
