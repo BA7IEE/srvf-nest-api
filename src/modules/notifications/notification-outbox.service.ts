@@ -159,9 +159,7 @@ export class NotificationOutboxService {
   /**
    * 批量 enqueue(M3):**恒 2 次 SQL**,与条数无关。
    *
-   * 存在的理由:考勤终审对每条 record 各发一条 intent,逐条 `enqueue()` 是
-   * 「createMany(1) + findUnique」= 2 次往返 × N 条。200 人的考勤单光这里就 400 次,
-   * 是把 Prisma 默认 5s 交互事务预算跑穿的主因之一。
+   * 对一批通知统一写入和读回，避免在同一事务里按人数增加往返次数。
    *
    * 语义与单条版逐字一致:
    * - `skipDuplicates` 让重放幂等(同 eventKey 已存在就不插);

@@ -419,6 +419,52 @@ describe('activity batch6 offline package exact HTTP wire and writer', () => {
       .set('Authorization', managerAuth);
   }
 
+  it('AUD-0049 lets a current attendance manager find and revoke their own device package', async () => {
+    const scenario = await createScenario();
+    await submitApplicant(scenario);
+    const path = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite`;
+    const packages = `${path}/sessions/${scenario.sessionId}/offline-packages`;
+    const deviceId = `aud0049-own-device-${sequence}`;
+    const list = () => request(httpServer(app)).get(packages).set('Authorization', managerAuth);
+    const issue = () =>
+      request(httpServer(app))
+        .post(packages)
+        .set('Authorization', managerAuth)
+        .send({ deviceId, operationKey: `aud0049-issue-${++sequence}` });
+    expect((await list().expect(200)).body.data.items).toEqual([]);
+    const first = await issue().expect(201);
+    const id = first.body.data.package.id as string;
+    const active = (await list().expect(200)).body.data.items;
+    expect(active).toEqual([
+      {
+        id,
+        deviceId,
+        packageVersion: 1,
+        statusCode: 'active',
+        uploadUntil: expect.any(String),
+        nextExpectedSequence: 1,
+      },
+    ]);
+    await issue().expect(400);
+    await request(httpServer(app))
+      .post(`${path}/offline-packages/${id}/revoke`)
+      .set('Authorization', managerAuth)
+      .send({ reason: '合成设备恢复后作废', operationKey: `aud0049-revoke-${++sequence}` })
+      .expect(201);
+    const second = await issue().expect(201);
+    expect(second.body.data.package.id).not.toEqual(id);
+    const current = (await list().expect(200)).body.data.items;
+    expect(current).toEqual([
+      {
+        ...active[0],
+        id: second.body.data.package.id,
+        packageVersion: 2,
+        uploadUntil: expect.any(String),
+      },
+      { ...active[0], statusCode: 'revoked' },
+    ]);
+  });
+
   it('AC-045: issue/upload uses the unique Punch writer and exact two-pool replay without sensitive leakage', async () => {
     const scenario = await createScenario();
     const participationIdentityId = await submitApplicant(scenario);
@@ -1210,6 +1256,107 @@ describe('activity batch6 offline package exact HTTP wire and writer', () => {
     await expect(
       prisma.attendancePunchEvent.count({ where: { offlinePackageId: issued.package.id } }),
     ).resolves.toBe(0);
+  });
+
+  it('AUD-0075 lists an event before the immutable package window as reject-only', async () => {
+    const scenario = await createScenario();
+    await submitApplicant(scenario);
+    const { data: issued } = await issuePackage(app, managerAuth, scenario);
+    const validFrom = new Date(decodePackageToken(issued.packageToken).validFrom);
+    const deviceTime = new Date(validFrom.getTime() - 1_000);
+    const staged = await upload(
+      app,
+      managerAuth,
+      scenario,
+      issued,
+      signedUpload(issued, { deviceTime, memberCredential: memberCredential(deviceTime) }),
+    );
+    expect(staged.body.code).toBe(22099);
+    const list = await reviewList(scenario);
+    expect(list.status).toBe(200);
+    expect(list.body.data.items).toHaveLength(1);
+    const reviewId = list.body.data.items[0].id as string;
+    expect(list.body.data.items[0]).toMatchObject({
+      anomalyCode: 'time_out_of_window',
+      approvalPolicyCode: 'reject_only',
+      statusCode: 'pending',
+    });
+    await expect(
+      prisma.offlinePunchReviewItem.findUniqueOrThrow({
+        where: { id: reviewId },
+        select: { approvalPolicyCode: true, deviceTime: true },
+      }),
+    ).resolves.toEqual({ approvalPolicyCode: 'approvable', deviceTime });
+    const resolved = await request(httpServer(app))
+      .post(
+        `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/offline-review-items/` +
+          `${reviewId}/approve`,
+      )
+      .set('Authorization', managerAuth)
+      .send({
+        operationKey: `package-window-approve-${++sequence}`,
+        reason: '设备时间超出包有效期',
+      });
+    expect(resolved.body.code).toBe(BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW.code);
+    await expect(
+      prisma.attendancePunchEvent.count({ where: { offlinePackageId: issued.package.id } }),
+    ).resolves.toBe(0);
+  });
+
+  it('AUD-0075 preserves approval when only the current activity window excludes the device time', async () => {
+    const scenario = await createScenario();
+    await submitApplicant(scenario);
+    const { data: issued } = await issuePackage(app, managerAuth, scenario);
+    const validFrom = new Date(decodePackageToken(issued.packageToken).validFrom);
+    const deviceTime = new Date(validFrom.getTime() + 1_000);
+    const original = await prisma.activity.findUniqueOrThrow({
+      where: { id: scenario.activityId },
+      select: { startAt: true },
+    });
+    // Arrange timing drift between issuance and upload without altering the issued package.
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { startAt: new Date(deviceTime.getTime() + 60_000) },
+    });
+    const staged = await upload(
+      app,
+      managerAuth,
+      scenario,
+      issued,
+      signedUpload(issued, { deviceTime, memberCredential: memberCredential(deviceTime) }),
+    );
+    expect(staged.body.code).toBe(22099);
+    const list = await reviewList(scenario);
+    expect(list.status).toBe(200);
+    expect(list.body.data.items).toHaveLength(1);
+    expect(list.body.data.items[0]).toMatchObject({
+      anomalyCode: 'time_out_of_window',
+      approvalPolicyCode: 'approvable',
+      statusCode: 'pending',
+    });
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { startAt: original.startAt },
+    });
+    const reviewId = list.body.data.items[0].id as string;
+    const approval = await request(httpServer(app))
+      .post(
+        `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/offline-review-items/` +
+          `${reviewId}/approve`,
+      )
+      .set('Authorization', managerAuth)
+      .send({
+        operationKey: `activity-window-approve-${++sequence}`,
+        reason: '活动时间恢复覆盖打卡时刻',
+      });
+    expect(approval.status).toBe(201);
+    expect(approval.body.data).toMatchObject({
+      statusCode: 'approved',
+      formalPunchEventId: expect.any(String),
+    });
+    await expect(
+      prisma.attendancePunchEvent.count({ where: { offlinePackageId: issued.package.id } }),
+    ).resolves.toBe(1);
   });
 
   it('device anchor drift becomes one reject-only review, never a second package-token disclosure', async () => {

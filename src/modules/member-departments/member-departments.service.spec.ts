@@ -5,21 +5,9 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import type { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { PrismaService } from '../../database/prisma.service';
 import type { RbacService } from '../permissions/rbac.service';
-import { MemberDepartmentsService } from './member-departments.service';
 import { MembershipsService } from './memberships.service';
 
-// 终态 scoped-authz PR2 service-level characterization spec(纯构造器注入 mock,不连库、不起 Nest)。
-// 锁定两条 PR2-specific 契约(DB partial unique / 回填逻辑属 DB 层,由 migration 重放 + e2e 兜底):
-//   1. 旧 member-departments 面重指向 = 只碰 active PRIMARY 行(where 必含 membershipType=PRIMARY + status=ACTIVE);
-//      P2002 仍抛 MEMBER_DEPARTMENT_ALREADY_EXISTS(旧契约不变,不用新 17004)。
-//   2. 新 memberships 面:create 透传 type + status=ACTIVE + createdByUserId;P2002 抛 MEMBERSHIP_ALREADY_EXISTS(17004);
-//      end 置 status=ENDED + endedAt + endedByUserId;找不到 active 归属 → MEMBERSHIP_NOT_FOUND(17003)。
-// 边界:rbac.can 恒 true(判权归 e2e);auditLogs.log 恒 resolve(审计形状归 e2e,沿
-// supervision-assignments.service.spec.ts 范式);不测真实事务/DB 约束(归 migration 重放 + e2e)。
-//
-// 审计留痕批(2026-07-03;review #484 G5):补 auditLogMock 断言 —— 4 个写点(memberships.create/end,
-// legacy set/remove)调用 audit;update(PATCH)与 set 幂等分支(无状态变更)**不**调用 audit。
-
+// 组织归属服务的事务、任期、唯一性和审计行为。
 const USER: CurrentUserPayload = {
   id: 'u1',
   username: 'admin',
@@ -86,133 +74,6 @@ const organizationsStub = {
 const membersStub = {
   options: jest.fn().mockResolvedValue({ items: [] }),
 } as unknown as import('../members/members.service').MembersService;
-
-describe('MemberDepartmentsService(重指向 PRIMARY membership)', () => {
-  beforeEach(() => {
-    auditLogMock.mockClear();
-  });
-
-  it('findCurrent 只查 active PRIMARY 行(membershipType=PRIMARY + status=ACTIVE + deletedAt=null)', async () => {
-    const tx = makeTx();
-    tx.memberOrganizationMembership.findFirst.mockResolvedValue({ id: 'mom1' });
-    const svc = new MemberDepartmentsService(makePrisma(tx), rbacAllow, auditNoop);
-
-    await svc.findCurrent(USER, 'm1');
-
-    const where = arg0(tx.memberOrganizationMembership.findFirst).where ?? {};
-    expect(where.memberId).toBe('m1');
-    expect(where.deletedAt).toBeNull();
-    expect(where.membershipType).toBe('PRIMARY');
-    expect(where.status).toBe('ACTIVE');
-  });
-
-  it('set 换部门:结束旧 active PRIMARY(status=ENDED,不再软删)+ 建新 PRIMARY(单事务)+ 写 audit(viaPath=department,before=旧行)', async () => {
-    const tx = makeTx();
-    tx.memberOrganizationMembership.findFirst.mockResolvedValue({
-      id: 'old',
-      memberId: 'm1',
-      organizationId: 'orgX',
-    });
-    const svc = new MemberDepartmentsService(makePrisma(tx), rbacAllow, auditNoop);
-
-    await svc.set(USER, 'm1', { organizationId: 'org1' }, META);
-
-    const upd = arg0(tx.memberOrganizationMembership.update);
-    expect(upd.where).toEqual({ id: 'old' });
-    // v0.40.0 参与域生命周期收口⑥:换部门结束旧 PRIMARY 改 status=ENDED + endedAt + endedByUserId(不再软删)。
-    expect((upd.data ?? {}).status).toBe('ENDED');
-    expect((upd.data ?? {}).endedAt).toBeInstanceOf(Date);
-    expect((upd.data ?? {}).endedByUserId).toBe('u1');
-    expect((upd.data ?? {}).deletedAt).toBeUndefined();
-    const data = arg0(tx.memberOrganizationMembership.create).data ?? {};
-    expect(data.memberId).toBe('m1');
-    expect(data.organizationId).toBe('org1');
-    expect(data.membershipType).toBe('PRIMARY');
-    expect(data.status).toBe('ACTIVE');
-
-    expect(auditLogMock).toHaveBeenCalledTimes(1);
-    const auditArg = arg0(auditLogMock) as unknown as {
-      event: string;
-      before?: { organizationId?: string };
-      extra?: { viaPath?: string; operation?: string };
-    };
-    expect(auditArg.event).toBe('membership.set');
-    expect(auditArg.before?.organizationId).toBe('orgX');
-    expect(auditArg.extra).toEqual({
-      viaPath: 'department',
-      operation: 'set',
-      targetMemberId: 'm1',
-    });
-  });
-
-  it('set 幂等:同 org → 直接返回现归属,不软删不新建,不写 audit(无状态变更)', async () => {
-    const tx = makeTx();
-    tx.memberOrganizationMembership.findFirst.mockResolvedValue({
-      id: 'cur',
-      organizationId: 'org1',
-    });
-    const svc = new MemberDepartmentsService(makePrisma(tx), rbacAllow, auditNoop);
-
-    await svc.set(USER, 'm1', { organizationId: 'org1' }, META);
-
-    expect(tx.memberOrganizationMembership.update).not.toHaveBeenCalled();
-    expect(tx.memberOrganizationMembership.create).not.toHaveBeenCalled();
-    expect(auditLogMock).not.toHaveBeenCalled();
-  });
-
-  it('set 首次建(无旧 PRIMARY)→ 写 audit(before=undefined)', async () => {
-    const tx = makeTx();
-    const svc = new MemberDepartmentsService(makePrisma(tx), rbacAllow, auditNoop);
-
-    await svc.set(USER, 'm1', { organizationId: 'org1' }, META);
-
-    expect(auditLogMock).toHaveBeenCalledTimes(1);
-    const auditArg = arg0(auditLogMock) as unknown as { event: string; before?: unknown };
-    expect(auditArg.event).toBe('membership.set');
-    expect(auditArg.before).toBeUndefined();
-  });
-
-  it('set 撞 P2002 → 旧契约码 MEMBER_DEPARTMENT_ALREADY_EXISTS(非新 17004)', async () => {
-    const tx = makeTx();
-    tx.memberOrganizationMembership.create.mockRejectedValue(realP2002);
-    const svc = new MemberDepartmentsService(makePrisma(tx), rbacAllow, auditNoop);
-
-    await expect(svc.set(USER, 'm1', { organizationId: 'org1' }, META)).rejects.toEqual(
-      new BizException(BizCode.MEMBER_DEPARTMENT_ALREADY_EXISTS),
-    );
-  });
-
-  it('remove 无 active PRIMARY → MEMBER_DEPARTMENT_NOT_FOUND', async () => {
-    const svc = new MemberDepartmentsService(makePrisma(makeTx()), rbacAllow, auditNoop);
-    await expect(svc.remove(USER, 'm1', META)).rejects.toEqual(
-      new BizException(BizCode.MEMBER_DEPARTMENT_NOT_FOUND),
-    );
-  });
-
-  it('remove 命中 → 写 audit(membership.end,viaPath=department)', async () => {
-    const tx = makeTx();
-    tx.memberOrganizationMembership.findFirst.mockResolvedValue({
-      id: 'cur',
-      memberId: 'm1',
-      organizationId: 'org1',
-    });
-    const svc = new MemberDepartmentsService(makePrisma(tx), rbacAllow, auditNoop);
-
-    await svc.remove(USER, 'm1', META);
-
-    expect(auditLogMock).toHaveBeenCalledTimes(1);
-    const auditArg = arg0(auditLogMock) as unknown as {
-      event: string;
-      extra?: { viaPath?: string; operation?: string };
-    };
-    expect(auditArg.event).toBe('membership.end');
-    expect(auditArg.extra).toEqual({
-      viaPath: 'department',
-      operation: 'remove',
-      targetMemberId: 'm1',
-    });
-  });
-});
 
 describe('MembershipsService(终态全归属面)', () => {
   beforeEach(() => {

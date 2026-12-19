@@ -78,7 +78,7 @@ export class AppSettlementUpdateDraftItemDto {
     minimum: 0,
     maximum: 999.99,
     description:
-      '负责人认定的手工结算小时；旧制度完整现场证据下，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。',
+      '负责人认定的手工结算小时；按非分类时长结算且现场证据完整时，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。',
   })
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -189,7 +189,30 @@ export class AppSettlementClosureSummaryDto {
   closedAt!: Date;
 }
 
+export class AppSettlementDraftGenerationJobDto {
+  @ApiProperty({ description: '当前封场凭证的异步草稿任务标识' })
+  jobId!: string;
+
+  @ApiProperty({ description: '草稿任务的当前状态' })
+  statusCode!: string;
+
+  @ApiProperty({ nullable: true, type: String, description: '任务生成的草稿版本' })
+  settlementVersionId!: string | null;
+}
+
+export class AppSettlementPostedVersionPointerDto extends AppSettlementVersionPointerDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '已入账版本对应的正式账本批次，供关账校验',
+  })
+  postingBatchId!: string | null;
+}
+
 export class AppSettlementWorkbenchResponseDto {
+  @ApiPropertyOptional({ type: () => AppSettlementDraftGenerationJobDto })
+  draftGenerationJob?: AppSettlementDraftGenerationJobDto;
+
   @ApiPropertyOptional({
     description: 'native草稿贡献准备状态；历史legacy省略',
     type: () => AppContributionProofDto,
@@ -210,8 +233,8 @@ export class AppSettlementWorkbenchResponseDto {
   @ApiPropertyOptional({ nullable: true, type: AppSettlementVersionPointerDto })
   submitted!: AppSettlementVersionPointerDto | null;
 
-  @ApiPropertyOptional({ nullable: true, type: AppSettlementVersionPointerDto })
-  posted!: AppSettlementVersionPointerDto | null;
+  @ApiPropertyOptional({ nullable: true, type: AppSettlementPostedVersionPointerDto })
+  posted!: AppSettlementPostedVersionPointerDto | null;
 
   @ApiPropertyOptional({ nullable: true, type: AppSettlementClosureSummaryDto })
   closure!: AppSettlementClosureSummaryDto | null;

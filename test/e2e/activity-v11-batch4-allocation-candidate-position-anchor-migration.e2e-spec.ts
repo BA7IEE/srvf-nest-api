@@ -901,6 +901,13 @@ describe('Activity v1.1 batch4 allocation candidate position anchor migration', 
             waitlistRank: 1,
             waitlistPositionId: fixture.positionAId,
           },
+          // Migration 163 allows a ranked waitlist for a session with no position.
+          {
+            suffix: 'session-waitlisted',
+            resultCode: 'waitlisted',
+            waitlistRank: 1,
+            waitlistPositionId: null,
+          },
         ];
         for (const shape of legalShapes) {
           const batchId = `batch-legal-${shape.suffix}`;
@@ -929,9 +936,9 @@ describe('Activity v1.1 batch4 allocation candidate position anchor migration', 
             waitlistPositionId: fixture.positionAId,
           },
           {
-            suffix: 'waitlisted-missing-position',
+            suffix: 'session-waitlisted-missing-rank',
             resultCode: 'waitlisted',
-            waitlistRank: 1,
+            waitlistRank: null,
             waitlistPositionId: null,
           },
           {

@@ -18,6 +18,7 @@ import type {
 import { ActivityImageSigningService } from './activity-image-signing.service';
 import { ACTIVITY_STATUS_ARCHIVED } from './activity-state-machine';
 import { isStaleDraft } from './activity-archive-policy';
+import { ActivityArchiveService } from './activity-archive.service';
 
 export const managedActivitySelect = {
   id: true,
@@ -37,6 +38,7 @@ export const managedActivitySelect = {
   content: true,
   capacity: true,
   statusCode: true,
+  emergencyInitiation: { select: { id: true } },
   workflowRevision: true,
   requiresInsurance: true,
   isPublicRegistration: true,
@@ -96,6 +98,7 @@ export class ActivityWorkflowQueryService {
     private readonly closurePolicy: ActivityClosurePolicy,
     // P2-14 刀 A:封面 / 图集现签。
     private readonly images: ActivityImageSigningService,
+    private readonly archives: ActivityArchiveService,
   ) {}
 
   async list(
@@ -166,7 +169,6 @@ export class ActivityWorkflowQueryService {
           endAt: row.endAt,
           relationship,
           pendingRegistrations: pendingByActivity.get(row.id) ?? 0,
-          unresolvedAttendanceSheets: 0,
           nextAction: closure.nextAction,
           // AC-004「长期未处理草稿在工作台**提示**」的后端半格。
           // 判据与归档闸共用 `isStaleDraft` —— 两处各写一遍必然漂移,而漂移的形态是
@@ -205,9 +207,15 @@ export class ActivityWorkflowQueryService {
     );
     const latest = row.publishReviews[0] ?? null;
     const closure = this.closurePolicy.decide(this.toClosureInput(row));
+    const settledArchiveReadiness =
+      mine?.responsibilityType === 'owner' && closure.status === 'closed'
+        ? await this.archives.readSettledReadiness(row)
+        : undefined;
 
     return {
       activity: await this.toProjection(row),
+      staleDraft: isStaleDraft(row.statusCode, row.updatedAt, new Date()),
+      ...(settledArchiveReadiness ? { settledArchiveReadiness } : {}),
       // issue #1048 T1:`label` 由后端拼装,Prisma 行里没有。
       initiator:
         row.initiator === null
@@ -233,6 +241,7 @@ export class ActivityWorkflowQueryService {
           }
         : null,
       publishReview: {
+        ...(row.statusCode === 'draft' && row.emergencyInitiation ? { emergencyDraft: true } : {}),
         latestRequestId: latest?.id ?? null,
         requestType:
           latest?.requestType === 'initial' || latest?.requestType === 'change'
@@ -254,13 +263,8 @@ export class ActivityWorkflowQueryService {
         sessions: row._count.sessions,
         pendingRegistrations: registrationCount('pending'),
         waitlistedRegistrations: registrationCount('waitlisted'),
-        attendanceSheets: 0,
-        unresolvedAttendanceSheets: 0,
       },
-      closure: {
-        attendanceDeclaredCompleteAt: null,
-        ...closure,
-      },
+      closure,
     };
   }
 
@@ -308,6 +312,7 @@ export class ActivityWorkflowQueryService {
       statusCode: row.statusCode,
       endAt: row.endAt,
       currentClosureRevision: row.currentClosureRevision,
+      emergencyDraft: Boolean(row.emergencyInitiation),
       latestPublishReviewStatus: row.publishReviews[0]?.status ?? null,
     };
   }

@@ -24,10 +24,7 @@ import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.con
 // 错误码统一沿现状:wrong state → `BizCode.ACTIVITY_STATUS_INVALID`
 // (沿 PR #199 A2 / B2 / C2 全部 wrong-state cases 锁定 + v0.40.0 complete)。
 //
-// 与 `attendance-sheet-state-machine.ts` (PR #183) + `activity-registration-state-machine.ts`
-// (PR #197) 范式一致:仅 `decide(action, currentStatusCode?)` 一个公开方法;
-// `allowed: true` 总是带 `nextStatusCode`(update echo currentStatusCode,沿 attendance edit
-// on PENDING 返回 nextStatusCode=PENDING 的同等范式),避免调用方 `!` 非空断言。
+// decide 允许操作时总是返回 nextStatusCode。仅更新内容时，目标状态等于当前状态。
 
 export const ACTIVITY_STATE_ACTIONS = [
   'create',

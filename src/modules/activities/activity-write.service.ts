@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { assertActivityMarkdown, assertActivityMarkdownReferences } from './activity-markdown';
 import { syncOrdinaryPrimaryPlace } from './activity-place-writer';
 import { Inject, Injectable } from '@nestjs/common';
@@ -23,6 +24,7 @@ import { ActivityInitiationPolicy } from './activity-initiation-policy';
 import { ActivityNotificationProducer } from './activity-notification-producer';
 import { freezeRegistrationRoster } from './activity-recipient-freeze';
 import { ActivityAllocationModeService } from './activity-allocation-mode.service';
+import { creationRequestHash, MANAGED_DRAFT_CREATION_COMMAND } from './activity-creation-command';
 import {
   ActivityAccessService,
   ACTIVE_REGISTRATION_STATUS_CODES,
@@ -73,10 +75,54 @@ export class ActivityWriteService {
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
     authorization: 'rbac' | 'managed' = 'rbac',
+    operationKey?: string,
   ): Promise<ActivityResponseDto> {
     await this.assertCreateAllowed(dto, currentUser, authorization);
+    const receipt =
+      authorization === 'managed' && operationKey !== undefined
+        ? {
+            actorUserId: currentUser.id,
+            commandCode: MANAGED_DRAFT_CREATION_COMMAND,
+            operationKey,
+          }
+        : null;
     return this.prisma.$transaction(async (tx) => {
+      const requestHash = receipt
+        ? creationRequestHash(receipt.commandCode, currentUser.id, dto)
+        : null;
+      if (receipt) {
+        const lockKey = JSON.stringify([
+          receipt.commandCode,
+          receipt.actorUserId,
+          receipt.operationKey,
+        ]);
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text`;
+        const existing = await tx.activityCreationCommandReceipt.findUnique({
+          where: { actorUserId_commandCode_operationKey: receipt },
+          select: { requestHash: true, activityId: true },
+        });
+        if (existing) {
+          await this.initiationPolicy.resolveInitiator(
+            currentUser,
+            dto.organizationId,
+            dto.initiatorMemberId,
+            tx,
+          );
+          if (existing.requestHash !== requestHash) throw new BizException(BizCode.BAD_REQUEST);
+          const activity = await tx.activity.findFirst({
+            where: { id: existing.activityId, deletedAt: null },
+            select: activitySafeSelect,
+          });
+          if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+          return toResponseDto(activity, await this.images.signImages(activity));
+        }
+      }
       const created = await this.materializeDraft(tx, dto, currentUser);
+      if (receipt && requestHash) {
+        await tx.activityCreationCommandReceipt.create({
+          data: { ...receipt, requestHash, activityId: created.id },
+        });
+      }
       await this.activityAuditRecorder.logCreate({
         created,
         actorUserId: currentUser.id,
@@ -151,7 +197,9 @@ export class ActivityWriteService {
         tx,
       );
     }
-    await this.access.assertOrganizationValidAndNonRoot(dto.organizationId, tx);
+    await this.access.assertOrganizationValidAndNonRoot(dto.organizationId, tx, {
+      requireActive: true,
+    });
 
     const data: Prisma.ActivityUncheckedCreateInput = {
       title: dto.title,
@@ -218,6 +266,7 @@ export class ActivityWriteService {
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
     authorization: 'rbac' | 'managed' = 'rbac',
+    expectedDraftUpdatedAt?: string,
   ): Promise<ActivityResponseDto> {
     if (authorization === 'rbac') {
       await this.access.assertCanOrThrow(currentUser, 'activity.update.record', {
@@ -269,8 +318,8 @@ export class ActivityWriteService {
             if (pendingReview > 0) {
               throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
             }
-            this.access.assertV11DraftConfiguration(dto);
           }
+          if (!publishedDisplayOnly) this.access.assertV11DraftConfiguration(dto);
         } else {
           if (!publishedDisplayOnly) {
             const pendingReview = await tx.activityPublishReview.count({
@@ -284,6 +333,14 @@ export class ActivityWriteService {
             throw new BizException(BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED);
           }
         }
+      }
+
+      if (
+        expectedDraftUpdatedAt !== undefined &&
+        (current.statusCode !== ACTIVITY_STATUS_DRAFT ||
+          current.updatedAt.getTime() !== Date.parse(expectedDraftUpdatedAt))
+      ) {
+        throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
       }
 
       if (current.statusCode === ACTIVITY_STATUS_PUBLISHED && dto.content !== undefined) {
@@ -322,10 +379,8 @@ export class ActivityWriteService {
         );
       }
       if (dto.organizationId !== undefined) {
-        if (
-          this.config.activityResponsibilityWorkflow.enabled &&
-          dto.organizationId !== current.organizationId
-        ) {
+        const organizationChanged = dto.organizationId !== current.organizationId;
+        if (this.config.activityResponsibilityWorkflow.enabled && organizationChanged) {
           await this.initiationPolicy.assertInitiatorEligible(
             currentUser,
             dto.organizationId,
@@ -333,7 +388,10 @@ export class ActivityWriteService {
             tx,
           );
         } else {
-          await this.access.assertOrganizationValidAndNonRoot(dto.organizationId, tx);
+          // An existing draft in an inactive organization can still be edited without changing its organizer.
+          await this.access.assertOrganizationValidAndNonRoot(dto.organizationId, tx, {
+            requireActive: organizationChanged,
+          });
         }
       }
 
@@ -486,6 +544,9 @@ export class ActivityWriteService {
         expectedStatus: current.statusCode,
         invalidStatusBiz: BizCode.ACTIVITY_STATUS_INVALID,
       });
+      if (current.statusCode === ACTIVITY_STATUS_DRAFT && Object.keys(data).length > 0) {
+        data.updatedAt = new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1));
+      }
       const updated = await tx.activity.update({
         where: { id: current.id },
         data,
@@ -557,10 +618,12 @@ export class ActivityWriteService {
           ]
         : [];
 
+      // Separate mutations can share the database's millisecond timestamp.
+      const eventVersion = randomUUID();
       await this.notificationProducer.enqueueScheduleChange(tx, {
         activityId: current.id,
         activityTitle: updated.title,
-        versionKey: updated.updatedAt.toISOString(),
+        versionKey: eventVersion,
         before: {
           startAt: current.startAt,
           endAt: current.endAt,
@@ -573,10 +636,10 @@ export class ActivityWriteService {
         },
         requiresInsurance: updated.requiresInsurance,
         cohort: await freezeRegistrationRoster(tx, {
-          cohortKey: `activity-change:${current.id}:${updated.updatedAt.toISOString()}`,
+          cohortKey: `activity-change:${current.id}:${eventVersion}`,
           aggregateType: 'activity',
           aggregateIds: [current.id],
-          basisRef: [`schedule:${updated.updatedAt.toISOString()}`],
+          basisRef: [`schedule:${eventVersion}`],
           memberIds: notificationMemberIds,
           at: updated.updatedAt,
         }),
@@ -585,7 +648,7 @@ export class ActivityWriteService {
         activityTitle: promotion.activityTitle,
         promoted: promotion.promoted,
         cohort: await freezeRegistrationRoster(tx, {
-          cohortKey: `waitlist-promote:activity:${current.id}:${updated.updatedAt.toISOString()}`,
+          cohortKey: `waitlist-promote:activity:${current.id}:${eventVersion}`,
           aggregateType: 'activity_registration',
           aggregateIds: promotion.promoted.map((item) => item.registrationId),
           basisRef: [`activity:${current.id}`],

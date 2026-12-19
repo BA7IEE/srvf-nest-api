@@ -74,7 +74,10 @@ function harness(
   ];
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'qualification-activity-1' }]),
-    activity: { findFirst: jest.fn().mockResolvedValue({ statusCode: 'draft' }) },
+    activity: {
+      update: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue({ statusCode: 'draft' }),
+    },
     activitySession: { findMany: jest.fn().mockResolvedValue([]) },
     activitySessionPosition: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
     activityQualificationRuleSet: {
@@ -132,6 +135,7 @@ describe('QualificationRuleSetVersionService', () => {
       }),
     );
     expect(tx.activityQualificationRuleSet.update).not.toHaveBeenCalled();
+    expect(tx.activity.update).not.toHaveBeenCalled();
     expect(tx.activityQualificationRuleSet.create).not.toHaveBeenCalled();
     expect(audit.log).not.toHaveBeenCalled();
   });
@@ -140,6 +144,7 @@ describe('QualificationRuleSetVersionService', () => {
     const { service, tx, audit } = harness();
 
     await service.putManaged('qualification-activity-1', input(['L2']), USER, META);
+    expect(tx.activity.update).toHaveBeenCalledTimes(1);
 
     expect(tx.activityQualificationRuleSet.update).toHaveBeenCalledWith(
       expect.objectContaining({

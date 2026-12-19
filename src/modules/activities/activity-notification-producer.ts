@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { BEIJING_TIME_ZONE } from '../../common/datetime/date-only.util';
 
 import {
   NOTIFICATION_CHANNEL_IN_APP,
@@ -11,6 +12,11 @@ import {
   OUTBOX_EVENT_TARGETED_NOTIFICATION,
   OUTBOX_PAYLOAD_VERSION,
 } from '../notifications/notification.constants';
+import { periodChanged } from './activity-notification-reschedule';
+import {
+  activityNoticeChannels,
+  type ActivityNoticeChannels,
+} from '../notifications/activity-notice-channels';
 import { NotificationOutboxService } from '../notifications/notification-outbox.service';
 import type {
   FrozenBroadcastAudience,
@@ -27,6 +33,7 @@ interface ActivityScheduleSnapshot {
 }
 
 interface TargetedNotificationInput {
+  channels: ActivityNoticeChannels;
   eventKey: string;
   aggregateType: string;
   aggregateId: string;
@@ -36,6 +43,23 @@ interface TargetedNotificationInput {
   body: string;
   /** 冻结快照头。**必填** —— 少盖一次章就等于少冻结一个事件,不能是可选项。 */
   freeze: RecipientFreezeStamp;
+}
+
+// 仅格式化给队员阅读的文字。投递键和冻结的时间仍按原始时刻生成。
+const noticeClock = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: BEIJING_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hourCycle: 'h23',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+function noticeTime(instant: Date): string {
+  const parts = new Map(noticeClock.formatToParts(instant).map(({ type, value }) => [type, value]));
+  const seconds = parts.get('second');
+  return `${parts.get('year')}-${parts.get('month')}-${parts.get('day')} ${parts.get('hour')}:${parts.get('minute')}${seconds === '00' ? '' : ':' + seconds}`;
 }
 
 @Injectable()
@@ -67,7 +91,7 @@ export class ActivityNotificationProducer {
           recipientMemberId: memberId,
           notificationTypeCode: 'emergency',
           title: '紧急呼叫（非正式发布）',
-          body: `「${input.title}」紧急呼叫，预计时间 ${input.startAt.toISOString()} 至 ${input.endAt.toISOString()}，粗略地点 ${input.coarseLocation}。`,
+          body: `「${input.title}」紧急呼叫，预计时间 ${noticeTime(input.startAt)} 至 ${noticeTime(input.endAt)}（北京时间），粗略地点 ${input.coarseLocation}。`,
           channels: [NOTIFICATION_CHANNEL_IN_APP],
           recipientFreeze: { ...input.cohort.stamp },
         },
@@ -104,7 +128,7 @@ export class ActivityNotificationProducer {
         payload: {
           notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_PUBLISHED,
           title: '新活动已发布',
-          body: `「${input.activityTitle}」已发布，开始时间 ${input.startAt.toISOString()}，地点 ${input.location}。${insurance}`,
+          body: `「${input.activityTitle}」已发布，开始时间 ${noticeTime(input.startAt)}（北京时间），地点 ${input.location}。${insurance}`,
           visibilityCode: NOTIFICATION_DIRECTED_VISIBILITY,
           recipientFreeze: { ...input.audience.stamp },
         },
@@ -132,7 +156,7 @@ export class ActivityNotificationProducer {
   ): Promise<void> {
     if (input.cohort.memberIds.length === 0) return;
     const insurance = input.requiresInsurance ? ' 本活动要求有效保险，请在报名前确认覆盖期。' : '';
-    const body = `「${input.activityTitle}」已发布，开始时间 ${input.startAt.toISOString()}，地点 ${input.location}。${insurance}`;
+    const body = `「${input.activityTitle}」已发布，开始时间 ${noticeTime(input.startAt)}（北京时间），地点 ${input.location}。${insurance}`;
     await this.outbox.enqueueMany(
       input.cohort.memberIds.map((memberId) => ({
         eventKey: `activity-publish-audience:${input.activityId}:${input.publishedAt.toISOString()}:${memberId}`,
@@ -165,6 +189,8 @@ export class ActivityNotificationProducer {
       cohort: FrozenRecipientCohort;
     },
   ): Promise<void> {
+    if (!input.cohort.memberIds.length) return;
+    const channels = await activityNoticeChannels(tx);
     const reasonSuffix = input.cancelReason ? ` 取消原因:${input.cancelReason}` : '';
     for (const memberId of input.cohort.memberIds) {
       await this.enqueueTargeted(tx, {
@@ -173,6 +199,7 @@ export class ActivityNotificationProducer {
         aggregateId: input.activityId,
         memberId,
         notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_CHANGED,
+        channels,
         title: '活动已取消',
         body: `您报名的「${input.activityTitle}」已取消。${reasonSuffix}`,
         freeze: input.cohort.stamp,
@@ -203,17 +230,58 @@ export class ActivityNotificationProducer {
     const sessionLabel =
       input.sessionNames.length === 0 ? '' : `（${input.sessionNames.join('、')}）`;
     const body = `您报名的「${input.activityTitle}」中有场次${sessionLabel}已取消，该场次的报名已自动退出、签到二维码已作废。其他场次不受影响。`;
+    await this.enqueueActivityChangeBatch(
+      tx,
+      input,
+      `activity-session-cancel:${input.activityId}:${input.versionKey}`,
+      '活动场次已取消',
+      body,
+    );
+  }
+
+  async enqueueTermination(
+    tx: PrismaTx,
+    input: {
+      activityId: string;
+      activityTitle: string;
+      terminatedAt: Date;
+      reason: string;
+      checkoutDeadline: Date | null;
+      cohort: FrozenRecipientCohort;
+    },
+  ): Promise<void> {
+    if (input.cohort.memberIds.length === 0) return;
+    const deadline = input.checkoutDeadline
+      ? `活动终止时尚未结束的场次，如已签到未签退，请于 ${noticeTime(input.checkoutDeadline)}（北京时间）前签退。`
+      : '';
+    await this.enqueueActivityChangeBatch(
+      tx,
+      input,
+      `activity-terminate:${input.activityId}:${input.terminatedAt.toISOString()}`,
+      '活动已提前终止',
+      `「${input.activityTitle}」已提前终止。原因：${input.reason}。${deadline}`,
+    );
+  }
+
+  private async enqueueActivityChangeBatch(
+    tx: PrismaTx,
+    input: { activityId: string; cohort: FrozenRecipientCohort },
+    eventPrefix: string,
+    title: string,
+    body: string,
+  ): Promise<void> {
+    const channels = await activityNoticeChannels(tx);
     await this.outbox.enqueueMany(
       input.cohort.memberIds.map((memberId) => ({
-        eventKey: `activity-session-cancel:${input.activityId}:${input.versionKey}:${memberId}`,
+        eventKey: `${eventPrefix}:${memberId}`,
         eventType: OUTBOX_EVENT_TARGETED_NOTIFICATION,
         payloadVersion: OUTBOX_PAYLOAD_VERSION,
         payload: {
           recipientMemberId: memberId,
           notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_CHANGED,
-          title: '活动场次已取消',
+          title,
           body,
-          channels: [NOTIFICATION_CHANNEL_IN_APP],
+          channels,
           recipientFreeze: { ...input.cohort.stamp },
         },
         aggregateType: 'activity',
@@ -231,14 +299,23 @@ export class ActivityNotificationProducer {
       activityId: string;
       activityTitle: string;
       versionKey: string;
-      before: ActivityScheduleSnapshot | null;
-      after: ActivityScheduleSnapshot | null;
       requiresInsurance: boolean;
       cohort: FrozenRecipientCohort;
-    },
+    } & (
+      | { before: ActivityScheduleSnapshot; after: ActivityScheduleSnapshot }
+      | { before: null; after: null; rescheduled: 'all' | ReadonlySet<string> }
+    ),
   ): Promise<void> {
-    const before = input.before;
-    const after = input.after;
+    if (!input.cohort.memberIds.length) return;
+    const { before, after } = input;
+    const rescheduled =
+      input.before === null
+        ? input.rescheduled
+        : periodChanged(input.before, input.after)
+          ? 'all'
+          : new Set<string>();
+    const channels =
+      rescheduled === 'all' || rescheduled.size > 0 ? await activityNoticeChannels(tx) : null;
     const body =
       before === null || after === null
         ? `您报名的「${input.activityTitle}」已通过变更审核，请查看最新安排。`
@@ -255,6 +332,10 @@ export class ActivityNotificationProducer {
         aggregateId: input.activityId,
         memberId,
         notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_CHANGED,
+        channels:
+          channels && (rescheduled === 'all' || rescheduled.has(memberId))
+            ? channels
+            : [NOTIFICATION_CHANNEL_IN_APP],
         title: '活动安排已变更',
         body,
         freeze: input.cohort.stamp,
@@ -279,6 +360,7 @@ export class ActivityNotificationProducer {
     // 冻结集合是权威:递补名单在冻结之后又变长了,多出来的人**不发** ——
     // 否则这一批的实际收件人就成了两次计算的并集。
     const frozen = new Set(input.cohort.memberIds);
+    const channels = await activityNoticeChannels(tx);
     for (const item of input.promoted.filter((candidate) => frozen.has(candidate.memberId))) {
       const promotedAt = updatedAtById.get(item.registrationId);
       if (!promotedAt) {
@@ -290,6 +372,7 @@ export class ActivityNotificationProducer {
         aggregateId: item.registrationId,
         memberId: item.memberId,
         notificationTypeCode: NOTIFICATION_TYPE_REGISTRATION_RESULT,
+        channels,
         title: '候补已递补',
         body: `您报名的「${input.activityTitle}」已从候补递补，现已进入待审核。`,
         freeze: input.cohort.stamp,
@@ -317,6 +400,7 @@ export class ActivityNotificationProducer {
       aggregateId: input.reviewId,
       memberId: recipientMemberId,
       freeze: input.cohort.stamp,
+      channels: [NOTIFICATION_CHANNEL_IN_APP],
       notificationTypeCode: 'general',
       title: input.approved ? '活动发布审核已通过' : '活动发布审核已退回',
       body: input.approved
@@ -334,12 +418,12 @@ export class ActivityNotificationProducer {
     const changed: string[] = [];
     if (input.before.startAt.getTime() !== input.after.startAt.getTime()) {
       changed.push(
-        `开始时间：${input.before.startAt.toISOString()} → ${input.after.startAt.toISOString()}`,
+        `开始时间：${noticeTime(input.before.startAt)} → ${noticeTime(input.after.startAt)}（北京时间）`,
       );
     }
     if (input.before.endAt.getTime() !== input.after.endAt.getTime()) {
       changed.push(
-        `结束时间：${input.before.endAt.toISOString()} → ${input.after.endAt.toISOString()}`,
+        `结束时间：${noticeTime(input.before.endAt)} → ${noticeTime(input.after.endAt)}（北京时间）`,
       );
     }
     if (input.before.location !== input.after.location) {
@@ -362,7 +446,7 @@ export class ActivityNotificationProducer {
           notificationTypeCode: input.notificationTypeCode,
           title: input.title,
           body: input.body,
-          channels: [NOTIFICATION_CHANNEL_IN_APP],
+          channels: input.channels,
           recipientFreeze: { ...input.freeze },
         },
         aggregateType: input.aggregateType,

@@ -15,6 +15,16 @@ export class AppMeAccountDto {
   @ApiProperty({ description: '邮箱(可空)', example: 'volunteer@example.com', nullable: true })
   email!: string | null;
 
+  @ApiProperty({
+    description: '本人登录手机号掩码，未绑定时为空。与队员档案联系电话分开。',
+    nullable: true,
+    type: String,
+  })
+  phoneMasked!: string | null;
+
+  @ApiProperty({ description: '当前绑定的登录手机号已经完成验证' })
+  phoneVerified!: boolean;
+
   @ApiProperty({ description: '账号状态', enum: UserStatus })
   status!: UserStatus;
 

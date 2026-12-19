@@ -23,7 +23,20 @@ describe('disposable CI source binding, no database or authentication', () => {
     const built = r5CiSourceBinding(identity);
     expect(built.base.tables).toHaveLength(26);
     expect(built.supplemental.tables).toHaveLength(4);
-    expect(built.base.functions).toHaveLength(205);
+    expect(built.base.functions).toHaveLength(206);
+    expect(
+      built.base.functions.filter(
+        (f) => f.signature === 'public.release_voided_v2_reversal_claims()',
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        bodyHash: 'd989d0bc019033d6d20211bc416e13639735a31256b07777e205b7b02f4ea565',
+        definer: true,
+        acl: '{postgres=X/postgres}',
+        config: ['search_path=pg_catalog, pg_temp'],
+        returnType: 'trigger',
+      }),
+    ]);
     expect(built.base.databaseOid).toBe(10);
     expect(JSON.stringify(built.base)).not.toContain('CI_CALLER_ROLE_OID');
     expect(built.base.functions).toEqual(built.supplemental.functions);
@@ -97,12 +110,19 @@ describe('disposable CI source binding, no database or authentication', () => {
     ) as { catalogs: { base: { functions: Record<string, unknown>[] } } };
     const built = r5CiSourceBinding(identity);
     const added = new Set([
+      'public.release_voided_v2_reversal_claims()',
       'public.team_join_milestone_immutable()',
       'public.team_join_milestone_insert_guard()',
       'public.team_join_notice_protocol_immutable()',
       'public.astr_ordinary_root_allowed(text,text,text)',
     ]);
     const reviewedBodies: Record<string, string> = {
+      'public.e4_assert_complete(text,boolean)':
+        'da50aba3686a1d59b548b17bfd9be184cc07d823217db8c3472afa5a24d3fbd8',
+      'public.e4_native_version_complete_guard()':
+        '9a8dfffe1b7656fceccacc161b78a9b7106f414b68b2662f71504449cb85247a',
+      'public.e4_assert_ledger_complete(text,text)':
+        'e0a2c047030c8adcbbc837143d7e48f085747917302648c8fc107f4946df45d6',
       'public.ctsp_lifecycle_guard()':
         '3b329daf383862cd8e35d2a0f01590b49ccaad1665b705f43ff6ea6c10362478',
       'public.ctsp_assert_complete(text,boolean)':
@@ -129,6 +149,6 @@ describe('disposable CI source binding, no database or authentication', () => {
       }),
     );
     expect(r5CiMigrationSources()).toEqual(currentMigrationInventory().migrations);
-    expect(built.base.functions.filter((row) => added.has(String(row.signature)))).toHaveLength(4);
+    expect(built.base.functions.filter((row) => added.has(String(row.signature)))).toHaveLength(5);
   });
 });

@@ -206,40 +206,38 @@ describe('AuditLogsService', () => {
   });
 
   describe('log()', () => {
-    it('E3-2 D2 只在同一事务内设置 proof bit，并返回本次 INSERT 的精确 ID', async () => {
+    it('结算读取只在调用方事务中记审计，不再创建旧考勤单影子凭据', async () => {
       const prisma = makePrismaMock();
       const service = makeService(prisma);
       const create = jest
         .fn<Promise<{ id: string }>, [unknown]>()
-        .mockResolvedValue({ id: 'exact-shadow-audit-id' });
+        .mockResolvedValue({ id: 'audit-id' });
       const tx = { auditLog: { create } } as unknown as Prisma.TransactionClient;
-
-      const id = await service.logShadowProofRequired({
-        event: 'attendance-sheet.submit',
+      expect(service).not.toHaveProperty('logShadowProofRequired');
+      await service.log({
+        event: 'attendance-sheet.read.other',
         actorUserId: 'actor-1',
         actorRoleSnap: Role.ADMIN,
-        resourceType: 'attendance_sheet',
-        resourceId: 'sheet-1',
+        resourceType: 'attendance_settlement_version',
+        resourceId: 'version-1',
         meta: META,
-        after: { sheet: { version: 1 }, records: [{ id: 'record-1' }] },
+        extra: { count: 1, filterFields: [] },
         tx,
       });
-
-      expect(id).toBe('exact-shadow-audit-id');
-      const call = create.mock.calls[0][0] as {
-        data: { shadowProofRequired: boolean; event: string; resourceId: string; context: unknown };
-        select: { id: boolean };
-      };
-      expect(call.data.shadowProofRequired).toBe(true);
-      expect(call.data.event).toBe('attendance-sheet.submit');
-      expect(call.data.resourceId).toBe('sheet-1');
+      expect(create).toHaveBeenCalledTimes(1);
+      const call = create.mock.calls[0][0] as { data: Record<string, unknown> };
+      expect(call.data).not.toHaveProperty('shadowProofRequired');
+      expect(call.data).toMatchObject({
+        event: 'attendance-sheet.read.other',
+        resourceType: 'attendance_settlement_version',
+        resourceId: 'version-1',
+      });
       expect(call.data.context).toEqual({
         requestId: META.requestId,
         ip: META.ip,
         ua: META.ua,
-        after: { sheet: { version: 1 }, records: [{ id: 'record-1' }] },
+        extra: { count: 1, filterFields: [] },
       });
-      expect(call.select).toEqual({ id: true });
       expect(prisma.auditLog.create).not.toHaveBeenCalled();
     });
     it('最简:不传 before / after / extra,context 只含 3 必填字段', async () => {

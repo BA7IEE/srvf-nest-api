@@ -7,6 +7,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { ActivityDraftAuditRecorder } from './activity-draft-audit-recorder';
+import { markDraftEdited } from './activity-draft-edit';
 import type {
   AppManagedRegistrationFormDto,
   ManagedRegistrationFormDefinitionInputDto,
@@ -148,6 +149,7 @@ export class RegistrationFormVersionService {
           where: { id: existing.id },
           data: { statusCode: 'retired', retiredAt: new Date() },
         });
+        await markDraftEdited(tx, activityId);
         await this.audit.log({
           activityId,
           formVersionId: existing.id,
@@ -184,6 +186,7 @@ export class RegistrationFormVersionService {
         schemaHash: null,
         definition: target.definition,
       });
+      await markDraftEdited(tx, activityId);
       await this.audit.log({
         activityId,
         formVersionId: created.id,

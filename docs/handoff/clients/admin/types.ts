@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
+// inputDigest: sha256:9d58e902a44f915ef59ffc11dcc96200745b3bf0cf68afac7a4909fa32602d53
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -31,6 +31,47 @@ export interface ActionStateResultItemDto {
   "key"?: string;
   "allowed": boolean;
   "reason": "super_admin_pass" | "matched" | "no_permission" | "out_of_scope" | "out_of_supervised_scope" | "expired_grant" | "inactive_org" | "self_approval_forbidden" | "same_reviewer_forbidden" | "sensitive_denied" | "resource_not_found" | "state_forbidden";
+}
+
+export interface ActivityDetailResponseDto {
+  "id": string;
+  "title": string;
+  "activityTypeCode": string;
+  "allocationModeCode": "first_come" | "qualification_rank" | "lottery";
+  "organizationId": string;
+  "initiatorMemberId": string | null;
+  "workflowRevision": number;
+  "startAt": string;
+  "endAt": string;
+  "location": string;
+  "description"?: Record<string, unknown> | null;
+  "capacity"?: Record<string, unknown> | null;
+  "genderRequirementCode"?: Record<string, unknown> | null;
+  "registrationDeadline"?: Record<string, unknown> | null;
+  "registrationNotes"?: Record<string, unknown> | null;
+  "statusCode": string;
+  "phase": "upcoming" | "ongoing" | "ended";
+  "publishedBy"?: Record<string, unknown> | null;
+  "publishedAt"?: Record<string, unknown> | null;
+  "cancelledBy"?: Record<string, unknown> | null;
+  "cancelledAt"?: Record<string, unknown> | null;
+  "cancelReason"?: Record<string, unknown> | null;
+  "isPublicRegistration": boolean;
+  "requiresInsurance": boolean;
+  "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused" | null;
+  "visibilityCode"?: "internal" | "invitation" | null;
+  "defaultCheckInRadiusMeters"?: number | null;
+  "defaultLocationRequired"?: boolean | null;
+  "archiveWaitingDays": number;
+  "registrationSchema"?: Record<string, unknown> | null;
+  "coverImageUrl"?: Record<string, unknown> | null;
+  "galleryImageUrls"?: string[] | null;
+  "content"?: Record<string, unknown> | null;
+  "locationLongitude"?: string | null;
+  "locationLatitude"?: string | null;
+  "createdAt": string;
+  "updatedAt": string;
+  "activityTypeDisplayName"?: string | null;
 }
 
 export interface ActivityFeedbackAggregateDto {
@@ -65,7 +106,6 @@ export interface ActivityListItemDto {
   "createdAt": string;
   "updatedAt": string;
   "registrationCount"?: number;
-  "attendanceSheetCount"?: number;
 }
 
 export interface ActivityOptionItemDto {
@@ -485,6 +525,35 @@ export interface AdminActivityMetricSetResponseDto {
 export interface AdminActivityMetricVersionCommandDto {
   "operationKey": string;
   "expectedDefinitionHash": string;
+}
+
+export interface AdminActivityPublishReviewReadResponseDto {
+  "id": string;
+  "activityId": string;
+  "requestType": "initial" | "change";
+  "requestVersion": number;
+  "baseRevision": number;
+  "status": "pending" | "approved" | "returned" | "withdrawn" | "cancelled";
+  "snapshot": Record<string, unknown>;
+  "directPublish": boolean;
+  "audienceTagCodes"?: string[] | null;
+  "audienceOrganizationIds"?: string[] | null;
+  "submittedByUserId": string;
+  "submittedAt": string;
+  "reviewedByUserId": string | null;
+  "reviewedAt": string | null;
+  "reviewNote": string | null;
+  "createdAt": string;
+  "updatedAt": string;
+  "activityTitle": string;
+  "organizationId": string;
+  "initiatorMemberId": string | null;
+  "changeDiff"?: Record<string, unknown>;
+  "frozenMetricSets"?: ReviewMetricSetDto[];
+  "affectedMemberCount"?: number;
+  "activityTypeDisplayName"?: string | null;
+  "submittedByDisplayName"?: string | null;
+  "organizationDisplayName"?: string | null;
 }
 
 export interface AdminActivityTemplateDefinitionV1Dto {
@@ -952,6 +1021,7 @@ export interface AdminSettlementReturnCommandDto {
 }
 
 export interface AdminSettlementReviewDetailDto {
+  "isCurrentUserFirstReviewer": boolean;
   "results": (AdminSettlementFrozenResultsPageDto | null);
   "contributionProof"?: AdminContributionProofDto;
   "version": AdminSettlementReviewVersionDto;
@@ -1519,6 +1589,7 @@ export interface CertificateListItemDto {
   "id": string;
   "memberId": string;
   "standardId": string;
+  "standardDisplay"?: (CertificateStandardDisplayDto | null);
   "sourceCode": "ADMIN" | "RECRUITMENT";
   "issuingOrg": string;
   "issuedAt": string;
@@ -1579,6 +1650,11 @@ export interface CertificateResponseDto {
   "supersededByCertId"?: Record<string, unknown> | null;
   "createdAt": string;
   "updatedAt": string;
+}
+
+export interface CertificateStandardDisplayDto {
+  "name": string;
+  "categoryCode": string;
 }
 
 export interface CertificateStandardOptionIssuerDto {
@@ -1670,6 +1746,7 @@ export interface ContentAdminDetailDto {
   "title": string;
   "summary"?: Record<string, unknown> | null;
   "body": string;
+  "rawBody": string;
   "contentTypeCode": string;
   "statusCode": string;
   "visibilityCode": string;
@@ -1892,7 +1969,7 @@ export interface CreateNotificationDto {
   "visibilityCode": "member" | "formal_member" | "department" | "management";
   "visibleOrganizationIds"?: string[];
   "pinned"?: boolean;
-  "channels"?: "in-app" | "wechat" | "wecom" | "sms"[];
+  "channels"?: ("in-app" | "wechat" | "wecom" | "sms")[];
 }
 
 export interface CreateOrganizationDto {
@@ -2051,6 +2128,7 @@ export interface EvaluateRecruitmentApplicationDto {
 }
 
 export interface EvaluateTeamJoinApplicationDto {
+  "expectedUpdatedAt"?: string;
   "approved": boolean;
   "note"?: string;
   "evaluationExtendedUntil"?: string;
@@ -2212,6 +2290,7 @@ export interface ImportSupervisionRowResultDto {
 }
 
 export interface JoinTeamJoinApplicationDto {
+  "expectedUpdatedAt"?: string;
   "organizationId": string;
 }
 
@@ -2258,14 +2337,6 @@ export interface MemberContributionSummaryDto {
   "memberId": string;
   "contributionPoints": string;
   "ledgerTotals": MemberParticipationLedgerTotalsDto;
-}
-
-export interface MemberDepartmentResponseDto {
-  "id": string;
-  "memberId": string;
-  "organizationId": string;
-  "createdAt": string;
-  "updatedAt": string;
 }
 
 export interface MemberInsuranceAdminResponseDto {
@@ -2363,7 +2434,7 @@ export interface MemberOffboardImpactResponseDto {
   "futureRegistrations": MemberOffboardRegistrationImpactItemDto[];
   "historicalRegistrationsWithEvidence": MemberOffboardRegistrationImpactItemDto[];
   "canOffboard": boolean;
-  "blockingReasons": "draft-initiator-handoff-required" | "active-owner-handoff-required" | "registration-cleanup-required"[];
+  "blockingReasons": ("draft-initiator-handoff-required" | "active-owner-handoff-required" | "registration-cleanup-required")[];
 }
 
 export interface MemberOffboardRegistrationImpactItemDto {
@@ -2893,6 +2964,7 @@ export interface RecruitmentApplicationAdminDto {
   "hasIdCardPortraitImage": boolean;
   "thresholdMarks"?: Record<string, unknown> | null;
   "thresholdsComplete": boolean;
+  "reviewNote"?: string | null;
   "evaluationNote"?: Record<string, unknown> | null;
   "promotedMemberId"?: Record<string, unknown> | null;
   "needsManualBuild": boolean;
@@ -3168,10 +3240,6 @@ export interface SetContentCoverDto {
   "attachmentId": string | null;
 }
 
-export interface SetMemberDepartmentDto {
-  "organizationId": string;
-}
-
 export interface SupervisionAssignmentResponseDto {
   "id": string;
   "supervisorMemberId": string;
@@ -3264,6 +3332,7 @@ export interface TeamJoinApplicationAdminDto {
   "eliminationStage"?: Record<string, unknown> | null;
   "joinedAt"?: Record<string, unknown> | null;
   "createdAt": string;
+  "updatedAt": string;
 }
 
 export interface TeamJoinCycleResponseDto {
@@ -3290,7 +3359,7 @@ export interface TimePolicyDefinitionDto {
 }
 
 export interface TimePolicyEvidenceDto {
-  "requiredSources": "punch_event" | "service_segment" | "attachment"[];
+  "requiredSources": ("punch_event" | "service_segment" | "attachment")[];
   "requireManualRecognition": boolean;
 }
 
@@ -3336,6 +3405,7 @@ export interface TransferMembershipDto {
 }
 
 export interface UpdateActivityDto {
+  "expectedUpdatedAt"?: string;
   "title"?: string;
   "activityTypeCode"?: string;
   "allocationModeCode"?: "first_come" | "qualification_rank" | "lottery";
@@ -3502,7 +3572,7 @@ export interface UpdateNotificationDto {
   "visibilityCode"?: "member" | "formal_member" | "department" | "management";
   "visibleOrganizationIds"?: string[];
   "pinned"?: boolean;
-  "channels"?: "in-app" | "wechat" | "wecom" | "sms"[];
+  "channels"?: ("in-app" | "wechat" | "wecom" | "sms")[];
 }
 
 export interface UpdateOrganizationDto {
@@ -3627,11 +3697,27 @@ export interface VoidMemberOfficialPortraitDto {
 
 export interface WechatSubscribeTemplateDto {
   "notificationTypeCode": string;
-  "templateId"?: Record<string, unknown> | null;
+  "templateId": string | null;
   "enabled": boolean;
-  "remarks"?: Record<string, unknown> | null;
-  "updatedBy"?: Record<string, unknown> | null;
+  "remarks": string | null;
+  "updatedBy": string | null;
   "updatedAt": string;
+}
+
+export interface WechatSubscribeTemplateListItemDto {
+  "notificationTypeCode": string;
+  "templateId": string | null;
+  "enabled": boolean;
+  "remarks": string | null;
+  "updatedBy": string | null;
+  "notificationTypeLabel": string | null;
+  "updatedAt": string | null;
+}
+
+export interface WithdrawTeamJoinEvaluationDto {
+  "expectedUpdatedAt": string;
+  "reason": string;
+  "targetOrganizationIds"?: string[];
 }
 
 export interface WorkbenchMemberSummaryDto {

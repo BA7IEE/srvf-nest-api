@@ -296,7 +296,7 @@ export class AppManagedBulkPunchJobDto {
   location?: AppManagedOnsiteLocationDto;
 }
 
-export class AppManagedImportPreviewFormDto {
+export class AppManagedImportPreviewReceiptQueryDto {
   @ApiProperty({
     minLength: 1,
     maxLength: 96,
@@ -308,7 +308,23 @@ export class AppManagedImportPreviewFormDto {
   @MaxLength(96)
   @Matches(/^[A-Za-z0-9_-]+$/u)
   operationKey!: string;
+}
 
+export class AppManagedImportPreviewLookupDto {
+  @ApiProperty({
+    enum: ['recorded', 'unknown'],
+    description: 'recorded 表示预览任务已留档，unknown 不代表未提交',
+  })
+  status!: 'recorded' | 'unknown';
+
+  @ApiPropertyOptional({ description: '同一次提交的预览任务 ID' })
+  previewId?: string;
+
+  @ApiPropertyOptional({ description: '预览任务当前状态' })
+  jobStatus?: string;
+}
+
+export class AppManagedImportPreviewFormDto extends AppManagedImportPreviewReceiptQueryDto {
   @ApiProperty({ minLength: 1, maxLength: 500, description: '本次现场导入的明确原因' })
   @IsString()
   @MinLength(1)
@@ -526,6 +542,26 @@ export class AppManagedOfflinePackageDto {
 
   @ApiProperty({ pattern: '^[0-9a-f]{64}$' })
   participantSnapshotHash!: string;
+}
+
+export class AppManagedOfflinePackageListItemDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  deviceId!: string;
+
+  @ApiProperty({ minimum: 1 })
+  packageVersion!: number;
+
+  @ApiProperty({ enum: ['active', 'review_required', 'revoked', 'expired'] })
+  statusCode!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  uploadUntil!: Date;
+
+  @ApiProperty({ minimum: 1 })
+  nextExpectedSequence!: number;
 }
 
 export class AppManagedOfflinePackageIssueReceiptDto {

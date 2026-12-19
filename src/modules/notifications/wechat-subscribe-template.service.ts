@@ -11,6 +11,7 @@ import { NOTIFICATION_TYPE_DICT_CODE } from './notification.constants';
 import type {
   UpsertWechatSubscribeTemplateDto,
   WechatSubscribeTemplateDto,
+  WechatSubscribeTemplateListItemDto,
 } from './notification.dto';
 
 // 统一通知 S2:微信订阅消息模板配置(notificationTypeCode → templateId;运营可配,D-N3)。
@@ -43,13 +44,35 @@ export class WechatSubscribeTemplateService {
     return row.templateId;
   }
 
-  // ===== admin:列出全部模板配置(运维查看哪些类型已配模板)=====
-  async listForAdmin(user: CurrentUserPayload): Promise<WechatSubscribeTemplateDto[]> {
+  // 只读出编辑通知所需的类型名称，无需给通知管理员开放全局字典。
+  async listForAdmin(user: CurrentUserPayload): Promise<WechatSubscribeTemplateListItemDto[]> {
     await this.assertCanOrThrow(user, 'notification.read.record');
-    const rows = await this.prisma.wechatSubscribeTemplate.findMany({
-      orderBy: { notificationTypeCode: 'asc' },
+    const [types, rows] = await Promise.all([
+      this.prisma.dictItem.findMany({
+        where: this.activeTypes(),
+        select: { code: true, label: true },
+        orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+      }),
+      this.prisma.wechatSubscribeTemplate.findMany({ orderBy: { notificationTypeCode: 'asc' } }),
+    ]);
+    const stored = new Map(rows.map((row) => [row.notificationTypeCode, row]));
+    const result = types.map<WechatSubscribeTemplateListItemDto>(({ code, label }) => {
+      const row = stored.get(code);
+      stored.delete(code);
+      return {
+        notificationTypeCode: code,
+        notificationTypeLabel: label,
+        templateId: row?.templateId ?? null,
+        enabled: row?.enabled ?? false,
+        remarks: row?.remarks ?? null,
+        updatedBy: row?.updatedBy ?? null,
+        updatedAt: row?.updatedAt ?? null,
+      };
     });
-    return rows.map((r) => this.toDto(r));
+    // 仅供核对已存配置。失效类型不参与新建通知与配置。
+    for (const row of stored.values())
+      result.push({ ...this.toDto(row), notificationTypeLabel: null });
+    return result;
   }
 
   // ===== admin:upsert 某类型的模板 ID + 启用态(运营改不重部署)=====
@@ -82,13 +105,16 @@ export class WechatSubscribeTemplateService {
     return this.toDto(row);
   }
 
+  private activeTypes() {
+    return notDeletedWhere({
+      status: DictItemStatus.ACTIVE,
+      type: { code: NOTIFICATION_TYPE_DICT_CODE, status: DictTypeStatus.ACTIVE, deletedAt: null },
+    });
+  }
+
   private async assertNotificationTypeValid(code: string): Promise<void> {
     const item = await this.prisma.dictItem.findFirst({
-      where: notDeletedWhere({
-        code,
-        status: DictItemStatus.ACTIVE,
-        type: { code: NOTIFICATION_TYPE_DICT_CODE, status: DictTypeStatus.ACTIVE, deletedAt: null },
-      }),
+      where: { ...this.activeTypes(), code },
       select: { id: true },
     });
     if (!item) {

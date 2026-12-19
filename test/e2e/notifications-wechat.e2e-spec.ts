@@ -554,6 +554,57 @@ describe('统一通知 S2 微信订阅 quota 渠道 e2e', () => {
 
   // ============ 模板配置 admin ============
   describe('微信模板配置 admin', () => {
+    it('授权列表返回类型名称和未配置类型，不补写模板，失效配置不混入可选类型', async () => {
+      await prisma.wechatSubscribeTemplate.delete({ where: { notificationTypeCode: 'emergency' } });
+      await setTemplate('retired', null, false);
+      try {
+        const res = await request(httpServer(app))
+          .get(ADMIN_TEMPLATES)
+          .set('Authorization', adminAuth);
+        expect(res.status).toBe(200);
+        expect(res.body.data).toHaveLength(3);
+        expect(res.body.data).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              notificationTypeCode: 'general',
+              notificationTypeLabel: '一般通知',
+              templateId: TMPL_GENERAL,
+              enabled: true,
+              updatedAt: expect.any(String),
+            }),
+            expect.objectContaining({
+              notificationTypeCode: 'emergency',
+              notificationTypeLabel: '紧急召集',
+              templateId: null,
+              enabled: false,
+              updatedAt: null,
+              updatedBy: null,
+            }),
+            expect.objectContaining({
+              notificationTypeCode: 'retired',
+              notificationTypeLabel: null,
+              enabled: false,
+              updatedAt: expect.any(String),
+            }),
+          ]),
+        );
+        expect(
+          await prisma.wechatSubscribeTemplate.findUnique({
+            where: { notificationTypeCode: 'emergency' },
+          }),
+        ).toBeNull();
+      } finally {
+        await prisma.wechatSubscribeTemplate.delete({ where: { notificationTypeCode: 'retired' } });
+      }
+    });
+
+    it('普通用户不能读取模板及类型列表', async () => {
+      const res = await request(httpServer(app))
+        .get(ADMIN_TEMPLATES)
+        .set('Authorization', userAuth);
+      expectBizError(res, BizCode.RBAC_FORBIDDEN);
+    });
+
     it('list 返配置;upsert 改 templateId(运营可配)', async () => {
       const list1 = await request(httpServer(app))
         .get(ADMIN_TEMPLATES)

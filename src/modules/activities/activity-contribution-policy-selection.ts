@@ -57,11 +57,14 @@ export interface ActivityContributionPolicyTemplateSelection {
   }[];
 }
 
-export interface ActivityContributionPolicyResolutionTarget {
-  readonly sessionId: string;
+export interface ActivityContributionPolicyStablePosition {
   readonly sessionCode: string;
-  readonly positionId: string;
   readonly positionCode: string;
+}
+
+export interface ActivityContributionPolicyResolutionTarget extends ActivityContributionPolicyStablePosition {
+  readonly sessionId: string;
+  readonly positionId: string;
 }
 
 export interface ActivityContributionPolicyResolvedTarget {
@@ -220,6 +223,27 @@ export function activityContributionPolicySelectionHash(
   });
 }
 
+/** Keep the historical manifest intact while projecting the current topology. */
+export function omitArchivedActivityContributionPolicyPositions(
+  document: ActivityContributionPolicySelectionDocument,
+  archivedPositions: readonly { id: string; sessionId: string }[],
+): ActivityContributionPolicySelectionDocument {
+  const archivedScopes = new Set(
+    archivedPositions.map((position) =>
+      activityContributionPolicySelectionScopeKey({
+        layerCode: 'position',
+        sessionId: position.sessionId,
+        positionId: position.id,
+      }),
+    ),
+  );
+  return createActivityContributionPolicySelectionDocument(
+    Object.entries(document.items)
+      .filter(([key]) => !archivedScopes.has(key))
+      .map(([, item]) => item),
+  );
+}
+
 export function sameActivityContributionPolicySelection(
   left: ActivityContributionPolicySelectionDocument,
   right: ActivityContributionPolicySelectionDocument,
@@ -260,8 +284,10 @@ function itemAt(
   return document.items[activityContributionPolicySelectionScopeKey(scope)] ?? null;
 }
 
-function templatePositionKey(sessionCode: string, positionCode: string): string {
-  return JSON.stringify([sessionCode, positionCode]);
+export function contributionPolicyTemplatePositionKey(
+  target: ActivityContributionPolicyStablePosition,
+): string {
+  return JSON.stringify([target.sessionCode, target.positionCode]);
 }
 
 /**
@@ -272,6 +298,7 @@ export function resolveActivityContributionPolicySelection(
   value: ActivityContributionPolicySelectionDocument,
   template: ActivityContributionPolicyTemplateSelection | null,
   targets: readonly ActivityContributionPolicyResolutionTarget[],
+  archivedTemplateTargets: readonly ActivityContributionPolicyStablePosition[] = [],
 ): readonly ActivityContributionPolicyResolvedTarget[] {
   const document = parseActivityContributionPolicySelectionDocument(value);
   const activityScope = { layerCode: 'activity', sessionId: null, positionId: null } as const;
@@ -281,7 +308,7 @@ export function resolveActivityContributionPolicySelection(
   const templatePositions = new Map<string, ActivityContributionPolicyPointer>();
   if (template) {
     for (const override of template.positionOverrides) {
-      const key = templatePositionKey(override.sessionCode, override.positionCode);
+      const key = contributionPolicyTemplatePositionKey(override);
       if (templatePositions.has(key)) selectionTypeError('duplicate template position override');
       templatePositions.set(key, parseActivityContributionPolicyPointer(override.pointer));
     }
@@ -292,7 +319,7 @@ export function resolveActivityContributionPolicySelection(
   for (const target of targets) {
     if (targetIds.has(target.positionId)) selectionTypeError('duplicate position target');
     targetIds.add(target.positionId);
-    const codeKey = templatePositionKey(target.sessionCode, target.positionCode);
+    const codeKey = contributionPolicyTemplatePositionKey(target);
     if (targetCodes.has(codeKey)) selectionTypeError('duplicate stable position target');
     targetCodes.add(codeKey);
   }
@@ -301,8 +328,11 @@ export function resolveActivityContributionPolicySelection(
       selectionTypeError('selection references an unknown position');
     }
   }
+  const archivedCodes = new Set(archivedTemplateTargets.map(contributionPolicyTemplatePositionKey));
   for (const key of templatePositions.keys()) {
-    if (!targetCodes.has(key)) selectionTypeError('template references an unknown position');
+    if (!targetCodes.has(key) && !archivedCodes.has(key)) {
+      selectionTypeError('template references an unknown position');
+    }
   }
 
   const templateDefault =
@@ -338,9 +368,7 @@ export function resolveActivityContributionPolicySelection(
       result.push({ scope, pointer: activityItem.selection.pointer, sourceLayerCode: 'activity' });
       continue;
     }
-    const templatePosition = templatePositions.get(
-      templatePositionKey(target.sessionCode, target.positionCode),
-    );
+    const templatePosition = templatePositions.get(contributionPolicyTemplatePositionKey(target));
     result.push({
       scope,
       pointer: templatePosition ?? templateDefault,

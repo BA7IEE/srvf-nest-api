@@ -3,8 +3,11 @@ import { createHash } from 'node:crypto';
 
 // Test-only profile for the frozen137 catalog (the body remains through142).
 // This R5 candidate requires its frozen typed-row body. Never infer a pin from the database.
-const CURRENT_CATALOG_SHA256 = '730a48ca110f8bf3451e9bd25af4e3b86022da18acd39c6c743a4a022c84d752';
-const CURRENT_COMPLETE = "pg_catalog.md5(complete_proc.prosrc)='8922a6d0c4642ba1c99f679cb9581065'";
+const CURRENT_CATALOG_SHA256 = '26c3575ed5689977a3b4dac4ef82acd570bff43e2414b823a3a22de1244810f6';
+const CURRENT_NATIVE_GUARD = "pg_catalog.md5(guard_proc.prosrc)='12984e15ef4ca925e19670455fb5b635'";
+const HISTORICAL_NATIVE_GUARD =
+  "pg_catalog.md5(guard_proc.prosrc)='fa428e2eb3e733f770cbb31c15dd4720'";
+const CURRENT_COMPLETE = "pg_catalog.md5(complete_proc.prosrc)='c4c72bdbfea98e22de65fef16c723b57'";
 const FROZEN_COMPLETE = "pg_catalog.md5(complete_proc.prosrc)='21fe9ecf6df989a3f8fa5878df40b93c'";
 
 export function frozen137FirstReviewCatalogQuery(query: Prisma.Sql): Prisma.Sql {
@@ -14,7 +17,11 @@ export function frozen137FirstReviewCatalogQuery(query: Prisma.Sql): Prisma.Sql 
     createHash('sha256').update(query.sql).digest('hex') !== CURRENT_CATALOG_SHA256
   )
     throw new Error('Frozen137 first-review catalog query scope refused');
-  return Prisma.raw(query.sql.replace(CURRENT_COMPLETE, FROZEN_COMPLETE));
+  return Prisma.raw(
+    query.sql
+      .replace(CURRENT_COMPLETE, FROZEN_COMPLETE)
+      .replace(CURRENT_NATIVE_GUARD, HISTORICAL_NATIVE_GUARD),
+  );
 }
 
 /** Only historical catalog-mutant groups use this profile. Actual proof reads

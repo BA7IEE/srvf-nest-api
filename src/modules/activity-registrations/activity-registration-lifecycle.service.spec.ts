@@ -358,11 +358,13 @@ describe('ActivityRegistrationLifecycleService', () => {
     it.each(['qualification_rank', 'lottery'])(
       'keeps the identity pending for %s allocation after approval',
       async (allocationModeCode) => {
-        const { approve, tx, capacity } = await setupApproval(['position-1']);
+        const { approve, tx, capacity, checkLegacyCapacity } = await setupApproval(['position-1']);
         tx.activity.findFirst.mockResolvedValue({ allocationModeCode });
+        checkLegacyCapacity.mockRejectedValue(new BizException(BizCode.ACTIVITY_CAPACITY_EXCEEDED));
         capacity.reserveInTransactionTrusted.mockResolvedValue({ outcome: 'capacity_unavailable' });
 
         await expect(approve('managed')).resolves.toBeUndefined();
+        expect(checkLegacyCapacity).not.toHaveBeenCalled();
 
         expect(tx.activityParticipationRevision.findMany).toHaveBeenCalledTimes(1);
         expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
@@ -372,6 +374,19 @@ describe('ActivityRegistrationLifecycleService', () => {
         expect(tx.activityEvidenceState.updateMany).not.toHaveBeenCalled();
       },
     );
+
+    it('still blocks managed first-come approval when the activity is full', async () => {
+      const { approve, tx, capacity, checkLegacyCapacity } = await setupApproval(['position-1']);
+      checkLegacyCapacity.mockRejectedValue(new BizException(BizCode.ACTIVITY_CAPACITY_EXCEEDED));
+
+      await expect(approve('managed')).rejects.toEqual(
+        new BizException(BizCode.ACTIVITY_CAPACITY_EXCEEDED),
+      );
+      expect(checkLegacyCapacity).toHaveBeenCalledTimes(1);
+      expect(capacity.reserveInTransactionTrusted).not.toHaveBeenCalled();
+      expect(tx.activityParticipationRevision.create).not.toHaveBeenCalled();
+      expect(tx.activityParticipationIdentity.updateMany).not.toHaveBeenCalled();
+    });
 
     it('rejects an unknown allocation mode even when the registration has no identities', async () => {
       const { service, tx, capacity } = setup();

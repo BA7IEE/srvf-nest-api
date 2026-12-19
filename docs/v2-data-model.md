@@ -169,7 +169,7 @@ R13 收窄(见 [`V2红线与复活路径.md` A-9](V2红线与复活路径.md))�
 
 | 类别 | 例 | seed 内置 | code 契约 | 项级防误删 |
 |---|---|---|---|---|
-| **闭集**(状态 / 角色机)| `cert_status` / `activity_status` / `registration_status` / `attendance_sheet_status` / `attendance_status` / `attendance_role` / `gender_requirement` | 真实闭集值 | 业务状态机 / 活动报名性别闸依赖,长期契约 | ✅ 受保护 |
+| **闭集**(状态 / 角色机)| `cert_status` / `activity_status` / `registration_status` / `attendance_role` / `gender_requirement` | 真实闭集值 | 业务状态机 / 活动报名性别闸依赖,长期契约 | ✅ 受保护 |
 | **国标参照** | `gender` / `blood_type` / `marital_status` / `political_status` / `document_type` / `education` / `ethnicity`(56 民族)/ `emergency_relation` | 真实 GB 标准值 | 英文 / 拼音 snake_case,长期契约 | ✅ 受保护 |
 | **队内内置** | `member_grade`(9 项)/ `activity_type`(9 父 + 28 子) | 队内真实分类 | 中文生成稳定 snake_case,长期契约 | ✅ 受保护 |
 | **占位 / 开放分类** | `node_type`(**已内置 8 真实分类 + SRVF 根 / 15 部门**,2026-06-21 组织树 goal;items 仍开放可改)/ `work_nature`(本次未给值)/ `cert_type` / `cert_sub_type` / `content_type`(待运营细化) | node_type 真实值;余占位 demo / 初始集 | node_type 4×`professional-*` 长期契约(team-join 依赖) | ❌ 项可由运营增删改 |

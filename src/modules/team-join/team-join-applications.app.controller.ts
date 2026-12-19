@@ -17,6 +17,7 @@ import {
   AppGateStatusDto,
   CreateAppTeamJoinApplicationDto,
   AppTeamJoinApplicationDto,
+  AppTeamJoinCurrentApplicationDto,
   UpdateAppTeamJoinTargetsDto,
 } from './dto/app/app-team-join.dto';
 import { AppMeTeamJoinService } from './team-join-applications.app.service';
@@ -82,13 +83,15 @@ export class TeamJoinApplicationsAppController {
   @ApiOperation({
     summary: '查本人当前入队进度(状态 / 各 gate 实况 / 实时贡献值 / 候选部门;无申请→404) [auth]',
   })
-  @ApiWrappedOkResponse(AppTeamJoinApplicationDto)
+  @ApiWrappedOkResponse(AppTeamJoinCurrentApplicationDto)
   @ApiBizErrorResponse(
     BizCode.UNAUTHORIZED,
     BizCode.FORBIDDEN,
     BizCode.TEAM_JOIN_APPLICATION_NOT_FOUND,
   )
-  current(@CurrentUser() currentUser: CurrentUserPayload): Promise<AppTeamJoinApplicationDto> {
+  current(
+    @CurrentUser() currentUser: CurrentUserPayload,
+  ): Promise<AppTeamJoinCurrentApplicationDto> {
     return this.service.getCurrent(currentUser);
   }
 

@@ -148,13 +148,7 @@ export function serializeCorrectionChangeSetForHash(
   const serialized: Record<string, unknown> = {
     schemaVersion: changeSet.schemaVersion,
     results: changeSet.results.map((result) =>
-      v3
-        ? {
-            ...result,
-            recognizedServiceHours: decimal2Text(result.recognizedServiceHours),
-            recognizedContributionPoints: decimal2Text(result.recognizedContributionPoints),
-          }
-        : { ...result },
+      v3 ? correctionResultWithDecimalText(result) : { ...result },
     ),
     segments: changeSet.segments.map((segment) => ({
       ...segment,
@@ -181,6 +175,28 @@ export function serializeCorrectionChangeSetForHash(
     }));
   }
   return serialized;
+}
+
+/** Keep earlier fingerprints while storing a Human V2 body that the strict parser can read. */
+export function serializeHumanCorrectionRequest(changeSet: CorrectionChangeSet): {
+  requestedChangeJson: Record<string, unknown>;
+  changeSetForHash: Record<string, unknown>;
+} {
+  const changeSetForHash = serializeCorrectionChangeSetForHash(changeSet);
+  const requestedChangeJson =
+    changeSet.schemaVersion === TIME_CORRECTION_CHANGE_SCHEMA_VERSION &&
+    changeSet.results.length > 0
+      ? { ...changeSetForHash, results: changeSet.results.map(correctionResultWithDecimalText) }
+      : changeSetForHash;
+  return { requestedChangeJson, changeSetForHash };
+}
+
+function correctionResultWithDecimalText(result: CorrectionResultChange) {
+  return {
+    ...result,
+    recognizedServiceHours: decimal2Text(result.recognizedServiceHours),
+    recognizedContributionPoints: decimal2Text(result.recognizedContributionPoints),
+  };
 }
 
 function decimal2Text(value: number): string {

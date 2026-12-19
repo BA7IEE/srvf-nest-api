@@ -30,6 +30,7 @@ import {
   type CurrentUserPayload,
 } from '../../../common/decorators/current-user.decorator';
 import { LoginScoped } from '../../../common/decorators/route-authz.decorator';
+import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
 import { BizException } from '../../../common/exceptions/biz.exception';
 import type { AuditMeta } from '../../audit-logs/audit-logs.types';
@@ -48,6 +49,8 @@ import {
   AppManagedBulkPunchLookupDto,
   AppManagedBulkPunchJobDto,
   AppManagedImportPreviewFormDto,
+  AppManagedImportPreviewLookupDto,
+  AppManagedImportPreviewReceiptQueryDto,
   AppManagedImportExecuteDto,
   AppManagedImportPreviewDto,
   AppManagedImportPreviewParamsDto,
@@ -60,6 +63,7 @@ import {
   AppManagedOfflinePackageDto,
   AppManagedOfflinePackageIssueDto,
   AppManagedOfflinePackageIssueReceiptDto,
+  AppManagedOfflinePackageListItemDto,
   AppManagedOfflinePackageParamsDto,
   AppManagedOfflineReviewItemDto,
   AppManagedOfflineReviewItemParamsDto,
@@ -99,6 +103,40 @@ export class AppManagedActivityOnsiteOperationsController {
     private readonly importPreviews: AttendanceImportPreviewService,
     private readonly offlinePackages: AttendanceOfflinePackageService,
   ) {}
+
+  @Get('sessions/:sessionId/offline-packages')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '读取本人有权管理场次中自己签发的离线包状态；不返回令牌或摘要 [auth]' })
+  @ApiWrappedPageResponse(AppManagedOfflinePackageListItemDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_STATUS_INVALID,
+  )
+  async listOwnOfflinePackages(
+    @Param() params: AppManagedOnsiteSessionParamsDto,
+    @Query() query: PaginationQueryDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    await this.assertAppAccess(user);
+    return this.offlinePackages.listOwnPackages(
+      {
+        activityId: params.activityId,
+        sessionId: params.sessionId,
+        page: query.page,
+        pageSize: query.pageSize,
+      },
+      user,
+    );
+  }
 
   @Post('sessions/:sessionId/offline-packages')
   @LoginScoped({
@@ -561,6 +599,32 @@ export class AppManagedActivityOnsiteOperationsController {
       user,
       this.auditMeta(req),
     );
+  }
+
+  @Post('sessions/:sessionId/import-preview-receipt')
+  @HttpCode(200)
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '按防重键只读查询本人导入预览回执；unknown 不代表未提交 [auth]' })
+  @ApiWrappedOkResponse(AppManagedImportPreviewLookupDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ATTENDANCE_REGISTRATION_INVALID,
+  )
+  async lookupImportPreview(
+    @Param() params: AppManagedOnsiteSessionParamsDto,
+    @Body() dto: AppManagedImportPreviewReceiptQueryDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ): Promise<AppManagedImportPreviewLookupDto> {
+    await this.assertAppAccess(user);
+    return this.importPreviews.lookupPreviewReceipt({ ...params, ...dto, currentUser: user });
   }
 
   @Post('sessions/:sessionId/import-previews')

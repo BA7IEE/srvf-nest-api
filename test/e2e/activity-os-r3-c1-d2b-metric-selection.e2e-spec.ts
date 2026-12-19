@@ -389,10 +389,10 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
       await unchanged(row);
     },
   );
-  it('pending publish review freezes selection including old-key replay', async () => {
+  it('AUD-0072 replays the existing receipt while a pending publish review still blocks new writes', async () => {
     const row = await activity();
     const input = command();
-    await write(ADMIN, row.id, input).expect(200);
+    const original = await write(ADMIN, row.id, input).expect(200);
     await prisma.activityPublishReview.create({
       data: {
         activityId: row.id,
@@ -404,11 +404,24 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
         submittedByUserId: rootId,
       },
     });
-    expectBizError(await write(ADMIN, row.id, input), BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
+    const replay = await write(ADMIN, row.id, input).expect(200);
+    expect(replay.body).toEqual(original.body);
+    expectBizError(
+      await write(ADMIN, row.id, { ...input, expectedRevision: 1 }),
+      BizCode.ACTIVITY_METRIC_SELECTION_COMMAND_CONFLICT,
+    );
     expectBizError(await write(ADMIN, row.id, command(1)), BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
     expect(await prisma.activityMetricCommandReceipt.count({ where: { activityId: row.id } })).toBe(
       1,
     );
+    expect(await prisma.activity.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      metricSelectionRevision: 1,
+    });
+    expect(
+      await prisma.auditLog.count({
+        where: { resourceId: row.id, event: 'activity.metric-selection.command' },
+      }),
+    ).toBe(1);
   });
   it('retired set remains historically readable and replayable but cannot be newly selected', async () => {
     const row = await activity();

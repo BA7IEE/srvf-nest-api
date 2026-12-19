@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import COS from 'cos-nodejs-sdk-v5';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 
@@ -59,8 +59,67 @@ export class CosProviderUnavailableError extends Error {
 
 interface CosContext {
   cos: COS;
+  signUpload: (url: string, input: GenerateUploadUrlInput) => UploadUrlResult;
   bucket: string;
   region: string;
+}
+
+// COS V5 PUT，固定无查询参数。锁定的 Node SDK 会过滤 Content-Type，
+// 因此仅让 SDK 构造地址，按腾讯云文档 436/7778 将类型与 Host 一起签入。
+// 不影响 GET、直传对象和应用自己的 uploadToken。
+function signUpload(
+  address: string,
+  input: GenerateUploadUrlInput,
+  credentials: NonNullable<StorageSettingsResolved['credentials']>,
+): UploadUrlResult {
+  const url = new URL(address);
+  const path = '/' + input.key;
+  const mime = input.contentType;
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    decodeURIComponent(url.pathname) !== path ||
+    !mime.trim() ||
+    /[\r\n]/.test(mime) ||
+    mime !== mime.trim() ||
+    !Number.isSafeInteger(input.expiresIn) ||
+    input.expiresIn <= 0
+  ) {
+    throw new CosProviderUnavailableError('无效的 COS PUT 签名参数');
+  }
+  const start = Math.floor(Date.now() / 1000);
+  const end = start + input.expiresIn;
+  const window = [start, end].join(';');
+  const type = encodeURIComponent(mime).replace(
+    /[!'()*]/g,
+    (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+  );
+  const headers = 'content-type=' + type + '&host=' + encodeURIComponent(url.host);
+  const canonical = ['put', path, '', headers, ''].join('\n');
+  // SHA-1 由 COS V5 协议指定，派生密钥使用小写的十六进制文本。
+  const hash = createHash('sha1').update(canonical).digest('hex');
+  const key = createHmac('sha1', credentials.secretKey).update(window).digest('hex');
+  const signed = createHmac('sha1', key)
+    .update(['sha1', window, hash, ''].join('\n'))
+    .digest('hex');
+  url.search = new URLSearchParams({
+    'q-sign-algorithm': 'sha1',
+    'q-ak': credentials.secretId,
+    'q-sign-time': window,
+    'q-key-time': window,
+    'q-header-list': 'content-type;host',
+    'q-url-param-list': '',
+    'q-signature': signed,
+  }).toString();
+  return {
+    url: url.href,
+    method: 'PUT',
+    headers: { 'Content-Type': mime },
+    expiresAt: new Date(end * 1000),
+  };
 }
 
 @Injectable()
@@ -127,7 +186,6 @@ export class CosStorageProvider implements StorageProvider {
   }
 
   // PUT signed URL(沿 F2 + Q5c v1.0 锁 method 'PUT')
-  // getObjectUrl 同步路径:Sign=true + 不依赖 GetAuthorization 异步选项 → 直接返 URL
   async generateUploadUrl(input: GenerateUploadUrlInput): Promise<UploadUrlResult> {
     return (await this.resolvePrepared()).generateUploadUrl(input);
   }
@@ -143,21 +201,14 @@ export class CosStorageProvider implements StorageProvider {
     ctx: CosContext,
     input: GenerateUploadUrlInput,
   ): Promise<UploadUrlResult> {
-    const url = ctx.cos.getObjectUrl({
+    const address = ctx.cos.getObjectUrl({
       Bucket: ctx.bucket,
       Region: ctx.region,
       Key: input.key,
       Method: 'PUT',
-      Sign: true,
-      Expires: input.expiresIn,
+      Sign: false,
     });
-    // Q5b:headers 必填可空;COS PUT 签名约定客户端必须带 Content-Type 与签名一致
-    return Promise.resolve({
-      url,
-      method: 'PUT' as const,
-      headers: { 'Content-Type': input.contentType },
-      expiresAt: new Date(Date.now() + input.expiresIn * 1000),
-    });
+    return Promise.resolve(ctx.signUpload(address, input));
   }
 
   // GET signed URL(沿 §6.4.1)
@@ -328,13 +379,15 @@ export class CosStorageProvider implements StorageProvider {
     if (expected && expected.localNamespace !== null) {
       throw new StoragePinnedLocatorError('COS locator 不允许 localNamespace');
     }
+    const { secretId, secretKey } = settings.credentials;
     const cos = new COS({
-      SecretId: settings.credentials.secretId,
-      SecretKey: settings.credentials.secretKey,
+      SecretId: secretId,
+      SecretKey: secretKey,
       Timeout: COS_REQUEST_TIMEOUT_MS,
     });
     return {
       cos,
+      signUpload: (address, input) => signUpload(address, input, { secretId, secretKey }),
       bucket,
       region,
     };

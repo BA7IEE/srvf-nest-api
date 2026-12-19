@@ -5,11 +5,11 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
-import { ActivityCheckInQueryService } from './activity-check-in-query.service';
 import {
-  AdminActivityCheckInListItemDto,
-  ListActivityCheckInsQueryDto,
-} from './activity-check-ins.dto';
+  ActivityCheckInQueryService,
+  type ActivityCheckInListItem,
+} from './activity-check-in-query.service';
+import { ListActivityCheckInsQueryDto } from './activity-check-ins.dto';
 
 const ATTENDANCE_READ_SHEET_ACTION = 'attendance.read.sheet';
 
@@ -44,8 +44,11 @@ export class AdminActivityCheckInsService {
     activityId: string,
     query: ListActivityCheckInsQueryDto,
     currentUser: CurrentUserPayload,
-  ): Promise<PageResultDto<AdminActivityCheckInListItemDto>> {
+    includeEarlyDeparture = false,
+  ): Promise<PageResultDto<ActivityCheckInListItem>> {
     await this.assertCanReadActivity(activityId, currentUser);
-    return this.query.list(activityId, query);
+    return includeEarlyDeparture
+      ? this.query.list(activityId, query, true)
+      : this.query.list(activityId, query);
   }
 }

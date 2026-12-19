@@ -1,5 +1,7 @@
 # 深圳公益救援队数字化平台
 
+> 本分支保存首发候选。见[三仓版本与验收结果](docs/stage1/PROGRESS.md)和[现场边界](docs/current-state.md)。独立分支、主线和现役部署分别核对。
+
 > **Shenzhen Rescue Volunteers Federation Digital Platform · SRVF-DP**  
 > **深圳公益救援队的组织数字化业务底座**  
 > 面向深圳公益救援队组织运行与业务协同建设的一体化数字化平台。
@@ -220,16 +222,7 @@
 
 ## 6. 当前状态与生产边界
 
-深圳公益救援队数字化平台持续高频演进。**代码已经覆盖大量业务能力，不代表所有能力都已完成生产启用或现场验收。**
-
-以下信息必须以 [`docs/current-state.md`](./docs/current-state.md) 为唯一当前事实入口：
-
-- 当前发布 / 生产 GO or NO-GO 边界；
-- 已实现但尚未部署的能力；
-- Feature Gate 状态；
-- 外部通道真实联调状态；
-- 当前风险与技术债务；
-- 当前模块、Endpoint、Migration、权限码等实时计数。
+[现场状态](docs/current-state.md)记录环境和启用边界。[首发进度](docs/stage1/PROGRESS.md)记录候选提交、用例和延期范围。招新、入队及离线考勤留到第二版。能力地图包含已有实现，首发范围只按准入记录认定。
 
 README 只描述长期稳定的项目定位和架构，不复制这些高频变化数字。
 
@@ -337,6 +330,8 @@ pnpm agent:check:full
 ---
 
 ## 11. 本地快速启动
+
+首次建库须在第 5 步前核对[同版迁移清单](./docs/ops/server-deployment-runbook.md)和[五个预置角色](./docs/ops/r5-human-correction-installation.md#安装前提)。角色缺失时先完成本机隔离库准备，不得跳过迁移。
 
 > 以下步骤用于本地开发。生产部署不要照搬本节；生产迁移、Storage bootstrap、Feature Gate 与 Worker 运行必须按部署文档和 Runbook 执行。
 
@@ -459,7 +454,7 @@ README 负责回答“深圳公益救援队数字化平台是什么、怎么开�
 
 高频变化事实不要回填到 README 形成第二份真相。
 
-**恒读**（每会话开工必读）：[`AGENTS.md`](./AGENTS.md) → [`docs/current-state.md`](./docs/current-state.md)（权威见 AGENTS §0；Claude Code 加读 [`CLAUDE.md`](./CLAUDE.md)）。[`docs/process.md`](./docs/process.md)（开工 / 分级 / 降速 / 收口）等其余文档**触碰才读**。
+协作边界见 [AGENTS.md](AGENTS.md)。涉及开发和交付时查阅[工程流程](docs/process.md)。
 
 **冲突处理**：当前事实 > 长期铁律 > 流程 > 设计背景 > 历史证据。`docs/archive/` 中的设计稿、评审稿和历史批次仅作为历史证据，**不再作为当前执行约束**。
 

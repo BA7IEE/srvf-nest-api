@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
+import { AppTimeSettlementAllocationDetailDto } from './app-activity-time-settlement.dto';
 import { AppManagedActivityParamsDto } from './app-managed-activity.dto';
 
 const CORRECTION_REQUEST_TYPES = [
@@ -141,6 +142,28 @@ export class AppCommitActivityTimeCorrectionDto {
   postingBatchId!: string;
 }
 
+export class AppActivityTimeCorrectionSourceQueryDto extends PaginationQueryDto {
+  @ApiProperty({ minLength: 8, maxLength: 64, description: '当前已入账的结算版本' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  baseSettlementVersionId!: string;
+  @ApiProperty({ minLength: 8, maxLength: 64, description: '本次核对的场次参与身份' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  participationIdentityId!: string;
+}
+
+export class AppActivityTimeCorrectionSourceDto {
+  @ApiProperty() baseSettlementVersionId!: string;
+  @ApiProperty() segmentKey!: string;
+  @ApiProperty({ format: 'date-time' }) checkInAt!: string;
+  @ApiProperty({ format: 'date-time' }) checkOutAt!: string;
+  @ApiProperty({ type: () => AppTimeSettlementAllocationDetailDto })
+  allocation!: AppTimeSettlementAllocationDetailDto;
+}
+
 export class AppActivityTimeCorrectionListQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({
     description: '非负责人审核者必须指定其当前有资格查看的精确基础结算版本',
@@ -230,6 +253,24 @@ export class AppActivityTimeCorrectionListItemDto {
 }
 
 export class AppActivityTimeCorrectionDetailDto extends AppActivityTimeCorrectionListItemDto {
+  @ApiProperty({
+    type: String,
+    enum: ['review', 'resubmit', 'prepare', 'resume'],
+    nullable: true,
+    description: '本次读取时当前人员可进入的操作。空表示只读，提交时重新核验身份、状态及版本。',
+  })
+  viewerAction!: 'review' | 'resubmit' | 'prepare' | 'resume' | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '完整详情可见的原申请目标；null 表示整场活动，省略表示当前读面不可查看',
+  })
+  participationIdentityId?: string | null;
+  @ApiPropertyOptional({
+    description: '仅有权查看考勤且可核对本申请的终审人可见，限定目标队员和场次。',
+  })
+  reviewTargetLabel?: string;
   @ApiProperty() requestTypeCode!: string;
   @ApiProperty({ type: Object, nullable: true }) requestedChangeJson!: Record<
     string,

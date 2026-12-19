@@ -1,3 +1,4 @@
+import { findActivityMarkdownImageRows } from './attachment-activity-markdown-images';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -63,7 +64,7 @@ import { attachmentSelect } from './attachments.select';
 // - Q5 v1.0:Update 仅 description / accessLevel / tags / expireAt 四字段
 // - Q8 v1.0:detail / update / delete 软删 / 不存在 / 无权统一返 13001
 //   (沿 docs/reference/soft-delete-transactions.md §10 信息泄漏防御)
-// - Q11 v1.0:DELETE 物理删,不查跨表引用(不抛 IN_USE 13030)
+// - DELETE 按附件归属检查删除条件。内容封面和正文引用须先移除。
 // - Q13 v1.0:RBAC 写失败复用 30100;读路径用 13001 信息泄漏防御
 // - Q14 v1.0:accessUrl 占位恒返 null(Provider 接通前;沿 D7 §5.5 / §5.6)
 //
@@ -78,25 +79,6 @@ import { attachmentSelect } from './attachments.select';
 // 全局兜底:无 mime 配置 + type 无 defaultMimeWhitelist 时,**不允许**任何 mime
 // (fail-close;沿 docs/reference/soft-delete-transactions.md §10 / baseline 安全默认拒绝;
 // 由 13012 命中)
-
-const ACTIVITY_MARKDOWN_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-
-export function findActivityMarkdownImageRows(
-  client: Pick<Prisma.TransactionClient, 'attachment'>,
-  activityId: string,
-  ids: readonly string[],
-) {
-  return client.attachment.findMany({
-    where: {
-      ownerType: 'activity',
-      ownerId: activityId,
-      id: { in: [...ids] },
-      mime: { in: ACTIVITY_MARKDOWN_IMAGE_MIMES },
-      OR: [{ expireAt: null }, { expireAt: { gt: new Date() } }],
-    },
-    select: { id: true, key: true, expireAt: true },
-  });
-}
 
 @Injectable()
 export class AttachmentsService {

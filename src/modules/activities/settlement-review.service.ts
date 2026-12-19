@@ -12,7 +12,10 @@ import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { SettlementNotificationProducer } from './settlement-notification-producer';
 import { freezeResponsibility } from './activity-recipient-freeze';
+import { ParticipationTimeLedgerAccessService } from './participation-time-ledger-access.service';
+import { ParticipationTimeLedgerService } from './participation-time-ledger.service';
 import { SettlementReviewAuditRecorder } from './settlement-review-audit-recorder';
+import { readSettlementFirstReviewerUserId } from './settlement-review-query.service';
 import {
   compareSettlementReviewSnapshot,
   type SettlementReviewExpectation,
@@ -184,6 +187,8 @@ export class SettlementReviewService {
     private readonly notifications: SettlementNotificationProducer,
     // 活动 v1.1 cutover gate —— 新结算真相链的判闸依据(合同 §16.2 单轨)。
     private readonly activityWorkflowGate: ActivityWorkflowGate,
+    private readonly timeLedger: ParticipationTimeLedgerService,
+    private readonly timeLedgerAccess: ParticipationTimeLedgerAccessService,
     @Optional() private readonly contributions?: ActivityContributionSettlementService,
   ) {}
 
@@ -327,19 +332,6 @@ export class SettlementReviewService {
       select: { id: true },
     });
     if (decided !== null) throw new BizException(BizCode.SETTLEMENT_REVIEW_ALREADY_DECIDED);
-  }
-
-  /** 本版本一审阶段的操作人(尚未一审时 null)。**三方分离第 ③ 条的事实源**。 */
-  private async readFirstReviewerUserId(
-    tx: PrismaTx,
-    settlementVersionId: string,
-  ): Promise<string | null> {
-    const first = await tx.settlementReviewAction.findFirst({
-      where: { settlementVersionId, stageCode: 'first' },
-      orderBy: { actedAt: 'asc' },
-      select: { actorUserId: true },
-    });
-    return first?.actorUserId ?? null;
   }
 
   /** 四项比对的 `live` 侧:当前 active seal + 当前证据/人口版本 + 当前流程版本。 */
@@ -589,7 +581,7 @@ export class SettlementReviewService {
           };
           await this.audit.log({
             ...result,
-            firstReviewerUserId: await this.readFirstReviewerUserId(tx, version.id),
+            firstReviewerUserId: await readSettlementFirstReviewerUserId(tx, version.id),
             contentHash: version.contentHash,
             operationKey,
             requestHash,
@@ -614,7 +606,7 @@ export class SettlementReviewService {
         }
 
         // ⑧ 🔴 三方分离 —— **锁后复判**,事实全部取自本事务内、行锁之后的重读。
-        const firstReviewerUserId = await this.readFirstReviewerUserId(tx, version.id);
+        const firstReviewerUserId = await readSettlementFirstReviewerUserId(tx, version.id);
         const violation = evaluateSettlementReviewSeparation(
           stageCode,
           {
@@ -626,7 +618,7 @@ export class SettlementReviewService {
         if (violation !== null) throw new BizException(SEPARATION_TO_BIZ_CODE[violation]);
 
         // ⑨ 四项比对(seal / evidence+population revision / workflowRevision / contentHash)。
-        //    🔴 contentHash **只比对不重算**。
+        // 现场新增事实时仍可退回已锁定的同一版，以便重新封场。通过继续要求现场版本一致。
         const live = await this.readLiveFacts(tx, activityId, activity.workflowRevision);
         const mismatch = compareSettlementReviewSnapshot({
           expected: input.expectation,
@@ -638,6 +630,9 @@ export class SettlementReviewService {
             contentHash: version.contentHash,
           },
           live,
+          allowStaleLiveFacts:
+            actionCode === 'return' &&
+            frozenContributionRegime(version.contributionRegimeCode) === 'legacy',
         });
         if (mismatch !== null) throw new BizException(MISMATCH_TO_BIZ_CODE[mismatch]);
 
@@ -724,6 +719,25 @@ export class SettlementReviewService {
           operationKey,
           requestHash,
         });
+
+        // 分类时长入账只认本版的终审人。此时本事务已经能读到该决定，若不符合
+        // 入账条件，决定和批次一并回滚。工作器仍须在入账当时重新判权。
+        if (
+          batch &&
+          (await this.timeLedger.sourceKind(tx, {
+            id: batch.id,
+            settlementRunId: run.id,
+            settlementVersionId: version.id,
+          })) === 'policy'
+        ) {
+          try {
+            await this.timeLedgerAccess.authorize(tx, actor.id, activityId, version.id);
+          } catch (error) {
+            if (error instanceof BizException && error.biz === BizCode.FORBIDDEN)
+              throw new BizException(BizCode.RBAC_FORBIDDEN);
+            throw error;
+          }
+        }
 
         // 版本行:只写审核结论相关的三列。**append-only 的是 ReviewAction,不是 Version**
         // ——版本的 `statusCode / returnFromStage / returnReason` 本就是 §3.19 给版本行

@@ -5,6 +5,7 @@ import type {
 } from '@prisma/client';
 import {
   buildActivityTimeAllocationManifest,
+  buildCorrectionTimeAllocationManifest,
   type ActivityTimeAllocationSliceInput,
 } from './activity-time-allocation-command';
 
@@ -60,7 +61,11 @@ export function presentParticipantTimeAllocationDetail(row: ParticipantTimeAlloc
       endAt: slice.endAt.toISOString(),
     };
   });
-  const { manifest, allocationHash } = buildActivityTimeAllocationManifest(sourceSlices);
+  // A D7 materialization keeps the frozen correction digest, even for non-empty slices.
+  // Resolve the hash domain from the persisted provenance, never from a failed check.
+  const { manifest, allocationHash } = row.correctionPendingAllocationId
+    ? buildCorrectionTimeAllocationManifest(sourceSlices)
+    : buildActivityTimeAllocationManifest(sourceSlices);
   if (allocationHash !== row.allocationHash) throw new TypeError('time allocation hash mismatch');
   const evidence = [...row.evidence].sort((left, right) => left.ordinal - right.ordinal);
   if (

@@ -44,6 +44,10 @@ import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
 import { ActivityRegistrationAuditRecorder } from './activity-registration-audit-recorder';
 import { ActivityRegistrationLifecycleService } from './activity-registration-lifecycle.service';
+import {
+  activityNoticeChannels,
+  type ActivityNoticeChannels,
+} from '../notifications/activity-notice-channels';
 import { ActivityRegistrationNotificationProducer } from './activity-registration-notification-producer';
 import {
   ActivityQualificationEvaluatorService,
@@ -94,15 +98,19 @@ type FrozenQualification = {
   explanation: Prisma.InputJsonObject;
 };
 
+type FrozenCandidateQualification = FrozenQualification & {
+  qualifiedPositions: ReadonlyArray<string | null>;
+};
+
 type FrozenCandidate = CandidateSource &
-  FrozenQualification & {
+  FrozenCandidateQualification & {
     participationIdentityId: string;
     tieBreakKey: string;
   };
 
 type CheckedCandidate = PersistedCandidate &
   CandidateSource & {
-    frozen: FrozenQualification;
+    frozen: FrozenCandidateQualification;
   };
 
 type AllocationPromotionResult = {
@@ -199,12 +207,13 @@ export class ActivityAllocationService {
         const frozen: FrozenCandidate[] = [];
         for (const source of selected) {
           assertPendingSource(source);
-          const qualification = await this.freezeQualification({
+          const qualification = await this.freezeCandidateQualification({
             tx,
             activity,
             memberId: source.memberId,
             sessionId: dto.sessionId,
             positionId,
+            preferenceSnapshot: source.preferenceSnapshot,
             modeCode: activity.allocationModeCode,
           });
           frozen.push({
@@ -379,6 +388,7 @@ export class ActivityAllocationService {
 
     let populationChanged = false;
     const outcomesByRegistration = new Map<string, { allocated: number; waitlisted: number }>();
+    const channels = await activityNoticeChannels(tx);
     for (const source of sources.sort(
       (left, right) =>
         compareUtf8(left.sessionId, right.sessionId) || compareUtf8(left.id, right.id),
@@ -466,6 +476,7 @@ export class ActivityAllocationService {
       outcomes[resultCode] += 1;
       outcomesByRegistration.set(source.registrationId, outcomes);
       await this.notifications.enqueueAllocationOutcome(tx, {
+        channels,
         allocationKey: `first-come:${source.registrationRevisionId}`,
         participationIdentityId: source.id,
         registrationId: source.registrationId,
@@ -536,6 +547,7 @@ export class ActivityAllocationService {
     const promoted: Array<{ registrationId: string; memberId: string }> = [];
     const touchedRegistrations = new Set<string>();
     let populationChanged = false;
+    let channels: ActivityNoticeChannels | undefined;
     for (const slot of allocationSlots.sort(
       (left, right) =>
         compareUtf8(left.sessionId, right.sessionId) ||
@@ -607,7 +619,9 @@ export class ActivityAllocationService {
       touchedRegistrations.add(candidate.registrationId);
       promoted.push({ registrationId: candidate.registrationId, memberId: candidate.memberId });
       const promotionKey = `${candidate.allocationBatchId ?? 'first-come'}:${nextRevision}`;
+      channels ??= await activityNoticeChannels(tx);
       await this.notifications.enqueueAllocationPromotion(tx, {
+        channels,
         promotionKey,
         participationIdentityId: candidate.participationIdentityId,
         registrationId: candidate.registrationId,
@@ -702,12 +716,13 @@ export class ActivityAllocationService {
           ) {
             throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
           }
-          const qualification = await this.freezeQualification({
+          const qualification = await this.freezeCandidateQualification({
             tx,
             activity,
             memberId: source.memberId,
             sessionId: batch.sessionId,
             positionId: batch.positionId,
+            preferenceSnapshot: source.preferenceSnapshot,
             modeCode: activity.allocationModeCode,
           });
           if (
@@ -777,9 +792,10 @@ export class ActivityAllocationService {
         }
 
         const now = new Date();
-        const nextWaitlistRankByPosition = new Map<string, number>();
+        const nextWaitlistRankByPosition = new Map<string | null, number>();
         let populationChanged = false;
         const touchedRegistrationIds = new Set<string>();
+        const channels = await activityNoticeChannels(tx);
         for (const candidate of allocationOrder) {
           const selection = await this.reserveInitialPreference(tx, {
             activityId,
@@ -787,6 +803,7 @@ export class ActivityAllocationService {
             participationIdentityId: candidate.participationIdentityId,
             preferenceSnapshot: candidate.preferenceSnapshot,
             batchPositionId: batch.positionId,
+            qualifiedPositions: candidate.frozen.qualifiedPositions,
           });
           const resultCode: AllocationResultCode = selection.reservation
             ? 'allocated'
@@ -794,13 +811,11 @@ export class ActivityAllocationService {
           let waitlistRank: number | null = null;
           if (resultCode === 'waitlisted') {
             const waitlistPositionId = selection.waitlistPositionId;
-            if (waitlistPositionId === null) {
-              throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
-            }
             waitlistRank = nextWaitlistRankByPosition.get(waitlistPositionId) ?? 1;
             nextWaitlistRankByPosition.set(waitlistPositionId, waitlistRank + 1);
           }
           await this.persistCommittedCandidate(tx, {
+            channels,
             activity,
             batch,
             candidate,
@@ -820,6 +835,7 @@ export class ActivityAllocationService {
         }
         for (const candidate of notSelected) {
           await this.persistCommittedCandidate(tx, {
+            channels,
             activity,
             batch,
             candidate,
@@ -1130,13 +1146,16 @@ export class ActivityAllocationService {
       participationIdentityId: string;
       preferenceSnapshot: Prisma.JsonValue | null;
       batchPositionId: string | null;
+      qualifiedPositions?: ReadonlyArray<string | null>;
     },
   ): Promise<{
     reservation: Extract<CapacityReservationReserveResult, { outcome: 'reserved' }> | null;
     positionId: string | null;
     waitlistPositionId: string | null;
   }> {
-    const positions = initialPreferencePositions(input.preferenceSnapshot, input.batchPositionId);
+    const positions =
+      input.qualifiedPositions ??
+      initialPreferencePositions(input.preferenceSnapshot, input.batchPositionId);
     for (const positionId of positions) {
       const reservation = await this.capacityReservations.reserveInTransactionTrusted(tx, {
         activityId: input.activityId,
@@ -1156,6 +1175,7 @@ export class ActivityAllocationService {
       activity: LockedActivity;
       batch: LockedBatch;
       candidate: CheckedCandidate;
+      channels: ActivityNoticeChannels;
       resultCode: AllocationResultCode;
       waitlistRank: number | null;
       lotteryOrder: number | null;
@@ -1182,7 +1202,8 @@ export class ActivityAllocationService {
       (input.resultCode === 'waitlisted' &&
         (input.waitlistRank === null ||
           input.waitlistRank < 1 ||
-          input.waitlistPositionId === null)) ||
+          (input.batch.positionId !== null &&
+            input.waitlistPositionId !== input.batch.positionId))) ||
       (input.resultCode !== 'waitlisted' && input.waitlistRank !== null)
     ) {
       throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
@@ -1281,6 +1302,7 @@ export class ActivityAllocationService {
       },
     });
     await this.notifications.enqueueAllocationOutcome(tx, {
+      channels: input.channels,
       allocationKey: input.batch.id,
       participationIdentityId: input.candidate.participationIdentityId,
       registrationId: input.candidate.registrationId,
@@ -1471,6 +1493,7 @@ export class ActivityAllocationService {
     sessionId: string,
     identityIds?: readonly string[],
   ): Promise<CandidateSource[]> {
+    if (identityIds?.length === 0) return [];
     const identityPredicate =
       identityIds === undefined
         ? Prisma.empty
@@ -1514,8 +1537,78 @@ export class ActivityAllocationService {
       targets: [{ sessionId: input.sessionId, positionId: input.positionId }],
       tx: input.tx,
     });
-    const projection = targetProjection(evaluation, input.sessionId, input.positionId);
     const ruleSets = await this.freezeRuleSets(input.tx, evaluation);
+    return this.freezeTargetQualification(input, evaluation, ruleSets);
+  }
+
+  private async freezeCandidateQualification(input: {
+    tx: PrismaTx;
+    activity: LockedActivity;
+    memberId: string;
+    sessionId: string;
+    positionId: string | null;
+    preferenceSnapshot: Prisma.JsonValue | null;
+    modeCode: QualificationModeCode;
+  }): Promise<FrozenCandidateQualification> {
+    const positions = initialPreferencePositions(input.preferenceSnapshot, input.positionId);
+    if (input.positionId !== null || positions[0] === null) {
+      const frozen = await this.freezeQualification(input);
+      return {
+        ...frozen,
+        qualifiedPositions: frozen.aggregateResultCode === 'fail' ? [] : positions,
+      };
+    }
+
+    const evaluation = await this.qualificationEvaluator.evaluate({
+      activity: input.activity,
+      memberId: input.memberId,
+      targets: positions.map((positionId) => ({ sessionId: input.sessionId, positionId })),
+      tx: input.tx,
+    });
+    const ruleSets = await this.freezeRuleSets(input.tx, evaluation);
+    const preferences = positions.map((positionId) => ({
+      positionId,
+      qualification: this.freezeTargetQualification(
+        { ...input, positionId },
+        evaluation,
+        ruleSets.filter(
+          (ruleSet) => ruleSet.scope.positionId === null || ruleSet.scope.positionId === positionId,
+        ),
+      ),
+    }));
+    const qualified = preferences.filter(
+      ({ qualification }) => qualification.aggregateResultCode !== 'fail',
+    );
+    // Rank by the first qualified preference. If it is full, only later qualified preferences may
+    // receive a seat or be selected as the waitlist target.
+    const preferred = (qualified[0] ?? preferences[0]).qualification;
+    return {
+      ...preferred,
+      qualifiedPositions: qualified.map(({ positionId }) => positionId),
+      qualificationSnapshotHash: sha256Canonical({
+        version: 'allocation_session_preference_qualification/v1',
+        preferences: preferences.map(
+          ({ qualification }) => qualification.qualificationSnapshotHash,
+        ),
+      }),
+      explanation: {
+        ...preferred.explanation,
+        preferences: preferences.map(({ qualification }) => qualification.explanation),
+      },
+    };
+  }
+
+  private freezeTargetQualification(
+    input: {
+      activity: LockedActivity;
+      sessionId: string;
+      positionId: string | null;
+      modeCode: QualificationModeCode;
+    },
+    evaluation: ActivityQualificationEvaluation,
+    ruleSets: AllocationQualificationRuleSetOutcome[],
+  ): FrozenQualification {
+    const projection = targetProjection(evaluation, input.sessionId, input.positionId);
     const seenRuleIds = new Set<string>();
     const warnings: number[] = [];
     for (const ruleSet of ruleSets) {

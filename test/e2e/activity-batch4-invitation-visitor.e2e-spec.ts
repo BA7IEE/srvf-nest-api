@@ -655,6 +655,7 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       .set('Authorization', manager.auth)
       .send({
         sessionId: session.id,
+        operationKey: 'visitor-create',
         name: '外部访客姓名',
         organization: '外部协作单位',
         invitedByMemberId: referringMember.memberId,
@@ -703,7 +704,12 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     const invalid = await request(httpServer(app))
       .post(`/api/app/v1/my/managed-activities/${activity.id}/visitors`)
       .set('Authorization', manager.auth)
-      .send({ sessionId: session.id, name: '不得接收考勤码', attendanceCode: 'forbidden' });
+      .send({
+        sessionId: session.id,
+        operationKey: 'visitor-invalid',
+        name: '不得接收考勤码',
+        attendanceCode: 'forbidden',
+      });
     expectBizError(invalid, BizCode.BAD_REQUEST, { strictMessage: false });
   });
 
@@ -719,9 +725,86 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       await request(httpServer(app))
         .post(`/api/app/v1/my/managed-activities/${activity.id}/visitors`)
         .set('Authorization', manager.auth)
-        .send({ sessionId: foreignSession.id, name: '跨活动不允许' }),
+        .send({
+          sessionId: foreignSession.id,
+          operationKey: 'visitor-foreign',
+          name: '跨活动不允许',
+        }),
       BizCode.BAD_REQUEST,
     );
     expect(await prisma.activityVisitor.count()).toBe(before);
+  });
+
+  it('serializes visitor retries, warns about a second intent and keeps confirmed people separate', async () => {
+    const manager = await createMember('visitor-retry');
+    const activity = await createPublishedActivity();
+    const first = await createSession(activity.id);
+    const other = await createSession(activity.id);
+    await grantManagedRegistrationAccess(activity.id, manager);
+    const before = await externalParticipantSnapshot();
+    const url = `/api/app/v1/my/managed-activities/${activity.id}/visitors`;
+    const submit = (fields: Record<string, unknown>) =>
+      request(httpServer(app)).post(url).set('Authorization', manager.auth).send(fields);
+    const original = {
+      sessionId: first.id,
+      name: '  同名访客  ',
+      organization: '  ',
+      operationKey: 'first-visitor',
+    };
+    const readIds = async () =>
+      (
+        await prisma.activityVisitor.findMany({
+          where: { activityId: activity.id },
+          select: { id: true },
+        })
+      ).map((row) => row.id);
+    const [one, retry] = await Promise.all([submit(original), submit(original)]);
+    expect(one.status).toBe(201);
+    expect(retry.status).toBe(201);
+    expect(retry.body.data).toEqual(one.body.data);
+    expect(one.body.data).toMatchObject({ name: '同名访客', organization: null });
+    const id = one.body.data.visitorId as string;
+    expect(await readIds()).toEqual([id]);
+
+    const second = {
+      ...original,
+      organization: null,
+      name: '同名访客',
+      operationKey: 'second-visitor',
+      note: '另一位',
+    };
+    const warning = await submit(second);
+    expect(warning.status).toBe(409);
+    expect(warning.body.code).toBe(21042);
+    const conflict = await submit({ ...original, note: '新意图', confirmDuplicate: true });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.code).toBe(21043);
+    const invalid = await submit({ ...second, confirmDuplicate: 'false' });
+    expect(invalid.status).toBe(400);
+    expect((await submit({ sessionId: first.id, name: '无操作键' })).status).toBe(400);
+    expect((await submit({ ...original, name: '  ', operationKey: 'blank-name' })).status).toBe(
+      400,
+    );
+    expect(await readIds()).toEqual([id]);
+
+    const confirmed = { ...second, confirmDuplicate: true };
+    const [two, again] = await Promise.all([submit(confirmed), submit(confirmed)]);
+    expect(two.status).toBe(201);
+    expect(again.status).toBe(201);
+    expect(again.body.data).toEqual(two.body.data);
+    expect(two.body.data.visitorId).not.toBe(id);
+    expect((await submit(original)).body.data).toEqual(one.body.data);
+    expect(
+      (await submit({ ...second, operationKey: 'different-org', organization: '另一单位' })).status,
+    ).toBe(201);
+    expect(
+      (await submit({ ...second, operationKey: 'different-session', sessionId: other.id })).status,
+    ).toBe(201);
+    const all = await readIds();
+    expect(all).toHaveLength(4);
+    expect(
+      await prisma.auditLog.count({ where: { event: 'visitor.create', resourceId: { in: all } } }),
+    ).toBe(4);
+    expect(await externalParticipantSnapshot()).toEqual(before);
   });
 });

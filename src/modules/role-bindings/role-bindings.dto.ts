@@ -134,7 +134,7 @@ export class RoleBindingResponseDto {
   scopeActivityId!: string | null;
 
   @ApiPropertyOptional({
-    description: 'scope 资源类型(RESOURCE 时有值,如 attendance_sheet)',
+    description: 'scope 资源类型(RESOURCE 时有值,如 activity)',
     nullable: true,
   })
   scopeResourceType!: string | null;
@@ -280,7 +280,7 @@ export class CreateRoleBindingDto {
   scopeActivityId?: string;
 
   @ApiPropertyOptional({
-    description: 'scope 资源类型(RESOURCE 必填,如 attendance_sheet)',
+    description: 'scope 资源类型(RESOURCE 必填,如 activity)',
     maxLength: 64,
   })
   @IsOptional()

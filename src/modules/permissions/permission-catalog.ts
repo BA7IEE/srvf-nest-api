@@ -464,9 +464,6 @@ export const RBAC_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
 // (v1 原 @Roles(SUPER_ADMIN) 单角色;sub-protection 仍在 service 内:DICT_TYPE_IN_USE /
 // ORGANIZATION_HAS_CHILDREN / LAST_ROOT_ORGANIZATION_PROTECTED 等不变)。
 //
-// **D4=A**:member-department 采用 set.current / clear.current 自定义动词
-// (沿 PR-1 rbac.config.reload 范式;业务语义清晰优先)。
-
 export const DICT_READ_ITEM_CODE = 'dict.read.item';
 
 // dict.* 8 条(dict_types 4 + dict_items 4)
@@ -570,35 +567,7 @@ export const ORG_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   },
 ];
 
-// member-department.* 3 条(member-departments read / set / clear;D4=A)
-export const MEMBER_DEPARTMENT_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
-  {
-    code: 'member-department.read.current',
-    module: 'member-department',
-    action: 'read',
-    resourceType: 'current',
-    description: '查队员当前部门归属',
-  },
-  {
-    code: 'member-department.set.current',
-    module: 'member-department',
-    action: 'set',
-    resourceType: 'current',
-    description: '幂等设置队员正式部门',
-  },
-  {
-    code: 'member-department.clear.current',
-    module: 'member-department',
-    action: 'clear',
-    resourceType: 'current',
-    description: '解除队员当前部门归属',
-  },
-];
-
-// membership.* 4 条(终态 scoped-authz PR2;冻结稿 §4.3 / §7.1;member-department.* 的升级面,旧 3 码保留 deprecated)。
-// 端点映射(§7.1):GET list→list / POST 新增+PATCH 改 共用 set / DELETE 结束→end。
-// read.record 按 §4.3 seed 并绑 ops-admin(→168/68),本刀无端点承接(为未来 GET :id 预留)= 刻意预埋孤码
-//(docs:rbacmap:check 记 WARN 不记 FAIL;不违反 DoD「0-FAIL」)。全 4 码绑 ops-admin(沿 member-department.* 现绑)。
+// 队员组织归属（含主归属、兼任与迁移）。
 export const MEMBERSHIP_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   {
     code: 'membership.list.record',
@@ -892,7 +861,6 @@ export const META_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   },
 ];
 
-// PR-2A 聚合(44 条:dict 8 + org 5〔终态 scoped-authz PR1 +org.move.node〕+ member-department 3 +
 // ===== 证书标准库 PR-2(冻结稿 §16.1 / §16.2)=====
 //
 // Standard / Policy 是**全局主数据配置面**(§16.4:走 `RbacService.can()`,不是
@@ -971,14 +939,12 @@ export const CERTIFICATE_RECOGNITION_POLICY_PERMISSION_SEED: ReadonlyArray<RbacP
 // membership 4〔终态 scoped-authz PR2〕+ contribution 4 + position 4 + position-rule 4〔终态 scoped-authz PR3〕
 // + position-assignment 4〔终态 scoped-authz PR4〕+ supervision-assignment 4〔终态 scoped-authz PR5〕
 // + role-binding 4〔终态 scoped-authz PR6〕)。
-// member-department 与 membership 同"组织归属"域,membership 为 member-department 的升级面(旧 3 码保留 deprecated);
 // position / position-rule 为职务定义配置面;position-assignment 为任职管理面;supervision-assignment 为分管管理面;
 // role-binding 为带 scope 的角色绑定管理面(scoped 入库即止,RbacService 只读 GLOBAL,判权是 PR8)
 //(冻结稿 §4.3;全绑 ops-admin,沿配置/管理码现绑)。
 export const PR_2A_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   ...DICT_PERMISSION_SEED,
   ...ORG_PERMISSION_SEED,
-  ...MEMBER_DEPARTMENT_PERMISSION_SEED,
   ...MEMBERSHIP_PERMISSION_SEED,
   ...CONTRIBUTION_PERMISSION_SEED,
   ...POSITION_PERMISSION_SEED,
@@ -2045,7 +2011,7 @@ export const ATTENDANCE_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
     module: 'attendance',
     action: 'read',
     resourceType: 'sheet',
-    description: '查看考勤单据(列表 + 详情 + review-detail 共用 read)',
+    description: '按授权范围查看场次考勤、结算、活动评价和参与统计',
   },
 ];
 
@@ -3095,7 +3061,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.time-settlement.read': {
       displayName: '查看分类时长结算',
       businessDescription:
-        '真人凭显式范围和当前负责人或实际审核资格读取冻结分类桶、证据、已提交分类时长账本、指定版本更正账本及事实更正申请摘要与可见差异；更正详情的原因与证据仅由申请人或审核资格另行复核后返回，不隐含准备权限，不自动授予内建角色。',
+        '真人凭显式范围和当前负责人或实际审核资格读取冻结分类桶、证据、已提交分类时长账本、指定版本更正账本及事实更正申请摘要与可见差异。只有可逐段申请更正或终审的人员能核对已入账时段及当前有效分摊。更正详情的原因与证据仅由申请人或审核资格另行复核后返回，不隐含准备权限，不自动授予内建角色。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 197,
@@ -3586,44 +3552,6 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     // ===== 组织与人员 / 组织归属 =====
-    'member-department.clear.current': {
-      displayName: '解除主部门',
-      businessDescription:
-        '把队员从他当前的正式(主)部门里摘出来,之后他不属于任何部门。这条归属会留在归属历史里标成「已结束」。',
-      sectionCode: 'organization-people',
-      groupCode: 'member-affiliation',
-      sortOrder: 12510,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
-    'member-department.read.current': {
-      displayName: '查队员主部门',
-      businessDescription: '看这名队员现在挂在哪个正式(主)部门下;没有就是空。',
-      sectionCode: 'organization-people',
-      groupCode: 'member-affiliation',
-      sortOrder: 12520,
-      riskLevel: 'LOW',
-      riskTags: ['READ'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
-    'member-department.set.current': {
-      displayName: '设置队员主部门',
-      businessDescription:
-        '把队员的正式(主)部门定到某个分队 / 小组。原来有主部门的,旧那条会当场结束、换成新的;跟原来是同一个则什么都不做。',
-      sectionCode: 'organization-people',
-      groupCode: 'member-affiliation',
-      sortOrder: 12530,
-      riskLevel: 'MEDIUM',
-      riskTags: ['WRITE'],
-      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
-      status: 'ACTIVE',
-      uiVisibility: 'DEFAULT',
-    },
     'membership.end.record': {
       displayName: '结束一条组织归属',
       businessDescription:
@@ -3996,7 +3924,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.delete.record': {
       displayName: '删除活动',
       businessDescription:
-        '把一场活动从系统里删掉。只有在没人报名、也没有考勤单的时候才删得掉,已经有人报名的必须先取消活动;删完后台没有恢复入口。',
+        '软删活动。有待审核发布、有效报名或参与身份时不可删除。删除后后台没有恢复入口。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20550,
@@ -4698,7 +4626,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'team-join-application.evaluate.assessment': {
       displayName: '入队综合评估',
       businessDescription:
-        '对志愿者的入队申请做最终评估:通过进「待入队」,不通过就淘汰。通过时会再核一遍八项考核和贡献值是否还在有效期内,过期了判不了通过。淘汰是终局。',
+        '评定入队申请，核对八项考核与贡献。通过后进入待入队，可撤回评定补充后重审。另选部门还需组织查看权限。淘汰后不能撤回。',
       sectionCode: 'recruitment-enrollment',
       groupCode: 'team-join-application',
       sortOrder: 42010,

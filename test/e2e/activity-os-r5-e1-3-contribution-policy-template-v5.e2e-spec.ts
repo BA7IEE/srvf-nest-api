@@ -15,6 +15,7 @@ import {
   type E13Fixture,
 } from '../helpers/activity-contribution-policy.fixture';
 import { httpServer } from '../helpers/http-server';
+import { createD13ActivePolicy } from '../helpers/activity-time-policy.fixture';
 
 const TEMPLATE_ROOT = '/api/admin/v1/activity-template-versions';
 
@@ -50,7 +51,8 @@ describe('E1-3 V5 template contribution-policy materialization', () => {
     }
   });
 
-  it('creates a V5 template through HTTP and resolves its three-layer selection in a new activity', async () => {
+  async function verifyTemplatePositionLifecycle(recreate: boolean) {
+    const timePointer = await createD13ActivePolicy(fixture);
     const defaultPointer = await createE13ActivePolicy(fixture);
     const positionPointer = await createE13ActivePolicy(fixture);
     const definition = {
@@ -81,7 +83,7 @@ describe('E1-3 V5 template contribution-policy materialization', () => {
       registrationForm: null,
       metricSelection: { metricRequirementCode: 'not_required', metricSetPointer: null },
       timePolicySelection: {
-        default: { mode: 'inherit', pointer: null },
+        default: { mode: 'explicit', pointer: timePointer },
         sessionOverrides: [],
         positionOverrides: [],
       },
@@ -204,13 +206,102 @@ describe('E1-3 V5 template contribution-policy materialization', () => {
       templateId: createdTemplate.body.data.id,
       templateDefinitionHash: createdTemplate.body.data.definitionHash,
     });
-  });
+    const position = await fixture.db.activitySessionPosition.findFirstOrThrow({
+      where: { activityId, code: 'primary_position' },
+    });
+    const activityPath = `${E13_APP}/${activityId}`;
+    const positionsPath = `${activityPath}/sessions/${position.sessionId}/positions`;
+    const getSelection = () =>
+      request(httpServer(fixture.app))
+        .get(`${activityPath}/contribution-policy-selection?pageSize=10`)
+        .set('Authorization', fixture.creator.auth);
+    await request(httpServer(fixture.app))
+      .delete(`${positionsPath}/${position.id}`)
+      .set('Authorization', fixture.creator.auth)
+      .expect(200);
+    const deleted = await getSelection().expect(200);
+    expect(deleted.body.data).toMatchObject({
+      selectionRevisionId: stored.currentContributionPolicySelectionRevisionId,
+      selectionHash: selection.body.data.selectionHash,
+      resolutionSummary: { targetCount: 1, resolvedTargetCount: 1, unresolvedTargetCount: 0 },
+    });
+    const expectedResolved = [
+      expect.objectContaining({
+        scope: { layerCode: 'activity', sessionId: null, positionId: null },
+        pointer: defaultPointer,
+        sourceLayerCode: 'template',
+      }),
+    ];
+    if (recreate) {
+      const response = await request(httpServer(fixture.app))
+        .post(positionsPath)
+        .set('Authorization', fixture.creator.auth)
+        .send({
+          code: position.code,
+          name: position.name,
+          attendanceRoleCode: position.attendanceRoleCode,
+          capacity: position.capacity,
+        })
+        .expect(201);
+      const positionId = (response.body.data as { positionId: string }).positionId;
+      expect(positionId).not.toBe(position.id);
+      expectedResolved.push(
+        expect.objectContaining({
+          scope: { layerCode: 'position', sessionId: position.sessionId, positionId },
+          pointer: positionPointer,
+          sourceLayerCode: 'template',
+        }),
+      );
+    }
+    const projected = await getSelection().expect(200);
+    expect(projected.body.data.resolved).toEqual(expectedResolved);
+    const submitted = await request(httpServer(fixture.app))
+      .post(`${activityPath}/publish-reviews`)
+      .set('Authorization', fixture.creator.auth)
+      .send({ operationKey: fixture.key('template_deleted_submit'), confirmation: true });
+    expect(submitted.body).toMatchObject({ code: 0 });
+    expect(submitted.status).toBe(200);
+    const reviewId = (submitted.body.data as { id: string }).id;
+    const review = await fixture.db.activityPublishReview.findUniqueOrThrow({
+      where: { id: reviewId },
+    });
+    expect(review.snapshot).toMatchObject({
+      schemaVersion: 9,
+      contributionPolicyPointers: {
+        proposalSelectionHash: selection.body.data.selectionHash,
+        resolved: expectedResolved,
+      },
+    });
+    const approval = await request(httpServer(fixture.app))
+      .post(`/api/admin/v1/activity-publish-reviews/${reviewId}/approve`)
+      .set('Authorization', fixture.reviewer.auth)
+      .send({
+        operationKey: fixture.key('template_deleted_approve'),
+        reviewNote: '复核现有模板岗位与策略',
+        requiresInsuranceConfirmed: true,
+      });
+    expect(approval.body).toMatchObject({ code: 0 });
+    expect(approval.status).toBe(200);
+    await expect(
+      fixture.db.activity.findUniqueOrThrow({ where: { id: activityId } }),
+    ).resolves.toMatchObject({
+      statusCode: 'published',
+      currentContributionPolicySelectionRevisionId:
+        stored.currentContributionPolicySelectionRevisionId,
+      selectedTemplateVersionId: createdTemplate.body.data.id,
+    });
+  }
+  it.each([false, true])(
+    'publishes a V5 activity after deleting a template policy position (recreate same code: %s)',
+    verifyTemplatePositionLifecycle,
+  );
 });
 
 async function grantGlobalCataloguePermissions(fixture: E13Fixture): Promise<void> {
   const codes = [
     'activity-template.manage.version',
     'activity.time-policy.select',
+    'activity-time-policy.read.catalog',
     'contribution-policy.read.catalog',
   ] as const;
   const seeds = [

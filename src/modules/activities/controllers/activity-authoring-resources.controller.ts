@@ -17,6 +17,7 @@ import { IdParamDto } from '../../../common/dto/id-param.dto';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
 import { AttachmentsService } from '../../attachments/attachments.service';
 import { ConfirmUploadDto, UploadUrlResponseDto } from '../../attachments/attachments.dto';
+import { ActivityOutcomeAccessService } from '../activity-outcome-access.service';
 import { ActivityAccessService } from '../activity-access.service';
 import { AppManagedActivityParamsDto } from '../dto/app/app-managed-activity.dto';
 import {
@@ -63,7 +64,10 @@ function auditMeta(req: Request) {
 @ApiBearerAuth()
 @Controller('app/v1/my/managed-activities')
 export class AppManagedActivityImagesController {
-  constructor(private readonly attachments: AttachmentsService) {}
+  constructor(
+    private readonly attachments: AttachmentsService,
+    private readonly outcomes: ActivityOutcomeAccessService,
+  ) {}
 
   @Post(':activityId/image-upload-url')
   @HttpCode(200)
@@ -89,7 +93,12 @@ export class AppManagedActivityImagesController {
     @Body() dto: AppManagedImageUploadDto,
     @CurrentUser() user: CurrentUserPayload,
   ) {
-    return this.attachments.createManagedActivityImageUploadUrl(params.activityId, dto, user);
+    return this.attachments.createManagedActivityImageUploadUrl(
+      params.activityId,
+      dto,
+      user,
+      this.outcomes,
+    );
   }
 
   @Post(':activityId/image-confirm-upload')
@@ -122,6 +131,7 @@ export class AppManagedActivityImagesController {
       dto,
       user,
       auditMeta(req),
+      this.outcomes,
     );
   }
 }

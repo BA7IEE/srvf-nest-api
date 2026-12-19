@@ -34,9 +34,7 @@ export interface ResolvedResource {
   statusCode: string | null;
   // 敏感分级 hint(权限码粒度仍是权威,§4.2;此处仅 hint)
   sensitivityLevel: ResourceSensitivityLevel | null;
-  // 域特定附加(自审等约束用,不污染主结构):如 attendance_sheet 的
-  // { submitterUserId, lastSubmittedByUserId, reviewerUserId }，或结算版本的
-  // { submitterUserId, reviewerUserId }。
+  // 结算版本的 submitterUserId、reviewerUserId 用于隔离提交与审核人。
   extra?: Record<string, unknown>;
 }
 

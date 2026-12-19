@@ -25,6 +25,7 @@ import { PageResultDto } from '../../../common/dto/pagination.dto';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
 import type { AuditMeta } from '../../audit-logs/audit-logs.types';
 import {
+  AdminActivityPublishReviewReadResponseDto,
   ApproveActivityPublishReviewDto,
   ActivityPublishReviewResponseDto,
   ListActivityPublishReviewsQueryDto,
@@ -63,12 +64,12 @@ export class AdminActivityPublishReviewsController {
     summary:
       '发布审核工作台(按显式 reviewer RoleBinding 的组织范围过滤) [rbac: activity-review.read.request]',
   })
-  @ApiWrappedPageResponse(ActivityPublishReviewResponseDto)
+  @ApiWrappedPageResponse(AdminActivityPublishReviewReadResponseDto)
   @ApiBizErrorResponse(BizCode.BAD_REQUEST, BizCode.UNAUTHORIZED, BizCode.RBAC_FORBIDDEN)
   list(
     @Query() query: ListActivityPublishReviewsQueryDto,
     @CurrentUser() user: CurrentUserPayload,
-  ): Promise<PageResultDto<ActivityPublishReviewResponseDto>> {
+  ): Promise<PageResultDto<AdminActivityPublishReviewReadResponseDto>> {
     return this.queryService.list(query, user);
   }
 
@@ -77,7 +78,7 @@ export class AdminActivityPublishReviewsController {
   @ApiOperation({
     summary: '发布审核详情 [rbac: activity-review.read.request]',
   })
-  @ApiWrappedOkResponse(ActivityPublishReviewResponseDto)
+  @ApiWrappedOkResponse(AdminActivityPublishReviewReadResponseDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
     BizCode.UNAUTHORIZED,
@@ -87,7 +88,7 @@ export class AdminActivityPublishReviewsController {
   findOne(
     @Param() params: IdParamDto,
     @CurrentUser() user: CurrentUserPayload,
-  ): Promise<ActivityPublishReviewResponseDto> {
+  ): Promise<AdminActivityPublishReviewReadResponseDto> {
     return this.queryService.findOne(params.id, user);
   }
 

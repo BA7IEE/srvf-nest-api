@@ -12,6 +12,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { RbacService } from '../permissions/rbac.service';
 import { STORAGE_PROVIDER } from '../storage/storage.constants';
 import type { StorageProvider } from '../storage/storage.interface';
+import { memberNoHighWater } from './recruitment-number-sequence';
 import {
   APP_STATUS_PUBLICITY,
   ID_CARD_IMAGE_SIGNED_URL_TTL_SECONDS,
@@ -143,7 +144,11 @@ export class RecruitmentApplicationsQueryService {
       meta: auditMeta,
       extra: { operation: 'detail', maskLevel: canSensitive ? 'plain' : 'masked' },
     });
-    return toAdminApplicationDto(row, !canSensitive);
+    // 自由文本仅用于经审计的单条详情。列表、导出和写入回执继续不带说明。
+    return {
+      ...toAdminApplicationDto(row, !canSensitive),
+      reviewNote: canSensitive && !row.sensitivePurgedAt ? (row.reviewNote ?? null) : null,
+    };
   }
 
   // ============ 招新闭环优化 S6:批量导出 CSV(评审稿 §8.1;脱敏随码复用 S3 toAdminDto,零第二套)============
@@ -272,6 +277,7 @@ export class RecruitmentApplicationsQueryService {
   async publicityList(
     cycleId: string,
     user: CurrentUserPayload,
+    now: Date = new Date(),
   ): Promise<PublicityListResponseDto> {
     await this.assertCanOrThrow(user, 'recruitment-application.read.record');
     const cycle = await this.prisma.recruitmentCycle.findFirst({
@@ -280,7 +286,7 @@ export class RecruitmentApplicationsQueryService {
     if (!cycle) {
       throw new BizException(BizCode.RECRUITMENT_CYCLE_NOT_FOUND);
     }
-    return this.buildPublicityList(cycle);
+    return this.buildPublicityList(cycle, now);
   }
 
   // ============ 十项收口刀F:公开公示名单(open/v1 无账号;拍板「后端出公开名单接口」)============
@@ -290,7 +296,9 @@ export class RecruitmentApplicationsQueryService {
   // 待人工建档者为 null;不出 applicationId / isNonMainlandDocument / needsManualBuild(内部运营语义不外露)。
   // 轮次解析:取最近(createdAt desc)存在公示中报名行的轮(公示期可能已闭轮,不锚 open 轮);
   // 无任何公示中名单 → 200 + cycleYear=null + items=[](空窗是合法状态);不记审计(公开台账类)。
-  async publicPublicityList(): Promise<PublicRecruitmentPublicityResponseDto> {
+  async publicPublicityList(
+    now: Date = new Date(),
+  ): Promise<PublicRecruitmentPublicityResponseDto> {
     const cycle = await this.prisma.recruitmentCycle.findFirst({
       where: {
         deletedAt: null,
@@ -301,7 +309,7 @@ export class RecruitmentApplicationsQueryService {
     if (!cycle) {
       return { cycleYear: null, items: [] };
     }
-    const full = await this.buildPublicityList(cycle);
+    const full = await this.buildPublicityList(cycle, now);
     return {
       cycleYear: full.cycleYear,
       items: full.items.map((i) => ({
@@ -312,7 +320,10 @@ export class RecruitmentApplicationsQueryService {
   }
 
   // 公示名单取数内核(admin 预览 + 刀F 公开名单共用;单一真相源,公示=实发的结构保证在此)。
-  private async buildPublicityList(cycle: RecruitmentCycle): Promise<PublicityListResponseDto> {
+  private async buildPublicityList(
+    cycle: RecruitmentCycle,
+    now: Date,
+  ): Promise<PublicityListResponseDto> {
     const rows = await this.prisma.recruitmentApplication.findMany({
       where: { cycleId: cycle.id, statusCode: APP_STATUS_PUBLICITY, deletedAt: null },
     });
@@ -344,11 +355,12 @@ export class RecruitmentApplicationsQueryService {
       boundPhoneRows.map((r) => r.phone).filter((p): p is string => p != null),
     );
     const sorted = [...rows].sort(comparePromotionOrder);
-    let seq = cycle.memberNoSeq;
+    let seq = await memberNoHighWater(this.prisma, cycle.year, cycle.memberNoSeq);
     const items: PublicityListItemDto[] = decidePromotionIssuance(
       sorted,
       boundOpenids,
       boundPhones,
+      now,
     ).map(({ app: r, willIssue }) => {
       let proposedMemberNo: string | null = null;
       if (willIssue) {

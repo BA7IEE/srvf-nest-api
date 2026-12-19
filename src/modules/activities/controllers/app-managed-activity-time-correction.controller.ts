@@ -22,6 +22,8 @@ import {
   AppActivityTimeCorrectionDetailQueryDto,
   AppActivityTimeCorrectionListItemDto,
   AppActivityTimeCorrectionListQueryDto,
+  AppActivityTimeCorrectionSourceDto,
+  AppActivityTimeCorrectionSourceQueryDto,
   AppActivityTimeCorrectionParamsDto,
   AppActivityTimeCorrectionPrepareResultDto,
   AppActivityTimeCorrectionResubmitResultDto,
@@ -59,7 +61,11 @@ const WRITE_ERRORS = [
 
 @ApiTags('Mobile - Managed Activity Fact Corrections')
 @ApiBearerAuth()
-@ApiExtraModels(PageResultDto, AppActivityTimeCorrectionListItemDto)
+@ApiExtraModels(
+  PageResultDto,
+  AppActivityTimeCorrectionListItemDto,
+  AppActivityTimeCorrectionSourceDto,
+)
 @Controller('app/v1/my/managed-activities/:activityId/time-corrections')
 export class AppManagedActivityTimeCorrectionController {
   constructor(
@@ -105,6 +111,27 @@ export class AppManagedActivityTimeCorrectionController {
     @CurrentUser() user: CurrentUserPayload,
   ) {
     return this.queries.list(params.activityId, query, user);
+  }
+
+  @Get('segment-sources')
+  @RequiresPermission('activity.time-settlement.read', {
+    admission: 'app-member',
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility', 'org-scope'],
+  })
+  @ApiOperation({
+    summary:
+      '分页核对已入账时段与当前有效分摊，仅限可逐段申请或终审的人员 [rbac: activity.time-settlement.read]',
+  })
+  @ApiWrappedPageResponse(AppActivityTimeCorrectionSourceDto)
+  @ApiBizErrorResponse(...READ_ERRORS)
+  sources(
+    @Param() params: AppManagedActivityParamsDto,
+    @Query() query: AppActivityTimeCorrectionSourceQueryDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.queries.sources(params.activityId, query, user);
   }
 
   @Get(':requestId')

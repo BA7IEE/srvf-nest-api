@@ -148,6 +148,7 @@ describe('activity contribution-policy selection', () => {
           ],
         },
         targets,
+        [{ sessionCode: 'different_session', positionCode: 'missing' }],
       ),
     ).toThrow(TypeError);
   });

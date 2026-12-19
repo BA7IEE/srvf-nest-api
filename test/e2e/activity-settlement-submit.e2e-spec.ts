@@ -6,6 +6,7 @@ import type { CurrentUserPayload } from '../../src/common/decorators/current-use
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { BizException } from '../../src/common/exceptions/biz.exception';
 import { PrismaService } from '../../src/database/prisma.service';
+import { EvidenceSealService } from '../../src/modules/activities/evidence-seal.service';
 import { SettlementDraftService } from '../../src/modules/activities/settlement-draft.service';
 import { SettlementSubmitAuditRecorder } from '../../src/modules/activities/settlement-submit-audit-recorder';
 import { SettlementSubmitService } from '../../src/modules/activities/settlement-submit.service';
@@ -445,6 +446,16 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
   // DoD 1 前置 —— run 形态与锁序
   // =========================================================================
 
+  it('AUD-0076 已存在的非出席非零草稿在固化前拒绝且零写', async () => {
+    const fixture = await createSubmittable({ populationSize: 1 });
+    await prisma.participantSettlementResultRevision.updateMany({
+      where: { settlementVersionId: fixture.draftVersionId },
+      data: { resultCode: 'absent' },
+    });
+    const error = await expectRefusal(fixture, null);
+    expect(error.biz.code).toBe(20257);
+  });
+
   describe('A6 手工小时在固化前复验', () => {
     it('已存在的越界人工草稿不能绕过 PATCH 校验直接送审；失败零写', async () => {
       const fixture = await createSubmittable({ populationSize: 1 });
@@ -624,6 +635,72 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
       // 提交被拒不冻结草稿:generate 在同一形态下照常产出新草稿版本。
       const draft = await draftService.generate(fixture.activityId, actor, auditMeta);
       expect(draft.activityId).toBe(fixture.activityId);
+    });
+
+    it.each([
+      ['终止签退截止仍在未来', true],
+      ['终止签退截止已过', false],
+    ] as const)('ST1-027 正式提前终止且%s', async (_label, windowOpen) => {
+      const fixture = await createSubmittable({ populationSize: 0, withDraftVersion: false });
+      const now = Date.now();
+      const endAt = new Date(now + 24 * 60 * 60_000);
+      const terminationCheckOutDeadline = new Date(now + (windowOpen ? 20 : -20) * 60_000);
+      const terminatedAt = new Date(terminationCheckOutDeadline.getTime() - 30 * 60_000);
+      await prisma.activity.update({
+        where: { id: fixture.activityId },
+        data: { statusCode: 'terminated', terminatedAt, endAt, workflowRevision: 1 },
+      });
+      await prisma.activitySession.update({
+        where: { id: fixture.sessionId },
+        data: { endAt, terminationCheckOutDeadline },
+      });
+
+      const seal = app.get(EvidenceSealService);
+      if (windowOpen) {
+        await expect(seal.seal(fixture.activityId, actor, auditMeta)).rejects.toMatchObject({
+          biz: BizCode.EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN,
+        });
+        await expect(
+          prisma.evidenceSeal.count({
+            where: { activityId: fixture.activityId, statusCode: 'active', workflowRevision: 1 },
+          }),
+        ).resolves.toBe(0);
+        return;
+      }
+
+      const sealed = await seal.seal(fixture.activityId, actor, auditMeta);
+      expect(sealed.allWindowsClosedAt).toEqual(terminationCheckOutDeadline);
+      const draft = await draftService.generate(fixture.activityId, actor, auditMeta);
+      const result = await service.submit(
+        {
+          ...submitInput(fixture),
+          expectedEvidenceSealId: sealed.sealId,
+          expectedDraftVersion: draft.settlementVersion,
+        },
+        actor,
+        auditMeta,
+      );
+      expect(result).toMatchObject({
+        activityId: fixture.activityId,
+        evidenceSealId: sealed.sealId,
+        draftVersionId: draft.settlementVersionId,
+        replayed: false,
+      });
+      await expect(
+        prisma.attendanceSettlementRun.findUniqueOrThrow({
+          where: { id: fixture.runId },
+          select: { statusCode: true, currentPostedVersion: true },
+        }),
+      ).resolves.toEqual({ statusCode: 'pending_first_review', currentPostedVersion: null });
+    });
+
+    it('ST1-027 只有终止状态但没有终止时间，仍须等活动结束', async () => {
+      const fixture = await createSubmittable();
+      await prisma.activity.update({
+        where: { id: fixture.activityId },
+        data: { statusCode: 'terminated', endAt: new Date(Date.now() + 24 * 60 * 60_000) },
+      });
+      await expectRefusal(fixture, BizCode.SETTLEMENT_SUBMIT_ACTIVITY_NOT_ENDED);
     });
 
     it('endAt 已过 ⇒ 同夹具放行(正对照:闸不误伤正常链)', async () => {
@@ -1221,7 +1298,7 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
       }
     }
 
-    async function createRuleFor(fixture: SubmitFixture): Promise<void> {
+    async function createRuleFor(fixture: SubmitFixture, pointsBelow = 1.5): Promise<void> {
       const activity = await prisma.activity.findUniqueOrThrow({
         where: { id: fixture.activityId },
         select: { activityTypeCode: true },
@@ -1230,11 +1307,30 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
         data: {
           activityTypeCode: activity.activityTypeCode,
           attendanceRoleCode: 'member',
-          pointsBelow: 1.5,
+          pointsBelow,
           status: 'ACTIVE',
         },
       });
     }
+
+    it('制度明确零分可以送审，复制后计分依据、应得零分不丢失', async () => {
+      const fixture = await createSubmittable({ populationSize: 1, withDraftVersion: false });
+      await createRuleFor(fixture, 0);
+      await createFullPunchChain(fixture);
+      const draft = await draftService.generate(fixture.activityId, actor, auditMeta);
+      const submitted = await service.submit(submitInput(fixture), actor, auditMeta);
+      expect(submitted.draftVersionId).toBe(draft.settlementVersionId);
+      expect(submitted.resultRowCount).toBe(1);
+      const rows = await prisma.participantSettlementResultRevision.findMany({
+        where: { participationIdentityId: draft.items[0].participationIdentityId },
+        select: { exceptionFlagsJson: true, recognizedContributionPoints: true },
+      });
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row.exceptionFlagsJson).toEqual({ contributionRuleResult: 'explicit_zero' });
+        expect(Number(row.recognizedContributionPoints)).toBe(0);
+      }
+    });
 
     it('生成器产出的草稿(全部已认定)可以直接提交', async () => {
       const fixture = await createSubmittable({ populationSize: 1, withDraftVersion: false });

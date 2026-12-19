@@ -69,7 +69,7 @@ export class AppMyRegistrationDto {
 
 const sessionResultStatuses = ['allocated', 'waitlisted', 'unallocated'] as const;
 
-class AppMyRegistrationSessionResultDto {
+export class AppMyRegistrationSessionResultDto {
   @ApiProperty({ description: '本人参与身份对应的活动场次 ID' })
   sessionId!: string;
 

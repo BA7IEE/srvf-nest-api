@@ -12,7 +12,6 @@
 // - 第二波第一步(PR #3)+3 项落库:contribution-rule.{create,update,delete};沿 D-A 修订渐进迁出
 // - 第二波第二步(PR #4)+1 项落库:activity.publish(activities.service: create / update / softDelete / publish / cancel 共 5 处共用同一事件名,operation 在 extra 区分,沿 batch3 草案有意设计)
 // - 第二波第三步(PR #5)+2 项落库:registration.create / registration.review(activity-registrations 写路径共用,extra.viaPath / extra.action 区分;候补递补复用 action=promote;本批次 exportCsv 复用 registration.review)
-// - 第二波最后一批(PR #6)+5 项落库:attendance-sheet.{submit,edit,delete,review,final-review}(attendances.service: 8 处写;5 个事件名共用,extra.operation / extra.action 区分)
 // - 本批次 +8 个真实敏感读取事件;registration export 复用既有 registration.review
 // - **绝对禁止**:在本 union 自行新增字符串值;新增审计事件必须先经评审稿或 goal 显式预授权(D6 v1.1 §8.1 / §16)
 
@@ -76,20 +75,13 @@ export type AuditLogEvent =
   | 'registration.review' // PR #5 接入;approve/reject/cancel/reopen/promote/export 共用,extra.action/operation 区分;cancel 再用 extra.cancelledByPath ∈ {admin, self} 细分
   | 'invitation.change' // P1-28 第4批⑦: create / decline / revoke / expire 共用;extra.operation 闭集,审计不复制 reason
   | 'visitor.create' // P1-28 第4批⑦: 只留资源锚点与安全摘要,不复制姓名/单位/备注
-  | 'attendance-sheet.submit' // PR #6 接入；Sheet+N records 一次性入库，D2-a 起不再推动 Activity.completed
-  | 'attendance-sheet.edit' // PR #6 接入(attendances.service: edit 2 处共用;extra.operation ∈ {edit, edit-no-records} 区分;version+1 + previousSnapshot)
-  | 'attendance-sheet.delete' // PR #6 接入(attendances.service: softDelete 1 处;pending Sheet 软删 + records 级联软删)
-  | 'attendance-sheet.review' // PR #6 接入(attendances.service: approve / reject 共 2 处;extra.action ∈ {approve, reject} 区分;approve 走 pending → pending_final_review)
-  | 'attendance-sheet.final-review' // PR #6 接入(attendances.service: finalApprove / finalReject 共 2 处;extra.action ∈ {final-approve, final-reject} 区分;final-approve 触发 attendance.recorded 业务事件,final-reject records 跟随软删;APD 细分权限后置)
-  | 'attendance-sheet.reopen' // v0.47.0 F2:撤回终审 approved → pending;同事务 before/after 含完整 records + extra.reason
-  | 'attendance-sheet.read.other' // admin 读他人考勤 list/detail/review-detail
+  | 'attendance-sheet.read.other' // 结算读审计仍用此事件名，资源为 attendance_settlement_version。
   | 'attachment.upload' // V2.x C-7 PR #6c 接入(attachments.service: create 1 处;沿 D7-attachments v1.0 §7.1)
   | 'attachment.delete' // V2.x C-7 PR #6c 接入(attachments.service: delete 1 处;extra.deletedByPath ∈ {owner, admin} 区分;沿 D7-attachments v1.0 §7.1)
   | 'attachment.config.change' // V2.x C-7 PR #6d 接入(配置三表 11 处写共用单事件;沿 D7-attachments v1.0 §7.1 路线 A:extra.configType ∈ {type, mime, sizeLimit} + extra.operation ∈ {create, update, update-status, delete} 区分;updateStatus 沿 Q1 PR #6d 拍板细分独立 operation)
   | 'password.change.self' // P0-D PR-3(2026-05-17)接入(users.service: changeMyPassword 1 处;沿 docs/first-release-p0d-change-my-password-review.md §5.6 + §9.1 复核 #1:与现有 kebab-case `<res>.<action>.<scope>` 风格对齐 + 与 `profile.update.self` 对称)。resourceType='user' / resourceId=currentUser.id;不写 oldPassword / newPassword / passwordHash 任何明文或 hash
   // P0-E PR-3(2026-05-18)接入(沿 docs/first-release-p0e-refresh-token-review.md §3.8 D-8 + §5.9 audit 写入表)。
   // 5 项命名沿 P0-D `password.change.self` kebab-case `<resource>.<action>` / `<resource>.<action>.<scope>` 范式;
-  // `auth.logout-all` action 段含 dash 沿 `attendance-sheet.final-review` 范式。
   // `extra` 禁止写:refresh token 明文 / `tokenHash` / `passwordHash` / IP 完整段(IP 已在 AuditContext.ip 字段)。
   // `extra` 允许写:`familyId`(cuid)/ `replayDetected: boolean` / `familyRevoked?: boolean` /
   //   `revokedCount: number` / `found: boolean` / `refreshTokensRevoked: number`。
@@ -172,6 +164,7 @@ export type AuditLogEvent =
   | 'team-join-cycle.update' // admin 开/关/改名;before/after
   | 'team-join-application.mark-gate' // admin 标 gate;before/after status;extra {gateCode, passed, generalGatesSatisfied, contributionSatisfied}
   | 'team-join-application.evaluate' // admin 综合评估/淘汰;before/after status;extra {approved, eliminationStage?}
+  | 'team-join-application.withdraw-evaluation' // 待入队撤回；保留原评定和候选，记录原因与恢复后状态
   // 招新三期(入队)T3(2026-06-19;评审稿 §3.5):App 自助发起 / 改候选部门(actorUserId = 本人 User):
   | 'team-join-application.submit' // 自助发起入队申请(after status/cycle/targetCount)
   | 'team-join-application.update-targets' // 改候选部门(before/after targetCount)
@@ -223,14 +216,9 @@ export type AuditLogEvent =
   | 'role-binding.create' // admin 建角色绑定(role-bindings.service: create + user-roles.service: assign;extra.viaPath 区分)
   | 'role-binding.update' // admin 改角色绑定状态/任期/note(role-bindings.service: update;before/after 可变字段)
   | 'role-binding.revoke' // admin 撤销 / 软删角色绑定(role-bindings.service: remove + user-roles.service: revoke;before/after status)
-  // 审计留痕批(2026-07-03;review #484 G5):memberships 双入口写路径补齐 audit。resourceType='membership'。
-  // 两个写入口共用同一张 member_organization_memberships 表,伞事件 + extra.viaPath ∈ {'membership','department'}
-  // 区分入口(沿 role-binding.* extra.viaPath 范式)。PATCH(memberships.update)仍不写 audit——仅改
-  // status/note 等非建/终字段；role-binding.update 已由 2026-07-13 finding #25 单独补审计,不再作此先例。
-  | 'membership.set' // 建 / 设归属(memberships.service: create;member-departments.service: set 幂等分支〔同 org 无变更〕不写);extra.viaPath ∈ {membership, department}
-  | 'membership.end' // 结束归属(memberships.service: end;member-departments.service: remove〔v0.40.0 起 status=ENDED + endedAt + endedByUserId,不再软删〕);extra.viaPath ∈ {membership, department}
-  // F4「D 组」transfer(2026-07-04;路线图 §4;goal 显式预授权的唯一 +1 AuditLogEvent):
-  // 第三写入口取新 viaPath 值(本模块 CLAUDE.md 铁律);一次迁移一条留痕(end+create 两腿不再各写 set/end)。
+  // 组织归属的创建、结束、迁移。历史审计原始内容不改写。
+  | 'membership.set'
+  | 'membership.end'
   | 'membership.transfer' // 归属迁移(memberships.service: transfer,单事务 end 旧 + create 新;resourceId=新行;extra.viaPath='membership-transfer' + from/toOrganizationId + endedMembershipId)
   // organizations 写面审计留痕补齐(2026-07-03;review #484 G18 → NEXT_TASKS P1-16)。resourceType='organization'。
   // PR1(2026-07-01)遗留缺口:OrganizationsService 写路径全程无 audit;PR11 announcement-import 把

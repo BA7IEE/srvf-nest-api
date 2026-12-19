@@ -33,6 +33,10 @@ export const RETIRE_LEGACY_ATTENDANCE_MIGRATION = Object.freeze({
   name: '20261205030000_retire_legacy_attendance',
   sha256: 'dfa409411eaa0c4e3d54bc024088ba15379b9857d123f9198ce909010fdf93e5',
 });
+export const INHERITED_CORRECTION_PROOF_MIGRATION = Object.freeze({
+  name: '20261211121000_allow_v2_inherited_time_correction_proof',
+  sha256: '7b1f4bf93dee769f5ffc2c1ca5d0cd7589d2051b28334b7d6c5f5ff64eab0a6f',
+});
 const successors: readonly MigrationSource[] = Object.freeze([
   MILESTONE_MIGRATION,
   SETTLEMENT_GUARD_MIGRATION,
@@ -52,6 +56,27 @@ const successors: readonly MigrationSource[] = Object.freeze([
   {
     name: '20261207050000_wecom_scan_return',
     sha256: '584f8ca70136582bc37eee527de3c6757000e87fe2f18eec7d838e16b408f103',
+  },
+  {
+    name: '20261211120000_activity_session_level_waitlist',
+    sha256: '420dc4755bd90b26130f4fc3d62398320d28f2a1ea00bdfc2c98761247bb591a',
+  },
+  INHERITED_CORRECTION_PROOF_MIGRATION,
+  {
+    name: '20261211150000_activity_clone_creation_receipt',
+    sha256: '490200cb2b04344da232df2222047fa378d03bfebdfd78b1e90c607058e269c1',
+  },
+  {
+    name: '20261211160000_activity_managed_draft_creation_receipt',
+    sha256: 'c5356b44b9aab919377bd0790907936dd3f09ac281dc110aad48e3681da9d907',
+  },
+  {
+    name: '20261214210000_manual_contribution_recognition',
+    sha256: 'a674e18096168ae5e010154fbcc9fed0bb1f6ff461ce22a7343a7b9659673a57',
+  },
+  {
+    name: '20261214225000_release_stale_reversal_claim',
+    sha256: '0b589f51b7083aa6b79ab3bc58ec972f4061f716e691631c9c2f66f370ad5e62',
   },
 ]);
 

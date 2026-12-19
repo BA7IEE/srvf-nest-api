@@ -72,16 +72,16 @@ export class AppCapabilityManagedDto {
   @ApiProperty({ description: '是否存在可管理报名的 active 活动责任', example: false })
   canManageManagedRegistrations!: boolean;
 
-  @ApiProperty({ description: '是否存在可提交考勤的 active 活动责任', example: false })
+  @ApiProperty({ description: '是否具有可管理场次考勤的有效活动责任', example: false })
   canSubmitManagedAttendance!: boolean;
 
   @ApiProperty({ description: '是否持有有效活动发布审核角色', example: false })
   canReviewActivityPublication!: boolean;
 
-  @ApiProperty({ description: '是否持有有效考勤一审角色', example: false })
+  @ApiProperty({ description: '是否具备结算一审权限，具体范围以工作台为准', example: false })
   canFirstReviewAttendance!: boolean;
 
-  @ApiProperty({ description: '是否持有有效考勤终审角色', example: false })
+  @ApiProperty({ description: '是否具备结算终审权限，具体范围以工作台为准', example: false })
   canFinalReviewAttendance!: boolean;
 }
 

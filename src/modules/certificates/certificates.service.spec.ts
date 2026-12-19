@@ -66,6 +66,7 @@ interface CertRow {
   sourceClaim: { imageKeys: string[] | null } | null;
   // 证书标准库 PR-4a-3:标准化事实四列(与 certificateSafeSelect 同步)。
   standardId: string | null;
+  standard?: { name: string; categoryCode: string; deletedAt: Date | null } | null;
   recognitionPolicyId: string | null;
   recognitionIssuerId: string | null;
   sourceCode: string | null;
@@ -373,6 +374,55 @@ describe('CertificatesService (characterization, scoped)', () => {
       expect(prisma.certificate.findMany.mock.invocationCallOrder[0]).toBeLessThan(
         auditLogs.log.mock.invocationCallOrder[0],
       );
+    });
+
+    it('list:保留停用标准的展示信息，已软删或缺失时不暴露标准信息', async () => {
+      const prisma = makePrismaMock();
+      prisma.member.findFirst.mockResolvedValue({ id: 'mem-1' });
+      prisma.certificate.findMany.mockResolvedValue([
+        makeCertRow({
+          id: 'with-standard',
+          standard: { name: '合成救护证', categoryCode: 'first_aid', deletedAt: null },
+        }),
+        makeCertRow({
+          id: 'removed-standard',
+          standard: { name: '已删除的标准', categoryCode: 'medical', deletedAt: FIXED_DATE },
+        }),
+        makeCertRow({ id: 'missing-standard', standard: null }),
+      ]);
+
+      const items = await makeService(prisma).list('mem-1', makeCurrentUser(), META);
+
+      expect(prisma.certificate.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            standard: { select: { name: true, categoryCode: true, deletedAt: true } },
+          }) as unknown,
+        }),
+      );
+      expect(items.map((item) => item.standardDisplay)).toEqual([
+        { name: '合成救护证', categoryCode: 'first_aid' },
+        null,
+        null,
+      ]);
+      for (const item of items) expect(item).not.toHaveProperty('standard');
+    });
+
+    it('list:权限范围拒绝时不查询证书或关联标准', async () => {
+      const prisma = makePrismaMock();
+      const authz = makeAuthzMock();
+      authz.explain.mockResolvedValue({ allow: false, reason: 'outside_scope' });
+      const user = makeCurrentUser();
+      const service = makeService(prisma, { authz });
+
+      await expect(service.list('mem-1', user, META)).rejects.toEqual(
+        new BizException(BizCode.RBAC_FORBIDDEN),
+      );
+      expect(authz.explain).toHaveBeenCalledWith(user, 'certificate.read.record', {
+        type: 'member',
+        id: 'mem-1',
+      });
+      expect(prisma.certificate.findMany).not.toHaveBeenCalled();
     });
 
     it('list:member 不存在 → MEMBER_NOT_FOUND;不查 certificate', async () => {

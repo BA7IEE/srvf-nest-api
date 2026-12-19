@@ -70,7 +70,7 @@ describe('permanent ActivityRegistration runtime', () => {
     else process.env.INSURANCE_ENFORCEMENT_ENABLED = previousInsuranceGate;
   });
 
-  async function createScenario(): Promise<Scenario> {
+  async function createScenario(allocationModeCode = 'first_come'): Promise<Scenario> {
     const index = ++sequence;
     const organization = await prisma.organization.create({
       data: { name: `Permanent registration org ${index}`, nodeTypeCode: 'permanent-reg-org' },
@@ -87,6 +87,7 @@ describe('permanent ActivityRegistration runtime', () => {
         statusCode: 'published',
         publishedAt: new Date(),
         capacity: 10,
+        allocationModeCode,
         requiresInsurance: true,
       },
       select: { id: true },
@@ -278,6 +279,35 @@ describe('permanent ActivityRegistration runtime', () => {
       });
   }
 
+  // 现场录取已使整单通过。只能先取消再由本人报名，抽签待审时才允许驳回。
+  async function returnToPending(
+    scenario: Scenario,
+    auth: string,
+    registrationId: string,
+    identityId: string,
+    round: number,
+  ) {
+    expectBizError(
+      await rejectManaged(appA, scenario, registrationId, '不能驳回已通过的现场录取'),
+      BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    );
+    expect((await cancel(appA, scenario, registrationId, round)).status).toBe(200);
+    const pending = await canonical(
+      appA,
+      scenario,
+      auth,
+      'pending-after-onsite-' + registrationId + '-' + round,
+    );
+    expect(pending.status).toBe(201);
+    expect(pending.body.data.registrationId).toBe(registrationId);
+    await expect(
+      prisma.activityParticipationIdentity.findUniqueOrThrow({
+        where: { id: identityId },
+        select: { registrationId: true, currentStatusCode: true },
+      }),
+    ).resolves.toEqual({ registrationId, currentStatusCode: 'pending' });
+  }
+
   it('reuses one permanent head and identity through ten cancel/reapply rounds', async () => {
     const scenario = await createScenario();
     const memberId = await createCoveredTarget();
@@ -350,7 +380,7 @@ describe('permanent ActivityRegistration runtime', () => {
     ]);
     expect(await prisma.activityRegistration.count({ where: { id: registrationId } })).toBe(1);
     expect(await prisma.activityParticipationIdentity.count({ where: { id: identityId } })).toBe(1);
-    expect(header).toEqual({ currentRevision: 21, statusCode: 'pending' });
+    expect(header).toEqual({ currentRevision: 21, statusCode: 'pass' });
     expect(identity).toMatchObject({
       currentRevision: 21,
       currentStatusCode: 'pass',
@@ -401,13 +431,14 @@ describe('permanent ActivityRegistration runtime', () => {
   });
 
   it('closes onsite reject/reopen projections and reuses the same head and identity', async () => {
-    const scenario = await createScenario();
-    const memberId = await createCoveredTarget();
+    const scenario = await createScenario('lottery');
+    const { memberId, auth } = await createCoveredApplicant();
     const first = await onsite(appA, scenario, memberId, 'permanent-runtime-reject-first');
     expect(first.status).toBe(201);
     const registrationId = first.body.data.registrationId as string;
     const identityId = first.body.data.participationIdentityId as string;
 
+    await returnToPending(scenario, auth, registrationId, identityId, 1);
     const rejected = await rejectManaged(appA, scenario, registrationId, '现场记录核验不通过');
     expect(rejected.status).toBe(200);
     expect(rejected.body.data).toMatchObject({ registrationId, statusCode: 'reject' });
@@ -429,7 +460,7 @@ describe('permanent ActivityRegistration runtime', () => {
         },
       }),
     ).resolves.toEqual({
-      currentRevision: 2,
+      currentRevision: 4,
       currentStatusCode: 'rejected',
       currentPositionId: null,
       capacityReservationId: null,
@@ -459,6 +490,7 @@ describe('permanent ActivityRegistration runtime', () => {
       participationIdentityId: identityId,
     });
 
+    await returnToPending(scenario, auth, registrationId, identityId, 2);
     expect((await rejectManaged(appA, scenario, registrationId, '重开链先拒绝')).status).toBe(200);
     const reopened = await reopenManaged(appA, scenario, registrationId);
     expect(reopened.status).toBe(200);
@@ -481,18 +513,19 @@ describe('permanent ActivityRegistration runtime', () => {
         },
       }),
     ).resolves.toEqual({
-      currentRevision: 5,
+      currentRevision: 9,
       currentStatusCode: 'pending',
       currentPositionId: null,
       capacityReservationId: null,
       populationIncluded: false,
     });
-    expect(await prisma.activityRegistrationRevision.count({ where: { registrationId } })).toBe(2);
+    // 每轮现场录取、取消、本人重新报名各留一版，驳回和重开不重复生成报名表。
+    expect(await prisma.activityRegistrationRevision.count({ where: { registrationId } })).toBe(6);
     expect(
       await prisma.insuranceEligibilityEvidence.count({
         where: { activityRegistrationId: registrationId },
       }),
-    ).toBe(2);
+    ).toBe(4);
 
     const afterReopen = await onsite(appA, scenario, memberId, 'permanent-runtime-reopen-reapply');
     expect(afterReopen.status).toBe(201);
@@ -503,7 +536,7 @@ describe('permanent ActivityRegistration runtime', () => {
   });
 
   it('rolls back reopen when a rejected identity still projects a position', async () => {
-    const scenario = await createScenario();
+    const scenario = await createScenario('lottery');
     const applicant = await createCoveredApplicant();
     const first = await onsite(
       appA,
@@ -514,6 +547,7 @@ describe('permanent ActivityRegistration runtime', () => {
     expect(first.status).toBe(201);
     const registrationId = first.body.data.registrationId as string;
     const identityId = first.body.data.participationIdentityId as string;
+    await returnToPending(scenario, applicant.auth, registrationId, identityId, 1);
     expect(
       (await rejectManaged(appA, scenario, registrationId, '构造重开漂移前的真实拒绝态')).status,
     ).toBe(200);
@@ -814,7 +848,7 @@ describe('permanent ActivityRegistration runtime', () => {
   );
 
   it('finds an active session reservation even when its bucket scope type is corrupted', async () => {
-    const scenario = await createScenario();
+    const scenario = await createScenario('lottery');
     const applicant = await createCoveredApplicant();
     const first = await onsite(
       appA,
@@ -825,6 +859,7 @@ describe('permanent ActivityRegistration runtime', () => {
     expect(first.status).toBe(201);
     const registrationId = first.body.data.registrationId as string;
     const identityId = first.body.data.participationIdentityId as string;
+    await returnToPending(scenario, applicant.auth, registrationId, identityId, 1);
     expect(
       (await rejectManaged(appA, scenario, registrationId, '构造错误容量桶 scope 前的真实拒绝态'))
         .status,
@@ -878,7 +913,7 @@ describe('permanent ActivityRegistration runtime', () => {
   it.each(['activity_person', 'position_participation'] as const)(
     'fails closed on an orphan active %s reservation after a coherent rejection',
     async (reservationType) => {
-      const scenario = await createScenario();
+      const scenario = await createScenario('lottery');
       const applicant = await createCoveredApplicant();
       const first = await onsite(
         appA,
@@ -889,6 +924,7 @@ describe('permanent ActivityRegistration runtime', () => {
       expect(first.status).toBe(201);
       const registrationId = first.body.data.registrationId as string;
       const identityId = first.body.data.participationIdentityId as string;
+      await returnToPending(scenario, applicant.auth, registrationId, identityId, 1);
       expect(
         (await rejectManaged(appA, scenario, registrationId, '构造孤儿容量占位前的真实拒绝态'))
           .status,
@@ -1026,7 +1062,7 @@ describe('permanent ActivityRegistration runtime', () => {
       expect(current).toMatchObject({
         activityPositionId: null,
         extras: null,
-        statusCode: entry === 'canonical' ? 'pass' : 'pending',
+        statusCode: 'pass',
         statusSummaryCode: 'active',
         sourceCode: entry === 'canonical' ? 'self' : 'onsite',
       });

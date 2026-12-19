@@ -107,8 +107,7 @@ export class ActivitiesService {
 
   // ============ list ============
 
-  // F1/A6(D7):批量聚合 registrationCount/attendanceSheetCount(includeStats=true 时),
-  // 报名一次聚合；旧考勤单计数字段固定为零。
+  // 仅在 includeStats 开启时批量统计报名。
   private async attachStats(items: ActivityListItemDto[]): Promise<ActivityListItemDto[]> {
     if (items.length === 0) return items;
     const activityIds = items.map((i) => i.id);
@@ -121,7 +120,6 @@ export class ActivitiesService {
     return items.map((item) => ({
       ...item,
       registrationCount: regCountByActivity.get(item.id) ?? 0,
-      attendanceSheetCount: 0,
     }));
   }
 

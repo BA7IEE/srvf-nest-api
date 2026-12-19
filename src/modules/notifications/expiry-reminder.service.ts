@@ -169,14 +169,14 @@ export class ExpiryReminderService {
               id: row.id,
               deletedAt: null,
               certStatusCode: CERT_STATUS_VERIFIED,
-              expiredAt: { gte: today, lte: reminderEnd },
+              expiredAt: { equals: expiredAt, gte: today, lte: reminderEnd },
               expireNotifyDueAt: null,
             },
             data: { expireNotifyDueAt: claimedAt },
           });
           if (claimed.count !== 1) return false;
           await this.enqueueTargeted(tx, {
-            eventKey: `expiry-certificate-reminder:${row.id}`,
+            eventKey: `expiry-certificate-reminder:${row.id}:${formatDateOnly(expiredAt)}`,
             aggregateType: 'certificate',
             aggregateId: row.id,
             memberId: row.memberId,
@@ -245,7 +245,8 @@ export class ExpiryReminderService {
               id: before.id,
               deletedAt: null,
               certStatusCode: CERT_STATUS_VERIFIED,
-              expiredAt: { lt: today },
+              expiredAt: { equals: before.expiredAt, lt: today },
+              verifiedAt: before.verifiedAt,
             },
             data: { certStatusCode: CERT_STATUS_EXPIRED },
           });
@@ -266,7 +267,7 @@ export class ExpiryReminderService {
           });
 
           await this.enqueueTargeted(tx, {
-            eventKey: `expiry-certificate-expired:${before.id}`,
+            eventKey: `expiry-certificate-expired:${before.id}:${formatDateOnly(before.expiredAt)}`,
             aggregateType: 'certificate',
             aggregateId: before.id,
             memberId: before.memberId,

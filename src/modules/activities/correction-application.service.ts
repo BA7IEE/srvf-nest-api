@@ -5,6 +5,7 @@ import {
   finishHumanCorrectionJob,
   type HumanCorrectionJobFence,
 } from './correction-background-job';
+import { effectiveCorrectionAllocation } from './correction-effective-allocation';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   HUMAN_CORRECTION_BACKGROUND_BUDGET,
@@ -55,6 +56,8 @@ import {
   materializeCorrectionWritePhase,
   sealCorrectionWritePhase,
 } from './correction-write-phase';
+import { readV6LedgerBasis, readCommittedV6Credits } from './contribution-v6-ledger';
+import type { V6Limit } from '../attendances/contribution-v6';
 import {
   allocateDailyCredit,
   decimalToHundredths,
@@ -367,6 +370,7 @@ interface LockedRequest {
   baseResultRevisionId: string | null;
   baseClosureRevision: number;
   requestedChangeJson: Prisma.JsonValue;
+  attachmentIds: Prisma.JsonValue;
   statusCode: string;
   submittedByUserId: string | null;
   reviewedByUserId: string | null;
@@ -443,6 +447,7 @@ interface OriginalEntryRow {
 }
 
 interface ReplacementDayRow {
+  limit?: V6Limit | null;
   resultRevisionId: string;
   memberId: string;
   sessionId: string;
@@ -525,7 +530,7 @@ export class CorrectionApplicationService {
     return await this.prisma.$transaction(async (tx) => {
       const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRun(tx, input.activityId);
-      const actor = options?.human
+      let actor = options?.human
         ? await this.humanAccess.authorizeSubmission(
             tx,
             currentUser,
@@ -585,6 +590,13 @@ export class CorrectionApplicationService {
 
       // §3.25 partial unique 的**锁后检查**(第一道);DB partial unique 是第二道。
       await this.assertNoOpenRequest(tx, input.activityId, input.participationIdentityId);
+      if (
+        options?.human &&
+        changeSet.schemaVersion === 2 &&
+        (await this.checkCorrectionEvidenceDeclarations(tx, input.activityId, input.attachmentIds))
+      ) {
+        actor = await this.humanAccess.authorizeSubmission(tx, currentUser, input.activityId, 2);
+      }
 
       const created = await this.createRequest(tx, {
         input,
@@ -651,7 +663,7 @@ export class CorrectionApplicationService {
       const activity = await this.lockActivity(tx, input.activityId);
       const run = await this.lockRun(tx, input.activityId);
       const previous = await this.lockRequest(tx, input.resubmittedFromRequestId);
-      const actor = await this.humanAccess.authorizeSubmission(
+      let actor = await this.humanAccess.authorizeSubmission(
         tx,
         currentUser,
         input.activityId,
@@ -750,6 +762,13 @@ export class CorrectionApplicationService {
           ? null
           : await this.readBaseResultRevisionId(tx, baseVersion.id, input.participationIdentityId);
 
+      if (
+        changeSet.schemaVersion === 2 &&
+        (await this.checkCorrectionEvidenceDeclarations(tx, input.activityId, input.attachmentIds))
+      ) {
+        actor = await this.humanAccess.authorizeSubmission(tx, currentUser, input.activityId, 2);
+      }
+
       // This is the point of no return for the old returned row.  Any later
       // error, including audit failure, rolls the status change back with the
       // new request rather than leaving a lost review history.
@@ -805,7 +824,6 @@ export class CorrectionApplicationService {
       const run = await this.lockRun(tx, anchor.activityId);
       const request = await this.lockRequest(tx, input.correctionRequestId);
       this.assertHumanExpectedActivityId(options, request);
-      this.assertHumanExpectedRequestVersion(options, request);
       const actor = options?.human
         ? await this.humanAccess.authorizeReview(
             tx,
@@ -820,7 +838,10 @@ export class CorrectionApplicationService {
       if (
         request.statusCode === targetStatus &&
         request.reviewedByUserId === actor.id &&
-        request.reviewNote === (input.note ?? null)
+        request.reviewNote === (input.note ?? null) &&
+        (!options?.human ||
+          options.expectedRequestVersion === request.version ||
+          options.expectedRequestVersion === request.version - 1)
       ) {
         return {
           outcome: 'reviewed' as const,
@@ -832,6 +853,7 @@ export class CorrectionApplicationService {
         };
       }
 
+      this.assertHumanExpectedRequestVersion(options, request);
       // §3.25 七值闭集里,只有 `pending` 是待审态。
       if (request.statusCode !== 'pending') {
         throw new BizException(BizCode.CORRECTION_REVIEW_STATUS_INVALID);
@@ -1010,6 +1032,22 @@ export class CorrectionApplicationService {
           //    先写、后抛会把写一起回滚,所以本分支把置 voided 放在**独立事务**里做完再抛。
           const drift = await this.detectBaseDrift(tx, anchor.activityId, run, request);
           if (drift !== null) throw new CorrectionBaseDriftSignal(request.id);
+          if (
+            options?.human &&
+            changeSet.schemaVersion === 2 &&
+            (await this.checkCorrectionEvidenceDeclarations(
+              tx,
+              anchor.activityId,
+              request.attachmentIds,
+            ))
+          ) {
+            request.actor = await this.humanAccess.authorizePrepare(
+              tx,
+              currentUser,
+              anchor.activityId,
+              request.baseSettlementVersionId,
+            );
+          }
 
           const baseResults = await this.readBaseResults(tx, baseVersion.id);
           if (native) {
@@ -1034,7 +1072,7 @@ export class CorrectionApplicationService {
           }
 
           // ===== §5.14 ③ 新的 SettlementVersion + Result / Segment revisions =====
-          const resolved = resolveNewResults(baseResults, changeSet);
+          const resolved = resolveNewResults(baseResults, changeSet, native);
           const newVersion = await this.createNewVersion(tx, {
             activityId: anchor.activityId,
             run,
@@ -1178,14 +1216,14 @@ export class CorrectionApplicationService {
                     )
                   : await this.authorizeApplication(tx, currentUser),
             );
-            await this.contributions.freezeCorrectionResultsInTx(tx, contribution);
-            const totals = await this.contributions.contributionTotalsInTx(tx, contribution.id);
+            const frozen = await this.contributions.freezeCorrectionResultsInTx(tx, contribution);
+            if (frozen.size !== resolved.length)
+              throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
             for (const row of resolved) {
-              row.calculatedContributionPoints =
-                row.resultCode === 'present'
-                  ? (totals.get(row.participationIdentityId) ?? '0.00')
-                  : '0.00';
-              row.recognizedContributionPoints = Number(row.calculatedContributionPoints);
+              const result = frozen.get(row.participationIdentityId);
+              if (!result) throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+              row.calculatedContributionPoints = result.calculated;
+              row.recognizedContributionPoints = Number(result.recognized);
             }
             nativeDays = await this.contributions.ledgerDaysInTx(
               tx,
@@ -1197,7 +1235,7 @@ export class CorrectionApplicationService {
           // 冲回集 = 基础版本下**已生效**的全部 credit 分录。
           const originals = await this.readReversibleOriginals(tx, baseVersion.id);
           // 补记集 = 新结果行按北京日拆分 + 日上限分配(基线**扣掉本次冲回**之后)。
-          const replacements = await this.buildReplacementDayRows(
+          const { rows: replacements, baseline } = await this.buildReplacementDayRows(
             tx,
             resolved,
             changeSet,
@@ -1230,7 +1268,6 @@ export class CorrectionApplicationService {
           // `commitBatchWithin` 读的是 `ActivityBatchJob(operationKey='settlement_prepare:<batchId>')`
           // 的 payload 与批次上的 `baselineJsonHash`。本刀**沿用同一份格式**(不改第五刀
           // 的读法、不加第二种基线来源)—— 更正的准备只是"另一种算法产出同一种准备结果"。
-          const baseline = await this.readDayStateBaseline(tx, originals, replacements);
           await this.createPrepareJob(tx, {
             activityId: anchor.activityId,
             newVersionId: newVersion.id,
@@ -1364,6 +1401,7 @@ export class CorrectionApplicationService {
       activityId: anchor.activityId,
     });
 
+    let recoverableBatchId: string | undefined;
     const commitWithin = async (tx: PrismaTx): Promise<CorrectionCommitResult> => {
       // ① Activity → ② run → ③ correction request(本刀新增的唯一一把,插在 run 之后)
       await this.lockActivity(tx, anchor.activityId);
@@ -1465,6 +1503,14 @@ export class CorrectionApplicationService {
         throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
       }
       this.assertContributionCorrectionWrite(baseVersion, changeSet);
+
+      if (
+        changeSet.schemaVersion === 2 &&
+        !options?.backgroundJob &&
+        frozenContributionRegime(baseVersion.contributionRegimeCode) === 'legacy'
+      ) {
+        recoverableBatchId = application.newPostingBatchId;
+      }
 
       if (changeSet.schemaVersion === 3) {
         await beginCorrectionWritePhase(tx, application.id, 'commit');
@@ -1572,15 +1618,131 @@ export class CorrectionApplicationService {
         await finishHumanCorrectionJob(tx, options.backgroundJob, this.humanItems);
       return result;
     };
-    return await runMemberLinearizedTransaction(
-      this.prisma,
-      commitWithin,
-      bulkBackground
-        ? 'd7-human-background-bulk-commit'
-        : options?.human
-          ? 'd7-human-correction-commit'
-          : 'standard',
-    );
+    try {
+      return await runMemberLinearizedTransaction(
+        this.prisma,
+        commitWithin,
+        bulkBackground
+          ? 'd7-human-background-bulk-commit'
+          : options?.human
+            ? 'd7-human-correction-commit'
+            : 'standard',
+      );
+    } catch (error) {
+      if (
+        recoverableBatchId &&
+        error instanceof BizException &&
+        error.biz === BizCode.LEDGER_COMMIT_BASELINE_CHANGED
+      ) {
+        // The failed commit rolled back before we reopen. Release only claims owned by this
+        // exact stale batch; retain the old ledger, prepared evidence and original approval.
+        await this.reopenStaleCorrection(
+          anchor.activityId,
+          input.correctionRequestId,
+          recoverableBatchId,
+          currentUser,
+          auditMeta,
+          options,
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async reopenStaleCorrection(
+    activityId: string,
+    requestId: string,
+    expectedBatchId: string,
+    currentUser: CurrentUserPayload,
+    auditMeta: AuditMeta,
+    options?: CorrectionHumanExecutionOptions,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockActivity(tx, activityId);
+      const run = await this.lockRun(tx, activityId);
+      const request = await this.lockRequest(tx, requestId);
+      if (request.statusCode !== 'applying' || run.statusCode !== 'posting') return;
+      const changeSet = parseCorrectionChangeSet(request.requestedChangeJson);
+      if (changeSet.schemaVersion !== 2) return;
+      const application = await this.lockApplication(tx, request.id, changeSet);
+      if (
+        application.statusCode !== 'preparing' ||
+        application.newPostingBatchId !== expectedBatchId
+      )
+        return;
+      this.assertHumanCommitTarget(options, application);
+      const actor = options?.human
+        ? await this.humanAccess.authorizeCommit(
+            tx,
+            currentUser,
+            activityId,
+            request.baseSettlementVersionId,
+          )
+        : await this.authorizeApplication(tx, currentUser);
+      if (options?.human && application.preparedByUserId !== actor.id)
+        throw new BizException(BizCode.CORRECTION_APPLY_STATUS_INVALID);
+      const drift = await this.detectBaseDrift(tx, activityId, run, request);
+      if (drift !== null) return;
+
+      const [version] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "AttendanceSettlementVersion"
+        WHERE id = ${application.newSettlementVersionId}
+          AND "settlementRunId" = ${run.id} AND version = ${run.currentSubmittedVersion}
+          AND "statusCode" = 'approved' AND "contributionRegimeCode" = 'legacy'
+        FOR UPDATE
+      `;
+      if (!version) return;
+      const retired = await tx.ledgerPostingBatch.updateMany({
+        where: {
+          id: expectedBatchId,
+          settlementRunId: run.id,
+          settlementVersionId: version.id,
+          statusCode: 'ready',
+        },
+        data: {
+          statusCode: 'failed',
+          failedAt: new Date(),
+          failureCount: { increment: 1 },
+          version: { increment: 1 },
+        },
+      });
+      if (retired.count !== 1) return;
+      await this.correctionWrites.markApplicationBaselineExpired(tx, application.id, request.id);
+      await tx.attendanceSettlementVersion.update({
+        where: { id: version.id },
+        data: { statusCode: 'voided' },
+      });
+      // The void transition retires only this stale batch's unused reservations.
+      // Refuse to reopen if the release is incomplete, including a missing migration.
+      const [reservation] = await tx.$queryRaw<Array<{ held: boolean }>>`
+        SELECT EXISTS (
+          SELECT 1 FROM "ParticipationLedgerEntry" stale
+          JOIN "LedgerEntryReversalClaim" claim ON claim."originalEntryId" = stale."reversesEntryId"
+          WHERE stale."postingBatchId" = ${expectedBatchId}
+        ) AS held
+      `;
+      if (reservation?.held !== false) {
+        throw new BizException(BizCode.CORRECTION_REVERSAL_ALREADY_CLAIMED);
+      }
+      await tx.attendanceSettlementRun.update({
+        where: { id: run.id },
+        data: {
+          statusCode: 'correction_open',
+          currentSubmittedVersion: run.currentPostedVersion,
+          version: { increment: 1 },
+        },
+      });
+      await this.audit.logBaselineExpired({
+        tx,
+        auditMeta,
+        activityId,
+        correctionRequestId: request.id,
+        correctionApplicationId: application.id,
+        postingBatchId: expectedBatchId,
+        actorUserId: actor.id,
+        actorRoleSnap: actor.role,
+      });
+    });
   }
 
   // =========================================================================
@@ -1638,11 +1800,40 @@ export class CorrectionApplicationService {
     return row;
   }
 
+  private async checkCorrectionEvidenceDeclarations(
+    tx: PrismaTx,
+    activityId: string,
+    declaration: unknown,
+  ): Promise<boolean> {
+    if (declaration === undefined || declaration === null) return false;
+    if (!Array.isArray(declaration) || declaration.some((id) => typeof id !== 'string' || !id)) {
+      throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+    }
+    const ids = [...new Set<string>(declaration)].sort();
+    if (!ids.length) return false;
+    try {
+      const attachments = await this.correctionTimeAllocation.findActivityEvidenceAttachments(
+        tx,
+        activityId,
+        ids,
+      );
+      if (attachments?.length === ids.length) return true;
+    } catch (error) {
+      if (
+        !(error instanceof BizException) ||
+        error.biz !== BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING
+      ) {
+        throw error;
+      }
+    }
+    throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+  }
+
   private async lockRequest(tx: PrismaTx, correctionRequestId: string): Promise<LockedRequest> {
     const rows = await tx.$queryRaw<LockedRequest[]>`
       SELECT id, version, "activityId", "settlementRunId", "participationIdentityId",
              "baseSettlementVersionId", "baseResultRevisionId", "baseClosureRevision",
-             "requestedChangeJson", "statusCode", "submittedByUserId",
+             "requestedChangeJson", "attachmentIds", "statusCode", "submittedByUserId",
              "reviewedByUserId", "reviewNote", "operationKey", "requestHash",
              "resubmittedFromRequestId"
       FROM "AttendanceCorrectionRequest"
@@ -1910,23 +2101,18 @@ export class CorrectionApplicationService {
       FROM jsonb_to_recordset(${requestedSources}::jsonb)
         AS requested("participationIdentityId" TEXT, "segmentKey" TEXT,
           "baseSegmentRevisionId" TEXT, "baseAllocationRevisionId" TEXT)
-      JOIN "ParticipantServiceSegmentRevision" segment
-        ON segment.id = requested."baseSegmentRevisionId"
-          AND segment."participationIdentityId" = requested."participationIdentityId"
-          AND segment."segmentKey" = requested."segmentKey"
-          AND segment."statusCode" = 'committed'
-          AND segment."resultCode" = 'valid'
+      JOIN "ParticipantServiceSegmentRevision" s ON s.id = requested."baseSegmentRevisionId"
+        AND s."participationIdentityId" = requested."participationIdentityId"
+        AND s."segmentKey" = requested."segmentKey"
       JOIN "ActivityParticipationIdentity" identity
-        ON identity.id = segment."participationIdentityId"
-          AND identity."activityId" = ${activityId}
-      JOIN "ParticipantTimeAllocationRevision" allocation
-        ON allocation.id = requested."baseAllocationRevisionId"
-          AND allocation."activityId" = ${activityId}
-          AND allocation."participationIdentityId" = segment."participationIdentityId"
-          AND allocation."segmentKey" = segment."segmentKey"
-          AND allocation."sourceSegmentId" = segment.id
-          AND allocation."sourceSegmentRevision" = segment.revision
-          AND allocation."settlementDraftVersionId" IS NULL
+        ON identity.id = s."participationIdentityId" AND identity."activityId" = ${activityId}
+      JOIN "ParticipantTimeAllocationRevision" a ON a.id = requested."baseAllocationRevisionId"
+        AND a."activityId" = ${activityId} AND ${effectiveCorrectionAllocation}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "ParticipantTimeAllocationRevision" newer
+        WHERE newer."activityId" = a."activityId" AND newer."sourceSegmentId" = s.id
+          AND newer."sourceSegmentRevision" = s.revision AND newer.revision > a.revision
+      )
     `;
     if ((sources?.resolved ?? 0) !== changeSet.segments.length) {
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
@@ -1949,6 +2135,7 @@ export class CorrectionApplicationService {
         baseResultRevisionId: true,
         baseClosureRevision: true,
         requestedChangeJson: true,
+        attachmentIds: true,
         statusCode: true,
         submittedByUserId: true,
         reviewedByUserId: true,
@@ -2063,6 +2250,11 @@ export class CorrectionApplicationService {
    * 否则是 `posted`。存一列"更正前的状态"只会多一处可能与事实不符的真相源。
    */
   private async releaseRun(tx: PrismaTx, activityId: string, runId: string): Promise<string> {
+    const stillOpen = await tx.attendanceCorrectionRequest.findFirst({
+      where: { activityId, statusCode: { in: CORRECTION_OPEN_STATUSES } },
+      select: { id: true },
+    });
+    if (stillOpen !== null) return 'correction_open';
     const closure = await this.readActiveClosure(tx, activityId);
     const statusCode = closure === null ? 'posted' : 'closed';
     await tx.attendanceSettlementRun.update({
@@ -2243,13 +2435,13 @@ export class CorrectionApplicationService {
         "revision", "resultCode", "lateFlag", "earlyLeaveFlag",
         "recognizedServiceHours", "recognizedContributionPoints",
         "calculatedServiceHours", "calculatedContributionPoints",
-        "adjustmentReason", "statusCode", "baseResultRevisionId", "correctionRequestId"
+        "adjustmentReason", "exceptionFlagsJson", "statusCode", "baseResultRevisionId", "correctionRequestId"
       )
       SELECT gen_random_uuid()::text, NOW(), NOW(), ${newVersionId}, t.identity_id,
              t.revision::int, t.result_code, t.late_flag::boolean, t.early_leave_flag::boolean,
              t.recognized_hours::numeric, t.recognized_points::numeric,
              t.calculated_hours::numeric, t.calculated_points::numeric,
-             t.adjustment_reason, 'draft', t.base_revision_id, ${correctionRequestId}
+             t.adjustment_reason, t.exception_flags::jsonb, 'draft', t.base_revision_id, ${correctionRequestId}
       FROM unnest(
         ${resolved.map((row) => row.participationIdentityId)}::text[],
         ${resolved.map((row) => String(row.baseRevision + 1))}::text[],
@@ -2261,10 +2453,11 @@ export class CorrectionApplicationService {
         ${resolved.map((row) => row.calculatedServiceHours)}::text[],
         ${resolved.map((row) => row.calculatedContributionPoints)}::text[],
         ${resolved.map((row) => row.adjustmentReason)}::text[],
+        ${resolved.map((row) => (row.exceptionFlagsJson === null ? null : JSON.stringify(row.exceptionFlagsJson)))}::text[],
         ${resolved.map((row) => row.baseResultRevisionId)}::text[]
       ) AS t(identity_id, revision, result_code, late_flag, early_leave_flag,
              recognized_hours, recognized_points, calculated_hours, calculated_points,
-             adjustment_reason, base_revision_id)
+             adjustment_reason, exception_flags, base_revision_id)
       RETURNING id, "participationIdentityId"
     `;
     const byIdentity = new Map(created.map((row) => [row.participationIdentityId, row.id]));
@@ -2739,15 +2932,29 @@ export class CorrectionApplicationService {
       where: { settlementRunId: args.run.id },
       _max: { batchRevision: true },
     });
+    const batchRevision = (maxRevision._max.batchRevision ?? 0) + 1;
+    const requestKey = `correction-apply:${args.correctionRequestId}:${args.operationKey}`;
+    const expired = await tx.ledgerPostingBatch.findFirst({
+      where: {
+        requestKey,
+        settlementRunId: args.run.id,
+        statusCode: 'failed',
+        correctionApplied: {
+          some: { correctionRequestId: args.correctionRequestId, statusCode: 'failed' },
+        },
+      },
+      select: { id: true },
+    });
     try {
       return await tx.ledgerPostingBatch.create({
         data: {
           settlementRunId: args.run.id,
           settlementVersionId: args.newVersionId,
-          batchRevision: (maxRevision._max.batchRevision ?? 0) + 1,
+          batchRevision,
           statusCode: 'preparing',
-          // requestKey 单列 unique(§3.22)⇒ 同一次更正应用无论被重放几次,只会有一条批次。
-          requestKey: `correction-apply:${args.correctionRequestId}:${args.operationKey}`,
+          // A retired batch retains the original key. Replays of the new application are
+          // still resolved under the activity/request locks before reaching this insert.
+          requestKey: expired ? `${requestKey}:revision:${batchRevision}` : requestKey,
           requestHash: args.requestHash,
           totalCount: args.totalCount,
           preparedByUserId: args.actorUserId,
@@ -2898,7 +3105,7 @@ export class CorrectionApplicationService {
     changeSet: CorrectionChangeSet,
     originals: readonly OriginalEntryRow[],
     nativeDays?: Map<string, NativeContributionDay[]>,
-  ): Promise<ReplacementDayRow[]> {
+  ): Promise<{ rows: ReplacementDayRow[]; baseline: LedgerDayStateBaseline }> {
     const spansByIdentity = await this.readWeightBearingSpans(
       tx,
       resolved.map((row) => row.participationIdentityId),
@@ -2907,7 +3114,9 @@ export class CorrectionApplicationService {
 
     const rows: ReplacementDayRow[] = [];
     for (const result of resolved) {
+      const v6 = readV6LedgerBasis(result.exceptionFlagsJson);
       const input = {
+        v6,
         spans: spansByIdentity.get(result.participationIdentityId) ?? [],
         recognizedServiceHours: result.recognizedServiceHours,
         recognizedContributionPoints: result.recognizedContributionPoints,
@@ -2925,6 +3134,7 @@ export class CorrectionApplicationService {
       }
       for (const row of outcome.rows) {
         rows.push({
+          limit: v6?.limit,
           resultRevisionId: result.newResultRevisionId,
           memberId: result.memberId,
           sessionId: result.sessionId,
@@ -2950,7 +3160,10 @@ export class CorrectionApplicationService {
       );
     }
 
-    const baselineByKey = await this.readCommittedDayTotals(tx, rows);
+    // Calculation and commit proof must use one snapshot of the member/day balance.
+    // Reading the totals and the baseline separately lets a concurrent posting change
+    // the latter while the prepared contribution still reflects the former.
+    const { baseline, creditedByKey } = await this.readDayStateBaseline(tx, originals, rows);
     const byMemberDate = new Map<string, ReplacementDayRow[]>();
     for (const row of rows) {
       const key = ledgerBaselineKey(row.memberId, row.ledgerDate);
@@ -2958,15 +3171,20 @@ export class CorrectionApplicationService {
       if (bucket === undefined) byMemberDate.set(key, [row]);
       else bucket.push(row);
     }
+    const priorByLimit = await readCommittedV6Credits(
+      tx,
+      byMemberDate,
+      originals.filter((row) => row.entryTypeCode === 'contribution_credit').map((row) => row.id),
+    );
     for (const [key, bucket] of byMemberDate) {
-      const prior = (baselineByKey.get(key) ?? 0) - (reversedByKey.get(key) ?? 0);
-      const allocations = allocateDailyCredit(bucket, fromHundredths(prior));
+      const prior = (creditedByKey.get(key) ?? 0) - (reversedByKey.get(key) ?? 0);
+      const allocations = allocateDailyCredit(bucket, fromHundredths(prior), priorByLimit.get(key));
       bucket.forEach((row, index) => {
         row.creditedPoints = allocations[index].creditedPoints;
         row.cappedOutPoints = allocations[index].cappedOutPoints;
       });
     }
-    return rows;
+    return { rows, baseline };
   }
 
   /**
@@ -3030,7 +3248,11 @@ export class CorrectionApplicationService {
     for (const row of latestByKey.values()) {
       if (!WEIGHT_BEARING_SEGMENT_RESULT_CODES.includes(row.resultCode)) continue;
       const bucket = byIdentity.get(row.participationIdentityId);
-      const span = { startAt: row.checkInAt, endAt: row.checkOutAt };
+      const span = {
+        startAt: row.checkInAt,
+        endAt: row.checkOutAt,
+        contributionEligible: row.resultCode === 'valid',
+      };
       if (bucket === undefined) byIdentity.set(row.participationIdentityId, [span]);
       else bucket.push(span);
     }
@@ -3038,33 +3260,6 @@ export class CorrectionApplicationService {
       bucket.sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
     }
     return byIdentity;
-  }
-
-  private async readCommittedDayTotals(
-    tx: PrismaTx,
-    rows: readonly ReplacementDayRow[],
-  ): Promise<Map<string, number>> {
-    const totals = new Map<string, number>();
-    if (rows.length === 0) return totals;
-    const existing = await tx.$queryRaw<
-      Array<{ memberId: string; ledgerDate: string; credited: string }>
-    >`
-      SELECT d."memberId", to_char(d."ledgerDate", 'YYYY-MM-DD') AS "ledgerDate",
-             d."committedCreditedPoints"::text AS credited
-      FROM "MemberContributionDayState" d
-      JOIN unnest(
-        ${rows.map((row) => row.memberId)}::text[],
-        ${rows.map((row) => row.ledgerDate)}::text[]
-      ) AS t(member_id, ledger_date)
-        ON d."memberId" = t.member_id AND d."ledgerDate" = t.ledger_date::date
-    `;
-    for (const row of existing) {
-      totals.set(
-        ledgerBaselineKey(row.memberId, row.ledgerDate),
-        decimalToHundredths(row.credited),
-      );
-    }
-    return totals;
   }
 
   private async writeReplacementDays(
@@ -3171,7 +3366,7 @@ export class CorrectionApplicationService {
     tx: PrismaTx,
     originals: readonly OriginalEntryRow[],
     replacements: readonly ReplacementDayRow[],
-  ): Promise<LedgerDayStateBaseline> {
+  ): Promise<{ baseline: LedgerDayStateBaseline; creditedByKey: Map<string, number> }> {
     const pairs = new Map<string, { memberId: string; ledgerDate: string }>();
     for (const row of originals) {
       pairs.set(ledgerBaselineKey(row.memberId, row.ledgerDate), {
@@ -3186,7 +3381,8 @@ export class CorrectionApplicationService {
       });
     }
     const baseline: LedgerDayStateBaseline = {};
-    if (pairs.size === 0) return baseline;
+    const creditedByKey = new Map<string, number>();
+    if (pairs.size === 0) return { baseline, creditedByKey };
     const list = [...pairs.values()];
     const existing = await tx.$queryRaw<
       Array<{ memberId: string; ledgerDate: string; version: number; credited: string }>
@@ -3200,17 +3396,17 @@ export class CorrectionApplicationService {
       ) AS t(member_id, ledger_date)
         ON d."memberId" = t.member_id AND d."ledgerDate" = t.ledger_date::date
     `;
-    const found = new Map(
-      existing.map((row) => [
-        ledgerBaselineKey(row.memberId, row.ledgerDate),
-        ledgerBaselineValue(row.version, decimalToHundredths(row.credited)),
-      ]),
-    );
+    for (const row of existing) {
+      const key = ledgerBaselineKey(row.memberId, row.ledgerDate);
+      const credited = decimalToHundredths(row.credited);
+      baseline[key] = ledgerBaselineValue(row.version, credited);
+      creditedByKey.set(key, credited);
+    }
     for (const key of pairs.keys()) {
       // 行不存在时记 `0:0` —— 与第五刀 `readDayStateBaseline` 逐字同一口径。
-      baseline[key] = found.get(key) ?? ledgerBaselineValue(0, 0);
+      baseline[key] ??= ledgerBaselineValue(0, 0);
     }
-    return baseline;
+    return { baseline, creditedByKey };
   }
 
   /**
@@ -3366,6 +3562,7 @@ function correctionResultsChanged(
 function resolveNewResults(
   baseResults: readonly BaseResultRow[],
   changeSet: CorrectionChangeSet,
+  native: boolean,
 ): ResolvedResult[] {
   const changeByIdentity = new Map(
     changeSet.results.map((row) => [row.participationIdentityId, row]),
@@ -3387,10 +3584,15 @@ function resolveNewResults(
       recognizedContributionPoints:
         change?.recognizedContributionPoints ??
         Number(base.recognizedContributionPoints.toString()),
-      // 「计算值」是机器算出来的事实,更正改的是**认定值** —— 逐字沿用,不动。
+      // 先继承原计算值。新版政策在更正依据固化时重新计算建议分，保留人工核定分。
       calculatedServiceHours: decimalToCanonicalString(base.calculatedServiceHours),
       calculatedContributionPoints: decimalToCanonicalString(base.calculatedContributionPoints),
-      adjustmentReason: change === undefined ? base.adjustmentReason : change.adjustmentReason,
+      // Native corrections may change an attendance flag without restating the
+      // reason for the previously approved amount. Preserve that evidence.
+      adjustmentReason:
+        change === undefined || (native && change.adjustmentReason == null)
+          ? base.adjustmentReason
+          : change.adjustmentReason,
       newResultRevisionId: '',
     };
   });

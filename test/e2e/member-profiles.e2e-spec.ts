@@ -182,6 +182,31 @@ describe('member-profiles 模块', () => {
       expect(res.body.data.birthDate).toMatch(/^1990-01-15T00:00:00\.000Z$/);
     });
 
+    it('AUD-0019 创建档案拒绝显式空授权时间，省略仍可创建', async () => {
+      const member = await prisma.member.create({
+        data: { memberNo: 'mp-aud0019-create', ...memberIdentityData('AUD-0019 Create') },
+      });
+      const path = `/api/admin/v1/members/${member.id}/profile`;
+      const auditBefore = await prisma.auditLog.count();
+      const rejected = await request(httpServer(app))
+        .post(path)
+        .set('Authorization', adminAuth)
+        .send({ ...minimalCreatePayload(), privacyConsentSignedAt: null });
+      expect({
+        status: rejected.status,
+        code: rejected.body.code,
+        profileCount: await prisma.memberProfile.count({ where: { memberId: member.id } }),
+        auditAdded: (await prisma.auditLog.count()) - auditBefore,
+      }).toEqual({ status: 400, code: 40000, profileCount: 0, auditAdded: 0 });
+
+      const created = await request(httpServer(app))
+        .post(path)
+        .set('Authorization', adminAuth)
+        .send(minimalCreatePayload());
+      expect(created.status).toBe(201);
+      expect(created.body.data.privacyConsentSignedAt).toBeNull();
+    });
+
     it('GET 已存在 profile → 200 + 完整字段(含 medicalNotes 默认 null + exerciseMethods 空数组)', async () => {
       const res = await request(httpServer(app))
         .get(`/api/admin/v1/members/${memberId}/profile`)
@@ -364,6 +389,72 @@ describe('member-profiles 模块', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.major).toBe('测绘');
       expect(res.body.data.volunteerNo).toBe('V123');
+    });
+
+    it('显式清空必填出生日期 → 400，保留原出生日期', async () => {
+      const before = await prisma.memberProfile.findUniqueOrThrow({
+        where: { memberId: mPatchId },
+      });
+      const res = await request(httpServer(app))
+        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
+        .set('Authorization', adminAuth)
+        .send({ birthDate: null });
+      expect(res.status).toBe(400);
+      const after = await prisma.memberProfile.findUniqueOrThrow({ where: { memberId: mPatchId } });
+      expect(after.birthDate).toEqual(before.birthDate);
+    });
+
+    it.each(['privacyConsentSignedAt', 'privacyConsentSigned'])(
+      'AUD-0019 更新档案拒绝显式空 %s，保留现有值和审计',
+      async (field) => {
+        const path = `/api/admin/v1/members/${mPatchId}/profile`;
+        const valid = await request(httpServer(app))
+          .patch(path)
+          .set('Authorization', adminAuth)
+          .send({
+            privacyConsentSigned: true,
+            privacyConsentSignedAt: '2024-08-09T00:00:00+08:00',
+          });
+        expect(valid.status).toBe(200);
+        expect(valid.body.data.privacyConsentSignedAt).toBe('2024-08-09T00:00:00.000Z');
+
+        const before = await prisma.memberProfile.findUniqueOrThrow({
+          where: { memberId: mPatchId },
+        });
+        const auditBefore = await prisma.auditLog.count();
+        const rejected = await request(httpServer(app))
+          .patch(path)
+          .set('Authorization', adminAuth)
+          .send({ [field]: null, otherSkills: 'should not be written' });
+        const after = await prisma.memberProfile.findUniqueOrThrow({
+          where: { memberId: mPatchId },
+        });
+        expect({
+          status: rejected.status,
+          code: rejected.body.code,
+          profileUnchanged: JSON.stringify(after) === JSON.stringify(before),
+          auditAdded: (await prisma.auditLog.count()) - auditBefore,
+        }).toEqual({ status: 400, code: 40000, profileUnchanged: true, auditAdded: 0 });
+      },
+    );
+
+    it('AUD-0019 省略授权时间保留原值，仍可清除本来允许空的字段', async () => {
+      const path = `/api/admin/v1/members/${mPatchId}/profile`;
+      await request(httpServer(app))
+        .patch(path)
+        .set('Authorization', adminAuth)
+        .send({ privacyConsentSignedAt: '2024-08-09', noCriminalRecordSigned: true })
+        .expect(200);
+      const response = await request(httpServer(app))
+        .patch(path)
+        .set('Authorization', adminAuth)
+        .send({ privacyConsentSigned: false, noCriminalRecordSigned: null })
+        .expect(200);
+      expect(response.body.data).toMatchObject({
+        privacyConsentSigned: false,
+        privacyConsentSignedAt: '2024-08-09T00:00:00.000Z',
+        noCriminalRecordSigned: null,
+      });
     });
 
     it('medicalNotes 整体替换 → 200', async () => {

@@ -286,6 +286,154 @@ describe('Activity batch3 slice1 draft foundation', () => {
     return response.body.data.positionId as string;
   }
 
+  describe('AUD-0033 场次与岗位独立改期', () => {
+    async function fixture() {
+      const manager = await createManager('position-window');
+      const activityId = await createDraft(manager, 'AUD-0033 合成排程');
+      const sessionId = await createSession(manager, activityId);
+      const sessionUrl = `/api/app/v1/my/managed-activities/${activityId}/sessions/${sessionId}`;
+      const patchSession = (body: Record<string, unknown>) =>
+        request(httpServer(app)).patch(sessionUrl).set('Authorization', manager.auth).send(body);
+      const patchPosition = (positionId: string, body: Record<string, unknown>) =>
+        request(httpServer(app))
+          .patch(`${sessionUrl}/positions/${positionId}`)
+          .set('Authorization', manager.auth)
+          .send(body);
+      return { manager, activityId, sessionId, sessionUrl, patchSession, patchPosition };
+    }
+
+    it.each([{ startAt: '2099-10-01T03:00:00.000Z' }, { endAt: '2099-10-01T04:00:00.000Z' }])(
+      '缩小场次使仍有效独立岗位越界时拒绝保存 %j',
+      async (patch) => {
+        const f = await fixture();
+        await createPosition(f.manager, f.activityId, f.sessionId);
+        const read = () => prisma.activitySession.findUniqueOrThrow({ where: { id: f.sessionId } });
+        const auditWhere = { resourceId: f.activityId };
+        const before = await read();
+        const audits = await prisma.auditLog.count({ where: auditWhere });
+        const reply = await f.patchSession(patch);
+        expect({
+          status: reply.status,
+          code: reply.body.code,
+          sameSession: JSON.stringify(await read()) === JSON.stringify(before),
+          addedAudits: (await prisma.auditLog.count({ where: auditWhere })) - audits,
+        }).toEqual({
+          status: 400,
+          code: BizCode.ACTIVITY_SESSION_POSITION_TIME_RANGE_INVALID.code,
+          sameSession: true,
+          addedAudits: 0,
+        });
+      },
+    );
+
+    it('窗口重叠时先调岗位再缩场次，边界相等合法', async () => {
+      const f = await fixture();
+      const position = await createPosition(f.manager, f.activityId, f.sessionId);
+      const nextStart = '2099-10-01T03:00:00.000Z';
+      const nextEnd = '2099-10-01T04:00:00.000Z';
+      expect((await f.patchPosition(position, { startAt: nextStart, endAt: nextEnd })).status).toBe(
+        200,
+      );
+      expect((await f.patchSession({ startAt: nextStart, endAt: nextEnd })).status).toBe(200);
+      expect(
+        await prisma.activitySessionPosition.findUniqueOrThrow({ where: { id: position } }),
+      ).toMatchObject({
+        startAt: new Date(nextStart),
+        endAt: new Date(nextEnd),
+      });
+    });
+
+    it('完全错开的窗口可先放宽场次、再移岗位、最后收窄', async () => {
+      const f = await fixture();
+      const position = await createPosition(f.manager, f.activityId, f.sessionId);
+      const nextStart = '2099-10-01T06:00:00.000Z';
+      const nextEnd = '2099-10-01T08:00:00.000Z';
+      expect((await f.patchSession({ endAt: nextEnd })).status).toBe(200);
+      expect((await f.patchPosition(position, { startAt: nextStart, endAt: nextEnd })).status).toBe(
+        200,
+      );
+      expect((await f.patchSession({ startAt: nextStart })).status).toBe(200);
+      expect(
+        await prisma.activitySession.findUniqueOrThrow({ where: { id: f.sessionId } }),
+      ).toMatchObject({
+        startAt: new Date(nextStart),
+        endAt: new Date(nextEnd),
+      });
+    });
+
+    it('活动与场次一起跨天改期时可从外到内放宽、从内到外收窄', async () => {
+      const f = await fixture();
+      const position = await createPosition(f.manager, f.activityId, f.sessionId);
+      const patchActivity = (body: Record<string, unknown>) =>
+        request(httpServer(app))
+          .patch(`/api/app/v1/my/managed-activities/${f.activityId}`)
+          .set('Authorization', f.manager.auth)
+          .send(body);
+      const nextActivityStart = '2099-10-02T01:00:00.000Z';
+      const nextActivityEnd = '2099-10-02T08:00:00.000Z';
+      const nextSessionStart = '2099-10-02T02:00:00.000Z';
+      const nextSessionEnd = '2099-10-02T05:00:00.000Z';
+      expect((await patchActivity({ endAt: nextActivityEnd })).status).toBe(200);
+      expect((await f.patchSession({ endAt: nextSessionEnd })).status).toBe(200);
+      expect(
+        (await f.patchPosition(position, { startAt: nextSessionStart, endAt: nextSessionEnd }))
+          .status,
+      ).toBe(200);
+      expect((await f.patchSession({ startAt: nextSessionStart })).status).toBe(200);
+      expect((await patchActivity({ startAt: nextActivityStart })).status).toBe(200);
+      const persisted = await prisma.activitySessionPosition.findUniqueOrThrow({
+        where: { id: position },
+        include: { session: true, activity: true },
+      });
+      expect(persisted).toMatchObject({
+        startAt: new Date(nextSessionStart),
+        endAt: new Date(nextSessionEnd),
+        session: { startAt: new Date(nextSessionStart), endAt: new Date(nextSessionEnd) },
+        activity: { startAt: new Date(nextActivityStart), endAt: new Date(nextActivityEnd) },
+      });
+    });
+
+    it('继承时段和已删除的岗位均不阻止移动场次', async () => {
+      const f = await fixture();
+      await createPosition(f.manager, f.activityId, f.sessionId, { startAt: null, endAt: null });
+      const deleted = await createPosition(f.manager, f.activityId, f.sessionId);
+      const removed = await request(httpServer(app))
+        .delete(`${f.sessionUrl}/positions/${deleted}`)
+        .set('Authorization', f.manager.auth);
+      expect(removed.ok).toBe(true);
+      expect(
+        (
+          await f.patchSession({
+            startAt: '2099-10-01T06:00:00.000Z',
+            endAt: '2099-10-01T08:00:00.000Z',
+          })
+        ).status,
+      ).toBe(200);
+    });
+
+    it('并发缩场次和延长岗位最多一个成功', async () => {
+      const f = await fixture();
+      const position = await createPosition(f.manager, f.activityId, f.sessionId, {
+        startAt: '2099-10-01T03:00:00.000Z',
+        endAt: '2099-10-01T04:00:00.000Z',
+      });
+      const replies = await Promise.all([
+        f.patchSession({ endAt: '2099-10-01T04:00:00.000Z' }),
+        f.patchPosition(position, { endAt: '2099-10-01T05:00:00.000Z' }),
+      ]);
+      const status = replies.map((reply) => reply.status).sort();
+      expect(status).toEqual([200, 400]);
+      expect(replies.find((reply) => reply.status === 400)?.body.code).toBe(
+        BizCode.ACTIVITY_SESSION_POSITION_TIME_RANGE_INVALID.code,
+      );
+      const saved = await prisma.activitySessionPosition.findUniqueOrThrow({
+        where: { id: position },
+        include: { session: true },
+      });
+      expect(saved.endAt!.getTime()).toBeLessThanOrEqual(saved.session.endAt.getTime());
+    });
+  });
+
   it('red-first: creates a v1.1 draft then manages a session and its new-table position', async () => {
     const manager = await createManager('owner');
     const created = await request(httpServer(app))
@@ -446,7 +594,7 @@ describe('Activity batch3 slice1 draft foundation', () => {
     ).resolves.toBe(0);
   });
 
-  it('has no operationKey/templateId input and persists closed-set defaults for protected legacy App payloads', async () => {
+  it('supports an optional creation key, keeps nested and template inputs closed and persists App defaults', async () => {
     const manager = await createManager('dto-boundary');
     const legacyPayload = await request(httpServer(app))
       .post('/api/app/v1/my/managed-activities')
@@ -481,11 +629,21 @@ describe('Activity batch3 slice1 draft foundation', () => {
       .send({ ...draftPayload('B3 空闭集'), registrationModeCode: null });
     expectBizError(nullMode, BizCode.BAD_REQUEST, { strictMessage: false });
 
-    const operationKey = await request(httpServer(app))
-      .post('/api/app/v1/my/managed-activities')
-      .set('Authorization', manager.auth)
-      .send({ ...draftPayload('B3 不收 operationKey'), operationKey: 'must-not-be-accepted' });
-    expectBizError(operationKey, BizCode.BAD_REQUEST, { strictMessage: false });
+    // 普通草稿创建可重试，不能用同一个操作键提交不同内容。
+    const keyed = { ...draftPayload('B3 创建重试'), operationKey: 'managed-create-replay-b3' };
+    const send = (body: object) =>
+      request(httpServer(app))
+        .post('/api/app/v1/my/managed-activities')
+        .set('Authorization', manager.auth)
+        .send(body);
+    const initial = await send(keyed).expect(201);
+    const replay = await send(keyed).expect(201);
+    expect(replay.body.data.activity.id).toBe(initial.body.data.activity.id);
+    expectBizError(await send({ ...keyed, title: 'B3 重试时改标题' }), BizCode.BAD_REQUEST);
+    expect(await prisma.activity.count({ where: { title: keyed.title } })).toBe(1);
+    expectBizError(await send({ ...keyed, operationKey: '' }), BizCode.BAD_REQUEST, {
+      strictMessage: false,
+    });
 
     const templateId = await request(httpServer(app))
       .post('/api/app/v1/my/managed-activities')

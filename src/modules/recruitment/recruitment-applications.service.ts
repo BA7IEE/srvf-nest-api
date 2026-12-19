@@ -41,6 +41,7 @@ import {
   formatTempNo,
   isForeignDocument,
   isMainlandId,
+  normalizeMainlandId,
   isProfileExtraWithinLimit,
   isValidChineseId,
 } from './recruitment.constants';
@@ -144,15 +145,18 @@ export class RecruitmentApplicationsService {
 
     const foreign = isForeignDocument(payload.documentTypeCode);
     const mainland = isMainlandId(payload.documentTypeCode);
+    const idCardNumber = mainland
+      ? normalizeMainlandId(payload.idCardNumber)
+      : payload.idCardNumber;
 
     // 2. 大陆证件:校验位 + 年龄 18-60(纯,免费;非大陆跳过,走人工)
     let birthDate: Date | null = null;
     let genderCode: string | null = null;
     if (mainland) {
-      if (!isValidChineseId(payload.idCardNumber)) {
+      if (!isValidChineseId(idCardNumber)) {
         throw new BizException(BizCode.BAD_REQUEST);
       }
-      birthDate = extractBirthDate(payload.idCardNumber);
+      birthDate = extractBirthDate(idCardNumber);
       if (!birthDate) {
         throw new BizException(BizCode.BAD_REQUEST);
       }
@@ -160,7 +164,7 @@ export class RecruitmentApplicationsService {
       if (age < RECRUITMENT_MIN_AGE || age > RECRUITMENT_MAX_AGE) {
         throw new BizException(BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
       }
-      genderCode = extractGenderCode(payload.idCardNumber);
+      genderCode = extractGenderCode(idCardNumber);
     }
 
     // 3. 紧急联系人 relation 字典校验(免费,fail-fast,省后续外部开销;F3 #399 报名侧与 promote 一致)
@@ -201,7 +205,7 @@ export class RecruitmentApplicationsService {
     const dup = await this.prisma.recruitmentApplication.findFirst({
       where: {
         cycleId: cycle.id,
-        idCardNumber: payload.idCardNumber,
+        idCardNumber,
         deletedAt: null,
         statusCode: { notIn: [...APP_INACTIVE_STATUS_CODES] },
       },
@@ -276,7 +280,7 @@ export class RecruitmentApplicationsService {
     if (mainland) {
       // F1 成本线(评审稿 §2.5/E-U-1):付费 OCR 前按 IP 北京自然日封顶(与 recognize 共享计数;超限 28060)。
       await this.ocr.assertOcrDailyQuotaAndCount(meta.ip, now);
-      const cls = await this.ocr.classifyMainlandOcr(payload, image);
+      const cls = await this.ocr.classifyMainlandOcr({ ...payload, idCardNumber }, image);
       outcome = cls.outcome;
       recognized = cls.recognized;
       mainlandOcr = cls.ocr;
@@ -390,7 +394,7 @@ export class RecruitmentApplicationsService {
             ...(verifiedAt ? { verifiedAt } : {}),
             ...(openid ? { openid } : {}),
             realName: payload.realName,
-            idCardNumber: payload.idCardNumber,
+            idCardNumber,
             ...(birthDate ? { birthDate } : {}),
             phone: payload.phone,
             // H5 手机身份链落点(小程序链恒 null;§3.3/§3.4)
@@ -451,7 +455,7 @@ export class RecruitmentApplicationsService {
           extra: {
             phone: maskPhone(payload.phone),
             openid: openid ? maskOpenid(openid) : null,
-            idCard: maskIdCard(payload.idCardNumber),
+            idCard: maskIdCard(idCardNumber),
           },
           tx,
         });
@@ -465,7 +469,7 @@ export class RecruitmentApplicationsService {
             resourceId: row.id,
             meta,
             extra: {
-              idCard: maskIdCard(payload.idCardNumber),
+              idCard: maskIdCard(idCardNumber),
               name: maskName(payload.realName),
               documentType: payload.documentTypeCode,
               outcome: record.verifyOutcome,

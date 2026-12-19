@@ -53,6 +53,16 @@ describe('reviewed migration inventory, without a database', () => {
     expect(() => historicalMigrationSources(current, '20990101000000_unknown')).toThrow();
   });
 
+  it.each([
+    '20261211150000_activity_clone_creation_receipt',
+    '20261211160000_activity_managed_draft_creation_receipt',
+  ])('requires the exact reviewed command receipt migration %s', (name) => {
+    const sql = join(scratch, 'prisma/migrations', name, 'migration.sql');
+    expect(currentMigrationInventory(scratch).names).toContain(name);
+    writeFileSync(sql, readFileSync(sql, 'utf8') + '\n');
+    expect(() => currentMigrationInventory(scratch)).toThrow('MIGRATION_SOURCE_CHECKSUM_CHANGED');
+  });
+
   it('accepts an explicitly registered append without changing either frozen historical prefix', () => {
     const before = currentMigrationInventory(scratch);
     const directory = join(scratch, 'prisma/migrations', appended.name);

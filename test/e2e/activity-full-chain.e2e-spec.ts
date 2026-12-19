@@ -123,9 +123,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
   const stations: StationRecord[] = [];
 
   beforeAll(async () => {
-    // 断点①(见交付报告):App 面 managed-activity 建草稿被这枚开关挡住,且关时抛的是
-    // ACTIVITY_ATTENDANCE_DECLARATION_INVALID(20039「当前活动不能声明考勤已全部提交」)
-    // —— 与建草稿毫无关系的错误码。本 spec 与 batch3 同款置真,不改 src。
+    // 负责人创建草稿需要启用责任制工作流。
     process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED = 'true';
     // 第 7 批 v1.1 单一 cutover gate(合同 §16.2):本 spec 走的正是 §16.3 点名的那条
     // 切换后 smoke —— 建活动、另一人发布、报名、扫码、封场、结算、一审、终审、关账、查账本。

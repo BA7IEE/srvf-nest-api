@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
+// inputDigest: sha256:9d58e902a44f915ef59ffc11dcc96200745b3bf0cf68afac7a4909fa32602d53
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -220,6 +220,7 @@ export interface AppActivityDetailSessionPositionDto {
   "name": string;
   "attendanceRoleCode": string;
   "capacity"?: Record<string, unknown> | null;
+  "remainingCapacity"?: number | null;
   "startAt"?: Record<string, unknown> | null;
   "endAt"?: Record<string, unknown> | null;
   "genderRequirementCode"?: Record<string, unknown> | null;
@@ -465,6 +466,19 @@ export interface AppActivityOutcomeDetailDto {
   "values": AppActivityOutcomeValueDto[];
 }
 
+export interface AppActivityOutcomeEntryContextDto {
+  "metricSetVersionId": string;
+  "metricSetDefinitionHash": string;
+  "expectedRevision": number;
+  "definitions": AppActivityOutcomeEntryMetricDto[];
+}
+
+export interface AppActivityOutcomeEntryMetricDto {
+  "metricDefinitionId": string;
+  "definition": AppActivityOutcomeDefinitionDto;
+  "required": boolean;
+}
+
 export interface AppActivityOutcomeEvidenceDto {
   "attachmentId": string;
   "sortOrder": number;
@@ -480,6 +494,11 @@ export interface AppActivityOutcomeFinalizationResultDto {
   "evidenceCount": number;
   "createdAt": string;
   "operationCode": "confirm_outcome" | "prepare_outcome_correction" | "cancel_outcome_correction";
+}
+
+export interface AppActivityOutcomeReportActionsDto {
+  "canCorrect": boolean;
+  "canConfirm": boolean;
 }
 
 export interface AppActivityOutcomeReportBatchDto {
@@ -512,6 +531,16 @@ export interface AppActivityOutcomeReportDefinitionDto {
   "unit": null | null;
   "options": { "code": string;
   "label": string }[] };
+}
+
+export interface AppActivityOutcomeReportDetailDto {
+  "activityId": string;
+  "activityStatusCode": string;
+  "metricRequirementCode": "unconfigured" | "not_required" | "required";
+  "metricSelectionRevision": number;
+  "formalStatus": "confirmed" | "not_confirmed";
+  "currentConfirmed": AppActivityOutcomeReportConfirmedDto | null | null;
+  "actions"?: AppActivityOutcomeReportActionsDto;
 }
 
 export interface AppActivityOutcomeReportDto {
@@ -762,6 +791,9 @@ export interface AppActivityTimeCorrectionDetailDto {
   "statusCode": string;
   "submittedAt": string;
   "reviewedAt"?: Record<string, unknown> | null;
+  "viewerAction": "review" | "resubmit" | "prepare" | "resume" | null;
+  "participationIdentityId"?: string | null;
+  "reviewTargetLabel"?: string;
   "requestTypeCode": string;
   "requestedChangeJson": Record<string, unknown> | null;
   "reason": Record<string, unknown> | null;
@@ -834,6 +866,14 @@ export interface AppActivityTimeCorrectionReviewResultDto {
   "reviewedByUserId"?: string;
   "currentSettlementVersionId"?: Record<string, unknown> | null;
   "replayed"?: boolean;
+}
+
+export interface AppActivityTimeCorrectionSourceDto {
+  "baseSettlementVersionId": string;
+  "segmentKey": string;
+  "checkInAt": string;
+  "checkOutAt": string;
+  "allocation": AppTimeSettlementAllocationDetailDto;
 }
 
 export interface AppActivityTimeCorrectionSubmitResultDto {
@@ -1230,6 +1270,7 @@ export interface AppManagedActivityCheckInDto {
   "member": AppManagedAttendanceMemberDto;
   "checkInAt": string;
   "checkOutAt": string | null;
+  "earlyDeparture"?: boolean;
   "checkInDistance": string | null;
   "checkOutDistance": string | null;
   "geoVerified": boolean;
@@ -1239,6 +1280,7 @@ export interface AppManagedActivityCheckInDto {
 }
 
 export interface AppManagedActivityCloneCommandDto {
+  "operationKey"?: string;
   "title"?: string;
   "organizationId"?: string;
 }
@@ -1248,8 +1290,7 @@ export interface AppManagedActivityCloneResultDto {
 }
 
 export interface AppManagedActivityClosureDto {
-  "attendanceDeclaredCompleteAt"?: string | null;
-  "status": "draft" | "publish-review-pending" | "published" | "cancelled" | "waiting-attendance-declaration" | "attendance-first-review" | "attendance-returned" | "attendance-final-review" | "closed" | "archived";
+  "status": "draft" | "publish-review-pending" | "published" | "cancelled" | "closed" | "archived";
   "nextAction"?: string | null;
 }
 
@@ -1257,12 +1298,12 @@ export interface AppManagedActivityCountsDto {
   "sessions"?: number;
   "pendingRegistrations": number;
   "waitlistedRegistrations": number;
-  "attendanceSheets": number;
-  "unresolvedAttendanceSheets": number;
 }
 
 export interface AppManagedActivityDetailDto {
   "activity": AppManagedActivityProjectionDto;
+  "staleDraft"?: boolean;
+  "settledArchiveReadiness"?: "ready" | "waiting" | "not_closed";
   "initiator"?: (AppManagedMemberSummaryDto | null);
   "owner"?: (AppManagedMemberSummaryDto | null);
   "myResponsibility"?: (AppManagedMyResponsibilityDto | null);
@@ -1279,7 +1320,6 @@ export interface AppManagedActivityListItemDto {
   "endAt": string;
   "relationship": "initiator" | "owner" | "collaborator";
   "pendingRegistrations": number;
-  "unresolvedAttendanceSheets": number;
   "nextAction"?: string | null;
   "staleDraft": boolean;
 }
@@ -1469,6 +1509,10 @@ export interface AppManagedCorrectionReceiptQueryDto {
   "actionCode": "void" | "replace";
 }
 
+export interface AppManagedDraftCreationReceiptDto {
+  "activityId": string;
+}
+
 export interface AppManagedImageUploadDto {
   "originalName": string;
   "mime": string;
@@ -1511,6 +1555,16 @@ export interface AppManagedImportPreviewItemPageDto {
   "total": number;
   "page": number;
   "pageSize": number;
+}
+
+export interface AppManagedImportPreviewLookupDto {
+  "status": "recorded" | "unknown";
+  "previewId"?: string;
+  "jobStatus"?: string;
+}
+
+export interface AppManagedImportPreviewReceiptQueryDto {
+  "operationKey": string;
 }
 
 export interface AppManagedMemberSummaryDto {
@@ -1559,6 +1613,15 @@ export interface AppManagedOfflinePackageIssueDto {
 export interface AppManagedOfflinePackageIssueReceiptDto {
   "package": AppManagedOfflinePackageDto;
   "packageToken": string;
+}
+
+export interface AppManagedOfflinePackageListItemDto {
+  "id": string;
+  "deviceId": string;
+  "packageVersion": number;
+  "statusCode": "active" | "review_required" | "revoked" | "expired";
+  "uploadUntil": string;
+  "nextExpectedSequence": number;
 }
 
 export interface AppManagedOfflineReviewItemDto {
@@ -1617,6 +1680,8 @@ export interface AppManagedOnsiteSessionDto {
   "checkInCloseAt": string;
   "checkOutOpenAt": string;
   "checkOutCloseAt": string;
+  "activityStatusCode"?: string;
+  "terminationCheckOutDeadline"?: string | null;
   "locationRequired": boolean;
   "radiusMeters"?: number | null;
   "lateGraceMinutes": number;
@@ -1644,6 +1709,7 @@ export interface AppManagedProxyPunchReceiptQueryDto {
 }
 
 export interface AppManagedPublishReviewSummaryDto {
+  "emergencyDraft"?: boolean;
   "latestRequestId"?: string | null;
   "requestType"?: "initial" | "change" | null;
   "status"?: "pending" | "approved" | "returned" | "withdrawn" | "cancelled" | null;
@@ -1691,6 +1757,7 @@ export interface AppManagedRegistrationListItemDto {
   "registrationId": string;
   "activityId": string;
   "activityPosition": (AppManagedRegistrationPositionDto | null);
+  "sessionResults"?: AppMyRegistrationSessionResultDto[];
   "member": AppManagedRegistrationMemberDto;
   "statusCode": string;
   "waitlistPosition": number | null;
@@ -1771,6 +1838,8 @@ export interface AppMeAccountDto {
   "userId": string;
   "username": string;
   "email": Record<string, unknown> | null;
+  "phoneMasked": string | null;
+  "phoneVerified": boolean;
   "status": "ACTIVE" | "DISABLED";
   "lastLoginAt": Record<string, unknown> | null;
   "linkedMemberId": Record<string, unknown> | null;
@@ -1786,15 +1855,15 @@ export interface AppMePhoneDto {
 export interface AppMeResponseDto {
   "userId": string;
   "username": string;
-  "email": Record<string, unknown> | null;
-  "nickname": Record<string, unknown> | null;
+  "email": string | null;
+  "nickname": string | null;
   "role": "SUPER_ADMIN" | "ADMIN" | "USER";
   "status": "ACTIVE" | "DISABLED";
-  "memberId": Record<string, unknown> | null;
-  "memberNo": Record<string, unknown> | null;
-  "realName": Record<string, unknown> | null;
-  "memberLabel": Record<string, unknown> | null;
-  "gradeCode": Record<string, unknown> | null;
+  "memberId": string | null;
+  "memberNo": string | null;
+  "realName": string | null;
+  "memberLabel": string | null;
+  "gradeCode": string | null;
   "memberStatus": "ACTIVE" | "INACTIVE" | null;
   "canUseApp": boolean;
   "appAccessReason": "MEMBER_NOT_LINKED" | "MEMBER_INACTIVE" | "MEMBER_DELETED" | null;
@@ -1828,6 +1897,7 @@ export interface AppMyActivityBatchJobCreatorDto {
 export interface AppMyActivityBatchJobDetailDto {
   "jobId": string;
   "jobTypeCode": "settlement_prepare" | "bulk_proxy" | "import_preview" | "import_execute" | "export" | "notification_expand" | "reconciliation";
+  "isSettlementDraftGeneration"?: boolean;
   "activity": AppMyActivityBatchJobActivityDto;
   "createdBy": (AppMyActivityBatchJobCreatorDto | null);
   "statusCode": "pending" | "processing" | "succeeded" | "partial_failed" | "failed" | "cancelled" | "dead";
@@ -1847,6 +1917,7 @@ export interface AppMyActivityBatchJobDetailDto {
 export interface AppMyActivityBatchJobItemDto {
   "itemId": string;
   "itemKey": string;
+  "memberLabel"?: string;
   "statusCode": string;
   "attempts": number;
   "lastErrorCode": Record<string, unknown> | null;
@@ -1856,6 +1927,7 @@ export interface AppMyActivityBatchJobItemDto {
 export interface AppMyActivityBatchJobListItemDto {
   "jobId": string;
   "jobTypeCode": "settlement_prepare" | "bulk_proxy" | "import_preview" | "import_execute" | "export" | "notification_expand" | "reconciliation";
+  "isSettlementDraftGeneration"?: boolean;
   "activity": AppMyActivityBatchJobActivityDto;
   "createdBy": (AppMyActivityBatchJobCreatorDto | null);
   "statusCode": "pending" | "processing" | "succeeded" | "partial_failed" | "failed" | "cancelled" | "dead";
@@ -2281,6 +2353,12 @@ export interface AppSettlementClosureSummaryDto {
   "closedAt": string;
 }
 
+export interface AppSettlementDraftGenerationJobDto {
+  "jobId": string;
+  "statusCode": string;
+  "settlementVersionId": string | null;
+}
+
 export interface AppSettlementGapDto {
   "gapCode": string;
   "count": number;
@@ -2331,6 +2409,15 @@ export interface AppSettlementItemSessionDto {
   "id": string;
   "code": string;
   "name": string;
+}
+
+export interface AppSettlementPostedVersionPointerDto {
+  "id": string;
+  "version": number;
+  "statusCode": string;
+  "evidenceSealId": string;
+  "submittedAt"?: string | null;
+  "postingBatchId": string | null;
 }
 
 export interface AppSettlementResubmitCommandDto {
@@ -2460,13 +2547,14 @@ export interface AppSettlementVersionPointerDto {
 }
 
 export interface AppSettlementWorkbenchResponseDto {
+  "draftGenerationJob"?: AppSettlementDraftGenerationJobDto;
   "contributionProof"?: AppContributionProofDto;
   "activityId": string;
   "run"?: (AppSettlementRunSummaryDto | null);
   "seal"?: (AppSettlementSealSummaryDto | null);
   "draft"?: (AppSettlementVersionPointerDto | null);
   "submitted"?: (AppSettlementVersionPointerDto | null);
-  "posted"?: (AppSettlementVersionPointerDto | null);
+  "posted"?: (AppSettlementPostedVersionPointerDto | null);
   "closure"?: (AppSettlementClosureSummaryDto | null);
   "gaps": AppSettlementGapDto[];
 }
@@ -2510,6 +2598,31 @@ export interface AppTeamJoinApplicationDto {
   "evaluationNote"?: Record<string, unknown> | null;
   "eliminationStage"?: Record<string, unknown> | null;
   "createdAt": string;
+}
+
+export interface AppTeamJoinCurrentApplicationDto {
+  "id": string;
+  "cycleId": string;
+  "cycleName": string;
+  "cycleYear": number;
+  "statusCode": string;
+  "targetOrganizationIds": string[];
+  "openOrganizationIds": string[];
+  "maxTargetOrgs": number;
+  "selectedOrganizationId"?: Record<string, unknown> | null;
+  "gates": AppGateStatusDto[];
+  "generalGatesSatisfied": boolean;
+  "contributionPoints": string;
+  "contributionSatisfied": boolean;
+  "evaluationNote"?: Record<string, unknown> | null;
+  "eliminationStage"?: Record<string, unknown> | null;
+  "createdAt": string;
+  "organizationLabels": AppTeamJoinOrganizationLabelDto[];
+}
+
+export interface AppTeamJoinOrganizationLabelDto {
+  "id": string;
+  "name": string;
 }
 
 export interface AppTerminatedCheckoutDto {
@@ -2687,7 +2800,7 @@ export interface AppTimeSettlementEvidenceDto {
 }
 
 export interface AppTimeSettlementEvidencePolicyDto {
-  "requiredSources": "punch_event" | "service_segment" | "attachment"[];
+  "requiredSources": ("punch_event" | "service_segment" | "attachment")[];
   "requireManualRecognition": boolean;
 }
 
@@ -2762,6 +2875,9 @@ export interface AppTimeSettlementRunDto {
   "statusCode": string;
   "currentDraftVersion": number | null;
   "currentSubmittedVersion": number | null;
+  "currentPostedVersionId"?: string;
+  "viewerIsOwner"?: boolean;
+  "correctionBackgroundDisabled"?: boolean;
 }
 
 export interface AppTimeSettlementSliceDto {
@@ -2924,6 +3040,7 @@ export interface ChangeReviewContributionPolicySelectionValueDto {
 export interface ChangeReviewDto {
   "operationKey": string;
   "confirmation": boolean;
+  "expectedWorkflowRevision"?: number;
   "activityPatch": UpdateAppManagedActivityDto;
   "sessions": ChangeReviewSessionCollectionsDto;
   "positions": ChangeReviewSessionPositionCollectionsDto;
@@ -3096,6 +3213,7 @@ export interface CorrectAppManagedOnsitePunchDto {
 }
 
 export interface CreateAppManagedActivityDto {
+  "operationKey"?: string;
   "title": string;
   "activityTypeCode": string;
   "allocationModeCode": "first_come" | "qualification_rank" | "lottery";
@@ -3189,6 +3307,8 @@ export interface CreateAppManagedActivitySessionPositionDto {
 }
 
 export interface CreateAppManagedActivityVisitorDto {
+  "operationKey": string;
+  "confirmDuplicate"?: boolean;
   "sessionId": string;
   "name": string;
   "organization"?: Record<string, unknown> | null;
@@ -3247,11 +3367,17 @@ export interface IssueAppManagedAttendanceQrDto {
   "operationKey": string;
 }
 
+export interface ManagedRegistrationAnswerDto {
+  "label": string;
+  "displayValue": string;
+}
+
 export interface MarkNotificationReadResponseDto {
   "read": boolean;
 }
 
 export interface NotificationReadDetailDto {
+  "activityId"?: string;
   "id": string;
   "title": string;
   "body": string;
@@ -3275,6 +3401,34 @@ export interface NotificationReadListItemDto {
 
 export interface NotificationUnreadCountDto {
   "unreadCount": number;
+}
+
+export interface PatchAppManagedActivityDto {
+  "title"?: string;
+  "activityTypeCode"?: string;
+  "allocationModeCode"?: "first_come" | "qualification_rank" | "lottery";
+  "organizationId"?: string;
+  "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
+  "visibilityCode"?: "internal" | "invitation";
+  "defaultLocationRequired"?: boolean;
+  "defaultCheckInRadiusMeters"?: number | null;
+  "archiveWaitingDays"?: number;
+  "startAt"?: string;
+  "endAt"?: string;
+  "location"?: string;
+  "description"?: string;
+  "capacity"?: number | null;
+  "genderRequirementCode"?: string;
+  "registrationDeadline"?: string | null;
+  "registrationNotes"?: string;
+  "isPublicRegistration"?: boolean;
+  "requiresInsurance"?: boolean;
+  "registrationSchema"?: Record<string, unknown>;
+  "content"?: { "format"?: "markdown";
+  "body"?: string };
+  "locationLongitude"?: number;
+  "locationLatitude"?: number;
+  "expectedUpdatedAt"?: string;
 }
 
 export interface PrepareAppManagedActivityAllocationBatchDto {

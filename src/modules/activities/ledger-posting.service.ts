@@ -34,6 +34,7 @@ import {
 } from './ledger-commit-lock-budget';
 import { dayTotalWithinCap, decimalToHundredths, fromHundredths } from './ledger-day-allocation';
 import {
+  LEDGER_BASELINE_REPREPARED,
   LEDGER_PREPARE_JOB_TYPE,
   ledgerBaselineDigest,
   ledgerBaselineKey,
@@ -43,6 +44,10 @@ import {
 } from './ledger-preparation.service';
 import { SettlementNotificationProducer } from './settlement-notification-producer';
 import { freezeResponsibility } from './activity-recipient-freeze';
+import {
+  compareSettlementReviewSnapshot,
+  type SettlementReviewVersionSnapshot,
+} from './settlement-review-comparison';
 
 // ===== 活动改造 v1.1 第 2 批第五刀:§5.13 万人短事务统一生效 =====
 //
@@ -110,6 +115,34 @@ import { freezeResponsibility } from './activity-recipient-freeze';
 //    这是与 §5.13 ⑦ 的**显式偏离**,已在报告逐条列明。
 
 type PrismaTx = Prisma.TransactionClient;
+
+/** The operation that approved the version remains valid as a historical receipt. */
+export const LEDGER_APPROVED_SNAPSHOT_CHANGED = 'LEDGER_APPROVED_SNAPSHOT_CHANGED';
+export const LEDGER_PREPARE_COUNT_MISMATCH = 'LEDGER_PREPARE_COUNT_MISMATCH';
+export const LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED = 'LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED';
+export const LEDGER_RESULT_TOTALS_INCONSISTENT = 'LEDGER_RESULT_TOTALS_INCONSISTENT';
+
+const RETURN_REASON: Readonly<Record<string, string>> = {
+  [LEDGER_APPROVED_SNAPSHOT_CHANGED]:
+    '终审后的考勤证据、参与人员或活动版本已变化。请重新封场、生成草稿并送审。',
+  [LEDGER_PREPARE_COUNT_MISMATCH]: '入账准备数量与已审版本不一致。请重新检查人员、生成草稿并送审。',
+  [LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED]:
+    '有认定值无法归属到服务日。请核对考勤和认定结果，再生成草稿并送审。',
+  [LEDGER_RESULT_TOTALS_INCONSISTENT]:
+    '存在非出席但仍计入时长或贡献分的人员。请检查认定结果，重新生成草稿并送审。',
+  [`BizException:${BizCode.ATTENDANCE_TIME_OVERLAP.code}`]:
+    '同一队员在其他活动的出勤时段重叠。请先核对考勤，再重新生成草稿并送审。',
+};
+
+export const LEDGER_REPREPARE_PREFIX = 'ledger-baseline-reprepare:';
+export const ORDINARY_LEDGER_RETURN_ERROR_CODES = Object.keys(RETURN_REASON);
+
+export class LedgerPostingSnapshotDriftError extends Error {
+  constructor() {
+    super(RETURN_REASON[LEDGER_APPROVED_SNAPSHOT_CHANGED]);
+    this.name = LEDGER_APPROVED_SNAPSHOT_CHANGED;
+  }
+}
 
 /**
  * 更正批次的三种配对违例 → 三个具名码(第七刀,§5.14 ④)。
@@ -250,6 +283,250 @@ export class LedgerPostingService {
   }
 
   /**
+   * Rotates only an ordinary ready batch that the real commit protocol rejected for baseline
+   * drift. The worker retains the final approval, retries under its original fence, and can
+   * start a new preparation only while the approved version and its business facts are current.
+   */
+  async reprepareAfterBaselineDrift(
+    input: {
+      postingBatchId: string;
+      jobId: string;
+      leaseOwner: string;
+      leaseGeneration: number;
+      maxReplacements: number;
+    },
+    actor: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ): Promise<boolean> {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    const anchor = await this.prisma.ledgerPostingBatch.findUnique({
+      where: { id: input.postingBatchId },
+      select: { settlementRun: { select: { activityId: true } } },
+    });
+    if (anchor === null) return false;
+    const { activityId } = anchor.settlementRun;
+    const requestPrefix = LEDGER_REPREPARE_PREFIX;
+    const requestKey = `${requestPrefix}${input.postingBatchId}`;
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockActivity(tx, activityId);
+      const run = await this.lockRun(tx, activityId);
+      if (run.statusCode !== 'posting') return false;
+      const version = await this.lockVersion(tx, run.id);
+      if (version.statusCode !== 'approved') return false;
+
+      // Preparation locks the job before its batch. Keep that order while taking the old
+      // worker's fence and the old batch; the Activity root serializes other business writes.
+      const currentLease = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "ActivityBatchJob"
+        WHERE id = ${input.jobId} AND "postingBatchId" = ${input.postingBatchId}
+          AND "jobTypeCode" = ${LEDGER_PREPARE_JOB_TYPE} AND "statusCode" = 'succeeded'
+          AND "leaseOwner" = ${input.leaseOwner} AND "leaseGeneration" = ${input.leaseGeneration}
+          AND "leaseExpiresAt" > clock_timestamp()
+        FOR UPDATE
+      `;
+      if (currentLease.length !== 1) return false;
+
+      const batch = await this.lockBatch(tx, input.postingBatchId);
+      if (
+        batch.settlementRunId !== run.id ||
+        batch.settlementVersionId !== version.id ||
+        batch.statusCode !== 'ready'
+      )
+        return false;
+      const correction = await this.timeCorrection.classifyBatch(tx, batch.id);
+      if (correction.hasApplication || correction.required || correction.nativeUnchanged)
+        return false;
+
+      // Reuse the same exact final-approve actor and authorization used by classified posting.
+      await this.timeLedgerAccess.authorize(tx, actor.id, activityId, version.id);
+      if (!(await this.approvedFactsStillCurrent(tx, activityId, version))) return false;
+
+      const existing = await tx.ledgerPostingBatch.findFirst({
+        where: {
+          settlementVersionId: version.id,
+          id: { not: batch.id },
+          OR: [{ statusCode: { in: ['preparing', 'ready', 'committed'] } }, { requestKey }],
+        },
+        select: { id: true },
+      });
+      if (existing) return false;
+      const replacements = await tx.ledgerPostingBatch.count({
+        where: { settlementVersionId: version.id, requestKey: { startsWith: requestPrefix } },
+      });
+      if (replacements >= input.maxReplacements) return false;
+      const { _max } = await tx.ledgerPostingBatch.aggregate({
+        where: { settlementRunId: run.id },
+        _max: { batchRevision: true },
+      });
+      const original = await tx.ledgerPostingBatch.findUniqueOrThrow({
+        where: { id: batch.id },
+        select: { requestHash: true },
+      });
+      const now = new Date();
+      await tx.ledgerPostingBatch.update({
+        where: { id: batch.id },
+        data: {
+          statusCode: 'failed',
+          failedAt: now,
+          failureCount: { increment: 1 },
+          version: { increment: 1 },
+        },
+      });
+      const replacement = await tx.ledgerPostingBatch.create({
+        data: {
+          settlementRunId: run.id,
+          settlementVersionId: version.id,
+          batchRevision: (_max.batchRevision ?? 0) + 1,
+          statusCode: 'preparing',
+          requestKey,
+          requestHash: original.requestHash,
+          totalCount: batch.totalCount,
+          preparedByUserId: actor.id,
+        },
+        select: { id: true },
+      });
+      await tx.activityBatchJob.update({
+        where: { id: input.jobId },
+        data: {
+          statusCode: 'dead',
+          completedAt: now,
+          lastErrorCode: LEDGER_BASELINE_REPREPARED,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+        },
+      });
+      await this.audit.logBaselineReprepared({
+        activityId,
+        actor,
+        auditMeta,
+        oldPostingBatchId: batch.id,
+        newPostingBatchId: replacement.id,
+        settlementVersionId: version.id,
+        tx,
+      });
+      return true;
+    });
+  }
+
+  /**
+   * Recover a durable terminal job, including when its worker stopped after recording the
+   * failure. The approved snapshot and both review receipts remain in history. A new
+   * submission runs both reviews again through the normal approval workflow.
+   */
+  async returnTerminalOrdinaryBatch(jobId: string, activityId: string): Promise<void> {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockActivity(tx, activityId);
+      const run = await this.lockRun(tx, activityId);
+      if (run.statusCode !== 'posting') return;
+      const version = await this.lockVersion(tx, run.id);
+      if (
+        version.statusCode !== 'approved' ||
+        frozenContributionRegime(version.contributionRegimeCode) !== 'legacy'
+      )
+        return;
+
+      // Keep preparation's job → batch order after acquiring the activity and run locks.
+      const [job] = await tx.$queryRaw<Array<{ batchId: string; reasonCode: string }>>`
+        SELECT "postingBatchId" AS "batchId", "lastErrorCode" AS "reasonCode"
+        FROM "ActivityBatchJob"
+        WHERE id = ${jobId} AND "activityId" = ${activityId}
+          AND "settlementVersionId" = ${version.id} AND "jobTypeCode" = ${LEDGER_PREPARE_JOB_TYPE}
+          AND "statusCode" IN ('failed', 'dead') AND "leaseOwner" IS NULL
+          AND "lastErrorCode" IN (${Prisma.join(ORDINARY_LEDGER_RETURN_ERROR_CODES)})
+        FOR UPDATE
+      `;
+      if (!job?.batchId) return;
+      const batch = await this.lockBatch(tx, job.batchId);
+      if (
+        batch.settlementRunId !== run.id ||
+        batch.settlementVersionId !== version.id ||
+        !['preparing', 'ready', 'failed'].includes(batch.statusCode)
+      )
+        return;
+      const correction = await this.timeCorrection.classifyBatch(tx, batch.id);
+      if (correction.hasApplication || correction.required || correction.nativeUnchanged) return;
+      const finalDecision = await tx.settlementReviewAction.findFirst({
+        where: { settlementVersionId: version.id, stageCode: 'final', actionCode: 'approve' },
+        select: { id: true },
+      });
+      if (!finalDecision) return;
+      const replacement = await tx.ledgerPostingBatch.findFirst({
+        where: {
+          settlementVersionId: version.id,
+          id: { not: batch.id },
+          statusCode: { in: ['preparing', 'ready', 'committed'] },
+        },
+        select: { id: true },
+      });
+      if (replacement) return;
+
+      if (batch.statusCode !== 'failed') {
+        await tx.ledgerPostingBatch.update({
+          where: { id: batch.id },
+          data: {
+            statusCode: 'failed',
+            failedAt: new Date(),
+            failureCount: { increment: 1 },
+            version: { increment: 1 },
+          },
+        });
+      }
+      await tx.attendanceSettlementVersion.update({
+        where: { id: version.id },
+        // This is a system disposition after posting failed, not a second review decision.
+        data: {
+          statusCode: 'returned',
+          returnFromStage: null,
+          returnReason: RETURN_REASON[job.reasonCode],
+        },
+      });
+      await tx.attendanceSettlementRun.update({
+        where: { id: run.id },
+        data: { statusCode: 'drafting', version: { increment: 1 } },
+      });
+      await this.audit.logPostingReopened({
+        tx,
+        activityId,
+        jobId,
+        postingBatchId: batch.id,
+        settlementVersionId: version.id,
+        reasonCode: job.reasonCode,
+        finalDecisionId: finalDecision.id,
+      });
+    });
+  }
+
+  private async approvedFactsStillCurrent(
+    tx: PrismaTx,
+    activityId: string,
+    version: SettlementReviewVersionSnapshot,
+  ): Promise<boolean> {
+    const [live] = await tx.$queryRaw<
+      Array<{
+        activeEvidenceSealId: string | null;
+        evidenceRevision: number;
+        populationRevision: number;
+        workflowRevision: number;
+      }>
+    >`
+      SELECT (
+        SELECT id FROM "EvidenceSeal"
+        WHERE "activityId" = a.id AND "statusCode" = 'active'
+        ORDER BY "sealRevision" DESC LIMIT 1
+      ) AS "activeEvidenceSealId", COALESCE(e."evidenceRevision", 0) AS "evidenceRevision",
+        COALESCE(e."populationRevision", 0) AS "populationRevision", a."workflowRevision"
+      FROM "Activity" a
+      LEFT JOIN "ActivityEvidenceState" e ON e."activityId" = a.id
+      WHERE a.id = ${activityId}
+    `;
+    return (
+      live !== undefined &&
+      compareSettlementReviewSnapshot({ expected: version, version, live }) === null
+    );
+  }
+
+  /**
    * ⭐ **第七刀(更正应用)复用点** —— 协议体本身,**在调用方的事务里**执行。
    *
    * 🔴 本方法的代码就是原来 `commitBatch` 事务体的**逐字内容**(第七刀只把它从
@@ -359,6 +636,22 @@ export class LedgerPostingService {
           ));
         if (!readyV3ReceiptMatches) await this.timeCorrection.assertComplete(tx, batch.id, true);
       }
+      // Preparation reads draft spans. Writers changing evidence also take the Activity lock,
+      // so validate before reading even the prepared manifest, and hold it until commit.
+      if (
+        options.ordinaryCommitSelection &&
+        batch.statusCode === 'ready' &&
+        batch.settlementVersionId === version.id &&
+        run.statusCode === 'posting' &&
+        version.statusCode === 'approved' &&
+        frozenContributionRegime(version.contributionRegimeCode) === 'legacy' &&
+        !correctionFact.hasApplication &&
+        !correction &&
+        !correctionFact.nativeUnchanged &&
+        !(await this.approvedFactsStillCurrent(tx, activityId, version))
+      ) {
+        throw new LedgerPostingSnapshotDriftError();
+      }
       const timeSource = correction ? null : await this.timeLedger.sourceKind(tx, batch);
       if (timeSource) {
         if (timeSource === 'policy')
@@ -398,7 +691,12 @@ export class LedgerPostingService {
         throw new BizException(BizCode.LEDGER_COMMIT_VERSION_STATUS_INVALID);
       }
       // §3.22「一个 SettlementVersion 至多一个 committed posting batch」的锁后具名版本。
-      await this.assertNoOtherCommittedBatch(tx, version.id, batch.id);
+      await this.assertNoOtherCommittedBatch(
+        tx,
+        version.id,
+        batch.id,
+        !correction && !correctionFact.hasApplication && !correctionFact.nativeUnchanged,
+      );
 
       // ===== 分录集合复核(§5.12 ⑧ 的生效侧复验)=====
       const deltas = await this.readBatchDayDeltas(tx, batch.id);
@@ -643,11 +941,26 @@ export class LedgerPostingService {
   private async lockVersion(
     tx: PrismaTx,
     settlementRunId: string,
-  ): Promise<{ id: string; version: number; statusCode: string; contributionRegimeCode?: string }> {
+  ): Promise<
+    SettlementReviewVersionSnapshot & {
+      id: string;
+      version: number;
+      statusCode: string;
+      contributionRegimeCode?: string;
+    }
+  > {
     const rows = await tx.$queryRaw<
-      Array<{ id: string; version: number; statusCode: string; contributionRegimeCode?: string }>
+      Array<
+        SettlementReviewVersionSnapshot & {
+          id: string;
+          version: number;
+          statusCode: string;
+          contributionRegimeCode?: string;
+        }
+      >
     >`
-      SELECT v.id, v.version, v."statusCode", v."contributionRegimeCode"
+      SELECT v.id, v.version, v."statusCode", v."contributionRegimeCode", v."evidenceSealId",
+        v."evidenceRevision", v."populationRevision", v."workflowRevision", v."contentHash"
       FROM "AttendanceSettlementVersion" v
       JOIN "AttendanceSettlementRun" r
         ON r.id = v."settlementRunId" AND r."currentSubmittedVersion" = v.version
@@ -676,12 +989,27 @@ export class LedgerPostingService {
     tx: PrismaTx,
     settlementVersionId: string,
     batchId: string,
+    checkOrdinaryResults: boolean,
   ): Promise<void> {
-    const other = await tx.ledgerPostingBatch.findFirst({
-      where: { settlementVersionId, statusCode: 'committed', id: { not: batchId } },
-      select: { id: true },
-    });
-    if (other !== null) throw new BizException(BizCode.LEDGER_COMMIT_VERSION_ALREADY_POSTED);
+    // 同一锁内快照复核两项互不依赖的事实。普通批次生效前仍要拦住非出席的非零认定。
+    const inconsistent = checkOrdinaryResults
+      ? Prisma.sql`EXISTS (
+          SELECT 1 FROM "ParticipantSettlementResultRevision"
+          WHERE "settlementVersionId" = ${settlementVersionId}
+            AND "resultCode" <> 'present'
+            AND ("recognizedServiceHours" <> 0 OR "recognizedContributionPoints" <> 0)
+        )`
+      : Prisma.sql`FALSE`;
+    const [facts] = await tx.$queryRaw<Array<{ alreadyPosted: boolean; inconsistent: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1 FROM "LedgerPostingBatch"
+        WHERE "settlementVersionId" = ${settlementVersionId}
+          AND "statusCode" = 'committed' AND id <> ${batchId}
+      ) AS "alreadyPosted", ${inconsistent} AS "inconsistent"
+    `;
+    if (!facts) throw new BizException(BizCode.LEDGER_COMMIT_ENTRY_SET_MISMATCH);
+    if (facts.alreadyPosted) throw new BizException(BizCode.LEDGER_COMMIT_VERSION_ALREADY_POSTED);
+    if (facts.inconsistent) throw new BizException(BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT);
   }
 
   // ===== 分录集合 =========================================================
@@ -846,30 +1174,31 @@ export class LedgerPostingService {
       return await this.assertCorrectionSetConsistent(tx, batch, settlementVersionId);
     }
 
+    // 结算日按版本独立计数，不与成对分录联接，避免漏掉没有分录的日期。
     const [shape] = await tx.$queryRaw<
-      Array<{ entryCount: number; pairCount: number; nonCreditCount: number }>
+      Array<{ entryCount: number; pairCount: number; nonCreditCount: number; dayCount: number }>
     >`
       SELECT COUNT(*)::int AS "entryCount",
              COUNT(DISTINCT (e."resultRevisionId", e."ledgerDate"))::int AS "pairCount",
              COUNT(*) FILTER (
                WHERE e."entryTypeCode" NOT IN ('service_credit', 'contribution_credit')
-             )::int AS "nonCreditCount"
+             )::int AS "nonCreditCount",
+             (
+               SELECT COUNT(*)::int
+               FROM "ParticipantSettlementDay" d
+               JOIN "ParticipantSettlementResultRevision" rr ON rr.id = d."resultRevisionId"
+               WHERE rr."settlementVersionId" = ${settlementVersionId}
+             ) AS "dayCount"
       FROM "ParticipationLedgerEntry" e
       WHERE e."postingBatchId" = ${batch.id}
     `;
-    const [dayRows] = await tx.$queryRaw<Array<{ dayCount: number }>>`
-      SELECT COUNT(*)::int AS "dayCount"
-      FROM "ParticipantSettlementDay" d
-      JOIN "ParticipantSettlementResultRevision" rr ON rr.id = d."resultRevisionId"
-      WHERE rr."settlementVersionId" = ${settlementVersionId}
-    `;
-    if (shape === undefined || dayRows === undefined) {
+    if (shape === undefined) {
       throw new BizException(BizCode.LEDGER_COMMIT_ENTRY_SET_MISMATCH);
     }
     if (
       shape.nonCreditCount !== 0 ||
       shape.entryCount !== shape.pairCount * 2 ||
-      shape.pairCount !== dayRows.dayCount ||
+      shape.pairCount !== shape.dayCount ||
       shape.entryCount !== deltas.reduce((sum, row) => sum + row.entryCount, 0)
     ) {
       throw new BizException(BizCode.LEDGER_COMMIT_ENTRY_SET_MISMATCH);

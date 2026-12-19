@@ -439,6 +439,9 @@ export class AdminSettlementFrozenResultsPageDto extends PageResultDto<AdminSett
 }
 
 export class AdminSettlementReviewDetailDto {
+  @ApiProperty({ description: '当前查看者是否已对该结算版本执行首审，不公开审核人身份' })
+  isCurrentUserFirstReviewer!: boolean;
+
   @ApiProperty({
     description:
       '按身份稳定分页的本版本冻结结果，total 为场次参与身份数；draft 返回 null，不把可变草稿冒充冻结结果',

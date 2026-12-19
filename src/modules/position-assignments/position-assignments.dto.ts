@@ -10,6 +10,7 @@ import {
   Length,
   MaxLength,
 } from 'class-validator';
+import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 
 // query boolean 从 GET query string 解析:原始值是字符串 'true'/'false',@Type(() => Boolean)
@@ -244,13 +245,21 @@ export class PagePositionAssignmentsQueryDto extends PaginationQueryDto {
   positionId?: string;
 
   @ApiPropertyOptional({
-    description:
-      '按任职状态过滤(缺省 = 全部未软删,含 REVOKED 历史 —— 总表口径,与组织轴「仅 ACTIVE」刻意不同)',
+    description: '按任职记录状态过滤(缺省为全部未软删记录，含 REVOKED 历史)',
     enum: AssignmentStatus,
   })
   @IsOptional()
   @IsEnum(AssignmentStatus)
   status?: AssignmentStatus;
+
+  @ApiPropertyOptional({
+    description: '只保留当前任期内的有效任职，与其他筛选条件同时适用',
+    default: false,
+  })
+  @OmittableOnly()
+  @Transform(parseQueryBoolean)
+  @IsBoolean()
+  effectiveOnly?: boolean;
 
   @ApiPropertyOptional({
     description:

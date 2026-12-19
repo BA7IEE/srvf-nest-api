@@ -7,7 +7,7 @@ import { currentMigrationInventory } from './migration-inventory';
 export function r5CurrentE4SourcePins() {
   const { migrations, count } = currentMigrationInventory();
   const source = migrations.find(
-    (migration) => migration.name === '20261031223000_r5_correction_set_materialization',
+    (migration) => migration.name === '20261214210000_manual_contribution_recognition',
   );
   if (!source) throw new Error('R5_CURRENT_MIGRATION_SET_CHANGED');
   const bytes = readFileSync(
@@ -52,7 +52,7 @@ export function r5CurrentBusinessTableNames(
   }
   if (profile === 'current155') return names;
   if (profile !== 'pre155') throw new Error('R5_TABLE_PROFILE_REFUSED');
-  r5CurrentE4SourcePins(); // qualify the migration that introduces exactly these tables
+  r5CurrentE4SourcePins(); // verifies the complete inventory including SQL155 and its successors
   return names.filter(
     (name) => !['CorrectionWritePhase', 'CorrectionApprovedInputItem'].includes(name),
   );

@@ -14,10 +14,15 @@ export class AppMeResponseDto {
   @ApiProperty({ description: '账号名(归一化后小写)', example: 'volunteer001' })
   username!: string;
 
-  @ApiProperty({ description: '邮箱(可空)', example: 'volunteer@example.com', nullable: true })
+  @ApiProperty({
+    description: '邮箱(可空)',
+    example: 'volunteer@example.com',
+    type: String,
+    nullable: true,
+  })
   email!: string | null;
 
-  @ApiProperty({ description: '昵称(可空)', example: '小王', nullable: true })
+  @ApiProperty({ description: '昵称(可空)', example: '小王', type: String, nullable: true })
   nickname!: string | null;
 
   @ApiProperty({ description: '系统角色(仅 UI 展示;非授权依据)', enum: Role })
@@ -29,6 +34,7 @@ export class AppMeResponseDto {
   @ApiProperty({
     description: '已绑定 member id(未绑定时为 null)',
     example: 'cl9z3a8b00000mxxxxxxxxxx',
+    type: String,
     nullable: true,
   })
   memberId!: string | null;
@@ -36,6 +42,7 @@ export class AppMeResponseDto {
   @ApiProperty({
     description: '已绑定队员编号(终身不变;未绑定时为 null)',
     example: 'V0001',
+    type: String,
     nullable: true,
   })
   memberNo!: string | null;
@@ -44,12 +51,18 @@ export class AppMeResponseDto {
   // 登录账号昵称(`User.nickname`)占用,队内外号(`Member.nickname`)不能同名平铺。
   // 故此处只出 `realName` + 统一标签 `memberLabel`(标签里已经含外号),
   // 不再单独平铺队员外号 —— 两个 nickname 挤在一层是必然被人读错的形状。
-  @ApiProperty({ description: '队员真实姓名(未绑定时为 null)', example: '王小明', nullable: true })
+  @ApiProperty({
+    description: '队员真实姓名(未绑定时为 null)',
+    example: '王小明',
+    type: String,
+    nullable: true,
+  })
   realName!: string | null;
 
   @ApiProperty({
     description: '统一展示标签 `编号 · 姓名(外号)`(未绑定时为 null)',
     example: 'V0001 · 王小明(小明)',
+    type: String,
     nullable: true,
   })
   memberLabel!: string | null;
@@ -57,6 +70,7 @@ export class AppMeResponseDto {
   @ApiProperty({
     description: '队员等级字典 code(未绑定时为 null)',
     example: 'L1',
+    type: String,
     nullable: true,
   })
   gradeCode!: string | null;

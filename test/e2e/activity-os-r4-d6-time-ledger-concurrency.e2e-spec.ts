@@ -1,3 +1,4 @@
+import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
 import { BindingScopeType, PrincipalType, Role, UserStatus, Prisma } from '@prisma/client';
 import request from 'supertest';
 import { spawn } from 'node:child_process';
@@ -495,9 +496,7 @@ describe('D6 independent worker ownership and crash recovery', () => {
       const version = await f.db.attendanceSettlementVersion.findUniqueOrThrow({
         where: { id: job.settlementVersionId },
       });
-      const resolved = await f.db.participantSettlementResultRevision.count({
-        where: { settlementVersionId: version.id, exceptionFlagsJson: { equals: Prisma.DbNull } },
-      });
+      const resolved = await countResolvedDraftItems(f.db, version.id);
       generated = {
         settlementRunId: version.settlementRunId,
         settlementVersionId: version.id,

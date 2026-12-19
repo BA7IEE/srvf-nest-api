@@ -7,6 +7,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { ActivityDraftAuditRecorder } from './activity-draft-audit-recorder';
+import { markDraftEdited } from './activity-draft-edit';
 import type {
   AppActivityQualificationRulesDto,
   PutAppManagedActivityQualificationRulesDto,
@@ -140,6 +141,7 @@ export class QualificationRuleSetVersionService {
         if (current && current.definitionHash === desired.definitionHash) continue;
         await this.createVersion(tx, activityId, desired, 'draft');
       }
+      await markDraftEdited(tx, activityId);
       await this.audit.log({
         activityId,
         actorUserId: user.id,

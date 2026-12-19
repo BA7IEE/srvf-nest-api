@@ -22,7 +22,7 @@
 > - 「seed 不预置 items」的字典**必须**显式标注(见 group_function / member_audience_tag)——
 >   空表不许静默,否则「提取器漏了一节」和「本来就没有」长得一模一样。
 
-**字典 type(机器核对):30 个 · item(机器核对):277 项**
+**字典 type(机器核对):28 个 · item(机器核对):269 项**
 
 
 ## node_type — 组织节点类别
@@ -174,24 +174,6 @@
 | reject | 未通过 |
 | cancelled | 已取消 |
 | waitlisted | 候补中 |
-
-## attendance_sheet_status — 考勤单据状态
-
-| code | label |
-|---|---|
-| pending | 待 APD 审核 |
-| pending_final_review | APD 已审,待终审 |
-| approved | 终审通过 |
-| rejected | APD 驳回 |
-| final_rejected | 终审驳回 |
-
-## attendance_status — 考勤明细状态
-
-| code | label |
-|---|---|
-| present | 已到场 |
-| late | 迟到 |
-| early_leave | 早退 |
 
 ## attendance_role — 考勤角色
 

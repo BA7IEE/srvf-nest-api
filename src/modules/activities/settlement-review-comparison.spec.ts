@@ -84,6 +84,42 @@ describe('compareSettlementReviewSnapshot —— 审核前四项比对', () => {
     });
   });
 
+  it.each(['seal-2', null])(
+    'allows ordinary return against the reviewed version when the live seal is %s',
+    (activeEvidenceSealId) => {
+      expect(
+        compareSettlementReviewSnapshot({
+          expected: expected(),
+          version,
+          live: live({ activeEvidenceSealId, evidenceRevision: 4 }),
+          allowStaleLiveFacts: true,
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it('allows return after a later activity change while keeping the submitted snapshot', () => {
+    expect(
+      compareSettlementReviewSnapshot({
+        expected: expected(),
+        version,
+        live: live({ workflowRevision: 8 }),
+        allowStaleLiveFacts: true,
+      }),
+    ).toBeNull();
+  });
+
+  it('still rejects return when the reviewer expects a different workflow snapshot', () => {
+    expect(
+      compareSettlementReviewSnapshot({
+        expected: expected({ workflowRevision: 6 }),
+        version,
+        live: live({ workflowRevision: 8 }),
+        allowStaleLiveFacts: true,
+      }),
+    ).toBe('workflow_revision');
+  });
+
   describe('③ workflow_revision', () => {
     it.each([
       ['现场 workflowRevision 前进', live({ workflowRevision: 8 }), expected()],

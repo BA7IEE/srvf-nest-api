@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DictItemStatus, DictTypeStatus, Prisma, Role } from '@prisma/client';
+import { DictItemStatus, DictTypeStatus, OrganizationStatus, Prisma, Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -7,8 +7,9 @@ import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import { RbacService } from '../permissions/rbac.service';
 import { AuthzService } from '../authz/authz.service';
+import { ActivityTypeReferenceQueryService } from '../dictionaries/activity-type-reference-query.service';
 import type { ResourceRef } from '../authz/authz.types';
-import { ActivityResponseDto, CreateActivityDto, UpdateActivityDto } from './activities.dto';
+import { ActivityDetailResponseDto, CreateActivityDto, UpdateActivityDto } from './activities.dto';
 import { toResponseDto } from './activity-presenter';
 import { ActivityImageSigningService } from './activity-image-signing.service';
 
@@ -184,6 +185,7 @@ export class ActivityAccessService {
     private readonly authz: AuthzService,
     // P2-14 刀 A:封面 / 图集对外是**现签 URL**,presenter 是纯函数不能取数,故在此解析后传入。
     private readonly images: ActivityImageSigningService,
+    private readonly activityTypes: ActivityTypeReferenceQueryService,
   ) {}
 
   // Slow-4 T3(2026-06-11,评审稿 §3.5 / D-S4-8)起点;终态 scoped-authz PR12(2026-07-02;
@@ -248,17 +250,24 @@ export class ActivityAccessService {
   }
 
   // 校验 organization 存在 + 非根节点(R8 / D17)。
-  async assertOrganizationValidAndNonRoot(organizationId: string, tx?: PrismaTx): Promise<void> {
+  async assertOrganizationValidAndNonRoot(
+    organizationId: string,
+    tx?: PrismaTx,
+    options: { requireActive?: boolean } = {},
+  ): Promise<void> {
     const client = tx ?? this.prisma;
     const org = await client.organization.findFirst({
       where: notDeletedWhere({ id: organizationId }),
-      select: { id: true, parentId: true },
+      select: { id: true, parentId: true, ...(options.requireActive && { status: true }) },
     });
     if (!org) {
       throw new BizException(BizCode.ORGANIZATION_NOT_FOUND);
     }
     if (org.parentId === null) {
       throw new BizException(BizCode.ACTIVITY_ORGANIZATION_ROOT_FORBIDDEN);
+    }
+    if (options.requireActive && org.status !== OrganizationStatus.ACTIVE) {
+      throw new BizException(BizCode.ORGANIZATION_INACTIVE);
     }
   }
 
@@ -395,7 +404,7 @@ export class ActivityAccessService {
     return found;
   }
 
-  async findOne(id: string, currentUser: CurrentUserPayload): Promise<ActivityResponseDto> {
+  async findOne(id: string, currentUser: CurrentUserPayload): Promise<ActivityDetailResponseDto> {
     const row = await this.findActivityOrThrow(id);
 
     // Q-A7:USER 看 draft / cancelled → 404(避免存在性泄漏)。
@@ -408,6 +417,11 @@ export class ActivityAccessService {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     }
 
-    return toResponseDto(row, await this.images.signImages(row));
+    const images = await this.images.signImages(row);
+    const labels = await this.activityTypes.findDisplayLabels([row.activityTypeCode]);
+    return {
+      ...toResponseDto(row, images),
+      activityTypeDisplayName: labels.get(row.activityTypeCode) ?? null,
+    };
   }
 }

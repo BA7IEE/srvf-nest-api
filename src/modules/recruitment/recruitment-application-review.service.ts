@@ -31,6 +31,7 @@ import {
   extractBirthDate,
   extractGenderCode,
   isMainlandId,
+  normalizeMainlandId,
   isProfileExtraWithinLimit,
   isDerivedCertificateThresholdCode,
   isValidChineseId,
@@ -464,13 +465,17 @@ export class RecruitmentApplicationReviewService {
         data.profileExtra = dto.profileExtra as Prisma.InputJsonValue;
       }
 
-      if (dto.idCardNumber !== undefined && dto.idCardNumber !== row.idCardNumber) {
+      const idCardNumber =
+        mainland && dto.idCardNumber !== undefined
+          ? normalizeMainlandId(dto.idCardNumber)
+          : dto.idCardNumber;
+      if (idCardNumber !== undefined && idCardNumber !== row.idCardNumber) {
         if (mainland) {
           // 镜像 submit 第 2 步:校验位 → 生日派生 → 年龄 → 性别派生(改号即重派生,派生权威不漂移)
-          if (!isValidChineseId(dto.idCardNumber)) {
+          if (!isValidChineseId(idCardNumber)) {
             throw new BizException(BizCode.BAD_REQUEST);
           }
-          const birthDate = extractBirthDate(dto.idCardNumber);
+          const birthDate = extractBirthDate(idCardNumber);
           if (!birthDate) {
             throw new BizException(BizCode.BAD_REQUEST);
           }
@@ -479,13 +484,13 @@ export class RecruitmentApplicationReviewService {
             throw new BizException(BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
           }
           data.birthDate = birthDate;
-          data.genderCode = extractGenderCode(dto.idCardNumber);
+          data.genderCode = extractGenderCode(idCardNumber);
         }
         // 同轮活跃去重(排除自身;镜像 submit 第 5 步;partial unique P2002 兜底同码)
         const dup = await tx.recruitmentApplication.findFirst({
           where: {
             cycleId: row.cycleId,
-            idCardNumber: dto.idCardNumber,
+            idCardNumber,
             deletedAt: null,
             statusCode: { notIn: [...APP_INACTIVE_STATUS_CODES] },
             id: { not: row.id },
@@ -495,7 +500,7 @@ export class RecruitmentApplicationReviewService {
         if (dup) {
           throw new BizException(BizCode.RECRUITMENT_DUPLICATE_APPLICATION);
         }
-        data.idCardNumber = dto.idCardNumber;
+        data.idCardNumber = idCardNumber;
       }
       // 非大陆证件补录(F3 手动建档前置):birthDate 归一日期,genderCode 直存。
       // 十项收口刀A:补录同样过 18-60 年龄闸——此前非大陆证件从提交到建档全程零年龄校验

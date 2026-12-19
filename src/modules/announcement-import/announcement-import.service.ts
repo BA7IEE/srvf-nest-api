@@ -395,6 +395,14 @@ export class AnnouncementImportService {
     }
     seenCodes.add(row.code);
 
+    if (poisonedOrgCodes.has(row.parentCode)) {
+      poisonedOrgCodes.add(row.code);
+      return {
+        row,
+        status: 'blocked',
+        reasons: [synthetic(`父组织 parentCode=${row.parentCode} 的导入锚点存在冲突`)],
+      };
+    }
     const parent = await this.resolveOrg(row.parentCode, orgCodeMap, tx);
     if (!parent) {
       return {

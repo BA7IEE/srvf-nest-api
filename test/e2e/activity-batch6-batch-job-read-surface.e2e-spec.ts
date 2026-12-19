@@ -415,6 +415,43 @@ describe('activity batch6 后台任务读面(§6.13)与撤权对抗', () => {
   // 不变量 1:知道 jobId 也看不到别人的任务(合同 §6.13 原文)
   // ===================================================================================
 
+  it('代签任务逐项按当前现场名单展示队员，失去考勤职责后仅保留任务结果', async () => {
+    const scenario = await createScenario();
+    const identityId = await submitMember(scenario, {
+      auth: applicantAuth,
+      memberId: applicantMemberId,
+    });
+    const jobId = await createBulkJob(ownerAuth, scenario, [identityId], '名单展示与操作人核对');
+    const roster = await request(httpServer(app))
+      .get(
+        `/api/app/v1/my/managed-activities/${scenario.activityId}/sessions/${scenario.sessionId}/attendance-roster`,
+      )
+      .set('Authorization', ownerAuth)
+      .expect(200);
+    const label = roster.body.data.items[0].memberLabel;
+    expect(label).toBeTruthy();
+    const read = (auth = ownerAuth) =>
+      request(httpServer(app)).get(`${BASE}/${jobId}/items`).set('Authorization', auth).expect(200);
+    const item = (await read()).body.data.items[0];
+    expect(item.itemKey).toBe(`identity:${identityId}`);
+    expect(item.memberLabel).toBe(label);
+    const id = await grantCollaborator(scenario, '协作人员考勤职责调整');
+    expect((await read(collaboratorAuth)).body.data.items[0].memberLabel).toBe(label);
+    const updated = await prisma.activityResponsibilityAssignment.updateMany({
+      where: {
+        id,
+        activityId: scenario.activityId,
+        memberId: collaboratorMemberId,
+        status: 'active',
+      },
+      data: { canManageRegistrations: true, canManageAttendance: false },
+    });
+    expect(updated.count).toBe(1);
+    const restricted = (await read(collaboratorAuth)).body.data.items[0];
+    expect(restricted.itemId).toBe(item.itemId);
+    expect(restricted).not.toHaveProperty('memberLabel');
+  });
+
   it('不变量1:越权读一律 404,且与「jobId 根本不存在」逐字节同码同文案(不泄露存在性)', async () => {
     const scenario = await createScenario();
     const identityId = await submitMember(scenario, {

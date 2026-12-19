@@ -30,7 +30,7 @@ import { LoginScoped } from '../../../common/decorators/route-authz.decorator';
 //     JwtAuthGuard)/ **不**挂限流装饰器(沿 default throttler)/ **不接 RBAC**(goal 禁区)
 //   - 准入:canUseApp=false → 403(memberId=null / member 软删 / member.status!=ACTIVE
 //     统一 403);self-scope 锁 currentUser.memberId,防 IDOR(校验全部前置在 service)
-//   - 自报即可,v1 无核验(D-INS-5);无 :id 详情端点(goal 列举即 list/create/update/delete)
+//   - 新增后待审核。本人可查看、修改或删除，审核由有权人员办理。
 @ApiTags('Mobile - My Insurances')
 @ApiBearerAuth()
 @ApiExtraModels(AppMyInsuranceDto, PageResultDto)
@@ -75,7 +75,7 @@ export class AppMeInsurancesController {
   })
   @ApiOperation({
     summary:
-      '新增自购保险(自报即可,无核验;保险公司/保单号/到期必填,起保可选;起保 ≤ 到期否则 26010) [auth]',
+      '新增自购保险后待审核。保险公司、保单号和到期日必填，起保日可选，晚于到期日时返回 26010 [auth]',
   })
   @ApiWrappedCreatedResponse(AppMyInsuranceDto)
   @ApiBizErrorResponse(

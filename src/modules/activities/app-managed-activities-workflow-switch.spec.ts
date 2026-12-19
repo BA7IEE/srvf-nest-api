@@ -2,14 +2,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { AppManagedActivitiesService } from './app-managed-activities.service';
 
-// ===== 断点①(全链路贯通 e2e 的第二个发现):开关关闭时抛的码必须**说的是那件事** =====
-//
-// 历史误用:`activityResponsibilityWorkflow` 关闭时,App 面建草稿抛的是
-// `ACTIVITY_ATTENDANCE_DECLARATION_INVALID`(20039「当前活动不能声明考勤已全部提交」)——
-// 一个跟「建草稿」毫无关系的码,读日志的人会被引去查考勤。20039 的真身是同 service 里的
-// `declareAttendanceComplete`,那里用得对,故不能把 20039 从仓里删掉,只能把这里换掉。
-//
-// 判据钉的是**码本身**而不是「抛了异常」:后者在换回任何一个错码时都照样绿。
+// 关闭工作流只能返回对应的建草稿错误，不能指向已退役的考勤声明。
 
 describe('App 管理面建草稿 —— 责任制工作流开关关闭时的错误码', () => {
   function serviceWith(enabled: boolean): AppManagedActivitiesService {
@@ -44,7 +37,7 @@ describe('App 管理面建草稿 —— 责任制工作流开关关闭时的错�
     expect((error as BizException).biz.code).toBe(20036);
   });
 
-  it('反面:抛的不再是 20039 —— 那个码的真身是 declareAttendanceComplete,不是建草稿', async () => {
+  it('不得复用旧考勤声明错误 20039', async () => {
     const service = serviceWith(false);
     const error = await service
       .create({} as never, { memberId: 'member-1' } as never, {} as never)
@@ -53,9 +46,8 @@ describe('App 管理面建草稿 —— 责任制工作流开关关闭时的错�
         (thrown: unknown) => thrown,
       );
 
-    expect((error as BizException).biz.code).not.toBe(
-      BizCode.ACTIVITY_ATTENDANCE_DECLARATION_INVALID.code,
-    );
+    expect((error as BizException).biz.code).toBe(20036);
+    expect((error as BizException).biz.code).not.toBe(20039);
   });
 
   it('开关打开 ⇒ 不再被这道闸挡住(证明上面两条不是「怎么调都抛 20036」)', async () => {

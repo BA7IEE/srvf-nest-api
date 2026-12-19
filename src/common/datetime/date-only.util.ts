@@ -1,3 +1,5 @@
+import { isDateString } from 'class-validator';
+
 // 纯日期字段归一工具(2026-06-12 把关 P2 收口;原 member-profiles / certificates 私有副本合并)。
 //
 // 修复的缺陷:两处私有 normalizeDateOnly 按「输入瞬间的 UTC 日历日」归一
@@ -28,6 +30,7 @@ export function beijingDateOnly(instant: Date): Date {
 }
 
 export function normalizeDateOnly(input: string): Date {
+  if (!isDateString(input, { strict: true })) throw new RangeError('Invalid calendar date');
   return beijingDateOnly(new Date(input));
 }
 
@@ -48,10 +51,9 @@ const DATE_ONLY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function parseDateOnlyStrict(input: unknown): Date | null {
   if (typeof input !== 'string' || !DATE_ONLY_SHAPE.test(input)) return null;
-  // 形状对了仍可能是不存在的日历日(2026-02-30 / 2026-13-01)——
-  // 那种 `new Date` 给 Invalid Date,NaN 会一路传到 beijingDateOnly 的结果里。
-  const normalized = beijingDateOnly(new Date(input));
-  return Number.isNaN(normalized.getTime()) ? null : normalized;
+  const parsed = new Date(`${input}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== input) return null;
+  return parsed;
 }
 
 // 冻结稿 §10.4 FIXED_MONTHS:从发证日按**自然月**推进 N 个月,目标月无该日则

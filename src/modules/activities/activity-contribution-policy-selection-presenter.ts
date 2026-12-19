@@ -3,9 +3,11 @@ import {
   activityContributionPolicySelectionScopeKey,
   parseActivityContributionPolicySelectionDocument,
   parseActivityContributionPolicySelectionItem,
+  omitArchivedActivityContributionPolicyPositions,
   resolveActivityContributionPolicySelection,
   type ActivityContributionPolicyResolutionTarget,
   type ActivityContributionPolicySelectionDocument,
+  type ActivityContributionPolicyStablePosition,
   type ActivityContributionPolicyTemplateSelection,
 } from './activity-contribution-policy-selection';
 
@@ -88,6 +90,10 @@ export function presentActivityContributionPolicySelection(args: {
   pageSize: number;
   templateSelection: ActivityContributionPolicyTemplateSelection | null;
   targets: readonly ActivityContributionPolicyResolutionTarget[];
+  archivedPositions?: readonly ({
+    id: string;
+    sessionId: string;
+  } & ActivityContributionPolicyStablePosition)[];
 }) {
   const items = args.pageItems.map((item) => {
     const parsed = presentActivityContributionPolicySelectionItem(item);
@@ -98,9 +104,10 @@ export function presentActivityContributionPolicySelection(args: {
     return parsed;
   });
   const resolved = resolveActivityContributionPolicySelection(
-    args.document,
+    omitArchivedActivityContributionPolicyPositions(args.document, args.archivedPositions ?? []),
     args.templateSelection,
     args.targets,
+    args.archivedPositions,
   );
   const resolvedCount = resolved.filter((entry) => entry.pointer !== null).length;
   return {

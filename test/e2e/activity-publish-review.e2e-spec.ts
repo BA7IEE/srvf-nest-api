@@ -283,6 +283,49 @@ describe('activity responsibility workflow gate=true publish review', () => {
     return review.id;
   }
 
+  it('names the actual submitter and does not resolve a different frozen organization', async () => {
+    const activityId = await createActivity();
+    const review = await reviewService.submitInitial(activityId, creatorPayload, AUDIT_META);
+    const submitter = await createTestUser(app, {
+      username: 'review-display-private-login',
+      role: Role.USER,
+    });
+    await prisma.activityPublishReview.update({
+      where: { id: review.id },
+      data: {
+        submittedByUserId: submitter.id,
+        snapshot: {
+          activity: { organizationId: outsideOrganizationId, title: '冻结申请' },
+        },
+      },
+    });
+
+    const url = '/api/admin/v1/activity-publish-reviews/' + review.id;
+    const unnamed = await request(httpServer(app)).get(url).set('Authorization', reviewerAuth);
+    expect(unnamed.status).toBe(200);
+    expect(unnamed.body.data).toMatchObject({
+      submittedByUserId: submitter.id,
+      submittedByDisplayName: null,
+      organizationId,
+      organizationDisplayName: null,
+    });
+    expect(JSON.stringify(unnamed.body.data)).not.toContain('review-display-private-login');
+    expect(JSON.stringify(unnamed.body.data)).not.toContain('活动审核范围外组织');
+
+    await prisma.user.update({ where: { id: submitter.id }, data: { nickname: '实际代提交人' } });
+    const named = await request(httpServer(app)).get(url).set('Authorization', reviewerAuth);
+    expect(named.status).toBe(200);
+    expect(named.body.data).toMatchObject({
+      submittedByUserId: submitter.id,
+      submittedByDisplayName: '实际代提交人',
+      organizationDisplayName: null,
+    });
+    await prisma.activityPublishReview.update({
+      where: { id: review.id },
+      data: { status: 'withdrawn' },
+    });
+  });
+
   async function workflowWriteCounts() {
     const [activities, publishReviews, responsibilities, roleBindings, audits] = await Promise.all([
       prisma.activity.count(),
@@ -370,7 +413,13 @@ describe('activity responsibility workflow gate=true publish review', () => {
       .set('Authorization', reviewerAuth);
     expect(list.status).toBe(200);
     expect(list.body.data.items).toEqual([
-      expect.objectContaining({ id: first.id, activityId, status: 'pending' }),
+      expect.objectContaining({
+        id: first.id,
+        activityId,
+        status: 'pending',
+        submittedByDisplayName: '活动审核发起人',
+        organizationDisplayName: '活动审核执行组织',
+      }),
     ]);
     const outsideDetail = await request(httpServer(app))
       .get(`/api/admin/v1/activity-publish-reviews/${outsideReview.id}`)
@@ -380,7 +429,13 @@ describe('activity responsibility workflow gate=true publish review', () => {
       .get(`/api/admin/v1/activity-publish-reviews/${first.id}`)
       .set('Authorization', reviewerAuth);
     expect(detail.status).toBe(200);
-    expect(detail.body.data.id).toBe(first.id);
+    expect(detail.body.data).toMatchObject({
+      id: first.id,
+      submittedByDisplayName: '活动审核发起人',
+      organizationDisplayName: '活动审核执行组织',
+    });
+    expect(detail.body.data).not.toHaveProperty('submittedBy');
+    expect(detail.body.data).not.toHaveProperty('username');
 
     const returned = await request(httpServer(app))
       .post(`/api/admin/v1/activity-publish-reviews/${first.id}/return`)
@@ -640,7 +695,9 @@ describe('activity responsibility workflow gate=true publish review', () => {
         .get(detailPath)
         .set('Authorization', creatorAuth)
         .expect(200);
-      expect(response.body.data).toEqual(adminDetail.body.data);
+      const { activityTypeDisplayName, ...draft } = adminDetail.body.data;
+      expect(activityTypeDisplayName).toBe('发布审核训练');
+      expect(response.body.data).toEqual(draft);
       const userDetail = await request(httpServer(app))
         .get(detailPath)
         .set('Authorization', userAuth);

@@ -1,4 +1,4 @@
-import type { ActivityTimeCutoverReceipt } from '@prisma/client';
+import { Prisma, type ActivityTimeCutoverReceipt } from '@prisma/client';
 
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import {
@@ -651,6 +651,91 @@ describe('D8-1 truth selector', () => {
         { activityId: 'activity-1', memberId: 'member-1', eligibleSeconds: 10_800 },
         { activityId: 'activity-2', memberId: 'member-2', eligibleSeconds: 0 },
       ],
+    });
+  });
+
+  it('splits current seconds by session identity and counts only service, with no base-ledger substitution', async () => {
+    const shared = {
+      rootManifestId: 'manifest',
+      activityId: 'activity',
+      memberId: 'member',
+      sourceCount: 1,
+    };
+    const roots = [
+      {
+        ...shared,
+        rootEntryId: 'root-1',
+        participationIdentityId: 'one',
+        categoryCode: 'volunteer_service',
+        recognizedSeconds: 3540,
+      },
+      {
+        ...shared,
+        rootEntryId: 'root-2',
+        participationIdentityId: 'two',
+        categoryCode: 'volunteer_service',
+        recognizedSeconds: 2640,
+      },
+      {
+        ...shared,
+        rootEntryId: 'root-3',
+        participationIdentityId: 'two',
+        categoryCode: 'training',
+        recognizedSeconds: 460,
+      },
+    ];
+    const tx = {
+      activityTimeCutoverReceipt: { findUnique: jest.fn().mockResolvedValue(receipt()) },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(roots)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(rootSlices(roots)),
+    };
+    const rows = ['one', 'two'].map((id) => ({ id, member: { id: 'member' } }));
+    await expect(
+      new ParticipationTimeTruthQueryService().readOfficialSecondsByIdentityInTx(
+        tx as never,
+        'activity',
+        rows,
+      ),
+    ).resolves.toEqual(
+      new Map([
+        ['one', 3540],
+        ['two', 2640],
+      ]),
+    );
+  });
+
+  it('without a cutover receipt only reads committed net seconds for the requested activity and identities', async () => {
+    const groupBy = jest
+      .fn()
+      .mockResolvedValue([
+        { participationIdentityId: 'a', _sum: { serviceHoursDelta: new Prisma.Decimal('0.75') } },
+      ]);
+    const tx = {
+      activityTimeCutoverReceipt: { findUnique: jest.fn().mockResolvedValue(null) },
+      participationLedgerEntry: { groupBy },
+    };
+    const service = new ParticipationTimeTruthQueryService();
+    await expect(
+      service.readOfficialSecondsByIdentityInTx(tx as never, 'act', []),
+    ).resolves.toEqual(new Map());
+    expect(groupBy).not.toHaveBeenCalled();
+    await expect(
+      service.readOfficialSecondsByIdentityInTx(tx as never, 'act', [
+        { id: 'a', member: { id: 'one' } },
+      ]),
+    ).resolves.toEqual(new Map([['a', 2700]]));
+    expect(groupBy).toHaveBeenCalledWith({
+      by: ['participationIdentityId'],
+      where: {
+        activityId: 'act',
+        participationIdentityId: { in: ['a'] },
+        postingBatch: { statusCode: 'committed' },
+      },
+      _sum: { serviceHoursDelta: true },
     });
   });
 

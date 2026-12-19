@@ -2,6 +2,9 @@ import { Prisma, Role, UserStatus } from '@prisma/client';
 import type { AppConfig } from '../../config/app.config';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizException } from '../../common/exceptions/biz.exception';
+import type { ParticipationTimeLedgerService } from './participation-time-ledger.service';
+import type { ParticipationTimeLedgerAccessService } from './participation-time-ledger-access.service';
 import type { PrismaService } from '../../database/prisma.service';
 import { ActivityContributionSettlementService } from './activity-contribution-settlement.service';
 import { ActivityContributionSettlementQueryService } from './activity-contribution-settlement-query.service';
@@ -22,6 +25,7 @@ function reviewFixture(
   stage: SettlementReviewStage = 'first',
   regime = 'legacy',
   contributionSettlementMode: 'off' | 'fixture' = 'fixture',
+  liveWorkflowRevision = 4,
 ) {
   const events: string[] = [];
   const version = {
@@ -81,7 +85,7 @@ function reviewFixture(
       }
       if (sql.includes('FROM "Activity"')) {
         events.push('lock:activity');
-        return [{ title: 'Synthetic activity', workflowRevision: 4 }];
+        return [{ title: 'Synthetic activity', workflowRevision: liveWorkflowRevision }];
       }
       if (sql.includes('FROM "AttendanceSettlementRun"')) {
         events.push('lock:run');
@@ -174,11 +178,15 @@ function reviewFixture(
     gate,
   );
   const full = jest.spyOn(contributions, 'assertVersionInTx');
+  const timeLedger = { sourceKind: jest.fn().mockResolvedValue(null) };
+  const timeLedgerAccess = { authorize: jest.fn().mockResolvedValue(undefined) };
   const service = new SettlementReviewService(
     { $transaction: transaction } as unknown as PrismaService,
     audit as unknown as SettlementReviewAuditRecorder,
     notifications as unknown as SettlementNotificationProducer,
     gate,
+    timeLedger as unknown as ParticipationTimeLedgerService,
+    timeLedgerAccess as unknown as ParticipationTimeLedgerAccessService,
     contributions,
   );
   const actor = {
@@ -209,6 +217,8 @@ function reviewFixture(
     service,
     contributions,
     full,
+    timeLedger,
+    timeLedgerAccess,
     tx,
     prismaTx,
     transaction,
@@ -224,6 +234,63 @@ function reviewFixture(
     config,
   };
 }
+
+describe('Final approval eligibility for classified time', () => {
+  it.each(['legacy', 'policy_v1'])(
+    'checks the exact actor and version for %s contribution',
+    async (regime) => {
+      const f = reviewFixture('final', regime);
+      f.timeLedger.sourceKind.mockResolvedValue('policy');
+      f.timeLedgerAccess.authorize.mockImplementationOnce(() => {
+        expect(f.tx.settlementReviewAction.create).toHaveBeenCalledTimes(1);
+        expect(f.notifications.enqueueReviewed).not.toHaveBeenCalled();
+        return Promise.resolve();
+      });
+      await expect(f.invoke()).resolves.toMatchObject({ runStatusAfter: 'posting' });
+      expect(f.timeLedger.sourceKind).toHaveBeenCalledWith(f.prismaTx, {
+        id: 'batch',
+        settlementRunId: 'run',
+        settlementVersionId: 'version',
+      });
+      expect(f.timeLedgerAccess.authorize).toHaveBeenCalledWith(
+        f.prismaTx,
+        f.actor.id,
+        'activity',
+        'version',
+      );
+    },
+  );
+
+  it.each([null, 'ordinary'])('keeps original review eligibility for %s time', async (kind) => {
+    const f = reviewFixture('final');
+    f.timeLedger.sourceKind.mockResolvedValue(kind);
+    await expect(f.invoke()).resolves.toMatchObject({ runStatusAfter: 'posting' });
+    expect(f.timeLedger.sourceKind).toHaveBeenCalledTimes(1);
+    expect(f.timeLedgerAccess.authorize).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new BizException(BizCode.FORBIDDEN), BizCode.RBAC_FORBIDDEN],
+    [new BizException(BizCode.UNAUTHORIZED), BizCode.UNAUTHORIZED],
+  ] as const)('returns a review error for %s before notification', async (error, expected) => {
+    const f = reviewFixture('final');
+    f.timeLedger.sourceKind.mockResolvedValue('policy');
+    f.timeLedgerAccess.authorize.mockRejectedValueOnce(error);
+    await expect(f.invoke()).rejects.toMatchObject({ biz: expected });
+    expect(f.notifications.enqueueReviewed).not.toHaveBeenCalled();
+    expect(f.audit.log).not.toHaveBeenCalled();
+    expect(f.events).not.toContain('tx:end');
+  });
+
+  it('does not turn unrelated read failures into permission errors', async () => {
+    const f = reviewFixture('final');
+    const err = new Error('database unavailable');
+    f.timeLedger.sourceKind.mockResolvedValue('policy');
+    f.timeLedgerAccess.authorize.mockRejectedValueOnce(err);
+    await expect(f.invoke()).rejects.toBe(err);
+    expect(f.notifications.enqueueReviewed).not.toHaveBeenCalled();
+  });
+});
 
 describe('SettlementReviewService original transaction characterization', () => {
   it.each(['legacy', 'policy_v1'])(
@@ -309,6 +376,9 @@ describe('SettlementReviewService original transaction characterization', () => 
             expect(f.full).toHaveBeenCalledWith(f.prismaTx, 'version');
             expect(f.events.indexOf('full')).toBeLessThan(f.events.indexOf('action'));
           } else expect(f.full).not.toHaveBeenCalled();
+          expect(f.timeLedger.sourceKind).toHaveBeenCalledTimes(
+            stage === 'final' && action === 'approve' ? 1 : 0,
+          );
           if (stage === 'final' && action === 'approve') {
             expect(result).toMatchObject({
               ledgerPostingBatchId: 'batch',
@@ -350,6 +420,7 @@ describe('SettlementReviewService original transaction characterization', () => 
       runStatusAfter: 'posting',
     });
     expect(f.full).not.toHaveBeenCalled();
+    expect(f.timeLedger.sourceKind).not.toHaveBeenCalled();
     expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
     expect(f.tx.attendanceSettlementVersion.update).not.toHaveBeenCalled();
     expect(f.tx.attendanceSettlementRun.update).not.toHaveBeenCalled();
@@ -440,6 +511,156 @@ describe('SettlementReviewService original transaction characterization', () => 
       if (point === 'notification') expect(f.audit.log).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('ordinary settlement decisions after additional attendance evidence', () => {
+  const driftedRevisions = [
+    { evidenceRevision: 9, populationRevision: 3 },
+    { evidenceRevision: 2, populationRevision: 9 },
+  ];
+  for (const stage of ['first', 'final'] as const) {
+    it.each(driftedRevisions)(
+      `still rejects ${stage} approval for changed live revisions %j`,
+      async (live) => {
+        const f = reviewFixture(stage);
+        f.tx.activityEvidenceState.findUnique.mockResolvedValue(live);
+
+        await expect(f.invoke()).rejects.toMatchObject({
+          biz: BizCode.SETTLEMENT_REVIEW_EVIDENCE_REVISION_CHANGED,
+        });
+        expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+        expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(driftedRevisions)(
+      `records ${stage} return of the same locked version with changed live revisions %j`,
+      async (live) => {
+        const f = reviewFixture(stage);
+        const returnReason = 'New attendance evidence was recorded';
+        f.tx.activityEvidenceState.findUnique.mockResolvedValue(live);
+        f.input.actionCode = 'return';
+        f.input.returnReason = returnReason;
+
+        await expect(f.invoke()).resolves.toMatchObject({
+          settlementVersionId: f.version.id,
+          stageCode: stage,
+          actionCode: 'return',
+          runStatusAfter: 'drafting',
+          versionStatusAfter: 'returned',
+          ledgerPostingBatchId: null,
+        });
+        expect(f.tx.settlementReviewAction.create).toHaveBeenCalledTimes(1);
+        expect(f.tx.settlementReviewAction.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              settlementVersionId: f.version.id,
+              actorUserId: f.actor.id,
+              note: returnReason,
+            }) as unknown,
+          }),
+        );
+        expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+        expect(f.audit.log).toHaveBeenCalledTimes(1);
+      },
+    );
+  }
+
+  for (const stage of ['first', 'final'] as const) {
+    it(`rejects ${stage} approval after activity workflow changes`, async () => {
+      const f = reviewFixture(stage, 'legacy', 'fixture', 5);
+      await expect(f.invoke()).rejects.toMatchObject({
+        biz: BizCode.SETTLEMENT_REVIEW_WORKFLOW_REVISION_CHANGED,
+      });
+      expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+      expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+    });
+
+    it(`returns the original ${stage} version after activity workflow changes`, async () => {
+      const f = reviewFixture(stage, 'legacy', 'fixture', 5);
+      f.input.actionCode = 'return';
+      f.input.returnReason = 'Activity changed after submission';
+      await expect(f.invoke()).resolves.toMatchObject({
+        settlementVersionId: f.version.id,
+        stageCode: stage,
+        actionCode: 'return',
+        runStatusAfter: 'drafting',
+        versionStatusAfter: 'returned',
+        ledgerPostingBatchId: null,
+      });
+      expect(f.tx.settlementReviewAction.create).toHaveBeenCalledTimes(1);
+      expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+      expect(f.audit.log).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  for (const stage of ['first', 'final'] as const) {
+    it(`rejects ${stage} approval when the active seal has changed`, async () => {
+      const f = reviewFixture(stage);
+      f.tx.evidenceSeal.findFirst.mockResolvedValue({ id: 'seal-2' });
+      await expect(f.invoke()).rejects.toMatchObject({
+        biz: BizCode.SETTLEMENT_REVIEW_EVIDENCE_SEAL_STALE,
+      });
+      expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+      expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+    });
+
+    it(`returns the original ${stage} version when the active seal has changed`, async () => {
+      const f = reviewFixture(stage);
+      f.tx.evidenceSeal.findFirst.mockResolvedValue({ id: 'seal-2' });
+      f.input.actionCode = 'return';
+      f.input.returnReason = 'Evidence seal changed after submission';
+      await expect(f.invoke()).resolves.toMatchObject({
+        settlementVersionId: f.version.id,
+        stageCode: stage,
+        actionCode: 'return',
+        runStatusAfter: 'drafting',
+        versionStatusAfter: 'returned',
+        ledgerPostingBatchId: null,
+      });
+      expect(f.tx.settlementReviewAction.create).toHaveBeenCalledTimes(1);
+      expect(f.tx.ledgerPostingBatch.create).not.toHaveBeenCalled();
+      expect(f.audit.log).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('preserves policy_v1 stale seal return rejection', async () => {
+    const f = reviewFixture('first', 'policy_v1');
+    f.tx.evidenceSeal.findFirst.mockResolvedValue({ id: 'seal-2' });
+    f.input.actionCode = 'return';
+    f.input.returnReason = 'Evidence seal changed after submission';
+    await expect(f.invoke()).rejects.toMatchObject({
+      biz: BizCode.SETTLEMENT_REVIEW_EVIDENCE_SEAL_STALE,
+    });
+    expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+  });
+
+  it('preserves policy_v1 stale workflow return rejection', async () => {
+    const f = reviewFixture('first', 'policy_v1', 'fixture', 5);
+    f.input.actionCode = 'return';
+    f.input.returnReason = 'Activity changed after submission';
+    await expect(f.invoke()).rejects.toMatchObject({
+      biz: BizCode.SETTLEMENT_REVIEW_WORKFLOW_REVISION_CHANGED,
+    });
+    expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['evidenceSealId', 'other-seal', BizCode.SETTLEMENT_REVIEW_EVIDENCE_SEAL_STALE],
+    ['evidenceRevision', 9, BizCode.SETTLEMENT_REVIEW_EVIDENCE_REVISION_CHANGED],
+    ['populationRevision', 9, BizCode.SETTLEMENT_REVIEW_EVIDENCE_REVISION_CHANGED],
+    ['workflowRevision', 9, BizCode.SETTLEMENT_REVIEW_WORKFLOW_REVISION_CHANGED],
+    ['contentHash', 'c'.repeat(64), BizCode.SETTLEMENT_REVIEW_CONTENT_HASH_CHANGED],
+  ] as const)('rejects return with a different reviewed %s', async (field, value, biz) => {
+    const f = reviewFixture();
+    f.tx.activityEvidenceState.findUnique.mockResolvedValue(driftedRevisions[0]);
+    f.input.actionCode = 'return';
+    f.input.returnReason = 'New attendance evidence was recorded';
+    f.input.expectation = { ...f.input.expectation, [field]: value };
+
+    await expect(f.invoke()).rejects.toMatchObject({ biz });
+    expect(f.tx.settlementReviewAction.create).not.toHaveBeenCalled();
+  });
 });
 
 describe('E4 frozen off-mode review compatibility', () => {

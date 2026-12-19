@@ -115,6 +115,45 @@ export class AttendanceOfflinePackageAccessService {
     return { statusCode: activity.statusCode };
   }
 
+  async listOwnPackages(
+    tx: PrismaTx,
+    input: {
+      activityId: string;
+      sessionId: string;
+      memberId: string;
+      page: number;
+      pageSize: number;
+    },
+  ) {
+    const { activityId, sessionId, memberId, page, pageSize } = input;
+    await this.lockActivity(tx, activityId, ['published', 'terminated']);
+    await this.requireManagedAttendance(tx, activityId, memberId);
+    const session = await tx.activitySession.findFirst({
+      where: { id: sessionId, activityId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!session) throw new BizException(BizCode.BAD_REQUEST);
+    const where = { activityId, sessionId, operatorMemberId: memberId };
+    const [items, total] = await Promise.all([
+      tx.offlinePackage.findMany({
+        where,
+        select: {
+          id: true,
+          deviceId: true,
+          packageVersion: true,
+          statusCode: true,
+          uploadUntil: true,
+          nextExpectedSequence: true,
+        },
+        orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      tx.offlinePackage.count({ where }),
+    ]);
+    return { items, total, page, pageSize };
+  }
+
   async lockIssuableSession(
     tx: PrismaTx,
     activityId: string,

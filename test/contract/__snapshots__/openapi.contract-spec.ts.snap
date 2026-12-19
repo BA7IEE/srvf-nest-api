@@ -168,6 +168,235 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "ActivityDetailResponseDto": {
+    "properties": {
+      "activityTypeCode": {
+        "description": "活动类型字典 code(typeCode=activity_type;2 级树)",
+        "type": "string",
+      },
+      "activityTypeDisplayName": {
+        "description": "当前已获授权活动的类型显示名称；找不到时为空",
+        "nullable": true,
+        "type": "string",
+      },
+      "allocationModeCode": {
+        "description": "活动分配方式(新活动创建时显式选择；存量活动保留已落库值)",
+        "enum": [
+          "first_come",
+          "qualification_rank",
+          "lottery",
+        ],
+        "type": "string",
+      },
+      "archiveWaitingDays": {
+        "description": "归档等待天数(0..365)",
+        "type": "number",
+      },
+      "cancelReason": {
+        "description": "取消原因",
+        "nullable": true,
+        "type": "object",
+      },
+      "cancelledAt": {
+        "description": "取消时间",
+        "nullable": true,
+        "type": "object",
+      },
+      "cancelledBy": {
+        "description": "取消人 User.id(取消前为 null)",
+        "nullable": true,
+        "type": "object",
+      },
+      "capacity": {
+        "description": "名额上限(NULL = 不限名额)",
+        "nullable": true,
+        "type": "object",
+      },
+      "content": {
+        "additionalProperties": true,
+        "description": "正文内容(Json;前端约定结构,后端不解析)",
+        "nullable": true,
+        "type": "object",
+      },
+      "coverImageUrl": {
+        "description": "封面图片 URL(预留)",
+        "nullable": true,
+        "type": "object",
+      },
+      "createdAt": {
+        "description": "创建时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "defaultCheckInRadiusMeters": {
+        "description": "默认签到半径(米)",
+        "nullable": true,
+        "type": "number",
+      },
+      "defaultLocationRequired": {
+        "description": "默认是否要求定位",
+        "nullable": true,
+        "type": "boolean",
+      },
+      "description": {
+        "description": "列表展示短说明 / 摘要(详情正文走 content;Q-D14 v1.4 可空)",
+        "nullable": true,
+        "type": "object",
+      },
+      "endAt": {
+        "description": "结束时间(ISO 8601)",
+        "format": "date-time",
+        "type": "string",
+      },
+      "galleryImageUrls": {
+        "description": "相册图片 URL 数组(Json)",
+        "items": {
+          "type": "string",
+        },
+        "nullable": true,
+        "type": "array",
+      },
+      "genderRequirementCode": {
+        "description": "性别限制字典 code(typeCode=gender_requirement;NULL = 无限制)",
+        "nullable": true,
+        "type": "object",
+      },
+      "id": {
+        "description": "主键(cuid)",
+        "example": "cl9z3a8b00000abcd1234efgh",
+        "type": "string",
+      },
+      "initiatorMemberId": {
+        "description": "业务发起人 Member.id",
+        "nullable": true,
+        "type": "string",
+      },
+      "isPublicRegistration": {
+        "description": "是否公开报名(默认 true)",
+        "type": "boolean",
+      },
+      "location": {
+        "description": "活动地点(自由文本)",
+        "type": "string",
+      },
+      "locationLatitude": {
+        "description": "纬度(WGS84;Decimal(10,7);序列化为 string)",
+        "nullable": true,
+        "type": "string",
+      },
+      "locationLongitude": {
+        "description": "经度(WGS84;Decimal(10,7);序列化为 string)",
+        "nullable": true,
+        "type": "string",
+      },
+      "organizationId": {
+        "description": "承办组织节点 Organization.id(NOT NULL;禁根节点)",
+        "type": "string",
+      },
+      "phase": {
+        "description": "按当前时间派生的阶段(upcoming / ongoing / ended)",
+        "enum": [
+          "upcoming",
+          "ongoing",
+          "ended",
+        ],
+        "type": "string",
+      },
+      "publishedAt": {
+        "description": "发布时间",
+        "nullable": true,
+        "type": "object",
+      },
+      "publishedBy": {
+        "description": "发布人 User.id(发布前为 null)",
+        "nullable": true,
+        "type": "object",
+      },
+      "registrationDeadline": {
+        "description": "报名截止时间(ISO 8601;NULL = 不限)",
+        "nullable": true,
+        "type": "object",
+      },
+      "registrationModeCode": {
+        "description": "报名方式",
+        "enum": [
+          "open_apply",
+          "invitation_only",
+          "admin_only",
+          "paused",
+        ],
+        "nullable": true,
+        "type": "string",
+      },
+      "registrationNotes": {
+        "description": "报名补充说明",
+        "nullable": true,
+        "type": "object",
+      },
+      "registrationSchema": {
+        "additionalProperties": true,
+        "description": "报名表自定义字段 schema(Json;Q-A13 不做嵌套校验)",
+        "nullable": true,
+        "type": "object",
+      },
+      "requiresInsurance": {
+        "description": "是否要求保险(默认 false;true 时报名校验队员有覆盖活动日期的有效保险,否则 26030;保险 T3,评审稿 insurance-module-review.md §4)",
+        "type": "boolean",
+      },
+      "startAt": {
+        "description": "开始时间(ISO 8601)",
+        "format": "date-time",
+        "type": "string",
+      },
+      "statusCode": {
+        "description": "活动状态字典 code(activity_status:draft / published / cancelled / completed)",
+        "type": "string",
+      },
+      "title": {
+        "description": "活动标题",
+        "example": "梧桐山轮值演练",
+        "type": "string",
+      },
+      "updatedAt": {
+        "description": "更新时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "visibilityCode": {
+        "description": "可见范围",
+        "enum": [
+          "internal",
+          "invitation",
+        ],
+        "nullable": true,
+        "type": "string",
+      },
+      "workflowRevision": {
+        "description": "发布/变更审核通过后的工作流修订号",
+        "type": "number",
+      },
+    },
+    "required": [
+      "id",
+      "title",
+      "activityTypeCode",
+      "allocationModeCode",
+      "organizationId",
+      "initiatorMemberId",
+      "workflowRevision",
+      "startAt",
+      "endAt",
+      "location",
+      "statusCode",
+      "phase",
+      "isPublicRegistration",
+      "requiresInsurance",
+      "archiveWaitingDays",
+      "createdAt",
+      "updatedAt",
+    ],
+    "type": "object",
+  },
   "ActivityFeedbackAggregateDto": {
     "properties": {
       "avgRating": {
@@ -210,10 +439,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "activityTypeCode": {
         "description": "活动类型字典 code",
         "type": "string",
-      },
-      "attendanceSheetCount": {
-        "description": "考勤单数(仅 includeStats=true 时返回)",
-        "type": "number",
       },
       "capacity": {
         "description": "名额上限",
@@ -387,7 +612,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "number",
       },
       "attendeeCount": {
-        "description": "有任意未软删考勤记录的 distinct member 人数",
+        "description": "有有效或早退归零服务时段的去重人数",
         "type": "number",
       },
       "durationHistogram": {
@@ -396,7 +621,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
             "$ref": "#/components/schemas/DurationHistogramDto",
           },
         ],
-        "description": "approved record 按 serviceHours 固定四桶分布",
+        "description": "按每人的正式时长分四组统计人数",
       },
       "feedback": {
         "allOf": [
@@ -411,7 +636,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "number",
       },
       "registeredAttendeeCount": {
-        "description": "pass 报名且有任意状态 Sheet 考勤记录的人数",
+        "description": "pass 报名且有有效或早退归零服务时段的人数",
         "type": "number",
       },
       "registrationCounts": {
@@ -427,11 +652,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "number",
       },
       "totalContributionPoints": {
-        "description": "该活动 approved Sheet 内未软删记录 contributionPoints 原始合计",
+        "description": "该活动已入账贡献净额合计",
         "type": "string",
       },
       "totalServiceHours": {
-        "description": "approved Sheet 内未软删记录 serviceHours 合计",
+        "description": "当前正式服务时长合计（小时，含生效更正）",
         "type": "string",
       },
     },
@@ -837,11 +1062,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "attendedCount": {
-        "description": "pass 报名且有任意状态 Sheet 考勤记录的人数",
+        "description": "pass 报名且有有效或早退归零服务时段的人数",
         "type": "number",
       },
       "noShowCount": {
-        "description": "pass 报名且零未软删考勤记录的人数",
+        "description": "pass 报名且无有效或早退归零服务时段的人数",
         "type": "number",
       },
       "passRegistrationCount": {
@@ -877,7 +1102,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "ActivityReconciliationRegisteredParticipantDto": {
     "properties": {
       "approvedRecordCount": {
-        "description": "其中 approved Sheet 记录数",
+        "description": "其中已提交的服务时段数",
         "type": "number",
       },
       "label": {
@@ -912,7 +1137,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "recordCount": {
-        "description": "该活动全部未软删考勤记录数（不论 Sheet 状态）",
+        "description": "本活动有效或早退归零服务时段数，含草稿和已提交",
         "type": "number",
       },
       "registrationId": {
@@ -920,7 +1145,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "totalServiceHours": {
-        "description": "approved Sheet 内 serviceHours 小计",
+        "description": "当前正式服务时长（小时，含生效更正）",
         "type": "string",
       },
     },
@@ -941,7 +1166,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "ActivityReconciliationTemporaryParticipantDto": {
     "properties": {
       "approvedRecordCount": {
-        "description": "其中 approved Sheet 记录数",
+        "description": "其中已提交的服务时段数",
         "type": "number",
       },
       "label": {
@@ -975,11 +1200,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "recordCount": {
-        "description": "该活动全部未软删考勤记录数（不论 Sheet 状态）",
+        "description": "本活动有效或早退归零服务时段数，含草稿和已提交",
         "type": "number",
       },
       "totalServiceHours": {
-        "description": "approved Sheet 内 serviceHours 小计",
+        "description": "当前正式服务时长（小时，含生效更正）",
         "type": "string",
       },
     },
@@ -2064,7 +2289,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "number",
       },
       "feedbackRate": {
-        "description": "评价人数 / (当前 approved 考勤 distinct member ∪ 已提交评价 member)去重数；分母为 0 时为 0，四位小数",
+        "description": "评价人数 / (有有效或早退归零服务时段的队员 ∪ 已提交评价 member)去重数；分母为 0 时为 0，四位小数",
         "maximum": 1,
         "minimum": 0,
         "type": "number",
@@ -2500,6 +2725,152 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "operationKey",
       "expectedDefinitionHash",
+    ],
+    "type": "object",
+  },
+  "AdminActivityPublishReviewReadResponseDto": {
+    "properties": {
+      "activityId": {
+        "type": "string",
+      },
+      "activityTitle": {
+        "type": "string",
+      },
+      "activityTypeDisplayName": {
+        "description": "该审核冻结活动类型的当前可展示名称；目录缺失时为空，冻结快照不变",
+        "nullable": true,
+        "type": "string",
+      },
+      "affectedMemberCount": {
+        "description": "详情读面返回的当前受影响参与身份人数",
+        "type": "number",
+      },
+      "audienceOrganizationIds": {
+        "description": "组织定向的目标组织 id(自动含全部下级);NULL 表示未按组织定向。与 audienceTagCodes 取交集",
+        "items": {
+          "type": "string",
+        },
+        "nullable": true,
+        "type": "array",
+      },
+      "audienceTagCodes": {
+        "description": "B7 定向发布的会员受众标签 code；NULL 表示历史广播审核",
+        "items": {
+          "type": "string",
+        },
+        "nullable": true,
+        "type": "array",
+      },
+      "baseRevision": {
+        "type": "number",
+      },
+      "changeDiff": {
+        "additionalProperties": true,
+        "description": "详情读面返回的服务端变更差异",
+        "type": "object",
+      },
+      "createdAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "directPublish": {
+        "type": "boolean",
+      },
+      "frozenMetricSets": {
+        "description": "详情中已核验的冻结指标版本与完整定义，仅包含基线或目标实际引用的版本",
+        "items": {
+          "$ref": "#/components/schemas/ReviewMetricSetDto",
+        },
+        "type": "array",
+      },
+      "id": {
+        "type": "string",
+      },
+      "initiatorMemberId": {
+        "nullable": true,
+        "type": "string",
+      },
+      "organizationDisplayName": {
+        "description": "该审核所关联的获准组织当前名称，冻结申请指向其他组织时为空",
+        "nullable": true,
+        "type": "string",
+      },
+      "organizationId": {
+        "type": "string",
+      },
+      "requestType": {
+        "enum": [
+          "initial",
+          "change",
+        ],
+        "type": "string",
+      },
+      "requestVersion": {
+        "type": "number",
+      },
+      "reviewNote": {
+        "nullable": true,
+        "type": "string",
+      },
+      "reviewedAt": {
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "reviewedByUserId": {
+        "nullable": true,
+        "type": "string",
+      },
+      "snapshot": {
+        "additionalProperties": true,
+        "type": "object",
+      },
+      "status": {
+        "enum": [
+          "pending",
+          "approved",
+          "returned",
+          "withdrawn",
+          "cancelled",
+        ],
+        "type": "string",
+      },
+      "submittedAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "submittedByDisplayName": {
+        "description": "当前可展示的实际提交人姓名或昵称，仅限该条审核读取范围",
+        "nullable": true,
+        "type": "string",
+      },
+      "submittedByUserId": {
+        "type": "string",
+      },
+      "updatedAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "activityId",
+      "requestType",
+      "requestVersion",
+      "baseRevision",
+      "status",
+      "snapshot",
+      "directPublish",
+      "submittedByUserId",
+      "submittedAt",
+      "reviewedByUserId",
+      "reviewedAt",
+      "reviewNote",
+      "createdAt",
+      "updatedAt",
+      "activityTitle",
+      "organizationId",
+      "initiatorMemberId",
     ],
     "type": "object",
   },
@@ -5124,6 +5495,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         },
         "type": "array",
       },
+      "isCurrentUserFirstReviewer": {
+        "description": "当前查看者是否已对该结算版本执行首审，不公开审核人身份",
+        "type": "boolean",
+      },
       "results": {
         "allOf": [
           {
@@ -5145,6 +5520,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
     },
     "required": [
+      "isCurrentUserFirstReviewer",
       "results",
       "version",
       "diff",
@@ -8184,6 +8560,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "qualification": {
         "$ref": "#/components/schemas/AppActivityQualificationDto",
       },
+      "remainingCapacity": {
+        "description": "本场次岗位当前的余量；null 表示岗位未设上限，省略表示未读到有效余量",
+        "minimum": 0,
+        "nullable": true,
+        "type": "number",
+      },
       "sortOrder": {
         "type": "number",
       },
@@ -9493,6 +9875,58 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppActivityOutcomeEntryContextDto": {
+    "properties": {
+      "definitions": {
+        "items": {
+          "$ref": "#/components/schemas/AppActivityOutcomeEntryMetricDto",
+        },
+        "maxItems": 100,
+        "type": "array",
+      },
+      "expectedRevision": {
+        "description": "已存在的成果修订号，无成果为 0",
+        "minimum": 0,
+        "type": "number",
+      },
+      "metricSetDefinitionHash": {
+        "description": "指标集定义校验值",
+        "type": "string",
+      },
+      "metricSetVersionId": {
+        "description": "活动当前选择的指标集精确版本",
+        "type": "string",
+      },
+    },
+    "required": [
+      "metricSetVersionId",
+      "metricSetDefinitionHash",
+      "expectedRevision",
+      "definitions",
+    ],
+    "type": "object",
+  },
+  "AppActivityOutcomeEntryMetricDto": {
+    "properties": {
+      "definition": {
+        "$ref": "#/components/schemas/AppActivityOutcomeDefinitionDto",
+      },
+      "metricDefinitionId": {
+        "description": "所选指标集中的指标定义 ID",
+        "type": "string",
+      },
+      "required": {
+        "description": "正式确认前必须填写",
+        "type": "boolean",
+      },
+    },
+    "required": [
+      "metricDefinitionId",
+      "definition",
+      "required",
+    ],
+    "type": "object",
+  },
   "AppActivityOutcomeEvidenceDto": {
     "properties": {
       "attachmentId": {
@@ -9579,6 +10013,23 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "evidenceCount",
       "createdAt",
       "operationCode",
+    ],
+    "type": "object",
+  },
+  "AppActivityOutcomeReportActionsDto": {
+    "properties": {
+      "canConfirm": {
+        "description": "当前账号可确认本场活动的成果，提交仍复核版本和证据",
+        "type": "boolean",
+      },
+      "canCorrect": {
+        "description": "当前账号可准备或取消本场活动的成果更正，提交仍复核版本和证据",
+        "type": "boolean",
+      },
+    },
+    "required": [
+      "canCorrect",
+      "canConfirm",
     ],
     "type": "object",
   },
@@ -9806,6 +10257,67 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "version",
       "name",
       "configuration",
+    ],
+    "type": "object",
+  },
+  "AppActivityOutcomeReportDetailDto": {
+    "properties": {
+      "actions": {
+        "$ref": "#/components/schemas/AppActivityOutcomeReportActionsDto",
+      },
+      "activityId": {
+        "description": "当前有权活动ID",
+        "type": "string",
+      },
+      "activityStatusCode": {
+        "description": "当前活动状态",
+        "type": "string",
+      },
+      "currentConfirmed": {
+        "description": "现行正式成果；无正式头为null",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AppActivityOutcomeReportConfirmedDto",
+          },
+          {
+            "enum": [
+              null,
+            ],
+            "nullable": true,
+            "type": "object",
+          },
+        ],
+      },
+      "formalStatus": {
+        "description": "是否有现行正式成果，未确认不等于零值",
+        "enum": [
+          "confirmed",
+          "not_confirmed",
+        ],
+        "type": "string",
+      },
+      "metricRequirementCode": {
+        "description": "当前指标选择状态，不覆盖历史定义",
+        "enum": [
+          "unconfigured",
+          "not_required",
+          "required",
+        ],
+        "type": "string",
+      },
+      "metricSelectionRevision": {
+        "description": "当前指标选择修订号",
+        "minimum": 0,
+        "type": "number",
+      },
+    },
+    "required": [
+      "activityId",
+      "activityStatusCode",
+      "metricRequirementCode",
+      "metricSelectionRevision",
+      "formalStatus",
+      "currentConfirmed",
     ],
     "type": "object",
   },
@@ -11113,6 +11625,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         ],
         "type": "string",
       },
+      "participationIdentityId": {
+        "description": "完整详情可见的原申请目标；null 表示整场活动，省略表示当前读面不可查看",
+        "nullable": true,
+        "type": "string",
+      },
       "reason": {
         "nullable": true,
         "type": "object",
@@ -11142,6 +11659,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "reviewTargetLabel": {
+        "description": "仅有权查看考勤且可核对本申请的终审人可见，限定目标队员和场次。",
+        "type": "string",
+      },
       "reviewedAt": {
         "format": "date-time",
         "nullable": true,
@@ -11164,6 +11685,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "format": "date-time",
         "type": "string",
       },
+      "viewerAction": {
+        "description": "本次读取时当前人员可进入的操作。空表示只读，提交时重新核验身份、状态及版本。",
+        "enum": [
+          "review",
+          "resubmit",
+          "prepare",
+          "resume",
+        ],
+        "nullable": true,
+        "type": "string",
+      },
     },
     "required": [
       "requestId",
@@ -11171,6 +11703,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "baseSettlementVersionId",
       "statusCode",
       "submittedAt",
+      "viewerAction",
       "requestTypeCode",
       "requestedChangeJson",
       "reason",
@@ -11418,6 +11951,35 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "outcome",
       "requestId",
+    ],
+    "type": "object",
+  },
+  "AppActivityTimeCorrectionSourceDto": {
+    "properties": {
+      "allocation": {
+        "$ref": "#/components/schemas/AppTimeSettlementAllocationDetailDto",
+      },
+      "baseSettlementVersionId": {
+        "type": "string",
+      },
+      "checkInAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "checkOutAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "segmentKey": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "baseSettlementVersionId",
+      "segmentKey",
+      "checkInAt",
+      "checkOutAt",
+      "allocation",
     ],
     "type": "object",
   },
@@ -12018,12 +12580,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "AppCapabilityManagedDto": {
     "properties": {
       "canFinalReviewAttendance": {
-        "description": "是否持有有效考勤终审角色",
+        "description": "是否具备结算终审权限，具体范围以工作台为准",
         "example": false,
         "type": "boolean",
       },
       "canFirstReviewAttendance": {
-        "description": "是否持有有效考勤一审角色",
+        "description": "是否具备结算一审权限，具体范围以工作台为准",
         "example": false,
         "type": "boolean",
       },
@@ -12038,7 +12600,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "boolean",
       },
       "canSubmitManagedAttendance": {
-        "description": "是否存在可提交考勤的 active 活动责任",
+        "description": "是否具有可管理场次考勤的有效活动责任",
         "example": false,
         "type": "boolean",
       },
@@ -13222,6 +13784,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "format": "date-time",
         "type": "string",
       },
+      "earlyDeparture": {
+        "description": "当前服务段按提前离场闭合，时长和贡献均为 0",
+        "type": "boolean",
+      },
       "geoVerified": {
         "type": "boolean",
       },
@@ -13260,6 +13826,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedActivityCloneCommandDto": {
     "properties": {
+      "operationKey": {
+        "description": "同一次复制重试时复用该标识，主动再复制时使用新标识；旧调用可省略",
+        "maxLength": 128,
+        "minLength": 8,
+        "type": "string",
+      },
       "organizationId": {
         "description": "目标发起组织；未传时复用源活动组织",
         "maxLength": 64,
@@ -13288,25 +13860,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedActivityClosureDto": {
     "properties": {
-      "attendanceDeclaredCompleteAt": {
-        "format": "date-time",
-        "nullable": true,
-        "type": "string",
-      },
       "nextAction": {
         "nullable": true,
         "type": "string",
       },
       "status": {
+        "description": "活动阶段。封场、认定与审核进度以结算工作台为准。",
         "enum": [
           "draft",
           "publish-review-pending",
           "published",
           "cancelled",
-          "waiting-attendance-declaration",
-          "attendance-first-review",
-          "attendance-returned",
-          "attendance-final-review",
           "closed",
           "archived",
         ],
@@ -13320,17 +13884,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedActivityCountsDto": {
     "properties": {
-      "attendanceSheets": {
-        "type": "number",
-      },
       "pendingRegistrations": {
         "type": "number",
       },
       "sessions": {
         "description": "未删除场次数",
-        "type": "number",
-      },
-      "unresolvedAttendanceSheets": {
         "type": "number",
       },
       "waitlistedRegistrations": {
@@ -13340,8 +13898,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "pendingRegistrations",
       "waitlistedRegistrations",
-      "attendanceSheets",
-      "unresolvedAttendanceSheets",
     ],
     "type": "object",
   },
@@ -13385,6 +13941,19 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "publishReview": {
         "$ref": "#/components/schemas/AppManagedPublishReviewSummaryDto",
+      },
+      "settledArchiveReadiness": {
+        "description": "本活动负责人可见的结算归档条件，按当前生效关账及服务端时间判断",
+        "enum": [
+          "ready",
+          "waiting",
+          "not_closed",
+        ],
+        "type": "string",
+      },
+      "staleDraft": {
+        "description": "该草稿是否已达长期未编辑归档条件",
+        "type": "boolean",
       },
     },
     "required": [
@@ -13433,9 +14002,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "title": {
         "type": "string",
       },
-      "unresolvedAttendanceSheets": {
-        "type": "number",
-      },
     },
     "required": [
       "activityId",
@@ -13445,7 +14011,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "endAt",
       "relationship",
       "pendingRegistrations",
-      "unresolvedAttendanceSheets",
       "staleDraft",
     ],
     "type": "object",
@@ -14277,6 +14842,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppManagedDraftCreationReceiptDto": {
+    "properties": {
+      "activityId": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "activityId",
+    ],
+    "type": "object",
+  },
   "AppManagedImageUploadDto": {
     "properties": {
       "mime": {
@@ -14456,6 +15032,45 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "total",
       "page",
       "pageSize",
+    ],
+    "type": "object",
+  },
+  "AppManagedImportPreviewLookupDto": {
+    "properties": {
+      "jobStatus": {
+        "description": "预览任务当前状态",
+        "type": "string",
+      },
+      "previewId": {
+        "description": "同一次提交的预览任务 ID",
+        "type": "string",
+      },
+      "status": {
+        "description": "recorded 表示预览任务已留档，unknown 不代表未提交",
+        "enum": [
+          "recorded",
+          "unknown",
+        ],
+        "type": "string",
+      },
+    },
+    "required": [
+      "status",
+    ],
+    "type": "object",
+  },
+  "AppManagedImportPreviewReceiptQueryDto": {
+    "properties": {
+      "operationKey": {
+        "description": "客户端生成的导入预览防重键，仅允许 ASCII 字母、数字、下划线和连字符",
+        "maxLength": 96,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "type": "string",
+      },
+    },
+    "required": [
+      "operationKey",
     ],
     "type": "object",
   },
@@ -14661,6 +15276,46 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "package",
       "packageToken",
+    ],
+    "type": "object",
+  },
+  "AppManagedOfflinePackageListItemDto": {
+    "properties": {
+      "deviceId": {
+        "type": "string",
+      },
+      "id": {
+        "type": "string",
+      },
+      "nextExpectedSequence": {
+        "minimum": 1,
+        "type": "number",
+      },
+      "packageVersion": {
+        "minimum": 1,
+        "type": "number",
+      },
+      "statusCode": {
+        "enum": [
+          "active",
+          "review_required",
+          "revoked",
+          "expired",
+        ],
+        "type": "string",
+      },
+      "uploadUntil": {
+        "format": "date-time",
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "deviceId",
+      "packageVersion",
+      "statusCode",
+      "uploadUntil",
+      "nextExpectedSequence",
     ],
     "type": "object",
   },
@@ -14898,6 +15553,9 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppManagedOnsiteSessionDto": {
     "properties": {
+      "activityStatusCode": {
+        "type": "string",
+      },
       "checkInCloseAt": {
         "format": "date-time",
         "type": "string",
@@ -14942,6 +15600,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "startAt": {
         "format": "date-time",
+        "type": "string",
+      },
+      "terminationCheckOutDeadline": {
+        "format": "date-time",
+        "nullable": true,
         "type": "string",
       },
     },
@@ -15058,6 +15721,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "AppManagedPublishReviewSummaryDto": {
     "properties": {
       "canDirectPublish": {
+        "type": "boolean",
+      },
+      "emergencyDraft": {
+        "description": "应急草稿仅用于补充呼叫记录，不能提交发布审核。",
         "type": "boolean",
       },
       "latestRequestId": {
@@ -15464,6 +16131,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "string",
       },
+      "sessionResults": {
+        "description": "当前逐场录取结果；已有场次身份但暂无结果时为空，历史报名没有场次身份时省略",
+        "items": {
+          "$ref": "#/components/schemas/AppMyRegistrationSessionResultDto",
+        },
+        "type": "array",
+      },
       "statusCode": {
         "description": "报名状态字典 code",
         "type": "string",
@@ -15825,6 +16499,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "phoneMasked": {
+        "description": "本人登录手机号掩码，未绑定时为空。与队员档案联系电话分开。",
+        "nullable": true,
+        "type": "string",
+      },
+      "phoneVerified": {
+        "description": "当前绑定的登录手机号已经完成验证",
+        "type": "boolean",
+      },
       "status": {
         "description": "账号状态",
         "enum": [
@@ -15848,6 +16531,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "userId",
       "username",
       "email",
+      "phoneMasked",
+      "phoneVerified",
       "status",
       "lastLoginAt",
       "linkedMemberId",
@@ -15894,31 +16579,31 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "邮箱(可空)",
         "example": "volunteer@example.com",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "gradeCode": {
         "description": "队员等级字典 code(未绑定时为 null)",
         "example": "L1",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "memberId": {
         "description": "已绑定 member id(未绑定时为 null)",
         "example": "cl9z3a8b00000mxxxxxxxxxx",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "memberLabel": {
         "description": "统一展示标签 \`编号 · 姓名(外号)\`(未绑定时为 null)",
         "example": "V0001 · 王小明(小明)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "memberNo": {
         "description": "已绑定队员编号(终身不变;未绑定时为 null)",
         "example": "V0001",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "memberStatus": {
         "description": "队员状态(未绑定时为 null)",
@@ -15933,13 +16618,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "昵称(可空)",
         "example": "小王",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "realName": {
         "description": "队员真实姓名(未绑定时为 null)",
         "example": "王小明",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "role": {
         "description": "系统角色(仅 UI 展示;非授权依据)",
@@ -16121,6 +16806,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minimum": 0,
         "type": "number",
       },
+      "isSettlementDraftGeneration": {
+        "description": "此批任务用于生成结算草稿时为 true",
+        "type": "boolean",
+      },
       "jobId": {
         "description": "后台批任务 ID",
         "type": "string",
@@ -16225,6 +16914,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "memberLabel": {
+        "description": "仅批量代签，当前仍可查看本活动现场名单且该队员仍在名单内时提供队号与姓名。",
+        "type": "string",
+      },
       "safeMessage": {
         "description": "已脱敏的可展示文案(§3.27)",
         "nullable": true,
@@ -16275,6 +16968,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "失败",
         "minimum": 0,
         "type": "number",
+      },
+      "isSettlementDraftGeneration": {
+        "description": "此批任务用于生成结算草稿时为 true",
+        "type": "boolean",
       },
       "jobId": {
         "description": "后台批任务 ID",
@@ -16512,7 +17209,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "AppMyInsuranceDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(有效性唯一依据;覆盖含当日)",
+        "description": "自购保险到期日（含当日），须与审核结果及已填起保日一起核对",
         "format": "date-time",
         "type": "string",
       },
@@ -16571,7 +17268,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "committedServiceHours": {
-        "description": "已生效(committed 批次)服务时长小计;无数据恒为 "0"",
+        "description": "已入账基础时长（小时），不反映独立的时长更正;无数据恒为 "0"",
         "example": "6",
         "type": "string",
       },
@@ -16597,11 +17294,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "AppMyParticipationSummaryDto": {
     "properties": {
       "activityCount": {
-        "description": "approved Sheet 记录覆盖的 distinct activityId 数",
+        "description": "有已入账分录的活动数，按活动去重",
         "type": "number",
       },
       "contributionPoints": {
-        "description": "本人生涯累计贡献值（闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff）",
+        "description": "本人生涯累计贡献值（合计已入账贡献净额，含冲正）",
         "type": "string",
       },
       "ledgerTotals": {
@@ -16610,14 +17307,14 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
             "$ref": "#/components/schemas/AppMyParticipationLedgerTotalsDto",
           },
         ],
-        "description": "账本口径两轴小计(已生效 / 在途);恒存在,无数据时四个值均为 "0"",
+        "description": "基础分录和在途小计，当前正式时长见 totalServiceHours。无数据均为 "0"",
       },
       "recordCount": {
-        "description": "approved Sheet 内本人未软删考勤记录数",
+        "description": "已入账记录数，按认定版本和账本日期去重",
         "type": "number",
       },
       "totalServiceHours": {
-        "description": "approved Sheet 内本人未软删记录 serviceHours 生涯合计",
+        "description": "当前正式服务时长（小时）。启用正式认定后按有效秒合计，含已生效更正。",
         "type": "string",
       },
     },
@@ -18418,6 +19115,29 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppSettlementDraftGenerationJobDto": {
+    "properties": {
+      "jobId": {
+        "description": "当前封场凭证的异步草稿任务标识",
+        "type": "string",
+      },
+      "settlementVersionId": {
+        "description": "任务生成的草稿版本",
+        "nullable": true,
+        "type": "string",
+      },
+      "statusCode": {
+        "description": "草稿任务的当前状态",
+        "type": "string",
+      },
+    },
+    "required": [
+      "jobId",
+      "statusCode",
+      "settlementVersionId",
+    ],
+    "type": "object",
+  },
   "AppSettlementGapDto": {
     "properties": {
       "count": {
@@ -18636,6 +19356,41 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "id",
       "code",
       "name",
+    ],
+    "type": "object",
+  },
+  "AppSettlementPostedVersionPointerDto": {
+    "properties": {
+      "evidenceSealId": {
+        "type": "string",
+      },
+      "id": {
+        "type": "string",
+      },
+      "postingBatchId": {
+        "description": "已入账版本对应的正式账本批次，供关账校验",
+        "nullable": true,
+        "type": "string",
+      },
+      "statusCode": {
+        "type": "string",
+      },
+      "submittedAt": {
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "version": {
+        "minimum": 1,
+        "type": "number",
+      },
+    },
+    "required": [
+      "id",
+      "version",
+      "statusCode",
+      "evidenceSealId",
+      "postingBatchId",
     ],
     "type": "object",
   },
@@ -18944,7 +19699,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "number",
       },
       "recognizedServiceHours": {
-        "description": "负责人认定的手工结算小时；旧制度完整现场证据下，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。",
+        "description": "负责人认定的手工结算小时；按非分类时长结算且现场证据完整时，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。",
         "maximum": 999.99,
         "minimum": 0,
         "type": "number",
@@ -19229,6 +19984,9 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "draftGenerationJob": {
+        "$ref": "#/components/schemas/AppSettlementDraftGenerationJobDto",
+      },
       "gaps": {
         "items": {
           "$ref": "#/components/schemas/AppSettlementGapDto",
@@ -19238,7 +19996,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "posted": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/AppSettlementVersionPointerDto",
+            "$ref": "#/components/schemas/AppSettlementPostedVersionPointerDto",
           },
         ],
         "nullable": true,
@@ -19385,7 +20143,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "AppTeamJoinApplicationDto": {
     "properties": {
       "contributionPoints": {
-        "description": "贡献值汇总（截至入队年 3-31；闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加）",
+        "description": "贡献值汇总（截至入队年 3-31；按已入账贡献净额统计）",
         "type": "string",
       },
       "contributionSatisfied": {
@@ -19473,6 +20231,123 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "contributionPoints",
       "contributionSatisfied",
       "createdAt",
+    ],
+    "type": "object",
+  },
+  "AppTeamJoinCurrentApplicationDto": {
+    "properties": {
+      "contributionPoints": {
+        "description": "贡献值汇总（截至入队年 3-31；按已入账贡献净额统计）",
+        "type": "string",
+      },
+      "contributionSatisfied": {
+        "description": "贡献值是否 ≥5",
+        "type": "boolean",
+      },
+      "createdAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "cycleId": {
+        "type": "string",
+      },
+      "cycleName": {
+        "type": "string",
+      },
+      "cycleYear": {
+        "type": "number",
+      },
+      "eliminationStage": {
+        "description": "淘汰环节(rejected 时)",
+        "nullable": true,
+        "type": "object",
+      },
+      "evaluationNote": {
+        "description": "综合评估备注",
+        "nullable": true,
+        "type": "object",
+      },
+      "gates": {
+        "description": "各 gate 实况(8 通用 + 4 专业队)",
+        "items": {
+          "$ref": "#/components/schemas/AppGateStatusDto",
+        },
+        "type": "array",
+      },
+      "generalGatesSatisfied": {
+        "description": "8 通用门槛是否全满足(contribution 另算)",
+        "type": "boolean",
+      },
+      "id": {
+        "type": "string",
+      },
+      "maxTargetOrgs": {
+        "description": "本轮候选部门数有效上限(未配置时默认 2;旧轮存值超过硬上限 2 时按 2 回显)",
+        "maximum": 2,
+        "minimum": 1,
+        "type": "number",
+      },
+      "openOrganizationIds": {
+        "description": "本轮开放部门清单(空=全部 ACTIVE 部门)",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
+      "organizationLabels": {
+        "description": "仅本申请当前候选及最终入队部门中可展示的名称；不含全量组织或已删除部门",
+        "items": {
+          "$ref": "#/components/schemas/AppTeamJoinOrganizationLabelDto",
+        },
+        "type": "array",
+      },
+      "selectedOrganizationId": {
+        "description": "最终选定部门(一键入队后)",
+        "nullable": true,
+        "type": "object",
+      },
+      "statusCode": {
+        "description": "joining/pending_evaluation/approved/joined/rejected",
+        "type": "string",
+      },
+      "targetOrganizationIds": {
+        "description": "候选目标部门 orgId",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
+    },
+    "required": [
+      "id",
+      "cycleId",
+      "cycleName",
+      "cycleYear",
+      "statusCode",
+      "targetOrganizationIds",
+      "openOrganizationIds",
+      "maxTargetOrgs",
+      "gates",
+      "generalGatesSatisfied",
+      "contributionPoints",
+      "contributionSatisfied",
+      "createdAt",
+      "organizationLabels",
+    ],
+    "type": "object",
+  },
+  "AppTeamJoinOrganizationLabelDto": {
+    "properties": {
+      "id": {
+        "type": "string",
+      },
+      "name": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "name",
     ],
     "type": "object",
   },
@@ -20576,9 +21451,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppTimeSettlementRunDto": {
     "properties": {
+      "correctionBackgroundDisabled": {
+        "description": "仅当前更正后台处理已明确关闭时为真。未提供时仍须核对后台任务。",
+        "type": "boolean",
+      },
       "currentDraftVersion": {
         "nullable": true,
         "type": "number",
+      },
+      "currentPostedVersionId": {
+        "description": "当前已入账的结算版本。时长更正后可能不同于首次送审的时长修订。",
+        "type": "string",
       },
       "currentSubmittedVersion": {
         "nullable": true,
@@ -20589,6 +21472,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "statusCode": {
         "type": "string",
+      },
+      "viewerIsOwner": {
+        "description": "当前入账版本的查看人是否为活动负责人，仅用于区分操作入口。写入时重新核权。",
+        "type": "boolean",
       },
     },
     "required": [
@@ -22203,6 +23090,16 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         ],
         "type": "string",
       },
+      "standardDisplay": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CertificateStandardDisplayDto",
+          },
+        ],
+        "description": "已有证书关联标准的展示信息，包含停用标准；缺失或软删时为 null",
+        "nullable": true,
+        "type": "object",
+      },
       "standardId": {
         "description": "证书标准 id(类别 / 等级 / 内部属性都 join Standard 取)",
         "type": "string",
@@ -22487,6 +23384,23 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "evidenceAvailable",
       "createdAt",
       "updatedAt",
+    ],
+    "type": "object",
+  },
+  "CertificateStandardDisplayDto": {
+    "properties": {
+      "categoryCode": {
+        "description": "关联标准的类别字典 code",
+        "type": "string",
+      },
+      "name": {
+        "description": "已有证书关联标准的显示名称",
+        "type": "string",
+      },
+    },
+    "required": [
+      "name",
+      "categoryCode",
     ],
     "type": "object",
   },
@@ -23022,6 +23936,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "expectedTimePolicySelectionRevision": {
         "description": "提交 timePolicySelectionChanges 时读取到的当前时长选择 revision",
+        "maximum": 2147483647,
+        "minimum": 0,
+        "type": "number",
+      },
+      "expectedWorkflowRevision": {
+        "description": "打开已发布活动的变更表单时读取到的活动版本",
         "maximum": 2147483647,
         "minimum": 0,
         "type": "number",
@@ -23836,6 +24756,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "rawBody": {
+        "description": "编辑用 Markdown 原文，保留附件占位，不包含新签发的 URL",
+        "type": "string",
+      },
       "statusCode": {
         "type": "string",
       },
@@ -23874,6 +24798,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "id",
       "title",
       "body",
+      "rawBody",
       "contentTypeCode",
       "statusCode",
       "visibilityCode",
@@ -24742,6 +25667,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "locationLongitude": {
         "type": "number",
       },
+      "operationKey": {
+        "description": "普通草稿创建操作标识；同账号同键同请求返回第一次创建的活动",
+        "maxLength": 128,
+        "minLength": 8,
+        "type": "string",
+      },
       "organizationId": {
         "maxLength": 64,
         "type": "string",
@@ -25103,6 +26034,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "CreateAppManagedActivityVisitorDto": {
     "properties": {
+      "confirmDuplicate": {
+        "description": "本场同名且单位相同时，负责人已核实为另一人。未确认返回 21042，不保存",
+        "type": "boolean",
+      },
       "invitedByMemberId": {
         "description": "邀请该访客的现存队员 id；仅创建时校验",
         "nullable": true,
@@ -25117,6 +26052,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "operationKey": {
+        "description": "一次登记的操作键。重试沿用原键，另登记一人换新键",
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string",
+      },
       "organization": {
         "description": "访客单位",
         "nullable": true,
@@ -25130,6 +26071,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
     },
     "required": [
+      "operationKey",
       "sessionId",
       "name",
     ],
@@ -25161,7 +26103,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "CreateAppMeInsuranceDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(ISO 8601;必填;有效性唯一依据)",
+        "description": "到期日期（ISO 8601，必填，含当日）",
         "type": "string",
       },
       "coverageStart": {
@@ -26562,7 +27504,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "scopeResourceType": {
-        "description": "scope 资源类型(RESOURCE 必填,如 attendance_sheet)",
+        "description": "scope 资源类型(RESOURCE 必填,如 activity)",
         "maxLength": 64,
         "type": "string",
       },
@@ -27173,19 +28115,19 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "DurationHistogramDto": {
     "properties": {
       "atLeast8Hours": {
-        "description": "approved record 时长落在 [8,∞) 小时的记录数",
+        "description": "按人汇总正式时长，落在 [8,∞) 小时的人数",
         "type": "number",
       },
       "from2To4Hours": {
-        "description": "approved record 时长落在 [2,4) 小时的记录数",
+        "description": "按人汇总正式时长，落在 [2,4) 小时的人数",
         "type": "number",
       },
       "from4To8Hours": {
-        "description": "approved record 时长落在 [4,8) 小时的记录数",
+        "description": "按人汇总正式时长，落在 [4,8) 小时的人数",
         "type": "number",
       },
       "under2Hours": {
-        "description": "approved record 时长落在 [0,2) 小时的记录数",
+        "description": "按人汇总正式时长，落在 [0,2) 小时的人数",
         "type": "number",
       },
     },
@@ -27417,6 +28359,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "evaluationExtendedUntil": {
         "description": "综合评估延长期(ISO;自本版起 approved 资格不随轮关闭失效,该字段仅存档)",
+        "type": "string",
+      },
+      "expectedUpdatedAt": {
+        "description": "办理人查看申请时的版本时间",
         "type": "string",
       },
       "note": {
@@ -28314,6 +29260,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "JoinTeamJoinApplicationDto": {
     "properties": {
+      "expectedUpdatedAt": {
+        "description": "办理人查看申请时的版本时间",
+        "type": "string",
+      },
       "organizationId": {
         "description": "最终选定目标部门 orgId(须在候选 targetOrganizationIds 中且 ACTIVE;若为专业队则对应 team-* gate 须已过)",
         "type": "string",
@@ -28452,6 +29402,21 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "refreshToken",
+    ],
+    "type": "object",
+  },
+  "ManagedRegistrationAnswerDto": {
+    "properties": {
+      "displayValue": {
+        "type": "string",
+      },
+      "label": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "label",
+      "displayValue",
     ],
     "type": "object",
   },
@@ -28837,45 +29802,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
-  "MemberDepartmentResponseDto": {
-    "properties": {
-      "createdAt": {
-        "description": "归属生效时间",
-        "format": "date-time",
-        "type": "string",
-      },
-      "id": {
-        "description": "主键(cuid 代理键)",
-        "example": "cl9z3a8b00000abcd1234efgh",
-        "type": "string",
-      },
-      "memberId": {
-        "description": "队员外键(指向 members.id)",
-        "type": "string",
-      },
-      "organizationId": {
-        "description": "组织节点外键(指向 organizations.id)",
-        "type": "string",
-      },
-      "updatedAt": {
-        "description": "更新时间",
-        "format": "date-time",
-        "type": "string",
-      },
-    },
-    "required": [
-      "id",
-      "memberId",
-      "organizationId",
-      "createdAt",
-      "updatedAt",
-    ],
-    "type": "object",
-  },
   "MemberInsuranceAdminResponseDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(有效性唯一依据;覆盖含当日)",
+        "description": "自购保险到期日（含当日），须与审核结果及已填起保日一起核对",
         "format": "date-time",
         "type": "string",
       },
@@ -29131,7 +30061,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "MemberInsuranceWorkbenchItemDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(有效性唯一依据;覆盖含当日)",
+        "description": "自购保险到期日（含当日），须与审核结果及已填起保日一起核对",
         "format": "date-time",
         "type": "string",
       },
@@ -29566,7 +30496,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "committedServiceHours": {
-        "description": "已生效(committed 批次)服务时长小计;无数据恒为 "0"",
+        "description": "已入账基础时长（小时），不反映独立的时长更正;无数据恒为 "0"",
         "example": "6",
         "type": "string",
       },
@@ -29592,11 +30522,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "MemberParticipationSummaryDto": {
     "properties": {
       "activityCount": {
-        "description": "approved Sheet 记录覆盖的 distinct activityId 数",
+        "description": "有已入账分录的活动数，按活动去重",
         "type": "number",
       },
       "contributionPoints": {
-        "description": "生涯累计贡献值（闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff）",
+        "description": "生涯累计贡献值（合计已入账贡献净额，含冲正）",
         "type": "string",
       },
       "ledgerTotals": {
@@ -29605,18 +30535,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
             "$ref": "#/components/schemas/MemberParticipationLedgerTotalsDto",
           },
         ],
-        "description": "账本口径两轴小计(已生效 / 在途);恒存在,无数据时四个值均为 "0"",
+        "description": "基础分录和在途小计，当前正式时长见 totalServiceHours。无数据均为 "0"",
       },
       "memberId": {
         "description": "队员 Member.id",
         "type": "string",
       },
       "recordCount": {
-        "description": "approved Sheet 内未软删考勤记录数",
+        "description": "已入账记录数，按认定版本和账本日期去重",
         "type": "number",
       },
       "totalServiceHours": {
-        "description": "approved Sheet 内未软删记录 serviceHours 生涯合计",
+        "description": "当前正式服务时长（小时）。启用正式认定后按有效秒合计，含已生效更正。",
         "type": "string",
       },
     },
@@ -30371,6 +31301,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "NotificationReadDetailDto": {
     "properties": {
+      "activityId": {
+        "description": "仅限当前仍可查看的关联活动。没有可用入口时省略。",
+        "type": "string",
+      },
       "body": {
         "type": "string",
       },
@@ -30557,10 +31491,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "skipped",
       "results",
     ],
-    "type": "object",
-  },
-  "Object": {
-    "properties": {},
     "type": "object",
   },
   "OrganizationOptionItemDto": {
@@ -30952,6 +31882,129 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "PatchAppManagedActivityDto": {
+    "properties": {
+      "activityTypeCode": {
+        "maxLength": 64,
+        "type": "string",
+      },
+      "allocationModeCode": {
+        "description": "活动分配方式；draft 可直改，published 须经变更审核",
+        "enum": [
+          "first_come",
+          "qualification_rank",
+          "lottery",
+        ],
+        "type": "string",
+      },
+      "archiveWaitingDays": {
+        "maximum": 365,
+        "minimum": 0,
+        "type": "number",
+      },
+      "capacity": {
+        "minimum": 1,
+        "nullable": true,
+        "type": "number",
+      },
+      "content": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 50000,
+            "type": "string",
+          },
+          "format": {
+            "enum": [
+              "markdown",
+            ],
+            "type": "string",
+          },
+        },
+        "type": "object",
+      },
+      "defaultCheckInRadiusMeters": {
+        "nullable": true,
+        "type": "number",
+      },
+      "defaultLocationRequired": {
+        "type": "boolean",
+      },
+      "description": {
+        "maxLength": 500,
+        "type": "string",
+      },
+      "endAt": {
+        "type": "string",
+      },
+      "expectedUpdatedAt": {
+        "description": "编辑草稿时读取的活动 updatedAt；旧客户端可以省略",
+        "format": "date-time",
+        "type": "string",
+      },
+      "genderRequirementCode": {
+        "maxLength": 64,
+        "type": "string",
+      },
+      "isPublicRegistration": {
+        "type": "boolean",
+      },
+      "location": {
+        "maxLength": 200,
+        "type": "string",
+      },
+      "locationLatitude": {
+        "type": "number",
+      },
+      "locationLongitude": {
+        "type": "number",
+      },
+      "organizationId": {
+        "maxLength": 64,
+        "type": "string",
+      },
+      "registrationDeadline": {
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "registrationModeCode": {
+        "enum": [
+          "open_apply",
+          "invitation_only",
+          "admin_only",
+          "paused",
+        ],
+        "type": "string",
+      },
+      "registrationNotes": {
+        "maxLength": 500,
+        "type": "string",
+      },
+      "registrationSchema": {
+        "additionalProperties": true,
+        "type": "object",
+      },
+      "requiresInsurance": {
+        "type": "boolean",
+      },
+      "startAt": {
+        "type": "string",
+      },
+      "title": {
+        "maxLength": 100,
+        "type": "string",
+      },
+      "visibilityCode": {
+        "enum": [
+          "internal",
+          "invitation",
+        ],
+        "type": "string",
+      },
+    },
+    "type": "object",
+  },
   "PermissionCatalogGroupDto": {
     "properties": {
       "code": {
@@ -31160,6 +32213,64 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "displayName",
       "sortOrder",
       "groups",
+    ],
+    "type": "object",
+  },
+  "PermissionListItemDto": {
+    "properties": {
+      "action": {
+        "description": "动作",
+        "example": "upload",
+        "type": "string",
+      },
+      "code": {
+        "description": "权限点 code,格式 <module>.<action>.<resource_type>[.<scope>](D2 v1.2;kebab-case 3-4 段,scope 可选)",
+        "example": "attachment.upload.cert.self",
+        "type": "string",
+      },
+      "createdAt": {
+        "description": "创建时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "description": {
+        "description": "描述(可空;运营录入)",
+        "type": "object",
+      },
+      "id": {
+        "description": "主键(cuid)",
+        "example": "cl9z3a8b00000abcd1234efgh",
+        "type": "string",
+      },
+      "isSeedPermission": {
+        "description": "是否为系统维护的内置权限点。内置项不可编辑或删除。",
+        "type": "boolean",
+      },
+      "module": {
+        "description": "模块名(冗余存储,后台 UI 按 module 分组)",
+        "example": "attachment",
+        "type": "string",
+      },
+      "resourceType": {
+        "description": "资源类型",
+        "example": "cert",
+        "type": "string",
+      },
+      "updatedAt": {
+        "description": "更新时间",
+        "format": "date-time",
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "code",
+      "module",
+      "action",
+      "resourceType",
+      "createdAt",
+      "updatedAt",
+      "isSeedPermission",
     ],
     "type": "object",
   },
@@ -32691,6 +33802,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "reviewNote": {
+        "description": "人工复核说明，仅在报名详情中向同时有报名读取和敏感查看权限的人员提供。清理后为空。",
+        "nullable": true,
+        "type": "string",
+      },
       "riskLevel": {
         "description": "复核风险级(normal/high/system;人工队列三栏分流;可按此过滤列表)",
         "nullable": true,
@@ -34178,7 +35294,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "extra": {
         "additionalProperties": true,
-        "description": "域特定附加(如 attendance_sheet 的 submitterUserId / lastSubmittedByUserId / reviewerUserId)",
+        "description": "资源附加信息（如 attendance_settlement_version 的 submitterUserId、reviewerUserId）",
         "type": "object",
       },
       "organizationId": {
@@ -34789,7 +35905,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "object",
       },
       "scopeResourceType": {
-        "description": "scope 资源类型(RESOURCE 时有值,如 attendance_sheet)",
+        "description": "scope 资源类型(RESOURCE 时有值,如 activity)",
         "nullable": true,
         "type": "object",
       },
@@ -34886,7 +36002,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "displayName": {
         "description": "中文名(取自权限目录;目录里没有该码时为 null)",
-        "example": "考勤一审通过",
+        "example": "结算终审",
         "nullable": true,
         "type": "object",
       },
@@ -35620,21 +36736,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "attachmentId",
-    ],
-    "type": "object",
-  },
-  "SetMemberDepartmentDto": {
-    "properties": {
-      "organizationId": {
-        "description": "目标组织节点 id(必须存在且 status=ACTIVE)",
-        "example": "cl9z3a8b00000abcd1234efgh",
-        "maxLength": 64,
-        "minLength": 8,
-        "type": "string",
-      },
-    },
-    "required": [
-      "organizationId",
     ],
     "type": "object",
   },
@@ -37212,7 +38313,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "TeamInsurancePolicyResponseDto": {
     "properties": {
       "coverageEnd": {
-        "description": "到期日期(有效性唯一依据;覆盖含当日)",
+        "description": "队保到期日（含当日），须与起保日及成员覆盖名单一起核对",
         "format": "date-time",
         "type": "string",
       },
@@ -37263,7 +38364,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "TeamJoinApplicationAdminDto": {
     "properties": {
       "contributionPoints": {
-        "description": "贡献值汇总（截至入队年 3-31；闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加；仅详情计算，列表为 null）",
+        "description": "贡献值汇总（截至入队年 3-31；按已入账贡献净额统计；仅详情计算，列表为 null）",
         "nullable": true,
         "type": "object",
       },
@@ -37347,6 +38448,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         },
         "type": "array",
       },
+      "updatedAt": {
+        "description": "申请当前版本时间",
+        "format": "date-time",
+        "type": "string",
+      },
     },
     "required": [
       "id",
@@ -37357,6 +38463,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "gates",
       "generalGatesSatisfied",
       "createdAt",
+      "updatedAt",
     ],
     "type": "object",
   },
@@ -37796,6 +38903,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "endAt": {
         "description": "结束时间(ISO 8601)",
+        "type": "string",
+      },
+      "expectedUpdatedAt": {
+        "description": "草稿编辑时读取到的 updatedAt，旧客户端可以省略",
+        "format": "date-time",
         "type": "string",
       },
       "genderRequirementCode": {
@@ -40220,12 +41332,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "remarks": {
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "templateId": {
         "description": "模板 ID(null = 未配置,微信渠道不可发)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "updatedAt": {
         "format": "date-time",
@@ -40233,12 +41345,59 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "updatedBy": {
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
     },
     "required": [
       "notificationTypeCode",
+      "templateId",
       "enabled",
+      "remarks",
+      "updatedBy",
+      "updatedAt",
+    ],
+    "type": "object",
+  },
+  "WechatSubscribeTemplateListItemDto": {
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+      },
+      "notificationTypeCode": {
+        "type": "string",
+      },
+      "notificationTypeLabel": {
+        "description": "通知类型名称，已停用或移除的类型返回 null",
+        "nullable": true,
+        "type": "string",
+      },
+      "remarks": {
+        "nullable": true,
+        "type": "string",
+      },
+      "templateId": {
+        "description": "模板 ID(null = 未配置,微信渠道不可发)",
+        "nullable": true,
+        "type": "string",
+      },
+      "updatedAt": {
+        "description": "最近保存时间，尚未保存过配置时为 null",
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "updatedBy": {
+        "nullable": true,
+        "type": "string",
+      },
+    },
+    "required": [
+      "notificationTypeCode",
+      "templateId",
+      "enabled",
+      "remarks",
+      "updatedBy",
+      "notificationTypeLabel",
       "updatedAt",
     ],
     "type": "object",
@@ -40615,6 +41774,31 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "WithdrawTeamJoinEvaluationDto": {
+    "properties": {
+      "expectedUpdatedAt": {
+        "description": "待入队申请当前版本时间，用于防止覆盖后来变化",
+        "type": "string",
+      },
+      "reason": {
+        "description": "撤回评定原因",
+        "maxLength": 500,
+        "type": "string",
+      },
+      "targetOrganizationIds": {
+        "description": "确需改选时传本轮合法候选；省略时保留原候选",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
+    },
+    "required": [
+      "expectedUpdatedAt",
+      "reason",
+    ],
+    "type": "object",
+  },
   "WorkbenchMemberSummaryDto": {
     "properties": {
       "id": {
@@ -40794,7 +41978,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           },
         },
         {
-          "description": "是否附带每行统计(registrationCount/attendanceSheetCount;默认 false)",
+          "description": "是否附带每行统计(registrationCount;默认 false)",
           "in": "query",
           "name": "includeStats",
           "required": false,
@@ -41236,7 +42420,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点; 20135: 场次签到或签退窗口无效; 20015: 活动起止时间无效(startAt 必须早于 endAt); 20016: 报名截止时间不得晚于活动结束时间",
+                    "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点; 20135: 场次考勤时间配置无效; 20015: 活动起止时间无效(startAt 必须早于 endAt); 20016: 报名截止时间不得晚于活动结束时间",
                     "enum": [
                       40000,
                       20011,
@@ -41266,7 +42450,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011) / 场次签到或签退窗口无效(code=20135) / 活动起止时间无效(startAt 必须早于 endAt)(code=20015) / 报名截止时间不得晚于活动结束时间(code=20016)",
+          "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011) / 场次考勤时间配置无效(code=20135) / 活动起止时间无效(startAt 必须早于 endAt)(code=20015) / 报名截止时间不得晚于活动结束时间(code=20016)",
         },
         "401": {
           "content": {
@@ -48346,7 +49530,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20127: 活动已有报名或考勤记录,请先取消活动",
+                    "description": "20127: 该项已关联报名或考勤记录，不能删除。",
                     "enum": [
                       20127,
                     ],
@@ -48359,7 +49543,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "object",
                   },
                   "message": {
-                    "example": "活动已有报名或考勤记录,请先取消活动",
+                    "example": "该项已关联报名或考勤记录，不能删除。",
                     "type": "string",
                   },
                 },
@@ -48372,7 +49556,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动已有报名或考勤记录,请先取消活动(code=20127)",
+          "description": "该项已关联报名或考勤记录，不能删除。(code=20127)",
         },
       },
       "security": [
@@ -48380,7 +49564,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "软删活动(存在 pending/pass 报名或未软删考勤单时拒绝，须先取消活动) [rbac: activity.delete.record]",
+      "summary": "软删活动（有待审核发布、有效报名或参与身份时拒绝） [rbac: activity.delete.record]",
       "tags": [
         "Admin - Activities",
       ],
@@ -48413,7 +49597,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/ActivityResponseDto",
+                    "$ref": "#/components/schemas/ActivityDetailResponseDto",
                   },
                   "message": {
                     "example": "ok",
@@ -48751,11 +49935,13 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 17031: 组织节点状态非活跃,不能挂队员; 20152: 活动分配方式与既有分配批次不一致",
+                    "description": "20030: 活动当前状态不允许此操作; 17031: 组织节点状态非活跃,不能挂队员; 20152: 活动分配方式与既有分配批次不一致; 20255: 活动草稿已变化，请重新读取后再保存; 20032: 活动已有待处理的发布审核",
                     "enum": [
                       20030,
                       17031,
                       20152,
+                      20255,
+                      20032,
                     ],
                     "example": 20030,
                     "type": "integer",
@@ -48779,7 +49965,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 组织节点状态非活跃,不能挂队员(code=17031) / 活动分配方式与既有分配批次不一致(code=20152)",
+          "description": "活动当前状态不允许此操作(code=20030) / 组织节点状态非活跃,不能挂队员(code=17031) / 活动分配方式与既有分配批次不一致(code=20152) / 活动草稿已变化，请重新读取后再保存(code=20255) / 活动已有待处理的发布审核(code=20032)",
         },
       },
       "security": [
@@ -52194,7 +53380,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点; 20135: 场次签到或签退窗口无效; 20015: 活动起止时间无效(startAt 必须早于 endAt); 20016: 报名截止时间不得晚于活动结束时间",
+                    "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点; 20135: 场次考勤时间配置无效; 20015: 活动起止时间无效(startAt 必须早于 endAt); 20016: 报名截止时间不得晚于活动结束时间",
                     "enum": [
                       40000,
                       20011,
@@ -52224,7 +53410,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011) / 场次签到或签退窗口无效(code=20135) / 活动起止时间无效(startAt 必须早于 endAt)(code=20015) / 报名截止时间不得晚于活动结束时间(code=20016)",
+          "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011) / 场次考勤时间配置无效(code=20135) / 活动起止时间无效(startAt 必须早于 endAt)(code=20015) / 报名截止时间不得晚于活动结束时间(code=20016)",
         },
         "401": {
           "content": {
@@ -56173,7 +57359,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                         "properties": {
                           "items": {
                             "items": {
-                              "$ref": "#/components/schemas/ActivityPublishReviewResponseDto",
+                              "$ref": "#/components/schemas/AdminActivityPublishReviewReadResponseDto",
                             },
                             "type": "array",
                           },
@@ -56347,7 +57533,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/ActivityPublishReviewResponseDto",
+                    "$ref": "#/components/schemas/AdminActivityPublishReviewReadResponseDto",
                   },
                   "message": {
                     "example": "ok",
@@ -71945,10 +73131,13 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "15030: 队员仍有部门归属,不能删除; 15031: 队员已被 user 绑定,不能删除",
+                    "description": "15030: 队员仍有部门归属,不能删除; 15031: 队员已被 user 绑定,不能删除; 28211: 该队员有进行中的入队申请,请先完成一键入队或综合评估淘汰,再改动其身份/部门; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
                     "enum": [
                       15030,
                       15031,
+                      28211,
+                      40901,
+                      40902,
                     ],
                     "example": 15030,
                     "type": "integer",
@@ -71972,7 +73161,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "队员仍有部门归属,不能删除(code=15030) / 队员已被 user 绑定,不能删除(code=15031)",
+          "description": "队员仍有部门归属,不能删除(code=15030) / 队员已被 user 绑定,不能删除(code=15031) / 该队员有进行中的入队申请,请先完成一键入队或综合评估淘汰,再改动其身份/部门(code=28211) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
         },
       },
       "security": [
@@ -71980,7 +73169,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有 active 部门归属 / 绑定 user 则拒绝;非常规离队入口) [rbac: member.delete.record]",
+      "summary": "软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有在任主归属、绑定账号或进行中的入队申请则拒绝;非常规离队入口) [rbac: member.delete.record]",
       "tags": [
         "Admin - Members",
       ],
@@ -77757,623 +78946,6 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       ],
     },
   },
-  "/api/admin/v1/members/{memberId}/department": {
-    "delete": {
-      "operationId": "MemberDepartmentsController_remove",
-      "parameters": [
-        {
-          "in": "path",
-          "name": "memberId",
-          "required": true,
-          "schema": {
-            "type": "string",
-          },
-        },
-      ],
-      "responses": {
-        "200": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "业务码,0 表示成功",
-                    "example": 0,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "$ref": "#/components/schemas/MemberDepartmentResponseDto",
-                  },
-                  "message": {
-                    "example": "ok",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "",
-        },
-        "400": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "40000: 请求参数错误",
-                    "enum": [
-                      40000,
-                    ],
-                    "example": 40000,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "请求参数错误",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "请求参数错误(code=40000)",
-        },
-        "401": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "40100: 未登录或登录已失效",
-                    "enum": [
-                      40100,
-                    ],
-                    "example": 40100,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "未登录或登录已失效",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "未登录或登录已失效(code=40100)",
-        },
-        "403": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "30100: 无权执行此操作",
-                    "enum": [
-                      30100,
-                    ],
-                    "example": 30100,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "无权执行此操作",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "无权执行此操作(code=30100)",
-        },
-        "404": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "15001: 队员不存在; 17001: 队员当前无部门归属",
-                    "enum": [
-                      15001,
-                      17001,
-                    ],
-                    "example": 15001,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "队员不存在",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "队员不存在(code=15001) / 队员当前无部门归属(code=17001)",
-        },
-      },
-      "security": [
-        {
-          "bearer": [],
-        },
-      ],
-      "summary": "解除当前部门归属(软删中间表行;非 SA 也可) [rbac: member-department.clear.current]",
-      "tags": [
-        "Admin - Member Departments",
-      ],
-    },
-    "get": {
-      "operationId": "MemberDepartmentsController_findCurrent",
-      "parameters": [
-        {
-          "in": "path",
-          "name": "memberId",
-          "required": true,
-          "schema": {
-            "type": "string",
-          },
-        },
-      ],
-      "responses": {
-        "200": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "业务码,0 表示成功",
-                    "example": 0,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "$ref": "#/components/schemas/MemberDepartmentResponseDto",
-                  },
-                  "message": {
-                    "example": "ok",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "",
-        },
-        "400": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "40000: 请求参数错误",
-                    "enum": [
-                      40000,
-                    ],
-                    "example": 40000,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "请求参数错误",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "请求参数错误(code=40000)",
-        },
-        "401": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "40100: 未登录或登录已失效",
-                    "enum": [
-                      40100,
-                    ],
-                    "example": 40100,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "未登录或登录已失效",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "未登录或登录已失效(code=40100)",
-        },
-        "403": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "30100: 无权执行此操作",
-                    "enum": [
-                      30100,
-                    ],
-                    "example": 30100,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "无权执行此操作",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "无权执行此操作(code=30100)",
-        },
-        "404": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "15001: 队员不存在",
-                    "enum": [
-                      15001,
-                    ],
-                    "example": 15001,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "队员不存在",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "队员不存在(code=15001)",
-        },
-      },
-      "security": [
-        {
-          "bearer": [],
-        },
-      ],
-      "summary": "查队员当前部门归属(无归属返 data: null) [rbac: member-department.read.current]",
-      "tags": [
-        "Admin - Member Departments",
-      ],
-    },
-    "put": {
-      "operationId": "MemberDepartmentsController_set",
-      "parameters": [
-        {
-          "in": "path",
-          "name": "memberId",
-          "required": true,
-          "schema": {
-            "type": "string",
-          },
-        },
-      ],
-      "requestBody": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/SetMemberDepartmentDto",
-            },
-          },
-        },
-        "required": true,
-      },
-      "responses": {
-        "200": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "业务码,0 表示成功",
-                    "example": 0,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "$ref": "#/components/schemas/MemberDepartmentResponseDto",
-                  },
-                  "message": {
-                    "example": "ok",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "",
-        },
-        "400": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "40000: 请求参数错误",
-                    "enum": [
-                      40000,
-                    ],
-                    "example": 40000,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "请求参数错误",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "请求参数错误(code=40000)",
-        },
-        "401": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "40100: 未登录或登录已失效",
-                    "enum": [
-                      40100,
-                    ],
-                    "example": 40100,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "未登录或登录已失效",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "未登录或登录已失效(code=40100)",
-        },
-        "403": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "30100: 无权执行此操作",
-                    "enum": [
-                      30100,
-                    ],
-                    "example": 30100,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "无权执行此操作",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "无权执行此操作(code=30100)",
-        },
-        "404": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "15001: 队员不存在; 11001: 组织节点不存在",
-                    "enum": [
-                      15001,
-                      11001,
-                    ],
-                    "example": 15001,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "队员不存在",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "队员不存在(code=15001) / 组织节点不存在(code=11001)",
-        },
-        "409": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "code": {
-                    "description": "17030: 队员状态非活跃,不能挂部门; 17031: 组织节点状态非活跃,不能挂队员; 17002: 队员已有活跃部门归属",
-                    "enum": [
-                      17030,
-                      17031,
-                      17002,
-                    ],
-                    "example": 17030,
-                    "type": "integer",
-                  },
-                  "data": {
-                    "example": null,
-                    "nullable": true,
-                    "type": "object",
-                  },
-                  "message": {
-                    "example": "队员状态非活跃,不能挂部门",
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "code",
-                  "message",
-                  "data",
-                ],
-                "type": "object",
-              },
-            },
-          },
-          "description": "队员状态非活跃,不能挂部门(code=17030) / 组织节点状态非活跃,不能挂队员(code=17031) / 队员已有活跃部门归属(code=17002)",
-        },
-      },
-      "security": [
-        {
-          "bearer": [],
-        },
-      ],
-      "summary": "幂等设置队员正式部门(已有归属时软删旧 + 创建新;同 org 直接返回) [rbac: member-department.set.current]",
-      "tags": [
-        "Admin - Member Departments",
-      ],
-    },
-  },
   "/api/admin/v1/members/{memberId}/emergency-contacts": {
     "get": {
       "operationId": "EmergencyContactsController_list",
@@ -80604,9 +81176,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "17003: 归属记录不存在",
+                    "description": "17003: 归属记录不存在; 11001: 组织节点不存在",
                     "enum": [
                       17003,
+                      11001,
                     ],
                     "example": 17003,
                     "type": "integer",
@@ -80630,7 +81203,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "归属记录不存在(code=17003)",
+          "description": "归属记录不存在(code=17003) / 组织节点不存在(code=11001)",
         },
         "409": {
           "content": {
@@ -84121,7 +84694,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                   },
                   "data": {
                     "items": {
-                      "$ref": "#/components/schemas/WechatSubscribeTemplateDto",
+                      "$ref": "#/components/schemas/WechatSubscribeTemplateListItemDto",
                     },
                     "type": "array",
                   },
@@ -84215,7 +84788,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "列出微信订阅模板配置(各通知类型 → templateId / 启用态;运维查哪些类型可发微信) [rbac: notification.read.record]",
+      "summary": "列出启用的通知类型及订阅模板状态，保留已失效类型的现存配置 [rbac: notification.read.record]",
       "tags": [
         "Admin - Notifications",
       ],
@@ -89297,7 +89870,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "列出某组织在任职务(status=ACTIVE) [rbac: position-assignment.read.record]",
+      "summary": "列出某组织当前任期内的在任职务 [rbac: position-assignment.read.record]",
       "tags": [
         "Admin - Position Assignments",
       ],
@@ -89807,7 +90380,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           },
         },
         {
-          "description": "按任职状态过滤(缺省 = 全部未软删,含 REVOKED 历史 —— 总表口径,与组织轴「仅 ACTIVE」刻意不同)",
+          "description": "按任职记录状态过滤(缺省为全部未软删记录，含 REVOKED 历史)",
           "in": "query",
           "name": "status",
           "required": false,
@@ -89818,6 +90391,16 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "REVOKED",
             ],
             "type": "string",
+          },
+        },
+        {
+          "description": "只保留当前任期内的有效任职，与其他筛选条件同时适用",
+          "in": "query",
+          "name": "effectiveOnly",
+          "required": false,
+          "schema": {
+            "default": false,
+            "type": "boolean",
           },
         },
         {
@@ -103242,9 +103825,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "28240: 该入队申请当前状态不允许此操作",
+                    "description": "28240: 该入队申请当前状态不允许此操作; 28245: 入队申请已经更新，请刷新后重新核对再办理",
                     "enum": [
                       28240,
+                      28245,
                     ],
                     "example": 28240,
                     "type": "integer",
@@ -103268,7 +103852,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "该入队申请当前状态不允许此操作(code=28240)",
+          "description": "该入队申请当前状态不允许此操作(code=28240) / 入队申请已经更新，请刷新后重新核对再办理(code=28245)",
         },
       },
       "security": [
@@ -103712,13 +104296,15 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "28240: 该入队申请当前状态不允许此操作; 28210: 你已在队(已有部门/级别),无需再次入队; 28241: 入队门槛或贡献值已不满足,无法入队(请重新核对); 28242: 选定部门不在候选范围,或专业队考核未通过,无法入队; 26031: 本轮入队要求保险,当前队员无覆盖入队日期的有效保险,无法入队",
+                    "description": "28240: 该入队申请当前状态不允许此操作; 28210: 你已在队(已有部门/级别),无需再次入队; 28241: 入队门槛或贡献值已不满足,无法入队(请重新核对); 28242: 所选部门不符合本轮开放范围、候选范围或数量要求; 26031: 本轮入队要求保险,当前队员无覆盖入队日期的有效保险,无法入队; 28244: 所选专业队的对应考核尚未完成或已过期，无法入队; 28245: 入队申请已经更新，请刷新后重新核对再办理",
                     "enum": [
                       28240,
                       28210,
                       28241,
                       28242,
                       26031,
+                      28244,
+                      28245,
                     ],
                     "example": 28240,
                     "type": "integer",
@@ -103742,7 +104328,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "该入队申请当前状态不允许此操作(code=28240) / 你已在队(已有部门/级别),无需再次入队(code=28210) / 入队门槛或贡献值已不满足,无法入队(请重新核对)(code=28241) / 选定部门不在候选范围,或专业队考核未通过,无法入队(code=28242) / 本轮入队要求保险,当前队员无覆盖入队日期的有效保险,无法入队(code=26031)",
+          "description": "该入队申请当前状态不允许此操作(code=28240) / 你已在队(已有部门/级别),无需再次入队(code=28210) / 入队门槛或贡献值已不满足,无法入队(请重新核对)(code=28241) / 所选部门不符合本轮开放范围、候选范围或数量要求(code=28242) / 本轮入队要求保险,当前队员无覆盖入队日期的有效保险,无法入队(code=26031) / 所选专业队的对应考核尚未完成或已过期，无法入队(code=28244) / 入队申请已经更新，请刷新后重新核对再办理(code=28245)",
         },
       },
       "security": [
@@ -103751,6 +104337,249 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         },
       ],
       "summary": "一键入队(志愿者→队员):approved 申请选定单一部门 → 单事务设部门 + 级别 level-1 → joined(原子/幂等;专业队需对应 gate 过;选定部门须在候选;approved 资格不随轮关闭失效) [rbac: team-join-application.join.member]",
+      "tags": [
+        "Admin - Team Join Applications",
+      ],
+    },
+  },
+  "/api/admin/v1/team-join/applications/{id}/withdraw-evaluation": {
+    "post": {
+      "operationId": "TeamJoinApplicationsAdminController_withdrawEvaluation",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/WithdrawTeamJoinEvaluationDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/TeamJoinApplicationAdminDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "28202: 入队申请不存在; 11001: 组织节点不存在",
+                    "enum": [
+                      28202,
+                      11001,
+                    ],
+                    "example": 28202,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "入队申请不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "入队申请不存在(code=28202) / 组织节点不存在(code=11001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "28240: 该入队申请当前状态不允许此操作; 28245: 入队申请已经更新，请刷新后重新核对再办理; 28242: 所选部门不符合本轮开放范围、候选范围或数量要求; 17031: 组织节点状态非活跃,不能挂队员",
+                    "enum": [
+                      28240,
+                      28245,
+                      28242,
+                      17031,
+                    ],
+                    "example": 28240,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "该入队申请当前状态不允许此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "该入队申请当前状态不允许此操作(code=28240) / 入队申请已经更新，请刷新后重新核对再办理(code=28245) / 所选部门不符合本轮开放范围、候选范围或数量要求(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node [rbac: team-join-application.evaluate.assessment]",
       "tags": [
         "Admin - Team Join Applications",
       ],
@@ -108838,7 +109667,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 22085: 二维码凭证已作废; 22086: 二维码动作与当前打卡动作不匹配; 22087: 二维码版本或操作键与当前请求冲突; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22092: 当前已有未闭合服务段，不能重复签到; 22096: 该现场事件已被作废或替代; 22101: 这张签到码已用于本次已结束的考勤",
+                    "description": "20030: 活动当前状态不允许此操作; 22085: 二维码凭证已作废; 22086: 二维码动作与当前打卡动作不匹配; 22087: 二维码版本或操作键与当前请求冲突; 22088: 打卡防重键已用于不同请求; 22089: 当前不在可打卡时段或打卡凭证无效; 22092: 当前已有未闭合服务段，不能重复签到; 22096: 该现场事件已被作废或替代; 22101: 这张签到码已用于本次已结束的考勤",
                     "enum": [
                       20030,
                       22085,
@@ -108872,7 +109701,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 二维码凭证已作废(code=22085) / 二维码动作与当前打卡动作不匹配(code=22086) / 二维码版本或操作键与当前请求冲突(code=22087) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 该现场事件已被作废或替代(code=22096) / 这张签到码已用于本次已结束的考勤(code=22101)",
+          "description": "活动当前状态不允许此操作(code=20030) / 二维码凭证已作废(code=22085) / 二维码动作与当前打卡动作不匹配(code=22086) / 二维码版本或操作键与当前请求冲突(code=22087) / 打卡防重键已用于不同请求(code=22088) / 当前不在可打卡时段或打卡凭证无效(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 该现场事件已被作废或替代(code=22096) / 这张签到码已用于本次已结束的考勤(code=22101)",
         },
       },
       "security": [
@@ -109098,7 +109927,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 22085: 二维码凭证已作废; 22086: 二维码动作与当前打卡动作不匹配; 22087: 二维码版本或操作键与当前请求冲突; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟; 22096: 该现场事件已被作废或替代",
+                    "description": "20030: 活动当前状态不允许此操作; 22085: 二维码凭证已作废; 22086: 二维码动作与当前打卡动作不匹配; 22087: 二维码版本或操作键与当前请求冲突; 22088: 打卡防重键已用于不同请求; 22089: 当前不在可打卡时段或打卡凭证无效; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟; 22096: 该现场事件已被作废或替代",
                     "enum": [
                       20030,
                       22085,
@@ -109132,7 +109961,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 二维码凭证已作废(code=22085) / 二维码动作与当前打卡动作不匹配(code=22086) / 二维码版本或操作键与当前请求冲突(code=22087) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094) / 该现场事件已被作废或替代(code=22096)",
+          "description": "活动当前状态不允许此操作(code=20030) / 二维码凭证已作废(code=22085) / 二维码动作与当前打卡动作不匹配(code=22086) / 二维码版本或操作键与当前请求冲突(code=22087) / 打卡防重键已用于不同请求(code=22088) / 当前不在可打卡时段或打卡凭证无效(code=22089) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094) / 该现场事件已被作废或替代(code=22096)",
         },
       },
       "security": [
@@ -110979,7 +111808,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "新增自购保险(自报即可,无核验;保险公司/保单号/到期必填,起保可选;起保 ≤ 到期否则 26010) [auth]",
+      "summary": "新增自购保险后待审核。保险公司、保单号和到期日必填，起保日可选，晚于到期日时返回 26010 [auth]",
       "tags": [
         "Mobile - My Insurances",
       ],
@@ -112594,7 +113423,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "28210: 你已在队(已有部门/级别),无需再次入队; 28230: 当前没有开放的入队轮; 28203: 本轮你已发起入队申请,请勿重复发起; 28242: 选定部门不在候选范围,或专业队考核未通过,无法入队; 17031: 组织节点状态非活跃,不能挂队员",
+                    "description": "28210: 你已在队(已有部门/级别),无需再次入队; 28230: 当前没有开放的入队轮; 28203: 本轮你已发起入队申请,请勿重复发起; 28242: 所选部门不符合本轮开放范围、候选范围或数量要求; 17031: 组织节点状态非活跃,不能挂队员",
                     "enum": [
                       28210,
                       28230,
@@ -112624,7 +113453,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "你已在队(已有部门/级别),无需再次入队(code=28210) / 当前没有开放的入队轮(code=28230) / 本轮你已发起入队申请,请勿重复发起(code=28203) / 选定部门不在候选范围,或专业队考核未通过,无法入队(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
+          "description": "你已在队(已有部门/级别),无需再次入队(code=28210) / 当前没有开放的入队轮(code=28230) / 本轮你已发起入队申请,请勿重复发起(code=28203) / 所选部门不符合本轮开放范围、候选范围或数量要求(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
         },
       },
       "security": [
@@ -112654,7 +113483,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/AppTeamJoinApplicationDto",
+                    "$ref": "#/components/schemas/AppTeamJoinCurrentApplicationDto",
                   },
                   "message": {
                     "example": "ok",
@@ -112982,7 +113811,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "28240: 该入队申请当前状态不允许此操作; 28242: 选定部门不在候选范围,或专业队考核未通过,无法入队; 17031: 组织节点状态非活跃,不能挂队员",
+                    "description": "28240: 该入队申请当前状态不允许此操作; 28242: 所选部门不符合本轮开放范围、候选范围或数量要求; 17031: 组织节点状态非活跃,不能挂队员",
                     "enum": [
                       28240,
                       28242,
@@ -113010,7 +113839,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "该入队申请当前状态不允许此操作(code=28240) / 选定部门不在候选范围,或专业队考核未通过,无法入队(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
+          "description": "该入队申请当前状态不允许此操作(code=28240) / 所选部门不符合本轮开放范围、候选范围或数量要求(code=28242) / 组织节点状态非活跃,不能挂队员(code=17031)",
         },
       },
       "security": [
@@ -117130,9 +117959,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "11001: 组织节点不存在",
+                    "description": "11001: 组织节点不存在; 20001: 活动不存在",
                     "enum": [
                       11001,
+                      20001,
                     ],
                     "example": 11001,
                     "type": "integer",
@@ -117156,7 +117986,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "组织节点不存在(code=11001)",
+          "description": "组织节点不存在(code=11001) / 活动不存在(code=20001)",
         },
         "409": {
           "content": {
@@ -117604,6 +118434,199 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         },
       ],
       "summary": "App 新创建控制面状态（非创建权限证明） [auth]",
+      "tags": [
+        "Mobile - Managed Activities",
+      ],
+    },
+  },
+  "/api/app/v1/my/managed-activities/draft-creation-receipt": {
+    "get": {
+      "operationId": "AppManagedActivitiesController_getDraftCreationReceipt",
+      "parameters": [
+        {
+          "in": "query",
+          "name": "operationKey",
+          "required": true,
+          "schema": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/AppManagedDraftCreationReceiptDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "读取当前账号的普通草稿创建回执 [auth]",
       "tags": [
         "Mobile - Managed Activities",
       ],
@@ -119615,7 +120638,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20127: 活动已有报名或考勤记录,请先取消活动",
+                    "description": "20127: 该项已关联报名或考勤记录，不能删除。",
                     "enum": [
                       20127,
                     ],
@@ -119628,7 +120651,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "object",
                   },
                   "message": {
-                    "example": "活动已有报名或考勤记录,请先取消活动",
+                    "example": "该项已关联报名或考勤记录，不能删除。",
                     "type": "string",
                   },
                 },
@@ -119641,7 +120664,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动已有报名或考勤记录,请先取消活动(code=20127)",
+          "description": "该项已关联报名或考勤记录，不能删除。(code=20127)",
         },
       },
       "security": [
@@ -119865,7 +120888,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/UpdateAppManagedActivityDto",
+              "$ref": "#/components/schemas/PatchAppManagedActivityDto",
             },
           },
         },
@@ -120047,9 +121070,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20032: 活动已有待处理的发布审核; 20152: 活动分配方式与既有分配批次不一致; 20037: 已发布活动修改需先提交审核; 17031: 组织节点状态非活跃,不能挂队员",
+                    "description": "20032: 活动已有待处理的发布审核; 20255: 活动草稿已变化，请重新读取后再保存; 20152: 活动分配方式与既有分配批次不一致; 20037: 已发布活动修改需先提交审核; 17031: 组织节点状态非活跃,不能挂队员",
                     "enum": [
                       20032,
+                      20255,
                       20152,
                       20037,
                       17031,
@@ -120076,7 +121100,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动已有待处理的发布审核(code=20032) / 活动分配方式与既有分配批次不一致(code=20152) / 已发布活动修改需先提交审核(code=20037) / 组织节点状态非活跃,不能挂队员(code=17031)",
+          "description": "活动已有待处理的发布审核(code=20032) / 活动草稿已变化，请重新读取后再保存(code=20255) / 活动分配方式与既有分配批次不一致(code=20152) / 已发布活动修改需先提交审核(code=20037) / 组织节点状态非活跃,不能挂队员(code=17031)",
         },
       },
       "security": [
@@ -122076,10 +123100,13 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点",
+                    "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点; 13010: 附件归属类型不合法; 13013: 附件大小超过上限; 13012: 附件 MIME 类型不在白名单",
                     "enum": [
                       40000,
                       20011,
+                      13010,
+                      13013,
+                      13012,
                     ],
                     "example": 40000,
                     "type": "integer",
@@ -122103,7 +123130,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011)",
+          "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011) / 附件归属类型不合法(code=13010) / 附件大小超过上限(code=13013) / 附件 MIME 类型不在白名单(code=13012)",
         },
         "401": {
           "content": {
@@ -122182,10 +123209,11 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20001: 活动不存在; 11001: 组织节点不存在",
+                    "description": "20001: 活动不存在; 11001: 组织节点不存在; 13001: 附件不存在",
                     "enum": [
                       20001,
                       11001,
+                      13001,
                     ],
                     "example": 20001,
                     "type": "integer",
@@ -122209,7 +123237,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动不存在(code=20001) / 组织节点不存在(code=11001)",
+          "description": "活动不存在(code=20001) / 组织节点不存在(code=11001) / 附件不存在(code=13001)",
         },
         "409": {
           "content": {
@@ -122217,9 +123245,11 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "17031: 组织节点状态非活跃,不能挂队员",
+                    "description": "17031: 组织节点状态非活跃,不能挂队员; 20258: 源活动正文已变化,请刷新后重新复制; 20142: 相同操作标识已用于不同的活动生命周期内容,请更换操作标识",
                     "enum": [
                       17031,
+                      20258,
+                      20142,
                     ],
                     "example": 17031,
                     "type": "integer",
@@ -122243,7 +123273,41 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "组织节点状态非活跃,不能挂队员(code=17031)",
+          "description": "组织节点状态非活跃,不能挂队员(code=17031) / 源活动正文已变化,请刷新后重新复制(code=20258) / 相同操作标识已用于不同的活动生命周期内容,请更换操作标识(code=20142)",
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "13034: 附件存储操作处理中,请稍后重试",
+                    "enum": [
+                      13034,
+                    ],
+                    "example": 13034,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "附件存储操作处理中,请稍后重试",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "附件存储操作处理中,请稍后重试(code=13034)",
         },
       },
       "security": [
@@ -122251,7 +123315,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "App 发起人/负责人仅复制活动配置为新 draft [auth]",
+      "summary": "App 发起人/负责人复制活动配置与正文图片为新草稿 [auth]",
       "tags": [
         "Mobile - Managed Activities",
       ],
@@ -124218,7 +125282,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20040: 仍有场次的签退窗口未结束,不可封场; 20041: 仍有未闭合的服务段,不可封场; 20042: 仍有待人工复核项,不可封场; 20043: 仍有未投影到服务段的打卡事件,不可封场; 20044: 仍有待处理的变更审核,不可封场; 20045: 证据或人口版本在封场过程中发生变化,请重试; 20046: 当前版本已有生效的封场凭证,无需重复封场",
+                    "description": "20040: 尚未到封场时间。请等活动结束，提前终止的场次请等到签退截止后再试。; 20041: 仍有未闭合的服务段,不可封场; 20042: 仍有待人工复核项,不可封场; 20043: 仍有未投影到服务段的打卡事件,不可封场; 20044: 仍有待处理的变更审核,不可封场; 20045: 证据或人口版本在封场过程中发生变化,请重试; 20046: 当前版本已有生效的封场凭证,无需重复封场",
                     "enum": [
                       20040,
                       20041,
@@ -124237,7 +125301,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "object",
                   },
                   "message": {
-                    "example": "仍有场次的签退窗口未结束,不可封场",
+                    "example": "尚未到封场时间。请等活动结束，提前终止的场次请等到签退截止后再试。",
                     "type": "string",
                   },
                 },
@@ -124250,7 +125314,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "仍有场次的签退窗口未结束,不可封场(code=20040) / 仍有未闭合的服务段,不可封场(code=20041) / 仍有待人工复核项,不可封场(code=20042) / 仍有未投影到服务段的打卡事件,不可封场(code=20043) / 仍有待处理的变更审核,不可封场(code=20044) / 证据或人口版本在封场过程中发生变化,请重试(code=20045) / 当前版本已有生效的封场凭证,无需重复封场(code=20046)",
+          "description": "尚未到封场时间。请等活动结束，提前终止的场次请等到签退截止后再试。(code=20040) / 仍有未闭合的服务段,不可封场(code=20041) / 仍有待人工复核项,不可封场(code=20042) / 仍有未投影到服务段的打卡事件,不可封场(code=20043) / 仍有待处理的变更审核,不可封场(code=20044) / 证据或人口版本在封场过程中发生变化,请重试(code=20045) / 当前版本已有生效的封场凭证,无需重复封场(code=20046)",
         },
       },
       "security": [
@@ -128409,7 +129473,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22092: 当前已有未闭合服务段，不能重复签到; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟; 20147: 活动容量与当前占用不一致; 22097: 离线考勤包不存在或无效; 22098: 离线考勤包已过期; 22099: 该离线考勤记录需要人工复核",
+                    "description": "20030: 活动当前状态不允许此操作; 22088: 打卡防重键已用于不同请求; 22089: 当前不在可打卡时段或打卡凭证无效; 22092: 当前已有未闭合服务段，不能重复签到; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟; 20147: 活动容量与当前占用不一致; 22097: 离线考勤包不存在或无效; 22098: 离线考勤包已过期; 22099: 该离线考勤记录需要人工复核",
                     "enum": [
                       20030,
                       22088,
@@ -128444,7 +129508,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094) / 活动容量与当前占用不一致(code=20147) / 离线考勤包不存在或无效(code=22097) / 离线考勤包已过期(code=22098) / 该离线考勤记录需要人工复核(code=22099)",
+          "description": "活动当前状态不允许此操作(code=20030) / 打卡防重键已用于不同请求(code=22088) / 当前不在可打卡时段或打卡凭证无效(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094) / 活动容量与当前占用不一致(code=20147) / 离线考勤包不存在或无效(code=22097) / 离线考勤包已过期(code=22098) / 该离线考勤记录需要人工复核(code=22099)",
         },
       },
       "security": [
@@ -128969,7 +130033,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22092: 当前已有未闭合服务段，不能重复签到; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟; 20147: 活动容量与当前占用不一致",
+                    "description": "20030: 活动当前状态不允许此操作; 22088: 打卡防重键已用于不同请求; 22089: 当前不在可打卡时段或打卡凭证无效; 22092: 当前已有未闭合服务段，不能重复签到; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟; 20147: 活动容量与当前占用不一致",
                     "enum": [
                       20030,
                       22088,
@@ -129001,7 +130065,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094) / 活动容量与当前占用不一致(code=20147)",
+          "description": "活动当前状态不允许此操作(code=20030) / 打卡防重键已用于不同请求(code=22088) / 当前不在可打卡时段或打卡凭证无效(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094) / 活动容量与当前占用不一致(code=20147)",
         },
       },
       "security": [
@@ -130871,7 +131935,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "22093: 请先完成签到再签退或特殊闭合; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内",
+                    "description": "22093: 请先完成签到再签退或特殊闭合; 22088: 打卡防重键已用于不同请求; 22089: 当前不在可打卡时段或打卡凭证无效",
                     "enum": [
                       22093,
                       22088,
@@ -130899,7 +131963,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请先完成签到再签退或特殊闭合(code=22093) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089)",
+          "description": "请先完成签到再签退或特殊闭合(code=22093) / 打卡防重键已用于不同请求(code=22088) / 当前不在可打卡时段或打卡凭证无效(code=22089)",
         },
       },
       "security": [
@@ -131126,6 +132190,189 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       "summary": "按防重键查询本人提前离场操作回执；unknown 不表示未提交 [auth]",
       "tags": [
         "Mobile - Managed Activity Onsite Punches",
+      ],
+    },
+  },
+  "/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/import-preview-receipt": {
+    "post": {
+      "operationId": "AppManagedActivityOnsiteOperationsController_lookupImportPreview",
+      "parameters": [
+        {
+          "description": "负责人管理的活动 ID",
+          "in": "path",
+          "name": "activityId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+        {
+          "description": "场次 ID",
+          "in": "path",
+          "name": "sessionId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AppManagedImportPreviewReceiptQueryDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/AppManagedImportPreviewLookupDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误; 22076: 关联报名必须属于该活动与该队员且已审核通过",
+                    "enum": [
+                      40000,
+                      22076,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000) / 关联报名必须属于该活动与该队员且已审核通过(code=22076)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                    "enum": [
+                      40300,
+                      30100,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "按防重键只读查询本人导入预览回执；unknown 不代表未提交 [auth]",
+      "tags": [
+        "Mobile - Managed Activity Onsite Operations",
       ],
     },
   },
@@ -131442,6 +132689,290 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
     },
   },
   "/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/offline-packages": {
+    "get": {
+      "operationId": "AppManagedActivityOnsiteOperationsController_listOwnOfflinePackages",
+      "parameters": [
+        {
+          "description": "负责人管理的活动 ID",
+          "in": "path",
+          "name": "activityId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+        {
+          "description": "场次 ID",
+          "in": "path",
+          "name": "sessionId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+        {
+          "description": "页码",
+          "in": "query",
+          "name": "page",
+          "required": false,
+          "schema": {
+            "default": 1,
+            "example": 1,
+            "minimum": 1,
+            "type": "number",
+          },
+        },
+        {
+          "description": "每页数量",
+          "in": "query",
+          "name": "pageSize",
+          "required": false,
+          "schema": {
+            "default": 20,
+            "example": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "number",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/PageResultDto",
+                      },
+                      {
+                        "properties": {
+                          "items": {
+                            "items": {
+                              "$ref": "#/components/schemas/AppManagedOfflinePackageListItemDto",
+                            },
+                            "type": "array",
+                          },
+                        },
+                        "required": [
+                          "items",
+                          "total",
+                          "page",
+                          "pageSize",
+                        ],
+                        "type": "object",
+                      },
+                    ],
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                    "enum": [
+                      40300,
+                      30100,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20030: 活动当前状态不允许此操作",
+                    "enum": [
+                      20030,
+                    ],
+                    "example": 20030,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动当前状态不允许此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动当前状态不允许此操作(code=20030)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "读取本人有权管理场次中自己签发的离线包状态；不返回令牌或摘要 [auth]",
+      "tags": [
+        "Mobile - Managed Activity Onsite Operations",
+      ],
+    },
     "post": {
       "operationId": "AppManagedActivityOnsiteOperationsController_issueOfflinePackage",
       "parameters": [
@@ -131907,7 +133438,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22092: 当前已有未闭合服务段，不能重复签到; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟",
+                    "description": "20030: 活动当前状态不允许此操作; 22088: 打卡防重键已用于不同请求; 22089: 当前不在可打卡时段或打卡凭证无效; 22092: 当前已有未闭合服务段，不能重复签到; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟",
                     "enum": [
                       20030,
                       22088,
@@ -131938,7 +133469,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094)",
+          "description": "活动当前状态不允许此操作(code=20030) / 打卡防重键已用于不同请求(code=22088) / 当前不在可打卡时段或打卡凭证无效(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094)",
         },
       },
       "security": [
@@ -132634,7 +134165,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20030: 活动当前状态不允许此操作; 22088: 打卡防重键已用于不同请求; 22089: 当前不在该场次对应的打卡时间窗内; 22092: 当前已有未闭合服务段，不能重复签到; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟",
+                    "description": "20030: 活动当前状态不允许此操作; 22088: 打卡防重键已用于不同请求; 22089: 当前不在可打卡时段或打卡凭证无效; 22092: 当前已有未闭合服务段，不能重复签到; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟",
                     "enum": [
                       20030,
                       22088,
@@ -132665,7 +134196,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动当前状态不允许此操作(code=20030) / 打卡防重键已用于不同请求(code=22088) / 当前不在该场次对应的打卡时间窗内(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094)",
+          "description": "活动当前状态不允许此操作(code=20030) / 打卡防重键已用于不同请求(code=22088) / 当前不在可打卡时段或打卡凭证无效(code=22089) / 当前已有未闭合服务段，不能重复签到(code=22092) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094)",
         },
       },
       "security": [
@@ -132987,7 +134518,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/AppActivityOutcomeReportDto",
+                    "$ref": "#/components/schemas/AppActivityOutcomeReportDetailDto",
                   },
                   "message": {
                     "example": "ok",
@@ -133663,6 +135194,235 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         },
       ],
       "summary": "追加完整人工成果草稿，重试返回原创建事实 [rbac: activity.outcome.record]",
+      "tags": [
+        "Mobile - Managed Activity Outcomes",
+      ],
+    },
+  },
+  "/api/app/v1/my/managed-activities/{activityId}/outcomes/entry-context": {
+    "get": {
+      "operationId": "AppManagedActivityOutcomesController_entryContext",
+      "parameters": [
+        {
+          "description": "活动 ID",
+          "in": "path",
+          "name": "activityId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/AppActivityOutcomeEntryContextDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20188: 活动成果引用不存在或不可访问",
+                    "enum": [
+                      20188,
+                    ],
+                    "example": 20188,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动成果引用不存在或不可访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动成果引用不存在或不可访问(code=20188)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20185: 活动成果或指标版本已变化，请刷新后重试; 20030: 活动当前状态不允许此操作",
+                    "enum": [
+                      20185,
+                      20030,
+                    ],
+                    "example": 20185,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动成果或指标版本已变化，请刷新后重试",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动成果或指标版本已变化，请刷新后重试(code=20185) / 活动当前状态不允许此操作(code=20030)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "读取有权录入的活动当前指标定义和成果修订号 [rbac: activity.outcome.record]",
       "tags": [
         "Mobile - Managed Activity Outcomes",
       ],
@@ -137255,6 +139015,180 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       ],
     },
   },
+  "/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/answers": {
+    "get": {
+      "operationId": "AppManagedActivityRegistrationsController_answers",
+      "parameters": [
+        {
+          "description": "活动 id",
+          "in": "path",
+          "name": "activityId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+        {
+          "description": "报名记录 id",
+          "in": "path",
+          "name": "registrationId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "items": {
+                      "$ref": "#/components/schemas/ManagedRegistrationAnswerDto",
+                    },
+                    "type": "array",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "21001: 报名记录不存在",
+                    "enum": [
+                      21001,
+                    ],
+                    "example": 21001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "报名记录不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "报名记录不存在(code=21001)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "App 查看职责范围内的当前报名普通题回答 [auth]",
+      "tags": [
+        "Mobile - Managed Activity Registrations",
+      ],
+    },
+  },
   "/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/approve": {
     "patch": {
       "operationId": "AppManagedActivityRegistrationsController_approve",
@@ -138976,7 +140910,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "40000: 请求参数错误; 20133: 场次名额配置无效; 20134: 场次时间范围无效; 20135: 场次签到或签退窗口无效; 20136: 场次定位策略无效",
+                    "description": "40000: 请求参数错误; 20133: 场次名额配置无效; 20134: 场次时间范围无效; 20135: 场次考勤时间配置无效; 20136: 场次定位策略无效",
                     "enum": [
                       40000,
                       20133,
@@ -139006,7 +140940,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请求参数错误(code=40000) / 场次名额配置无效(code=20133) / 场次时间范围无效(code=20134) / 场次签到或签退窗口无效(code=20135) / 场次定位策略无效(code=20136)",
+          "description": "请求参数错误(code=40000) / 场次名额配置无效(code=20133) / 场次时间范围无效(code=20134) / 场次考勤时间配置无效(code=20135) / 场次定位策略无效(code=20136)",
         },
         "401": {
           "content": {
@@ -139358,7 +141292,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20127: 活动已有报名或考勤记录,请先取消活动",
+                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20127: 该项已关联报名或考勤记录，不能删除。",
                     "enum": [
                       20037,
                       20030,
@@ -139386,7 +141320,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 活动已有报名或考勤记录,请先取消活动(code=20127)",
+          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 该项已关联报名或考勤记录，不能删除。(code=20127)",
         },
       },
       "security": [
@@ -139471,13 +141405,14 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "40000: 请求参数错误; 20133: 场次名额配置无效; 20134: 场次时间范围无效; 20135: 场次签到或签退窗口无效; 20136: 场次定位策略无效",
+                    "description": "40000: 请求参数错误; 20133: 场次名额配置无效; 20134: 场次时间范围无效; 20135: 场次考勤时间配置无效; 20136: 场次定位策略无效; 20140: 场次岗位时间范围无效",
                     "enum": [
                       40000,
                       20133,
                       20134,
                       20135,
                       20136,
+                      20140,
                     ],
                     "example": 40000,
                     "type": "integer",
@@ -139501,7 +141436,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请求参数错误(code=40000) / 场次名额配置无效(code=20133) / 场次时间范围无效(code=20134) / 场次签到或签退窗口无效(code=20135) / 场次定位策略无效(code=20136)",
+          "description": "请求参数错误(code=40000) / 场次名额配置无效(code=20133) / 场次时间范围无效(code=20134) / 场次考勤时间配置无效(code=20135) / 场次定位策略无效(code=20136) / 场次岗位时间范围无效(code=20140)",
         },
         "401": {
           "content": {
@@ -140567,7 +142502,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20127: 活动已有报名或考勤记录,请先取消活动",
+                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20127: 该项已关联报名或考勤记录，不能删除。",
                     "enum": [
                       20037,
                       20030,
@@ -140595,7 +142530,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 活动已有报名或考勤记录,请先取消活动(code=20127)",
+          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 该项已关联报名或考勤记录，不能删除。(code=20127)",
         },
       },
       "security": [
@@ -141985,13 +143920,14 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20047: 活动尚未封场,不可生成结算草稿; 20048: 封场凭证已失效,请重新封场后再生成结算草稿; 20049: 封场凭证与当前证据/人口版本不一致,请重新封场; 20051: 当前结算状态不允许重新生成草稿; 20113: 相同操作标识已用于其它结算草稿生成内容,请更换操作标识",
+                    "description": "20047: 活动尚未封场,不可生成结算草稿; 20048: 封场凭证已失效,请重新封场后再生成结算草稿; 20049: 封场凭证与当前证据/人口版本不一致,请重新封场; 20051: 当前结算状态不允许重新生成草稿; 20113: 相同操作标识已用于其它结算草稿生成内容,请更换操作标识; 20259: 这份封场凭证的草稿正在生成，请查看任务进度",
                     "enum": [
                       20047,
                       20048,
                       20049,
                       20051,
                       20113,
+                      20259,
                     ],
                     "example": 20047,
                     "type": "integer",
@@ -142015,7 +143951,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动尚未封场,不可生成结算草稿(code=20047) / 封场凭证已失效,请重新封场后再生成结算草稿(code=20048) / 封场凭证与当前证据/人口版本不一致,请重新封场(code=20049) / 当前结算状态不允许重新生成草稿(code=20051) / 相同操作标识已用于其它结算草稿生成内容,请更换操作标识(code=20113)",
+          "description": "活动尚未封场,不可生成结算草稿(code=20047) / 封场凭证已失效,请重新封场后再生成结算草稿(code=20048) / 封场凭证与当前证据/人口版本不一致,请重新封场(code=20049) / 当前结算状态不允许重新生成草稿(code=20051) / 相同操作标识已用于其它结算草稿生成内容,请更换操作标识(code=20113) / 这份封场凭证的草稿正在生成，请查看任务进度(code=20259)",
         },
       },
       "security": [
@@ -142767,7 +144703,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20052: 当前结算状态不允许提交送审; 20053: 尚无结算草稿可提交,请先生成草稿; 20054: 封场凭证已失效,请重新封场后再提交; 20055: 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿; 20114: 结算草稿版本已变化,请刷新后重新确认提交; 20115: 结算草稿引用的封场凭证已变化,请刷新后重新确认提交; 20056: 仍有队员的结算结果未认定,请先逐一认定后再提交; 20057: 结算项数与应结算人口不一致,请重新生成草稿; 20058: 结算项存在重复的参与身份,请重新生成草稿; 20059: 仍有未闭合的服务段,请先处理签退后再提交; 20060: 存在缺少有效贡献规则的结算项,请先补齐规则后再提交; 20061: 相同操作标识已用于不同的提交内容,请更换操作标识",
+                    "description": "20052: 当前结算状态不允许提交送审; 20053: 尚无结算草稿可提交,请先生成草稿; 20054: 封场凭证已失效,请重新封场后再提交; 20055: 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿; 20114: 结算草稿版本已变化,请刷新后重新确认提交; 20115: 结算草稿引用的封场凭证已变化,请刷新后重新确认提交; 20056: 仍有队员的结算结果未认定,请先逐一认定后再提交; 20057: 结算项数与应结算人口不一致,请重新生成草稿; 20058: 结算项存在重复的参与身份,请重新生成草稿; 20059: 仍有未闭合的服务段,请先处理签退后再提交; 20060: 存在缺少有效贡献规则的结算项,请先补齐规则后再提交; 20257: 存在非出席却认定了时长或贡献分的人员，请核对并重新送审; 20061: 相同操作标识已用于不同的提交内容,请更换操作标识",
                     "enum": [
                       20052,
                       20053,
@@ -142780,6 +144716,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                       20058,
                       20059,
                       20060,
+                      20257,
                       20061,
                     ],
                     "example": 20052,
@@ -142804,7 +144741,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "当前结算状态不允许提交送审(code=20052) / 尚无结算草稿可提交,请先生成草稿(code=20053) / 封场凭证已失效,请重新封场后再提交(code=20054) / 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿(code=20055) / 结算草稿版本已变化,请刷新后重新确认提交(code=20114) / 结算草稿引用的封场凭证已变化,请刷新后重新确认提交(code=20115) / 仍有队员的结算结果未认定,请先逐一认定后再提交(code=20056) / 结算项数与应结算人口不一致,请重新生成草稿(code=20057) / 结算项存在重复的参与身份,请重新生成草稿(code=20058) / 仍有未闭合的服务段,请先处理签退后再提交(code=20059) / 存在缺少有效贡献规则的结算项,请先补齐规则后再提交(code=20060) / 相同操作标识已用于不同的提交内容,请更换操作标识(code=20061)",
+          "description": "当前结算状态不允许提交送审(code=20052) / 尚无结算草稿可提交,请先生成草稿(code=20053) / 封场凭证已失效,请重新封场后再提交(code=20054) / 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿(code=20055) / 结算草稿版本已变化,请刷新后重新确认提交(code=20114) / 结算草稿引用的封场凭证已变化,请刷新后重新确认提交(code=20115) / 仍有队员的结算结果未认定,请先逐一认定后再提交(code=20056) / 结算项数与应结算人口不一致,请重新生成草稿(code=20057) / 结算项存在重复的参与身份,请重新生成草稿(code=20058) / 仍有未闭合的服务段,请先处理签退后再提交(code=20059) / 存在缺少有效贡献规则的结算项,请先补齐规则后再提交(code=20060) / 存在非出席却认定了时长或贡献分的人员，请核对并重新送审(code=20257) / 相同操作标识已用于不同的提交内容,请更换操作标识(code=20061)",
         },
       },
       "security": [
@@ -143234,7 +145171,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20129: 该结算版本尚未退回,不可重新提交; 20052: 当前结算状态不允许提交送审; 20053: 尚无结算草稿可提交,请先生成草稿; 20054: 封场凭证已失效,请重新封场后再提交; 20055: 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿; 20114: 结算草稿版本已变化,请刷新后重新确认提交; 20115: 结算草稿引用的封场凭证已变化,请刷新后重新确认提交; 20056: 仍有队员的结算结果未认定,请先逐一认定后再提交; 20057: 结算项数与应结算人口不一致,请重新生成草稿; 20058: 结算项存在重复的参与身份,请重新生成草稿; 20059: 仍有未闭合的服务段,请先处理签退后再提交; 20060: 存在缺少有效贡献规则的结算项,请先补齐规则后再提交; 20061: 相同操作标识已用于不同的提交内容,请更换操作标识",
+                    "description": "20129: 该结算版本尚未退回,不可重新提交; 20052: 当前结算状态不允许提交送审; 20053: 尚无结算草稿可提交,请先生成草稿; 20054: 封场凭证已失效,请重新封场后再提交; 20055: 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿; 20114: 结算草稿版本已变化,请刷新后重新确认提交; 20115: 结算草稿引用的封场凭证已变化,请刷新后重新确认提交; 20056: 仍有队员的结算结果未认定,请先逐一认定后再提交; 20057: 结算项数与应结算人口不一致,请重新生成草稿; 20058: 结算项存在重复的参与身份,请重新生成草稿; 20059: 仍有未闭合的服务段,请先处理签退后再提交; 20060: 存在缺少有效贡献规则的结算项,请先补齐规则后再提交; 20257: 存在非出席却认定了时长或贡献分的人员，请核对并重新送审; 20061: 相同操作标识已用于不同的提交内容,请更换操作标识",
                     "enum": [
                       20129,
                       20052,
@@ -143248,6 +145185,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                       20058,
                       20059,
                       20060,
+                      20257,
                       20061,
                     ],
                     "example": 20129,
@@ -143272,7 +145210,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "该结算版本尚未退回,不可重新提交(code=20129) / 当前结算状态不允许提交送审(code=20052) / 尚无结算草稿可提交,请先生成草稿(code=20053) / 封场凭证已失效,请重新封场后再提交(code=20054) / 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿(code=20055) / 结算草稿版本已变化,请刷新后重新确认提交(code=20114) / 结算草稿引用的封场凭证已变化,请刷新后重新确认提交(code=20115) / 仍有队员的结算结果未认定,请先逐一认定后再提交(code=20056) / 结算项数与应结算人口不一致,请重新生成草稿(code=20057) / 结算项存在重复的参与身份,请重新生成草稿(code=20058) / 仍有未闭合的服务段,请先处理签退后再提交(code=20059) / 存在缺少有效贡献规则的结算项,请先补齐规则后再提交(code=20060) / 相同操作标识已用于不同的提交内容,请更换操作标识(code=20061)",
+          "description": "该结算版本尚未退回,不可重新提交(code=20129) / 当前结算状态不允许提交送审(code=20052) / 尚无结算草稿可提交,请先生成草稿(code=20053) / 封场凭证已失效,请重新封场后再提交(code=20054) / 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿(code=20055) / 结算草稿版本已变化,请刷新后重新确认提交(code=20114) / 结算草稿引用的封场凭证已变化,请刷新后重新确认提交(code=20115) / 仍有队员的结算结果未认定,请先逐一认定后再提交(code=20056) / 结算项数与应结算人口不一致,请重新生成草稿(code=20057) / 结算项存在重复的参与身份,请重新生成草稿(code=20058) / 仍有未闭合的服务段,请先处理签退后再提交(code=20059) / 存在缺少有效贡献规则的结算项,请先补齐规则后再提交(code=20060) / 存在非出席却认定了时长或贡献分的人员，请核对并重新送审(code=20257) / 相同操作标识已用于不同的提交内容,请更换操作标识(code=20061)",
         },
       },
       "security": [
@@ -145044,6 +146982,270 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         },
       ],
       "summary": "提交冻结事实更正；v3 另在服务层要求 activity.time-allocation.recognize [rbac: activity.time-settlement.prepare]",
+      "tags": [
+        "Mobile - Managed Activity Fact Corrections",
+      ],
+    },
+  },
+  "/api/app/v1/my/managed-activities/{activityId}/time-corrections/segment-sources": {
+    "get": {
+      "operationId": "AppManagedActivityTimeCorrectionController_sources",
+      "parameters": [
+        {
+          "description": "Activity.id",
+          "in": "path",
+          "name": "activityId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+        {
+          "description": "页码",
+          "in": "query",
+          "name": "page",
+          "required": false,
+          "schema": {
+            "default": 1,
+            "example": 1,
+            "minimum": 1,
+            "type": "number",
+          },
+        },
+        {
+          "description": "每页数量",
+          "in": "query",
+          "name": "pageSize",
+          "required": false,
+          "schema": {
+            "default": 20,
+            "example": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "number",
+          },
+        },
+        {
+          "description": "当前已入账的结算版本",
+          "in": "query",
+          "name": "baseSettlementVersionId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+        {
+          "description": "本次核对的场次参与身份",
+          "in": "query",
+          "name": "participationIdentityId",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/PageResultDto",
+                      },
+                      {
+                        "properties": {
+                          "items": {
+                            "items": {
+                              "$ref": "#/components/schemas/AppActivityTimeCorrectionSourceDto",
+                            },
+                            "type": "array",
+                          },
+                        },
+                        "required": [
+                          "items",
+                          "total",
+                          "page",
+                          "pageSize",
+                        ],
+                        "type": "object",
+                      },
+                    ],
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误; 20102: 更正内容的格式或取值不合法",
+                    "enum": [
+                      40000,
+                      20102,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000) / 更正内容的格式或取值不合法(code=20102)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                    "enum": [
+                      40300,
+                      30100,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20219: 活动分类结算引用不存在或不可访问",
+                    "enum": [
+                      20219,
+                    ],
+                    "example": 20219,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动分类结算引用不存在或不可访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动分类结算引用不存在或不可访问(code=20219)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "分页核对已入账时段与当前有效分摊，仅限可逐段申请或终审的人员 [rbac: activity.time-settlement.read]",
       "tags": [
         "Mobile - Managed Activity Fact Corrections",
       ],
@@ -150627,7 +152829,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20220: 分类结算草稿、封印或来源已变化，请刷新后重试; 20221: 此操作标识已用于其他分类结算请求; 20222: 分类结算参与来源尚未就绪; 20223: 同一参与身份的时长政策不一致，不能合并结算; 20224: 同一成员的参与时段重叠，不能重复结算; 20225: 活动分类结算规模超过本次处理上限; 20052: 当前结算状态不允许提交送审; 20054: 封场凭证已失效,请重新封场后再提交; 20055: 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿; 20053: 尚无结算草稿可提交,请先生成草稿; 20061: 相同操作标识已用于不同的提交内容,请更换操作标识; 20114: 结算草稿版本已变化,请刷新后重新确认提交; 20115: 结算草稿引用的封场凭证已变化,请刷新后重新确认提交; 20160: 活动尚未结束,只允许整理结算草稿,不能提交; 20056: 仍有队员的结算结果未认定,请先逐一认定后再提交; 20057: 结算项数与应结算人口不一致,请重新生成草稿; 20058: 结算项存在重复的参与身份,请重新生成草稿; 20059: 仍有未闭合的服务段,请先处理签退后再提交; 20060: 存在缺少有效贡献规则的结算项,请先补齐规则后再提交",
+                    "description": "20220: 分类结算草稿、封印或来源已变化，请刷新后重试; 20221: 此操作标识已用于其他分类结算请求; 20222: 分类结算参与来源尚未就绪; 20223: 同一参与身份的时长政策不一致，不能合并结算; 20224: 同一成员的参与时段重叠，不能重复结算; 20225: 活动分类结算规模超过本次处理上限; 20052: 当前结算状态不允许提交送审; 20054: 封场凭证已失效,请重新封场后再提交; 20055: 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿; 20053: 尚无结算草稿可提交,请先生成草稿; 20061: 相同操作标识已用于不同的提交内容,请更换操作标识; 20114: 结算草稿版本已变化,请刷新后重新确认提交; 20115: 结算草稿引用的封场凭证已变化,请刷新后重新确认提交; 20160: 活动尚未结束,只允许整理结算草稿,不能提交; 20056: 仍有队员的结算结果未认定,请先逐一认定后再提交; 20057: 结算项数与应结算人口不一致,请重新生成草稿; 20058: 结算项存在重复的参与身份,请重新生成草稿; 20059: 仍有未闭合的服务段,请先处理签退后再提交; 20060: 存在缺少有效贡献规则的结算项,请先补齐规则后再提交; 20257: 存在非出席却认定了时长或贡献分的人员，请核对并重新送审",
                     "enum": [
                       20220,
                       20221,
@@ -150648,6 +152850,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                       20058,
                       20059,
                       20060,
+                      20257,
                     ],
                     "example": 20220,
                     "type": "integer",
@@ -150671,7 +152874,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "分类结算草稿、封印或来源已变化，请刷新后重试(code=20220) / 此操作标识已用于其他分类结算请求(code=20221) / 分类结算参与来源尚未就绪(code=20222) / 同一参与身份的时长政策不一致，不能合并结算(code=20223) / 同一成员的参与时段重叠，不能重复结算(code=20224) / 活动分类结算规模超过本次处理上限(code=20225) / 当前结算状态不允许提交送审(code=20052) / 封场凭证已失效,请重新封场后再提交(code=20054) / 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿(code=20055) / 尚无结算草稿可提交,请先生成草稿(code=20053) / 相同操作标识已用于不同的提交内容,请更换操作标识(code=20061) / 结算草稿版本已变化,请刷新后重新确认提交(code=20114) / 结算草稿引用的封场凭证已变化,请刷新后重新确认提交(code=20115) / 活动尚未结束,只允许整理结算草稿,不能提交(code=20160) / 仍有队员的结算结果未认定,请先逐一认定后再提交(code=20056) / 结算项数与应结算人口不一致,请重新生成草稿(code=20057) / 结算项存在重复的参与身份,请重新生成草稿(code=20058) / 仍有未闭合的服务段,请先处理签退后再提交(code=20059) / 存在缺少有效贡献规则的结算项,请先补齐规则后再提交(code=20060)",
+          "description": "分类结算草稿、封印或来源已变化，请刷新后重试(code=20220) / 此操作标识已用于其他分类结算请求(code=20221) / 分类结算参与来源尚未就绪(code=20222) / 同一参与身份的时长政策不一致，不能合并结算(code=20223) / 同一成员的参与时段重叠，不能重复结算(code=20224) / 活动分类结算规模超过本次处理上限(code=20225) / 当前结算状态不允许提交送审(code=20052) / 封场凭证已失效,请重新封场后再提交(code=20054) / 封场凭证与当前证据/人口版本不一致,请重新封场并重新生成草稿(code=20055) / 尚无结算草稿可提交,请先生成草稿(code=20053) / 相同操作标识已用于不同的提交内容,请更换操作标识(code=20061) / 结算草稿版本已变化,请刷新后重新确认提交(code=20114) / 结算草稿引用的封场凭证已变化,请刷新后重新确认提交(code=20115) / 活动尚未结束,只允许整理结算草稿,不能提交(code=20160) / 仍有队员的结算结果未认定,请先逐一认定后再提交(code=20056) / 结算项数与应结算人口不一致,请重新生成草稿(code=20057) / 结算项存在重复的参与身份,请重新生成草稿(code=20058) / 仍有未闭合的服务段,请先处理签退后再提交(code=20059) / 存在缺少有效贡献规则的结算项,请先补齐规则后再提交(code=20060) / 存在非出席却认定了时长或贡献分的人员，请核对并重新送审(code=20257)",
         },
         "503": {
           "content": {
@@ -152141,6 +154344,41 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           },
           "description": "活动不存在(code=20001) / 队员不存在(code=15001)",
         },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "21042: 本场已有同名、同单位的访客，请核实是否为另一人; 21043: 这次登记已保存，提交的访客信息与原记录不同",
+                    "enum": [
+                      21042,
+                      21043,
+                    ],
+                    "example": 21042,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "本场已有同名、同单位的访客，请核实是否为另一人",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "本场已有同名、同单位的访客，请核实是否为另一人(code=21042) / 这次登记已保存，提交的访客信息与原记录不同(code=21043)",
+        },
       },
       "security": [
         {
@@ -152704,7 +154942,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "我的参与累计(时长/活动次数/记录数；生涯贡献：闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff；恒本人范围) [auth]",
+      "summary": "我的参与累计（正式时长、已入账活动数、记录数及贡献净额） [auth]",
       "tags": [
         "Mobile - My Attendance",
       ],
@@ -157736,7 +159974,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/Object",
+                    "$ref": "#/components/schemas/IntegrationTokenResponseDto",
                   },
                   "message": {
                     "example": "ok",
@@ -174805,7 +177043,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                         "properties": {
                           "items": {
                             "items": {
-                              "$ref": "#/components/schemas/PermissionResponseDto",
+                              "$ref": "#/components/schemas/PermissionListItemDto",
                             },
                             "type": "array",
                           },
@@ -178886,7 +181124,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/ServicePrincipalCredentialResponseDto",
+                    "items": {
+                      "$ref": "#/components/schemas/ServicePrincipalCredentialResponseDto",
+                    },
+                    "type": "array",
                   },
                   "message": {
                     "example": "ok",
@@ -179217,9 +181458,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "37001: 服务主体不存在或已删除",
+                    "description": "37001: 服务主体不存在或已删除; 37014: 凭证不存在",
                     "enum": [
                       37001,
+                      37014,
                     ],
                     "example": 37001,
                     "type": "integer",
@@ -179243,9 +181485,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "凭证不存在(code=37014)
-
-服务主体不存在或已删除(code=37001)",
+          "description": "服务主体不存在或已删除(code=37001) / 凭证不存在(code=37014)",
         },
         "409": {
           "content": {

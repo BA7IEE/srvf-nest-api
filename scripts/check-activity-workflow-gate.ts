@@ -1,17 +1,8 @@
 /**
  * 活动 v1.1 单一 cutover gate 的**结构判据实现**(合同 §16.2 的执行位)。
  *
- * 合同红线:「不能拆成多个可独立开启的开关让同一实例进入『新打卡＋旧结算』混合状态。
- * 子能力可以有 UI 灰度,但业务真相切换必须单轨。」
- *
- * **光有一个布尔变量不构成执行位** —— 必须能证明三项受控面读的是同一个值、且没有写路径绕开它。
- * 本模块就是那个证明;断言与正对照在 activity-workflow-gate.criteria.spec.ts。
- *
- * 判据放在 `src/**` 的 spec 里而不是 `scripts/`,有两个理由:
- *   1. `scripts/**` 属执法层红区,新增守卫要维护者授权 + CI 环境审批;
- *   2. 更重要的是**接线**:unit 配置按 `src/.*\.spec\.ts` 自动收集,判据天然进
- *      `pnpm test` / `agent:check:quick` / CI。本仓栽过「命令写在 package.json 却没接 CI ⇒
- *      闸红了没人消费 = 没有执法」的账,这里不再造第二条需要单独接线的路。
+ * 所有场次打卡与结算写入遵守同一写闸；统计使用账本，退役表禁止重新接入。
+ * 由 src/common/activity-workflow/activity-workflow-gate.criteria.spec.ts 执行。
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -48,7 +39,7 @@ export function exemptionRot(exempt: readonly string[] = C1_EXEMPT): string[] {
   return exempt.filter((p) => !existsSync(join(REPO_ROOT, p)));
 }
 
-/** 结算真相链 —— 合同点名「新打卡＋旧结算」的两端都在这里。 */
+/** 场次打卡与结算写入。 */
 export const V11_DELEGATES = [
   'attendancePunchEvent',
   'evidenceSeal',
@@ -358,7 +349,7 @@ export function runCriteria(
   if (counts.readFiles === 0)
     findings.push({
       criterion: 'C3',
-      detail: `没有任何生产代码调用 ${READ_SOURCE}() —— 统计读面这一项没有接上闸。`,
+      detail: `没有生产代码调用 ${READ_SOURCE}() 核对账本来源。`,
     });
 
   // ── C5:受闸 service 所在模块必须能注入到闸 ──

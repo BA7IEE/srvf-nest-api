@@ -27,7 +27,7 @@ import { UpdateAppMeInsuranceDto } from './dto/app/update-app-me-insurance.dto';
 //   3. update/delete 按 id + 本人 memberId 查;他人 / 不存在 / 已删统一
 //      MEMBER_INSURANCE_NOT_FOUND=26001 防侧信道(E-14)。
 // 不接 RBAC(goal §1 拍板;入口仅全局 JwtAuthGuard)。
-// PR2 已开放审核/CAS compatibility，但 consumer 仍沿「任意 live self」旧语义；
+// 新增或实质修改后待审核。活动报名资格与保障日期由 InsuranceRequirementService 判定。
 // 写操作进 audit_logs(member-insurance.{create,update,delete}.self,E-9)，读不写 audit(D-P2-7-16)。
 // 日期:normalizeDateOnly 归一北京日;coverageStart > coverageEnd → 26010(E-18)。
 
@@ -187,6 +187,25 @@ export class AppMeInsurancesService {
     };
   }
 
+  private assertPolicyText(...fields: unknown[]): void {
+    if (
+      fields.some(
+        (value) => value !== undefined && (typeof value !== 'string' || value.trim() === ''),
+      )
+    ) {
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
+  }
+
+  private policyDate(input: string): Date {
+    try {
+      return normalizeDateOnly(input);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
+  }
+
   // ============ POST /api/app/v1/me/insurances ============
 
   async createMy(
@@ -195,10 +214,11 @@ export class AppMeInsurancesService {
     auditMeta: AuditMeta,
   ): Promise<AppMyInsuranceDto> {
     const memberId = await this.assertCanUseAppOrThrow(currentUser);
+    this.assertPolicyText(dto.insurerName, dto.policyNumber);
 
     const coverageStart =
-      dto.coverageStart !== undefined ? normalizeDateOnly(dto.coverageStart) : null;
-    const coverageEnd = normalizeDateOnly(dto.coverageEnd);
+      dto.coverageStart !== undefined ? this.policyDate(dto.coverageStart) : null;
+    const coverageEnd = this.policyDate(dto.coverageEnd);
     this.assertCoverageRangeValid(coverageStart, coverageEnd);
 
     return this.prisma.$transaction(async (tx) => {
@@ -241,6 +261,7 @@ export class AppMeInsurancesService {
     this.assertExpectedVersionPresent(expectedVersion);
     const memberId = await this.assertCanUseAppOrThrow(currentUser);
     this.recordExpectedVersionUsage(expectedVersion, 'update');
+    this.assertPolicyText(dto.insurerName, dto.policyNumber);
 
     return this.prisma.$transaction(async (tx) => {
       const before = await this.lockMyInsuranceOrThrow(id, memberId, tx);
@@ -248,11 +269,9 @@ export class AppMeInsurancesService {
 
       // 合并后的终态日期参与跨字段校验(只改其一也不能造成 start > end)。
       const nextStart =
-        dto.coverageStart !== undefined
-          ? normalizeDateOnly(dto.coverageStart)
-          : before.coverageStart;
+        dto.coverageStart !== undefined ? this.policyDate(dto.coverageStart) : before.coverageStart;
       const nextEnd =
-        dto.coverageEnd !== undefined ? normalizeDateOnly(dto.coverageEnd) : before.coverageEnd;
+        dto.coverageEnd !== undefined ? this.policyDate(dto.coverageEnd) : before.coverageEnd;
       this.assertCoverageRangeValid(nextStart, nextEnd);
 
       const data: Prisma.MemberInsuranceUncheckedUpdateInput = {};

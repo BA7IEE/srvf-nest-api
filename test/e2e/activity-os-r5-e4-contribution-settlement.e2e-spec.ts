@@ -533,7 +533,7 @@ describe('E4 native contribution: actual policy, frozen source, review and atomi
       expect(identity).toEqual({
         sameDatabase: true,
         origin: true,
-        guardPin: 'fa428e2eb3e733f770cbb31c15dd4720',
+        guardPin: '12984e15ef4ca925e19670455fb5b635',
         completePin: r5CurrentE4SourcePins().pin,
         ownsVersion: true,
         superuser: true,
@@ -910,7 +910,7 @@ describe('E4 native contribution: actual policy, frozen source, review and atomi
         SELECT t.tgenabled::text AS enabled,md5(p.prosrc) AS pin FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
         WHERE t.tgrelid='public."AttendanceSettlementVersion"'::regclass AND t.tgname='e4_native_version_complete_guard'
       `;
-      expect({ enabled, pin }).toEqual({ enabled: 'O', pin: 'fa428e2eb3e733f770cbb31c15dd4720' });
+      expect({ enabled, pin }).toEqual({ enabled: 'O', pin: '12984e15ef4ca925e19670455fb5b635' });
     } finally {
       await Promise.allSettled([ddl]);
       await observer.$disconnect();
@@ -1186,7 +1186,7 @@ describe('E4 native contribution: actual policy, frozen source, review and atomi
 
   it('allows a training award independently of volunteer-service time', async () => {
     const source = await createE4Source(f, {
-      recognizedServiceHours: 0,
+      manualRecognition: { serviceHours: 0, points: 1 },
       timeDefinition: {
         defaultCategory: 'training',
         roleMappings: [],

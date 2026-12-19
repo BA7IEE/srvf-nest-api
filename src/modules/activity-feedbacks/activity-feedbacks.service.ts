@@ -217,7 +217,7 @@ export class ActivityFeedbacksService {
     if (priorClosures.length === 0) return false;
     const priorResult = await client.participantSettlementResultRevision.findFirst({
       where: {
-        statusCode: 'committed',
+        statusCode: { in: ['committed', 'superseded'] },
         resultCode: 'present',
         identity: { activityId, memberId },
         OR: priorClosures.map((closure) => ({

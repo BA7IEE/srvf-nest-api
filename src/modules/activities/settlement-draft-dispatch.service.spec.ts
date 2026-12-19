@@ -52,6 +52,7 @@ describe('SettlementDraftDispatchService', () => {
       $queryRaw: jest.fn().mockResolvedValue([{ workflowRevision: 0 }]),
       activityBatchJob: {
         findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
         create: createJob,
         update: updateJob,
       },

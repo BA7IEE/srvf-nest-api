@@ -65,6 +65,18 @@ describe('App 手机号绑定全链(T3 e2e 组 2)', () => {
     return request(httpServer(app)).post(SEND_PATH).set('Authorization', header).send({ phone });
   }
 
+  async function checkAccount(header: string, masked: string | null, verified: boolean) {
+    const result = await request(httpServer(app))
+      .get('/api/app/v1/me/account')
+      .set('Authorization', header)
+      .expect(200);
+    expect(result.body.data).toMatchObject({ phoneMasked: masked, phoneVerified: verified });
+    expect(result.body.data).not.toHaveProperty('phone');
+    expect(result.body.data).not.toHaveProperty('phoneVerifiedAt');
+    expect(result.text).not.toContain(PHONE_A);
+    expect(result.text).not.toContain(PHONE_B);
+  }
+
   async function bind(header: string, phone: string, code: string): Promise<request.Response> {
     const proof = await request(httpServer(app))
       .post('/api/auth/v1/step-up/password')
@@ -192,6 +204,8 @@ describe('App 手机号绑定全链(T3 e2e 组 2)', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.phone).toBe(PHONE_A);
       expect(typeof res.body.data.phoneVerifiedAt).toBe('string');
+      await checkAccount(u1Header, '138****2222', true);
+      await checkAccount(u2Header, null, false);
 
       const user = await prisma.user.findUniqueOrThrow({ where: { id: u1Id } });
       expect(user.phone).toBe(PHONE_A);
@@ -252,6 +266,7 @@ describe('App 手机号绑定全链(T3 e2e 组 2)', () => {
       const context = audit.context as { before?: { phone?: string }; after?: { phone?: string } };
       expect(context.before?.phone).toBe('138****2222');
       expect(context.after?.phone).toBe('138****4444');
+      await checkAccount(u1Header, '138****4444', true);
 
       // 旧号 PHONE_A 已释放:u2 可对其发码(先回拨,PHONE_A 最近一条码行仍在 60s 间隔内)
       await rewindInterval(PHONE_A);

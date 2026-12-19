@@ -361,6 +361,8 @@ export class ContentAdminDetailDto {
   @ApiPropertyOptional({ nullable: true }) summary!: string | null;
   @ApiProperty({ description: '正文 Markdown(attachment:<id> 占位已改写为签名 URL)' })
   body!: string;
+  @ApiProperty({ description: '编辑用 Markdown 原文，保留附件占位，不包含新签发的 URL' })
+  rawBody!: string;
   @ApiProperty() contentTypeCode!: string;
   @ApiProperty() statusCode!: string;
   @ApiProperty() visibilityCode!: string;

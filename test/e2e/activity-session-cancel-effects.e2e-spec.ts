@@ -37,6 +37,16 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
+    await prisma.wecomSettings.create({
+      data: {
+        providerType: 'DEV_STUB',
+        enabled: true,
+        messageEnabled: true,
+        loginEnabled: false,
+        corpId: 'session-test-corp',
+        webBaseUrl: 'https://app.example.test',
+      },
+    });
 
     const creator = await createTestUser(app, {
       username: 'session-cancel-creator',
@@ -606,6 +616,17 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
         [onlyA.memberId, both.memberId].sort(),
       );
       expect(intents).toHaveLength(2);
+      for (const intent of intents) {
+        expect(intent.payload).toMatchObject({
+          recipientMemberId: intent.destinationRef,
+          channels: ['in-app', 'wecom'],
+        });
+      }
+      const otherChanges = await prisma.notificationOutboxIntent.findMany({
+        where: { aggregateId: activityId, eventKey: { startsWith: 'activity-change:' } },
+      });
+      for (const intent of otherChanges)
+        expect(intent.payload).toMatchObject({ channels: ['in-app'] });
       const stamp = (intents[0]?.payload as { recipientFreeze?: { basisRef?: string[] } })
         ?.recipientFreeze;
       expect(stamp?.basisRef).toEqual([`session:${sessionA}`]);
@@ -713,6 +734,8 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
   // 该场次旧二维码作废、按新窗口重签,B 场次与名单/人口/容量全部纹丝不动。
   // ══════════════════════════════════════════════════════════════════════
   describe('one activity, two sessions — reschedule session A only (AC-010)', () => {
+    let enrolledA: EnrolledMember;
+    let enrolledB: EnrolledMember;
     let activityId: string;
     let sessionA: string;
     let sessionB: string;
@@ -770,8 +793,8 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
       await approveReview(initial.body.data.id as string, `initial-${suffix}`).expect(200);
 
       // 有人报名(名单格的反向锚)+ 两场都签了码。
-      await enrol({ activityId, sessionIds: [sessionA], label: `${suffix}-onlyA` });
-      await enrol({ activityId, sessionIds: [sessionB], label: `${suffix}-onlyB` });
+      enrolledA = await enrol({ activityId, sessionIds: [sessionA], label: `${suffix}-onlyA` });
+      enrolledB = await enrol({ activityId, sessionIds: [sessionB], label: `${suffix}-onlyB` });
       credentialA = await issueQrCredential(activityId, sessionA);
       credentialB = await issueQrCredential(activityId, sessionB);
 
@@ -819,6 +842,23 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
         })
         .expect(200);
       await approveReview(submitted.body.data.id as string, `reschedule-${suffix}`).expect(200);
+    });
+
+    it('N16 只在 A 的改期通知加企微，B 原站内渠道不变', async () => {
+      const changed = await prisma.notificationOutboxIntent.findMany({
+        where: { aggregateId: activityId, eventKey: { startsWith: 'activity-change:' } },
+        select: { destinationRef: true, payload: true },
+      });
+      expect(changed).toHaveLength(2);
+      const forMember = (id: string) => changed.find((item) => item.destinationRef === id)?.payload;
+      expect(forMember(enrolledA.memberId)).toMatchObject({
+        recipientMemberId: enrolledA.memberId,
+        channels: ['in-app', 'wecom'],
+      });
+      expect(forMember(enrolledB.memberId)).toMatchObject({
+        recipientMemberId: enrolledB.memberId,
+        channels: ['in-app'],
+      });
     });
 
     it('改期后的场次起止落库，四个旧时间字段保留原值', async () => {

@@ -867,7 +867,14 @@ describe('E4 frozen ordinary oracle after the approved146 pin mirrors', () => {
     expect(restoreE4OrdinaryOracleOpening(opening)).toBe(opening);
     expect(readFileSync(path, 'utf8')).toBe(source);
     expect(source.split('r5CurrentE4SourcePins().pin')).toHaveLength(4);
-    const predecessor = source
+    const sql155 = source
+      .replaceAll('12984e15ef4ca925e19670455fb5b635', 'fa428e2eb3e733f770cbb31c15dd4720')
+      .replace('manualRecognition: { serviceHours: 0, points: 1 },', 'recognizedServiceHours: 0,');
+    expect(createHash('sha256').update(sql155).digest('hex')).toBe(
+      '67c39b5bb346c1cd0618c3c1df7a67d9fc71964cc8aa39d416a3c06a6c1f2cfc',
+    );
+    expect(restoreE4OrdinaryOracleOpening(sql155)).toBe(opening);
+    const predecessor = sql155
       .replace("import { r5CurrentE4SourcePins } from '../helpers/r5-current-source-pins';\n", '')
       .replaceAll('r5CurrentE4SourcePins().pin', "'40b56bac5a571c56e589cbc549419bfa'");
     expect(createHash('sha256').update(predecessor).digest('hex')).toBe(
@@ -882,6 +889,12 @@ describe('E4 frozen ordinary oracle after the approved146 pin mirrors', () => {
     ).toThrow('source refused');
   });
   it.each([
+    ['guard', '12984e15ef4ca925e19670455fb5b635', '0'.repeat(32)],
+    [
+      'manual score',
+      'manualRecognition: { serviceHours: 0, points: 1 },',
+      'manualRecognition: { serviceHours: 0, points: 0 },',
+    ],
     ['oracle', 'function fixedE4RootAggregateSql(', 'function changedOracle('],
     ['pin', 'r5CurrentE4SourcePins().pin', "'" + '0'.repeat(32) + "'"],
   ])('refuses changed %s source', (_label, before, after) => {

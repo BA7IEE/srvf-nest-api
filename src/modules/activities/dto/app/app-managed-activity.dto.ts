@@ -135,8 +135,32 @@ export class AppActivityInitiationOrganizationOptionDto {
   membershipType!: 'PRIMARY' | 'SECONDARY' | 'TEMPORARY' | 'SUPPORT' | null;
 }
 
+export class AppManagedDraftCreationReceiptQueryDto {
+  @ApiProperty({ minLength: 8, maxLength: 128 })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  operationKey!: string;
+}
+
+export class AppManagedDraftCreationReceiptDto {
+  @ApiProperty()
+  activityId!: string;
+}
+
 // App 入参物理隔离；禁止从 Admin DTO 派生。薄壳再显式重组成内部 DTO。
 export class CreateAppManagedActivityDto {
+  @ApiPropertyOptional({
+    minLength: 8,
+    maxLength: 128,
+    description: '普通草稿创建操作标识；同账号同键同请求返回第一次创建的活动',
+  })
+  @OmittableOnly()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  operationKey?: string;
+
   @ApiProperty({ maxLength: 100 })
   @IsString()
   @MinLength(1)
@@ -409,6 +433,17 @@ export class UpdateAppManagedActivityDto {
   locationLatitude?: number;
 }
 
+export class PatchAppManagedActivityDto extends UpdateAppManagedActivityDto {
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description: '编辑草稿时读取的活动 updatedAt；旧客户端可以省略',
+  })
+  @OmittableOnly()
+  @IsDateString({ strict: true })
+  expectedUpdatedAt?: string;
+}
+
 export class AppManagedMemberSummaryDto {
   @ApiProperty()
   id!: string;
@@ -444,6 +479,9 @@ export class AppManagedMyResponsibilityDto {
 }
 
 export class AppManagedPublishReviewSummaryDto {
+  @ApiPropertyOptional({ description: '应急草稿仅用于补充呼叫记录，不能提交发布审核。' })
+  emergencyDraft?: boolean;
+
   @ApiPropertyOptional({ nullable: true, type: String })
   latestRequestId!: string | null;
 
@@ -472,12 +510,6 @@ export class AppManagedActivityCountsDto {
 
   @ApiProperty()
   waitlistedRegistrations!: number;
-
-  @ApiProperty()
-  attendanceSheets!: number;
-
-  @ApiProperty()
-  unresolvedAttendanceSheets!: number;
 }
 
 export class AppManagedActivityProjectionDto {
@@ -587,35 +619,11 @@ export class AppManagedActivityProjectionDto {
 }
 
 export class AppManagedActivityClosureDto {
-  @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
-  attendanceDeclaredCompleteAt!: Date | null;
-
   @ApiProperty({
-    enum: [
-      'draft',
-      'publish-review-pending',
-      'published',
-      'cancelled',
-      'waiting-attendance-declaration',
-      'attendance-first-review',
-      'attendance-returned',
-      'attendance-final-review',
-      'closed',
-      // 归档(2026-08-25):活动被收进抽屉,没有「下一步」。
-      'archived',
-    ],
+    description: '活动阶段。封场、认定与审核进度以结算工作台为准。',
+    enum: ['draft', 'publish-review-pending', 'published', 'cancelled', 'closed', 'archived'],
   })
-  status!:
-    | 'draft'
-    | 'publish-review-pending'
-    | 'published'
-    | 'cancelled'
-    | 'waiting-attendance-declaration'
-    | 'attendance-first-review'
-    | 'attendance-returned'
-    | 'attendance-final-review'
-    | 'closed'
-    | 'archived';
+  status!: 'draft' | 'publish-review-pending' | 'published' | 'cancelled' | 'closed' | 'archived';
 
   @ApiPropertyOptional({ nullable: true, type: String })
   nextAction!: string | null;
@@ -624,6 +632,15 @@ export class AppManagedActivityClosureDto {
 export class AppManagedActivityDetailDto {
   @ApiProperty({ type: AppManagedActivityProjectionDto })
   activity!: AppManagedActivityProjectionDto;
+
+  @ApiPropertyOptional({ description: '该草稿是否已达长期未编辑归档条件' })
+  staleDraft?: boolean;
+
+  @ApiPropertyOptional({
+    description: '本活动负责人可见的结算归档条件，按当前生效关账及服务端时间判断',
+    enum: ['ready', 'waiting', 'not_closed'],
+  })
+  settledArchiveReadiness?: 'ready' | 'waiting' | 'not_closed';
 
   @ApiPropertyOptional({ type: AppManagedMemberSummaryDto, nullable: true })
   initiator!: AppManagedMemberSummaryDto | null;
@@ -665,9 +682,6 @@ export class AppManagedActivityListItemDto {
 
   @ApiProperty()
   pendingRegistrations!: number;
-
-  @ApiProperty()
-  unresolvedAttendanceSheets!: number;
 
   @ApiPropertyOptional({ nullable: true, type: String })
   nextAction!: string | null;

@@ -4,7 +4,7 @@ import {
 } from './contribution-ledger-reader';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { Inject, Injectable } from '@nestjs/common';
-import { OrganizationStatus, Prisma } from '@prisma/client';
+import { Prisma, UserStatus } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -16,12 +16,15 @@ import {
 } from '../../common/prisma/member-advisory-lock.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { lockAuthSessionUser } from '../auth/auth-session-lock';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { MembershipTermStateMachine } from '../member-departments/membership-term-state-machine';
+import { lockMemberLifecycle } from '../members/member-lifecycle-lock';
 import { AppIdentityResolver } from '../users/app-identity.resolver';
 import {
   CreateAppTeamJoinApplicationDto,
   AppTeamJoinApplicationDto,
+  AppTeamJoinCurrentApplicationDto,
   UpdateAppTeamJoinTargetsDto,
 } from './dto/app/app-team-join.dto';
 import {
@@ -38,6 +41,7 @@ import {
   buildGateStatus,
   computeContribution,
 } from './team-join-progress';
+import { validateTargetOrgsOrThrow } from './team-join-targets';
 
 // 招新三期(入队)T3(2026-06-19):App 自助面逻辑(评审稿 §3.2 / E-J-5)。
 // 准入 = AppIdentityResolver(canUseApp=false → 403);self-scope 锁 currentUser.memberId、不接 path/body memberId;
@@ -71,8 +75,11 @@ export class AppMeTeamJoinService {
   ) {}
 
   // 准入:canUseApp=false（memberId=null / member 软删 / member 非 ACTIVE）→ 403。返回本人 memberId。
-  private async assertCanUseAppOrThrow(currentUser: CurrentUserPayload): Promise<string> {
-    const access = await this.appIdentity.resolve(currentUser);
+  private async assertCanUseAppOrThrow(
+    currentUser: CurrentUserPayload,
+    tx?: PrismaTx,
+  ): Promise<string> {
+    const access = await this.appIdentity.resolve(currentUser, tx);
     if (!access.canUseApp || access.member === null) {
       throw new BizException(BizCode.FORBIDDEN);
     }
@@ -116,44 +123,6 @@ export class AppMeTeamJoinService {
     return cycle;
   }
 
-  // 候选部门校验(维护者点名 T3):去重后每个 org 须存在 + ACTIVE(targetOrganizationIds 无 FK,
-  // selectedOrganizationId 才 FK RESTRICT 兜底)。返回去重后的列表。
-  private async validateTargetOrgsOrThrow(
-    orgIds: string[],
-    cycle: { openOrganizationIds: unknown; maxTargetOrgs: number | null },
-    tx: PrismaTx,
-  ): Promise<string[]> {
-    const unique = [...new Set(orgIds)];
-    // 旧轮可能存有 > 当前硬上限的历史配置;不订正存量行,所有新写校验按有效上限钳制。
-    const maxTargetOrgs = Math.min(
-      cycle.maxTargetOrgs ?? TEAM_JOIN_DEFAULT_MAX_TARGET_ORGS,
-      TEAM_JOIN_MAX_TARGET_ORGS,
-    );
-    if (unique.length > maxTargetOrgs) {
-      throw new BizException(BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
-    }
-    const orgs = await tx.organization.findMany({
-      where: { id: { in: unique }, deletedAt: null },
-      select: { id: true, status: true },
-    });
-    if (orgs.length !== unique.length) {
-      throw new BizException(BizCode.ORGANIZATION_NOT_FOUND);
-    }
-    if (orgs.some((org) => org.status !== OrganizationStatus.ACTIVE)) {
-      throw new BizException(BizCode.ORGANIZATION_INACTIVE);
-    }
-    const openOrganizationIds = Array.isArray(cycle.openOrganizationIds)
-      ? (cycle.openOrganizationIds as string[])
-      : [];
-    if (
-      openOrganizationIds.length > 0 &&
-      unique.some((orgId) => !openOrganizationIds.includes(orgId))
-    ) {
-      throw new BizException(BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
-    }
-    return unique;
-  }
-
   // ============ POST /api/app/v1/me/team-join/applications(发起入队申请)============
   async submit(
     dto: CreateAppTeamJoinApplicationDto,
@@ -169,9 +138,23 @@ export class AppMeTeamJoinService {
       // 写入发生的那一刻这个人已经是正式队员,却仍新增了一条进行中申请。
       // 键必须在读之前取:取在读之后等于没取。
       await lockMembersForWrite(tx, [memberId]);
+      // The initial App identity may have changed while waiting for the member key.
+      // Follow offboard's Member -> User lock order and recheck the same binding before writing.
+      if (
+        !(await lockMemberLifecycle(tx, memberId)) ||
+        !(await lockAuthSessionUser(tx, currentUser.id))
+      ) {
+        throw new BizException(BizCode.FORBIDDEN);
+      }
+      const liveAccount = await tx.user.findFirst({
+        where: { id: currentUser.id, memberId, status: UserStatus.ACTIVE, deletedAt: null },
+        select: { id: true },
+      });
+      if (!liveAccount) throw new BizException(BizCode.FORBIDDEN);
+      await this.assertCanUseAppOrThrow(currentUser, tx);
       await this.assertNotEnrolledOrThrow(memberId, tx);
       const cycle = await this.findOpenCycleOrThrow(tx);
-      const targets = await this.validateTargetOrgsOrThrow(dto.targetOrganizationIds, cycle, tx);
+      const targets = await validateTargetOrgsOrThrow(dto.targetOrganizationIds, cycle, tx);
 
       let created: AppApplicationRow;
       try {
@@ -217,7 +200,7 @@ export class AppMeTeamJoinService {
 
   // ============ GET /api/app/v1/me/team-join/applications/current(查进度)============
   // self-scope:本人最近一条未软删入队申请 + 实时 gate 实况 + 贡献值汇总;无 → 404。
-  async getCurrent(currentUser: CurrentUserPayload): Promise<AppTeamJoinApplicationDto> {
+  async getCurrent(currentUser: CurrentUserPayload): Promise<AppTeamJoinCurrentApplicationDto> {
     const memberId = await this.assertCanUseAppOrThrow(currentUser);
     const row = await this.prisma.teamJoinApplication.findFirst({
       where: { memberId, deletedAt: null },
@@ -234,7 +217,22 @@ export class AppMeTeamJoinService {
       this.activityWorkflowGate,
       this.contributionLedgerReader,
     );
-    return this.toSelfDto(row, contribution, new Date());
+    const application = this.toSelfDto(row, contribution, new Date());
+    const organizationIds = [
+      ...new Set(
+        [...application.targetOrganizationIds, application.selectedOrganizationId].filter(
+          (id): id is string => typeof id === 'string' && id.length > 0,
+        ),
+      ),
+    ];
+    const organizationLabels = organizationIds.length
+      ? await this.prisma.organization.findMany({
+          where: { id: { in: organizationIds }, deletedAt: null },
+          select: { id: true, name: true },
+          orderBy: { id: 'asc' },
+        })
+      : [];
+    return { ...application, organizationLabels };
   }
 
   // ============ PATCH /api/app/v1/me/team-join/applications/:id/targets(改候选部门)============
@@ -285,7 +283,7 @@ export class AppMeTeamJoinService {
       if (lockedRow.statusCode !== APP_STATUS_JOINING) {
         throw new BizException(BizCode.TEAM_JOIN_APPLICATION_WRONG_STATE);
       }
-      const targets = await this.validateTargetOrgsOrThrow(
+      const targets = await validateTargetOrgsOrThrow(
         dto.targetOrganizationIds,
         lockedRow.cycle,
         tx,

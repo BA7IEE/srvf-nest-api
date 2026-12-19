@@ -1,5 +1,7 @@
 # 成员建档与关联账号判权的部署预检
 
+> T 系列目录保留当时的权限、回执和失败记录。退役站点不得重新接入。T26 的两份旧站脚本仅在[原快照](https://github.com/BA7IEE/srvf-nest-api/blob/1b47ac917285798a9009857dedba32836a7f7c3b/docs/ops/runtime-acl/t26/README.md)中追溯。T38 和单场试运行的脚本参与原证据校验，禁止照旧址执行。当前范围查[首发进度](../../stage1/PROGRESS.md)。
+
 在应用流量切入前，用目标数据库连接执行以下只读预检。runtime_role 填应用实际连接角色。退出非零时检查部署角色契约及业务启用范围，再由维护者审核修正。该命令仅核验已验证的必要列权限；更宽的历史权限需另行对照部署 ACL 基线。
 
     psql -X -v ON_ERROR_STOP=1 -v runtime_role=实际运行角色 -f docs/ops/runtime-acl/check-member.sql

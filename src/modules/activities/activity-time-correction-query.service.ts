@@ -1,3 +1,5 @@
+import { evaluateCorrectionReviewSeparation } from './correction-review-separation';
+import { formatMemberLabel } from '../../common/identity/member-label.util';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -9,8 +11,11 @@ import {
   presentActivityTimeCorrectionDetail,
   presentActivityTimeCorrectionListItem,
 } from './activity-time-correction.presenter';
+import { effectiveCorrectionAllocation } from './correction-effective-allocation';
+import { presentTimeSettlementAllocation } from './activity-time-settlement.presenter';
 import { parseCorrectionChangeSet } from './correction-change-set';
 import type {
+  AppActivityTimeCorrectionSourceQueryDto,
   AppActivityTimeCorrectionDetailQueryDto,
   AppActivityTimeCorrectionListQueryDto,
 } from './dto/app/app-activity-time-correction.dto';
@@ -80,6 +85,119 @@ export class ActivityTimeCorrectionQueryService {
     });
   }
 
+  /** Only current, posted facts, qualified before and after the bounded read. */
+  async sources(
+    activityId: string,
+    query: AppActivityTimeCorrectionSourceQueryDto,
+    user: CurrentUserPayload,
+  ) {
+    const { baseSettlementVersionId, participationIdentityId, page, pageSize } = query;
+    return this.prisma.$transaction(async (tx) => {
+      const qualify = async () => {
+        const actor = await this.access.authorizeRead(
+          tx,
+          user,
+          activityId,
+          baseSettlementVersionId,
+        );
+        try {
+          await this.access.authorizeSubmission(tx, actor, activityId, 3);
+        } catch (error) {
+          if (!(error instanceof BizException)) throw error;
+          await this.access.authorizeReview(tx, actor, activityId, baseSettlementVersionId);
+        }
+        const current = await tx.attendanceSettlementVersion.findFirst({
+          where: { id: baseSettlementVersionId, settlementRun: { activityId } },
+          select: { version: true, settlementRun: { select: { currentPostedVersion: true } } },
+        });
+        if (!current || current.version !== current.settlementRun.currentPostedVersion)
+          throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+      };
+      await qualify();
+      const where = {
+        participationIdentityId,
+        identity: { activityId },
+        statusCode: 'committed',
+        resultCode: 'valid',
+      };
+      const segments = await tx.participantServiceSegmentRevision.findMany({
+        where,
+        orderBy: [{ checkInAt: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: { id: true, revision: true, segmentKey: true, checkInAt: true, checkOutAt: true },
+      });
+      const total = await tx.participantServiceSegmentRevision.count({ where });
+      const items = segments.length
+        ? await this.sourceDetails(tx, activityId, query, segments)
+        : [];
+      await qualify();
+      return { items, total, page, pageSize };
+    });
+  }
+
+  private async sourceDetails(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    query: AppActivityTimeCorrectionSourceQueryDto,
+    segments: readonly {
+      id: string;
+      revision: number;
+      segmentKey: string;
+      checkInAt: Date;
+      checkOutAt: Date | null;
+    }[],
+  ) {
+    const ids = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT DISTINCT ON (s.id) a.id
+      FROM "ParticipantServiceSegmentRevision" s
+      JOIN "ParticipantTimeAllocationRevision" a ON ${effectiveCorrectionAllocation}
+      WHERE s.id = ANY(${segments.map((segment) => segment.id)}::text[])
+        AND a."activityId"=${activityId} AND s."participationIdentityId"=${query.participationIdentityId}
+      ORDER BY s.id, a.revision DESC
+    `;
+    if (ids.length !== segments.length)
+      throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+    const rows = await tx.participantTimeAllocationRevision.findMany({
+      where: {
+        id: { in: ids.map((row) => row.id) },
+        activityId,
+        participationIdentityId: query.participationIdentityId,
+      },
+      include: {
+        slices: { orderBy: { ordinal: 'asc' }, take: 501 },
+        evidence: { orderBy: { ordinal: 'asc' }, take: 501 },
+        policyVersion: true,
+      },
+    });
+    const byId = new Map(rows.map((row) => [row.sourceSegmentId, row]));
+    return segments.map((segment) => {
+      const row = byId.get(segment.id);
+      if (
+        !row ||
+        !segment.checkOutAt ||
+        row.segmentKey !== segment.segmentKey ||
+        row.sourceSegmentRevision !== segment.revision ||
+        row.slices.length > 500 ||
+        row.evidence.length > 500
+      )
+        throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+      try {
+        return {
+          baseSettlementVersionId: query.baseSettlementVersionId,
+          segmentKey: segment.segmentKey,
+          checkInAt: segment.checkInAt.toISOString(),
+          checkOutAt: segment.checkOutAt.toISOString(),
+          allocation: presentTimeSettlementAllocation(row),
+        };
+      } catch (error) {
+        if (error instanceof TypeError)
+          throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+        throw error;
+      }
+    });
+  }
+
   async detail(
     activityId: string,
     requestId: string,
@@ -97,6 +215,7 @@ export class ActivityTimeCorrectionQueryService {
           submittedAt: true,
           reviewedAt: true,
           submittedByUserId: true,
+          participationIdentityId: true,
           requestTypeCode: true,
           requestedChangeJson: true,
           reason: true,
@@ -124,27 +243,69 @@ export class ActivityTimeCorrectionQueryService {
         activityId,
         request.baseSettlementVersionId,
       );
-      const fullDetail = await this.mayReadSensitiveDetail(tx, actor, activityId, request);
+
+      const visibility = await this.detailVisibility(tx, actor, activityId, request);
+      const fullDetail = visibility !== null;
+      const viewerAction = fullDetail
+        ? await this.availableAction(tx, actor, activityId, request, visibility)
+        : null;
+      // A terminal reviewer may be unable to open the owner's settlement workbench.
+      // Read only this application's subject, with the same attendance-read boundary
+      // as the review list. Never return the roster or identifiers from the user table.
+      const subject =
+        visibility === 'reviewer' &&
+        request.participationIdentityId &&
+        (await this.access.canReadTargetLabel(tx, actor, activityId))
+          ? await tx.activityParticipationIdentity.findFirst({
+              where: {
+                id: request.participationIdentityId,
+                activityId,
+                settlementResultRevisions: {
+                  some: { settlementVersionId: request.baseSettlementVersionId },
+                },
+              },
+              select: {
+                member: { select: { memberNo: true, realName: true, nickname: true } },
+                // Human 更正角色只读取本参与身份已有的场次号，不连接场次表。
+                sessionId: true,
+              },
+            })
+          : null;
+      const reviewTargetLabel =
+        subject &&
+        (await this.access.canReadTargetLabel(tx, actor, activityId)) &&
+        (await this.detailVisibility(tx, actor, activityId, request)) === 'reviewer'
+          ? `${formatMemberLabel(subject.member)} · 场次尾号 ${subject.sessionId.slice(-8)}`
+          : undefined;
       // Recheck after the precise qualification and before returning any
       // reason/attachment fields.  Losing access never leaks a prior result.
       await this.access.authorizeRead(tx, user, activityId, request.baseSettlementVersionId);
       const sourceProof = request.applications[0]?.timeSourceProof;
+      const changeSet = fullDetail ? objectJson(request.requestedChangeJson) : null;
+      const attachmentIds = fullDetail ? stringArrayJson(request.attachmentIds) : null;
+      const frozenV2Attachments =
+        changeSet?.schemaVersion === 2 &&
+        !!attachmentIds?.length &&
+        request.applications.length > 0;
       return presentActivityTimeCorrectionDetail({
+        viewerAction,
+        reviewTargetLabel,
         id: request.id,
         version: request.version,
         baseSettlementVersionId: request.baseSettlementVersionId,
         statusCode: request.statusCode,
         submittedAt: request.submittedAt,
         reviewedAt: request.reviewedAt,
+        participationIdentityId: fullDetail ? request.participationIdentityId : undefined,
         requestTypeCode: request.requestTypeCode,
-        requestedChangeJson: fullDetail ? objectJson(request.requestedChangeJson) : null,
+        requestedChangeJson: changeSet,
         reason: fullDetail ? request.reason : null,
-        attachmentIds: fullDetail ? stringArrayJson(request.attachmentIds) : null,
+        attachmentIds,
         reviewNote: fullDetail ? request.reviewNote : null,
         resubmittedFromRequestId: request.resubmittedFromRequestId,
         resubmittedSuccessorRequestId: request.resubmittedSuccessor?.id ?? null,
         sourceProofHash: sourceProof?.sourceSetHash ?? null,
-        evidenceStatusCode: sourceProof === undefined ? 'not_frozen' : 'frozen',
+        evidenceStatusCode: sourceProof || frozenV2Attachments ? 'frozen' : 'not_frozen',
         sourcePage:
           fullDetail && sourceProof ? await this.readSourcePage(tx, sourceProof, query) : null,
       });
@@ -182,7 +343,45 @@ export class ActivityTimeCorrectionQueryService {
     };
   }
 
-  private async mayReadSensitiveDetail(
+  private async availableAction(
+    tx: Prisma.TransactionClient,
+    actor: CurrentUserPayload,
+    activityId: string,
+    request: {
+      id: string;
+      submittedByUserId: string | null;
+      baseSettlementVersionId: string;
+      statusCode: string;
+      resubmittedSuccessor: { id: string } | null;
+    },
+    visibility: 'requester' | 'reviewer',
+  ): Promise<'review' | 'resubmit' | 'prepare' | 'resume' | null> {
+    if (request.statusCode === 'pending') {
+      return visibility === 'reviewer' &&
+        evaluateCorrectionReviewSeparation(request, actor.id) === null
+        ? 'review'
+        : null;
+    }
+    if (request.statusCode === 'returned') {
+      return visibility === 'requester' && !request.resubmittedSuccessor ? 'resubmit' : null;
+    }
+    if (request.statusCode !== 'approved' && request.statusCode !== 'applying') return null;
+    try {
+      await this.access.authorizePrepare(tx, actor, activityId, request.baseSettlementVersionId);
+    } catch (error) {
+      if (!(error instanceof BizException)) throw error;
+      return null;
+    }
+    if (request.statusCode === 'approved') return 'prepare';
+    const active = await tx.correctionApplication.findFirst({
+      where: { correctionRequestId: request.id, statusCode: { in: ['preparing', 'committed'] } },
+      orderBy: { createdAt: 'asc' },
+      select: { newPostingBatch: { select: { preparedByUserId: true } } },
+    });
+    return active?.newPostingBatch.preparedByUserId === actor.id ? 'resume' : null;
+  }
+
+  private async detailVisibility(
     tx: Prisma.TransactionClient,
     actor: CurrentUserPayload,
     activityId: string,
@@ -191,22 +390,22 @@ export class ActivityTimeCorrectionQueryService {
       baseSettlementVersionId: string;
       requestedChangeJson: Prisma.JsonValue;
     },
-  ): Promise<boolean> {
+  ): Promise<'requester' | 'reviewer' | null> {
     if (request.submittedByUserId === actor.id) {
       try {
         const changeSet = parseCorrectionChangeSet(request.requestedChangeJson);
         await this.access.authorizeSubmission(tx, actor, activityId, changeSet.schemaVersion);
-        return true;
+        return 'requester';
       } catch (error) {
         if (!(error instanceof BizException)) throw error;
       }
     }
     try {
       await this.access.authorizeReview(tx, actor, activityId, request.baseSettlementVersionId);
-      return true;
+      return 'reviewer';
     } catch (error) {
       if (!(error instanceof BizException)) throw error;
-      return false;
+      return null;
     }
   }
 }

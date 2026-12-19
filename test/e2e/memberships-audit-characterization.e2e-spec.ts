@@ -4,36 +4,12 @@ import type { CurrentUserPayload } from '../../src/common/decorators/current-use
 import { PrismaService } from '../../src/database/prisma.service';
 import { AuditLogsService } from '../../src/modules/audit-logs/audit-logs.service';
 import type { AuditMeta } from '../../src/modules/audit-logs/audit-logs.types';
-import { MemberDepartmentsService } from '../../src/modules/member-departments/member-departments.service';
 import { MembershipsService } from '../../src/modules/member-departments/memberships.service';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
-// memberships / member-departments audit characterization tests
-// (review #484 G5;沿 activity-registrations-audit-characterization / attachments-audit-characterization
-//  spec 范式)。
-//
-// 目标:锁定 memberships.service.ts(create/end)+ member-departments.service.ts(set/remove)四处新增
-// `auditLogs.log(...)` 调用的 payload 形状(event / resourceType / viaPath / before-after),并证明:
-//   - memberships.update(PATCH)与 member-departments.set 幂等分支(无状态变更)不写 audit(锁定设计,非遗漏)
-//   - 4 处写点均 inline-in-transaction(tx 传参)——audit 写失败 → 整个 $transaction 回滚(D-S7 红线)
-//
-// 沿 docs/api-surface-policy.md §8 P1 禁止事项:
-//   ❌ 不改 src/**(本文件为唯一新增)
-//   ✅ 只新增本测试文件
-//
-// 测试策略:service-level e2e,`createTestApp()` + `app.get(XxxService)` 直接调用,绕过 HTTP /
-// JwtAuthGuard;actor 用 SUPER_ADMIN payload(RbacService.can 对 SUPER_ADMIN 恒短路,不需额外 RBAC seed)。
-//
-// 覆盖矩阵:
-//   A. memberships.create audit shape(viaPath=membership,before 缺席)
-//   B. memberships.end audit shape(viaPath=membership,before/after status)
-//   C. member-departments.set audit shape(viaPath=department;首次建 before 缺席 / 换部门 before=旧行 / 幂等不写)
-//   D. member-departments.remove audit shape(viaPath=department)
-//   E. memberships.update(PATCH)不写 audit
-//   F. audit failure → $transaction 回滚(4 处写点各一例)
-
+// 通过真实事务核对归属审计、换部门原子性和日志失败回滚。
 const AUDIT_META: AuditMeta = {
   requestId: 'membership-audit-charac-req-0000000001',
   ip: '127.0.0.1',
@@ -60,7 +36,6 @@ type ViaPathExtra = {
 interface SeedContext {
   prisma: PrismaService;
   memberships: MembershipsService;
-  memberDepartments: MemberDepartmentsService;
   auditLogs: AuditLogsService;
   adminUserId: string;
   adminPayload: CurrentUserPayload;
@@ -69,7 +44,7 @@ interface SeedContext {
   orgIdB: string;
 }
 
-describe('memberships / member-departments audit characterization', () => {
+describe('memberships audit characterization', () => {
   let app: INestApplication;
   let ctx: SeedContext;
 
@@ -79,7 +54,6 @@ describe('memberships / member-departments audit characterization', () => {
 
     const prisma = app.get(PrismaService);
     const memberships = app.get(MembershipsService);
-    const memberDepartments = app.get(MemberDepartmentsService);
     const auditLogs = app.get(AuditLogsService);
 
     const admin = await prisma.user.create({
@@ -128,7 +102,6 @@ describe('memberships / member-departments audit characterization', () => {
     ctx = {
       prisma,
       memberships,
-      memberDepartments,
       auditLogs,
       adminUserId: admin.id,
       adminPayload: {
@@ -253,130 +226,48 @@ describe('memberships / member-departments audit characterization', () => {
     });
   });
 
-  // ============ C. member-departments.set audit shape(legacy 入口) ============
-  describe('C. member-departments.set audit shape', () => {
-    beforeEach(isolateFixtures);
+  const transfer = () =>
+    ctx.memberships.transfer(
+      ctx.adminPayload,
+      {
+        memberId: ctx.memberId,
+        fromOrganizationId: ctx.orgIdA,
+        toOrganizationId: ctx.orgIdB,
+        membershipType: 'PRIMARY',
+      },
+      AUDIT_META,
+    );
 
-    it('C1. 首次建(无旧 PRIMARY)→ event=membership.set + viaPath=department + before 缺席', async () => {
-      const result = await ctx.memberDepartments.set(
-        ctx.adminPayload,
-        ctx.memberId,
-        { organizationId: ctx.orgIdA },
-        AUDIT_META,
-      );
-
-      const audits = await ctx.prisma.auditLog.findMany({ where: { event: 'membership.set' } });
-      expect(audits).toHaveLength(1);
-      const a = audits[0];
-      assertCommonAuditMetaFields(a);
-      expect(a.resourceId).toBe(result.id);
-
-      const c = a.context as unknown as ReadAuditContext<ViaPathExtra>;
-      assertContextMeta(c);
-      expect(c.before).toBeUndefined();
-      const after = c.after as { id: string; memberId: string; organizationId: string };
-      expect(after.id).toBe(result.id);
-      expect(after.organizationId).toBe(ctx.orgIdA);
-      expect(c.extra).toEqual({
-        viaPath: 'department',
-        operation: 'set',
-        targetMemberId: ctx.memberId,
-      });
+  it('换部门只记一次迁移，结束源任期且保留历史', async () => {
+    await isolateFixtures();
+    const before = await ctx.memberships.create(
+      ctx.adminPayload,
+      ctx.memberId,
+      { organizationId: ctx.orgIdA, membershipType: 'PRIMARY' },
+      AUDIT_META,
+    );
+    const after = await transfer();
+    expect(after.organizationId).toBe(ctx.orgIdB);
+    expect(
+      await ctx.prisma.memberOrganizationMembership.findUniqueOrThrow({ where: { id: before.id } }),
+    ).toMatchObject({ status: 'ENDED', deletedAt: null });
+    const rows = await ctx.prisma.auditLog.findMany({
+      where: { event: { in: ['membership.set', 'membership.end', 'membership.transfer'] } },
     });
-
-    it('C2. 换部门(不同 organizationId)→ before=旧 PRIMARY 行快照', async () => {
-      const first = await ctx.memberDepartments.set(
-        ctx.adminPayload,
-        ctx.memberId,
-        { organizationId: ctx.orgIdA },
-        AUDIT_META,
-      );
-      await ctx.prisma.auditLog.deleteMany({}); // 只留换部门这一条
-
-      const second = await ctx.memberDepartments.set(
-        ctx.adminPayload,
-        ctx.memberId,
-        { organizationId: ctx.orgIdB },
-        AUDIT_META,
-      );
-
-      const audits = await ctx.prisma.auditLog.findMany({ where: { event: 'membership.set' } });
-      expect(audits).toHaveLength(1);
-      const c = audits[0].context as unknown as ReadAuditContext<ViaPathExtra>;
-      const before = c.before as { id: string; organizationId: string };
-      const after = c.after as { id: string; organizationId: string };
-      expect(before.id).toBe(first.id);
-      expect(before.organizationId).toBe(ctx.orgIdA);
-      expect(after.id).toBe(second.id);
-      expect(after.organizationId).toBe(ctx.orgIdB);
+    expect(rows.map((r) => r.event).sort()).toEqual(['membership.set', 'membership.transfer']);
+    expect(rows.find((r) => r.event === 'membership.transfer')).toMatchObject({
+      resourceId: after.id,
+      context: {
+        extra: {
+          viaPath: 'membership-transfer',
+          endedMembershipId: before.id,
+          fromOrganizationId: ctx.orgIdA,
+          toOrganizationId: ctx.orgIdB,
+        },
+      },
     });
-
-    it('C3. 幂等(同 organizationId)→ 0 条新 audit(无状态变更)', async () => {
-      await ctx.memberDepartments.set(
-        ctx.adminPayload,
-        ctx.memberId,
-        { organizationId: ctx.orgIdA },
-        AUDIT_META,
-      );
-      await ctx.prisma.auditLog.deleteMany({});
-
-      await ctx.memberDepartments.set(
-        ctx.adminPayload,
-        ctx.memberId,
-        { organizationId: ctx.orgIdA },
-        AUDIT_META,
-      );
-
-      const audits = await ctx.prisma.auditLog.findMany({});
-      expect(audits).toHaveLength(0);
-    });
-  });
-
-  // ============ D. member-departments.remove audit shape(legacy 入口) ============
-  describe('D. member-departments.remove audit shape', () => {
-    beforeEach(isolateFixtures);
-
-    it('D1. event=membership.end + viaPath=department', async () => {
-      const created = await ctx.memberDepartments.set(
-        ctx.adminPayload,
-        ctx.memberId,
-        { organizationId: ctx.orgIdA },
-        AUDIT_META,
-      );
-      await ctx.prisma.auditLog.deleteMany({});
-
-      await ctx.memberDepartments.remove(ctx.adminPayload, ctx.memberId, AUDIT_META);
-
-      const audits = await ctx.prisma.auditLog.findMany({ where: { event: 'membership.end' } });
-      expect(audits).toHaveLength(1);
-      const a = audits[0];
-      assertCommonAuditMetaFields(a);
-      expect(a.resourceId).toBe(created.id);
-
-      const c = a.context as unknown as ReadAuditContext<ViaPathExtra>;
-      assertContextMeta(c);
-      const before = c.before as { id: string; organizationId: string };
-      // v0.40.0 参与域生命周期收口⑥:remove 由软删(after.deletedAt)翻面为 status=ENDED + endedAt +
-      // endedByUserId(逻辑结束、保留行做历史留痕)。
-      const after = c.after as {
-        id: string;
-        organizationId: string;
-        status: string;
-        endedAt: string;
-        endedByUserId: string;
-      };
-      expect(before.id).toBe(created.id);
-      expect(before.organizationId).toBe(ctx.orgIdA);
-      expect(after.id).toBe(created.id);
-      expect(after.status).toBe('ENDED');
-      expect(after.endedAt).not.toBeNull();
-      expect(after.endedByUserId).toBe(ctx.adminUserId);
-      expect(c.extra).toEqual({
-        viaPath: 'department',
-        operation: 'remove',
-        targetMemberId: ctx.memberId,
-      });
-    });
+    await expect(transfer()).rejects.toThrow();
+    expect(await ctx.prisma.auditLog.count({ where: { event: 'membership.transfer' } })).toBe(1);
   });
 
   // ============ E. memberships.update(PATCH)不写 audit ============
@@ -452,51 +343,30 @@ describe('memberships / member-departments audit characterization', () => {
       logSpy.mockRestore();
     });
 
-    it('F3. member-departments.set 路径 auditLogs.log 抛错 → $transaction 回滚:无新 membership + 无 audit', async () => {
-      const beforeCount = await ctx.prisma.memberOrganizationMembership.count();
-      const logSpy = jest
-        .spyOn(ctx.auditLogs, 'log')
-        .mockRejectedValueOnce(new Error('simulated audit failure'));
-
-      await expect(
-        ctx.memberDepartments.set(
-          ctx.adminPayload,
-          ctx.memberId,
-          { organizationId: ctx.orgIdA },
-          AUDIT_META,
-        ),
-      ).rejects.toThrow('simulated audit failure');
-      expect(logSpy).toHaveBeenCalledTimes(1);
-
-      expect(await ctx.prisma.memberOrganizationMembership.count()).toBe(beforeCount);
-      expect(await ctx.prisma.auditLog.count({ where: { event: 'membership.set' } })).toBe(0);
-      logSpy.mockRestore();
-    });
-
-    it('F4. member-departments.remove 路径 auditLogs.log 抛错 → $transaction 回滚:deletedAt 仍 null + 无 audit', async () => {
-      const created = await ctx.memberDepartments.set(
+    it('F3. 换部门写审计失败则双方任期同时回滚', async () => {
+      const created = await ctx.memberships.create(
         ctx.adminPayload,
         ctx.memberId,
-        { organizationId: ctx.orgIdA },
+        { organizationId: ctx.orgIdA, membershipType: 'PRIMARY' },
         AUDIT_META,
       );
-      await ctx.prisma.auditLog.deleteMany({});
-
-      const logSpy = jest
+      const spy = jest
         .spyOn(ctx.auditLogs, 'log')
         .mockRejectedValueOnce(new Error('simulated audit failure'));
-
-      await expect(
-        ctx.memberDepartments.remove(ctx.adminPayload, ctx.memberId, AUDIT_META),
-      ).rejects.toThrow('simulated audit failure');
-      expect(logSpy).toHaveBeenCalledTimes(1);
-
-      const row = await ctx.prisma.memberOrganizationMembership.findUnique({
-        where: { id: created.id },
-      });
-      expect(row?.deletedAt).toBeNull(); // 回滚:未被软删
-      expect(await ctx.prisma.auditLog.count({ where: { event: 'membership.end' } })).toBe(0);
-      logSpy.mockRestore();
+      try {
+        await expect(transfer()).rejects.toThrow('simulated audit failure');
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(
+          await ctx.prisma.memberOrganizationMembership.findMany({
+            where: { memberId: ctx.memberId },
+          }),
+        ).toMatchObject([{ id: created.id, status: 'ACTIVE', deletedAt: null, endedAt: null }]);
+        expect(await ctx.prisma.auditLog.count({ where: { event: 'membership.transfer' } })).toBe(
+          0,
+        );
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });

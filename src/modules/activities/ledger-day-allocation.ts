@@ -2,6 +2,8 @@ import { Prisma } from '@prisma/client';
 
 import { beijingDateOnly, splitSpanByBeijingDay } from '../../common/datetime/date-only.util';
 import { GLOBAL_DAILY_CONTRIBUTION_CAP } from '../team-join/team-join.constants';
+import { V6_DAILY_LIMITS, type V6Limit } from '../attendances/contribution-v6';
+import type { V6LedgerBasis } from './contribution-v6-ledger';
 
 // ===== 活动改造 v1.1 第 2 批第五刀:北京日拆分 + 日上限分配(纯函数)=====
 //
@@ -46,10 +48,12 @@ export const LEDGER_DAILY_CREDIT_CAP_HUNDREDTHS = decimalToHundredths(
 export interface LedgerServiceSpan {
   readonly startAt: Date;
   readonly endAt: Date | null;
+  readonly contributionEligible?: boolean;
 }
 
 export interface LedgerDaySplitInput {
   readonly spans: readonly LedgerServiceSpan[];
+  readonly v6?: V6LedgerBasis;
   /** 认定服务时长(小时,2 位小数)。 */
   readonly recognizedServiceHours: number;
   /** 认定贡献值(2 位小数)。 */
@@ -131,12 +135,15 @@ export function splitRecognizedIntoDays(input: LedgerDaySplitInput): LedgerDaySp
 
   // 权重 = 每个北京自然日实际占用的毫秒数(开放段没有时长,不参与)。
   const millisecondsByDate = new Map<number, number>();
+  const eligibleByDate = new Map<number, number>();
   const earliestStartByDate = new Map<number, number>();
   for (const span of input.spans) {
     if (span.endAt === null) continue;
     for (const slice of splitSpanByBeijingDay(span.startAt, span.endAt)) {
       const key = slice.ledgerDate.getTime();
       millisecondsByDate.set(key, (millisecondsByDate.get(key) ?? 0) + slice.milliseconds);
+      if (input.v6 && span.contributionEligible !== false)
+        eligibleByDate.set(key, (eligibleByDate.get(key) ?? 0) + slice.milliseconds);
       const previousStart = earliestStartByDate.get(key);
       const sliceStart = slice.startAt.getTime();
       if (previousStart === undefined || sliceStart < previousStart) {
@@ -157,7 +164,25 @@ export function splitRecognizedIntoDays(input: LedgerDaySplitInput): LedgerDaySp
   const weights = dates.map((key) => millisecondsByDate.get(key) ?? 0);
 
   const hoursByDay = distributeByWeight(hoursHundredths, weights);
-  const pointsByDay = distributeByWeight(pointsHundredths, weights);
+  // 逐日建议未经改动且仍对应原服务日时保留分档结果。人工修改总分或更正
+  // 有效区间后，仅重新分摊核定总分。工时始终由上面的原有算法分配。
+  const frozen = input.v6?.days;
+  const unchanged =
+    frozen &&
+    frozen.length === eligibleByDate.size &&
+    frozen.every((day) => eligibleByDate.get(day.date) === day.milliseconds) &&
+    frozen.reduce((sum, day) => sum + day.hundredths, 0) === pointsHundredths;
+  const contributionWeights = input.v6
+    ? dates.map((date) => eligibleByDate.get(date) ?? 0)
+    : weights;
+  if (pointsHundredths > 0 && !contributionWeights.some((value) => value > 0))
+    return { kind: 'no_service_day' };
+  const initialByDay = unchanged
+    ? new Map(frozen.map((day) => [day.date, day.hundredths]))
+    : undefined;
+  const pointsByDay = initialByDay
+    ? dates.map((date) => initialByDay.get(date) ?? 0)
+    : distributeByWeight(pointsHundredths, contributionWeights);
 
   return {
     kind: 'split',
@@ -174,6 +199,7 @@ export function splitRecognizedIntoDays(input: LedgerDaySplitInput): LedgerDaySp
 
 /** 参与日上限分配的一行(同一 member 同一 ledgerDate 内的一条服务日记录)。 */
 export interface LedgerDayCapCandidate {
+  readonly limit?: V6Limit | null;
   readonly recognizedPoints: number;
   readonly sequenceStartAt: Date;
   readonly stableOrderKey: string;
@@ -201,7 +227,9 @@ export interface LedgerDayCapAllocation {
 export function allocateDailyCredit(
   candidates: readonly LedgerDayCapCandidate[],
   priorCreditedPoints: number,
+  priorByLimitHundredths?: ReadonlyMap<V6Limit, number>,
 ): LedgerDayCapAllocation[] {
+  const usedByLimit = new Map(priorByLimitHundredths);
   const priorHundredths = toHundredths(priorCreditedPoints);
   // 基线本身可能已经等于(甚至因历史数据超过)上限 ⇒ 余额钳到 0,不出现负额度。
   let remaining = Math.max(0, LEDGER_DAILY_CREDIT_CAP_HUNDREDTHS - priorHundredths);
@@ -220,7 +248,11 @@ export function allocateDailyCredit(
   for (const { candidate, index } of order) {
     const recognized = toHundredths(candidate.recognizedPoints);
     // 认定值为负在 §3.20 的 CHECK 下不可能出现;真出现时不许它"回吐额度"。
-    const credited = recognized <= 0 ? 0 : Math.min(recognized, remaining);
+    const limit = candidate.limit;
+    const used = limit ? (usedByLimit.get(limit) ?? 0) : 0;
+    const available = limit ? Math.max(0, V6_DAILY_LIMITS[limit] - used) : remaining;
+    const credited = Math.max(0, Math.min(recognized, remaining, available));
+    if (limit) usedByLimit.set(limit, used + credited);
     remaining -= credited;
     result[index] = {
       creditedPoints: fromHundredths(credited),
@@ -268,37 +300,57 @@ export function hundredthsToDecimal(hundredths: number): Prisma.Decimal {
 }
 
 /**
- * 最大余额法:把 `total`(整数分)按 `weights` 分配,**逐项求和恒等于 total**。
- *
- * 逐项四舍五入不满足这一条(3 天平分 1.00 分 ⇒ 0.33×3 = 0.99,丢 1 分),
- * 而账本上丢一分就是账不平。
- *
- * 平局(小数部分完全相同)按索引升序补 —— 输入已经是稳定序,故结果完全确定。
+ * 将已给定的权重换算到同一整数单位。普通服务段是整数毫秒，分类贡献跨日也可能传入
+ * 小数秒，因此以数值的十进制表示对齐小数位，避免再叠加一次浮点乘除误差。
+ */
+function integerWeights(weights: readonly number[]): bigint[] {
+  if (weights.every(Number.isSafeInteger)) return weights.map((weight) => BigInt(weight));
+
+  const decimals = weights.map((weight) => {
+    const [significand, exponent = '0'] = String(weight).split('e');
+    const [whole, fraction = ''] = significand.split('.');
+    return { digits: BigInt(whole + fraction), power: Number(exponent) - fraction.length };
+  });
+  const commonPower = decimals.reduce((minimum, { power }) => Math.min(minimum, power), 0);
+  return decimals.map(({ digits, power }) => digits * 10n ** BigInt(power - commonPower));
+}
+
+/**
+ * 最大余额法把安全整数总量按有限非负权重分配，分配之和恒等于总量。
+ * 先按比例向下取整，再将剩余单位按精确余数从大到小补齐。平局按输入顺序。
  */
 export function distributeByWeight(total: number, weights: readonly number[]): number[] {
+  if (!Number.isSafeInteger(total)) throw new RangeError('账本分摊总量必须是安全整数');
   if (weights.length === 0) return [];
-  const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
-  if (weightSum <= 0) {
-    // 权重全零(理论上不可达:调用方已排除零毫秒的日)。全给第一项,不丢也不造。
+  if (weights.some((weight) => !Number.isFinite(weight) || weight < 0)) {
+    throw new RangeError('账本分摊权重必须是有限非负数');
+  }
+  const scaledWeights = integerWeights(weights);
+  const weightSum = scaledWeights.reduce((sum, weight) => sum + weight, 0n);
+  if (weightSum === 0n) {
+    // 权重全零时保留原规则，全部归到输入第一项。
     const fallback = new Array<number>(weights.length).fill(0);
     fallback[0] = total;
     return fallback;
   }
 
-  const exact = weights.map((weight) => (total * weight) / weightSum);
-  const floored = exact.map((value) => Math.floor(value));
-  // `Math.floor(x) <= x` ⇒ `sum(floored) <= total` ⇒ **remainder 恒 ≥ 0**,
-  // 且 `remainder < weights.length`(每项最多欠 1 分)。负 total 也成立
-  // (floor 往更负的方向取),所以下面的循环一定终止,且不需要"负步长"分支。
-  let remainder = total - floored.reduce((sum, value) => sum + value, 0);
-
-  const byRemainderDesc = exact
-    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
-    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
-
-  for (let i = 0; remainder > 0; i += 1) {
-    floored[byRemainderDesc[i].index] += 1;
-    remainder -= 1;
+  const units = BigInt(total);
+  const shares = scaledWeights.map((weight, index) => {
+    const numerator = units * weight;
+    let remainder = numerator % weightSum;
+    // BigInt 的商向零截断。把余数转成非负后，才能保留原来对负总量向下取整的规则。
+    if (remainder < 0n) remainder += weightSum;
+    return { index, floor: (numerator - remainder) / weightSum, remainder };
+  });
+  const remaining = units - shares.reduce((sum, share) => sum + share.floor, 0n);
+  const result = shares.map(({ floor }) => Number(floor));
+  // 剩余单位少于权重项数，每项至多补一单位。
+  shares.sort((left, right) => {
+    if (left.remainder !== right.remainder) return left.remainder > right.remainder ? -1 : 1;
+    return left.index - right.index;
+  });
+  for (let index = 0; index < Number(remaining); index += 1) {
+    result[shares[index].index] += 1;
   }
-  return floored;
+  return result;
 }

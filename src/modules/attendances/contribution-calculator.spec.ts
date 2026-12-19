@@ -1,17 +1,11 @@
 import { Prisma } from '@prisma/client';
+import { ShadowSourceFixture } from '../../../test/fixtures/pre-attendance-retirement/shadow-source-calculator';
 
 import { ContributionCalculator } from './contribution-calculator';
 
-// ContributionCalculator 组件级 unit 矩阵(B 档 test-only;沿 D14 5.B / D-A8 / D-S11)。
-// 行为权威仍是 attendances-contribution-prefill.e2e-spec.ts(真实 DB + ContributionRule 表);
-// 本 spec 不重复 DB 级断言,只锁三件事:
-//   1. 所有 records 均由规则权威计算,调用方携带的旧 contributionPoints 值也会被覆盖;
-//   2. 档位计算矩阵(threshold null / hours<=threshold / hours>threshold × pointsAbove 兜底);
-//      **无每条 dailyCap 钳制**(活动闭环硬化 2026-06-21:全局每日封顶改落汇总处 team-join
-//      computeContribution,calculator 预填回归原始规则分 pointsBelow/pointsAbove);
-//   3. 发往 tx 的批量查询形态(ACTIVE + deletedAt null + role IN，无排序依赖，
+// 验证草稿规则分、档位边界和批量查询。按日封顶见 activity-ledger-posting.e2e-spec.ts。
+// 发往 tx 的批量查询形态(ACTIVE + deletedAt null + role IN，无排序依赖，
 //      **不再 select dailyCap**)，以及数据库漂移出现重复 pair 时 fail-closed。
-// 与 attendances.service.spec.ts 的边界声明互补(该 spec 明确不复刻本组件内部矩阵)。
 
 interface RuleRow {
   id: string;
@@ -183,7 +177,7 @@ describe('ContributionCalculator', () => {
     });
   });
 
-  describe('无每条封顶(活动闭环硬化 2026-06-21:去 per-record dailyCap 钳制,预填回归原始规则分;全局每日封顶改落 team-join computeContribution)', () => {
+  describe('预填不按单笔封顶', () => {
     // 旧行为:MIN(candidate, dailyCap ?? 默认值);新行为:预填 = candidate 原始规则分,本计算器不封顶。
     const noCapCases: Array<[name: string, below: string, expected: number]> = [
       ['原会被默认值封顶的 2.00 → 现回归 2.0', '2.00', 2],
@@ -201,7 +195,8 @@ describe('ContributionCalculator', () => {
     });
   });
 
-  describe('E3-2 D2 当次来源元组', () => {
+  describe('迁移前的 E3 来源元组（仅保留历史证据）', () => {
+    const historical = new ShadowSourceFixture();
     it('同一次查询返回分值与匹配规则全部计算字段，按输入顺序对应', async () => {
       const rule = makeRule({
         id: 'rule-7',
@@ -215,7 +210,7 @@ describe('ContributionCalculator', () => {
         { ...rec(5), memberId: 'member-b' },
       ];
 
-      const result = await calculator.applyContributionRulePrefillWithSource(records, 'rescue', tx);
+      const result = await historical.applyContributionRulePrefillWithSource(records, 'rescue', tx);
 
       expect(findMany).toHaveBeenCalledTimes(1);
       expect(findMany).toHaveBeenCalledWith({
@@ -258,7 +253,7 @@ describe('ContributionCalculator', () => {
     it('无匹配仍预填 0，来源明确为 no_match 而非伪造规则', async () => {
       const { tx, findMany } = makeTx([]);
 
-      const result = await calculator.applyContributionRulePrefillWithSource(
+      const result = await historical.applyContributionRulePrefillWithSource(
         [rec(4)],
         'rescue',
         tx,
@@ -281,7 +276,7 @@ describe('ContributionCalculator', () => {
       const { tx } = makeTx([makeRule({ id: 'rule-1' }), makeRule({ id: 'rule-2' })]);
 
       await expect(
-        calculator.applyContributionRulePrefillWithSource([rec(4)], 'rescue', tx),
+        historical.applyContributionRulePrefillWithSource([rec(4)], 'rescue', tx),
       ).rejects.toThrow('ContributionRule ACTIVE pair invariant violated: rescue × volunteer');
     });
   });

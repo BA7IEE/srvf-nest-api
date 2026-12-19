@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ActivityContributionSettlementQueryService } from './activity-contribution-settlement-query.service';
 import { ActivityTimeSettlementQueryService } from './activity-time-settlement-query.service';
 import {
@@ -14,11 +15,14 @@ import type { CurrentUserPayload } from '../../common/decorators/current-user.de
 import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
+import type { HumanCorrectionRuntimeConfig } from '../../config/app.config';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
+import { AppIdentityResolver } from '../users/app-identity.resolver';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
+import { ParticipationTimeTruthQueryService } from './participation-time-truth-query.service';
 import { ActivityClosureService } from './activity-closure.service';
 import { SettlementDraftDispatchService } from './settlement-draft-dispatch.service';
 import {
@@ -34,6 +38,7 @@ import {
 } from './settlement-review.service';
 import { SettlementSubmitService } from './settlement-submit.service';
 import { canonicalize } from './settlement-content-hash';
+import { readSettlementFirstReviewerUserId } from './settlement-review-query.service';
 
 // 第 2 批第 ⑧b 刀唯一的 HTTP 接线层：Controller 只做 JWT / DTO / audit meta，本 service
 // 统一做端点 action 码的 Authz 判定和 canonical requestHash，再调用已交付的服务链。
@@ -156,6 +161,7 @@ export interface SettlementHttpVersionPointer {
 
 export interface SettlementHttpWorkbenchResult {
   contributionProof?: ContributionProofSummary;
+  draftGenerationJob?: { jobId: string; statusCode: string; settlementVersionId: string | null };
   activityId: string;
   run: {
     id: string;
@@ -176,7 +182,7 @@ export interface SettlementHttpWorkbenchResult {
   } | null;
   draft: SettlementHttpVersionPointer | null;
   submitted: SettlementHttpVersionPointer | null;
-  posted: SettlementHttpVersionPointer | null;
+  posted: (SettlementHttpVersionPointer & { postingBatchId: string | null }) | null;
   closure: {
     id: string;
     revision: number;
@@ -249,6 +255,7 @@ export interface SettlementHttpVersionDetailResult {
 }
 
 export interface SettlementHttpReviewDetailResult extends SettlementHttpVersionDetailResult {
+  isCurrentUserFirstReviewer: boolean;
   gaps: SettlementHttpGap[];
 }
 
@@ -338,8 +345,11 @@ export class ActivitySettlementHttpService {
     private readonly submitter: SettlementSubmitService,
     private readonly reviews: SettlementReviewService,
     private readonly closure: ActivityClosureService,
+    private readonly participationTime: ParticipationTimeTruthQueryService,
+    private readonly identities: AppIdentityResolver,
     @Optional() private readonly contributions?: ActivityContributionSettlementQueryService,
     @Optional() private readonly timeQueries?: ActivityTimeSettlementQueryService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async generate(
@@ -461,6 +471,7 @@ export class ActivitySettlementHttpService {
               submittedAt: true,
               contributionRegimeCode: true,
               contentHash: true,
+              returnFromStage: true,
             },
           });
     const versionAt = (version: number | null | undefined) =>
@@ -470,30 +481,42 @@ export class ActivitySettlementHttpService {
     const draft = versionAt(activity.settlementRun?.currentDraftVersion);
     const submitted = versionAt(activity.settlementRun?.currentSubmittedVersion);
     const posted = versionAt(activity.settlementRun?.currentPostedVersion);
+    const status = activity.settlementRun?.statusCode ?? 'not_started';
+    const postingBatch =
+      posted !== null && (status === 'posted' || status === 'closed')
+        ? await this.prisma.ledgerPostingBatch.findFirst({
+            where: { settlementVersionId: posted.id, statusCode: 'committed' },
+            orderBy: { batchRevision: 'desc' },
+            select: { id: true },
+          })
+        : null;
     const gaps: SettlementHttpGap[] = [];
+    const sealIsStale =
+      seal !== null &&
+      (seal.evidenceRevision !== (activity.evidenceState?.evidenceRevision ?? 0) ||
+        seal.populationRevision !== (activity.evidenceState?.populationRevision ?? 0) ||
+        seal.workflowRevision !== activity.workflowRevision);
 
     if (activity.settlementRun === null) {
       gaps.push({ gapCode: 'settlement_run_missing', count: 1 });
     }
     if (seal === null) {
       gaps.push({ gapCode: 'evidence_seal_missing', count: 1 });
+    } else if (sealIsStale) {
+      gaps.push({ gapCode: 'evidence_seal_stale', count: 1 });
     } else if (seal.manualReviewPendingCount > 0) {
       gaps.push({ gapCode: 'manual_review_pending', count: seal.manualReviewPendingCount });
     }
     if (draft === null) {
       gaps.push({ gapCode: 'draft_missing', count: 1 });
     } else {
-      const liveEvidenceRevision = activity.evidenceState?.evidenceRevision ?? 0;
-      const livePopulationRevision = activity.evidenceState?.populationRevision ?? 0;
       if (
         seal !== null &&
-        (draft.evidenceSealId !== seal.id ||
+        (sealIsStale ||
+          draft.evidenceSealId !== seal.id ||
           draft.evidenceRevision !== seal.evidenceRevision ||
           draft.populationRevision !== seal.populationRevision ||
-          draft.workflowRevision !== seal.workflowRevision ||
-          seal.evidenceRevision !== liveEvidenceRevision ||
-          seal.populationRevision !== livePopulationRevision ||
-          seal.workflowRevision !== activity.workflowRevision)
+          draft.workflowRevision !== seal.workflowRevision)
       ) {
         gaps.push({ gapCode: 'draft_version_stale', count: 1 });
       }
@@ -531,25 +554,52 @@ export class ActivitySettlementHttpService {
       }
     }
 
+    const reviewed = ['pending_first_review', 'pending_final_review', 'posting'].includes(status)
+      ? submitted
+      : ['posted', 'closed', 'correction_open'].includes(status)
+        ? posted
+        : null;
     const contributionProof =
-      draft?.contributionRegimeCode === 'policy_v1'
-        ? this.contributions && this.timeQueries
-          ? await this.timeQueries.readDraftContributionSummaryInTx(
-              this.prisma,
-              activityId,
-              draft.id,
-              draft.contentHash,
-            )
+      reviewed?.contributionRegimeCode === 'policy_v1'
+        ? this.contributions
+          ? await this.contributions.readSummaryInTx(this.prisma, reviewed.id)
           : presentContributionProof(null, [])
-        : undefined;
+        : draft?.contributionRegimeCode === 'policy_v1'
+          ? this.contributions && this.timeQueries
+            ? await this.timeQueries.readDraftContributionSummaryInTx(
+                this.prisma,
+                activityId,
+                draft.id,
+                draft.contentHash,
+              )
+            : presentContributionProof(null, [])
+          : undefined;
+    if (submitted?.statusCode === 'returned' && submitted.returnFromStage === null) {
+      gaps.push({ gapCode: 'posting_preparation_failed', count: 1 });
+    }
+    if (
+      posted !== null &&
+      this.config?.get<HumanCorrectionRuntimeConfig>('app.humanCorrectionBackground')?.mode ===
+        'off'
+    ) {
+      gaps.push({ gapCode: 'human_correction_background_disabled', count: 1 });
+    }
     if (contributionProof?.pending) gaps.push({ gapCode: 'contribution_pending', count: 1 });
+    const draftGenerationJob =
+      seal && !sealIsStale && (status === 'not_started' || status === 'drafting')
+        ? await this.drafts.currentGenerationJob(activityId, seal.id)
+        : null;
     return {
       activityId,
+      ...(draftGenerationJob ? { draftGenerationJob } : {}),
       run: activity.settlementRun,
       seal,
       draft: draft === null ? null : this.toVersionPointer(draft),
       submitted: submitted === null ? null : this.toVersionPointer(submitted),
-      posted: posted === null ? null : this.toVersionPointer(posted),
+      posted:
+        posted === null
+          ? null
+          : { ...this.toVersionPointer(posted), postingBatchId: postingBatch?.id ?? null },
       closure,
       gaps,
       ...(contributionProof ? { contributionProof } : {}),
@@ -562,20 +612,53 @@ export class ActivitySettlementHttpService {
     currentUser: CurrentUserPayload,
   ): Promise<SettlementHttpItemsResult> {
     await this.assertCanActivity(currentUser, ACTIVITY_SETTLEMENT_ACTION.generate, activityId);
-    const activity = await this.prisma.activity.findFirst({
+    return this.prisma.$transaction((tx) => this.readItemsInTx(tx, activityId, query), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    });
+  }
+
+  private async readItemsInTx(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    query: SettlementHttpItemsQuery,
+  ): Promise<SettlementHttpItemsResult> {
+    const activity = await tx.activity.findFirst({
       where: { id: activityId, deletedAt: null },
-      select: { settlementRun: { select: { id: true, currentDraftVersion: true } } },
+      select: {
+        settlementRun: {
+          select: {
+            id: true,
+            statusCode: true,
+            currentDraftVersion: true,
+            currentSubmittedVersion: true,
+            currentPostedVersion: true,
+          },
+        },
+      },
     });
     if (activity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     const run = activity.settlementRun;
-    if (run === null || run.currentDraftVersion === null) {
+    const posted = !!run && ['posted', 'closed', 'correction_open'].includes(run.statusCode);
+    const submitted =
+      !!run && ['pending_first_review', 'pending_final_review', 'posting'].includes(run.statusCode);
+    const version = posted
+      ? run?.currentPostedVersion
+      : submitted
+        ? run?.currentSubmittedVersion
+        : run?.currentDraftVersion;
+    if (!run || version == null) {
       return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
     }
-    const draft = await this.prisma.attendanceSettlementVersion.findFirst({
-      where: { settlementRunId: run.id, version: run.currentDraftVersion, statusCode: 'draft' },
-      select: { id: true },
+    const selected = await tx.attendanceSettlementVersion.findFirst({
+      where: {
+        settlementRunId: run.id,
+        version,
+        statusCode:
+          posted || run.statusCode === 'posting' ? 'approved' : submitted ? 'submitted' : 'draft',
+      },
+      select: { id: true, contributionRegimeCode: true, contentHash: true },
     });
-    if (draft === null) {
+    if (selected === null) {
       return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
     }
 
@@ -586,7 +669,7 @@ export class ActivitySettlementHttpService {
     if (query.session !== undefined) where.sessionId = query.session;
     if (query.result !== undefined) {
       where.settlementResultRevisions = {
-        some: { settlementVersionId: draft.id, resultCode: query.result },
+        some: { settlementVersionId: selected.id, resultCode: query.result },
       };
     }
     if (query.q !== undefined && query.q.length > 0) {
@@ -598,8 +681,8 @@ export class ActivitySettlementHttpService {
       };
     }
 
-    const [rows, total] = await this.prisma.$transaction([
-      this.prisma.activityParticipationIdentity.findMany({
+    const [rows, total] = await Promise.all([
+      tx.activityParticipationIdentity.findMany({
         where,
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
@@ -613,7 +696,7 @@ export class ActivitySettlementHttpService {
           session: { select: { id: true, code: true, name: true } },
           member: { select: { id: true, memberNo: true, realName: true, nickname: true } },
           settlementResultRevisions: {
-            where: { settlementVersionId: draft.id },
+            where: { settlementVersionId: selected.id },
             select: {
               resultCode: true,
               recognizedServiceHours: true,
@@ -627,12 +710,52 @@ export class ActivitySettlementHttpService {
           },
         },
       }),
-      this.prisma.activityParticipationIdentity.count({ where }),
+      tx.activityParticipationIdentity.count({ where }),
     ]);
 
+    // Only a current prepared policy can suggest a draft score. Before it is
+    // ready expose null for missing suggestions and preserve an explicit 0.
+    const nativeDraft = !posted && !submitted && selected.contributionRegimeCode === 'policy_v1';
+    const proof =
+      nativeDraft && this.timeQueries
+        ? await this.timeQueries.readDraftContributionSummaryInTx(
+            tx,
+            activityId,
+            selected.id,
+            selected.contentHash,
+          )
+        : null;
+    const ready = proof && !proof.pending ? proof.revisionId : null;
+    const suggestions = new Map(
+      ready
+        ? (
+            await tx.participantContributionEvaluation.groupBy({
+              by: ['participationIdentityId'],
+              where: {
+                contributionRevisionId: ready,
+                settlementVersionId: selected.id,
+                participationIdentityId: { in: rows.map((row) => row.id) },
+              },
+              _sum: { calculatedPoints: true },
+            })
+          ).map((entry) => [
+            entry.participationIdentityId,
+            entry._sum.calculatedPoints?.toNumber() ?? 0,
+          ])
+        : [],
+    );
+    const seconds = posted
+      ? await this.participationTime.readOfficialSecondsByIdentityInTx(tx, activityId, rows)
+      : null;
     return {
       items: rows.map((row) => {
         const result = row.settlementResultRevisions[0] ?? null;
+        const pendingPoints = nativeDraft && result?.resultCode === 'present';
+        const calculated = pendingPoints
+          ? ready
+            ? (suggestions.get(row.id) ?? 0)
+            : null
+          : (result?.calculatedContributionPoints.toNumber() ?? null);
         return {
           identityId: row.id,
           decisionCode: result === null ? 'pending' : 'determined',
@@ -640,10 +763,19 @@ export class ActivitySettlementHttpService {
           // issue #1048 T1:`label` 由后端拼装,Prisma 行里没有。
           member: { id: row.member.id, ...toMemberLabelFields(row.member) },
           resultCode: result?.resultCode ?? null,
-          recognizedServiceHours: result?.recognizedServiceHours.toNumber() ?? null,
-          recognizedContributionPoints: result?.recognizedContributionPoints.toNumber() ?? null,
+          // 已入账以有效秒数换算，不逐行先舍入。草稿仍显示人工认定值，历史快照与贡献不变。
+          recognizedServiceHours:
+            result === null
+              ? null
+              : seconds
+                ? (seconds.get(row.id) ?? 0) / 3600
+                : result.recognizedServiceHours.toNumber(),
+          recognizedContributionPoints:
+            pendingPoints && result.adjustmentReason === null
+              ? calculated
+              : (result?.recognizedContributionPoints.toNumber() ?? null),
           calculatedServiceHours: result?.calculatedServiceHours.toNumber() ?? null,
-          calculatedContributionPoints: result?.calculatedContributionPoints.toNumber() ?? null,
+          calculatedContributionPoints: calculated,
           adjustmentReason: result?.adjustmentReason ?? null,
           lateFlag: result?.lateFlag ?? null,
           earlyLeaveFlag: result?.earlyLeaveFlag ?? null,
@@ -664,7 +796,14 @@ export class ActivitySettlementHttpService {
       ACTIVITY_SETTLEMENT_ACTION.updateDraft,
       input.activityId,
     );
-    const result = await this.draftItems.updateItem(input);
+    const result = await this.draftItems.updateItem(input, (tx) =>
+      this.recheckAppWriter(
+        tx,
+        currentUser,
+        ACTIVITY_SETTLEMENT_ACTION.updateDraft,
+        input.activityId,
+      ),
+    );
     return { ...result, identityId: result.participationIdentityId };
   }
 
@@ -934,11 +1073,12 @@ export class ActivitySettlementHttpService {
       ACTIVITY_SETTLEMENT_ACTION.attendanceRead,
       activityId,
     );
-    const [detail, gaps] = await Promise.all([
+    const [detail, gaps, firstReviewerUserId] = await Promise.all([
       this.loadVersionDetail(activityId, settlementVersionId),
       this.readReviewGaps(activityId),
+      readSettlementFirstReviewerUserId(this.prisma, settlementVersionId),
     ]);
-    return { ...detail, gaps };
+    return { ...detail, gaps, isCurrentUserFirstReviewer: firstReviewerUserId === currentUser.id };
   }
 
   /** 批次进度是事实投影；只有 committed 才能标为已正式生效。 */
@@ -1014,6 +1154,7 @@ export class ActivitySettlementHttpService {
       },
       currentUser,
       auditMeta,
+      (tx) => this.recheckAppWriter(tx, currentUser, ACTIVITY_SETTLEMENT_ACTION.submit, activityId),
     );
     const version = await this.prisma.attendanceSettlementVersion.findUniqueOrThrow({
       where: { id: result.settlementVersionId },
@@ -1313,6 +1454,25 @@ export class ActivitySettlementHttpService {
     // 先解析版本才能取得 service 所需 Activity id；不给未授权调用者暴露版本是否存在。
     if (version === null) throw new BizException(BizCode.RBAC_FORBIDDEN);
     return version.settlementRun.activityId;
+  }
+
+  // 等待活动、结算轮次锁时可能发生移交或账号变更。按原操作重新判权，保留合法协办。
+  private async recheckAppWriter(
+    tx: Prisma.TransactionClient,
+    currentUser: CurrentUserPayload,
+    action: string,
+    activityId: string,
+  ): Promise<CurrentUserPayload> {
+    const actor = await loadActiveUserIdentityInTx(tx, currentUser.id);
+    if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
+    if (
+      actor.memberId !== currentUser.memberId ||
+      !(await this.identities.resolve(actor, tx)).canUseApp
+    )
+      throw new BizException(BizCode.FORBIDDEN);
+    if (!(await this.authz.can(actor, action, { type: 'activity', id: activityId }, tx)))
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    return actor;
   }
 
   private async assertCanActivity(

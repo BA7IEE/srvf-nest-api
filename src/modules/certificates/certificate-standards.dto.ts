@@ -6,7 +6,7 @@ import {
   CertificateStandardStatus,
   CertificateValidityMode,
 } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
@@ -275,7 +275,9 @@ export class CertificateStandardOptionsQueryDto {
     example: true,
   })
   @OmittableOnly()
-  @Type(() => Boolean)
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
   @IsBoolean()
   recognizedOnly?: boolean;
 

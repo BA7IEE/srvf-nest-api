@@ -232,3 +232,19 @@ export class AppActivityOutcomeDetailDto extends AppActivityOutcomeSummaryDto {
   })
   values!: AppActivityOutcomeValueDto[];
 }
+
+export class AppActivityOutcomeEntryMetricDto {
+  @ApiProperty({ description: '所选指标集中的指标定义 ID' }) metricDefinitionId!: string;
+  @ApiProperty({ type: () => AppActivityOutcomeDefinitionDto })
+  definition!: AppActivityOutcomeDefinitionDto;
+  @ApiProperty({ description: '正式确认前必须填写' }) required!: boolean;
+}
+
+export class AppActivityOutcomeEntryContextDto {
+  @ApiProperty({ description: '活动当前选择的指标集精确版本' }) metricSetVersionId!: string;
+  @ApiProperty({ description: '指标集定义校验值' }) metricSetDefinitionHash!: string;
+  @ApiProperty({ description: '已存在的成果修订号，无成果为 0', minimum: 0 })
+  expectedRevision!: number;
+  @ApiProperty({ type: () => [AppActivityOutcomeEntryMetricDto], maxItems: 100 })
+  definitions!: AppActivityOutcomeEntryMetricDto[];
+}

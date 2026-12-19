@@ -385,6 +385,60 @@ describe('PositionAssignmentsService.preview', () => {
   });
 });
 
+describe('PositionAssignmentsService 的当前任期读取', () => {
+  const now = new Date('2026-12-11T20:00:00.000Z');
+  const effectiveTerm = {
+    startedAt: { lte: now },
+    OR: [{ endedAt: null }, { endedAt: { gte: now } }],
+    status: 'ACTIVE',
+    deletedAt: null,
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(now);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('组织在任列表只读取起止边界内的有效任职', async () => {
+    const tx = makeTx();
+    await svcWith(tx).listByOrganization(USER, 'org1');
+    expect(argN(tx.organizationPositionAssignment.findMany).where).toEqual({
+      organizationId: 'org1',
+      ...effectiveTerm,
+    });
+  });
+
+  it('分页在取数和计数前使用同一任期条件，保留原状态与搜索过滤', async () => {
+    const tx = makeTx();
+    const termQuery = {
+      page: 2,
+      pageSize: 1,
+      status: 'ACTIVE' as const,
+      q: '测试',
+      effectiveOnly: true,
+    };
+    await svcWith(tx).page(USER, termQuery);
+    const { where } = argN(tx.organizationPositionAssignment.findMany);
+    expect(where).toMatchObject({ status: 'ACTIVE', AND: effectiveTerm });
+    expect(where?.OR).toHaveLength(6);
+    expect(tx.organizationPositionAssignment.count).toHaveBeenCalledWith({ where });
+    expect(tx.organizationPositionAssignment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where, skip: 1, take: 1 }),
+    );
+  });
+
+  it('旧分页查询只按原生命周期状态过滤且保留未到任期的记录', async () => {
+    const tx = makeTx();
+    await svcWith(tx).page(USER, { page: 1, pageSize: 10, status: 'ACTIVE' });
+    expect(argN(tx.organizationPositionAssignment.findMany).where).toEqual({
+      status: 'ACTIVE',
+      deletedAt: null,
+    });
+  });
+});
+
 describe('PositionAssignmentsService.revoke', () => {
   it('找不到 → NOT_FOUND', async () => {
     const tx = makeTx();

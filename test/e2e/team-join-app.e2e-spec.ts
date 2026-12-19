@@ -1,3 +1,4 @@
+import { lockMembersForWrite } from '../../src/common/prisma/member-advisory-lock.util';
 import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
@@ -352,6 +353,50 @@ describe('招新三期(入队)App 自助面 e2e', () => {
     expect(cur.body.data.cycleYear).toBe(CYCLE_YEAR);
   });
 
+  it('ST1-009 本人进度仅附当前候选和最终部门名称，隔离未知、删除和异人部门', async () => {
+    const candidate = await makeOrg();
+    const selected = await makeOrg('INACTIVE');
+    const deleted = await makeOrg();
+    const unrelated = await makeOrg();
+    const unknown = 'missing-team-join-org';
+    await prisma.organization.update({ where: { id: deleted }, data: { deletedAt: new Date() } });
+    const cycleId = await openCycle({ openOrganizationIds: [candidate, unrelated] });
+    const application = await prisma.teamJoinApplication.create({
+      data: {
+        cycleId,
+        memberId: volA.memberId,
+        statusCode: 'joined',
+        targetOrganizationIds: [candidate, deleted, unknown],
+        selectedOrganizationId: selected,
+        joinedAt: new Date(),
+      },
+    });
+    const getCurrent = (linkedUser: LinkedUser) =>
+      request(httpServer(app)).get(CURRENT).set('Authorization', linkedUser.authHeader);
+    const mine = await getCurrent(volA).expect(200);
+    expect(mine.body.data).toMatchObject({
+      id: application.id,
+      targetOrganizationIds: [candidate, deleted, unknown],
+      selectedOrganizationId: selected,
+    });
+    const allowedLabels = await prisma.organization.findMany({
+      where: { id: { in: [candidate, selected] } },
+      select: { id: true, name: true },
+      orderBy: { id: 'asc' },
+    });
+    expect(mine.body.data.organizationLabels).toEqual(allowedLabels);
+    expect(mine.body.data).not.toHaveProperty('evaluatedByUserId');
+    expect(mine.body.data).not.toHaveProperty('withdrawalReason');
+    expectBizError(await getCurrent(volB), BizCode.TEAM_JOIN_APPLICATION_NOT_FOUND);
+    const created = await submit(volB.authHeader, [unrelated]).expect(201);
+    expect(created.body.data).not.toHaveProperty('organizationLabels');
+    const theirs = await getCurrent(volB).expect(200);
+    expect(theirs.body.data.id).toBe(created.body.data.id);
+    expect(theirs.body.data.organizationLabels).toEqual([
+      { id: unrelated, name: expect.any(String) },
+    ]);
+  });
+
   // ===== 改候选 + self-scope(防 IDOR)=====
   it('⑨ 改候选部门(joining 态)成功;非本人申请 → 404', async () => {
     await openCycle();
@@ -436,6 +481,82 @@ describe('招新三期(入队)App 自助面 e2e', () => {
     }
     throw new Error(`team-join app direct waiter missing blocker=${directBlockerPid}`);
   }
+
+  it.each(['offboard', 'submit'] as const)(
+    'keeps ordinary voluntary applications consistent when %s has the member key first',
+    async (firstAction) => {
+      const volunteer = await makeLinked(`tja_first_${firstAction}`, 'ACTIVE');
+      const org = await makeOrg();
+      await openCycle();
+      let release!: () => void;
+      const releasePromise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reached!: (pid: number) => void;
+      const reachedPromise = new Promise<number>((resolve) => {
+        reached = resolve;
+      });
+      const blocker = prisma.$transaction(
+        async (tx) => {
+          await lockMembersForWrite(tx, [volunteer.memberId]);
+          const [row] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          reached(row.pid);
+          await releasePromise;
+        },
+        { timeout: BLOCKER_TIMEOUT_MS },
+      );
+      const operations: Promise<request.Response>[] = [];
+      const submitApplication = () =>
+        Promise.resolve(submit(volunteer.authHeader, [org]).timeout({ deadline: HTTP_TIMEOUT_MS }));
+      const offboard = () =>
+        Promise.resolve(
+          request(httpServer(appB))
+            .post(`/api/admin/v1/members/${volunteer.memberId}/offboard`)
+            .set('Authorization', adminAuth)
+            .timeout({ deadline: HTTP_TIMEOUT_MS }),
+        );
+      try {
+        const rootPid = await withTimeout(reachedPromise, 'member transaction', BLOCKER_TIMEOUT_MS);
+        const order =
+          firstAction === 'offboard'
+            ? [offboard, submitApplication]
+            : [submitApplication, offboard];
+        operations.push(order[0]());
+        const first = await waitForDirectTeamJoinWaiter(
+          rootPid,
+          operations[0],
+          '%pg_advisory_xact_lock%',
+        );
+        operations.push(order[1]());
+        await waitForDirectTeamJoinWaiter(first.pid, operations[1], '%pg_advisory_xact_lock%', [
+          rootPid,
+        ]);
+      } finally {
+        release();
+        await settleAllWithTimeout([blocker, ...operations], 'volunteer operation cleanup');
+      }
+      const [first, second] = await Promise.all(operations);
+      const member = await prisma.member.findUniqueOrThrow({ where: { id: volunteer.memberId } });
+      const account = await prisma.user.findUniqueOrThrow({ where: { id: volunteer.userId } });
+      const applications = await prisma.teamJoinApplication.findMany({
+        where: { memberId: volunteer.memberId, deletedAt: null },
+        select: { statusCode: true },
+      });
+      if (firstAction === 'offboard') {
+        expect(first.status).toBe(200);
+        expectBizError(second, BizCode.FORBIDDEN);
+        expect(member.status).toBe('INACTIVE');
+        expect(account.status).toBe('DISABLED');
+        expect(applications).toEqual([]);
+      } else {
+        expect(first.status).toBe(201);
+        expectBizError(second, BizCode.TEAM_JOIN_MEMBER_HAS_LIVE_APPLICATION);
+        expect(member.status).toBe('ACTIVE');
+        expect(account.status).toBe('ACTIVE');
+        expect(applications).toEqual([{ statusCode: 'joining' }]);
+      }
+    },
+  );
 
   async function runUpdateTargetsRejectLinearization(
     firstAction: 'reject' | 'update',

@@ -16,20 +16,10 @@ import type { ResolvedResource } from './authz.types';
 
 export type ConstraintVetoReason = 'self_approval_forbidden' | 'same_reviewer_forbidden';
 
-// 约束评估上下文保留 `attendanceAllowSameReviewer` 仅为配置兼容。活动责任闭环起运行时
-// 永不读取该值放开同人复核；true / false 均严格禁止。
-export interface ActionConstraintContext {
-  attendanceAllowSameReviewer: boolean;
-}
-
 export interface ActionConstraint {
   reason: ConstraintVetoReason;
   // 返回 true = 否决(deny with reason);false = 放行
-  vetoes(
-    user: CurrentUserPayload,
-    resource: ResolvedResource | null,
-    ctx: ActionConstraintContext,
-  ): boolean;
+  vetoes(user: CurrentUserPayload, resource: ResolvedResource | null): boolean;
 }
 
 // 自己不能审核自己最初提交或最近一次重提的审核对象；SUPER_ADMIN 亦拒。
@@ -46,7 +36,7 @@ const selfApprovalForbidden: ActionConstraint = {
   },
 };
 
-// 一级审核人不得再做终审；严格域不变量，不读兼容配置。
+// 一级审核人不得再做终审；该限制同样适用于超级管理员。
 const sameReviewerForbidden: ActionConstraint = {
   reason: 'same_reviewer_forbidden',
   vetoes: (user, resource) => {

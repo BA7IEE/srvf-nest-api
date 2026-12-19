@@ -393,6 +393,33 @@ describe('supervision-assignments 分管管理', () => {
       expect(res.body.data.note).toBe('收窄为仅本节点');
     });
 
+    it('serializes concurrent edits to the two endpoints of the same tenure', async () => {
+      const m = await newMember('tenure-race');
+      const initial = await createSup(adminAuth, {
+        supervisorMemberId: m,
+        organizationId: orgSECTId,
+        startedAt: '2026-07-01T00:00:00.000Z',
+        endedAt: '2026-07-20T00:00:00.000Z',
+      }).expect(201);
+      const id = initial.body.data.id as string;
+      const patch = (body: Record<string, string>) =>
+        request(httpServer(app))
+          .patch(`/api/admin/v1/supervision-assignments/${id}`)
+          .set('Authorization', adminAuth)
+          .send(body);
+      const results = await Promise.all([
+        patch({ startedAt: '2026-07-15T00:00:00.000Z' }),
+        patch({ endedAt: '2026-07-10T00:00:00.000Z' }),
+      ]);
+      expect(results.filter((result) => result.status === 200)).toHaveLength(1);
+      const rejected = results.find((result) => result.status !== 200)!;
+      expectBizError(rejected, BizCode.SUPERVISION_ASSIGNMENT_TENURE_INVALID);
+      const stored = await prisma.organizationSupervisionAssignment.findUniqueOrThrow({
+        where: { id },
+      });
+      expect(stored.endedAt!.getTime()).toBeGreaterThan(stored.startedAt.getTime());
+    });
+
     it('PATCH 不存在 → NOT_FOUND', async () => {
       const res = await request(httpServer(app))
         .patch('/api/admin/v1/supervision-assignments/cl0000000000000000000000')

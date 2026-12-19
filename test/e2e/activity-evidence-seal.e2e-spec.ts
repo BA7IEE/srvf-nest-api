@@ -492,6 +492,60 @@ describe('evidence seal (合同 §5.8)', () => {
     await expectRefusal(fixture.activityId, BizCode.EVIDENCE_SEAL_UNPROCESSED_EVENT_EFFECT);
   });
 
+  it('④ 签退替换已投影到当前段，原签退仅保留历史 → 放行', async () => {
+    const fixture = await createSealableActivity();
+    const checkInEventId = await createPunchEvent(fixture);
+    const originalCloseId = await createPunchEvent(fixture, { eventTypeCode: 'check_out' });
+    const replacementId = await createPunchEvent(fixture, {
+      eventTypeCode: 'replace',
+      supersedesEventId: originalCloseId,
+      reason: '更正签退时间',
+    });
+    const checkOutAt = new Date('2020-03-01T04:00:00.000Z');
+    await createSegment(fixture, checkInEventId, {
+      segmentKey: 'corrected-check-out',
+      statusCode: 'superseded',
+      closeEventId: originalCloseId,
+      checkOutAt,
+    });
+    await createSegment(fixture, checkInEventId, {
+      segmentKey: 'corrected-check-out',
+      revision: 1,
+      closeEventId: replacementId,
+      checkOutAt,
+    });
+
+    const result = await service.seal(fixture.activityId, actor, auditMeta);
+    expect(result.openSegmentCount).toBe(0);
+  });
+
+  it('④ 签到作废已生成墓碑，墓碑保留原签到引用 → 放行', async () => {
+    const fixture = await createSealableActivity();
+    const checkInEventId = await createPunchEvent(fixture);
+    await createPunchEvent(fixture, {
+      eventTypeCode: 'void',
+      supersedesEventId: checkInEventId,
+      reason: '作废误签到',
+    });
+    await createSegment(fixture, checkInEventId, { resultCode: 'voided' });
+
+    const result = await service.seal(fixture.activityId, actor, auditMeta);
+    expect(result.openSegmentCount).toBe(0);
+  });
+
+  it('④ 替换事件没有进入当前有效服务段 → 仍拒绝封存', async () => {
+    const fixture = await createSealableActivity();
+    const checkInEventId = await createPunchEvent(fixture);
+    await createPunchEvent(fixture, {
+      eventTypeCode: 'replace',
+      supersedesEventId: checkInEventId,
+      reason: '更正签到时间',
+    });
+    await createSegment(fixture, checkInEventId, { resultCode: 'replaced' });
+
+    await expectRefusal(fixture.activityId, BizCode.EVIDENCE_SEAL_UNPROCESSED_EVENT_EFFECT);
+  });
+
   // ===== ⑦ pending change review =====
 
   it('⑦ 存在 pending 的变更审核 → EVIDENCE_SEAL_CHANGE_REVIEW_PENDING', async () => {

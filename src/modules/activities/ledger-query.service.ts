@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { parseDateOnlyStrict } from '../../common/datetime/date-only.util';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -106,10 +107,8 @@ export interface MemberLedgerTotalsBreakdown {
 }
 
 /**
- * 已入账口径下的「参与面」计数 —— 第 7 批 v1.1 cutover gate 的统计读面用。
- *
- * 与 approved 考勤口径的 `activityCount` / `recordCount` 一一对位:闸开后这两个数字
- * 改由**已 committed 的账本分录**推出,而不再由 approved 的 AttendanceRecord 推出。
+ * 从已入账的参与分录统计活动数和身份对应的北京日数。
+ * 人次和日数不用于推算当前正式时长，时长以有效认定及更正结果为准。
  */
 export interface MemberCommittedParticipationCounts {
   activityCount: number;
@@ -278,25 +277,47 @@ export class LedgerQueryService {
   ): Promise<AppLedgerAttendanceSegmentDto[]> {
     const start = new Date(entry.ledgerDate + 'T00:00:00+08:00');
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-    // Match frozen allocations on the ledger day. Older native credits have no allocation
-    // receipts, so only use their own batch's committed segments.
+    // Attendance explains this credit only. The current recognized time comes from the time proof.
+    // A duration-only correction keeps the original allocations unless it inherits a later
+    // factual correction's frozen proof. Never look up a newer revision by activity or member.
     return this.prisma.$queryRaw<AppLedgerAttendanceSegmentDto[]>`
-      WITH frozen_allocations AS (
-        SELECT s."allocationRevisionId", s."sourceSegmentId", s."sourceSegmentRevision"
+      WITH correction AS (
+        SELECT m.id, m."rootManifestId", m."sourceProofId", m."sourceProofHash", m."settlementRunId"
+        FROM "ParticipationTimeCorrectionManifest" m
+        WHERE m."postingBatchId" = ${entry.postingBatchId}
+          AND m."activityId" = ${entry.activityId}
+      ), roots AS (
+        SELECT t."bucketId", t."timeRevisionId", t."categoryCode"
         FROM "ParticipationTimeLedgerEntry" t
-        JOIN "ParticipantSettlementTimeBucketSource" s
-          ON s."bucketId" = t."bucketId" AND s."timeRevisionId" = t."timeRevisionId"
         WHERE t."postingBatchId" = ${entry.postingBatchId}
           AND t."activityId" = ${entry.activityId}
           AND t."participationIdentityId" = ${entry.participationIdentityId}
-          AND t."categoryCode" = 'volunteer_service'
-          AND s."rawRecognizedMilliseconds" > 0
         UNION ALL
-        SELECT b."allocationRevisionId", b."sourceSegmentId", b."sourceSegmentRevision"
-        FROM "CorrectionTimeSourceProof" p
-        JOIN "CorrectionTimeAllocationBinding" b ON b."proofId" = p.id
-        WHERE p."postingBatchId" = ${entry.postingBatchId}
-          AND p."activityId" = ${entry.activityId}
+        SELECT t."bucketId", t."timeRevisionId", t."categoryCode"
+        FROM correction m
+        JOIN "ParticipationTimeCorrectionEntry" c ON c."manifestId" = m.id
+        JOIN "ParticipationTimeLedgerEntry" t
+          ON t.id = c."rootEntryId" AND t."manifestId" = m."rootManifestId"
+          AND t."activityId" = c."activityId" AND t."participationIdentityId" = c."participationIdentityId"
+          AND t."categoryCode" = c."categoryCode"
+        WHERE m."sourceProofId" IS NULL AND m."sourceProofHash" IS NULL
+          AND c."postingBatchId" = ${entry.postingBatchId} AND c."entryTypeCode" = 'credit'
+          AND c."activityId" = ${entry.activityId}
+          AND c."participationIdentityId" = ${entry.participationIdentityId}
+      ), frozen_allocations AS (
+        SELECT s."allocationRevisionId", s."sourceSegmentId", s."sourceSegmentRevision", t."categoryCode"
+        FROM roots t
+        JOIN "ParticipantSettlementTimeBucketSource" s
+          ON s."bucketId" = t."bucketId" AND s."timeRevisionId" = t."timeRevisionId"
+        WHERE s."rawRecognizedMilliseconds" > 0
+        UNION ALL
+        SELECT b."allocationRevisionId", b."sourceSegmentId", b."sourceSegmentRevision", NULL::text AS "categoryCode"
+        FROM correction m
+        JOIN "CorrectionTimeSourceProof" p
+          ON p.id = m."sourceProofId" AND p."sourceSetHash" = m."sourceProofHash"
+          AND p."rootManifestId" = m."rootManifestId" AND p."settlementRunId" = m."settlementRunId"
+        JOIN "CorrectionTimeAllocationBinding" b ON b."proofId" = p.id AND b."activityId" = p."activityId"
+        WHERE p."activityId" = ${entry.activityId}
           AND b."participationIdentityId" = ${entry.participationIdentityId}
       )
       SELECT r."checkInAt", r."checkOutAt", CASE
@@ -324,7 +345,7 @@ export class LedgerQueryService {
             FROM frozen_allocations a
             JOIN "ParticipantTimeAllocationSlice" s ON s."allocationRevisionId" = a."allocationRevisionId"
             WHERE a."sourceSegmentId" = r.id AND a."sourceSegmentRevision" = r.revision
-              AND s."categoryCode" = 'volunteer_service'
+              AND (a."categoryCode" IS NULL OR s."categoryCode" = a."categoryCode")
               AND s."startAt" < ${end} AND s."endAt" > ${start}
           )
           OR (
@@ -846,8 +867,11 @@ function toEntryView(row: RawEntryRow): CommittedLedgerEntryView {
   };
 }
 
-function toLedgerDate(value: string): Date {
-  return new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
+// ledgerDate is a civil day, never a timestamp evaluated in the database session zone.
+function toLedgerDate(value: string): Prisma.Sql {
+  const day = value.slice(0, 10);
+  if (!parseDateOnlyStrict(day)) throw new BizException(BizCode.BAD_REQUEST);
+  return Prisma.sql`${day}::date`;
 }
 
 /** 空集的两轴小计 —— 恒返 `'0'`,不返 null、不缺字段。 */

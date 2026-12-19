@@ -7,8 +7,9 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthzService } from '../authz/authz.service';
+import { ActivityTypeReferenceQueryService } from '../dictionaries/activity-type-reference-query.service';
 import {
-  ActivityPublishReviewResponseDto,
+  AdminActivityPublishReviewReadResponseDto,
   ListActivityPublishReviewsQueryDto,
 } from './activity-publish-review.dto';
 import {
@@ -18,6 +19,21 @@ import {
 import { parseActivityPublishProposalV7MetricFields } from './activity-publish-proposal-v7';
 import { parseActivityPublishProposalV8TimePolicyFields } from './activity-publish-proposal-v8';
 import { parseActivityPublishProposalV9ContributionPolicyFields } from './activity-publish-proposal-v9';
+
+const adminReviewReadSelect = {
+  ...activityPublishReviewViewSelect,
+  activity: {
+    select: {
+      ...activityPublishReviewViewSelect.activity.select,
+      organization: { select: { name: true } },
+    },
+  },
+  submittedBy: { select: { nickname: true, member: { select: { realName: true } } } },
+} as const satisfies Prisma.ActivityPublishReviewSelect;
+
+type AdminReviewReadRow = Prisma.ActivityPublishReviewGetPayload<{
+  select: typeof adminReviewReadSelect;
+}>;
 
 const V7_ROOT_KEYS = [
   'schemaVersion',
@@ -90,12 +106,13 @@ export class ActivityPublishReviewQueryService {
     private readonly prisma: PrismaService,
     private readonly authz: AuthzService,
     private readonly presenter: ActivityPublishReviewPresenter,
+    private readonly activityTypes: ActivityTypeReferenceQueryService,
   ) {}
 
   async list(
     query: ListActivityPublishReviewsQueryDto,
     user: CurrentUserPayload,
-  ): Promise<PageResultDto<ActivityPublishReviewResponseDto>> {
+  ): Promise<PageResultDto<AdminActivityPublishReviewReadResponseDto>> {
     const scope = await this.authz.getVisibleOrganizationScope(
       user,
       'activity-review.read.request',
@@ -148,22 +165,26 @@ export class ActivityPublishReviewQueryService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.activityPublishReview.findMany({
         where,
-        select: activityPublishReviewViewSelect,
+        select: adminReviewReadSelect,
         orderBy: { submittedAt: 'desc' },
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
       }),
       this.prisma.activityPublishReview.count({ where }),
     ]);
+    const activityTypeLabels = await this.readActivityTypeLabels(rows);
     return {
-      items: rows.map((row) => this.presenter.toDto(row)),
+      items: rows.map((row) => this.toAdminReadDto(row, activityTypeLabels)),
       total,
       page: query.page,
       pageSize: query.pageSize,
     };
   }
 
-  async findOne(id: string, user: CurrentUserPayload): Promise<ActivityPublishReviewResponseDto> {
+  async findOne(
+    id: string,
+    user: CurrentUserPayload,
+  ): Promise<AdminActivityPublishReviewReadResponseDto> {
     const decision = await this.authz.explain(user, 'activity-review.read.request', {
       type: 'activity_publish_review',
       id,
@@ -177,20 +198,62 @@ export class ActivityPublishReviewQueryService {
     }
     const row = await this.prisma.activityPublishReview.findUnique({
       where: { id },
-      select: activityPublishReviewViewSelect,
+      select: adminReviewReadSelect,
     });
     if (!row) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND);
+    if (decision.resource?.organizationId !== row.activity.organizationId) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
     const affectedMembers = await this.prisma.activityParticipationIdentity.findMany({
       where: { activityId: row.activityId, populationIncluded: true },
       distinct: ['memberId'],
       select: { memberId: true },
     });
-    const metrics = await readFrozenReviewMetrics(this.prisma, row.snapshot);
+    const [metrics, activityTypeLabels] = await Promise.all([
+      readFrozenReviewMetrics(this.prisma, row.snapshot),
+      this.readActivityTypeLabels([row]),
+    ]);
     return {
-      ...this.presenter.toDto(row),
+      ...this.toAdminReadDto(row, activityTypeLabels),
       ...(metrics.length ? { frozenMetricSets: metrics } : {}),
       changeDiff: this.changeDiff(row.snapshot),
       affectedMemberCount: affectedMembers.length,
+    };
+  }
+
+  private readActivityTypeLabels(rows: AdminReviewReadRow[]): Promise<Map<string, string>> {
+    const codes = rows.flatMap((row) => {
+      const code = this.frozenActivityTypeCode(row.snapshot);
+      return code === undefined ? [] : [code];
+    });
+    return this.activityTypes.findDisplayLabels(codes);
+  }
+
+  private frozenActivityTypeCode(snapshot: Prisma.JsonValue): string | undefined {
+    if (!this.isRecord(snapshot) || !this.isRecord(snapshot.activity)) return undefined;
+    const code = snapshot.activity.activityTypeCode;
+    return typeof code === 'string' && code.length > 0 ? code : undefined;
+  }
+
+  private toAdminReadDto(
+    row: AdminReviewReadRow,
+    activityTypeLabels: ReadonlyMap<string, string>,
+  ): AdminActivityPublishReviewReadResponseDto {
+    const activity = this.isRecord(row.snapshot) ? row.snapshot.activity : null;
+    const frozenOrganizationId = this.isRecord(activity) ? activity.organizationId : undefined;
+    const activityTypeCode = this.frozenActivityTypeCode(row.snapshot);
+    return {
+      ...this.presenter.toDto(row),
+      activityTypeDisplayName:
+        activityTypeCode === undefined
+          ? null
+          : activityTypeLabels.get(activityTypeCode)?.trim() || null,
+      submittedByDisplayName:
+        row.submittedBy.member?.realName.trim() || row.submittedBy.nickname?.trim() || null,
+      organizationDisplayName:
+        frozenOrganizationId === undefined || frozenOrganizationId === row.activity.organizationId
+          ? row.activity.organization.name.trim() || null
+          : null,
     };
   }
 

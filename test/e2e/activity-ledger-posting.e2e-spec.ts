@@ -2,14 +2,21 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import { Prisma, Role, UserStatus } from '@prisma/client';
+import { BindingScopeType, PrincipalType, Prisma, Role, UserStatus } from '@prisma/client';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { BizException } from '../../src/common/exceptions/biz.exception';
 import { PrismaService } from '../../src/database/prisma.service';
-import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
 import {
+  ACTIVITY_BATCH_MAX_ATTEMPTS,
+  ACTIVITY_BATCH_RETRY_BACKOFF_MS,
+  ActivityBatchWorker,
+} from '../../src/modules/activities/activity-batch.worker';
+import { AppMyActivityBatchJobsService } from '../../src/modules/activities/app-my-activity-batch-jobs.service';
+import {
+  LEDGER_BASELINE_EXPIRED,
   LEDGER_BASELINE_PAYLOAD_KEY,
+  LEDGER_BASELINE_REPREPARED,
   LEDGER_PREPARE_JOB_TYPE,
   LedgerPreparationService,
   ledgerBaselineDigest,
@@ -941,6 +948,221 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
     });
   });
 
+  describe('AUD terminal ordinary settlement recovery', () => {
+    // drainOnce claims the oldest eligible job in the entire database. The milestone
+    // rollback case intentionally leaves a ready batch. Do not process it in this fixture.
+    beforeEach(async () => {
+      await resetDb(app);
+      await seedPostingActor();
+    });
+
+    async function reviewedFixture(options: Parameters<typeof createPostingFixture>[0] = {}) {
+      const fixture = await createPostingFixture({
+        memberCount: 1,
+        remainingDraft: true,
+        ...options,
+      });
+      const final = await createTestUser(app, {
+        username: `aud-tail-approver-${sequence}`,
+        role: Role.SUPER_ADMIN,
+      });
+      const decision = await prisma.settlementReviewAction.create({
+        data: {
+          settlementVersionId: fixture.versionId,
+          stageCode: 'final',
+          actionCode: 'approve',
+          actorUserId: final.id,
+          actedAt: SEAL_AT,
+          operationKey: `aud-tail-approve:${fixture.versionId}`,
+        },
+      });
+      return { ...fixture, decision };
+    }
+
+    async function expectReopened(
+      fixture: Awaited<ReturnType<typeof reviewedFixture>>,
+      reason: RegExp,
+    ) {
+      const [run, version, batch, decisions] = await Promise.all([
+        prisma.attendanceSettlementRun.findUniqueOrThrow({ where: { id: fixture.runId } }),
+        prisma.attendanceSettlementVersion.findUniqueOrThrow({ where: { id: fixture.versionId } }),
+        prisma.ledgerPostingBatch.findUniqueOrThrow({ where: { id: fixture.batchId } }),
+        prisma.settlementReviewAction.findMany({
+          where: { settlementVersionId: fixture.versionId },
+        }),
+      ]);
+      expect(run).toMatchObject({
+        statusCode: 'drafting',
+        currentDraftVersion: 1,
+        currentSubmittedVersion: 2,
+      });
+      expect(version).toMatchObject({
+        statusCode: 'returned',
+        returnFromStage: null,
+        returnReason: expect.stringMatching(reason),
+      });
+      expect(batch).toMatchObject({ statusCode: 'failed', committedAt: null });
+      expect(decisions).toEqual([fixture.decision]);
+      expect(await ledgerQuery.listCommittedEntriesForActivity(fixture.activityId)).toEqual([]);
+    }
+
+    it('BE-010 closes terminal overlap with a recoverable return and leaves the committed ledger intact', async () => {
+      const earlier = await createPostingFixture({ memberCount: 1 });
+      await prepareBatch(earlier);
+      await posting.commitBatch(commitInput(earlier), actor, auditMeta);
+      const committed = await ledgerQuery.listCommittedEntriesForActivity(earlier.activityId);
+      expect(committed.length).toBeGreaterThan(0);
+
+      const overlap = await reviewedFixture({ memberIds: earlier.memberIds, recognizedPoints: 1 });
+      await prepareBatch(overlap);
+      await expectBiz(
+        posting.commitBatch(commitInput(overlap), actor, auditMeta),
+        BizCode.ATTENDANCE_TIME_OVERLAP,
+      );
+      await expectNothingTookEffect(overlap);
+
+      // The ordinary browser trial already observed exactly this exhausted job after five attempts.
+      // Reproduce the durable state to exercise the next real worker tick without waiting for backoff.
+      await prisma.activityBatchJob.update({
+        where: { operationKey: `${LEDGER_PREPARE_JOB_TYPE}:${overlap.batchId}` },
+        data: {
+          statusCode: 'dead',
+          attempts: 5,
+          lastErrorCode: `BizException:${BizCode.ATTENDANCE_TIME_OVERLAP.code}`,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          completedAt: new Date(),
+        },
+      });
+      const worker = new ActivityBatchWorker(
+        prisma,
+        preparation,
+        app.get(LedgerReadyBatchCommitter),
+        true,
+      );
+      await worker.drainOnce({ now: new Date() });
+
+      await expectReopened(overlap, /出勤时段.*重叠/);
+      expect(await ledgerQuery.listCommittedEntriesForActivity(earlier.activityId)).toEqual(
+        committed,
+      );
+    });
+
+    it.each([false, true])(
+      'AUD-0258 returns late attendance and never publishes the stale approval (already prepared=%s)',
+      async (prepared) => {
+        const fixture = await reviewedFixture();
+        if (prepared) await prepareBatch(fixture);
+        // Isolate the activity-serialized revision movement made by attendance import.
+        await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${fixture.activityId} FOR UPDATE`;
+          await tx.activityEvidenceState.upsert({
+            where: { activityId: fixture.activityId },
+            create: { activityId: fixture.activityId, evidenceRevision: 1 },
+            update: { evidenceRevision: { increment: 1 } },
+          });
+        });
+        const committer = app.get(LedgerReadyBatchCommitter);
+        if (prepared) {
+          await expect(committer.commitReadyBatch(fixture.batchId)).rejects.toMatchObject({
+            name: 'LEDGER_APPROVED_SNAPSHOT_CHANGED',
+          });
+          expect(await ledgerQuery.listCommittedEntriesForActivity(fixture.activityId)).toEqual([]);
+        }
+        const worker = new ActivityBatchWorker(prisma, preparation, committer, true);
+        const now = new Date();
+        await worker.drainOnce({ now });
+        if (!prepared) await worker.drainOnce({ now: new Date(now.getTime() + 30_000) });
+        await expectReopened(fixture, /重新封场/);
+      },
+    );
+
+    it.each([false, true])(
+      'AUD-0076 非出席非零已审结果明确退回，不发生成账（旧版已准备=%s）',
+      async (prepared) => {
+        const fixture = await reviewedFixture();
+        if (prepared) await prepareBatch(fixture);
+        await prisma.participantSettlementResultRevision.update({
+          where: { id: fixture.resultRevisionIds[0] },
+          data: { resultCode: 'early_departure_zero' },
+        });
+        const committer = app.get(LedgerReadyBatchCommitter);
+        if (prepared) {
+          await expectBiz(
+            committer.commitReadyBatch(fixture.batchId),
+            BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT,
+          );
+        }
+        const worker = new ActivityBatchWorker(prisma, preparation, committer, true);
+        const now = new Date();
+        await worker.drainOnce({ now });
+        await worker.drainOnce({ now: new Date(now.getTime() + 30_000) });
+        await expectReopened(fixture, /非出席但仍计入时长或贡献分/);
+        const job = await prisma.activityBatchJob.findUniqueOrThrow({
+          where: { operationKey: `${LEDGER_PREPARE_JOB_TYPE}:${fixture.batchId}` },
+        });
+        expect(job).toMatchObject({
+          statusCode: 'dead',
+          lastErrorCode: 'LEDGER_RESULT_TOTALS_INCONSISTENT',
+        });
+      },
+    );
+
+    it('AUD-0257 returns a deterministic unsplittable service day without inventing a ledger date', async () => {
+      const fixture = await reviewedFixture({ zeroResultByMemberIndex: { 0: 'absent' } });
+      await prisma.participantSettlementResultRevision.update({
+        where: { id: fixture.resultRevisionIds[0] },
+        data: { resultCode: 'present', recognizedServiceHours: 1, calculatedServiceHours: 1 },
+      });
+      const worker = new ActivityBatchWorker(
+        prisma,
+        preparation,
+        app.get(LedgerReadyBatchCommitter),
+        true,
+      );
+      const now = new Date();
+      await worker.drainOnce({ now });
+      await worker.drainOnce({ now: new Date(now.getTime() + 30_000) });
+      const job = await prisma.activityBatchJob.findUniqueOrThrow({
+        where: { operationKey: `${LEDGER_PREPARE_JOB_TYPE}:${fixture.batchId}` },
+      });
+      expect(job).toMatchObject({
+        statusCode: 'dead',
+        lastErrorCode: 'LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED',
+        attempts: 1,
+      });
+      expect(
+        await prisma.participationLedgerEntry.count({ where: { postingBatchId: fixture.batchId } }),
+      ).toBe(0);
+      await expectReopened(fixture, /无法归属到服务日/);
+    });
+
+    it('AUD-0257 recovers durable count mismatch without a second terminal approval', async () => {
+      const fixture = await reviewedFixture();
+      const job = await preparation.ensurePrepareJob(fixture.batchId);
+      const item = await prisma.activityBatchJobItem.findFirstOrThrow({
+        where: { jobId: job.jobId },
+      });
+      await preparation.prepareChunk(job.jobId, item.id);
+      await prisma.ledgerPostingBatch.update({
+        where: { id: fixture.batchId },
+        data: { totalCount: { increment: 1 } },
+      });
+      expect((await preparation.finalize(job.jobId)).batchStatus).toBe('failed');
+      const worker = new ActivityBatchWorker(
+        prisma,
+        preparation,
+        app.get(LedgerReadyBatchCommitter),
+        true,
+      );
+      await worker.drainOnce();
+      await expectReopened(fixture, /准备数量/);
+      // Another worker tick sees the retained failure but cannot reopen the same version again.
+      await worker.drainOnce();
+      await expectReopened(fixture, /准备数量/);
+    });
+  });
+
   describe('① 分块准备(§5.12)', () => {
     it('worker 用 SKIP LOCKED + lease 领活,准备完成后批次进 ready', async () => {
       const fixture = await createPostingFixture({ memberCount: 3 });
@@ -1031,6 +1253,29 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
         preparation.prepareChunk(jobId, item.id),
         BizCode.LEDGER_PREPARE_RESULT_REVISION_STATUS_INVALID,
       );
+    });
+
+    it('AUD-0076 已终审的非出席非零结果有服务段也不准备分录', async () => {
+      const fixture = await createPostingFixture({ memberCount: 1 });
+      await prisma.participantSettlementResultRevision.update({
+        where: { id: fixture.resultRevisionIds[0] },
+        data: { resultCode: 'absent' },
+      });
+      const { jobId } = await preparation.ensurePrepareJob(fixture.batchId);
+      const item = await prisma.activityBatchJobItem.findFirstOrThrow({
+        where: { jobId },
+        select: { id: true },
+      });
+      const error = await preparation.prepareChunk(jobId, item.id).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      expect({
+        code: error instanceof BizException ? error.biz.code : null,
+        entries: await prisma.participationLedgerEntry.count({
+          where: { postingBatchId: fixture.batchId },
+        }),
+      }).toEqual({ code: 20257, entries: 0 });
     });
 
     it('有认定值却一天都归不上 ⇒ 拒绝准备(20078),不猜一个日期', async () => {
@@ -2152,14 +2397,15 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
       });
     });
 
-    async function approvedFixture() {
+    async function approvedFixture(options: Parameters<typeof createPostingFixture>[0] = {}) {
       const fixture = await createPostingFixture({
         recognizedHours: 1.16,
         memberCount: 1,
         remainingDraft: true,
+        ...options,
       });
       const reviewer = await createTestUser(app, {
-        username: 'ordinary-final-reviewer',
+        username: `ordinary-final-reviewer-${sequence}`,
         role: Role.SUPER_ADMIN,
       });
       await prisma.settlementReviewAction.create({
@@ -2289,6 +2535,357 @@ describe('ledger posting —— 分块准备 + 统一生效 (合同 §5.12 / §5
       });
       expect(await prisma.activitySettlementTimeRevision.count()).toBe(2);
       await expectBinding(fixture, manifestId);
+    });
+
+    async function prepareTwoActivitiesForSameDay() {
+      const first = await approvedFixture({ recognizedPoints: 2 });
+      const second = await approvedFixture({
+        memberIds: first.memberIds,
+        recognizedPoints: 2,
+        startOffsetMs: 3 * 60 * 60_000,
+      });
+      const unit = await prisma.organization.create({
+        data: { name: '处理结算的正式组织', nodeTypeCode: 'group', parentId: organizationId },
+      });
+      await prisma.activity.updateMany({
+        where: { id: { in: [first.activityId, second.activityId] } },
+        data: { organizationId: unit.id },
+      });
+      const permission = await prisma.permission.upsert({
+        where: { code: 'activity.settlement-final-review.record' },
+        update: {},
+        create: {
+          code: 'activity.settlement-final-review.record',
+          module: 'activity',
+          action: 'record',
+          resourceType: 'settlement-final-review',
+        },
+      });
+      const reviewerRole = await prisma.rbacRole.create({
+        data: { code: 'reprepare-final-reviewer', displayName: '结算终审' },
+      });
+      await prisma.rolePermission.create({
+        data: { roleId: reviewerRole.id, permissionId: permission.id },
+      });
+      await prisma.roleBinding.create({
+        data: {
+          principalType: PrincipalType.USER,
+          principalId: second.reviewerId,
+          roleId: reviewerRole.id,
+          scopeType: BindingScopeType.ORGANIZATION,
+          scopeOrgId: unit.id,
+        },
+      });
+      await prepareBatch(first);
+      await prepareBatch(second);
+      const committer = app.get(LedgerReadyBatchCommitter);
+      await expect(committer.commitReadyBatch(first.batchId)).resolves.toMatchObject({
+        batchStatus: 'committed',
+      });
+      await expect(committer.commitReadyBatch(second.batchId)).rejects.toMatchObject({
+        biz: BizCode.LEDGER_COMMIT_BASELINE_CHANGED,
+      });
+      const oldJob = await prisma.activityBatchJob.findUniqueOrThrow({
+        where: { operationKey: `${LEDGER_PREPARE_JOB_TYPE}:${second.batchId}` },
+      });
+      return { first, second, oldJob, committer };
+    }
+
+    it('reprepares a stale same-day batch under the original approval and never posts it twice', async () => {
+      const { first, second, oldJob, committer } = await prepareTwoActivitiesForSameDay();
+      const originalManifest = await prisma.participationTimeLedgerManifest.findUniqueOrThrow({
+        where: { postingBatchId: second.batchId },
+      });
+      const autoCommit = new ActivityBatchWorker(prisma, preparation, committer, true);
+      await expect(autoCommit.drainOnce()).resolves.toMatchObject({
+        jobId: oldJob.id,
+        batchStatus: 'failed',
+        commitErrorCode: `BizException:${BizCode.LEDGER_COMMIT_BASELINE_CHANGED.code}`,
+      });
+      const [expired, replacement] = await prisma.ledgerPostingBatch.findMany({
+        where: { settlementVersionId: second.versionId },
+        orderBy: { batchRevision: 'asc' },
+      });
+      expect(expired).toMatchObject({
+        id: second.batchId,
+        statusCode: 'failed',
+        batchRevision: 1,
+        failureCount: 1,
+      });
+      expect(replacement).toMatchObject({
+        statusCode: 'preparing',
+        batchRevision: 2,
+        preparedByUserId: second.reviewerId,
+      });
+      await expect(
+        app.get(AppMyActivityBatchJobsService).detail(second.ownerMemberId, oldJob.id),
+      ).resolves.toMatchObject({
+        statusCode: 'dead',
+        retryFailedAllowed: false,
+        retryStateText: '本批次的日累计已变化，系统已创建新批次并将重新准备',
+      });
+      await expect(
+        prisma.activityBatchJob.findUniqueOrThrow({ where: { id: oldJob.id } }),
+      ).resolves.toMatchObject({
+        payload: oldJob.payload,
+        lastErrorCode: LEDGER_BASELINE_REPREPARED,
+      });
+
+      const now = new Date();
+      await autoCommit.drainOnce({ now });
+      await expect(
+        autoCommit.drainOnce({ now: new Date(now.getTime() + 10) }),
+      ).resolves.toMatchObject({
+        batchStatus: 'committed',
+        commitAttempted: true,
+      });
+      await expect(committer.commitReadyBatch(replacement.id)).resolves.toMatchObject({
+        batchStatus: 'committed',
+        replayed: true,
+      });
+      await expect(committer.commitReadyBatch(second.batchId)).rejects.toMatchObject({
+        biz: BizCode.LEDGER_COMMIT_BATCH_STATUS_INVALID,
+      });
+      const balance = await prisma.memberContributionDayState.findUniqueOrThrow({
+        where: {
+          memberId_ledgerDate: {
+            memberId: first.memberIds[0],
+            ledgerDate: new Date(`${LEDGER_DATE}T00:00:00.000Z`),
+          },
+        },
+      });
+      expect(balance.committedCreditedPoints.toString()).toBe('3');
+      const committedCredits = await prisma.participationLedgerEntry.findMany({
+        where: {
+          memberId: first.memberIds[0],
+          postingBatch: { statusCode: 'committed' },
+          entryTypeCode: 'contribution_credit',
+        },
+        orderBy: { creditedPointsDelta: 'desc' },
+      });
+      expect(
+        committedCredits.map((entry) => [
+          entry.postingBatchId,
+          entry.creditedPointsDelta.toString(),
+        ]),
+      ).toEqual([
+        [first.batchId, '2'],
+        [replacement.id, '1'],
+      ]);
+      const newManifest = await prisma.participationTimeLedgerManifest.findUniqueOrThrow({
+        where: { postingBatchId: replacement.id },
+      });
+      expect(newManifest.timeRevisionId).toBe(originalManifest.timeRevisionId);
+      const official = await prisma.$transaction((tx) =>
+        app.get(ParticipationTimeTruthQueryService).readOfficialTotalsInTx(tx, {
+          activityIds: [first.activityId, second.activityId],
+        }),
+      );
+      expect(official?.totals).toHaveLength(2);
+      expect(official?.totals.map((row) => row.eligibleSeconds)).toEqual([4176, 4176]);
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            resourceId: second.activityId,
+            context: { path: ['extra', 'operation'], equals: 'settlement-ledger-reprepare' },
+          },
+        }),
+      ).toBe(1);
+    });
+
+    it('does not reprepare after the approved evidence changes and returns the failed review immediately', async () => {
+      const { second, oldJob, committer } = await prepareTwoActivitiesForSameDay();
+      const autoCommit = new ActivityBatchWorker(prisma, preparation, committer, true);
+      await prisma.activityEvidenceState.upsert({
+        where: { activityId: second.activityId },
+        create: { activityId: second.activityId, evidenceRevision: 1 },
+        update: { evidenceRevision: { increment: 1 } },
+      });
+
+      // A changed approval now requires a fresh review before any baseline retry.
+      await expect(autoCommit.drainOnce({ now: new Date() })).resolves.toMatchObject({
+        jobId: oldJob.id,
+        batchStatus: 'ready',
+        commitErrorCode: 'LEDGER_APPROVED_SNAPSHOT_CHANGED',
+      });
+      await expect(
+        prisma.activityBatchJob.findUniqueOrThrow({ where: { id: oldJob.id } }),
+      ).resolves.toMatchObject({
+        statusCode: 'dead',
+        attempts: 1,
+        lastErrorCode: 'LEDGER_APPROVED_SNAPSHOT_CHANGED',
+        leaseOwner: null,
+      });
+      await expect(
+        prisma.attendanceSettlementVersion.findUniqueOrThrow({ where: { id: second.versionId } }),
+      ).resolves.toMatchObject({
+        statusCode: 'returned',
+        returnFromStage: null,
+        returnReason: expect.stringContaining('重新封场'),
+      });
+      await expect(
+        prisma.attendanceSettlementRun.findUniqueOrThrow({ where: { id: second.runId } }),
+      ).resolves.toMatchObject({
+        statusCode: 'drafting',
+        currentPostedVersion: null,
+      });
+      expect(
+        await prisma.ledgerPostingBatch.findMany({
+          where: { settlementVersionId: second.versionId },
+          select: { id: true, statusCode: true, committedAt: true },
+        }),
+      ).toEqual([{ id: second.batchId, statusCode: 'failed', committedAt: null }]);
+      expect(await ledgerQuery.listCommittedEntriesForActivity(second.activityId)).toEqual([]);
+      await expect(
+        app.get(AppMyActivityBatchJobsService).detail(second.ownerMemberId, oldJob.id),
+      ).resolves.toMatchObject({
+        statusCode: 'dead',
+        retryFailedAllowed: false,
+        cancelAllowed: false,
+      });
+    });
+
+    it('retains the exhausted baseline failure when the approved evidence is intact but the replacement limit is reached', async () => {
+      const { second, oldJob, committer } = await prepareTwoActivitiesForSameDay();
+      const autoCommit = new ActivityBatchWorker(prisma, preparation, committer, true);
+      // Represent a chain of already spent replacements. The current job is still
+      // eligible for all its retries. No changed evidence should pre-empt that path.
+      const count = ACTIVITY_BATCH_MAX_ATTEMPTS;
+      await prisma.ledgerPostingBatch.update({
+        where: { id: second.batchId },
+        data: { batchRevision: count },
+      });
+      const earlier: string[] = [];
+      for (let i = 1; i < count; i++) {
+        const row = await prisma.ledgerPostingBatch.create({
+          data: {
+            settlementRunId: second.runId,
+            settlementVersionId: second.versionId,
+            batchRevision: i,
+            statusCode: 'failed',
+            failedAt: SEAL_AT,
+            failureCount: 1,
+            totalCount: 1,
+            requestKey:
+              i === 1
+                ? 'initial-attempt:' + second.versionId
+                : 'ledger-baseline-reprepare:' + earlier[i - 2],
+          },
+        });
+        earlier.push(row.id);
+      }
+      await prisma.ledgerPostingBatch.update({
+        where: { id: second.batchId },
+        data: { requestKey: 'ledger-baseline-reprepare:' + earlier[count - 2] },
+      });
+      const now = Date.now();
+      for (let round = 0; round < ACTIVITY_BATCH_MAX_ATTEMPTS; round += 1) {
+        await expect(
+          autoCommit.drainOnce({
+            now: new Date(now + round * (ACTIVITY_BATCH_RETRY_BACKOFF_MS + 1)),
+          }),
+        ).resolves.toMatchObject({
+          jobId: oldJob.id,
+          batchStatus: 'ready',
+          commitErrorCode: `BizException:${BizCode.LEDGER_COMMIT_BASELINE_CHANGED.code}`,
+        });
+        const job = await prisma.activityBatchJob.findUniqueOrThrow({
+          where: { id: oldJob.id },
+          select: { availableAt: true, completedAt: true },
+        });
+        const tick = now + round * (ACTIVITY_BATCH_RETRY_BACKOFF_MS + 1);
+        if (round < ACTIVITY_BATCH_MAX_ATTEMPTS - 1) {
+          expect(job.completedAt).toBeNull();
+          expect(job.availableAt.getTime()).toBe(tick + ACTIVITY_BATCH_RETRY_BACKOFF_MS);
+        } else {
+          expect(job.completedAt?.getTime()).toBe(tick);
+        }
+      }
+      await expect(
+        app.get(AppMyActivityBatchJobsService).detail(second.ownerMemberId, oldJob.id),
+      ).resolves.toMatchObject({
+        statusCode: 'dead',
+        retryFailedAllowed: false,
+        retryStateText: '本批次的日累计已变化且自动恢复未完成，请联系管理员',
+      });
+      await expect(
+        prisma.activityBatchJob.findUniqueOrThrow({ where: { id: oldJob.id } }),
+      ).resolves.toMatchObject({ lastErrorCode: LEDGER_BASELINE_EXPIRED });
+      expect(
+        await prisma.ledgerPostingBatch.count({
+          where: { settlementVersionId: second.versionId, id: { notIn: earlier } },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.ledgerPostingBatch.count({ where: { settlementVersionId: second.versionId } }),
+      ).toBe(count);
+      await expectNothingTookEffect(second);
+    });
+
+    it('does not overwrite the requeued job when the prior commit lease has expired', async () => {
+      const { second, oldJob, committer } = await prepareTwoActivitiesForSameDay();
+      const oldWorker = new ActivityBatchWorker(prisma, preparation, committer, true);
+      const recoveryWorker = new ActivityBatchWorker(prisma, preparation, committer, true);
+      const now = new Date();
+      const requeueAt = new Date(now.getTime() - 50);
+      const requeue = recoveryWorker as unknown as {
+        enqueuePreparingBatches(at: Date): Promise<number>;
+      };
+      const reprepare = committer.reprepareAfterBaselineDrift.bind(committer);
+      const interleave = jest
+        .spyOn(committer, 'reprepareAfterBaselineDrift')
+        .mockImplementationOnce(async (command) => {
+          expect(command.jobId).toBe(oldJob.id);
+          // Let the other worker recover the durable "succeeded but ready" job,
+          // then pause before it can claim a new generation.
+          await prisma.activityBatchJob.update({
+            where: { id: command.jobId },
+            data: { leaseExpiresAt: new Date(requeueAt.getTime() - 1) },
+          });
+          await requeue.enqueuePreparingBatches(requeueAt);
+          return reprepare(command);
+        });
+      try {
+        await expect(oldWorker.drainOnce({ now })).resolves.toMatchObject({
+          jobId: oldJob.id,
+          batchStatus: 'ready',
+        });
+      } finally {
+        interleave.mockRestore();
+      }
+      await expect(
+        prisma.activityBatchJob.findUniqueOrThrow({ where: { id: oldJob.id } }),
+      ).resolves.toMatchObject({
+        statusCode: 'pending',
+        availableAt: requeueAt,
+        lastErrorCode: null,
+      });
+      expect(
+        await prisma.ledgerPostingBatch.count({
+          where: { settlementVersionId: second.versionId },
+        }),
+      ).toBe(1);
+
+      await expect(recoveryWorker.drainOnce({ now })).resolves.toMatchObject({
+        jobId: oldJob.id,
+        batchStatus: 'failed',
+      });
+      await expect(
+        prisma.activityBatchJob.findUniqueOrThrow({ where: { id: oldJob.id } }),
+      ).resolves.toMatchObject({ statusCode: 'dead', lastErrorCode: LEDGER_BASELINE_REPREPARED });
+      const replacement = await prisma.ledgerPostingBatch.findFirstOrThrow({
+        where: { settlementVersionId: second.versionId, statusCode: 'preparing' },
+      });
+      await recoveryWorker.drainOnce();
+      await recoveryWorker.drainOnce({ now: new Date(Date.now() + 100) });
+      await expect(
+        prisma.ledgerPostingBatch.findUniqueOrThrow({ where: { id: replacement.id } }),
+      ).resolves.toMatchObject({ statusCode: 'committed' });
+      expect(
+        await prisma.ledgerPostingBatch.count({
+          where: { settlementVersionId: second.versionId, statusCode: 'committed' },
+        }),
+      ).toBe(1);
     });
 
     it('rejects a ready batch whose frozen result has a blocker and rolls the repair back', async () => {

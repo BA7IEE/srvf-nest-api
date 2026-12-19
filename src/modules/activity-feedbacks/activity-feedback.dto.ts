@@ -71,7 +71,7 @@ export class AdminActivityFeedbackSummaryDto extends ActivityFeedbackAggregateDt
 
   @ApiProperty({
     description:
-      '评价人数 / (当前 approved 考勤 distinct member ∪ 已提交评价 member)去重数；分母为 0 时为 0，四位小数',
+      '评价人数 / (有有效或早退归零服务时段的队员 ∪ 已提交评价 member)去重数；分母为 0 时为 0，四位小数',
     minimum: 0,
     maximum: 1,
   })

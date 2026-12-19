@@ -1,9 +1,18 @@
+import { AuthzService } from '../authz/authz.service';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../database/prisma.service';
 import { AppMyActivityBatchJobsService } from './app-my-activity-batch-jobs.service';
 
+const currentUser = {
+  id: 'current-user',
+  username: 'owner',
+  role: 'USER',
+  status: 'ACTIVE',
+  memberId: 'current-member',
+} as const;
+
 describe('App draft batch job compatibility', () => {
-  async function fixture(statusCode = 'failed') {
+  async function fixture(statusCode = 'failed', action?: string) {
     const now = new Date('2026-01-01T00:00:00.000Z');
     const row = {
       id: 'draft-job',
@@ -47,7 +56,10 @@ describe('App draft batch job compatibility', () => {
           },
         ),
         count: jest.fn().mockResolvedValue(1),
-        findMany: jest.fn().mockResolvedValue([row]),
+        findMany: jest.fn((query: { select: Record<string, unknown> }) => {
+          if (Object.keys(query.select).length !== 1) return Promise.resolve([row]);
+          return Promise.resolve(action === 'settlement_draft_generate' ? [{ id: row.id }] : []);
+        }),
       },
       activityBatchJobItem: {
         count: jest.fn().mockResolvedValue(1),
@@ -68,7 +80,11 @@ describe('App draft batch job compatibility', () => {
       ),
     };
     const module = await Test.createTestingModule({
-      providers: [AppMyActivityBatchJobsService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        AppMyActivityBatchJobsService,
+        { provide: AuthzService, useValue: { can: jest.fn() } },
+        { provide: PrismaService, useValue: prisma },
+      ],
     }).compile();
     return { module, service: module.get(AppMyActivityBatchJobsService), prisma, tx, now };
   }
@@ -118,14 +134,45 @@ describe('App draft batch job compatibility', () => {
     }
   });
 
+  it.each([
+    ['settlement_draft_generate', true],
+    ['onsite_bulk_proxy', undefined],
+  ])('labels %s from the stored action without returning payload', async (action, expected) => {
+    const f = await fixture('pending', action);
+    try {
+      const listing = await f.service.list('current-member', { page: 1, pageSize: 20 });
+      const detail = await f.service.detail('current-member', 'draft-job');
+      expect(f.prisma.activityBatchJob.findMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ['draft-job'] },
+          jobTypeCode: 'bulk_proxy',
+          payload: { path: ['action'], equals: 'settlement_draft_generate' },
+        },
+        select: { id: true },
+      });
+      for (const job of [...listing.items, detail]) {
+        expect(job.jobTypeCode).toBe('bulk_proxy');
+        expect(job.isSettlementDraftGeneration).toBe(expected);
+        expect(job).not.toHaveProperty('payload');
+      }
+    } finally {
+      await f.module.close();
+    }
+  });
+
   it('items checks current scope before reading and projects only existing safe fields', async () => {
     const f = await fixture();
     try {
-      const result = await f.service.listItems('current-member', 'draft-job', {
-        status: 'failed',
-        page: 2,
-        pageSize: 10,
-      });
+      const result = await f.service.listItems(
+        'current-member',
+        'draft-job',
+        {
+          status: 'failed',
+          page: 2,
+          pageSize: 10,
+        },
+        currentUser,
+      );
       expect(f.prisma.activityBatchJob.findFirst).toHaveBeenCalledWith({
         where: {
           id: 'draft-job',
@@ -142,7 +189,7 @@ describe('App draft batch job compatibility', () => {
             ],
           },
         },
-        select: { id: true },
+        select: { id: true, activityId: true, jobTypeCode: true },
       });
       expect(f.prisma.activityBatchJobItem.count).toHaveBeenCalledWith({
         where: { jobId: 'draft-job', statusCode: 'failed' },
@@ -193,7 +240,12 @@ describe('App draft batch job compatibility', () => {
         const request =
           surface === 'detail'
             ? f.service.detail('current-member', 'draft-job')
-            : f.service.listItems('current-member', 'draft-job', { page: 1, pageSize: 10 });
+            : f.service.listItems(
+                'current-member',
+                'draft-job',
+                { page: 1, pageSize: 10 },
+                currentUser,
+              );
         await expect(request).rejects.toHaveProperty('biz.code', 40400);
         expect(f.prisma.activityBatchJobItem.count).not.toHaveBeenCalled();
         expect(f.prisma.activityBatchJobItem.findMany).not.toHaveBeenCalled();

@@ -384,6 +384,16 @@ export function restoreE4OrdinaryOracleOpening(source: string): string {
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');
   const opening = '46c31154bfa284f923ab34ca8be651573a8fe3a1f6d6035e1010265371a17e72';
   if (hash(source) === opening) return source;
+  // SQL167 changes two native guard pins and makes the training fixture's
+  // manual award explicit. Match the entire suite before reversing only those
+  // three literals. The exact 155 predecessor and original oracle remain pinned.
+  if (hash(source) === 'f890e52e7edca4a034d718750f0671e07687a37da5e345b563bf2261dbb8cca6') {
+    source = source
+      .replaceAll('12984e15ef4ca925e19670455fb5b635', 'fa428e2eb3e733f770cbb31c15dd4720')
+      .replace('manualRecognition: { serviceHours: 0, points: 1 },', 'recognizedServiceHours: 0,');
+    if (hash(source) !== '67c39b5bb346c1cd0618c3c1df7a67d9fc71964cc8aa39d416a3c06a6c1f2cfc')
+      throw new Error('E4 reviewed award predecessor source refused');
+  }
   // Inverse only the exact source-qualified155 test declaration change. The
   // resulting predecessor must still pass the existing whole-file pin below.
   if (hash(source) === '67c39b5bb346c1cd0618c3c1df7a67d9fc71964cc8aa39d416a3c06a6c1f2cfc') {

@@ -934,6 +934,100 @@ describe('announcement-import 公告导入 preview/execute', () => {
       expect(safePa!.organizationId).toBe(orgGroupId);
     });
 
+    it('共同阻断冲突组织下的子孙与任职，仍允许引用同批未声明的正常父组织', async () => {
+      const conflict = await prisma.organization.create({
+        data: {
+          name: '已存在的另一支系',
+          code: 'AIE2E-DEP-ANCHOR',
+          nodeTypeCode: 'group',
+          parentId: orgGroupId,
+        },
+        select: { id: true },
+      });
+      await prisma.organizationClosure.createMany({
+        data: [
+          { ancestorId: conflict.id, descendantId: conflict.id, depth: 0 },
+          { ancestorId: orgGroupId, descendantId: conflict.id, depth: 1 },
+          { ancestorId: orgTeamId, descendantId: conflict.id, depth: 2 },
+        ],
+      });
+      const dependant = await newMember('blocked-descendant');
+      await addMembership(dependant.id, orgTeamId);
+
+      const childCode = 'AIE2E-DEP-CHILD';
+      const grandchildCode = 'AIE2E-DEP-GRANDCHILD';
+      const controlCode = 'AIE2E-DEP-CONTROL';
+      const body = {
+        organizations: [
+          { code: 'AIE2E-DEP-ANCHOR', parentCode: 'AIE2E-TEAM', name: '期望的父组织' },
+          { code: childCode, parentCode: 'AIE2E-DEP-ANCHOR', name: '子组织' },
+          { code: grandchildCode, parentCode: childCode, name: '孙组织' },
+          { code: controlCode, parentCode: 'AIE2E-GRP', name: '同批正常组织' },
+        ],
+        positions: [
+          {
+            memberNo: dependant.memberNo,
+            orgCode: grandchildCode,
+            positionCode: 'ai-e2e-group-leader',
+            startedAt,
+          },
+        ],
+        supervisions: [{ supervisorMemberNo: dependant.memberNo, orgCode: childCode, startedAt }],
+      };
+      const assertReported = (response: unknown) => {
+        const data = response as {
+          organizations: Array<{ status: string }>;
+          positions: Array<{ status: string }>;
+          supervisions: Array<{ status: string }>;
+        };
+        expect(data.organizations.map((row) => row.status)).toEqual([
+          'blocked',
+          'blocked',
+          'blocked',
+          'ok',
+        ]);
+        expect(data.positions[0].status).toBe('blocked');
+        expect(data.supervisions[0].status).toBe('blocked');
+      };
+
+      const preflight = await preview(adminAuth, body).expect(200);
+      const previewCreated = await prisma.organization.count({
+        where: { code: { in: [childCode, grandchildCode, controlCode] } },
+      });
+      expect(previewCreated).toBe(0);
+
+      const applied = await execute(adminAuth, body).expect(200);
+      const extraClosureRows = await prisma.organizationClosure.count({
+        where: { ancestorId: conflict.id, depth: { gt: 0 } },
+      });
+      expect(extraClosureRows).toBe(0);
+      assertReported(preflight.body.data);
+      assertReported(applied.body.data);
+
+      const newOrgs = await prisma.organization.findMany({
+        where: { code: { in: [childCode, grandchildCode, controlCode] } },
+        select: { id: true, code: true, parentId: true },
+      });
+      expect(newOrgs).toEqual([
+        { id: expect.any(String), code: controlCode, parentId: orgGroupId },
+      ]);
+      await expect(
+        prisma.organizationClosure.count({
+          where: { ancestorId: orgGroupId, descendantId: newOrgs[0].id, depth: 1 },
+        }),
+      ).resolves.toBe(1);
+      await expect(
+        prisma.organizationPositionAssignment.count({
+          where: { memberId: dependant.id },
+        }),
+      ).resolves.toBe(0);
+      await expect(
+        prisma.organizationSupervisionAssignment.count({
+          where: { supervisorMemberId: dependant.id },
+        }),
+      ).resolves.toBe(0);
+    });
+
     it('preview 与 execute 对锚点冲突分类完全一致(dryRun 不影响判断)', async () => {
       const collide = await prisma.organization.create({
         data: {

@@ -66,14 +66,11 @@ describe('RecruitmentPromotionService · promote 超时硬化(bcrypt 移出事�
 
     const apps = customApps ?? buildApps(n);
 
-    // 事务内 tx mock:cycle 自增回显本次 increment(= promotable 数,startSeq=0;支持去重后 <n)+ 各建表桩
     const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       recruitmentCycle: {
-        update: jest
-          .fn()
-          .mockImplementation(({ data }: { data: { memberNoSeq: { increment: number } } }) =>
-            Promise.resolve({ memberNoSeq: data.memberNoSeq.increment, year: 2026 }),
-          ),
+        findFirst: jest.fn().mockResolvedValue({ memberNoSeq: 0 }),
+        update: jest.fn().mockResolvedValue({}),
       },
       member: {
         create: jest
@@ -114,7 +111,15 @@ describe('RecruitmentPromotionService · promote 超时硬化(bcrypt 移出事�
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       // claimAtStatus 的条件行锁:非空数组 = 锁到且状态仍是 publicity。
-      $queryRaw: jest.fn().mockImplementation(() => Promise.resolve([{ id: 'locked' }])),
+      $queryRaw: jest.fn().mockImplementation((query: { strings: readonly string[] }) => {
+        const sql = query.strings.join(' ');
+        if (sql.includes('FROM "Organization"')) {
+          return Promise.resolve([{ code: 'VOL', status: 'ACTIVE' }]);
+        }
+        return Promise.resolve(
+          sql.includes('MemberNoReservation') ? [{ sequence: 0 }] : [{ id: 'locked' }],
+        );
+      }),
       certificateStandard: {
         findFirst: jest.fn().mockResolvedValue({ categoryCode: 'first_aid' }),
       },
@@ -610,9 +615,11 @@ describe('RecruitmentPromotionService.promotePrecheck · 预检(同源 decidePro
       boundOpenids?: string[];
       boundPhones?: string[];
       cycle?: { id: string; year: number; memberNoSeq: number } | null;
+      burnedSequence?: number;
     } = {},
   ) {
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ sequence: opts.burnedSequence ?? 0 }]),
       recruitmentCycle: {
         findFirst: jest
           .fn()
@@ -765,6 +772,12 @@ describe('RecruitmentPromotionService.promotePrecheck · 预检(同源 decidePro
     // 三行均可发 → 依发号序占 26006/26007/26008(集合断言,避开拼音序细节)
     const nos = res.rows.map((r) => r.proposedMemberNo).sort();
     expect(nos).toEqual(['26006', '26007', '26008']);
+  });
+
+  it('publicity precheck accounts for numbers burned by another cycle', async () => {
+    const { service } = buildPrecheck([papp({ id: 'next-cycle' })], { burnedSequence: 8 });
+    const result = await service.promotePrecheck('cyc1', user, auditMeta);
+    expect(result.rows[0]?.proposedMemberNo).toBe('26009');
   });
 
   it('RBAC 拒绝 → RBAC_FORBIDDEN(不触库)', async () => {

@@ -16,6 +16,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { OmittableOnly } from '../../../common/decorators/omittable-only.decorator';
 import { MedicalNoteItemDto, PHONE_PATTERN } from './member-profile.shared.dto';
 
 // ============ 入参:Create ============
@@ -36,7 +37,7 @@ export class CreateMemberProfileDto {
   genderCode!: string;
 
   @ApiProperty({ description: '出生日期(ISO 8601;业务层规范化为 00:00:00.000Z)' })
-  @IsDateString()
+  @IsDateString({ strict: true })
   birthDate!: string;
 
   @ApiProperty({ description: '证件类型字典 code(字典 document_type)', maxLength: 64 })
@@ -277,8 +278,8 @@ export class CreateMemberProfileDto {
   noCriminalRecordSigned?: boolean;
 
   @ApiPropertyOptional({ description: '隐私授权时间(ISO 8601)' })
-  @IsOptional()
-  @IsDateString()
+  @OmittableOnly()
+  @IsDateString({ strict: true })
   privacyConsentSignedAt?: string;
 
   // ===== 外部记录字段 =====

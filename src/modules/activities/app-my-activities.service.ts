@@ -5,6 +5,11 @@ import { PrismaService } from '../../database/prisma.service';
 import { AppMyActivityListItemDto } from './dto/app/app-my-activity-list-item.dto';
 import { ListAppMyActivitiesQueryDto } from './dto/app/list-app-my-activities-query.dto';
 import {
+  selectPlaceAudience,
+  visibleLocation,
+  type PlaceAudienceSelect,
+} from './app-activity-place-audience';
+import {
   ActivityImageSigningService,
   type ActivitySignedCover,
 } from './activity-image-signing.service';
@@ -110,7 +115,7 @@ export class AppMyActivitiesService {
     const [activities, registrations] = await Promise.all([
       this.prisma.activity.findMany({
         where: { id: { in: activityIds }, deletedAt: null },
-        select: AppMyActivitiesService.activitySelect,
+        select: { ...AppMyActivitiesService.activitySelect, ...selectPlaceAudience(memberId) },
       }),
       this.prisma.activityRegistration.findMany({
         where: {
@@ -176,7 +181,9 @@ export class AppMyActivitiesService {
     reg: Prisma.ActivityRegistrationGetPayload<{
       select: typeof AppMyActivitiesService.registrationSelect;
     }>,
-    act: Prisma.ActivityGetPayload<{ select: typeof AppMyActivitiesService.activitySelect }>,
+    act: Prisma.ActivityGetPayload<{
+      select: typeof AppMyActivitiesService.activitySelect & PlaceAudienceSelect;
+    }>,
     cover: ActivitySignedCover,
   ): AppMyActivityListItemDto {
     return {
@@ -186,7 +193,7 @@ export class AppMyActivitiesService {
       statusCode: act.statusCode,
       startAt: act.startAt,
       endAt: act.endAt,
-      location: act.location,
+      location: visibleLocation(act, act.location, null),
       coverImageUrl: cover.coverImageUrl,
       myRegistrationId: reg.id,
       myRegistrationStatusCode: reg.statusCode,

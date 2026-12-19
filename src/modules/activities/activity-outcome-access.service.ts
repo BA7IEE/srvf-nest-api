@@ -8,6 +8,7 @@ import { AppIdentityResolver } from '../users/app-identity.resolver';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { getActivityOrganizationEligibility } from '../organizations/organization-publish-readiness.primitive';
 import { ActivityResponsibilityPolicy } from './activity-responsibility-policy';
+import { isOutcomeFinalizable } from './activity-outcome-finalization-policy';
 
 export type ActivityOutcomePermission =
   | 'activity.outcome.record'
@@ -23,6 +24,32 @@ export class ActivityOutcomeAccessService {
     private readonly authz: AuthzService,
     private readonly responsibility: ActivityResponsibilityPolicy,
   ) {}
+
+  /** Activity-owned evidence uses the current owner, even after handover or completion. */
+  async assertEvidenceUpload(
+    tx: Prisma.TransactionClient,
+    user: CurrentUserPayload,
+    activityId: string,
+  ): Promise<void> {
+    const formal = await tx.activityOutcomeRevision.findFirst({
+      where: { activityId, statusCode: 'confirmed' },
+      select: { id: true },
+    });
+    const { activity } = await this.authorize(
+      tx,
+      user,
+      activityId,
+      formal ? 'activity.outcome.correct' : 'activity.outcome.record',
+    );
+    if (
+      (!isOutcomeFinalizable(activity.statusCode) &&
+        (formal || activity.statusCode !== 'published')) ||
+      activity.metricRequirementCode !== 'required' ||
+      !activity.selectedMetricSetVersionId ||
+      !activity.selectedMetricSetDefinitionHash
+    )
+      throw new BizException(BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE);
+  }
 
   /** Call again after every lock wait; never accepts a previously-authorized actor as evidence. */
   async authorize(

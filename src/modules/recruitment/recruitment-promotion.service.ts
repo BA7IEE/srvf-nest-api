@@ -30,20 +30,20 @@ import {
   OUTBOX_PAYLOAD_VERSION,
 } from '../notifications/notification.constants';
 import { NotificationOutboxService } from '../notifications/notification-outbox.service';
+import { lockOrganizationForMembershipWrite } from '../organizations/organization-membership-lock';
 import { RbacService } from '../permissions/rbac.service';
 import { maskPhone } from '../sms/sms.constants';
 import { STORAGE_PROVIDER } from '../storage/storage.constants';
 import type { StorageProvider } from '../storage/storage.interface';
+import { allocateMemberNoRange, memberNoHighWater } from './recruitment-number-sequence';
 import {
   APP_STATUS_PROMOTED,
   APP_STATUS_PUBLICITY,
   MEMBER_NO_MAX_SEQ,
-  RECRUITMENT_MAX_AGE,
-  RECRUITMENT_MIN_AGE,
   comparePromotionOrder,
-  computeAge,
   decidePromotionIssuance,
   formatMemberNo,
+  isRecruitmentAgeEligible,
   toMemberProfileDocumentTypeCode,
 } from './recruitment.constants';
 import { withdrawClaimsOnApplicationTerminal } from './recruitment-application-terminal';
@@ -146,7 +146,7 @@ export class RecruitmentPromotionService {
     const sortedApps = [...apps].sort(comparePromotionOrder);
     const promotable: RecruitmentApplication[] = [];
     const skipped: PromoteSkippedItemDto[] = [];
-    for (const d of decidePromotionIssuance(sortedApps, boundOpenids, boundPhones)) {
+    for (const d of decidePromotionIssuance(sortedApps, boundOpenids, boundPhones, now)) {
       if (d.willIssue) {
         promotable.push(d.app);
       } else {
@@ -189,21 +189,13 @@ export class RecruitmentPromotionService {
           throw new BizException(BizCode.RECRUITMENT_VOLUNTEER_ORG_UNAVAILABLE);
         }
 
-        // cycle 行锁 + 原子自增 N(并发批次串行;失败回滚撤销自增,号段无空洞)
-        const bumped = await tx.recruitmentCycle.update({
-          where: { id: cycleId },
-          data: { memberNoSeq: { increment: n } },
-          select: { memberNoSeq: true, year: true },
-        });
-        if (bumped.memberNoSeq > MEMBER_NO_MAX_SEQ) {
-          throw new BizException(BizCode.RECRUITMENT_MEMBER_NO_EXHAUSTED);
-        }
-        const startSeq = bumped.memberNoSeq - n; // 自增前基值
+        await this.lockVolunteerOrganizationOrThrow(tx, volOrgId);
+        const startSeq = await allocateMemberNoRange(tx, cycle, n);
 
         const out: PromotedItemDto[] = [];
         for (let i = 0; i < n; i++) {
           const a = promotable[i];
-          const memberNo = formatMemberNo(bumped.year, startSeq + i + 1);
+          const memberNo = formatMemberNo(cycle.year, startSeq + i + 1);
           try {
             // 单行建档内核抽取(招新可用性收口 F3):批量与单人手动建档共用同一份建档语义
             // (Member+VOL 归口+User+档案+紧急联系人+标 promoted 清敏感+audit)。批量通道派生
@@ -286,6 +278,7 @@ export class RecruitmentPromotionService {
     cycleId: string,
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
+    now: Date = new Date(),
   ): Promise<PromotePrecheckResultDto> {
     await this.assertCanOrThrow(user, 'recruitment-application.promote.member');
 
@@ -314,11 +307,12 @@ export class RecruitmentPromotionService {
     }
 
     // 拟发编号推算与 publicityList 同口径(willIssue 行依序占号)。
-    let seq = cycle.memberNoSeq;
+    let seq = await memberNoHighWater(this.prisma, cycle.year, cycle.memberNoSeq);
     const rows: PromotePrecheckRowDto[] = decidePromotionIssuance(
       sortedApps,
       boundOpenids,
       boundPhones,
+      now,
     ).map(({ app, willIssue, reason }) => {
       let proposedMemberNo: string | null = null;
       if (willIssue) {
@@ -370,7 +364,7 @@ export class RecruitmentPromotionService {
 
   // ============ 招新可用性收口 F3:单人手动建档(评审稿 §3 R3 / §6.1 E-U-3/E-U-4)============
   // 批量 promote 的 skip 项(资料不齐/锚点占用等)的收尾通道:对单条 publicity 报名走与批量**同一份**
-  // 建档内核(buildOnePromotion)+ 同一原子号段(memberNoSeq 行级自增,连续无空洞)+ 同一通知派发。
+  // 建档内核(buildOnePromotion)+ 同一原子号段(同年锁与已烧号台账)+ 同一通知派发。
   // 差异仅三点:① **放行非大陆证件**(birthDate/genderCode 由 F2 补录);② **锚点择优**
   // (E-U-4:openid 未占用 → 微信;openid 缺/占用且 phone 未占用 → 手机;双缺/双占 → 28046,R3
   // 「不建无登录锚点的号」);③ 逐条判可建(缺 realName/birthDate/genderCode → 28047 提示先 F2 补录)。
@@ -391,7 +385,7 @@ export class RecruitmentPromotionService {
     }
     const cycle = await this.prisma.recruitmentCycle.findFirst({
       where: { id: app.cycleId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, year: true },
     });
     if (!cycle) {
       throw new BizException(BizCode.RECRUITMENT_CYCLE_NOT_FOUND);
@@ -407,8 +401,7 @@ export class RecruitmentPromotionService {
     // 十项收口刀A:发号前年龄闸(18-60,发号日复检)——非大陆证件此前从提交到建档全程零年龄校验
     // (submit 年龄闸包在大陆分支;F2 补录本刀同步加闸,此处兜底两通道)。大陆行提交期已校,
     // 此处为同口径复检(极端跨年发号超龄一并拒)。
-    const age = computeAge(app.birthDate, now);
-    if (age < RECRUITMENT_MIN_AGE || age > RECRUITMENT_MAX_AGE) {
+    if (!isRecruitmentAgeEligible(app.birthDate, now)) {
       throw new BizException(BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
     }
     // 锚点择优(E-U-4;占用语义沿 User openid/phone @unique 含软删,镜像 loadBoundOpenids/Phones)
@@ -443,16 +436,9 @@ export class RecruitmentPromotionService {
 
     const promoted = await this.prisma.$transaction(
       async (tx) => {
-        // 与批量共享同一原子号段:cycle 行锁自增 1(失败回滚撤销自增,号段连续无空洞)
-        const bumped = await tx.recruitmentCycle.update({
-          where: { id: app.cycleId },
-          data: { memberNoSeq: { increment: 1 } },
-          select: { memberNoSeq: true, year: true },
-        });
-        if (bumped.memberNoSeq > MEMBER_NO_MAX_SEQ) {
-          throw new BizException(BizCode.RECRUITMENT_MEMBER_NO_EXHAUSTED);
-        }
-        const memberNo = formatMemberNo(bumped.year, bumped.memberNoSeq);
+        await this.lockVolunteerOrganizationOrThrow(tx, volOrgId);
+        const startSeq = await allocateMemberNoRange(tx, cycle, 1);
+        const memberNo = formatMemberNo(cycle.year, startSeq + 1);
         try {
           const item = await this.buildOnePromotion(
             tx,
@@ -527,6 +513,7 @@ export class RecruitmentPromotionService {
     tx: Prisma.TransactionClient,
     pre: RecruitmentApplication,
     channel: 'wechat' | 'phone',
+    now: Date,
   ): Promise<RecruitmentApplication> {
     await claimAtStatus(tx, {
       target: 'recruitmentApplication',
@@ -549,6 +536,9 @@ export class RecruitmentPromotionService {
     if (row.realName === null || row.birthDate === null || row.genderCode === null) {
       throw new BizException(BizCode.RECRUITMENT_PROFILE_INCOMPLETE_FOR_PROMOTE);
     }
+    if (!isRecruitmentAgeEligible(row.birthDate, now)) {
+      throw new BizException(BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+    }
     return row;
   }
 
@@ -565,7 +555,7 @@ export class RecruitmentPromotionService {
     viaPath?: string,
   ): Promise<PromotedItemDto> {
     // 锁 + CAS + 复读:自此以下所有字段都取锁内的 `a`,事务外那份 `pre` 不再参与写入。
-    const a = await this.lockPromotableApplicationOrThrow(tx, pre, channel);
+    const a = await this.lockPromotableApplicationOrThrow(tx, pre, channel, now);
 
     // Member:招新闭环优化 S5(§5.2a)即赋志愿者身份 —— gradeCode='volunteer' + 同事务建 VOL
     // 归口部门(下一步)。入队(team-join 一键入队)才软删 VOL 行、换目标部门并升 level-1。
@@ -642,15 +632,8 @@ export class RecruitmentPromotionService {
     });
     // 已烧号台账(2026-08-22):发号即烧号,与建档**同一个事务**。
     //
-    // ⚠️ 本路径**从不调** `assertMemberNoUnique` —— 号是从 `RecruitmentCycle.memberNoSeq`
-    //    取的,唯一性一向靠 DB 约束 + P2002 兜底(两个调用点的 catch → 28042「整批回滚
-    //    不跳号」)。本行插进来之后台账的唯一约束自动接管同一条兜底路径:撞上一个**已烧
-    //    但已无人持有**的号(例如被订正腾出来的),照样 P2002 → 28042,零改判、零新错误码。
-    //
-    // ⭐ 为什么这条路径真的会撞:`RecruitmentCycle.year` **没有唯一约束**,而 `memberNoSeq`
-    //    是**每个 cycle 各自从 0 起算**的 ⇒ 同一年开两个轮次都会发 `26001`。此前靠
-    //    `Member.memberNo` 的唯一键挡住;号一旦被订正腾空,那道键就失效了 ——
-    //    台账是这里唯一还站着的防线。
+    // 同年招新共用编号锁；与手工建档/订正的冲突仍由唯一约束拦住并回滚。
+    // 已烧号记录不因队员离队、订正或删除而腾出编号。
     //
     // ⚠️ **为什么排在这里而不是紧贴上面的 `member.create`**:业务上同事务内先后无差别,
     //    这个位置是**边界债台账的身份口径**要求的。`harness/architecture-debt.json` 的
@@ -884,6 +867,16 @@ export class RecruitmentPromotionService {
   private async assertCanOrThrow(user: CurrentUserPayload, action: string): Promise<void> {
     if (!(await this.rbac.can(user, action))) {
       throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+  }
+
+  private async lockVolunteerOrganizationOrThrow(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<void> {
+    const org = await lockOrganizationForMembershipWrite(tx, id);
+    if (org?.code !== VOL_ORG_CODE || org.status !== OrganizationStatus.ACTIVE) {
+      throw new BizException(BizCode.RECRUITMENT_VOLUNTEER_ORG_UNAVAILABLE);
     }
   }
 

@@ -128,9 +128,19 @@ export function tsType(schema: unknown, used: Set<string>, depth = 0): string {
     case 'boolean':
       base = 'boolean';
       break;
-    case 'array':
-      base = tsType(node.items ?? {}, used, depth + 1) + '[]';
+    case 'array': {
+      const item = tsType(node.items ?? {}, used, depth + 1);
+      const declaration = ts.createSourceFile(
+        'array-item.ts',
+        `type Item = ${item}`,
+        ts.ScriptTarget.Latest,
+      ).statements[0];
+      const needsGrouping =
+        ts.isTypeAliasDeclaration(declaration) &&
+        (ts.isUnionTypeNode(declaration.type) || ts.isIntersectionTypeNode(declaration.type));
+      base = needsGrouping ? `(${item})[]` : `${item}[]`;
       break;
+    }
     case 'object':
       base = node.properties ? objectLiteral(node, used, depth + 1) : 'Record<string, unknown>';
       break;

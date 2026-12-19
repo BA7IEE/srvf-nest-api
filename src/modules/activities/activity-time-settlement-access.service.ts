@@ -61,7 +61,7 @@ export class ActivityTimeSettlementAccessService {
       return unavailable();
     try {
       await this.responsibility.assertOwner(tx, activityId, actor);
-      return { actor, activity };
+      return { actor, activity, isOwner: true };
     } catch (error) {
       if (!(error instanceof BizException)) throw error;
       if (access !== 'read') return unavailable();
@@ -90,7 +90,7 @@ export class ActivityTimeSettlementAccessService {
           tx,
         ))
       )
-        return { actor, activity };
+        return { actor, activity, isOwner: false };
     }
     return unavailable();
   }

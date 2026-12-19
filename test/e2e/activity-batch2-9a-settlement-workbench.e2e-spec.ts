@@ -7,6 +7,8 @@ import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
+import { ActivityResponsibilityGrantProjector } from '../../src/modules/activities/activity-responsibility-grant-projector';
+import { waitFor } from '../helpers/wait-for';
 import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
@@ -419,6 +421,88 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     };
   }
 
+  it.each([
+    ['absent', 1, 0],
+    ['absent', 0, 1],
+    ['leave', 1, 0],
+    ['exempt', 0, 1],
+  ] as const)(
+    'AUD-0076 %s 携带时长 %s 或贡献 %s 时拒绝且草稿原样',
+    async (resultCode, recognizedServiceHours, recognizedContributionPoints) => {
+      const fixture = await createSettlementFixture({ widePunchWindow: true });
+      await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
+      const before = await hoursWriteState(fixture);
+      const response = await patchDraftItem(
+        fixture,
+        fixture.participants[0].identityId,
+        fixture.draftVersion,
+        {
+          resultCode,
+          recognizedServiceHours,
+          recognizedContributionPoints,
+        },
+      );
+      expect({
+        status: response.status,
+        code: response.body.code,
+        stateUnchanged: JSON.stringify(await hoursWriteState(fixture)) === JSON.stringify(before),
+      }).toEqual({ status: 400, code: BizCode.BAD_REQUEST.code, stateUnchanged: true });
+    },
+  );
+
+  it('AUD-0076 App 送审拒绝已存在的非出席非零草稿，返回针对性提示', async () => {
+    const fixture = await createSettlementFixture();
+    await prisma.participantSettlementResultRevision.updateMany({
+      where: { settlementVersionId: fixture.draftVersionId },
+      data: { resultCode: 'leave' },
+    });
+    const before = await hoursWriteState(fixture);
+    const response = await request(httpServer(app))
+      .post(`/api/app/v1/my/managed-activities/${fixture.activityId}/settlement/submit`)
+      .set('Authorization', actorAuthHeader)
+      .send({
+        operationKey: `aud0076-submit-${fixture.activityId}`,
+        expectedDraftVersion: fixture.draftVersion,
+        evidenceSealId: before.version.evidenceSealId,
+        confirmation: true,
+      });
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT.code,
+      message: expect.stringContaining('非出席'),
+    });
+    expect(await hoursWriteState(fixture)).toEqual(before);
+    expect(
+      await prisma.attendanceSettlementVersion.count({
+        where: { settlementRun: { activityId: fixture.activityId } },
+      }),
+    ).toBe(1);
+  });
+
+  it('AUD-0076 缺席仍可按零认定且出席保留有效时长和贡献', async () => {
+    const fixture = await createSettlementFixture({ widePunchWindow: true });
+    await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
+    const identityId = fixture.participants[0].identityId;
+    const absent = await patchDraftItem(fixture, identityId, fixture.draftVersion, {
+      resultCode: 'absent',
+      recognizedServiceHours: 0,
+      recognizedContributionPoints: 0,
+    });
+    expect(absent.status).toBe(200);
+    expect(absent.body.data).toMatchObject({
+      resultCode: 'absent',
+      recognizedServiceHours: 0,
+      recognizedContributionPoints: 0,
+    });
+    const present = await patchDraftItem(fixture, identityId);
+    expect(present.status).toBe(200);
+    expect(present.body.data).toMatchObject({
+      resultCode: 'present',
+      recognizedServiceHours: 1,
+      recognizedContributionPoints: 2,
+    });
+  });
+
   it('A6：分段合计限制与合法零认定；保留冻结计算值、类型、原因和原始证据', async () => {
     const fixture = await createSettlementFixture({ widePunchWindow: true });
     const identityId = fixture.participants[0].identityId;
@@ -576,6 +660,128 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       gaps: expect.any(Array),
     });
   });
+
+  it.each(['核分', '送审', '队员停用', '仍有权'] as const)(
+    '负责人等待活动锁后复核当前身份和权限（%s）',
+    async (scenario) => {
+      const fixture = await createSettlementFixture();
+      const { activityId } = fixture;
+      const user = await createTestUser(app, { username: 'workbench-owner-' + sequence });
+      const member = await prisma.member.create({
+        data: {
+          memberNo: 'workbench-owner-' + sequence,
+          ...memberIdentityData('临时负责人'),
+          gradeCode: 'level-2',
+          status: MemberStatus.ACTIVE,
+        },
+      });
+      await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+      const resourceType = scenario === '送审' ? 'settlement-submit' : 'settlement-update-draft';
+      const code = 'activity.' + resourceType + '.record';
+      const permission = await prisma.permission.upsert({
+        where: { code },
+        update: {},
+        create: { code, module: 'activity', resourceType, action: 'record' },
+      });
+      const role = await prisma.rbacRole.upsert({
+        where: { code: 'activity-owner' },
+        update: {},
+        create: { code: 'activity-owner', displayName: '本场负责人' },
+      });
+      await prisma.rolePermission.createMany({
+        data: [{ roleId: role.id, permissionId: permission.id }],
+        skipDuplicates: true,
+      });
+      const grant = app.get(ActivityResponsibilityGrantProjector);
+      const owner = {
+        activityId,
+        memberId: member.id,
+        responsibilityType: 'owner',
+        canManageRegistrations: true,
+        canManageAttendance: true,
+      };
+      const assignment = await prisma.activityResponsibilityAssignment.create({
+        data: { ...owner, status: 'active', assignedByUserId: actorUserId, source: 'publish' },
+      });
+      await prisma.$transaction((tx) =>
+        grant.projectOwner({
+          tx,
+          ...owner,
+          assignmentId: assignment.id,
+          actorUserId,
+          now: new Date(),
+        }),
+      );
+      const { authHeader } = await loginAs(app, user.username);
+      const before = await hoursWriteState(fixture);
+      const url = '/api/app/v1/my/managed-activities/' + activityId + '/settlement';
+      const command =
+        scenario === '送审'
+          ? request(httpServer(app))
+              .post(url + '/submit')
+              .set('Authorization', authHeader)
+              .send({
+                operationKey: 'locked-submit-' + activityId,
+                expectedDraftVersion: fixture.draftVersion,
+                evidenceSealId: fixture.evidenceSealId,
+                confirmation: true,
+              })
+          : patchDraftItem(fixture, fixture.participants[0].identityId).set(
+              'Authorization',
+              authHeader,
+            );
+      let attempt!: Promise<request.Response>;
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${activityId} FOR UPDATE`;
+          const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          attempt = command.then((response) => response);
+          await waitFor(
+            async () =>
+              (
+                await tx.$queryRaw<{ waiting: boolean }[]>`
+                  SELECT EXISTS (SELECT 1 FROM pg_locks
+                  WHERE NOT granted AND ${pid}=ANY(pg_blocking_pids(pid))) AS waiting`
+              )[0].waiting,
+            { timeoutMs: 3000, message: '结算请求未进入活动锁等待' },
+          );
+          if (scenario === '仍有权') return;
+          if (scenario === '队员停用') {
+            await tx.member.update({
+              where: { id: member.id },
+              data: { status: MemberStatus.INACTIVE },
+            });
+            return;
+          }
+          const now = new Date();
+          await tx.activityResponsibilityAssignment.update({
+            where: { id: assignment.id },
+            data: { status: 'revoked', endedAt: now, endedByUserId: actorUserId },
+          });
+          expect(await grant.endAssignmentBindings({ tx, ...owner, now })).toBe(1);
+        },
+        { timeout: 10000 },
+      );
+      const result = await attempt;
+      if (scenario === '仍有权') {
+        expect(result.status).toBe(200);
+        expect((await hoursWriteState(fixture)).results[0].adjustmentReason).toBe(
+          '负责人核对后的调整',
+        );
+        return;
+      }
+      expect(result.status).toBe(403);
+      expect(result.body.code).toBe(
+        scenario === '队员停用' ? BizCode.FORBIDDEN.code : BizCode.RBAC_FORBIDDEN.code,
+      );
+      expect(await hoursWriteState(fixture)).toEqual(before);
+      expect(
+        await prisma.attendanceSettlementVersion.count({
+          where: { settlementRun: { activityId } },
+        }),
+      ).toBe(1);
+    },
+  );
 
   it('PATCH working item 的 transaction 内 SettlementVersion 写次数恒为 0', async () => {
     const fixture = await createSettlementFixture({ submittedStatus: 'submitted' });

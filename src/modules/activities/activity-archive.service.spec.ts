@@ -128,6 +128,37 @@ function writtenData(fn: jest.Mock): Record<string, unknown> {
 }
 
 describe('ActivityArchiveService', () => {
+  it.each([
+    { waitingDays: 7, ageMs: 7 * DAY_MS - 1, expected: 'waiting' },
+    { waitingDays: 7, ageMs: 7 * DAY_MS, expected: 'ready' },
+    { waitingDays: 0, ageMs: 0, expected: 'ready' },
+    { waitingDays: 7, ageMs: null, expected: 'not_closed' },
+  ])('reads settled archive readiness at the database time: $expected', async (testCase) => {
+    const { waitingDays, ageMs, expected } = testCase;
+    const activity = {
+      id: 'act-1',
+      statusCode: 'published',
+      updatedAt: NOW,
+      archiveWaitingDays: waitingDays,
+    };
+    const closedAt = ageMs === null ? null : new Date(NOW.getTime() - ageMs);
+    const { service, activityUpdate } = makeHarness(makeActivityRow(activity), closedAt);
+    await expect(service.readSettledReadiness(activity)).resolves.toBe(expected);
+    expect(activityUpdate).not.toHaveBeenCalled();
+  });
+
+  it('does not project settled readiness for drafts or cancelled activities', async () => {
+    const { service, activityUpdate } = makeHarness(makeActivityRow());
+    const activity = { id: 'act-1', updatedAt: NOW, archiveWaitingDays: 0 };
+    await expect(
+      service.readSettledReadiness({ ...activity, statusCode: 'draft' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      service.readSettledReadiness({ ...activity, statusCode: 'cancelled' }),
+    ).resolves.toBeUndefined();
+    expect(activityUpdate).not.toHaveBeenCalled();
+  });
+
   describe('archive 写入的事实', () => {
     it('把 statusCode 推到 archived', async () => {
       const { service, activityUpdate } = makeHarness(makeActivityRow());

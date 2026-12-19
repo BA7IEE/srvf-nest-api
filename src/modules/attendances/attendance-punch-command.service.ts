@@ -1338,7 +1338,14 @@ export class AttendancePunchCommandService {
         const target = await this.access.lockEvent(tx, input.activityId, input.eventId);
         const existing = await this.findEventByKey(tx, input.operationKey);
         if (existing) {
-          return this.replayCorrectionEvent({ existing, input, target, identity, session, reason });
+          return this.replayCorrectionEvent(tx, {
+            existing,
+            input,
+            target,
+            identity,
+            session,
+            reason,
+          });
         }
         if (target.eventTypeCode === 'void' || target.eventTypeCode === 'replace') {
           throw new BizException(BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED);
@@ -1429,9 +1436,7 @@ export class AttendancePunchCommandService {
           auditMeta: input.auditMeta,
           tx,
         });
-        const afterProjection = this.project(afterEvents, session);
-        const hasOpen = afterProjection.segments.some((segment) => segment.checkOutAt === null);
-        return this.presentEvent(created, now, hasOpen ? 'open' : 'closed_valid');
+        return this.presentCorrectionReceipt(created, afterEvents, session);
       },
       { maxWait: 60_000, timeout: 60_000 },
     );
@@ -1540,14 +1545,17 @@ export class AttendancePunchCommandService {
     );
   }
 
-  private replayCorrectionEvent(args: {
-    existing: PunchEventRow;
-    input: ManagedCorrectionInput;
-    target: PunchEventRow;
-    identity: LockedIdentity;
-    session: LockedSession;
-    reason: string;
-  }): AppActivityPunchReceiptDto {
+  private async replayCorrectionEvent(
+    tx: PrismaTx,
+    args: {
+      existing: PunchEventRow;
+      input: ManagedCorrectionInput;
+      target: PunchEventRow;
+      identity: LockedIdentity;
+      session: LockedSession;
+      reason: string;
+    },
+  ): Promise<AppActivityPunchReceiptDto> {
     const expected = this.hashForExisting({
       existing: args.existing,
       operatorUserId: args.input.currentUser.id,
@@ -1568,7 +1576,22 @@ export class AttendancePunchCommandService {
     if (args.existing.requestHash !== expected) {
       throw new BizException(BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
     }
-    return this.presentEvent(args.existing, args.existing.occurredAt, 'closed_valid');
+    const originalEvents = await this.eventsForIdentity(
+      tx,
+      args.identity.id,
+      args.existing.evidenceRevision,
+    );
+    return this.presentCorrectionReceipt(args.existing, originalEvents, args.session);
+  }
+
+  private presentCorrectionReceipt(
+    event: PunchEventRow,
+    events: PunchEventRow[],
+    session: LockedSession,
+  ): AppActivityPunchReceiptDto {
+    const projection = this.project(events, session);
+    const hasOpen = projection.segments.some((segment) => segment.checkOutAt === null);
+    return this.presentEvent(event, event.occurredAt, hasOpen ? 'open' : 'closed_valid');
   }
 
   private hashForExisting(args: {
@@ -1608,9 +1631,16 @@ export class AttendancePunchCommandService {
     });
   }
 
-  private async eventsForIdentity(tx: PrismaTx, identityId: string): Promise<PunchEventRow[]> {
+  private async eventsForIdentity(
+    tx: PrismaTx,
+    identityId: string,
+    throughRevision?: number,
+  ): Promise<PunchEventRow[]> {
     return tx.attendancePunchEvent.findMany({
-      where: { participationIdentityId: identityId },
+      where: {
+        participationIdentityId: identityId,
+        evidenceRevision: throughRevision === undefined ? undefined : { lte: throughRevision },
+      },
       select: PUNCH_EVENT_SELECT,
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
     });

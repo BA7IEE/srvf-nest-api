@@ -45,6 +45,8 @@ import type {
 } from './attachment-storage.types';
 import { attachmentSelect, type SafeAttachment } from './attachments.select';
 
+const ATTENDANCE_IMPORT_PREVIEW = 'attendance-import-preview';
+
 /*
  * 附件上传的建账链路(Phase 6-B 第四域第七刀)。
  *
@@ -300,6 +302,22 @@ export class AttachmentUploadService {
       input.ownerTable,
       input.identity.ownerId,
     );
+    // CSV previews are internal attachments guarded by the locked preview job.
+    // Every configurable type stays enabled until its new reference is committed.
+    const isAttendancePreview =
+      input.identity.ownerType === ATTENDANCE_IMPORT_PREVIEW &&
+      input.ownerTable === 'activity_batch_jobs';
+    const activeType = isAttendancePreview
+      ? true
+      : (
+          await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT "id" FROM "attachment_type_configs"
+          WHERE "code" = ${input.identity.ownerType}
+            AND "status" = 'ACTIVE'
+            AND "deletedAt" IS NULL
+          FOR SHARE
+        `)
+        ).length === 1;
     await tx.$queryRaw(Prisma.sql`
         SELECT "id" FROM "storage_objects"
         WHERE "key" = ${input.identity.key}
@@ -403,6 +421,10 @@ export class AttachmentUploadService {
       input.data.uploadedBy !== input.identity.uploadedByUserId
     ) {
       throw new StorageConsistencyInvariantError('Attachment create identity drifted');
+    }
+
+    if (!activeType) {
+      throw new BizException(BizCode.ATTACHMENT_OWNER_TYPE_INVALID);
     }
 
     const created = await tx.attachment.create({
@@ -544,7 +566,7 @@ export class AttachmentUploadService {
       }
       return;
     }
-    if (ownerType === 'attendance-import-preview' && ownerTable === 'activity_batch_jobs') {
+    if (ownerType === ATTENDANCE_IMPORT_PREVIEW && ownerTable === 'activity_batch_jobs') {
       const jobRows = await tx.$queryRaw<
         Array<{ id: string; jobTypeCode: string; statusCode: string; action: string | null }>
       >(Prisma.sql`

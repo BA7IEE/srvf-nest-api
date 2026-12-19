@@ -2060,10 +2060,10 @@ describe('招新三期(入队)admin 面 e2e', () => {
     await join(openToAll.appId, openOrg).expect(200);
   });
 
-  it('㉑【T4】选专业队:缺对应 team-* gate → 28242;补 gate → joined', async () => {
+  it('㉑【T4】选专业队:缺对应 team-* gate → 28244;补 gate → joined', async () => {
     const proOrg = await makeOrg('professional-water'); // 水队 → 需 team-water gate
     const { appId } = await setupApproved({ targets: [proOrg] }); // 仅 8 通用,无 team-water
-    expectBizError(await join(appId, proOrg), BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
+    expectBizError(await join(appId, proOrg), BizCode.TEAM_JOIN_PROFESSIONAL_GATE_NOT_SATISFIED);
 
     const nowIso = new Date().toISOString();
     const withTeam = Object.fromEntries(
@@ -2077,6 +2077,122 @@ describe('招新三期(入队)admin 面 e2e', () => {
     const res = await join(s2.appId, proOrg2).expect(200);
     expect(res.body.data.statusCode).toBe('joined');
     expect(res.body.data.selectedOrganizationId).toBe(proOrg2);
+  });
+
+  it('AUD-0086 撤回保留原候选和审计，专业队补考后同一申请重新评定及入队', async () => {
+    const target = await makeOrg('professional-water');
+    const { appId, memberId } = await setupApproved({ targets: [target] });
+    const current = await prisma.teamJoinApplication.update({
+      where: { id: appId },
+      data: { evaluationNote: '原评定意见' },
+    });
+    const reason = '补水域考核';
+    const sendWithdrawal = (auth: string, expectedUpdatedAt: Date) =>
+      request(httpServer(app))
+        .post(`${ADMIN_APPS}/${appId}/withdraw-evaluation`)
+        .set('Authorization', auth)
+        .send({ reason, expectedUpdatedAt: expectedUpdatedAt.toISOString() });
+
+    expectBizError(await join(appId, target), BizCode.TEAM_JOIN_PROFESSIONAL_GATE_NOT_SATISFIED);
+    expectBizError(await sendWithdrawal(userAuth, current.updatedAt), BizCode.RBAC_FORBIDDEN);
+    await request(httpServer(app))
+      .post(`${ADMIN_APPS}/short/withdraw-evaluation`)
+      .set('Authorization', adminAuth)
+      .send({ reason, expectedUpdatedAt: current.updatedAt.toISOString() })
+      .expect(400);
+    expectBizError(
+      await sendWithdrawal(adminAuth, new Date(0)),
+      BizCode.TEAM_JOIN_APPLICATION_STALE,
+    );
+    const result = await sendWithdrawal(adminAuth, current.updatedAt).expect(200);
+    expect(result.body.data).toMatchObject({
+      id: appId,
+      statusCode: 'pending_evaluation',
+      evaluatedAt: null,
+      targetOrganizationIds: [target],
+    });
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { resourceId: appId, event: 'team-join-application.withdraw-evaluation' },
+    });
+    expect(audit.context).toMatchObject({
+      before: {
+        statusCode: 'approved',
+        evaluationNote: '原评定意见',
+        evaluatedAt: current.evaluatedAt?.toISOString(),
+        targetOrganizationIds: [target],
+      },
+      after: { statusCode: 'pending_evaluation', targetOrganizationIds: [target] },
+      extra: { reason },
+    });
+    await markGate(appId, 'team-water').expect(200);
+    await evaluate(appId, true).expect(200);
+    expectBizError(
+      await sendWithdrawal(adminAuth, current.updatedAt),
+      BizCode.TEAM_JOIN_APPLICATION_STALE,
+    );
+    const joined = await join(appId, target).expect(200);
+    expect(joined.body.data).toMatchObject({
+      id: appId,
+      statusCode: 'joined',
+      selectedOrganizationId: target,
+    });
+    const joinedVersion = new Date(joined.body.data.updatedAt as string);
+    expectBizError(
+      await sendWithdrawal(adminAuth, joinedVersion),
+      BizCode.TEAM_JOIN_APPLICATION_WRONG_STATE,
+    );
+    expect(
+      await prisma.memberOrganizationMembership.count({
+        where: { memberId, organizationId: target },
+      }),
+    ).toBe(1);
+  });
+
+  it('AUD-0086 撤回与改选一起生效，旧部门保留于审计，竞争提交仅成功一个', async () => {
+    const closed = await makeOrg();
+    const open = await makeOrg();
+    const { appId, cycleId } = await setupApproved({ targets: [closed] });
+    await prisma.teamJoinCycle.update({
+      where: { id: cycleId },
+      data: { openOrganizationIds: [open] },
+    });
+    const current = await prisma.teamJoinApplication.findUniqueOrThrow({ where: { id: appId } });
+    const withdraw = (target: string) =>
+      request(httpServer(app))
+        .post(`${ADMIN_APPS}/${appId}/withdraw-evaluation`)
+        .set('Authorization', adminAuth)
+        .send({
+          targetOrganizationIds: [target],
+          reason: '部门不再开放，改选本轮开放部门',
+          expectedUpdatedAt: current.updatedAt.toISOString(),
+        });
+
+    expectBizError(await join(appId, closed), BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
+    expectBizError(await withdraw(closed), BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
+    const replies = await Promise.all([withdraw(open), withdraw(open)]);
+    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 409]);
+    expect(replies.find((reply) => reply.status === 200)?.body.data).toMatchObject({
+      id: appId,
+      statusCode: 'pending_evaluation',
+      targetOrganizationIds: [open],
+    });
+    const audits = await prisma.auditLog.findMany({
+      where: { resourceId: appId, event: 'team-join-application.withdraw-evaluation' },
+    });
+    expect(audits).toHaveLength(1);
+    expect(audits[0].context).toMatchObject({
+      before: { targetOrganizationIds: [closed] },
+      after: { targetOrganizationIds: [open] },
+      extra: { reason: '部门不再开放，改选本轮开放部门' },
+    });
+    await evaluate(appId, true).expect(200);
+    expectBizError(await join(appId, closed), BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
+    const joined = await join(appId, open).expect(200);
+    expect(joined.body.data).toMatchObject({
+      id: appId,
+      statusCode: 'joined',
+      selectedOrganizationId: open,
+    });
   });
 
   it('㉒【T4】approved 后通用 gate 过期(military 3年前)→ 入队 28241(兜底重校验)', async () => {

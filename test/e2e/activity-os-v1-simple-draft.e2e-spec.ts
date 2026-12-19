@@ -984,7 +984,10 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     async (level) => {
       const { id, draft, read } = await confirmationDraft();
       await configureQualification(id, level);
-      expect((await read()).body.data).toEqual(draft);
+      // 资格条件仍不在简易页展示，有效编辑已更新活动编辑时间及其摘要。
+      const current = (await read()).body.data;
+      expect(current).toEqual({ ...draft, draftHash: expect.any(String) });
+      expect(current.draftHash).not.toBe(draft.draftHash);
       const rules = await db.activityQualificationRuleSet.findMany({
         where: { activityId: id },
         include: { rules: true },
@@ -1035,19 +1038,25 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       .set('Authorization', publisher.auth)
       .send({ ruleSets: [] })
       .expect(200);
-    expect((await read()).body.data).toEqual(draft);
+    const current = (await read()).body.data;
+    expect(current).toEqual({ ...draft, draftHash: expect.any(String) });
+    expect(current.draftHash).not.toBe(draft.draftHash);
     const rows = await db.activityQualificationRuleSet.findMany({ where: { activityId: id } });
     expect(rows).toHaveLength(1);
     expect(rows[0].statusCode).toBe('retired');
-    await request(httpServer(app))
-      .post(`${ROOT}/${id}/publish-reviews`)
-      .set('Authorization', publisher.auth)
-      .send({
-        operationKey: key('qual_removed'),
-        confirmation: true,
-        expectedDraftHash: draft.draftHash,
-      })
-      .expect(200);
+    const submit = (expectedDraftHash: string) =>
+      request(httpServer(app))
+        .post(`${ROOT}/${id}/publish-reviews`)
+        .set('Authorization', publisher.auth)
+        .send({ operationKey: key('qual_removed'), confirmation: true, expectedDraftHash });
+    const oldHash: unknown = draft.draftHash;
+    const newHash: unknown = current.draftHash;
+    if (typeof oldHash !== 'string' || typeof newHash !== 'string') {
+      throw new Error('Both draft versions must return a confirmation hash');
+    }
+    expectBizError(await submit(oldHash), BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+    expect(await db.activityPublishReview.count({ where: { activityId: id } })).toBe(0);
+    await submit(newHash).expect(200);
   });
 
   it('qualification guard: conservatively rejects an active rule set attached to a draft', async () => {
@@ -1153,7 +1162,9 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     }
     await save;
     expectBizError(await submit, BizCode.ACTIVITY_SIMPLE_REVIEW_REQUIRES_PROFESSIONAL_FLOW);
-    expect((await read()).body.data).toEqual(draft);
+    const current = (await read()).body.data;
+    expect(current).toEqual({ ...draft, draftHash: expect.any(String) });
+    expect(current.draftHash).not.toBe(draft.draftHash);
     expect(await db.activityPublishReview.count({ where: { activityId: id } })).toBe(0);
     expect(
       await db.activityQualificationRuleSet.count({

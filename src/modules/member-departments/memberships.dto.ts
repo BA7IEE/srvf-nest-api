@@ -23,9 +23,7 @@ const parseQueryBoolean = ({ value }: { value: unknown }): unknown =>
 
 // 终态 scoped-authz PR2(2026-07-01;冻结稿 §3.1 / §7.1):memberships 组织归属 CRUD DTO 集合。
 // 出参显式列字段(永不含 deletedAt 软删内部状态);入参严格白名单。
-// 旧 member-departments DTO(MemberDepartmentResponseDto / SetMemberDepartmentDto)保留一版不动。
-//
-// 与旧单部门 DTO 的差异:memberships 面显式承载 membershipType / status / 任期(startedAt/endedAt)/ reason,
+// 归属显式承载类型、状态、任期及原因。
 // 支持主(PRIMARY)/兼(SECONDARY)/临时(TEMPORARY)/支援(SUPPORT)多条并存 + 历史留痕。
 
 // ============ F4/D 组 expand 展开子对象(路线图 §4;D6 约定沿 F2/F3 落地形态)============

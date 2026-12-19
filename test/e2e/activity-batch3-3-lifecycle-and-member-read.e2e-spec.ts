@@ -1,7 +1,21 @@
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
-import { MemberStatus, Prisma, Role, UserStatus } from '@prisma/client';
+import {
+  BindingScopeType,
+  BindingStatus,
+  MemberStatus,
+  Prisma,
+  PrincipalType,
+  Role,
+  UserStatus,
+} from '@prisma/client';
 import request from 'supertest';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import appConfig from '../../src/config/app.config';
+import { AttachmentStorageOrchestrator } from '../../src/modules/attachments/attachment-storage-orchestrator';
+import { StorageConsistencyWorker } from '../../src/modules/attachments/storage-consistency.worker';
+import { StorageObjectLedgerService } from '../../src/modules/storage/storage-object-ledger.service';
 import { PrismaService } from '../../src/database/prisma.service';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
@@ -23,6 +37,7 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
   let organizationId: string;
   let activityTypeCode: string;
   let attendanceRoleCode: string;
+  let activityOwnerRoleId: string;
   let sequence = 0;
 
   const FUTURE_START = new Date('2099-10-01T02:00:00.000Z');
@@ -40,7 +55,7 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
-    await seedActivityResponsibilitySystemRoles(app);
+    activityOwnerRoleId = (await seedActivityResponsibilitySystemRoles(app))['activity-owner'];
 
     const root = await prisma.organization.create({
       data: { name: 'B3 Slice3 Root', nodeTypeCode: 'b3-slice3-root' },
@@ -519,6 +534,101 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     expectBizError(terminateConflict, BizCode.ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT);
   });
 
+  it('终止时冻结受影响的名单，重放不重取、不重复，不通知已退出和过期对象', async () => {
+    const owner = await createMember('stop-owner');
+    const registered = await createMember('stop-registered');
+    const alternate = await createMember('stop-alternate');
+    const applicant = await createMember('stop-applicant');
+    const removed = await createMember('stop-cancelled');
+    const invited = await createMember('stop-invite');
+    const expired = await createMember('stop-expired');
+    const leader = await createMember('stop-leader');
+    const helper = await createMember('stop-helper');
+    const { id: activityId } = await createActivity({
+      title: '演练现场提前终止',
+      statusCode: 'published',
+      initiatorMemberId: owner.memberId,
+      startAt: PAST_START,
+      endAt: FUTURE_END,
+    });
+    await assignOwner(activityId, owner);
+    await prisma.activityResponsibilityAssignment.create({
+      data: {
+        activityId,
+        memberId: helper.memberId,
+        responsibilityType: 'collaborator',
+        canManageRegistrations: false,
+        canManageAttendance: true,
+        status: 'active',
+        assignedByUserId: owner.userId,
+        source: 'publish',
+      },
+    });
+    const slot = await createSession(activityId, { startAt: PAST_START });
+    await createSessionPosition(activityId, slot.id, leader.memberId);
+    await prisma.activityRegistration.createMany({
+      data: [
+        { activityId, memberId: registered.memberId, statusCode: 'pass' },
+        { activityId, memberId: alternate.memberId, statusCode: 'waitlisted' },
+        { activityId, memberId: applicant.memberId, statusCode: 'pending' },
+        { activityId, memberId: removed.memberId, statusCode: 'cancelled' },
+      ],
+    });
+    await prisma.activityInvitation.createMany({
+      data: [
+        { activityId, memberId: registered.memberId, statusCode: 'pending', expiresAt: FUTURE_END },
+        { activityId, memberId: invited.memberId, statusCode: 'pending', expiresAt: FUTURE_END },
+        { activityId, memberId: expired.memberId, statusCode: 'pending', expiresAt: PAST_END },
+        {
+          activityId,
+          memberId: removed.memberId,
+          statusCode: 'accepted',
+          respondedAt: new Date(),
+          expiresAt: FUTURE_END,
+        },
+      ],
+    });
+    const command = { reason: '场地临时关闭', operationKey: 'stop-audience-once' };
+    const read = () =>
+      prisma.notificationOutboxIntent.findMany({
+        where: { aggregateType: 'activity', aggregateId: activityId },
+        select: { eventKey: true, destinationRef: true, payload: true },
+        orderBy: { destinationRef: 'asc' },
+      });
+    const response = await terminate(activityId, owner.auth, command);
+    expect(response.status).toBe(200);
+    const recipients = [owner, registered, applicant, alternate, invited, leader, helper];
+    const frozen = await read();
+    expect(frozen.map(({ destinationRef }) => destinationRef).sort()).toEqual(
+      recipients.map(({ memberId }) => memberId).sort(),
+    );
+    for (const item of frozen) {
+      expect(item.payload).toMatchObject({
+        recipientMemberId: item.destinationRef,
+        notificationTypeCode: 'activity-changed',
+        title: '活动已提前终止',
+        body: expect.stringContaining(command.reason),
+        channels: ['in-app'],
+        recipientFreeze: {
+          computedAt: response.body.data.occurredAt,
+          cohortSize: recipients.length,
+        },
+      });
+    }
+    await prisma.activityInvitation.updateMany({
+      where: { activityId, memberId: invited.memberId },
+      data: { statusCode: 'revoked', revokedAt: new Date() },
+    });
+    expect((await terminate(activityId, owner.auth, command)).body.data).toEqual(
+      response.body.data,
+    );
+    expectBizError(
+      await terminate(activityId, owner.auth, { ...command, reason: '不同理由' }),
+      BizCode.ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT,
+    );
+    expect(await read()).toEqual(frozen);
+  });
+
   it('AC-015 persists a 30-minute termination checkout deadline and revokes only unfinished check-in QR credentials', async () => {
     const owner = await createMember('termination-window-owner');
     const now = await databaseNow();
@@ -570,6 +680,33 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       ),
     });
 
+    const readOnsite = () =>
+      request(httpServer(app))
+        .get(`/api/app/v1/my/managed-activities/${activity.id}/onsite/sessions`)
+        .set('Authorization', owner.auth);
+    await readOnsite().expect(403);
+    await prisma.roleBinding.create({
+      data: {
+        principalType: PrincipalType.MEMBER,
+        principalId: owner.memberId,
+        roleId: activityOwnerRoleId,
+        scopeType: BindingScopeType.ACTIVITY,
+        scopeActivityId: activity.id,
+        status: BindingStatus.ACTIVE,
+      },
+    });
+    const before = await readOnsite();
+    expect(before.status).toBe(200);
+    expect(before.body.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sessionId: live.id,
+          activityStatusCode: 'published',
+          terminationCheckOutDeadline: null,
+        }),
+      ]),
+    );
+
     const response = await terminate(activity.id, owner.auth, {
       reason: '雷暴提前收场',
       operationKey: `b3-s3-termination-window-${++sequence}`,
@@ -591,6 +728,23 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     expect(
       sessionRows.find((session) => session.id === finished.id)?.terminationCheckOutDeadline,
     ).toBeNull();
+
+    const onsite = await readOnsite();
+    expect(onsite.status).toBe(200);
+    expect(onsite.body.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sessionId: live.id,
+          activityStatusCode: 'terminated',
+          terminationCheckOutDeadline: expectedDeadline.toISOString(),
+        }),
+        expect.objectContaining({
+          sessionId: finished.id,
+          activityStatusCode: 'terminated',
+          terminationCheckOutDeadline: null,
+        }),
+      ]),
+    );
 
     const credentialRows = await prisma.attendanceQrCredential.findMany({
       where: { activityId: activity.id },
@@ -1120,15 +1274,19 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       prisma.activityResponsibilityAssignment.count({ where: { activityId: cloneId } }),
     ).resolves.toBe(0);
 
-    // #15 已登记而未建存储列：DTO 必须直接拒绝 operationKey，不能默默收下却无法重放。
-    expectBizError(
-      await request(httpServer(app))
+    const copyWithKey = (title: string) =>
+      request(httpServer(app))
         .post(managedPath(source.id, 'clone'))
         .set('Authorization', owner.auth)
-        .send({ operationKey: 'b3-s3-clone-key-must-not-be-accepted' }),
-      BizCode.BAD_REQUEST,
-      { strictMessage: false },
+        .send({ title, operationKey: 'b3-s3-copy-replay' });
+    const keyed = await copyWithKey('同一次复制').expect(201);
+    const replayed = await copyWithKey('同一次复制').expect(201);
+    expect(replayed.body.data).toEqual(keyed.body.data);
+    expectBizError(
+      await copyWithKey('另一次复制'),
+      BizCode.ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT,
     );
+    await expect(prisma.activity.count({ where: { title: '同一次复制' } })).resolves.toBe(1);
 
     // 正对照：spy 必须能真实捕捉到事实表 delegate 写，否则“零写”没有证明力。
     const positive = await countCloneFactWrites(
@@ -1141,6 +1299,217 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
         }),
     );
     expect(positive.factWrites).toBe(1);
+  });
+
+  const cloneImageBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/3k0AAAAASUVORK5CYII=',
+    'base64',
+  );
+
+  async function uploadCloneFixtureImage(activityId: string, actorAuth: string, name: string) {
+    await prisma.attachmentTypeConfig.upsert({
+      where: { code: 'activity' },
+      update: {},
+      create: {
+        code: 'activity',
+        displayName: '活动图片',
+        ownerTable: 'activity',
+        defaultMimeWhitelist: ['image/png'],
+        defaultMaxSizeBytes: 1048576,
+      },
+    });
+    const offer = await request(httpServer(app))
+      .post(managedPath(activityId, 'image-upload-url'))
+      .set('Authorization', actorAuth)
+      .send({ originalName: name, mime: 'image/png', sizeBytes: cloneImageBytes.length });
+    expect([offer.status, offer.body.code]).toEqual([200, 0]);
+    const data = offer.body.data as { key: string; uploadToken: string };
+    const localRoot = app.get<{ storage: { localRoot: string } }>(appConfig.KEY).storage.localRoot;
+    const location = resolve(localRoot, data.key);
+    await mkdir(dirname(location), { recursive: true });
+    await writeFile(location, cloneImageBytes);
+    const confirmed = await request(httpServer(app))
+      .post(managedPath(activityId, 'image-confirm-upload'))
+      .set('Authorization', actorAuth)
+      .send({ uploadToken: data.uploadToken });
+    expect([confirmed.status, confirmed.body.code]).toEqual([200, 0]);
+    return { id: confirmed.body.data.id as string, key: data.key, location };
+  }
+
+  it('AUD-0066 copies the body image into the new activity and keeps copied bytes separate', async () => {
+    const owner = await createMember('copy-picture', Role.SUPER_ADMIN);
+    const source = await createActivity({ title: '图片原活动', initiatorMemberId: owner.memberId });
+    const image = await uploadCloneFixtureImage(source.id, owner.auth, 'original.png');
+    const unreferenced = await uploadCloneFixtureImage(source.id, owner.auth, 'spare.png');
+    const body = `# 活动介绍\n![照片](attachment:${image.id})\n![再看](attachment:${image.id})`;
+    await request(httpServer(app))
+      .patch(`/api/admin/v1/activities/${source.id}`)
+      .set('Authorization', owner.auth)
+      .send({ content: { format: 'markdown', body } })
+      .expect(200);
+    const res = await request(httpServer(app))
+      .post(managedPath(source.id, 'clone'))
+      .set('Authorization', owner.auth)
+      .send({ title: '图片新活动' })
+      .expect(201);
+    const id = res.body.data.activityId as string;
+    const copies = await prisma.attachment.findMany({
+      where: { ownerType: 'activity', ownerId: id },
+    });
+    expect(copies).toHaveLength(1);
+    const [copy] = copies;
+    expect(copy.id).not.toBe(image.id);
+    expect(copy.key).not.toBe(image.key);
+    expect(copy.originalName).toBe('original.png');
+    const sourceRead = await request(httpServer(app))
+      .get(managedPath(source.id, ''))
+      .set('Authorization', owner.auth)
+      .expect(200);
+    const cloneRead = await request(httpServer(app))
+      .get(managedPath(id, ''))
+      .set('Authorization', owner.auth)
+      .expect(200);
+    const originalUrls = sourceRead.body.data.activity.contentImageUrls as Record<string, string>;
+    const copyUrls = cloneRead.body.data.activity.contentImageUrls as Record<string, string>;
+    expect(Object.keys(originalUrls)).toEqual([image.id]);
+    expect(Object.keys(copyUrls)).toEqual([copy.id]);
+    expect(originalUrls[image.id]).not.toBe(copyUrls[copy.id]);
+    const clone = await prisma.activity.findUniqueOrThrow({ where: { id } });
+    expect(clone.content).toEqual({ format: 'markdown', body: body.replaceAll(image.id, copy.id) });
+    expect(clone.coverAttachmentId).toBeNull();
+    expect(clone.galleryAttachmentIds).toEqual([]);
+    const copiedPath = resolve(
+      app.get<{ storage: { localRoot: string } }>(appConfig.KEY).storage.localRoot,
+      copy.key,
+    );
+    await expect(readFile(copiedPath)).resolves.toEqual(cloneImageBytes);
+    await expect(readFile(image.location)).resolves.toEqual(cloneImageBytes);
+    await request(httpServer(app))
+      .get(`/api/admin/v1/attachments/${copy.id}`)
+      .set('Authorization', owner.auth)
+      .expect(200);
+    await request(httpServer(app))
+      .get(`/api/admin/v1/attachments/${image.id}`)
+      .set('Authorization', owner.auth)
+      .expect(200);
+    await request(httpServer(app))
+      .patch(`/api/admin/v1/activities/${id}`)
+      .set('Authorization', owner.auth)
+      .send({ content: { format: 'markdown', body: '换图后先清空' } })
+      .expect(200);
+    await request(httpServer(app))
+      .delete(`/api/admin/v1/attachments/${copy.id}`)
+      .set('Authorization', owner.auth)
+      .expect(200);
+    await expect(readFile(copiedPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(image.location)).resolves.toEqual(cloneImageBytes);
+    await expect(readFile(unreferenced.location)).resolves.toEqual(cloneImageBytes);
+    await request(httpServer(app))
+      .get(`/api/admin/v1/attachments/${image.id}`)
+      .set('Authorization', owner.auth)
+      .expect(200);
+    await expect(
+      prisma.activity.findUnique({ where: { id: source.id }, select: { content: true } }),
+    ).resolves.toEqual({ content: { format: 'markdown', body } });
+  });
+
+  it('AUD-0066 rolls back a missing second image, then replays the successful retry without new objects', async () => {
+    const owner = await createMember('copy-recover', Role.SUPER_ADMIN);
+    const source = await createActivity({
+      title: '复制恢复的原活动',
+      initiatorMemberId: owner.memberId,
+    });
+    await createSession(source.id);
+    const first = await uploadCloneFixtureImage(source.id, owner.auth, 'first.png');
+    const second = await uploadCloneFixtureImage(source.id, owner.auth, 'second.png');
+    const body = `![一](attachment:${first.id})
+![二](attachment:${second.id})`;
+    await request(httpServer(app))
+      .patch(`/api/admin/v1/activities/${source.id}`)
+      .set('Authorization', owner.auth)
+      .send({ content: { format: 'markdown', body } })
+      .expect(200);
+    const title = '复制恢复的新活动';
+    const operationKey = 'aud0066-copy-failed-image';
+    const send = () =>
+      request(httpServer(app))
+        .post(managedPath(source.id, 'clone'))
+        .set('Authorization', owner.auth)
+        .send({ title, operationKey });
+    const before = new Set(
+      (await prisma.storageObject.findMany({ select: { key: true } })).map((row) => row.key),
+    );
+    await unlink(second.location);
+    expectBizError(await send(), BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
+    await expect(prisma.activity.count({ where: { title } })).resolves.toBe(0);
+    await expect(
+      prisma.activityCreationCommandReceipt.count({ where: { operationKey } }),
+    ).resolves.toBe(0);
+    const staged = (await prisma.storageObject.findMany()).filter((row) => !before.has(row.key));
+    expect(staged).toHaveLength(1);
+    const [abandoned] = staged;
+    expect(abandoned).toMatchObject({ state: 'pending_upload', resourceId: null });
+    const localRoot = app.get<{ storage: { localRoot: string } }>(appConfig.KEY).storage.localRoot;
+    const abandonedPath = resolve(localRoot, abandoned.key);
+    await expect(readFile(abandonedPath)).resolves.toEqual(cloneImageBytes);
+
+    await writeFile(second.location, cloneImageBytes);
+    const completed = await send().expect(201);
+    const completedId = completed.body.data.activityId as string;
+    const bound = await prisma.attachment.findMany({
+      where: { ownerType: 'activity', ownerId: completedId },
+    });
+    expect(bound).toHaveLength(2);
+    const storedCount = await prisma.storageObject.count();
+    const replay = await send().expect(201);
+    expect(replay.body.data).toEqual(completed.body.data);
+    await expect(prisma.storageObject.count()).resolves.toBe(storedCount);
+    await expect(prisma.activity.count({ where: { title } })).resolves.toBe(1);
+
+    await prisma.activity.update({
+      where: { id: completedId },
+      data: { metricRequirementCode: 'not_required', metricSelectionRevision: 1 },
+    });
+    const review = await request(httpServer(app))
+      .post(managedPath(completedId, 'publish-reviews'))
+      .set('Authorization', owner.auth)
+      .send({ operationKey: 'aud0066-copy-publish-submit', confirmation: true });
+    expect([review.status, review.body.code, review.body.message]).toEqual([
+      200,
+      0,
+      expect.any(String),
+    ]);
+    const reviewer = await createMember('copy-reviewer', Role.SUPER_ADMIN);
+    await request(httpServer(app))
+      .post(`/api/admin/v1/activity-publish-reviews/${review.body.data.id as string}/approve`)
+      .set('Authorization', reviewer.auth)
+      .send({ operationKey: 'aud0066-copy-publish-approve' })
+      .expect(200);
+    await expect(
+      prisma.activity.findUnique({ where: { id: completedId }, select: { statusCode: true } }),
+    ).resolves.toEqual({ statusCode: 'published' });
+
+    const cleanupDue = new Date(Date.now() - 60_000);
+    await prisma.storageObject.update({
+      where: { id: abandoned.id },
+      data: { unboundExpiresAt: cleanupDue },
+    });
+    await prisma.storageObjectOperation.updateMany({
+      where: { storageObjectId: abandoned.id, kind: 'attachment_upload_verify' },
+      data: { availableAt: cleanupDue },
+    });
+    const worker = new StorageConsistencyWorker(
+      app.get(StorageObjectLedgerService),
+      app.get(AttachmentStorageOrchestrator),
+    );
+    await worker.drainOnce({ objectKey: abandoned.key, runReconcile: false });
+    await expect(readFile(abandonedPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    for (const { key } of [...bound, first, second]) {
+      await expect(readFile(resolve(localRoot, key))).resolves.toEqual(cloneImageBytes);
+      await expect(prisma.storageObject.findUnique({ where: { key } })).resolves.toMatchObject({
+        state: 'available',
+      });
+    }
   });
 
   // ===== 2bis ⭐ AC-003(2026-08 验收补写)=====

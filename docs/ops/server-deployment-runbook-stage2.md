@@ -3,8 +3,7 @@
 > **状态**:**PASS**(2026-08-20,维护者在自有服务器实测,按 §0「内部验证轮」执行)。
 > 十项验收全部通过;实测中查出本文一处缺陷(§2.1 的 `--user 0:0`)与一处代码缺陷,均已回填。
 >
-> **前置**:[第一阶段](./server-deployment-runbook.md) 已 PASS(空库冒烟通过)。
-> 本文**接着它写**,不重复第一阶段已验证的内容。
+> 这是当时内部测试环境的记录。当前新库须先核对[同版迁移和预置角色](./server-deployment-runbook.md)，域名、制品、密钥及外发授权均不得从本记录套用。
 
 ## 实测环境(2026-08-20 通过)
 
@@ -129,18 +128,9 @@ region = ap-guangzhou
 | **新增**字典项(seed 里加了新 code) | ✅ 会建出来 |
 | **修改**已有项的 label / 排序 | ❌ **完全无效**,只能走管理接口改 |
 
-⇒ **字典取值要在第一次 seed 之前定好**。当前内置 **27 个码表**:
+**字典取值要在第一次 seed 之前定好**。当前清单见[内置字典登记表](../ai-harness/DICTIONARY_SEED_REGISTRY.md)，以 `prisma/seed.ts` 及其对账检查为准。场次结算使用考勤角色，不再初始化旧单据和明细状态。
 
-```
-activity_status · attendance_role · attendance_sheet_status · attendance_status
-blood_type · cert_status · cert_sub_type · cert_type · content_type · document_type
-education · emergency_relation · ethnicity · gender · gender_requirement
-group_function · join_source · marital_status · member_audience_tag · member_grade
-node_type · notification_type · org_establishment_status · political_status
-recruitment · registration_status · work_nature
-```
-
-⚠️ `prisma/seed.ts:28` 注明 **`work_nature` 仍是占位**,未填真实取值。
+核对 `work_nature` 等占位分类后再开放使用。
 
 ### 1.5 切 `production` 会**新增两个必填环境变量**
 
@@ -148,7 +138,7 @@ recruitment · registration_status · work_nature
 
 | 变量 | 出处 | 语义 | 首次上线建议 |
 |---|---|---|---|
-| `INSURANCE_ENFORCEMENT_ENABLED` | `app.config.ts:322-329` | 开启后参加活动**要求有效保险记录** | **`false`** —— 空库没有保险数据,开了没人能报名 |
+| `INSURANCE_ENFORCEMENT_ENABLED` | `insurance-requirement.service.ts` | 要求保险的活动在两档下均检查保障日期。严格档还核对自购保单的审核记录、冻结资格证据并检查最终入队 | 按[保险切换与回退流程](../deployment.md)统一显式指定。关闭严格核验仍需覆盖活动日期的保险 |
 | `STORAGE_CONSISTENCY_MODE` | `app.config.ts:538-543` | `STRICT` 只认 `available`;`JIT` 还接受 `legacy_unverified` / `provider_unknown` | **`JIT`** —— 与非生产默认一致,先不引入新失败面 |
 
 两者都是纯 env,**改了重启即可生效**,与 1.3 的不可逆完全不同。

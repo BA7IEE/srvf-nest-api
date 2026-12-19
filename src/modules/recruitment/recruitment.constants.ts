@@ -212,10 +212,14 @@ export function decidePromotionIssuance<T extends PromotionIssuanceItem>(
   sortedApps: readonly T[],
   boundOpenids: ReadonlySet<string>,
   boundPhones: ReadonlySet<string>,
+  at: Date,
 ): PromotionIssuanceDecision<T>[] {
   const seenOpenids = new Set<string>();
   const seenPhones = new Set<string>();
   return sortedApps.map((app) => {
+    if (app.birthDate !== null && !isRecruitmentAgeEligible(app.birthDate, at)) {
+      return { app, willIssue: false, reason: 'age-out-of-range' };
+    }
     // 手机通道仅在无 openid 时启用(有 openid = 微信通道,phone 占用/去重不参与)。
     const usesPhoneChannel = app.openid == null && app.phone != null;
     const openidBound = app.openid != null && boundOpenids.has(app.openid);
@@ -344,9 +348,14 @@ export function formatTempNo(year: number, seq: number): string {
 const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
 const ID_CHECK_CODES = ['1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'];
 
+/** 大陆证件的校验、同轮判重与持久化共用此值。其他证件保留原文。 */
+export function normalizeMainlandId(idCardNumber: string): string {
+  return idCardNumber.trim().toUpperCase();
+}
+
 /** 18 位二代身份证号格式 + 校验位是否合法(校验位算法 GB 11643-1999) */
 export function isValidChineseId(idCardNumber: string): boolean {
-  const s = idCardNumber.trim().toUpperCase();
+  const s = normalizeMainlandId(idCardNumber);
   if (!/^\d{17}[\dX]$/.test(s)) return false;
   let sum = 0;
   for (let i = 0; i < 17; i++) {
@@ -385,6 +394,12 @@ export function computeAge(birthDate: Date, now: Date): number {
     age -= 1;
   }
   return age;
+}
+
+/** 年龄资格以发号时的北京日历日计算，起止年龄均包含。 */
+export function isRecruitmentAgeEligible(birthDate: Date, at: Date): boolean {
+  const age = computeAge(birthDate, at);
+  return age >= RECRUITMENT_MIN_AGE && age <= RECRUITMENT_MAX_AGE;
 }
 
 /** 年龄段(脱敏留存:ageGroup;提交时从生日派生,survive 留存清理) */

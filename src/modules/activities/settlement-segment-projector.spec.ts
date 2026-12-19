@@ -292,7 +292,36 @@ describe('settlement segment projector — ⭐ void / replace 链解析', () => 
 // ===== ⭐ 硬判据三:early_departure_close ⇒ 0 时长 0 分 =====
 
 describe('settlement segment projector — ⭐ early_departure_close 固定零结果', () => {
-  it('早退闭合 → resultCode=early_departure_zero 且 serviceHours 恒 0(不看实际跨度)', () => {
+  it.each([
+    [10, '03:55:00.000', false],
+    [10, '03:50:00.000', false],
+    [10, '03:49:59.999', true],
+    [10, '03:40:00.000', true],
+    [0, '03:59:59.999', true],
+  ] as const)(
+    '专用提前离场始终零时长，阈值 %i 分钟，离场 %s，早退标记 %s',
+    (minutes, time, flag) => {
+      const projection = rebuildServiceSegments(
+        [
+          event('in', 'check_in', '2020-03-01T00:00:00.000Z'),
+          event('out', 'early_departure_close', '2020-03-01T' + time + 'Z'),
+        ],
+        {
+          ...THRESHOLDS,
+          sessionEndAt: new Date('2020-03-01T04:00:00.000Z'),
+          earlyLeaveThresholdMinutes: minutes,
+        },
+      );
+      expect(projection.segments).toHaveLength(1);
+      expect(projection.segments[0]).toMatchObject({
+        resultCode: 'early_departure_zero',
+        serviceHours: 0,
+        earlyLeaveFlag: flag,
+      });
+    },
+  );
+
+  it('提前离场 → resultCode=early_departure_zero 且 serviceHours 恒 0(不看实际跨度)', () => {
     const projection = rebuildServiceSegments(
       [
         event('e1', 'check_in', '2020-03-01T00:00:00.000Z'),

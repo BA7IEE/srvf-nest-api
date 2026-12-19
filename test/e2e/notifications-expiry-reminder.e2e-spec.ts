@@ -1,7 +1,13 @@
 import type { INestApplication } from '@nestjs/common';
+import { Role } from '@prisma/client';
+import request from 'supertest';
 
 import { PrismaService } from '../../src/database/prisma.service';
-import { ExpiryReminderService } from '../../src/modules/notifications/expiry-reminder.service';
+import {
+  addDateOnlyDays,
+  ExpiryReminderService,
+  toBeijingDateOnly,
+} from '../../src/modules/notifications/expiry-reminder.service';
 import { NotificationOutboxWorker } from '../../src/modules/notifications/notification-outbox.worker';
 import {
   seedCertificateStandard,
@@ -9,6 +15,9 @@ import {
 } from '../fixtures/certificate-standard.fixture';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
+import { loginAs } from '../fixtures/auth.fixture';
+import { createTestUser } from '../fixtures/users.fixture';
+import { httpServer } from '../helpers/http-server';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
 const NOW = new Date('2026-07-14T09:00:00+08:00');
@@ -369,5 +378,64 @@ describe('到期提醒 job（真实 DB 直调 runOnce）', () => {
     // today-1 → 已过最后有效日,翻 expired;过期路径不写提醒水印。
     expect(yesterdayRow.certStatusCode).toBe('expired');
     expect(yesterdayRow.expireNotifyDueAt).toBeNull();
+  });
+
+  it('reminds and expires the same certificate again after a verified expiry change', async () => {
+    const now = new Date();
+    const today = toBeijingDateOnly(now);
+    const firstExpiry = addDateOnlyDays(today, 10);
+    const nextExpiry = addDateOnlyDays(today, 20);
+    const member = await prisma.member.create({
+      data: {
+        memberNo: 'EXPIRY-AUDIT',
+        ...memberIdentityData('合成证书续期'),
+        status: 'ACTIVE',
+      },
+    });
+    const cert = await prisma.certificate.create({
+      data: {
+        memberId: member.id,
+        ...certStd.certificateColumns,
+        issuingOrg: '合成证书机构',
+        issuedAt: addDateOnlyDays(today, -1),
+        expiredAt: firstExpiry,
+        certStatusCode: 'verified',
+      },
+    });
+    expect((await job.runOnce(now)).failed).toBe(0);
+    expect((await job.runOnce(addDateOnlyDays(firstExpiry, 1))).failed).toBe(0);
+    const user = await createTestUser(app, {
+      username: 'expiry-renew-audit',
+      role: Role.SUPER_ADMIN,
+    });
+    const { authHeader } = await loginAs(app, user.username);
+    const path = `/api/admin/v1/members/${member.id}/certificates/${cert.id}`;
+    await request(httpServer(app))
+      .patch(path)
+      .set('Authorization', authHeader)
+      .send({ expiredAt: nextExpiry.toISOString().slice(0, 10) })
+      .expect(200);
+    await request(httpServer(app))
+      .patch(`${path}/verify`)
+      .set('Authorization', authHeader)
+      .send({})
+      .expect(200);
+    expect((await job.runOnce(now)).failed).toBe(0);
+    expect((await job.runOnce(addDateOnlyDays(nextExpiry, 1))).failed).toBe(0);
+    const intents = await prisma.notificationOutboxIntent.findMany({
+      where: { aggregateId: cert.id, aggregateType: 'certificate' },
+      select: { eventKey: true },
+    });
+    const expected = [firstExpiry, nextExpiry].flatMap((expiry) => {
+      const day = expiry.toISOString().slice(0, 10);
+      return [
+        `expiry-certificate-reminder:${cert.id}:${day}`,
+        `expiry-certificate-expired:${cert.id}:${day}`,
+      ];
+    });
+    expect(intents.map(({ eventKey }) => eventKey).sort()).toEqual(expected.sort());
+    const final = await prisma.certificate.findUniqueOrThrow({ where: { id: cert.id } });
+    expect(final.certStatusCode).toBe('expired');
+    expect(final.expiredAt).toEqual(nextExpiry);
   });
 });

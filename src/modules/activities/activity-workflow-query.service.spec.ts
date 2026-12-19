@@ -1,6 +1,7 @@
 import type { PrismaService } from '../../database/prisma.service';
 import { Role } from '@prisma/client';
 import type { AuthzService } from '../authz/authz.service';
+import type { ActivityArchiveService } from './activity-archive.service';
 import { ActivityClosurePolicy } from './activity-closure-policy';
 import { ActivityImageSigningService } from './activity-image-signing.service';
 import { ActivityWorkflowQueryService } from './activity-workflow-query.service';
@@ -65,7 +66,7 @@ describe('ActivityWorkflowQueryService', () => {
         },
       ],
       publishReviews: [],
-      _count: { registrations: 0, attendanceSheets: 0 },
+      _count: { registrations: 0 },
     }));
     const activityFindMany = jest.fn().mockResolvedValue(rows);
     const activityCount = jest.fn().mockResolvedValue(rows.length);
@@ -95,15 +96,16 @@ describe('ActivityWorkflowQueryService', () => {
       authz,
       new ActivityClosurePolicy(),
       imagesStub,
+      {} as ActivityArchiveService,
     );
 
     const result = await service.list('member-1', { page: 1, pageSize: 25 });
 
     expect(result.items).toHaveLength(25);
+    expect(result.items[0]).not.toHaveProperty('unresolvedAttendanceSheets');
     expect(result.items[0]).toEqual(
       expect.objectContaining({
         pendingRegistrations: 2,
-        unresolvedAttendanceSheets: 0,
         nextAction: '处理活动结算',
       }),
     );
@@ -134,6 +136,7 @@ describe('ActivityWorkflowQueryService', () => {
         {} as AuthzService,
         new ActivityClosurePolicy(),
         imagesStub,
+        {} as ActivityArchiveService,
       );
       return { service, activityFindMany, activityCount };
     }
@@ -203,6 +206,7 @@ describe('ActivityWorkflowQueryService', () => {
         {} as AuthzService,
         new ActivityClosurePolicy(),
         imagesStub,
+        {} as ActivityArchiveService,
       ).list('member-1', { page: 1, pageSize: 20 });
     }
 
@@ -227,7 +231,7 @@ describe('ActivityWorkflowQueryService', () => {
         initiator: null,
         responsibilityAssignments: [],
         publishReviews: [],
-        _count: { registrations: 0, attendanceSheets: 0 },
+        _count: { registrations: 0 },
       };
     }
 
@@ -265,15 +269,18 @@ describe('ActivityWorkflowQueryService', () => {
     const prisma = {
       activityRegistration: { groupBy: registrationGroupBy },
     } as unknown as PrismaService;
+    const readSettledReadiness = jest.fn().mockResolvedValue('waiting');
     const service = new ActivityWorkflowQueryService(
       prisma,
       {} as AuthzService,
       new ActivityClosurePolicy(),
       imagesStub,
+      { readSettledReadiness } as unknown as ActivityArchiveService,
     );
-    jest.spyOn(service, 'loadManaged').mockResolvedValue({
+    const row = {
       id: 'activity-1',
       title: 'Allocation detail',
+      emergencyInitiation: null,
       activityTypeCode: 'training',
       allocationModeCode: 'lottery',
       organizationId: 'org-1',
@@ -307,6 +314,17 @@ describe('ActivityWorkflowQueryService', () => {
       responsibilityAssignments: [],
       publishReviews: [],
       _count: { registrations: 0, sessions: 101 },
+    } as Awaited<ReturnType<typeof service.loadManaged>>;
+    const loadManaged = jest.spyOn(service, 'loadManaged').mockResolvedValue(row);
+    const emergency = { ...row, emergencyInitiation: { id: 'emergency-1' } };
+    loadManaged.mockResolvedValueOnce(emergency);
+    const drill = await service.detail('activity-1', 'member-1', {
+      role: Role.SUPER_ADMIN,
+    } as never);
+    expect(drill.publishReview).toMatchObject({ emergencyDraft: true, canDirectPublish: false });
+    expect(drill.closure).toMatchObject({
+      status: 'draft',
+      nextAction: '完善应急草稿（不可发布）',
     });
 
     const result = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
@@ -317,5 +335,40 @@ describe('ActivityWorkflowQueryService', () => {
       content: { format: 'markdown', body: '![正文图](attachment:sample123)' },
     });
     expect(result.counts.sessions).toBe(101);
+    expect(result.publishReview).not.toHaveProperty('emergencyDraft');
+    expect(result.closure.nextAction).toBe('提交发布审核');
+    expect(result).not.toHaveProperty('settledArchiveReadiness');
+    expect(readSettledReadiness).not.toHaveBeenCalled();
+
+    const assignment = {
+      memberId: 'member-1',
+      responsibilityType: 'collaborator',
+      canManageRegistrations: false,
+      canManageAttendance: false,
+      member: {
+        id: 'member-1',
+        memberNo: 'M001',
+        realName: 'Archive owner',
+        nickname: null,
+        gradeCode: 'level-3',
+      },
+    };
+    const closedRow = { ...row, statusCode: 'published', currentClosureRevision: 1 };
+    loadManaged.mockResolvedValue({ ...closedRow, responsibilityAssignments: [assignment] });
+    const collaborator = await service.detail('activity-1', 'member-1', {
+      role: Role.USER,
+    } as never);
+    expect(collaborator.closure).toEqual({ status: 'closed', nextAction: null });
+    expect(collaborator.closure).not.toHaveProperty('attendanceDeclaredCompleteAt');
+    expect(collaborator).not.toHaveProperty('settledArchiveReadiness');
+    expect(readSettledReadiness).not.toHaveBeenCalled();
+
+    loadManaged.mockResolvedValue({
+      ...closedRow,
+      responsibilityAssignments: [{ ...assignment, responsibilityType: 'owner' }],
+    });
+    const owner = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
+    expect(owner.settledArchiveReadiness).toBe('waiting');
+    expect(readSettledReadiness).toHaveBeenCalledTimes(1);
   });
 });

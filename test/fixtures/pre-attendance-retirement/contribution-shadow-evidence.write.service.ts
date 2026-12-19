@@ -2,7 +2,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
-import type { ContributionLegacySource } from '../../../src/modules/attendances/contribution-calculator';
+import type { ContributionLegacySource } from './shadow-source-calculator';
 
 type PrismaTx = Prisma.TransactionClient;
 

@@ -194,7 +194,7 @@ export class AppMeController {
   @ApiBizErrorResponse(BizCode.UNAUTHORIZED, BizCode.INTERNAL_ERROR)
   async getMeAccount(@CurrentUser() currentUser: CurrentUserPayload): Promise<AppMeAccountDto> {
     const [user, access] = await Promise.all([
-      this.appIdentity.loadUserForApp(currentUser.id),
+      this.appIdentity.loadAccountForApp(currentUser.id),
       this.appIdentity.resolve(currentUser),
     ]);
 
@@ -208,6 +208,8 @@ export class AppMeController {
       email: user.email,
       status: user.status,
       lastLoginAt: user.lastLoginAt === null ? null : user.lastLoginAt.toISOString(),
+      phoneMasked: user.phoneMasked,
+      phoneVerified: user.phoneVerified,
       linkedMemberId: user.memberId,
       canUseApp: access.canUseApp,
       appAccessReason: access.reason,

@@ -243,7 +243,10 @@ function makePrismaMock() {
   };
   const dictItem = { findFirst: jest.fn<Promise<{ id: string } | null>, [unknown]>() };
   const organization = {
-    findFirst: jest.fn<Promise<{ id: string; parentId: string | null } | null>, [unknown]>(),
+    findFirst: jest.fn<
+      Promise<{ id: string; parentId: string | null; status?: 'ACTIVE' | 'INACTIVE' } | null>,
+      [unknown]
+    >(),
   };
   // 统一通知 L2:cancel 在同一事务内读取收件人并 enqueue durable intent；
   // 默认空(无报名者 → 零 intent),旧 characterization 用例不关心通知内容。
@@ -408,6 +411,7 @@ function makeService(
     insuranceRequirement?: InsuranceRequirementMock;
     initiationPolicy?: InitiationPolicyMock;
     workflowEnabled?: boolean;
+    activityTypeLabels?: jest.Mock<Promise<Map<string, string>>, [string[]]>;
   } = {},
 ): ActivitiesService {
   const stateMachine = opts.stateMachine ?? makeStateMachineMock(DENY_DECISION);
@@ -468,6 +472,9 @@ function makeService(
     rbacMock,
     authz as unknown as AuthzService,
     imagesMock,
+    {
+      findDisplayLabels: opts.activityTypeLabels ?? jest.fn().mockResolvedValue(new Map()),
+    } as never,
   );
   return new ActivitiesService(
     imagesMock,
@@ -905,6 +912,38 @@ describe('ActivitiesService (characterization)', () => {
       expect(res.statusCode).toBe('published');
     });
 
+    it('已可见活动只投影其自身类型名称，未找到则返回空', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findFirst.mockResolvedValue(
+        makeActivityRow({ statusCode: 'published', activityTypeCode: 'competition_exchange' }),
+      );
+      const labels = jest
+        .fn<Promise<Map<string, string>>, [string[]]>()
+        .mockResolvedValueOnce(new Map([['competition_exchange', '赛事比武交流']]))
+        .mockResolvedValueOnce(new Map());
+      const service = makeService(prisma, { activityTypeLabels: labels });
+
+      const visible = await service.findOne('act-1', makeCurrentUser());
+      expect(visible.activityTypeCode).toBe('competition_exchange');
+      expect(visible.activityTypeDisplayName).toBe('赛事比武交流');
+      expect(labels).toHaveBeenCalledWith(['competition_exchange']);
+      expect(
+        (await service.findOne('act-1', makeCurrentUser())).activityTypeDisplayName,
+      ).toBeNull();
+    });
+
+    it('USER 不可见活动时不读取类型名称', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
+      const labels = jest.fn<Promise<Map<string, string>>, [string[]]>();
+      const service = makeService(prisma, { activityTypeLabels: labels });
+
+      await expect(service.findOne('act-1', makeCurrentUser({ role: Role.USER }))).rejects.toEqual(
+        new BizException(BizCode.ACTIVITY_NOT_FOUND),
+      );
+      expect(labels).not.toHaveBeenCalled();
+    });
+
     it('ADMIN 看 draft → 返回 dto(管理面可见全部)', async () => {
       const prisma = makePrismaMock();
       prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
@@ -921,7 +960,11 @@ describe('ActivitiesService (characterization)', () => {
       const prisma = makePrismaMock();
       const initiationPolicy = makeInitiationPolicyMock();
       prisma.dictItem.findFirst.mockResolvedValue({ id: 'di-type' });
-      prisma.organization.findFirst.mockResolvedValue({ id: 'org-1', parentId: 'root-1' });
+      prisma.organization.findFirst.mockResolvedValue({
+        id: 'org-1',
+        parentId: 'root-1',
+        status: 'ACTIVE',
+      });
       prisma.activity.create.mockResolvedValue(
         makeActivityRow({ statusCode: 'draft', initiatorMemberId: 'member-delegated' }),
       );
@@ -1020,7 +1063,11 @@ describe('ActivitiesService (characterization)', () => {
       const prisma = makePrismaMock();
       const recorder = makeRecorderMock();
       prisma.dictItem.findFirst.mockResolvedValue({ id: 'di-type' });
-      prisma.organization.findFirst.mockResolvedValue({ id: 'org-1', parentId: 'root-1' });
+      prisma.organization.findFirst.mockResolvedValue({
+        id: 'org-1',
+        parentId: 'root-1',
+        status: 'ACTIVE',
+      });
       prisma.activity.create.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
       const service = makeService(prisma, { recorder });
 
@@ -1141,6 +1188,25 @@ describe('ActivitiesService (characterization)', () => {
         prisma,
       );
       expect(prisma.activity.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects an older admin draft revision under the activity lock without writing', async () => {
+      const prisma = makePrismaMock();
+      const recorder = makeRecorderMock();
+      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
+      const service = makeService(prisma, { recorder });
+      await expect(
+        service.update(
+          'act-1',
+          makeUpdateDto(),
+          makeCurrentUser(),
+          META,
+          'rbac',
+          new Date(FIXED_START.getTime() - 1).toISOString(),
+        ),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE));
+      expect(prisma.activity.update).not.toHaveBeenCalled();
+      expect(recorder.logUpdate).not.toHaveBeenCalled();
     });
 
     it('cancelled 拒改 → 抛 decision.biz;不 update / 不审计', async () => {

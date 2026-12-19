@@ -36,6 +36,17 @@ describe('BizCode', () => {
     expect(entries.length).toBeGreaterThan(0);
   });
 
+  it('22xxx 只保留当前考勤业务分支，不复用退役的单据、明细与旧打卡错误码', () => {
+    const beforeQr = entries.map(([, value]) => value.code).filter((n) => n >= 22000 && n < 22084);
+    expect(beforeQr.sort()).toEqual([22051, 22060, 22071, 22076]);
+    expect(BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW.code).toBe(22089);
+    expect(BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW.message).toContain('打卡凭证');
+    expect(BizCode.ACTIVITY_SESSION_WINDOW_INVALID).toMatchObject({
+      code: 20135,
+      message: '场次考勤时间配置无效',
+    });
+  });
+
   it('D1-2 时间政策错误码沿用活动域既有号段', () => {
     expect([
       BizCode.ACTIVITY_TIME_POLICY_INVALID.code,
@@ -184,5 +195,13 @@ describe('BizCode', () => {
       code: 22100,
       httpStatus: HttpStatus.CONFLICT,
     });
+  });
+});
+
+it('20127 明确说明引用会阻止删除，不能建议通过取消整场活动来删除岗位或场次', () => {
+  expect(BizCode.ACTIVITY_PARTICIPATION_EXISTS_DELETE_FORBIDDEN).toEqual({
+    code: 20127,
+    httpStatus: HttpStatus.CONFLICT,
+    message: '该项已关联报名或考勤记录，不能删除。',
   });
 });

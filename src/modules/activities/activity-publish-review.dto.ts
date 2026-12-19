@@ -121,6 +121,29 @@ export class ActivityPublishReviewResponseDto {
   affectedMemberCount?: number;
 }
 
+export class AdminActivityPublishReviewReadResponseDto extends ActivityPublishReviewResponseDto {
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '该审核冻结活动类型的当前可展示名称；目录缺失时为空，冻结快照不变',
+  })
+  activityTypeDisplayName?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '当前可展示的实际提交人姓名或昵称，仅限该条审核读取范围',
+  })
+  submittedByDisplayName?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '该审核所关联的获准组织当前名称，冻结申请指向其他组织时为空',
+  })
+  organizationDisplayName?: string | null;
+}
+
 export class ListActivityPublishReviewsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ enum: ['pending', 'approved', 'returned', 'withdrawn', 'cancelled'] })
   @IsOptional()
@@ -611,6 +634,17 @@ export class ChangeReviewContributionPolicySelectionChangeDto {
  * `sessions.update` 只有一项的特例，不另设旁路 endpoint。
  */
 export class ChangeReviewDto extends SubmitActivityPublishReviewDto {
+  @ApiPropertyOptional({
+    description: '打开已发布活动的变更表单时读取到的活动版本',
+    minimum: 0,
+    maximum: 2147483647,
+  })
+  @OmittableOnly()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  expectedWorkflowRevision?: number;
+
   @ApiProperty({ type: UpdateAppManagedActivityDto })
   @IsDefined()
   @IsObject()

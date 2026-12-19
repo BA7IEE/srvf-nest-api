@@ -28,6 +28,7 @@ import { ActivityResponsibilityService } from './activity-responsibility.service
 import { ActivityResponsibilityPolicy } from './activity-responsibility-policy';
 import { ActivityProposalValidator } from './activity-proposal-validator';
 import { ActivityProposalApplier } from './activity-proposal-applier';
+import { periodChanged, rescheduledRecipients } from './activity-notification-reschedule';
 import { ActivityNotificationProducer } from './activity-notification-producer';
 import {
   freezeAudienceTags,
@@ -37,6 +38,7 @@ import {
   type FrozenBroadcastAudience,
   type FrozenRecipientCohort,
 } from './activity-recipient-freeze';
+import { ACTIVE_REGISTRATION_STATUS_CODES } from './activity-access.service';
 import { ActivityAllocationModeService } from './activity-allocation-mode.service';
 import {
   ActivityPublishProposalV2Service,
@@ -483,6 +485,10 @@ export class ActivityPublishReviewService {
             versionKey: `review:${review.id}`,
             before: null,
             after: null,
+            rescheduled:
+              changeSnapshot && periodChanged(activity, changeSnapshot.activity)
+                ? 'all'
+                : new Set<string>(),
             requiresInsurance: false,
             cohort: changeCohort,
           });
@@ -830,7 +836,11 @@ export class ActivityPublishReviewService {
     if (review.requestType !== 'initial' && review.requestType !== 'change') {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
     }
-    const snapshot = this.proposalV2.parseSnapshot(review.snapshot);
+    const snapshot = await this.proposalV2.parseStoredSnapshot(
+      tx,
+      review.activityId,
+      review.snapshot,
+    );
     // V8/V9 selection revisions are database-anchored to this approval's idempotent review
     // receipt. Historical V2-V7 approvals retain their optional operationKey contract.
     if (
@@ -1047,8 +1057,12 @@ export class ActivityPublishReviewService {
         });
       }
     } else {
-      const identities = await tx.activityParticipationIdentity.findMany({
-        where: { activityId: review.activityId, populationIncluded: true },
+      const activeRegistrations = await tx.activityRegistration.findMany({
+        where: {
+          activityId: review.activityId,
+          deletedAt: null,
+          statusCode: { in: [...ACTIVE_REGISTRATION_STATUS_CODES] },
+        },
         select: { memberId: true },
       });
       await this.notificationProducer.enqueueScheduleChange(tx, {
@@ -1057,13 +1071,14 @@ export class ActivityPublishReviewService {
         versionKey: `review:${review.id}`,
         before: null,
         after: null,
+        rescheduled: await rescheduledRecipients(tx, review.activityId, snapshot),
         requiresInsurance: effect.requiresInsurance,
         cohort: await freezeRegistrationRoster(tx, {
           cohortKey: `activity-change:${review.activityId}:review:${review.id}`,
           aggregateType: 'activity',
           aggregateIds: [review.activityId],
           basisRef: [`review:${review.id}`],
-          memberIds: [...new Set(identities.map((identity) => identity.memberId))],
+          memberIds: activeRegistrations.map((registration) => registration.memberId),
           at: now,
         }),
       });

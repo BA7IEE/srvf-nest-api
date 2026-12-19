@@ -162,13 +162,11 @@ export class ActivityRegistrationLifecycleService {
 
     // Formal deferred review records the decision on the registration head. Only a
     // later allocation batch may apply a position or consume capacity for its candidates.
-    if (deferredAllocation && input.approvalFlow === 'deferred-review') return;
-    if (deferredAllocation && input.authorization === 'authz') {
+    if (deferredAllocation) {
+      if (input.authorization === 'managed' || input.approvalFlow === 'deferred-review') return;
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
     }
     await assertLegacyCapacity();
-    // Managed review leaves identities pending for batch allocation after the deadline.
-    if (deferredAllocation) return;
 
     for (const identity of pendingIdentities) {
       const revision = currentRevisions.get(identity.id);

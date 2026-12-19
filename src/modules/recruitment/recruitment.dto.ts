@@ -18,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import {
   EMERGENCY_CONTACTS_MIN,
@@ -716,6 +717,13 @@ export class RecruitmentApplicationAdminDto {
   thresholdMarks!: Record<string, { at: string; by: string }> | null;
   @ApiProperty({ description: '门槛是否全完成(派生;5 项标记齐 = true)' })
   thresholdsComplete!: boolean;
+  @ApiPropertyOptional({
+    description:
+      '人工复核说明，仅在报名详情中向同时有报名读取和敏感查看权限的人员提供。清理后为空。',
+    type: String,
+    nullable: true,
+  })
+  reviewNote?: string | null;
   @ApiPropertyOptional({ description: '综合评定备注', nullable: true })
   evaluationNote!: string | null;
   @ApiPropertyOptional({
@@ -759,7 +767,7 @@ export class MarkThresholdDto {
 // 绕过验证链破坏 H5 身份锚,评审稿 R3 取舍)。
 export class UpdateRecruitmentApplicationDto {
   @ApiPropertyOptional({ description: '真实姓名(身份字段;仅 manual_review 或非大陆证件记录可改)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MinLength(1)
   @MaxLength(NAME_MAX)
@@ -769,7 +777,7 @@ export class UpdateRecruitmentApplicationDto {
     description:
       '证件号(身份字段;大陆记录改号 → 校验位/年龄复检 + birthDate/genderCode 重派生 + 同轮去重)',
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MinLength(1)
   @MaxLength(32)
@@ -778,7 +786,7 @@ export class UpdateRecruitmentApplicationDto {
   @ApiPropertyOptional({
     description: '出生日期(ISO 日期;**仅非大陆证件记录**可直改——大陆恒由证件号派生,传了 → 40000)',
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsDateString()
   birthDate?: string;
 
@@ -786,26 +794,26 @@ export class UpdateRecruitmentApplicationDto {
     description: '性别(male/female;**仅非大陆证件记录**可直改——大陆恒由证件号派生,传了 → 40000)',
     enum: ['male', 'female'],
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsIn(['male', 'female'])
   genderCode?: string;
 
   @ApiPropertyOptional({ description: '详细住址(非身份字段,恒可改)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MinLength(1)
   @MaxLength(ADDR_MAX)
   detailedAddress?: string;
 
   @ApiPropertyOptional({ description: '城市到区(非身份字段)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MinLength(1)
   @MaxLength(CODE_MAX)
   cityDistrict?: string;
 
   @ApiPropertyOptional({ description: '来源渠道(非身份字段)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MinLength(1)
   @MaxLength(CODE_MAX)
@@ -815,7 +823,7 @@ export class UpdateRecruitmentApplicationDto {
     description: `紧急联系人(整组替换;≥${EMERGENCY_CONTACTS_MIN};relation 逐项字典校验)`,
     type: [EmergencyContactInputDto],
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsArray()
   @ArrayMinSize(EMERGENCY_CONTACTS_MIN, {
     message: `紧急联系人至少需要 ${EMERGENCY_CONTACTS_MIN} 位`,
@@ -826,7 +834,7 @@ export class UpdateRecruitmentApplicationDto {
   emergencyContacts?: EmergencyContactInputDto[];
 
   @ApiPropertyOptional({ description: '其余报名字段(整对象替换;非身份字段)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsObject()
   profileExtra?: Record<string, unknown>;
 }

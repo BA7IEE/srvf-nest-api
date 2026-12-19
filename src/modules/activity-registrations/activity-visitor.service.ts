@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -79,6 +80,31 @@ export class ActivityVisitorService {
       await this.assertManagedResponsibility(tx, activityId, currentUser);
       await this.assertLiveSession(tx, activityId, dto.sessionId);
       const invitedByMemberId = dto.invitedByMemberId ?? null;
+      const name = dto.name.trim();
+      const organization = dto.organization?.trim() || null;
+      const note = dto.note?.trim() || null;
+      // 访客登记只追加。用登记人、活动和操作键确定记录，姓名相同的访客仍可分别登记。
+      // 在活动锁内先认原收据，再检查重名。已保存后丢失响应的重试不会再写审计。
+      const id = createHash('sha256')
+        .update(JSON.stringify(['visitor.create', activityId, currentUser.id, dto.operationKey]))
+        .digest('hex');
+      const existing = await tx.activityVisitor.findUnique({
+        where: { id },
+        select: visitorSelect,
+      });
+      if (existing) {
+        if (
+          existing.activityId !== activityId ||
+          existing.sessionId !== dto.sessionId ||
+          existing.name !== name ||
+          existing.organization !== organization ||
+          existing.invitedByMemberId !== invitedByMemberId ||
+          existing.note !== note
+        ) {
+          throw new BizException(BizCode.ACTIVITY_VISITOR_OPERATION_KEY_CONFLICT);
+        }
+        return this.toDto(existing);
+      }
       if (invitedByMemberId !== null) {
         const member = await tx.member.findFirst({
           where: { id: invitedByMemberId, deletedAt: null },
@@ -87,16 +113,25 @@ export class ActivityVisitorService {
         if (member === null) throw new BizException(BizCode.MEMBER_NOT_FOUND);
       }
 
+      if (dto.confirmDuplicate !== true) {
+        const duplicate = await tx.activityVisitor.findFirst({
+          where: { activityId, sessionId: dto.sessionId, name, organization },
+          select: { id: true },
+        });
+        if (duplicate) throw new BizException(BizCode.ACTIVITY_VISITOR_DUPLICATE);
+      }
+
       // This writer deliberately touches only ActivityVisitor plus the same-transaction audit row.
       // attendanceCode remains null until the separately authorized registration contract exists.
       const visitor = await tx.activityVisitor.create({
         data: {
+          id,
           activityId,
           sessionId: dto.sessionId,
-          name: dto.name,
-          organization: dto.organization ?? null,
+          name,
+          organization,
           invitedByMemberId,
-          note: dto.note ?? null,
+          note,
           attendanceCode: null,
         },
         select: visitorSelect,

@@ -19,6 +19,11 @@ const at = new Date('2026-09-16T09:00:00.000Z');
 function fixture() {
   const tx = {
     $queryRaw: jest.fn(),
+    attendanceSettlementVersion: { findFirst: jest.fn() },
+    participantServiceSegmentRevision: { findMany: jest.fn(), count: jest.fn() },
+    participantTimeAllocationRevision: { findMany: jest.fn() },
+    correctionApplication: { findFirst: jest.fn() },
+    activityParticipationIdentity: { findFirst: jest.fn() },
     attendanceCorrectionRequest: {
       findMany: jest.fn(),
       count: jest.fn(),
@@ -30,9 +35,11 @@ function fixture() {
   };
   const access = {
     authorizeListRead: jest.fn(),
+    canReadTargetLabel: jest.fn(),
     authorizeRead: jest.fn(),
     authorizeSubmission: jest.fn(),
     authorizeReview: jest.fn(),
+    authorizePrepare: jest.fn(),
   };
   return {
     tx,
@@ -44,6 +51,92 @@ function fixture() {
     ),
   };
 }
+
+describe('M28 effective correction sources', () => {
+  const selection = {
+    baseSettlementVersionId: 'posted-version',
+    participationIdentityId: 'identity-one',
+    page: 1,
+    pageSize: 10,
+  };
+  const unavailable = new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
+  function ready() {
+    const f = fixture();
+    f.access.authorizeRead.mockResolvedValue(actor);
+    f.access.authorizeSubmission.mockResolvedValue(actor);
+    f.tx.attendanceSettlementVersion.findFirst.mockResolvedValue({
+      version: 3,
+      settlementRun: { currentPostedVersion: 3 },
+    });
+    f.tx.participantServiceSegmentRevision.findMany.mockResolvedValue([]);
+    f.tx.participantServiceSegmentRevision.count.mockResolvedValue(0);
+    return f;
+  }
+  it('reads the exact current version only after V3 qualification and rechecks before return', async () => {
+    const f = ready();
+    await expect(f.service.sources('activity-one', selection, actor)).resolves.toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+    });
+    expect(f.access.authorizeSubmission).toHaveBeenCalledWith(f.tx, actor, 'activity-one', 3);
+    expect(f.access.authorizeSubmission).toHaveBeenCalledTimes(2);
+    expect(f.access.authorizeRead).toHaveBeenCalledTimes(2);
+    expect(f.tx.participantServiceSegmentRevision.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          participationIdentityId: 'identity-one',
+          statusCode: 'committed',
+          resultCode: 'valid',
+          identity: { activityId: 'activity-one' },
+        },
+      }),
+    );
+  });
+  it('rejects version drift including after the read', async () => {
+    const f = ready();
+    f.tx.attendanceSettlementVersion.findFirst
+      .mockResolvedValueOnce({ version: 3, settlementRun: { currentPostedVersion: 3 } })
+      .mockResolvedValueOnce({ version: 3, settlementRun: { currentPostedVersion: 4 } });
+    await expect(f.service.sources('activity-one', selection, actor)).rejects.toBeInstanceOf(
+      BizException,
+    );
+  });
+  it('the read grant alone or a reviewer losing permission cannot see allocation evidence', async () => {
+    const f = ready();
+    f.access.authorizeSubmission.mockRejectedValue(unavailable);
+    f.access.authorizeReview.mockResolvedValueOnce(actor).mockRejectedValue(unavailable);
+    await expect(f.service.sources('activity-one', selection, actor)).rejects.toBe(unavailable);
+    expect(f.access.authorizeReview).toHaveBeenCalledWith(
+      f.tx,
+      actor,
+      'activity-one',
+      'posted-version',
+    );
+    f.tx.participantServiceSegmentRevision.findMany.mockClear();
+    await expect(f.service.sources('activity-one', selection, actor)).rejects.toBe(unavailable);
+    expect(f.tx.participantServiceSegmentRevision.findMany).not.toHaveBeenCalled();
+  });
+  it('does not silently omit a committed segment with no matched allocation', async () => {
+    const f = ready();
+    f.tx.participantServiceSegmentRevision.findMany.mockResolvedValue([
+      {
+        id: 'seg-a',
+        revision: 2,
+        segmentKey: '0001',
+        checkInAt: at,
+        checkOutAt: new Date(at.getTime() + 60000),
+      },
+    ]);
+    f.tx.participantServiceSegmentRevision.count.mockResolvedValue(1);
+    f.tx.$queryRaw.mockResolvedValue([]);
+    f.tx.participantTimeAllocationRevision.findMany.mockResolvedValue([]);
+    await expect(f.service.sources('activity-one', selection, actor)).rejects.toBeInstanceOf(
+      BizException,
+    );
+  });
+});
 
 describe('D7-2 Human fact-correction query boundary', () => {
   it('lists an owner-visible activity with two bounded reads and a post-read qualification check', async () => {
@@ -181,6 +274,7 @@ describe('D7-2 Human fact-correction query boundary', () => {
       requestVersion: 2,
       baseSettlementVersionId: 'base-one',
       statusCode: 'returned',
+      viewerAction: null,
       submittedAt: at.toISOString(),
       reviewedAt: at.toISOString(),
       requestTypeCode: 'time',
@@ -255,5 +349,144 @@ describe('D7-2 Human fact-correction query boundary', () => {
     });
     expect(f.access.authorizeReview).not.toHaveBeenCalled();
     expect(f.tx.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('time correction action for this viewer', () => {
+  it.each([
+    [true, true],
+    [true, false],
+    [false, false],
+  ])(
+    'limits the target label to an authorized reviewer with continuous attendance access %s/%s',
+    async (start, end) => {
+      const f = fixture();
+      f.access.authorizeRead.mockResolvedValue(actor);
+      f.access.authorizeReview.mockResolvedValue(actor);
+      f.access.canReadTargetLabel.mockResolvedValueOnce(start).mockResolvedValue(end);
+      f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue({
+        id: 'request',
+        version: 1,
+        activityId: 'activity',
+        statusCode: 'pending',
+        submittedByUserId: 'other',
+        submittedAt: at,
+        reviewedAt: null,
+        baseSettlementVersionId: 'base',
+        participationIdentityId: 'identity',
+        requestTypeCode: 'time',
+        requestedChangeJson: { schemaVersion: 3 },
+        applications: [],
+        attachmentIds: [],
+        resubmittedSuccessor: null,
+      });
+      f.tx.activityParticipationIdentity.findFirst.mockResolvedValue({
+        member: { memberNo: 'TEST', realName: '甲', nickname: null },
+        sessionId: 'primary-session-76543210',
+      });
+      const result = await f.service.detail(
+        'activity',
+        'request',
+        { page: 1, pageSize: 10 },
+        actor,
+      );
+      if (start && end)
+        expect(result).toHaveProperty('reviewTargetLabel', 'TEST · 甲 · 场次尾号 76543210');
+      else expect(result).not.toHaveProperty('reviewTargetLabel');
+      if (start)
+        expect(f.tx.activityParticipationIdentity.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              id: 'identity',
+              activityId: 'activity',
+              settlementResultRevisions: { some: { settlementVersionId: 'base' } },
+            },
+            select: {
+              member: { select: { memberNo: true, realName: true, nickname: true } },
+              sessionId: true,
+            },
+          }),
+        );
+      else expect(f.tx.activityParticipationIdentity.findFirst).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['pending', 'author', null],
+    ['pending', 'summary', null],
+    ['pending', 'reviewer', 'review'],
+    ['returned', 'author', 'resubmit'],
+    ['returned', 'reviewer', null],
+    ['approved', 'author', null],
+    ['approved', 'reviewer', 'prepare'],
+    ['applying', 'otherReviewer', null],
+    ['applying', 'reviewer', 'resume'],
+    ['applied', 'reviewer', null],
+  ] as const)('projects %s for %s without actor identifiers', async (stage, who, action) => {
+    const f = fixture();
+    const request = {
+      id: 'request-one',
+      version: 3,
+      baseSettlementVersionId: 'base-one',
+      statusCode: stage,
+      submittedAt: at,
+      reviewedAt: null,
+      requestTypeCode: 'time',
+      submittedByUserId: who === 'author' ? actor.id : 'other-user',
+      requestedChangeJson: {
+        schemaVersion: 2,
+        results: [],
+        segments: [],
+        timeCorrection: {
+          baseSettlementVersionId: 'base-one',
+          baseTimeLedgerHash: 'a'.repeat(64),
+          reason: '更正说明',
+          items: [{ rootEntryId: 'root-entry', recognizedSeconds: 3540 }],
+        },
+      },
+      reason: '更正',
+      attachmentIds: [],
+      reviewNote: null,
+      resubmittedFromRequestId: null,
+      resubmittedSuccessor: null,
+      applications: [],
+    };
+    f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue(request);
+    f.access.authorizeRead.mockResolvedValue(actor);
+    f.access.authorizeSubmission.mockResolvedValue(actor);
+    if (who === 'author' || who === 'summary') {
+      f.access.authorizePrepare.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+      f.access.authorizeReview.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+    } else {
+      f.access.authorizeReview.mockResolvedValue(actor);
+      f.access.authorizePrepare.mockResolvedValue(actor);
+    }
+    f.tx.correctionApplication.findFirst.mockResolvedValue({
+      newPostingBatch: { preparedByUserId: who === 'otherReviewer' ? 'prior-actor' : actor.id },
+    });
+    const answer = await f.service.detail(
+      'activity-one',
+      'request-one',
+      { page: 1, pageSize: 20 },
+      actor,
+    );
+    expect(answer).toHaveProperty('viewerAction', action);
+    expect(answer).not.toHaveProperty('submittedByUserId');
+    expect(answer).not.toHaveProperty('preparedByUserId');
+    expect(f.access.authorizeRead).toHaveBeenCalledTimes(2);
+    if (who === 'summary') expect(answer.requestedChangeJson).toBeNull();
+    if (stage === 'returned' && who === 'author') {
+      f.tx.attendanceCorrectionRequest.findFirst.mockResolvedValue({
+        ...request,
+        resubmittedSuccessor: { id: 'subsequent' },
+      });
+      const old = await f.service.detail(
+        'activity-one',
+        'request-one',
+        { page: 1, pageSize: 20 },
+        actor,
+      );
+      expect(old).toHaveProperty('viewerAction', null);
+    }
   });
 });

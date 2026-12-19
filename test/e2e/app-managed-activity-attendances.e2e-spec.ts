@@ -68,7 +68,6 @@ describe('App managed activity attendances', () => {
     for (const [typeCode, code, label] of [
       ['activity_type', 'managed-attendance-training', '考勤训练'],
       ['attendance_role', 'member', '队员'],
-      ['attendance_status', 'present', '出席'],
     ] as const) {
       const type = await prisma.dictType.create({
         data: { code: typeCode, label: typeCode },

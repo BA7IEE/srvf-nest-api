@@ -20,6 +20,7 @@ import { AttachmentRegistrationUploadService } from './attachment-registration-u
 import { AttachmentVisualIdentityUploadService } from './attachment-visual-identity-upload.service';
 import { AttachmentWriteService } from './attachment-write.service';
 import { AttachmentsService } from './attachments.service';
+import { ActivityMarkdownImageCopyService } from './activity-markdown-image-copy.service';
 
 // V2.x C-7 attachments 实施 PR #6b / #6c + PR #90:attachments 主模块声明。
 //
@@ -55,11 +56,17 @@ import { AttachmentsService } from './attachments.service';
     AttachmentReconciliationService,
     AttachmentUploadService,
     AttachmentStorageOrchestrator,
+    ActivityMarkdownImageCopyService,
   ],
   // CMS 内容模块(2026-06-21,评审稿 §5.2):导出 AttachmentsService 供 content 模块复用
   // 上传/确认/删(写路径 rbac.can)+ listOwnerAttachmentsTrusted / resolveSignedUrlTrusted(可信只读)。
   // issue #1055 T2:视觉身份 facade 导出给 users(T3 账号头像)与 members(T4 队员标准照)——
   // 这两个 owner type 在通用端点上恒 fail-closed,本 facade 是它们唯一的入口。
-  exports: [AttachmentsService, AttachmentContentValidator, AttachmentVisualIdentityUploadService],
+  exports: [
+    AttachmentsService,
+    AttachmentContentValidator,
+    AttachmentVisualIdentityUploadService,
+    ActivityMarkdownImageCopyService,
+  ],
 })
 export class AttachmentsModule {}

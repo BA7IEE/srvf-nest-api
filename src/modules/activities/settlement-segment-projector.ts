@@ -5,7 +5,7 @@
 //
 // ## 第一红线:绝不用计划时间补签退(§5.9 明文 / AC-039)
 //
-// 「已签到、没签退、签退窗口已过」的正确产出是一个**开放段**:
+// 「已签到、没签退、可签退时段已过」的正确产出是一个**开放段**:
 //   checkOutAt = null,serviceHours = null。
 // ❌ 绝不允许拿 `session.endAt`(或 checkOutCloseAt、terminationCheckOutDeadline、
 //    任何计划时间)当签退时刻 —— 那会安静地给出一个"看起来合理"的时长。

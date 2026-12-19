@@ -245,6 +245,65 @@ describe('member offboard activity responsibility and participation impact', () 
     expect((await offboard(oldInitiator.memberId)).status).toBe(200);
   });
 
+  it('lists only eligible local formal candidates for the current ownerless draft initiator', async () => {
+    const initiator = await createFormalMember('options-initiator');
+    const next = await createFormalMember('options-next');
+    const trainee = await createFormalMember('options-trainee');
+    await prisma.member.update({
+      where: { id: trainee.memberId },
+      data: { gradeCode: 'volunteer' },
+    });
+    const outside = await createFormalMember('options-outside');
+    await prisma.memberOrganizationMembership.deleteMany({ where: { memberId: outside.memberId } });
+    const draft = await createActivity({
+      label: 'draft-transfer-options',
+      statusCode: 'draft',
+      initiatorMemberId: initiator.memberId,
+    });
+    const endpoint = `/api/app/v1/my/managed-activities/${draft.id}/collaborator-options`;
+    const options = (auth: string, q: string) =>
+      request(httpServer(app))
+        .get(endpoint)
+        .query({ q, page: 1, pageSize: 10 })
+        .set('Authorization', auth);
+    const eligible = await options(initiator.auth, next.memberNo);
+    expect(eligible.status).toBe(200);
+    expect(eligible.body.data.items).toEqual([
+      {
+        id: next.memberId,
+        memberNo: next.memberNo,
+        realName: expect.any(String),
+        nickname: null,
+        label: expect.any(String),
+        gradeCode: 'level-2',
+        eligibilitySource: 'organization-member',
+      },
+    ]);
+    for (const member of [initiator, trainee, outside]) {
+      const listed = await options(initiator.auth, member.memberNo);
+      expect(listed.status).toBe(200);
+      expect(listed.body.data).toMatchObject({ total: 0, items: [] });
+    }
+    expectBizError(await options(next.auth, next.memberNo), BizCode.ACTIVITY_NOT_FOUND);
+    await prisma.activityPublishReview.create({
+      data: {
+        activityId: draft.id,
+        requestType: 'initial',
+        requestVersion: 1,
+        baseRevision: 0,
+        status: 'pending',
+        snapshot: {},
+        submittedByUserId: initiator.userId,
+      },
+    });
+    expectBizError(await options(initiator.auth, next.memberNo), BizCode.ACTIVITY_NOT_FOUND);
+    await expect(
+      prisma.activity.findUniqueOrThrow({ where: { id: draft.id } }),
+    ).resolves.toMatchObject({
+      initiatorMemberId: initiator.memberId,
+    });
+  });
+
   it('draft initiator transfer refuses a pending publish review without changing initiator', async () => {
     const oldInitiator = await createFormalMember('review-old');
     const newInitiator = await createFormalMember('review-new');

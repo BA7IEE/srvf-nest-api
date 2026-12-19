@@ -125,7 +125,7 @@
     "activity.delete.record": {
       "endpoints": 1,
       "surface": "sha256:7a41fd8776db2c1e4a5066d69ae0a40bc548d1f470de4f498fc408ce6c3308d4",
-      "description": "sha256:82378d09acbe26fc0593e1e94ca3bec9a002456408a067410af63cf833d5cf9b"
+      "description": "sha256:cd5e90cf617d477105610968345b1cd8433d4b5d751f2d6f916c7e776f7635b1"
     },
     "activity.outcome.calculate": {
       "endpoints": 1,
@@ -148,8 +148,8 @@
       "description": "sha256:529c7f6937b9614f59bbe06aa8c9eba47190604006f042c1ad022016e3624b28"
     },
     "activity.outcome.record": {
-      "endpoints": 1,
-      "surface": "sha256:89aeec9a39cbc261049d81f07370fe9ddcda930e351794b797edc9b66f66be8d",
+      "endpoints": 2,
+      "surface": "sha256:d14876042fd2fe314eec514eed44353e77cfb7184a019bf5d46e346e81c8afea",
       "description": "sha256:82292059a6193ac836795ff4a18eab582ee497f7229528c6e50d132e23aa6e70"
     },
     "activity.publish.record": {
@@ -208,9 +208,9 @@
       "description": "sha256:c23023cf57b0f74cb2b8852e1d4c9acb62f5bfb2c06a643b575b028c26a6e2ec"
     },
     "activity.time-settlement.read": {
-      "endpoints": 10,
-      "surface": "sha256:70147ad3276ea07f8168caad17cf199dfdc2ce25b4657558c12e7909a880efff",
-      "description": "sha256:bc3a10aa1294516041efd6512b658c503384b172610374fdd39a3efafd6bd616"
+      "endpoints": 11,
+      "surface": "sha256:e41209e2f603f4f22e82369e5b38057a5b369ddad2132d3bfa3176bb1bb60804",
+      "description": "sha256:70fb9af7196fb0f487138df1a5478f2cf412c1664fb25b88d87c849e0e125d84"
     },
     "activity.update.record": {
       "endpoints": 11,
@@ -681,21 +681,6 @@
       "endpoints": 1,
       "surface": "sha256:c473c379d12016840dfb6537612e71dae51ab98cb2b9453175bf93c512e93af5",
       "description": "sha256:ad1eea5312996a12aa0d1cf0c2ea68d95a09e8118312bedcdda66f3be8d026b0"
-    },
-    "member-department.clear.current": {
-      "endpoints": 1,
-      "surface": "sha256:1aa5f3ced63291dcefce35a119f12129e92f353bbaca1e8a4852a19dafc51dfe",
-      "description": "sha256:ab26b87d27bf0349809388b7072027df512e520bae15459b77393f7b41f7ad25"
-    },
-    "member-department.read.current": {
-      "endpoints": 1,
-      "surface": "sha256:5b7f2bd252799080c4379e5878137462e9951459ca2392de68a1c7b54397acc2",
-      "description": "sha256:f3264cf8fd5c08dcfedc6e5345151115fc1414d8afc99a0c70f3200d48cb2ea5"
-    },
-    "member-department.set.current": {
-      "endpoints": 1,
-      "surface": "sha256:ea893779946f668009791b74791910789941753bd4337e68355f63550145008b",
-      "description": "sha256:ce1b9ecb976a1e12943dd5603d08b428d1feefaf31a590b233c28288c7c71e8f"
     },
     "member-insurance.read.other": {
       "endpoints": 3,
@@ -1223,9 +1208,9 @@
       "description": "sha256:b0809d115e54461aca4887801bc18c93ef16239403a18bec96854ed0d1b9736d"
     },
     "team-join-application.evaluate.assessment": {
-      "endpoints": 1,
-      "surface": "sha256:4582a5d581282228a1e905299ff403125b4c2ebebd522410b33aceb820c5a73b",
-      "description": "sha256:ca1fab002747f7fe0a4612233193e41ba525a5d6204972073c68b76372343b4f"
+      "endpoints": 2,
+      "surface": "sha256:b233d9c6857ed78d662d624a966ceebd1b04a3c55e885a784465aff11afcc066",
+      "description": "sha256:5343c2fe10333c0f682418e164b4167ce47727315d158a18b3b607a4aab57575"
     },
     "team-join-application.join.member": {
       "endpoints": 1,

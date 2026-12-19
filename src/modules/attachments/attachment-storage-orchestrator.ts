@@ -1,3 +1,4 @@
+import { activityMarkdownImageWhere } from './attachment-activity-markdown-images';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -179,6 +180,39 @@ export class AttachmentStorageOrchestrator {
       throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
     }
     return body;
+  }
+
+  async readActivityMarkdownCloneImageOutsideTransaction(
+    activityId: string,
+    imageId: string,
+    assertAllowed: (image: { mime: string; size: number }) => Promise<void>,
+  ) {
+    const image = await this.prisma.attachment.findFirst({
+      where: activityMarkdownImageWhere(activityId, [imageId]),
+      select: {
+        id: true,
+        key: true,
+        expireAt: true,
+        originalName: true,
+        mime: true,
+        size: true,
+        checksum: true,
+        description: true,
+        accessLevel: true,
+        tags: true,
+      },
+    });
+    if (!image || image.size <= 0) throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+    await assertAllowed(image);
+    const { body } = await this.readBoundAttachmentBytes(image, true);
+    if (
+      !body ||
+      (image.checksum &&
+        createHash('sha256').update(body).digest('hex') !== image.checksum.toLowerCase())
+    ) {
+      throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
+    }
+    return { image, body };
   }
 
   private async readBoundAttachmentBytes(
@@ -375,6 +409,22 @@ export class AttachmentStorageOrchestrator {
       select: { id: true },
     });
     if (immutableEvidenceReference) {
+      throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
+    }
+    // Ordinary V2 stores declarations on the request. A persisted application means
+    // its prepare committed; failure or voiding later must not release that evidence.
+    if (
+      current.ownerType === 'activity' &&
+      (await tx.attendanceCorrectionRequest.findFirst({
+        where: {
+          activityId: current.ownerId,
+          requestedChangeJson: { path: ['schemaVersion'], equals: 2 },
+          attachmentIds: { array_contains: [current.id] },
+          applications: { some: {} },
+        },
+        select: { id: true },
+      }))
+    ) {
       throw new BizException(BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING);
     }
     await tx.$queryRaw(Prisma.sql`

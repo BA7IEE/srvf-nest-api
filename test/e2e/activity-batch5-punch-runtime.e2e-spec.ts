@@ -1161,10 +1161,15 @@ describe('activity batch5 punch runtime', () => {
     expectBizError(earlyCloseConflict, BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
 
     freezeSystemTime(new Date('2099-12-15T08:06:00.000Z'));
+    const correctionPath = `${onsitePath(scenario)}/punch-events/${earlyClose.body.data.eventId as string}/void`;
+    const correctionPayload = {
+      operationKey: `batch5-correction-void-${++sequence}`,
+      reason: '原早退记录作废',
+    };
     const voided = await request(httpServer(app))
-      .post(`${onsitePath(scenario)}/punch-events/${earlyClose.body.data.eventId as string}/void`)
+      .post(correctionPath)
       .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
-      .send({ operationKey: `batch5-correction-void-${++sequence}`, reason: '原早退记录作废' });
+      .send(correctionPayload);
     expect(voided.status).toBe(201);
     expect(voided.body.data).toMatchObject({ eventTypeCode: 'void', segmentStatusCode: 'open' });
 
@@ -1186,18 +1191,39 @@ describe('activity batch5 punch runtime', () => {
     });
 
     freezeSystemTime(new Date('2099-12-15T08:35:00.000Z'));
+    const replacementPath = `${onsitePath(scenario)}/punch-events/${checkOut.body.data.eventId as string}/replace`;
+    const replacementPayload = {
+      operationKey: `batch5-correction-replace-${++sequence}`,
+      reason: '以现场更正替代签退',
+    };
     const replaced = await request(httpServer(app))
-      .post(`${onsitePath(scenario)}/punch-events/${checkOut.body.data.eventId as string}/replace`)
+      .post(replacementPath)
       .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
-      .send({
-        operationKey: `batch5-correction-replace-${++sequence}`,
-        reason: '以现场更正替代签退',
-      });
+      .send(replacementPayload);
     expect(replaced.status).toBe(201);
     expect(replaced.body.data).toMatchObject({
       eventTypeCode: 'replace',
       segmentStatusCode: 'closed_valid',
     });
+
+    // Replaying a past correction observes its own receipt, even though a later checkout
+    // and replacement have already closed the same identity.
+    for (const [path, payload, first] of [
+      [correctionPath, correctionPayload, voided],
+      [replacementPath, replacementPayload, replaced],
+    ] as const) {
+      const replay = await request(httpServer(app))
+        .post(path)
+        .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+        .send(payload);
+      expect(replay.status).toBe(201);
+      expect(replay.body.data).toEqual(first.body.data);
+    }
+    const conflictingReplay = await request(httpServer(app))
+      .post(correctionPath)
+      .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+      .send({ ...correctionPayload, reason: '与原更正原因不符' });
+    expectBizError(conflictingReplay, BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
 
     const [events, currentSegment, evidence] = await Promise.all([
       prisma.attendancePunchEvent.findMany({

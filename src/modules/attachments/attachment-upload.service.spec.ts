@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { PrismaService } from '../../database/prisma.service';
@@ -177,6 +178,7 @@ function makeService(
     activeOrphans?: Array<{ id: string }>;
     existingAttachment?: Row | null;
     ownerRows?: Row[];
+    attachmentTypeActive?: boolean;
     findObjectByKey?: Row | null;
     findObjectThrows?: boolean;
     uploadContext?: { object: Row; operation: Row };
@@ -191,9 +193,14 @@ function makeService(
   const operationUpdate = jest.fn<Promise<Row>, [{ data: Row }]>().mockResolvedValue({});
 
   const tx = {
-    $queryRaw: jest
-      .fn()
-      .mockResolvedValue(options.ownerRows ?? [{ id: 'mem-000000001', deletedAt: null }]),
+    $queryRaw: jest.fn((query: Prisma.Sql) => {
+      if (query.sql.includes('"attachment_type_configs"')) {
+        return Promise.resolve(
+          options.attachmentTypeActive === false ? [] : [{ id: 'active-type' }],
+        );
+      }
+      return Promise.resolve(options.ownerRows ?? [{ id: 'mem-000000001', deletedAt: null }]);
+    }),
     storageObject: {
       findUnique: jest
         .fn()
@@ -638,6 +645,13 @@ describe('finalizeUploadInTransaction —— 唯一会建 Attachment 行的地�
     );
   }
 
+  it('类型停用时不为新附件建账', async () => {
+    const svc = makeService({ attachmentTypeActive: false });
+    await expect(finalize(svc)).rejects.toThrow(BizCode.ATTACHMENT_OWNER_TYPE_INVALID.message);
+    expect(svc.attachmentCreate).not.toHaveBeenCalled();
+    expect(svc.storageObjectUpdate).not.toHaveBeenCalled();
+  });
+
   it('对象不存在:NOT_FOUND', async () => {
     const svc = makeService({ storageObject: null });
     await expect(finalize(svc)).rejects.toThrow(BizCode.ATTACHMENT_NOT_FOUND.message);
@@ -774,6 +788,16 @@ describe('finalizeUploadInTransaction —— 唯一会建 Attachment 行的地�
 
     it('⚠️ 幂等返回既有行,不重复建账', async () => {
       const svc = makeService({ storageObject: bound(), currentOperation: done() });
+      await expect(finalize(svc)).resolves.toMatchObject({ id: ATTACHMENT_ID });
+      expect(svc.attachmentCreate).not.toHaveBeenCalled();
+    });
+
+    it('类型已停用时仍返回已完成的原附件回执', async () => {
+      const svc = makeService({
+        attachmentTypeActive: false,
+        storageObject: bound(),
+        currentOperation: done(),
+      });
       await expect(finalize(svc)).resolves.toMatchObject({ id: ATTACHMENT_ID });
       expect(svc.attachmentCreate).not.toHaveBeenCalled();
     });

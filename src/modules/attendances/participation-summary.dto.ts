@@ -7,29 +7,26 @@ export class MemberParticipationSummaryDto {
   @ApiProperty({ description: '队员 Member.id' })
   memberId!: string;
 
-  @ApiProperty({ description: 'approved Sheet 内未软删记录 serviceHours 生涯合计', type: String })
+  @ApiProperty({
+    description: '当前正式服务时长（小时）。启用正式认定后按有效秒合计，含已生效更正。',
+    type: String,
+  })
   totalServiceHours!: string;
 
-  @ApiProperty({ description: 'approved Sheet 记录覆盖的 distinct activityId 数' })
+  @ApiProperty({ description: '有已入账分录的活动数，按活动去重' })
   activityCount!: number;
 
-  @ApiProperty({ description: 'approved Sheet 内未软删考勤记录数' })
+  @ApiProperty({ description: '已入账记录数，按认定版本和账本日期去重' })
   recordCount!: number;
 
   @ApiProperty({
-    description:
-      '生涯累计贡献值（闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加，无 cutoff）',
+    description: '生涯累计贡献值（合计已入账贡献净额，含冲正）',
     type: String,
   })
   contributionPoints!: string;
 
-  /**
-   * 账本口径的「已生效 / 在途」两轴小计(第 7 批第 ②-a 刀,**纯加法**)。
-   * 第7批交付时未改上面四数字；R5贡献字段现随单闸换源，字段名不变，本对象仍展示两轴。
-   * 恒存在、恒非 null(无数据时四个值都是 "0")。
-   */
   @ApiProperty({
-    description: '账本口径两轴小计(已生效 / 在途);恒存在,无数据时四个值均为 "0"',
+    description: '基础分录和在途小计，当前正式时长见 totalServiceHours。无数据均为 "0"',
     type: () => MemberParticipationLedgerTotalsDto,
   })
   ledgerTotals!: MemberParticipationLedgerTotalsDto;

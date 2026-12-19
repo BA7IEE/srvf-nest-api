@@ -233,6 +233,44 @@ describe('participation overview F5 + scoped reconciliation', () => {
     expect(month.noShowRate).toBe(0.3333);
   });
 
+  it('overview 以北京时间自然月聚合，准确包含月初与月末', async () => {
+    const boundaries = [
+      '2026-01-31T15:59:59.999Z',
+      '2026-01-31T16:00:00.000Z',
+      '2026-02-28T15:59:59.999Z',
+      '2026-02-28T16:00:00.000Z',
+    ];
+    await prisma.activity.createMany({
+      data: boundaries.map((startedAt) => ({
+        title: `POV 边界 ${startedAt}`,
+        activityTypeCode: 'pov-edge',
+        organizationId: visibleOrgId,
+        startAt: new Date(startedAt),
+        endAt: new Date(new Date(startedAt).getTime() + 15 * 60_000),
+        location: 'POV',
+        statusCode: 'draft',
+      })),
+    });
+
+    const queryRange = (dateFrom: string, dateTo: string) =>
+      request(httpServer(app))
+        .get('/api/admin/v1/meta/participation-overview')
+        .query({ dateFrom, dateTo, activityTypeCode: 'pov-edge' })
+        .set('Authorization', scopedAuth);
+
+    const month = await queryRange('2026-01-31T16:00:00.000Z', '2026-02-28T15:59:59.999Z');
+    expect(month.status).toBe(200);
+    expect(month.body.data.months).toMatchObject([{ month: '2026-02', activityCount: 2 }]);
+
+    const manyMonths = await queryRange('2025-12-31T16:00:00.000Z', '2026-03-01T15:59:59.999Z');
+    expect(manyMonths.status).toBe(200);
+    expect(manyMonths.body.data.months).toMatchObject([
+      { month: '2026-01', activityCount: 1 },
+      { month: '2026-02', activityCount: 2 },
+      { month: '2026-03', activityCount: 1 },
+    ]);
+  });
+
   it('overview 显式筛选树外组织与授权 scope 求交后返回空集', async () => {
     const res = await request(httpServer(app))
       .get('/api/admin/v1/meta/participation-overview')

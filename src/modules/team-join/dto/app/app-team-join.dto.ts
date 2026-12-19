@@ -71,8 +71,7 @@ export class AppTeamJoinApplicationDto {
   @ApiProperty({ description: '8 通用门槛是否全满足(contribution 另算)' })
   generalGatesSatisfied!: boolean;
   @ApiProperty({
-    description:
-      '贡献值汇总（截至入队年 3-31；闸关按 approved 考勤北京日封顶 3，闸开按 committed 账本已记分；不叠加）',
+    description: '贡献值汇总（截至入队年 3-31；按已入账贡献净额统计）',
   })
   contributionPoints!: string;
   @ApiProperty({ description: '贡献值是否 ≥5' })
@@ -82,4 +81,17 @@ export class AppTeamJoinApplicationDto {
   @ApiPropertyOptional({ description: '淘汰环节(rejected 时)', nullable: true })
   eliminationStage!: string | null;
   @ApiProperty() createdAt!: Date;
+}
+
+export class AppTeamJoinOrganizationLabelDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+}
+
+export class AppTeamJoinCurrentApplicationDto extends AppTeamJoinApplicationDto {
+  @ApiProperty({
+    type: [AppTeamJoinOrganizationLabelDto],
+    description: '仅本申请当前候选及最终入队部门中可展示的名称；不含全量组织或已删除部门',
+  })
+  organizationLabels!: AppTeamJoinOrganizationLabelDto[];
 }

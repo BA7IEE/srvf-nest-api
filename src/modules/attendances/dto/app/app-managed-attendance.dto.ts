@@ -30,6 +30,12 @@ export class AppManagedOnsiteSessionDto {
   @ApiProperty({ format: 'date-time' })
   checkOutCloseAt!: Date;
 
+  @ApiPropertyOptional()
+  activityStatusCode?: string;
+
+  @ApiPropertyOptional({ format: 'date-time', type: String, nullable: true })
+  terminationCheckOutDeadline?: Date | null;
+
   @ApiProperty()
   locationRequired!: boolean;
 
@@ -86,6 +92,8 @@ export class AppManagedActivityCheckInDto {
   member!: AppManagedAttendanceMemberDto;
   @ApiProperty() checkInAt!: Date;
   @ApiProperty({ nullable: true, type: Date }) checkOutAt!: Date | null;
+  @ApiPropertyOptional({ type: Boolean, description: '当前服务段按提前离场闭合，时长和贡献均为 0' })
+  earlyDeparture?: boolean;
   @ApiProperty({ nullable: true, type: String }) checkInDistance!: string | null;
   @ApiProperty({ nullable: true, type: String }) checkOutDistance!: string | null;
   @ApiProperty() geoVerified!: boolean;

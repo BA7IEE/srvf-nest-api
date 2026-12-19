@@ -35,7 +35,7 @@ import { ActivityCoverService } from '../activity-cover.service';
 import { ActivityEndingWorkbenchQueryService } from '../activity-ending-workbench-query.service';
 import { ActivityOutcomeReportQueryService } from '../activity-outcome-report-query.service';
 import {
-  AppActivityOutcomeReportDto,
+  AppActivityOutcomeReportDetailDto,
   AppActivityOutcomeReportBatchDto,
   AppActivityOutcomeReportQueryDto,
   AppActivityOutcomeReportEmptyQueryDto,
@@ -60,10 +60,13 @@ import {
   AppManagedActivityListItemDto,
   AppManagedActivityParamsDto,
   AppManagedActivityProjectionDto,
+  AppManagedDraftCreationReceiptDto,
+  AppManagedDraftCreationReceiptQueryDto,
   AppSubmitActivityChangeReviewDto,
   CreateAppManagedActivityDto,
   SetAppManagedActivityCoverDto,
   SetAppManagedActivityGalleryDto,
+  PatchAppManagedActivityDto,
   UpdateAppManagedActivityDto,
 } from '../dto/app/app-managed-activity.dto';
 import {
@@ -172,7 +175,7 @@ export class AppManagedActivitiesController {
     scopes: ['responsibility'],
   })
   @ApiOperation({ summary: '读取有权活动的正式成果报告 [rbac: activity.outcome.read]' })
-  @ApiWrappedOkResponse(AppActivityOutcomeReportDto)
+  @ApiWrappedOkResponse(AppActivityOutcomeReportDetailDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
     BizCode.UNAUTHORIZED,
@@ -267,6 +270,7 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_INITIATOR_NOT_FORMAL,
     BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN,
     BizCode.ACTIVITY_RESPONSIBILITY_WORKFLOW_NOT_ENABLED,
+    BizCode.ACTIVITY_NOT_FOUND,
   )
   async create(
     @CurrentUser() user: CurrentUserPayload,
@@ -274,7 +278,30 @@ export class AppManagedActivitiesController {
     @Req() req: Request,
   ): Promise<AppManagedActivityDetailDto> {
     await this.resolveMemberId(user);
-    return this.service.create(this.toCreateDto(dto), user, this.auditMeta(req));
+    return this.service.create(this.toCreateDto(dto), user, this.auditMeta(req), dto.operationKey);
+  }
+
+  @Get('draft-creation-receipt')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '读取当前账号的普通草稿创建回执 [auth]' })
+  @ApiWrappedOkResponse(AppManagedDraftCreationReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+  )
+  async getDraftCreationReceipt(
+    @CurrentUser() user: CurrentUserPayload,
+    @Query() query: AppManagedDraftCreationReceiptQueryDto,
+  ): Promise<AppManagedDraftCreationReceiptDto> {
+    const memberId = await this.resolveMemberId(user);
+    return this.service.readDraftCreationReceipt(memberId, user, query.operationKey);
   }
 
   @Post(':activityId/cancel')
@@ -414,7 +441,7 @@ export class AppManagedActivitiesController {
     engine: 'authz-scoped',
   })
   @RequiresPermission('activity-responsibility.override.record', 'activity.create.cross-org')
-  @ApiOperation({ summary: 'App 发起人/负责人仅复制活动配置为新 draft [auth]' })
+  @ApiOperation({ summary: 'App 发起人/负责人复制活动配置与正文图片为新草稿 [auth]' })
   @ApiWrappedCreatedResponse(AppManagedActivityCloneResultDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
@@ -427,6 +454,13 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_ORGANIZATION_ROOT_FORBIDDEN,
     BizCode.ACTIVITY_INITIATOR_NOT_FORMAL,
     BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN,
+    BizCode.ACTIVITY_CLONE_SOURCE_CHANGED,
+    BizCode.ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT,
+    BizCode.ATTACHMENT_NOT_FOUND,
+    BizCode.ATTACHMENT_OWNER_TYPE_INVALID,
+    BizCode.ATTACHMENT_SIZE_EXCEEDED,
+    BizCode.ATTACHMENT_MIME_NOT_ALLOWED,
+    BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING,
   )
   async clone(
     @CurrentUser() user: CurrentUserPayload,
@@ -736,6 +770,7 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_SESSION_TIME_RANGE_INVALID,
     BizCode.ACTIVITY_SESSION_WINDOW_INVALID,
     BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID,
+    BizCode.ACTIVITY_SESSION_POSITION_TIME_RANGE_INVALID,
   )
   async updateSession(
     @CurrentUser() user: CurrentUserPayload,
@@ -945,6 +980,7 @@ export class AppManagedActivitiesController {
     BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_STALE,
     BizCode.SETTLEMENT_DRAFT_RUN_STATUS_INVALID,
     BizCode.SETTLEMENT_DRAFT_OPERATION_KEY_CONFLICT,
+    BizCode.SETTLEMENT_DRAFT_JOB_ALREADY_ACTIVE,
   )
   async generateSettlement(
     @CurrentUser() user: CurrentUserPayload,
@@ -988,6 +1024,7 @@ export class AppManagedActivitiesController {
     BizCode.SETTLEMENT_SUBMIT_DUPLICATE_IDENTITY,
     BizCode.SETTLEMENT_SUBMIT_OPEN_SEGMENT,
     BizCode.SETTLEMENT_SUBMIT_MISSING_RULE,
+    BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT,
     BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT,
     BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN,
   )
@@ -1194,6 +1231,7 @@ export class AppManagedActivitiesController {
     BizCode.SETTLEMENT_SUBMIT_DUPLICATE_IDENTITY,
     BizCode.SETTLEMENT_SUBMIT_OPEN_SEGMENT,
     BizCode.SETTLEMENT_SUBMIT_MISSING_RULE,
+    BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT,
     BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT,
   )
   async resubmitSettlement(
@@ -1278,6 +1316,7 @@ export class AppManagedActivitiesController {
     BizCode.FORBIDDEN,
     BizCode.ACTIVITY_NOT_FOUND,
     BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
     BizCode.ACTIVITY_ALLOCATION_MODE_INCONSISTENT,
     BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED,
     BizCode.ORGANIZATION_NOT_FOUND,
@@ -1289,11 +1328,17 @@ export class AppManagedActivitiesController {
   async update(
     @CurrentUser() user: CurrentUserPayload,
     @Param() params: AppManagedActivityParamsDto,
-    @Body() dto: UpdateAppManagedActivityDto,
+    @Body() dto: PatchAppManagedActivityDto,
     @Req() req: Request,
   ): Promise<AppManagedActivityDetailDto> {
     await this.resolveMemberId(user);
-    return this.service.update(params.activityId, this.toUpdateDto(dto), user, this.auditMeta(req));
+    return this.service.update(
+      params.activityId,
+      this.toUpdateDto(dto),
+      user,
+      this.auditMeta(req),
+      dto.expectedUpdatedAt,
+    );
   }
 
   @Delete(':activityId')

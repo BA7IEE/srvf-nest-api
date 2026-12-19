@@ -25,7 +25,7 @@
 //
 // ## 为什么判据只吃计数,不吃行
 //
-// 五条判据全部由**聚合查询**喂进来(见 `SettlementSubmitService.readSubmissionFacts`),
+// 全部判据都由**聚合查询**喂进来(见 `SettlementSubmitService.readSubmissionFacts`),
 // 与人数无关:一万人的活动跟三个人的活动跑同样的 SQL 条数、同样的 bind 参数数。
 // 若改成"把行捞进内存再遍历",判据本身就会在规模上先垮(第 0 批实测 bind 上限 32767)。
 //
@@ -39,7 +39,7 @@
 // 而且绕过应用层写库时它是最后一道。**这是防御位,不是活闸** —— 不混进"全部条件
 // 都有 e2e 执法"的说法里。
 
-/** 五条判据的失败种类。每一种在 `BizCode` 里有一个专属码,调用方逐一映射。 */
+/** 提交判据的失败种类。每一种在 `BizCode` 里有一个专属码,调用方逐一映射。 */
 export type SettlementSubmissionRejection =
   /** ⭐ 人口里有他、结果表里没有他 —— 第二刀「不写行表达未决」的执行位。 */
   | 'pending_result'
@@ -50,10 +50,11 @@ export type SettlementSubmissionRejection =
   /** 还有人没签退就提交 —— 没有签退时刻就没有时长。 */
   | 'open_segment'
   /** 第二刀标的「应计分无有效贡献规则」blocker 必须在这里真正挡住提交。 */
-  | 'missing_rule';
+  | 'missing_rule'
+  | 'inconsistent_result_totals';
 
 /**
- * 判据的全部输入。**只有计数,没有行** —— 见文件头。
+ * 判据的全部输入。**只有聚合值,没有行** —— 见文件头。
  *
  * 每个字段都由一条聚合 SQL 直接产出,字段名与它回答的问题一一对应。
  */
@@ -70,10 +71,12 @@ export interface SettlementSubmissionFacts {
   readonly openSegmentCount: number;
   /** 带 blocker 标记的结果行数(第二刀写在 `exceptionFlagsJson.blockers`)。 */
   readonly blockedResultCount: number;
+  /** 未出席却仍含非零认定时长或贡献的结果。 */
+  readonly hasInconsistentResultTotals: boolean;
 }
 
 /**
- * §5.10 ④ 的五条校验。全部通过返回 `null`;否则返回**第一条**不通过的种类。
+ * §5.10 ④ 的五条校验及结果一致性。全部通过返回 `null`;否则返回**第一条**不通过的种类。
  *
  * ⚠️ 每条判据只读**它自己那一个字段**,彼此不共享中间量 —— 这是"逐条卸掉后红集
  *    互不重叠"能成立的结构前提(卸掉一条,不会顺带削弱另一条)。
@@ -96,6 +99,8 @@ export function validateSettlementSubmission(
   // ⑤ 无 missing rule:第二刀标的 blocker 在这里真正挡住提交,
   //    否则那条 blocker 就只是个装饰。
   if (facts.blockedResultCount > 0) return 'missing_rule';
+
+  if (facts.hasInconsistentResultTotals) return 'inconsistent_result_totals';
 
   return null;
 }

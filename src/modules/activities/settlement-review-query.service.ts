@@ -5,6 +5,19 @@ import type { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 
+/** Shared with the reconciliation lock path. Never project the raw reviewer ID to clients. */
+export async function readSettlementFirstReviewerUserId(
+  tx: Pick<Prisma.TransactionClient, 'settlementReviewAction'>,
+  settlementVersionId: string,
+): Promise<string | null> {
+  const first = await tx.settlementReviewAction.findFirst({
+    where: { settlementVersionId, stageCode: 'first' },
+    orderBy: { actedAt: 'asc' },
+    select: { actorUserId: true },
+  });
+  return first?.actorUserId ?? null;
+}
+
 const resultSelect = {
   id: true,
   participationIdentityId: true,

@@ -1,4 +1,13 @@
+import {
+  memberActivityVisibilityWhere,
+  visibleMemberActivityWhere,
+} from './app-activity-visibility';
 import { isActivityMarkdown } from './activity-markdown';
+import {
+  selectPlaceAudience,
+  visibleLocation,
+  type PlaceAudienceSelect,
+} from './app-activity-place-audience';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma } from '@prisma/client';
 import { PageResultDto, PaginationQueryDto } from '../../common/dto/pagination.dto';
@@ -69,7 +78,9 @@ const appActivityListItemSelect = {
   },
 } as const satisfies Prisma.ActivitySelect;
 
-type AppActivityListRow = Prisma.ActivityGetPayload<{ select: typeof appActivityListItemSelect }>;
+type AppActivityListRow = Prisma.ActivityGetPayload<{
+  select: typeof appActivityListItemSelect & PlaceAudienceSelect;
+}>;
 
 // 详情精简 select(沿评审稿 §8.3 + §5.1 v0.1 锁定 13 项)。
 // 在 list 11 项基础上追加 description + registrationNotes。
@@ -103,7 +114,7 @@ const appActivityDetailSelect = {
     select: { capacity: true },
   },
   sessions: {
-    where: { deletedAt: null },
+    where: { deletedAt: null, statusCode: 'scheduled' },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true,
@@ -167,7 +178,9 @@ const appActivityDetailSelect = {
   },
 } as const satisfies Prisma.ActivitySelect;
 
-type AppActivityDetailRow = Prisma.ActivityGetPayload<{ select: typeof appActivityDetailSelect }>;
+type AppActivityDetailRow = Prisma.ActivityGetPayload<{
+  select: typeof appActivityDetailSelect & PlaceAudienceSelect;
+}>;
 
 type AppActivityDetailInvitationRow = {
   id: string;
@@ -191,7 +204,7 @@ const appActivityDirectorySelect = {
 } as const satisfies Prisma.ActivitySelect;
 
 type AppActivityDirectoryRow = Prisma.ActivityGetPayload<{
-  select: typeof appActivityDirectorySelect;
+  select: typeof appActivityDirectorySelect & PlaceAudienceSelect;
 }>;
 
 @Injectable()
@@ -228,7 +241,7 @@ export class AppActivitiesService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.activity.findMany({
         where,
-        select: appActivityListItemSelect,
+        select: { ...appActivityListItemSelect, ...selectPlaceAudience(memberId) },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -255,7 +268,7 @@ export class AppActivitiesService {
     const formalMember = await this.isFormalMember(memberId);
     const now = new Date();
     const filters: Prisma.ActivityWhereInput[] = [
-      this.memberVisibilityWhere(memberId, now, formalMember),
+      memberActivityVisibilityWhere(memberId, now, formalMember),
     ];
     if (query.q !== undefined) {
       filters.push({ title: { contains: query.q, mode: 'insensitive' } });
@@ -274,7 +287,7 @@ export class AppActivitiesService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.activity.findMany({
         where,
-        select: appActivityDirectorySelect,
+        select: { ...appActivityDirectorySelect, ...selectPlaceAudience(memberId) },
         orderBy: [{ startAt: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
@@ -300,12 +313,8 @@ export class AppActivitiesService {
     return this.prisma.$transaction(async (tx) => {
       const [row, passCount, invitations] = await Promise.all([
         tx.activity.findFirst({
-          where: notDeletedWhere({
-            id,
-            statusCode: 'published',
-            ...this.memberVisibilityWhere(memberId, now, formalMember),
-          }),
-          select: appActivityDetailSelect,
+          where: visibleMemberActivityWhere(id, memberId, now, formalMember),
+          select: { ...appActivityDetailSelect, ...selectPlaceAudience(memberId) },
         }),
         tx.activityRegistration.count({
           where: notDeletedWhere({ activityId: id, statusCode: 'pass' }),
@@ -327,6 +336,23 @@ export class AppActivitiesService {
         throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
       }
 
+      const positionIds = row.sessions.flatMap((session) => session.positions.map(({ id }) => id));
+      const positionBuckets =
+        formalMember && row.isPublicRegistration
+          ? new Map(
+              (positionIds.length === 0
+                ? []
+                : await tx.activityCapacityBucket.findMany({
+                    where: {
+                      activityId: row.id,
+                      scopeTypeCode: 'position_participation',
+                      scopeId: { in: positionIds },
+                    },
+                    select: { scopeId: true, capacity: true, occupied: true },
+                  })
+              ).map((bucket) => [bucket.scopeId, bucket]),
+            )
+          : null;
       const qualification = await this.qualificationEvaluator.evaluate({
         activity: row,
         memberId,
@@ -346,7 +372,7 @@ export class AppActivitiesService {
         tx,
       });
 
-      return this.toDetailDto(row, passCount, invitations, now, qualification);
+      return this.toDetailDto(row, passCount, invitations, now, qualification, positionBuckets);
     });
   }
 
@@ -354,11 +380,7 @@ export class AppActivitiesService {
     const formalMember = await this.isFormalMember(memberId);
     return this.prisma.$transaction(async (tx) => {
       const activity = await tx.activity.findFirst({
-        where: notDeletedWhere({
-          id,
-          statusCode: 'published',
-          ...this.memberVisibilityWhere(memberId, new Date(), formalMember),
-        }),
+        where: visibleMemberActivityWhere(id, memberId, new Date(), formalMember),
         select: { requiresInsurance: true, startAt: true, endAt: true },
       });
       if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
@@ -457,32 +479,6 @@ export class AppActivitiesService {
     }));
   }
 
-  private memberVisibilityWhere(
-    memberId: string,
-    now: Date,
-    formalMember = true,
-  ): Prisma.ActivityWhereInput {
-    // `visibilityCode=null` 是 expand 期间尚未解析的旧行，沿本刀“内部读面优先复用”
-    // 收敛为 internal；只有显式 invitation 才要求本人有有效邀请记录。
-    const invitationVisibility: Prisma.ActivityWhereInput = {
-      visibilityCode: 'invitation',
-      invitations: {
-        some: {
-          memberId,
-          OR: [{ statusCode: 'accepted' }, { statusCode: 'pending', expiresAt: { gt: now } }],
-        },
-      },
-    };
-    if (!formalMember) return invitationVisibility;
-    return {
-      OR: [
-        { visibilityCode: null },
-        { visibilityCode: { not: 'invitation' } },
-        invitationVisibility,
-      ],
-    };
-  }
-
   private async isFormalMember(memberId: string): Promise<boolean> {
     const member = await this.prisma.member.findFirst({
       where: { id: memberId, status: MemberStatus.ACTIVE, deletedAt: null },
@@ -501,7 +497,7 @@ export class AppActivitiesService {
       statusCode: row.statusCode,
       startAt: row.startAt,
       endAt: row.endAt,
-      location: row.location,
+      location: visibleLocation(row, row.location, null),
       capacity: deriveEffectiveActivityCapacity(row.capacity, row.activityPositions),
       registrationDeadline: row.registrationDeadline,
       coverImageUrl,
@@ -515,6 +511,7 @@ export class AppActivitiesService {
     invitations: AppActivityDetailInvitationRow[],
     now: Date,
     qualification: ActivityQualificationEvaluation,
+    positionBuckets: ReadonlyMap<string, { capacity: number | null; occupied: number }> | null,
   ): Promise<AppActivityDetailDto> {
     const [{ coverImageUrl }, content] = await Promise.all([
       this.images.signCover(row),
@@ -540,7 +537,7 @@ export class AppActivitiesService {
       phase: deriveActivityPhase(row.startAt, row.endAt),
       startAt: row.startAt,
       endAt: row.endAt,
-      location: row.location,
+      location: visibleLocation(row, row.location, null),
       capacity: deriveEffectiveActivityCapacity(row.capacity, row.activityPositions),
       registrationDeadline: row.registrationDeadline,
       registrationNotes: row.registrationNotes,
@@ -576,24 +573,36 @@ export class AppActivitiesService {
         name: session.name,
         startAt: session.startAt,
         endAt: session.endAt,
-        locationText: session.locationText,
+        locationText: visibleLocation(row, session.locationText, session.id),
         locationRequired: session.locationRequired,
         capacity: session.capacity,
         qualification: this.sessionQualification(qualification, session.id),
-        positions: session.positions.map((position) => ({
-          id: position.id,
-          code: position.code,
-          name: position.name,
-          attendanceRoleCode: position.attendanceRoleCode,
-          capacity: position.capacity,
-          startAt: position.startAt,
-          endAt: position.endAt,
-          genderRequirementCode: position.genderRequirementCode,
-          description: position.description,
-          equipmentNotes: position.equipmentNotes,
-          sortOrder: position.sortOrder,
-          qualification: this.positionQualification(qualification, position.id),
-        })),
+        positions: session.positions.map((position) => {
+          const bucket = positionBuckets?.get(position.id);
+          const remainingCapacity =
+            positionBuckets === null
+              ? undefined
+              : position.capacity === null
+                ? null
+                : bucket?.capacity === position.capacity && bucket.occupied >= 0
+                  ? Math.max(0, bucket.capacity - bucket.occupied)
+                  : undefined;
+          return {
+            id: position.id,
+            code: position.code,
+            name: position.name,
+            attendanceRoleCode: position.attendanceRoleCode,
+            capacity: position.capacity,
+            ...(remainingCapacity === undefined ? {} : { remainingCapacity }),
+            startAt: position.startAt,
+            endAt: position.endAt,
+            genderRequirementCode: position.genderRequirementCode,
+            description: position.description,
+            equipmentNotes: position.equipmentNotes,
+            sortOrder: position.sortOrder,
+            qualification: this.positionQualification(qualification, position.id),
+          };
+        }),
       })),
     };
   }
@@ -624,7 +633,7 @@ export class AppActivitiesService {
       statusCode: 'published',
       startAt: row.startAt,
       endAt: row.endAt,
-      location: row.location,
+      location: visibleLocation(row, row.location, null),
       registrationMode: row.registrationModeCode,
       createdAt: row.createdAt,
       coverImageUrl: cover.coverImageUrl,

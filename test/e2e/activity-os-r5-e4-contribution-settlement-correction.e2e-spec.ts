@@ -10,8 +10,12 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { ActivityTimeCorrectionQueryService } from '../../src/modules/activities/activity-time-correction-query.service';
 import { CorrectionApplicationService } from '../../src/modules/activities/correction-application.service';
-import { humanCorrectionTestService } from '../helpers/r5-ci-authenticated-runtime';
+import {
+  humanCorrectionTestApp,
+  humanCorrectionTestService,
+} from '../helpers/r5-ci-authenticated-runtime';
 import { ActivityTimeAllocationService } from '../../src/modules/activities/activity-time-allocation.service';
 import {
   createE4Fixture,
@@ -243,10 +247,18 @@ describe('E4 current correction contribution proof: actual predecessor and actua
     else process.env.ACTIVITY_V11_WORKFLOW_ENABLED = previousGate;
   });
 
-  async function base() {
-    const source = await createE4Source(f);
+  async function base(points?: number, interval?: { startsAt: Date; endsAt: Date }) {
+    const source = await createE4Source(
+      f,
+      points === undefined
+        ? {}
+        : {
+            ...interval,
+            manualRecognition: { serviceHours: 1, points },
+          },
+    );
     const submitted = await submitE4Time(f, source, await prepareE4Time(f, source));
-    await postE4Ledger(f, submitted);
+    const { batchId } = await postE4Ledger(f, submitted);
     const result = await f.db.participantSettlementResultRevision.findFirstOrThrow({
       where: { settlementVersionId: submitted.settlementVersionId },
     });
@@ -254,7 +266,7 @@ describe('E4 current correction contribution proof: actual predecessor and actua
       where: { settlementVersionId: submitted.settlementVersionId },
     });
     await assertFixedE4Oracle(f.db, proof.id, 1);
-    return { source, submitted, result, proof };
+    return { source, submitted, result, proof, batchId };
   }
 
   async function applyFlag(
@@ -335,6 +347,7 @@ describe('E4 current correction contribution proof: actual predecessor and actua
     b: Awaited<ReturnType<typeof base>>,
     versionId: string,
     seconds: number,
+    usePostedSource = false,
   ) {
     const previous = await f.db.activitySettlementContributionRevision.findFirstOrThrow({
       where: { settlementVersionId: versionId, kindCode: { in: ['submitted', 'correction'] } },
@@ -351,18 +364,46 @@ describe('E4 current correction contribution proof: actual predecessor and actua
       where: { sourceSegmentId: segment.id },
       orderBy: { revision: 'desc' },
     });
-    const allocation = await f.app.get(ActivityTimeAllocationService).recognize(
-      b.source.activityId,
-      {
-        operationKey: f.key('current_allocation'),
-        sourceSegmentId: segment.id,
-        expectedRevision: latestAllocation.revision,
-        recognitionModeCode: 'automatic',
-        evidenceAttachmentIds: [],
-      },
-      e4Actor(f.creator, true),
-      E4_META,
-    );
+    const exactPostedAllocation = async () => {
+      const reader = humanCorrectionTestApp(f).get(ActivityTimeCorrectionQueryService);
+      const page = await reader.sources(
+        b.source.activityId,
+        {
+          baseSettlementVersionId: versionId,
+          participationIdentityId: b.source.identity.id,
+          page: 1,
+          pageSize: 20,
+        },
+        e4Actor(f.creator, true),
+      );
+      expect(page.total).toBe(1);
+      expect(page.items[0]).toMatchObject({
+        segmentKey: segment.segmentKey,
+        checkInAt: segment.checkInAt.toISOString(),
+        checkOutAt: segment.checkOutAt!.toISOString(),
+        allocation: {
+          allocationRevisionId: latestAllocation.id,
+          sourceSegmentId: segment.id,
+          recognitionModeCode: 'automatic',
+        },
+      });
+      expect(latestAllocation.settlementDraftVersionId).not.toBeNull();
+      return page.items[0].allocation;
+    };
+    const allocation = usePostedSource
+      ? await exactPostedAllocation()
+      : await f.app.get(ActivityTimeAllocationService).recognize(
+          b.source.activityId,
+          {
+            operationKey: f.key('current_allocation'),
+            sourceSegmentId: segment.id,
+            expectedRevision: latestAllocation.revision,
+            recognitionModeCode: 'automatic',
+            evidenceAttachmentIds: [],
+          },
+          e4Actor(f.creator, true),
+          E4_META,
+        );
     const original = await f.db.participationTimeLedgerManifest.findFirstOrThrow({
       where: { settlementVersionId: b.submitted.settlementVersionId },
     });
@@ -540,6 +581,140 @@ describe('E4 current correction contribution proof: actual predecessor and actua
         where: { settlementVersionId: b.submitted.settlementVersionId },
       }),
     ).toBe(1);
+  }, 120_000);
+
+  it('corrects from the original posted time source with no extra allocation and refuses the outdated base', async () => {
+    const b = await base(4.25);
+    const oldVersion = b.submitted.settlementVersionId;
+    const next = await applyTime(b, oldVersion, 3540, true);
+    const query = humanCorrectionTestApp(f).get(ActivityTimeCorrectionQueryService);
+    const input = {
+      baseSettlementVersionId: oldVersion,
+      participationIdentityId: b.source.identity.id,
+      page: 1,
+      pageSize: 20,
+    };
+    await expect(
+      query.sources(b.source.activityId, input, e4Actor(f.creator, true)),
+    ).rejects.toThrow();
+    const after = await query.sources(
+      b.source.activityId,
+      { ...input, baseSettlementVersionId: next.settlementVersionId },
+      e4Actor(f.creator, true),
+    );
+    expect(after.total).toBe(1);
+    expect(after.items[0].checkOutAt).toBe(
+      new Date(b.source.startsAt.getTime() + 3540_000).toISOString(),
+    );
+    const state = await f.db.memberContributionDayState.findFirstOrThrow({
+      where: { memberId: b.source.identity.memberId },
+    });
+    expect(state.committedCreditedPoints.toFixed(2)).toBe('3.00');
+  }, 120_000);
+
+  for (const points of [0, 1, 2.25, 4.25]) {
+    it(`keeps reviewed ${points} through a shorter V3 source, including a zero or a value equal to the suggestion`, async () => {
+      const b = await base(points);
+      expect(b.result.calculatedContributionPoints.toFixed(2)).toBe('1.00');
+      expect(b.result.recognizedContributionPoints.toFixed(2)).toBe(points.toFixed(2));
+      const proof = await applyTime(b, b.submitted.settlementVersionId, 3540);
+      const corrected = await f.db.participantSettlementResultRevision.findFirstOrThrow({
+        where: { settlementVersionId: proof.settlementVersionId },
+      });
+      expect(proof.recognizedPointsTotal.toFixed(2)).toBe('0.50');
+      expect(corrected.calculatedContributionPoints.toFixed(2)).toBe('0.50');
+      expect(corrected.recognizedContributionPoints.toFixed(2)).toBe(points.toFixed(2));
+      const posted = await f.db.participationLedgerEntry.findMany({
+        where: {
+          postingBatchId: proof.correctionPostingBatchId!,
+          entryTypeCode: { in: ['contribution_credit', 'contribution_reversal'] },
+        },
+        orderBy: { entryTypeCode: 'asc' },
+      });
+      expect(posted.map((row) => row.entryTypeCode)).toEqual([
+        'contribution_credit',
+        'contribution_reversal',
+      ]);
+      const awarded = Math.min(points, 3);
+      expect(posted.map((row) => row.recognizedPointsDelta.toFixed(2))).toEqual([
+        points.toFixed(2),
+        (-points).toFixed(2),
+      ]);
+      expect(posted.map((row) => row.creditedPointsDelta.toFixed(2))).toEqual([
+        awarded.toFixed(2),
+        (-awarded).toFixed(2),
+      ]);
+      const state = await f.db.memberContributionDayState.findFirstOrThrow({
+        where: { memberId: b.source.identity.memberId },
+      });
+      expect(state.committedCreditedPoints.toFixed(2)).toBe(awarded.toFixed(2));
+    }, 120_000);
+  }
+
+  it('reallocates one reviewed total after consecutive cross-midnight V3 corrections and reverses only the last posting', async () => {
+    const b = await base(6.01, {
+      startsAt: new Date('2020-03-01T15:30:00Z'),
+      endsAt: new Date('2020-03-01T16:30:00Z'),
+    });
+    const identity = b.source.identity;
+    const dates = ['2020-03-01', '2020-03-02'];
+    const credits = (postingBatchId: string) =>
+      f.db.participationLedgerEntry.findMany({
+        where: { postingBatchId, entryTypeCode: 'contribution_credit' },
+        orderBy: { ledgerDate: 'asc' },
+      });
+    const initial = await credits(b.batchId);
+    expect(b.result.recognizedContributionPoints.toFixed(2)).toBe('6.01');
+    expect(initial.map((row) => row.recognizedPointsDelta.toFixed(2))).toEqual(['3.01', '3.00']);
+    expect(initial.map((row) => row.creditedPointsDelta.toFixed(2))).toEqual(['3.00', '3.00']);
+    let lastCredits = initial;
+    let versionId = b.submitted.settlementVersionId;
+    // Beijing midnight. 601 hundredths split by 30:29, then 30:28.
+    // The daily cap applies after each split, never to the total before the split.
+    for (const [seconds, expected, credited, capped] of [
+      [3540, ['3.06', '2.95'], ['3.00', '2.95'], ['0.06', '0.00']],
+      [3480, ['3.11', '2.90'], ['3.00', '2.90'], ['0.11', '0.00']],
+    ] as const) {
+      const own = await applyTime(b, versionId, seconds);
+      const current = await f.db.participantSettlementResultRevision.findFirstOrThrow({
+        where: {
+          settlementVersionId: own.settlementVersionId,
+          participationIdentityId: identity.id,
+        },
+      });
+      expect(current.calculatedContributionPoints.toFixed(2)).toBe('0.50');
+      expect(current.recognizedContributionPoints.toFixed(2)).toBe('6.01');
+      const batchId = own.correctionPostingBatchId!;
+      const reversed = await f.db.participationLedgerEntry.findMany({
+        where: { postingBatchId: batchId, entryTypeCode: 'contribution_reversal' },
+        orderBy: { ledgerDate: 'asc' },
+      });
+      expect(reversed.map((r) => r.reversesEntryId)).toEqual(lastCredits.map((r) => r.id));
+      for (const [i, entry] of reversed.entries()) {
+        const original = lastCredits[i];
+        expect(entry.ledgerDate).toEqual(original.ledgerDate);
+        for (const key of [
+          'recognizedPointsDelta',
+          'creditedPointsDelta',
+          'cappedOutPointsDelta',
+        ] as const) {
+          expect(entry[key].plus(original[key]).isZero()).toBe(true);
+        }
+      }
+      lastCredits = await credits(batchId);
+      expect(lastCredits.map((row) => row.ledgerDate.toISOString().slice(0, 10))).toEqual(dates);
+      expect(lastCredits.map((row) => row.recognizedPointsDelta.toFixed(2))).toEqual(expected);
+      expect(lastCredits.map((row) => row.creditedPointsDelta.toFixed(2))).toEqual(credited);
+      expect(lastCredits.map((row) => row.cappedOutPointsDelta.toFixed(2))).toEqual(capped);
+      const states = await f.db.memberContributionDayState.findMany({
+        where: { memberId: identity.memberId },
+        orderBy: { ledgerDate: 'asc' },
+      });
+      expect(states.map((day) => day.ledgerDate.toISOString().slice(0, 10))).toEqual(dates);
+      expect(states.map((day) => day.committedCreditedPoints.toFixed(2))).toEqual(credited);
+      versionId = own.settlementVersionId;
+    }
+    expect(await credits(b.batchId)).toEqual(initial);
   }, 120_000);
 
   it('reevaluates a shortened actual V3 service source and binds the new proof to that exact application', async () => {

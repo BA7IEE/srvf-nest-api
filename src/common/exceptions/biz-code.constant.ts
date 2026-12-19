@@ -198,26 +198,12 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
-  // member_departments / memberships 模块业务级(170xx + 171xx;同"组织归属"域)。详见 docs/v2-api-contract.md §5.4。
-  // 子段(对齐 baseline §1.3):
-  // - 17001:NOT_FOUND(member 当前无 active 归属;旧 department 端点)
-  // - 17002:唯一约束冲突(并发兜底,partial unique index 撞;旧 department 端点)
+  // 组织归属。17001、17002 已退役，不复用编号。
   // - 17003:NOT_FOUND(memberships :id 端点:该归属不存在 / 非本人 / 已软删;终态 scoped-authz PR2)
   // - 17004:唯一约束冲突(PRIMARY 唯一 / (member,org,type) 唯一撞;P2002 兜底;终态 scoped-authz PR2)
   // - 17030-17099:资源状态非法(member INACTIVE / organization INACTIVE)
   //
   // 复用现有错误码:MEMBER_NOT_FOUND(15001) / ORGANIZATION_NOT_FOUND(11001);
-  // 不登记 FORBIDDEN_MANAGE_MEMBER_DEPARTMENT(沿用 dict/org/members 决策)。
-  MEMBER_DEPARTMENT_NOT_FOUND: {
-    code: 17001,
-    message: '队员当前无部门归属',
-    httpStatus: HttpStatus.NOT_FOUND,
-  },
-  MEMBER_DEPARTMENT_ALREADY_EXISTS: {
-    code: 17002,
-    message: '队员已有活跃部门归属',
-    httpStatus: HttpStatus.CONFLICT,
-  },
   // 终态 scoped-authz PR2(2026-07-01;冻结稿 §3.1 / §7.1):memberships 归属 CRUD 业务码。
   // NOT_FOUND 为 :id 端点(PATCH/DELETE)必需的兜底;ALREADY_EXISTS 承接 P2002(两 partial unique 任一撞)。
   MEMBERSHIP_NOT_FOUND: {
@@ -869,11 +855,6 @@ export const BizCode = {
     message: '历史活动尚未指定负责人',
     httpStatus: HttpStatus.CONFLICT,
   },
-  ACTIVITY_ATTENDANCE_DECLARATION_INVALID: {
-    code: 20039,
-    message: '当前活动不能声明考勤已全部提交',
-    httpStatus: HttpStatus.CONFLICT,
-  },
   ACTIVITY_NOT_PUBLIC_REGISTRATION: {
     code: 20120,
     message: '活动未开放报名',
@@ -885,11 +866,7 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
   // 批次 3B 补充(2026-05-11):activities 段 20122,attendances 提交时校验活动状态。
-  ACTIVITY_CANCELLED_ATTENDANCE_FORBIDDEN: {
-    code: 20122,
-    message: '活动已取消,禁止录入考勤',
-    httpStatus: HttpStatus.CONFLICT,
-  },
+  // 20122 已退役，不复用。
   // 活动闭环硬化(2026-06-21):报名截止时刻生效。registrationDeadline 非 null 且 now > deadline →
   // 拒报名;自助 createMy + 管理员代报名 create 两路经 assertActivityRegistrable 共用此闸
   // (App createMyForApp 薄壳经 createMy 同样拦)。approve 不加闸:截止只管报名动作,不管事后审批,
@@ -923,7 +900,7 @@ export const BizCode = {
   },
   ACTIVITY_PARTICIPATION_EXISTS_DELETE_FORBIDDEN: {
     code: 20127,
-    message: '活动已有报名或考勤记录,请先取消活动',
+    message: '该项已关联报名或考勤记录，不能删除。',
     httpStatus: HttpStatus.CONFLICT,
   },
 
@@ -936,7 +913,7 @@ export const BizCode = {
   // 全部 409:每一条都是"当前状态不允许",不是入参错。
   EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN: {
     code: 20040,
-    message: '仍有场次的签退窗口未结束,不可封场',
+    message: '尚未到封场时间。请等活动结束，提前终止的场次请等到签退截止后再试。',
     httpStatus: HttpStatus.CONFLICT,
   },
   EVIDENCE_SEAL_OPEN_SEGMENT_EXISTS: {
@@ -1566,6 +1543,12 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
+  SETTLEMENT_DRAFT_JOB_ALREADY_ACTIVE: {
+    code: 20259,
+    message: '这份封场凭证的草稿正在生成，请查看任务进度',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+
   // ===== 活动改造 v1.1 第 2 批第 ⑧b 刀:HTTP 版本锚点(合同 §6.14) =====
   //
   // HTTP 请求携带的是操作者刚刚确认过的版本锚点。比较必须落在既有事务、既有锁之后:
@@ -1651,7 +1634,7 @@ export const BizCode = {
   },
   ACTIVITY_SESSION_WINDOW_INVALID: {
     code: 20135,
-    message: '场次签到或签退窗口无效',
+    message: '场次考勤时间配置无效',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
   ACTIVITY_SESSION_LOCATION_POLICY_INVALID: {
@@ -1683,6 +1666,11 @@ export const BizCode = {
     code: 20141,
     message: '场次岗位定位策略无效',
     httpStatus: HttpStatus.BAD_REQUEST,
+  },
+  ACTIVITY_CLONE_SOURCE_CHANGED: {
+    code: 20258,
+    message: '源活动正文已变化,请刷新后重新复制',
+    httpStatus: HttpStatus.CONFLICT,
   },
   // 第 3 批第三刀取消/提前终止各自有一组单列 operationKey + requestHash。
   // 同 key 同 canonical payload 必须重放原结果；同 key 但内容不同才走本冲突码。
@@ -2261,6 +2249,11 @@ export const BizCode = {
     message: '活动贡献政策选择修订号已达上限',
     httpStatus: HttpStatus.CONFLICT,
   },
+  SETTLEMENT_RESULT_TOTALS_INCONSISTENT: {
+    code: 20257,
+    message: '存在非出席却认定了时长或贡献分的人员，请核对并重新送审',
+    httpStatus: HttpStatus.CONFLICT,
+  },
   ACTIVITY_OPTIONS_CANDIDATE_LIMIT_EXCEEDED: {
     code: 20183,
     message: '可选目录候选数量超过安全上限，请联系管理员整理目录',
@@ -2325,9 +2318,7 @@ export const BizCode = {
     message: '活动名额已满',
     httpStatus: HttpStatus.CONFLICT,
   },
-  // 参与域生命周期收口⑦(v0.40.0):已考勤报名禁取消。报名已有未软删考勤记录
-  // (AttendanceRecord.registrationId 反向引用)→ cancelAdmin / cancelMy 两路均拒。
-  // 不做贡献值回滚(贡献值属考勤域;要撤销参与先走考勤面处理记录,报名取消自然解锁)。
+  // 绑定的参与身份已有打卡事件或服务段版本时，取消报名不能将证据与人员拆开。
   ACTIVITY_REGISTRATION_HAS_ATTENDANCE: {
     code: 21033,
     message: '报名已有考勤记录,不可取消',
@@ -2375,53 +2366,21 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
-  // attendances 模块业务级(220xx + 221xx)。批次 3B 引入(2026-05-11)。
-  // 详见 docs:批次3_API前评审决议表.md v1.0 §1.8 / §1.14 + 批次3_schema草案 §18.2。
-  // 子段(对齐 baseline §1.3):
-  // - 22001-22009:Sheet / ActivityCheckIn NOT_FOUND
-  // - 22030-22049:Sheet 状态机 / 资源状态(STATUS_INVALID / APPROVED_NOT_EDITABLE / REJECTED_NOT_EDITABLE)
-  // - 22050-22099:Record / ActivityCheckIn 实体级(字典 / 时间 / contribution / registration / GPS)
-  // - 221xx:暂留(FORBIDDEN_ATTENDANCE_* 不开,沿 baseline;
-  //   USER 越权 → 404 隐藏资源存在性)
-  //
-  // 不开的码:
-  // - 22042 ATTENDANCE_SHEET_VERSION_CONFLICT(D37 暂不启用乐观锁)
-  // - 22050 ATTENDANCE_RECORD_NOT_FOUND(Q-A9 不暴露独立 record 查询;若 service 内部需要,
-  //   走 ATTENDANCE_SHEET_NOT_FOUND 兜底)
-  // - 22101-22104 FORBIDDEN_*(沿 baseline;Guard 拒绝走通用 FORBIDDEN / 40300)
-  ATTENDANCE_SHEET_NOT_FOUND: {
-    code: 22001,
-    message: '考勤单据不存在',
-    httpStatus: HttpStatus.NOT_FOUND,
-  },
-  ACTIVITY_CHECK_IN_NOT_FOUND: {
-    code: 22002,
-    message: '活动打卡记录不存在',
-    httpStatus: HttpStatus.NOT_FOUND,
-  },
-  ATTENDANCE_SHEET_STATUS_INVALID: {
-    code: 22030,
-    message: '考勤单据当前状态不允许此操作',
+  ACTIVITY_VISITOR_DUPLICATE: {
+    code: 21042,
+    message: '本场已有同名、同单位的访客，请核实是否为另一人',
     httpStatus: HttpStatus.CONFLICT,
   },
-  ATTENDANCE_SHEET_APPROVED_NOT_EDITABLE: {
-    code: 22040,
-    message: '已审核通过的考勤单据不可修改',
+  ACTIVITY_VISITOR_OPERATION_KEY_CONFLICT: {
+    code: 21043,
+    message: '这次登记已保存，提交的访客信息与原记录不同',
     httpStatus: HttpStatus.CONFLICT,
   },
-  ATTENDANCE_SHEET_REJECTED_NOT_EDITABLE: {
-    code: 22041,
-    message: '已驳回的考勤单据不可直接编辑',
-    httpStatus: HttpStatus.CONFLICT,
-  },
+
+  // 现行角色、时间和报名校验。原单据、明细及旧打卡错误码停用，不重新分配。
   ATTENDANCE_ROLE_CODE_INVALID: {
     code: 22051,
     message: '考勤角色字典 code 不存在或已停用',
-    httpStatus: HttpStatus.BAD_REQUEST,
-  },
-  ATTENDANCE_STATUS_CODE_INVALID: {
-    code: 22052,
-    message: '考勤明细状态字典 code 不存在或已停用',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
   ATTENDANCE_TIME_OVERLAP: {
@@ -2429,122 +2388,15 @@ export const BizCode = {
     message: '出勤时间段与已有记录重叠',
     httpStatus: HttpStatus.CONFLICT,
   },
-  CHECK_OUT_BEFORE_CHECK_IN: {
-    code: 22061,
-    message: '签退时间须晚于签到时间',
-    httpStatus: HttpStatus.BAD_REQUEST,
-  },
-  ATTENDANCE_SERVICE_HOURS_INVALID: {
-    code: 22070,
-    message: '服务时长须大于 0',
-    httpStatus: HttpStatus.BAD_REQUEST,
-  },
   ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN: {
     code: 22071,
     message: '服务时长不可超过签到签退跨度',
-    httpStatus: HttpStatus.BAD_REQUEST,
-  },
-  ATTENDANCE_RECORD_CONTRIBUTION_POINTS_REQUIRED: {
-    code: 22072,
-    message: '审核前须为所有出勤记录填写贡献值',
-    httpStatus: HttpStatus.CONFLICT,
-  },
-  ATTENDANCE_REGISTRATION_ACTIVITY_MISMATCH: {
-    code: 22073,
-    message: '关联报名记录与考勤活动不一致',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
   ATTENDANCE_REGISTRATION_INVALID: {
     code: 22076,
     message: '关联报名必须属于该活动与该队员且已审核通过',
     httpStatus: HttpStatus.BAD_REQUEST,
-  },
-  ATTENDANCE_OUTSIDE_ACTIVITY_WINDOW: {
-    code: 22077,
-    message: '考勤时间超出活动时间窗',
-    httpStatus: HttpStatus.BAD_REQUEST,
-  },
-  ACTIVITY_CHECK_OUT_REQUIRES_CHECK_IN: {
-    code: 22078,
-    message: '请先完成签到再签退',
-    httpStatus: HttpStatus.CONFLICT,
-  },
-  ATTENDANCE_CHECK_OUT_IN_FUTURE: {
-    code: 22079,
-    message: '考勤签退时间不得晚于当前时间',
-    httpStatus: HttpStatus.BAD_REQUEST,
-  },
-  // GPS 自助打卡 fail-closed：活动坐标缺失/非法、请求坐标绕过 DTO 后非法、原始
-  // Haversine 距离超半径统一收口，避免向 App 枚举具体是哪一侧配置异常。
-  ACTIVITY_CHECK_IN_LOCATION_VERIFICATION_FAILED: {
-    code: 22080,
-    message: '当前位置未通过活动打卡范围校验',
-    httpStatus: HttpStatus.BAD_REQUEST,
-  },
-
-  // V2 第一阶段批次 4-A 引入(2026-05-12)。详见 docs:批次4_贡献值业务规则_schema草案评审决议表 v1.0
-  // D-S11 + 批次4_贡献值业务规则_API草案 v1.0 D-A13。
-  //
-  // 子段沿 v0.4.0 22xxx attendances 段位扩展(D-S11 锁定):
-  // - 22043:FINAL_REJECTED_NOT_EDITABLE(终审驳回 Sheet 不可 edit;与 22040 / 22041 对称)
-  // - 22045:FINAL_REVIEW_STATUS_INVALID(终审操作时 Sheet 状态不是 pending_final_review)
-  // - 22046:FINAL_REVIEW_NOTE_REQUIRED(终审驳回必须填 finalReviewNote;与 reject reviewNote 对称)
-  //
-  // 不开的码(沿 D-S11 / batch 3A 范式):
-  // - 22042:VERSION_CONFLICT(handoff §7.1 永久不做,D37 暂不启用乐观锁)
-  // - 22044:FINAL_REVIEW_FORBIDDEN(D-S2 + batch 3A 不开 FORBIDDEN_* 模块码;
-  //   终审权限不足走通用 FORBIDDEN / 40300 / Guard 机制)
-  // - 22047:APD_REVIEW_STATUS_INVALID(与 22030 STATUS_INVALID 重叠,统一复用 22030)
-  // - 22048:CONTRIBUTION_RULE_NOT_FOUND(无匹配规则时 service 兜底默认值,不抛错)
-  // - 22050:ATTENDANCE_RECORD_NOT_FOUND(handoff §7.1 永久不做,Q-A9 不暴露独立 Record 查询)
-  ATTENDANCE_SHEET_FINAL_REJECTED_NOT_EDITABLE: {
-    code: 22043,
-    message: '终审驳回的考勤单据不可修改',
-    httpStatus: HttpStatus.CONFLICT,
-  },
-  ATTENDANCE_SHEET_FINAL_REVIEW_STATUS_INVALID: {
-    code: 22045,
-    message: '考勤单据当前状态不允许终审操作',
-    httpStatus: HttpStatus.CONFLICT,
-  },
-  ATTENDANCE_SHEET_FINAL_REVIEW_NOTE_REQUIRED: {
-    code: 22046,
-    message: '终审驳回须填写终审备注',
-    httpStatus: HttpStatus.CONFLICT,
-  },
-
-  // 终态 scoped-authz PR9 引入(2026-07-02;冻结稿 §5.3 ActionConstraint 域不变量,首个 authz 消费者)。
-  //
-  // 两码 = AuthzService 约束否决(self_approval_forbidden / same_reviewer_forbidden)的对外映射,
-  // 语义是「数据完整性不变量,对 SUPER_ADMIN 也生效」,**不是**权限不足 —— 权限不足维持 30100
-  // RBAC_FORBIDDEN(22044 FINAL_REVIEW_FORBIDDEN 继续不开,沿 D-S2 决议)。
-  // 段位:沿 22xxx attendances 顺延取 22074/22075(22050-22099 原规划 Record 实体级,
-  // 22074 起两枚终审判权约束例外借用,就近登记于终审 2204x 块之后)。
-  // 活动责任闭环起 same_reviewer 与自审均为严格不变量；兼容 env 不再影响运行时。
-  ATTENDANCE_SELF_FINAL_REVIEW_FORBIDDEN: {
-    code: 22074,
-    message: '不能终审自己提交的考勤单据',
-    httpStatus: HttpStatus.FORBIDDEN,
-  },
-  ATTENDANCE_SAME_REVIEWER_FORBIDDEN: {
-    code: 22075,
-    message: '一级审核人不得再终审同一张考勤单据',
-    httpStatus: HttpStatus.FORBIDDEN,
-  },
-  ATTENDANCE_SELF_FIRST_REVIEW_FORBIDDEN: {
-    code: 22081,
-    message: '不能一审自己提交或重提的考勤单',
-    httpStatus: HttpStatus.FORBIDDEN,
-  },
-  ATTENDANCE_RETURN_NOTE_REQUIRED: {
-    code: 22082,
-    message: '退回修改必须填写原因',
-    httpStatus: HttpStatus.BAD_REQUEST,
-  },
-  ATTENDANCE_SHEET_RESUBMIT_STATUS_INVALID: {
-    code: 22083,
-    message: '只有退回修改的考勤单可以重新提交',
-    httpStatus: HttpStatus.CONFLICT,
   },
   // 活动 v1.1 第 5 批：二维码与追加式现场打卡。22084–22096 由维护者补充合同 v1
   // 明确授权；每个码对应一个可恢复的客户端动作，不把签名、坐标或凭证内部细节写进 message。
@@ -2575,7 +2427,7 @@ export const BizCode = {
   },
   ATTENDANCE_PUNCH_OUTSIDE_WINDOW: {
     code: 22089,
-    message: '当前不在该场次对应的打卡时间窗内',
+    message: '当前不在可打卡时段或打卡凭证无效',
     httpStatus: HttpStatus.CONFLICT,
   },
   ATTENDANCE_PUNCH_LOCATION_REQUIRED: {
@@ -2658,7 +2510,6 @@ export const BizCode = {
   // - 23030 CONTRIBUTION_RULE_KEY_FIELDS_NOT_EDITABLE:决议 E8,PATCH 禁改字段交给
   //   UpdateContributionRuleDto 白名单 + 全局 ValidationPipe forbidNonWhitelisted 拦截
   // - 23101~23104 FORBIDDEN_*:沿 baseline,权限不足走通用 FORBIDDEN(40300)
-  // - 23103 LAST_RULE_PROTECTED:沿 batch 4-B 22048 不抛错路径,删完该维度 attendance 预填走 null
   CONTRIBUTION_RULE_NOT_FOUND: {
     code: 23001,
     message: '贡献值规则不存在',
@@ -3155,7 +3006,7 @@ export const BizCode = {
   },
   TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE: {
     code: 28242,
-    message: '选定部门不在候选范围,或专业队考核未通过,无法入队',
+    message: '所选部门不符合本轮开放范围、候选范围或数量要求',
     httpStatus: HttpStatus.CONFLICT,
   },
   // 十项收口刀A(2026-07-11):gate 完成日不得晚于当天(北京日口径,允许"今天"拒"明天")——
@@ -3165,6 +3016,17 @@ export const BizCode = {
     code: 28243,
     message: 'gate 完成日期不能晚于今天',
     httpStatus: HttpStatus.BAD_REQUEST,
+  },
+
+  TEAM_JOIN_PROFESSIONAL_GATE_NOT_SATISFIED: {
+    code: 28244,
+    message: '所选专业队的对应考核尚未完成或已过期，无法入队',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+  TEAM_JOIN_APPLICATION_STALE: {
+    code: 28245,
+    message: '入队申请已经更新，请刷新后重新核对再办理',
+    httpStatus: HttpStatus.CONFLICT,
   },
 
   // content 模块业务级(290xx)。CMS 内容发布模块(第 28 模块)引入(2026-06-21;评审稿 §7)。
@@ -3395,10 +3257,7 @@ export const BizCode = {
     httpStatus: HttpStatus.FORBIDDEN,
   },
 
-  // - 350xx:活动评价(activity-feedbacks)—— 审计刀 6 第三件 F2(2026-07-16;冻结稿 §4.2)。
-  //   评价资格只认 approved Sheet 内 live AttendanceRecord；活动必须 completed，窗口按
-  //   Activity.endAt + ATTENDANCE_FEEDBACK_WINDOW_DAYS。DTO 的 rating/comment 边界仍走通用 40000。
-  //   partial unique 首次并发撞 P2002 → 35002；三种业务闸给 App 精确按钮提示。
+  // 活动已完结后按当前关账版本的有效出席和正工时判定评价资格。评价期由本次关账时间起算。
   ACTIVITY_FEEDBACK_ALREADY_EXISTS: {
     code: 35002,
     message: '该活动评价已存在，请刷新后重试',

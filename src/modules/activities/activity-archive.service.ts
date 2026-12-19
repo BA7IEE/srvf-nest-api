@@ -45,6 +45,8 @@ import { canonicalize } from './settlement-content-hash';
 
 type PrismaTx = Prisma.TransactionClient;
 
+export type SettledArchiveReadiness = 'ready' | 'waiting' | 'not_closed';
+
 export interface ActivityArchiveCommand {
   readonly operationKey: string;
   /** 归档说明;可选。撤销归档同形。 */
@@ -92,6 +94,30 @@ export class ActivityArchiveService {
     private readonly responsibilityPolicy: ActivityResponsibilityPolicy,
     private readonly auditRecorder: ActivityAuditRecorder,
   ) {}
+
+  async readSettledReadiness(
+    activity: Pick<ActivityFullRow, 'id' | 'statusCode' | 'updatedAt' | 'archiveWaitingDays'>,
+  ): Promise<SettledArchiveReadiness | undefined> {
+    if (
+      activity.statusCode === 'draft' ||
+      !this.stateMachine.decide('archive', activity.statusCode).allowed
+    )
+      return undefined;
+
+    return await this.prisma.$transaction(async (tx) => {
+      const decision = this.archivePolicy.decide({
+        statusCode: activity.statusCode,
+        updatedAt: activity.updatedAt,
+        archiveWaitingDays: activity.archiveWaitingDays,
+        now: await this.readAuthoritativeNow(tx),
+        activeClosure: await this.readActiveClosure(tx, activity.id),
+      });
+      if (decision.allowed) return 'ready';
+      return decision.biz === BizCode.ACTIVITY_ARCHIVE_WAITING_PERIOD_NOT_ELAPSED
+        ? 'waiting'
+        : 'not_closed';
+    });
+  }
 
   async archive(
     activityId: string,

@@ -1,7 +1,16 @@
+import {
+  SETTLEMENT_DRAFT_GENERATE_JOB_ACTION,
+  SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
+} from './settlement-draft-dispatch.service';
 import { HUMAN_CORRECTION_JOB_TYPE } from './correction-background-job';
+import { LEDGER_BASELINE_EXPIRED, LEDGER_BASELINE_REPREPARED } from './ledger-preparation.service';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { toMemberLabelFields } from '../../common/identity/member-label.util';
+import { AuthzService } from '../authz/authz.service';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { canReadOnsiteEvidence, onsiteRosterEligibility } from '../attendances/onsite-roster-scope';
+import { ONSITE_BULK_PUNCH_JOB_TYPE } from '../attendances/attendance-onsite-batch-job.service';
+import { formatMemberLabel, toMemberLabelFields } from '../../common/identity/member-label.util';
 
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -37,7 +46,10 @@ type PrismaTx = Prisma.TransactionClient;
  */
 @Injectable()
 export class AppMyActivityBatchJobsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly authz: AuthzService,
+  ) {}
 
   async list(
     memberId: string,
@@ -58,9 +70,10 @@ export class AppMyActivityBatchJobsService {
         select: JOB_SELECT,
       }),
     ]);
+    const draftGenerationIds = await this.settlementDraftGenerationIds(rows);
     const now = new Date();
     return {
-      items: rows.map((row) => presentJob(row, now)),
+      items: rows.map((row) => presentJob(row, now, draftGenerationIds.has(row.id))),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -77,17 +90,36 @@ export class AppMyActivityBatchJobsService {
       select: JOB_SELECT,
     });
     if (row === null) throw new BizException(BizCode.NOT_FOUND);
+    const draftGenerationIds = await this.settlementDraftGenerationIds([row]);
     return {
-      ...presentJob(row, new Date()),
+      ...presentJob(row, new Date(), draftGenerationIds.has(row.id)),
       retryFailedAllowed: row.failed > 0 && RETRYABLE_JOB_STATUSES.has(row.statusCode),
       cancelAllowed: CANCELLABLE_JOB_STATUSES.has(row.statusCode),
     };
+  }
+
+  private async settlementDraftGenerationIds(rows: JobRow[]): Promise<Set<string>> {
+    const ids = rows
+      .filter((row) => row.jobTypeCode === SETTLEMENT_DRAFT_GENERATE_JOB_TYPE)
+      .map((row) => row.id);
+    if (ids.length === 0) return new Set();
+    // The JSON action is a database filter. Never select the task payload for this read surface.
+    const matching = await this.prisma.activityBatchJob.findMany({
+      where: {
+        id: { in: ids },
+        jobTypeCode: SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
+        payload: { path: ['action'], equals: SETTLEMENT_DRAFT_GENERATE_JOB_ACTION },
+      },
+      select: { id: true },
+    });
+    return new Set(matching.map((row) => row.id));
   }
 
   async listItems(
     memberId: string,
     jobId: string,
     query: ListAppMyActivityBatchJobItemsQueryDto,
+    user: CurrentUserPayload,
   ): Promise<PageResultDto<AppMyActivityBatchJobItemDto>> {
     // 先确认 job 在责任范围内 —— 否则「越权但 jobId 存在」会返回空页而不是 404,
     // 空页与「你的任务恰好没有失败项」不可区分,等于把存在性泄露成一个时序差。
@@ -97,26 +129,44 @@ export class AppMyActivityBatchJobsService {
         jobTypeCode: { not: HUMAN_CORRECTION_JOB_TYPE },
         activity: scopedActivityWhere(memberId),
       },
-      select: { id: true },
+      select: { id: true, activityId: true, jobTypeCode: true },
     });
     if (job === null) throw new BizException(BizCode.NOT_FOUND);
     const where: Prisma.ActivityBatchJobItemWhereInput = {
       jobId: job.id,
       ...(query.status === undefined ? {} : { statusCode: query.status }),
     };
+    const skip = (query.page - 1) * query.pageSize;
+    const linePattern = IMPORT_ITEM_LINE_PATTERN.get(job.jobTypeCode);
+    const items = linePattern
+      ? this.prisma.$queryRaw<ItemRow[]>(Prisma.sql`
+          SELECT "id", "itemKey", "statusCode", "attempts", "lastErrorCode", "safeMessage"
+          FROM "ActivityBatchJobItem"
+          WHERE "jobId" = ${job.id}
+          ${query.status === undefined ? Prisma.empty : Prisma.sql`AND "statusCode" = ${query.status}`}
+          ORDER BY substring("itemKey" FROM ${linePattern})::integer ASC NULLS LAST,
+                   "itemKey" ASC, "id" ASC
+          LIMIT ${query.pageSize} OFFSET ${skip}
+        `)
+      : this.prisma.activityBatchJobItem.findMany({
+          where,
+          orderBy: [{ itemKey: 'asc' }, { id: 'asc' }],
+          skip,
+          take: query.pageSize,
+          select: ITEM_SELECT,
+        });
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.activityBatchJobItem.count({ where }),
-      this.prisma.activityBatchJobItem.findMany({
-        where,
-        orderBy: [{ itemKey: 'asc' }, { id: 'asc' }],
-        skip: (query.page - 1) * query.pageSize,
-        take: query.pageSize,
-        select: ITEM_SELECT,
-      }),
+      items,
     ]);
+    const labels =
+      job.jobTypeCode === ONSITE_BULK_PUNCH_JOB_TYPE && user.memberId === memberId
+        ? await this.bulkRosterLabels(user, job.activityId, rows)
+        : new Map<string, string>();
     return {
       items: rows.map((row) => ({
         itemId: row.id,
+        ...(labels.has(row.itemKey) ? { memberLabel: labels.get(row.itemKey) } : {}),
         itemKey: row.itemKey,
         statusCode: row.statusCode,
         attempts: row.attempts,
@@ -127,6 +177,41 @@ export class AppMyActivityBatchJobsService {
       page: query.page,
       pageSize: query.pageSize,
     };
+  }
+
+  // 仅查当前页。任务照常可查，不从历史 payload 或已失效的名单补姓名。
+  private async bulkRosterLabels(
+    user: CurrentUserPayload,
+    activityId: string,
+    rows: ItemRow[],
+  ): Promise<Map<string, string>> {
+    const ids = rows.flatMap(({ itemKey }) => {
+      const id = /^identity:([^:]+)$/u.exec(itemKey)?.[1];
+      return id ? [id] : [];
+    });
+    if (!ids.length) return new Map();
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (!(await canReadOnsiteEvidence(tx, this.authz, activityId, user)))
+          return new Map<string, string>();
+        const current = await tx.activityParticipationIdentity.findMany({
+          where: {
+            activityId,
+            id: { in: ids },
+            session: { deletedAt: null, activity: { deletedAt: null } },
+            ...onsiteRosterEligibility,
+          },
+          select: {
+            id: true,
+            member: { select: { memberNo: true, realName: true, nickname: true } },
+          },
+        });
+        return new Map(
+          current.map(({ id, member }) => ['identity:' + id, formatMemberLabel(member)]),
+        );
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   /**
@@ -306,6 +391,7 @@ const JOB_SELECT = {
   failed: true,
   skipped: true,
   attempts: true,
+  lastErrorCode: true,
   leaseExpiresAt: true,
   createdAt: true,
   startedAt: true,
@@ -325,6 +411,14 @@ const ITEM_SELECT = {
   safeMessage: true,
 } satisfies Prisma.ActivityBatchJobItemSelect;
 
+// CSV preview and execution persist these keys in AttendanceImportPreviewService.
+// The bounded capture fits an integer and leaves unrecognized keys in their existing relative order.
+const IMPORT_ITEM_LINE_PATTERN = new Map([
+  ['import_preview', '^line:([1-9][0-9]{0,8})$'],
+  ['import_execute', '^preview:[^:]+:line:([1-9][0-9]{0,8})$'],
+]);
+
+type ItemRow = Prisma.ActivityBatchJobItemGetPayload<{ select: typeof ITEM_SELECT }>;
 type JobRow = Prisma.ActivityBatchJobGetPayload<{ select: typeof JOB_SELECT }>;
 
 /**
@@ -334,10 +428,15 @@ type JobRow = Prisma.ActivityBatchJobGetPayload<{ select: typeof JOB_SELECT }>;
  *    `availableAt`(内部调度时刻)、`attempts` 原值一律不出网 —— 它们既是内部实现细节,
  *    也是探测 worker 节奏的边信道。
  */
-function presentJob(row: JobRow, now: Date): AppMyActivityBatchJobListItemDto {
+function presentJob(
+  row: JobRow,
+  now: Date,
+  isSettlementDraftGeneration: boolean,
+): AppMyActivityBatchJobListItemDto {
   return {
     jobId: row.id,
     jobTypeCode: row.jobTypeCode,
+    ...(isSettlementDraftGeneration ? { isSettlementDraftGeneration } : {}),
     activity: {
       id: row.activity.id,
       title: row.activity.title,
@@ -376,7 +475,15 @@ function leaseStateText(row: JobRow, now: Date): string {
 }
 
 function retryStateText(row: JobRow): string {
-  if (row.statusCode === 'dead') return '已用尽自动重试次数,需人工重试失败项';
+  if (row.statusCode === 'dead') {
+    if (row.lastErrorCode === LEDGER_BASELINE_REPREPARED)
+      return '本批次的日累计已变化，系统已创建新批次并将重新准备';
+    if (row.lastErrorCode === LEDGER_BASELINE_EXPIRED)
+      return '本批次的日累计已变化且自动恢复未完成，请联系管理员';
+    return row.failed > 0
+      ? '已用尽自动重试次数，需人工重试失败项'
+      : '已用尽自动重试次数，请联系管理员核对批次';
+  }
   if (row.statusCode === 'cancelled') return '已取消,不再自动重试';
   if (row.statusCode === 'succeeded') return '已全部成功,无需重试';
   if (row.failed > 0) return `有 ${row.failed} 项失败,可重试失败项`;

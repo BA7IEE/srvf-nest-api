@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { findActivityMarkdownImageRows } from '../attachments/attachments.service';
+import { findActivityMarkdownImageRows } from '../attachments/attachment-activity-markdown-images';
 import { attachmentReferenceBoundary } from '../attachments/attachment-reference-boundary';
 import { extractAttachmentPlaceholderIds } from '../content/content.constants';
 import { BizCode } from '../../common/exceptions/biz-code.constant';

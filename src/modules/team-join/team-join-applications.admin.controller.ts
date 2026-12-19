@@ -22,6 +22,7 @@ import {
   CurrentUser,
   type CurrentUserPayload,
 } from '../../common/decorators/current-user.decorator';
+import { IdParamDto } from '../../common/dto/id-param.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import {
@@ -31,6 +32,7 @@ import {
   ListTeamJoinApplicationsQueryDto,
   MarkGateDto,
   TeamJoinApplicationAdminDto,
+  WithdrawTeamJoinEvaluationDto,
 } from './team-join.dto';
 import { TeamJoinApplicationsService } from './team-join-applications.service';
 import { TeamJoinEnrollmentService } from './team-join-enrollment.service';
@@ -139,6 +141,7 @@ export class TeamJoinApplicationsAdminController {
     BizCode.RBAC_FORBIDDEN,
     BizCode.TEAM_JOIN_APPLICATION_NOT_FOUND,
     BizCode.TEAM_JOIN_APPLICATION_WRONG_STATE,
+    BizCode.TEAM_JOIN_APPLICATION_STALE,
   )
   evaluate(
     @Param('id') id: string,
@@ -147,6 +150,37 @@ export class TeamJoinApplicationsAdminController {
     @Req() req: Request,
   ): Promise<TeamJoinApplicationAdminDto> {
     return this.service.evaluate(id, dto, user, buildAuditMeta(req), new Date());
+  }
+
+  @Post(':id/withdraw-evaluation')
+  @RequiresPermission('team-join-application.evaluate.assessment', {
+    require: 'all',
+    engine: 'rbac-global',
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      '撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node [rbac: team-join-application.evaluate.assessment]',
+  })
+  @ApiWrappedOkResponse(TeamJoinApplicationAdminDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.TEAM_JOIN_APPLICATION_NOT_FOUND,
+    BizCode.TEAM_JOIN_APPLICATION_WRONG_STATE,
+    BizCode.TEAM_JOIN_APPLICATION_STALE,
+    BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE,
+    BizCode.ORGANIZATION_NOT_FOUND,
+    BizCode.ORGANIZATION_INACTIVE,
+  )
+  withdrawEvaluation(
+    @Param() params: IdParamDto,
+    @Body() dto: WithdrawTeamJoinEvaluationDto,
+    @CurrentUser() user: CurrentUserPayload,
+    @Req() req: Request,
+  ): Promise<TeamJoinApplicationAdminDto> {
+    return this.service.withdrawEvaluation(params.id, dto, user, buildAuditMeta(req), new Date());
   }
 
   @Post(':id/join')
@@ -175,6 +209,8 @@ export class TeamJoinApplicationsAdminController {
     BizCode.TEAM_JOIN_GATES_NOT_SATISFIED,
     BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE,
     BizCode.TEAM_JOIN_INSURANCE_REQUIRED,
+    BizCode.TEAM_JOIN_PROFESSIONAL_GATE_NOT_SATISFIED,
+    BizCode.TEAM_JOIN_APPLICATION_STALE,
   )
   join(
     @Param('id') id: string,

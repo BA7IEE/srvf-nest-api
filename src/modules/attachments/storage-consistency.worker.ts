@@ -42,11 +42,21 @@ export class StorageConsistencyWorker implements OnApplicationShutdown {
 
   async run(): Promise<void> {
     this.logger.log('storage consistency worker started');
+    let retryDelayMs = 500;
     while (!this.stopping) {
       const now = Date.now();
-      const result = await this.drainOnce({ runReconcile: now >= this.nextReconcileAt });
-      if (now >= this.nextReconcileAt) this.nextReconcileAt = now + 30_000;
-      if (result.claimed === 0) await delay(500);
+      const runReconcile = now >= this.nextReconcileAt;
+      try {
+        const result = await this.drainOnce({ runReconcile });
+        if (runReconcile) this.nextReconcileAt = now + 30_000;
+        retryDelayMs = 500;
+        if (result.claimed === 0 && !this.stopping) await delay(500);
+      } catch (error) {
+        const kind = error instanceof Error ? error.name : 'UnknownError';
+        this.logger.warn(`storage consistency drain failed error=${kind}`);
+        if (!this.stopping) await delay(retryDelayMs);
+        retryDelayMs = Math.min(retryDelayMs * 2, 5_000);
+      }
     }
   }
 

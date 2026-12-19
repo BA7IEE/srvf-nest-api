@@ -93,6 +93,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // actions so a client cannot collapse the approval and posting boundaries.
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/time-corrections'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/segment-sources'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/review'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/time-corrections/{requestId}/resubmit'],
@@ -177,6 +178,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcome-report'],
   ['post', '/api/app/v1/my/managed-activities/outcome-reports/query'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/entry-context'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/{outcomeRevisionId}'],
   ['get', '/api/admin/v1/activities/{id}/metric-selection'],
   ['put', '/api/admin/v1/activities/{id}/metric-selection'],
@@ -356,6 +358,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/organization-options'],
   ['get', '/api/app/v1/my/managed-activities'],
   ['post', '/api/app/v1/my/managed-activities'],
+  ['get', '/api/app/v1/my/managed-activities/draft-creation-receipt'],
   ['post', '/api/app/v1/my/managed-activities/from-template'],
   ['get', '/api/app/v1/my/managed-activities/control-plane/status'],
   ['post', '/api/app/v1/my/managed-activities/professional'],
@@ -446,10 +449,18 @@ const EXPECTED_ROUTES: ReadonlyArray<
     'post',
     '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/import-previews',
   ],
+  [
+    'post',
+    '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/import-preview-receipt',
+  ],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/onsite/import-previews/{previewId}'],
   [
     'post',
     '/api/app/v1/my/managed-activities/{activityId}/onsite/import-previews/{previewId}/execute',
+  ],
+  [
+    'get',
+    '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/offline-packages',
   ],
   [
     'post',
@@ -524,6 +535,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/my/managed-activities/{activityId}/transfer-owner'],
   // 活动责任闭环 PR-7:负责人/报名协办 App 报名管理薄壳，复用现有单条状态机与 bulk wrapper。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/registrations'],
+  ['get', '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/answers'],
   [
     'patch',
     '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/approve',
@@ -759,10 +771,6 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/admin/v1/members/{id}/offboard'],
   // 队员账号闭环 v2 批量开号(2026-07-07):+1 路由,325→326。
   ['post', '/api/admin/v1/members/accounts/bulk-grant'],
-  ['get', '/api/admin/v1/members/{memberId}/department'],
-  ['put', '/api/admin/v1/members/{memberId}/department'],
-  ['delete', '/api/admin/v1/members/{memberId}/department'],
-  // 终态 scoped-authz PR2(2026-07-01;冻结稿 §7.1):组织归属 memberships 4 端点(旧 3 department 路由保留)。
   ['get', '/api/admin/v1/members/{memberId}/memberships'],
   ['post', '/api/admin/v1/members/{memberId}/memberships'],
   ['patch', '/api/admin/v1/members/{memberId}/memberships/{id}'],
@@ -1007,6 +1015,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/admin/v1/team-join/applications/{id}'],
   ['patch', '/api/admin/v1/team-join/applications/{id}/gates'],
   ['post', '/api/admin/v1/team-join/applications/{id}/evaluate'],
+  ['post', '/api/admin/v1/team-join/applications/{id}/withdraw-evaluation'],
   // 招新三期 T4(2026-06-19;评审稿 §4.5):一键入队(设部门 + 级别 level-1),211→212。
   ['post', '/api/admin/v1/team-join/applications/{id}/join'],
   // 招新三期 T3(2026-06-19;评审稿 §3.2):app/v1/me 自助面 3 端点(发起/查进度/改候选),208→211。
@@ -1192,12 +1201,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/admin/v1/supervision-assignments/page'],
   ['post', '/api/admin/v1/supervision-assignments/coverage-preview'],
   ['get', '/api/admin/v1/supervision-assignments/{id}'],
-  // GAP-003(handoff/admin-web.md §4;goal「GAP-003 收口」),+1 → 320。工作台/首页待办
-  //   汇总:三个可省略块(registrations.pending / attendanceSheets.{pending,
-  //   pendingFinalReview} / activities.published),零 query 参数。registrations/
-  //   attendanceSheets 各凭对应既有读码(GLOBAL 口径,与 admin/v1/registrations ·
-  //   admin/v1/attendance-sheets 两个扁平列表一致);activities 无码(沿 list 现状)。
-  //   无对应块权限时静默省略(镜像 resolve-labels),响应恒 200。扩既有 MetaController。
+  // 首页按权限展示报名待办与活动概览。
   ['get', '/api/admin/v1/meta/dashboard-summary'],
   // 审计刀 5 F5：两项读码可见组织范围求交，按 Activity.startAt UTC 月份聚合。
   ['get', '/api/admin/v1/meta/participation-overview'],
@@ -1236,7 +1240,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 672;
+const EXPECTED_ROUTE_COUNT = 676;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -1310,10 +1314,6 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   'UpdateMemberDto',
   'UpdateMemberStatusDto',
   'MemberResponseDto',
-
-  // V2 member-departments (Step 6)
-  'SetMemberDepartmentDto',
-  'MemberDepartmentResponseDto',
 
   // 终态 scoped-authz PR2(2026-07-01;冻结稿 §3.1/§7.1)memberships 组织归属
   'MembershipResponseDto',
@@ -1961,7 +1961,11 @@ describe('OpenAPI 契约快照', () => {
   it('Admin 结算审核明细提供有界分页冻结结果和安全人员摘要，不混入 App DTO 或原始证据', () => {
     const schemas = doc.components?.schemas ?? {};
     const detail = schemas.AdminSettlementReviewDetailDto as OpenApiSchema;
-    expect(detail.required).toContain('results');
+    expect(detail.required).toEqual(
+      expect.arrayContaining(['results', 'isCurrentUserFirstReviewer']),
+    );
+    expect(detail.properties?.isCurrentUserFirstReviewer).toMatchObject({ type: 'boolean' });
+    expect(detail.properties).not.toHaveProperty('firstReviewerUserId');
     expect(detail.properties?.results).toMatchObject({ nullable: true });
     const page = schemas.AdminSettlementFrozenResultsPageDto as OpenApiSchema;
     expect([...(page.required ?? [])].sort()).toEqual(['items', 'page', 'pageSize', 'total']);
@@ -2482,6 +2486,11 @@ describe('OpenAPI 契约快照', () => {
     const update = doc.paths[`${appPrefix}/change-reviews`]?.post;
     const approve = doc.paths['/api/admin/v1/activity-publish-reviews/{id}/approve']?.post;
 
+    expect(change.properties?.expectedWorkflowRevision).toMatchObject({
+      type: 'number',
+      minimum: 0,
+      maximum: 2147483647,
+    });
     expect(Object.keys(change.properties ?? {}).sort()).toEqual([
       'activityPatch',
       'confirmation',
@@ -2489,6 +2498,7 @@ describe('OpenAPI 契约快照', () => {
       'expectedContributionPolicySelectionRevision',
       'expectedMetricSelectionRevision',
       'expectedTimePolicySelectionRevision',
+      'expectedWorkflowRevision',
       'metricSelection',
       'operationKey',
       'positions',
@@ -2601,17 +2611,13 @@ describe('OpenAPI 契约快照', () => {
     const listItemSchema = doc.components?.schemas?.AppManagedActivityListItemDto as OpenApiSchema;
     const detailSchema = doc.components?.schemas?.AppManagedActivityDetailDto as OpenApiSchema;
 
-    // 2026-08-25 归档拍板:第 10 值 `archived` 追加在**末尾**(additive,既有 9 值顺序一格未动)——
-    // 老客户端读到未知枚举值时的降级由它自己负责,而把新值插在中间会让按下标读的实现整体错位。
+    // 活动阶段与结算进度分别读取，禁止把退役的考勤声明带回现行契约。
+    expect(closureSchema?.properties).not.toHaveProperty('attendanceDeclaredCompleteAt');
     expect(closureSchema?.properties?.status?.enum).toEqual([
       'draft',
       'publish-review-pending',
       'published',
       'cancelled',
-      'waiting-attendance-declaration',
-      'attendance-first-review',
-      'attendance-returned',
-      'attendance-final-review',
       'closed',
       'archived',
     ]);
@@ -3310,8 +3316,27 @@ describe('OpenAPI 契约快照', () => {
     expect(Object.keys(detail.properties ?? {}).sort()).toEqual(
       [...Object.keys(summary.properties ?? {}), 'values'].sort(),
     );
+    const form = schemas.AppActivityOutcomeEntryContextDto as OpenApiSchema;
+    expect(Object.keys(form.properties ?? {}).sort()).toEqual([
+      'definitions',
+      'expectedRevision',
+      'metricSetDefinitionHash',
+      'metricSetVersionId',
+    ]);
+    expect(form.properties?.expectedRevision).toMatchObject({ minimum: 0 });
+    expect(form.properties?.definitions).toMatchObject({
+      maxItems: 100,
+      items: { $ref: '#/components/schemas/AppActivityOutcomeEntryMetricDto' },
+    });
+    const entryMetric = schemas.AppActivityOutcomeEntryMetricDto as OpenApiSchema;
+    expect(Object.keys(entryMetric.properties ?? {}).sort()).toEqual([
+      'definition',
+      'metricDefinitionId',
+      'required',
+    ]);
     const path = '/api/app/v1/my/managed-activities/{activityId}/outcomes';
     expect(doc.paths[path].post?.responses?.['201']).toBeDefined();
+    expect(doc.paths[`${path}/entry-context`].get?.responses?.['200']).toBeDefined();
     expect(doc.paths[path].get?.responses?.['200']).toBeDefined();
     expect(doc.paths[`${path}/{outcomeRevisionId}`].get?.responses?.['200']).toBeDefined();
   });
@@ -3569,6 +3594,17 @@ describe('OpenAPI 契约快照', () => {
         { type: 'object', nullable: true, enum: [null] },
       ],
     });
+    const detail = schemas.AppActivityOutcomeReportDetailDto as OpenApiSchema;
+    expect(detail.properties?.actions).toMatchObject({
+      $ref: '#/components/schemas/AppActivityOutcomeReportActionsDto',
+    });
+    expect(detail.required ?? []).not.toContain('actions');
+    const actions = schemas.AppActivityOutcomeReportActionsDto as OpenApiSchema;
+    expect(actions.properties).toMatchObject({
+      canCorrect: { type: 'boolean' },
+      canConfirm: { type: 'boolean' },
+    });
+    expect(Object.keys(actions.properties ?? {}).sort()).toEqual(['canConfirm', 'canCorrect']);
     const metric = schemas.AppActivityOutcomeReportMetricDto as OpenApiSchema;
     expect(Object.keys(metric.properties ?? {}).sort()).toEqual(
       [
@@ -3633,6 +3669,7 @@ describe('OpenAPI 契约快照', () => {
     const routes = [
       [prefix, 'post', '201'],
       [prefix, 'get', '200'],
+      [prefix + '/segment-sources', 'get', '200'],
       [prefix + '/{requestId}', 'get', '200'],
       [prefix + '/{requestId}/review', 'post', '200'],
       [prefix + '/{requestId}/resubmit', 'post', '201'],
@@ -3659,6 +3696,14 @@ describe('OpenAPI 契约快照', () => {
     }
 
     const schemas = doc.components?.schemas ?? {};
+    const source = schemas.AppActivityTimeCorrectionSourceDto as OpenApiSchema;
+    expect(source.required).toEqual([
+      'baseSettlementVersionId',
+      'segmentKey',
+      'checkInAt',
+      'checkOutAt',
+      'allocation',
+    ]);
     const submit = schemas.AppSubmitActivityTimeCorrectionDto as OpenApiSchema;
     expect(Object.keys(submit.properties ?? {}).sort()).toEqual([
       'attachmentIds',
@@ -3961,6 +4006,21 @@ describe('OpenAPI 契约快照', () => {
       expect(version.properties?.schemaVersion?.enum).toEqual([1]);
       expect(version.properties?.evaluatorVersion?.enum).toEqual([1]);
       expect(version.properties?.effectiveUntil).toMatchObject({ type: 'string', nullable: true });
+    }
+  });
+
+  it('AppMe 个人资料的可空字符串仍声明为字符串', () => {
+    const me = (doc.components?.schemas?.AppMeResponseDto as OpenApiSchema | undefined)?.properties;
+    for (const field of [
+      'email',
+      'nickname',
+      'memberId',
+      'memberNo',
+      'realName',
+      'memberLabel',
+      'gradeCode',
+    ]) {
+      expect(me?.[field]).toMatchObject({ type: 'string', nullable: true });
     }
   });
 

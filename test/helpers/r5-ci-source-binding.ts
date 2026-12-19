@@ -5,6 +5,7 @@ import type { HumanCorrectionInstalledConnection } from '../../src/modules/activ
 import { HUMAN_CORRECTION_BASE_CATALOG_SQL } from '../../src/modules/activities/human-correction-trusted-catalog';
 import {
   currentMigrationInventory,
+  INHERITED_CORRECTION_PROOF_MIGRATION,
   MILESTONE_MIGRATION,
   RETIRE_LEGACY_ATTENDANCE_MIGRATION,
   readFrozenMigrationCatalog as sourceCatalog,
@@ -22,6 +23,42 @@ const sha = (value: string | Buffer) => createHash('sha256').update(value).diges
 type Catalog = HumanCorrectionInstalledConnection['source']['baseCatalog'];
 export const r5CiMigrationSources = (checkout = process.cwd()) =>
   currentMigrationInventory(checkout).migrations;
+
+// The failed-batch release is trigger-only and cannot be invoked by the runtime.
+// Derive the exact new entry from the reviewed migration. Keep every frozen pin.
+function reversalReleaseSource(checkout: string) {
+  const name = '20261214225000_release_stale_reversal_claim';
+  const source = r5CiMigrationSources(checkout).find((m) => m.name === name);
+  const sql = readFileSync(resolve(checkout, 'prisma/migrations', name, 'migration.sql'), 'utf8');
+  if (!source || sha(sql) !== source.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const matches = [
+    ...sql.matchAll(
+      /CREATE FUNCTION public\.release_voided_v2_reversal_claims\(\) RETURNS trigger\nLANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS \$\$([\s\S]*?)\$\$;/g,
+    ),
+  ];
+  if (matches.length !== 1) throw new Error('R5_CI_RELEASE_GUARD_SOURCE_SHAPE');
+  return {
+    signature: 'public.release_voided_v2_reversal_claims()',
+    owner: 'postgres',
+    language: 'plpgsql',
+    kind: 'f',
+    definer: true,
+    config: ['search_path=pg_catalog, pg_temp'],
+    acl: '{postgres=X/postgres}',
+    volatility: 'v',
+    strict: false,
+    leakproof: false,
+    parallel: 'u',
+    set: false,
+    returnType: 'trigger',
+    argNames: null,
+    argModes: null,
+    allArgTypes: null,
+    defaults: '',
+    bodyHash: sha(matches[0][1]),
+    sqlBody: null,
+  };
+}
 
 /** Exact additive source overlay. The original 155-migration catalog remains
  * byte-pinned. Expected guard definitions come only from the separately pinned
@@ -191,6 +228,73 @@ function canonical(value: unknown): string {
   throw new Error('R5_CI_NON_CANONICAL_SOURCE');
 }
 
+/* Project only the reviewed successor's index changes into the frozen base. */
+function applyInheritedCorrectionProofIndexes(
+  catalog: Record<string, unknown>,
+  checkout: string,
+): void {
+  const migration = INHERITED_CORRECTION_PROOF_MIGRATION;
+  const sql = readFileSync(
+    resolve(checkout, 'prisma/migrations', migration.name, 'migration.sql'),
+    'utf8',
+  );
+  if (sha(sql) !== migration.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+
+  const additions = [
+    ...sql.matchAll(
+      /^CREATE INDEX "(ptcm_source_proof_idx)"\n {2}ON ("ParticipationTimeCorrectionManifest") \(("sourceProofId")\);$/gm,
+    ),
+  ];
+  const removals = [
+    ...sql.matchAll(/^DROP INDEX "(ptcm_source_proof_(?:anchor_key|key))";$/gm),
+  ].map((match) => match[1]);
+  if (additions.length !== 1 || removals.length !== 2 || new Set(removals).size !== 2) {
+    throw new Error('R5_CI_CORRECTION_PROOF_INDEX_SOURCE_SHAPE');
+  }
+
+  const [, name, tableName, column] = additions[0];
+  const tables = catalog.tables as { name: string; indexes: Record<string, unknown>[] }[];
+  const manifest = tables.filter((table) => table.name === tableName.slice(1, -1));
+  if (manifest.length !== 1) throw new Error('R5_CI_CORRECTION_PROOF_CATALOG_SOURCE_SHAPE');
+  const [table] = manifest;
+  const start = table.indexes.findIndex((index) => index.name === 'ptcm_source_proof_anchor_key');
+  const priorColumns = [
+    '"sourceProofId", "rootManifestId", "activityId", "settlementRunId", "sourceProofHash"',
+    column,
+  ];
+  const priorNames = ['ptcm_source_proof_anchor_key', 'ptcm_source_proof_key'];
+  const flags = {
+    expression: null,
+    predicate: null,
+    live: true,
+    ready: true,
+    valid: true,
+  };
+  if (
+    start < 0 ||
+    table.indexes.some((index) => index.name === name) ||
+    priorNames.some(
+      (priorName, index) =>
+        !table.indexes[start + index] ||
+        canonical(table.indexes[start + index]) !==
+          canonical({
+            ...flags,
+            definition: `CREATE UNIQUE INDEX ${priorName} ON public.${tableName} USING btree (${priorColumns[index]})`,
+            name: priorName,
+            unique: true,
+          }),
+    )
+  ) {
+    throw new Error('R5_CI_CORRECTION_PROOF_CATALOG_SOURCE_SHAPE');
+  }
+  table.indexes.splice(start, removals.length, {
+    ...flags,
+    definition: `CREATE INDEX ${name} ON public.${tableName} USING btree (${column})`,
+    name,
+    unique: false,
+  });
+}
+
 export interface R5CiInstanceIdentity {
   readonly database: string;
   readonly databaseOid: number;
@@ -218,18 +322,34 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
   } catch {
     throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
   }
-  const additions = milestoneFunctions(checkout);
+  const additions = [reversalReleaseSource(checkout), ...milestoneFunctions(checkout)];
   const retired = retirementBodies(checkout);
   // Both catalogs include these functions. The verified successor migrations change
   // only their bodies; preserve each frozen owner, ACL, invoker mode and search path.
-  const link = (input: unknown): Catalog => {
+  const link = (input: unknown, includeCorrectionProofIndexes = false): Catalog => {
     const catalog = JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
     if (catalog.database !== 'CI_INSTANCE_DATABASE_NAME' || catalog.databaseOid !== 0)
       throw new Error('R5_CI_SOURCE_IDENTITY_PLACEHOLDER_CHANGED');
     catalog.database = identity.database;
     catalog.databaseOid = identity.databaseOid;
+    if (includeCorrectionProofIndexes) applyInheritedCorrectionProofIndexes(catalog, checkout);
     const functions = catalog.functions as Record<string, unknown>[];
     for (const [signature, previous, replacement] of [
+      [
+        'public.e4_assert_complete(text,boolean)',
+        'e563d10a93339ea6195d7a004d3f37bb958b1bfdda0420e655e2242c4ef3f744',
+        'da50aba3686a1d59b548b17bfd9be184cc07d823217db8c3472afa5a24d3fbd8',
+      ],
+      [
+        'public.e4_native_version_complete_guard()',
+        '221421d35134ed488dc6485e4b3dec6f8e59fe71f5e014e96556d1413517a25a',
+        '9a8dfffe1b7656fceccacc161b78a9b7106f414b68b2662f71504449cb85247a',
+      ],
+      [
+        'public.e4_assert_ledger_complete(text,text)',
+        '1fcc9cedf78b3fd97f55c2a1d5e57a3718fc294d0b9c107679f16ba0cd1a4a17',
+        'e0a2c047030c8adcbbc837143d7e48f085747917302648c8fc107f4946df45d6',
+      ],
       [
         'public.ctsp_lifecycle_guard()',
         '1d93e52023e7f662cd3e57822c6643b3e9792939cccdfe21b27094d75103f93f',
@@ -278,8 +398,8 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
       functions.some((row) => row.signature === ordinary.addition.signature)
     )
       throw new Error('R5_CI_MILESTONE_CATALOG_SOURCE_SHAPE');
-    // Preserve every frozen field and its PostgreSQL order; the three new
-    // team_join_* signatures sort immediately before the existing tp_* group.
+    // Preserve every frozen field and its PostgreSQL order; the release trigger
+    // and three team_join_* signatures sort immediately before the existing tp_* group.
     // astr_ordinary_root_allowed sorts immediately before astr_parent_anchor_guard.
     const withOrdinary = [
       ...functions.slice(0, ordinaryInsertion),
@@ -300,7 +420,7 @@ export function r5CiSourceBinding(identity: R5CiInstanceIdentity, checkout = pro
     );
     return JSON.parse(text) as Catalog;
   };
-  const base = link(source.catalogs.base),
+  const base = link(source.catalogs.base, true),
     supplemental = link(source.catalogs.supplemental);
   const migration = readFileSync(
     resolve(

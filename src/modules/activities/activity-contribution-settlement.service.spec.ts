@@ -405,24 +405,18 @@ describe('§12.26 first-review candidate and actual constraint barrier', () => {
     const migration = readFileSync(
       resolve(
         __dirname,
-        '../../../prisma/migrations/20261003000000_activity_contribution_settlement/migration.sql',
+        '../../../prisma/migrations/20261214210000_manual_contribution_recognition/migration.sql',
       ),
       'utf8',
     );
     for (const name of ['e4_native_version_complete_guard', 'e4_assert_complete']) {
-      const source =
-        name === 'e4_assert_complete'
-          ? readFileSync(
-              resolve(__dirname, '../../../test/helpers/r5-e4-pairs-row-carry.candidate.sql'),
-              'utf8',
-            )
-          : migration;
+      const source = migration;
       const matches = [
         ...source.matchAll(
           name === 'e4_assert_complete'
             ? /CREATE OR REPLACE FUNCTION public\.e4_assert_complete\([^]*?AS \$function\$([^]*?)\$function\$;/gu
             : new RegExp(
-                `CREATE(?: OR REPLACE)? FUNCTION ${name}\\([^]*? AS \\$\\$([^]*?)\\$\\$;`,
+                `CREATE(?: OR REPLACE)? FUNCTION public\\.${name}\\([^]*? AS \\$\\$([^]*?)\\$\\$;`,
                 'gu',
               ),
         ),
@@ -431,7 +425,7 @@ describe('§12.26 first-review candidate and actual constraint barrier', () => {
       const pin = createHash('md5').update(matches[0][1]).digest('hex');
       if (name === 'e4_assert_complete')
         expect(createHash('sha256').update(matches[0][1]).digest('hex')).toBe(
-          'e563d10a93339ea6195d7a004d3f37bb958b1bfdda0420e655e2242c4ef3f744',
+          'da50aba3686a1d59b548b17bfd9be184cc07d823217db8c3472afa5a24d3fbd8',
         );
       expect(sql).toContain(pin);
     }
@@ -453,13 +447,13 @@ describe('§12.26 first-review candidate and actual constraint barrier', () => {
       expect(sql).toContain(predicate);
   });
 
-  it('accepts only the frozen R5 typed-row whole-body pin and never a superseded body', async () => {
+  it('accepts only the reviewed recognition whole-body pin and never a superseded body', async () => {
     const { service, prismaTx, tx } = setup();
     tx.activitySettlementContributionRevision.findFirst.mockResolvedValue(firstReviewProof());
     tx.$queryRaw.mockResolvedValue([FIRST_REVIEW_TEST_GUARD]);
     await service.readFirstReviewBarrierCandidateInTx(prismaTx, firstReviewAnchor());
     const call = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray, Prisma.Sql];
-    expect(call[1].text).toContain("md5(complete_proc.prosrc)='8922a6d0c4642ba1c99f679cb9581065'");
+    expect(call[1].text).toContain("md5(complete_proc.prosrc)='c4c72bdbfea98e22de65fef16c723b57'");
     expect(call[1].text).not.toContain('40b56bac5a571c56e589cbc549419bfa');
     expect(call[1].text).not.toContain('b03a7298e625b703fa2f011c0fbcc6c0');
     expect(call[1].text).not.toContain('ade4d2af9aa0baf8400a79fc6b62c797');
@@ -467,10 +461,12 @@ describe('§12.26 first-review candidate and actual constraint barrier', () => {
     expect(call[1].text).not.toContain('21fe9ecf6df989a3f8fa5878df40b93c');
     expect(call[1].text).not.toContain('edd162a44264b0d073d0009d3e592d0e');
     expect(call[1].text).not.toContain('7e56ad35c5266706ab7cf12757c8f1b2');
-    expect(call[1].text).toContain('fa428e2eb3e733f770cbb31c15dd4720');
+    expect(call[1].text).not.toContain('fa428e2eb3e733f770cbb31c15dd4720');
+    expect(call[1].text).not.toContain('8922a6d0c4642ba1c99f679cb9581065');
+    expect(call[1].text).toContain('12984e15ef4ca925e19670455fb5b635');
   });
 
-  it('scopes the frozen137 test catalog to one exact pin while preserving every other byte', async () => {
+  it('scopes the frozen137 test catalog to two exact pins while preserving every other byte', async () => {
     const { service, prismaTx, tx } = setup();
     tx.activitySettlementContributionRevision.findFirst.mockResolvedValue(firstReviewProof());
     tx.$queryRaw.mockResolvedValue([FIRST_REVIEW_TEST_GUARD]);
@@ -480,10 +476,12 @@ describe('§12.26 first-review candidate and actual constraint barrier', () => {
     const historical = frozen137FirstReviewCatalogQuery(query);
     expect(historical.values).toEqual([]);
     expect(
-      historical.sql.replace(
-        "md5(complete_proc.prosrc)='21fe9ecf6df989a3f8fa5878df40b93c'",
-        "md5(complete_proc.prosrc)='8922a6d0c4642ba1c99f679cb9581065'",
-      ),
+      historical.sql
+        .replace('fa428e2eb3e733f770cbb31c15dd4720', '12984e15ef4ca925e19670455fb5b635')
+        .replace(
+          "md5(complete_proc.prosrc)='21fe9ecf6df989a3f8fa5878df40b93c'",
+          "md5(complete_proc.prosrc)='c4c72bdbfea98e22de65fef16c723b57'",
+        ),
     ).toBe(query.sql);
     expect(query.sql).not.toContain('21fe9ecf6df989a3f8fa5878df40b93c');
   });
@@ -510,10 +508,9 @@ describe('§12.26 first-review candidate and actual constraint barrier', () => {
     for (const query of [baseQuery, barrierQuery]) {
       const converted = pre155FirstReviewQuery(query);
       expect(
-        converted.sql.replace(
-          '40b56bac5a571c56e589cbc549419bfa',
-          '8922a6d0c4642ba1c99f679cb9581065',
-        ),
+        converted.sql
+          .replace('fa428e2eb3e733f770cbb31c15dd4720', '12984e15ef4ca925e19670455fb5b635')
+          .replace('40b56bac5a571c56e589cbc549419bfa', 'c4c72bdbfea98e22de65fef16c723b57'),
       ).toBe(query.sql);
       expect(converted.values).toEqual(query.values);
       expect(() => pre155FirstReviewQuery(Prisma.sql`${query} ${1}`)).toThrow(
@@ -543,14 +540,14 @@ describe('§12.26 first-review candidate and actual constraint barrier', () => {
     await service.readFirstReviewBarrierCandidateInTx(prismaTx, firstReviewAnchor());
     const call = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray, Prisma.Sql];
     const text = call[1].sql;
-    const pin = "pg_catalog.md5(complete_proc.prosrc)='8922a6d0c4642ba1c99f679cb9581065'";
+    const pin = "pg_catalog.md5(complete_proc.prosrc)='c4c72bdbfea98e22de65fef16c723b57'";
     const variants: Record<string, string> = {
       missing: text.replace(pin, 'TRUE'),
       duplicate: text + pin,
       other_sql: 'SELECT 1',
       changed_guard: text.replace("trigger_row.tgenabled::text='O'", 'TRUE'),
       already_historical: text.replace(
-        '8922a6d0c4642ba1c99f679cb9581065',
+        'c4c72bdbfea98e22de65fef16c723b57',
         '21fe9ecf6df989a3f8fa5878df40b93c',
       ),
       barrier: text + '; SET CONSTRAINTS ALL IMMEDIATE',

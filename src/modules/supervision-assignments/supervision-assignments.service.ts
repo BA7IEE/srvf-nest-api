@@ -1,3 +1,4 @@
+import { effectiveSupervisionAssignmentWhere } from '../permissions/role-binding-validity';
 import { Injectable } from '@nestjs/common';
 import {
   MemberStatus,
@@ -123,11 +124,11 @@ export class SupervisionAssignmentsService {
 
   // ============ GET /api/admin/v1/supervision-assignments ============
 
-  // 列当前在任分管(status=ACTIVE;不含历史)。分管数少(组织树数百节点封顶),平铺列表即可。
+  // 列当前在任分管(启用且在任期内)。分管数少(组织树数百节点封顶),平铺列表即可。
   async list(user: CurrentUserPayload) {
     await this.assertCanOrThrow(user, 'supervision-assignment.read.record');
     const rows = await this.prisma.organizationSupervisionAssignment.findMany({
-      where: { status: SupervisionStatus.ACTIVE, deletedAt: null },
+      where: effectiveSupervisionAssignmentWhere(new Date()),
       select: supervisionAssignmentSafeSelect,
       orderBy: [{ startedAt: 'asc' }, { createdAt: 'asc' }],
     });
@@ -244,7 +245,7 @@ export class SupervisionAssignmentsService {
     await this.findMemberOrThrow(memberId, this.prisma);
 
     const sups = await this.prisma.organizationSupervisionAssignment.findMany({
-      where: { supervisorMemberId: memberId, status: SupervisionStatus.ACTIVE, deletedAt: null },
+      where: { supervisorMemberId: memberId, ...effectiveSupervisionAssignmentWhere(new Date()) },
       select: { id: true, organizationId: true, scopeMode: true },
       orderBy: [{ startedAt: 'asc' }, { createdAt: 'asc' }],
     });
@@ -299,8 +300,7 @@ export class SupervisionAssignmentsService {
     const sups = await this.prisma.organizationSupervisionAssignment.findMany({
       where: {
         organizationId: { in: scopeIds },
-        status: SupervisionStatus.ACTIVE,
-        deletedAt: null,
+        ...effectiveSupervisionAssignmentWhere(new Date()),
       },
       select: supervisionAssignmentSafeSelect,
       orderBy: [{ startedAt: 'asc' }, { createdAt: 'asc' }],
@@ -326,12 +326,19 @@ export class SupervisionAssignmentsService {
   async update(user: CurrentUserPayload, id: string, dto: UpdateSupervisionAssignmentDto) {
     await this.assertCanOrThrow(user, 'supervision-assignment.update.record');
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "organization_supervision_assignments"
+        WHERE id = ${id} AND "deletedAt" IS NULL
+        FOR UPDATE
+      `;
       const current = await tx.organizationSupervisionAssignment.findFirst({
         where: notDeletedWhere({ id }),
-        select: { id: true, startedAt: true, endedAt: true },
+        select: { id: true, status: true, startedAt: true, endedAt: true },
       });
       if (!current) throw new BizException(BizCode.SUPERVISION_ASSIGNMENT_NOT_FOUND);
 
+      if (current.status !== SupervisionStatus.ACTIVE)
+        throw new BizException(BizCode.SUPERVISION_ASSIGNMENT_ALREADY_ENDED);
       // 任期综合校验:以入参覆盖现值后判定 endedAt > startedAt。
       const effectiveStartedAt =
         dto.startedAt !== undefined ? new Date(dto.startedAt) : current.startedAt;

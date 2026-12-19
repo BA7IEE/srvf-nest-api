@@ -239,7 +239,12 @@ export function assertActivityPublishProposalV9ContributionPolicyTransition(
   ) {
     invalid('selection revision must be retained or advance exactly once');
   }
-  return !sameActivityPublishProposalV9ContributionPolicyFields(base, target);
+  // The effective topology can change without changing the immutable policy selection.
+  const advanced = parsedTarget.selectionRevision !== parsedBase.selectionRevision;
+  const changed = parsedTarget.proposalSelectionHash !== parsedBase.proposalSelectionHash;
+  if (changed !== advanced)
+    invalid('selection revision must advance exactly when selection changes');
+  return changed;
 }
 
 export function parseActivityRuleSnapshotV9ContributionPolicyPointers(

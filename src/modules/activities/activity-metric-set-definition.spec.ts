@@ -33,6 +33,41 @@ describe('C1 metric set V1', () => {
       ),
     ).toEqual(set);
   });
+  it('keeps optional short text available without activating an impossible required outcome', () => {
+    const definition = {
+      schemaVersion: 1,
+      code: 'notes',
+      version: 1,
+      name: '成果说明',
+      configuration: { kindCode: 'short_text', unit: null, maxLength: 100 },
+    };
+    const definitionHash = fingerprintActivityMetricDefinition(definition).definitionHash;
+    const noteItem = {
+      ...item,
+      key: 'notes',
+      sortOrder: 1,
+      metricDefinitionId: 'notes',
+      definitionHash,
+    };
+    const noteRow = { ...row, id: noteItem.metricDefinitionId, definitionHash, definition };
+    const required = { ...set, items: [item, noteItem] };
+    const optional = { ...set, items: [item, { ...noteItem, required: false }] };
+
+    expect(() =>
+      assertActivityMetricSetActivation(
+        required,
+        fingerprintActivityMetricSetDefinition(required).definitionHash,
+        [row, noteRow],
+      ),
+    ).toThrow('required short text metric notes');
+    expect(
+      assertActivityMetricSetActivation(
+        optional,
+        fingerprintActivityMetricSetDefinition(optional).definitionHash,
+        [row, noteRow],
+      ),
+    ).toEqual(optional);
+  });
   it('canonicalizes items by explicit order rather than input array position', () => {
     const second = { ...item, key: 'second', sortOrder: 1, metricDefinitionId: 'definition_2' };
     expect(fingerprintActivityMetricSetDefinition({ ...set, items: [second, item] })).toEqual(

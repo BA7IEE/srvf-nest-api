@@ -42,7 +42,6 @@ const RESET_CREDENTIALS_CODE = 'storage-setting.reset.credentials';
 const USER_UPDATE_ROLE_CODE = 'user.update.role';
 
 // 沿 prisma/seed.ts ALL_PERMISSION_SEED(56 条;14 rbac.* + 19 PR-2A + 15 PR-2B + 7 PR-3B + 1 PR-4B)。
-// PR-2A 19 条 = dict 8 + org 4 + member-department 3 + contribution 4(沿评审稿 §4.2)。
 // PR-2B 15 条 = attachment-config 12 + storage-setting 3(沿评审稿 §4.3)。
 // PR-3B 7 条 = user 7(read/create/update/reset/update.role/update.status/delete;沿评审稿 §4.2)。
 // PR-4B 1 条 = audit-log.read.entry(list / findOne 共享 read;沿评审稿 §4.2 + D4=A)。
@@ -86,25 +85,6 @@ const RBAC_PERMISSIONS = [
   { code: 'org.create.node', module: 'org', action: 'create', resourceType: 'node' },
   { code: 'org.update.node', module: 'org', action: 'update', resourceType: 'node' },
   { code: 'org.delete.node', module: 'org', action: 'delete', resourceType: 'node' },
-  // ============ 3 条 member-department.*(PR-2A;D4=A set/clear)============
-  {
-    code: 'member-department.read.current',
-    module: 'member-department',
-    action: 'read',
-    resourceType: 'current',
-  },
-  {
-    code: 'member-department.set.current',
-    module: 'member-department',
-    action: 'set',
-    resourceType: 'current',
-  },
-  {
-    code: 'member-department.clear.current',
-    module: 'member-department',
-    action: 'clear',
-    resourceType: 'current',
-  },
   // ============ 4 条 contribution.*(PR-2A)============
   { code: 'contribution.read.rule', module: 'contribution', action: 'read', resourceType: 'rule' },
   {

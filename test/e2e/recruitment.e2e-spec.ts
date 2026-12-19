@@ -5,6 +5,7 @@ import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import {
   ID_CARD_IMAGE_MAX_BYTES,
   hashPhoneVerificationToken,
+  isValidChineseId,
 } from '../../src/modules/recruitment/recruitment.constants';
 import { NotificationOutboxService } from '../../src/modules/notifications/notification-outbox.service';
 import { NotificationOutboxWorker } from '../../src/modules/notifications/notification-outbox.worker';
@@ -565,6 +566,95 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
     expect(new Set(nos.map((n) => n.tempNo)).size).toBe(2);
   });
 
+  describe('AUD-0048 招新同轮证件一致性', () => {
+    const upper = Array.from(
+      { length: 100 },
+      (_, n) => ID_MATCH_A.slice(0, 14) + String(900 + n) + 'X',
+    ).find(isValidChineseId)!;
+    const variant = ' ' + upper.toLowerCase() + ' ';
+
+    it.each([
+      [upper, variant],
+      [variant, upper],
+    ])('提交使用同一个大陆证件键，防重早于付费核验 #%#', async (first, second) => {
+      await openCycle();
+      const created = await submit(
+        validPayload({ wechatCode: 'canon-alpha', idCardNumber: first }),
+      );
+      expect(created.status).toBe(201);
+      expect(created.body.data.statusCode).toBe('verified');
+      const again = await submit(validPayload({ wechatCode: 'canon-beta', idCardNumber: second }));
+      expectBizError(again, BizCode.RECRUITMENT_DUPLICATE_APPLICATION);
+      expect(await prisma.recruitmentApplication.count()).toBe(1);
+      expect(await prisma.recruitmentApplication.count({ where: { idCardNumber: upper } })).toBe(1);
+      expect(await realnameVerifyAuditCount()).toBe(1);
+    });
+    it('编辑大陆证件与新申请共用判重口径，冲突不改本人记录', async () => {
+      const cycle = await openCycle();
+      const manual = await createAppRow(cycle.id, { statusCode: 'manual_review' });
+      const created = await submit(
+        validPayload({ wechatCode: 'canon-cross', idCardNumber: upper }),
+      );
+      expect(created.status).toBe(201);
+      expectBizError(
+        await updateApp(manual.id, { idCardNumber: variant }),
+        BizCode.RECRUITMENT_DUPLICATE_APPLICATION,
+      );
+      expect(
+        await prisma.recruitmentApplication.count({
+          where: { id: manual.id, idCardNumber: ID_MATCH_A },
+        }),
+      ).toBe(1);
+    });
+    it('编辑后按规范值保存，再次等价提交不与自身冲突', async () => {
+      const cycle = await openCycle();
+      const manual = await createAppRow(cycle.id, { statusCode: 'manual_review' });
+      const ok = await updateApp(manual.id, { idCardNumber: variant });
+      expect(ok.status).toBe(200);
+      expect(
+        await prisma.recruitmentApplication.count({
+          where: { id: manual.id, idCardNumber: upper },
+        }),
+      ).toBe(1);
+      const repeated = await updateApp(manual.id, {
+        idCardNumber: upper,
+        detailedAddress: '合成地址',
+      });
+      expect(repeated.status).toBe(200);
+      expect(
+        await prisma.recruitmentApplication.count({
+          where: { id: manual.id, idCardNumber: upper, detailedAddress: '合成地址' },
+        }),
+      ).toBe(1);
+      const conflict = await submit(
+        validPayload({ wechatCode: 'canon-back', idCardNumber: upper.toLowerCase() }),
+      );
+      expectBizError(conflict, BizCode.RECRUITMENT_DUPLICATE_APPLICATION);
+      expect(await realnameVerifyAuditCount()).toBe(0);
+    });
+    it('非大陆证件保留原大小写', async () => {
+      await openCycle();
+      const response = await submit(
+        validPayload({
+          wechatCode: 'canon-foreign',
+          documentTypeCode: 'passport',
+          idCardNumber: 'Ab9012x',
+        }),
+      );
+      expect(response.status).toBe(201);
+      const row = await prisma.recruitmentApplication.findFirstOrThrow({
+        select: { id: true, idCardNumber: true },
+      });
+      expect(row.idCardNumber).toBe('Ab9012x');
+      expect((await updateApp(row.id, { idCardNumber: 'Ab9013x' })).status).toBe(200);
+      expect(
+        await prisma.recruitmentApplication.count({
+          where: { id: row.id, idCardNumber: 'Ab9013x' },
+        }),
+      ).toBe(1);
+    });
+  });
+
   // ⑤ 防重复:同轮同身份证号(非 rejected)第二次 → 28003
   it('⑤ 同轮同身份证号重复报名 → 28003', async () => {
     await openCycle();
@@ -924,6 +1014,72 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
     );
     const ok = await updateApp(row.id, { detailedAddress: '新地址 1 号' });
     expect(ok.status).toBe(200);
+  });
+
+  it.each([
+    'realName',
+    'idCardNumber',
+    'birthDate',
+    'genderCode',
+    'detailedAddress',
+    'cityDistrict',
+    'sourceChannel',
+    'emergencyContacts',
+    'profileExtra',
+  ])('AUD-0019 非大陆报名改资料拒绝空 %s，原报名保持完整', async (field) => {
+    const cycle = await openCycle();
+    const row = await createAppRow(cycle.id, {
+      documentTypeCode: 'passport',
+      isForeigner: true,
+      statusCode: 'manual_review',
+      idCardNumber: 'AUD0019-PASSPORT',
+      sourceChannel: '合成来源',
+      cityDistrict: '合成地区',
+      emergencyContacts: [
+        { name: '联系人甲', relation: 'parent', phone: '13900007801' },
+        { name: '联系人乙', relation: 'family', phone: '13900007802' },
+      ],
+      profileExtra: { note: '合成原值' },
+    });
+
+    const rejected = await updateApp(row.id, { [field]: null });
+    const after = await prisma.recruitmentApplication.findUniqueOrThrow({ where: { id: row.id } });
+    const auditAdded = await prisma.auditLog.count({
+      where: { event: 'recruitment-application.update', resourceId: row.id },
+    });
+    expect({
+      status: rejected.status,
+      code: rejected.body.code,
+      rowUnchanged: JSON.stringify(after) === JSON.stringify(row),
+      auditAdded,
+    }).toEqual({ status: 400, code: 40000, rowUnchanged: true, auditAdded: 0 });
+  });
+
+  it('AUD-0019 大陆人工复核改资料拒绝空证件号，仍可省略身份字段更新', async () => {
+    const cycle = await openCycle();
+    const row = await createAppRow(cycle.id, { statusCode: 'manual_review' });
+    const rejected = await updateApp(row.id, { idCardNumber: null });
+    const after = await prisma.recruitmentApplication.findUniqueOrThrow({ where: { id: row.id } });
+    const auditAdded = await prisma.auditLog.count({
+      where: { event: 'recruitment-application.update', resourceId: row.id },
+    });
+    expect({
+      status: rejected.status,
+      code: rejected.body.code,
+      rowUnchanged: JSON.stringify(after) === JSON.stringify(row),
+      auditAdded,
+    }).toEqual({ status: 400, code: 40000, rowUnchanged: true, auditAdded: 0 });
+
+    const valid = await updateApp(row.id, { detailedAddress: '测试新地址', profileExtra: {} });
+    expect(valid.status).toBe(200);
+    expect(
+      await prisma.recruitmentApplication.findUniqueOrThrow({ where: { id: row.id } }),
+    ).toMatchObject({
+      idCardNumber: row.idCardNumber,
+      birthDate: row.birthDate,
+      detailedAddress: '测试新地址',
+      profileExtra: {},
+    });
   });
 
   it('F2-② verified 大陆改姓名(身份字段)→ 28045;manual_review 改姓名 → 200 + audit 掩码', async () => {
@@ -3653,6 +3809,265 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
       ...over,
     };
   }
+
+  it('AUD-0085 uses the Shanghai issuance day in previews, single issuance and batch issuance', async () => {
+    const cycle = await openCycle();
+    const make = (label: string, birthDate: string) =>
+      prisma.recruitmentApplication.create({
+        data: publicityRow({
+          cycleId: cycle.id,
+          realName: label,
+          idCardNumber: `AUD0085-${label}`,
+          birthDate: new Date(birthDate),
+        }),
+      });
+    const adult = await make('A成年', '2142-12-13T00:00:00.000Z');
+    const retiring = await make('B超龄', '2099-12-13T00:00:00.000Z');
+    const senior = await make('C年满六十', '2100-12-13T00:00:00.000Z');
+    const minor = await make('D未成年', '2143-12-12T00:00:00.000Z');
+    const cases = [
+      { appRow: adult, state: '18-at-issuance' },
+      { appRow: retiring, state: '61-at-issuance' },
+      { appRow: senior, state: '60-at-issuance' },
+      { appRow: minor, state: '17-at-issuance' },
+    ];
+    function precheck(auth: string) {
+      return request(httpServer(app))
+        .get(`${ADMIN_CYCLES}/${cycle.id}/promote-precheck`)
+        .set('Authorization', auth)
+        .expect(200);
+    }
+
+    jest.useFakeTimers({
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+    try {
+      jest.setSystemTime(new Date('2160-12-12T15:59:59.000Z'));
+      const auth = (await loginAs(app, 'recruit_admin')).authHeader;
+      const before = (await precheck(auth)).body as {
+        data: { rows: Array<{ applicationId: string; willIssue: boolean }> };
+      };
+      expectBizError(await promoteSingle(adult.id, auth), BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+
+      jest.setSystemTime(new Date('2160-12-12T16:00:01.000Z'));
+      const after = (await precheck(auth)).body as {
+        data: {
+          rows: Array<{
+            applicationId: string;
+            willIssue: boolean;
+            skipReason: string | null;
+            proposedMemberNo: string | null;
+          }>;
+        };
+      };
+      const stats = await request(httpServer(app))
+        .get(`${ADMIN_CYCLES}/${cycle.id}/stats`)
+        .set('Authorization', auth)
+        .expect(200);
+      const preview = (
+        await request(httpServer(app))
+          .get(`${ADMIN_CYCLES}/${cycle.id}/publicity-list`)
+          .set('Authorization', auth)
+          .expect(200)
+      ).body as {
+        data: { items: Array<{ applicationId: string; proposedMemberNo: string | null }> };
+      };
+      const publicPreview = (
+        await request(httpServer(app)).get('/api/open/v1/recruitment/publicity').expect(200)
+      ).body as {
+        data: { items: Array<{ realName: string; proposedMemberNo: string | null }> };
+      };
+      const beforeRejectedSingles = await promotionWriteSnapshot(cycle.id, [retiring.id, minor.id]);
+      expectBizError(await promoteSingle(retiring.id, auth), BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+      expectBizError(await promoteSingle(minor.id, auth), BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+      expect(await promotionWriteSnapshot(cycle.id, [retiring.id, minor.id])).toEqual(
+        beforeRejectedSingles,
+      );
+
+      const batch = (await promote(cycle.id, auth).expect(200)).body as {
+        data: {
+          promoted: Array<{ applicationId: string; memberId: string; memberNo: string }>;
+          skipped: Array<{ applicationId: string; reason: string }>;
+        };
+      };
+      const batchMembers = await prisma.member.findMany({
+        where: { id: { in: batch.data.promoted.map((row) => row.memberId) } },
+        select: { status: true, memberNo: true, memberSinceDate: true },
+        orderBy: { memberNo: 'asc' },
+      });
+      const notificationRows = await prisma.notificationOutboxIntent.findMany({
+        where: { aggregateId: { in: cases.map((item) => item.appRow.id) } },
+        select: { aggregateId: true },
+      });
+      const finalRows = await prisma.recruitmentApplication.findMany({
+        where: { id: { in: cases.map((item) => item.appRow.id) } },
+        select: { id: true, statusCode: true, promotedMemberId: true, sensitivePurgedAt: true },
+      });
+      const summary = cases.map(({ appRow: { id, realName }, state }) => {
+        const row = after.data.rows.find((item) => item.applicationId === id);
+        return {
+          state,
+          priorEligible: before.data.rows.find((item) => item.applicationId === id)?.willIssue,
+          eligible: row?.willIssue,
+          skip: row?.skipReason,
+          previewNumber: preview.data.items.find((item) => item.applicationId === id)
+            ?.proposedMemberNo,
+          publicNumber: publicPreview.data.items.find((item) => item.realName === realName)
+            ?.proposedMemberNo,
+          issuedNumber:
+            batch.data.promoted.find((item) => item.applicationId === id)?.memberNo ?? null,
+          batchSkip: batch.data.skipped.find((item) => item.applicationId === id)?.reason ?? null,
+          status: finalRows.find((item) => item.id === id)?.statusCode,
+          hasResult: finalRows.some(
+            (item) =>
+              item.id === id && item.promotedMemberId !== null && item.sensitivePurgedAt !== null,
+          ),
+          notifications: notificationRows.filter((item) => item.aggregateId === id).length,
+        };
+      });
+      const issued = (state: string, priorEligible: boolean, number: string) => ({
+        state,
+        priorEligible,
+        eligible: true,
+        skip: null,
+        previewNumber: number,
+        publicNumber: number,
+        issuedNumber: number,
+        batchSkip: null,
+        status: 'promoted',
+        hasResult: true,
+        notifications: 1,
+      });
+      const skipped = (state: string, priorEligible: boolean) => ({
+        state,
+        priorEligible,
+        eligible: false,
+        skip: 'age-out-of-range',
+        previewNumber: null,
+        publicNumber: null,
+        issuedNumber: null,
+        batchSkip: 'age-out-of-range',
+        status: 'publicity',
+        hasResult: false,
+        notifications: 0,
+      });
+      expect(summary).toEqual([
+        issued('18-at-issuance', false, '26001'),
+        skipped('61-at-issuance', true),
+        issued('60-at-issuance', true, '26002'),
+        skipped('17-at-issuance', false),
+      ]);
+      expect(stats.body.data.issuance.oneClickIssuable).toBe(2);
+      expect(batchMembers).toEqual([
+        {
+          memberNo: '26001',
+          status: 'ACTIVE',
+          memberSinceDate: new Date('2160-12-13T00:00:00.000Z'),
+        },
+        {
+          memberNo: '26002',
+          status: 'ACTIVE',
+          memberSinceDate: new Date('2160-12-13T00:00:00.000Z'),
+        },
+      ]);
+      const ordinary = await make('E单人对照', '2129-03-07T00:00:00.000Z');
+      const single = (await promoteSingle(ordinary.id, auth).expect(200)).body as {
+        data: { memberId: string; memberNo: string };
+      };
+      expect(single.data.memberNo).toBe('26003');
+      expect(
+        await prisma.member.findUniqueOrThrow({ where: { id: single.data.memberId } }),
+      ).toMatchObject({ status: 'ACTIVE', memberSinceDate: new Date('2160-12-13T00:00:00.000Z') });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(['batch', 'single'] as const)(
+    'AUD-0085 %s rolls back issuance when the locked birthday differs',
+    async (mode) => {
+      const cycle = await openCycle();
+      const applicant = await prisma.recruitmentApplication.create({
+        data: publicityRow({
+          cycleId: cycle.id,
+          realName: '合成锁后日期复检',
+          idCardNumber: 'AUD0085-LOCKED',
+          idCardCropImageKey: 'recruitment/crop/aud0085-lock-fixture.png',
+          isForeigner: true,
+          documentTypeCode: 'passport',
+        }),
+      });
+      const before = await promotionWriteSnapshot(cycle.id, [applicant.id]);
+      // The provider seam controls when a separate transaction commits the new data.
+      // The actual HTTP request, row lock, reread, numbering and outcome use PostgreSQL.
+      const deleteSpy = jest.spyOn(storage, 'deleteObject').mockImplementationOnce(async () => {
+        await prismaB.recruitmentApplication.update({
+          where: { id: applicant.id },
+          data: { birthDate: new Date('1950-01-01T00:00:00.000Z') },
+        });
+      });
+      try {
+        const res = await (mode === 'batch' ? promote(cycle.id) : promoteSingle(applicant.id));
+        expectBizError(res, BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+        expect(await promotionWriteSnapshot(cycle.id, [applicant.id])).toEqual(before);
+        expect(
+          await prisma.recruitmentApplication.findUniqueOrThrow({ where: { id: applicant.id } }),
+        ).toMatchObject({
+          birthDate: new Date('1950-01-01T00:00:00.000Z'),
+          statusCode: 'publicity',
+        });
+      } finally {
+        deleteSpy.mockRestore();
+      }
+    },
+  );
+
+  it('issues the next permanent number in the same year across separate cycles', async () => {
+    const previous = await prisma.recruitmentCycle.create({
+      data: { year: 2026, name: 'previous-cycle', statusCode: 'closed', memberNoSeq: 7 },
+    });
+    await prisma.memberNoReservation.create({
+      data: { memberNo: '26007', reservedAt: new Date(), reason: 'promoted' },
+    });
+    const next = await openCycle();
+    await prisma.recruitmentApplication.create({
+      data: publicityRow({
+        cycleId: next.id,
+        realName: '合成发号',
+        idCardNumber: 'AUDIT-SEQUENCE-SYNTHETIC',
+        openid: 'audit-sequence-synthetic',
+      }),
+    });
+    const precheck = await request(httpServer(app))
+      .get(`${ADMIN_CYCLES}/${next.id}/promote-precheck`)
+      .set('Authorization', adminAuth)
+      .expect(200);
+    const precheckBody = precheck.body as { data: { rows: Array<{ proposedMemberNo: string }> } };
+    expect(precheckBody.data.rows[0]?.proposedMemberNo).toBe('26008');
+    const promoted = await promote(next.id).expect(200);
+    const promotion = promoted.body as { data: { promoted: Array<{ memberNo: string }> } };
+    expect(promotion.data.promoted.map((row) => row.memberNo)).toEqual(['26008']);
+    await expect(
+      prisma.recruitmentCycle.findUnique({ where: { id: previous.id } }),
+    ).resolves.toMatchObject({ memberNoSeq: 7 });
+    expect(
+      await prisma.memberNoReservation.count({
+        where: { memberNo: { in: ['26007', '26008'] } },
+      }),
+    ).toBe(2);
+  });
 
   it('㉜(二期 F12) promote 即时清:promoted 行 openid + reviewNote 一并置 NULL(留存 SOP 跳过 promoted 行的前提)', async () => {
     const cycle = await openCycle();

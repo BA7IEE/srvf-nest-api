@@ -1039,6 +1039,11 @@ describe('第 2 批第 ⑨b 刀 —— 审核与账本读面', () => {
       .get(`/api/admin/v1/members/${filterMember.id}/participation-ledger`)
       .query({ page: 2, pageSize: 1 })
       .set('Authorization', adminAuthHeader);
+    await request(httpServer(app))
+      .get(`/api/admin/v1/members/${filterMember.id}/participation-ledger`)
+      .query({ page: 1, pageSize: 1, dateFrom: '2020-02-31' })
+      .set('Authorization', adminAuthHeader)
+      .expect(400);
     const memberFrom = await request(httpServer(app))
       .get(`/api/admin/v1/members/${filterMember.id}/participation-ledger`)
       .query({ page: 1, pageSize: 20, dateFrom: third.ledgerDate })

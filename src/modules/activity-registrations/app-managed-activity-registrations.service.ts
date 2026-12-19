@@ -3,11 +3,17 @@ import type { CurrentUserPayload } from '../../common/decorators/current-user.de
 import type { PageResultDto } from '../../common/dto/pagination.dto';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { ActivityRegistrationBulkService } from './activity-registration-bulk.service';
+import { ActivityRegistrationQueryService } from './activity-registration-query.service';
+import {
+  appRegistrationSessionStatusCodes,
+  toAppRegistrationSessionResult,
+} from './app-registration-session-result';
 import type {
   ActivityRegistrationListItemDto,
   ActivityRegistrationResponseDto,
 } from './activity-registrations.dto';
 import { ActivityRegistrationsService } from './activity-registrations.service';
+import type { AppMyRegistrationSessionResultDto } from './dto/app/app-my-registration.dto';
 import type {
   AppManagedRegistrationBulkResponseDto,
   AppManagedRegistrationDto,
@@ -24,6 +30,7 @@ export class AppManagedActivityRegistrationsService {
   constructor(
     private readonly registrations: ActivityRegistrationsService,
     private readonly bulk: ActivityRegistrationBulkService,
+    private readonly queries: ActivityRegistrationQueryService,
   ) {}
 
   async list(
@@ -32,9 +39,26 @@ export class AppManagedActivityRegistrationsService {
     currentUser: CurrentUserPayload,
   ): Promise<PageResultDto<AppManagedRegistrationListItemDto>> {
     const result = await this.registrations.list(activityId, query, currentUser, 'managed');
+    if (result.items.length === 0) return { ...result, items: [] };
+
+    const identities = await this.queries.listAppSessionIdentities(
+      activityId,
+      result.items.map((item) => item.id),
+    );
+    const sessionResults = new Map<string, AppMyRegistrationSessionResultDto[]>();
+    for (const identity of identities) {
+      const results = sessionResults.get(identity.registrationId) ?? [];
+      if (
+        identity.session.deletedAt === null &&
+        appRegistrationSessionStatusCodes.includes(identity.currentStatusCode)
+      ) {
+        results.push(toAppRegistrationSessionResult(identity));
+      }
+      sessionResults.set(identity.registrationId, results);
+    }
     return {
       ...result,
-      items: result.items.map((item) => this.toListItem(item)),
+      items: result.items.map((item) => this.toListItem(item, sessionResults.get(item.id))),
     };
   }
 
@@ -126,11 +150,15 @@ export class AppManagedActivityRegistrationsService {
     return this.bulk.reject(activityId, dto, currentUser, auditMeta, 'managed');
   }
 
-  private toListItem(item: ActivityRegistrationListItemDto): AppManagedRegistrationListItemDto {
+  private toListItem(
+    item: ActivityRegistrationListItemDto,
+    sessionResults: AppMyRegistrationSessionResultDto[] | undefined,
+  ): AppManagedRegistrationListItemDto {
     return {
       registrationId: item.id,
       activityId: item.activityId,
       activityPosition: item.activityPosition,
+      ...(sessionResults === undefined ? {} : { sessionResults }),
       member: {
         id: item.memberId,
         memberNo: item.memberNo,

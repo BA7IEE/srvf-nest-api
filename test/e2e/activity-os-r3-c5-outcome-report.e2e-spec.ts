@@ -124,6 +124,7 @@ describe('C5 outcome report HTTP', () => {
       activityStatusCode: 'draft',
       metricRequirementCode: 'unconfigured',
       metricSelectionRevision: 0,
+      actions: { canConfirm: false, canCorrect: false },
       currentConfirmed: null,
       formalStatus: 'not_confirmed',
     });

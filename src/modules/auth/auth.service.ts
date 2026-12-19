@@ -83,14 +83,18 @@ export class AuthService {
   //   响应包装链路 / lastLoginAt fire-and-forget / Timing dummy bcrypt /
   //   实现层依赖(禁止 import V2 模块)。
   async login(dto: LoginDto, meta: AuditMeta): Promise<LoginResponseDto> {
-    const usernameNormalized = dto.username.trim().toLowerCase();
-    // memberNo 查找用 trim 后**原大小写**(与 username toLowerCase 不同 — 编号即身份)
     const memberNoCandidate = dto.username.trim();
+    const usernameNormalized = memberNoCandidate.toLowerCase();
 
-    // 1. 先按 username 查 user(沿用 v1 现有规则)
+    // Exact spelling selects a legacy mixed-case username. Otherwise retain lowercase login.
     let user = await this.prisma.user.findFirst({
-      where: { username: usernameNormalized, deletedAt: null },
+      where: { username: memberNoCandidate, deletedAt: null },
     });
+    if (!user && memberNoCandidate !== usernameNormalized) {
+      user = await this.prisma.user.findFirst({
+        where: { username: usernameNormalized, deletedAt: null },
+      });
+    }
 
     // 2. username 未命中 → 按 memberNo 查 member,若 member 活跃且绑定 user → 反查 user
     if (!user) {

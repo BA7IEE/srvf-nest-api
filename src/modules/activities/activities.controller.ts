@@ -29,6 +29,7 @@ import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import {
+  ActivityDetailResponseDto,
   ActivityListItemDto,
   ActivityOptionsQueryDto,
   ActivityOptionsResponseDto,
@@ -143,12 +144,12 @@ export class ActivitiesController {
   @ApiOperation({
     summary: '活动详情(Q-A7 USER 仅可见 published/completed,其他 → 404) [auth]',
   })
-  @ApiWrappedOkResponse(ActivityResponseDto)
+  @ApiWrappedOkResponse(ActivityDetailResponseDto)
   @ApiBizErrorResponse(BizCode.BAD_REQUEST, BizCode.UNAUTHORIZED, BizCode.ACTIVITY_NOT_FOUND)
   findOne(
     @Param() params: IdParamDto,
     @CurrentUser() currentUser: CurrentUserPayload,
-  ): Promise<ActivityResponseDto> {
+  ): Promise<ActivityDetailResponseDto> {
     return this.service.findOne(params.id, currentUser);
   }
 
@@ -176,6 +177,8 @@ export class ActivitiesController {
     BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID,
     BizCode.ACTIVITY_CAPACITY_INVALID,
     BizCode.ACTIVITY_ALLOCATION_MODE_INCONSISTENT,
+    BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
   )
   update(
     @Param() params: IdParamDto,
@@ -183,7 +186,15 @@ export class ActivitiesController {
     @CurrentUser() currentUser: CurrentUserPayload,
     @Req() req: Request,
   ): Promise<ActivityResponseDto> {
-    return this.service.update(params.id, dto, currentUser, this.buildAuditMeta(req));
+    const { expectedUpdatedAt, ...patch } = dto;
+    return this.service.update(
+      params.id,
+      patch,
+      currentUser,
+      this.buildAuditMeta(req),
+      'rbac',
+      expectedUpdatedAt,
+    );
   }
 
   // ============ P2-14 刀 A:设 / 清封面与图集 ============
@@ -255,8 +266,7 @@ export class ActivitiesController {
   @Delete(':id')
   @RequiresPermission('activity.delete.record', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({
-    summary:
-      '软删活动(存在 pending/pass 报名或未软删考勤单时拒绝，须先取消活动) [rbac: activity.delete.record]',
+    summary: '软删活动（有待审核发布、有效报名或参与身份时拒绝） [rbac: activity.delete.record]',
   })
   @ApiWrappedOkResponse(ActivityResponseDto)
   @ApiBizErrorResponse(

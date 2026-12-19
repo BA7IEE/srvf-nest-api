@@ -26,6 +26,7 @@ import {
   runMemberLinearizedTransaction,
 } from '../../common/prisma/member-advisory-lock.util';
 import { lockLinkedUserLifecycle, lockMemberLifecycle } from '../members/member-lifecycle-lock';
+import { lockOrganizationForMembershipWrite } from '../organizations/organization-membership-lock';
 import { InsuranceRequirementService } from '../insurances/insurance-requirement.service';
 import {
   NOTIFICATION_CHANNEL_IN_APP,
@@ -171,11 +172,16 @@ export class TeamJoinEnrollmentService {
       if (app.statusCode !== APP_STATUS_APPROVED) {
         throw new BizException(BizCode.TEAM_JOIN_APPLICATION_WRONG_STATE);
       }
+      if (
+        dto.expectedUpdatedAt !== undefined &&
+        app.updatedAt.getTime() !== Date.parse(dto.expectedUpdatedAt)
+      ) {
+        throw new BizException(BizCode.TEAM_JOIN_APPLICATION_STALE);
+      }
       const insuranceEligibility = lockedCycle.requiresInsurance
         ? await this.insuranceRequirement.requireForTeamJoin(app.memberId, now, tx)
         : null;
       await lockMemberLifecycle(tx, app.memberId);
-      await lockLinkedUserLifecycle(tx, app.memberId);
 
       // 2. approved 资格不随轮关闭失效;有效期类 gate 与贡献值仍在后续步骤兜底重校验。
 
@@ -184,6 +190,7 @@ export class TeamJoinEnrollmentService {
       if (!candidates.includes(dto.organizationId)) {
         throw new BizException(BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
       }
+      await lockOrganizationForMembershipWrite(tx, dto.organizationId);
       const org = await tx.organization.findFirst({
         where: { id: dto.organizationId, deletedAt: null },
         select: { status: true, nodeTypeCode: true, name: true }, // name:S3 入队通知 payload(部门名)
@@ -191,6 +198,8 @@ export class TeamJoinEnrollmentService {
       if (!org || org.status !== OrganizationStatus.ACTIVE) {
         throw new BizException(BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
       }
+      // Organization deletion holds the organization row before auditing its actor's User row.
+      await lockLinkedUserLifecycle(tx, app.memberId);
       const openOrganizationIds = Array.isArray(app.cycle.openOrganizationIds)
         ? (app.cycle.openOrganizationIds as string[])
         : [];
@@ -206,7 +215,7 @@ export class TeamJoinEnrollmentService {
         requiredGate !== null &&
         !isGateSatisfied(requiredGate, marks?.[requiredGate], app.cycle.openedAt, now)
       ) {
-        throw new BizException(BizCode.TEAM_JOIN_DEPARTMENT_NOT_ELIGIBLE);
+        throw new BizException(BizCode.TEAM_JOIN_PROFESSIONAL_GATE_NOT_SATISFIED);
       }
 
       // 5. 兜底重校验:8 通用门槛 + 贡献值仍满足(防 approved 后过期;否则 28241)

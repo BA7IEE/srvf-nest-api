@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f312db14fb0a650e85f7216fe35aa469655c84a965a483838a756c113ef38cf5
+// inputDigest: sha256:9d58e902a44f915ef59ffc11dcc96200745b3bf0cf68afac7a4909fa32602d53
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -17,6 +17,7 @@ import type {
   ActionStateBatchResponseDto,
   ActionStateItemDto,
   ActionStateResultItemDto,
+  ActivityDetailResponseDto,
   ActivityFeedbackAggregateDto,
   ActivityFeedbackRatingBucketDto,
   ActivityListItemDto,
@@ -62,6 +63,7 @@ import type {
   AdminActivityMetricSetPointerDto,
   AdminActivityMetricSetResponseDto,
   AdminActivityMetricVersionCommandDto,
+  AdminActivityPublishReviewReadResponseDto,
   AdminActivityTemplateDefinitionV1Dto,
   AdminActivityTemplateDefinitionV2Dto,
   AdminActivityTemplateDefinitionV3Dto,
@@ -195,6 +197,7 @@ import type {
   CertificateRecognitionPolicyListResponseDto,
   CertificateRecognitionPolicyResponseDto,
   CertificateResponseDto,
+  CertificateStandardDisplayDto,
   CertificateStandardOptionIssuerDto,
   CertificateStandardOptionItemDto,
   CertificateStandardOptionPolicyDto,
@@ -282,7 +285,6 @@ import type {
   MemberAudienceTagDto,
   MemberAudienceTagsResponseDto,
   MemberContributionSummaryDto,
-  MemberDepartmentResponseDto,
   MemberInsuranceAdminResponseDto,
   MemberInsuranceOverviewResponseDto,
   MemberInsuranceOverviewSelfItemDto,
@@ -388,7 +390,6 @@ import type {
   SetActivityCoverDto,
   SetActivityGalleryDto,
   SetContentCoverDto,
-  SetMemberDepartmentDto,
   SupervisionAssignmentResponseDto,
   SupervisionCoveragePreviewDto,
   SupervisionCoveragePreviewResponseDto,
@@ -446,6 +447,8 @@ import type {
   VerifyCertificateDto,
   VoidMemberOfficialPortraitDto,
   WechatSubscribeTemplateDto,
+  WechatSubscribeTemplateListItemDto,
+  WithdrawTeamJoinEvaluationDto,
   WorkbenchMemberSummaryDto,
   WorkbenchStandardSummaryDto,
 } from './types';
@@ -591,14 +594,14 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<ActivityResponsibilitiesResponseDto>({ method: "POST", path: `/api/admin/v1/activities/${activityId}/responsibilities/transfer`, body });
     },
     /** 活动详情(Q-A7 USER 仅可见 published/completed,其他 → 404) [auth] */
-    ActivitiesControllerFindOne(id: string): Promise<ApiEnvelope<ActivityResponseDto>> {
-      return fetcher<ActivityResponseDto>({ method: "GET", path: `/api/admin/v1/activities/${id}` });
+    ActivitiesControllerFindOne(id: string): Promise<ApiEnvelope<ActivityDetailResponseDto>> {
+      return fetcher<ActivityDetailResponseDto>({ method: "GET", path: `/api/admin/v1/activities/${id}` });
     },
     /** 部分更新活动(completed/cancelled 仅展示字段可改;事实字段锁定) [rbac: activity.update.record] */
     ActivitiesControllerUpdate(id: string, body: UpdateActivityDto): Promise<ApiEnvelope<ActivityResponseDto>> {
       return fetcher<ActivityResponseDto>({ method: "PATCH", path: `/api/admin/v1/activities/${id}`, body });
     },
-    /** 软删活动(存在 pending/pass 报名或未软删考勤单时拒绝，须先取消活动) [rbac: activity.delete.record] */
+    /** 软删活动（有待审核发布、有效报名或参与身份时拒绝） [rbac: activity.delete.record] */
     ActivitiesControllerSoftDelete(id: string): Promise<ApiEnvelope<ActivityResponseDto>> {
       return fetcher<ActivityResponseDto>({ method: "DELETE", path: `/api/admin/v1/activities/${id}` });
     },
@@ -727,12 +730,12 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<AdminActivityMetricCommandResponseDto>({ method: "POST", path: `/api/admin/v1/activity-metric-sets/${id}/retire`, body });
     },
     /** 发布审核工作台(按显式 reviewer RoleBinding 的组织范围过滤) [rbac: activity-review.read.request] */
-    AdminActivityPublishReviewsControllerList(query?: { "page"?: number; "pageSize"?: number; "status"?: "pending" | "approved" | "returned" | "withdrawn" | "cancelled"; "requestType"?: "initial" | "change"; "organizationId"?: string; "includeDescendants"?: boolean; "initiatorQ"?: string; "activityQ"?: string; "submittedFrom"?: string; "submittedTo"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": ActivityPublishReviewResponseDto[] }>> {
-      return fetcher<PageResultDto & { "items": ActivityPublishReviewResponseDto[] }>({ method: "GET", path: "/api/admin/v1/activity-publish-reviews", query });
+    AdminActivityPublishReviewsControllerList(query?: { "page"?: number; "pageSize"?: number; "status"?: "pending" | "approved" | "returned" | "withdrawn" | "cancelled"; "requestType"?: "initial" | "change"; "organizationId"?: string; "includeDescendants"?: boolean; "initiatorQ"?: string; "activityQ"?: string; "submittedFrom"?: string; "submittedTo"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AdminActivityPublishReviewReadResponseDto[] }>> {
+      return fetcher<PageResultDto & { "items": AdminActivityPublishReviewReadResponseDto[] }>({ method: "GET", path: "/api/admin/v1/activity-publish-reviews", query });
     },
     /** 发布审核详情 [rbac: activity-review.read.request] */
-    AdminActivityPublishReviewsControllerFindOne(id: string): Promise<ApiEnvelope<ActivityPublishReviewResponseDto>> {
-      return fetcher<ActivityPublishReviewResponseDto>({ method: "GET", path: `/api/admin/v1/activity-publish-reviews/${id}` });
+    AdminActivityPublishReviewsControllerFindOne(id: string): Promise<ApiEnvelope<AdminActivityPublishReviewReadResponseDto>> {
+      return fetcher<AdminActivityPublishReviewReadResponseDto>({ method: "GET", path: `/api/admin/v1/activity-publish-reviews/${id}` });
     },
     /** 通过待处理发布审核并发布活动 [rbac: activity.publish.record] */
     AdminActivityPublishReviewsControllerApprove(id: string, body: ApproveActivityPublishReviewDto): Promise<ApiEnvelope<ActivityPublishReviewResponseDto>> {
@@ -1022,7 +1025,7 @@ export function createAdminClient(fetcher: Fetcher) {
     MembersControllerUpdate(id: string, body: UpdateMemberDto): Promise<ApiEnvelope<MemberResponseDto>> {
       return fetcher<MemberResponseDto>({ method: "PATCH", path: `/api/admin/v1/members/${id}`, body });
     },
-    /** 软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有 active 部门归属 / 绑定 user 则拒绝;非常规离队入口) [rbac: member.delete.record] */
+    /** 软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有在任主归属、绑定账号或进行中的入队申请则拒绝;非常规离队入口) [rbac: member.delete.record] */
     MembersControllerSoftDelete(id: string): Promise<ApiEnvelope<MemberResponseDto>> {
       return fetcher<MemberResponseDto>({ method: "DELETE", path: `/api/admin/v1/members/${id}` });
     },
@@ -1125,18 +1128,6 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 某队员生涯贡献汇总(队员 360；按 committed 账本已记分；不叠加，无 cutoff；不存在/软删 → MEMBER_NOT_FOUND) [rbac: attendance.read.sheet] */
     AdminMemberAttendanceControllerContributionSummary(memberId: string): Promise<ApiEnvelope<MemberContributionSummaryDto>> {
       return fetcher<MemberContributionSummaryDto>({ method: "GET", path: `/api/admin/v1/members/${memberId}/contribution-summary` });
-    },
-    /** 查队员当前部门归属(无归属返 data: null) [rbac: member-department.read.current] */
-    MemberDepartmentsControllerFindCurrent(memberId: string): Promise<ApiEnvelope<MemberDepartmentResponseDto>> {
-      return fetcher<MemberDepartmentResponseDto>({ method: "GET", path: `/api/admin/v1/members/${memberId}/department` });
-    },
-    /** 幂等设置队员正式部门(已有归属时软删旧 + 创建新;同 org 直接返回) [rbac: member-department.set.current] */
-    MemberDepartmentsControllerSet(memberId: string, body: SetMemberDepartmentDto): Promise<ApiEnvelope<MemberDepartmentResponseDto>> {
-      return fetcher<MemberDepartmentResponseDto>({ method: "PUT", path: `/api/admin/v1/members/${memberId}/department`, body });
-    },
-    /** 解除当前部门归属(软删中间表行;非 SA 也可) [rbac: member-department.clear.current] */
-    MemberDepartmentsControllerRemove(memberId: string): Promise<ApiEnvelope<MemberDepartmentResponseDto>> {
-      return fetcher<MemberDepartmentResponseDto>({ method: "DELETE", path: `/api/admin/v1/members/${memberId}/department` });
     },
     /** 列出队员紧急联系人(无分页;按 priority ASC, createdAt ASC 排序;软删项不返回) [rbac: emergency-contact.read.record] */
     EmergencyContactsControllerList(memberId: string): Promise<ApiEnvelope<EmergencyContactResponseDto[]>> {
@@ -1246,9 +1237,9 @@ export function createAdminClient(fetcher: Fetcher) {
     MetaControllerResolveLabels(body: ResolveLabelsDto): Promise<ApiEnvelope<ResolveLabelsResponseDto>> {
       return fetcher<ResolveLabelsResponseDto>({ method: "POST", path: "/api/admin/v1/meta/resolve-labels", body });
     },
-    /** 列出微信订阅模板配置(各通知类型 → templateId / 启用态;运维查哪些类型可发微信) [rbac: notification.read.record] */
-    NotificationWechatTemplateAdminControllerList(): Promise<ApiEnvelope<WechatSubscribeTemplateDto[]>> {
-      return fetcher<WechatSubscribeTemplateDto[]>({ method: "GET", path: "/api/admin/v1/notification-wechat-templates" });
+    /** 列出启用的通知类型及订阅模板状态，保留已失效类型的现存配置 [rbac: notification.read.record] */
+    NotificationWechatTemplateAdminControllerList(): Promise<ApiEnvelope<WechatSubscribeTemplateListItemDto[]>> {
+      return fetcher<WechatSubscribeTemplateListItemDto[]>({ method: "GET", path: "/api/admin/v1/notification-wechat-templates" });
     },
     /** 配置某通知类型的微信模板 ID + 启用态(upsert;运营改不重部署;类型须 ∈ notification_type 字典) [rbac: notification.update.template] */
     NotificationWechatTemplateAdminControllerUpsert(typeCode: string, body: UpsertWechatSubscribeTemplateDto): Promise<ApiEnvelope<WechatSubscribeTemplateDto>> {
@@ -1346,7 +1337,7 @@ export function createAdminClient(fetcher: Fetcher) {
     MembershipsAdminControllerListForOrganization(orgId: string, query?: { "page"?: number; "pageSize"?: number; "includeDescendants"?: boolean; "membershipType"?: "PRIMARY" | "SECONDARY" | "TEMPORARY" | "SUPPORT"; "status"?: "ACTIVE" | "ENDED" | "SUSPENDED"; "q"?: string; "expand"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": MembershipResponseDto[] }>> {
       return fetcher<PageResultDto & { "items": MembershipResponseDto[] }>({ method: "GET", path: `/api/admin/v1/organizations/${orgId}/memberships`, query });
     },
-    /** 列出某组织在任职务(status=ACTIVE) [rbac: position-assignment.read.record] */
+    /** 列出某组织当前任期内的在任职务 [rbac: position-assignment.read.record] */
     PositionAssignmentsControllerListByOrganization(orgId: string): Promise<ApiEnvelope<PositionAssignmentResponseDto[]>> {
       return fetcher<PositionAssignmentResponseDto[]>({ method: "GET", path: `/api/admin/v1/organizations/${orgId}/position-assignments` });
     },
@@ -1359,7 +1350,7 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<OrganizationSupervisorDto[]>({ method: "GET", path: `/api/admin/v1/organizations/${orgId}/supervisors` });
     },
     /** 全局分页任职总表(organizationId+includeDescendants/memberId/positionId/status/q 过滤 + expand=member,position,organization;缺省含 REVOKED 历史) [rbac: position-assignment.read.record] */
-    PositionAssignmentsControllerPage(query?: { "page"?: number; "pageSize"?: number; "organizationId"?: string; "includeDescendants"?: boolean; "memberId"?: string; "positionId"?: string; "status"?: "ACTIVE" | "ENDED" | "REVOKED"; "q"?: string; "expand"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": PositionAssignmentResponseDto[] }>> {
+    PositionAssignmentsControllerPage(query?: { "page"?: number; "pageSize"?: number; "organizationId"?: string; "includeDescendants"?: boolean; "memberId"?: string; "positionId"?: string; "status"?: "ACTIVE" | "ENDED" | "REVOKED"; "effectiveOnly"?: boolean; "q"?: string; "expand"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": PositionAssignmentResponseDto[] }>> {
       return fetcher<PageResultDto & { "items": PositionAssignmentResponseDto[] }>({ method: "GET", path: "/api/admin/v1/position-assignments", query });
     },
     /** 预检任命(dry-run:任期 + 存在性/member ACTIVE + active 配置/归属/兼任/人数上限全量收集；只读时点建议) [rbac: position-assignment.read.record] */
@@ -1629,6 +1620,10 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 一键入队(志愿者→队员):approved 申请选定单一部门 → 单事务设部门 + 级别 level-1 → joined(原子/幂等;专业队需对应 gate 过;选定部门须在候选;approved 资格不随轮关闭失效) [rbac: team-join-application.join.member] */
     TeamJoinApplicationsAdminControllerJoin(id: string, body: JoinTeamJoinApplicationDto): Promise<ApiEnvelope<TeamJoinApplicationAdminDto>> {
       return fetcher<TeamJoinApplicationAdminDto>({ method: "POST", path: `/api/admin/v1/team-join/applications/${id}/join`, body });
+    },
+    /** 撤回待入队申请的评定，保留原评定审计；选新部门另需 org.read.node [rbac: team-join-application.evaluate.assessment] */
+    TeamJoinApplicationsAdminControllerWithdrawEvaluation(id: string, body: WithdrawTeamJoinEvaluationDto): Promise<ApiEnvelope<TeamJoinApplicationAdminDto>> {
+      return fetcher<TeamJoinApplicationAdminDto>({ method: "POST", path: `/api/admin/v1/team-join/applications/${id}/withdraw-evaluation`, body });
     },
     /** 入队轮分页列表 [rbac: team-join-cycle.read.record] */
     TeamJoinCyclesControllerList(query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": TeamJoinCycleResponseDto[] }>> {

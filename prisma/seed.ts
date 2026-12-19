@@ -116,25 +116,16 @@ import { isControlPlanePermissionCode } from '../src/modules/permissions/role-de
 //   - cert_status: 4 态闭集(待核验 / 已核验 / 已失效 / 拒绝),新增态需走前评审
 // 真实 items 由队部 / TTD 后续运营层录入(Q-S1)。
 //
-// V2 第一阶段批次 3 追加(详见 docs:批次3_schema草案_activities_attendances.md v0.5 §10
-// + 决议表 v1.4):
-// 必开 6 个字典 type:activity_type / activity_status / registration_status /
-// attendance_sheet_status / attendance_status / attendance_role。
+// 活动、报名、场次结算使用 activity_type / activity_status / registration_status / attendance_role。
 //   - activity_type: 开放,**二级树**(D11);由独立函数 seedActivityTypeHierarchy 处理
 //     父子 upsert(parentId 引用同 type 父项 id)
 //   - activity_status: 闭集 4 态(D3;Q-D7 保留 completed):draft/published/cancelled/completed
 //   - registration_status: 闭集 **5 态**(F28/Q011 + Q-D15 v0.3 新增 cancelled;
 //     2026-07-15 活动候补 T0 新增 waitlisted):pending/pass/reject/cancelled/waitlisted
-//   - attendance_sheet_status: 闭集 3 态(D18,v0.4.0):pending/approved/rejected
-//     **v0.5.0 批次 4-A 扩展为 5 态**(D-S6):新增 pending_final_review + final_rejected
-//   - attendance_status: 闭集 **3 态**(D44/D51 v0.2.4 撤销 absent/leave):
-//     present/late/early_leave
 //   - attendance_role: 闭集 7 项(D13):member/instructor/assistant/coach/
 //     front_command/back_command/info
 // 风格沿批次 2:英文 code + 中文 label。
 //
-// V2 第一阶段批次 4-A 追加(详见 docs:批次4_贡献值业务规则_schema草案评审决议表 v1.0 D-S6 + 字典扩展决议表 v1.0):
-// - attendance_sheet_status 字典扩展 3 → 5 态(D-S6);见 V2_DICT_SEED 内对应条目
 // - ContributionRule **不在 seed 中预填真实规则**(字典扩展决议 §4.1 选项 A);
 //   运营计分配置由队部 / 运营后台 / 私有 seed 维护,非本 seed 职责。
 // - activity_type / attendance_role 已内置队内真实分类(2026-06-21 goal「字典内置」;
@@ -359,29 +350,6 @@ export const V2_DICT_SEED = [
       { code: 'reject', label: '未通过', sortOrder: 2 },
       { code: 'cancelled', label: '已取消', sortOrder: 3 }, // Q-D15 v0.3 新增
       { code: 'waitlisted', label: '候补中', sortOrder: 4 }, // 活动候补 T0 additive
-    ],
-  },
-  {
-    // V2 第一阶段批次 4-A 扩展(D-S6):3 态 → 5 态,新增 pending_final_review / final_rejected。
-    // approved 语义升级为"终审通过"(从原"APD 通过"升级);字段字符串值不变,仅业务语义升级,
-    // 走 PR C CHANGELOG announcement;OpenAPI snapshot 中 statusCode enum 扩展为 non-breaking。
-    // 详见 docs/批次4_贡献值业务规则_schema草案评审决议表.md v1.0 D-S6。
-    type: { code: 'attendance_sheet_status', label: '考勤单据状态', sortOrder: 14 },
-    items: [
-      { code: 'pending', label: '待 APD 审核', sortOrder: 0 },
-      { code: 'pending_final_review', label: 'APD 已审,待终审', sortOrder: 1 },
-      { code: 'approved', label: '终审通过', sortOrder: 2 },
-      { code: 'rejected', label: 'APD 驳回', sortOrder: 3 },
-      { code: 'final_rejected', label: '终审驳回', sortOrder: 4 },
-    ],
-  },
-  {
-    type: { code: 'attendance_status', label: '考勤明细状态', sortOrder: 15 },
-    // v0.2.4 D44 / D51:从 5 态收窄为 3 态;absent / leave 不进 Record(D43)
-    items: [
-      { code: 'present', label: '已到场', sortOrder: 0 },
-      { code: 'late', label: '迟到', sortOrder: 1 },
-      { code: 'early_leave', label: '早退', sortOrder: 2 },
     ],
   },
   {
@@ -1273,7 +1241,7 @@ const OPS_ADMIN_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
 const OPS_ADMIN_ROLE_CODE = 'ops-admin';
 const OPS_ADMIN_DISPLAY_NAME = '运营管理员';
 const OPS_ADMIN_DESCRIPTION =
-  'RBAC 自身配置 + 用户角色分配 + 配置类接口(PR-2A: dict / org / member-department / membership / contribution-rule / position / position-rule / position-assignment / supervision-assignment / role-binding + PR-2B: attachment-config / storage-setting + PR-3B: user 管理 6 条 + PR-4B: audit-log 读 1 条 + SMS: sms-setting / sms-send-log / user.phone.clear 4 条 + WECHAT: wechat-setting / user.wechat.clear 3 条 + REALNAME: realname-setting 2 条 + AUTHZ: authz explain / explain-batch / action-state 诊断 3 条 + ANNOUNCEMENT-IMPORT: 公告导入 preview/execute 2 条 + META: resolve-labels 诊断 1 条 + MEMBER-ACCOUNT: 队员账号闭环 v1 member.grant.account + v2 member.bind.account 2 条)的 meta 角色;14 rbac.* + 44 PR-2A + 14 PR-2B + 6 PR-3B + 1 PR-4B + 4 SMS + 3 WECHAT + 2 REALNAME + 3 AUTHZ + 2 ANNOUNCEMENT-IMPORT + 1 META + 2 MEMBER-ACCOUNT = 96 条权限点;凭证 reset(storage / sms / wechat / realname)与 user 角色修改仅 SUPER_ADMIN';
+  'RBAC 自身配置 + 用户角色分配 + 配置类接口(PR-2A: dict / org / membership / contribution-rule / position / position-rule / position-assignment / supervision-assignment / role-binding + PR-2B: attachment-config / storage-setting + PR-3B: user 管理 6 条 + PR-4B: audit-log 读 1 条 + SMS: sms-setting / sms-send-log / user.phone.clear 4 条 + WECHAT: wechat-setting / user.wechat.clear 3 条 + REALNAME: realname-setting 2 条 + AUTHZ: authz explain / explain-batch / action-state 诊断 3 条 + ANNOUNCEMENT-IMPORT: 公告导入 preview/execute 2 条 + META: resolve-labels 诊断 1 条 + MEMBER-ACCOUNT: 队员账号闭环 v1 member.grant.account + v2 member.bind.account 2 条)的 meta 角色;14 rbac.* + 44 PR-2A + 14 PR-2B + 6 PR-3B + 1 PR-4B + 4 SMS + 3 WECHAT + 2 REALNAME + 3 AUTHZ + 2 ANNOUNCEMENT-IMPORT + 1 META + 2 MEMBER-ACCOUNT = 96 条权限点;凭证 reset(storage / sms / wechat / realname)与 user 角色修改仅 SUPER_ADMIN';
 
 // member 内置角色 placeholder(沿 D7-attachments v1.0 §10.1 / §6.1 + 用户 PR #6a Q1:hardcoded)
 const MEMBER_ROLE_CODE = 'member';
@@ -1671,12 +1639,6 @@ async function seedAttachmentPermissions(prisma: PrismaClient): Promise<void> {
   );
 }
 
-// 摘码微刀(2026-07-03;RBAC_MAP §5 挂账关闭)+ v0.47.0 F2:考勤终审/撤回三码
-// 不绑 biz-admin —— 终审面只归
-// scoped 通路(attendance-final-reviewer 显式 RoleBinding,BD-2)+ SUPER_ADMIN 短路兜底
-// (自审 22074 对 SA 亦拒不受影响)。
-const ATTENDANCE_REVIEWER_ONLY_CODES = [] as const;
-
 // v0.61.0 PR-11 contract:活动动作不再由通用管理角色天然获得。两条 return 码在 expand
 // 阶段从未进入 BIZ_PERMISSION_SEED,仍纳入 targeted cleanup，防止人工/旧环境残留。
 const ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_BIZ_CODES = [
@@ -1700,7 +1662,6 @@ const ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_BIZ_CODES = [
 const ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_GROUP_CODES = [] as const;
 
 const BIZ_ADMIN_TARGETED_REMOVAL_CODES = [
-  ...ATTENDANCE_REVIEWER_ONLY_CODES,
   ...ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_BIZ_CODES,
 ] as const;
 
@@ -2346,8 +2307,8 @@ const ACTIVITY_RESPONSIBILITY_WORKFLOW_ROLE_SEED: ReadonlyArray<ActivityResponsi
     },
     {
       code: 'attendance-first-reviewer',
-      displayName: '考勤一审员',
-      description: '经显式 RoleBinding 配置的考勤一审角色；零默认持有人、零 PositionRolePolicy。',
+      displayName: '结算一审员',
+      description: '结算一审员：经显式角色绑定获得结算一审和考勤数据只读权限；不随任职自动授予。',
       permissionCodes: ['attendance.read.sheet', 'activity.settlement-first-review.record'],
     },
     {
@@ -2530,12 +2491,11 @@ async function seedActivityResponsibilityWorkflowRbac(prisma: PrismaClient): Pro
 
 // Keep the established reviewer role code and bindings for final settlement review.
 const ATTENDANCE_FINAL_REVIEWER_ROLE_CODE = 'attendance-final-reviewer';
-const ATTENDANCE_FINAL_REVIEWER_DISPLAY_NAME = '考勤终审员';
+const ATTENDANCE_FINAL_REVIEWER_DISPLAY_NAME = '结算终审员';
 const ATTENDANCE_FINAL_REVIEWER_DESCRIPTION =
   '结算终审员：经显式角色绑定获得结算终审和考勤数据只读权限；不随任职自动授予。';
 const ATTENDANCE_FINAL_REVIEWER_PERMISSION_CODES: ReadonlyArray<string> = [
   'attendance.read.sheet',
-  ...ATTENDANCE_REVIEWER_ONLY_CODES,
   'activity.settlement-final-review.record',
 ];
 
@@ -2790,10 +2750,7 @@ export async function main(): Promise<void> {
     //   码集,org-admin 借其过滤而来)均已完成。
     await seedPositionRolePolicies(prisma);
 
-    // 终态 scoped-authz PR9「考勤终审员」(2026-07-02;冻结稿场景 4 / BD-2):第 7 内置角色
-    //   attendance-final-reviewer,绑 5 条 attendance 码 + 1 条活动结算终审码;零持有、零 policy(生产绑定 =
-    //   PR11 公告导入建立真实任职后,运营经 role-bindings CRUD 显式挂)。依赖 seedBizAdminRbac
-    //   与 seedActivityResponsibilityWorkflowRbac 已把所需 attendance.* 码 upsert 进 Permission 表。
+    // 沿用现有角色代码与绑定，只提供考勤读取和活动结算终审权限。
     await seedAttendanceFinalReviewerRole(prisma);
   } finally {
     await prisma.$disconnect();
@@ -3123,7 +3080,6 @@ export const RBAC_SEED_CATALOG = Object.freeze({
     reservedSuperAdminOnlyPermissionCodes: RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES,
     bizAdminExcludedPermissionCodes: readonlyCodes([...BIZ_ADMIN_EXCLUDED_CODES]),
     bizAdminTargetedRemovalCodes: readonlyCodes(BIZ_ADMIN_TARGETED_REMOVAL_CODES),
-    attendanceReviewerOnlyCodes: readonlyCodes(ATTENDANCE_REVIEWER_ONLY_CODES),
     activityResponsibilityRemovedFromBizAdminCodes: readonlyCodes(
       ACTIVITY_RESPONSIBILITY_CONTRACT_REMOVED_FROM_BIZ_CODES,
     ),

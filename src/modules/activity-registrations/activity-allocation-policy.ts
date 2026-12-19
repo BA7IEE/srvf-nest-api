@@ -71,7 +71,7 @@ export function assertVoidLiveFacts(input: {
     const candidateClosedShape = candidateWaitlisted
       ? candidate.waitlistRank !== null &&
         candidate.waitlistRank >= 1 &&
-        candidate.waitlistPositionId !== null
+        (input.batch.positionId === null || candidate.waitlistPositionId === input.batch.positionId)
       : candidate?.resultCode === 'allocated' || candidate?.resultCode === 'not_selected'
         ? candidate.waitlistRank === null && candidate.waitlistPositionId === null
         : false;

@@ -423,9 +423,7 @@ describe('settings live-read / multi-instance cutover', () => {
     const sendSms = jest.spyOn(sms.v20210111.Client.prototype, 'SendSms').mockResolvedValue({
       SendStatusSet: [{ Code: 'Ok', Message: 'send success', SerialNo: 'sms-new-serial' }],
     });
-    COSMock.__mockInstance.getObjectUrl.mockReturnValue(
-      'https://cos-new.example/object?signature=new',
-    );
+    COSMock.__mockInstance.getObjectUrl.mockReturnValue('https://cos-new.example/new-cos');
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation((request) => {
       const url = fetchUrl(request);
       if (url.includes('/cgi-bin/stable_token')) {
@@ -460,13 +458,17 @@ describe('settings live-read / multi-instance cutover', () => {
     await expect(
       smsRouterA.sendVerifyCode({ phone: '13900009992', code: '123456', ttlMinutes: 5 }),
     ).resolves.toEqual({ providerMsgId: 'sms-new-serial' });
-    await expect(
-      storageRouterA.generateUploadUrl({
-        key: 'new-cos',
-        contentType: 'image/png',
-        expiresIn: 60,
-      }),
-    ).resolves.toMatchObject({ url: 'https://cos-new.example/object?signature=new' });
+    const upload = await storageRouterA.generateUploadUrl({
+      key: 'new-cos',
+      contentType: 'image/png',
+      expiresIn: 60,
+    });
+    expect(upload).toMatchObject({ method: 'PUT', headers: { 'Content-Type': 'image/png' } });
+    const signed = new URL(upload.url);
+    expect(signed.origin + signed.pathname).toBe('https://cos-new.example/new-cos');
+    expect(signed.searchParams.get('q-ak')).toBe('cos-id-new');
+    expect(signed.searchParams.get('q-header-list')).toBe('content-type;host');
+    expect(signed.searchParams.get('q-signature')).toMatch(/^[0-9a-f]{40}$/);
     await expect(
       wechatA.sendSubscribeMessage({
         openid: 'openid-new',
@@ -508,7 +510,13 @@ describe('settings live-read / multi-instance cutover', () => {
       Timeout: 8000,
     });
     expect(COSMock.__mockInstance.getObjectUrl).toHaveBeenCalledWith(
-      expect.objectContaining({ Bucket: 'cos-bucket-new', Region: 'cos-region-new' }),
+      expect.objectContaining({
+        Bucket: 'cos-bucket-new',
+        Region: 'cos-region-new',
+        Key: 'new-cos',
+        Method: 'PUT',
+        Sign: false,
+      }),
     );
     expect(wechatPrepare.mock.calls[0]?.[0]).toMatchObject({
       appId: 'wechat-app-new',
@@ -566,15 +574,19 @@ describe('settings live-read / multi-instance cutover', () => {
     COSMock.mockClear();
     COSMock.__mockInstance.getObjectUrl
       .mockReset()
-      .mockReturnValue('https://pinned.example/signed');
+      .mockReturnValue('https://pinned.example/pinned-key');
 
-    await expect(
-      storageRouterA.generateUploadUrlAt(pinned, {
-        key: 'pinned-key',
-        contentType: 'application/pdf',
-        expiresIn: 60,
-      }),
-    ).resolves.toMatchObject({ url: 'https://pinned.example/signed' });
+    const upload = await storageRouterA.generateUploadUrlAt(pinned, {
+      key: 'pinned-key',
+      contentType: 'application/pdf',
+      expiresIn: 60,
+    });
+    expect(upload).toMatchObject({ method: 'PUT', headers: { 'Content-Type': 'application/pdf' } });
+    const signed = new URL(upload.url);
+    expect(signed.origin + signed.pathname).toBe('https://pinned.example/pinned-key');
+    expect(signed.searchParams.get('q-ak')).toBe('cos-id-rotated');
+    expect(signed.searchParams.get('q-header-list')).toBe('content-type;host');
+    expect(signed.searchParams.get('q-signature')).toMatch(/^[0-9a-f]{40}$/);
     expect(COSMock).toHaveBeenCalledWith({
       SecretId: 'cos-id-rotated',
       SecretKey: 'cos-key-rotated',
@@ -584,6 +596,9 @@ describe('settings live-read / multi-instance cutover', () => {
       expect.objectContaining({
         Bucket: 'bucket-pinned-old',
         Region: 'region-pinned-old',
+        Key: 'pinned-key',
+        Method: 'PUT',
+        Sign: false,
       }),
     );
   });

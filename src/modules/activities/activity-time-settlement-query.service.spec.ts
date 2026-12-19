@@ -5,6 +5,7 @@ import type { PrismaService } from '../../database/prisma.service';
 import type { ParticipationSegmentFacade } from '../attendances/participation-segment.facade';
 import type { ActivityTimeSettlementAccessService } from './activity-time-settlement-access.service';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
+import type { ConfigService } from '@nestjs/config';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { CurrentParticipationSegment } from '../attendances/participation-segment.facade';
 import type { ActivityContributionSettlementQueryService } from './activity-contribution-settlement-query.service';
@@ -668,7 +669,7 @@ describe('E4 time workbench contribution proof wiring', () => {
 
   // This characterizes orchestration only: no real DB, permission implementation or
   // contribution evaluator is replaced by a claim of full-chain acceptance.
-  function setup(withContributions = true) {
+  function setup(withContributions = true, background?: 'off' | 'first-launch') {
     const db = { activitySettlementTimeRevision: { findFirst: jest.fn().mockResolvedValue(null) } };
     const tx = db as unknown as Prisma.TransactionClient;
     const prisma = {
@@ -685,6 +686,12 @@ describe('E4 time workbench contribution proof wiring', () => {
       withContributions
         ? (contributions as unknown as ActivityContributionSettlementQueryService)
         : undefined,
+      background
+        ? ({
+            get: (key: string) =>
+              key === 'app.humanCorrectionBackground' ? { mode: background } : undefined,
+          } as unknown as ConfigService)
+        : undefined,
     );
     const draftContext = jest
       .spyOn(service, 'readDraftContextInTx')
@@ -698,6 +705,51 @@ describe('E4 time workbench contribution proof wiring', () => {
     });
     return { db, tx, prisma, access, contributions, service, draftContext, sources, evaluate };
   }
+
+  it.each([true, false])(
+    'identifies the current posted version independently of the frozen time revision (owner=%s)',
+    async (isOwner) => {
+      const f = setup();
+      f.access.authorize.mockResolvedValue({ actor, isOwner });
+      f.draftContext.mockResolvedValue({
+        ...context,
+        runStatusCode: 'posted',
+        draftId: null,
+        currentPostedVersionId: 'corrected-version',
+      });
+      const result = await f.service.workbench('activity', actor);
+      expect(result.run).toMatchObject({
+        currentPostedVersionId: 'corrected-version',
+        viewerIsOwner: isOwner,
+      });
+      expect(f.access.authorize).toHaveBeenLastCalledWith(
+        f.tx,
+        actor,
+        'activity',
+        'read',
+        'corrected-version',
+      );
+    },
+  );
+
+  it.each(['off', 'first-launch', undefined] as const)(
+    'only declares jobs disabled for an explicit off (%s)',
+    async (mode) => {
+      const f = setup(true, mode);
+      f.access.authorize.mockResolvedValue({ actor, isOwner: false });
+      f.draftContext.mockResolvedValue({
+        ...context,
+        runStatusCode: 'posted',
+        draftId: null,
+        currentPostedVersionId: 'corrected-version',
+      });
+      const result = await f.service.workbench('activity', actor);
+      expect(result.run).toMatchObject({
+        currentPostedVersionId: 'corrected-version',
+        correctionBackgroundDisabled: mode === 'off',
+      });
+    },
+  );
 
   it('preserves the legacy workbench shape without reading native contribution evidence', async () => {
     const f = setup();

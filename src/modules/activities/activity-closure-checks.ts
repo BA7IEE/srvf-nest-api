@@ -24,7 +24,7 @@ import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.con
 //
 // §5.15 的 ④⑤⑥⑦⑧⑨ 是六步,但 ③「重读 Execution 状态、sessions、EvidenceState、
 // active EvidenceSeal」在业务 §9.2 里是**两道独立硬检查**(① 已自然结束或正式提前终止;
-// ② 打卡窗口已关闭、当前证据版本已封场)。合并成一个码会让"哪一道没有执法位"
+// ② 打卡时段已结束、当前证据版本已封场)。合并成一个码会让"哪一道没有执法位"
 // 再也读不出来 —— 沿 20062-20064(三方分离三条各一码)的同一理由拆开。⇒ 2 + 6 = 八类。
 //
 // ## `count` 与 `details` 的口径(写死,免得日后被理解成别的意思)
@@ -147,13 +147,14 @@ export interface ActivityClosureCheckCounts {
     readonly presentWithoutSegment: number;
     readonly zeroResultWithNonZeroTotals: number;
     readonly flagMismatch: number;
-    readonly earlyDepartureFlagMissing: number;
+    readonly earlyDepartureSegmentMissing: number;
   };
   /** ⑦ §5.15 ⑧ / §9.2 ⑨⑩⑪:账本、日上限、重叠、对账。 */
   readonly ledger: {
     readonly committedBatchMissing: number;
     readonly entriesInUncommittedBatch: number;
     readonly resultWithoutLedgerEntry: number;
+    readonly resultAmountMismatch: number;
     readonly dayCapExceeded: number;
     readonly duplicatePosting: number;
     readonly overlappingSegment: number;

@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import request from 'supertest';
 
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
@@ -10,6 +10,7 @@ import { grantBizAdminToUser, seedBizAdminPermissionsAndRole } from '../fixtures
 import { createTestUser } from '../fixtures/users.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
 import { httpServer } from '../helpers/http-server';
+import { waitFor } from '../helpers/wait-for';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 
@@ -65,6 +66,7 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let adminAuth: string; // biz-admin(承载 ADMIN 业务权限)
+  let dictAdminAuth: string;
   let userAuth: string; // 普通 USER(RBAC 边界)
   let bizAdminRoleId: string;
 
@@ -144,6 +146,8 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
     await createTestUser(app, { username: 'content_user', role: Role.USER });
     userAuth = (await loginAs(app, 'content_user')).authHeader;
 
+    await createTestUser(app, { username: 'content_dict_admin', role: Role.SUPER_ADMIN });
+    dictAdminAuth = (await loginAs(app, 'content_dict_admin')).authHeader;
     await seedContentPrereqs();
   });
 
@@ -377,6 +381,66 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
     );
   });
 
+  it('AUD-0024 同一公告并发下架和归档只有一个转换成功', async () => {
+    const id = await createDraft();
+    expect((await post(`${ADMIN_CONTENTS}/${id}/publish`)).status).toBe(200);
+
+    let announceLocked!: () => void;
+    let releaseLock!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      announceLocked = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const barrier = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "contents" WHERE id = ${id} FOR UPDATE`;
+        announceLocked();
+        await release;
+      },
+      { timeout: 10000 },
+    );
+    await Promise.race([ready, barrier]);
+
+    const transitions = Promise.all([
+      post(`${ADMIN_CONTENTS}/${id}/unpublish`),
+      post(`${ADMIN_CONTENTS}/${id}/archive`),
+    ]);
+    try {
+      await waitFor(
+        async () => {
+          const [row] = await prisma.$queryRaw<{ count: number }[]>`
+          SELECT count(*)::int FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%"contents"%'
+        `;
+          return row.count === 2;
+        },
+        { timeoutMs: 2500 },
+      );
+    } finally {
+      releaseLock();
+      await barrier;
+    }
+
+    const replies = await transitions;
+    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 409]);
+    expectBizError(
+      replies.find((reply) => reply.status === 409)!,
+      BizCode.CONTENT_INVALID_STATUS_TRANSITION,
+    );
+    const legitimate = replies.find((reply) => reply.status === 200)!;
+    const final = await prisma.content.findUniqueOrThrow({
+      where: { id },
+      select: { statusCode: true },
+    });
+    expect(final.statusCode).toBe(legitimate.body.data.statusCode);
+    expect(
+      await prisma.auditLog.count({ where: { event: 'content.publish', resourceId: id } }),
+    ).toBe(2);
+  });
+
   it('⑨ archived 冻结:update 一个 archived → 29030', async () => {
     const id = await createDraft();
     await post(`${ADMIN_CONTENTS}/${id}/publish`);
@@ -391,6 +455,88 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
   // ============================================================================
   // ④ 字典 + 可见档校验(评审稿 §6)
   // ============================================================================
+
+  function deleteCategory(id: string) {
+    return request(httpServer(app))
+      .delete(`/api/system/v1/dict-items/${id}`)
+      .set('Authorization', dictAdminAuth);
+  }
+
+  async function createCategory(code: string) {
+    const type = await prisma.dictType.findUniqueOrThrow({ where: { code: 'content_type' } });
+    return prisma.dictItem.create({ data: { typeId: type.id, code, label: code } });
+  }
+
+  it('内容分类有非删除草稿时拒删，停用和编辑现有草稿仍可用', async () => {
+    const category = await createCategory('reference_guard');
+    const contentId = await createDraft({ contentTypeCode: category.code });
+
+    const stop = await request(httpServer(app))
+      .patch(`/api/system/v1/dict-items/${category.id}/status`)
+      .set('Authorization', dictAdminAuth)
+      .send({ status: 'INACTIVE' });
+    expect(stop.status).toBe(200);
+    expectBizError(await deleteCategory(category.id), BizCode.DICT_ITEM_IN_USE);
+
+    const edited = await request(httpServer(app))
+      .patch(`${ADMIN_CONTENTS}/${contentId}`)
+      .set('Authorization', adminAuth)
+      .send({ title: '编辑既有草稿' });
+    expect(edited.status).toBe(200);
+    expect(edited.body.data.contentTypeCode).toBe(category.code);
+    expectBizError(
+      await createContent(validCreateBody({ contentTypeCode: category.code })),
+      BizCode.CONTENT_TYPE_INVALID,
+    );
+
+    expect(
+      (
+        await request(httpServer(app))
+          .delete(`${ADMIN_CONTENTS}/${contentId}`)
+          .set('Authorization', adminAuth)
+      ).status,
+    ).toBe(200);
+    expect((await deleteCategory(category.id)).status).toBe(200);
+  });
+
+  it('内容分类删除与新建草稿互斥：删除获锁后不生成悬空引用', async () => {
+    const category = await createCategory('reference_race');
+    let createRequest: Promise<request.Response> | undefined;
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        const [holder] = await tx.$queryRaw<Array<{ pid: number }>>(Prisma.sql`
+          SELECT pg_backend_pid() AS pid FROM "DictItem" WHERE "id" = ${category.id} FOR UPDATE
+        `);
+        createRequest = createContent(validCreateBody({ contentTypeCode: category.code })).then(
+          (response) => response,
+        );
+        await waitFor(
+          async () => {
+            const [waiting] = await prisma.$queryRaw<Array<{ is_waiting: boolean }>>(Prisma.sql`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE ${holder.pid} = ANY(pg_blocking_pids(pid))
+                AND wait_event_type = 'Lock'
+                AND query LIKE '%"DictItem"%'
+            ) AS is_waiting
+          `);
+            return waiting.is_waiting;
+          },
+          { timeoutMs: 2_000, message: '创建草稿没有等待内容分类的删除锁' },
+        );
+        await tx.dictItem.update({
+          where: { id: category.id },
+          data: { deletedAt: new Date(), status: 'INACTIVE' },
+        });
+      });
+    } finally {
+      await createRequest;
+    }
+
+    expectBizError((await createRequest)!, BizCode.CONTENT_TYPE_INVALID);
+    expect(await prisma.content.count({ where: { contentTypeCode: category.code } })).toBe(0);
+  });
 
   it('⑩ contentTypeCode 非 content_type ACTIVE item → 29010(不存在 / INACTIVE)', async () => {
     expectBizError(
@@ -694,6 +840,75 @@ describe('CMS 内容发布模块(第 28 模块)admin e2e', () => {
       (a) => (a.context as { extra?: { operation?: string } }).extra?.operation === 'set-cover',
     );
     expect(setCoverOps.length).toBe(2);
+  });
+
+  it.each(['set', 'clear'] as const)(
+    'AUD-0096 archived %s 封面拒绝且内容、附件和审计不变',
+    async (operation) => {
+      const id = await createDraft();
+      const originalCover = await uploadAttachment(id, imageUpload());
+      const replacement = await uploadAttachment(
+        id,
+        imageUpload({ originalName: 'alt-cover.jpg' }),
+      );
+      const setInitial = await request(httpServer(app))
+        .put(`${ADMIN_CONTENTS}/${id}/cover`)
+        .set('Authorization', adminAuth)
+        .send({ attachmentId: originalCover.id });
+      expect(setInitial.status).toBe(200);
+      expect((await post(`${ADMIN_CONTENTS}/${id}/publish`)).status).toBe(200);
+      expect((await post(`${ADMIN_CONTENTS}/${id}/archive`)).status).toBe(200);
+      const before = await prisma.content.findUniqueOrThrow({ where: { id } });
+      expect(before).toMatchObject({
+        statusCode: 'archived',
+        coverAttachmentId: originalCover.id,
+        coverImageKey: originalCover.key,
+      });
+      const contentAttachments = () =>
+        prisma.attachment.findMany({ where: { ownerId: id }, orderBy: { id: 'asc' } });
+      const auditFilter = { resourceType: 'content', resourceId: id };
+      const beforeAttachments = await contentAttachments();
+      const beforeAudits = await prisma.auditLog.count({ where: auditFilter });
+
+      const result = await request(httpServer(app))
+        .put(`${ADMIN_CONTENTS}/${id}/cover`)
+        .set('Authorization', adminAuth)
+        .send({ attachmentId: operation === 'set' ? replacement.id : null });
+
+      expect({
+        status: result.status,
+        code: result.body.code,
+        rowUnchanged:
+          JSON.stringify(await prisma.content.findUniqueOrThrow({ where: { id } })) ===
+          JSON.stringify(before),
+        attachmentsUnchanged:
+          JSON.stringify(await contentAttachments()) === JSON.stringify(beforeAttachments),
+        addedAudits: (await prisma.auditLog.count({ where: auditFilter })) - beforeAudits,
+      }).toEqual({
+        status: 409,
+        code: BizCode.CONTENT_INVALID_STATUS_TRANSITION.code,
+        rowUnchanged: true,
+        attachmentsUnchanged: true,
+        addedAudits: 0,
+      });
+    },
+  );
+
+  it('AUD-0096 published 内容仍可设封面后清空', async () => {
+    const id = await createDraft();
+    const cover = await uploadAttachment(id, imageUpload());
+    expect((await post(`${ADMIN_CONTENTS}/${id}/publish`)).status).toBe(200);
+    for (const attachmentId of [cover.id, null]) {
+      const response = await request(httpServer(app))
+        .put(`${ADMIN_CONTENTS}/${id}/cover`)
+        .set('Authorization', adminAuth)
+        .send({ attachmentId });
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({
+        statusCode: 'published',
+        coverAttachmentId: attachmentId,
+      });
+    }
   });
 
   it('⑳ 封面 set 非本文章 content-image 附件 → 404', async () => {

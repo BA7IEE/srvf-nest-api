@@ -80,13 +80,15 @@ describe('settlement draft generation (合同 §5.9)', () => {
   async function createSealedActivity(
     options: {
       withSeal?: boolean;
+      activityTypeCode?: string;
+      endAt?: Date;
       lateGraceMinutes?: number;
       earlyLeaveThresholdMinutes?: number;
     } = {},
   ): Promise<DraftFixture> {
     sequence += 1;
     const tag = `draft-${sequence}`;
-    const activityTypeCode = `settlement-draft-type-${sequence}`;
+    const activityTypeCode = options.activityTypeCode ?? `settlement-draft-type-${sequence}`;
 
     const activity = await prisma.activity.create({
       data: {
@@ -94,7 +96,7 @@ describe('settlement draft generation (合同 §5.9)', () => {
         activityTypeCode,
         organizationId,
         startAt: SESSION_START,
-        endAt: SESSION_END,
+        endAt: options.endAt ?? SESSION_END,
         location: '深圳',
         statusCode: 'published',
       },
@@ -107,7 +109,7 @@ describe('settlement draft generation (合同 §5.9)', () => {
         code: `${tag}-s1`,
         name: `${tag} 场次一`,
         startAt: SESSION_START,
-        endAt: SESSION_END,
+        endAt: options.endAt ?? SESSION_END,
         locationText: '深圳',
         checkInOpenAt: new Date(SESSION_START.getTime() - 3600_000),
         checkInCloseAt: new Date(SESSION_START.getTime() + 3600_000),
@@ -338,6 +340,90 @@ describe('settlement draft generation (合同 §5.9)', () => {
   // =========================================================================
 
   describe('DoD 2 —— 人口来源', () => {
+    it.each([
+      ['event_support', 1, null, null, 1, null],
+      ['team_training', 0.5, 6, 1, 1, 'trainee'],
+      ['training', 0.5, 6, 1, 1, 'trainee'],
+    ] as const)(
+      'V6 %s 同一人同日分两个场次合并算一次，保留两场结果及分档依据',
+      async (activityTypeCode, pointsBelow, durationThreshold, pointsAbove, total, limit) => {
+        const endAt = new Date('2020-03-01T08:00:00.000Z');
+        const fixture = await createSealedActivity({ activityTypeCode, endAt, withSeal: false });
+        await prisma.contributionRule.create({
+          data: {
+            activityTypeCode,
+            attendanceRoleCode: 'member',
+            pointsBelow,
+            durationThreshold,
+            pointsAbove,
+            status: 'ACTIVE',
+          },
+        });
+        const first = await prisma.activitySession.findUniqueOrThrow({
+          where: { id: fixture.sessionId },
+        });
+        const second = await prisma.activitySession.create({
+          data: {
+            activityId: fixture.activityId,
+            code: first.code + '-pm',
+            name: '下午场',
+            startAt: SESSION_END,
+            endAt,
+            locationText: '深圳',
+            checkInOpenAt: SESSION_END,
+            checkInCloseAt: endAt,
+            checkOutOpenAt: SESSION_END,
+            checkOutCloseAt: endAt,
+            locationPolicySourceCode: 'session',
+            locationRequired: false,
+            statusCode: 'scheduled',
+          },
+        });
+        const registration = await prisma.activityRegistration.findFirstOrThrow({
+          where: { activityId: fixture.activityId },
+        });
+        const identity = await prisma.activityParticipationIdentity.create({
+          data: {
+            activityId: fixture.activityId,
+            sessionId: second.id,
+            registrationId: registration.id,
+            memberId: fixture.memberId,
+            currentStatusCode: 'pass',
+            populationIncluded: true,
+          },
+        });
+        await createPunchEvent(
+          fixture,
+          fixture.identityId,
+          'check_in',
+          SESSION_START.toISOString(),
+        );
+        await createPunchEvent(fixture, fixture.identityId, 'check_out', SESSION_END.toISOString());
+        const pm = { ...fixture, sessionId: second.id };
+        await createPunchEvent(pm, identity.id, 'check_in', SESSION_END.toISOString());
+        await createPunchEvent(pm, identity.id, 'check_out', endAt.toISOString());
+        await createSeal(fixture.activityId);
+        const draft = await service.generate(fixture.activityId, actor, auditMeta);
+        expect(draft.blockedItemCount).toBe(0);
+        expect(draft.items).toHaveLength(2);
+        expect(
+          draft.items.find((i) => i.participationIdentityId === fixture.identityId),
+        ).toMatchObject({ calculatedServiceHours: 4, calculatedContributionPoints: total });
+        expect(draft.items.find((i) => i.participationIdentityId === identity.id)).toMatchObject({
+          calculatedServiceHours: 4,
+          calculatedContributionPoints: 0,
+        });
+        const rows = await prisma.participantSettlementResultRevision.findMany({
+          where: { settlementVersionId: draft.settlementVersionId },
+        });
+        for (const row of rows)
+          expect(row.exceptionFlagsJson).toMatchObject({ contributionV6: { limit } });
+        expect(
+          (await service.generate(fixture.activityId, actor, auditMeta)).settlementVersionId,
+        ).toBe(draft.settlementVersionId);
+      },
+    );
+
     it('同一队员报了两个场次 → 两项(每队员 × 每场次一项)', async () => {
       const fixture = await createSealedActivity({ withSeal: false });
       sequence += 1;
@@ -783,6 +869,61 @@ describe('settlement draft generation (合同 §5.9)', () => {
       expect(row.exceptionFlagsJson).toStrictEqual({
         blockers: ['contribution_points_zero_no_effective_rule'],
       });
+    });
+
+    it.each([
+      ['05:59:59', 0.5],
+      ['06:00:00', 0.5],
+      ['06:00:01', 1],
+    ] as const)(
+      '按真实打卡区间判断 6 小时档线，并保留原工时显示精度 (%s)',
+      async (end, expected) => {
+        const fixture = await createSealedActivity({ endAt: new Date('2020-03-01T07:00:00.000Z') });
+        await prisma.contributionRule.create({
+          data: {
+            activityTypeCode: fixture.activityTypeCode,
+            attendanceRoleCode: 'member',
+            durationThreshold: 6,
+            pointsBelow: 0.5,
+            pointsAbove: 1,
+            status: 'ACTIVE',
+          },
+        });
+        await createPunchEvent(
+          fixture,
+          fixture.identityId,
+          'check_in',
+          SESSION_START.toISOString(),
+        );
+        await createPunchEvent(fixture, fixture.identityId, 'check_out', `2020-03-01T${end}.000Z`);
+        const draft = await service.generate(fixture.activityId, actor, auditMeta);
+        expect(draft.items[0]).toMatchObject({
+          resultCode: 'present',
+          calculatedServiceHours: 6,
+          calculatedContributionPoints: expected,
+          blockers: [],
+        });
+      },
+    );
+
+    it('有效零分规则留下可追溯标记，不能误作无规则', async () => {
+      const fixture = await createSealedActivity();
+      await createContributionRule(fixture.activityTypeCode, 'member', 0);
+      await createPunchEvent(fixture, fixture.identityId, 'check_in', SESSION_START.toISOString());
+      await createPunchEvent(fixture, fixture.identityId, 'check_out', SESSION_END.toISOString());
+      const draft = await service.generate(fixture.activityId, actor, auditMeta);
+      expect(draft.items[0]).toMatchObject({
+        resultCode: 'present',
+        calculatedServiceHours: 4,
+        calculatedContributionPoints: 0,
+        blockers: [],
+      });
+      expect(draft.blockedItemCount).toBe(0);
+      const row = await prisma.participantSettlementResultRevision.findFirstOrThrow({
+        where: { settlementVersionId: draft.settlementVersionId },
+        select: { exceptionFlagsJson: true },
+      });
+      expect(row.exceptionFlagsJson).toEqual({ contributionRuleResult: 'explicit_zero' });
     });
 
     it('🔴 全库巡检:不存在「应计分 + 0 分 + 无标记」的结果行', async () => {

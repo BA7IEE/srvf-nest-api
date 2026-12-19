@@ -30,3 +30,11 @@ export class ReviewRegistrationAttachmentParamDto extends ActivityRegistrationId
   @Length(8, 64)
   answerId!: string;
 }
+
+export class ManagedRegistrationAnswerDto {
+  @ApiProperty()
+  label!: string;
+
+  @ApiProperty()
+  displayValue!: string;
+}

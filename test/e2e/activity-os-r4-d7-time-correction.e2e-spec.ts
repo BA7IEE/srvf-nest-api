@@ -1,3 +1,5 @@
+import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
+import { AttachmentStorageOrchestrator } from '../../src/modules/attachments/attachment-storage-orchestrator';
 import { PrismaService } from '../../src/database/prisma.service';
 import { BindingScopeType, PrincipalType, Role, UserStatus, Prisma } from '@prisma/client';
 import { execFileSync } from 'node:child_process';
@@ -27,6 +29,7 @@ import { CorrectionAuditRecorder } from '../../src/modules/activities/correction
 import { CorrectionTimeAllocationService } from '../../src/modules/activities/correction-time-allocation.service';
 import { AttendanceCorrectionWriteService } from '../../src/modules/attendances/attendance-correction-write.service';
 import { ParticipationTimeCorrectionService } from '../../src/modules/activities/participation-time-correction.service';
+import { LedgerQueryService } from '../../src/modules/activities/ledger-query.service';
 import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
 import { LedgerReadyBatchCommitter } from '../../src/modules/activities/ledger-ready-batch-committer.service';
@@ -1629,9 +1632,7 @@ describe('D7-1 recognition correction real transaction', () => {
       const version = await f.db.attendanceSettlementVersion.findUniqueOrThrow({
         where: { id: job.settlementVersionId },
       });
-      const resolved = await f.db.participantSettlementResultRevision.count({
-        where: { settlementVersionId: version.id, exceptionFlagsJson: { equals: Prisma.DbNull } },
-      });
+      const resolved = await countResolvedDraftItems(f.db, version.id);
       generated = {
         settlementRunId: version.settlementRunId,
         settlementVersionId: version.id,
@@ -3870,14 +3871,17 @@ describe('D7-1 recognition correction real transaction', () => {
       .set('Authorization', f.reviewer.auth)
       .send({ actionCode: 'approve', expectedRequestVersion: submitted.body.data.requestVersion })
       .expect(200);
-    const prepared = await request(httpServer(humanCorrectionTestApp(f)))
-      .post(`${url}/${submitted.body.data.requestId}/prepare`)
-      .set('Authorization', f.reviewer.auth)
-      .send({
-        expectedBaseSettlementVersionId: timeRevision.settlementVersionId,
-        operationKey: f.key('budget_prepare'),
-      })
-      .expect(200);
+    const requestId = submitted.body.data.requestId as string;
+    const prepareKey = f.key('budget_prepare');
+    const prepare = () =>
+      request(httpServer(humanCorrectionTestApp(f)))
+        .post(`${url}/${requestId}/prepare`)
+        .set('Authorization', f.reviewer.auth)
+        .send({
+          expectedBaseSettlementVersionId: timeRevision.settlementVersionId,
+          operationKey: prepareKey,
+        });
+    const prepared = await prepare().expect(200);
     const target = prepared.body.data as { applicationId: string; postingBatchId: string };
     const payload = {
       expectedBaseSettlementVersionId: timeRevision.settlementVersionId,
@@ -3887,14 +3891,504 @@ describe('D7-1 recognition correction real transaction', () => {
     };
     return {
       activityId: p.activityId,
+      requestId,
+      memberId: (
+        await f.db.activityParticipationIdentity.findUniqueOrThrow({
+          where: { id: source.participationIdentityId },
+          select: { memberId: true },
+        })
+      ).memberId,
+      reprepare: prepare,
       ...target,
-      send: () =>
+      send: (override?: Pick<typeof payload, 'correctionApplicationId' | 'postingBatchId'>) =>
         request(httpServer(humanCorrectionTestApp(f)))
-          .post(`${url}/${submitted.body.data.requestId}/commit`)
+          .post(`${url}/${requestId}/commit`)
           .set('Authorization', f.reviewer.auth)
-          .send(payload),
+          .send({ ...payload, ...override }),
     };
   }
+
+  it.each([true, false])(
+    'AUD-0013 keeps the original V2 correction target on resubmit (whole activity %s)',
+    async (wholeActivity) => {
+      const { p, timeRevision, root, roots, source } = await createCommittedFactCorrectionBase();
+      const server = httpServer(humanCorrectionTestApp(f));
+      const url = `${D13_APP}/${p.activityId}/time-corrections`;
+      const target = wholeActivity ? null : source.participationIdentityId;
+      const payload = {
+        participationIdentityId: target,
+        requestTypeCode: 'time',
+        requestedChangeJson: {
+          schemaVersion: 2,
+          results: [],
+          segments: [],
+          timeCorrection: {
+            baseSettlementVersionId: timeRevision.settlementVersionId,
+            baseTimeLedgerHash: root.contentHash,
+            reason: '核对一人的分类工时',
+            items: roots.map((entry) => ({
+              rootEntryId: entry.id,
+              recognizedSeconds:
+                entry.categoryCode === 'volunteer_service' ? 3540 : entry.recognizedSeconds,
+            })),
+          },
+        },
+        reason: '核对原申请的活动或场次目标',
+      };
+      const start = await request(server)
+        .post(url)
+        .set('Authorization', f.creator.auth)
+        .send({ ...payload, operationKey: f.key('v2_target_submit') })
+        .expect(201);
+      const first = start.body.data as { requestId: string; requestVersion: number };
+      await request(server)
+        .get(`${url}/${first.requestId}`)
+        .set('Authorization', f.reviewer.auth)
+        .expect(404);
+      const readPermission = await f.db.permission.findUniqueOrThrow({
+        where: { code: 'activity.time-settlement.read' },
+      });
+      const readRole = await f.db.rbacRole.create({
+        data: { code: f.key('correction_target_reader'), displayName: '原目标详情复核测试' },
+      });
+      await f.db.rolePermission.create({
+        data: { roleId: readRole.id, permissionId: readPermission.id },
+      });
+      await f.db.roleBinding.create({
+        data: {
+          principalType: PrincipalType.USER,
+          principalId: f.reviewer.id,
+          roleId: readRole.id,
+          scopeType: BindingScopeType.ORGANIZATION,
+          scopeOrgId: f.organizationId,
+        },
+      });
+      const toReview = await request(server)
+        .get(`${url}/${first.requestId}`)
+        .set('Authorization', f.reviewer.auth)
+        .expect(200);
+      expect(toReview.body.data).toMatchObject({
+        participationIdentityId: target,
+        statusCode: 'pending',
+      });
+      await request(server)
+        .post(`${url}/${first.requestId}/review`)
+        .set('Authorization', f.reviewer.auth)
+        .send({
+          actionCode: 'return',
+          expectedRequestVersion: first.requestVersion,
+          note: '请补充原场次的依据',
+        })
+        .expect(200);
+      const detail = await request(server)
+        .get(`${url}/${first.requestId}`)
+        .set('Authorization', f.creator.auth)
+        .expect(200);
+      expect(detail.body.data).toMatchObject({
+        participationIdentityId: target,
+        statusCode: 'returned',
+      });
+      const list = await request(server).get(url).set('Authorization', f.creator.auth).expect(200);
+      const row = (list.body.data.items as Array<{ requestId: string }>).find(
+        (item) => item.requestId === first.requestId,
+      );
+      expect(row).toBeDefined();
+      expect(row).not.toHaveProperty('participationIdentityId');
+      const wrongTarget = wholeActivity ? source.participationIdentityId : null;
+      const wrong = await request(server)
+        .post(`${url}/${first.requestId}/resubmit`)
+        .set('Authorization', f.creator.auth)
+        .send({
+          ...payload,
+          participationIdentityId: wrongTarget,
+          operationKey: f.key('v2_target_wrong'),
+        })
+        .expect(400);
+      expect(wrong.body.code).toBe(BizCode.CORRECTION_CHANGE_SET_INVALID.code);
+      const submitted = await request(server)
+        .post(`${url}/${first.requestId}/resubmit`)
+        .set('Authorization', f.creator.auth)
+        .send({
+          ...payload,
+          reason: '已补充原申请目标的依据',
+          operationKey: f.key('v2_target_right'),
+        })
+        .expect(201);
+      const nextId = submitted.body.data.requestId as string;
+      expect(nextId).not.toBe(first.requestId);
+      const next = await request(server)
+        .get(`${url}/${nextId}`)
+        .set('Authorization', f.creator.auth)
+        .expect(200);
+      expect(next.body.data).toMatchObject({
+        participationIdentityId: target,
+        statusCode: 'pending',
+        resubmittedFromRequestId: first.requestId,
+      });
+    },
+  );
+
+  it('AUD-0105 rechecks the submitted activity evidence before preparing an ordinary V2 correction', async () => {
+    const { p, timeRevision, root, roots } = await createCommittedFactCorrectionBase();
+    const server = httpServer(humanCorrectionTestApp(f));
+    const url = `${D13_APP}/${p.activityId}/time-corrections`;
+    const attachment = await f.db.attachment.create({
+      data: {
+        key: f.key('v2_correction_evidence'),
+        originalName: 'correction-evidence.txt',
+        mime: 'text/plain',
+        size: 7,
+        uploadedBy: f.creator.id,
+        ownerType: 'activity',
+        ownerId: p.activityId,
+      },
+    });
+    const seedEvidenceStorage = (evidence: { id: string; key: string }) =>
+      f.db.storageObject.create({
+        data: {
+          key: evidence.key,
+          state: 'available',
+          source: 'attachment_signed_upload',
+          providerType: 'LOCAL',
+          localNamespace: 'd13-correction-evidence',
+          expectedSize: 7n,
+          actualSize: 7n,
+          expectedMime: 'text/plain',
+          resourceType: 'attachment',
+          resourceId: evidence.id,
+          verifiedAt: new Date(),
+          presentAt: new Date(),
+          lastProviderCheckedAt: new Date(),
+        },
+      });
+    await seedEvidenceStorage(attachment);
+    const tryDelete = (tx: Prisma.TransactionClient) =>
+      f.app.get(AttachmentStorageOrchestrator).prepareDeleteInTransaction(tx, {
+        attachmentId: attachment.id,
+        actorUserId: f.creator.id,
+        actorRoleSnap: Role.USER,
+        allowAuthorizedJoin: true,
+        scope: 'self',
+        deletedByPath: 'owner',
+        auditMeta: { requestId: f.key('v2_evidence_delete'), ip: null, ua: null },
+      });
+    const otherActivity = await createD13Draft(f);
+    const foreignAttachment = await f.db.attachment.create({
+      data: {
+        key: f.key('v2_other_activity_evidence'),
+        originalName: 'other-activity-evidence.txt',
+        mime: 'text/plain',
+        size: 7,
+        uploadedBy: f.creator.id,
+        ownerType: 'activity',
+        ownerId: otherActivity.activityId,
+      },
+    });
+    await seedEvidenceStorage(foreignAttachment);
+    const payload = {
+      participationIdentityId: null,
+      requestTypeCode: 'time',
+      requestedChangeJson: {
+        schemaVersion: 2,
+        results: [],
+        segments: [],
+        timeCorrection: {
+          baseSettlementVersionId: timeRevision.settlementVersionId,
+          baseTimeLedgerHash: root.contentHash,
+          reason: '核对分类工时和已有同场证据',
+          items: roots.map((entry) => ({
+            rootEntryId: entry.id,
+            recognizedSeconds:
+              entry.categoryCode === 'volunteer_service' ? 3540 : entry.recognizedSeconds,
+          })),
+        },
+      },
+      reason: '核对合成活动的已经上传文件',
+    };
+    const submit = (attachmentId: string, suffix: string) =>
+      request(server)
+        .post(url)
+        .set('Authorization', f.creator.auth)
+        .send({ ...payload, attachmentIds: [attachmentId], operationKey: f.key(suffix) });
+    for (const [id, name] of [
+      [f.key('unavailable_attachment'), 'unavailable'],
+      [foreignAttachment.id, 'foreign'],
+    ]) {
+      const rejected = await submit(id, 'v2_attachment_' + name).expect(404);
+      expect(rejected.body.code).toBe(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE.code);
+    }
+    expect(
+      await f.db.attendanceCorrectionRequest.count({ where: { activityId: p.activityId } }),
+    ).toBe(0);
+
+    const submitted = await submit(attachment.id, 'v2_attachment_submit').expect(201);
+    const firstRequest = submitted.body.data as { requestId: string; requestVersion: number };
+    const detail = await request(server)
+      .get(`${url}/${firstRequest.requestId}`)
+      .set('Authorization', f.creator.auth)
+      .expect(200);
+    expect(detail.body.data).toMatchObject({
+      attachmentIds: [attachment.id],
+      evidenceStatusCode: 'not_frozen',
+    });
+    const assertCanDeleteWithoutChangingFixture = async () => {
+      const rollbackProbe = new Error('rollback isolated unprepared attachment delete');
+      await expect(
+        f.db.$transaction(async (tx) => {
+          expect(await tryDelete(tx)).toEqual(expect.any(String));
+          throw rollbackProbe;
+        }),
+      ).rejects.toBe(rollbackProbe);
+    };
+    await request(server)
+      .post(`${url}/${firstRequest.requestId}/review`)
+      .set('Authorization', f.reviewer.auth)
+      .send({
+        actionCode: 'return',
+        expectedRequestVersion: firstRequest.requestVersion,
+        note: '请补充同场证据',
+      })
+      .expect(200);
+    await assertCanDeleteWithoutChangingFixture();
+    const returnedRequest = await f.db.attendanceCorrectionRequest.findUniqueOrThrow({
+      where: { id: firstRequest.requestId },
+      select: { statusCode: true },
+    });
+    expect(returnedRequest.statusCode).toBe('returned');
+    const resubmitted = await request(server)
+      .post(`${url}/${firstRequest.requestId}/resubmit`)
+      .set('Authorization', f.creator.auth)
+      .send({
+        ...payload,
+        attachmentIds: [attachment.id],
+        reason: '已补充同场证据说明',
+        operationKey: f.key('v2_attachment_resubmit'),
+      })
+      .expect(201);
+    const created = resubmitted.body.data as { requestId: string; requestVersion: number };
+    expect(
+      await f.db.attendanceCorrectionRequest.findUniqueOrThrow({
+        where: { id: firstRequest.requestId },
+        select: { statusCode: true },
+      }),
+    ).toEqual({ statusCode: 'voided' });
+    await assertCanDeleteWithoutChangingFixture();
+
+    await request(server)
+      .post(`${url}/${created.requestId}/review`)
+      .set('Authorization', f.reviewer.auth)
+      .send({
+        actionCode: 'approve',
+        expectedRequestVersion: created.requestVersion,
+        note: '合成证据已核对',
+      })
+      .expect(200);
+    const prepare = (operationKey: string) =>
+      request(server)
+        .post(`${url}/${created.requestId}/prepare`)
+        .set('Authorization', f.reviewer.auth)
+        .send({
+          expectedBaseSettlementVersionId: timeRevision.settlementVersionId,
+          operationKey,
+        });
+
+    // The sole local object became unavailable between review and prepare.
+    await f.db.storageObject.update({
+      where: { key: attachment.key },
+      data: { deleteRequestedAt: new Date() },
+    });
+    const unavailable = await prepare(f.key('v2_attachment_unavailable')).expect(404);
+    expect(unavailable.body.code).toBe(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE.code);
+    expect(
+      await f.db.correctionApplication.count({ where: { correctionRequestId: created.requestId } }),
+    ).toBe(0);
+
+    // Restore this isolated fixture to exercise the valid preparation path.
+    await f.db.storageObject.update({
+      where: { key: attachment.key },
+      data: { deleteRequestedAt: null },
+    });
+    await prepare(f.key('v2_attachment_available')).expect(200);
+    const attachmentAfter = await request(server)
+      .get(`${url}/${created.requestId}`)
+      .set('Authorization', f.creator.auth)
+      .expect(200);
+    expect(attachmentAfter.body.data).toMatchObject({
+      attachmentIds: [attachment.id],
+      evidenceStatusCode: 'frozen',
+    });
+    await expect(f.db.$transaction(tryDelete)).rejects.toMatchObject({
+      biz: BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING,
+    });
+    expect(
+      await f.db.storageObject.findUniqueOrThrow({ where: { key: attachment.key } }),
+    ).toMatchObject({ state: 'available', deleteRequestedAt: null });
+
+    expect(
+      await f.db.correctionApplication.count({ where: { correctionRequestId: created.requestId } }),
+    ).toBe(1);
+    // A failed application still has the original successful preparation as evidence.
+    await f.db.correctionApplication.updateMany({
+      where: { correctionRequestId: created.requestId },
+      data: { statusCode: 'failed' },
+    });
+    await expect(f.db.$transaction(tryDelete)).rejects.toMatchObject({
+      biz: BizCode.ATTACHMENT_STORAGE_OPERATION_PENDING,
+    });
+    expect(
+      await f.db.attendanceCorrectionRequest.findUniqueOrThrow({
+        where: { id: created.requestId },
+      }),
+    ).toMatchObject({ attachmentIds: [attachment.id] });
+  });
+
+  it('ST1-127 traces the ordinary correction credit to the frozen attendance without changing service or points', async () => {
+    const target = await prepareHumanBudgetCorrection(2);
+    expect(target.memberId).toBe(actor.memberId);
+    await target.send().expect(200);
+    const service = f.app.get(LedgerQueryService);
+    const query = { activityId: target.activityId, page: 1, pageSize: 20 };
+    const listed = await service.listForCurrentMember(query, actor);
+    const serviceCredits = listed.items.filter((item) => item.entryTypeCode === 'service_credit');
+    expect(serviceCredits).toHaveLength(2);
+    expect(listed.items.some((item) => item.entryTypeCode === 'service_reversal')).toBe(true);
+    expect(
+      serviceCredits.filter((item) => item.entryKey.startsWith(target.postingBatchId + ':')),
+    ).toHaveLength(1);
+    const before = await f.db.participationLedgerEntry.findMany({
+      where: { activityId: target.activityId },
+      orderBy: { id: 'asc' },
+    });
+    const expected = [{ checkInAt: START, checkOutAt: END, closeKind: 'check_out' }];
+    for (const item of listed.items) {
+      expect(item).not.toHaveProperty('attendanceSegments');
+      const detail = await service.listForCurrentMember(
+        { ...query, entryKey: item.entryKey },
+        actor,
+      );
+      expect(detail.total).toBe(1);
+      expect(detail.items[0]).toEqual({
+        ...item,
+        attendanceSegments: item.entryTypeCode === 'service_credit' ? expected : [],
+      });
+    }
+    const credited = await f.db.participationTimeCorrectionEntry.findFirstOrThrow({
+      where: {
+        postingBatchId: target.postingBatchId,
+        categoryCode: 'volunteer_service',
+        entryTypeCode: 'credit',
+      },
+    });
+    expect(credited.secondsDelta).toBe(3540);
+    expect(
+      await f.db.participationLedgerEntry.findMany({
+        where: { activityId: target.activityId },
+        orderBy: { id: 'asc' },
+      }),
+    ).toEqual(before);
+  });
+
+  it('AUD-0011 restores a synchronous approved V2 correction after day-state drift and posts the new batch once', async () => {
+    const f2 = await prepareHumanBudgetCorrection(2);
+    const state = await f.db.memberContributionDayState.findFirstOrThrow({
+      where: { memberId: f2.memberId },
+    });
+    const before = await f.db.participationLedgerEntry.findMany({
+      where: { postingBatchId: f2.postingBatchId },
+      orderBy: { id: 'asc' },
+    });
+    const originals = before.flatMap((e) => (e.reversesEntryId ? [e.reversesEntryId] : []));
+    expect(originals.length).toBeGreaterThan(0);
+    const readOriginals = () =>
+      f.db.participationLedgerEntry.findMany({
+        where: { id: { in: originals } },
+        orderBy: { id: 'asc' },
+      });
+    const sourceCredits = await readOriginals();
+    expect(sourceCredits).toHaveLength(originals.length);
+    expect(
+      await f.db.ledgerEntryReversalClaim.count({ where: { originalEntryId: { in: originals } } }),
+    ).toBe(originals.length);
+    // A separate service-only posting can advance this day's version without changing its points.
+    await f.db.memberContributionDayState.update({
+      where: { id: state.id },
+      data: { version: { increment: 1 } },
+    });
+    const rejected = await f2.send().expect(409);
+    expect(rejected.body.code).toBe(20084);
+    expect(
+      await f.db.attendanceCorrectionRequest.findUniqueOrThrow({ where: { id: f2.requestId } }),
+    ).toMatchObject({ statusCode: 'approved' });
+    expect(
+      await f.db.ledgerPostingBatch.findUniqueOrThrow({ where: { id: f2.postingBatchId } }),
+    ).toMatchObject({ statusCode: 'failed', committedAt: null });
+    expect(
+      await f.db.correctionApplication.findUniqueOrThrow({ where: { id: f2.applicationId } }),
+    ).toMatchObject({ statusCode: 'failed' });
+    expect(
+      await f.db.ledgerEntryReversalClaim.count({ where: { originalEntryId: { in: originals } } }),
+    ).toBe(0);
+    expect(
+      await f.db.participationLedgerEntry.findMany({
+        where: { postingBatchId: f2.postingBatchId },
+        orderBy: { id: 'asc' },
+      }),
+    ).toEqual(before);
+
+    expect(await readOriginals()).toEqual(sourceCredits);
+    const prepared = await f2.reprepare().expect(200);
+    const { applicationId, postingBatchId } = prepared.body.data as {
+      applicationId: string;
+      postingBatchId: string;
+    };
+    expect(applicationId).not.toBe(f2.applicationId);
+    expect(postingBatchId).not.toBe(f2.postingBatchId);
+    await f2.send().expect(409); // An old command must not advance the replacement.
+    const posted = await f2
+      .send({ correctionApplicationId: applicationId, postingBatchId })
+      .expect(200);
+    expect(posted.body.data).toMatchObject({
+      applicationId,
+      postingBatchId,
+      correctionStatus: 'applied',
+    });
+    const replay = await f2
+      .send({ correctionApplicationId: applicationId, postingBatchId })
+      .expect(200);
+    expect(replay.body.data).toMatchObject({ postingBatchId, replayed: true });
+    expect(
+      await f.db.ledgerEntryReversalClaim.count({ where: { originalEntryId: { in: originals } } }),
+    ).toBe(originals.length);
+    expect(await readOriginals()).toEqual(sourceCredits);
+    const activeReversals = await f.db.participationLedgerEntry.findMany({
+      where: { postingBatchId, reversesEntryId: { not: null } },
+    });
+    expect(activeReversals.map((item) => item.reversesEntryId).sort()).toEqual(
+      [...originals].sort(),
+    );
+    for (const credit of sourceCredits) {
+      const reversal = activeReversals.find((item) => item.reversesEntryId === credit.id);
+      expect(reversal).toMatchObject({
+        activityId: credit.activityId,
+        memberId: credit.memberId,
+        participationIdentityId: credit.participationIdentityId,
+        sessionId: credit.sessionId,
+      });
+      for (const column of [
+        'serviceHoursDelta',
+        'recognizedPointsDelta',
+        'creditedPointsDelta',
+        'cappedOutPointsDelta',
+      ] as const) {
+        expect(reversal?.[column].plus(credit[column]).isZero()).toBe(true);
+      }
+    }
+    expect(
+      await f.db.ledgerPostingBatch.count({
+        where: { settlementRun: { activityId: f2.activityId }, statusCode: 'committed' },
+      }),
+    ).toBe(2); // Original and exactly one correction.
+  });
 
   async function humanBudgetState(activityId: string) {
     const orderBy = { id: 'asc' as const };

@@ -224,6 +224,15 @@ export class ActivityResponseDto {
 }
 
 // 列表精简版:不返 content / galleryImageUrls / registrationSchema(评审稿 §5.1)。
+export class ActivityDetailResponseDto extends ActivityResponseDto {
+  @ApiPropertyOptional({
+    description: '当前已获授权活动的类型显示名称；找不到时为空',
+    nullable: true,
+    type: String,
+  })
+  activityTypeDisplayName!: string | null;
+}
+
 export class ActivityListItemDto {
   @ApiProperty({ description: '主键(cuid)' })
   id!: string;
@@ -299,9 +308,6 @@ export class ActivityListItemDto {
   // F1/A6(路线图 §4;additive):仅 query.includeStats=true 时附带,批量聚合禁 N+1。
   @ApiPropertyOptional({ description: '报名人数(仅 includeStats=true 时返回)' })
   registrationCount?: number;
-
-  @ApiPropertyOptional({ description: '考勤单数(仅 includeStats=true 时返回)' })
-  attendanceSheetCount?: number;
 }
 
 // ============ 入参:Create ============
@@ -526,6 +532,15 @@ export class SetActivityGalleryDto {
 }
 
 export class UpdateActivityDto {
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description: '草稿编辑时读取到的 updatedAt，旧客户端可以省略',
+  })
+  @OmittableOnly()
+  @IsDateString({ strict: true })
+  expectedUpdatedAt?: string;
+
   @ApiPropertyOptional({ description: '活动标题', maxLength: 100 })
   @IsOptional()
   @IsString()
@@ -772,8 +787,7 @@ export class ListActivitiesQueryDto extends PaginationQueryDto {
 
   // F1/A6(路线图 §4;D1/D6/D7 拍板):新增可选 q(模糊命中 title)/ dateFrom+dateTo
   // (按 startAt 区间)/ includeDescendants(配合 organizationId 展开后代)/ includeStats
-  // (默认 false;true 时附带 registrationCount/attendanceSheetCount,批量聚合禁 N+1)。
-  // 旧字段/响应形状不变(additive)。
+  // (默认 false;true 时附带 registrationCount,批量聚合禁 N+1)。
   @ApiPropertyOptional({
     description: '模糊搜索(命中 title;contains + insensitive)',
     maxLength: 200,
@@ -803,7 +817,7 @@ export class ListActivitiesQueryDto extends PaginationQueryDto {
   includeDescendants?: boolean;
 
   @ApiPropertyOptional({
-    description: '是否附带每行统计(registrationCount/attendanceSheetCount;默认 false)',
+    description: '是否附带每行统计(registrationCount;默认 false)',
     default: false,
   })
   @IsOptional()

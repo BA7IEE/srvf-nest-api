@@ -12,6 +12,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import {
   ONSITE_BULK_PUNCH_JOB_ACTION,
@@ -34,12 +36,19 @@ import {
   type ActivityReconciliationLeaseFence,
 } from '../activity-registrations/registration-reconciliation.service';
 import {
+  LEDGER_BASELINE_EXPIRED,
   LEDGER_PREPARE_JOB_TYPE,
   LedgerPrepareLeaseLostError,
   LedgerPreparationService,
   type LedgerPrepareLeaseFence,
 } from './ledger-preparation.service';
 import { LedgerReadyBatchCommitter } from './ledger-ready-batch-committer.service';
+import {
+  LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED,
+  LEDGER_RESULT_TOTALS_INCONSISTENT,
+  LedgerPostingSnapshotDriftError,
+  ORDINARY_LEDGER_RETURN_ERROR_CODES,
+} from './ledger-posting.service';
 import {
   SettlementDraftBatchService,
   SettlementDraftLeaseLostError,
@@ -48,6 +57,10 @@ import {
   SETTLEMENT_DRAFT_GENERATE_JOB_ACTION,
   SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
 } from './settlement-draft-dispatch.service';
+
+import { ACTIVITY_BATCH_LEASE_MS } from './activity-batch-lease';
+
+export { ACTIVITY_BATCH_LEASE_MS } from './activity-batch-lease';
 
 export const ACTIVITY_BATCH_AUTO_COMMIT_ENABLED = Symbol('ACTIVITY_BATCH_AUTO_COMMIT_ENABLED');
 
@@ -75,7 +88,7 @@ export const ACTIVITY_BATCH_AUTO_COMMIT_ENABLED = Symbol('ACTIVITY_BATCH_AUTO_CO
 //
 // prepare 收口到 `ready` 后,本类只调用 `LedgerReadyBatchCommitter`；后者从
 // `SettlementReviewAction(final/approve)` 取 actor,再调用第五刀唯一的 `commitBatch`。
-// commit 失败只把同一 prepare job 退回 pending,批次保持 ready,不重算 baseline。
+// commit 失败仍保留 ready 批次和原 baseline；同一任务用尽重试后进入 dead。
 //
 // ## 本 worker 现认 `settlement_prepare`、`reconciliation` 与 B6 的受控 `bulk_proxy` / `import_execute` 任务
 //
@@ -83,9 +96,6 @@ export const ACTIVITY_BATCH_AUTO_COMMIT_ENABLED = Symbol('ACTIVITY_BATCH_AUTO_CO
 // B6 的 bulk 以 `payload.action='onsite_bulk_punch'` 与既有结算草稿的 legacy `bulk_proxy`
 // 严格区分；`import_execute` 只认 `payload.action='onsite_import_execute'`，preview 本身绝不被
 // worker 领取。其余 export / notification_expand 仍无空壳分支。
-
-/** 一次取活的租约时长。取活后每个 item 的事务都会重新校验围栏。 */
-export const ACTIVITY_BATCH_LEASE_MS = 5 * 60_000;
 
 /** 单个任务的最大尝试次数。用尽仍未成功 ⇒ `dead`,不再自动重试。 */
 export const ACTIVITY_BATCH_MAX_ATTEMPTS = 5;
@@ -179,6 +189,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
   async drainOnce(options: { now?: Date } = {}): Promise<ActivityBatchDrainResult> {
     const now = options.now ?? new Date();
     if (this.executionScope === 'human-correction') return this.drainHumanCorrection(now);
+    await this.importPreviews?.expireInterruptedPreviews();
     // Preserve the existing settlement worker's two-round protocol: `ensurePrepareJob` stamps
     // `availableAt = now + 1ms` off **this** round's clock, so a job created here is claimed on
     // the next immediate round rather than this one.  (It used to rely on the database clock
@@ -267,6 +278,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     let itemsProcessed = 0;
     let itemsSkipped = 0;
     let itemsFailed = 0;
+    let terminalFailure: string | null = null;
     for (const item of items) {
       try {
         const result = await this.preparation.prepareChunk(claimed.id, item.id, fence);
@@ -289,13 +301,27 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           };
         }
         itemsFailed += 1;
+        if (
+          error instanceof BizException &&
+          error.biz === BizCode.LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED
+        ) {
+          terminalFailure = LEDGER_PREPARE_DAY_SPLIT_UNRESOLVED;
+        } else if (
+          error instanceof BizException &&
+          error.biz === BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT
+        ) {
+          terminalFailure = LEDGER_RESULT_TOTALS_INCONSISTENT;
+        }
         await this.markItemFailed(item.id, fence, error);
         break;
       }
     }
 
     if (itemsFailed > 0) {
-      await this.releaseForRetry(claimed.id, fence, now);
+      await this.releaseForRetry(claimed.id, fence, claimed.attempts, now, terminalFailure);
+      if (terminalFailure && this.autoCommitEnabled) {
+        await this.tryReturnTerminalOrdinaryBatch(claimed);
+      }
       return {
         jobsEnqueued,
         jobClaimed: true,
@@ -309,7 +335,26 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       };
     }
 
-    const finalized = await this.preparation.finalize(claimed.id);
+    const finalized = await this.preparation.finalize(claimed.id, fence).catch((error: unknown) => {
+      if (error instanceof LedgerPrepareLeaseLostError) return null;
+      throw error;
+    });
+    if (finalized === null) {
+      return {
+        jobsEnqueued,
+        jobClaimed: true,
+        jobId: claimed.id,
+        itemsProcessed,
+        itemsSkipped,
+        itemsFailed,
+        batchStatus: null,
+        commitAttempted: false,
+        commitErrorCode: null,
+      };
+    }
+    if (finalized.batchStatus === 'failed' && this.autoCommitEnabled) {
+      await this.tryReturnTerminalOrdinaryBatch(claimed);
+    }
     if (finalized.batchStatus === 'ready' && this.autoCommitEnabled) {
       try {
         // `commitBatch` 会把成功的 settlement_prepare job 当作 baseline 明细真源。
@@ -344,11 +389,34 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           commitErrorCode: null,
         };
       } catch (error) {
-        // commitBatch 自己的事务保证任何失败都零部分生效。这里只退回**同一条 job**,
-        // 不改 ready 批次、不重算 baseline,下一轮仍会拿同一批次重试。
-        await this.releaseForRetry(claimed.id, fence, now, error);
+        // commitBatch has rolled back. Only verified day baseline drift can replace a batch.
+        const baselineExpired =
+          error instanceof BizException && error.biz === BizCode.LEDGER_COMMIT_BASELINE_CHANGED;
+        const reprepared = baselineExpired
+          ? await this.tryReprepareAfterBaselineDrift(finalized.postingBatchId, claimed.id, fence)
+          : false;
+        const inconsistentTotals =
+          error instanceof BizException &&
+          error.biz === BizCode.SETTLEMENT_RESULT_TOTALS_INCONSISTENT;
+        const failureCode = baselineExpired
+          ? LEDGER_BASELINE_EXPIRED
+          : inconsistentTotals
+            ? LEDGER_RESULT_TOTALS_INCONSISTENT
+            : errorName(error);
+        if (!reprepared) {
+          const terminal = inconsistentTotals || error instanceof LedgerPostingSnapshotDriftError;
+          await this.releaseCommitForRetry(
+            claimed.id,
+            fence,
+            claimed.attempts,
+            now,
+            failureCode,
+            terminal,
+          );
+          if (terminal) await this.tryReturnTerminalOrdinaryBatch(claimed);
+        }
         this.logger.warn(
-          `activity ledger auto commit deferred job=${claimed.id} error=${errorName(error)}`,
+          `activity ledger auto commit deferred job=${claimed.id} error=${failureCode}`,
         );
         return {
           jobsEnqueued,
@@ -357,7 +425,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           itemsProcessed,
           itemsSkipped,
           itemsFailed,
-          batchStatus: finalized.batchStatus,
+          batchStatus: reprepared ? 'failed' : finalized.batchStatus,
           commitAttempted: true,
           commitErrorCode: errorName(error),
         };
@@ -379,6 +447,36 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       commitAttempted: false,
       commitErrorCode: null,
     };
+  }
+
+  private async tryReturnTerminalOrdinaryBatch(job: {
+    id: string;
+    activityId: string;
+  }): Promise<void> {
+    try {
+      await this.committer.returnTerminalOrdinaryBatch(job.id, job.activityId);
+    } catch (error) {
+      // Terminal jobs remain durable. A later worker tick can reopen after a transient failure.
+      this.logger.warn(`activity ledger return deferred job=${job.id} error=${errorName(error)}`);
+    }
+  }
+
+  private async tryReprepareAfterBaselineDrift(
+    postingBatchId: string,
+    jobId: string,
+    fence: LedgerPrepareLeaseFence,
+  ): Promise<boolean> {
+    try {
+      return await this.committer.reprepareAfterBaselineDrift({
+        postingBatchId,
+        jobId,
+        ...fence,
+        maxReplacements: ACTIVITY_BATCH_MAX_ATTEMPTS - 1,
+      });
+    } catch (error) {
+      this.logger.warn(`activity ledger recovery deferred job=${jobId} error=${errorName(error)}`);
+      return false;
+    }
   }
 
   /**
@@ -405,6 +503,24 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     // commit 前已把准备 job 收成 succeeded,若进程在真正 commit / ack 前崩溃,
     // batch 会保持 ready。等原 lease 过期后把**同一 job**恢复 pending,不新建、不重算。
     if (this.autoCommitEnabled) {
+      const terminal = await this.prisma.activityBatchJob.findMany({
+        where: {
+          jobTypeCode: LEDGER_PREPARE_JOB_TYPE,
+          statusCode: { in: ['failed', 'dead'] },
+          leaseOwner: null,
+          lastErrorCode: { in: ORDINARY_LEDGER_RETURN_ERROR_CODES },
+          postingBatch: {
+            statusCode: { in: ['preparing', 'ready', 'failed'] },
+            settlementRun: { statusCode: 'posting' },
+            settlementVersion: { statusCode: 'approved', contributionRegimeCode: 'legacy' },
+            correctionApplied: { none: {} },
+          },
+        },
+        select: { id: true, activityId: true },
+        orderBy: { createdAt: 'asc' },
+        take: ENQUEUE_SCAN_LIMIT,
+      });
+      for (const job of terminal) await this.tryReturnTerminalOrdinaryBatch(job);
       await this.prisma.activityBatchJob.updateMany({
         where: {
           jobTypeCode: LEDGER_PREPARE_JOB_TYPE,
@@ -483,6 +599,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
     jobTypeCode: string;
     leaseOwner: string;
     leaseGeneration: number;
+    attempts: number;
     action: string | null;
   } | null> {
     const leaseOwner = `activity-batch-worker:${randomUUID()}`;
@@ -553,6 +670,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
           activityId: true,
           jobTypeCode: true,
           leaseGeneration: true,
+          attempts: true,
           payload: true,
         },
       });
@@ -564,6 +682,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
         jobTypeCode: updated.jobTypeCode,
         leaseOwner,
         leaseGeneration: updated.leaseGeneration,
+        attempts: updated.attempts,
         action:
           updated.payload &&
           typeof updated.payload === 'object' &&
@@ -665,9 +784,11 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
       await tx.activityBatchJob.updateMany({
         where: {
           jobTypeCode,
-          statusCode: 'processing',
           attempts: { gte: ACTIVITY_BATCH_MAX_ATTEMPTS },
-          leaseExpiresAt: { not: null, lte: now },
+          OR: [
+            { statusCode: 'pending' },
+            { statusCode: 'processing', leaseExpiresAt: { not: null, lte: now } },
+          ],
         },
         data: {
           statusCode: 'dead',
@@ -954,8 +1075,8 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
   /**
    * 一个块失败 ⇒ 任务退回 `pending` 并退避。
    *
-   * ⚠️ **不改批次状态**:块失败是可重试的(下一轮从失败的那个块继续,已成功的块
-   * 靠 item 状态跳过)。真正让批次落 `failed` 的只有 `finalize` 里的数量不一致。
+   * 自动重试从失败块恢复。无法归属服务日是已审输入错误，保留原因后进入终态，
+   * 交回工作台核对原事实、重新生成并提交。
    *
    * 🔴 围栏与 `releaseReconciliationForRetry` 同款:过期持有者绝不能把**新一代**
    * 持有者手上的 job 清回 pending —— 那会让同一条 job 同时被两个 worker 跑。
@@ -964,9 +1085,11 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
   private async releaseForRetry(
     jobId: string,
     fence: LedgerPrepareLeaseFence,
+    attempts: number,
     now: Date,
-    error?: unknown,
+    terminalFailure: string | null,
   ): Promise<void> {
+    const exhausted = terminalFailure !== null || attempts >= ACTIVITY_BATCH_MAX_ATTEMPTS;
     const { count } = await this.prisma.activityBatchJob.updateMany({
       where: {
         id: jobId,
@@ -974,16 +1097,51 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
         leaseGeneration: fence.leaseGeneration,
       },
       data: {
-        statusCode: 'pending',
+        statusCode: exhausted ? 'dead' : 'pending',
+        lastErrorCode: terminalFailure ?? undefined,
         leaseOwner: null,
         leaseExpiresAt: null,
-        availableAt: new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS),
-        completedAt: null,
-        ...(error === undefined ? {} : { lastErrorCode: errorName(error) }),
+        availableAt: exhausted
+          ? undefined
+          : new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS),
+        completedAt: exhausted ? now : null,
       },
     });
     if (count === 0) {
       this.logger.warn(`activity batch job ${jobId} release skipped, lease no longer held`);
+    }
+  }
+
+  /** A failed commit can only release the still-active lease on its succeeded prepare job. */
+  private async releaseCommitForRetry(
+    jobId: string,
+    fence: LedgerPrepareLeaseFence,
+    attempts: number,
+    now: Date,
+    failureCode: string,
+    terminalFailure = false,
+  ): Promise<void> {
+    const exhausted = terminalFailure || attempts >= ACTIVITY_BATCH_MAX_ATTEMPTS;
+    const retryAt = exhausted ? null : new Date(now.getTime() + ACTIVITY_BATCH_RETRY_BACKOFF_MS);
+    const count = await this.prisma.$executeRaw`
+      UPDATE "ActivityBatchJob" SET
+        "statusCode" = ${exhausted ? 'dead' : 'pending'},
+        "leaseOwner" = NULL,
+        "leaseExpiresAt" = NULL,
+        "availableAt" = COALESCE(${retryAt}::timestamptz, "availableAt"),
+        -- completedAt is a UTC timestamp without a zone. availableAt stores an instant.
+        "completedAt" = ${exhausted ? now : null}::timestamptz AT TIME ZONE 'UTC',
+        "lastErrorCode" = ${failureCode},
+        "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
+      WHERE id = ${jobId}
+        AND "jobTypeCode" = ${LEDGER_PREPARE_JOB_TYPE}
+        AND "statusCode" = 'succeeded'
+        AND "leaseOwner" = ${fence.leaseOwner}
+        AND "leaseGeneration" = ${fence.leaseGeneration}
+        AND "leaseExpiresAt" > clock_timestamp()
+    `;
+    if (count === 0) {
+      this.logger.warn(`activity ledger commit release skipped job=${jobId}, lease no longer held`);
     }
   }
 

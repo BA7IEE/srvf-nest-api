@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -8,8 +8,13 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { claimAtStatus } from '../../common/prisma/claim-at-status.util';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
+import { ActivityMarkdownImageCopyService } from '../attachments/activity-markdown-image-copy.service';
+import { extractAttachmentPlaceholderIds, rewriteBody } from '../content/content.constants';
+import { assertActivityMarkdownReferences, isActivityMarkdown } from './activity-markdown';
 import { canonicalize } from './settlement-content-hash';
 import { ActivityAuditRecorder } from './activity-audit-recorder';
+import { ActivityNotificationProducer } from './activity-notification-producer';
+import { freezeTerminationRecipients } from './activity-termination-recipients';
 import { ActivityInitiationPolicy } from './activity-initiation-policy';
 import { ActivityResponsibilityPolicy } from './activity-responsibility-policy';
 import { ActivityStateMachine } from './activity-state-machine';
@@ -33,6 +38,7 @@ export interface ActivityLifecycleResult {
 export interface ActivityCloneCommand {
   title?: string;
   organizationId?: string;
+  operationKey?: string;
 }
 
 const cloneSourceSelect = {
@@ -166,11 +172,13 @@ export class ActivityLifecycleService {
     private readonly responsibilityPolicy: ActivityResponsibilityPolicy,
     private readonly initiationPolicy: ActivityInitiationPolicy,
     private readonly auditRecorder: ActivityAuditRecorder,
+    private readonly notifications: ActivityNotificationProducer,
     private readonly evidenceSeal: EvidenceSealService,
     private readonly registrationForms: RegistrationFormVersionService,
     private readonly qualificationRules: QualificationRuleSetVersionService,
     private readonly metricAccess: ActivityMetricSelectionAccess,
     private readonly metricSelection: ActivityMetricSelectionService,
+    private readonly markdownImages: ActivityMarkdownImageCopyService,
   ) {}
 
   async cancel(
@@ -324,6 +332,14 @@ export class ActivityLifecycleService {
           tx,
         });
         if (updated.terminatedAt === null) throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+        await this.notifications.enqueueTermination(tx, {
+          activityId: current.id,
+          activityTitle: current.title,
+          terminatedAt,
+          reason: command.reason,
+          checkoutDeadline: unfinishedSessionIds.length ? terminationCheckOutDeadline : null,
+          cohort: await freezeTerminationRecipients(tx, current.id, terminatedAt),
+        });
         return {
           activityId: updated.id,
           statusCode: 'terminated',
@@ -342,15 +358,84 @@ export class ActivityLifecycleService {
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<{ activityId: string }> {
-    return await this.prisma.$transaction(async (tx) => {
+    const operation =
+      command.operationKey === undefined
+        ? undefined
+        : {
+            actorUserId: user.id,
+            commandCode: 'clone_activity',
+            operationKey: command.operationKey,
+          };
+    const requestHash = createHash('sha256')
+      .update(
+        canonicalize({
+          activityId,
+          title: command.title ?? null,
+          organizationId: command.organizationId ?? null,
+        }),
+      )
+      .digest('hex');
+    const replay = async (tx: PrismaTx) => {
+      if (!operation) return null;
+      const receipt = await tx.activityCreationCommandReceipt.findUnique({
+        where: { actorUserId_commandCode_operationKey: operation },
+        select: { requestHash: true, activityId: true },
+      });
+      if (receipt && receipt.requestHash !== requestHash) {
+        throw new BizException(BizCode.ACTIVITY_LIFECYCLE_OPERATION_KEY_CONFLICT);
+      }
+      return receipt ? { activityId: receipt.activityId } : null;
+    };
+
+    const plan = await this.prisma.$transaction(async (tx) => {
       const current = await this.activities.lockActivityForLifecycle(activityId, tx);
       await this.assertLifecycleAuthority(tx, current, user);
+      const existing = await replay(tx);
+      if (existing) return { existing };
+      if (!isActivityMarkdown(current.content)) return {};
+      const imageIds = extractAttachmentPlaceholderIds(current.content.body);
+      if (!imageIds.length) return {};
+      await this.initiationPolicy.resolveInitiator(
+        user,
+        command.organizationId ?? current.organizationId,
+        undefined,
+        tx,
+      );
+      await assertActivityMarkdownReferences(tx, current.id, current.content);
+      return { body: current.content.body, imageIds, newActivityId: randomUUID() };
+    });
+    if (plan.existing) return plan.existing;
+    const images = plan.imageIds
+      ? await this.markdownImages.prepare(activityId, plan.newActivityId, plan.imageIds, user)
+      : [];
+
+    return await this.prisma.$transaction(async (tx) => {
+      if (operation) {
+        const key = JSON.stringify([
+          'activity-clone',
+          operation.actorUserId,
+          operation.operationKey,
+        ]);
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text`;
+      }
+      const current = await this.activities.lockActivityForLifecycle(activityId, tx);
+      await this.assertLifecycleAuthority(tx, current, user);
+      const existing = await replay(tx);
+      if (existing) return existing;
       const source = await tx.activity.findFirst({
         where: { id: current.id, deletedAt: null },
         select: cloneSourceSelect,
       });
       if (!source) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
 
+      const body = isActivityMarkdown(source.content) ? source.content.body : undefined;
+      if (
+        (plan.body !== undefined || (body && extractAttachmentPlaceholderIds(body).length)) &&
+        body !== plan.body
+      ) {
+        throw new BizException(BizCode.ACTIVITY_CLONE_SOURCE_CHANGED);
+      }
+      if (images.length) await assertActivityMarkdownReferences(tx, source.id, source.content);
       const targetOrganizationId = command.organizationId ?? source.organizationId;
       const set = source.selectedMetricSetVersionId
         ? await tx.activityMetricSetVersion.findFirst({
@@ -386,8 +471,9 @@ export class ActivityLifecycleService {
         undefined,
         tx,
       );
-      const created = await tx.activity.create({
+      let created = await tx.activity.create({
         data: {
+          id: plan.newActivityId,
           title: command.title ?? source.title,
           activityTypeCode: source.activityTypeCode,
           organizationId: targetOrganizationId,
@@ -438,12 +524,25 @@ export class ActivityLifecycleService {
           galleryImageKeys: [],
           galleryAttachmentIds: [],
           // P2-14 刀 B:两个裸 URL 遗留列已 DROP,克隆时无需(也无法)再写它们。
-          content: source.content ?? Prisma.JsonNull,
+          content: images.length ? Prisma.JsonNull : (source.content ?? Prisma.JsonNull),
           locationLongitude: source.locationLongitude,
           locationLatitude: source.locationLatitude,
         },
         select: cloneCreatedAuditSelect,
       });
+
+      if (plan.body !== undefined) {
+        const replacements = await this.markdownImages.finalize(tx, images, auditMeta);
+        created = await tx.activity.update({
+          where: { id: created.id },
+          data: { content: { format: 'markdown', body: rewriteBody(plan.body, replacements) } },
+          select: cloneCreatedAuditSelect,
+        });
+      }
+      if (operation)
+        await tx.activityCreationCommandReceipt.create({
+          data: { ...operation, requestHash, activityId: created.id },
+        });
 
       if (selection)
         await this.metricSelection.initializeWithinTransaction({

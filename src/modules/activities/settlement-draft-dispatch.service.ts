@@ -22,6 +22,22 @@ type PrismaTx = Prisma.TransactionClient;
 export const SETTLEMENT_DRAFT_GENERATE_JOB_TYPE = 'bulk_proxy';
 export const SETTLEMENT_DRAFT_GENERATE_JOB_ACTION = 'settlement_draft_generate';
 const SETTLEMENT_DRAFT_GENERATE_ITEM_KEY = 'generate';
+const GENERATION_JOB_SELECT = { id: true, statusCode: true, settlementVersionId: true } as const;
+
+function draftGenerationJobs(
+  activityId: string,
+  sealId: string,
+): Prisma.ActivityBatchJobWhereInput {
+  return {
+    activityId,
+    jobTypeCode: SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
+    AND: [
+      { payload: { path: ['action'], equals: SETTLEMENT_DRAFT_GENERATE_JOB_ACTION } },
+      { payload: { path: ['executionMode'], equals: 'async' } },
+      { payload: { path: ['evidenceSealId'], equals: sealId } },
+    ],
+  };
+}
 
 export interface SettlementDraftGenerateInput {
   activityId: string;
@@ -79,6 +95,32 @@ export class SettlementDraftDispatchService {
       await this.failSync(reservation.jobId, error);
       throw error;
     }
+  }
+
+  async currentGenerationJob(activityId: string, sealId: string) {
+    const where = draftGenerationJobs(activityId, sealId);
+    const job =
+      (await this.activeGenerationJob(this.prisma, where)) ??
+      (await this.prisma.activityBatchJob.findFirst({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: GENERATION_JOB_SELECT,
+      }));
+    return (
+      job && {
+        jobId: job.id,
+        statusCode: job.statusCode,
+        settlementVersionId: job.settlementVersionId,
+      }
+    );
+  }
+
+  private activeGenerationJob(tx: PrismaTx, where: Prisma.ActivityBatchJobWhereInput) {
+    return tx.activityBatchJob.findFirst({
+      where: { ...where, statusCode: { in: ['pending', 'processing'] } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: GENERATION_JOB_SELECT,
+    });
   }
 
   private async reserveWithOperationKeyReplay(
@@ -171,6 +213,12 @@ export class SettlementDraftDispatchService {
         new Set(population.map((row) => row.memberId)).size,
       );
       const asyncMode = populationSize > SETTLEMENT_DRAFT_SYNC_MAX_POPULATION;
+      if (
+        asyncMode &&
+        (await this.activeGenerationJob(tx, draftGenerationJobs(input.activityId, seal.id)))
+      ) {
+        throw new BizException(BizCode.SETTLEMENT_DRAFT_JOB_ALREADY_ACTIVE);
+      }
       const now = new Date();
       const job = await tx.activityBatchJob.create({
         data: {

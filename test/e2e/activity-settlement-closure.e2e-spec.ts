@@ -17,7 +17,11 @@ import {
   type ActivityClosureOutcome,
 } from '../../src/modules/activities/activity-closure.service';
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
-import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
+import {
+  LedgerPreparationService,
+  LEDGER_BASELINE_REPREPARED,
+  LEDGER_PREPARE_JOB_TYPE,
+} from '../../src/modules/activities/ledger-preparation.service';
 import { ParticipationTimeTruthQueryService } from '../../src/modules/activities/participation-time-truth-query.service';
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
@@ -137,6 +141,7 @@ describe('机器关账 —— 十二步 / 八类硬检查 (合同 §5.15 + §3.2
       settled?: boolean;
       /** 报名状态。缺省用生产 service 真正写的 `pass`。 */
       registrationStatus?: string;
+      priorDisposition?: 'returned' | 'reprepared';
       archiveWaitingDays?: number;
     } = {},
   ): Promise<ClosureFixture> {
@@ -244,12 +249,14 @@ describe('机器关账 —— 十二步 / 八类硬检查 (合同 §5.15 + §3.2
       select: { id: true },
     });
 
+    const newReview = options.priorDisposition === 'returned';
+    const versionNo = newReview ? 2 : 1;
     const run = await prisma.attendanceSettlementRun.create({
       data: {
         activityId: activity.id,
         statusCode: 'posting',
-        currentDraftVersion: 1,
-        currentSubmittedVersion: 1,
+        currentDraftVersion: versionNo,
+        currentSubmittedVersion: versionNo,
       },
       select: { id: true },
     });
@@ -257,7 +264,7 @@ describe('机器关账 —— 十二步 / 八类硬检查 (合同 §5.15 + §3.2
     const version = await prisma.attendanceSettlementVersion.create({
       data: {
         settlementRunId: run.id,
-        version: 1,
+        version: versionNo,
         evidenceSealId: seal.id,
         evidenceRevision: 0,
         populationRevision: 0,
@@ -339,13 +346,83 @@ describe('机器关账 —— 十二步 / 八类硬检查 (合同 §5.15 + §3.2
       resultRevisionIds.push(revision.id);
     }
 
+    // ST1-086: preserve the old terminal job and decision. The replacement still runs
+    // through the normal prepare and commit path below.
+    let previousBatchId: string | undefined;
+    if (options.priorDisposition) {
+      const previous = newReview
+        ? await prisma.attendanceSettlementVersion.create({
+            data: {
+              settlementRunId: run.id,
+              version: 1,
+              evidenceSealId: seal.id,
+              evidenceRevision: 0,
+              populationRevision: 0,
+              workflowRevision: 0,
+              contentHash: 'previous-' + tag,
+              personCount: memberCount,
+              sessionParticipationCount: memberCount,
+              serviceSegmentCount: memberCount,
+              createdByUserId: actor.id,
+              submittedAt: SEAL_AT,
+              statusCode: 'returned',
+              returnFromStage: null,
+              returnReason: '出勤重叠，已退回重新审核',
+            },
+          })
+        : version;
+      await prisma.settlementReviewAction.create({
+        data: {
+          settlementVersionId: previous.id,
+          stageCode: 'final',
+          actionCode: 'approve',
+          actorUserId: actor.id,
+          actedAt: SEAL_AT,
+          operationKey: tag + '-previous-decision',
+        },
+      });
+      const failed = await prisma.ledgerPostingBatch.create({
+        data: {
+          settlementRunId: run.id,
+          settlementVersionId: previous.id,
+          batchRevision: 1,
+          statusCode: 'failed',
+          requestKey: tag + '-previous-attempt',
+          totalCount: memberCount,
+          failureCount: 1,
+          failedAt: SEAL_AT,
+          preparedByUserId: actor.id,
+        },
+      });
+      previousBatchId = failed.id;
+      await prisma.activityBatchJob.create({
+        data: {
+          jobTypeCode: LEDGER_PREPARE_JOB_TYPE,
+          activityId: activity.id,
+          settlementVersionId: previous.id,
+          postingBatchId: failed.id,
+          operationKey: LEDGER_PREPARE_JOB_TYPE + ':' + failed.id,
+          payloadVersion: 1,
+          payload: {},
+          statusCode: 'dead',
+          attempts: 5,
+          completedAt: SEAL_AT,
+          lastErrorCode: newReview
+            ? 'BizException:' + BizCode.ATTENDANCE_TIME_OVERLAP.code
+            : LEDGER_BASELINE_REPREPARED,
+        },
+      });
+    }
     const batch = await prisma.ledgerPostingBatch.create({
       data: {
         settlementRunId: run.id,
         settlementVersionId: version.id,
-        batchRevision: 1,
+        batchRevision: previousBatchId ? 2 : 1,
         statusCode: 'preparing',
-        requestKey: `settlement-final-approve:${version.id}:${tag}`,
+        requestKey:
+          options.priorDisposition === 'reprepared'
+            ? 'ledger-baseline-reprepare:' + previousBatchId
+            : `settlement-final-approve:${version.id}:${tag}`,
         requestHash: `${tag}-approve-hash`,
         totalCount: memberCount,
         preparedByUserId: actor.id,
@@ -759,6 +836,136 @@ describe('机器关账 —— 十二步 / 八类硬检查 (合同 §5.15 + §3.2
       expect(details.openSegment).toBe(0);
     });
 
+    it.each(['returned', 'reprepared'] as const)(
+      'ST1-086 closes a posted run after %s without rewriting its failed attempt',
+      async (priorDisposition) => {
+        const f = await createClosureFixture({ priorDisposition });
+        const where = { activityId: f.activityId, statusCode: 'dead' };
+        const job = await prisma.activityBatchJob.findFirstOrThrow({ where });
+        const outcome = await runClose(f);
+        expect(outcome).toMatchObject({
+          outcome: 'closed',
+          closure: { settlementVersionId: f.versionId, postingBatchId: f.batchId, replayed: false },
+        });
+        expect(await prisma.activityBatchJob.findUniqueOrThrow({ where: { id: job.id } })).toEqual(
+          job,
+        );
+        expect(
+          await prisma.ledgerPostingBatch.count({
+            where: { settlementRunId: f.runId, statusCode: 'failed' },
+          }),
+        ).toBe(1);
+      },
+    );
+
+    it.each([
+      'unrelated',
+      'processing',
+      'leased',
+      'wrong-version',
+      'unclassified',
+      'unclear-return',
+      'no-replacement',
+      'partial_failed',
+    ] as const)('ST1-086 still blocks unfinished or unproven work: %s', async (change) => {
+      const f = await createClosureFixture({
+        priorDisposition: change === 'no-replacement' ? 'reprepared' : 'returned',
+      });
+      const job = await prisma.activityBatchJob.findFirstOrThrow({
+        where: { activityId: f.activityId, statusCode: 'dead' },
+      });
+      if (change === 'no-replacement') {
+        await prisma.ledgerPostingBatch.update({
+          where: { id: f.batchId },
+          data: { requestKey: f.tag + '-different' },
+        });
+      } else if (change === 'unclear-return') {
+        await prisma.attendanceSettlementVersion.updateMany({
+          where: { settlementRunId: f.runId, version: 1 },
+          data: { returnFromStage: 'first' },
+        });
+      } else {
+        const patch = {
+          unrelated: { jobTypeCode: 'export' },
+          processing: { statusCode: 'processing' },
+          leased: { leaseOwner: 'still-held' },
+          'wrong-version': { settlementVersionId: f.versionId },
+          unclassified: { lastErrorCode: 'UNRELATED_FAILURE' },
+          partial_failed: { statusCode: 'partial_failed' },
+        };
+        await prisma.activityBatchJob.update({ where: { id: job.id }, data: patch[change] });
+      }
+      expect(expectOnlyGap(await runClose(f), 'pending_work_exists').unfinishedJob).toBe(1);
+      await expectNothingWritten(f);
+    });
+
+    it.each(['replaced-again', 'corrected-later', 'orphan'] as const)(
+      'ST1-086 checks the next replacement batch: %s',
+      async (path) => {
+        const f = await createClosureFixture({
+          priorDisposition: path === 'corrected-later' ? 'returned' : 'reprepared',
+        });
+        const old = await prisma.activityBatchJob.findFirstOrThrow({
+          where: { activityId: f.activityId, statusCode: 'dead' },
+        });
+        const corrected = path === 'corrected-later';
+        await prisma.ledgerPostingBatch.update({
+          where: { id: f.batchId },
+          data: { batchRevision: 3, requestKey: f.tag + '-latest' },
+        });
+        const between = await prisma.ledgerPostingBatch.create({
+          data: {
+            settlementRunId: f.runId,
+            settlementVersionId: old.settlementVersionId!,
+            batchRevision: 2,
+            statusCode: corrected ? 'committed' : 'failed',
+            failedAt: corrected ? null : SEAL_AT,
+            committedAt: corrected ? SEAL_AT : null,
+            requestKey: 'ledger-baseline-reprepare:' + old.postingBatchId,
+          },
+        });
+        if (corrected) {
+          await prisma.attendanceSettlementVersion.update({
+            where: { id: between.settlementVersionId },
+            data: { statusCode: 'approved', returnReason: null },
+          });
+          await prisma.activityBatchJob.update({
+            where: { id: old.id },
+            data: { lastErrorCode: LEDGER_BASELINE_REPREPARED },
+          });
+        } else {
+          await prisma.ledgerPostingBatch.update({
+            where: { id: f.batchId },
+            data: { requestKey: 'ledger-baseline-reprepare:' + between.id },
+          });
+          if (path === 'orphan') {
+            expect(expectOnlyGap(await runClose(f), 'pending_work_exists').unfinishedJob).toBe(1);
+            await expectNothingWritten(f);
+            return;
+          }
+          await prisma.activityBatchJob.create({
+            data: {
+              activityId: f.activityId,
+              jobTypeCode: LEDGER_PREPARE_JOB_TYPE,
+              postingBatchId: between.id,
+              settlementVersionId: f.versionId,
+              statusCode: 'dead',
+              attempts: 1,
+              completedAt: SEAL_AT,
+              operationKey: LEDGER_PREPARE_JOB_TYPE + ':' + between.id,
+              lastErrorCode: LEDGER_BASELINE_REPREPARED,
+              payloadVersion: 1,
+              payload: {},
+            },
+          });
+        }
+        expect(await runClose(f)).toMatchObject({
+          outcome: 'closed',
+          closure: { postingBatchId: f.batchId },
+        });
+      },
+    );
+
     it('AC-061 待复核离线打卡 ⇒ 只有 pending_work_exists', async () => {
       const fixture = await createClosureFixture();
       const publishReview = await prisma.activityPublishReview.create({
@@ -900,6 +1107,97 @@ describe('机器关账 —— 十二步 / 八类硬检查 (合同 §5.15 + §3.2
       expect(details.participatingIdentityOutOfPopulation).toBe(1);
       expect(details.unresolvedIdentity).toBe(0);
       expect(details.participatingRegistrationWithoutIdentity).toBe(0);
+    });
+
+    it('AUD-0103 外场身份不能挂在本场已入账版本关账', async () => {
+      const f = await createClosureFixture({ memberCount: 1 });
+      const other = await createClosureFixture({ memberCount: 1 });
+      expect(f.activityId).not.toBe(other.activityId);
+      await prisma.participantSettlementResultRevision.create({
+        data: {
+          settlementVersionId: f.versionId,
+          participationIdentityId: other.identityIds[0],
+          revision: 1,
+          resultCode: 'leave',
+          recognizedServiceHours: 0,
+          recognizedContributionPoints: 0,
+          calculatedServiceHours: 0,
+          calculatedContributionPoints: 0,
+          statusCode: 'committed',
+        },
+      });
+      const details = expectOnlyGap(await runClose(f), 'settlement_incomplete');
+      expect(details.resultOutOfPopulation).toBe(1);
+      await expectNothingWritten(f);
+      await expectNothingWritten(other);
+    });
+
+    it.each(['underHours', 'underPoints', 'overHours', 'overPoints'] as const)(
+      'AUD-0104 当前认定与入账不一致 %s',
+      async (scenario) => {
+        const f = await createClosureFixture({ memberCount: 1 });
+        // Standalone input fixture: leave credit history intact. No path changes user data.
+        const point = scenario.endsWith('Points');
+        const value = scenario.startsWith('under') ? '0.01' : '-0.01';
+        await prisma.participantSettlementResultRevision.update({
+          where: { id: f.resultRevisionIds[0] },
+          data: point
+            ? {
+                recognizedContributionPoints: { increment: value },
+                calculatedContributionPoints: { increment: value },
+              }
+            : {
+                recognizedServiceHours: { increment: value },
+                calculatedServiceHours: { increment: value },
+              },
+        });
+        const details = expectOnlyGap(await runClose(f), 'ledger_incomplete');
+        expect(details.resultWithoutLedgerEntry).toBe(0);
+        expect(details.resultAmountMismatch).toBe(1);
+        await expectNothingWritten(f);
+      },
+    );
+
+    it('AUD-0104 两人成果相抵仍逐笔拒绝，避免只核整场合计', async () => {
+      const f = await createClosureFixture();
+      for (const [index, id] of f.resultRevisionIds.entries()) {
+        const increment = index === 0 ? '0.01' : '-0.01';
+        await prisma.participantSettlementResultRevision.update({
+          where: { id },
+          data: { recognizedServiceHours: { increment }, calculatedServiceHours: { increment } },
+        });
+      }
+      const details = expectOnlyGap(await runClose(f), 'ledger_incomplete');
+      expect(details.resultAmountMismatch).toBe(2);
+      await expectNothingWritten(f);
+    });
+
+    it('AUD-0104 已认定与合计相同，日分配中实得与封顶调换仍拒绝', async () => {
+      const f = await createClosureFixture({ memberCount: 1, recognizedPoints: 4 });
+      const changed = await prisma.participantSettlementDay.updateMany({
+        where: { resultRevisionId: f.resultRevisionIds[0] },
+        data: { creditedPoints: 1, cappedOutPoints: 3 },
+      });
+      expect(changed.count).toBe(1);
+      const details = expectOnlyGap(await runClose(f), 'ledger_incomplete');
+      expect(details.resultAmountMismatch).toBe(1);
+      await expectNothingWritten(f);
+    });
+
+    it('AUD-0104 单人正确入账，认定高于当日上限仍可关账', async () => {
+      const f = await createClosureFixture({ memberCount: 1, recognizedPoints: 4 });
+      const sum = await prisma.participationLedgerEntry.aggregate({
+        where: { postingBatchId: f.batchId },
+        _sum: {
+          recognizedPointsDelta: true,
+          creditedPointsDelta: true,
+          cappedOutPointsDelta: true,
+        },
+      });
+      expect(sum._sum.recognizedPointsDelta?.toString()).toBe('4');
+      expect(sum._sum.creditedPointsDelta?.toString()).toBe('3');
+      expect(sum._sum.cappedOutPointsDelta?.toString()).toBe('1');
+      expect((await runClose(f)).outcome).toBe('closed');
     });
 
     it('⑤ 有人员结果还没 committed ⇒ 只有 settlement_incomplete(§5.15 ⑥)', async () => {

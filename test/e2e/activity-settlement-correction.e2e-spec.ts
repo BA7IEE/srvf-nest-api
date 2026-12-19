@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma, Role, UserStatus } from '@prisma/client';
+import request from 'supertest';
 
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
@@ -16,7 +17,9 @@ import { CORRECTION_CHANGE_SCHEMA_VERSION } from '../../src/modules/activities/c
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
 import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
 import { ActivityFeedbacksService } from '../../src/modules/activity-feedbacks/activity-feedbacks.service';
+import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
+import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
@@ -151,6 +154,9 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
     options: {
       memberCount?: number;
       recognizedPoints?: number;
+      existingMember?: string;
+      offsetHours?: number;
+      v6Limit?: 'trainee' | 'teacher' | 'exchange';
       closeIt?: boolean;
       /**
        * 这些索引的队员基础结果写成 `absent`(认定时长 / 贡献值恒 0),
@@ -168,13 +174,22 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
     sequence += 1;
     const tag = `correction-${sequence}`;
 
+    const offset = (options.offsetHours ?? 0) * 3_600_000;
+    const startsAt = new Date(SESSION_START.getTime() + offset);
+    const endsAt = new Date(SESSION_END.getTime() + offset);
+    const sealedAt = new Date(SEAL_AT.getTime() + offset);
     const activity = await prisma.activity.create({
       data: {
         title: `更正活动 ${sequence}`,
-        activityTypeCode: `activity-correction-type-${sequence}`,
+        activityTypeCode:
+          options.v6Limit === 'exchange'
+            ? 'competition_exchange'
+            : options.v6Limit
+              ? 'team_training'
+              : `activity-correction-type-${sequence}`,
         organizationId,
-        startAt: SESSION_START,
-        endAt: SESSION_END,
+        startAt: startsAt,
+        endAt: endsAt,
         location: '深圳',
         statusCode: 'published',
       },
@@ -186,13 +201,13 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         activityId: activity.id,
         code: `${tag}-s0`,
         name: `${tag} 场次`,
-        startAt: SESSION_START,
-        endAt: SESSION_END,
+        startAt: startsAt,
+        endAt: endsAt,
         locationText: '深圳',
-        checkInOpenAt: new Date(SESSION_START.getTime() - 3600_000),
-        checkInCloseAt: new Date(SESSION_START.getTime() + 3600_000),
-        checkOutOpenAt: SESSION_START,
-        checkOutCloseAt: new Date(SESSION_END.getTime() + 3600_000),
+        checkInOpenAt: new Date(startsAt.getTime() - 3600_000),
+        checkInCloseAt: new Date(startsAt.getTime() + 3600_000),
+        checkOutOpenAt: startsAt,
+        checkOutCloseAt: new Date(endsAt.getTime() + 3600_000),
         locationRequired: false,
         locationPolicySourceCode: 'session',
         statusCode: 'scheduled',
@@ -200,15 +215,18 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       select: { id: true },
     });
 
-    const memberIds = Array.from({ length: memberCount }, () => randomUUID());
-    await prisma.member.createMany({
-      data: memberIds.map((id, index) => ({
-        id,
-        memberNo: `${tag}-m${index}`,
-        ...memberIdentityData(`${tag} 队员 ${index}`),
-        gradeCode: 'level-2',
-      })),
-    });
+    const memberIds = options.existingMember
+      ? [options.existingMember]
+      : Array.from({ length: memberCount }, () => randomUUID());
+    if (!options.existingMember)
+      await prisma.member.createMany({
+        data: memberIds.map((id, index) => ({
+          id,
+          memberNo: `${tag}-m${index}`,
+          ...memberIdentityData(`${tag} 队员 ${index}`),
+          gradeCode: 'level-2',
+        })),
+      });
     const registrationIds = memberIds.map(() => randomUUID());
     await prisma.activityRegistration.createMany({
       data: registrationIds.map((id, index) => ({
@@ -247,7 +265,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         evidenceRevision: 0,
         populationRevision: 0,
         workflowRevision: 0,
-        allWindowsClosedAt: SEAL_AT,
+        allWindowsClosedAt: sealedAt,
         openSegmentCount: 0,
         manualReviewPendingCount: 0,
         populationCountDistinct: memberCount,
@@ -255,7 +273,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         contentHash: `seal-hash-${tag}`,
         statusCode: 'active',
         sealedByUserId: submitter.id,
-        sealedAt: SEAL_AT,
+        sealedAt: sealedAt,
       },
       select: { id: true },
     });
@@ -285,7 +303,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         // ⭐ 提交人 = `submitter` —— §7.5 后半句「若更正由**原结算提交人**提出仍适用」
         //    那条 red-first 就靠它成立。
         createdByUserId: submitter.id,
-        submittedAt: SEAL_AT,
+        submittedAt: sealedAt,
         statusCode: 'approved',
         operationKey: `${tag}-submit-key`,
         requestHash: `${tag}-submit-hash`,
@@ -317,8 +335,8 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
           memberId: memberIds[index],
           eventTypeCode: 'check_in',
           sourceCode: 'self_qr',
-          occurredAt: SESSION_START,
-          receivedAt: SESSION_START,
+          occurredAt: startsAt,
+          receivedAt: startsAt,
           operatorUserId: submitter.id,
           eventKey: `${tag}-in-${index}`,
           requestHash: `${tag}-in-hash-${index}`,
@@ -334,8 +352,8 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
           sourceCheckInEventId: checkIn.id,
           resultCode: 'valid',
           statusCode: 'draft',
-          checkInAt: SESSION_START,
-          checkOutAt: new Date(SESSION_START.getTime() + 2 * 3600_000),
+          checkInAt: startsAt,
+          checkOutAt: new Date(startsAt.getTime() + 2 * 3600_000),
           serviceHours: 2,
         },
       });
@@ -351,6 +369,9 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
           recognizedContributionPoints: isAbsent ? 0 : recognizedPoints,
           calculatedServiceHours: isAbsent ? 0 : recognizedHours,
           calculatedContributionPoints: isAbsent ? 0 : recognizedPoints,
+          ...(options.v6Limit
+            ? { exceptionFlagsJson: { contributionV6: { limit: options.v6Limit } } }
+            : {}),
           statusCode: 'draft',
         },
         select: { id: true },
@@ -606,6 +627,68 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       ]);
     });
 
+    it('V6 学员跨活动封顶，保留核定值；更正先释放本次原分，另一个类别仍受全日上限约束', async () => {
+      const first = await createSettledActivity({
+        memberCount: 1,
+        recognizedPoints: 1,
+        offsetHours: -1,
+        v6Limit: 'trainee',
+      });
+      const memberId = first.memberIds[0];
+      let offsetHours = -1;
+      const next = (v6Limit: 'trainee' | 'teacher' | 'exchange', recognizedPoints: number) =>
+        createSettledActivity({
+          memberCount: 1,
+          existingMember: memberId,
+          offsetHours: (offsetHours += 4),
+          v6Limit,
+          recognizedPoints,
+        });
+      const outcome = async (activityId: string) => {
+        const entries = await prisma.participationLedgerEntry.findMany({
+          where: { activityId, entryTypeCode: 'contribution_credit', memberId },
+          select: {
+            recognizedPointsDelta: true,
+            creditedPointsDelta: true,
+            cappedOutPointsDelta: true,
+          },
+        });
+        return entries.map((entry) => [
+          Number(entry.recognizedPointsDelta),
+          Number(entry.creditedPointsDelta),
+          Number(entry.cappedOutPointsDelta),
+        ]);
+      };
+      const second = await next('trainee', 0.5);
+      expect(await outcome(second.activityId)).toEqual([[0.5, 0, 0.5]]);
+      const other = await next('teacher', 2);
+      expect(await outcome(other.activityId)).toEqual([[2, 1.5, 0.5]]);
+      const last = await next('exchange', 1);
+      expect(await outcome(last.activityId)).toEqual([[1, 0.5, 0.5]]);
+      const revise = async (fixture: CorrectionFixture, points: string) => {
+        const requestId = await submitAndApprove(fixture, pointsChange(fixture, points));
+        const result = await correction.apply(applyInput(fixture, requestId), reviewer, auditMeta);
+        expect(result.commit.correctionStatus).toBe('applied');
+      };
+      await revise(first, '0.60');
+      expect(await outcome(first.activityId)).toEqual(
+        expect.arrayContaining([
+          [1, 1, 0],
+          [0.6, 0.6, 0],
+        ]),
+      );
+      await revise(second, '0.80');
+      expect(await outcome(second.activityId)).toEqual(
+        expect.arrayContaining([
+          [0.5, 0, 0.5],
+          [0.8, 0.4, 0.4],
+        ]),
+      );
+      expect(await dayStates([memberId])).toEqual([
+        { memberId, ledgerDate: LEDGER_DATE, version: 6, credited: '3.00' },
+      ]);
+    });
+
     it('🔴 满额更正后仍是满额 —— 日上限基线必须扣掉本次冲回', async () => {
       // 这是本刀最隐蔽的一处:旧账当日已记满 3.00、更正后仍应是 3.00。
       // 若补记时不把冲回让出来的额度扣回去,余额会算成 0 ⇒ 补记全进 cappedOut,
@@ -638,6 +721,34 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
         auditMeta,
       );
       expect(committed.ledger.batchStatus).toBe('committed');
+    });
+
+    it('更正生成新版时保留已有异常标记和空值', async () => {
+      const fixture = await createSettledActivity();
+      const flags = { blockers: ['preserve-for-review'], note: { source: 'settlement' } };
+      await prisma.participantSettlementResultRevision.update({
+        where: { id: fixture.resultRevisionIds[0] },
+        data: { exceptionFlagsJson: flags },
+      });
+
+      const requestId = await submitAndApprove(fixture, pointsChange(fixture, '0.60'));
+      const prepared = await correction.prepare(
+        applyInput(fixture, requestId),
+        reviewer,
+        auditMeta,
+      );
+      const rows = await prisma.participantSettlementResultRevision.findMany({
+        where: { id: { in: prepared.newResultRevisionIds } },
+        select: { baseResultRevisionId: true, exceptionFlagsJson: true },
+      });
+      expect(
+        new Map(rows.map((row) => [row.baseResultRevisionId, row.exceptionFlagsJson])),
+      ).toEqual(
+        new Map([
+          [fixture.resultRevisionIds[0], flags],
+          [fixture.resultRevisionIds[1], null],
+        ]),
+      );
     });
 
     it('🔴 ④-b 同一条原分录被冲两次 ⇒ 20107 拒绝', async () => {
@@ -1258,7 +1369,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
      */
     async function appUserFor(memberId: string, label: string): Promise<CurrentUserPayload> {
       const user = await createTestUser(app, {
-        username: `correction-feedback-${label}-${randomUUID().slice(0, 8)}`,
+        username: `cfb-${label}-${randomUUID().slice(0, 8)}`,
         role: Role.USER,
       });
       await prisma.user.update({ where: { id: user.id }, data: { memberId } });
@@ -1271,7 +1382,7 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       };
     }
 
-    /** 评价面只对 `completed` 活动开放(全仓无 complete 端点,字典占位;与评价 spec 同做法)。 */
+    /** 这里从已完成的合成活动起步，让测试专注结算更正和评价的联动。 */
     async function markCompleted(activityId: string): Promise<void> {
       await prisma.activity.update({
         where: { id: activityId },
@@ -1286,18 +1397,24 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       const flippedUser = await appUserFor(flipped, 'flip');
       const untouchedUser = await appUserFor(untouched, 'keep');
 
-      // 两人都已提交过评价 —— `eligibilityCorrected` 只在"提交过、现在没资格了"时为真,
-      // 没有这一行就永远读不到那一格。
-      for (const memberId of [flipped, untouched]) {
-        await prisma.activityFeedback.create({
-          data: {
-            activityId: fixture.activityId,
-            memberId,
-            rating: 5,
-            comment: '很好',
-          },
-        });
+      const feedbackPath = `/api/app/v1/my/activities/${fixture.activityId}/feedback`;
+      const flippedLogin = await loginAs(app, flippedUser.username);
+      const untouchedLogin = await loginAs(app, untouchedUser.username);
+      for (const actor of [flippedLogin, untouchedLogin]) {
+        const submitted = await request(httpServer(app))
+          .put(feedbackPath)
+          .set('Authorization', actor.authHeader)
+          .send({ rating: 5, comment: '很好' });
+        expect(submitted.status).toBe(200);
       }
+      const feedbackBefore = await request(httpServer(app))
+        .get(feedbackPath)
+        .set('Authorization', flippedLogin.authHeader);
+      expect(feedbackBefore.status).toBe(200);
+      expect(feedbackBefore.body.data).toMatchObject({
+        canSubmit: true,
+        feedback: { rating: 5, comment: '很好', eligibilityCorrected: false },
+      });
 
       const before = await closureFacts(fixture.activityId);
       expect(before.revision).toBe(1);
@@ -1305,12 +1422,6 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       expect(before.resultCounts).toStrictEqual({ present: 2 });
       expect(Number(before.serviceHours)).toBe(8);
       expect(Number(before.contributionPoints)).toBe(2.4);
-      await expect(
-        activityFeedbacks.getMine(fixture.activityId, flippedUser),
-      ).resolves.toMatchObject({
-        canSubmit: true,
-        feedback: expect.objectContaining({ eligibilityCorrected: false }),
-      });
 
       const requestId = await submitAndApprove(
         fixture,
@@ -1342,25 +1453,20 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       expect(await dayStates([flipped])).toStrictEqual([
         { memberId: flipped, ledgerDate: LEDGER_DATE, version: 2, credited: '0.00' },
       ]);
-      // ⑤ 评价资格:被改的那位从"可评价"变成"不可评价",历史评价原样保留(不静默删)。
-      //
-      // 🔴🔴 **这里少了一格,是实测查出来的缺陷,不是本用例偷懒 —— 逐字写在这里免得后来者以为覆盖全了。**
-      //    `eligibilityCorrected`(「最新结算纠错是否已撤销本人的当前评价资格」)走真更正链时
-      //    **恒为 false**,它只在手写夹具里才会变 true:
-      //      · `wasEligibleBeforeLatestClosure()` 找旧 closure 上的结果行时带
-      //        `statusCode: 'committed'` 这个条件(`activity-feedbacks.service.ts`);
-      //      · 而真更正链在 commit 同事务里把**旧结果行一律投影成 `superseded`**
-      //        (`correction-application.service.ts` 的 `SET "statusCode" = 'superseded'`,§5.14 ⑥ 要求的);
-      //      ⇒ 两者对不上,那次查询在生产路径上永远查不到东西。
-      //    既有 AC-065 用例读到 `eligibilityCorrected: true`,是因为它的夹具**手写**两版结果行、
-      //    两版都留在 `committed`、旧 closure 只改 statusCode —— 那是真更正链从不产出的形态。
-      //    ⇒ 本刀**不修**(AGENTS §2:调研中发现的问题不顺手修,先汇报),也**不把 false 断言进来**
-      //      —— 断言 false 等于给缺陷发一张契约。已登记进 `NEXT_TASKS` P1-28 的验收分拣小节。
       await expect(
-        activityFeedbacks.getMine(fixture.activityId, flippedUser),
-      ).resolves.toMatchObject({
+        prisma.participantSettlementResultRevision.findUniqueOrThrow({
+          where: { id: fixture.resultRevisionIds[0] },
+          select: { statusCode: true },
+        }),
+      ).resolves.toEqual({ statusCode: 'superseded' });
+      // The same participant reads the original, unchanged feedback through the App endpoint.
+      const feedbackAfter = await request(httpServer(app))
+        .get(feedbackPath)
+        .set('Authorization', flippedLogin.authHeader);
+      expect(feedbackAfter.status).toBe(200);
+      expect(feedbackAfter.body.data).toMatchObject({
         canSubmit: false,
-        feedback: expect.objectContaining({ rating: 5, comment: '很好' }),
+        feedback: { ...feedbackBefore.body.data.feedback, eligibilityCorrected: true },
       });
 
       // 🔴 正对照:未被更正的那位,分数原样、评价资格原样 ——
@@ -1368,11 +1474,13 @@ describe('更正应用 —— 冲回 / 补记 / 原子切换 / 重新关账 (合
       expect(await dayStates([untouched])).toStrictEqual([
         { memberId: untouched, ledgerDate: LEDGER_DATE, version: 2, credited: '1.20' },
       ]);
-      await expect(
-        activityFeedbacks.getMine(fixture.activityId, untouchedUser),
-      ).resolves.toMatchObject({
+      const untouchedFeedback = await request(httpServer(app))
+        .get(feedbackPath)
+        .set('Authorization', untouchedLogin.authHeader);
+      expect(untouchedFeedback.status).toBe(200);
+      expect(untouchedFeedback.body.data).toMatchObject({
         canSubmit: true,
-        feedback: expect.objectContaining({ eligibilityCorrected: false }),
+        feedback: { rating: 5, comment: '很好', eligibilityCorrected: false },
       });
     });
 

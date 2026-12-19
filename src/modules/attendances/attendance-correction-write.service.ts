@@ -12,6 +12,7 @@ const correctionRequestLockedSelect = {
   baseResultRevisionId: true,
   baseClosureRevision: true,
   requestedChangeJson: true,
+  attachmentIds: true,
   statusCode: true,
   submittedByUserId: true,
   reviewedByUserId: true,
@@ -161,6 +162,22 @@ export class AttendanceCorrectionWriteService {
         statusCode: 'preparing',
       },
       select: { id: true },
+    });
+  }
+
+  async markApplicationBaselineExpired(
+    tx: Prisma.TransactionClient,
+    correctionApplicationId: string,
+    correctionRequestId: string,
+  ): Promise<void> {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    await tx.correctionApplication.update({
+      where: { id: correctionApplicationId },
+      data: { statusCode: 'failed' },
+    });
+    await tx.attendanceCorrectionRequest.update({
+      where: { id: correctionRequestId },
+      data: { statusCode: 'approved', version: { increment: 1 } },
     });
   }
 

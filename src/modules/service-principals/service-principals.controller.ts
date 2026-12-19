@@ -4,6 +4,7 @@ import type { Request } from 'express';
 
 import {
   ApiBizErrorResponse,
+  ApiWrappedArrayResponse,
   ApiWrappedCreatedResponse,
   ApiWrappedOkResponse,
   ApiWrappedPageResponse,
@@ -144,7 +145,7 @@ export class ServicePrincipalsController {
     summary: '凭证元数据列表(永不返回 hash / 原始 Secret) [rbac: service-principal.read.record]',
   })
   @RequiresPermission('service-principal.read.record')
-  @ApiWrappedOkResponse(ServicePrincipalCredentialResponseDto)
+  @ApiWrappedArrayResponse(ServicePrincipalCredentialResponseDto)
   @ApiBizErrorResponse(BizCode.SERVICE_PRINCIPAL_NOT_FOUND, BizCode.RBAC_FORBIDDEN)
   async listCredentials(
     @Param() params: IdParamDto,
@@ -160,10 +161,12 @@ export class ServicePrincipalsController {
   })
   @RequiresPermission('service-principal.revoke.credential')
   @ApiWrappedCreatedResponse(ServicePrincipalCredentialResponseDto)
-  @ApiBizErrorResponse(BizCode.SERVICE_PRINCIPAL_NOT_FOUND)
-  @ApiBizErrorResponse(BizCode.SERVICE_CREDENTIAL_NOT_FOUND)
-  @ApiBizErrorResponse(BizCode.SERVICE_CREDENTIAL_ALREADY_REVOKED)
-  @ApiBizErrorResponse(BizCode.RBAC_FORBIDDEN)
+  @ApiBizErrorResponse(
+    BizCode.SERVICE_PRINCIPAL_NOT_FOUND,
+    BizCode.SERVICE_CREDENTIAL_NOT_FOUND,
+    BizCode.SERVICE_CREDENTIAL_ALREADY_REVOKED,
+    BizCode.RBAC_FORBIDDEN,
+  )
   async revokeCredential(
     @Param() params: IdParamDto & { credentialId: string },
     @CurrentUser() currentUser: CurrentUserPayload,

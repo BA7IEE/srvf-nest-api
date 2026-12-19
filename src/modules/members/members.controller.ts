@@ -459,7 +459,7 @@ export class MembersController {
   @RequiresPermission('member.delete.record', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({
     summary:
-      '软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有 active 部门归属 / 绑定 user 则拒绝;非常规离队入口) [rbac: member.delete.record]',
+      '软删队员(码不绑 biz-admin,仅 SUPER_ADMIN 短路;有在任主归属、绑定账号或进行中的入队申请则拒绝;非常规离队入口) [rbac: member.delete.record]',
   })
   @ApiWrappedOkResponse(MemberResponseDto)
   @ApiBizErrorResponse(
@@ -469,6 +469,9 @@ export class MembersController {
     BizCode.MEMBER_NOT_FOUND,
     BizCode.MEMBER_HAS_ACTIVE_DEPARTMENT,
     BizCode.MEMBER_HAS_LINKED_USER,
+    BizCode.TEAM_JOIN_MEMBER_HAS_LIVE_APPLICATION,
+    BizCode.CONCURRENT_WRITE_LOCK_TIMEOUT,
+    BizCode.CONCURRENT_WRITE_DEADLOCK,
   )
   softDelete(
     @Param() params: IdParamDto,

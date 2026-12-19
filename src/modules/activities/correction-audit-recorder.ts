@@ -194,6 +194,26 @@ export class CorrectionAuditRecorder {
     });
   }
 
+  async logBaselineExpired(args: {
+    correctionRequestId: string;
+    correctionApplicationId: string;
+    activityId: string;
+    postingBatchId: string;
+    actorUserId: string;
+    actorRoleSnap: Role;
+    auditMeta: AuditMeta;
+    tx: Prisma.TransactionClient;
+  }): Promise<void> {
+    await this.write(args.activityId, args, {
+      operation: 'correction-baseline-expired',
+      correctionRequestId: args.correctionRequestId,
+      correctionApplicationId: args.correctionApplicationId,
+      postingBatchId: args.postingBatchId,
+      requestStatus: 'approved',
+      applicationStatus: 'failed',
+    });
+  }
+
   async logCommit(args: {
     correctionRequestId: string;
     correctionApplicationId: string;

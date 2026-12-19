@@ -2949,8 +2949,8 @@ function buildItems(signoff: SignoffState, acceptance: AcceptanceEvidence): Item
       subs: [
         eviSub('10a', 'B', '仓内现成的「只读」机制', [
           '合同 §16.4 给了两条路:(i) gate 切为拒绝新写;(ii) 部署只读维护镜像。维护者 2026-08-26 拍板走 (i),用现成的闸、不建镜像。',
-          '(i) 已落地为闸的**第三态** ACTIVITY_WORKFLOW_READONLY=true:两个写方向一起拒(具名码 20158 / 503),读面取数逐字不变(§16.5 要求即使只读也可查询导出)。',
-          '   ⭐ 它解的是二值闸解不了的那一格:上线后把 ACTIVITY_V11_WORKFLOW_ENABLED 关掉会**重新放开旧考勤写**,而 §16.4 第 5 条禁止「切回旧表写入」。',
+          'ACTIVITY_WORKFLOW_READONLY=true 时拒绝场次考勤与结算写入（20158 / 503），不改变已入账结果的读取。',
+          '关闭 ACTIVITY_V11_WORKFLOW_ENABLED 也不会恢复已退役的写入口。',
           '   判据:src/common/activity-workflow/activity-workflow-readonly.spec.ts —— 四态穷举无混合态 + 只读位纯减法 + 关态行为逐字不变,每维各自成 it。',
           '🔴 **边界**:只读态继承闸本身的范围 = **结算真相链**,报名 / 活动编辑 / 通知 / 用户管理照常可写 ⇒ **不是全站只读**。',
           '   为什么只冻一半(维护者 2026-08-26 拍板,原话):「出问题最可能出在结算(并发 / 关账 / 更正 / 账本最复杂);而报名、查数据这些**不产生新账**,冻它们没有止血作用,只是让人用不了。随时可以再加『全站只读』,反过来很难。」',

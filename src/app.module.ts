@@ -127,18 +127,14 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     EmergencyContactsModule,
     CertificatesModule,
     InsurancesModule,
-    // V2 第一阶段批次 3A(2026-05-11):activities + activity-registrations(含 CSV export)。
-    // V2 第一阶段批次 3B(2026-05-11):attendances(双 model AttendanceSheet + AttendanceRecord;
-    // APD review;/me/attendance-records;触发 eventPlaceholder('attendance.recorded') approved-only)。
+    // 场次考勤由打卡事件和服务时段投影，结算后读取正式认定结果。
     ActivitiesModule,
     ActivityRegistrationsModule,
     AttendancesModule,
     // 活动评价 F2(2026-07-16):App self PUT/GET；approved 到场资格 + completed/endAt 窗口；
     // 0 RBAC / 0 audit / 0 cron，不 import participation 兄弟 service。
     ActivityFeedbacksModule,
-    // V2 第一阶段批次 5-A(2026-05-12):contribution-rules CRUD
-    //   (沿 D6 v1.1;path /api/system/v1/contribution-rules;230xx 段位;
-    //    attendance 预填仍由 AttendancesService.applyContributionRulePrefill 完成,本模块不动 attendance)
+    // 这里维护贡献规则。实际预填由生成结算草稿的事务完成。
     ContributionRulesModule,
     // V2 第一阶段批次 6:audit_logs 基础设施
     //   (D6 v1.1 §4 / §5 / §6;path /api/system/v1/audit-logs;140xx + 141xx 段位)。

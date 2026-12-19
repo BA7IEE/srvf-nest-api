@@ -27,6 +27,7 @@ describe('C2 outcome query boundaries', () => {
       createdAt: new Date('2026-09-07T00:00:00.000Z'),
     };
     const tx = {
+      activityMetricSetVersion: { findFirst: jest.fn().mockResolvedValue(null) },
       activityOutcomeRevision: {
         count: jest.fn().mockResolvedValue(1),
         findMany: jest.fn().mockResolvedValue([row]),
@@ -97,6 +98,37 @@ describe('C2 outcome query boundaries', () => {
     );
     expect(f.tx.activityOutcomeRevision.findMany).not.toHaveBeenCalled();
   });
+  it('uses record permission and does not query metric definitions for an unauthorized reader', async () => {
+    const f = fixture();
+    f.access.authorize.mockRejectedValue(new BizException(BizCode.FORBIDDEN));
+    await expect(f.service.entryContext('activity', actor)).rejects.toThrow(
+      new BizException(BizCode.FORBIDDEN),
+    );
+    expect(f.access.authorize).toHaveBeenCalledWith(
+      f.tx,
+      actor,
+      'activity',
+      'activity.outcome.record',
+    );
+    expect(f.tx.activityMetricSetVersion.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('rejects entry form responses whose selected version changed during the read', async () => {
+    const f = fixture();
+    const activity = {
+      metricRequirementCode: 'required',
+      selectedMetricSetVersionId: 'old-set',
+      selectedMetricSetDefinitionHash: 'a'.repeat(64),
+      statusCode: 'draft',
+    };
+    f.access.authorize
+      .mockResolvedValueOnce({ activity })
+      .mockResolvedValueOnce({ activity: { ...activity, selectedMetricSetVersionId: 'new-set' } });
+    await expect(f.service.entryContext('activity', actor)).rejects.toThrow(
+      new BizException(BizCode.ACTIVITY_OUTCOME_STALE),
+    );
+  });
+
   it.each([
     { page: 0, pageSize: 20 },
     { page: 1, pageSize: 101 },

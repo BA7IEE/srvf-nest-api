@@ -561,7 +561,10 @@ export class MembersService {
   // 离队走 PATCH /:id/status → INACTIVE(不软删档案);软删仅"档案彻底无效"场景。
   async softDelete(id: string, currentUser: CurrentUserPayload): Promise<MemberResponseDto> {
     await this.access.assertCanOrThrow(currentUser, 'member.delete.record', { type: 'member', id });
-    return this.prisma.$transaction(async (tx) => {
+    return runMemberLinearizedTransaction(this.prisma, async (tx) => {
+      // Apply the same member-key-before-row-lock order as submit, enrollment and offboard.
+      await assertEnrollmentIdentityChangeAllowed(tx, id, new Date());
+      await lockMemberLifecycle(tx, id);
       await this.access.findMemberOrThrow(id, tx);
 
       const [activeDeptCount, linkedUserCount] = await Promise.all([

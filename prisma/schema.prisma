@@ -92,8 +92,7 @@ model User {
   activitySeriesRevisionsCreated   ActivitySeriesRevision[]           @relation("ActivitySeriesRevisionCreator")
   registrationsReviewed            ActivityRegistration[]             @relation("RegistrationReviewer")
   registrationsCancelled           ActivityRegistration[]             @relation("RegistrationCanceller")
-  // V2 第一阶段批次 4-A:终审反向 relation。详见 docs/批次4_贡献值业务规则_schema草案评审决议表 D-S5。
-  // APD 部门部长 / 副部长终审通过 / 驳回时填入 AttendanceSheet.finalReviewerUserId。
+  // 活动考勤申报人。
   activitiesAttendanceDeclared     Activity[]                         @relation("ActivityAttendanceDeclaration")
   activityPublishReviewsSubmitted  ActivityPublishReview[]            @relation("ActivityPublishReviewSubmitter")
   activityPublishReviewsReviewed   ActivityPublishReview[]            @relation("ActivityPublishReviewReviewer")
@@ -3608,18 +3607,10 @@ model ActivityRegistration {
   @@index([statusSummaryCode])
 }
 
-// ===== 活动自助 GPS 签到 F1:activity_check_ins =====
-//
-// append-only 证据表；第一版不开放修改 / 删除端点，deletedAt 仅作 schema 预留。
-// 三条 FK 均 Restrict：证据必须稳定锚定活动、队员与当次报名。
-// live registrationId partial unique 由 migration.sql 末尾手写；Prisma DSL 6.x
-// 无法表达 WHERE "deletedAt" IS NULL。
-// 本模型获冻结稿一次性 @@map 例外，物理表名固定为 activity_check_ins。
-
 // ===== 活动评价 F1:activity_feedbacks =====
 //
-// 真到场者在 Activity.endAt + 配置窗口内对 completed 活动提交 1～5 星评价。
-// 资格由业务层读取 approved AttendanceSheet 内未软删 AttendanceRecord 判定；
+// 活动完成后，评价窗口从最新生效封场版本的 closedAt 起算。
+// 需要该版本已提交的 present 结果和对应发布批次的正向 service_credit。
 // 本表不保存 registrationId，也不影响考勤 / 贡献值 / 结算。
 // live (activityId, memberId) partial unique 由 migration.sql 末尾手写；
 // Prisma DSL 6.x 无法表达 WHERE "deletedAt" IS NULL。
@@ -3646,70 +3637,13 @@ model ActivityFeedback {
   @@map("activity_feedbacks")
 }
 
-// ===== V2 第一阶段批次 3:attendance_sheets =====
+// ===== 贡献规则（按活动类型和考勤角色） =====
 //
-// statusCode 字典 3 态(D18):pending / approved / rejected。
-// version Int @default(1)(Q-D8 不做乐观锁,仅展示用)。
-// previousSnapshot Json?(D38 / Q-D1 后端事务内自动生成)。
-//
-// FK(全部 ON DELETE Restrict):
-// - activityId       → Activity.id  (NOT NULL,D47 一 Activity 多 Sheet / R30)
-// - submitterUserId  → User.id      (NOT NULL,Q-S4 系统操作人)
-// - reviewerUserId   → User.id      (可空,APD 审核员)
-//
-// 索引:7 单列。
-
-
-// ===== V2 第一阶段批次 3:attendance_records =====
-//
-// attendanceStatusCode 字典 3 态(D44 / D51 v0.2.4 撤销 absent / leave):
-//   present / late / early_leave。
-//
-// roleCode 字典 7 项(D13):member / instructor / assistant / coach /
-//   front_command / back_command / info。
-//
-// 显式 @db.Decimal 注解(Q-D2):
-// - serviceHours        → Decimal(5, 2) NOT NULL,业务必填且 > 0,允许 < 跨度(D46)
-// - contributionPoints  → Decimal(5, 2)? 字段层可空,业务 approved 前必填(R31)
-//
-// FK:
-// - sheetId         → AttendanceSheet.id        (NOT NULL, Restrict, R20)
-// - memberId        → Member.id                 (NOT NULL, Restrict)
-// - registrationId  → ActivityRegistration.id   (可空,**Restrict** 不是 SetNull,Q-S21)
-//
-// 索引:7 单列 + 1 复合(memberId, deletedAt)用于时间不重叠校验性能(R16)。
-// 业务唯一约束:无(D8 撤销 v0.1 AT-9)。
-
-
-// ===== V2 第一阶段批次 4-A:contribution_rules =====
-//
-// 详见 docs:
-// - 批次4_贡献值业务规则前评审决议表.md v1.0 D14 候选 5.B
-// - 批次4_贡献值业务规则_schema草案评审决议表.md v1.0 D-S1 / D-S3 / D-S4
-// - 批次4_贡献值业务规则_字典扩展决议表.md v1.0 D-D5
-// - 批次4_贡献值业务规则_API草案.md v1.0 D-A8
-//
-// 模型用途:承载 D14 5.B 系统预填 contributionPoints 的规则映射。
-// service 在 POST /attendance-sheets 事务内查表预填;APD 一级 approve 时 R31 必填校验;
-// APD 可现场修订(沿 D4 终决权)。第一版不暴露管理 API(D-A9),seed/运营后台维护。
-//
-// 关联(D-D5):
-// - activityTypeCode → activity_type 字典 code(2 级树;关联叶子或无子父节点,运营自治)
-// - attendanceRoleCode → attendance_role 字典 code(扁平结构)
-// - 不引外键 FK(字典 code 字符串关联,运营后台决定取值;沿 v0.4.0 *Code 字段风格)
-//
-// 时长档位(D-S3 简化档位):
-// - durationThreshold?:时长阈值(小时);null 表示无档位,直接按 pointsBelow 取值
-// - pointsBelow:≤ durationThreshold(或无档位)的预填分值
-// - pointsAbove?:> durationThreshold 的预填分值;无档位时不填
-// - 救援 / 救助后方人员的"每 6h 0.5"线性公式不通过本字段集精确表达(D-S3 / D-A8 §5);
-//   后方角色按简化档位预填(<6h = pointsBelow / >=6h = pointsAbove),APD 现场修订。
-//
-// 每日上限(D-S3 / D-D5):
-// - dailyCap?:**已 deprecated(活动闭环硬化 2026-06-21)**。每日封顶语义由「每条记录各自封顶」
-//   改为「全局每日上限」(一人单个北京日历日总分封顶 GLOBAL_DAILY_CONTRIBUTION_CAP=3),封顶落在
-//   汇总处 team-join `computeContribution`,ContributionCalculator 不再读此列。列保留不删(免 migration);
-//   旧值照旧存库、不参与计算。原行为:null 时由 service 兜底默认 1.5(Q-OPEN-7);R22 类填 0(D-S9 §6.3)。
+// 冻结为 legacy 的新结算草稿仍通过 ContributionCalculator 预填规则分。
+// durationThreshold 为空或服务时长不超过阈值，取 pointsBelow。超过阈值取 pointsAbove，
+// 未设 pointsAbove 时取 pointsBelow。无匹配时预填 0，能否送审由结算草稿判断。
+// dailyCap 不用于预填。实际入账按北京时间分日核算，不能再逐条封顶。
+// activityTypeCode 和 attendanceRoleCode 对应 activity_type 和 attendance_role 字典。
 //
 // 启停字段(D-S1):沿 baseline §2.2.3 + v0.4.0 现有 enum 风格,用大写 ACTIVE/INACTIVE;
 // 禁止使用 isActive / isEnabled / enabled。
@@ -3947,7 +3881,7 @@ model RoleBinding {
   scopeType         BindingScopeType
   scopeOrgId        String? // ORGANIZATION / ORGANIZATION_TREE 时必填
   scopeActivityId   String? // ACTIVITY 时必填(多态 String,无 FK)
-  scopeResourceType String? // RESOURCE 时必填(如 attendance_sheet)
+  scopeResourceType String? // RESOURCE 时必填（如 activity）
   scopeResourceId   String? // RESOURCE 时必填(多态 String,无 FK)
   status            BindingStatus    @default(ACTIVE)
   startedAt         DateTime         @default(now())
@@ -4694,15 +4628,14 @@ enum WechatProviderType {
 // 2026-06-12 goal「保险模块」拍板)。业务依据:报名"无保险信息不予通过" + 志愿者
 // 自购 + 队统一买(需求 :687/:698/:422/:452 + 顶层设计 §8 + C015)。
 // - member_insurances:自购保险,每队员多条,App 自助 CRUD(self-scope 不接 RBAC);
-//   coverageEnd 是有效性唯一依据(D-INS-5,自报即可 v1 无核验);policyNumber 无唯一约束(E-2)。
+//   新增后待审核。资格核验要求审核通过、审核记录完整并覆盖所需日期。保单号没有唯一约束。
 // - team_insurance_policies:队统一保单,一张 = 一条,admin CRUD;软删不级联覆盖行
 //   (门槛查询 join p.deletedAt IS NULL,被删保单下覆盖行自然失效,E-4)。
 // - team_insurance_coverages:保单 × 队员 join;partial unique (policyId, memberId)
 //   WHERE "deletedAt" IS NULL 由 migration.sql 末尾手写(E-3,沿 activity_registrations 范式);
 //   service 用 P2002 兜底转 26004。
 // - 字段长度上限不落 @db.VarChar,由 DTO + class-validator 承担(沿批次 1/2/3 B 路径)。
-// - 保单图不占 schema 字段:attachments 多态(ownerType + ownerId)天然支持,
-//   接线(enum 分支 + 8 权限码)挂 NEXT_TASKS 单独立项(E-20)。
+// - 当前保单接口只登记资料，未接入保单图片。
 // =============================================================================
 
 model MemberInsurance {
@@ -4715,10 +4648,10 @@ model MemberInsurance {
   insurerName      String // 保险公司;长度 128 由 DTO 约束(沿 Certificate.issuingOrg 范式)
   policyNumber     String // 保单号;长度 128 由 DTO 约束(沿 certNumber;无唯一约束,E-2)
   coverageStart    DateTime? // 起保日(可选;有值时门槛校验 coverageStart <= 活动 startAt,E-11)
-  coverageEnd      DateTime // 到期时间(必填;有效性唯一依据,D-INS-5)
+  coverageEnd      DateTime // 到期日（必填，含当日）
   expireNotifiedAt DateTime? // v0.47.0 到期提醒幂等 marker;首次命中 30 天窗口后置 now,不因改期自动清空
 
-  // D-INSURANCE v3 PR4 final。legacy(含软删)仍沿 PR1 统一 pending/v0，不推断 verified；
+  // 新增记录默认 pending/v0，审核通过须有审核人和审核时间。
   // version 非负且 pending/reviewed snapshot 组合由 migration CHECK 兜底。
   reviewStatusCode String    @default("pending") // pending / verified / rejected
   version          Int       @default(0)
@@ -5471,7 +5404,7 @@ model ThrottlerBucket {
 // wechat_settings / User.openid 的根本原因。
 //
 // `@@map` 物理名:prisma/CLAUDE.md 默认禁 @@map,本批由 goal 显式授权(冻结稿 §5 逐字
-// 给出三个 @@map),沿 activity_check_ins / activity_feedbacks / throttler_buckets 等
+// 给出三个 @@map),沿 activity_feedbacks / throttler_buckets 等
 // 「goal 指定 @@map」既有先例。
 
 // 冻结稿 §5.1。单 Corp 单 Agent(§0.3 硬禁区:不做多企业 / 多 CorpID / 多 Agent / 多租户),
@@ -6626,7 +6559,7 @@ model AttendancePunchEvent {
   offlineEventPayloadHash String?
 
   // §3.16「普通业务字段,可空」;修订说明 §7 拍板坐标按普通业务字段保存。
-  // 精度沿既有 activity_check_ins:经纬度 Decimal(10,7)、精度/距离 Decimal(10,2)。
+  // 经纬度 Decimal(10,7)、精度/距离 Decimal(10,2)。
   longitude Decimal? @db.Decimal(10, 7)
   latitude  Decimal? @db.Decimal(10, 7)
   accuracy  Decimal? @db.Decimal(10, 2)
@@ -7219,7 +7152,7 @@ model ParticipationTimeCorrectionManifest {
   settlementVersionId     String
   rootManifestId          String
   predecessorManifestId   String?
-  sourceProofId           String?  @unique(map: "ptcm_source_proof_key")
+  sourceProofId           String?
   sourceProofHash         String?
   baseContentHash         String
   requestHash             String
@@ -7244,7 +7177,7 @@ model ParticipationTimeCorrectionManifest {
 
   @@unique([id, postingBatchId, activityId], map: "ptcm_id_batch_activity_key")
   @@unique([id, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], map: "ptcm_receipt_anchor_key")
-  @@unique([sourceProofId, rootManifestId, activityId, settlementRunId, sourceProofHash], map: "ptcm_source_proof_anchor_key")
+  @@index([sourceProofId], map: "ptcm_source_proof_idx")
   @@index([correctionRequestId], map: "ptcm_request_idx")
   @@index([activityId, settlementVersionId], map: "ptcm_activity_version_idx")
   @@index([rootManifestId], map: "ptcm_root_idx")
@@ -7722,7 +7655,7 @@ model CorrectionTimeSourceProof {
   application           CorrectionApplication                    @relation(fields: [applicationId, postingBatchId, settlementVersionId], references: [id, newPostingBatchId, newSettlementVersionId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_application_fkey")
   correctionManifest    ParticipationTimeCorrectionManifest      @relation("CorrectionTimeSourceProofManifest", fields: [correctionManifestId, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], references: [id, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_manifest_fkey")
   rootManifest          ParticipationTimeLedgerManifest          @relation(fields: [rootManifestId, activityId, settlementRunId], references: [id, activityId, settlementRunId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_root_fkey")
-  sourceManifest        ParticipationTimeCorrectionManifest?     @relation("TimeCorrectionManifestSourceProof")
+  referencingManifests   ParticipationTimeCorrectionManifest[]     @relation("TimeCorrectionManifestSourceProof")
   bindings              CorrectionTimeAllocationBinding[]
   contributionRevisions ActivitySettlementContributionRevision[]
 

@@ -3,6 +3,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { ContributionProofSummary } from './activity-contribution-settlement-presenter';
 import { AdminSettlementReadService } from './admin-settlement-read.service';
+import { ParticipationTimeTruthQueryService } from './participation-time-truth-query.service';
 import { SettlementReviewQueryService } from './settlement-review-query.service';
 import {
   ACTIVITY_SETTLEMENT_ACTION,
@@ -350,7 +351,9 @@ describe('E4 settlement HTTP read proof wiring', () => {
           manualReviewPendingCount: 0,
         }),
       },
+      settlementReviewAction: { findFirst: jest.fn().mockResolvedValue(null) },
       activitySettlementClosureRevision: { findFirst: jest.fn().mockResolvedValue(null) },
+      ledgerPostingBatch: { findFirst: jest.fn().mockResolvedValue({ id: 'committed-batch' }) },
       activityParticipationIdentity: { count: jest.fn().mockResolvedValue(0) },
       participantServiceSegmentRevision: { count: jest.fn().mockResolvedValue(0) },
       participantSettlementResultRevision: { findMany: jest.fn().mockResolvedValue([]) },
@@ -374,19 +377,23 @@ describe('E4 settlement HTTP read proof wiring', () => {
     };
     type Dependencies = ConstructorParameters<typeof ActivitySettlementHttpService>;
     const reviews = { firstReview: jest.fn(), finalReview: jest.fn() };
+    const config = { get: jest.fn() };
     const service = new ActivitySettlementHttpService(
       db as unknown as Dependencies[0],
       authz as unknown as Dependencies[1],
       rbac as unknown as Dependencies[2],
-      {} as Dependencies[3],
+      { currentGenerationJob: jest.fn().mockResolvedValue(null) } as unknown as Dependencies[3],
       {} as Dependencies[4],
       {} as Dependencies[5],
       reviews as unknown as Dependencies[6],
       {} as Dependencies[7],
-      withContributions ? (contributions as unknown as Dependencies[8]) : undefined,
-      timeQueries as unknown as Dependencies[9],
+      new ParticipationTimeTruthQueryService(),
+      { resolve: jest.fn() } as unknown as Dependencies[9],
+      withContributions ? (contributions as unknown as Dependencies[10]) : undefined,
+      timeQueries as unknown as Dependencies[11],
+      config as unknown as Dependencies[12],
     );
-    return { db, authz, rbac, contributions, service, version, run, reviews };
+    return { db, authz, rbac, config, contributions, service, version, run, reviews };
   }
 
   it('does not add native evidence to legacy workbench or version detail', async () => {
@@ -406,6 +413,101 @@ describe('E4 settlement HTTP read proof wiring', () => {
     });
     expect(f.contributions.readSummaryInTx).not.toHaveBeenCalled();
   });
+
+  it('distinguishes resealing from regenerating a draft after approved evidence changes', async () => {
+    const f = setup();
+    f.version.contributionRegimeCode = 'legacy';
+    f.db.activity.findFirst.mockResolvedValue({
+      workflowRevision: 0,
+      evidenceState: { evidenceRevision: 1, populationRevision: 0 },
+      settlementRun: f.run,
+    });
+
+    const beforeReseal = await f.service.workbench('activity', actor);
+    expect(beforeReseal.gaps.map((gap) => gap.gapCode)).toEqual([
+      'evidence_seal_stale',
+      'draft_version_stale',
+    ]);
+
+    f.db.evidenceSeal.findFirst.mockResolvedValue({
+      id: 'new-seal',
+      sealRevision: 2,
+      statusCode: 'active',
+      evidenceRevision: 1,
+      populationRevision: 0,
+      workflowRevision: 0,
+      manualReviewPendingCount: 0,
+    });
+    const afterReseal = await f.service.workbench('activity', actor);
+    expect(afterReseal.gaps.map((gap) => gap.gapCode)).toEqual(['draft_version_stale']);
+  });
+
+  it('offers a fresh draft following worker return and leaves reviewer return unchanged', async () => {
+    const f = setup();
+    f.version.contributionRegimeCode = 'legacy';
+    f.db.activity.findFirst.mockResolvedValue({
+      workflowRevision: 0,
+      evidenceState: { evidenceRevision: 0, populationRevision: 0 },
+      settlementRun: { ...f.run, currentSubmittedVersion: 2 },
+    });
+    const returned = { ...f.version, version: 2, statusCode: 'returned' };
+    f.db.attendanceSettlementVersion.findMany.mockResolvedValue([f.version, returned]);
+    const recoverable = await f.service.workbench('activity', actor);
+    expect(recoverable.gaps).toEqual([{ gapCode: 'posting_preparation_failed', count: 1 }]);
+    f.db.attendanceSettlementVersion.findMany.mockResolvedValue([
+      f.version,
+      { ...returned, returnFromStage: 'final' },
+    ]);
+    const manual = await f.service.workbench('activity', actor);
+    expect(manual.gaps).toEqual([]);
+  });
+
+  it.each(['off', 'first-launch', undefined])(
+    'only declares the background correction feature disabled when configured off (%s)',
+    async (mode) => {
+      const f = setup();
+      f.version.contributionRegimeCode = 'legacy';
+      f.config.get.mockReturnValue(mode ? { mode } : undefined);
+      const draft = await f.service.workbench('activity', actor);
+      expect(draft.gaps).toEqual([]);
+
+      f.db.activity.findFirst.mockResolvedValue({
+        workflowRevision: 0,
+        evidenceState: { evidenceRevision: 0, populationRevision: 0 },
+        settlementRun: { ...f.run, statusCode: 'posted', currentPostedVersion: 1 },
+      });
+      const expected =
+        mode === 'off' ? [{ gapCode: 'human_correction_background_disabled', count: 1 }] : [];
+      const posted = await f.service.workbench('activity', actor);
+      expect(posted.gaps).toEqual(expected);
+      expect(posted.posted?.postingBatchId).toBe('committed-batch');
+      expect(f.db.ledgerPostingBatch.findFirst).toHaveBeenCalledWith({
+        where: { settlementVersionId: 'requested-version', statusCode: 'committed' },
+        orderBy: { batchRevision: 'desc' },
+        select: { id: true },
+      });
+      f.db.ledgerPostingBatch.findFirst.mockResolvedValueOnce(null);
+      expect((await f.service.workbench('activity', actor)).posted?.postingBatchId).toBeNull();
+
+      f.db.activity.findFirst.mockResolvedValue({
+        workflowRevision: 0,
+        evidenceState: { evidenceRevision: 0, populationRevision: 0 },
+        settlementRun: { ...f.run, statusCode: 'posting', currentPostedVersion: 1 },
+      });
+      const correcting = await f.service.workbench('activity', actor);
+      expect(correcting.posted).toMatchObject({ id: 'requested-version', postingBatchId: null });
+      expect(correcting.gaps).toEqual(expected);
+
+      f.db.activity.findFirst.mockResolvedValue({
+        workflowRevision: 0,
+        evidenceState: { evidenceRevision: 0, populationRevision: 0 },
+        settlementRun: { ...f.run, statusCode: 'posting', currentPostedVersion: null },
+      });
+      const firstPosting = await f.service.workbench('activity', actor);
+      expect(firstPosting.posted).toBeNull();
+      expect(firstPosting.gaps).toEqual([]);
+    },
+  );
 
   it('reads native draft evidence with the exact draft hash and retains explicit zero-policy proof', async () => {
     const f = setup();
@@ -485,6 +587,29 @@ describe('E4 settlement HTTP read proof wiring', () => {
     expect(result.gaps).toEqual([{ gapCode: 'draft_missing', count: 1 }]);
   });
 
+  it.each([
+    ['actor', true],
+    ['another-reviewer', false],
+    [null, false],
+  ])(
+    'reports only whether the current reader was first reviewer of this version (%s)',
+    async (firstReviewer, expected) => {
+      const f = setup();
+      f.db.settlementReviewAction.findFirst.mockResolvedValue(
+        firstReviewer === null ? null : { actorUserId: firstReviewer },
+      );
+      const result = await f.service.reviewDetail('requested-version', actor);
+      expect(f.db.settlementReviewAction.findFirst).toHaveBeenCalledWith({
+        where: { settlementVersionId: 'requested-version', stageCode: 'first' },
+        orderBy: { actedAt: 'asc' },
+        select: { actorUserId: true },
+      });
+      expect(result).toMatchObject({ isCurrentUserFirstReviewer: expected });
+      expect(result).not.toHaveProperty('firstReviewerUserId');
+      expect(result.version).not.toHaveProperty('firstReviewerUserId');
+    },
+  );
+
   it('does not load workbench or contribution evidence after an activity permission denial', async () => {
     const f = setup();
     f.authz.explain.mockResolvedValue({ allow: false, reason: 'permission_missing' });
@@ -502,6 +627,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
       new BizException(BizCode.RBAC_FORBIDDEN),
     );
     expect(f.db.attendanceSettlementVersion.findFirst).toHaveBeenCalledTimes(1);
+    expect(f.db.settlementReviewAction.findFirst).not.toHaveBeenCalled();
     expect(f.db.evidenceSeal.findMany).not.toHaveBeenCalled();
     expect(f.db.activity.findFirst).not.toHaveBeenCalled();
     expect(f.contributions.readSummaryInTx).not.toHaveBeenCalled();
@@ -582,4 +708,122 @@ describe('E4 settlement HTTP read proof wiring', () => {
       expect(f.authz.explain).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe('posted workbench reads current credited time without mutating the draft', () => {
+  const user = {
+    id: 'manager',
+    role: Role.USER,
+    status: UserStatus.ACTIVE,
+    username: 'manager',
+    memberId: 'owner',
+  };
+  const result = {
+    resultCode: 'present',
+    recognizedServiceHours: new Prisma.Decimal(1),
+    recognizedContributionPoints: new Prisma.Decimal(2),
+    calculatedServiceHours: new Prisma.Decimal(1),
+    calculatedContributionPoints: new Prisma.Decimal(2),
+  };
+  function workbench(state: string) {
+    const posted = state !== 'drafting';
+    const run = {
+      id: 'run',
+      currentDraftVersion: 1,
+      currentPostedVersion: posted ? 4 : null,
+      statusCode: state,
+    };
+    const identities = ['first', 'second', 'third'].map((id, i) => ({
+      id,
+      member: { id: i === 2 ? 'member2' : 'member', memberNo: id, realName: id, nickname: null },
+      session: { id, code: id, name: id },
+      settlementResultRevisions: [result],
+    }));
+    const projection = {
+      readOfficialSecondsByIdentityInTx: jest.fn().mockResolvedValue(
+        new Map([
+          ['first', 3540],
+          ['second', 2640],
+        ]),
+      ),
+    };
+    const pick = jest.fn().mockResolvedValue({ id: posted ? 'version4' : 'draft' });
+    const findMany = jest.fn().mockResolvedValue(identities);
+    const tx = {
+      activity: { findFirst: jest.fn().mockResolvedValue({ settlementRun: run }) },
+      attendanceSettlementVersion: { findFirst: pick },
+      activityParticipationIdentity: { findMany, count: jest.fn().mockResolvedValue(3) },
+    };
+    const db = {
+      ...tx,
+      $transaction: jest.fn((fn: ((client: typeof tx) => Promise<unknown>) | Promise<unknown>[]) =>
+        Array.isArray(fn) ? Promise.all(fn) : fn(tx),
+      ),
+    };
+    const args = [
+      db,
+      { explain: jest.fn().mockResolvedValue({ allow: true }) },
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      projection,
+    ];
+    const service = new ActivitySettlementHttpService(
+      ...(args as unknown as ConstructorParameters<typeof ActivitySettlementHttpService>),
+    );
+    return { service, pick, findMany, projection, db };
+  }
+  it.each(['posted', 'closed', 'correction_open'])(
+    'returns effective seconds by identity in %s without combining multiple sessions or changing points',
+    async (status) => {
+      const { service, pick, findMany, projection, db } = workbench(status);
+      const response = await service.items(
+        'activity',
+        { page: 1, pageSize: 50, result: 'present' },
+        user,
+      );
+      expect(response.items.map((r) => Math.round(r.recognizedServiceHours! * 3600))).toEqual([
+        3540, 2640, 0,
+      ]);
+      expect(response.items.map((r) => r.recognizedContributionPoints)).toEqual([2, 2, 2]);
+      expect(pick).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { settlementRunId: 'run', version: 4, statusCode: 'approved' },
+        }),
+      );
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            activityId: 'activity',
+            populationIncluded: true,
+            settlementResultRevisions: {
+              some: {
+                settlementVersionId: 'version4',
+                resultCode: 'present',
+              },
+            },
+          },
+        }),
+      );
+      expect(projection.readOfficialSecondsByIdentityInTx).toHaveBeenCalledTimes(1);
+      expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+      });
+      expect(result.recognizedServiceHours.toNumber()).toBe(1);
+    },
+  );
+  it('keeps the editable draft on the draft only', async () => {
+    const { service, pick, projection } = workbench('drafting');
+    const response = await service.items('activity', { page: 1, pageSize: 50 }, user);
+    expect(response.items.map((r) => r.recognizedServiceHours)).toEqual([1, 1, 1]);
+    expect(pick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { settlementRunId: 'run', version: 1, statusCode: 'draft' },
+      }),
+    );
+    expect(projection.readOfficialSecondsByIdentityInTx).not.toHaveBeenCalled();
+  });
 });
