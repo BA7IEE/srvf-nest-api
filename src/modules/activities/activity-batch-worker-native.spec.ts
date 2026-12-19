@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import type { Type } from '@nestjs/common';
 import { pureHumanRuntimeTransportFixture } from '../../../test/helpers/human-correction-authority-pure';
 import { HumanCorrectionWorkerModule } from './human-correction-worker.module';
@@ -6,7 +7,10 @@ import {
   getHumanCorrectionService,
 } from './human-correction-execution.module';
 import { HUMAN_CORRECTION_CLIENT } from './human-correction-runtime-client';
-import { HUMAN_CORRECTION_INSTALLED_CONNECTION } from './human-correction-trusted-connection';
+import {
+  HUMAN_CORRECTION_INSTALLED_CONNECTION,
+  humanCorrectionTargetSha256,
+} from './human-correction-trusted-connection';
 import { HumanCorrectionAuthorityUnavailableError } from './human-correction-intent';
 import { ActivityTimeCorrectionBackgroundService } from './activity-time-correction-background.service';
 import { ActivityTimeCorrectionCommandService } from './activity-time-correction-command.service';
@@ -87,6 +91,7 @@ describe('actual independent worker budget injection, without database', () => {
                 mode: 'first-launch',
                 installedRecordPath: '/pure/installed.json',
                 installedRecordSha256: '1'.repeat(64),
+                approvedTargetSha256: humanCorrectionTargetSha256(transport.record),
               }
             : { mode: 'off' },
         });
@@ -111,6 +116,24 @@ describe('actual independent worker budget injection, without database', () => {
         const background = local(ActivityTimeCorrectionBackgroundService);
         const worker = local(ActivityBatchWorker);
         expect(Reflect.get(worker, 'humanCorrections')).toBe(background);
+        const execute = jest.fn<Promise<number>, [Prisma.Sql]>().mockResolvedValue(0);
+        const updateMany = jest.fn();
+        const tx = {
+          $executeRaw: execute,
+          activityBatchJob: { updateMany },
+        } as unknown as Prisma.TransactionClient;
+        const sweep = worker['sweepDead'](tx, new Date());
+        if (candidate) {
+          await expect(sweep).rejects.toThrow('OrdinaryWorkerRequired');
+          expect(execute).not.toHaveBeenCalled();
+          expect(updateMany).not.toHaveBeenCalled();
+        } else {
+          await sweep;
+          const statements = execute.mock.calls.map(([sql]) => sql.sql);
+          expect(statements[0]).toContain('UPDATE "ActivityBatchJobItem"');
+          expect(statements[0]).toContain('DraftJobAttemptsExhausted');
+          expect(statements.join(' ')).not.toContain('HumanCorrectionJobItem');
+        }
         expect(Reflect.get(background, 'commands')).toBe(command);
         expect(Reflect.get(command, 'corrections')).toBe(service);
         expect(Reflect.get(service, 'prisma')).toBe(prisma);

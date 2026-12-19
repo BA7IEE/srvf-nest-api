@@ -412,7 +412,7 @@ export async function readR5FullChainSource(db: PrismaClient) {
       UNION ALL SELECT 'application',id,"statusCode",xmin::text FROM "CorrectionApplication" WHERE id=${p.applicationId}
       UNION ALL SELECT 'batch',id,"statusCode",xmin::text FROM "LedgerPostingBatch" WHERE id=${p.batchId}
       UNION ALL SELECT 'job',id,"statusCode",xmin::text FROM "ActivityBatchJob" WHERE id=${p.jobId}
-      UNION ALL SELECT 'item',id,"statusCode",xmin::text FROM "ActivityBatchJobItem" WHERE id=${p.itemId}`;
+      UNION ALL SELECT 'item',id,"statusCode",xmin::text FROM "HumanCorrectionJobItem" WHERE id=${p.itemId}`;
       const expected = [
         ['application', p.applicationId, 'committed'],
         ['batch', p.batchId, 'committed'],

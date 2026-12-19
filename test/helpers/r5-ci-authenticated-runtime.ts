@@ -8,6 +8,10 @@ import { join } from 'node:path';
 import appConfig from '../../src/config/app.config';
 import databaseConfig from '../../src/config/database.config';
 import jwtConfig, { loadJwtConfig } from '../../src/config/jwt.config';
+import {
+  humanCorrectionTargetSha256,
+  type HumanCorrectionInstalledConnection,
+} from '../../src/modules/activities/human-correction-trusted-connection';
 import { PrismaService } from '../../src/database/prisma.service';
 import {
   getHumanCorrectionService,
@@ -26,7 +30,7 @@ import {
 type QueryClient = PrismaClient<Prisma.PrismaClientOptions, 'query'>;
 type Fixture = { readonly app: INestApplication; readonly humanApp?: INestApplication };
 const clients = new Set<PrismaService>();
-let record: { directory: string; path: string; sha256: string } | undefined;
+let record: { directory: string; path: string; sha256: string; target: string } | undefined;
 let jwt: ReturnType<typeof loadJwtConfig> | undefined;
 
 /** Real one-connection Prisma transport. No SQL, transaction, qualifier or
@@ -62,7 +66,13 @@ function installedRecord() {
   const directory = mkdtempSync(join(tmpdir(), 'srvf-r5-ci-record-'));
   const path = join(directory, 'installed.json');
   writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' });
-  record = { directory, path, sha256 };
+  // Scope already verified the disposable instance and record bytes.
+  record = {
+    directory,
+    path,
+    sha256,
+    target: humanCorrectionTargetSha256(JSON.parse(bytes) as HumanCorrectionInstalledConnection),
+  };
   return record;
 }
 
@@ -91,6 +101,7 @@ export function configureR5CiTestApp(builder: TestingModuleBuilder, human: boole
             mode: 'first-launch',
             installedRecordPath: installed.path,
             installedRecordSha256: installed.sha256,
+            approvedTargetSha256: installed.target,
           }
         : { mode: 'off' },
     }),

@@ -53,6 +53,7 @@ export const R5_ASYNC_SCOPE = Object.freeze({
     'ActivityBatchJobItem',
     'ActivityInvitation',
     'ActivitySession',
+    'HumanCorrectionJobItem',
   ],
 });
 export const R5_ASYNC_CAPACITY1000_UNITS = Object.freeze({
@@ -212,6 +213,9 @@ export function assertR5AsyncRuntimeManifest(m: R5AsyncManifest) {
   const r = m.runtime;
   assert(r, 'real P/U memory runtime binding is absent');
   assert.equal(r.installationReceiptSha256, R5_ASYNC_INSTALLED_IDENTITIES.sha256);
+  assert(/^[a-f0-9]{64}$/.test(r.authenticationReceiptSha256));
+  assert.notEqual(r.installationReceiptSha256, r.authenticationReceiptSha256);
+  assert(/^[a-f0-9]{64}$/.test(r.approvedTargetSha256));
   assert.equal(r.installationState, 'INSTALLED_INACTIVE');
   assert.equal(r.runtimeRequirement, 'FRESH_STAGE_LOGIN_AND_LIVE_QUALIFICATION');
   assert.equal(r.credentialsFd, 3);
@@ -521,7 +525,7 @@ export interface R5AsyncAclRow {
   tableDelete: boolean;
 }
 export function assertR5AsyncItemAcl(rows: readonly R5AsyncAclRow[]) {
-  const item = rows.filter((x) => x.table === 'ActivityBatchJobItem');
+  const item = rows.filter((x) => x.table === 'HumanCorrectionJobItem');
   assert.deepEqual(item.map((x) => x.column).sort(), [...R5_ASYNC_ITEM_COLUMNS].sort());
   for (const row of item) {
     assert.equal(row.select, true, 'Item SELECT is not installed');

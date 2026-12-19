@@ -781,7 +781,7 @@ function review(): R5AsyncBindingReview {
 }
 function acl() {
   return R5_ASYNC_ITEM_COLUMNS.map((column) => ({
-    table: 'ActivityBatchJobItem',
+    table: 'HumanCorrectionJobItem',
     column,
     select: true,
     insert: R5_ASYNC_ITEM_INSERT.includes(column),
@@ -1145,6 +1145,8 @@ describe('fresh full-root delta1000 entry admission (no database)', () => {
 describe('integrated real-identity async admission (pure, no PG authentication proof)', () => {
   const runtime = () => ({
     installationReceiptSha256: R5_ASYNC_INSTALLED_IDENTITIES.sha256,
+    authenticationReceiptSha256: '2'.repeat(64),
+    approvedTargetSha256: '3'.repeat(64),
     installationState: 'INSTALLED_INACTIVE' as const,
     runtimeRequirement: 'FRESH_STAGE_LOGIN_AND_LIVE_QUALIFICATION' as const,
     installedConnectionPath: '/tmp/synthetic-installed.json',
@@ -1165,6 +1167,9 @@ describe('integrated real-identity async admission (pure, no PG authentication p
     { runtimeRequirement: 'TRUST_OLD_AUTH' },
     { installationReceiptSha256: '0'.repeat(64) },
     { installedConnectionSha256: '' },
+    { authenticationReceiptSha256: R5_ASYNC_INSTALLED_IDENTITIES.sha256 },
+    { authenticationReceiptSha256: '' },
+    { approvedTargetSha256: '' },
   ])('rejects wrong runtime prerequisites %#', (change) => {
     expect(() =>
       assertR5AsyncRuntimeManifest({

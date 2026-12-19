@@ -3,10 +3,7 @@ import {
   pureHumanAuthority,
   pureHumanItemStore,
 } from '../../../test/helpers/human-correction-authority-pure';
-import {
-  HumanCorrectionItemAuthority,
-  draftGenerateExhaustionStatement,
-} from './human-correction-item-authority';
+import { HumanCorrectionItemAuthority } from './human-correction-item-authority';
 import {
   HUMAN_CORRECTION_ITEM_KEY,
   HUMAN_CORRECTION_UNAPPLIED,
@@ -18,10 +15,6 @@ import {
   type HumanCorrectionJobPayload,
 } from './human-correction-intent';
 import { lockHumanCorrectionJob } from './correction-background-job';
-import {
-  SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
-  SETTLEMENT_DRAFT_GENERATE_JOB_ACTION,
-} from './settlement-draft-dispatch.service';
 
 const payload: HumanCorrectionJobPayload = {
   action: 'human_correction_commit',
@@ -68,7 +61,7 @@ function fixture() {
     return Promise.resolve(0);
   });
   const tx = {
-    activityBatchJobItem: store.items,
+    humanCorrectionJobItem: store.items,
     $queryRaw: query,
     $executeRaw: execute,
   } as unknown as Prisma.TransactionClient;
@@ -242,7 +235,7 @@ describe('Human protected Item authority (pure model, NOT PG authentication)', (
     const f = fixture();
     await lockHumanCorrectionJob(f.tx, f.fence, f.authority);
     const texts = f.query.mock.calls.map((c) => f.profile.sql(c[0]));
-    expect(texts.find((s) => s.includes('FROM "ActivityBatchJobItem"'))).toContain('FOR UPDATE');
+    expect(texts.find((s) => s.includes('FROM "HumanCorrectionJobItem"'))).toContain('FOR UPDATE');
     expect(f.profile.state.currentRole).toBe('pure_caller');
   });
   it.each([
@@ -308,45 +301,18 @@ describe('Human protected Item authority (pure model, NOT PG authentication)', (
     );
     // The row model is not a DB rollback simulator; only callback rejection is claimed.
   });
-  it('rejects a changed generic sweep before any role switch or DML', async () => {
-    const f = fixture(),
-      now = new Date('2026-10-31T00:00:00Z');
-    const changed = Prisma.sql`UPDATE "ActivityBatchJobItem" SET "statusCode"='pending' WHERE true`;
-    await expect(
-      f.authority.sweepDraftGenerateDeadInTx(f.profile.binding.client, f.tx, now, 5, changed),
-    ).rejects.toBeInstanceOf(HumanCorrectionAuthorityUnavailableError);
+  it('exposes no generic item sweep to the privileged session', () => {
+    const f = fixture();
+    expect(f.authority).not.toHaveProperty('sweepDraftGenerateDeadInTx');
     expect(f.query).not.toHaveBeenCalled();
     expect(f.execute).not.toHaveBeenCalled();
   });
-  it('the fixed old sweep uses P without accepting an arbitrary SQL/key/type callback', async () => {
+  it('never permits an ordinary job item as correction authority', async () => {
     const f = fixture();
-    const now = new Date('2026-10-31T00:00:00Z');
-    await f.authority.sweepDraftGenerateDeadInTx(f.profile.binding.client, f.tx, now, 5);
-    const statement = draftGenerateExhaustionStatement(now, 5);
-    expect(statement.values).toEqual([
-      now,
-      SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
-      SETTLEMENT_DRAFT_GENERATE_JOB_ACTION,
-      5,
-      now,
-    ]);
-    expect(statement.sql).toContain('WITH expired AS');
-    expect(statement.sql).toContain('"itemKey" = \'generate\'');
-    expect(statement.sql).not.toContain(HUMAN_CORRECTION_ITEM_KEY);
-    const executed = f.execute.mock.calls
-      .map(([input]) => input)
-      .filter(
-        (input) =>
-          input &&
-          typeof input === 'object' &&
-          'sql' in input &&
-          typeof input.sql === 'string' &&
-          input.sql.includes('WITH expired AS'),
-      );
-    expect(executed).toHaveLength(1);
-    const actual = executed[0] as Prisma.Sql;
-    expect(actual.sql).toBe(statement.sql);
-    expect(actual.values).toEqual(statement.values);
+    const foreign = jest.fn();
+    Object.assign(f.tx, { activityBatchJobItem: { create: foreign } });
+    await f.authority.acceptInTx(f.tx, 'job', payload, false);
+    expect(foreign).not.toHaveBeenCalled();
     expect(f.profile.state.currentRole).toBe('pure_caller');
   });
 });

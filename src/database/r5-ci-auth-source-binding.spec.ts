@@ -22,7 +22,14 @@ describe('disposable CI source binding, no database or authentication', () => {
   it('links only independently captured identities and preserves every expected field', () => {
     const built = r5CiSourceBinding(identity);
     expect(built.base.tables).toHaveLength(26);
-    expect(built.supplemental.tables).toHaveLength(4);
+    expect(built.supplemental.tables).toHaveLength(5);
+    expect(built.supplemental.tables.map((t) => t.name)).toEqual([
+      'ActivityBatchJob',
+      'ActivityBatchJobItem',
+      'ActivityInvitation',
+      'ActivitySession',
+      'HumanCorrectionJobItem',
+    ]);
     expect(built.base.functions).toHaveLength(206);
     expect(
       built.base.functions.filter(

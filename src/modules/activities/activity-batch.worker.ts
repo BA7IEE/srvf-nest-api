@@ -738,31 +738,9 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
    */
   private async sweepDead(tx: Prisma.TransactionClient, now: Date): Promise<void> {
     // Expired final attempts must finish the item as well, so the existing retry endpoint works.
-    const draftSweep = Prisma.sql`
-      WITH expired AS (
-        UPDATE "ActivityBatchJob" SET "statusCode" = 'dead', "failed" = 1,
-          "succeeded" = 0, "skipped" = 0, "completedAt" = ${now},
-          "leaseOwner" = NULL, "leaseExpiresAt" = NULL, "lastErrorCode" = 'DraftJobAttemptsExhausted'
-        WHERE "jobTypeCode" = ${SETTLEMENT_DRAFT_GENERATE_JOB_TYPE}
-          AND "payload"->>'action' = ${SETTLEMENT_DRAFT_GENERATE_JOB_ACTION}
-          AND "payload"->>'executionMode' = 'async'
-          AND "statusCode" = 'processing' AND "attempts" >= ${ACTIVITY_BATCH_MAX_ATTEMPTS}
-          AND "leaseExpiresAt" <= ${now} RETURNING id
-      ) UPDATE "ActivityBatchJobItem" SET "statusCode" = 'failed',
-        "lastErrorCode" = 'DraftJobAttemptsExhausted', "safeMessage" = '草稿生成重试次数已用尽'
-        WHERE "jobId" IN (SELECT id FROM expired) AND "itemKey" = 'generate' AND "statusCode" <> 'succeeded'
-    `;
-    if (this.humanItems?.hasConnectionBinding) {
-      await this.humanItems.sweepDraftGenerateDeadInTx(
-        this.prisma,
-        tx,
-        now,
-        ACTIVITY_BATCH_MAX_ATTEMPTS,
-        draftSweep,
-      );
-    } else {
-      // Existing seven-family permissions, never an admin fallback for Human.
-      await tx.$executeRaw(Prisma.sql`
+    // The ordinary worker alone owns failed draft items. Human jobs have a separate table.
+    if (this.executionScope !== 'general') throw new Error('OrdinaryWorkerRequired');
+    await tx.$executeRaw(Prisma.sql`
       WITH expired AS (
         UPDATE "ActivityBatchJob" SET "statusCode" = 'dead', "failed" = 1,
           "succeeded" = 0, "skipped" = 0, "completedAt" = ${now},
@@ -776,7 +754,6 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
         "lastErrorCode" = 'DraftJobAttemptsExhausted', "safeMessage" = '草稿生成重试次数已用尽'
         WHERE "jobId" IN (SELECT id FROM expired) AND "itemKey" = 'generate' AND "statusCode" <> 'succeeded'
     `);
-    }
     for (const [jobTypeCode, lastErrorCode] of [
       [LEDGER_PREPARE_JOB_TYPE, 'LEDGER_PREPARE_MAX_ATTEMPTS_EXHAUSTED'],
       [ACTIVITY_RECONCILIATION_JOB_TYPE, 'ACTIVITY_RECONCILIATION_MAX_ATTEMPTS_EXHAUSTED'],

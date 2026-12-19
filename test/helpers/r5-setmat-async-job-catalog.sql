@@ -1,7 +1,7 @@
 -- READ-ONLY TEMPLATE; not executed. Run with search_path=pg_catalog after authorization.
 WITH relations AS (
  SELECT c.* FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
- WHERE n.nspname='public' AND c.relname=ANY(ARRAY['ActivityBatchJob','ActivityBatchJobItem','ActivityInvitation','ActivitySession'])
+ WHERE n.nspname='public' AND c.relname=ANY(ARRAY['ActivityBatchJob','ActivityBatchJobItem','ActivityInvitation','ActivitySession','HumanCorrectionJobItem'])
 ), f AS (
  SELECT p.* FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
  WHERE n.nspname='public' AND p.prokind IN ('f','p','w')

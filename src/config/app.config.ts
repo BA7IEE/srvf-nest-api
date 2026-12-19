@@ -780,6 +780,7 @@ export type HumanCorrectionRuntimeConfig =
       readonly mode: 'first-launch';
       readonly installedRecordPath: string;
       readonly installedRecordSha256: string;
+      readonly approvedTargetSha256: string;
     };
 
 /** Operator-only bootstrap input. This never reads a file or changes a role. */
@@ -787,6 +788,7 @@ export function parseHumanCorrectionRuntimeConfig(
   mode: string | undefined,
   installedRecordPath: string | undefined,
   installedRecordSha256: string | undefined,
+  approvedTargetSha256?: string,
 ): HumanCorrectionRuntimeConfig {
   if (mode === undefined || mode === 'off') return Object.freeze({ mode: 'off' });
   if (mode !== 'first-launch') throw new Error('ACTIVITY_HUMAN_CORRECTION_BACKGROUND_MODE_INVALID');
@@ -802,7 +804,13 @@ export function parseHumanCorrectionRuntimeConfig(
     throw new Error('ACTIVITY_HUMAN_CORRECTION_INSTALLED_RECORD_PATH_REQUIRED');
   if (typeof installedRecordSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(installedRecordSha256))
     throw new Error('ACTIVITY_HUMAN_CORRECTION_INSTALLED_RECORD_SHA256_REQUIRED');
-  return Object.freeze({ mode, installedRecordPath, installedRecordSha256 });
+  if (
+    typeof approvedTargetSha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(approvedTargetSha256) ||
+    approvedTargetSha256 === installedRecordSha256
+  )
+    throw new Error('ACTIVITY_HUMAN_CORRECTION_TARGET_SHA256_REQUIRED');
+  return Object.freeze({ mode, installedRecordPath, installedRecordSha256, approvedTargetSha256 });
 }
 
 export default registerAs('app', (): AppConfig => {
@@ -1111,6 +1119,7 @@ export default registerAs('app', (): AppConfig => {
     process.env.ACTIVITY_HUMAN_CORRECTION_BACKGROUND_MODE,
     process.env.ACTIVITY_HUMAN_CORRECTION_INSTALLED_RECORD_PATH,
     process.env.ACTIVITY_HUMAN_CORRECTION_INSTALLED_RECORD_SHA256,
+    process.env.ACTIVITY_HUMAN_CORRECTION_TARGET_SHA256,
   );
 
   return {

@@ -1,5 +1,5 @@
 {
-  "schema": "srvf-r5-human-correction-installed-connection/v1",
+  "schema": "srvf-r5-human-correction-installed-connection/v2",
   "status": "NOT_INSTALLED_TEMPLATE_DO_NOT_ENABLE",
   "approvalReference": "",
   "sourceQualificationReference": "",
@@ -14,6 +14,18 @@
   "credentialBindingReference": "",
   "database": {
     "name": "",
+    "oid": null
+  },
+  "ordinaryRole": {
+    "name": "",
+    "oid": null
+  },
+  "ownerRole": {
+    "name": "r5_boundary_owner_h7c6",
+    "oid": null
+  },
+  "writerRole": {
+    "name": "r5_mat_writer_20261029_q1",
     "oid": null
   },
   "sessionRole": {

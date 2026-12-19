@@ -61,6 +61,8 @@ export const HUMAN_CORRECTION_EXECUTION = Symbol('HUMAN_CORRECTION_EXECUTION');
 export interface HumanCorrectionExecution {
   readonly client: PrismaService;
   readonly database: HumanCorrectionTrustedConnection['database'];
+  readonly ordinaryRole?: HumanCorrectionTrustedConnection['ordinaryRole'];
+  readonly clusterSystemIdentifier: string;
   readonly commands: ActivityTimeCorrectionCommandService;
   readonly background: ActivityTimeCorrectionBackgroundService;
   readonly worker: ActivityBatchWorker;
@@ -178,6 +180,8 @@ export function getHumanCorrectionService<T extends object>(
         return Object.freeze({
           client,
           database: connection.database,
+          ordinaryRole: connection.ordinaryRole,
+          clusterSystemIdentifier: connection.source.clusterSystemIdentifier,
           commands,
           background,
           worker,

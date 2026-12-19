@@ -14,6 +14,8 @@ import {
 } from './human-correction-trusted-catalog';
 import {
   HUMAN_CORRECTION_INSTALLED_CONNECTION,
+  HUMAN_CORRECTION_APPROVED_TARGET,
+  humanCorrectionTargetSha256,
   createHumanCorrectionTrustedConnection,
   humanCorrectionCatalogSha256,
   humanCorrectionTrustedConnectionProviders,
@@ -61,7 +63,7 @@ function fixture() {
   const base = catalog(HUMAN_CORRECTION_BASE_TABLES);
   const supplemental = catalog(HUMAN_CORRECTION_SUPPLEMENTAL_TABLES);
   const record: HumanCorrectionInstalledConnection = {
-    schema: 'srvf-r5-human-correction-installed-connection/v1',
+    schema: 'srvf-r5-human-correction-installed-connection/v2',
     status: 'INSTALLED_AND_SOURCE_VERIFIED',
     approvalReference: 'PURE_NOT_APPROVAL',
     sourceQualificationReference: 'PURE_NOT_SOURCE_REVIEW',
@@ -71,6 +73,8 @@ function fixture() {
     database,
     sessionRole: { name: 'r5_human_queue_login_20261030_q1', oid: 101 },
     callerRole: { name: 'r5_boundary_caller_h7c6', oid: 102 },
+    ownerRole: { name: 'r5_boundary_owner_h7c6', oid: 105 },
+    writerRole: { name: 'r5_mat_writer_20261029_q1', oid: 106 },
     untrustedRole: { name: 'r5_untrusted_caller_login_20261030_q1', oid: 103 },
     source: {
       clusterSystemIdentifier: '999',
@@ -111,6 +115,9 @@ function fixture() {
           sessionOid: '101',
           callerOid: '102',
           untrustedOid: '103',
+          ownerOid: '105',
+          writerOid: '106',
+          ownersQualified: true,
           trustedQualified: true,
           untrustedQualified: true,
           canReadClusterAsSession: state.canReadCluster,
@@ -156,7 +163,8 @@ function fixture() {
   const transaction = jest.fn(),
     connect = jest.fn();
   const client = { $transaction: transaction, $connect: connect } as unknown as PrismaService;
-  const connection = () => createHumanCorrectionTrustedConnection(client, record)!;
+  const approved = humanCorrectionTargetSha256(record);
+  const connection = () => createHumanCorrectionTrustedConnection(client, record, approved)!;
   return {
     record,
     state,
@@ -197,6 +205,8 @@ describe('installed Human connection provider (pure; NOT authentication/PG evide
     })
       .overrideProvider(HUMAN_CORRECTION_INSTALLED_CONNECTION)
       .useValue(f.record)
+      .overrideProvider(HUMAN_CORRECTION_APPROVED_TARGET)
+      .useValue(humanCorrectionTargetSha256(f.record))
       .compile();
     const c = module.get<HumanCorrectionTrustedConnection>(HUMAN_CORRECTION_TRUSTED_CONNECTION);
     expect(c.client).toBe(f.client);
@@ -226,6 +236,25 @@ describe('installed Human connection provider (pure; NOT authentication/PG evide
     expect(f.state.role).toBe(f.record.callerRole.name);
     expect(f.state.searchPath).toBe(f.initialPath);
     await module.close();
+  });
+  it('rejects rewriting the database in both catalogs and recomputing their digest', () => {
+    const f = fixture();
+    Reflect.set(f.record.database, 'name', 'other_launch');
+    for (const catalog of [f.base, f.supplemental])
+      Reflect.set(catalog, 'database', 'other_launch');
+    Reflect.set(
+      f.record.source,
+      'expectedCatalogSha256',
+      humanCorrectionCatalogSha256(f.base, f.supplemental),
+    );
+    expect(f.connection).toThrow(HumanCorrectionQualificationError);
+    expect(f.query).not.toHaveBeenCalled();
+  });
+  it('rejects an unapproved cluster, even before opening a connection', () => {
+    const f = fixture();
+    Reflect.set(f.record.source, 'clusterSystemIdentifier', '4567');
+    expect(f.connection).toThrow(HumanCorrectionQualificationError);
+    expect(f.query).not.toHaveBeenCalled();
   });
   it.each([
     ['DRAFT', (r: HumanCorrectionInstalledConnection) => Reflect.set(r, 'status', 'DRAFT')],
@@ -287,6 +316,9 @@ describe('installed Human connection provider (pure; NOT authentication/PG evide
     { sessionOid: '102' },
     { callerOid: '101' },
     { untrustedOid: '104' },
+    { ownerOid: '322' },
+    { writerOid: '323' },
+    { ownersQualified: false },
     { trustedQualified: false },
     { untrustedQualified: false },
     { preflightBodySha256: '0'.repeat(64) },

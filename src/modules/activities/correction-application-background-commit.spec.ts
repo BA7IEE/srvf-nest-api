@@ -171,7 +171,7 @@ function fixture(
         calls.push('run-write');
       }),
     },
-    activityBatchJobItem: { ...storeProxy(), updateMany: item },
+    humanCorrectionJobItem: { ...storeProxy(), updateMany: item },
     activityBatchJob: { updateMany: job },
   };
   let callbackReturned = false;

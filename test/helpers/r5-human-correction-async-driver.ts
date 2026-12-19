@@ -150,7 +150,7 @@ async function runAsyncPublication(
     runtime.installedConnectionPath,
     runtime.installedConnectionSha256,
   );
-  assertR5AsyncInstalledConnection(installed);
+  assertR5AsyncInstalledConnection(installed, runtime);
   assert.equal(installed.source.installedPreflightBodySha256, m.base.boundPreflightBodySha256);
   assert.equal(
     execFileSync('git', ['rev-parse', 'HEAD'], { cwd: m.checkout, encoding: 'utf8' }).trim(),
@@ -419,7 +419,7 @@ async function runAsyncPublication(
         has_table_privilege(r.oid,c.oid,'DELETE') AS "tableDelete"
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
-      CROSS JOIN pg_roles r WHERE n.nspname='public' AND c.relname='ActivityBatchJobItem'
+      CROSS JOIN pg_roles r WHERE n.nspname='public' AND c.relname='HumanCorrectionJobItem'
         AND r.rolname='r5_human_queue_login_20261030_q1' ORDER BY a.attnum`;
     persist({ kind: 'ASYNC_P_ITEM_EFFECTIVE_ACL', acl });
     assertR5AsyncItemAcl(acl);
@@ -444,6 +444,7 @@ async function runAsyncPublication(
       const connection = createHumanCorrectionTrustedConnection(
         admissionCaller as unknown as import('../../src/database/prisma.service').PrismaService,
         installed,
+        runtime.approvedTargetSha256,
       );
       assert(connection);
       await admissionCaller.$transaction(
@@ -471,7 +472,7 @@ async function runAsyncPublication(
         SELECT session_user::text AS "session",current_user::text AS "current",
           (SELECT oid::text FROM pg_catalog.pg_roles WHERE rolname=session_user) AS oid,
           pg_catalog.pg_has_role(session_user,${R5_ASYNC_INSTALLED_IDENTITIES.P.name},'SET') AS "canSetP",
-          pg_catalog.has_any_column_privilege(current_user,'public."ActivityBatchJobItem"','INSERT,UPDATE') AS "itemWrite"`;
+          pg_catalog.has_any_column_privilege(current_user,'public."HumanCorrectionJobItem"','INSERT,UPDATE') AS "itemWrite"`;
       persist({ kind: 'ASYNC_U_ACTUAL_AUTHORITY_NEGATIVE', rows: u });
       assert.deepEqual(u, [
         {
@@ -1114,7 +1115,7 @@ async function runAsyncPublication(
       UNION ALL SELECT 'request',"statusCode",xmin::text FROM "AttendanceCorrectionRequest" WHERE id=${f.requestId}
       UNION ALL SELECT 'batch',"statusCode",xmin::text FROM "LedgerPostingBatch" WHERE id=${f.command.postingBatchId}
       UNION ALL SELECT 'job',"statusCode",xmin::text FROM "ActivityBatchJob" WHERE id=${jobId}
-      UNION ALL SELECT 'item',"statusCode",xmin::text FROM "ActivityBatchJobItem" WHERE "jobId"=${jobId} AND "itemKey"='human-correction-commit:v2'`;
+      UNION ALL SELECT 'item',"statusCode",xmin::text FROM "HumanCorrectionJobItem" WHERE "jobId"=${jobId} AND "itemKey"='human-correction-commit:v2'`;
     persist({ kind: 'ASYNC_INDEPENDENT_ATOMIC_PUBLICATION', xid, finals });
     assert.deepEqual(finals.map((x) => [x.object, x.state]).sort(), [
       ['application', 'committed'],
@@ -1145,7 +1146,7 @@ async function runAsyncPublication(
         atomic,
       });
     }
-    const protectedRows = await observer.activityBatchJobItem.findMany({
+    const protectedRows = await observer.humanCorrectionJobItem.findMany({
       where: { jobId, itemKey: 'human-correction-commit:v2' },
       select: {
         id: true,

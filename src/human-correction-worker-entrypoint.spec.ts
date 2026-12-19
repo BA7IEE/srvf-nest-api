@@ -51,6 +51,7 @@ describe.each(['notification', 'storage'] as const)('actual %s CLI dispatch', (k
               mode: 'first-launch',
               installedRecordPath: '/record.json',
               installedRecordSha256: '1'.repeat(64),
+              approvedTargetSha256: '2'.repeat(64),
             }
           : { mode: 'off' },
       },

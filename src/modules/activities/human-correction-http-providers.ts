@@ -1,6 +1,7 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
+import { isProductionLike } from '../../config/app.config';
 import type { DatabaseConfig } from '../../config/database.config';
 import { PrismaService } from '../../database/prisma.service';
 import { ActivityTimeCorrectionAccessService } from './activity-time-correction-access.service';
@@ -18,6 +19,7 @@ import {
 import { HumanCorrectionItemAuthority } from './human-correction-item-authority';
 import {
   assertHumanCorrectionPoolBudget,
+  assertHumanCorrectionTargetUrl,
   HumanCorrectionClientSetupError,
 } from './human-correction-runtime-client';
 
@@ -34,6 +36,10 @@ export class HumanCorrectionHttpBoundary implements OnModuleInit {
         throw new HumanCorrectionClientSetupError('UNBUDGETED_SHADOW_CLIENT');
       const database = config.get<DatabaseConfig>('database');
       assertHumanCorrectionPoolBudget(database?.url, database?.humanCorrectionUrl);
+      if (isProductionLike(config.getOrThrow('app.env')) && !scope.ordinaryRole)
+        throw new HumanCorrectionClientSetupError('ORDINARY_TARGET_IDENTITY');
+      if (scope.ordinaryRole)
+        assertHumanCorrectionTargetUrl(database?.url, scope.database.name, scope.ordinaryRole.name);
     }
   }
 
@@ -46,6 +52,21 @@ export class HumanCorrectionHttpBoundary implements OnModuleInit {
       // ability to become P makes the split invalid and startup fails closed.
       await this.normal.$transaction(async (tx) => {
         await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+        if (scope.ordinaryRole) {
+          const profile = await tx.$queryRaw<Array<{ matched: boolean }>>`
+            SELECT session_user::text=${scope.ordinaryRole.name} AND current_user=session_user
+              AND r.oid::text=${String(scope.ordinaryRole.oid)}
+              AND r.rolcanlogin AND NOT r.rolinherit
+              AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=r.oid)
+              AND (SELECT system_identifier::text FROM pg_catalog.pg_control_system())=${scope.clusterSystemIdentifier}
+              AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.pronamespace='public'::regnamespace
+                    AND p.proname IN ('r5_correction_boundary_preflight','r5_correction_begin_phase',
+                      'r5_correction_materialize_phase','r5_correction_seal_phase')
+                    AND pg_catalog.has_function_privilege(r.oid,p.oid,'EXECUTE'))
+              AS matched FROM pg_catalog.pg_roles r WHERE r.rolname=session_user`;
+          if (profile.length !== 1 || profile[0].matched !== true)
+            throw new HumanCorrectionClientSetupError('ORDINARY_TARGET_IDENTITY');
+        }
         const rows = await tx.$queryRaw<Array<{ safe: boolean }>>`
           WITH identities AS (
             SELECT r.oid FROM (VALUES (session_user::text),(current_user::text)) AS i(name)
@@ -60,12 +81,12 @@ export class HumanCorrectionHttpBoundary implements OnModuleInit {
               r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
               OR r.rolname='r5_human_queue_login_20261030_q1'
               OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member=r.oid AND m.admin_option)
-              OR pg_catalog.pg_has_role(r.oid,(SELECT relowner FROM pg_catalog.pg_class WHERE oid='public."ActivityBatchJobItem"'::regclass),'USAGE')
+              OR pg_catalog.pg_has_role(r.oid,(SELECT relowner FROM pg_catalog.pg_class WHERE oid='public."HumanCorrectionJobItem"'::regclass),'USAGE')
               OR pg_catalog.pg_has_role(r.oid,(SELECT datdba FROM pg_catalog.pg_database WHERE datname=current_database()),'USAGE')
               OR pg_catalog.pg_has_role(r.oid,(SELECT nspowner FROM pg_catalog.pg_namespace WHERE nspname='public'),'USAGE')
               OR pg_catalog.has_schema_privilege(r.oid,'public','CREATE')
-              OR pg_catalog.has_table_privilege(r.oid,'public."ActivityBatchJobItem"','INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
-              OR pg_catalog.has_any_column_privilege(r.oid,'public."ActivityBatchJobItem"','INSERT,UPDATE')
+              OR pg_catalog.has_table_privilege(r.oid,'public."HumanCorrectionJobItem"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+              OR pg_catalog.has_any_column_privilege(r.oid,'public."HumanCorrectionJobItem"','SELECT,INSERT,UPDATE,REFERENCES')
             )
           ) AS safe
         `;

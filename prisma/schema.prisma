@@ -7829,7 +7829,8 @@ model ActivityBatchJob {
   postingBatch      LedgerPostingBatch?          @relation(fields: [postingBatchId], references: [id], onDelete: Restrict)
   createdBy         User?                        @relation("ActivityBatchJobCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
 
-  items ActivityBatchJobItem[]
+  items               ActivityBatchJobItem[]
+  humanCorrectionItem HumanCorrectionJobItem?
 
   // §11.3 点名的两条:
   @@index([statusCode, availableAt, leaseExpiresAt], map: "activity_batch_job_claim_idx")
@@ -7880,6 +7881,31 @@ model ActivityBatchJobItem {
   // §11.3 点名的一条:
   @@index([jobId, statusCode], map: "activity_batch_job_item_job_status_idx")
   @@index([resourceType, resourceId], map: "activity_batch_job_item_resource_idx")
+}
+
+// Human 更正的执行凭据。普通任务不能读写，和原任务共用租约及事务。
+model HumanCorrectionJobItem {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  jobId   String @unique(map: "human_correction_job_item_job_key")
+  itemKey String
+
+  statusCode    String
+  attempts      Int     @default(0)
+  lastErrorCode String?
+  safeMessage   String?
+
+  // 逐项防重锚点;import_preview 这类「资源尚未创建」的任务此刻没有资源可指
+  // ⇒ 两列可空(合同字段表未标 `?`,本刀改可空并上报,沿第二刀同一处置)。
+  resourceType String?
+  resourceId   String?
+
+  payloadHash     String?
+  resultReference String?
+
+  job ActivityBatchJob @relation(fields: [jobId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 }
 
 // ============================================================================
