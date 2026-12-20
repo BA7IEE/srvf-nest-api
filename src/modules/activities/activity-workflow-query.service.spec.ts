@@ -1,5 +1,9 @@
 import type { PrismaService } from '../../database/prisma.service';
 import { Role } from '@prisma/client';
+import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizException } from '../../common/exceptions/biz.exception';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import type { ActivityOutcomeAccessService } from './activity-outcome-access.service';
 import type { AuthzService } from '../authz/authz.service';
 import type { ActivityArchiveService } from './activity-archive.service';
 import { ActivityClosurePolicy } from './activity-closure-policy';
@@ -97,6 +101,7 @@ describe('ActivityWorkflowQueryService', () => {
       new ActivityClosurePolicy(),
       imagesStub,
       {} as ActivityArchiveService,
+      {} as ActivityOutcomeAccessService,
     );
 
     const result = await service.list('member-1', { page: 1, pageSize: 25 });
@@ -137,6 +142,7 @@ describe('ActivityWorkflowQueryService', () => {
         new ActivityClosurePolicy(),
         imagesStub,
         {} as ActivityArchiveService,
+        {} as ActivityOutcomeAccessService,
       );
       return { service, activityFindMany, activityCount };
     }
@@ -207,6 +213,7 @@ describe('ActivityWorkflowQueryService', () => {
         new ActivityClosurePolicy(),
         imagesStub,
         {} as ActivityArchiveService,
+        {} as ActivityOutcomeAccessService,
       ).list('member-1', { page: 1, pageSize: 20 });
     }
 
@@ -276,6 +283,7 @@ describe('ActivityWorkflowQueryService', () => {
       new ActivityClosurePolicy(),
       imagesStub,
       { readSettledReadiness } as unknown as ActivityArchiveService,
+      { authorize: jest.fn().mockResolvedValue({}) } as unknown as ActivityOutcomeAccessService,
     );
     const row = {
       id: 'activity-1',
@@ -370,5 +378,88 @@ describe('ActivityWorkflowQueryService', () => {
     const owner = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
     expect(owner.settledArchiveReadiness).toBe('waiting');
     expect(readSettledReadiness).toHaveBeenCalledTimes(1);
+  });
+
+  describe('detail read access', () => {
+    const user = { id: 'user-1', memberId: 'm1', role: Role.USER } as CurrentUserPayload;
+    const ref = { type: 'activity', id: 'a1' };
+    function fixture(responsible: boolean) {
+      const prisma = {
+        activityRegistration: { groupBy: jest.fn().mockResolvedValue([]) },
+      } as unknown as PrismaService;
+      const can = jest.fn().mockResolvedValue(false);
+      const authorize = jest.fn().mockResolvedValue({});
+      const service = new ActivityWorkflowQueryService(
+        prisma,
+        { can } as unknown as AuthzService,
+        new ActivityClosurePolicy(),
+        imagesStub,
+        {} as ActivityArchiveService,
+        { authorize } as unknown as ActivityOutcomeAccessService,
+      );
+      const activity = {
+        id: 'a1',
+        statusCode: responsible ? 'published' : 'draft',
+        initiator: null,
+        emergencyInitiation: null,
+        responsibilityAssignments: responsible
+          ? [
+              {
+                memberId: user.memberId,
+                responsibilityType: 'collaborator',
+                canManageRegistrations: true,
+              },
+            ]
+          : [],
+        publishReviews: [],
+        startAt: new Date(0),
+        endAt: new Date(1),
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+        galleryImageKeys: [],
+        coverImageKey: null,
+        currentClosureRevision: null,
+        _count: { sessions: 1, registrations: 0 },
+      } as unknown as Awaited<ReturnType<typeof service.loadManaged>>;
+      jest.spyOn(service, 'loadManaged').mockResolvedValue(activity);
+      return { can, authorize, prisma, read: () => service.detail('a1', 'm1', user) };
+    }
+
+    it('keeps outcome access separate from the active registration duty', async () => {
+      const f = fixture(false);
+      await expect(f.read()).resolves.toMatchObject({
+        canReadRegistrations: false,
+        canReadEndingWorkbench: true,
+      });
+      expect(f.can).not.toHaveBeenCalled();
+      expect(f.authorize).toHaveBeenCalledWith(f.prisma, user, 'a1', 'activity.outcome.read');
+    });
+
+    it('requires registration read access on this activity and rechecks both on each read', async () => {
+      const f = fixture(true);
+      f.can.mockResolvedValueOnce(true);
+      f.authorize.mockRejectedValueOnce(
+        new BizException(BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE),
+      );
+      await expect(f.read()).resolves.toMatchObject({
+        canReadRegistrations: true,
+        canReadEndingWorkbench: false,
+      });
+      expect(f.can).toHaveBeenCalledWith(user, 'activity-registration.read.record', ref);
+      await expect(f.read()).resolves.toMatchObject({
+        canReadRegistrations: false,
+        canReadEndingWorkbench: true,
+      });
+      expect(f.can).toHaveBeenCalledTimes(2);
+      expect(f.authorize).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not disguise identity or infrastructure failures as missing access', async () => {
+      const f = fixture(false);
+      for (const error of [new BizException(BizCode.UNAUTHORIZED), new Error('query failed')]) {
+        f.authorize.mockRejectedValueOnce(error);
+        await expect(f.read()).rejects.toBe(error);
+      }
+    });
   });
 });

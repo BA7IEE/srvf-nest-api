@@ -29,6 +29,18 @@ describe('C4 ending workbench HTTP', () => {
     request(httpServer(app))
       .get(`/api/app/v1/my/managed-activities/${id}/ending-workbench`)
       .set('Authorization', auth);
+  const expectDraftReads = async (id: string, canReadEndingWorkbench: boolean) => {
+    const { body } = await request(httpServer(app))
+      .get(`/api/app/v1/my/managed-activities/${id}`)
+      .set('Authorization', auth)
+      .expect(200);
+    expect(body.code).toBe(0);
+    expect(body.data).toMatchObject({
+      activity: { id },
+      canReadRegistrations: false,
+      canReadEndingWorkbench,
+    });
+  };
   const activity = () =>
     prisma.activity.create({
       data: {
@@ -71,6 +83,7 @@ describe('C4 ending workbench HTTP', () => {
   });
   it('does not grant SUPER_ADMIN a role shortcut', async () => {
     const row = await activity();
+    await expectDraftReads(row.id, false);
     expectBizError(await get(row.id), BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE);
   });
   it('reads unconfigured facts after an explicit permission grant without changing data', async () => {
@@ -95,6 +108,7 @@ describe('C4 ending workbench HTTP', () => {
       })
     ).id;
     const row = await activity();
+    await expectDraftReads(row.id, true);
     const response = await get(row.id).expect(200);
     expect(response.body.code).toBe(0);
     expect(response.body.data).toEqual({
@@ -454,6 +468,7 @@ describe('C4 ending workbench HTTP', () => {
   it('enforces current grant revocation', async () => {
     const row = await activity();
     await prisma.roleBinding.update({ where: { id: bindingId }, data: { status: 'SUSPENDED' } });
+    await expectDraftReads(row.id, false);
     expectBizError(await get(row.id), BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE);
   });
 });

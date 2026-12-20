@@ -13906,6 +13906,14 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "activity": {
         "$ref": "#/components/schemas/AppManagedActivityProjectionDto",
       },
+      "canReadEndingWorkbench": {
+        "description": "当前用户能否读取该活动的收尾工作台，仅供页面决定是否请求",
+        "type": "boolean",
+      },
+      "canReadRegistrations": {
+        "description": "当前用户能否读取该活动的报名列表，仅供页面决定是否请求",
+        "type": "boolean",
+      },
       "closure": {
         "$ref": "#/components/schemas/AppManagedActivityClosureDto",
       },
@@ -13958,6 +13966,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "activity",
+      "canReadRegistrations",
+      "canReadEndingWorkbench",
       "publishReview",
       "counts",
       "closure",

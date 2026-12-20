@@ -19,6 +19,7 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
 import { ACTIVITY_STATUS_ARCHIVED } from './activity-state-machine';
 import { isStaleDraft } from './activity-archive-policy';
 import { ActivityArchiveService } from './activity-archive.service';
+import { ActivityOutcomeAccessService } from './activity-outcome-access.service';
 
 export const managedActivitySelect = {
   id: true,
@@ -99,6 +100,7 @@ export class ActivityWorkflowQueryService {
     // P2-14 刀 A:封面 / 图集现签。
     private readonly images: ActivityImageSigningService,
     private readonly archives: ActivityArchiveService,
+    private readonly outcomeAccess: ActivityOutcomeAccessService,
   ) {}
 
   async list(
@@ -212,8 +214,19 @@ export class ActivityWorkflowQueryService {
         ? await this.archives.readSettledReadiness(row)
         : undefined;
 
+    // 只提示当前活动可读的入口，列表和收尾接口仍会分别重新判权。
+    const canReadRegistrations =
+      user.memberId === memberId &&
+      mine?.canManageRegistrations === true &&
+      (await this.authz.can(user, 'activity-registration.read.record', {
+        type: 'activity',
+        id: activityId,
+      }));
+
     return {
       activity: await this.toProjection(row),
+      canReadRegistrations,
+      canReadEndingWorkbench: await this.canReadEndingWorkbench(activityId, user),
       staleDraft: isStaleDraft(row.statusCode, row.updatedAt, new Date()),
       ...(settledArchiveReadiness ? { settledArchiveReadiness } : {}),
       // issue #1048 T1:`label` 由后端拼装,Prisma 行里没有。
@@ -266,6 +279,25 @@ export class ActivityWorkflowQueryService {
       },
       closure,
     };
+  }
+
+  private async canReadEndingWorkbench(
+    activityId: string,
+    user: CurrentUserPayload,
+  ): Promise<boolean> {
+    try {
+      // 复用收尾工作台对显式组织授权、当前身份、草稿发起人和负责人的完整判断。
+      await this.outcomeAccess.authorize(this.prisma, user, activityId, 'activity.outcome.read');
+      return true;
+    } catch (error) {
+      if (
+        error instanceof BizException &&
+        error.biz.code === BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE.code
+      ) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   async loadOwned(activityId: string, memberId: string): Promise<ManagedActivityRow> {
