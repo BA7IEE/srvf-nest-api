@@ -633,6 +633,12 @@ export class AppManagedActivityDetailDto {
   @ApiProperty({ type: AppManagedActivityProjectionDto })
   activity!: AppManagedActivityProjectionDto;
 
+  @ApiProperty({ description: '当前用户能否读取该活动的报名列表，仅供页面决定是否请求' })
+  canReadRegistrations!: boolean;
+
+  @ApiProperty({ description: '当前用户能否读取该活动的收尾工作台，仅供页面决定是否请求' })
+  canReadEndingWorkbench!: boolean;
+
   @ApiPropertyOptional({ description: '该草稿是否已达长期未编辑归档条件' })
   staleDraft?: boolean;
 

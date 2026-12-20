@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:9d58e902a44f915ef59ffc11dcc96200745b3bf0cf68afac7a4909fa32602d53
+// inputDigest: sha256:e642c852d74bffbd0e0840fd288a957c6f6a746aa8492f0a2fcf0959f26202f3
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1302,6 +1302,8 @@ export interface AppManagedActivityCountsDto {
 
 export interface AppManagedActivityDetailDto {
   "activity": AppManagedActivityProjectionDto;
+  "canReadRegistrations": boolean;
+  "canReadEndingWorkbench": boolean;
   "staleDraft"?: boolean;
   "settledArchiveReadiness"?: "ready" | "waiting" | "not_closed";
   "initiator"?: (AppManagedMemberSummaryDto | null);
