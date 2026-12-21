@@ -95,6 +95,21 @@ describe('disposable CI source binding, no database or authentication', () => {
     expect(columns(session).at(-1)).toEqual({ ...note, number: 32 });
   });
 
+  it('requires the exact department visibility check from the pinned Activity migration', () => {
+    const { base } = r5CiSourceBinding(identity);
+    const activity = base.tables.find((table) => table.name === 'Activity');
+    if (!activity || !('constraints' in activity) || !Array.isArray(activity.constraints))
+      throw new Error('Missing Activity constraints');
+    expect(activity.constraints).toContainEqual({
+      name: 'activity_visibility_code_check',
+      type: 'c',
+      validated: true,
+      deferrable: false,
+      initiallyDeferred: false,
+      definition: `CHECK ((("visibilityCode" IS NULL) OR ("visibilityCode" = ANY (ARRAY['internal'::text, 'department'::text, 'invitation'::text]))))`,
+    });
+  });
+
   it('round trips the entire SQL literal including dollar-single-quote regex endings', () => {
     const built = r5CiSourceBinding(identity);
     const start = built.ddl.indexOf("expected_catalog CONSTANT jsonb := '");
