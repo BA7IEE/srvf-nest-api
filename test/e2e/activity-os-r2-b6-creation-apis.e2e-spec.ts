@@ -414,6 +414,55 @@ describe('B6 quick and professional creation: real root transactions', () => {
     },
   );
 
+  it('App single-session schedule keeps fixed template capacity and mirrors the chosen point without widening its audience', async () => {
+    const templateVersionId = await template();
+    const command = {
+      operationKey: unique('mobile-single'),
+      title: '手机套模板',
+      organizationId,
+      templateVersionId,
+      startAt: START,
+      endAt: END,
+      useActivityLocationForUnmappedSessions: true,
+      useActivityScheduleForSimpleTemplate: true,
+      location: '活动主地址',
+      defaultPlaceVisibilityCode: 'public',
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: {
+            name: '活动主地址',
+            addressText: '活动主地址',
+            instruction: '北门集合',
+            checkInEligible: false,
+            coordinate: { longitude: 114.05, latitude: 22.55, coordinateSystemCode: 'wgs84' },
+          },
+        },
+      ],
+    };
+    expectBizError(
+      await post('from-template', { ...command, confirmedCapacity: null }),
+      BizCode.BAD_REQUEST,
+    );
+    const response = await post('from-template', command).expect(201);
+    const activityId = (response.body as CreationResponse).data.activity.activityId;
+    const session = await prisma.activitySession.findFirstOrThrow({ where: { activityId } });
+    expect(session).toMatchObject({
+      startAt: new Date(START),
+      endAt: new Date(END),
+      capacity: 10,
+      locationText: '活动主地址',
+      locationSupplement: '北门集合',
+    });
+    const places = await prisma.activityPlace.findMany({ where: { activityId } });
+    expect(places).toHaveLength(2);
+    for (const place of places)
+      expect(place).toMatchObject({ visibilityCode: 'staff', instruction: '北门集合' });
+    const retry = await post('from-template', command).expect(201);
+    expect(retry.body.data).toMatchObject({ replayed: true, activity: { activityId } });
+  });
+
   it('online quick uses the exact A6 version and a meeting description, and replays after template retirement', async () => {
     const templateVersionId = await template();
     const input = {

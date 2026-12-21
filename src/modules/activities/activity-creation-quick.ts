@@ -34,6 +34,10 @@ export class ActivityCreationQuick {
       initiatorMode: 'resolve',
       creationContextHash: requestHash,
       confirmedCapacity: command.confirmedCapacity,
+      ...(command.useActivityScheduleForSimpleTemplate &&
+      command.places.every((p) => p.sessionCode === undefined)
+        ? { useActivityScheduleForSimpleTemplate: true }
+        : {}),
       ...(simple
         ? { simple: true, instance: command.instance, creationSurface: 'admin' as const }
         : {}),
@@ -63,12 +67,13 @@ export class ActivityCreationQuick {
         hasLegacyCoordinates: session.longitude !== null || session.latitude !== null,
       })),
       isOnline: command.template.isOnline,
-      places: simple
-        ? command.places.flatMap((place) => {
-            if (place.sessionCode !== undefined) throw new BizException(BizCode.BAD_REQUEST);
-            return [place, { ...place, sessionCode: sessions[0].code }];
-          })
-        : command.places,
+      places:
+        simple || materialized.usesSimpleLayout
+          ? command.places.flatMap((place) => {
+              if (place.sessionCode !== undefined) throw new BizException(BizCode.BAD_REQUEST);
+              return [place, { ...place, sessionCode: sessions[0].code }];
+            })
+          : command.places,
       ...(materialized.simpleLocationPolicy
         ? {
             simpleLocationPolicy: {

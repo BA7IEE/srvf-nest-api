@@ -199,6 +199,10 @@ export class ActivityAccessService {
   // 时退回 rbac.can 全局码判定——持码者 return(交回调用方后续 findActivityOrThrow 抛既有 ACTIVITY_NOT_FOUND,
   // 「先判权后查资源」行为锁不变),无码者 30100 防枚举。5 个写方法第一条语句调用;list / findOne 无码化
   // (仅登录)不变,Q-A7 USER 过滤逻辑原样保留。
+  creationOrganizationScope(user: CurrentUserPayload, tx: Prisma.TransactionClient) {
+    return this.authz.getVisibleOrganizationScope(user, 'activity.create.record', tx);
+  }
+
   async assertCanOrThrow(
     user: CurrentUserPayload,
     action: string,
@@ -240,8 +244,8 @@ export class ActivityAccessService {
     if (!item) throw new BizException(biz);
   }
 
-  listAuthoringActivityTypes(): Promise<{ code: string; label: string }[]> {
-    return this.prisma.dictItem.findMany({
+  listAuthoringActivityTypes(tx?: PrismaTx): Promise<{ code: string; label: string }[]> {
+    return (tx ?? this.prisma).dictItem.findMany({
       where: {
         status: DictItemStatus.ACTIVE,
         deletedAt: null,

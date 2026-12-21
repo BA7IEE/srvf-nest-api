@@ -1,3 +1,4 @@
+import { directCreationReceipt, hasDirectReceipt } from './activity-simple-origin';
 import { isActivityMarkdown } from './activity-markdown';
 import { Injectable } from '@nestjs/common';
 import { toMemberLabelFields } from '../../common/identity/member-label.util';
@@ -27,6 +28,7 @@ export const managedActivitySelect = {
   activityTypeCode: true,
   allocationModeCode: true,
   selectedTemplateVersionId: true,
+  creationCommandReceipts: directCreationReceipt,
   organizationId: true,
   startAt: true,
   endAt: true,
@@ -229,7 +231,14 @@ export class ActivityWorkflowQueryService {
     return {
       activity: await this.toProjection(row),
       ...(row.statusCode === 'draft' && row.initiator?.id === memberId
-        ? { hasTemplate: row.selectedTemplateVersionId != null }
+        ? {
+            draftCreationMode:
+              row.selectedTemplateVersionId != null
+                ? ('template' as const)
+                : hasDirectReceipt(row)
+                  ? ('direct' as const)
+                  : ('managed' as const),
+          }
         : {}),
       canReadRegistrations,
       canReadEndingWorkbench: await this.canReadEndingWorkbench(activityId, user),

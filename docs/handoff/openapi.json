@@ -50883,6 +50883,120 @@
         ]
       }
     },
+    "/api/admin/v1/activity-template-versions/editor-options": {
+      "get": {
+        "operationId": "AdminActivityTemplateVersionsController_editorOptions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AdminTemplateEditorOptionsDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100
+                      ],
+                      "description": "30100: 无权执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "模板编辑所需的启用分类、活动类型和考勤角色 [rbac: activity-template.read.catalog]",
+        "tags": [
+          "Admin - Activity Template Versions"
+        ]
+      }
+    },
     "/api/admin/v1/activity-template-versions/{id}": {
       "get": {
         "operationId": "AdminActivityTemplateVersionsController_get",
@@ -51567,7 +51681,7 @@
             "bearer": []
           }
         ],
-        "summary": "复验并激活 draft V3/V4 [rbac: activity-template.manage.version]",
+        "summary": "复验并激活 draft V3/V4/V5 [rbac: activity-template.manage.version]",
         "tags": [
           "Admin - Activity Template Versions"
         ]
@@ -52624,6 +52738,123 @@
         ]
       }
     },
+    "/api/admin/v1/activities/activity-type-options": {
+      "get": {
+        "operationId": "AdminSimpleActivitiesController_activityTypes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminActivityAuthoringOptionDto"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "本人直接创建可选的已启用活动类型，与队员端同源 [auth]",
+        "tags": [
+          "Admin - Simple Activities"
+        ]
+      }
+    },
     "/api/admin/v1/activities/organization-options": {
       "get": {
         "operationId": "AdminSimpleActivitiesController_organizationOptions",
@@ -53287,6 +53518,278 @@
           }
         ],
         "summary": "本人从精确模板原子创建单场次草稿 [rbac: activity.create.record]",
+        "tags": [
+          "Admin - Simple Activities"
+        ]
+      }
+    },
+    "/api/admin/v1/activities/simple-direct": {
+      "post": {
+        "operationId": "AdminSimpleActivitiesController_createDirect",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCreateDirectActivityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AdminSimpleActivityCreationResultDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011) / 活动类型字典 code 不存在或已停用(code=20012) / 场次定位策略无效(code=20136) / 活动性别要求字典 code 不存在或已停用(code=20013) / 考勤角色字典 code 不存在或已停用(code=22051) / 场次考勤时间配置无效(code=20135) / 活动起止时间无效(startAt 必须早于 endAt)(code=20015) / 报名截止时间不得晚于活动结束时间(code=20016)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000,
+                        20011,
+                        20012,
+                        20136,
+                        20013,
+                        22051,
+                        20135,
+                        20015,
+                        20016
+                      ],
+                      "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点; 20012: 活动类型字典 code 不存在或已停用; 20136: 场次定位策略无效; 20013: 活动性别要求字典 code 不存在或已停用; 22051: 考勤角色字典 code 不存在或已停用; 20135: 场次考勤时间配置无效; 20015: 活动起止时间无效(startAt 必须早于 endAt); 20016: 报名截止时间不得晚于活动结束时间",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100) / 只有正式队员可以发起活动(code=20019) / 无权为该组织发起活动(code=20020)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100,
+                        20019,
+                        20020
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作; 20019: 只有正式队员可以发起活动; 20020: 无权为该组织发起活动",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "组织节点不存在(code=11001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        11001
+                      ],
+                      "description": "11001: 组织节点不存在",
+                      "example": 11001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "组织节点不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "活动当前状态不允许此操作(code=20030) / 组织节点状态非活跃,不能挂队员(code=17031)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20030,
+                        17031
+                      ],
+                      "description": "20030: 活动当前状态不允许此操作; 17031: 组织节点状态非活跃,不能挂队员",
+                      "example": 20030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "活动新建控制面暂未开放(code=20163)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20163
+                      ],
+                      "description": "20163: 活动新建控制面暂未开放",
+                      "example": 20163
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动新建控制面暂未开放"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "本人不使用模板，原子创建单场次、单岗位草稿 [rbac: activity.create.record]",
         "tags": [
           "Admin - Simple Activities"
         ]
@@ -157678,7 +158181,8 @@
               1,
               2,
               3,
-              4
+              4,
+              5
             ]
           },
           "definitionHash": {
@@ -157743,6 +158247,49 @@
           "effectiveTo",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "AdminActivityAuthoringOptionDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ]
+      },
+      "AdminTemplateEditorOptionsDto": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminActivityAuthoringOptionDto"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminActivityAuthoringOptionDto"
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminActivityAuthoringOptionDto"
+            }
+          }
+        },
+        "required": [
+          "types",
+          "categories",
+          "roles"
         ]
       },
       "AdminTemplateActivityDefinitionDto": {
@@ -158581,7 +159128,8 @@
               1,
               2,
               3,
-              4
+              4,
+              5
             ]
           },
           "definitionHash": {
@@ -159197,6 +159745,10 @@
             "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
             "default": false
           },
+          "useActivityScheduleForSimpleTemplate": {
+            "type": "boolean",
+            "description": "常规单场单岗模板按本次活动起止时间和主地点创建。多场次、独立场次选点和专业模板保留原编排。"
+          },
           "useActivityLocationForUnmappedSessions": {
             "type": "boolean",
             "description": "明确将本次活动地点用于没有独立选点的模板场次，保留各场次已选位置"
@@ -159226,7 +159778,7 @@
           },
           "defaultPlaceVisibilityCode": {
             "type": "string",
-            "description": "模板文字地点转换为本地快照时使用的明确可见性",
+            "description": "无独立地点的默认可见范围，继承地图主地点时保留其原可见范围",
             "enum": [
               "public",
               "accepted",
@@ -160569,7 +161121,7 @@
           },
           "location": {
             "type": "string",
-            "description": "文字地点；有明确地点快照时以服务端最终主地点为准",
+            "description": "线下为地图标准地址，最终以服务端解析的主地点为准。线上填写参加说明",
             "minLength": 1,
             "maxLength": 200
           },
@@ -160578,27 +161130,15 @@
             "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
             "default": false
           },
-          "templateVersionId": {
-            "type": "string",
-            "description": "精确模板版本 ID，不接受族 ID 或自动取最新",
-            "minLength": 8,
-            "maxLength": 64
-          },
           "operationKey": {
             "type": "string",
             "description": "同内容重试复用的创建幂等键",
             "minLength": 8,
             "maxLength": 128
           },
-          "confirmedCapacity": {
-            "type": "number",
-            "description": "仅确认模板容量，必须等值；不是实例覆盖",
-            "nullable": true,
-            "minimum": 1
-          },
           "defaultPlaceVisibilityCode": {
             "type": "string",
-            "description": "缺省文字地点的明确可见性",
+            "description": "默认主地点的可见范围",
             "enum": [
               "public",
               "accepted",
@@ -160607,7 +161147,7 @@
             ]
           },
           "instance": {
-            "description": "可选封闭实例参数；缺省保留模板默认和旧 Quick hash",
+            "description": "本次活动设置。选模板时未填写的字段沿用所选版本，直接创建时使用常规默认值",
             "allOf": [
               {
                 "$ref": "#/components/schemas/AdminSimpleActivityInstanceDto"
@@ -160615,13 +161155,25 @@
             ]
           },
           "places": {
-            "description": "活动及唯一场次使用同一份类型化地点，省略复制文字地点",
+            "description": "活动及唯一场次共用主地点。线下必须选取含标准地址及坐标的地点，线上可省略",
             "minItems": 1,
             "maxItems": 6,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AdminSimpleActivityPlaceDto"
             }
+          },
+          "templateVersionId": {
+            "type": "string",
+            "description": "精确模板版本 ID，不接受族 ID 或自动取最新",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "confirmedCapacity": {
+            "type": "number",
+            "description": "仅确认模板容量，必须等值；不是实例覆盖",
+            "nullable": true,
+            "minimum": 1
           }
         },
         "required": [
@@ -160630,9 +161182,96 @@
           "startAt",
           "endAt",
           "location",
-          "templateVersionId",
           "operationKey",
-          "defaultPlaceVisibilityCode"
+          "defaultPlaceVisibilityCode",
+          "templateVersionId"
+        ]
+      },
+      "AdminCreateDirectActivityDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "本次活动标题",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "organizationId": {
+            "type": "string",
+            "description": "本人具备发起资格的组织 ID",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "startAt": {
+            "type": "string",
+            "description": "本次开始时间",
+            "format": "date-time"
+          },
+          "endAt": {
+            "type": "string",
+            "description": "本次结束时间",
+            "format": "date-time"
+          },
+          "location": {
+            "type": "string",
+            "description": "线下为地图标准地址，最终以服务端解析的主地点为准。线上填写参加说明",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "isOnline": {
+            "type": "boolean",
+            "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+            "default": false
+          },
+          "operationKey": {
+            "type": "string",
+            "description": "同内容重试复用的创建幂等键",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "defaultPlaceVisibilityCode": {
+            "type": "string",
+            "description": "默认主地点的可见范围",
+            "enum": [
+              "public",
+              "accepted",
+              "staff",
+              "command"
+            ]
+          },
+          "instance": {
+            "description": "本次活动设置。选模板时未填写的字段沿用所选版本，直接创建时使用常规默认值",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminSimpleActivityInstanceDto"
+              }
+            ]
+          },
+          "places": {
+            "description": "活动及唯一场次共用主地点。线下必须选取含标准地址及坐标的地点，线上可省略",
+            "minItems": 1,
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSimpleActivityPlaceDto"
+            }
+          },
+          "activityTypeCode": {
+            "type": "string",
+            "description": "活动类型字典码。直接创建不读取活动模板",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "title",
+          "organizationId",
+          "startAt",
+          "endAt",
+          "location",
+          "operationKey",
+          "defaultPlaceVisibilityCode",
+          "activityTypeCode"
         ]
       },
       "AdminSimpleDraftReviewDto": {
@@ -160917,7 +161556,7 @@
           },
           "editable": {
             "type": "boolean",
-            "description": "仅当前草稿无待审且模板仍可选时为 true，操作仍重新鉴权"
+            "description": "仅当前草稿无待审且所选模板（如有）仍可选，操作仍重新鉴权"
           },
           "draftHash": {
             "type": "string",
@@ -160926,11 +161565,13 @@
           },
           "selectedTemplateVersionId": {
             "type": "string",
-            "description": "原精确模板版本 ID"
+            "description": "直接创建时为 null，否则是原精确模板版本 ID",
+            "nullable": true
           },
           "definitionHash": {
             "type": "string",
-            "description": "原精确模板定义摘要",
+            "description": "直接创建时为 null，否则是原精确模板定义摘要",
+            "nullable": true,
             "pattern": "^[0-9a-f]{64}$"
           },
           "session": {
@@ -161015,7 +161656,7 @@
           },
           "location": {
             "type": "string",
-            "description": "文字地点；有明确地点快照时以服务端最终主地点为准",
+            "description": "线下为地图标准地址，最终以服务端解析的主地点为准。线上填写参加说明",
             "minLength": 1,
             "maxLength": 200
           },
@@ -166964,9 +167605,14 @@
       "AppManagedActivityDetailDto": {
         "type": "object",
         "properties": {
-          "hasTemplate": {
-            "type": "boolean",
-            "description": "仅本人发起的草稿返回。区分模板配置与自主编排，不授予编辑权限。"
+          "draftCreationMode": {
+            "type": "string",
+            "description": "仅本人发起的草稿返回。模板、直接单场、自主编排分别进入对应编辑页，不授予编辑权限。",
+            "enum": [
+              "template",
+              "direct",
+              "managed"
+            ]
           },
           "activity": {
             "$ref": "#/components/schemas/AppManagedActivityProjectionDto"

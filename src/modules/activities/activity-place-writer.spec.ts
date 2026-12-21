@@ -144,12 +144,39 @@ describe('B6 creation place snapshot writer', () => {
     });
   });
 
+  it.each(['meeting', 'parking'] as const)(
+    'online rejects coordinates on %s as well as the primary place',
+    async (roleCode) => {
+      const { client } = fixture();
+      await expect(
+        writeCreationPlaces(client, {
+          activityId: 'activity-1',
+          sessions: [],
+          isOnline: true,
+          places: [
+            inline(),
+            inline({
+              roleCode,
+              inline: {
+                name: '北门',
+                addressText: '北门',
+                checkInEligible: false,
+                coordinate: { longitude: 114.05, latitude: 22.55, coordinateSystemCode: 'wgs84' },
+              },
+            }),
+          ],
+        }),
+      ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_MAP_LOCATION_INVALID });
+    },
+  );
+
   it('inherits the activity point only for same-address fallback sessions without an existing point', async () => {
     const { client, tx, writes } = fixture();
     const root = inline({
       inline: {
         name: '集合点',
         addressText: '同一集合点',
+        instruction: '仅工作人员可见的后门',
         checkInEligible: false,
         coordinate: { longitude: 114.05, latitude: 22.55, coordinateSystemCode: 'wgs84' },
       },
@@ -159,6 +186,7 @@ describe('B6 creation place snapshot writer', () => {
       sessionCode: scope.code,
       inline: {
         ...root.inline!,
+        instruction: undefined,
         addressText: '指定场次集合点',
         coordinate: { longitude: 114.06, latitude: 22.56, coordinateSystemCode: 'wgs84' },
       },
@@ -194,7 +222,7 @@ describe('B6 creation place snapshot writer', () => {
       where: { id: 'activity-1' },
       data: {
         location: '同一集合点',
-        locationSupplement: null,
+        locationSupplement: '仅工作人员可见的后门',
         locationLongitude: '114.0500000',
         locationLatitude: '22.5500000',
       },
@@ -203,13 +231,14 @@ describe('B6 creation place snapshot writer', () => {
       longitude: '114.0500000',
       latitude: '22.5500000',
       coordinateSystemCode: 'wgs84',
-      visibilityCode: 'accepted',
+      instruction: '仅工作人员可见的后门',
+      visibilityCode: 'staff',
     });
     expect(tx.activitySession.update).toHaveBeenCalledWith({
       where: { id: 'same' },
       data: {
         locationText: '同一集合点',
-        locationSupplement: null,
+        locationSupplement: '仅工作人员可见的后门',
         longitude: '114.0500000',
         latitude: '22.5500000',
       },

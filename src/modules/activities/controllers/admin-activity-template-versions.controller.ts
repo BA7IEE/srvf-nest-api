@@ -17,6 +17,7 @@ import { BizCode } from '../../../common/exceptions/biz-code.constant';
 import { ActivityTemplateVersionService } from '../activity-template-version.service';
 import { ActivityTemplateVersionQueryService } from '../activity-template-version-query.service';
 import {
+  AdminTemplateEditorOptionsDto,
   AdminCreateActivityTemplateVersionDto,
   AdminUpdateActivityTemplateVersionDto,
   AdminActivityTemplateVersionCommandDto,
@@ -45,6 +46,17 @@ export class AdminActivityTemplateVersionsController {
   ) {
     return this.queries.list(query, user);
   }
+  @Get('editor-options')
+  @RequiresPermission('activity-template.read.catalog', { require: 'all', engine: 'rbac-global' })
+  @ApiOperation({
+    summary: '模板编辑所需的启用分类、活动类型和考勤角色 [rbac: activity-template.read.catalog]',
+  })
+  @ApiWrappedOkResponse(AdminTemplateEditorOptionsDto)
+  @ApiBizErrorResponse(BizCode.UNAUTHORIZED, BizCode.RBAC_FORBIDDEN)
+  editorOptions(@CurrentUser() user: CurrentUserPayload) {
+    return this.queries.editorOptions(user);
+  }
+
   @Get(':id')
   @RequiresPermission('activity-template.read.catalog', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({ summary: '读取精确模板版本定义 [rbac: activity-template.read.catalog]' })
@@ -119,7 +131,7 @@ export class AdminActivityTemplateVersionsController {
   @Post(':id/activate')
   @HttpCode(200)
   @RequiresPermission('activity-template.manage.version', { require: 'all', engine: 'rbac-global' })
-  @ApiOperation({ summary: '复验并激活 draft V3/V4 [rbac: activity-template.manage.version]' })
+  @ApiOperation({ summary: '复验并激活 draft V3/V4/V5 [rbac: activity-template.manage.version]' })
   @ApiWrappedOkResponse(AdminActivityTemplateVersionCommandResultDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,

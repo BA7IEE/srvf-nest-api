@@ -73,9 +73,9 @@
       "description": "sha256:89030f8474a0fc6e4903229fbfd73ad57e1e0296942ec43d1a3b3394622f67f7"
     },
     "activity-template.read.catalog": {
-      "endpoints": 2,
-      "surface": "sha256:24b3c979cafd301e8c33065a70ab57b72d9aedb1072be5f08a1192358a7c33fd",
-      "description": "sha256:ed98853216323d4a87524906c68503c49522b2d42d980b2dce50a5899c784b9f"
+      "endpoints": 3,
+      "surface": "sha256:05519bcaadd13654968914ae52b2b4f2096acb4f77630a7e10c63ad33a790e20",
+      "description": "sha256:1f6687ff288ced09b5a6d36f52ca455009d163c1086ecfaa53002d59db5d23e0"
     },
     "activity-time-policy.manage.version": {
       "endpoints": 4,
@@ -118,9 +118,9 @@
       "description": "sha256:131961e98b947579dc90f4fc0420b38f706280ed319074cd3589e4e0bcddbe3f"
     },
     "activity.create.record": {
-      "endpoints": 5,
-      "surface": "sha256:c7fd8907468269648fd530294f11da1bc7d4c87a1dc3a2e7d3fb5d7ac853cf43",
-      "description": "sha256:06e92bcaa99b85602e92dcddb7f48d0a6d917c0cd019e7c9b53e132aa2738507"
+      "endpoints": 6,
+      "surface": "sha256:5dc3d6f89d9930d959d2acb2667f73da12e410e54b315e2801274b66bb2007e2",
+      "description": "sha256:215d5a6665826165361502fa8e356687971b4b12953d9202b0f95cb758dd6286"
     },
     "activity.delete.record": {
       "endpoints": 1,

@@ -230,8 +230,10 @@ async function writeLocalPlaces(
       scope !== null &&
       inheritingFallbacks.has(scope) &&
       sessions.get(scope)!.locationText.trim() === activityAddress?.trim() &&
-      inheritedPoint?.kind === 'projectable'
+      inheritedPoint?.kind === 'projectable' &&
+      activityPrimary
         ? {
+            visibilityCode: activityPrimary.visibilityCode,
             longitude: inheritedPoint.longitude,
             latitude: inheritedPoint.latitude,
             coordinateSystemCode: 'wgs84',
@@ -276,17 +278,23 @@ async function writeLocalPlaces(
         sourcePresetId: place.presetId ?? null,
         ...inheritedCoordinate,
       };
-      if (place.roleCode === 'primary' || preset !== undefined) {
+      if (input.isOnline) {
+        if (
+          preset ||
+          data.longitude != null ||
+          data.latitude != null ||
+          data.checkInEligible ||
+          data.radiusMeters != null
+        )
+          invalidMapLocation();
+      } else if (place.roleCode === 'primary' || preset !== undefined) {
         const projected = projectPlaceCoordinate({
           longitude: data.longitude?.toString() ?? null,
           latitude: data.latitude?.toString() ?? null,
           coordinateSystemCode: data.coordinateSystemCode,
         });
         // A preset must always have a usable map point. An online description is not a preset.
-        if (input.isOnline) {
-          if (preset || data.longitude != null || data.latitude != null || data.checkInEligible)
-            invalidMapLocation();
-        } else if (
+        if (
           projected.kind !== 'projectable' ||
           !validMapLocation(false, { address: data.addressText, ...projected })
         ) {

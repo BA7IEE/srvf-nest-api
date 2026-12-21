@@ -368,6 +368,9 @@ export function mapQuickCreation(dto: AppQuickActivityCreationDto) {
       operationKey: dto.operationKey,
     },
     confirmedCapacity: dto.confirmedCapacity,
+    ...(dto.useActivityScheduleForSimpleTemplate === true
+      ? { useActivityScheduleForSimpleTemplate: true }
+      : {}),
     ...(dto.useActivityLocationForUnmappedSessions === true
       ? { useActivityLocationForUnmappedSessions: true }
       : {}),

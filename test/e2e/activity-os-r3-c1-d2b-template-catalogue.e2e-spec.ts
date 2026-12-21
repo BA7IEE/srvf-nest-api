@@ -620,6 +620,21 @@ describe('C1 D2b Human template catalogue HTTP contract', () => {
     }
     return { user, auth: (await loginAs(app, user.username)).authHeader };
   }
+  it('shows active editor labels to catalogue readers without granting dictionary or template write access', async () => {
+    const reader = await human(['activity-template.read.catalog']);
+    const type = await prisma.dictType.findUniqueOrThrow({ where: { code: 'activity_type' } });
+    await prisma.dictItem.create({
+      data: { typeId: type.id, code: 'hidden', label: '已删除', deletedAt: new Date() },
+    });
+    const expected = [{ code: 'catalogue_training', label: '测试分类' }];
+    expect(data(await get(ROOT + '/editor-options', reader.auth), 200)).toEqual({
+      types: expected,
+      categories: expected,
+      roles: [],
+    });
+    expectBizError(await post(ROOT, createInput(), reader.auth), BizCode.RBAC_FORBIDDEN);
+  });
+
   async function state() {
     return {
       families: await prisma.activityTemplateFamily.findMany({ orderBy: { id: 'asc' } }),

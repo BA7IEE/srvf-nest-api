@@ -2,6 +2,11 @@ import { ApiProperty } from '@nestjs/swagger';
 import { AdminSimpleActivityInstanceDto } from './admin-simple-activity.dto';
 import { AdminSimpleActivityPlaceDto } from './admin-simple-activity-place.dto';
 
+export class AdminActivityAuthoringOptionDto {
+  @ApiProperty() code!: string;
+  @ApiProperty() label!: string;
+}
+
 export class AdminSimpleOrganizationOptionDto {
   @ApiProperty({ description: '有权发起组织 ID' }) organizationId!: string;
   @ApiProperty({ description: '组织名称' }) name!: string;
@@ -148,13 +153,23 @@ export class AdminSimpleDraftResponseDto {
     nullable: true,
   })
   review!: AdminSimpleDraftReviewDto | null;
-  @ApiProperty({ description: '仅当前草稿无待审且模板仍可选时为 true，操作仍重新鉴权' })
+  @ApiProperty({ description: '仅当前草稿无待审且所选模板（如有）仍可选，操作仍重新鉴权' })
   editable!: boolean;
   @ApiProperty({ description: '本次读取的完整并发指纹', pattern: '^[0-9a-f]{64}$' })
   draftHash!: string;
-  @ApiProperty({ description: '原精确模板版本 ID' }) selectedTemplateVersionId!: string;
-  @ApiProperty({ description: '原精确模板定义摘要', pattern: '^[0-9a-f]{64}$' })
-  definitionHash!: string;
+  @ApiProperty({
+    description: '直接创建时为 null，否则是原精确模板版本 ID',
+    type: String,
+    nullable: true,
+  })
+  selectedTemplateVersionId!: string | null;
+  @ApiProperty({
+    description: '直接创建时为 null，否则是原精确模板定义摘要',
+    type: String,
+    nullable: true,
+    pattern: '^[0-9a-f]{64}$',
+  })
+  definitionHash!: string | null;
   @ApiProperty({ description: '唯一场次最终事实', type: () => AdminSimpleDraftSessionDto })
   session!: AdminSimpleDraftSessionDto;
   @ApiProperty({ description: '唯一默认岗位最终事实', type: () => AdminSimpleDraftPositionDto })

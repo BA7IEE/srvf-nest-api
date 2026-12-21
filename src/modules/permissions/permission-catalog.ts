@@ -3191,7 +3191,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity-template.read.catalog': {
       displayName: '查看全局活动模板目录',
       businessDescription:
-        '查看可见全局模板族与精确版本；仅真人 GLOBAL 授权，不授予活动数据访问权。',
+        '查看全局活动模板目录、指定版本和编辑所需的活动类型、分类及考勤角色。仅限真人 GLOBAL 授权，不能凭此修改模板或访问活动数据。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-template',
       sortOrder: 10,
@@ -3911,7 +3911,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.create.record': {
       displayName: '新建活动',
       businessDescription:
-        '新建活动草稿，供后台或小程序本人管理入口使用，包括模板快速创建和专业创建；紧急创建还须另持紧急创建权。创建成功不等于正式发布，草稿不进入队员活动池。',
+        '在授权组织内新建活动草稿，支持后台直接创建常规单场次活动、按模板创建和专业创建。紧急创建还需紧急创建权限。新草稿未经发布不进入队员活动列表。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20540,

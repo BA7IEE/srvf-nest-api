@@ -237,6 +237,14 @@ export class AppActivityCreationRequestDto {
 
 export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
   @ApiPropertyOptional({
+    description:
+      '常规单场单岗模板按本次活动起止时间和主地点创建。多场次、独立场次选点和专业模板保留原编排。',
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  useActivityScheduleForSimpleTemplate?: boolean;
+
+  @ApiPropertyOptional({
     description: '明确将本次活动地点用于没有独立选点的模板场次，保留各场次已选位置',
   })
   @OmittableOnly()
@@ -281,7 +289,7 @@ export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
   confirmedCapacity?: number | null;
 
   @ApiProperty({
-    description: '模板文字地点转换为本地快照时使用的明确可见性',
+    description: '无独立地点的默认可见范围，继承地图主地点时保留其原可见范围',
     enum: CREATION_PLACE_VISIBILITIES,
   })
   @IsIn(CREATION_PLACE_VISIBILITIES)

@@ -40,8 +40,12 @@ import { ActivityTimePolicySelectionService } from './activity-time-policy-selec
 import { ActivityContributionPolicySelectionAccess } from './activity-contribution-policy-selection-access';
 import { ActivityContributionPolicySelectionService } from './activity-contribution-policy-selection.service';
 
+import { DIRECT_CREATION } from './activity-simple-origin';
+import { directCommand } from './activity-simple-direct';
+import type { AdminCreateDirectActivityDto } from './dto/admin/admin-simple-activity.dto';
+
 type ReceiptCommand =
-  | { mode: 'professional'; command: ProfessionalCreationCommand }
+  | { mode: 'professional'; command: ProfessionalCreationCommand; direct?: true }
   | { mode: 'emergency'; command: EmergencyCreationCommand };
 
 /** The sole B6 transaction owner: no nested service transactions and no post-commit "repairs". */
@@ -163,6 +167,21 @@ export class ActivityCreationService {
     }
   }
 
+  /** Closed server-owned plan. This form uses the same organization-scoped grant as from-template. */
+  async createDirect(
+    input: AdminCreateDirectActivityDto,
+    user: CurrentUserPayload,
+    meta: AuditMeta,
+  ) {
+    await this.assertAccess(user, input.organizationId);
+    this.controlPlane.assertCreationAvailable();
+    return this.runReceiptCommand(
+      { mode: 'professional', direct: true, command: directCommand(input) },
+      user,
+      meta,
+    );
+  }
+
   async createProfessional(
     command: ProfessionalCreationCommand,
     user: CurrentUserPayload,
@@ -209,10 +228,20 @@ export class ActivityCreationService {
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<AppActivityCreationResultDto> {
-    const requestHash = creationRequestHash(input.mode, user.id, input.command);
+    const direct = input.mode === 'professional' && input.direct;
+    const requestHash = creationRequestHash(
+      direct ? 'admin_simple_direct' : input.mode,
+      user.id,
+      input.command,
+    );
+    const commandCode = direct
+      ? DIRECT_CREATION
+      : input.mode === 'professional'
+        ? 'create_professional'
+        : 'create_emergency';
     const identity = {
       actorUserId: user.id,
-      commandCode: input.mode === 'professional' ? 'create_professional' : 'create_emergency',
+      commandCode,
       operationKey: input.command.operationKey,
     };
     const replay = async (tx: Prisma.TransactionClient) => {
@@ -290,7 +319,17 @@ export class ActivityCreationService {
           let timePolicySelection;
           let contributionPolicySelection;
           if (input.mode === 'professional') {
-            const professional = await this.professional.create(tx, input.command, actor);
+            const plan = input.command;
+            const professional = input.direct
+              ? await this.professional.create(tx, plan, actor, {
+                  locationRequired: plan.activity.defaultLocationRequired ?? false,
+                  radiusMeters: plan.activity.defaultLocationRequired
+                    ? (plan.activity.defaultCheckInRadiusMeters ??
+                      this.config.attendance.checkInRadiusMeters)
+                    : null,
+                  locationPolicySourceCode: 'activity',
+                })
+              : await this.professional.create(tx, plan, actor);
             result = professional;
             timePolicySelection = professional.timePolicySelection;
             contributionPolicySelection = professional.contributionPolicySelection;
@@ -324,6 +363,7 @@ export class ActivityCreationService {
               },
             });
           }
+          if (direct) actor = await revalidateCreation();
           const receipt = await tx.activityCreationCommandReceipt.create({
             data: { ...identity, requestHash, activityId: result.activity.id },
           });
@@ -379,7 +419,7 @@ export class ActivityCreationService {
           }
           await this.audit.logCreationCommand({
             ...auditBase,
-            operation: input.mode === 'professional' ? 'create_professional' : 'create_emergency',
+            operation: commandCode,
             placeCount: result.placeCount,
           });
           return this.result(tx, result.activity.id, input.mode, false);
@@ -420,6 +460,15 @@ export class ActivityCreationService {
     input: ReceiptCommand,
     user: CurrentUserPayload,
   ) {
+    if (input.mode === 'professional' && input.direct) {
+      return (
+        await this.metricAccess.authorizeSimpleCreation(
+          tx,
+          user,
+          input.command.activity.organizationId,
+        )
+      ).actor;
+    }
     const { actor } = await this.metricAccess.authorizeCreation(
       tx,
       user,

@@ -671,9 +671,11 @@ export class AppManagedActivityClosureDto {
 
 export class AppManagedActivityDetailDto {
   @ApiPropertyOptional({
-    description: '仅本人发起的草稿返回。区分模板配置与自主编排，不授予编辑权限。',
+    description:
+      '仅本人发起的草稿返回。模板、直接单场、自主编排分别进入对应编辑页，不授予编辑权限。',
+    enum: ['template', 'direct', 'managed'],
   })
-  hasTemplate?: boolean;
+  draftCreationMode?: 'template' | 'direct' | 'managed';
 
   @ApiProperty({ type: AppManagedActivityProjectionDto })
   activity!: AppManagedActivityProjectionDto;

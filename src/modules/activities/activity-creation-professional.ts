@@ -29,6 +29,11 @@ export class ActivityCreationProfessional {
     tx: Prisma.TransactionClient,
     command: ProfessionalCreationCommand,
     user: CurrentUserPayload,
+    simpleLocationPolicy?: {
+      locationRequired: boolean;
+      radiusMeters: number | null;
+      locationPolicySourceCode: 'activity';
+    },
   ) {
     const activity = await this.activities.createDraftWithinTransaction(tx, command.activity, user);
     const sessions: CreationSessionPlaceScope[] = [];
@@ -75,6 +80,7 @@ export class ActivityCreationProfessional {
       sessions,
       isOnline: command.activity.isOnline,
       places: command.places,
+      ...(simpleLocationPolicy ? { simpleLocationPolicy } : {}),
     });
     await assertStoredMapLocations(tx, activity.id);
     if (command.form) {

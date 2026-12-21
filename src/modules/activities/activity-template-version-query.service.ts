@@ -19,6 +19,27 @@ export class ActivityTemplateVersionQueryService {
     private readonly commands: ActivityTemplateVersionCommand,
   ) {}
 
+  editorOptions(user: CurrentUserPayload) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.commands.assertAccess(tx, user, 'activity-template.read.catalog');
+      const options = (code: 'activity_type' | 'activity_category' | 'attendance_role') =>
+        tx.dictItem.findMany({
+          where: {
+            status: 'ACTIVE',
+            deletedAt: null,
+            type: { code, status: 'ACTIVE', deletedAt: null },
+          },
+          select: { code: true, label: true },
+          orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+        });
+      return {
+        types: await options('activity_type'),
+        categories: await options('activity_category'),
+        roles: await options('attendance_role'),
+      };
+    });
+  }
+
   list(
     query: {
       page: number;

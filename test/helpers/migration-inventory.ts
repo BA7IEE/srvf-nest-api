@@ -84,6 +84,10 @@ const successors: readonly MigrationSource[] = Object.freeze([
   },
   HUMAN_ITEM_MIGRATION,
   {
+    name: '20261221120000_simple_direct_creation_receipt',
+    sha256: 'a4e776c7a212e2b1d28bbdf261f4feb8acff668784ca34ff88a975385f8211df',
+  },
+  {
     name: '20261221160000_activity_location_mode',
     sha256: '89f2afe833c0f21fc909000ac908b387e59078596bdef6b8d9e4deb5c8faaded',
   },

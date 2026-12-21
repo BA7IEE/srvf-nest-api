@@ -4,6 +4,7 @@ import {
   cleanSupplement,
   invalidMapLocation,
 } from './activity-map-location';
+import { directCreationReceipt, hasDirectReceipt } from './activity-simple-origin';
 import { assertActivityMarkdown, assertActivityMarkdownReferences } from './activity-markdown';
 import { syncApprovedActivityPlace, syncOrdinaryPrimaryPlace } from './activity-place-writer';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
@@ -570,6 +571,7 @@ interface CurrentProposalState {
   workflowRevision: number;
   activity: ProposalActivity;
   sessions: ProposalSession[];
+  directCreation: boolean;
   /** Stored selection fact; unlike templateVersionId it is never synthesized from fallback. */
   selectedTemplateVersionId: string | null;
   templateVersionId: string | null;
@@ -611,6 +613,7 @@ const proposalActivitySelect = {
   title: true,
   activityTypeCode: true,
   selectedTemplateVersionId: true,
+  creationCommandReceipts: directCreationReceipt,
   allocationModeCode: true,
   organizationId: true,
   startAt: true,
@@ -1067,11 +1070,9 @@ export class ActivityPublishProposalV2Service {
     this.assertProposalValid(activity, sessions);
     assertMapLocations(activity, sessions);
 
-    const template = await this.findTemplate(
-      tx,
-      current.selectedTemplateVersionId,
-      activity.activityTypeCode,
-    );
+    const template = current.directCreation
+      ? null
+      : await this.findTemplate(tx, current.selectedTemplateVersionId, activity.activityTypeCode);
     const resolvedConfig = this.resolveConfig(activity, sessions, template);
     const registrationForm =
       dto.registrationForm === undefined
@@ -2136,11 +2137,10 @@ export class ActivityPublishProposalV2Service {
       })),
     }));
     this.sortCollections(sessions);
-    const template = await this.findTemplate(
-      tx,
-      row.selectedTemplateVersionId,
-      activity.activityTypeCode,
-    );
+    const directCreation = hasDirectReceipt(row);
+    const template = directCreation
+      ? null
+      : await this.findTemplate(tx, row.selectedTemplateVersionId, activity.activityTypeCode);
     let timePolicySelection: CurrentProposalState['timePolicySelection'];
     if (includeV8Facts) {
       const pointer = await tx.activity.findUniqueOrThrow({
@@ -2227,6 +2227,7 @@ export class ActivityPublishProposalV2Service {
       workflowRevision: row.workflowRevision,
       activity,
       sessions,
+      directCreation,
       selectedTemplateVersionId: row.selectedTemplateVersionId,
       templateVersionId: template?.id ?? null,
       resolvedConfig: this.resolveConfig(activity, sessions, template),

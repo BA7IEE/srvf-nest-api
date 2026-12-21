@@ -42,6 +42,7 @@ import {
   parseSimpleActivityInstance,
   simpleActivityOverrideColumns,
   simpleDraftLayout,
+  isSimpleDraftTemplate,
   type SimpleActivityInstance,
 } from './activity-simple-draft-plan';
 import { ActivityResponseDto } from './activities.dto';
@@ -127,6 +128,7 @@ export interface MaterializedActivityFromTemplate {
   readonly definitionHash: string;
   readonly actor?: CurrentUserPayload;
   readonly revalidateSimpleCreation?: () => Promise<CurrentUserPayload>;
+  readonly usesSimpleLayout?: boolean;
   readonly simpleLocationPolicy?: { locationRequired: boolean; radiusMeters: number | null };
   /** The outer command supplies its real source receipt/review before persisting this fact. */
   readonly timePolicySelectionInitialization?: {
@@ -451,6 +453,7 @@ export class ActivityFromTemplateService {
     readonly creationContextHash?: string;
     readonly confirmedCapacity?: number | null;
     readonly simple?: boolean;
+    readonly useActivityScheduleForSimpleTemplate?: boolean;
     readonly instance?: SimpleActivityInstance;
     readonly creationSurface?: 'admin' | 'app';
   }): Promise<MaterializedActivityFromTemplate> {
@@ -462,6 +465,7 @@ export class ActivityFromTemplateService {
       expectedDefinitionHash: args.expectedDefinitionHash,
       creationContextHash: args.creationContextHash,
       confirmedCapacity: args.confirmedCapacity,
+      useActivityScheduleForSimpleTemplate: args.useActivityScheduleForSimpleTemplate,
       ...(args.simple
         ? {
             simple: true,
@@ -595,6 +599,7 @@ export class ActivityFromTemplateService {
     readonly creationContextHash?: string;
     readonly confirmedCapacity?: number | null;
     readonly simple?: boolean;
+    readonly useActivityScheduleForSimpleTemplate?: boolean;
     readonly instance?: SimpleActivityInstance;
     readonly creationSurface?: 'admin' | 'app';
   }): Promise<MaterializedActivityFromTemplate> {
@@ -611,6 +616,8 @@ export class ActivityFromTemplateService {
       );
       actor = current.actor;
       v3Initiator = current.initiatorMemberId;
+      if (!hasMetricSelection(definition))
+        throw new BizException(BizCode.ACTIVITY_TEMPLATE_VERSION_NOT_SELECTABLE);
     }
     if (
       hasMetricSelection(definition) ||
@@ -724,7 +731,11 @@ export class ActivityFromTemplateService {
       materializedInput.registrationDeadline,
       args.input.startAt,
     );
-    const sessions = args.simple
+    // The layout hint never changes the App permission checks or accepts admin instance overrides.
+    const usesSimpleLayout =
+      args.simple ||
+      (args.useActivityScheduleForSimpleTemplate && isSimpleDraftTemplate(definition));
+    const sessions = usesSimpleLayout
       ? this.materializeSimpleSessions(
           definition,
           args.input.startAt,
@@ -796,6 +807,13 @@ export class ActivityFromTemplateService {
       select: activitySafeSelect,
     });
 
+    if (
+      usesSimpleLayout &&
+      created.defaultLocationRequired &&
+      sessions[0].positions[0].locationRequired === false
+    ) {
+      throw new BizException(BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID);
+    }
     const timePolicySessions: ActivityTemplateTimePolicyMaterializationSession[] = [];
     for (const session of sessions) {
       const usePoint =
@@ -919,11 +937,13 @@ export class ActivityFromTemplateService {
                 ).actor),
           }
         : {}),
-      ...(args.simple && args.instance?.defaultLocationRequired !== undefined
+      ...(usesSimpleLayout ? { usesSimpleLayout: true } : {}),
+      ...(usesSimpleLayout &&
+      (created.defaultLocationRequired || args.instance?.defaultLocationRequired !== undefined)
         ? {
             simpleLocationPolicy: {
-              locationRequired: args.instance.defaultLocationRequired,
-              radiusMeters: args.instance.defaultLocationRequired
+              locationRequired: !!created.defaultLocationRequired,
+              radiusMeters: created.defaultLocationRequired
                 ? (created.defaultCheckInRadiusMeters ?? this.config.attendance.checkInRadiusMeters)
                 : null,
             },

@@ -289,6 +289,7 @@ describe('ActivityWorkflowQueryService', () => {
       id: 'activity-1',
       title: 'Allocation detail',
       selectedTemplateVersionId: null,
+      creationCommandReceipts: [],
       emergencyInitiation: null,
       activityTypeCode: 'training',
       allocationModeCode: 'lottery',
