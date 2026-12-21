@@ -862,6 +862,50 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       .expect(200);
   });
 
+  it('keeps an ordinary mobile draft template-free when an active same-type template exists, without changing the legacy path', async () => {
+    const server = httpServer(app);
+    const route = '/api/app/v1/my/managed-activities';
+    const body = {
+      title: '不套用同类型模板',
+      activityTypeCode: 'training',
+      organizationId,
+      startAt: '2099-10-01T01:00:00.000Z',
+      endAt: '2099-10-01T05:00:00.000Z',
+      location: '手机快建会场',
+      locationLongitude: selectedPoint.longitude,
+      locationLatitude: selectedPoint.latitude,
+      allocationModeCode: 'first_come',
+    };
+    const create = (payload: object) =>
+      request(server).post(route).set('Authorization', publisher.auth).send(payload).expect(201);
+    const resolution = async (id: string) =>
+      (
+        await request(server)
+          .get(route + '/' + id + '/template-resolution')
+          .set('Authorization', publisher.auth)
+          .expect(200)
+      ).body.data;
+    const payload = { ...body, operationKey: key('mobile_no_template') };
+    const created = await create(payload);
+    const id: unknown = created.body.data.activity.id;
+    if (typeof id !== 'string') throw new Error('Missing activity ID');
+    expect(created.body.data.draftCreationMode).toBe('managed');
+    expect((await create(payload)).body.data.activity.id).toBe(id);
+    expect(
+      await db.activityCreationCommandReceipt.findUniqueOrThrow({ where: { activityId: id } }),
+    ).toMatchObject({
+      commandCode: 'create_managed_draft',
+      managedWithoutTemplate: true,
+    });
+    expect(await resolution(id)).toMatchObject({ templateVersionId: null });
+    const legacy = await create(body);
+    const legacyId: unknown = legacy.body.data.activity.id;
+    if (typeof legacyId !== 'string') throw new Error('Missing activity ID');
+    expect(await resolution(legacyId)).toMatchObject({
+      templateVersionId: templateId,
+    });
+  });
+
   it('creates a direct draft with organization rights only, resubmits after return and never inherits an active same-type template', async () => {
     const server = httpServer(app);
     const owner = await user('direct');

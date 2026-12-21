@@ -2496,13 +2496,14 @@ model ActivitySeriesOccurrence {
 // 专业 / 紧急创建各自以 actor + command + operation key 精确幂等；快速模式继续使用
 // Activity 上既有 A6 锚点，不能混用。收据不保存原请求、响应体、受众或其它敏感内容。
 model ActivityCreationCommandReceipt {
-  id           String   @id @default(cuid())
-  createdAt    DateTime @default(now())
-  actorUserId  String
-  commandCode  String
-  operationKey String
-  requestHash  String
-  activityId   String   @unique(map: "activity_creation_command_receipt_activity_id_key")
+  id                     String   @id @default(cuid())
+  createdAt              DateTime @default(now())
+  actorUserId            String
+  commandCode            String
+  operationKey           String
+  requestHash            String
+  activityId             String   @unique(map: "activity_creation_command_receipt_activity_id_key")
+  managedWithoutTemplate Boolean  @default(false)
 
   activity                             Activity                                      @relation("ActivityCreationCommandReceiptActivity", fields: [activityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   actor                                User                                          @relation("ActivityCreationCommandReceiptActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -5503,10 +5504,10 @@ model WecomAuthAttempt {
   status        String  @default("pending")
   subjectUserId String? // bind_self 时固定为发起 authorize 的登录用户;login 恒 null
 
-  stateHash       String    @unique // sha256(原始 state);原始值只出现在 authorize URL
-  returnPath      String
-  stateExpiresAt  DateTime
-  stateConsumedAt DateTime?
+  stateHash        String    @unique // sha256(原始 state);原始值只出现在 authorize URL
+  returnPath       String
+  stateExpiresAt   DateTime
+  stateConsumedAt  DateTime?
   sealedScanReturn String?
 
   bindingTicketHash String?   @unique // sha256(原始 ticket);原始值仅在 bindingRequired 响应里出现一次
@@ -5563,14 +5564,14 @@ model ActivitySession {
   startAt DateTime
   endAt   DateTime
 
-  locationText    String
+  locationText       String
   locationSupplement String?
-  meetingPoint    String?
-  executionPoint  String?
-  evacuationPoint String?
+  meetingPoint       String?
+  executionPoint     String?
+  evacuationPoint    String?
   // 沿 Activity.locationLongitude / locationLatitude 的 Decimal(10,7)(WGS84 ~1.1cm)
-  longitude       Decimal? @db.Decimal(10, 7)
-  latitude        Decimal? @db.Decimal(10, 7)
+  longitude          Decimal? @db.Decimal(10, 7)
+  latitude           Decimal? @db.Decimal(10, 7)
 
   capacity Int? // 场次参与人次上限;null 不限
 
@@ -5640,10 +5641,10 @@ model ActivitySession {
 // 旧预设没有归属，不列入个人列表，也不推断其所有者。
 model PlacePreset {
   ownerUserId String?
-  archivedAt DateTime?
-  id        String   @id @default(cuid())
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  archivedAt  DateTime?
+  id          String    @id @default(cuid())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   name                 String
   addressText          String
@@ -7666,7 +7667,7 @@ model CorrectionTimeSourceProof {
   application           CorrectionApplication                    @relation(fields: [applicationId, postingBatchId, settlementVersionId], references: [id, newPostingBatchId, newSettlementVersionId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_application_fkey")
   correctionManifest    ParticipationTimeCorrectionManifest      @relation("CorrectionTimeSourceProofManifest", fields: [correctionManifestId, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], references: [id, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_manifest_fkey")
   rootManifest          ParticipationTimeLedgerManifest          @relation(fields: [rootManifestId, activityId, settlementRunId], references: [id, activityId, settlementRunId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_root_fkey")
-  referencingManifests   ParticipationTimeCorrectionManifest[]     @relation("TimeCorrectionManifestSourceProof")
+  referencingManifests  ParticipationTimeCorrectionManifest[]    @relation("TimeCorrectionManifestSourceProof")
   bindings              CorrectionTimeAllocationBinding[]
   contributionRevisions ActivitySettlementContributionRevision[]
 

@@ -4,7 +4,7 @@ import {
   cleanSupplement,
   invalidMapLocation,
 } from './activity-map-location';
-import { directCreationReceipt, hasDirectReceipt } from './activity-simple-origin';
+import { templateChoiceReceipt, skipsImplicitTemplate } from './activity-simple-origin';
 import { assertActivityMarkdown, assertActivityMarkdownReferences } from './activity-markdown';
 import { syncApprovedActivityPlace, syncOrdinaryPrimaryPlace } from './activity-place-writer';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
@@ -613,7 +613,7 @@ const proposalActivitySelect = {
   title: true,
   activityTypeCode: true,
   selectedTemplateVersionId: true,
-  creationCommandReceipts: directCreationReceipt,
+  creationCommandReceipts: templateChoiceReceipt,
   allocationModeCode: true,
   organizationId: true,
   startAt: true,
@@ -2137,7 +2137,7 @@ export class ActivityPublishProposalV2Service {
       })),
     }));
     this.sortCollections(sessions);
-    const directCreation = hasDirectReceipt(row);
+    const directCreation = skipsImplicitTemplate(row);
     const template = directCreation
       ? null
       : await this.findTemplate(tx, row.selectedTemplateVersionId, activity.activityTypeCode);

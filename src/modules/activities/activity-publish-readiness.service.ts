@@ -1,4 +1,4 @@
-import { directCreationReceipt, hasDirectReceipt } from './activity-simple-origin';
+import { templateChoiceReceipt, skipsImplicitTemplate } from './activity-simple-origin';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -796,7 +796,7 @@ export class ActivityPublishReadinessService {
         organizationId: true,
         initiatorMemberId: true,
         selectedTemplateVersionId: true,
-        creationCommandReceipts: directCreationReceipt,
+        creationCommandReceipts: templateChoiceReceipt,
         startAt: true,
         endAt: true,
         registrationDeadline: true,
@@ -878,7 +878,7 @@ export class ActivityPublishReadinessService {
     });
     if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
 
-    const directCreation = hasDirectReceipt(activity);
+    const directCreation = skipsImplicitTemplate(activity);
     const template = directCreation
       ? null
       : await this.resolveTemplate(

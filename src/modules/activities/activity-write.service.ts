@@ -128,7 +128,7 @@ export class ActivityWriteService {
       const created = await this.materializeDraft(tx, dto, currentUser);
       if (receipt && requestHash) {
         await tx.activityCreationCommandReceipt.create({
-          data: { ...receipt, requestHash, activityId: created.id },
+          data: { ...receipt, requestHash, activityId: created.id, managedWithoutTemplate: true },
         });
       }
       await this.activityAuditRecorder.logCreate({

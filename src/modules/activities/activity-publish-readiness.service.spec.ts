@@ -754,6 +754,22 @@ describe('ActivityPublishReadinessService (Activity OS R2 / B4)', () => {
     ]);
   });
 
+  it.each([true, false])(
+    '手机快建不用模板的回执为 %s 时仅跳过明确不需要的模板解析',
+    async (managedWithoutTemplate) => {
+      const sample = makeServiceSubject(null);
+      sample.tx.activity.findFirst.mockResolvedValueOnce({
+        ...loadedActivity(null),
+        creationCommandReceipts: [{ commandCode: 'create_managed_draft', managedWithoutTemplate }],
+      });
+      await sample.service.evaluate('activity-b4', REFERENCE_TIME);
+      expect(sample.tx.activityTemplate.findFirst).toHaveBeenCalledTimes(
+        managedWithoutTemplate ? 0 : 1,
+      );
+      expect(sample.tx.activityTemplate.findUnique).not.toHaveBeenCalled();
+    },
+  );
+
   it('在没有显式 Version 时使用 A5 的 active legacy fallback 与固定排序', async () => {
     const fallback = makeServiceSubject(null);
     await fallback.service.evaluate('activity-b4', REFERENCE_TIME);
