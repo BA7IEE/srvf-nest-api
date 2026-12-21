@@ -1,3 +1,4 @@
+import { CREATION_PLACE_VISIBILITIES } from './dto/app/app-managed-activity-creation-place.dto';
 import { assertStoredMapLocations } from './activity-map-location';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
@@ -339,7 +340,21 @@ export class ActivitySimpleDraftService {
         where: { id: position.id },
         data: layout.position,
       });
-      const places = input.places.map(mapCreationPlace);
+      const places = input.places.map((place) => {
+        const existing = before.places.find(
+          (row) => row.sessionId === null && row.roleCode === place.roleCode,
+        );
+        // 编辑旧受限地点时，省略范围表示不改变原值。
+        const mapped = mapCreationPlace(place);
+        if (place.visibilityCode === undefined && existing) {
+          const visibility = CREATION_PLACE_VISIBILITIES.find(
+            (code) => code === existing.visibilityCode,
+          );
+          if (!visibility) throw new BizException(BizCode.BAD_REQUEST);
+          mapped.visibilityCode = visibility;
+        }
+        return mapped;
+      });
       await writeSimpleDraftPlaces(tx, {
         actorUserId: user.id,
         isOnline: input.isOnline ?? current.activity.isOnline,

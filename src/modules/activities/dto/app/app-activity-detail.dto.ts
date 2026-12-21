@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  type ActivityVisibilityCode,
+} from '../../activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA, type ActivityMarkdown } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ACTIVITY_PHASE_VALUES, type ActivityPhase } from '../../activity-phase';
@@ -140,6 +144,11 @@ export class AppActivityDetailInvitationDto {
 // 再 additive 追加上述 4 字段。
 // statusCode 由 service where 子句锁定 `published`,字段保留便于前端泛化。
 export class AppActivityDetailDto {
+  @ApiProperty({
+    description: '活动范围：全队可见、仅本部门可见、仅受邀人可见',
+    enum: ACTIVITY_VISIBILITY_CODES,
+  })
+  visibilityCode!: ActivityVisibilityCode;
   @ApiProperty({ description: '活动主键(cuid)', example: 'cl9z3a8b00000abcd1234efgh' })
   id!: string;
 

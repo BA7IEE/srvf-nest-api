@@ -156637,6 +156637,15 @@
       "AppActivityTemplateVersionOptionDto": {
         "type": "object",
         "properties": {
+          "visibilityCode": {
+            "type": "string",
+            "description": "活动范围：全队可见、仅本部门可见、仅受邀人可见",
+            "enum": [
+              "internal",
+              "department",
+              "invitation"
+            ]
+          },
           "id": {
             "type": "string",
             "description": "精确模板版本 ID"
@@ -156712,6 +156721,7 @@
           }
         },
         "required": [
+          "visibilityCode",
           "id",
           "code",
           "name",
@@ -158354,6 +158364,7 @@
             "nullable": true,
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },
@@ -159675,13 +159686,14 @@
           },
           "visibilityCode": {
             "type": "string",
-            "description": "明确的地点可见性，不继承活动可见性",
+            "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
             "enum": [
               "public",
               "accepted",
               "staff",
               "command"
-            ]
+            ],
+            "default": "public"
           },
           "presetId": {
             "type": "string",
@@ -159699,8 +159711,7 @@
           }
         },
         "required": [
-          "roleCode",
-          "visibilityCode"
+          "roleCode"
         ]
       },
       "AppQuickActivityCreationDto": {
@@ -159745,6 +159756,15 @@
             "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
             "default": false
           },
+          "visibilityCode": {
+            "type": "string",
+            "enum": [
+              "internal",
+              "department",
+              "invitation"
+            ],
+            "description": "仅覆盖这次活动的可见范围，省略时沿用所选模板。"
+          },
           "useActivityScheduleForSimpleTemplate": {
             "type": "boolean",
             "description": "常规单场单岗模板按本次活动起止时间和主地点创建。多场次、独立场次选点和专业模板保留原编排。"
@@ -159778,13 +159798,14 @@
           },
           "defaultPlaceVisibilityCode": {
             "type": "string",
-            "description": "无独立地点的默认可见范围，继承地图主地点时保留其原可见范围",
+            "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
             "enum": [
               "public",
               "accepted",
               "staff",
               "command"
-            ]
+            ],
+            "default": "public"
           },
           "places": {
             "description": "按活动/场次 scope 指定地点；未指定 scope 复制模板文字地点",
@@ -159803,8 +159824,7 @@
           "startAt",
           "endAt",
           "location",
-          "templateVersionId",
-          "defaultPlaceVisibilityCode"
+          "templateVersionId"
         ]
       },
       "AppCreationTimePolicyPointerDto": {
@@ -160461,9 +160481,11 @@
           },
           "visibilityCode": {
             "type": "string",
+            "default": "internal",
             "description": "活动可见性，不决定地点可见性",
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },
@@ -160764,6 +160786,15 @@
       "AdminSimpleTemplateVersionOptionDto": {
         "type": "object",
         "properties": {
+          "visibilityCode": {
+            "type": "string",
+            "description": "活动范围：全队可见、仅本部门可见、仅受邀人可见",
+            "enum": [
+              "internal",
+              "department",
+              "invitation"
+            ]
+          },
           "id": {
             "type": "string",
             "description": "精确模板版本 ID"
@@ -160839,6 +160870,7 @@
           }
         },
         "required": [
+          "visibilityCode",
           "id",
           "code",
           "name",
@@ -160950,6 +160982,7 @@
             "type": "string",
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },
@@ -161066,13 +161099,14 @@
           },
           "visibilityCode": {
             "type": "string",
-            "description": "明确可见性",
+            "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
             "enum": [
               "public",
               "accepted",
               "staff",
               "command"
-            ]
+            ],
+            "default": "public"
           },
           "presetId": {
             "type": "string",
@@ -161090,8 +161124,7 @@
           }
         },
         "required": [
-          "roleCode",
-          "visibilityCode"
+          "roleCode"
         ]
       },
       "AdminCreateSimpleActivityDto": {
@@ -161138,13 +161171,14 @@
           },
           "defaultPlaceVisibilityCode": {
             "type": "string",
-            "description": "默认主地点的可见范围",
+            "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
             "enum": [
               "public",
               "accepted",
               "staff",
               "command"
-            ]
+            ],
+            "default": "public"
           },
           "instance": {
             "description": "本次活动设置。选模板时未填写的字段沿用所选版本，直接创建时使用常规默认值",
@@ -161183,7 +161217,6 @@
           "endAt",
           "location",
           "operationKey",
-          "defaultPlaceVisibilityCode",
           "templateVersionId"
         ]
       },
@@ -161231,13 +161264,14 @@
           },
           "defaultPlaceVisibilityCode": {
             "type": "string",
-            "description": "默认主地点的可见范围",
+            "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
             "enum": [
               "public",
               "accepted",
               "staff",
               "command"
-            ]
+            ],
+            "default": "public"
           },
           "instance": {
             "description": "本次活动设置。选模板时未填写的字段沿用所选版本，直接创建时使用常规默认值",
@@ -161270,7 +161304,6 @@
           "endAt",
           "location",
           "operationKey",
-          "defaultPlaceVisibilityCode",
           "activityTypeCode"
         ]
       },
@@ -162296,6 +162329,16 @@
             "type": "boolean",
             "description": "是否公开报名"
           },
+          "visibilityCode": {
+            "type": "string",
+            "description": "活动可见范围，旧记录为空时按全队可见",
+            "nullable": true,
+            "enum": [
+              "internal",
+              "department",
+              "invitation"
+            ]
+          },
           "requiresInsurance": {
             "type": "boolean",
             "description": "是否要求保险(保险 T3)"
@@ -162342,6 +162385,7 @@
           "statusCode",
           "phase",
           "isPublicRegistration",
+          "visibilityCode",
           "requiresInsurance",
           "createdAt",
           "updatedAt"
@@ -162540,6 +162584,7 @@
             "nullable": true,
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },
@@ -162725,9 +162770,11 @@
           },
           "visibilityCode": {
             "type": "string",
-            "description": "可见范围；App 草稿创建时由 App DTO 设为必填",
+            "default": "internal",
+            "description": "活动范围，默认全队可见；与报名资格、地点可见范围相互独立",
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },
@@ -162935,6 +162982,7 @@
             "nullable": true,
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },
@@ -163130,6 +163178,7 @@
             "description": "可见范围",
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },
@@ -163804,6 +163853,15 @@
       "AppActivityDetailDto": {
         "type": "object",
         "properties": {
+          "visibilityCode": {
+            "type": "string",
+            "description": "活动范围：全队可见、仅本部门可见、仅受邀人可见",
+            "enum": [
+              "internal",
+              "department",
+              "invitation"
+            ]
+          },
           "id": {
             "type": "string",
             "description": "活动主键(cuid)",
@@ -163970,6 +164028,7 @@
           }
         },
         "required": [
+          "visibilityCode",
           "id",
           "title",
           "activityTypeCode",
@@ -167401,6 +167460,7 @@
             "nullable": true,
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },
@@ -167728,9 +167788,11 @@
             "type": "string",
             "enum": [
               "internal",
+              "department",
               "invitation"
             ],
-            "description": "未传时兼容既有 App 草稿调用并收敛为 internal"
+            "default": "internal",
+            "description": "默认全队可见；department 仅本部门可见，invitation 仅受邀人可见"
           },
           "defaultLocationRequired": {
             "type": "boolean",
@@ -169862,6 +169924,7 @@
             "type": "string",
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },
@@ -170162,6 +170225,7 @@
             "type": "string",
             "enum": [
               "internal",
+              "department",
               "invitation"
             ]
           },

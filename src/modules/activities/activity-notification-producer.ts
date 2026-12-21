@@ -18,10 +18,11 @@ import {
   type ActivityNoticeChannels,
 } from '../notifications/activity-notice-channels';
 import { NotificationOutboxService } from '../notifications/notification-outbox.service';
-import type {
-  FrozenBroadcastAudience,
-  FrozenRecipientCohort,
-  RecipientFreezeStamp,
+import {
+  isFrozenCohort,
+  type FrozenAudience,
+  type FrozenRecipientCohort,
+  type RecipientFreezeStamp,
 } from './activity-recipient-freeze';
 
 type PrismaTx = Prisma.TransactionClient;
@@ -100,11 +101,7 @@ export class ActivityNotificationProducer {
     );
   }
 
-  /**
-   * legacy 广播发布。收件人是「此刻能看见它的人」,没有集合可冻 —— 但**必须**带上
-   * `ActivityRecipientFreezeService` 发的 `broadcast-visibility` 盖章:
-   * 「这条不冻结」得是冻结入口做出的决定,不能是这里悄悄漏了。
-   */
+  // 普通发布也可能是部门定向。冻结结果决定投递方式，空名单不转广播。
   async enqueuePublished(
     tx: PrismaTx,
     input: {
@@ -115,10 +112,13 @@ export class ActivityNotificationProducer {
       location: string;
       requiresInsurance: boolean;
       isPublicRegistration: boolean;
-      audience: FrozenBroadcastAudience;
+      audience: FrozenAudience;
     },
   ): Promise<void> {
     if (!input.isPublicRegistration) return;
+    if (isFrozenCohort(input.audience)) {
+      return this.enqueuePublishedWithAudienceTags(tx, { ...input, cohort: input.audience });
+    }
     const insurance = input.requiresInsurance ? ' 本活动要求有效保险，请在报名前确认覆盖期。' : '';
     await this.outbox.enqueue(
       {
@@ -156,7 +156,12 @@ export class ActivityNotificationProducer {
   ): Promise<void> {
     if (input.cohort.memberIds.length === 0) return;
     const insurance = input.requiresInsurance ? ' 本活动要求有效保险，请在报名前确认覆盖期。' : '';
-    const body = `「${input.activityTitle}」已发布，开始时间 ${noticeTime(input.startAt)}（北京时间），地点 ${input.location}。${insurance}`;
+    // 部门通知会触达尚未录取的队员。集合地点沿用详情页的独立可见性规则。
+    const place =
+      input.cohort.stamp.basisKind === 'hosting-department'
+        ? '地点请在活动详情中查看'
+        : `地点 ${input.location}`;
+    const body = `「${input.activityTitle}」已发布，开始时间 ${noticeTime(input.startAt)}（北京时间），${place}。${insurance}`;
     await this.outbox.enqueueMany(
       input.cohort.memberIds.map((memberId) => ({
         eventKey: `activity-publish-audience:${input.activityId}:${input.publishedAt.toISOString()}:${memberId}`,

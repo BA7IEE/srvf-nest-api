@@ -346,6 +346,17 @@ describe('simple draft root transaction and authorization boundaries (no databas
     });
   });
 
+  it('编辑历史草稿时省略地点可见范围，主地点与场次都保留原 staff 限制', async () => {
+    const h = fixture();
+    const input = await h.input();
+    const [{ roleCode, inline }] = input.places;
+    await h.service.save(h.activity.id, { ...input, places: [{ roleCode, inline }] }, actor, meta);
+    expect(h.places.map((place) => [place.addressText, place.visibilityCode])).toEqual([
+      ['新地点', 'staff'],
+      ['新地点', 'staff'],
+    ]);
+  });
+
   it('uses the same tx for parent, child, places, interval checks and audit; returns final facts', async () => {
     const h = fixture(),
       input = await h.input();

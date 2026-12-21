@@ -482,12 +482,12 @@ const BATCH3_SLICE1_ACCEPTANCE_DESTINATIONS: Readonly<
       needle: 'rejects stale change proposals and leaves critical published fields behind review',
     },
   ],
-  // AC-011:正式会员可见普通活动；志愿者/非正式会员不可枚举，正式会员仍拿到资格原因。
+  // AC-011:全队活动向有效在册成员开放，志愿者也能看到活动和资格原因，报名门槛独立生效。
   'AC-011': [
     {
       file: 'test/e2e/activity-batch3-3-lifecycle-and-member-read.e2e-spec.ts',
       needle:
-        'AC-011 exposes ordinary activities only to formal members while preserving qualification reasons',
+        'AC-011 shows team activities to every active member while preserving qualification reasons',
     },
   ],
   // AC-015:终止事务落 30 分钟 deadline、只撤签到码；在线/离线签退与员工清场均有 HTTP/PG 证据。
@@ -1914,8 +1914,7 @@ const TRIAGE_2026_08_ACCEPTANCE_DESTINATIONS: Readonly<
   // 判据形状 = 一次读出**六个人 × 两个活动**的完整矩阵(比集合,不比计数),
   // 目录路由与详情路由**各走一遍**(两处实现,只测目录会漏掉"列表藏住了、知道 id 还能直接读"):
   //   正向 → 正式且受邀者两个都看得到(矩阵非恒空);
-  //   反向 → 未受邀看不到邀请制那个;非正式看不到内部那个;
-  //   ⭐ 组合 → **非正式 × 受邀**:只看得到邀请制那个(两轴结论叠加,任一轴单独给不出);
+  //   队员等级不影响全队活动阅读，未受邀者仍看不到邀请活动。
   //   ⭐ 组合 → **停用 × (正式 + 受邀)**:另两轴全满足仍被挡在门外,
   //             证明停用压过可见性计算,而不是"少看到几条"。
   // ⚠️ 停用**两条路分码断言**,不许合并成一句"停用就是看不到":

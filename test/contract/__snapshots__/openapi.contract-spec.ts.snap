@@ -375,6 +375,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "可见范围",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "nullable": true,
@@ -551,6 +552,16 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "format": "date-time",
         "type": "string",
       },
+      "visibilityCode": {
+        "description": "活动可见范围，旧记录为空时按全队可见",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "nullable": true,
+        "type": "string",
+      },
     },
     "required": [
       "id",
@@ -564,6 +575,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "statusCode",
       "phase",
       "isPublicRegistration",
+      "visibilityCode",
       "requiresInsurance",
       "createdAt",
       "updatedAt",
@@ -1660,6 +1672,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "可见范围",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "nullable": true,
@@ -4022,7 +4035,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "defaultPlaceVisibilityCode": {
-        "description": "默认主地点的可见范围",
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
         "enum": [
           "public",
           "accepted",
@@ -4095,7 +4109,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "endAt",
       "location",
       "operationKey",
-      "defaultPlaceVisibilityCode",
       "activityTypeCode",
     ],
     "type": "object",
@@ -4109,7 +4122,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "number",
       },
       "defaultPlaceVisibilityCode": {
-        "description": "默认主地点的可见范围",
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
         "enum": [
           "public",
           "accepted",
@@ -4188,7 +4202,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "endAt",
       "location",
       "operationKey",
-      "defaultPlaceVisibilityCode",
       "templateVersionId",
     ],
     "type": "object",
@@ -6098,6 +6111,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "visibilityCode": {
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -6134,7 +6148,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
-        "description": "明确可见性",
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
         "enum": [
           "public",
           "accepted",
@@ -6146,7 +6161,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "roleCode",
-      "visibilityCode",
     ],
     "type": "object",
   },
@@ -6736,8 +6750,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minimum": 1,
         "type": "number",
       },
+      "visibilityCode": {
+        "description": "活动范围：全队可见、仅本部门可见、仅受邀人可见",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "type": "string",
+      },
     },
     "required": [
+      "visibilityCode",
       "id",
       "code",
       "name",
@@ -6854,6 +6878,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "可见性",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "nullable": true,
@@ -8428,7 +8453,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
-        "description": "明确的地点可见性，不继承活动可见性",
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
         "enum": [
           "public",
           "accepted",
@@ -8440,7 +8466,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "roleCode",
-      "visibilityCode",
     ],
     "type": "object",
   },
@@ -8649,8 +8674,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "example": "梧桐山轮值演练",
         "type": "string",
       },
+      "visibilityCode": {
+        "description": "活动范围：全队可见、仅本部门可见、仅受邀人可见",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "type": "string",
+      },
     },
     "required": [
+      "visibilityCode",
       "id",
       "title",
       "activityTypeCode",
@@ -11803,8 +11838,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minimum": 1,
         "type": "number",
       },
+      "visibilityCode": {
+        "description": "活动范围：全队可见、仅本部门可见、仅受邀人可见",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "type": "string",
+      },
     },
     "required": [
+      "visibilityCode",
       "id",
       "code",
       "name",
@@ -14582,6 +14627,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "visibilityCode": {
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "nullable": true,
@@ -18659,9 +18705,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
+        "default": "internal",
         "description": "活动可见性，不决定地点可见性",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -18714,7 +18762,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "number",
       },
       "defaultPlaceVisibilityCode": {
-        "description": "无独立地点的默认可见范围，继承地图主地点时保留其原可见范围",
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
         "enum": [
           "public",
           "accepted",
@@ -18796,6 +18845,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "常规单场单岗模板按本次活动起止时间和主地点创建。多场次、独立场次选点和专业模板保留原编排。",
         "type": "boolean",
       },
+      "visibilityCode": {
+        "description": "仅覆盖这次活动的可见范围，省略时沿用所选模板。",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "type": "string",
+      },
     },
     "required": [
       "operationKey",
@@ -18805,7 +18863,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "endAt",
       "location",
       "templateVersionId",
-      "defaultPlaceVisibilityCode",
     ],
     "type": "object",
   },
@@ -25946,9 +26003,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
-        "description": "可见范围；App 草稿创建时由 App DTO 设为必填",
+        "default": "internal",
+        "description": "活动范围，默认全队可见；与报名资格、地点可见范围相互独立",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -26148,9 +26207,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
-        "description": "未传时兼容既有 App 草稿调用并收敛为 internal",
+        "default": "internal",
+        "description": "默认全队可见；department 仅本部门可见，invitation 仅受邀人可见",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -32465,6 +32526,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "visibilityCode": {
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -39457,6 +39519,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "可见范围",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -39636,6 +39699,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "visibilityCode": {
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",

@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  DEFAULT_ACTIVITY_VISIBILITY,
+} from '../../activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
@@ -197,12 +201,13 @@ export class CreateAppManagedActivityDto {
   registrationModeCode?: string;
 
   @ApiPropertyOptional({
-    enum: ['internal', 'invitation'],
-    description: '未传时兼容既有 App 草稿调用并收敛为 internal',
+    enum: ACTIVITY_VISIBILITY_CODES,
+    default: DEFAULT_ACTIVITY_VISIBILITY,
+    description: '默认全队可见；department 仅本部门可见，invitation 仅受邀人可见',
   })
   @OmittableOnly()
   @IsString()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional({
@@ -351,10 +356,10 @@ export class UpdateAppManagedActivityDto {
   @IsIn(['open_apply', 'invitation_only', 'admin_only', 'paused'])
   registrationModeCode?: string;
 
-  @ApiPropertyOptional({ enum: ['internal', 'invitation'] })
+  @ApiPropertyOptional({ enum: ACTIVITY_VISIBILITY_CODES })
   @OmittableOnly()
   @IsString()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional({ type: Boolean })
@@ -622,7 +627,7 @@ export class AppManagedActivityProjectionDto {
   })
   registrationModeCode!: string | null;
 
-  @ApiPropertyOptional({ nullable: true, enum: ['internal', 'invitation'] })
+  @ApiPropertyOptional({ nullable: true, enum: ACTIVITY_VISIBILITY_CODES })
   visibilityCode!: string | null;
 
   @ApiPropertyOptional({ nullable: true, type: Number })

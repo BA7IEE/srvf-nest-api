@@ -34,6 +34,9 @@ export class ActivityCreationQuick {
       initiatorMode: 'resolve',
       creationContextHash: requestHash,
       confirmedCapacity: command.confirmedCapacity,
+      ...(simple || command.visibilityCode === undefined
+        ? {}
+        : { quickVisibility: command.visibilityCode }),
       ...(command.useActivityScheduleForSimpleTemplate &&
       command.places.every((p) => p.sessionCode === undefined)
         ? { useActivityScheduleForSimpleTemplate: true }

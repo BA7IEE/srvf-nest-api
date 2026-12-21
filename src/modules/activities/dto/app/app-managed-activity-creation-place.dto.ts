@@ -123,12 +123,14 @@ export class AppActivityCreationPlaceDto {
   @IsIn(CREATION_PLACE_ROLES)
   roleCode!: (typeof CREATION_PLACE_ROLES)[number];
 
-  @ApiProperty({
-    description: '明确的地点可见性，不继承活动可见性',
+  @ApiPropertyOptional({
+    description: '地点范围，新建时默认公开；沿用原有受限地点时保留原范围',
     enum: CREATION_PLACE_VISIBILITIES,
+    default: 'public',
   })
+  @OmittableOnly()
   @IsIn(CREATION_PLACE_VISIBILITIES)
-  visibilityCode!: (typeof CREATION_PLACE_VISIBILITIES)[number];
+  visibilityCode?: (typeof CREATION_PLACE_VISIBILITIES)[number];
 
   @ApiPropertyOptional({
     description: '精确预设 ID；与 inline 互斥，完整锁读复制，不允许覆盖',

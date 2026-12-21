@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  type ActivityVisibilityCode,
+} from '../../activity-visibility-codes';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -237,6 +241,14 @@ export class AppActivityCreationRequestDto {
 
 export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
   @ApiPropertyOptional({
+    enum: ACTIVITY_VISIBILITY_CODES,
+    description: '仅覆盖这次活动的可见范围，省略时沿用所选模板。',
+  })
+  @OmittableOnly()
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
+  visibilityCode?: ActivityVisibilityCode;
+
+  @ApiPropertyOptional({
     description:
       '常规单场单岗模板按本次活动起止时间和主地点创建。多场次、独立场次选点和专业模板保留原编排。',
   })
@@ -288,12 +300,14 @@ export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
   @Min(1)
   confirmedCapacity?: number | null;
 
-  @ApiProperty({
-    description: '无独立地点的默认可见范围，继承地图主地点时保留其原可见范围',
+  @ApiPropertyOptional({
+    description: '地点范围，新建时默认公开；沿用原有受限地点时保留原范围',
     enum: CREATION_PLACE_VISIBILITIES,
+    default: 'public',
   })
+  @OmittableOnly()
   @IsIn(CREATION_PLACE_VISIBILITIES)
-  defaultPlaceVisibilityCode!: (typeof CREATION_PLACE_VISIBILITIES)[number];
+  defaultPlaceVisibilityCode?: (typeof CREATION_PLACE_VISIBILITIES)[number];
 
   @ApiPropertyOptional({
     description: '按活动/场次 scope 指定地点；未指定 scope 复制模板文字地点',

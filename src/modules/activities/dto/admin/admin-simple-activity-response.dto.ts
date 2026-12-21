@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  type ActivityVisibilityCode,
+} from '../../activity-visibility-codes';
 import { ApiProperty } from '@nestjs/swagger';
 import { AdminSimpleActivityInstanceDto } from './admin-simple-activity.dto';
 import { AdminSimpleActivityPlaceDto } from './admin-simple-activity-place.dto';
@@ -29,8 +33,13 @@ export class AdminSimpleTemplateFamilyOptionDto {
   @ApiProperty({ description: '模板分类码' }) categoryCode!: string;
 }
 
-/** Physical Admin projection; the source query and its 13-field whitelist are shared. */
+/** Physical Admin projection; shares the safe template summary and its activity visibility with the App. */
 export class AdminSimpleTemplateVersionOptionDto {
+  @ApiProperty({
+    description: '活动范围：全队可见、仅本部门可见、仅受邀人可见',
+    enum: ACTIVITY_VISIBILITY_CODES,
+  })
+  visibilityCode!: ActivityVisibilityCode;
   @ApiProperty({ description: '精确模板版本 ID' }) id!: string;
   @ApiProperty({ description: '模板稳定编码' }) code!: string;
   @ApiProperty({ description: '模板版本名称' }) name!: string;

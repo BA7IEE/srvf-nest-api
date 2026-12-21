@@ -1,3 +1,4 @@
+import { ACTIVITY_VISIBILITY_CODES } from '../../activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -90,9 +91,9 @@ export class AdminSimpleActivityInstanceDto {
   @IsIn(['open_apply', 'invitation_only', 'admin_only', 'paused'])
   registrationModeCode?: string;
 
-  @ApiPropertyOptional({ enum: ['internal', 'invitation'] })
+  @ApiPropertyOptional({ enum: ACTIVITY_VISIBILITY_CODES })
   @OmittableOnly()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional()
@@ -149,12 +150,14 @@ abstract class AdminSimpleCreationFactsDto extends AdminSimpleActivityFactsDto {
   @MinLength(8)
   @MaxLength(128)
   operationKey!: string;
-  @ApiProperty({
-    description: '默认主地点的可见范围',
+  @ApiPropertyOptional({
+    description: '地点范围，新建时默认公开；沿用原有受限地点时保留原范围',
     enum: ['public', 'accepted', 'staff', 'command'],
+    default: 'public',
   })
+  @OmittableOnly()
   @IsIn(['public', 'accepted', 'staff', 'command'])
-  defaultPlaceVisibilityCode!: 'public' | 'accepted' | 'staff' | 'command';
+  defaultPlaceVisibilityCode?: 'public' | 'accepted' | 'staff' | 'command';
   @ApiPropertyOptional({
     description: '本次活动设置。选模板时未填写的字段沿用所选版本，直接创建时使用常规默认值',
     type: () => AdminSimpleActivityInstanceDto,

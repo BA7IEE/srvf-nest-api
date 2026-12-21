@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:d3038c98868d67c389c67d41ec02589bb1bb5de8c8109fd4ea3510be988f4e24
+// inputDigest: sha256:7da84f5f78db78082c9cd28b0ad6cabcc968de1b7279ff1afd543e5d7984150f
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -150,7 +150,7 @@ export interface AppActivityCreationDetailDto {
 export interface AppActivityCreationPlaceDto {
   "sessionCode"?: string;
   "roleCode": "primary" | "meeting" | "execution" | "evacuation" | "parking" | "other";
-  "visibilityCode": "public" | "accepted" | "staff" | "command";
+  "visibilityCode"?: "public" | "accepted" | "staff" | "command";
   "presetId"?: string;
   "inline"?: AppInlineCreationPlaceDto;
 }
@@ -163,6 +163,7 @@ export interface AppActivityCreationResultDto {
 }
 
 export interface AppActivityDetailDto {
+  "visibilityCode": "internal" | "department" | "invitation";
   "id": string;
   "title": string;
   "description"?: Record<string, unknown> | null;
@@ -761,6 +762,7 @@ export interface AppActivityTemplateFamilyOptionDto {
 }
 
 export interface AppActivityTemplateVersionOptionDto {
+  "visibilityCode": "internal" | "department" | "invitation";
   "id": string;
   "code": string;
   "name": string;
@@ -1387,7 +1389,7 @@ export interface AppManagedActivityProjectionDto {
   "requiresInsurance": boolean;
   "isPublicRegistration": boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused" | null;
-  "visibilityCode"?: "internal" | "invitation" | null;
+  "visibilityCode"?: "internal" | "department" | "invitation" | null;
   "defaultCheckInRadiusMeters"?: number | null;
   "defaultLocationRequired"?: boolean | null;
   "archiveWaitingDays": number;
@@ -2201,7 +2203,7 @@ export interface AppProfessionalActivityCreationDto {
   "isPublicRegistration"?: boolean;
   "requiresInsurance"?: boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultLocationRequired"?: boolean;
   "defaultCheckInRadiusMeters"?: number;
   "archiveWaitingDays"?: number;
@@ -2224,13 +2226,14 @@ export interface AppQuickActivityCreationDto {
   "endAt": string;
   "location": string;
   "isOnline"?: boolean;
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "useActivityScheduleForSimpleTemplate"?: boolean;
   "useActivityLocationForUnmappedSessions"?: boolean;
   "registrationDeadline"?: string | null;
   "templateVersionId": string;
   "initiatorMemberId"?: string;
   "confirmedCapacity"?: number | null;
-  "defaultPlaceVisibilityCode": "public" | "accepted" | "staff" | "command";
+  "defaultPlaceVisibilityCode"?: "public" | "accepted" | "staff" | "command";
   "places"?: AppActivityCreationPlaceDto[];
 }
 
@@ -3255,7 +3258,7 @@ export interface CreateAppManagedActivityDto {
   "allocationModeCode": "first_come" | "qualification_rank" | "lottery";
   "organizationId": string;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultLocationRequired"?: boolean;
   "defaultCheckInRadiusMeters"?: number | null;
   "archiveWaitingDays"?: number;
@@ -3448,7 +3451,7 @@ export interface PatchAppManagedActivityDto {
   "allocationModeCode"?: "first_come" | "qualification_rank" | "lottery";
   "organizationId"?: string;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultLocationRequired"?: boolean;
   "defaultCheckInRadiusMeters"?: number | null;
   "archiveWaitingDays"?: number;
@@ -3544,7 +3547,7 @@ export interface UpdateAppManagedActivityDto {
   "allocationModeCode"?: "first_come" | "qualification_rank" | "lottery";
   "organizationId"?: string;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultLocationRequired"?: boolean;
   "defaultCheckInRadiusMeters"?: number | null;
   "archiveWaitingDays"?: number;

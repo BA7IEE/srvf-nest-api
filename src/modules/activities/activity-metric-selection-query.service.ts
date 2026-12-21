@@ -1,3 +1,4 @@
+import { DEFAULT_ACTIVITY_VISIBILITY } from './activity-visibility-codes';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -178,7 +179,10 @@ export class ActivityMetricSelectionQueryService {
               : [];
             return [
               {
-                summary: presentTemplateVersionSummary(row),
+                summary: {
+                  ...presentTemplateVersionSummary(row),
+                  visibilityCode: definition.activity.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY,
+                },
                 selection,
                 timePointers,
                 contributionPointers,

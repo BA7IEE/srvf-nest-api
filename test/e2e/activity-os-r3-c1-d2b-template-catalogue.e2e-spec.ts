@@ -298,7 +298,8 @@ describe('C1 D2b App options HTTP eligibility and exact pagination', () => {
       versions.map((item) => item.id).sort(),
     );
     expect(page.items.map((item) => item.schemaVersion).sort()).toEqual([4, 5]);
-    for (const item of page.items) expect(Object.keys(item).sort()).toEqual(summaryKeys);
+    for (const item of page.items)
+      expect(Object.keys(item).sort()).toEqual([...summaryKeys, 'visibilityCode'].sort());
     expect(response.body.data).not.toHaveProperty('definitionJson');
   });
   it('returns only valid global V1/V2/V3 summaries, with tie ordering and exact filtered total', async () => {
@@ -325,7 +326,7 @@ describe('C1 D2b App options HTTP eligibility and exact pagination', () => {
     }).expect(200);
     const result = response.body.data as Page;
     expect(result).toMatchObject({ items: [{ id: expected[1] }], total: 3, page: 2, pageSize: 1 });
-    expect(Object.keys(result.items[0]).sort()).toEqual(summaryKeys);
+    expect(Object.keys(result.items[0]).sort()).toEqual([...summaryKeys, 'visibilityCode'].sort());
     expect(Object.keys(result.items[0].family).sort()).toEqual([
       'categoryCode',
       'code',

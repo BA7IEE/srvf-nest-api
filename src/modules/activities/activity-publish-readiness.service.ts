@@ -1,3 +1,4 @@
+import { isActivityVisibility } from './activity-visibility-codes';
 import { templateChoiceReceipt, skipsImplicitTemplate } from './activity-simple-origin';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -396,7 +397,6 @@ const DOMAIN_ORDER = new Map(
   ACTIVITY_READINESS_DOMAINS.map((domain, index) => [domain, index] as const),
 );
 const REGISTRATION_MODE_CODES = new Set(['open_apply', 'invitation_only', 'admin_only', 'paused']);
-const VISIBILITY_CODES = new Set(['internal', 'invitation']);
 
 class ReadinessIssueValue implements ActivityPublishReadinessIssue {
   readonly code: string;
@@ -685,7 +685,7 @@ export function evaluateActivityPublishReadiness(
     activity.registrationModeCode ?? facts.template?.defaultRegistrationModeCode ?? 'open_apply';
   if (
     activity.visibilityCode === null ||
-    !VISIBILITY_CODES.has(activity.visibilityCode) ||
+    !isActivityVisibility(activity.visibilityCode) ||
     !REGISTRATION_MODE_CODES.has(resolvedRegistrationMode)
   ) {
     addIssue(issues, 'VISIBILITY_OR_REGISTRATION_MODE_INCOMPLETE', 'activity.visibilityCode');

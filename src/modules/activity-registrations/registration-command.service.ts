@@ -1,3 +1,5 @@
+import { AuthzService } from '../authz/authz.service';
+import { assertRegistrationAudience } from '../activities/app-activity-visibility';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma, UserStatus } from '@prisma/client';
 
@@ -87,6 +89,7 @@ export class RegistrationCommandService {
     private readonly registrationLifecycle: ActivityRegistrationLifecycleService,
     private readonly qualificationEvaluator: ActivityQualificationEvaluatorService,
     private readonly allocations: ActivityAllocationService,
+    private readonly authz: AuthzService,
   ) {}
 
   async submit(
@@ -217,9 +220,16 @@ export class RegistrationCommandService {
       input.currentUser.id,
       input.memberId,
     );
+    // Invitation acceptance is already authorized by the locked invitation command.
+    if (input.source === 'self' || activity.visibilityCode === 'department') {
+      await assertRegistrationAudience(input.tx, this.authz, activity, {
+        actor: input.currentUser,
+        memberId: input.memberId,
+      });
+    }
     if (
       input.source === 'self' &&
-      (activity.visibilityCode ?? 'internal') === 'internal' &&
+      activity.visibilityCode !== 'invitation' &&
       !isFormalMemberGradeCode(member.gradeCode)
     ) {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);

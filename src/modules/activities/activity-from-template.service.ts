@@ -1,4 +1,8 @@
 import {
+  DEFAULT_ACTIVITY_VISIBILITY,
+  type ActivityVisibilityCode,
+} from './activity-visibility-codes';
+import {
   assertStoredMapLocations,
   cleanSupplement,
   readTemplatePoint,
@@ -454,6 +458,7 @@ export class ActivityFromTemplateService {
     readonly confirmedCapacity?: number | null;
     readonly simple?: boolean;
     readonly useActivityScheduleForSimpleTemplate?: boolean;
+    readonly quickVisibility?: ActivityVisibilityCode;
     readonly instance?: SimpleActivityInstance;
     readonly creationSurface?: 'admin' | 'app';
   }): Promise<MaterializedActivityFromTemplate> {
@@ -466,6 +471,7 @@ export class ActivityFromTemplateService {
       creationContextHash: args.creationContextHash,
       confirmedCapacity: args.confirmedCapacity,
       useActivityScheduleForSimpleTemplate: args.useActivityScheduleForSimpleTemplate,
+      quickVisibility: args.quickVisibility,
       ...(args.simple
         ? {
             simple: true,
@@ -600,6 +606,7 @@ export class ActivityFromTemplateService {
     readonly confirmedCapacity?: number | null;
     readonly simple?: boolean;
     readonly useActivityScheduleForSimpleTemplate?: boolean;
+    readonly quickVisibility?: ActivityVisibilityCode;
     readonly instance?: SimpleActivityInstance;
     readonly creationSurface?: 'admin' | 'app';
   }): Promise<MaterializedActivityFromTemplate> {
@@ -799,6 +806,7 @@ export class ActivityFromTemplateService {
           requestHash,
           initiatorMemberId,
         }),
+        ...(args.quickVisibility === undefined ? {} : { visibilityCode: args.quickVisibility }),
         ...(args.instance === undefined ? {} : simpleActivityOverrideColumns(args.instance)),
         ...(hasMetricSelection(definition)
           ? metricSelectionColumns(definition.metricSelection)
@@ -1413,7 +1421,7 @@ export class ActivityFromTemplateService {
     if (activity.registrationModeCode !== undefined) {
       data.registrationModeCode = activity.registrationModeCode;
     }
-    if (activity.visibilityCode !== undefined) data.visibilityCode = activity.visibilityCode;
+    data.visibilityCode = activity.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY;
     if (activity.defaultLocationRequired !== undefined) {
       data.defaultLocationRequired = activity.defaultLocationRequired;
     }

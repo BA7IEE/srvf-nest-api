@@ -4,6 +4,7 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import {
   assertActiveOrganizationIds,
+  activeDepartmentMembershipWhere,
   resolveActiveMemberIdsWithinExactOrganizationScope,
   resolveOrganizationSubtreeMemberIds,
 } from '../organizations/organization-audience-scope';
@@ -249,12 +250,54 @@ export async function freezeAudienceTags(
   input: {
     activityId: string;
     audienceTagCodes: string[] | null;
+    publication: { visibilityCode: string | null; organizationId: string };
     /** 维护者 2026-08-25 拍板的组织定向;`null` / `[]` = 该维度不设限。 */
     audienceOrganizationIds?: string[] | null;
     at: Date;
   },
 ): Promise<FrozenAudience> {
   const cohortKey = `activity-publish-audience:${input.activityId}:${input.at.toISOString()}`;
+  // 承办部门是硬上限。审核人另选的标签、部门树只能继续缩小名单。
+  // 即使名单为空也必须保留定向语义，不能落到下面的广播分支。
+  if (input.publication.visibilityCode === 'department') {
+    const organizationId = input.publication.organizationId;
+    if (!organizationId) throw new BizException(BizCode.BAD_REQUEST);
+    const tags = input.audienceTagCodes ?? [];
+    const targets = input.audienceOrganizationIds ?? [];
+    return freeze(tx, {
+      cohortKey,
+      aggregateType: 'activity',
+      aggregateIds: [input.activityId],
+      at: input.at,
+      basisKind: 'hosting-department',
+      basisRef: [
+        `host:${organizationId}`,
+        ...tags.map((code) => `tag:${code}`),
+        ...targets.map((id) => `org:${id}`),
+      ].sort(),
+      candidateMemberIds: async () => {
+        const tagIds = await resolveActiveAudienceTagIds(tx, tags);
+        if (targets.length) await assertActiveOrganizationIds(tx, targets);
+        const withinTargets = targets.length
+          ? await resolveOrganizationSubtreeMemberIds(tx, targets, input.at)
+          : null;
+        const members = await tx.member.findMany({
+          where: {
+            memberOrganizationMemberships: {
+              some: { ...activeDepartmentMembershipWhere(input.at), organizationId },
+            },
+            ...(tagIds.length
+              ? {
+                  audienceTagAssignments: { some: { dictItemId: { in: tagIds }, revokedAt: null } },
+                }
+              : {}),
+          },
+          select: { id: true },
+        });
+        return members.map(({ id }) => id).filter((id) => !withinTargets || withinTargets.has(id));
+      },
+    });
+  }
   if (input.audienceTagCodes === null) {
     return {
       [FROZEN_BRAND]: 'broadcast',

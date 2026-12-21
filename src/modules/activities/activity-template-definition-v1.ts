@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  type ActivityVisibilityCode,
+} from './activity-visibility-codes';
 /**
  * Activity OS R1 / A6：模板定义 V1 的唯一解释器。
  *
@@ -15,7 +19,7 @@ export type ActivityRegistrationModeCode =
   | 'invitation_only'
   | 'admin_only'
   | 'paused';
-export type ActivityVisibilityCode = 'internal' | 'invitation';
+export type { ActivityVisibilityCode } from './activity-visibility-codes';
 
 export interface ActivityTemplateSessionPositionDefinitionV1 {
   readonly code: string;
@@ -100,7 +104,7 @@ const REGISTRATION_MODES = new Set<ActivityRegistrationModeCode>([
   'admin_only',
   'paused',
 ]);
-const VISIBILITY_CODES = new Set<ActivityVisibilityCode>(['internal', 'invitation']);
+const VISIBILITY_CODES = new Set<ActivityVisibilityCode>(ACTIVITY_VISIBILITY_CODES);
 
 function fail(path: string, reason: string): never {
   throw new ActivityTemplateDefinitionV1Error(path, reason);

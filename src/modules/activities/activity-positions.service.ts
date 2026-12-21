@@ -13,6 +13,7 @@ import type { ResourceRef } from '../authz/authz.types';
 import { RbacService } from '../permissions/rbac.service';
 import { ActivityNotificationProducer } from './activity-notification-producer';
 import { freezeRegistrationRoster } from './activity-recipient-freeze';
+import { assertActivityReadAudience } from './app-activity-visibility';
 import { ActivityPositionAuditRecorder } from './activity-position-audit-recorder';
 import { getActivityCapacityHeadroom } from './activity-capacity';
 import {
@@ -69,8 +70,16 @@ export class ActivityPositionsService {
     private readonly config: ConfigType<typeof appConfig>,
   ) {}
 
-  async list(activityId: string): Promise<ActivityPositionResponseDto[]> {
-    await this.findActivityOrThrow(this.prisma, activityId);
+  async list(
+    activityId: string,
+    actor: CurrentUserPayload,
+  ): Promise<ActivityPositionResponseDto[]> {
+    await this.assertReadable(activityId, actor);
+    return this.listAfterAccessCheck(activityId);
+  }
+
+  // 后台由上面的受众校验放行，手机管理页由 loadManaged 核验发起人或协办职责。
+  async listAfterAccessCheck(activityId: string): Promise<ActivityPositionResponseDto[]> {
     const rows = await this.prisma.activityPosition.findMany({
       where: { activityId, deletedAt: null },
       select: ACTIVITY_POSITION_SELECT,
@@ -82,8 +91,9 @@ export class ActivityPositionsService {
   async findOne(
     activityId: string,
     activityPositionId: string,
+    actor: CurrentUserPayload,
   ): Promise<ActivityPositionResponseDto> {
-    await this.findActivityOrThrow(this.prisma, activityId);
+    await this.assertReadable(activityId, actor);
     const activityPosition = await this.findActivityPositionOrThrow(
       this.prisma,
       activityId,
@@ -386,23 +396,15 @@ export class ActivityPositionsService {
     throw new BizException(BizCode.RBAC_FORBIDDEN);
   }
 
-  private async findActivityOrThrow(
-    client: Pick<PrismaService, 'activity'>,
-    activityId: string,
-  ): Promise<ActivityWindow> {
-    const activity = await client.activity.findFirst({
+  private async assertReadable(activityId: string, actor: CurrentUserPayload): Promise<void> {
+    const row = await this.prisma.activity.findFirst({
       where: { id: activityId, deletedAt: null },
-      select: {
-        id: true,
-        startAt: true,
-        endAt: true,
-        capacity: true,
-        statusCode: true,
-        initiatorMemberId: true,
-      },
+      select: { id: true, visibilityCode: true, organizationId: true, initiatorMemberId: true },
     });
-    if (activity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    return activity;
+    if (!row) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    if (row.visibilityCode === 'department' || row.visibilityCode === 'invitation') {
+      await assertActivityReadAudience(this.prisma, this.authz, row, actor);
+    }
   }
 
   private async lockActivityOrThrow(tx: PrismaTx, activityId: string): Promise<ActivityWindow> {

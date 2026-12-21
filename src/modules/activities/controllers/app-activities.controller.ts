@@ -66,7 +66,7 @@ export class AppActivitiesController {
     if (!access.canUseApp || access.member === null) {
       throw new BizException(BizCode.FORBIDDEN);
     }
-    return this.appActivities.listDirectoryForMember(access.member.id, query);
+    return this.appActivities.listDirectoryForMember(access.member.id, query, currentUser);
   }
 
   @Get('available')
@@ -91,7 +91,7 @@ export class AppActivitiesController {
       throw new BizException(BizCode.FORBIDDEN);
     }
 
-    return this.appActivities.listAvailableForMember(access.member.id, query);
+    return this.appActivities.listAvailableForMember(access.member.id, query, currentUser);
   }
 
   @Get(':activityId/positions')
@@ -118,7 +118,11 @@ export class AppActivitiesController {
     if (!access.canUseApp || access.member === null) {
       throw new BizException(BizCode.FORBIDDEN);
     }
-    return this.appActivities.listPositionsForMember(params.activityId, access.member.id);
+    return this.appActivities.listPositionsForMember(
+      params.activityId,
+      access.member.id,
+      currentUser,
+    );
   }
 
   @Get(':id/registration-insurance')
@@ -141,7 +145,11 @@ export class AppActivitiesController {
   ): Promise<AppRegistrationInsuranceEligibilityDto> {
     const access = await this.appIdentity.resolve(currentUser);
     if (!access.canUseApp || access.member === null) throw new BizException(BizCode.FORBIDDEN);
-    return this.appActivities.registrationInsuranceForMember(params.id, access.member.id);
+    return this.appActivities.registrationInsuranceForMember(
+      params.id,
+      access.member.id,
+      currentUser,
+    );
   }
 
   @Get(':id')
@@ -172,6 +180,6 @@ export class AppActivitiesController {
       throw new BizException(BizCode.FORBIDDEN);
     }
 
-    return this.appActivities.findVisibleByIdForMember(id, access.member.id);
+    return this.appActivities.findVisibleByIdForMember(id, access.member.id, currentUser);
   }
 }

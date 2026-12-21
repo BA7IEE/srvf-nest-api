@@ -1,3 +1,6 @@
+import { DEFAULT_ACTIVITY_VISIBILITY, isActivityVisibility } from './activity-visibility-codes';
+import { AuthzService } from '../authz/authz.service';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import {
   memberActivityVisibilityWhere,
   visibleMemberActivityWhere,
@@ -108,6 +111,7 @@ const appActivityDetailSelect = {
   requiresInsurance: true,
   registrationModeCode: true,
   isPublicRegistration: true,
+  visibilityCode: true,
   // 同上:详情面封面也走 coverImageKey 现签。
   coverImageKey: true,
   createdAt: true,
@@ -219,26 +223,26 @@ export class AppActivitiesService {
     private readonly activityParticipationPolicy: ActivityParticipationPolicy,
     private readonly qualificationEvaluator: ActivityQualificationEvaluatorService,
     private readonly insurance: InsuranceRequirementService,
+    private readonly authz: AuthzService,
   ) {}
 
-  // 入参 memberId 在 v0.1 实际**未参与 where 过滤**(沿评审稿 §6.5 + §8.3):published
-  // 活动池对全员相同。保留 memberId 入参为后续 P2-5+ 若引入"已报名活动从列表排除"留扩展槽,
-  // 同时保留调用链显式语义(列表是 App self perspective)。
+  // 成员资格决定能否查看，报名等级、资格和发起权限分别校验。
   async listAvailableForMember(
     memberId: string,
     query: PaginationQueryDto,
+    user: CurrentUserPayload,
   ): Promise<PageResultDto<AppAvailableActivityListItemDto>> {
     const { page, pageSize } = query;
-    if (!(await this.isFormalMember(memberId))) {
-      return { items: [], total: 0, page, pageSize };
-    }
+    const now = new Date();
+    const scope = await this.authz.getActivityManagementScope(user);
     // 参与域生命周期收口③(v0.40.0):可报名池过滤已结束活动 —— 追加 endAt >= now,已结束
     // (endAt < now)的 published 活动退出 App 可报名列表。detail(findVisibleByIdForMember)
     // 口径**刻意不动**:published 即可见,已报名者回看已结束活动无碍。
     const where = notDeletedWhere({
       statusCode: 'published',
       isPublicRegistration: true,
-      endAt: { gte: new Date() },
+      endAt: { gte: now },
+      ...memberActivityVisibilityWhere(memberId, now, scope),
     });
 
     const [rows, total] = await this.prisma.$transaction([
@@ -262,16 +266,17 @@ export class AppActivitiesService {
 
   /**
    * 内部活动目录与旧 `/available` 刻意分面：它不要求公开报名、也不按活动结束时刻
-   * 收缩，但仍只读 published，并在 SQL where 内完成 invitation 可见性过滤。
+   * 收缩，但仍只读 published，在数据库分页之前按三档活动范围过滤。
    */
   async listDirectoryForMember(
     memberId: string,
     query: AppActivityDirectoryQueryDto,
+    user: CurrentUserPayload,
   ): Promise<PageResultDto<AppActivityDirectoryListItemDto>> {
-    const formalMember = await this.isFormalMember(memberId);
+    const scope = await this.authz.getActivityManagementScope(user);
     const now = new Date();
     const filters: Prisma.ActivityWhereInput[] = [
-      memberActivityVisibilityWhere(memberId, now, formalMember),
+      memberActivityVisibilityWhere(memberId, now, scope),
     ];
     if (query.q !== undefined) {
       filters.push({ title: { contains: query.q, mode: 'insensitive' } });
@@ -310,13 +315,20 @@ export class AppActivitiesService {
   //   (避免存在性侧信道:draft / cancelled / completed / softDeleted / 不存在均走同一
   //   查询 → null → throw,SQL plan 一致)
   // - findFirst 命中 null 统一抛 ACTIVITY_NOT_FOUND(D-P2-4-3 v0.1 锁定 404,不返 403)
-  async findVisibleByIdForMember(id: string, memberId: string): Promise<AppActivityDetailDto> {
-    const formalMember = await this.isFormalMember(memberId);
+  async findVisibleByIdForMember(
+    id: string,
+    memberId: string,
+    user?: CurrentUserPayload,
+  ): Promise<AppActivityDetailDto> {
+    const [formalMember, scope] = await Promise.all([
+      this.isFormalMember(memberId),
+      user ? this.authz.getActivityManagementScope(user) : undefined,
+    ]);
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       const [row, passCount, invitations] = await Promise.all([
         tx.activity.findFirst({
-          where: visibleMemberActivityWhere(id, memberId, now, formalMember),
+          where: visibleMemberActivityWhere(id, memberId, now, scope),
           select: { ...appActivityDetailSelect, ...selectPlaceAudience(memberId) },
         }),
         tx.activityRegistration.count({
@@ -375,15 +387,28 @@ export class AppActivitiesService {
         tx,
       });
 
-      return this.toDetailDto(row, passCount, invitations, now, qualification, positionBuckets);
+      // invitation rows here already require the viewer's effective invitation.
+      // Registration eligibility must not depend on whether capacity details were loaded.
+      const publicRegistrationOpen =
+        (formalMember || row.visibilityCode === 'invitation') &&
+        this.activityParticipationPolicy.canRegisterSelf(row, now).allowed;
+      return this.toDetailDto(
+        row,
+        passCount,
+        invitations,
+        now,
+        qualification,
+        positionBuckets,
+        publicRegistrationOpen,
+      );
     });
   }
 
-  async registrationInsuranceForMember(id: string, memberId: string) {
-    const formalMember = await this.isFormalMember(memberId);
+  async registrationInsuranceForMember(id: string, memberId: string, user: CurrentUserPayload) {
+    const scope = await this.authz.getActivityManagementScope(user);
     return this.prisma.$transaction(async (tx) => {
       const activity = await tx.activity.findFirst({
-        where: visibleMemberActivityWhere(id, memberId, new Date(), formalMember),
+        where: visibleMemberActivityWhere(id, memberId, new Date(), scope),
         select: { requiresInsurance: true, startAt: true, endAt: true },
       });
       if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
@@ -397,16 +422,19 @@ export class AppActivitiesService {
   async listPositionsForMember(
     activityId: string,
     memberId: string,
+    user?: CurrentUserPayload,
   ): Promise<AppActivityPositionDto[]> {
     if (!(await this.isFormalMember(memberId))) {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     }
+    const scope = user ? await this.authz.getActivityManagementScope(user) : undefined;
     const [activity, memberProfile, activeRegistration] = await this.prisma.$transaction([
       this.prisma.activity.findFirst({
         where: notDeletedWhere({
           id: activityId,
           statusCode: 'published',
           isPublicRegistration: true,
+          ...memberActivityVisibilityWhere(memberId, new Date(), scope),
         }),
         select: {
           statusCode: true,
@@ -515,6 +543,7 @@ export class AppActivitiesService {
     now: Date,
     qualification: ActivityQualificationEvaluation,
     positionBuckets: ReadonlyMap<string, { capacity: number | null; occupied: number }> | null,
+    publicRegistrationOpen: boolean,
   ): Promise<AppActivityDetailDto> {
     const [{ coverImageUrl }, content] = await Promise.all([
       this.images.signCover(row),
@@ -552,7 +581,10 @@ export class AppActivitiesService {
       coverImageUrl,
       createdAt: row.createdAt,
       registrationMode: row.registrationModeCode,
-      publicRegistrationOpen: this.activityParticipationPolicy.canRegisterSelf(row, now).allowed,
+      visibilityCode: isActivityVisibility(row.visibilityCode)
+        ? row.visibilityCode
+        : DEFAULT_ACTIVITY_VISIBILITY,
+      publicRegistrationOpen,
       formVersion: registrationForm?.version ?? null,
       registrationForm,
       qualification: qualification.activity,

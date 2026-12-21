@@ -1,3 +1,4 @@
+import { DEFAULT_ACTIVITY_VISIBILITY } from './activity-visibility-codes';
 import {
   assertActivityMapLocation,
   assertLocationEdit,
@@ -241,7 +242,7 @@ export class ActivityWriteService {
       data.registrationModeCode = dto.registrationModeCode;
       data.isPublicRegistration = dto.registrationModeCode === 'open_apply';
     }
-    if (dto.visibilityCode !== undefined) data.visibilityCode = dto.visibilityCode;
+    data.visibilityCode = dto.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY;
     if (dto.defaultCheckInRadiusMeters !== undefined) {
       data.defaultCheckInRadiusMeters = dto.defaultCheckInRadiusMeters;
     }

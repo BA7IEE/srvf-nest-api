@@ -1,3 +1,4 @@
+import { DEFAULT_ACTIVITY_VISIBILITY } from './activity-visibility-codes';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { mapProfessionalCreation } from './activity-creation-command';
@@ -59,7 +60,7 @@ export function directCommand(input: AdminCreateDirectActivityDto) {
     genderRequirementCode: instance.genderRequirementCode ?? undefined,
     registrationModeCode,
     isPublicRegistration: registrationModeCode === 'open_apply',
-    visibilityCode: instance.visibilityCode ?? 'internal',
+    visibilityCode: instance.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY,
     requiresInsurance: instance.requiresInsurance ?? false,
     defaultLocationRequired: instance.defaultLocationRequired ?? false,
     defaultCheckInRadiusMeters: instance.defaultCheckInRadiusMeters ?? undefined,
