@@ -307,10 +307,57 @@ type SourceTable = {
   name: string;
   owner: string;
   acl: string | null;
-  columns: { acl: string | null }[];
+  columns: {
+    acl: string | null;
+    name: string;
+    number: number;
+    type: string;
+    typmod: number;
+    collation: string;
+    default: string | null;
+    notNull: boolean;
+    identity: string;
+    generated: string;
+  }[];
   constraints: { name: string; definition: string }[];
   indexes: { name: string; definition: string }[];
 };
+
+/** The checksum-pinned activity_location_mode migration adds these columns.
+ * The frozen catalogs deliberately track Activity and ActivitySession separately.
+ * Do not take expected column metadata from the database under verification. */
+function projectActivityLocations(tables: SourceTable[], target: 'Activity' | 'ActivitySession') {
+  const columns = tables.find((row) => row.name === target)?.columns;
+  const activity = target === 'Activity';
+  const last = columns?.at(-1);
+  if (
+    !columns ||
+    last?.name !== (activity ? 'currentContributionPolicySelectionRevisionId' : 'sortOrder') ||
+    last.number !== (activity ? 75 : 31)
+  )
+    throw new Error('R5_ACTIVITY_LOCATION_SOURCE_SHAPE');
+  const column = { acl: null, identity: '', generated: '', typmod: -1 };
+  if (activity) {
+    columns.push({
+      ...column,
+      number: 76,
+      name: 'isOnline',
+      type: 'boolean',
+      notNull: true,
+      collation: '-',
+      default: 'false',
+    });
+  }
+  columns.push({
+    ...column,
+    number: activity ? 77 : 32,
+    name: 'locationSupplement',
+    type: 'text',
+    notNull: false,
+    collation: '"default"',
+    default: null,
+  });
+}
 
 /** Migration 169 leaves the ordinary queue in place and moves the exact
  * column capability, including the per-column ACLs, to the protected item. */
@@ -420,6 +467,10 @@ function compileBinding(
     const tables = catalog.tables as SourceTable[];
     if (includeCorrectionProofIndexes) applyInheritedCorrectionProofIndexes(catalog, checkout);
     else projectHumanItems(tables);
+    projectActivityLocations(
+      tables,
+      includeCorrectionProofIndexes ? 'Activity' : 'ActivitySession',
+    );
     if (ordinaryLogin) projectOrdinaryAccess(tables, ordinaryLogin);
     const functions = catalog.functions as Record<string, unknown>[];
     for (const [signature, previous, replacement] of [

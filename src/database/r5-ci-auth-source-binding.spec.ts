@@ -55,6 +55,46 @@ describe('disposable CI source binding, no database or authentication', () => {
     );
   });
 
+  it('includes only the reviewed map columns with their exact PostgreSQL defaults', () => {
+    const { base, supplemental } = r5CiSourceBinding(identity);
+    const note = {
+      name: 'locationSupplement',
+      type: 'text',
+      typmod: -1,
+      notNull: false,
+      default: null,
+      collation: '"default"',
+      generated: '',
+      identity: '',
+      acl: null,
+    };
+    const activity = base.tables.find((t) => t.name === 'Activity');
+    const session = supplemental.tables.find((t) => t.name === 'ActivitySession');
+    const columns = (table: { name: string } | undefined) => {
+      if (!table || !('columns' in table) || !Array.isArray(table.columns))
+        throw new Error('Missing catalog columns');
+      return table.columns as unknown[];
+    };
+    expect(columns(activity)).toHaveLength(75);
+    expect(columns(activity).slice(-2)).toEqual([
+      {
+        name: 'isOnline',
+        number: 76,
+        type: 'boolean',
+        typmod: -1,
+        notNull: true,
+        default: 'false',
+        collation: '-',
+        generated: '',
+        identity: '',
+        acl: null,
+      },
+      { ...note, number: 77 },
+    ]);
+    expect(columns(session)).toHaveLength(32);
+    expect(columns(session).at(-1)).toEqual({ ...note, number: 32 });
+  });
+
   it('round trips the entire SQL literal including dollar-single-quote regex endings', () => {
     const built = r5CiSourceBinding(identity);
     const start = built.ddl.indexOf("expected_catalog CONSTANT jsonb := '");

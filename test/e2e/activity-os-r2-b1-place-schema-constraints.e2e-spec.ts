@@ -364,7 +364,7 @@ describe('Activity OS R2 B1 PlacePreset / ActivityPlace schema constraints', () 
         ${sqlText(value.sourcePresetId)})`;
   }
 
-  it('精确提供两张表、B1 字段类型、默认 revision、三项索引和三条 Restrict FK', async () => {
+  it('精确提供两张表、B1 与个人常用地点字段类型、默认 revision、四项索引和三条 Restrict FK', async () => {
     const columns = await prisma.$queryRawUnsafe<
       Array<{
         tableName: string;
@@ -423,11 +423,19 @@ describe('Activity OS R2 B1 PlacePreset / ActivityPlace schema constraints', () 
       'providerPlaceId',
       'checkInEligible',
       'radiusMeters',
+      'ownerUserId',
+      'archivedAt',
     ]);
     const byColumn = Object.fromEntries(
       columns.map((column) => [`${column.tableName}.${column.columnName}`, column]),
     );
     expect(byColumn).toMatchObject({
+      'PlacePreset.ownerUserId': { nullable: 'YES', dataType: 'text', udtName: 'text' },
+      'PlacePreset.archivedAt': {
+        nullable: 'YES',
+        dataType: 'timestamp without time zone',
+        udtName: 'timestamp',
+      },
       'PlacePreset.name': { nullable: 'NO', dataType: 'text', udtName: 'text' },
       'PlacePreset.addressText': { nullable: 'NO', dataType: 'text', udtName: 'text' },
       'PlacePreset.checkInEligible': { nullable: 'NO', dataType: 'boolean', udtName: 'bool' },
@@ -484,12 +492,13 @@ describe('Activity OS R2 B1 PlacePreset / ActivityPlace schema constraints', () 
        JOIN unnest(index_meta.indkey) WITH ORDINALITY AS key_column(attnum, ordinality) ON TRUE
        JOIN pg_attribute column_attr
          ON column_attr.attrelid = index_meta.indrelid AND column_attr.attnum = key_column.attnum
-       WHERE table_meta.oid = '"ActivityPlace"'::regclass
+       WHERE (table_meta.oid = '"PlacePreset"'::regclass AND index_table.relname = 'PlacePreset_ownerUserId_longitude_latitude_key')
+         OR (table_meta.oid = '"ActivityPlace"'::regclass
          AND index_table.relname IN (
            'ActivityPlace_activityId_idx',
            'ActivityPlace_sessionId_idx',
            'ActivityPlace_sourcePresetId_idx'
-         )
+         ))
        GROUP BY index_table.relname, index_meta.indisunique
        ORDER BY index_table.relname`,
     );
@@ -497,6 +506,11 @@ describe('Activity OS R2 B1 PlacePreset / ActivityPlace schema constraints', () 
       { name: 'ActivityPlace_activityId_idx', columns: ['activityId'], isUnique: false },
       { name: 'ActivityPlace_sessionId_idx', columns: ['sessionId'], isUnique: false },
       { name: 'ActivityPlace_sourcePresetId_idx', columns: ['sourcePresetId'], isUnique: false },
+      {
+        name: 'PlacePreset_ownerUserId_longitude_latitude_key',
+        columns: ['ownerUserId', 'longitude', 'latitude'],
+        isUnique: true,
+      },
     ]);
 
     const foreignKeys = await prisma.$queryRawUnsafe<

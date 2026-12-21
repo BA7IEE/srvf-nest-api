@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
@@ -174,6 +175,7 @@ describe('ActivitiesService state transitions (characterization)', () => {
         startAt: new Date('2099-07-01T08:00:00.000Z'),
         endAt: new Date('2099-07-01T12:00:00.000Z'),
         location: '梧桐山',
+        ...activityMapPoint,
         statusCode: opts.statusCode,
         // publishedBy/At + cancelledBy/At/Reason 在 seed 阶段不写;
         // 我们只锁状态机决策本身,不锁 seeded audit 时间字段
@@ -184,7 +186,7 @@ describe('ActivitiesService state transitions (characterization)', () => {
   }
 
   // 标准 CreateActivityDto(沿 activities.e2e-spec.ts baseCreatePayload 范式;
-  // 必填 6 字段全部覆盖,可选字段保持默认未传)。
+  // 线下地点带成对坐标，其他可选字段使用默认值)。
   function createDto(override: Partial<CreateActivityDto> = {}): CreateActivityDto {
     return {
       title: '审计形状测试活动',
@@ -194,6 +196,7 @@ describe('ActivitiesService state transitions (characterization)', () => {
       startAt: '2099-07-01T08:00:00.000Z',
       endAt: '2099-07-01T12:00:00.000Z',
       location: '梧桐山',
+      ...activityMapPoint,
       ...override,
     };
   }
@@ -491,7 +494,12 @@ describe('ActivitiesService state transitions (characterization)', () => {
         await expect(
           ctx.service.update(
             seed.id,
-            { title: '试图修改', location: '试图修改地点' },
+            {
+              title: '试图修改',
+              location: '试图修改地点',
+              locationLongitude: 114.062,
+              locationLatitude: 22.544,
+            },
             ctx.adminPayload,
             AUDIT_META,
           ),

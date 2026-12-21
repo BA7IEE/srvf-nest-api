@@ -135,7 +135,11 @@ describe('pending segment nonempty legacy upgrade', () => {
     // the legacy fixture with readback-only columns/tables. The empty classified
     // tables reject every INSERT: this is not a D4/D6 migration or classified fixture.
     sql(`
+      ALTER TABLE "ActivitySession"
+        ADD COLUMN "locationSupplement" TEXT CHECK ("locationSupplement" IS NULL);
       ALTER TABLE "Activity"
+        ADD COLUMN "isOnline" BOOLEAN NOT NULL DEFAULT false CHECK ("isOnline" = false),
+        ADD COLUMN "locationSupplement" TEXT CHECK ("locationSupplement" IS NULL),
         ADD COLUMN "timePolicySelectionRevision" INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN "currentTimePolicySelectionRevisionId" TEXT,
         ADD COLUMN "contributionPolicySelectionRevision" INTEGER NOT NULL DEFAULT 0,

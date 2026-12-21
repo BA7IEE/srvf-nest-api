@@ -166,6 +166,8 @@ async function seedLegacyFact(): Promise<void> {
         )
       `;
       const session = await tx.activitySession.create({
+        // Seed the historical schema without asking Prisma to return later columns.
+        select: { id: true },
         data: {
           activityId: activity.id,
           code: 'fixture',

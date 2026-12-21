@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
@@ -153,6 +154,7 @@ describe('ActivitiesService audit characterization', () => {
       startAt: '2099-08-01T08:00:00.000Z',
       endAt: '2099-08-01T12:00:00.000Z',
       location: '测试场地',
+      ...activityMapPoint,
       ...override,
     };
   }
@@ -229,7 +231,12 @@ describe('ActivitiesService audit characterization', () => {
 
       await ctx.service.update(
         created.id,
-        { title: '更新后标题', location: '更新后地点' },
+        {
+          title: '更新后标题',
+          location: '更新后地点',
+          locationLongitude: 114.07,
+          locationLatitude: 22.56,
+        },
         ctx.adminPayload,
         AUDIT_META,
       );
@@ -266,7 +273,7 @@ describe('ActivitiesService audit characterization', () => {
       expect(c.extra).toEqual({
         operation: 'update',
         priorStatusCode: 'draft',
-        changedFields: ['title', 'location'],
+        changedFields: ['title', 'location', 'locationLongitude', 'locationLatitude'],
       });
     });
   });
