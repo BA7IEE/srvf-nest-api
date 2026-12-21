@@ -360,6 +360,7 @@ export function mapQuickCreation(dto: AppQuickActivityCreationDto) {
       startAt: iso(dto.startAt),
       endAt: iso(dto.endAt),
       location: dto.location,
+      ...(dto.isOnline === undefined ? {} : { isOnline: dto.isOnline }),
       ...(dto.registrationDeadline === undefined
         ? {}
         : { registrationDeadline: dto.registrationDeadline }),
@@ -367,6 +368,9 @@ export function mapQuickCreation(dto: AppQuickActivityCreationDto) {
       operationKey: dto.operationKey,
     },
     confirmedCapacity: dto.confirmedCapacity,
+    ...(dto.useActivityLocationForUnmappedSessions === true
+      ? { useActivityLocationForUnmappedSessions: true }
+      : {}),
     defaultPlaceVisibilityCode: dto.defaultPlaceVisibilityCode,
     places: (dto.places ?? []).map(mapCreationPlace),
   };
@@ -382,6 +386,8 @@ export function mapProfessionalCreation(dto: AppProfessionalActivityCreationDto)
     startAt: iso(dto.startAt),
     endAt: iso(dto.endAt),
     location: dto.location,
+    isOnline: dto.isOnline,
+    locationSupplement: dto.locationSupplement,
     activityTypeCode: dto.activityTypeCode,
     allocationModeCode: dto.allocationModeCode,
     initiatorMemberId: dto.initiatorMemberId,
@@ -439,6 +445,7 @@ export function mapProfessionalCreation(dto: AppProfessionalActivityCreationDto)
       startAt: iso(s.startAt),
       endAt: iso(s.endAt),
       locationText: s.locationText,
+      locationSupplement: s.locationSupplement,
       meetingPoint: s.meetingPoint,
       executionPoint: s.executionPoint,
       evacuationPoint: s.evacuationPoint,
@@ -512,10 +519,15 @@ export function mapEmergencyCreation(dto: AppEmergencyActivityCreationDto) {
       startAt: iso(dto.startAt),
       endAt: iso(dto.endAt),
       location: dto.location,
+      isOnline: dto.isOnline,
+      locationLongitude: dto.locationLongitude,
+      locationLatitude: dto.locationLatitude,
+      locationSupplement: dto.locationSupplement,
       activityTypeCode: dto.activityTypeCode,
       allocationModeCode: dto.allocationModeCode,
       initiatorMemberId: dto.initiatorMemberId,
     },
+    coarseLocation: dto.coarseLocation,
     organizationIds: dto.organizationIds?.slice().sort(),
     memberIds: dto.memberIds?.slice().sort(),
     ...optionalMetricSelection(dto.metricSelection),

@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } from '@prisma/client';
 import request from 'supertest';
@@ -253,6 +254,7 @@ describe('activity responsibility workflow local acceptance', () => {
       endAt: '2099-08-01T05:00:00.000Z',
       registrationDeadline: '2099-07-31T12:00:00.000Z',
       location: 'Local Activity Location',
+      ...activityMapPoint,
       capacity: 20,
       allocationModeCode: 'first_come',
       isPublicRegistration: true,
@@ -306,6 +308,7 @@ describe('activity responsibility workflow local acceptance', () => {
         startAt: '2099-08-01T01:00:00.000Z',
         endAt: '2099-08-01T05:00:00.000Z',
         locationText: 'Local Session Location',
+        ...sessionMapPoint,
         checkInOpenAt: '2099-08-01T00:30:00.000Z',
         checkInCloseAt: '2099-08-01T02:00:00.000Z',
         checkOutOpenAt: '2099-08-01T03:00:00.000Z',

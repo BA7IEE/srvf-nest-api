@@ -132,6 +132,13 @@ export class AdminSimpleDraftResponseDto {
   @ApiProperty({ description: '活动开始', format: 'date-time' }) startAt!: string;
   @ApiProperty({ description: '活动结束', format: 'date-time' }) endAt!: string;
   @ApiProperty({ description: '最终主地点文字' }) location!: string;
+
+  @ApiProperty({ description: '是否线上活动' })
+  isOnline!: boolean;
+
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
+
   @ApiProperty({ description: '最终实例事实', type: () => AdminSimpleActivityInstanceDto })
   instance!: AdminSimpleActivityInstanceDto;
   @ApiProperty({ description: '实际活动状态' }) statusCode!: string;

@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import request from 'supertest';
@@ -66,6 +67,7 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
         startAt: '2099-08-01T08:00:00.000Z',
         endAt: '2099-08-01T12:00:00.000Z',
         location: '梧桐山',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
         isPublicRegistration: true,
       });
@@ -525,7 +527,7 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
       request(httpServer(app))
         .patch(`/api/admin/v1/activities/${fixture.activityId}`)
         .set('Authorization', auth)
-        .send({ location });
+        .send({ location, locationLongitude: 114.11, locationLatitude: 22.53 });
 
     await prisma.$executeRaw`
       CREATE FUNCTION aud0092_same_activity_millisecond() RETURNS trigger LANGUAGE plpgsql AS $$

@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Role } from '@prisma/client';
@@ -130,6 +131,7 @@ async function createPublishedSource(f: E4Fixture) {
       startAt: new Date(now - 1_000).toISOString(),
       endAt: new Date(endsAt.getTime() + 500).toISOString(),
       location: 'E5 entry fixture',
+      ...activityMapPoint,
       visibilityCode: 'internal',
       isPublicRegistration: true,
     }),
@@ -149,6 +151,7 @@ async function createPublishedSource(f: E4Fixture) {
       startAt: startsAt.toISOString(),
       endAt: endsAt.toISOString(),
       locationText: 'E5 entry fixture',
+      ...sessionMapPoint,
       checkInOpenAt: new Date(startsAt.getTime() - 500).toISOString(),
       checkInCloseAt: new Date(startsAt.getTime() + 500).toISOString(),
       checkOutOpenAt: new Date(endsAt.getTime() - 500).toISOString(),

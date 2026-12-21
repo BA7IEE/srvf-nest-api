@@ -1,3 +1,5 @@
+import { syncApprovedActivityPlace } from './activity-place-writer';
+import { assertActivityMapLocation } from './activity-map-location';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -23,6 +25,8 @@ const activityApplySelect = {
   startAt: true,
   endAt: true,
   location: true,
+  isOnline: true,
+  locationSupplement: true,
   description: true,
   capacity: true,
   genderRequirementCode: true,
@@ -86,6 +90,19 @@ export class ActivityProposalApplier {
       where: { id: activityId },
       select: activityApplySelect,
     });
+    if (
+      snapshot.activity.location !== before.location ||
+      snapshot.activity.locationLongitude?.toString() !== before.locationLongitude?.toString() ||
+      snapshot.activity.locationLatitude?.toString() !== before.locationLatitude?.toString() ||
+      (snapshot.activity.isOnline ?? before.isOnline) !== before.isOnline ||
+      (snapshot.activity.locationSupplement !== undefined &&
+        snapshot.activity.locationSupplement !== before.locationSupplement)
+    ) {
+      assertActivityMapLocation({
+        ...snapshot.activity,
+        isOnline: snapshot.activity.isOnline ?? before.isOnline,
+      });
+    }
     const nextStartAt = new Date(snapshot.activity.startAt);
     const nextEndAt = new Date(snapshot.activity.endAt);
     await this.insuranceRequirement.assertActivityInsuranceLifecycleMutable(
@@ -141,6 +158,11 @@ export class ActivityProposalApplier {
         startAt: nextStartAt,
         endAt: nextEndAt,
         location: snapshot.activity.location,
+        isOnline: snapshot.activity.isOnline ?? before.isOnline,
+        locationSupplement:
+          snapshot.activity.locationSupplement === undefined
+            ? before.locationSupplement
+            : snapshot.activity.locationSupplement,
         description: snapshot.activity.description,
         capacity: snapshot.activity.capacity,
         genderRequirementCode: snapshot.activity.genderRequirementCode,
@@ -168,6 +190,7 @@ export class ActivityProposalApplier {
       },
       select: activityApplySelect,
     });
+    await syncApprovedActivityPlace(tx, activityId, before, updated);
     if (changedFields.length > 0) {
       await this.activityAudit.logUpdate({
         activityId,
@@ -340,6 +363,11 @@ export class ActivityProposalApplier {
       startAt: new Date(snapshot.activity.startAt),
       endAt: new Date(snapshot.activity.endAt),
       location: snapshot.activity.location,
+      isOnline: snapshot.activity.isOnline ?? before.isOnline,
+      locationSupplement:
+        snapshot.activity.locationSupplement === undefined
+          ? before.locationSupplement
+          : snapshot.activity.locationSupplement,
       description: snapshot.activity.description,
       capacity: snapshot.activity.capacity,
       genderRequirementCode: snapshot.activity.genderRequirementCode,

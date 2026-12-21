@@ -858,6 +858,8 @@ export async function createE13Draft(
       endAt: '2099-09-01T10:00:00.000Z',
       registrationDeadline: '2099-08-31T12:00:00.000Z',
       location: 'E1-3 集合点',
+      locationLongitude: 114.0612,
+      locationLatitude: 22.5461,
       visibilityCode: 'internal',
       isPublicRegistration: true,
     })
@@ -879,6 +881,8 @@ export async function createE13Draft(
       startAt: '2099-09-01T08:00:00.000Z',
       endAt: '2099-09-01T10:00:00.000Z',
       locationText: 'E1-3 集合点',
+      longitude: 114.0612,
+      latitude: 22.5461,
       checkInOpenAt: '2099-09-01T07:30:00.000Z',
       checkInCloseAt: '2099-09-01T08:30:00.000Z',
       checkOutOpenAt: '2099-09-01T09:00:00.000Z',

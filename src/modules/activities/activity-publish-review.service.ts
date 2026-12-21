@@ -1,3 +1,4 @@
+import { assertMapLocations } from './activity-map-location';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
@@ -921,6 +922,7 @@ export class ActivityPublishReviewService {
             select: activityPublishReviewViewSelect,
           })
         : null;
+    assertMapLocations(snapshot.activity, snapshot.sessions);
     const applied = await this.proposalV2.apply(tx, review.activityId, snapshot, {
       publish: review.requestType === 'initial',
       publishedByUserId: reviewer.id,

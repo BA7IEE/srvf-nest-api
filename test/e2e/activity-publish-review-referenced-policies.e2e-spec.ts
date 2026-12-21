@@ -362,6 +362,18 @@ describe('review-referenced policy real HTTP and database boundary', () => {
         startAt: '2099-09-01T00:00:00.000Z',
         endAt: '2099-09-01T02:00:00.000Z',
         location: '合成会场',
+        places: [
+          {
+            roleCode: 'primary',
+            visibilityCode: 'staff',
+            inline: {
+              name: '集合点',
+              addressText: '合成会场',
+              checkInEligible: false,
+              coordinate: { longitude: 114.0612, latitude: 22.5461, coordinateSystemCode: 'wgs84' },
+            },
+          },
+        ],
         defaultPlaceVisibilityCode: 'staff',
         confirmedCapacity: 2,
         instance: {

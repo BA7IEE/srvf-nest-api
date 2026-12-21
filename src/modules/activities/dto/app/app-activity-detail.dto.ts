@@ -69,6 +69,9 @@ export class AppActivityDetailSessionDto {
   @ApiProperty()
   locationText!: string;
 
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
+
   @ApiProperty({ description: '本场次签到签退是否需要队员主动提供定位' })
   locationRequired!: boolean;
 
@@ -182,8 +185,17 @@ export class AppActivityDetailDto {
   @ApiProperty({ description: '结束时间(ISO 8601)' })
   endAt!: Date;
 
-  @ApiProperty({ description: '活动地点(自由文本)', example: '梧桐山东门' })
+  @ApiProperty({
+    description: '线下显示地图标准地址，线上显示参与说明；历史记录保留原地点',
+    example: '梧桐山东门',
+  })
   location!: string;
+
+  @ApiProperty({ description: '是否线上活动' })
+  isOnline!: boolean;
+
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
 
   @ApiPropertyOptional({
     description: '名额上限(NULL = 不限名额)',

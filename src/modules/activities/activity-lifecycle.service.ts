@@ -1,3 +1,4 @@
+import { assertMapLocations } from './activity-map-location';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
@@ -53,6 +54,8 @@ const cloneSourceSelect = {
   startAt: true,
   endAt: true,
   location: true,
+  isOnline: true,
+  locationSupplement: true,
   description: true,
   capacity: true,
   genderRequirementCode: true,
@@ -79,6 +82,7 @@ const cloneSourceSelect = {
       startAt: true,
       endAt: true,
       locationText: true,
+      locationSupplement: true,
       meetingPoint: true,
       executionPoint: true,
       evacuationPoint: true,
@@ -128,6 +132,8 @@ const cloneCreatedAuditSelect = {
   startAt: true,
   endAt: true,
   location: true,
+  isOnline: true,
+  locationSupplement: true,
   description: true,
   capacity: true,
   genderRequirementCode: true,
@@ -301,6 +307,8 @@ export class ActivityLifecycleService {
             startAt: true,
             endAt: true,
             location: true,
+            isOnline: true,
+            locationSupplement: true,
             description: true,
             capacity: true,
             genderRequirementCode: true,
@@ -471,6 +479,7 @@ export class ActivityLifecycleService {
         undefined,
         tx,
       );
+      assertMapLocations(source, source.sessions);
       let created = await tx.activity.create({
         data: {
           id: plan.newActivityId,
@@ -480,6 +489,8 @@ export class ActivityLifecycleService {
           startAt: source.startAt,
           endAt: source.endAt,
           location: source.location,
+          isOnline: source.isOnline,
+          locationSupplement: source.locationSupplement,
           description: source.description,
           capacity: source.capacity,
           genderRequirementCode: source.genderRequirementCode,
@@ -566,6 +577,7 @@ export class ActivityLifecycleService {
             startAt: sourceSession.startAt,
             endAt: sourceSession.endAt,
             locationText: sourceSession.locationText,
+            locationSupplement: sourceSession.locationSupplement,
             meetingPoint: sourceSession.meetingPoint,
             executionPoint: sourceSession.executionPoint,
             evacuationPoint: sourceSession.evacuationPoint,
@@ -617,6 +629,37 @@ export class ActivityLifecycleService {
         }
       }
 
+      // Copy the selected points with their original audience. Never expose restricted places
+      // by copying only legacy scalar addresses to a draft with no scoped visibility.
+      const places = await tx.activityPlace.findMany({
+        where: {
+          activityId: source.id,
+          OR: [{ sessionId: null }, { sessionId: { in: [...sessionIds.keys()] } }],
+        },
+        select: {
+          sessionId: true,
+          roleCode: true,
+          visibilityCode: true,
+          name: true,
+          addressText: true,
+          instruction: true,
+          longitude: true,
+          latitude: true,
+          coordinateSystemCode: true,
+          providerCode: true,
+          providerPlaceId: true,
+          checkInEligible: true,
+          radiusMeters: true,
+        },
+      });
+      if (places.length)
+        await tx.activityPlace.createMany({
+          data: places.map((place) => ({
+            ...place,
+            activityId: created.id,
+            sessionId: place.sessionId ? sessionIds.get(place.sessionId)! : null,
+          })),
+        });
       await this.registrationForms.cloneFromSource(tx, source.id, current.statusCode, created.id);
       await this.qualificationRules.cloneFromSource(tx, {
         sourceActivityId: source.id,

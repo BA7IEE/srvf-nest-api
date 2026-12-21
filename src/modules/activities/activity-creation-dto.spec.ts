@@ -24,6 +24,9 @@ const base = {
 };
 const quick = { ...base, templateVersionId: 'template-0001', defaultPlaceVisibilityCode: 'staff' };
 const emergency = {
+  coarseLocation: '演练区',
+  locationLongitude: 114,
+  locationLatitude: 22.5,
   ...base,
   initiatorMemberId: 'member-0001',
   activityTypeCode: 'training',

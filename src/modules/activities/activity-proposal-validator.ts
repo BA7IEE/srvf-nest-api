@@ -1,3 +1,4 @@
+import { assertLocationEdit, cleanSupplement, invalidMapLocation } from './activity-map-location';
 import { assertActivityMarkdownReferences } from './activity-markdown';
 import { Injectable } from '@nestjs/common';
 import { DictItemStatus, DictTypeStatus, Prisma, type PrismaClient } from '@prisma/client';
@@ -25,6 +26,9 @@ const proposalActivitySelect = {
   startAt: true,
   endAt: true,
   location: true,
+  defaultLocationRequired: true,
+  isOnline: true,
+  locationSupplement: true,
   description: true,
   capacity: true,
   genderRequirementCode: true,
@@ -65,6 +69,33 @@ export class ActivityProposalValidator {
       where: { id: activityId },
       select: proposalActivitySelect,
     });
+    const online = activityPatch.isOnline ?? current.isOnline;
+    const modeChanged =
+      activityPatch.isOnline !== undefined && activityPatch.isOnline !== current.isOnline;
+    assertLocationEdit(
+      online,
+      {
+        address: current.location,
+        longitude: current.locationLongitude,
+        latitude: current.locationLatitude,
+        required: current.defaultLocationRequired,
+      },
+      {
+        required: activityPatch.defaultLocationRequired,
+        address: activityPatch.location?.trim(),
+        longitude: activityPatch.locationLongitude,
+        latitude: activityPatch.locationLatitude,
+        locationSupplement: activityPatch.locationSupplement,
+        modeChanged,
+      },
+    );
+    if (
+      modeChanged &&
+      (await tx.activitySession.count({
+        where: { activityId, deletedAt: null, statusCode: 'scheduled' },
+      }))
+    )
+      invalidMapLocation();
     if (activityPatch.content !== undefined) {
       await assertActivityMarkdownReferences(
         tx,
@@ -82,7 +113,12 @@ export class ActivityProposalValidator {
       organizationId: activityPatch.organizationId ?? current.organizationId,
       startAt: activityPatch.startAt ?? current.startAt.toISOString(),
       endAt: activityPatch.endAt ?? current.endAt.toISOString(),
-      location: activityPatch.location ?? current.location,
+      location: activityPatch.location?.trim() ?? current.location,
+      isOnline: online,
+      locationSupplement:
+        activityPatch.locationSupplement === undefined && !modeChanged
+          ? current.locationSupplement
+          : cleanSupplement(activityPatch.locationSupplement),
       description: activityPatch.description ?? current.description,
       capacity: activityPatch.capacity === undefined ? current.capacity : activityPatch.capacity,
       genderRequirementCode: activityPatch.genderRequirementCode ?? current.genderRequirementCode,
@@ -105,10 +141,12 @@ export class ActivityProposalValidator {
       coverImageUrl: null,
       galleryImageUrls: null,
       content: (activityPatch.content as Prisma.JsonValue | undefined) ?? current.content,
-      locationLongitude:
-        activityPatch.locationLongitude ?? current.locationLongitude?.toString() ?? null,
-      locationLatitude:
-        activityPatch.locationLatitude ?? current.locationLatitude?.toString() ?? null,
+      locationLongitude: online
+        ? null
+        : (activityPatch.locationLongitude ?? current.locationLongitude?.toString() ?? null),
+      locationLatitude: online
+        ? null
+        : (activityPatch.locationLatitude ?? current.locationLatitude?.toString() ?? null),
     };
     this.assertOrganizationUnchanged(current.organizationId, activity.organizationId);
     const positions =

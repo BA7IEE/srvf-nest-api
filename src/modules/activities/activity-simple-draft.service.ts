@@ -1,3 +1,4 @@
+import { assertStoredMapLocations } from './activity-map-location';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -53,6 +54,8 @@ const ACTIVITY = {
   startAt: true,
   endAt: true,
   location: true,
+  isOnline: true,
+  locationSupplement: true,
   description: true,
   capacity: true,
   registrationDeadline: true,
@@ -173,6 +176,7 @@ export class ActivitySimpleDraftService {
         startAt: input.startAt,
         endAt: input.endAt,
         location: input.location,
+        isOnline: input.isOnline,
         confirmedCapacity: input.confirmedCapacity,
         defaultPlaceVisibilityCode: input.defaultPlaceVisibilityCode,
         places: input.places,
@@ -286,6 +290,7 @@ export class ActivitySimpleDraftService {
           startAt,
           endAt,
           location: input.location,
+          isOnline: input.isOnline ?? current.activity.isOnline,
           ...simpleActivityOverrideColumns(instance),
           registrationDeadline:
             instance.registrationDeadline === null ? null : new Date(instance.registrationDeadline),
@@ -298,6 +303,8 @@ export class ActivitySimpleDraftService {
       });
       const places = input.places.map(mapCreationPlace);
       await writeSimpleDraftPlaces(tx, {
+        actorUserId: user.id,
+        isOnline: input.isOnline ?? current.activity.isOnline,
         activityId,
         revalidate,
         sessions: [
@@ -328,6 +335,7 @@ export class ActivitySimpleDraftService {
           : {}),
         places: places.flatMap((place) => [place, { ...place, sessionCode: session.code }]),
       });
+      await assertStoredMapLocations(tx, activityId);
       await revalidate();
       if (current.activity.metricRequirementCode !== null) {
         const pointer =
@@ -669,6 +677,8 @@ export class ActivitySimpleDraftService {
       startAt: row.startAt.toISOString(),
       endAt: row.endAt.toISOString(),
       location: row.location,
+      isOnline: row.isOnline,
+      locationSupplement: row.locationSupplement,
       instance: {
         capacity: row.capacity,
         registrationDeadline: row.registrationDeadline?.toISOString() ?? null,

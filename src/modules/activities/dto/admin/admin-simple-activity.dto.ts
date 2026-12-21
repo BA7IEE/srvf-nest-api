@@ -133,6 +133,14 @@ export class AdminSimpleActivityFactsDto {
   @MinLength(1)
   @MaxLength(200)
   location!: string;
+
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
 }
 
 export class AdminCreateSimpleActivityDto extends AdminSimpleActivityFactsDto {

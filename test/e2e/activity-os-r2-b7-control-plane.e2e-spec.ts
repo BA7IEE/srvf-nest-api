@@ -1,3 +1,8 @@
+import {
+  activityMapPoint,
+  sessionMapPoint,
+  primaryMapPlace,
+} from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Role } from '@prisma/client';
@@ -171,10 +176,18 @@ describe.each([
   }
   function input(path: string) {
     if (path === 'from-template')
-      return { ...base(), templateVersionId, defaultPlaceVisibilityCode: 'staff' };
+      return {
+        ...base(),
+        places: primaryMapPlace('粗略集合点'),
+        useActivityLocationForUnmappedSessions: true,
+        templateVersionId,
+        defaultPlaceVisibilityCode: 'staff',
+      };
     if (path === 'emergency')
       return {
         ...base(),
+        ...activityMapPoint,
+        coarseLocation: '集合区域',
         initiatorMemberId: memberId,
         activityTypeCode: 'b7-training',
         allocationModeCode: 'first_come',
@@ -182,6 +195,7 @@ describe.each([
       };
     return {
       ...base(),
+      ...activityMapPoint,
       activityTypeCode: 'b7-training',
       allocationModeCode: 'first_come',
       sessions: [
@@ -192,6 +206,7 @@ describe.each([
             startAt: START,
             endAt: END,
             locationText: '集合点',
+            ...sessionMapPoint,
             checkInOpenAt: START,
             checkInCloseAt: START,
             checkOutOpenAt: END,
@@ -328,6 +343,7 @@ describe.each([
         startAt: START,
         endAt: END,
         location: '原集合点',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
       })
       .expect(201);

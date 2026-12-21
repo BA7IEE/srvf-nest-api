@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:e642c852d74bffbd0e0840fd288a957c6f6a746aa8492f0a2fcf0959f26202f3
+// inputDigest: sha256:9d9829be45b237c373af92f5d7f8a3700ce4df18abadc017eff769a3584425e1
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -267,6 +267,8 @@ import type {
   AppRegistrationUploadAttachmentDto,
   AppRegistrationUploadSessionCreatedDto,
   AppReviewActivityTimeCorrectionDto,
+  AppSaveActivityPlaceDto,
+  AppSavedActivityPlaceDto,
   AppSelectActivityMetricSetDto,
   AppSelfProfileDto,
   AppSettlementCloseCheckDto,
@@ -387,6 +389,7 @@ import type {
   EarlyDepartureCloseAppManagedOnsitePunchDto,
   EarlyDepartureCloseReceiptLookupDto,
   EarlyDepartureCloseReceiptQueryDto,
+  IdParamDto,
   IssueAppManagedAttendanceQrDto,
   ManagedRegistrationAnswerDto,
   ManagedRegistrationFormDefinitionInputDto,
@@ -626,6 +629,18 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 队员拒绝自己的未过期 pending 邀请 [auth] */
     AppMyActivityInvitationsControllerDecline(invitationId: string, body: DeclineAppMyActivityInvitationDto): Promise<ApiEnvelope<AppActivityInvitationDto>> {
       return fetcher<AppActivityInvitationDto>({ method: "POST", path: `/api/app/v1/my/activity-invitations/${invitationId}/decline`, body });
+    },
+    /** 我的常用活动地点 [auth] */
+    AppActivityPlacePresetsControllerList(): Promise<ApiEnvelope<AppSavedActivityPlaceDto[]>> {
+      return fetcher<AppSavedActivityPlaceDto[]>({ method: "GET", path: "/api/app/v1/my/activity-place-presets" });
+    },
+    /** 保存本人选中的地图地点，同一坐标更新说明 [auth] */
+    AppActivityPlacePresetsControllerSave(body: AppSaveActivityPlaceDto): Promise<ApiEnvelope<AppSavedActivityPlaceDto>> {
+      return fetcher<AppSavedActivityPlaceDto>({ method: "POST", path: "/api/app/v1/my/activity-place-presets", body });
+    },
+    /** 移除本人的常用地点，保留活动中已使用的地点 [auth] */
+    AppActivityPlacePresetsControllerRemove(id: string): Promise<ApiEnvelope<IdParamDto>> {
+      return fetcher<IdParamDto>({ method: "DELETE", path: `/api/app/v1/my/activity-place-presets/${id}` });
     },
     /** 生成本人短时可信成员凭证 SVG；不返回 JSON token [auth] */
     AppMyAttendanceMemberCredentialControllerRender(): Promise<ApiEnvelope<void>> {

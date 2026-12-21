@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { BindingScopeType, PrismaClient, PrincipalType, Role, UserStatus } from '@prisma/client';
 import request from 'supertest';
@@ -239,6 +240,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
       endAt: '2099-08-01T05:00:00.000Z',
       registrationDeadline: '2099-07-31T12:00:00.000Z',
       location: '深圳',
+      ...activityMapPoint,
       allocationModeCode: 'first_come',
       ...overrides,
     };
@@ -261,6 +263,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
         startAt: new Date('2099-08-01T01:00:00.000Z'),
         endAt: new Date('2099-08-01T05:00:00.000Z'),
         locationText: '深圳会场',
+        ...sessionMapPoint,
         checkInOpenAt: new Date('2099-08-01T00:30:00.000Z'),
         checkInCloseAt: new Date('2099-08-01T02:00:00.000Z'),
         checkOutOpenAt: new Date('2099-08-01T03:00:00.000Z'),
@@ -399,6 +402,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
         startAt: new Date('2099-08-02T01:00:00.000Z'),
         endAt: new Date('2099-08-02T05:00:00.000Z'),
         location: '深圳',
+        ...activityMapPoint,
         statusCode: 'draft',
       },
       select: { id: true },
@@ -758,7 +762,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
 
     const approvedReview = await reviewService.submitChange(
       activityId,
-      { location: '莲花山' },
+      { location: '莲花山', locationLongitude: 114.1, locationLatitude: 22.51 },
       undefined,
       creatorPayload,
       AUDIT_META,
@@ -789,7 +793,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
 
     const returnedReview = await reviewService.submitChange(
       activityId,
-      { location: '大鹏' },
+      { location: '大鹏', locationLongitude: 114.1, locationLatitude: 22.51 },
       undefined,
       creatorPayload,
       AUDIT_META,

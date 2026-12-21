@@ -178,6 +178,8 @@ function makeCreateDto(overrides: Partial<Record<string, unknown>> = {}): Create
     startAt: '2099-01-01T00:00:00.000Z',
     endAt: '2099-01-02T00:00:00.000Z',
     location: 'HQ',
+    locationLongitude: 114,
+    locationLatitude: 22.5,
     allocationModeCode: 'first_come',
     ...overrides,
   };
@@ -234,6 +236,12 @@ describe('activity allocation mode DTO contract', () => {
 
 function makePrismaMock() {
   const activity = {
+    findUniqueOrThrow: jest.fn().mockResolvedValue({
+      location: 'HQ',
+      locationLongitude: 114,
+      locationLatitude: 22.5,
+      sessions: [],
+    }),
     findFirst: jest.fn<Promise<ActivityRow | null>, [unknown]>(),
     findMany: jest.fn<Promise<ActivityRow[]>, [unknown]>(),
     create: jest.fn<Promise<ActivityRow>, [unknown]>(),

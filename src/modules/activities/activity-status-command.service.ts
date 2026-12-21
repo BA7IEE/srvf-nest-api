@@ -1,3 +1,4 @@
+import { assertStoredMapLocations } from './activity-map-location';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
 import { revalidateActivityMarkdownForPublication } from './activity-markdown';
 import { Inject, Injectable } from '@nestjs/common';
@@ -202,6 +203,7 @@ export class ActivityStatusCommandService {
       if (!transition.allowed) {
         throw new BizException(transition.biz);
       }
+      await assertStoredMapLocations(tx, current.id);
       const { nextStatusCode } = transition;
 
       const now = new Date();

@@ -44,6 +44,8 @@ const APP_DETAIL_KEYS = [
   'genderRequirementCode',
   'id',
   'location',
+  'isOnline',
+  'locationSupplement',
   'myInvitations',
   'passCount',
   'publicRegistrationOpen',

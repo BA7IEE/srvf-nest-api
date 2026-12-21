@@ -1615,6 +1615,8 @@ export class AppManagedActivitiesController {
       startAt: dto.startAt,
       endAt: dto.endAt,
       location: dto.location,
+      isOnline: dto.isOnline,
+      locationSupplement: dto.locationSupplement,
       ...(dto.description === undefined ? {} : { description: dto.description }),
       ...(dto.capacity === undefined ? {} : { capacity: dto.capacity }),
       ...(dto.genderRequirementCode === undefined
@@ -1666,6 +1668,10 @@ export class AppManagedActivitiesController {
         : { archiveWaitingDays: dto.archiveWaitingDays }),
       ...(dto.startAt === undefined ? {} : { startAt: dto.startAt }),
       ...(dto.endAt === undefined ? {} : { endAt: dto.endAt }),
+      ...(dto.isOnline === undefined ? {} : { isOnline: dto.isOnline }),
+      ...(dto.locationSupplement === undefined
+        ? {}
+        : { locationSupplement: dto.locationSupplement }),
       ...(dto.location === undefined ? {} : { location: dto.location }),
       ...(dto.description === undefined ? {} : { description: dto.description }),
       ...(dto.capacity === undefined ? {} : { capacity: dto.capacity }),

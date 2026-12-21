@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus } from '@prisma/client';
 import request from 'supertest';
@@ -127,6 +128,7 @@ describe('activity batch4 Form runtime', () => {
         endAt: new Date('2099-10-01T12:00:00.000Z'),
         registrationDeadline: new Date('2099-09-30T23:59:59.000Z'),
         location: 'Form Test Field',
+        ...activityMapPoint,
         statusCode: 'draft',
       },
       select: { id: true },
@@ -249,6 +251,7 @@ describe('activity batch4 Form runtime', () => {
         startAt: new Date('2099-10-01T08:00:00.000Z'),
         endAt: new Date('2099-10-01T12:00:00.000Z'),
         locationText: 'Form Test Field',
+        ...sessionMapPoint,
         checkInOpenAt: new Date('2099-10-01T07:30:00.000Z'),
         checkInCloseAt: new Date('2099-10-01T09:00:00.000Z'),
         checkOutOpenAt: new Date('2099-10-01T11:00:00.000Z'),
@@ -371,6 +374,7 @@ describe('activity batch4 Form runtime', () => {
         endAt: new Date('2099-11-01T12:00:00.000Z'),
         registrationDeadline: new Date('2099-10-31T23:59:59.000Z'),
         location: 'Governed Form Test Field',
+        ...activityMapPoint,
         statusCode: 'draft',
       },
       select: { id: true },
@@ -501,6 +505,7 @@ describe('activity batch4 Form runtime', () => {
         startAt: new Date('2099-11-01T08:00:00.000Z'),
         endAt: new Date('2099-11-01T12:00:00.000Z'),
         locationText: 'Governed Form Test Field',
+        ...sessionMapPoint,
         checkInOpenAt: new Date('2099-11-01T07:30:00.000Z'),
         checkInCloseAt: new Date('2099-11-01T09:00:00.000Z'),
         checkOutOpenAt: new Date('2099-11-01T11:00:00.000Z'),

@@ -36,8 +36,9 @@ function session(overrides: Partial<ReadinessSession> = {}): ReadinessSession {
     startAt: new Date('2099-05-01T08:00:00.000Z'),
     endAt: new Date('2099-05-01T10:00:00.000Z'),
     capacity: 10,
-    longitude: null,
-    latitude: null,
+    locationText: '深圳市南山区演练路',
+    longitude: '113.9',
+    latitude: '22.5',
     locationRequired: false,
     radiusMeters: null,
     positions: [position()],
@@ -158,6 +159,11 @@ function facts(
   return {
     activity: {
       title: '常规救援活动',
+      isOnline: false,
+      location: '深圳市南山区演练路',
+      locationLongitude: '113.9',
+      locationLatitude: '22.5',
+      defaultLocationRequired: false,
       activityTypeCode: 'rescue_mission',
       startAt: new Date('2099-05-01T07:00:00.000Z'),
       endAt: new Date('2099-05-01T12:00:00.000Z'),
@@ -414,6 +420,8 @@ describe('ActivityPublishReadinessService (Activity OS R2 / B4)', () => {
       sessions: [
         session({
           id: 'session-z',
+          longitude: null,
+          latitude: null,
           startAt: new Date('2099-05-01T11:00:00.000Z'),
           endAt: new Date('2099-05-01T10:00:00.000Z'),
           capacity: 2,

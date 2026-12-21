@@ -95,6 +95,8 @@ const appActivityDetailSelect = {
   content: true,
   activityTypeCode: true,
   allocationModeCode: true,
+  isOnline: true,
+  locationSupplement: true,
   statusCode: true,
   startAt: true,
   endAt: true,
@@ -123,6 +125,7 @@ const appActivityDetailSelect = {
       startAt: true,
       endAt: true,
       locationText: true,
+      locationSupplement: true,
       locationRequired: true,
       capacity: true,
       positions: {
@@ -533,6 +536,8 @@ export class AppActivitiesService {
       content,
       activityTypeCode: row.activityTypeCode,
       allocationMode: row.allocationModeCode,
+      isOnline: row.isOnline,
+      locationSupplement: visibleLocation(row, row.location, null) ? row.locationSupplement : null,
       statusCode: row.statusCode,
       phase: deriveActivityPhase(row.startAt, row.endAt),
       startAt: row.startAt,
@@ -574,6 +579,9 @@ export class AppActivitiesService {
         startAt: session.startAt,
         endAt: session.endAt,
         locationText: visibleLocation(row, session.locationText, session.id),
+        locationSupplement: visibleLocation(row, session.locationText, session.id)
+          ? session.locationSupplement
+          : null,
         locationRequired: session.locationRequired,
         capacity: session.capacity,
         qualification: this.sessionQualification(qualification, session.id),

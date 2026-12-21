@@ -19,6 +19,26 @@ import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 
+const selectedPoint = {
+  longitude: 114.0612,
+  latitude: 22.5461,
+  coordinateSystemCode: 'wgs84',
+} as const;
+function selectedAddress(addressText: string) {
+  return [
+    {
+      roleCode: 'primary',
+      visibilityCode: 'staff',
+      inline: {
+        name: addressText,
+        addressText,
+        checkInEligible: false,
+        coordinate: selectedPoint,
+      },
+    },
+  ];
+}
+
 const ROOT = '/api/admin/v1/activities';
 const baseDefinition = {
   activity: { allocationModeCode: 'first_come', capacity: 2, requiresInsurance: true },
@@ -345,6 +365,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       startAt: '2099-09-01T00:00:00.000Z',
       endAt: '2099-09-01T03:00:00.000Z',
       location: '原集合点',
+      places: selectedAddress('原集合点'),
       defaultPlaceVisibilityCode: 'staff',
       confirmedCapacity: 2,
       instance: {
@@ -421,7 +442,12 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         {
           roleCode: 'primary',
           visibilityCode: 'staff',
-          inline: { name: '新集合点', addressText: '新集合点', checkInEligible: false },
+          inline: {
+            name: '新集合点',
+            addressText: '新集合点',
+            checkInEligible: false,
+            coordinate: selectedPoint,
+          },
         },
       ],
     };
@@ -736,6 +762,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         startAt: '2099-09-01T00:00:00.000Z',
         endAt: '2099-09-01T02:00:00.000Z',
         location: '合成会场',
+        places: selectedAddress('合成会场'),
         defaultPlaceVisibilityCode: 'staff',
         confirmedCapacity: 2,
         instance: {
@@ -858,7 +885,12 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
             {
               roleCode: 'primary',
               visibilityCode: 'staff',
-              inline: { name: '合成会场', addressText: '合成会场', checkInEligible: false },
+              inline: {
+                name: '合成会场',
+                addressText: '合成会场',
+                checkInEligible: false,
+                coordinate: selectedPoint,
+              },
             },
           ],
         })
@@ -1324,6 +1356,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
           archiveWaitingDays: 13,
           content: { format: 'markdown', body: '合成新增正文' },
           registrationSchema: { syntheticNote: { type: 'string' } },
+          location: '深圳市合成路2号',
           locationLongitude: 120.25,
           locationLatitude: 30.25,
         };
@@ -1347,7 +1380,13 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         await request(httpServer(app))
           .patch(`${managed}/sessions/${sessionId}`)
           .set('Authorization', publisher.auth)
-          .send({ longitude: 120.25, latitude: 30.25, locationRequired: true, radiusMeters: 300 })
+          .send({
+            locationText: '深圳市合成路3号',
+            longitude: 120.25,
+            latitude: 30.25,
+            locationRequired: true,
+            radiusMeters: 300,
+          })
           .expect(200);
         const actor = await db.user.findUniqueOrThrow({
           where: { id: publisher.id },
@@ -1503,7 +1542,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         expect(form.fields[0]).toMatchObject({ fieldCode: 'synthetic_note', required: true });
       }
       expect(changedFields).toHaveLength(
-        kind === 'activity' ? 12 : kind === 'session' ? 11 : kind === 'position' ? 7 : 1,
+        kind === 'activity' ? 13 : kind === 'session' ? 11 : kind === 'position' ? 7 : 1,
       );
     },
   );
@@ -1812,6 +1851,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         startAt: '2099-09-01T00:00:00.000Z',
         endAt: '2099-09-01T03:00:00.000Z',
         location: '合成会场',
+        places: selectedAddress('合成会场'),
         defaultPlaceVisibilityCode: 'staff',
         confirmedCapacity: 2,
         instance: {
@@ -2017,6 +2057,8 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       endAt: '2099-10-01T18:30:00.000Z',
       registrationDeadline: '2099-10-01T15:30:00.000Z',
       location: '合成地点',
+      locationLongitude: 114.06,
+      locationLatitude: 22.55,
       description: '活动说明',
       registrationNotes: '报名说明',
       content: { format: 'markdown', body: '**详情正文**' },
@@ -2117,7 +2159,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         .post(`${ROOT}/from-template`)
         .set('Authorization', publisher.auth)
         .send({ ...draft, places: undefined, operationKey: key('create_without_point') }),
-      BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID,
+      BizCode.ACTIVITY_MAP_LOCATION_INVALID,
     );
     expect(await db.activity.count()).toBe(beforeInvalid);
 
@@ -2142,13 +2184,14 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       .patch(`${ROOT}/${activityId}`)
       .set('Authorization', publisher.auth)
       .send({ location: '合成活动地址文字更正' })
-      .expect(200);
+      .expect(400)
+      .expect(({ body }) => expect(body.code).toBe(BizCode.ACTIVITY_MAP_LOCATION_INVALID.code));
     const rootPlace = () =>
       db.activityPlace.findFirstOrThrow({
         where: { activityId, sessionId: null, roleCode: 'primary' },
       });
     const addressEdited = await rootPlace();
-    expect(addressEdited.addressText).toBe('合成活动地址文字更正');
+    expect(addressEdited.addressText).toBe(location);
     expect(addressEdited.longitude?.toFixed(7)).toBe('116.4102445');
     expect(addressEdited.coordinateSystemCode).toBe('gcj02');
 
@@ -2167,5 +2210,84 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     });
     expect(retainedSession.longitude?.toFixed(7)).toBe('116.4040000');
     expect(retainedSession.latitude?.toFixed(7)).toBe('39.9150000');
+  });
+  it('scopes saved map places to the creator across clients and never mutates a draft snapshot on removal', async () => {
+    await grant(publisher.id, ['activity.create.record', 'activity.update.record']);
+    const server = httpServer(app);
+    const personal = '/api/admin/v1/my/activity-place-presets';
+    const phone = '/api/app/v1/my/activity-place-presets';
+    const point = {
+      addressText: '深圳市福田区合成路1号',
+      longitude: 114.121,
+      latitude: 22.55,
+      instruction: '北门停车场',
+    };
+    await request(server)
+      .post(personal)
+      .set('Authorization', publisher.auth)
+      .send({ addressText: point.addressText })
+      .expect(400);
+    await request(server)
+      .post(phone)
+      .set('Authorization', publisher.auth)
+      .send({ ...point, longitude: 0, latitude: 0 })
+      .expect(400);
+    const saved = await request(server)
+      .post(personal)
+      .set('Authorization', publisher.auth)
+      .send(point)
+      .expect(200);
+    const id = saved.body.data.id as string;
+    const list = async (auth: string) =>
+      (await request(server).get(phone).set('Authorization', auth).expect(200)).body.data;
+    expect(await list(publisher.auth)).toContainEqual({ ...point, id });
+    expect(await list(outsider.auth)).not.toContainEqual(expect.objectContaining({ id }));
+    await request(server)
+      .delete(personal + '/' + id)
+      .set('Authorization', outsider.auth)
+      .expect(200);
+    const draft = (user: string, placeId: string) =>
+      request(server)
+        .post(ROOT + '/from-template')
+        .set('Authorization', user)
+        .send({
+          operationKey: key('personal_place'),
+          templateVersionId: templateId,
+          organizationId,
+          title: '常用地点',
+          startAt: '2099-10-01T08:00:00.000Z',
+          endAt: '2099-10-01T10:00:00.000Z',
+          location: point.addressText,
+          confirmedCapacity: 2,
+          defaultPlaceVisibilityCode: 'staff',
+          places: [{ roleCode: 'primary', visibilityCode: 'staff', presetId: placeId }],
+        });
+    const other = await request(server)
+      .post(phone)
+      .set('Authorization', outsider.auth)
+      .send(point)
+      .expect(200);
+    await draft(publisher.auth, other.body.data.id as string).expect(400);
+    const result = await draft(publisher.auth, id).expect(201);
+    const activityId = result.body.data.activityId as string;
+    await request(server)
+      .delete(phone + '/' + id)
+      .set('Authorization', publisher.auth)
+      .expect(200);
+    expect(await list(publisher.auth)).not.toContainEqual(expect.objectContaining({ id }));
+    await draft(publisher.auth, id).expect(400);
+    expect(await db.activity.findUniqueOrThrow({ where: { id: activityId } })).toMatchObject({
+      location: point.addressText,
+      locationSupplement: point.instruction,
+      isOnline: false,
+    });
+    const slots = await db.activitySession.findMany({ where: { activityId } });
+    expect(slots).toHaveLength(1);
+    expect(slots[0]).toMatchObject({
+      locationText: point.addressText,
+      locationSupplement: point.instruction,
+    });
+    expect(slots[0].longitude?.toNumber()).toBe(point.longitude);
+    expect(slots[0].latitude?.toNumber()).toBe(point.latitude);
   });
 });

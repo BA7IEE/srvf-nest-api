@@ -10,6 +10,8 @@ import {
   IsDateString,
   IsIn,
   IsInt,
+  IsNumber,
+  Max,
   IsObject,
   IsString,
   Matches,
@@ -215,7 +217,7 @@ export class AppActivityCreationRequestDto {
   endAt!: string;
 
   @ApiProperty({
-    description: '地点文字；紧急模式仅限粗略地点，不填精确坐标',
+    description: '地图标准地址或线上参与说明。紧急通知只发送单独的粗略地点。',
     minLength: 1,
     maxLength: 200,
   })
@@ -223,9 +225,24 @@ export class AppActivityCreationRequestDto {
   @MinLength(1)
   @MaxLength(200)
   location!: string;
+
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
 }
 
 export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
+  @ApiPropertyOptional({
+    description: '明确将本次活动地点用于没有独立选点的模板场次，保留各场次已选位置',
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  useActivityLocationForUnmappedSessions?: boolean;
+
   @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
   @ValidateIf((_, value: unknown) => value !== undefined && value !== null)
   @IsDateString()
@@ -286,6 +303,39 @@ export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
 }
 
 export class AppEmergencyActivityCreationDto extends AppActivityCreationRequestDto {
+  @ApiProperty({
+    description: '仅用于呼叫通知的粗略地点，不包含精确地址或集合点',
+    minLength: 1,
+    maxLength: 200,
+  })
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(200)
+  coarseLocation!: string;
+
+  @ApiPropertyOptional({ minimum: -180, maximum: 180 })
+  @OmittableOnly()
+  @IsNumber({ maxDecimalPlaces: 7 })
+  @Min(-180)
+  @Max(180)
+  locationLongitude?: number;
+
+  @ApiPropertyOptional({ minimum: -90, maximum: 90 })
+  @OmittableOnly()
+  @IsNumber({ maxDecimalPlaces: 7 })
+  @Min(-90)
+  @Max(90)
+  locationLatitude?: number;
+
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
+
   @ApiPropertyOptional({
     description: '显式指标选择；省略保留 unconfigured，不改变旧请求 hash',
     type: () => AppActivityMetricSelectionInputDto,

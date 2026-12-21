@@ -48,7 +48,10 @@ export class AppMyActivityListItemDto {
   @ApiProperty({ description: '活动结束时间(ISO 8601)' })
   endAt!: Date;
 
-  @ApiProperty({ description: '活动地点(自由文本)', example: '梧桐山东门' })
+  @ApiProperty({
+    description: '线下显示地图标准地址，线上显示参与说明；历史记录保留原地点',
+    example: '梧桐山东门',
+  })
   location!: string;
 
   @ApiPropertyOptional({

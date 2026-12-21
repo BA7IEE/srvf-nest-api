@@ -21,7 +21,7 @@ import {
   readActivityMetricSelection,
 } from './activity-metric-selection';
 import type { MetricSetRow } from './activity-metric-presenter';
-import { projectPlaceCoordinate } from './activity-place-coordinate-projection';
+import { validMapLocation } from './activity-map-location';
 import { fingerprintTimePolicyVersion } from './activity-time-policy-definition';
 import { fingerprintContributionPolicyVersion } from './activity-contribution-policy-definition';
 import {
@@ -140,6 +140,11 @@ export interface ActivityPublishReadinessResult {
 export interface ActivityPublishReadinessFacts {
   readonly activity: {
     readonly title: string;
+    readonly location: string;
+    readonly isOnline: boolean;
+    readonly locationLongitude: string | null;
+    readonly locationLatitude: string | null;
+    readonly defaultLocationRequired: boolean | null;
     readonly activityTypeCode: string;
     readonly startAt: Date;
     readonly endAt: Date;
@@ -165,6 +170,7 @@ export interface ActivityPublishReadinessFacts {
     readonly startAt: Date;
     readonly endAt: Date;
     readonly capacity: number | null;
+    readonly locationText: string;
     readonly longitude: string | null;
     readonly latitude: string | null;
     readonly locationRequired: boolean;
@@ -275,8 +281,8 @@ const ISSUE_DEFINITIONS = {
   LOCATION_COORDINATE_REQUIRED: {
     domain: 'locationAttendance',
     severity: 'blocker',
-    message: '定位活动缺少当前签到真相所需的成对坐标。',
-    resolutionHint: '为该场次补齐合法坐标，或取消定位要求。',
+    message: '活动或场次缺少地图标准地址、有效坐标，或线上参与方式与定位设置不符。',
+    resolutionHint: '线下请重新地图选点或选择常用地点。线上请填写参与说明并关闭定位签到。',
   },
   CHECKIN_RADIUS_INCOMPLETE: {
     domain: 'locationAttendance',
@@ -462,16 +468,6 @@ function isWithinInclusiveInterval(value: Date, intervalStart: Date, intervalEnd
   return value.getTime() >= intervalStart.getTime() && value.getTime() <= intervalEnd.getTime();
 }
 
-function hasUsableCoordinate(longitude: string | null, latitude: string | null): boolean {
-  const projected = projectPlaceCoordinate({
-    longitude,
-    latitude,
-    coordinateSystemCode: 'wgs84',
-  });
-  if (projected.kind !== 'projectable') return false;
-  return Number(projected.longitude) !== 0 || Number(projected.latitude) !== 0;
-}
-
 function templateDefinitionIsValid(
   template: NonNullable<ActivityPublishReadinessFacts['template']>,
 ): boolean {
@@ -567,6 +563,15 @@ export function evaluateActivityPublishReadiness(
   const issues: ActivityPublishReadinessIssue[] = [];
   const { activity } = facts;
 
+  if (
+    !validMapLocation(activity.isOnline, {
+      address: activity.location,
+      longitude: activity.locationLongitude,
+      latitude: activity.locationLatitude,
+      required: activity.defaultLocationRequired,
+    })
+  )
+    addIssue(issues, 'LOCATION_COORDINATE_REQUIRED', 'activity.location');
   if (activity.title.trim().length === 0) addIssue(issues, 'BASIC_TITLE_MISSING', 'activity.title');
   if (!activity.organizationResolvable) {
     addIssue(issues, 'BASIC_ORGANIZATION_UNRESOLVED', 'activity.organizationId');
@@ -630,11 +635,15 @@ export function evaluateActivityPublishReadiness(
     const requiresCoordinate =
       session.locationRequired ||
       session.positions.some((position) => position.locationRequired ?? session.locationRequired);
-    if (requiresCoordinate) {
-      if (!hasUsableCoordinate(session.longitude, session.latitude)) {
-        addIssue(issues, 'LOCATION_COORDINATE_REQUIRED', 'sessions[' + session.id + '].location');
-      }
-    }
+    if (
+      !validMapLocation(activity.isOnline, {
+        address: session.locationText,
+        longitude: session.longitude,
+        latitude: session.latitude,
+        required: requiresCoordinate,
+      })
+    )
+      addIssue(issues, 'LOCATION_COORDINATE_REQUIRED', 'sessions[' + session.id + '].location');
     const sessionRadiusInvalid =
       (session.locationRequired &&
         (session.radiusMeters === null ||
@@ -776,6 +785,11 @@ export class ActivityPublishReadinessService {
       select: {
         title: true,
         activityTypeCode: true,
+        location: true,
+        isOnline: true,
+        locationLongitude: true,
+        locationLatitude: true,
+        defaultLocationRequired: true,
         organizationId: true,
         initiatorMemberId: true,
         selectedTemplateVersionId: true,
@@ -835,6 +849,7 @@ export class ActivityPublishReadinessService {
             startAt: true,
             endAt: true,
             capacity: true,
+            locationText: true,
             longitude: true,
             latitude: true,
             locationRequired: true,
@@ -923,6 +938,11 @@ export class ActivityPublishReadinessService {
       activity: {
         title: activity.title,
         activityTypeCode: activity.activityTypeCode,
+        location: activity.location,
+        isOnline: activity.isOnline,
+        locationLongitude: activity.locationLongitude?.toString() ?? null,
+        locationLatitude: activity.locationLatitude?.toString() ?? null,
+        defaultLocationRequired: activity.defaultLocationRequired,
         startAt: activity.startAt,
         endAt: activity.endAt,
         registrationDeadline: activity.registrationDeadline,
@@ -951,6 +971,7 @@ export class ActivityPublishReadinessService {
         startAt: session.startAt,
         endAt: session.endAt,
         capacity: session.capacity,
+        locationText: session.locationText,
         longitude: session.longitude?.toString() ?? null,
         latitude: session.latitude?.toString() ?? null,
         locationRequired: session.locationRequired,

@@ -1,3 +1,4 @@
+import { assertStoredMapLocations } from './activity-map-location';
 import { DictItemStatus, DictTypeStatus, Prisma } from '@prisma/client';
 
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -39,6 +40,8 @@ export async function buildProposalSnapshot(
       startAt: true,
       endAt: true,
       location: true,
+      isOnline: true,
+      locationSupplement: true,
       description: true,
       capacity: true,
       genderRequirementCode: true,
@@ -68,7 +71,8 @@ export async function buildProposalSnapshot(
     },
   });
   ensureProposalInvariants(row);
-  const { activityPositions, ...activityColumns } = row;
+  await assertStoredMapLocations(tx, activityId);
+  const { activityPositions, isOnline, locationSupplement, ...activityColumns } = row;
   // 🔴 P2-14 刀 B:`coverImageUrl` / `galleryImageUrls` 两列已 DROP,但这两个**键**
   // 必须继续出现在快照 JSON 里(恒 `null`)。
   //
@@ -79,7 +83,13 @@ export async function buildProposalSnapshot(
   // 而它们本身没有任何问题。写死 `null` 与删列前的取值逐字相同(两列零写入路径 +
   // 起刀当日全库实测非空计数为 0,读数见 migration `20260825170000_*` 头注的 E1/E3),
   // 因此这是行为等价变换。完整理由见 `activity-proposal.types.ts`。
-  const activity = { ...activityColumns, coverImageUrl: null, galleryImageUrls: null };
+  const activity = {
+    ...activityColumns,
+    ...(isOnline ? { isOnline } : {}),
+    ...(locationSupplement ? { locationSupplement } : {}),
+    coverImageUrl: null,
+    galleryImageUrls: null,
+  };
   return JSON.parse(
     JSON.stringify({
       schemaVersion: 1,

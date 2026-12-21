@@ -1156,6 +1156,18 @@ describe('C1 D2b Human template catalogue HTTP contract', () => {
       startAt: '2099-09-01T08:00:00.000Z',
       endAt: '2099-09-01T10:00:00.000Z',
       location: '测试集合点',
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: {
+            name: '集合点',
+            addressText: '测试集合点',
+            checkInEligible: false,
+            coordinate: { longitude: 114.0612, latitude: 22.5461, coordinateSystemCode: 'wgs84' },
+          },
+        },
+      ],
       defaultPlaceVisibilityCode: 'staff',
     };
     const result = data<{ activity: { activityId: string } }>(

@@ -35,6 +35,7 @@ const COMMAND: CreateActivityFromTemplateCommand = {
   startAt: '2099-09-01T08:00:00.000Z',
   endAt: '2099-09-01T12:00:00.000Z',
   location: '集合点',
+  isOnline: true,
   registrationDeadline: '2099-09-01T07:30:00.000Z',
   operationKey: 'a6-operation-key-0001',
 };
@@ -139,6 +140,7 @@ function requestHash(
         startAt: new Date(command.startAt).toISOString(),
         endAt: new Date(command.endAt).toISOString(),
         location: command.location,
+        isOnline: command.isOnline ?? false,
         registrationDeadline: new Date(command.registrationDeadline ?? '').toISOString(),
         initiatorMemberId: command.initiatorMemberId ?? null,
       }),
@@ -159,6 +161,8 @@ function activityRow(overrides: Record<string, unknown> = {}) {
     startAt: new Date(COMMAND.startAt),
     endAt: new Date(COMMAND.endAt),
     location: COMMAND.location,
+    isOnline: true,
+    locationSupplement: null,
     description: '模板默认说明',
     capacity: 30,
     genderRequirementCode: 'all',
@@ -244,6 +248,7 @@ function makeSubject(
   const tx = {
     activity: {
       findUnique: jest.fn().mockResolvedValue(options.replay ?? null),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ ...created, sessions: [] }),
       create: jest.fn().mockImplementation((input: unknown) => {
         activityCreateInput = input;
         if (options.createError) return Promise.reject(options.createError);

@@ -234,6 +234,8 @@ export class AppManagedActivitiesService {
       startAt: deleted.startAt,
       endAt: deleted.endAt,
       location: deleted.location,
+      isOnline: deleted.isOnline,
+      locationSupplement: deleted.locationSupplement,
       description: deleted.description,
       capacity: deleted.capacity,
       statusCode: deleted.statusCode,

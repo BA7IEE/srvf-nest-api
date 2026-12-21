@@ -503,6 +503,7 @@ describe('App GET /api/app/v1/activities/available (P2-4a)', () => {
         'startAt',
         'endAt',
         'location',
+        'isOnline',
         'description',
         'capacity',
         'genderRequirementCode',

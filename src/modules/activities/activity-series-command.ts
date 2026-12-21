@@ -1,3 +1,8 @@
+import {
+  assertActivityMapLocation,
+  readTemplatePoint,
+  templatePointHash,
+} from './activity-map-location';
 import { createHash } from 'node:crypto';
 
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -37,6 +42,10 @@ export interface CreateActivitySeriesCommand {
   readonly title: string;
   readonly organizationId: string;
   readonly location: string;
+  readonly isOnline?: boolean;
+  readonly locationLongitude?: number;
+  readonly locationLatitude?: number;
+  readonly locationSupplement?: string;
   readonly registrationDeadlineOffsetMinutes?: number | null;
   readonly effectiveFromLocalDate: string;
   readonly effectiveToLocalDate: string;
@@ -84,6 +93,10 @@ export type NormalizedActivitySeriesRevisionInput = {
   readonly title: string;
   readonly organizationId: string;
   readonly location: string;
+  readonly isOnline?: boolean;
+  readonly locationLongitude?: number;
+  readonly locationLatitude?: number;
+  readonly locationSupplement?: string;
   readonly registrationDeadlineOffsetMinutes: number | null;
   readonly effectiveFromLocalDate: string;
   readonly effectiveToLocalDate: string;
@@ -180,6 +193,7 @@ export function toActivitySeriesRevisionHashPayload(
     title: input.title,
     organizationId: input.organizationId,
     location: input.location,
+    ...templatePointHash(input),
     registrationDeadlineOffsetMinutes: input.registrationDeadlineOffsetMinutes,
     effectiveFromLocalDate: input.effectiveFromLocalDate,
     effectiveToLocalDate: input.effectiveToLocalDate,
@@ -216,6 +230,10 @@ export function normalizeCreateActivitySeriesCommand(
     'title',
     'organizationId',
     'location',
+    'isOnline',
+    'locationLongitude',
+    'locationLatitude',
+    'locationSupplement',
     'registrationDeadlineOffsetMinutes',
     'effectiveFromLocalDate',
     'effectiveToLocalDate',
@@ -247,6 +265,10 @@ export function normalizeReviseActivitySeriesCommand(
     'title',
     'organizationId',
     'location',
+    'isOnline',
+    'locationLongitude',
+    'locationLatitude',
+    'locationSupplement',
     'registrationDeadlineOffsetMinutes',
     'effectiveFromLocalDate',
     'effectiveToLocalDate',
@@ -302,6 +324,9 @@ function normalizeActivitySeriesRevisionInput(
   assertActivitySeriesEffectiveRange(effectiveFromLocalDate, effectiveToLocalDate);
   const localStartDate = normalizeActivitySeriesLocalDate(input.localStartDate);
   if (localStartDate > effectiveToLocalDate) badRequest();
+  const location = requireLiteral(input.location, 1, 200);
+  const point = readTemplatePoint(input);
+  assertActivityMapLocation({ location, ...point });
   return {
     templateVersionId: requireString(input.templateVersionId, 8, 64),
     schedule,
@@ -311,7 +336,8 @@ function normalizeActivitySeriesRevisionInput(
     durationMinutes: normalizeActivitySeriesDurationMinutes(input.durationMinutes),
     title: requireLiteral(input.title, 1, 200),
     organizationId: requireString(input.organizationId, 8, 64),
-    location: requireLiteral(input.location, 1, 200),
+    location,
+    ...point,
     registrationDeadlineOffsetMinutes: normalizeActivitySeriesRegistrationDeadlineOffsetMinutes(
       input.registrationDeadlineOffsetMinutes,
     ),

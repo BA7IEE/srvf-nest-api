@@ -1,3 +1,9 @@
+import {
+  assertStoredMapLocations,
+  cleanSupplement,
+  readTemplatePoint,
+  templatePointHash,
+} from './activity-map-location';
 import { assertActivityMarkdownReferences } from './activity-markdown';
 import { createHash } from 'node:crypto';
 
@@ -93,6 +99,10 @@ export interface CreateActivityFromTemplateCommand {
   readonly startAt: string;
   readonly endAt: string;
   readonly location: string;
+  readonly isOnline?: boolean;
+  readonly locationLongitude?: number;
+  readonly locationLatitude?: number;
+  readonly locationSupplement?: string;
   readonly registrationDeadline?: string | null;
   readonly initiatorMemberId?: string;
   readonly operationKey: string;
@@ -141,6 +151,10 @@ interface NormalizedCreateActivityFromTemplateCommand {
   readonly startAt: Date;
   readonly endAt: Date;
   readonly location: string;
+  readonly isOnline?: boolean;
+  readonly locationLongitude?: number;
+  readonly locationLatitude?: number;
+  readonly locationSupplement?: string;
   readonly registrationDeadline: Date | null;
   readonly initiatorMemberId: string | undefined;
   readonly operationKey: string;
@@ -293,6 +307,7 @@ function toHashPayload(
     startAt: command.startAt.toISOString(),
     endAt: command.endAt.toISOString(),
     location: command.location,
+    ...templatePointHash(command),
     registrationDeadline: command.registrationDeadline?.toISOString() ?? null,
     initiatorMemberId: command.initiatorMemberId ?? null,
   };
@@ -783,6 +798,9 @@ export class ActivityFromTemplateService {
 
     const timePolicySessions: ActivityTemplateTimePolicyMaterializationSession[] = [];
     for (const session of sessions) {
+      const usePoint =
+        args.creationContextHash === undefined &&
+        (sessions.length === 1 || session.locationText.trim() === created.location);
       const createdSession = await args.tx.activitySession.create({
         data: {
           activityId: created.id,
@@ -790,12 +808,13 @@ export class ActivityFromTemplateService {
           name: session.name,
           startAt: session.startAt,
           endAt: session.endAt,
-          locationText: session.locationText,
+          locationText: usePoint ? created.location : session.locationText,
+          locationSupplement: usePoint ? created.locationSupplement : null,
           meetingPoint: null,
           executionPoint: null,
           evacuationPoint: null,
-          longitude: null,
-          latitude: null,
+          longitude: usePoint ? created.locationLongitude : null,
+          latitude: usePoint ? created.locationLatitude : null,
           capacity: session.capacity,
           checkInOpenAt: session.checkInOpenAt,
           checkInCloseAt: session.checkInCloseAt,
@@ -838,6 +857,9 @@ export class ActivityFromTemplateService {
       }
       timePolicySessions.push({ id: createdSession.id, code: session.code, positions });
     }
+
+    // External creation resolves request-local preset/inline overrides before validation.
+    if (args.creationContextHash === undefined) await assertStoredMapLocations(args.tx, created.id);
 
     // V2 owns a new Activity-local draft Form v1. This invocation shares the exact root
     // transaction with Activity / Session / Position creation, so a governed Form failure cannot
@@ -926,6 +948,10 @@ export class ActivityFromTemplateService {
       'startAt',
       'endAt',
       'location',
+      'isOnline',
+      'locationLongitude',
+      'locationLatitude',
+      'locationSupplement',
       'registrationDeadline',
       'initiatorMemberId',
       'operationKey',
@@ -947,6 +973,7 @@ export class ActivityFromTemplateService {
       startAt: requireDate(input.startAt),
       endAt: requireDate(input.endAt),
       location: requireString(input.location, 1, 200),
+      ...readTemplatePoint(input),
       registrationDeadline: optionalDate(input.registrationDeadline),
       initiatorMemberId,
       operationKey: requireString(input.operationKey, 8, 128),
@@ -1338,7 +1365,11 @@ export class ActivityFromTemplateService {
       organizationId: args.input.organizationId,
       startAt: args.input.startAt,
       endAt: args.input.endAt,
-      location: args.input.location,
+      location: args.input.location.trim(),
+      isOnline: args.input.isOnline ?? false,
+      locationLongitude: args.input.locationLongitude,
+      locationLatitude: args.input.locationLatitude,
+      locationSupplement: cleanSupplement(args.input.locationSupplement),
       statusCode: ACTIVITY_STATUS_DRAFT,
       selectedTemplateVersionId: args.templateVersionId,
       createFromTemplateOperationKey: args.input.operationKey,

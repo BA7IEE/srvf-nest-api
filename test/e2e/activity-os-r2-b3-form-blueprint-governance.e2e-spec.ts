@@ -696,6 +696,8 @@ describe('Activity OS R2 B3 template Form materialization', () => {
       startAt: '2099-09-01T08:00:00.000Z',
       endAt: '2099-09-01T12:00:00.000Z',
       location: 'B3 模板集合点',
+      locationLongitude: 114.1,
+      locationLatitude: 22.51,
       registrationDeadline: '2099-09-01T07:30:00.000Z',
       operationKey,
     };
@@ -714,6 +716,8 @@ describe('Activity OS R2 B3 template Form materialization', () => {
       title: 'B3 周期活动',
       organizationId,
       location: 'B3 周期集合点',
+      locationLongitude: 114.1,
+      locationLatitude: 22.51,
       registrationDeadlineOffsetMinutes: 60,
       effectiveFromLocalDate: '2099-09-01',
       effectiveToLocalDate: '2099-09-03',

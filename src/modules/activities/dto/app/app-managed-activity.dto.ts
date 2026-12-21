@@ -236,6 +236,23 @@ export class CreateAppManagedActivityDto {
   @MaxLength(200)
   location!: string;
 
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
+
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
+
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
   @IsString()
@@ -371,6 +388,23 @@ export class UpdateAppManagedActivityDto {
   @MinLength(1)
   @MaxLength(200)
   location?: string;
+
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
+
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
 
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
@@ -537,6 +571,12 @@ export class AppManagedActivityProjectionDto {
   @ApiProperty()
   location!: string;
 
+  @ApiProperty({ description: '是否线上活动' })
+  isOnline!: boolean;
+
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
+
   @ApiPropertyOptional({ nullable: true, type: String })
   description!: string | null;
 
@@ -630,6 +670,11 @@ export class AppManagedActivityClosureDto {
 }
 
 export class AppManagedActivityDetailDto {
+  @ApiPropertyOptional({
+    description: '仅本人发起的草稿返回。区分模板配置与自主编排，不授予编辑权限。',
+  })
+  hasTemplate?: boolean;
+
   @ApiProperty({ type: AppManagedActivityProjectionDto })
   activity!: AppManagedActivityProjectionDto;
 

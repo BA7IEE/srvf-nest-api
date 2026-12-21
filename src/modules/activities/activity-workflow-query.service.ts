@@ -26,10 +26,13 @@ export const managedActivitySelect = {
   title: true,
   activityTypeCode: true,
   allocationModeCode: true,
+  selectedTemplateVersionId: true,
   organizationId: true,
   startAt: true,
   endAt: true,
   location: true,
+  isOnline: true,
+  locationSupplement: true,
   description: true,
   registrationNotes: true,
   registrationDeadline: true,
@@ -225,6 +228,9 @@ export class ActivityWorkflowQueryService {
 
     return {
       activity: await this.toProjection(row),
+      ...(row.statusCode === 'draft' && row.initiator?.id === memberId
+        ? { hasTemplate: row.selectedTemplateVersionId != null }
+        : {}),
       canReadRegistrations,
       canReadEndingWorkbench: await this.canReadEndingWorkbench(activityId, user),
       staleDraft: isStaleDraft(row.statusCode, row.updatedAt, new Date()),
@@ -364,6 +370,8 @@ export class ActivityWorkflowQueryService {
       startAt: row.startAt,
       endAt: row.endAt,
       location: row.location,
+      isOnline: row.isOnline,
+      locationSupplement: row.locationSupplement,
       description: row.description,
       registrationNotes: row.registrationNotes,
       registrationDeadline: row.registrationDeadline,

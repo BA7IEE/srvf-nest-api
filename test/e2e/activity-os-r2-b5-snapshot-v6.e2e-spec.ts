@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { BindingScopeType, Prisma, PrincipalType, Role } from '@prisma/client';
 import request from 'supertest';
@@ -181,6 +182,7 @@ describe('Activity OS R2 B5 publish-review snapshot V6', () => {
         endAt: '2099-09-01T05:00:00.000Z',
         registrationDeadline: '2099-08-31T12:00:00.000Z',
         location: '旧地点投影不得进入 B5',
+        ...activityMapPoint,
         visibilityCode: 'internal',
         isPublicRegistration: true,
       });
@@ -195,6 +197,7 @@ describe('Activity OS R2 B5 publish-review snapshot V6', () => {
         startAt: '2099-09-01T01:00:00.000Z',
         endAt: '2099-09-01T05:00:00.000Z',
         locationText: '旧场次地点投影不得进入 B5',
+        ...sessionMapPoint,
         checkInOpenAt: '2099-09-01T00:30:00.000Z',
         checkInCloseAt: '2099-09-01T02:00:00.000Z',
         checkOutOpenAt: '2099-09-01T03:00:00.000Z',

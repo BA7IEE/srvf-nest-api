@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { DictItemStatus, OrganizationStatus, Role } from '@prisma/client';
 import request from 'supertest';
@@ -141,6 +142,7 @@ describe('activities 模块', () => {
     startAt: '2099-06-01T08:00:00.000Z',
     endAt: '2099-06-01T12:00:00.000Z',
     location: '梧桐山',
+    ...activityMapPoint,
     allocationModeCode: 'first_come',
     ...override,
   });
@@ -198,6 +200,102 @@ describe('activities 模块', () => {
         .set('Authorization', userAuth);
       expect(res.status).toBe(200);
       expect(res.body.code).toBe(0);
+    });
+  });
+
+  describe('地图地址与线上活动', () => {
+    const root = '/api/admin/v1/activities';
+    const post = (patch: Record<string, unknown>) =>
+      request(httpServer(app))
+        .post(root)
+        .set('Authorization', adminAuth)
+        .send(baseCreatePayload(patch));
+    const edit = (id: string, patch: Record<string, unknown>) =>
+      request(httpServer(app))
+        .patch(root + '/' + id)
+        .set('Authorization', adminAuth)
+        .send(patch);
+    const publish = (id: string) =>
+      request(httpServer(app))
+        .patch(root + '/' + id + '/publish')
+        .set('Authorization', adminAuth)
+        .send({ requiresInsuranceConfirmed: true });
+    const withoutPoint = { locationLongitude: undefined, locationLatitude: undefined };
+    it('offline by default; refuses text only, partial points, out-of-bounds and blank addresses even without attendance', async () => {
+      for (const patch of [
+        withoutPoint,
+        { locationLatitude: undefined },
+        { locationLongitude: 181 },
+        { locationLatitude: 91 },
+        { locationLongitude: 0, locationLatitude: 0 },
+        { location: '   ' },
+      ]) {
+        await post({ ...patch, defaultLocationRequired: false }).expect(400);
+      }
+      const created = await post({ locationSupplement: '  北门停车场  ' }).expect(201);
+      const id = created.body.data.id as string;
+      expect(created.body.data).toMatchObject({
+        isOnline: false,
+        location: '梧桐山',
+        locationSupplement: '北门停车场',
+      });
+      await edit(id, { location: '另一个地址' }).expect(400);
+      await edit(id, { locationLatitude: 21.3 }).expect(400);
+      const result = await edit(id, { locationSupplement: '3楼302室' }).expect(200);
+      expect(result.body.data).toMatchObject({
+        location: '梧桐山',
+        locationSupplement: '3楼302室',
+        locationLongitude: '114.0612',
+        locationLatitude: '22.5461',
+      });
+    });
+    it('keeps older rows readable, permits unrelated edits, requires a real point to publish', async () => {
+      const id = (await post({}).expect(201)).body.data.id as string;
+      await prisma.activity.update({
+        where: { id },
+        data: { locationLongitude: null, locationLatitude: null },
+      });
+      const row = await request(httpServer(app))
+        .get(root + '/' + id)
+        .set('Authorization', adminAuth)
+        .expect(200);
+      expect(row.body.data).toMatchObject({
+        location: '梧桐山',
+        locationLongitude: null,
+        locationLatitude: null,
+      });
+      await request(httpServer(app)).get(root).set('Authorization', adminAuth).expect(200);
+      await edit(id, { title: '只改标题' }).expect(200);
+      await edit(id, { locationSupplement: '入口' }).expect(400);
+      expectBizError(await publish(id), BizCode.ACTIVITY_MAP_LOCATION_INVALID);
+      await edit(id, { location: '深圳市梧桐山', ...activityMapPoint }).expect(200);
+      await publish(id).expect(200);
+    });
+    it('online descriptions work without a point. Switching clears coordinates and requires a fresh selection on return', async () => {
+      await post({ isOnline: true }).expect(400);
+      await post({ ...withoutPoint, isOnline: true, defaultLocationRequired: true }).expect(400);
+      const online = await post({ ...withoutPoint, isOnline: true, location: '视频会议室' }).expect(
+        201,
+      );
+      expect(online.body.data).toMatchObject({
+        isOnline: true,
+        location: '视频会议室',
+        locationLongitude: null,
+        locationLatitude: null,
+      });
+      await publish(online.body.data.id as string).expect(200);
+      const id = (await post({ locationSupplement: '北门' }).expect(201)).body.data.id as string;
+      await edit(id, { isOnline: true }).expect(400);
+      const switched = await edit(id, { isOnline: true, location: '直播间' }).expect(200);
+      expect(switched.body.data).toMatchObject({
+        isOnline: true,
+        location: '直播间',
+        locationLongitude: null,
+        locationLatitude: null,
+        locationSupplement: null,
+      });
+      await edit(id, { isOnline: false, location: '线下会场' }).expect(400);
+      await edit(id, { isOnline: false, location: '线下会场', ...activityMapPoint }).expect(200);
     });
   });
 
@@ -752,7 +850,12 @@ describe('activities 模块', () => {
       const res = await request(httpServer(app))
         .patch(`/api/admin/v1/activities/${id}`)
         .set('Authorization', adminAuth)
-        .send({ title: '新标题', location: '新地点' });
+        .send({
+          title: '新标题',
+          location: '新地点',
+          locationLongitude: 114.12,
+          locationLatitude: 22.68,
+        });
       expect(res.status).toBe(200);
       expect(res.body.data.title).toBe('新标题');
       expect(res.body.data.location).toBe('新地点');

@@ -1,3 +1,4 @@
+import { primaryMapPlace } from '../helpers/activity-map-location.fixture';
 import { BindingScopeType, PrincipalType } from '@prisma/client';
 import request from 'supertest';
 
@@ -135,6 +136,7 @@ describe('E1-3 V5 template contribution-policy materialization', () => {
         startAt: '2099-09-01T08:00:00.000Z',
         endAt: '2099-09-01T10:00:00.000Z',
         location: 'E1-3 集合点',
+        places: primaryMapPlace('E1-3 集合点'),
         templateVersionId: createdTemplate.body.data.id,
         defaultPlaceVisibilityCode: 'staff',
       });

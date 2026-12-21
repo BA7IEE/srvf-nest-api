@@ -78,8 +78,14 @@ export class ActivityResponseDto {
   @ApiProperty({ description: '结束时间(ISO 8601)' })
   endAt!: Date;
 
-  @ApiProperty({ description: '活动地点(自由文本)' })
+  @ApiProperty({ description: '线下显示地图标准地址，线上显示参与说明；历史记录保留原地点' })
   location!: string;
+
+  @ApiProperty({ description: '是否线上活动' })
+  isOnline!: boolean;
+
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
 
   @ApiPropertyOptional({
     description: '列表展示短说明 / 摘要(详情正文走 content;Q-D14 v1.4 可空)',
@@ -255,6 +261,9 @@ export class ActivityListItemDto {
   @ApiProperty({ description: '活动地点' })
   location!: string;
 
+  @ApiProperty({ description: '是否线上活动' })
+  isOnline!: boolean;
+
   @ApiPropertyOptional({ description: '短说明', nullable: true })
   description!: string | null;
 
@@ -312,7 +321,7 @@ export class ActivityListItemDto {
 
 // ============ 入参:Create ============
 
-// 必填 7 字段:title / activityTypeCode / allocationModeCode / organizationId / startAt / endAt / location。
+// 活动形式默认为线下，地图标准地址和经纬度由活动写入服务联合校验。
 // description 可空(Q-D14 v1.4)。capacity 可空(NULL = 不限名额)。
 // isPublicRegistration 不传走 Prisma default=true。
 export class CreateActivityDto {
@@ -365,11 +374,31 @@ export class CreateActivityDto {
   @IsDateString()
   endAt!: string;
 
-  @ApiProperty({ description: '活动地点(必填)', maxLength: 200 })
+  @ApiProperty({
+    description: '线下须提交地图标准地址和完整坐标；线上填写参与说明',
+    maxLength: 200,
+  })
   @IsString()
   @MinLength(1)
   @MaxLength(200)
   location!: string;
+
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
+
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
 
   @ApiPropertyOptional({ description: '短说明', maxLength: 500 })
   @IsOptional()
@@ -584,12 +613,32 @@ export class UpdateActivityDto {
   @IsDateString()
   endAt?: string;
 
-  @ApiPropertyOptional({ description: '活动地点', maxLength: 200 })
+  @ApiPropertyOptional({
+    description: '更换线下地址须重新选点并完整提交坐标；线上填写参与说明',
+    maxLength: 200,
+  })
   @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(200)
   location?: string;
+
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
+
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
 
   @ApiPropertyOptional({ description: '短说明', maxLength: 500 })
   @IsOptional()

@@ -21,6 +21,8 @@ const COMMAND: CreateActivitySeriesCommand = {
   title: 'A7 命令规范化',
   organizationId: 'organization-a7-command-0001',
   location: '集合点',
+  locationLongitude: 114,
+  locationLatitude: 22.5,
   registrationDeadlineOffsetMinutes: 60,
   effectiveFromLocalDate: '2099-01-05',
   effectiveToLocalDate: '2099-03-31',

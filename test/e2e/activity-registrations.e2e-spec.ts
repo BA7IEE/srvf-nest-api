@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Role } from '@prisma/client';
 import request from 'supertest';
@@ -174,6 +175,7 @@ describe('activity-registrations 模块', () => {
         startAt: opts.startAt ?? '2099-06-01T08:00:00.000Z',
         endAt: opts.endAt ?? '2099-06-01T12:00:00.000Z',
         location: '演示地点',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
         isPublicRegistration: opts.isPublicRegistration,
         ...(opts.capacity !== undefined ? { capacity: opts.capacity } : {}),

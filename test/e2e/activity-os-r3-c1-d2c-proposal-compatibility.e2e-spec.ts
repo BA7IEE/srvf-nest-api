@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { BindingScopeType, PrincipalType, Role } from '@prisma/client';
 import request from 'supertest';
@@ -221,6 +222,7 @@ describe('C1 D2c V7 proposal compatibility', () => {
         endAt: '2099-09-01T10:00:00.000Z',
         registrationDeadline: '2099-08-31T12:00:00.000Z',
         location: 'C1 D2c 兼容集合点',
+        ...activityMapPoint,
         visibilityCode: 'internal',
         isPublicRegistration: true,
       })
@@ -235,6 +237,7 @@ describe('C1 D2c V7 proposal compatibility', () => {
         startAt: '2099-09-01T08:00:00.000Z',
         endAt: '2099-09-01T10:00:00.000Z',
         locationText: 'C1 D2c 兼容集合点',
+        ...sessionMapPoint,
         checkInOpenAt: '2099-09-01T07:30:00.000Z',
         checkInCloseAt: '2099-09-01T08:30:00.000Z',
         checkOutOpenAt: '2099-09-01T09:00:00.000Z',

@@ -147,6 +147,7 @@ describe('B6 quick and professional creation: real root transactions', () => {
           inline: {
             name: '场次地点',
             addressText: '精确场次地址',
+            coordinate: { longitude: 120.2, latitude: 30.3, coordinateSystemCode: 'wgs84' },
             checkInEligible: false,
           },
         },
@@ -413,7 +414,7 @@ describe('B6 quick and professional creation: real root transactions', () => {
     },
   );
 
-  it('quick uses exact A6 version and text place fallbacks, and replays after template retirement', async () => {
+  it('online quick uses the exact A6 version and a meeting description, and replays after template retirement', async () => {
     const templateVersionId = await template();
     const input = {
       operationKey: unique('quick'),
@@ -422,6 +423,8 @@ describe('B6 quick and professional creation: real root transactions', () => {
       startAt: START,
       endAt: END,
       location: '活动文字',
+      isOnline: true,
+      useActivityLocationForUnmappedSessions: true,
       templateVersionId,
       confirmedCapacity: 10,
       defaultPlaceVisibilityCode: 'command',
@@ -461,11 +464,12 @@ describe('B6 quick and professional creation: real root transactions', () => {
   it.each([
     ['同址场次', '活动集合点', undefined, [114.05, 22.55]],
     ['独立模板地址', '另一集合点', undefined, [null, null]],
+    ['明确为未选点场次使用活动地点', '另一集合点', undefined, [114.05, 22.55]],
     ['显式场次地点', '活动集合点', { longitude: 114.06, latitude: 22.56 }, [114.06, 22.56]],
     ['显式无坐标场次地点', '活动集合点', null, [null, null]],
   ] as const)(
     'quick projects the selected point only for %s',
-    async (_, locationText, scoped, expected) => {
+    async (label, locationText, scoped, expected) => {
       const templateVersionId = await template(locationText);
       const place = (
         addressText: string,
@@ -482,7 +486,10 @@ describe('B6 quick and professional creation: real root transactions', () => {
             : { coordinate: { ...coordinate, coordinateSystemCode: 'wgs84' } }),
         },
       });
+      const inherit = label === '明确为未选点场次使用活动地点';
+      const before = await counts();
       const response = await post('from-template', {
+        useActivityLocationForUnmappedSessions: inherit,
         operationKey: unique('quick-point'),
         title: '带选点的快速创建',
         organizationId,
@@ -498,7 +505,13 @@ describe('B6 quick and professional creation: real root transactions', () => {
             ? []
             : [{ ...place('指定场次集合点', scoped ?? undefined), sessionCode: 'morning' }]),
         ],
-      }).expect(201);
+      });
+      if (expected[0] === null) {
+        expectBizError(response, BizCode.ACTIVITY_MAP_LOCATION_INVALID);
+        expect(await counts()).toEqual(before);
+        return;
+      }
+      expect(response.status).toBe(201);
       const activityId = (response.body as CreationResponse).data.activity.activityId;
       const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
       const session = await prisma.activitySession.findFirstOrThrow({ where: { activityId } });
@@ -512,8 +525,8 @@ describe('B6 quick and professional creation: real root transactions', () => {
       expect(point(activity.locationLongitude, activity.locationLatitude)).toEqual([114.05, 22.55]);
       expect(point(session.longitude, session.latitude)).toEqual(expected);
       expect(point(sessionPlace.longitude, sessionPlace.latitude)).toEqual(expected);
-      expect(sessionPlace.coordinateSystemCode).toBe(expected[0] === null ? null : 'wgs84');
-      expect(session.locationText).toBe(scoped === undefined ? locationText : '指定场次集合点');
+      expect(sessionPlace.coordinateSystemCode).toBe('wgs84');
+      expect(session.locationText).toBe(scoped === undefined ? '活动集合点' : '指定场次集合点');
       expect(sessionPlace.addressText).toBe(session.locationText);
     },
   );

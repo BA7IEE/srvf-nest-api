@@ -1,3 +1,6 @@
+import { ActivityPlacePresetsService } from './activity-place-presets.service';
+import { AppActivityPlacePresetsController } from './controllers/app-activity-place-presets.controller';
+import { AdminActivityPlacePresetsController } from './controllers/admin-activity-place-presets.controller';
 import {
   AdminActivityRegistrationFormController,
   AppActivityAuthoringOptionsController,
@@ -270,6 +273,8 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     AdminActivityRegistrationFormController,
     AppActivityAuthoringOptionsController,
     AppManagedActivityImagesController,
+    AppActivityPlacePresetsController,
+    AdminActivityPlacePresetsController,
     AppManagedActivityTimeSettlementController,
     AppManagedActivityTimeCorrectionController,
     AppManagedActivityTimeCorrectionJobsController,
@@ -337,6 +342,7 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     ActivityControlPlaneGate,
     ActivityCreationService,
     ActivitySimpleDraftService,
+    ActivityPlacePresetsService,
     ActivityCreationQuick,
     ActivityCreationProfessional,
     ActivityCreationEmergency,

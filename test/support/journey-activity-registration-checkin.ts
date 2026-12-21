@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { MemberStatus, Role } from '@prisma/client';
@@ -126,6 +127,7 @@ export async function runActivityRegistrationCheckInJourney(
         endAt: end.toISOString(),
         registrationDeadline: at(-45).toISOString(),
         location: tag,
+        ...activityMapPoint,
         capacity: 1,
       },
       201,
@@ -141,6 +143,7 @@ export async function runActivityRegistrationCheckInJourney(
         startAt: start.toISOString(),
         endAt: end.toISOString(),
         locationText: tag,
+        ...sessionMapPoint,
         capacity: 1,
         locationRequired: false,
         checkInOpenAt: at(-10).toISOString(),

@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import request from 'supertest';
@@ -153,6 +154,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
         endAt: '2099-08-01T05:00:00.000Z',
         registrationDeadline: deadline,
         location: '深圳',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
         isPublicRegistration: true,
       });
@@ -197,6 +199,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
         endAt: '2099-08-01T10:00:00.000Z',
         registrationDeadline: '2099-07-31T17:00:00.000Z',
         location: '深圳',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
         isPublicRegistration: false,
       });
@@ -281,6 +284,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
         endAt: '2099-08-02T05:00:00.000Z',
         registrationDeadline: '2099-08-01T12:00:00.000Z',
         location: '深圳',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
         isPublicRegistration: true,
       });
@@ -480,6 +484,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
           endAt: '2099-08-03T05:00:00.000Z',
           registrationDeadline: '2099-08-02T12:00:00.000Z',
           location: '深圳',
+          ...activityMapPoint,
           allocationModeCode: 'first_come',
           isPublicRegistration: true,
         });
@@ -503,6 +508,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
           startAt: '2099-08-03T01:00:00.000Z',
           endAt: '2099-08-03T05:00:00.000Z',
           locationText: '深圳会场',
+          ...sessionMapPoint,
           checkInOpenAt: '2099-08-03T00:30:00.000Z',
           checkInCloseAt: '2099-08-03T02:00:00.000Z',
           checkOutOpenAt: '2099-08-03T03:00:00.000Z',

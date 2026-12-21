@@ -209,6 +209,15 @@ export class AppProfessionalActivityCreationDto extends AppActivityCreationReque
   @Max(90)
   locationLatitude?: number;
 
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
+
   @ApiPropertyOptional({ description: '是否公开报名；沿既有草稿语义' })
   @OmittableOnly()
   @IsBoolean()

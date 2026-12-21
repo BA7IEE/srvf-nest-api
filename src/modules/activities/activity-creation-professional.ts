@@ -1,3 +1,4 @@
+import { assertStoredMapLocations } from './activity-map-location';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -38,7 +39,14 @@ export class ActivityCreationProfessional {
     }[] = [];
     const positions = new Map<string, string>();
     for (const input of command.sessions) {
-      const session = await this.drafts.createSessionWithinTransaction(tx, activity, input.session);
+      const session = await this.drafts.createSessionWithinTransaction(
+        tx,
+        activity,
+        input.session,
+        command.places.some(
+          (place) => place.roleCode === 'primary' && place.sessionCode === input.session.code,
+        ),
+      );
       sessions.push({
         id: session.sessionId,
         code: input.session.code,
@@ -62,10 +70,13 @@ export class ActivityCreationProfessional {
       });
     }
     const placeCount = await writeCreationPlaces(tx, {
+      actorUserId: user.id,
       activityId: activity.id,
       sessions,
+      isOnline: command.activity.isOnline,
       places: command.places,
     });
+    await assertStoredMapLocations(tx, activity.id);
     if (command.form) {
       const form = canonicalizeRegistrationFormDefinitionForB3(command.form);
       if (form.mode !== 'governed') throw new BizException(BizCode.BAD_REQUEST);

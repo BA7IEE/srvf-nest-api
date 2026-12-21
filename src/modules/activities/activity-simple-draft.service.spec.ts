@@ -1,4 +1,4 @@
-import { Role, UserStatus } from '@prisma/client';
+import { Prisma, Role, UserStatus } from '@prisma/client';
 import type { ConfigType } from '@nestjs/config';
 import type appConfig from '../../config/app.config';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -158,6 +158,9 @@ function fixture(explicitPosition = false) {
     $queryRaw: jest.fn(() => Promise.resolve([{ id: activity.id }])),
     activity: {
       findFirst: jest.fn(() => Promise.resolve({ ...activity })),
+      findUniqueOrThrow: jest.fn(() =>
+        Promise.resolve({ ...activity, sessions: [{ ...session, positions: [position] }] }),
+      ),
       update: update(activity),
     },
     activityTemplate: { findFirst: jest.fn(() => Promise.resolve(template)) },
@@ -172,9 +175,18 @@ function fixture(explicitPosition = false) {
     activityPlace: {
       findMany: jest.fn(() => Promise.resolve(places.map((p) => ({ ...p })))),
       update: jest.fn(
-        ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        ({
+          where,
+          data,
+        }: {
+          where: { id: string };
+          data: { longitude?: Prisma.Decimal.Value | null; latitude?: Prisma.Decimal.Value | null };
+        }) => {
           const place = places.find((p) => p.id === where.id)!;
-          Object.assign(place, data);
+          Object.assign(place, data, {
+            longitude: data.longitude == null ? null : new Prisma.Decimal(data.longitude),
+            latitude: data.latitude == null ? null : new Prisma.Decimal(data.latitude),
+          });
           return Promise.resolve({ ...place });
         },
       ),
@@ -244,7 +256,12 @@ function fixture(explicitPosition = false) {
       {
         roleCode: 'primary' as const,
         visibilityCode: 'staff' as const,
-        inline: { name: '新地点', addressText: '新地点', checkInEligible: false },
+        inline: {
+          name: '新地点',
+          addressText: '新地点',
+          checkInEligible: false,
+          coordinate: { longitude: 114, latitude: 22.5, coordinateSystemCode: 'wgs84' as const },
+        },
       },
     ],
   });

@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import {
   BindingScopeType,
@@ -204,6 +205,7 @@ describe('App managed activities core', () => {
       endAt: '2099-10-01T05:00:00.000Z',
       registrationDeadline: '2099-09-30T12:00:00.000Z',
       location: '深圳',
+      ...activityMapPoint,
       capacity: 20,
       allocationModeCode: 'first_come',
     };
@@ -242,6 +244,7 @@ describe('App managed activities core', () => {
         startAt: '2099-10-01T01:00:00.000Z',
         endAt: '2099-10-01T05:00:00.000Z',
         locationText: '深圳会场',
+        ...sessionMapPoint,
         checkInOpenAt: '2099-10-01T00:30:00.000Z',
         checkInCloseAt: '2099-10-01T02:00:00.000Z',
         checkOutOpenAt: '2099-10-01T03:00:00.000Z',
@@ -912,7 +915,13 @@ describe('App managed activities core', () => {
       .post(`/api/app/v1/my/managed-activities/${activityId}/submit-change-review`)
       .set('Authorization', owner.auth)
       .send({
-        activity: { title: 'After approved change', location: '广州', organizationId },
+        activity: {
+          title: 'After approved change',
+          location: '广州',
+          locationLongitude: 113.26,
+          locationLatitude: 23.12,
+          organizationId,
+        },
         positions: [
           {
             activityPositionId,

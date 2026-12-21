@@ -180,6 +180,9 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/entry-context'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/{outcomeRevisionId}'],
+  ['get', '/api/admin/v1/my/activity-place-presets'],
+  ['post', '/api/admin/v1/my/activity-place-presets'],
+  ['delete', '/api/admin/v1/my/activity-place-presets/{id}'],
   ['get', '/api/admin/v1/activities/{id}/metric-selection'],
   ['put', '/api/admin/v1/activities/{id}/metric-selection'],
   ['get', '/api/admin/v1/activities/{id}/time-policy-selection'],
@@ -568,6 +571,9 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['patch', '/api/app/v1/my/registrations/{id}/cancel'],
 
   ['get', '/api/app/v1/my/participation-summary'],
+  ['get', '/api/app/v1/my/activity-place-presets'],
+  ['post', '/api/app/v1/my/activity-place-presets'],
+  ['delete', '/api/app/v1/my/activity-place-presets/{id}'],
   ['get', '/api/app/v1/my/participation-ledger'],
   ['get', '/api/app/v1/my/participation-time-proof'],
   ['put', '/api/app/v1/my/activities/{activityId}/feedback'],
@@ -1240,7 +1246,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 676;
+const EXPECTED_ROUTE_COUNT = 682;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -2374,6 +2380,7 @@ describe('OpenAPI 契约快照', () => {
       'defaultPlaceVisibilityCode',
       'endAt',
       'instance',
+      'isOnline',
       'location',
       'operationKey',
       'organizationId',
@@ -2386,13 +2393,19 @@ describe('OpenAPI 契约快照', () => {
       'endAt',
       'expectedDraftHash',
       'instance',
+      'isOnline',
       'location',
       'organizationId',
       'places',
       'startAt',
       'title',
     ]);
-    expect(save.required?.slice().sort()).toEqual(Object.keys(save.properties ?? {}).sort());
+    expect(save.required?.slice().sort()).toEqual(
+      Object.keys(save.properties ?? {})
+        .filter((key) => key !== 'isOnline')
+        .sort(),
+    );
+    expect(create.properties?.isOnline).toMatchObject({ type: 'boolean', default: false });
     expect(save.properties?.expectedDraftHash).toMatchObject({
       type: 'string',
       pattern: '^[0-9a-f]{64}$',

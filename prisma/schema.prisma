@@ -1448,6 +1448,8 @@ model Activity {
   startAt                                      DateTime
   endAt                                        DateTime
   location                                     String
+  isOnline                                     Boolean   @default(false)
+  locationSupplement                           String?
   description                                  String? // v0.5 修订(Q-D14 v1.4):NOT NULL → String? 可空
   capacity                                     Int?
   genderRequirementCode                        String?
@@ -2418,6 +2420,10 @@ model ActivitySeriesRevision {
   title                             String
   organizationId                    String
   location                          String
+  isOnline                          Boolean  @default(false)
+  locationLongitude                 Decimal? @db.Decimal(10, 7)
+  locationLatitude                  Decimal? @db.Decimal(10, 7)
+  locationSupplement                String?
   registrationDeadlineOffsetMinutes Int?
   effectiveFromLocalDate            DateTime @db.Date
   effectiveToLocalDate              DateTime @db.Date
@@ -5558,6 +5564,7 @@ model ActivitySession {
   endAt   DateTime
 
   locationText    String
+  locationSupplement String?
   meetingPoint    String?
   executionPoint  String?
   evacuationPoint String?
@@ -5629,9 +5636,11 @@ model ActivitySession {
 
 // ===== Activity OS Release 2 / B1：地点预设与活动地点快照 =====
 //
-// PlacePreset 是未来定义层可选来源；ActivityPlace 保存活动 / 场次自己的本地快照。
-// B1 不提供预设 writer、生命周期、地图接入或旧字段投影，因而不臆造 status / owner / JSON 配置。
+// 个人常用地点仅本人可用；已选用的活动保存独立快照。
+// 旧预设没有归属，不列入个人列表，也不推断其所有者。
 model PlacePreset {
+  ownerUserId String?
+  archivedAt DateTime?
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -5650,6 +5659,8 @@ model PlacePreset {
   radiusMeters         Int?
 
   activityPlaces ActivityPlace[]
+
+  @@unique([ownerUserId, longitude, latitude])
 }
 
 // ActivityPlace 是计划层快照。sourcePresetId 仅保留来源；将来的 writer 必须复制预设值，
