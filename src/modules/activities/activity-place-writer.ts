@@ -226,19 +226,21 @@ async function writeLocalPlaces(
   let count = 0;
   for (const [scope, places] of groups) {
     const sessionId = scope === null ? null : sessions.get(scope)!.id;
-    const inheritedCoordinate =
+    // An online meeting has no point, but its text still belongs to the same audience.
+    const inheritedPrimary =
       scope !== null &&
       inheritingFallbacks.has(scope) &&
-      sessions.get(scope)!.locationText.trim() === activityAddress?.trim() &&
-      inheritedPoint?.kind === 'projectable' &&
-      activityPrimary
+      sessions.get(scope)!.locationText.trim() === activityAddress?.trim()
+        ? activityPrimary
+        : undefined;
+    const inheritedCoordinate =
+      inheritedPrimary && inheritedPoint?.kind === 'projectable'
         ? {
-            visibilityCode: activityPrimary.visibilityCode,
             longitude: inheritedPoint.longitude,
             latitude: inheritedPoint.latitude,
             coordinateSystemCode: 'wgs84',
             instruction: cleanSupplement(
-              activityPreset?.instruction ?? activityPrimary?.inline?.instruction,
+              activityPreset?.instruction ?? inheritedPrimary.inline?.instruction,
             ),
           }
         : {};
@@ -264,7 +266,7 @@ async function writeLocalPlaces(
         activityId: input.activityId,
         sessionId,
         roleCode: place.roleCode,
-        visibilityCode: place.visibilityCode,
+        visibilityCode: inheritedPrimary?.visibilityCode ?? place.visibilityCode,
         name: local.name,
         addressText: local.addressText.trim(),
         instruction: cleanSupplement(local.instruction),

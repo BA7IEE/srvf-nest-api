@@ -15,6 +15,10 @@ import { ActivityWriteService } from '../../src/modules/activities/activity-writ
 import { RegistrationFormVersionService } from '../../src/modules/activities/registration-form-version.service';
 import { QualificationRuleSetVersionService } from '../../src/modules/activities/qualification-rule-set-version.service';
 import { computeActivityTemplateDefinitionHash } from '../../src/modules/activities/activity-template-definition';
+import {
+  selectPlaceAudience,
+  visibleLocation,
+} from '../../src/modules/activities/app-activity-place-audience';
 import * as placeWriter from '../../src/modules/activities/activity-place-writer';
 import { createTestUser } from '../fixtures/users.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
@@ -461,6 +465,55 @@ describe('B6 quick and professional creation: real root transactions', () => {
       expect(place).toMatchObject({ visibilityCode: 'staff', instruction: '北门集合' });
     const retry = await post('from-template', command).expect(201);
     expect(retry.body.data).toMatchObject({ replayed: true, activity: { activityId } });
+  });
+
+  it('keeps the online meeting private when a session inherits the restricted primary and the fallback is public', async () => {
+    const response = await post('from-template', {
+      operationKey: unique('online_scope'),
+      title: '线上演练',
+      organizationId,
+      startAt: START,
+      endAt: END,
+      location: '会议说明',
+      isOnline: true,
+      templateVersionId: await template(),
+      useActivityLocationForUnmappedSessions: true,
+      defaultPlaceVisibilityCode: 'public',
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: { name: '线上', addressText: '会议说明', checkInEligible: false },
+        },
+      ],
+    }).expect(201);
+    const places = await prisma.activityPlace.findMany({
+      where: { activityId: (response.body as CreationResponse).data.activity.activityId },
+    });
+    expect(places).toHaveLength(2);
+    expect(places.filter((place) => place.sessionId !== null)).toHaveLength(1);
+    for (const place of places)
+      expect(place).toMatchObject({
+        visibilityCode: 'staff',
+        addressText: '会议说明',
+        longitude: null,
+        latitude: null,
+      });
+    const audience = await prisma.activity.findUniqueOrThrow({
+      where: { id: (response.body as CreationResponse).data.activity.activityId },
+      select: selectPlaceAudience(unique('ordinary')),
+    });
+    expect(audience.activityPlaces).toHaveLength(2);
+    for (const place of audience.activityPlaces) {
+      expect(visibleLocation(audience, place.addressText, place.sessionId)).toBe('');
+      expect(
+        visibleLocation(
+          { ...audience, responsibilityAssignments: [{ id: 'staff' }] },
+          place.addressText,
+          place.sessionId,
+        ),
+      ).toBe('会议说明');
+    }
   });
 
   it('online quick uses the exact A6 version and a meeting description, and replays after template retirement', async () => {

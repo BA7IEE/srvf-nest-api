@@ -170,6 +170,32 @@ describe('B6 creation place snapshot writer', () => {
     },
   );
 
+  it('preserves restricted online instructions only for the sessions that inherit them', async () => {
+    const { client, writes } = fixture();
+    await writeCreationPlaces(client, {
+      activityId: 'online',
+      isOnline: true,
+      sessions: [
+        { id: 'same', code: 'same', locationText: ' 地点文字 ' },
+        { id: 'other', code: 'other', locationText: '独立说明' },
+      ],
+      places: [inline()],
+      fallback: { location: '地点文字', visibilityCode: 'public', inheritSameAddressPoint: true },
+    });
+    expect(writes.find((row) => row.sessionId === 'same')).toMatchObject({
+      visibilityCode: 'staff',
+      addressText: '地点文字',
+      longitude: null,
+      latitude: null,
+    });
+    expect(writes.find((row) => row.sessionId === 'other')).toMatchObject({
+      visibilityCode: 'public',
+      addressText: '独立说明',
+      longitude: null,
+      latitude: null,
+    });
+  });
+
   it('inherits the activity point only for same-address fallback sessions without an existing point', async () => {
     const { client, tx, writes } = fixture();
     const root = inline({
