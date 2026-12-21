@@ -26,16 +26,19 @@ import {
 } from '../../../common/decorators/api-response.decorator';
 import { IdParamDto } from '../../../common/dto/id-param.dto';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
+import { ActivityAccessService } from '../activity-access.service';
 import { ActivitySimpleDraftService } from '../activity-simple-draft.service';
 import { ActivityMetricSelectionQueryService } from '../activity-metric-selection-query.service';
 import { ActivityPublishReviewResponseDto } from '../activity-publish-review.dto';
 import {
+  AdminCreateDirectActivityDto,
   AdminCreateSimpleActivityDto,
   AdminSaveSimpleActivityDto,
   AdminSimpleTemplateOptionsQueryDto,
   AdminSubmitSimpleActivityReviewDto,
 } from '../dto/admin/admin-simple-activity.dto';
 import {
+  AdminActivityAuthoringOptionDto,
   AdminSimpleActivityCreationResultDto,
   AdminSimpleDraftResponseDto,
   AdminSimpleOrganizationOptionDto,
@@ -47,9 +50,24 @@ import {
 @Controller('admin/v1/activities')
 export class AdminSimpleActivitiesController {
   constructor(
+    private readonly access: ActivityAccessService,
     private readonly drafts: ActivitySimpleDraftService,
     private readonly options: ActivityMetricSelectionQueryService,
   ) {}
+
+  @Get('activity-type-options')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @ApiOperation({ summary: '本人直接创建可选的已启用活动类型，与队员端同源 [auth]' })
+  @ApiWrappedArrayResponse(AdminActivityAuthoringOptionDto)
+  @ApiBizErrorResponse(BizCode.UNAUTHORIZED, BizCode.FORBIDDEN)
+  activityTypes() {
+    return this.access.listAuthoringActivityTypes();
+  }
 
   @Get('organization-options')
   @LoginScoped({
@@ -131,6 +149,43 @@ export class AdminSimpleActivitiesController {
     @Req() req: Request,
   ) {
     return this.drafts.create(input, user, this.meta(req));
+  }
+
+  @Post('simple-direct')
+  @RequiresPermission('activity.create.record', {
+    admission: 'app-member',
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @ApiOperation({
+    summary: '本人不使用模板，原子创建单场次、单岗位草稿 [rbac: activity.create.record]',
+  })
+  @ApiWrappedCreatedResponse(AdminSimpleActivityCreationResultDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_STATUS_INVALID,
+    BizCode.ACTIVITY_CONTROL_PLANE_UNAVAILABLE,
+    BizCode.ACTIVITY_INITIATOR_NOT_FORMAL,
+    BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN,
+    BizCode.ORGANIZATION_NOT_FOUND,
+    BizCode.ORGANIZATION_INACTIVE,
+    BizCode.ACTIVITY_ORGANIZATION_ROOT_FORBIDDEN,
+    BizCode.ACTIVITY_TYPE_CODE_INVALID,
+    BizCode.ATTENDANCE_ROLE_CODE_INVALID,
+    BizCode.ACTIVITY_SESSION_WINDOW_INVALID,
+    BizCode.ACTIVITY_START_END_INVALID,
+    BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID,
+  )
+  createDirect(
+    @Body() input: AdminCreateDirectActivityDto,
+    @CurrentUser() user: CurrentUserPayload,
+    @Req() req: Request,
+  ) {
+    return this.drafts.createDirect(input, user, this.meta(req));
   }
 
   @Get(':id/simple-draft')

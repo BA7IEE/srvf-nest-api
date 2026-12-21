@@ -28,6 +28,11 @@ export class ActivityCreationProfessional {
     tx: Prisma.TransactionClient,
     command: ProfessionalCreationCommand,
     user: CurrentUserPayload,
+    simpleLocationPolicy?: {
+      locationRequired: boolean;
+      radiusMeters: number | null;
+      locationPolicySourceCode: 'activity';
+    },
   ) {
     const activity = await this.activities.createDraftWithinTransaction(tx, command.activity, user);
     const sessions: CreationSessionPlaceScope[] = [];
@@ -65,6 +70,7 @@ export class ActivityCreationProfessional {
       activityId: activity.id,
       sessions,
       places: command.places,
+      ...(simpleLocationPolicy ? { simpleLocationPolicy } : {}),
     });
     if (command.form) {
       const form = canonicalizeRegistrationFormDefinitionForB3(command.form);

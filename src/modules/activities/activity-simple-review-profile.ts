@@ -1,4 +1,5 @@
 import type { ActivityPublishProposalV2Service } from './activity-publish-proposal-v2.service';
+import { DIRECT_POSITION, DIRECT_SESSION } from './activity-simple-direct';
 import { hashCanonical } from './activity-publish-review-idempotency';
 import type { ActivityTemplateDefinitionV1 } from './activity-template-definition-v1';
 import { materializeActivityTemplateTimePolicySelection } from './activity-template-definition-v4';
@@ -38,18 +39,18 @@ const same = (actual: unknown, expected: unknown) =>
  */
 export function matchesSimpleReviewProfile(
   facts: SimpleReviewFacts,
-  template: SimpleReviewTemplate,
+  template: SimpleReviewTemplate | null,
   confirmedPlaces?: readonly { sessionId: string | null; roleCode: string; addressText: string }[],
 ): boolean {
   const currentDraftHashVerified = confirmedPlaces !== undefined;
   if (
     facts.sessions.length !== 1 ||
-    template.sessions.length !== 1 ||
+    (template !== null && template.sessions.length !== 1) ||
     facts.qualificationRuleSets.ruleSets.length !== 0
   )
     return false;
   const a = facts.activity,
-    d = template.activity;
+    d: Partial<SimpleReviewTemplate['activity']> = template?.activity ?? {};
   const activity: SimpleReviewFacts['activity'] = {
     title: a.title,
     activityTypeCode: a.activityTypeCode,
@@ -95,10 +96,18 @@ export function matchesSimpleReviewProfile(
   }
   if (!same(a, activity)) return false;
   const s = facts.sessions[0],
-    t = template.sessions[0];
+    t = template?.sessions[0] ?? { ...DIRECT_SESSION, positions: [DIRECT_POSITION] };
   if (!s.sessionId || s.positions.length !== 1 || t.positions.length !== 1) return false;
   const p = s.positions[0],
-    q = t.positions[0];
+    q: SimpleReviewTemplate['sessions'][number]['positions'][number] = t.positions[0];
+  if (
+    !template &&
+    (!currentDraftHashVerified ||
+      s.code !== DIRECT_SESSION.code ||
+      p.code !== DIRECT_POSITION.code ||
+      p.attendanceRoleCode !== DIRECT_POSITION.attendanceRoleCode)
+  )
+    return false;
   if (!p.positionId) return false;
   const position: typeof p = {
     positionId: p.positionId,
@@ -166,10 +175,10 @@ export function matchesSimpleReviewProfile(
   if (!same(s, session)) return false;
   if (
     !currentDraftHashVerified &&
-    !same(facts.registrationForm?.definition ?? null, template.registrationForm ?? null)
+    !same(facts.registrationForm?.definition ?? null, template?.registrationForm ?? null)
   )
     return false;
-  const metric = template.metricSelection ?? {
+  const metric = template?.metricSelection ?? {
     metricRequirementCode: 'not_required',
     metricSetPointer: null,
   };
@@ -186,11 +195,11 @@ export function matchesSimpleReviewProfile(
   const targets = [
     { id: s.sessionId, code: s.code, positions: [{ id: p.positionId, code: p.code }] },
   ];
-  const time = template.timePolicySelection
+  const time = template?.timePolicySelection
     ? materializeActivityTemplateTimePolicySelection(template.timePolicySelection, targets)
     : null;
   if (!same(facts.timePolicyPointers?.selection ?? null, time)) return false;
-  const contribution = template.contributionPolicySelection
+  const contribution = template?.contributionPolicySelection
     ? materializeActivityTemplateContributionPolicySelection(
         template.contributionPolicySelection,
         targets,

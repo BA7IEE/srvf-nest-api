@@ -1,3 +1,4 @@
+import { directCreationReceipt, hasDirectReceipt } from './activity-simple-origin';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -138,6 +139,7 @@ export interface ActivityPublishReadinessResult {
  * evaluator and can therefore be tested without a database or wall clock.
  */
 export interface ActivityPublishReadinessFacts {
+  readonly directCreation?: boolean;
   readonly activity: {
     readonly title: string;
     readonly activityTypeCode: string;
@@ -586,7 +588,8 @@ export function evaluateActivityPublishReadiness(
   }
 
   if (facts.template === null) {
-    addIssue(issues, 'TEMPLATE_VERSION_UNRESOLVED', 'activity.selectedTemplateVersionId');
+    if (!facts.directCreation)
+      addIssue(issues, 'TEMPLATE_VERSION_UNRESOLVED', 'activity.selectedTemplateVersionId');
   } else if (!templateDefinitionIsValid(facts.template)) {
     addIssue(issues, 'TEMPLATE_DEFINITION_INVALID', 'activity.selectedTemplateVersionId');
   }
@@ -779,6 +782,7 @@ export class ActivityPublishReadinessService {
         organizationId: true,
         initiatorMemberId: true,
         selectedTemplateVersionId: true,
+        creationCommandReceipts: directCreationReceipt,
         startAt: true,
         endAt: true,
         registrationDeadline: true,
@@ -859,11 +863,14 @@ export class ActivityPublishReadinessService {
     });
     if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
 
-    const template = await this.resolveTemplate(
-      tx,
-      activity.selectedTemplateVersionId,
-      activity.activityTypeCode,
-    );
+    const directCreation = hasDirectReceipt(activity);
+    const template = directCreation
+      ? null
+      : await this.resolveTemplate(
+          tx,
+          activity.selectedTemplateVersionId,
+          activity.activityTypeCode,
+        );
     const organizationResolvable = await isActivityOrganizationResolvable(
       tx,
       activity.organizationId,
@@ -935,6 +942,7 @@ export class ActivityPublishReadinessService {
         // decision made when the draft was created. Its responsibility fact is the live initiator.
         initiatorResolvable,
       },
+      directCreation,
       template: template
         ? {
             familyId: template.familyId,

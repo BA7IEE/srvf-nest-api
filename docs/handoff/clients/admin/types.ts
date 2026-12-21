@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:e642c852d74bffbd0e0840fd288a957c6f6a746aa8492f0a2fcf0959f26202f3
+// inputDigest: sha256:8ae5cf05084bba530772b5a207215d202e143b17dfc399f37ca5640db35817b1
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -352,6 +352,11 @@ export interface AdminActivateTimePolicyVersionDto {
   "expectedStatusCode": "draft";
 }
 
+export interface AdminActivityAuthoringOptionDto {
+  "code": string;
+  "label": string;
+}
+
 export interface AdminActivityCheckInListItemDto {
   "id": string;
   "activityId": string;
@@ -618,7 +623,7 @@ export interface AdminActivityTemplateVersionResponseDto {
   "code": string;
   "name": string;
   "version": number;
-  "schemaVersion": 1 | 2 | 3 | 4;
+  "schemaVersion": 1 | 2 | 3 | 4 | 5;
   "definitionHash": string;
   "statusCode": "draft" | "active" | "retired";
   "activityTypeCode": string;
@@ -635,7 +640,7 @@ export interface AdminActivityTemplateVersionSummaryDto {
   "code": string;
   "name": string;
   "version": number;
-  "schemaVersion": 1 | 2 | 3 | 4;
+  "schemaVersion": 1 | 2 | 3 | 4 | 5;
   "definitionHash": string;
   "statusCode": "draft" | "active" | "retired";
   "activityTypeCode": string;
@@ -770,18 +775,31 @@ export interface AdminCreateActivityTemplateVersionDto {
   "metricSelection"?: AdminActivityMetricSelectionInputDto;
 }
 
+export interface AdminCreateDirectActivityDto {
+  "title": string;
+  "organizationId": string;
+  "startAt": string;
+  "endAt": string;
+  "location": string;
+  "operationKey": string;
+  "defaultPlaceVisibilityCode": "public" | "accepted" | "staff" | "command";
+  "instance"?: AdminSimpleActivityInstanceDto;
+  "places"?: AdminSimpleActivityPlaceDto[];
+  "activityTypeCode": string;
+}
+
 export interface AdminCreateSimpleActivityDto {
   "title": string;
   "organizationId": string;
   "startAt": string;
   "endAt": string;
   "location": string;
-  "templateVersionId": string;
   "operationKey": string;
-  "confirmedCapacity"?: number | null;
   "defaultPlaceVisibilityCode": "public" | "accepted" | "staff" | "command";
   "instance"?: AdminSimpleActivityInstanceDto;
   "places"?: AdminSimpleActivityPlaceDto[];
+  "templateVersionId": string;
+  "confirmedCapacity"?: number | null;
 }
 
 export interface AdminCreateTimePolicyDto {
@@ -1156,8 +1174,8 @@ export interface AdminSimpleDraftResponseDto {
   "review": (AdminSimpleDraftReviewDto | null);
   "editable": boolean;
   "draftHash": string;
-  "selectedTemplateVersionId": string;
-  "definitionHash": string;
+  "selectedTemplateVersionId": string | null;
+  "definitionHash": string | null;
   "session": AdminSimpleDraftSessionDto;
   "position": AdminSimpleDraftPositionDto;
   "places": AdminSimpleActivityPlaceDto[];
@@ -1267,6 +1285,12 @@ export interface AdminTemplateContributionPolicyPositionOverrideDto {
 export interface AdminTemplateContributionPolicySelectionDto {
   "activityDefault": AdminActivityContributionPolicySelectionValueDto;
   "positionOverrides": AdminTemplateContributionPolicyPositionOverrideDto[];
+}
+
+export interface AdminTemplateEditorOptionsDto {
+  "types": AdminActivityAuthoringOptionDto[];
+  "categories": AdminActivityAuthoringOptionDto[];
+  "roles": AdminActivityAuthoringOptionDto[];
 }
 
 export interface AdminTemplateFormChoiceDto {

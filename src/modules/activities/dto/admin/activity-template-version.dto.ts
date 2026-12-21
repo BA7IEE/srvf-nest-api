@@ -26,6 +26,17 @@ import {
 import { AdminActivityTemplateDefinitionV4Dto } from './activity-template-definition-v4.dto';
 import { AdminActivityTemplateDefinitionV5Dto } from './activity-template-definition-v5.dto';
 
+import { AdminActivityAuthoringOptionDto } from './admin-simple-activity-response.dto';
+
+export class AdminTemplateEditorOptionsDto {
+  @ApiProperty({ type: () => [AdminActivityAuthoringOptionDto] })
+  types!: AdminActivityAuthoringOptionDto[];
+  @ApiProperty({ type: () => [AdminActivityAuthoringOptionDto] })
+  categories!: AdminActivityAuthoringOptionDto[];
+  @ApiProperty({ type: () => [AdminActivityAuthoringOptionDto] })
+  roles!: AdminActivityAuthoringOptionDto[];
+}
+
 export class AdminCreateActivityTemplateVersionDto {
   @ApiProperty({ description: '客户端幂等键；首尾不得空白', minLength: 1, maxLength: 128 })
   @IsString()
@@ -226,7 +237,7 @@ export class AdminActivityTemplateVersionSummaryDto {
   @ApiProperty({ description: 'Version code' }) code!: string;
   @ApiProperty({ description: '版本名称' }) name!: string;
   @ApiProperty({ description: '显式版本号' }) version!: number;
-  @ApiProperty({ description: '解释版本', enum: [1, 2, 3, 4] }) schemaVersion!: number;
+  @ApiProperty({ description: '解释版本', enum: [1, 2, 3, 4, 5] }) schemaVersion!: number;
   @ApiProperty({ description: '定义 hash', pattern: '^[0-9a-f]{64}$' }) definitionHash!: string;
   @ApiProperty({ description: '版本状态', enum: ['draft', 'active', 'retired'] })
   statusCode!: string;

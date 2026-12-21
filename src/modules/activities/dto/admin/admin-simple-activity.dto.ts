@@ -135,31 +135,12 @@ export class AdminSimpleActivityFactsDto {
   location!: string;
 }
 
-export class AdminCreateSimpleActivityDto extends AdminSimpleActivityFactsDto {
-  @ApiProperty({
-    description: '精确模板版本 ID，不接受族 ID 或自动取最新',
-    minLength: 8,
-    maxLength: 64,
-  })
-  @IsString()
-  @MinLength(8)
-  @MaxLength(64)
-  templateVersionId!: string;
+abstract class AdminSimpleCreationFactsDto extends AdminSimpleActivityFactsDto {
   @ApiProperty({ description: '同内容重试复用的创建幂等键', minLength: 8, maxLength: 128 })
   @IsString()
   @MinLength(8)
   @MaxLength(128)
   operationKey!: string;
-  @ApiPropertyOptional({
-    description: '仅确认模板容量，必须等值；不是实例覆盖',
-    nullable: true,
-    type: Number,
-    minimum: 1,
-  })
-  @ValidateIf((_, value: unknown) => value !== undefined && value !== null)
-  @IsInt()
-  @Min(1)
-  confirmedCapacity?: number | null;
   @ApiProperty({
     description: '缺省文字地点的明确可见性',
     enum: ['public', 'accepted', 'staff', 'command'],
@@ -167,7 +148,7 @@ export class AdminCreateSimpleActivityDto extends AdminSimpleActivityFactsDto {
   @IsIn(['public', 'accepted', 'staff', 'command'])
   defaultPlaceVisibilityCode!: 'public' | 'accepted' | 'staff' | 'command';
   @ApiPropertyOptional({
-    description: '可选封闭实例参数；缺省保留模板默认和旧 Quick hash',
+    description: '本次活动设置。选模板时未填写的字段沿用所选版本，直接创建时使用常规默认值',
     type: () => AdminSimpleActivityInstanceDto,
   })
   @OmittableOnly()
@@ -188,6 +169,40 @@ export class AdminCreateSimpleActivityDto extends AdminSimpleActivityFactsDto {
   @ValidateNested({ each: true })
   @Type(() => AdminSimpleActivityPlaceDto)
   places?: AdminSimpleActivityPlaceDto[];
+}
+
+export class AdminCreateSimpleActivityDto extends AdminSimpleCreationFactsDto {
+  @ApiProperty({
+    description: '精确模板版本 ID，不接受族 ID 或自动取最新',
+    minLength: 8,
+    maxLength: 64,
+  })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  templateVersionId!: string;
+  @ApiPropertyOptional({
+    description: '仅确认模板容量，必须等值；不是实例覆盖',
+    nullable: true,
+    type: Number,
+    minimum: 1,
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined && value !== null)
+  @IsInt()
+  @Min(1)
+  confirmedCapacity?: number | null;
+}
+
+export class AdminCreateDirectActivityDto extends AdminSimpleCreationFactsDto {
+  @ApiProperty({
+    description: '活动类型字典码。直接创建不读取活动模板',
+    minLength: 1,
+    maxLength: 64,
+  })
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(64)
+  activityTypeCode!: string;
 }
 
 export class AdminSaveSimpleActivityDto extends AdminSimpleActivityFactsDto {

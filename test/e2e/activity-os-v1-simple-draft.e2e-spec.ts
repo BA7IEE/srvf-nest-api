@@ -724,6 +724,145 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     evidence.outcome = 'PASS';
   }, 30000);
 
+  it('creates a direct draft with organization rights only, resubmits after return and never inherits an active same-type template', async () => {
+    const server = httpServer(app);
+    const roleType = await db.dictType.findUniqueOrThrow({ where: { code: 'attendance_role' } });
+    await db.dictItem.create({ data: { typeId: roleType.id, code: 'member', label: '队员' } });
+    const owner = await user('direct');
+    const binding = await grant(owner.id, ['activity.create.record', 'activity.update.record']);
+    const types = await request(server)
+      .get(ROOT + '/activity-type-options')
+      .set('Authorization', owner.auth)
+      .expect(200);
+    expect(types.body.data).toEqual([{ code: 'training', label: 'training' }]);
+    expectBizError(
+      await request(server)
+        .get('/api/admin/v1/activity-template-versions/editor-options')
+        .set('Authorization', owner.auth),
+      BizCode.RBAC_FORBIDDEN,
+    );
+    const facts = {
+      organizationId,
+      startAt: '2099-10-01T15:00:00.000Z',
+      endAt: '2099-10-01T17:00:00.000Z',
+      location: '合成集合点',
+    };
+    const body = {
+      ...facts,
+      operationKey: key('direct'),
+      title: '独立创建',
+      activityTypeCode: 'training',
+      defaultPlaceVisibilityCode: 'staff',
+      instance: {
+        capacity: 8,
+        requiresInsurance: false,
+        registrationModeCode: 'invitation_only',
+        registrationDeadline: null,
+      },
+    };
+    const post = (input: object, auth = owner.auth) =>
+      request(server)
+        .post(ROOT + '/simple-direct')
+        .set('Authorization', auth)
+        .send(input);
+    const before = await db.activity.count();
+    expectBizError(await post(body, outsider.auth), BizCode.RBAC_FORBIDDEN);
+    const mixed = await post({ ...body, templateVersionId: templateId });
+    expectBizError(mixed, BizCode.BAD_REQUEST, { strictMessage: false });
+    expect(mixed.body.message).toContain('templateVersionId');
+    expectBizError(
+      await post({ ...body, instance: { ...body.instance, registrationDeadline: facts.endAt } }),
+      BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID,
+    );
+    expect(await db.activity.count()).toBe(before);
+    const created = await post(body).expect(201);
+    const id = created.body.data.activityId as string;
+    expect((await post(body).expect(201)).body.data).toMatchObject({
+      activityId: id,
+      replayed: true,
+    });
+    expectBizError(await post({ ...body, title: '另一场' }), BizCode.BAD_REQUEST);
+    expect(await db.activity.count()).toBe(before + 1);
+    expect(
+      await db.activityCreationCommandReceipt.findUniqueOrThrow({ where: { activityId: id } }),
+    ).toMatchObject({ commandCode: 'create_simple_direct', actorUserId: owner.id });
+    const path = ROOT + '/' + id;
+    const read = async () =>
+      (
+        await request(server)
+          .get(path + '/simple-draft')
+          .set('Authorization', owner.auth)
+          .expect(200)
+      ).body.data as { draftHash: string; review: unknown };
+    const draft = await read();
+    expect(draft).toMatchObject({
+      selectedTemplateVersionId: null,
+      definitionHash: null,
+      editable: true,
+      instance: { capacity: 8, requiresInsurance: false, registrationModeCode: 'invitation_only' },
+      session: { capacity: 8 },
+      position: { capacity: 8 },
+    });
+    const submit = async (hash: string) =>
+      (
+        await request(server)
+          .post(path + '/publish-reviews')
+          .set('Authorization', owner.auth)
+          .send({ operationKey: key('send'), confirmation: true, expectedDraftHash: hash })
+          .expect(200)
+      ).body.data.id as string;
+    const first = await submit(draft.draftHash);
+    await request(server)
+      .post('/api/admin/v1/activity-publish-reviews/' + first + '/return')
+      .set('Authorization', reviewer.auth)
+      .send({ operationKey: key('return'), reviewNote: '请核对名额' })
+      .expect(200);
+    const returned = await read();
+    expect(returned).toMatchObject({ editable: true, review: { status: 'returned' } });
+    const change = {
+      ...facts,
+      title: '已核对',
+      instance: { ...body.instance, capacity: 6, description: '合成测试', registrationNotes: null },
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: { name: facts.location, addressText: facts.location, checkInEligible: false },
+        },
+      ],
+    };
+    const save = (hash: string) =>
+      request(server)
+        .put(path + '/simple-draft')
+        .set('Authorization', owner.auth)
+        .send({ ...change, expectedDraftHash: hash });
+    expectBizError(await save(draft.draftHash), BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+    await save(returned.draftHash).expect(200);
+    const updated = await read();
+    expect(updated).toMatchObject({
+      instance: { capacity: 6 },
+      session: { capacity: 6 },
+      position: { capacity: 6 },
+    });
+    const second = await submit(updated.draftHash);
+    await request(server)
+      .post('/api/admin/v1/activity-publish-reviews/' + second + '/approve')
+      .set('Authorization', reviewer.auth)
+      .send({ operationKey: key('approval'), requiresInsuranceConfirmed: false })
+      .expect(200);
+    expect(await read()).toMatchObject({
+      editable: false,
+      statusCode: 'published',
+      review: { status: 'approved' },
+      selectedTemplateVersionId: null,
+    });
+    expect(
+      await db.activityRuleSnapshot.findFirstOrThrow({ where: { activityId: id } }),
+    ).toMatchObject({ templateVersionId: null });
+    await db.roleBinding.delete({ where: { id: binding.id } });
+    expectBizError(await post(body), BizCode.RBAC_FORBIDDEN);
+  }, 30000);
+
   async function confirmationDraft(auth = publisher.auth, templateVersionId = templateId) {
     const created = await request(httpServer(app))
       .post(`${ROOT}/from-template`)

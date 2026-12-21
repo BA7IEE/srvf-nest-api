@@ -160,7 +160,12 @@ export class ActivityAuditRecorder {
     actorUserId: string;
     actorRoleSnap: Role;
     auditMeta: AuditMeta;
-    operation: 'create_quick' | 'create_professional' | 'create_emergency' | 'emergency_call';
+    operation:
+      | 'create_simple_direct'
+      | 'create_quick'
+      | 'create_professional'
+      | 'create_emergency'
+      | 'emergency_call';
     requestHash: string;
     commandId?: string;
     placeCount?: number;

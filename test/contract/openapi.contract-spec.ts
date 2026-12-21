@@ -150,6 +150,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/metric-candidates/{candidateId}'],
   // C1 D2b/D1-3: global template versions + App initiation options + independent metric/time selections.
   ['get', '/api/admin/v1/activity-template-versions'],
+  ['get', '/api/admin/v1/activity-template-versions/editor-options'],
   ['get', '/api/admin/v1/activity-template-versions/{id}'],
   ['post', '/api/admin/v1/activity-template-versions'],
   ['put', '/api/admin/v1/activity-template-versions/{id}/draft'],
@@ -842,8 +843,10 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/admin/v1/activities/options'],
   // ActivityOS V1 L2:本人单场次草稿及发布提审；复用既有组织/责任/授权，不新增权限码。
   ['get', '/api/admin/v1/activities/organization-options'],
+  ['get', '/api/admin/v1/activities/activity-type-options'],
   ['get', '/api/admin/v1/activities/template-version-options'],
   ['post', '/api/admin/v1/activities/from-template'],
+  ['post', '/api/admin/v1/activities/simple-direct'],
   ['get', '/api/admin/v1/activities/{id}/simple-draft'],
   ['put', '/api/admin/v1/activities/{id}/simple-draft'],
   ['post', '/api/admin/v1/activities/{id}/publish-reviews'],
@@ -1240,7 +1243,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 676;
+const EXPECTED_ROUTE_COUNT = 679;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -2350,9 +2353,11 @@ describe('OpenAPI 契约快照', () => {
     expect(JSON.stringify(metric)).not.toContain('Admin');
   });
   it.each([
+    ['get', 'activity-type-options'],
     ['get', 'organization-options'],
     ['get', 'template-version-options'],
     ['post', 'from-template'],
+    ['post', 'simple-direct'],
     ['get', '{id}/simple-draft'],
     ['put', '{id}/simple-draft'],
     ['post', '{id}/publish-reviews'],
@@ -2382,6 +2387,20 @@ describe('OpenAPI 契约快照', () => {
       'templateVersionId',
       'title',
     ]);
+    const direct = schemas.AdminCreateDirectActivityDto as OpenApiSchema;
+    expect(direct.required).toContain('activityTypeCode');
+    expect(Object.keys(direct.properties ?? {}).sort()).toEqual(
+      [
+        ...Object.keys(create.properties ?? {}).filter(
+          (key) => !['confirmedCapacity', 'templateVersionId'].includes(key),
+        ),
+        'activityTypeCode',
+      ].sort(),
+    );
+    const simple = schemas.AdminSimpleDraftResponseDto as OpenApiSchema;
+    for (const field of ['selectedTemplateVersionId', 'definitionHash']) {
+      expect(simple.properties?.[field]?.nullable).toBe(true);
+    }
     expect(Object.keys(save.properties ?? {}).sort()).toEqual([
       'endAt',
       'expectedDraftHash',

@@ -175,12 +175,22 @@ export function simpleActivityOverrideColumns(instance: SimpleActivityInstance) 
 
 /** A deliberately narrow layout. No extra sessions, shortened duties or differentiated capacities. */
 export function simpleDraftLayout(
-  definition: ActivityTemplateDefinitionV1,
+  definition: ActivityTemplateDefinitionV1 | null,
   startAt: Date,
   endAt: Date,
   capacity: number | null,
   location: string,
 ) {
+  if (!Number.isFinite(startAt.getTime()) || !Number.isFinite(endAt.getTime()) || startAt >= endAt)
+    invalid();
+  if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 2147483647))
+    invalid();
+  if (!definition) {
+    return {
+      session: { startAt, endAt, capacity, locationText: location, preparationStartAt: null },
+      position: { capacity, startAt: null, endAt: null },
+    };
+  }
   const session = definition.sessions[0];
   const position = session?.positions[0];
   for (const key of ['timePolicySelection', 'contributionPolicySelection']) {
@@ -207,10 +217,6 @@ export function simpleDraftLayout(
       (position.startOffsetMinutes === 0 && position.endOffsetMinutes === session.endOffsetMinutes)
     )
   )
-    invalid();
-  if (!Number.isFinite(startAt.getTime()) || !Number.isFinite(endAt.getTime()) || startAt >= endAt)
-    invalid();
-  if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 2147483647))
     invalid();
   const add = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60000);
   const planned = {

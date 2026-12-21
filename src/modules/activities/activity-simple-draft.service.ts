@@ -28,6 +28,8 @@ import {
   simpleDraftLayout,
 } from './activity-simple-draft-plan';
 import { parseStoredTemplateVersion } from './activity-template-version-presenter';
+import { DIRECT_CREATION } from './activity-simple-origin';
+import { DIRECT_SESSION, DIRECT_POSITION } from './activity-simple-direct';
 import { matchesSimpleReviewProfile } from './activity-simple-review-profile';
 import { ActivityTimePolicySelectionAccess } from './activity-time-policy-selection-access';
 import { ActivityTimePolicySelectionService } from './activity-time-policy-selection.service';
@@ -36,6 +38,7 @@ import { ActivityContributionPolicySelectionService } from './activity-contribut
 import { readStoredActivityTimePolicySelection } from './activity-time-policy-selection-presenter';
 import { readStoredActivityContributionPolicySelection } from './activity-contribution-policy-selection-presenter';
 import type {
+  AdminCreateDirectActivityDto,
   AdminCreateSimpleActivityDto,
   AdminSaveSimpleActivityDto,
 } from './dto/admin/admin-simple-activity.dto';
@@ -153,7 +156,7 @@ export class ActivitySimpleDraftService {
               this.assertSimple(bundle);
               if (this.hash(bundle) !== input.expectedDraftHash)
                 throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
-              const template = parseStoredTemplateVersion(bundle.template);
+              const template = bundle.template ? parseStoredTemplateVersion(bundle.template) : null;
               return (proposal) => {
                 if (!matchesSimpleReviewProfile(proposal, template, bundle.places))
                   throw new BizException(BizCode.ACTIVITY_SIMPLE_REVIEW_REQUIRES_PROFESSIONAL_FLOW);
@@ -161,6 +164,20 @@ export class ActivitySimpleDraftService {
             },
           },
     );
+  }
+
+  async createDirect(
+    input: AdminCreateDirectActivityDto,
+    user: CurrentUserPayload,
+    meta: AuditMeta,
+  ) {
+    const result = await this.creation.createDirect(input, user, meta);
+    return {
+      activityId: result.activity.activityId,
+      createdAt: result.activity.createdAt,
+      createdStatusCode: result.activity.createdStatusCode,
+      replayed: result.replayed,
+    };
   }
 
   async create(input: AdminCreateSimpleActivityDto, user: CurrentUserPayload, meta: AuditMeta) {
@@ -228,12 +245,14 @@ export class ActivitySimpleDraftService {
       this.assertSimple(before);
       if (this.hash(before) !== input.expectedDraftHash)
         throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
-      const selected = await this.templates.simpleDraftTemplateWithinTransaction(
-        tx,
-        before.template.id,
-        revalidate,
-      );
-      if (selected.definitionHash !== before.template.definitionHash)
+      const selected = before.template
+        ? await this.templates.simpleDraftTemplateWithinTransaction(
+            tx,
+            before.template.id,
+            revalidate,
+          )
+        : null;
+      if (selected?.definitionHash !== before.template?.definitionHash)
         throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
       const startAt = new Date(input.startAt),
         endAt = new Date(input.endAt);
@@ -243,7 +262,7 @@ export class ActivitySimpleDraftService {
         startAt,
       );
       const layout = simpleDraftLayout(
-        selected.definition,
+        selected?.definition ?? null,
         startAt,
         endAt,
         instance.capacity,
@@ -464,7 +483,14 @@ export class ActivitySimpleDraftService {
           include: { family: true },
         })
       : null;
-    if (!template) throw new BizException(BizCode.BAD_REQUEST);
+    if (!template) {
+      if (activity.selectedTemplateVersionId !== null) throw new BizException(BizCode.BAD_REQUEST);
+      const receipt = await tx.activityCreationCommandReceipt.findUnique({
+        where: { activityId: activity.id },
+        select: { commandCode: true },
+      });
+      if (receipt?.commandCode !== DIRECT_CREATION) throw new BizException(BizCode.BAD_REQUEST);
+    }
     const [sessions, positions, places, forms, review, time, contribution] = await Promise.all([
       tx.activitySession.findMany({
         where: notDeletedWhere({ activityId: activity.id }),
@@ -548,7 +574,7 @@ export class ActivitySimpleDraftService {
       throw new BizException(BizCode.BAD_REQUEST);
     const definition = (() => {
       try {
-        return parseStoredTemplateVersion(template);
+        return template ? parseStoredTemplateVersion(template) : null;
       } catch {
         throw new BizException(BizCode.ACTIVITY_TEMPLATE_VERSION_NOT_SELECTABLE);
       }
@@ -575,8 +601,14 @@ export class ActivitySimpleDraftService {
       !sameInstant(position.startAt, expected.position.startAt) ||
       !sameInstant(position.endAt, expected.position.endAt) ||
       !sameInstant(session.preparationStartAt, expected.session.preparationStartAt) ||
-      position.code !== definition.sessions[0].positions[0].code ||
-      session.code !== definition.sessions[0].code
+      position.code !==
+        (definition ? definition.sessions[0].positions[0].code : DIRECT_POSITION.code) ||
+      session.code !== (definition ? definition.sessions[0].code : DIRECT_SESSION.code) ||
+      (!definition &&
+        (position.attendanceRoleCode !== DIRECT_POSITION.attendanceRoleCode ||
+          activity.metricRequirementCode !== 'not_required' ||
+          activity.timePolicySelectionRevision !== 0 ||
+          activity.contributionPolicySelectionRevision !== 0))
     )
       throw new BizException(BizCode.BAD_REQUEST);
     const root = places.filter((place) => place.sessionId === null),
@@ -619,7 +651,7 @@ export class ActivitySimpleDraftService {
       JSON.parse(
         JSON.stringify({
           activity,
-          template: {
+          template: template && {
             id: template.id,
             definitionHash: template.definitionHash,
             statusCode: template.statusCode,
@@ -687,10 +719,10 @@ export class ActivitySimpleDraftService {
       editable:
         row.statusCode === 'draft' &&
         review?.status !== 'pending' &&
-        template.statusCode === 'active',
+        (!template || template.statusCode === 'active'),
       draftHash: this.hash(bundle),
-      selectedTemplateVersionId: template.id,
-      definitionHash: template.definitionHash!,
+      selectedTemplateVersionId: template?.id ?? null,
+      definitionHash: template?.definitionHash ?? null,
       session: {
         id: session.id,
         code: session.code,
