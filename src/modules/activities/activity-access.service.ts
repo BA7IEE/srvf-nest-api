@@ -237,8 +237,8 @@ export class ActivityAccessService {
     if (!item) throw new BizException(biz);
   }
 
-  listAuthoringActivityTypes(): Promise<{ code: string; label: string }[]> {
-    return this.prisma.dictItem.findMany({
+  listAuthoringActivityTypes(tx?: PrismaTx): Promise<{ code: string; label: string }[]> {
+    return (tx ?? this.prisma).dictItem.findMany({
       where: {
         status: DictItemStatus.ACTIVE,
         deletedAt: null,

@@ -107,6 +107,16 @@ export class ActivitySimpleDraftService {
     @Inject(appConfig.KEY) private readonly config: ConfigType<typeof appConfig>,
   ) {}
 
+  activityTypes(user: CurrentUserPayload) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.identities.current(tx, user, 'app');
+        return this.access.listAuthoringActivityTypes(tx);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   organizationOptions(user: CurrentUserPayload) {
     return this.prisma.$transaction(
       async (tx) => {

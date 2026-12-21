@@ -141,6 +141,8 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       const type = await db.dictType.create({ data: { code, label: code } });
       await db.dictItem.create({ data: { typeId: type.id, code: value, label: value } });
     }
+    const roleType = await db.dictType.findUniqueOrThrow({ where: { code: 'attendance_role' } });
+    await db.dictItem.create({ data: { typeId: roleType.id, code: 'member', label: '队员' } });
     await seedActivityResponsibilitySystemRoles(app);
     publisher = await user('publisher');
     reviewer = await user('reviewer');
@@ -724,10 +726,93 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     evidence.outcome = 'PASS';
   }, 30000);
 
+  it('denies the type picker to a signed-in non-member even with a create grant', async () => {
+    const account = await createTestUser(app, { username: key('no_member'), role: Role.USER });
+    await grant(account.id, ['activity.create.record']);
+    const auth = (await loginAs(app, account.username)).authHeader;
+    expectBizError(
+      await request(httpServer(app))
+        .get(ROOT + '/activity-type-options')
+        .set('Authorization', auth),
+      BizCode.FORBIDDEN,
+    );
+  });
+
+  it('rolls back missing GPS, then saves an unlimited insured direct session and its own map point', async () => {
+    const server = httpServer(app);
+    const body = {
+      operationKey: key('direct_gps'),
+      organizationId,
+      title: '直接创建有定位',
+      activityTypeCode: 'training',
+      startAt: '2099-09-08T00:00:00.000Z',
+      endAt: '2099-09-08T02:00:00.000Z',
+      location: '合成地图集合点',
+      defaultPlaceVisibilityCode: 'staff',
+      instance: {
+        capacity: null,
+        requiresInsurance: true,
+        defaultLocationRequired: true,
+        defaultCheckInRadiusMeters: 120,
+      },
+    };
+    const post = (command: object) =>
+      request(server)
+        .post(ROOT + '/simple-direct')
+        .set('Authorization', publisher.auth)
+        .send(command);
+    const count = await db.activity.count();
+    expectBizError(await post(body), BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID);
+    expect(await db.activity.count()).toBe(count);
+    const coordinate = {
+      longitude: 116.4102445,
+      latitude: 39.9164043,
+      coordinateSystemCode: 'gcj02',
+    };
+    const created = await post({
+      ...body,
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: {
+            name: body.location,
+            addressText: body.location,
+            coordinate,
+            checkInEligible: true,
+          },
+        },
+      ],
+    }).expect(201);
+    const activityId = created.body.data.activityId as string;
+    const session = await db.activitySession.findFirstOrThrow({ where: { activityId } });
+    expect(session).toMatchObject({ capacity: null, locationRequired: true, radiusMeters: 120 });
+    expect(session.longitude?.toFixed(7)).toBe('116.4040000');
+    expect(session.latitude?.toFixed(7)).toBe('39.9150000');
+    const draft = (
+      await request(server)
+        .get(ROOT + '/' + activityId + '/simple-draft')
+        .set('Authorization', publisher.auth)
+        .expect(200)
+    ).body.data;
+    expect(draft).toMatchObject({
+      selectedTemplateVersionId: null,
+      instance: { requiresInsurance: true, capacity: null },
+      position: { capacity: null },
+    });
+    await request(server)
+      .post(ROOT + '/' + activityId + '/publish-reviews')
+      .set('Authorization', publisher.auth)
+      .send({
+        operationKey: key('send_gps'),
+        confirmation: true,
+        expectedDraftHash: draft.draftHash,
+      })
+      .expect(200);
+  });
+
   it('creates a direct draft with organization rights only, resubmits after return and never inherits an active same-type template', async () => {
     const server = httpServer(app);
-    const roleType = await db.dictType.findUniqueOrThrow({ where: { code: 'attendance_role' } });
-    await db.dictItem.create({ data: { typeId: roleType.id, code: 'member', label: '队员' } });
     const owner = await user('direct');
     const binding = await grant(owner.id, ['activity.create.record', 'activity.update.record']);
     const types = await request(server)

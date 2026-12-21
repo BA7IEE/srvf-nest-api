@@ -26,7 +26,6 @@ import {
 } from '../../../common/decorators/api-response.decorator';
 import { IdParamDto } from '../../../common/dto/id-param.dto';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
-import { ActivityAccessService } from '../activity-access.service';
 import { ActivitySimpleDraftService } from '../activity-simple-draft.service';
 import { ActivityMetricSelectionQueryService } from '../activity-metric-selection-query.service';
 import { ActivityPublishReviewResponseDto } from '../activity-publish-review.dto';
@@ -50,7 +49,6 @@ import {
 @Controller('admin/v1/activities')
 export class AdminSimpleActivitiesController {
   constructor(
-    private readonly access: ActivityAccessService,
     private readonly drafts: ActivitySimpleDraftService,
     private readonly options: ActivityMetricSelectionQueryService,
   ) {}
@@ -65,8 +63,8 @@ export class AdminSimpleActivitiesController {
   @ApiOperation({ summary: '本人直接创建可选的已启用活动类型，与队员端同源 [auth]' })
   @ApiWrappedArrayResponse(AdminActivityAuthoringOptionDto)
   @ApiBizErrorResponse(BizCode.UNAUTHORIZED, BizCode.FORBIDDEN)
-  activityTypes() {
-    return this.access.listAuthoringActivityTypes();
+  activityTypes(@CurrentUser() user: CurrentUserPayload) {
+    return this.drafts.activityTypes(user);
   }
 
   @Get('organization-options')
@@ -175,6 +173,8 @@ export class AdminSimpleActivitiesController {
     BizCode.ORGANIZATION_INACTIVE,
     BizCode.ACTIVITY_ORGANIZATION_ROOT_FORBIDDEN,
     BizCode.ACTIVITY_TYPE_CODE_INVALID,
+    BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID,
+    BizCode.ACTIVITY_GENDER_REQUIREMENT_CODE_INVALID,
     BizCode.ATTENDANCE_ROLE_CODE_INVALID,
     BizCode.ACTIVITY_SESSION_WINDOW_INVALID,
     BizCode.ACTIVITY_START_END_INVALID,
