@@ -1254,7 +1254,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     expectBizError(await create({ ...body, gradeCodes: [] }), BizCode.BAD_REQUEST, {
       strictMessage: false,
     });
-    const read = async () =>
+    const read = async (): Promise<{ activity: { updatedAt: string } }> =>
       (
         await request(server)
           .get(route + '/' + id)
@@ -1266,6 +1266,16 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         .patch(route + '/' + id)
         .set('Authorization', publisher.auth)
         .send(data);
+    const checkNoChange = async (expected: string, codes: string[]) => {
+      const count = await db.auditLog.count({ where: { resourceId: id } });
+      const unchanged = (
+        await patch({ gradeCodes: codes, expectedUpdatedAt: expected }).expect(200)
+      ).body.data;
+      expect(unchanged.activity.updatedAt).toBe(expected);
+      expect(unchanged.gradeCodes).toEqual(codes);
+      expect(await db.auditLog.count({ where: { resourceId: id } })).toBe(count);
+    };
+    await checkNoChange(updatedAt, ['reserve', 'level-1']);
     await request(server)
       .put(route + '/' + id + '/qualification-rules')
       .set('Authorization', publisher.auth)
@@ -1317,6 +1327,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       (await patch({ gradeCodes: [], expectedUpdatedAt: renamed.activity.updatedAt }).expect(200))
         .body.data.gradeCodes,
     ).toEqual([]);
+    await checkNoChange((await read()).activity.updatedAt, []);
     const result = await request(server)
       .get(route + '/' + id + '/qualification-rules')
       .set('Authorization', publisher.auth)

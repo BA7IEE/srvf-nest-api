@@ -28,12 +28,12 @@ export async function lockActivity(activityId: string, tx: PrismaTx): Promise<vo
 }
 
 // 旧快照不含报名资格，也不会激活草稿规则。送审和批准时都要在活动锁内核对。
-export async function assertNoUnpublishedGradeRules(activityId: string, tx: PrismaTx) {
+export async function assertNoUnpublishedQualificationRules(activityId: string, tx: PrismaTx) {
   const rules = await tx.activityQualificationRuleSet.findMany({
     where: {
       activityId,
       statusCode: 'draft',
-      rules: { some: { ruleTypeCode: 'grade' } },
+      rules: { some: {} },
     },
     select: { id: true },
     take: 1,
@@ -45,7 +45,7 @@ export async function buildProposalSnapshot(
   activityId: string,
   tx: PrismaTx,
 ): Promise<Prisma.InputJsonValue> {
-  await assertNoUnpublishedGradeRules(activityId, tx);
+  await assertNoUnpublishedQualificationRules(activityId, tx);
   const row = await tx.activity.findUniqueOrThrow({
     where: { id: activityId },
     select: {

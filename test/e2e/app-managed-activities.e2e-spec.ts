@@ -298,6 +298,111 @@ describe('App managed activities core', () => {
     return { activities, publishReviews, responsibilities, roleBindings, audits };
   }
 
+  it('keeps the age filter after clearing grades and refuses a legacy review that cannot activate it', async () => {
+    const actor = await createMember('age-only');
+    const id = await createManagedDraft(actor, '保留年龄条件');
+    const root = `/api/app/v1/my/managed-activities/${id}`;
+    const ruleSets = [
+      {
+        scope: { sessionId: null, positionId: null },
+        rules: [
+          {
+            ruleTypeCode: 'grade',
+            enforcementCode: 'block',
+            operator: 'in',
+            codes: ['volunteer'],
+            sortOrder: 0,
+          },
+          {
+            ruleTypeCode: 'age',
+            enforcementCode: 'block',
+            operator: 'between',
+            minYears: 18,
+            maxYears: null,
+            sortOrder: 1,
+          },
+        ],
+      },
+    ];
+    await request(httpServer(app))
+      .put(`${root}/qualification-rules`)
+      .set('Authorization', actor.auth)
+      .send({ ruleSets })
+      .expect(200);
+    await request(httpServer(app))
+      .patch(root)
+      .set('Authorization', actor.auth)
+      .send({ gradeCodes: [] })
+      .expect(200);
+    const retained = await request(httpServer(app))
+      .get(`${root}/qualification-rules`)
+      .set('Authorization', actor.auth)
+      .expect(200);
+    expect(retained.body.data.ruleSets[0].rules).toMatchObject([
+      { ruleTypeCode: 'age', minYears: 18 },
+    ]);
+    await addLiveSession(actor, id);
+    const legacy = await request(httpServer(app))
+      .post(`${root}/submit-publish-review`)
+      .set('Authorization', actor.auth);
+    expectBizError(legacy, BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+    expect(await prisma.activityPublishReview.count({ where: { activityId: id } })).toBe(0);
+    await request(httpServer(app))
+      .post(`${root}/publish-reviews`)
+      .set('Authorization', actor.auth)
+      .send({ operationKey: `managed-age-${sequence}`, confirmation: true })
+      .expect(200);
+  });
+
+  it.each([[], ['volunteer', 'reserve']].map((gradeCodes) => ({ gradeCodes })))(
+    'keeps metric selection authority for a regular initiator with grades $gradeCodes',
+    async ({ gradeCodes }) => {
+      const actor = await createMember('regular-owner');
+      const created = await request(httpServer(app))
+        .post('/api/app/v1/my/managed-activities')
+        .set('Authorization', actor.auth)
+        .send({ ...createPayload('普通发起人登录手机创建'), gradeCodes })
+        .expect(201);
+      const id = created.body.data.activity.id as string;
+      const root = `/api/app/v1/my/managed-activities/${id}`;
+      await addLiveSession(actor, id);
+      const submit = () =>
+        request(httpServer(app))
+          .post(`${root}/publish-reviews`)
+          .set('Authorization', actor.auth)
+          .send({ operationKey: `managed-owner-${sequence}`, confirmation: true });
+      expectBizError(await submit(), BizCode.ACTIVITY_METRIC_SELECTION_INVALID);
+      const selection = {
+        operationKey: `managed-select-${sequence}`,
+        expectedRevision: 0,
+        metricSelection: { metricRequirementCode: 'not_required', metricSetPointer: null },
+      };
+      await request(httpServer(app))
+        .put(`${root}/metric-selection`)
+        .set('Authorization', actor.auth)
+        .send(selection)
+        .expect(403);
+      await request(httpServer(app))
+        .put(`/api/admin/v1/activities/${id}/metric-selection`)
+        .set('Authorization', reviewerAuth)
+        .send(selection)
+        .expect(200);
+      const submitted = await submit().expect(200);
+      await request(httpServer(app))
+        .post(`/api/admin/v1/activity-publish-reviews/${submitted.body.data.id}/approve`)
+        .set('Authorization', reviewerAuth)
+        .send({ requiresInsuranceConfirmed: true, operationKey: `managed-approve-${sequence}` })
+        .expect(200);
+      const rules = await prisma.activityQualificationRuleSet.findMany({
+        where: { activityId: id, statusCode: 'active' },
+        include: { rules: true },
+      });
+      expect(rules.flatMap((r) => r.rules.map((rule) => rule.ruleTypeCode))).toEqual(
+        gradeCodes.length ? ['grade'] : [],
+      );
+    },
+  );
+
   it('AUD-0071 durable ordinary draft replays one creation and its receipt only for the same actor', async () => {
     const owner = await createMember('durable-draft-owner');
     const other = await createMember('durable-draft-other');

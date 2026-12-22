@@ -996,6 +996,35 @@ describe('ActivitiesService (characterization)', () => {
       expect(prisma.activity.update).not.toHaveBeenCalled();
     });
 
+    it.each(['publish', 'publishWithAudienceTags'] as const)(
+      'rejects %s with any staged qualification even after the last grade has been removed',
+      async (action) => {
+        const prisma = makePrismaMock();
+        prisma.activity.findFirst.mockResolvedValue(
+          makeActivityRow({ statusCode: 'draft', isPublicRegistration: true }),
+        );
+        prisma.activityQualificationRuleSet.findMany.mockResolvedValue([{ id: 'age-only' }]);
+        const service = makeService(prisma, {
+          workflowEnabled: false,
+          stateMachine: makeStateMachineMock({ allowed: true, nextStatusCode: 'published' }),
+        });
+        await expect(
+          service[action](
+            'act-1',
+            { requiresInsuranceConfirmed: true, audienceTagCodes: [] },
+            makeCurrentUser(),
+            META,
+          ),
+        ).rejects.toEqual(new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID));
+        expect(prisma.activityQualificationRuleSet.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { activityId: 'act-1', statusCode: 'draft', rules: { some: {} } },
+          }),
+        );
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+      },
+    );
+
     it('rechecks the effective editor and record permission after taking the activity lock', async () => {
       const prisma = makePrismaMock();
       const actor = makeCurrentUser({ memberId: 'initiator' });

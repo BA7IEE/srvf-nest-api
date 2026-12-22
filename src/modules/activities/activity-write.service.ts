@@ -621,6 +621,10 @@ export class ActivityWriteService {
       const gradesChanged =
         dto.gradeCodes !== undefined &&
         (await this.qualifications.setDraftGrades(tx, id, dto.gradeCodes));
+      // 同一组等级（含换序和重复清空）未发生业务变更，不能制造修改记录。
+      if (dto.gradeCodes !== undefined && !gradesChanged && Object.keys(data).length === 0) {
+        return toResponseDto(current, await this.images.signImages(current));
+      }
       if (
         current.statusCode === ACTIVITY_STATUS_DRAFT &&
         (gradesChanged || Object.keys(data).length > 0)
@@ -664,7 +668,7 @@ export class ActivityWriteService {
         actorUserId: currentUser.id,
         actorRoleSnap: currentUser.role,
         priorStatusCode: current.statusCode,
-        changedFields: Object.keys(dto),
+        changedFields: Object.keys(dto).filter((field) => field !== 'gradeCodes' || gradesChanged),
         auditMeta,
         tx,
       });
