@@ -1150,6 +1150,18 @@ describe('activity batch4 onsite participation', () => {
     return `/api/app/v1/my/managed-activities/${scenario.activityId}`;
   }
 
+  async function readPunchRules(scenario: Scenario) {
+    const reply = await request(httpServer(app))
+      .get(`${managed(scenario)}/onsite/sessions/${scenario.sessions[0].id}/punch-events`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    return reply.body.data.items as Array<{
+      eventType: string;
+      eventId: string;
+      canCorrect: boolean;
+    }>;
+  }
+
   function finalCheckout(
     scenario: Scenario,
     items: { participationIdentityId: string; checkOutAt?: string }[],
@@ -2022,6 +2034,14 @@ describe('activity batch4 onsite participation', () => {
     await expect(imported(scenario, id, 'check_in', at(3))).rejects.toMatchObject(refused);
     await imported(scenario, id, 'check_in', at(0));
     await expect(imported(scenario, id, 'check_out', at(3))).rejects.toMatchObject(refused);
+    const pending = await request(httpServer(app))
+      .get(managed(scenario) + '/settlement')
+      .set('Authorization', superAuth)
+      .expect(200);
+    expect(pending.body.data.gaps).toContainEqual({ gapCode: 'open_segment', count: 1 });
+    expect(pending.body.data.gaps).not.toContainEqual(
+      expect.objectContaining({ gapCode: 'onsite_times_missing' }),
+    );
     await imported(scenario, id, 'check_out', at(2));
     expect(
       await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
@@ -2030,6 +2050,57 @@ describe('activity batch4 onsite participation', () => {
     await expect(imported(scenario, id, 'check_in', at(1))).rejects.toMatchObject({
       biz: ATTENDANCE_MESSAGES.sealed,
     });
+    const sealed = await readPunchRules(scenario);
+    expect(sealed).toHaveLength(2);
+    for (const punch of sealed) {
+      expect(punch.canCorrect).toBe(false);
+      for (const action of ['void', 'replace']) {
+        expectBizError(
+          await request(httpServer(app))
+            .post(`${managed(scenario)}/onsite/punch-events/${punch.eventId}/${action}`)
+            .set('Authorization', managerAuth)
+            .send({ operationKey: 'sealed-import-' + ++sequence, reason: '检查已封场凭证' }),
+          ATTENDANCE_MESSAGES.sealed,
+        );
+      }
+    }
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(4);
+  });
+
+  it('does not mistake an earlier cancelled walk-in for the current ordinary admission', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const identityId = await addOnsite(scenario);
+    expect(await countUnrecordedWalkIns(prisma, scenario.activityId)).toBe(1);
+    // Re-registration reuses the identity. The old immutable receipt remains.
+    await prisma.activityParticipationRevision.createMany({
+      data: [
+        {
+          identityId,
+          revision: 2,
+          statusCode: 'cancelled',
+          sourceCode: 'self',
+          effectiveAt: new Date(),
+          createdByUserId: managerUserId,
+        },
+        {
+          identityId,
+          revision: 3,
+          statusCode: 'pass',
+          sourceCode: 'self',
+          effectiveAt: new Date(),
+          createdByUserId: managerUserId,
+          positionId: scenario.sessions[0].positionId,
+        },
+      ],
+    });
+    await prisma.activityParticipationIdentity.update({
+      where: { id: identityId },
+      data: { currentRevision: 3, version: { increment: 2 } },
+    });
+    expect(await countUnrecordedWalkIns(prisma, scenario.activityId)).toBe(0);
+    await sealScenario(scenario).expect(200);
   });
 
   it('keeps the walk-in time requirement if the end changes after admission', async () => {
@@ -2716,8 +2787,17 @@ describe('activity batch4 onsite participation', () => {
     expect(await readPending()).not.toContainEqual(
       expect.objectContaining({ gapCode: 'onsite_times_missing' }),
     );
+    const unsealed = await readPunchRules(scenario);
+    expect(unsealed).toHaveLength(4);
+    for (const row of unsealed) expect(row.canCorrect).toBe(row.eventType === 'check_out');
     const seal = await sealScenario(scenario).expect(200);
     const extra = await createTarget();
+    expect((await readPunchRules(scenario)).map((row) => row.canCorrect)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
     expectBizError(
       await attendanceRecord(
         scenario,

@@ -1,5 +1,6 @@
 import {
   attendanceWriteBarrier,
+  isPostEndPunch,
   POST_END_CHECKOUT_PREFIX,
   MANUAL_REASON_PREFIX,
 } from '../../common/activity-workflow/attendance-cutoff';
@@ -1832,29 +1833,22 @@ export class AttendancePunchCommandService {
         // Ordinary replacement timestamps are server-now, so replacing a
         // retrospective fact would move it outside the window and could also
         // erase a short/manual decision. Replays have already returned above.
-        const retrospective = new Set(
-          priorEvents
-            .filter(
-              (event) =>
-                event.sourceCode === 'proxy' &&
-                event.occurredAt < event.receivedAt &&
-                /^post-end:[a-f0-9]{64}:\d+(?::(?:paper|short):in)?$/.test(event.eventKey),
-            )
-            .map((event) => event.id),
-        );
-        if (retrospective.size) {
-          const linked = this.project(priorEvents, session).segments.some(
+        const retrospective = new Set(priorEvents.filter(isPostEndPunch).map((event) => event.id));
+        const linked =
+          retrospective.size > 0 &&
+          this.project(priorEvents, session).segments.some(
             (segment) =>
               segment.sourceCheckInEventId === target.id &&
               !!segment.sourceCloseEventId &&
               (retrospective.has(segment.sourceCloseEventId) || retrospective.has(target.id)),
           );
-          if (linked || retrospective.has(target.id)) {
-            const barrier = await attendanceWriteBarrier(tx, input.activityId);
-            if (barrier) throw new BizException(barrier);
-            if (linked || input.actionCode === 'replace')
-              throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
-          }
+        // Once sealed neither CSV imports nor post-end commands can re-close
+        // a segment. Keep their existing close facts intact.
+        if (linked || retrospective.has(target.id) || target.sourceCode === 'import') {
+          const barrier = await attendanceWriteBarrier(tx, input.activityId);
+          if (barrier) throw new BizException(barrier);
+          if (linked || (retrospective.has(target.id) && input.actionCode === 'replace'))
+            throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
         }
         const created = await this.appendCorrectionEvent(
           tx,

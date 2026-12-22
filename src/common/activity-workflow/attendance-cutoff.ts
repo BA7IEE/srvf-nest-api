@@ -7,6 +7,19 @@ export const MANUAL_REASON_PREFIX = {
   short: '【短时转手工认定】',
 } as const;
 
+export function isPostEndPunch(event: {
+  sourceCode: string;
+  occurredAt: Date;
+  receivedAt: Date;
+  eventKey: string;
+}) {
+  return (
+    event.sourceCode === 'proxy' &&
+    event.occurredAt < event.receivedAt &&
+    /^post-end:[a-f0-9]{64}:\d+(?::(?:paper|short):in)?$/.test(event.eventKey)
+  );
+}
+
 // Both modes retain actual instants. A client-supplied label on an ordinary
 // proxy punch alone must never be able to change the settlement path.
 export function manualAttendanceKind(event: {
@@ -61,20 +74,19 @@ export async function offersOnsiteParticipation(db: Prisma.TransactionClient, ac
 // A post-end walk-in explicitly declares actual attendance, unlike an ordinary
 // registrant who may be absent. A seal cannot strand their paper times.
 // Return only a count. The roster still requires its own read permission.
-export function countUnrecordedWalkIns(tx: Prisma.TransactionClient, activityId: string) {
-  return tx.activityParticipationIdentity.count({
+export async function countUnrecordedWalkIns(tx: Prisma.TransactionClient, activityId: string) {
+  const lateWalkIn = {
+    sourceCode: 'onsite',
+    statusCode: 'pass',
+    preferenceSnapshot: { path: ['onsiteTiming', 'postEnd'], equals: true },
+  } satisfies Prisma.ActivityParticipationRevisionWhereInput;
+  const candidates = await tx.activityParticipationIdentity.findMany({
     where: {
       activityId,
       populationIncluded: true,
       currentStatusCode: 'pass',
       session: { deletedAt: null, statusCode: 'scheduled' },
-      revisions: {
-        some: {
-          sourceCode: 'onsite',
-          statusCode: 'pass',
-          preferenceSnapshot: { path: ['onsiteTiming', 'postEnd'], equals: true },
-        },
-      },
+      revisions: { some: lateWalkIn },
       serviceSegmentRevisions: {
         none: {
           statusCode: { not: 'superseded' },
@@ -83,7 +95,15 @@ export function countUnrecordedWalkIns(tx: Prisma.TransactionClient, activityId:
         },
       },
     },
+    select: {
+      currentRevision: true,
+      revisions: { where: lateWalkIn, select: { revision: true } },
+    },
   });
+  // A later ordinary registration can reuse a cancelled walk-in's identity.
+  return candidates.filter((row) =>
+    row.revisions.some((revision) => revision.revision === row.currentRevision),
+  ).length;
 }
 
 /** Command callers must own the Activity lock. Read projections are hints only. */

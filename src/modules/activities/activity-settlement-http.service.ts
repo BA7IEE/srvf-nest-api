@@ -525,6 +525,25 @@ export class ActivitySettlementHttpService {
     }
     if (draft === null) {
       gaps.push({ gapCode: 'draft_missing', count: 1 });
+      if (
+        !seal &&
+        !submitted &&
+        !posted &&
+        !closure &&
+        (activity.statusCode === 'terminated' || activity.endAt < new Date())
+      ) {
+        // Match the seal command. An imported arrival without a departure
+        // requires checkout, not a second attendance record.
+        const count = await this.prisma.participantServiceSegmentRevision.count({
+          where: {
+            identity: { activityId },
+            statusCode: { not: 'superseded' },
+            resultCode: { notIn: ['voided', 'replaced'] },
+            checkOutAt: null,
+          },
+        });
+        if (count) gaps.push({ gapCode: 'open_segment', count });
+      }
     } else {
       if (
         seal !== null &&

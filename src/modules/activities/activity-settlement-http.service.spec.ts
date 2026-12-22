@@ -359,7 +359,10 @@ describe('E4 settlement HTTP read proof wiring', () => {
       settlementReviewAction: { findFirst: jest.fn().mockResolvedValue(null) },
       activitySettlementClosureRevision: { findFirst: jest.fn().mockResolvedValue(null) },
       ledgerPostingBatch: { findFirst: jest.fn().mockResolvedValue({ id: 'committed-batch' }) },
-      activityParticipationIdentity: { count: jest.fn().mockResolvedValue(0) },
+      activityParticipationIdentity: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       participantServiceSegmentRevision: { count: jest.fn().mockResolvedValue(0) },
       participantSettlementResultRevision: { findMany: jest.fn().mockResolvedValue([]) },
     };
