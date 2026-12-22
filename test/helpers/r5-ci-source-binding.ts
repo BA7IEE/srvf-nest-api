@@ -421,7 +421,7 @@ export type R5LaunchIdentity = R5CiInstanceIdentity & {
   readonly ordinaryRole: { readonly name: string; readonly oid: number };
   readonly approvalReference: string;
 };
-export function r5LaunchSourceBinding(identity: R5LaunchIdentity, checkout = process.cwd()) {
+function validateLaunch(identity: R5LaunchIdentity) {
   if (
     !isHumanCorrectionLaunchIdentity(identity.database, identity.ordinaryRole) ||
     Object.keys(identity.ordinaryRole).sort().join(',') !== 'name,oid' ||
@@ -431,7 +431,24 @@ export function r5LaunchSourceBinding(identity: R5LaunchIdentity, checkout = pro
     identity.approvalReference === 'disposable-ci-authentication-only'
   )
     throw new Error('R5_LAUNCH_IDENTITY_REJECTED');
+}
+
+export function r5LaunchSourceBinding(identity: R5LaunchIdentity, checkout = process.cwd()) {
+  validateLaunch(identity);
   return compileBinding(identity, checkout, identity.ordinaryRole.name);
+}
+
+/** For checking the predecessor only. Never return installable 169 SQL or
+ * make the runtime/first-install target selectable by the caller. */
+export function correctionPredecessor169(identity: R5LaunchIdentity) {
+  validateLaunch(identity);
+  const { base, supplemental, catalogSha256, bodySha256 } = compileBinding(
+    identity,
+    process.cwd(),
+    identity.ordinaryRole.name,
+    '169',
+  );
+  return { base, supplemental, catalogSha256, bodySha256 };
 }
 
 /** Only independently captured instance identities are variable. No target
@@ -445,6 +462,7 @@ function compileBinding(
   identity: R5CiInstanceIdentity,
   checkout: string,
   ordinaryLogin: string | null,
+  revision: 'current' | '169' = 'current',
 ) {
   const source = sourceCatalog();
   if (
@@ -479,12 +497,14 @@ function compileBinding(
     const tables = catalog.tables as SourceTable[];
     if (includeCorrectionProofIndexes) {
       applyInheritedCorrectionProofIndexes(catalog, checkout);
-      projectDepartmentVisibility(tables);
     } else projectHumanItems(tables);
-    projectActivityLocations(
-      tables,
-      includeCorrectionProofIndexes ? 'Activity' : 'ActivitySession',
-    );
+    if (revision === 'current') {
+      if (includeCorrectionProofIndexes) projectDepartmentVisibility(tables);
+      projectActivityLocations(
+        tables,
+        includeCorrectionProofIndexes ? 'Activity' : 'ActivitySession',
+      );
+    }
     if (ordinaryLogin) projectOrdinaryAccess(tables, ordinaryLogin);
     const functions = catalog.functions as Record<string, unknown>[];
     for (const [signature, previous, replacement] of [

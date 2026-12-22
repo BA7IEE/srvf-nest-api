@@ -1,5 +1,6 @@
 /** Offline compiler only. No datasource, pg driver, login change or execution.
  * Expected definitions always come from checksum-pinned source, never pg_dump. */
+import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import {
@@ -13,6 +14,7 @@ import {
 import {
   R5_CI_ROLES as roles,
   r5CiMigrationSources,
+  correctionPredecessor169,
   r5LaunchSourceBinding,
   type R5LaunchIdentity,
 } from '../test/helpers/r5-ci-source-binding';
@@ -28,8 +30,14 @@ const reference = (value: string) =>
   typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_./-]{1,127}$/.test(value);
 const json = (value: unknown) => "'" + JSON.stringify(value).replaceAll("'", "''") + "'::jsonb";
 
-export function compileCorrectionInstallation(identity: R5LaunchIdentity) {
-  const b = r5LaunchSourceBinding(identity);
+// Shared v2 receipt format. This pure helper never chooses an installation mode.
+function receiptCompiler(
+  identity: R5LaunchIdentity,
+  b: Pick<
+    ReturnType<typeof r5LaunchSourceBinding>,
+    'base' | 'supplemental' | 'bodySha256' | 'catalogSha256'
+  >,
+) {
   const role = (name: string) => ({ name, oid: identity.roles[name] });
   const target = {
     approvalReference: identity.approvalReference,
@@ -49,6 +57,74 @@ export function compileCorrectionInstallation(identity: R5LaunchIdentity) {
     },
   };
   const targetSha256 = humanCorrectionTargetSha256(target);
+  function installedRecord(proofs: Proofs): HumanCorrectionInstalledConnection {
+    const receipt = (v: Receipt) => {
+      if (
+        v.targetSha256 !== targetSha256 ||
+        !reference(v.reference) ||
+        typeof v.sha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(v.sha256)
+      )
+        throw new Error('R5_TARGET_RECEIPT_REQUIRED');
+      return { reference: v.reference, sha256: v.sha256 };
+    };
+    if (
+      !proofs?.installation ||
+      !proofs.authentication ||
+      !reference(proofs.credentialBindingReference) ||
+      proofs.installation.reference === proofs.authentication.reference ||
+      proofs.installation.sha256 === proofs.authentication.sha256
+    )
+      throw new Error('R5_DISTINCT_RECEIPTS_REQUIRED');
+    return {
+      schema: 'srvf-r5-human-correction-installed-connection/v2',
+      status: 'INSTALLED_AND_SOURCE_VERIFIED',
+      ...target,
+      sourceQualificationReference: 'pinned-migrations-and-reviewed-launch-acl',
+      installationReceipt: receipt(proofs.installation),
+      authenticationReceipt: receipt(proofs.authentication),
+      credentialBindingReference: proofs.credentialBindingReference,
+    };
+  }
+  return { targetSha256, installedRecord };
+}
+
+/** Validate an independently pinned predecessor. Only the current target can issue records. */
+export function verifyCorrectionPredecessor(
+  identity: R5LaunchIdentity,
+  previous: { recordJson: string; recordSha256: string; targetSha256: string },
+) {
+  if (
+    typeof previous.recordJson !== 'string' ||
+    Buffer.byteLength(previous.recordJson) > 2 * 1024 * 1024 ||
+    sha(previous.recordJson) !== previous.recordSha256
+  )
+    throw new Error('R5_PREDECESSOR_FILE_MISMATCH');
+  const record = JSON.parse(previous.recordJson) as HumanCorrectionInstalledConnection;
+  const binding = correctionPredecessor169(identity);
+  const { targetSha256, installedRecord } = receiptCompiler(identity, binding);
+  if (
+    targetSha256 !== previous.targetSha256 ||
+    !isDeepStrictEqual(
+      record,
+      installedRecord({
+        installation: { ...record.installationReceipt, targetSha256 },
+        authentication: { ...record.authenticationReceipt, targetSha256 },
+        credentialBindingReference: record.credentialBindingReference,
+      }),
+    )
+  )
+    throw new Error('R5_PREDECESSOR_TARGET_MISMATCH');
+  return { record, binding };
+}
+
+export function currentCorrectionTarget(identity: R5LaunchIdentity) {
+  const binding = r5LaunchSourceBinding(identity);
+  return { binding, ...receiptCompiler(identity, binding) };
+}
+
+export function compileCorrectionInstallation(identity: R5LaunchIdentity) {
+  const { binding: b, targetSha256, installedRecord } = currentCorrectionTarget(identity);
   const normal = identity.ordinaryRole;
   const migrations = r5CiMigrationSources().map(({ name, sha256 }) => ({ name, sha256 }));
   // Only fixed identifiers from the checked-in catalog, never a user-supplied list.
@@ -138,35 +214,6 @@ SET LOCAL ROLE "${roles.caller}";
 SELECT public.r5_correction_boundary_preflight();
 COMMIT;
 `;
-  function installedRecord(proofs: Proofs): HumanCorrectionInstalledConnection {
-    const receipt = (v: Receipt) => {
-      if (
-        v.targetSha256 !== targetSha256 ||
-        !reference(v.reference) ||
-        typeof v.sha256 !== 'string' ||
-        !/^[a-f0-9]{64}$/.test(v.sha256)
-      )
-        throw new Error('R5_TARGET_RECEIPT_REQUIRED');
-      return { reference: v.reference, sha256: v.sha256 };
-    };
-    if (
-      !proofs?.installation ||
-      !proofs.authentication ||
-      !reference(proofs.credentialBindingReference) ||
-      proofs.installation.reference === proofs.authentication.reference ||
-      proofs.installation.sha256 === proofs.authentication.sha256
-    )
-      throw new Error('R5_DISTINCT_RECEIPTS_REQUIRED');
-    return {
-      schema: 'srvf-r5-human-correction-installed-connection/v2',
-      status: 'INSTALLED_AND_SOURCE_VERIFIED',
-      ...target,
-      sourceQualificationReference: 'pinned-migrations-and-reviewed-launch-acl',
-      installationReceipt: receipt(proofs.installation),
-      authenticationReceipt: receipt(proofs.authentication),
-      credentialBindingReference: proofs.credentialBindingReference,
-    };
-  }
   return { sql, sqlSha256: sha(sql), targetSha256, installedRecord };
 }
 
