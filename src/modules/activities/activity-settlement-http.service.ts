@@ -1,3 +1,4 @@
+import { offersOnsiteParticipation } from '../../common/activity-workflow/attendance-cutoff';
 import { createHash } from 'node:crypto';
 
 import { Injectable, Optional } from '@nestjs/common';
@@ -28,6 +29,7 @@ import { SettlementDraftDispatchService } from './settlement-draft-dispatch.serv
 import {
   SettlementDraftService,
   type SettlementDraftItemUpdateInput,
+  type SettlementBatchUpdateInput,
   type SettlementDraftItemUpdateResult,
 } from './settlement-draft.service';
 import type { SettlementReviewExpectation } from './settlement-review-comparison';
@@ -160,6 +162,8 @@ export interface SettlementHttpVersionPointer {
 }
 
 export interface SettlementHttpWorkbenchResult {
+  attendancePreparation?: { canReadRoster: boolean; canAddOnsiteParticipation: boolean };
+  canEditDraftItems?: boolean;
   contributionProof?: ContributionProofSummary;
   draftGenerationJob?: { jobId: string; statusCode: string; settlementVersionId: string | null };
   activityId: string;
@@ -197,7 +201,7 @@ export interface SettlementHttpWorkbenchResult {
 export interface SettlementHttpItem {
   identityId: string;
   decisionCode: 'pending' | 'determined';
-  session: { id: string; code: string; name: string };
+  session: { id: string; code: string; name: string; startAt: Date; endAt: Date };
   member: {
     id: string;
     memberNo: string;
@@ -209,6 +213,7 @@ export interface SettlementHttpItem {
   recognizedServiceHours: number | null;
   recognizedContributionPoints: number | null;
   calculatedServiceHours: number | null;
+  evidenceHoursLimit?: number | null;
   calculatedContributionPoints: number | null;
   adjustmentReason: string | null;
   lateFlag: boolean | null;
@@ -412,6 +417,13 @@ export class ActivitySettlementHttpService {
     const activity = await this.prisma.activity.findFirst({
       where: { id: activityId, deletedAt: null },
       select: {
+        statusCode: true,
+        endAt: true,
+        responsibilityAssignments: {
+          where: { memberId: currentUser.memberId ?? '', status: 'active' },
+          take: 1,
+          select: { canManageAttendance: true, canManageRegistrations: true },
+        },
         workflowRevision: true,
         evidenceState: { select: { evidenceRevision: true, populationRevision: true } },
         settlementRun: {
@@ -585,12 +597,44 @@ export class ActivitySettlementHttpService {
       gaps.push({ gapCode: 'human_correction_background_disabled', count: 1 });
     }
     if (contributionProof?.pending) gaps.push({ gapCode: 'contribution_pending', count: 1 });
+    const can = (action: string) =>
+      this.authz.can(currentUser, action, { type: 'activity', id: activityId });
+    const mine = activity.responsibilityAssignments[0];
+    const readyToPrepare =
+      mine &&
+      !seal &&
+      !closure &&
+      !submitted &&
+      !posted &&
+      (status === 'not_started' || status === 'drafting') &&
+      (activity.statusCode === 'terminated' ||
+        (activity.statusCode === 'published' && activity.endAt < new Date()));
+    const attendancePreparation = readyToPrepare
+      ? {
+          canReadRoster:
+            mine.canManageAttendance && (await can(ACTIVITY_SETTLEMENT_ACTION.attendanceRead)),
+          canAddOnsiteParticipation:
+            activity.statusCode === 'published' &&
+            mine.canManageRegistrations &&
+            (await can('activity-registration.read.record')) &&
+            (await can('activity-registration.create.record')) &&
+            (await offersOnsiteParticipation(this.prisma, activityId)),
+        }
+      : undefined;
+    const canEditDraftItems =
+      status === 'drafting' &&
+      !!draft &&
+      !!seal &&
+      !gaps.some(({ gapCode }) => gapCode === 'draft_version_stale') &&
+      (await can(ACTIVITY_SETTLEMENT_ACTION.updateDraft));
     const draftGenerationJob =
       seal && !sealIsStale && (status === 'not_started' || status === 'drafting')
         ? await this.drafts.currentGenerationJob(activityId, seal.id)
         : null;
     return {
       activityId,
+      attendancePreparation,
+      canEditDraftItems,
       ...(draftGenerationJob ? { draftGenerationJob } : {}),
       run: activity.settlementRun,
       seal,
@@ -693,8 +737,16 @@ export class ActivitySettlementHttpService {
         ],
         select: {
           id: true,
-          session: { select: { id: true, code: true, name: true } },
+          session: { select: { id: true, code: true, name: true, startAt: true, endAt: true } },
           member: { select: { id: true, memberNo: true, realName: true, nickname: true } },
+          serviceSegmentRevisions: {
+            where: {
+              statusCode: { in: ['draft', 'committed'] },
+              resultCode: 'valid',
+              checkOutAt: { not: null },
+            },
+            select: { serviceHours: true },
+          },
           settlementResultRevisions: {
             where: { settlementVersionId: selected.id },
             select: {
@@ -750,6 +802,13 @@ export class ActivitySettlementHttpService {
     return {
       items: rows.map((row) => {
         const result = row.settlementResultRevisions[0] ?? null;
+        const validSegments = row.serviceSegmentRevisions ?? [];
+        const evidenceHoursLimit = validSegments.length
+          ? validSegments
+              .reduce((sum, s) => sum.plus(s.serviceHours ?? 0), new Prisma.Decimal(0))
+              .toNumber()
+          : null;
+
         const pendingPoints = nativeDraft && result?.resultCode === 'present';
         const calculated = pendingPoints
           ? ready
@@ -757,6 +816,7 @@ export class ActivitySettlementHttpService {
             : null
           : (result?.calculatedContributionPoints.toNumber() ?? null);
         return {
+          ...(!posted && !submitted && row.serviceSegmentRevisions ? { evidenceHoursLimit } : {}),
           identityId: row.id,
           decisionCode: result === null ? 'pending' : 'determined',
           session: row.session,
@@ -784,6 +844,20 @@ export class ActivitySettlementHttpService {
       total,
       page: query.page,
       pageSize: query.pageSize,
+    };
+  }
+
+  async updateDraftItems(input: SettlementBatchUpdateInput, currentUser: CurrentUserPayload) {
+    const action = ACTIVITY_SETTLEMENT_ACTION.updateDraft;
+    await this.assertCanActivity(currentUser, action, input.activityId);
+    const rows = await this.draftItems.updateItems(input, (tx) =>
+      this.recheckAppWriter(tx, currentUser, action, input.activityId),
+    );
+    return {
+      items: rows.map(({ participationIdentityId, ...row }) => ({
+        ...row,
+        identityId: participationIdentityId,
+      })),
     };
   }
 

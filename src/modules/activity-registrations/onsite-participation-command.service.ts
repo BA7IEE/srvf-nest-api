@@ -1,3 +1,4 @@
+import { attendanceWriteBarrier } from '../../common/activity-workflow/attendance-cutoff';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma, UserStatus } from '@prisma/client';
 
@@ -219,7 +220,7 @@ export class OnsiteParticipationCommandService {
     // Activity is still FOR UPDATE here; formal posting and closure writers take that same root
     // lock before changing their facts. A new key therefore observes a serialized finality state.
     const now = new Date();
-    await this.assertNewOnsiteParticipationIsStillOpen(input.tx, activity, now);
+    await this.assertNewOnsiteParticipationIsStillOpen(input.tx, activity);
 
     const headers = await this.lockRegistrationHeaders(
       input.tx,
@@ -551,33 +552,10 @@ export class OnsiteParticipationCommandService {
   private async assertNewOnsiteParticipationIsStillOpen(
     tx: PrismaTx,
     activity: LockedActivity,
-    now: Date,
   ): Promise<void> {
-    if (now.getTime() > activity.endAt.getTime()) {
-      throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
-    }
-
-    // The root Activity lock serializes all formal posting/closure writers.  These are reads,
-    // not new locks: the onsite caller never writes settlement or closure facts, so taking their
-    // rows would widen the caller's fixed lock sequence without strengthening the root protocol.
-    const postedRun = await tx.attendanceSettlementRun.findUnique({
-      where: { activityId: activity.id },
-      select: { statusCode: true, currentPostedVersion: true },
-    });
-    if (
-      postedRun !== null &&
-      (postedRun.statusCode === 'posting' ||
-        postedRun.statusCode === 'posted' ||
-        postedRun.currentPostedVersion !== null)
-    ) {
-      throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
-    }
-
-    const activeClosure = await tx.activitySettlementClosureRevision.findFirst({
-      where: { activityId: activity.id, statusCode: 'active' },
-      select: { id: true },
-    });
-    if (activeClosure !== null) {
+    // Natural end does not close the registration roster. Preserve the onsite
+    // command's existing refusal code and exact-replay semantics.
+    if (await attendanceWriteBarrier(tx, activity.id)) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
     }
   }

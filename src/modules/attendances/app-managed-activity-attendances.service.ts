@@ -1,3 +1,7 @@
+import {
+  manualAttendanceKind,
+  attendanceWriteBarrier,
+} from '../../common/activity-workflow/attendance-cutoff';
 import { activityPunchPeriod } from './activity-punch-period';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -14,6 +18,7 @@ import {
   AppManagedActivityCheckInDto,
   AppManagedActivityCheckInsQueryDto,
   AppManagedSessionRosterItemDto,
+  AppManagedSessionRosterPageDto,
   AppManagedOnsiteSessionDto,
 } from './dto/app/app-managed-attendance.dto';
 import {
@@ -98,7 +103,7 @@ export class AppManagedActivityAttendancesService {
     sessionId: string,
     { page, pageSize }: AppManagedActivityCheckInsQueryDto,
     user: CurrentUserPayload,
-  ): Promise<PageResultDto<AppManagedSessionRosterItemDto>> {
+  ): Promise<AppManagedSessionRosterPageDto> {
     return this.prisma.$transaction(
       async (tx) => {
         await this.assertCanReadOnsiteEvidence(tx, activityId, user);
@@ -107,6 +112,7 @@ export class AppManagedActivityAttendancesService {
           select: {
             statusCode: true,
             activity: { select: { statusCode: true, startAt: true, endAt: true } },
+            checkOutCloseAt: true,
             terminationCheckOutDeadline: true,
             locationRequired: true,
           },
@@ -138,8 +144,17 @@ export class AppManagedActivityAttendancesService {
               select: {
                 checkInAt: true,
                 checkOutAt: true,
+                sourceCheckInEventId: true,
                 sourceCheckInEvent: {
-                  select: { position: { select: { name: true, locationRequired: true } } },
+                  select: {
+                    eventKey: true,
+                    eventTypeCode: true,
+                    sourceCode: true,
+                    receivedAt: true,
+                    occurredAt: true,
+                    reason: true,
+                    position: { select: { name: true, locationRequired: true } },
+                  },
                 },
               },
             },
@@ -157,18 +172,29 @@ export class AppManagedActivityAttendancesService {
           activityStatus === 'published' &&
           now >= session.activity.startAt &&
           now <= session.activity.endAt;
+        const checkOutDeadline = activityPunchPeriod(
+          session.activity,
+          'check_out',
+          session.terminationCheckOutDeadline,
+        ).closesAt;
         const outWindow =
           writable &&
           (activityStatus === 'published' || activityStatus === 'terminated') &&
           now >= session.activity.startAt &&
-          now <=
-            activityPunchPeriod(session.activity, 'check_out', session.terminationCheckOutDeadline)
-              .closesAt;
+          now <= checkOutDeadline;
+        const canPostEndCheckout =
+          writable &&
+          (activityStatus === 'published' || activityStatus === 'terminated') &&
+          now > checkOutDeadline &&
+          !(await attendanceWriteBarrier(tx, activityId));
 
         return {
           page,
           pageSize,
           total,
+          checkOutDeadline,
+          canPostEndCheckout,
+          attendanceStartAt: session.activity.startAt,
           items: rows.map((row): AppManagedSessionRosterItemDto => {
             const segment = row.serviceSegmentRevisions[0];
             const open = segment?.checkOutAt === null;
@@ -188,6 +214,11 @@ export class AppManagedActivityAttendancesService {
               memberLabel: formatMemberLabel(row.member),
               positionName: position?.name ?? null,
               state: open ? 'present' : segment ? 'checked_out' : 'not_checked_in',
+              openCheckInAt: open ? segment.checkInAt : null,
+              openCheckInEventId: open ? segment.sourceCheckInEventId : null,
+              manualAttendance: segment?.sourceCheckInEvent
+                ? manualAttendanceKind(segment.sourceCheckInEvent)
+                : null,
               allowedAction,
               locationRequired: position?.locationRequired ?? session.locationRequired,
             };

@@ -169,6 +169,39 @@ describe('Reviewed contribution and immutable policy evaluation', () => {
     120_000,
   );
 
+  it('batch review validates segment duration and freezes the confirmed score under a native policy', async () => {
+    const source = await createE4Source(f);
+    const draft = f.app.get(SettlementDraftService);
+    const base = {
+      activityId: source.activityId,
+      expectedDraftVersion: source.expectation.expectedDraftVersion,
+      reason: '核对纸质记录和签到时长',
+    };
+    const decision = {
+      participationIdentityId: source.identity.id,
+      resultCode: 'present',
+      recognizedServiceHours: 1,
+      recognizedContributionPoints: 1.25,
+    };
+    await expect(
+      draft.updateItems({ ...base, items: [{ ...decision, recognizedServiceHours: 1.01 }] }),
+    ).rejects.toMatchObject({ failures: [{ index: 0 }] });
+    await draft.updateItems({ ...base, items: [decision] });
+    const submitted = await submitE4Time(f, source, await prepareE4Time(f, source));
+    const version = await f.db.attendanceSettlementVersion.findUniqueOrThrow({
+      where: { id: submitted.settlementVersionId },
+    });
+    expect(version.contributionRegimeCode).toBe('policy_v1');
+    const frozen = await f.db.participantSettlementResultRevision.findFirstOrThrow({
+      where: {
+        settlementVersionId: submitted.settlementVersionId,
+        participationIdentityId: source.identity.id,
+      },
+    });
+    expect(frozen.adjustmentReason).toBe(base.reason);
+    expect(frozen.recognizedContributionPoints.toFixed(2)).toBe('1.25');
+  }, 120_000);
+
   it('treats a manually confirmed training zero as distinct from no action', async () => {
     const source = await createE4Source(f, {
       manualRecognition: { serviceHours: 0, points: 0 },

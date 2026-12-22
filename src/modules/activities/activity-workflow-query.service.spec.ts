@@ -452,13 +452,18 @@ describe('ActivityWorkflowQueryService', () => {
       await expect(f.read()).resolves.toMatchObject({
         canReadRegistrations: true,
         canReadEndingWorkbench: false,
+        canAddOnsiteParticipation: false,
       });
       expect(f.can).toHaveBeenCalledWith(user, 'activity-registration.read.record', ref);
       await expect(f.read()).resolves.toMatchObject({
         canReadRegistrations: false,
         canReadEndingWorkbench: true,
       });
-      expect(f.can).toHaveBeenCalledTimes(2);
+      expect(f.can.mock.calls).toEqual([
+        [user, 'activity-registration.read.record', ref],
+        [user, 'activity-registration.create.record', ref],
+        [user, 'activity-registration.read.record', ref],
+      ]);
       expect(f.authorize).toHaveBeenCalledTimes(2);
     });
 

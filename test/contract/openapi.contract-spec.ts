@@ -521,6 +521,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // 第 ⑨a 刀:负责人结算工作台读面 + working draft 单项编辑；Admin 审核和账本读面留 ⑨b。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/settlement'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/settlement/items'],
+  ['patch', '/api/app/v1/my/managed-activities/{activityId}/settlement/items'],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/settlement/items/{identityId}'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}'],
   [
@@ -552,6 +553,11 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // 活动责任闭环 PR-8:负责人/考勤协办 App 考勤管理薄壳；App DTO 与 Admin 物理隔离。
   ['get', '/api/app/v1/my/managed-activities/{activityId}/check-ins'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}/attendance-roster'],
+  [
+    'post',
+    '/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}/post-end-checkouts',
+  ],
+  ['post', '/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}/manual-attendance'],
   [
     'post',
     '/api/app/v1/my/managed-activities/{activityId}/onsite/sessions/{sessionId}/proxy-punch-receipt',
@@ -1249,7 +1255,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 685;
+const EXPECTED_ROUTE_COUNT = 688;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -1990,8 +1996,55 @@ describe('OpenAPI 契约快照', () => {
         (schemas.AdminSettlementResultMemberDto as OpenApiSchema).properties ?? {},
       ).sort(),
     ).toEqual(['id', 'label', 'memberNo', 'nickname', 'realName']);
+    for (const field of ['adjustmentReason', 'reviewNote']) {
+      expect(result.properties?.[field]).toMatchObject({ type: 'string', nullable: true });
+      expect(
+        (schemas.AdminAttendanceSettlementListItemDto as OpenApiSchema).properties,
+      ).not.toHaveProperty(field);
+    }
+    expect(result.properties?.isOnsite).toMatchObject({ type: 'boolean' });
+    expect(result.properties?.serviceHourSources).toMatchObject({
+      type: 'array',
+      items: { type: 'string' },
+    });
+    expect(result.properties?.attendanceReasons).toMatchObject({
+      type: 'array',
+      items: { type: 'string' },
+    });
+    expect(
+      (schemas.AdminAttendanceSettlementListItemDto as OpenApiSchema).properties,
+    ).not.toHaveProperty('attendanceReasons');
+    for (const command of [
+      'PostEndCheckoutsDto',
+      'ManualAttendanceDto',
+      'AppSettlementBatchUpdateDto',
+    ]) {
+      expect(schemas[command]).toMatchObject({
+        required: expect.arrayContaining(['items', 'reason']),
+        properties: {
+          items: { minItems: 1, maxItems: 200 },
+          reason: { minLength: 1, maxLength: 500 },
+        },
+      });
+    }
+    expect(schemas.ManualAttendanceDto).toMatchObject({
+      required: expect.arrayContaining(['operationKey', 'mode', 'confirmed']),
+      properties: { mode: { enum: ['paper', 'short'] } },
+    });
+    expect(schemas.ManualAttendanceItemDto).toMatchObject({
+      required: expect.arrayContaining(['participationIdentityId', 'checkInAt', 'checkOutAt']),
+    });
+    expect(schemas.PostEndCheckoutsDto).toMatchObject({
+      required: expect.arrayContaining(['operationKey']),
+    });
+    expect(schemas.AppSettlementBatchUpdateDto).toMatchObject({
+      required: expect.arrayContaining(['expectedDraftVersion']),
+    });
     for (const field of [
-      'adjustmentReason',
+      'punchEvents',
+      'operatorUserId',
+      'sourceCheckInEventId',
+      'sourceCloseEventId',
       'exceptionFlagsJson',
       'sourceSnapshotJson',
       'checkInLongitude',

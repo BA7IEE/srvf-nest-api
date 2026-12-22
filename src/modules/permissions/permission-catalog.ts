@@ -2038,7 +2038,7 @@ export const ACTIVITY_RESPONSIBILITY_WORKFLOW_PERMISSION_SEED: ReadonlyArray<Rba
     module: 'activity',
     action: 'settlement-update-draft',
     resourceType: 'record',
-    description: '编辑活动结算 working draft 单项',
+    description: '逐人或批量认定活动结算草稿',
   },
   {
     code: 'activity.settlement-submit.record',
@@ -4161,9 +4161,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.settlement-update-draft.record': {
-      displayName: '逐人改结算草稿',
+      displayName: '认定结算草稿',
       businessDescription:
-        '这项功能当前未启用。开启后:在结算草稿里改某个人的认定(到场/请假/缺勤等)和他这次算多少服务时长、多少贡献值,每次改都必须填理由。只有还没送审的草稿改得动。',
+        '在可编辑的结算草稿中，逐人或批量认定到场、缺席等结果及对应的服务时长和贡献分。每次必须填写认定依据，批量操作有一项不符合条件就整批不保存。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23560,

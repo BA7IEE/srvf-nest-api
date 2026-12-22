@@ -1,3 +1,13 @@
+import {
+  attendanceWriteBarrier,
+  POST_END_CHECKOUT_PREFIX,
+  MANUAL_REASON_PREFIX,
+} from '../../common/activity-workflow/attendance-cutoff';
+import type {
+  PostEndCheckoutsDto,
+  ManualAttendanceDto,
+  PostEndCheckoutsReceiptDto,
+} from './dto/app/post-end-checkouts.dto';
 import { activityPunchPeriod } from './activity-punch-period';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
@@ -5,13 +15,20 @@ import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-wo
 import { Prisma } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
-import { BizException } from '../../common/exceptions/biz.exception';
+import {
+  ATTENDANCE_MESSAGES,
+  type BizCodeEntry,
+  BizCode,
+} from '../../common/exceptions/biz-code.constant';
+import { BatchItemException, BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AttendanceSegmentProjectorService } from '../activities/attendance-segment-projector.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AttendancePunchAuditRecorder } from './attendance-punch-audit-recorder';
-import { AttendancePunchLocationPolicy } from './attendance-punch-location-policy';
+import {
+  type AttendancePunchLocationDecision,
+  AttendancePunchLocationPolicy,
+} from './attendance-punch-location-policy';
 import { AttendancePunchPresenter } from './attendance-punch-presenter';
 import { punchAvailability } from './attendance-punch-availability';
 import {
@@ -44,6 +61,18 @@ import {
 
 type PrismaTx = Prisma.TransactionClient;
 const LINK_EVENT_PREFIX = 'qr-link:';
+
+interface LockedPunchFacts {
+  identity: LockedIdentity;
+  priorEvents: PunchEventRow[];
+  positionId: string | null;
+  occurredAt: Date;
+}
+
+type PostEndPlan = LockedPunchFacts & {
+  arrival?: Date;
+  original?: PunchEventRow;
+};
 
 type SelfAction = 'check_in' | 'check_out';
 type ManagedAction = 'early_departure_close' | 'void' | 'replace';
@@ -1021,6 +1050,325 @@ export class AttendancePunchCommandService {
     };
   }
 
+  async postEndCheckouts(
+    activityId: string,
+    sessionId: string,
+    dto: PostEndCheckoutsDto,
+    currentUser: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ): Promise<PostEndCheckoutsReceiptDto> {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    return this.writePostEndAttendance(
+      activityId,
+      sessionId,
+      { kind: 'checkout', dto },
+      currentUser,
+      auditMeta,
+    );
+  }
+
+  async recordManualAttendance(
+    activityId: string,
+    sessionId: string,
+    dto: ManualAttendanceDto,
+    currentUser: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ): Promise<PostEndCheckoutsReceiptDto> {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    if (dto.confirmed !== true || (dto.mode === 'short' && dto.items.length !== 1))
+      throw new BizException(BizCode.BAD_REQUEST);
+    return this.writePostEndAttendance(
+      activityId,
+      sessionId,
+      { kind: 'manual', dto },
+      currentUser,
+      auditMeta,
+    );
+  }
+
+  private async writePostEndAttendance(
+    activityId: string,
+    sessionId: string,
+    request:
+      | { kind: 'checkout'; dto: PostEndCheckoutsDto }
+      | { kind: 'manual'; dto: ManualAttendanceDto },
+    currentUser: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ): Promise<PostEndCheckoutsReceiptDto> {
+    const { dto } = request;
+    const manual = request.kind === 'manual' ? request.dto : null;
+    const reason = dto.reason.trim();
+    if (!reason || !dto.operationKey.trim() || !dto.items.length)
+      throw new BizException(BizCode.BAD_REQUEST);
+    // The first key is the batch anchor. Changing the count, order or a timestamp
+    // cannot turn a retry into a different write. Do not hash a changing default.
+    const sha = (data: string) => createHash('sha256').update(data).digest('hex');
+    const batch = sha(dto.operationKey);
+    const keys = dto.items.map((_, index) => `post-end:${batch}:${index}`);
+    const requestHash = sha(
+      JSON.stringify([
+        activityId,
+        sessionId,
+        currentUser.id,
+        currentUser.memberId,
+        reason,
+        ...(manual
+          ? [
+              manual.mode,
+              manual.items.map((item) => [item.checkInAt, item.sourceCheckInEventId ?? null]),
+            ]
+          : []),
+        dto.items.map((item) => [item.participationIdentityId, item.checkOutAt ?? null]),
+      ]),
+    );
+    const receipt = (events: PunchEventRow[]) => ({
+      items: events.map(({ id, participationIdentityId, receivedAt, occurredAt }) => ({
+        eventId: id,
+        participationIdentityId,
+        occurredAt,
+        receivedAt,
+      })),
+    });
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          const activity = await this.access.lockActivity(tx, activityId, [
+            'published',
+            'terminated',
+            'completed',
+          ]);
+          await this.access.assertManagedAttendance(tx, activityId, currentUser);
+          if (!currentUser.memberId) throw new BizException(BizCode.RBAC_FORBIDDEN);
+          await this.access.assertActiveMemberCredentialSubject(
+            tx,
+            currentUser.id,
+            currentUser.memberId,
+          );
+          const session = await this.access.lockSession(tx, activityId, sessionId);
+          const existing = await tx.attendancePunchEvent.findMany({
+            where: { eventKey: { in: keys } },
+            select: PUNCH_EVENT_SELECT,
+          });
+          if (existing.length) {
+            const byKey = new Map(existing.map((e) => [e.eventKey, e]));
+            return receipt(
+              keys.map((key, index) => {
+                const e = byKey.get(key);
+                if (
+                  !e ||
+                  e.requestHash !== requestHash ||
+                  e.activityId !== activityId ||
+                  e.sessionId !== sessionId ||
+                  e.operatorUserId !== currentUser.id ||
+                  e.sourceCode !== 'proxy' ||
+                  e.eventTypeCode !== 'check_out' ||
+                  e.participationIdentityId !== dto.items[index].participationIdentityId
+                )
+                  throw new BizException(BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
+                return e;
+              }),
+            );
+          }
+          if (activity.statusCode !== 'published' && activity.statusCode !== 'terminated')
+            throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+          const receivedAt = new Date();
+          // Same bound as live checkout, even if a termination deadline was
+          // issued less than thirty minutes before the planned end.
+          const deadline = activityPunchPeriod(
+            session.activity,
+            'check_out',
+            session.terminationCheckOutDeadline,
+          ).closesAt;
+          if (receivedAt <= deadline) throw new BizException(ATTENDANCE_MESSAGES.notYet);
+          const barrier = await attendanceWriteBarrier(tx, activityId);
+          if (barrier) throw new BizException(barrier);
+          const errors: { index: number; biz: BizCodeEntry }[] = [];
+          const planned: PostEndPlan[] = [];
+          const seen = new Set<string>();
+          const ordered = dto.items
+            .map((item, index) => ({ ...item, index }))
+            .sort((x, y) => x.participationIdentityId.localeCompare(y.participationIdentityId));
+          for (const { participationIdentityId: id, checkOutAt, index } of ordered) {
+            try {
+              if (seen.has(id)) throw new BizException(ATTENDANCE_MESSAGES.duplicate);
+              seen.add(id);
+              const identity = await this.access.lockIdentityById(tx, activityId, sessionId, id);
+              const priorEvents = await this.eventsForIdentity(tx, id);
+              const projection = this.project(priorEvents, session);
+              const open = projection.segments.find((s) => s.checkOutAt === null);
+              const occurredAt = checkOutAt === undefined ? deadline : new Date(checkOutAt);
+              if (manual?.mode === 'paper') {
+                const row = manual.items[index];
+                if (!identity.populationIncluded || identity.currentStatusCode !== 'pass')
+                  throw new BizException(ATTENDANCE_MESSAGES.missing);
+                if (row.sourceCheckInEventId !== undefined || projection.segments.length)
+                  throw new BizException(ATTENDANCE_MESSAGES.paperRecorded);
+                const arrival = new Date(row.checkInAt);
+                if (
+                  !Number.isFinite(arrival.getTime()) ||
+                  !Number.isFinite(occurredAt.getTime()) ||
+                  arrival < session.activity.startAt ||
+                  arrival >= occurredAt ||
+                  occurredAt > deadline
+                )
+                  throw new BizException(ATTENDANCE_MESSAGES.paperBounds);
+                planned[index] = {
+                  identity,
+                  priorEvents,
+                  occurredAt,
+                  arrival,
+                  positionId: identity.currentPositionId,
+                };
+                continue;
+              }
+              if (!open) throw new BizException(ATTENDANCE_MESSAGES.noOpen);
+              if (
+                !Number.isFinite(occurredAt.getTime()) ||
+                occurredAt <= open.checkInAt ||
+                occurredAt > deadline
+              )
+                throw new BizException(ATTENDANCE_MESSAGES.outOfRange);
+              const short =
+                occurredAt.getTime() - open.checkInAt.getTime() < MIN_ATTENDANCE_DURATION_MS;
+              const source = priorEvents.find((e) => e.id === open.sourceCheckInEventId);
+              const facts = {
+                identity,
+                occurredAt,
+                priorEvents,
+                positionId: source?.positionId ?? null,
+              };
+              if (!manual) {
+                if (short) throw new BizException(ATTENDANCE_MESSAGES.short);
+                planned[index] = facts;
+                continue;
+              }
+              // Only an explicit, single-person confirmation may retire the open
+              // fact. The immutable replacement interval must use that SAME arrival.
+              if (!short) throw new BizException(ATTENDANCE_MESSAGES.notShort);
+              const row = manual.items[index];
+              if (
+                !source ||
+                source.eventTypeCode !== 'check_in' ||
+                row.sourceCheckInEventId !== source.id ||
+                new Date(row.checkInAt).getTime() !== open.checkInAt.getTime() ||
+                priorEvents.some((e) => e.supersedesEventId === source.id)
+              )
+                throw new BizException(ATTENDANCE_MESSAGES.staleCheckIn);
+              planned[index] = {
+                ...facts,
+                arrival: open.checkInAt,
+                original: await this.access.lockEvent(tx, activityId, source.id),
+              };
+            } catch (error) {
+              if (!(error instanceof BizException)) throw error;
+              errors.push({
+                index,
+                biz: error.biz === BizCode.BAD_REQUEST ? ATTENDANCE_MESSAGES.missing : error.biz,
+              });
+            }
+          }
+          if (errors.length) throw new BatchItemException(errors.sort((x, y) => x.index - y.index));
+          const created: PunchEventRow[] = [];
+          for (const [index, facts] of planned.entries()) {
+            const key = keys[index];
+            const tag = manual ? MANUAL_REASON_PREFIX[manual.mode] : '';
+            const context = { activityId, sessionId, currentUser, auditMeta };
+            const events = [...facts.priorEvents];
+            const append = (actionCode: SelfAction, eventKey: string, time: Date) =>
+              this.appendManagedPunch(
+                tx,
+                {
+                  ...context,
+                  participationIdentityId: facts.identity.id,
+                  memberCredential: null,
+                  actionCode,
+                  sourceCode: 'proxy',
+                  eventKey,
+                  reason:
+                    (actionCode === 'check_out' ? POST_END_CHECKOUT_PREFIX : '') + tag + reason,
+                  deviceId: null,
+                  longitude: null,
+                  latitude: null,
+                  accuracy: null,
+                  occurredAt: time,
+                },
+                {
+                  ...facts,
+                  occurredAt: time,
+                  priorEvents: events,
+                  session,
+                  receivedAt,
+                  requestHash,
+                  location: {
+                    allowed: true,
+                    longitude: null,
+                    latitude: null,
+                    accuracy: null,
+                    distanceMeters: null,
+                    geoVerified: false,
+                    outOfRange: false,
+                    lowAccuracy: false,
+                  },
+                },
+              );
+            if (facts.original) {
+              const input: ManagedCorrectionInput = {
+                ...context,
+                eventId: facts.original.id,
+                actionCode: 'void',
+                operationKey: `${key}:void`,
+                reason: tag + reason,
+              };
+              events.push(
+                await this.appendCorrectionEvent(
+                  tx,
+                  input,
+                  facts.original,
+                  facts.identity,
+                  session,
+                  events,
+                  receivedAt,
+                  input.reason,
+                ),
+              );
+            }
+            if (facts.arrival && manual) {
+              events.push(await append('check_in', `${key}:${manual.mode}:in`, facts.arrival));
+            }
+            const close = await append('check_out', key, facts.occurredAt);
+            // A tied timestamp or old corrected chain must never silently
+            // pair the attestation with some other open segment.
+            const resolved = this.project([...events, close], session);
+            if (
+              !resolved.segments.some(
+                (s) =>
+                  s.sourceCloseEventId === close.id &&
+                  (!facts.arrival || s.sourceCheckInEventId === events.at(-1)?.id),
+              )
+            )
+              throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
+            created.push(close);
+          }
+          return receipt(created);
+        },
+        { timeout: 60_000 },
+      )
+      .catch((error: unknown) => {
+        // Different activities take different root locks. A global operation
+        // key race must not leak a unique-key error or hide unrelated failures.
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          const target = error.meta?.target;
+          if (
+            (Array.isArray(target) && target.includes('eventKey')) ||
+            target === 'AttendancePunchEvent_eventKey_key'
+          ) {
+            throw new BizException(BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
+          }
+        }
+        throw error;
+      });
+  }
+
   private async writeManagedOnlinePunch(
     tx: PrismaTx,
     input: NormalizedManagedOnlinePunchInput,
@@ -1113,6 +1461,43 @@ export class AttendancePunchCommandService {
       reason: input.reason,
       occurredAt: input.sourceCode === 'import' ? occurredAt : null,
     });
+    const created = await this.appendManagedPunch(tx, input, {
+      session,
+      identity,
+      priorEvents,
+      positionId,
+      location,
+      occurredAt,
+      receivedAt,
+      requestHash,
+    });
+    return this.presentEvent(
+      created,
+      receivedAt,
+      input.actionCode === 'check_in' ? 'open' : 'closed_valid',
+    );
+  }
+
+  // Online and post-end writes use exactly the same event, projection and audit path.
+  private async appendManagedPunch(
+    tx: PrismaTx,
+    input: NormalizedManagedOnlinePunchInput,
+    {
+      session,
+      identity,
+      priorEvents,
+      positionId,
+      location,
+      occurredAt,
+      receivedAt,
+      requestHash,
+    }: LockedPunchFacts & {
+      session: LockedSession;
+      receivedAt: Date;
+      requestHash: string;
+      location: Extract<AttendancePunchLocationDecision, { allowed: true }>;
+    },
+  ): Promise<PunchEventRow> {
     const evidenceRevision = await this.bumpEvidenceRevision(tx, input.activityId, receivedAt);
     const created = await tx.attendancePunchEvent.create({
       data: {
@@ -1167,11 +1552,7 @@ export class AttendancePunchCommandService {
       auditMeta: input.auditMeta,
       tx,
     });
-    return this.presentEvent(
-      created,
-      receivedAt,
-      input.actionCode === 'check_in' ? 'open' : 'closed_valid',
-    );
+    return created;
   }
 
   private normalizeManagedOnlineInput(
@@ -1364,82 +1745,106 @@ export class AttendancePunchCommandService {
 
         const now = new Date();
         const priorEvents = await this.eventsForIdentity(tx, identity.id);
-        const requestHash = createAttendancePunchRequestHash({
-          operatorUserId: input.currentUser.id,
-          memberId: identity.memberId,
-          participationIdentityId: identity.id,
-          activityId: input.activityId,
-          sessionId: target.sessionId,
-          positionId: target.positionId,
-          eventTypeCode: input.actionCode,
-          sourceCode: 'correction',
-          deviceId: null,
-          occurredAt: now,
-          longitude: null,
-          latitude: null,
-          accuracy: null,
-          qrCredentialVersion: null,
-          supersedesEventId: target.id,
-          reason,
-        });
-        const evidenceRevision = await this.bumpEvidenceRevision(tx, input.activityId, now);
-        const created = await tx.attendancePunchEvent.create({
-          data: {
-            activityId: input.activityId,
-            sessionId: target.sessionId,
-            positionId: target.positionId,
-            participationIdentityId: identity.id,
-            memberId: identity.memberId,
-            eventTypeCode: input.actionCode,
-            sourceCode: 'correction',
-            occurredAt: now,
-            receivedAt: now,
-            operatorUserId: input.currentUser.id,
-            operatorMemberId: input.currentUser.memberId,
-            reason,
-            qrCredentialId: null,
-            longitude: null,
-            latitude: null,
-            accuracy: null,
-            distance: null,
-            geoVerified: false,
-            outOfRange: false,
-            lowAccuracy: false,
-            eventKey: input.operationKey,
-            requestHash,
-            supersedesEventId: target.id,
-            evidenceRevision,
-          },
-          select: PUNCH_EVENT_SELECT,
-        });
-        const afterEvents = [...priorEvents, created];
-        await this.segments.rebuild({
+        const created = await this.appendCorrectionEvent(
           tx,
-          identityId: identity.id,
-          events: afterEvents,
+          input,
+          target,
+          identity,
           session,
-          operationEventType: input.actionCode,
-        });
-        await this.audit.logPunch({
-          operation:
-            input.actionCode === 'void' ? 'attendance-punch.void' : 'attendance-punch.replace',
-          activityId: input.activityId,
-          sessionId: target.sessionId,
-          participationIdentityId: identity.id,
-          eventId: created.id,
-          eventTypeCode: created.eventTypeCode,
-          sourceCode: created.sourceCode,
-          evidenceRevision,
-          supersedesEventId: target.id,
-          actorUserId: input.currentUser.id,
-          actorRoleSnap: input.currentUser.role,
-          auditMeta: input.auditMeta,
-          tx,
-        });
+          priorEvents,
+          now,
+          reason,
+        );
+        const afterEvents = [...priorEvents, created];
         return this.presentCorrectionReceipt(created, afterEvents, session);
       },
       { maxWait: 60_000, timeout: 60_000 },
     );
+  }
+
+  // Callers already hold the activity, session, identity and target locks.
+  private async appendCorrectionEvent(
+    tx: PrismaTx,
+    input: ManagedCorrectionInput,
+    target: PunchEventRow,
+    identity: LockedIdentity,
+    session: LockedSession,
+    priorEvents: PunchEventRow[],
+    now: Date,
+    reason: string,
+  ): Promise<PunchEventRow> {
+    const requestHash = createAttendancePunchRequestHash({
+      operatorUserId: input.currentUser.id,
+      memberId: identity.memberId,
+      participationIdentityId: identity.id,
+      activityId: input.activityId,
+      sessionId: target.sessionId,
+      positionId: target.positionId,
+      eventTypeCode: input.actionCode,
+      sourceCode: 'correction',
+      deviceId: null,
+      occurredAt: now,
+      longitude: null,
+      latitude: null,
+      accuracy: null,
+      qrCredentialVersion: null,
+      supersedesEventId: target.id,
+      reason,
+    });
+    const evidenceRevision = await this.bumpEvidenceRevision(tx, input.activityId, now);
+    const created = await tx.attendancePunchEvent.create({
+      data: {
+        activityId: input.activityId,
+        sessionId: target.sessionId,
+        positionId: target.positionId,
+        participationIdentityId: identity.id,
+        memberId: identity.memberId,
+        eventTypeCode: input.actionCode,
+        sourceCode: 'correction',
+        occurredAt: now,
+        receivedAt: now,
+        operatorUserId: input.currentUser.id,
+        operatorMemberId: input.currentUser.memberId,
+        reason,
+        qrCredentialId: null,
+        longitude: null,
+        latitude: null,
+        accuracy: null,
+        distance: null,
+        geoVerified: false,
+        outOfRange: false,
+        lowAccuracy: false,
+        eventKey: input.operationKey,
+        requestHash,
+        supersedesEventId: target.id,
+        evidenceRevision,
+      },
+      select: PUNCH_EVENT_SELECT,
+    });
+    const afterEvents = [...priorEvents, created];
+    await this.segments.rebuild({
+      tx,
+      identityId: identity.id,
+      events: afterEvents,
+      session,
+      operationEventType: input.actionCode,
+    });
+    await this.audit.logPunch({
+      operation: input.actionCode === 'void' ? 'attendance-punch.void' : 'attendance-punch.replace',
+      activityId: input.activityId,
+      sessionId: target.sessionId,
+      participationIdentityId: identity.id,
+      eventId: created.id,
+      eventTypeCode: created.eventTypeCode,
+      sourceCode: created.sourceCode,
+      evidenceRevision,
+      supersedesEventId: target.id,
+      actorUserId: input.currentUser.id,
+      actorRoleSnap: input.currentUser.role,
+      auditMeta: input.auditMeta,
+      tx,
+    });
+    return created;
   }
 
   private replaySelfEvent(args: {

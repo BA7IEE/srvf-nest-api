@@ -3967,6 +3967,58 @@ export const GRADE_QUALIFICATION_NOT_MET = {
   message: '报名者的队员等级不符合要求，请查看活动详情中的等级限制。',
 } as const;
 
+// Same public codes as the corresponding single-item operations. Only fixed,
+// non-identifying messages may be included in indexed batch feedback.
+export const ATTENDANCE_MESSAGES = {
+  sealed: {
+    ...BizCode.EVIDENCE_SEAL_ALREADY_ACTIVE,
+    message: '活动已封场，不能再补签退或补录队员。',
+  },
+  frozen: {
+    ...BizCode.ACTIVITY_STATUS_INVALID,
+    message: '结算已送审、入账或关账，不能再补录考勤。',
+  },
+  complete: {
+    ...BizCode.ACTIVITY_STATUS_INVALID,
+    message: '考勤结算尚未入账。请先在手机端整理考勤、封场并完成结算入账，再完结活动。',
+  },
+  notYet: {
+    ...BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    message: '签退时间还没结束，请使用现场签到。',
+  },
+  outOfRange: {
+    ...BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    message: '离开时间必须晚于签到，且不能超过签退截止时间。',
+  },
+  short: {
+    ...BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED,
+    message:
+      '距签到不足 30 分钟，不能补签退。请先核对原签到，再在结算时手工认定，不能按提前离场记零。',
+  },
+  paperRecorded: {
+    ...BizCode.BAD_REQUEST,
+    message: '已有考勤记录，不能用纸质表重复录入。请先核对本场签到。',
+  },
+  paperBounds: {
+    ...BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    message: '请按纸质表填写实际到离时间。到场不能早于活动开始，离开须晚于到场且不超过签退截止。',
+  },
+  staleCheckIn: { ...BizCode.BAD_REQUEST, message: '原签到已变化，请刷新名单后核对。' },
+  notShort: { ...BizCode.BAD_REQUEST, message: '已满 30 分钟，请用补签退。' },
+  noDay: {
+    ...BizCode.BAD_REQUEST,
+    message: '没有可核对的到离时间。请联系考勤负责人核对原始记录。纸质表应在封场前录入到离时间。',
+  },
+  noOpen: {
+    ...BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT,
+    message: '没有需要补签退的签到记录。',
+  },
+  duplicate: { ...BizCode.BAD_REQUEST, message: '同一场次的同一位队员不能重复提交。' },
+  notPresent: { ...BizCode.BAD_REQUEST, message: '未认定到场时，时长和贡献值都必须为零。' },
+  missing: { ...BizCode.BAD_REQUEST, message: '不在本次可处理的名单中。' },
+} as const;
+
 export type BizCodeEntry =
   | (typeof BizCode)[keyof typeof BizCode]
-  | typeof GRADE_QUALIFICATION_NOT_MET;
+  | typeof GRADE_QUALIFICATION_NOT_MET
+  | (typeof ATTENDANCE_MESSAGES)[keyof typeof ATTENDANCE_MESSAGES];

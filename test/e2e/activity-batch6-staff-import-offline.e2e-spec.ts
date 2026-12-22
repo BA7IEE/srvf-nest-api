@@ -1137,12 +1137,21 @@ describe('activity batch6 staff/import/offline runtime', () => {
       expect(Object.keys(row).sort()).toEqual([
         'allowedAction',
         'locationRequired',
+        'manualAttendance',
         'memberLabel',
+        'openCheckInAt',
+        'openCheckInEventId',
         'participationIdentityId',
         'positionName',
         'state',
       ]);
-      expect(row).toMatchObject({ allowedAction: 'check_in', state: 'not_checked_in' });
+      expect(row).toMatchObject({
+        allowedAction: 'check_in',
+        state: 'not_checked_in',
+        openCheckInAt: null,
+        manualAttendance: null,
+        openCheckInEventId: null,
+      });
     }
 
     const punch = (participationIdentityId: string, auth = managerAuth) =>
@@ -1201,6 +1210,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
           participationIdentityId: identity,
           state: 'present',
           allowedAction: null,
+          openCheckInAt: expect.any(String),
           positionName: originalPosition.name,
           locationRequired: false,
         }),
@@ -1224,7 +1234,11 @@ describe('activity batch6 staff/import/offline runtime', () => {
       .expect(201);
     expect(await readRoster()).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ participationIdentityId: identity, state: 'checked_out' }),
+        expect.objectContaining({
+          participationIdentityId: identity,
+          state: 'checked_out',
+          openCheckInAt: null,
+        }),
       ]),
     );
     expect((await evidence()).body.data.items).toMatchObject([{ checkOutAt: expect.any(String) }]);

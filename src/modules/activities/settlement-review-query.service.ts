@@ -1,3 +1,4 @@
+import { reviewEvidence } from './settlement-review-evidence';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
@@ -43,6 +44,9 @@ export type SettlementReviewResultRow = Prisma.ParticipantSettlementResultRevisi
 }>;
 
 const versionSourceSelect = {
+  evidenceRevision: true,
+  submittedAt: true,
+  createdAt: true,
   id: true,
   settlementRunId: true,
   contributionRegimeCode: true,
@@ -101,6 +105,7 @@ export class SettlementReviewQueryService {
       }),
     ]);
     const identities = items.map((item) => item.participationIdentityId);
+    const evidence = await reviewEvidence(this.prisma, identities, version);
     const contribution = version.settlementContributionRevisions[0];
     const time = await this.readFrozenTime(version, identities);
     const nativePoints = contribution
@@ -115,6 +120,7 @@ export class SettlementReviewQueryService {
       : [];
     return {
       items,
+      evidence,
       total,
       page: page.page,
       pageSize: page.pageSize,

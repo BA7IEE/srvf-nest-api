@@ -1,10 +1,15 @@
+import { manualAttendanceKind } from '../../common/activity-workflow/attendance-cutoff';
 import { createHash } from 'node:crypto';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
-import { BizException } from '../../common/exceptions/biz.exception';
+import {
+  ATTENDANCE_MESSAGES,
+  BizCode,
+  type BizCodeEntry,
+} from '../../common/exceptions/biz-code.constant';
+import { BatchItemException, BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { ContributionCalculator } from '../attendances/contribution-calculator';
@@ -120,6 +125,7 @@ function contributionLimitBasis(activityType: string, role: string) {
 }
 
 // 待定原因(不进 DB,只在返回值里;见文件头偏离说明)。
+type SettlementEvidence = ProjectorPunchEvent & { attested: boolean };
 const PENDING_NO_PUNCH_EVENT = 'no_punch_event';
 const PENDING_OPEN_SEGMENT = 'open_segment';
 const PENDING_PUNCH_CHAIN_CONFLICT = 'punch_chain_conflict';
@@ -195,6 +201,19 @@ export interface SettlementDraftItemUpdateInput {
   recognizedServiceHours: number;
   recognizedContributionPoints: number;
   reason: string;
+}
+
+export interface SettlementBatchUpdateInput {
+  activityId: string;
+  expectedDraftVersion: number;
+  reason: string;
+  items: Pick<
+    SettlementDraftItemUpdateInput,
+    | 'participationIdentityId'
+    | 'resultCode'
+    | 'recognizedServiceHours'
+    | 'recognizedContributionPoints'
+  >[];
 }
 
 export interface SettlementDraftItemUpdateResult {
@@ -393,161 +412,245 @@ export class SettlementDraftService {
     input: SettlementDraftItemUpdateInput,
     reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
   ): Promise<SettlementDraftItemUpdateResult> {
-    // 活动 v1.1 单一 cutover gate(合同 §16.2):闸未开时本实例仍按旧口径结算,
-    // 新结算真相链禁止落库 —— 否则就是合同点名禁止的「新打卡＋旧结算」混合态。
     this.activityWorkflowGate.assertV11WriteAllowed();
+    const { activityId, expectedDraftVersion, reason, ...item } = input;
+    const [result] = await this.writeDraftItems(
+      { activityId, expectedDraftVersion, reason, items: [item] },
+      false,
+      reauthorizeInTx,
+    );
+    return result;
+  }
+
+  async updateItems(
+    input: SettlementBatchUpdateInput,
+    reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
+  ): Promise<SettlementDraftItemUpdateResult[]> {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    return this.writeDraftItems(input, true, reauthorizeInTx);
+  }
+
+  private async writeDraftItems(
+    input: SettlementBatchUpdateInput,
+    batch: boolean,
+    reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
+  ): Promise<SettlementDraftItemUpdateResult[]> {
     const reason = input.reason.trim();
-    if (
-      reason.length === 0 ||
-      !SETTLEMENT_DRAFT_EDITABLE_RESULT_CODES.includes(
-        input.resultCode as (typeof SETTLEMENT_DRAFT_EDITABLE_RESULT_CODES)[number],
+    if (!reason || !input.items.length) throw new BizException(BizCode.BAD_REQUEST);
+    const editable = (code: string) =>
+      SETTLEMENT_DRAFT_EDITABLE_RESULT_CODES.some((x) => x === code);
+    if (!batch && !editable(input.items[0].resultCode)) throw new BizException(BizCode.BAD_REQUEST);
+    return this.prisma.$transaction(
+      async (tx) => {
+        // ①② 锁序固定。`closed` 是 `posted` 下游态，下面 `!== drafting` 一次覆盖，不会
+        // 因枚举漏项留出关账后的编辑旁路。
+        const activity = await this.lockActivity(tx, input.activityId);
+        const run = await this.lockRunForDraftUpdate(tx, input.activityId);
+        if (reauthorizeInTx) await reauthorizeInTx(tx);
+        if (run.statusCode !== 'drafting') {
+          throw new BizException(BizCode.SETTLEMENT_DRAFT_UPDATE_RUN_STATUS_INVALID);
+        }
+        if (run.currentDraftVersion !== input.expectedDraftVersion) {
+          throw new BizException(BizCode.SETTLEMENT_DRAFT_UPDATE_EXPECTED_DRAFT_VERSION_MISMATCH);
+        }
+
+        const draft = await tx.attendanceSettlementVersion.findFirst({
+          where: {
+            settlementRunId: run.id,
+            version: run.currentDraftVersion,
+            statusCode: 'draft',
+          },
+          select: {
+            id: true,
+            version: true,
+            contributionRegimeCode: true,
+            evidenceSealId: true,
+            evidenceRevision: true,
+            populationRevision: true,
+            workflowRevision: true,
+          },
+        });
+        if (draft === null) throw new BizException(BizCode.SETTLEMENT_SUBMIT_DRAFT_MISSING);
+        const seal = await this.requireActiveSeal(tx, input.activityId, activity.workflowRevision);
+        if (
+          draft.evidenceSealId !== seal.id ||
+          draft.evidenceRevision !== seal.evidenceRevision ||
+          draft.populationRevision !== seal.populationRevision ||
+          draft.workflowRevision !== activity.workflowRevision
+        ) {
+          throw new BizException(BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_STALE);
+        }
+        if (frozenContributionRegime(draft.contributionRegimeCode) === 'policy_v1') {
+          if (!this.contributions)
+            throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_SOURCE_NOT_READY);
+          this.contributions.assertNativeWriteAllowed();
+        }
+
+        // One lock, version and in-transaction authorization for the whole batch.
+        // Only domain errors are collected. Any failure aborts the transaction.
+        const results: SettlementDraftItemUpdateResult[] = [];
+        const errors: { index: number; biz: BizCodeEntry }[] = [];
+        const seen = new Set<string>();
+        for (const [index, item] of input.items.entries()) {
+          try {
+            if (seen.has(item.participationIdentityId))
+              throw new BizException(ATTENDANCE_MESSAGES.duplicate);
+            seen.add(item.participationIdentityId);
+            if (!editable(item.resultCode)) throw new BizException(BizCode.BAD_REQUEST);
+            results.push(
+              await this.updateLockedItem(
+                tx,
+                activity,
+                draft,
+                {
+                  activityId: input.activityId,
+                  expectedDraftVersion: input.expectedDraftVersion,
+                  reason,
+                  ...item,
+                },
+                batch,
+              ),
+            );
+          } catch (error) {
+            if (!batch || !(error instanceof BizException)) throw error;
+            errors.push({
+              index,
+              biz:
+                error.biz === BizCode.ACTIVITY_NOT_FOUND ? ATTENDANCE_MESSAGES.missing : error.biz,
+            });
+          }
+        }
+        if (errors.length) throw new BatchItemException(errors);
+        return results;
+      },
+      { timeout: 60_000 },
+    );
+  }
+
+  private async updateLockedItem(
+    tx: PrismaTx,
+    activity: { activityTypeCode: string },
+    draft: { id: string; version: number; contributionRegimeCode: string },
+    input: SettlementDraftItemUpdateInput,
+    batch: boolean,
+  ): Promise<SettlementDraftItemUpdateResult> {
+    const { reason } = input;
+    if (frozenContributionRegime(draft.contributionRegimeCode) === 'policy_v1') {
+      // 负责人明确输入的零分和非零分均为认定。未编辑的行才等待政策初算。
+      const points = input.recognizedContributionPoints;
+      if (
+        !Number.isFinite(points) ||
+        points < 0 ||
+        points > 999.99 ||
+        Number(points.toFixed(2)) !== points
       )
-    ) {
-      throw new BizException(BizCode.BAD_REQUEST);
+        throw new BizException(BizCode.CONTRIBUTION_RULE_POINTS_INVALID);
     }
 
-    return await this.prisma.$transaction(async (tx) => {
-      // ①② 锁序固定。`closed` 是 `posted` 下游态，下面 `!== drafting` 一次覆盖，不会
-      // 因枚举漏项留出关账后的编辑旁路。
-      const activity = await this.lockActivity(tx, input.activityId);
-      const run = await this.lockRunForDraftUpdate(tx, input.activityId);
-      if (reauthorizeInTx) await reauthorizeInTx(tx);
-      if (run.statusCode !== 'drafting') {
-        throw new BizException(BizCode.SETTLEMENT_DRAFT_UPDATE_RUN_STATUS_INVALID);
-      }
-      if (run.currentDraftVersion !== input.expectedDraftVersion) {
-        throw new BizException(BizCode.SETTLEMENT_DRAFT_UPDATE_EXPECTED_DRAFT_VERSION_MISMATCH);
-      }
-
-      const draft = await tx.attendanceSettlementVersion.findFirst({
-        where: {
-          settlementRunId: run.id,
-          version: run.currentDraftVersion,
-          statusCode: 'draft',
-        },
-        select: { id: true, version: true, contributionRegimeCode: true },
-      });
-      if (draft === null) throw new BizException(BizCode.SETTLEMENT_SUBMIT_DRAFT_MISSING);
-      if (frozenContributionRegime(draft.contributionRegimeCode) === 'policy_v1') {
-        if (!this.contributions)
-          throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_SOURCE_NOT_READY);
-        this.contributions.assertNativeWriteAllowed();
-        // 负责人明确输入的零分和非零分均为认定。未编辑的行才等待政策初算。
-        const points = input.recognizedContributionPoints;
-        if (
-          !Number.isFinite(points) ||
-          points < 0 ||
-          points > 999.99 ||
-          Number(points.toFixed(2)) !== points
-        )
-          throw new BizException(BizCode.CONTRIBUTION_RULE_POINTS_INVALID);
-      }
-
-      // 身份必须属于这场活动且在当前结算人口内；用 Activity_NOT_FOUND 隐去跨活动
-      // identityId，避免负责人借本端点探测其它活动的参与身份。
-      const identity = await tx.activityParticipationIdentity.findFirst({
-        where: {
-          id: input.participationIdentityId,
-          activityId: input.activityId,
-          populationIncluded: true,
-        },
-        select: { id: true, position: { select: { attendanceRoleCode: true } } },
-      });
-      if (identity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-      // 无打卡的待认定项在人工确认时才产生首份结果，后续若改认到场也必须使用原分类。
-      const role = identity.position?.attendanceRoleCode ?? DEFAULT_ATTENDANCE_ROLE_CODE;
-      const contributionV6 = contributionLimitBasis(activity.activityTypeCode, role);
-
-      if (
-        input.resultCode !== 'present' &&
-        (input.recognizedServiceHours !== 0 || input.recognizedContributionPoints !== 0)
-      ) {
-        throw new BizException(BizCode.BAD_REQUEST);
-      }
-      if (frozenContributionRegime(draft.contributionRegimeCode) === 'legacy') {
-        await validateManualHoursEvidence(tx, input.activityId, [input]);
-      }
-
-      const existing = await tx.participantSettlementResultRevision.findUnique({
-        where: {
-          settlementVersionId_participationIdentityId: {
-            settlementVersionId: draft.id,
-            participationIdentityId: identity.id,
-          },
-        },
-        select: {
-          id: true,
-          calculatedServiceHours: true,
-          calculatedContributionPoints: true,
-          lateFlag: true,
-          earlyLeaveFlag: true,
-        },
-      });
-
-      const result =
-        existing === null
-          ? await tx.participantSettlementResultRevision.create({
-              data: {
-                settlementVersionId: draft.id,
-                participationIdentityId: identity.id,
-                revision: 1,
-                resultCode: input.resultCode,
-                // 无结果行就是第二刀定义的「未决」。该形态没有可持久化的系统建议值；
-                // 只能如实以零计算基线记录负责人认定，不能捏造一份不存在的机器计算。
-                recognizedServiceHours: input.recognizedServiceHours,
-                recognizedContributionPoints: input.recognizedContributionPoints,
-                calculatedServiceHours: 0,
-                calculatedContributionPoints: 0,
-                ...(contributionV6 ? { exceptionFlagsJson: { contributionV6 } } : {}),
-                adjustmentReason: reason,
-                statusCode: 'draft',
-              },
-              select: {
-                resultCode: true,
-                recognizedServiceHours: true,
-                recognizedContributionPoints: true,
-                calculatedServiceHours: true,
-                calculatedContributionPoints: true,
-                adjustmentReason: true,
-                lateFlag: true,
-                earlyLeaveFlag: true,
-              },
-            })
-          : await tx.participantSettlementResultRevision.update({
-              where: { id: existing.id },
-              data: {
-                revision: { increment: 1 },
-                resultCode: input.resultCode,
-                recognizedServiceHours: input.recognizedServiceHours,
-                recognizedContributionPoints: input.recognizedContributionPoints,
-                adjustmentReason: reason,
-              },
-              select: {
-                resultCode: true,
-                recognizedServiceHours: true,
-                recognizedContributionPoints: true,
-                calculatedServiceHours: true,
-                calculatedContributionPoints: true,
-                adjustmentReason: true,
-                lateFlag: true,
-                earlyLeaveFlag: true,
-              },
-            });
-
-      return {
-        settlementVersionId: draft.id,
-        settlementVersion: draft.version,
-        participationIdentityId: identity.id,
-        resultCode: result.resultCode,
-        recognizedServiceHours: result.recognizedServiceHours.toNumber(),
-        recognizedContributionPoints: result.recognizedContributionPoints.toNumber(),
-        calculatedServiceHours: result.calculatedServiceHours.toNumber(),
-        calculatedContributionPoints: result.calculatedContributionPoints.toNumber(),
-        adjustmentReason: result.adjustmentReason,
-        lateFlag: result.lateFlag,
-        earlyLeaveFlag: result.earlyLeaveFlag,
-      };
+    // 身份必须属于这场活动且在当前结算人口内；用 Activity_NOT_FOUND 隐去跨活动
+    // identityId，避免负责人借本端点探测其它活动的参与身份。
+    const identity = await tx.activityParticipationIdentity.findFirst({
+      where: {
+        id: input.participationIdentityId,
+        activityId: input.activityId,
+        populationIncluded: true,
+      },
+      select: { id: true, position: { select: { attendanceRoleCode: true } } },
     });
+    if (identity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    // 无打卡的待认定项在人工确认时才产生首份结果，后续若改认到场也必须使用原分类。
+    const role = identity.position?.attendanceRoleCode ?? DEFAULT_ATTENDANCE_ROLE_CODE;
+    const contributionV6 = contributionLimitBasis(activity.activityTypeCode, role);
+
+    if (
+      input.resultCode !== 'present' &&
+      (input.recognizedServiceHours !== 0 || input.recognizedContributionPoints !== 0)
+    ) {
+      throw new BizException(batch ? ATTENDANCE_MESSAGES.notPresent : BizCode.BAD_REQUEST);
+    }
+    // A manually entered draft duration must fit the closed evidence, regardless
+    // of the point regime. The classified allocations and ledger remain separate.
+    await validateManualHoursEvidence(tx, input.activityId, [input], { requireServiceDay: true });
+
+    const existing = await tx.participantSettlementResultRevision.findUnique({
+      where: {
+        settlementVersionId_participationIdentityId: {
+          settlementVersionId: draft.id,
+          participationIdentityId: identity.id,
+        },
+      },
+      select: {
+        id: true,
+        calculatedServiceHours: true,
+        calculatedContributionPoints: true,
+        lateFlag: true,
+        earlyLeaveFlag: true,
+      },
+    });
+
+    const result =
+      existing === null
+        ? await tx.participantSettlementResultRevision.create({
+            data: {
+              settlementVersionId: draft.id,
+              participationIdentityId: identity.id,
+              revision: 1,
+              resultCode: input.resultCode,
+              // 无结果行就是第二刀定义的「未决」。该形态没有可持久化的系统建议值；
+              // 只能如实以零计算基线记录负责人认定，不能捏造一份不存在的机器计算。
+              recognizedServiceHours: input.recognizedServiceHours,
+              recognizedContributionPoints: input.recognizedContributionPoints,
+              calculatedServiceHours: 0,
+              calculatedContributionPoints: 0,
+              ...(contributionV6 ? { exceptionFlagsJson: { contributionV6 } } : {}),
+              adjustmentReason: reason,
+              statusCode: 'draft',
+            },
+            select: {
+              resultCode: true,
+              recognizedServiceHours: true,
+              recognizedContributionPoints: true,
+              calculatedServiceHours: true,
+              calculatedContributionPoints: true,
+              adjustmentReason: true,
+              lateFlag: true,
+              earlyLeaveFlag: true,
+            },
+          })
+        : await tx.participantSettlementResultRevision.update({
+            where: { id: existing.id },
+            data: {
+              revision: { increment: 1 },
+              resultCode: input.resultCode,
+              recognizedServiceHours: input.recognizedServiceHours,
+              recognizedContributionPoints: input.recognizedContributionPoints,
+              adjustmentReason: reason,
+            },
+            select: {
+              resultCode: true,
+              recognizedServiceHours: true,
+              recognizedContributionPoints: true,
+              calculatedServiceHours: true,
+              calculatedContributionPoints: true,
+              adjustmentReason: true,
+              lateFlag: true,
+              earlyLeaveFlag: true,
+            },
+          });
+
+    return {
+      settlementVersionId: draft.id,
+      settlementVersion: draft.version,
+      participationIdentityId: identity.id,
+      resultCode: result.resultCode,
+      recognizedServiceHours: result.recognizedServiceHours.toNumber(),
+      recognizedContributionPoints: result.recognizedContributionPoints.toNumber(),
+      calculatedServiceHours: result.calculatedServiceHours.toNumber(),
+      calculatedContributionPoints: result.calculatedContributionPoints.toNumber(),
+      adjustmentReason: result.adjustmentReason,
+      lateFlag: result.lateFlag,
+      earlyLeaveFlag: result.earlyLeaveFlag,
+    };
   }
 
   // ===== §5.9:人口来源 = ParticipationIdentity current revision + populationIncluded =====
@@ -608,8 +711,8 @@ export class SettlementDraftService {
     activityId: string,
     identityIds: string[],
     limit?: number,
-  ): Promise<Map<string, ProjectorPunchEvent[]>> {
-    const byIdentity = new Map<string, ProjectorPunchEvent[]>();
+  ): Promise<Map<string, SettlementEvidence[]>> {
+    const byIdentity = new Map<string, SettlementEvidence[]>();
     if (identityIds.length === 0) return byIdentity;
     // ⚠️ 只读。本刀对 AttendancePunchEvent 没有任何写路径(合同硬约束)。
     const rows = await tx.attendancePunchEvent.findMany({
@@ -618,6 +721,10 @@ export class SettlementDraftService {
         id: true,
         participationIdentityId: true,
         eventTypeCode: true,
+        sourceCode: true,
+        receivedAt: true,
+        eventKey: true,
+        reason: true,
         occurredAt: true,
         supersedesEventId: true,
       },
@@ -628,7 +735,8 @@ export class SettlementDraftService {
       throw new BizException(BizCode.SETTLEMENT_DRAFT_POPULATION_TOO_LARGE);
     for (const row of rows) {
       const bucket = byIdentity.get(row.participationIdentityId);
-      const event: ProjectorPunchEvent = {
+      const event: SettlementEvidence = {
+        attested: manualAttendanceKind(row) !== null,
         id: row.id,
         eventTypeCode: row.eventTypeCode,
         occurredAt: row.occurredAt,
@@ -858,6 +966,7 @@ export class SettlementDraftService {
     identity: PopulationIdentity,
     segments: ProjectedSegment[],
     chainAnomalies: string[],
+    requiresConfirmation: boolean,
   ): SettlementDraftItem {
     const base = {
       participationIdentityId: identity.id,
@@ -875,6 +984,8 @@ export class SettlementDraftService {
       pendingReasons.push(PENDING_OPEN_SEGMENT);
     }
     if (segments.length === 0) pendingReasons.push(PENDING_NO_PUNCH_EVENT);
+    // Attested times supply dates for the ledger, never an automatic award.
+    if (requiresConfirmation) pendingReasons.push('manual_attendance');
 
     if (pendingReasons.length > 0) {
       return {
@@ -1112,14 +1223,23 @@ export class SettlementDraftService {
       // 数据被绕过应用层改坏 —— fail-closed,不拿默认阈值糊过去。
       if (session === undefined) throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
 
-      const projection = rebuildServiceSegments(eventsByIdentity.get(identity.id) ?? [], {
+      const evidence = eventsByIdentity.get(identity.id) ?? [];
+      const projection = rebuildServiceSegments(evidence, {
         sessionStartAt: session.startAt,
         sessionEndAt: session.endAt,
         lateGraceMinutes: session.lateGraceMinutes,
         earlyLeaveThresholdMinutes: session.earlyLeaveThresholdMinutes,
       });
       projectionByIdentity.set(identity.id, projection.segments);
-      items.push(this.buildItem(identity, projection.segments, projection.chainAnomalies));
+      const attested = new Set(evidence.filter((event) => event.attested).map((event) => event.id));
+      items.push(
+        this.buildItem(
+          identity,
+          projection.segments,
+          projection.chainAnomalies,
+          projection.segments.some((s) => attested.has(s.sourceCheckInEventId)),
+        ),
+      );
       roleByIdentityId.set(
         identity.id,
         identity.currentPositionId === null

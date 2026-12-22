@@ -1,3 +1,7 @@
+import {
+  attendanceWriteBarrier,
+  offersOnsiteParticipation,
+} from '../../common/activity-workflow/attendance-cutoff';
 import { readActivityGrades } from './qualification-rule-set-version.service';
 import { directCreationReceipt, hasDirectReceipt } from './activity-simple-origin';
 import { isActivityMarkdown } from './activity-markdown';
@@ -239,6 +243,16 @@ export class ActivityWorkflowQueryService {
         id: activityId,
       }));
 
+    const canAddOnsiteParticipation =
+      row.statusCode === 'published' &&
+      canReadRegistrations &&
+      (await this.authz.can(user, 'activity-registration.create.record', {
+        type: 'activity',
+        id: activityId,
+      })) &&
+      (await offersOnsiteParticipation(this.prisma, activityId)) &&
+      !(await attendanceWriteBarrier(this.prisma, activityId));
+
     return {
       activity: await this.toProjection(row),
       ...(row.statusCode === 'draft' && row.initiator?.id === memberId
@@ -253,6 +267,7 @@ export class ActivityWorkflowQueryService {
           }
         : {}),
       canReadRegistrations,
+      canAddOnsiteParticipation,
       canReadEndingWorkbench: await this.canReadEndingWorkbench(activityId, user),
       staleDraft: isStaleDraft(row.statusCode, row.updatedAt, new Date()),
       ...(settledArchiveReadiness ? { settledArchiveReadiness } : {}),

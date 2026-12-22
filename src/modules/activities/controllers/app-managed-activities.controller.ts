@@ -103,6 +103,8 @@ import {
 } from '../dto/app/app-settlement-command.dto';
 import {
   AppSettlementItemDto,
+  AppSettlementBatchUpdateDto,
+  AppSettlementBatchResponseDto,
   AppSettlementItemParamsDto,
   AppSettlementItemsQueryDto,
   AppSettlementUpdatedDraftItemResponseDto,
@@ -1136,10 +1138,56 @@ export class AppManagedActivitiesController {
     return await this.settlements.items(params.activityId, query, user);
   }
 
+  @Patch(':activityId/settlement/items')
+  @RequiresPermission('activity.settlement-update-draft.record', {
+    require: 'all',
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({
+    summary:
+      'App 负责人批量认定本次结算草稿，任一人填写有误则整批不保存 [rbac: activity.settlement-update-draft.record]',
+  })
+  @ApiWrappedOkResponse(AppSettlementBatchResponseDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.SETTLEMENT_DRAFT_UPDATE_RUN_STATUS_INVALID,
+    BizCode.SETTLEMENT_DRAFT_UPDATE_EXPECTED_DRAFT_VERSION_MISMATCH,
+    BizCode.SETTLEMENT_SUBMIT_DRAFT_MISSING,
+    BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_MISSING,
+    BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_SUPERSEDED,
+    BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_STALE,
+    BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN,
+    BizCode.SETTLEMENT_SUBMIT_OPEN_SEGMENT,
+    BizCode.SETTLEMENT_SUBMIT_PENDING_RESULT,
+  )
+  async updateSettlementDraftItems(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: AppManagedActivityParamsDto,
+    @Body() dto: AppSettlementBatchUpdateDto,
+  ): Promise<AppSettlementBatchResponseDto> {
+    await this.resolveMemberId(user);
+    return this.settlements.updateDraftItems(
+      {
+        activityId: params.activityId,
+        reason: dto.reason,
+        expectedDraftVersion: dto.expectedDraftVersion,
+        items: dto.items.map(({ identityId, ...decision }) => ({
+          ...decision,
+          participationIdentityId: identityId,
+        })),
+      },
+      user,
+    );
+  }
+
   @Patch(':activityId/settlement/items/:identityId')
   @RequiresPermission('activity.settlement-update-draft.record', {
     require: 'all',
-    engine: 'rbac-global',
+    engine: 'authz-scoped',
   })
   @ApiOperation({
     summary:
@@ -1155,6 +1203,9 @@ export class AppManagedActivitiesController {
     BizCode.SETTLEMENT_DRAFT_UPDATE_RUN_STATUS_INVALID,
     BizCode.SETTLEMENT_DRAFT_UPDATE_EXPECTED_DRAFT_VERSION_MISMATCH,
     BizCode.SETTLEMENT_SUBMIT_DRAFT_MISSING,
+    BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_MISSING,
+    BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_SUPERSEDED,
+    BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_STALE,
     BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN,
     BizCode.SETTLEMENT_SUBMIT_OPEN_SEGMENT,
     BizCode.SETTLEMENT_SUBMIT_PENDING_RESULT,

@@ -5,17 +5,23 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import type { SegmentProjection } from './settlement-segment-projector';
 
 /**
- * Applies only to legacy manual hours. Missing machine evidence is a separate
+ * Applies to manually entered hours on the settlement draft. Missing machine evidence is a separate
  * maintainer decision, not an inferred zero-hour limit or a new manual grant.
  */
 export function assertManualHoursWithinEvidence(
   recognizedHours: Prisma.Decimal,
   projection: SegmentProjection,
+  attestedCheckIns: ReadonlySet<string> = new Set(),
 ): void {
   const open = projection.segments.some((segment) => segment.checkOutAt === null);
   const unresolved =
     projection.chainAnomalies.length > 0 ||
-    projection.segments.some((segment) => segment.exceptionFlags.length > 0);
+    projection.segments.some((segment) =>
+      segment.exceptionFlags.some(
+        (flag) =>
+          flag !== 'short_service_span' || !attestedCheckIns.has(segment.sourceCheckInEventId),
+      ),
+    );
   if (open || unresolved) {
     // Zero must not disguise unresolved facts. Positive manual handling without
     // complete evidence remains subject to its existing submission gates.
@@ -24,7 +30,7 @@ export function assertManualHoursWithinEvidence(
         open ? BizCode.SETTLEMENT_SUBMIT_OPEN_SEGMENT : BizCode.SETTLEMENT_SUBMIT_PENDING_RESULT,
       );
     }
-    return;
+    if (open || projection.chainAnomalies.length) return;
   }
   if (projection.segments.length === 0) return;
 

@@ -376,8 +376,9 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
   async function addHoursEvidence(
     fixture: SettlementFixture,
     spans: readonly [string, string][],
+    participant = 0,
   ): Promise<void> {
-    const person = fixture.participants[0];
+    const person = fixture.participants[participant];
     await prisma.attendancePunchEvent.createMany({
       data: spans.flatMap(([start, end], index) =>
         (
@@ -395,8 +396,8 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
           occurredAt: new Date(`2020-03-01T${time}Z`),
           receivedAt: new Date(`2020-03-01T${time}Z`),
           operatorUserId: actorUserId,
-          eventKey: `${fixture.activityId}:${index}:${eventTypeCode}`,
-          requestHash: `${fixture.activityId}:${index}:${eventTypeCode}`,
+          eventKey: `${fixture.activityId}:${person.identityId}:${index}:${eventTypeCode}`,
+          requestHash: `${fixture.activityId}:${person.identityId}:${index}:${eventTypeCode}`,
           evidenceRevision: 0,
         })),
       ),
@@ -449,6 +450,79 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       }).toEqual({ status: 400, code: BizCode.BAD_REQUEST.code, stateUnchanged: true });
     },
   );
+
+  it('批量认定在同一草稿内逐人检查，后面的错误也会撤销前一项的写入', async () => {
+    const fixture = await createSettlementFixture({
+      widePunchWindow: true,
+      participants: ['一', '二', '三'].map((suffix) => ({
+        sessionKey: 's1',
+        resultCode: 'present',
+        memberNo: `batch-hours-${suffix}`,
+        realName: `合成队员${suffix}`,
+      })),
+    });
+    await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
+    await addHoursEvidence(fixture, [['00:00:00', '02:00:00']], 1);
+    const [first, second, third] = fixture.participants.map(({ identityId }) => ({
+      identityId,
+      resultCode: 'present',
+      recognizedServiceHours: 2,
+      recognizedContributionPoints: 1,
+    }));
+    const send = (
+      items: unknown[],
+      expectedDraftVersion = fixture.draftVersion,
+      reason = '纸质资料已核实',
+    ) =>
+      request(httpServer(app))
+        .patch(`/api/app/v1/my/managed-activities/${fixture.activityId}/settlement/items`)
+        .set('Authorization', actorAuthHeader)
+        .send({ expectedDraftVersion, reason, items });
+    const before = await hoursWriteState(fixture);
+    const bad = await send([
+      second,
+      { ...first, recognizedServiceHours: 2.01 },
+      { ...third, resultCode: 'absent' },
+    ]);
+    expect(bad.body.code).toBe(BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN.code);
+    expect(bad.body.message).toContain('第2项');
+    expect(bad.body.message).toContain('第3项');
+    expect((await send([first, first])).body.message).toContain('第2项');
+    expect((await send([first], fixture.draftVersion + 1)).body.code).toBe(
+      SETTLEMENT_DRAFT_UPDATE_EXPECTED_DRAFT_VERSION_MISMATCH,
+    );
+    await send([first], fixture.draftVersion, '  ').expect(400);
+    await send([{ ...first, recognizedServiceHours: null }]).expect(400);
+    await send([{ ...first, recognizedContributionPoints: false }]).expect(400);
+    await send([]).expect(400);
+    await send([[]]).expect(400);
+    expect(await hoursWriteState(fixture)).toEqual(before);
+    const good = await send([
+      first,
+      second,
+      {
+        ...third,
+        resultCode: 'absent',
+        recognizedServiceHours: 0,
+        recognizedContributionPoints: 0,
+      },
+    ]).expect(200);
+    expect(good.body.data.items).toMatchObject([
+      first,
+      second,
+      {
+        identityId: third.identityId,
+        resultCode: 'absent',
+        recognizedServiceHours: 0,
+        recognizedContributionPoints: 0,
+      },
+    ]);
+    expect(
+      (await hoursWriteState(fixture)).results.every(
+        (r) => r.adjustmentReason === '纸质资料已核实',
+      ),
+    ).toBe(true);
+  });
 
   it('AUD-0076 App 送审拒绝已存在的非出席非零草稿，返回针对性提示', async () => {
     const fixture = await createSettlementFixture();
@@ -665,6 +739,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     '负责人等待活动锁后复核当前身份和权限（%s）',
     async (scenario) => {
       const fixture = await createSettlementFixture();
+      await addHoursEvidence(fixture, [['00:00:00', '01:00:00']]);
       const { activityId } = fixture;
       const user = await createTestUser(app, { username: 'workbench-owner-' + sequence });
       const member = await prisma.member.create({
@@ -785,6 +860,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
 
   it('PATCH working item 的 transaction 内 SettlementVersion 写次数恒为 0', async () => {
     const fixture = await createSettlementFixture({ submittedStatus: 'submitted' });
+    await addHoursEvidence(fixture, [['00:00:00', '01:00:00']]);
     const submittedBefore = await prisma.attendanceSettlementVersion.findUniqueOrThrow({
       where: { id: fixture.submittedVersionId! },
       select: { id: true, statusCode: true, contentHash: true, updatedAt: true },

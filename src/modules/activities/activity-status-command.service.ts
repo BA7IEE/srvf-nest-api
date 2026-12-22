@@ -5,7 +5,7 @@ import { revalidateActivityMarkdownForPublication } from './activity-markdown';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { ATTENDANCE_MESSAGES, BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { claimAtStatus } from '../../common/prisma/claim-at-status.util';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
@@ -538,6 +538,27 @@ export class ActivityStatusCommandService {
       const { nextStatusCode } = transition;
       if (deriveActivityPhase(current.startAt, current.endAt) !== ACTIVITY_PHASE_ENDED) {
         throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+      }
+
+      // Held under the same activity lock as attendance, seal and submission.
+      // Old activities with no settlement sessions have nothing to close.
+      const { settlementRun: run, sessions } = await tx.activity.findUniqueOrThrow({
+        where: { id: current.id },
+        select: {
+          settlementRun: { select: { statusCode: true, currentPostedVersion: true } },
+          sessions: {
+            where: { deletedAt: null, statusCode: 'scheduled' },
+            take: 1,
+            select: { id: true },
+          },
+        },
+      });
+      if (
+        run
+          ? !run.currentPostedVersion || !['posted', 'closed'].includes(run.statusCode)
+          : sessions.length > 0
+      ) {
+        throw new BizException(ATTENDANCE_MESSAGES.complete);
       }
 
       await claimAtStatus(tx, {

@@ -1,9 +1,11 @@
+import type { ReviewEvidence } from './settlement-review-evidence';
 import { toMemberLabelFields } from '../../common/identity/member-label.util';
 import type { SettlementReviewResultRow } from './settlement-review-query.service';
 import type { AdminSettlementFrozenResultDto } from './dto/admin/admin-settlement-read.dto';
 
 export function presentSettlementReviewResult(
   row: SettlementReviewResultRow,
+  evidence?: ReviewEvidence,
 ): Omit<
   AdminSettlementFrozenResultDto,
   | 'timeResultState'
@@ -24,6 +26,15 @@ export function presentSettlementReviewResult(
     recognizedContributionPoints: row.recognizedContributionPoints.toFixed(2),
     calculatedContributionPoints: row.calculatedContributionPoints.toFixed(2),
     hasAdjustment: row.adjustmentReason !== null,
+    adjustmentReason: row.adjustmentReason,
+    serviceHourSources: evidence?.serviceHourSources.length
+      ? evidence.serviceHourSources
+      : row.adjustmentReason !== null
+        ? ['负责人手工录入']
+        : [],
+    attendanceReasons: evidence?.attendanceReasons ?? [],
+    isOnsite: evidence?.isOnsite ?? false,
+    reviewNote: evidence?.reviewNote ?? null,
     member: { id: row.identity.member.id, ...toMemberLabelFields(row.identity.member) },
     session: row.identity.session,
   };

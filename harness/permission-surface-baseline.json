@@ -183,9 +183,9 @@
       "description": "sha256:a25b200ce82643c44533e80d729f58e26f433ad41d5968c7922d47013a5b8e08"
     },
     "activity.settlement-update-draft.record": {
-      "endpoints": 1,
-      "surface": "sha256:0c704e7339d4b355c862532fc6f550d3b8c66e165ecadb67d4b39675c7fc4cd1",
-      "description": "sha256:ac398f0a06790e89da1531a06bdccf4f22afb6bb53eb2818d09c80350bbdf386"
+      "endpoints": 2,
+      "surface": "sha256:4399fcb97f62c353f482b5310ab6acfe3f1fa91ef82ec7c49475113a55cdf096",
+      "description": "sha256:69ed35212d527d49ef78b3b1c59cc91f94c987ba3c45c74d9b05b3ccb0dae57d"
     },
     "activity.time-allocation.recognize": {
       "endpoints": 1,

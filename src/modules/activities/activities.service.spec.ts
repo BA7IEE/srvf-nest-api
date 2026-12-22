@@ -241,6 +241,7 @@ function makePrismaMock() {
       locationLongitude: 114,
       locationLatitude: 22.5,
       sessions: [],
+      settlementRun: null as { statusCode: string; currentPostedVersion: number | null } | null,
     }),
     findFirst: jest.fn<Promise<ActivityRow | null>, [unknown]>(),
     findMany: jest.fn<Promise<ActivityRow[]>, [unknown]>(),
@@ -1635,6 +1636,31 @@ describe('ActivitiesService (characterization)', () => {
       prisma.activity.update.mockResolvedValue(makeActivityRow({ statusCode: 'completed' }));
       const service = makeService(prisma, { stateMachine, recorder, notificationProducer });
 
+      prisma.activity.findUniqueOrThrow.mockResolvedValueOnce({
+        location: 'HQ',
+        locationLongitude: 114,
+        locationLatitude: 22.5,
+        sessions: [],
+        settlementRun: { statusCode: 'pending_final_review', currentPostedVersion: null },
+      });
+      await expect(
+        service.complete('act-1', makeCurrentUser({ id: 'admin-1' }), META),
+      ).rejects.toThrow('结算尚未入账');
+      expect(prisma.activity.update).not.toHaveBeenCalled();
+      prisma.activity.findFirst.mockResolvedValue(
+        makeActivityRow({
+          statusCode: 'published',
+          startAt: new Date('2020-01-01T00:00:00.000Z'),
+          endAt: new Date('2020-01-02T00:00:00.000Z'),
+        }),
+      );
+      prisma.activity.findUniqueOrThrow.mockResolvedValueOnce({
+        location: 'HQ',
+        locationLongitude: 114,
+        locationLatitude: 22.5,
+        sessions: [],
+        settlementRun: { statusCode: 'posted', currentPostedVersion: 1 },
+      });
       const res = await service.complete('act-1', makeCurrentUser({ id: 'admin-1' }), META);
 
       const updateArg = prisma.activity.update.mock.calls[0][0] as {

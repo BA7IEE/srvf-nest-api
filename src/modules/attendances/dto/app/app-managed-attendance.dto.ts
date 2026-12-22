@@ -66,10 +66,30 @@ export class AppManagedSessionRosterItemDto {
   state!: 'not_checked_in' | 'present' | 'checked_out';
   @ApiProperty({ enum: ['check_in', 'check_out'], nullable: true })
   allowedAction!: 'check_in' | 'check_out' | null;
+  @ApiPropertyOptional({ type: Date, nullable: true, description: '未签退的服务段签到时间' })
+  openCheckInAt?: Date | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '未签退的签到记录，转手工认定时核对',
+  })
+  openCheckInEventId?: string | null;
+  @ApiPropertyOptional({
+    enum: ['paper', 'short'],
+    nullable: true,
+    description: '最近一次纸质表录入或转手工认定',
+  })
+  manualAttendance?: 'paper' | 'short' | null;
   @ApiProperty() locationRequired!: boolean;
 }
 
 export class AppManagedSessionRosterPageDto {
+  @ApiPropertyOptional({ type: Date, description: '正常结束时间或提前终止的签退截止时间' })
+  checkOutDeadline?: Date;
+  @ApiPropertyOptional({ type: Date, description: '允许登记的最早到场时间' })
+  attendanceStartAt?: Date;
+  @ApiPropertyOptional({ description: '当前允许在此场次补签退，提交时会重新核对' })
+  canPostEndCheckout?: boolean;
   @ApiProperty({ type: [AppManagedSessionRosterItemDto] }) items!: AppManagedSessionRosterItemDto[];
   @ApiProperty() total!: number;
   @ApiProperty() page!: number;

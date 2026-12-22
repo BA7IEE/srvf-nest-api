@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:90a0d5a339f5d9f6fcf834aac06b0c94ca02a0193e2a96d95fc40db22f9686d7
+// inputDigest: sha256:674b32e3e699b4191aaed444549d510da997f6c881e53780a2f2b1759b5f8767
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1320,6 +1320,7 @@ export interface AppManagedActivityDetailDto {
   "draftCreationMode"?: "template" | "direct" | "managed";
   "activity": AppManagedActivityProjectionDto;
   "canReadRegistrations": boolean;
+  "canAddOnsiteParticipation"?: boolean;
   "canReadEndingWorkbench": boolean;
   "staleDraft"?: boolean;
   "settledArchiveReadiness"?: "ready" | "waiting" | "not_closed";
@@ -1833,10 +1834,16 @@ export interface AppManagedSessionRosterItemDto {
   "positionName": string | null;
   "state": "not_checked_in" | "present" | "checked_out";
   "allowedAction": "check_in" | "check_out" | null;
+  "openCheckInAt"?: string | null;
+  "openCheckInEventId"?: string | null;
+  "manualAttendance"?: "paper" | "short" | null;
   "locationRequired": boolean;
 }
 
 export interface AppManagedSessionRosterPageDto {
+  "checkOutDeadline"?: string;
+  "attendanceStartAt"?: string;
+  "canPostEndCheckout"?: boolean;
   "items": AppManagedSessionRosterItemDto[];
   "total": number;
   "page": number;
@@ -2353,6 +2360,23 @@ export interface AppSelfProfileDto {
   "hasMemberProfile": boolean;
 }
 
+export interface AppSettlementBatchItemDto {
+  "resultCode": "present" | "leave" | "absent" | "cancelled" | "not_selected" | "waitlist_expired" | "review_expired" | "invitation_expired" | "exempt";
+  "recognizedServiceHours": number;
+  "recognizedContributionPoints": number;
+  "identityId": string;
+}
+
+export interface AppSettlementBatchResponseDto {
+  "items": AppSettlementUpdatedDraftItemResponseDto[];
+}
+
+export interface AppSettlementBatchUpdateDto {
+  "expectedDraftVersion": number;
+  "items": AppSettlementBatchItemDto[];
+  "reason": string;
+}
+
 export interface AppSettlementCloseCheckDto {
   "gapCode": string;
   "bizCode": number;
@@ -2435,6 +2459,7 @@ export interface AppSettlementItemDto {
   "recognizedServiceHours"?: number | null;
   "recognizedContributionPoints"?: number | null;
   "calculatedServiceHours"?: number | null;
+  "evidenceHoursLimit"?: number | null;
   "calculatedContributionPoints"?: number | null;
   "adjustmentReason"?: string | null;
   "lateFlag"?: boolean | null;
@@ -2450,6 +2475,8 @@ export interface AppSettlementItemMemberDto {
 }
 
 export interface AppSettlementItemSessionDto {
+  "startAt"?: string;
+  "endAt"?: string;
   "id": string;
   "code": string;
   "name": string;
@@ -2462,6 +2489,11 @@ export interface AppSettlementPostedVersionPointerDto {
   "evidenceSealId": string;
   "submittedAt"?: string | null;
   "postingBatchId": string | null;
+}
+
+export interface AppSettlementPreparationDto {
+  "canReadRoster": boolean;
+  "canAddOnsiteParticipation": boolean;
 }
 
 export interface AppSettlementResubmitCommandDto {
@@ -2529,10 +2561,10 @@ export interface AppSettlementSubmitResponseDto {
 }
 
 export interface AppSettlementUpdateDraftItemDto {
-  "expectedDraftVersion": number;
   "resultCode": "present" | "leave" | "absent" | "cancelled" | "not_selected" | "waitlist_expired" | "review_expired" | "invitation_expired" | "exempt";
   "recognizedServiceHours": number;
   "recognizedContributionPoints": number;
+  "expectedDraftVersion": number;
   "reason": string;
 }
 
@@ -2591,6 +2623,8 @@ export interface AppSettlementVersionPointerDto {
 }
 
 export interface AppSettlementWorkbenchResponseDto {
+  "attendancePreparation"?: AppSettlementPreparationDto;
+  "canEditDraftItems"?: boolean;
   "draftGenerationJob"?: AppSettlementDraftGenerationJobDto;
   "contributionProof"?: AppContributionProofDto;
   "activityId": string;
@@ -3422,6 +3456,21 @@ export interface ManagedRegistrationAnswerDto {
   "displayValue": string;
 }
 
+export interface ManualAttendanceDto {
+  "operationKey": string;
+  "reason": string;
+  "mode": "paper" | "short";
+  "confirmed": boolean;
+  "items": ManualAttendanceItemDto[];
+}
+
+export interface ManualAttendanceItemDto {
+  "participationIdentityId": string;
+  "checkInAt": string;
+  "checkOutAt": string;
+  "sourceCheckInEventId"?: string;
+}
+
 export interface MarkNotificationReadResponseDto {
   "read": boolean;
 }
@@ -3482,6 +3531,28 @@ export interface PatchAppManagedActivityDto {
   "locationLatitude"?: number;
   "gradeCodes"?: string[];
   "expectedUpdatedAt"?: string;
+}
+
+export interface PostEndCheckoutItemDto {
+  "participationIdentityId": string;
+  "checkOutAt"?: string;
+}
+
+export interface PostEndCheckoutReceiptItemDto {
+  "participationIdentityId": string;
+  "eventId": string;
+  "occurredAt": string;
+  "receivedAt": string;
+}
+
+export interface PostEndCheckoutsDto {
+  "operationKey": string;
+  "reason": string;
+  "items": PostEndCheckoutItemDto[];
+}
+
+export interface PostEndCheckoutsReceiptDto {
+  "items": PostEndCheckoutReceiptItemDto[];
 }
 
 export interface PrepareAppManagedActivityAllocationBatchDto {
