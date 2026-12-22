@@ -1,3 +1,4 @@
+import { readActivityGrades } from './qualification-rule-set-version.service';
 import { directCreationReceipt, hasDirectReceipt } from './activity-simple-origin';
 import { isActivityMarkdown } from './activity-markdown';
 import { Injectable } from '@nestjs/common';
@@ -194,7 +195,17 @@ export class ActivityWorkflowQueryService {
     memberId: string,
     user: CurrentUserPayload,
   ): Promise<AppManagedActivityDetailDto> {
-    const row = await this.loadManaged(activityId, memberId, user.role);
+    const { row, gradeCodes } = await this.prisma.$transaction(
+      async (tx) => {
+        const row = await this.loadManaged(activityId, memberId, user.role, tx);
+        const gradeCodes =
+          row.statusCode === 'draft' && row.initiator?.id === memberId
+            ? (await readActivityGrades(tx, activityId)).codes
+            : undefined;
+        return { row, gradeCodes };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
     const registrationGroups = await this.prisma.activityRegistration.groupBy({
       by: ['statusCode'],
       where: {
@@ -232,6 +243,7 @@ export class ActivityWorkflowQueryService {
       activity: await this.toProjection(row),
       ...(row.statusCode === 'draft' && row.initiator?.id === memberId
         ? {
+            gradeCodes,
             draftCreationMode:
               row.selectedTemplateVersionId != null
                 ? ('template' as const)
@@ -334,8 +346,9 @@ export class ActivityWorkflowQueryService {
     activityId: string,
     memberId: string,
     role: Role = Role.USER,
+    client: Prisma.TransactionClient = this.prisma,
   ): Promise<ManagedActivityRow> {
-    const activity = await this.prisma.activity.findFirst({
+    const activity = await client.activity.findFirst({
       where: {
         id: activityId,
         deletedAt: null,

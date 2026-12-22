@@ -261,6 +261,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "gradeCodes": {
+        "description": "可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
       "id": {
         "description": "主键(cuid)",
         "example": "cl9z3a8b00000abcd1234efgh",
@@ -6083,6 +6090,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "maxLength": 64,
         "nullable": true,
         "type": "string",
+      },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
       },
       "registrationDeadline": {
         "description": "本次报名截止；null 明确不限",
@@ -14261,6 +14277,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         ],
         "type": "string",
       },
+      "gradeCodes": {
+        "description": "可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
       "initiator": {
         "allOf": [
           {
@@ -18776,6 +18799,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "结束时间，必须晚于开始时间",
         "format": "date-time",
         "type": "string",
+      },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
       },
       "initiatorMemberId": {
         "description": "发起人；省略为本人，代设仍校验既有权限",
@@ -25927,6 +25959,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "maxLength": 64,
         "type": "string",
       },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
+      },
       "initiatorMemberId": {
         "description": "代建时指定业务发起人 Member.id(仅 SUPER_ADMIN 或 override 权限)",
         "type": "string",
@@ -26139,6 +26180,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "genderRequirementCode": {
         "maxLength": 64,
         "type": "string",
+      },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
       },
       "isOnline": {
         "default": false,
@@ -32463,6 +32513,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "genderRequirementCode": {
         "maxLength": 64,
         "type": "string",
+      },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
       },
       "isOnline": {
         "default": false,
@@ -39443,6 +39502,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "性别限制字典 code",
         "maxLength": 64,
         "type": "string",
+      },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
       },
       "isOnline": {
         "default": false,

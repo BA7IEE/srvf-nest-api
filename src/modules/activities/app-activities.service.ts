@@ -1,3 +1,4 @@
+import { isFormalMemberGradeCode } from '../members/member-grade';
 import { DEFAULT_ACTIVITY_VISIBILITY, isActivityVisibility } from './activity-visibility-codes';
 import { AuthzService } from '../authz/authz.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -12,7 +13,7 @@ import {
   type PlaceAudienceSelect,
 } from './app-activity-place-audience';
 import { Injectable } from '@nestjs/common';
-import { MemberStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { PageResultDto, PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -37,7 +38,6 @@ import {
   registrationFormDefinitionFromStoredFields,
   registrationFormPublicDefinition,
 } from './registration-form-definition';
-import { isFormalMemberGradeCode } from '../members/member-grade';
 import { InsuranceRequirementService } from '../insurances/insurance-requirement.service';
 import { ActivityImageSigningService } from './activity-image-signing.service';
 
@@ -320,10 +320,7 @@ export class AppActivitiesService {
     memberId: string,
     user?: CurrentUserPayload,
   ): Promise<AppActivityDetailDto> {
-    const [formalMember, scope] = await Promise.all([
-      this.isFormalMember(memberId),
-      user ? this.authz.getActivityManagementScope(user) : undefined,
-    ]);
+    const scope = user ? await this.authz.getActivityManagementScope(user) : undefined;
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       const [row, passCount, invitations] = await Promise.all([
@@ -353,7 +350,8 @@ export class AppActivitiesService {
 
       const positionIds = row.sessions.flatMap((session) => session.positions.map(({ id }) => id));
       const positionBuckets =
-        formalMember && row.isPublicRegistration
+        row.isPublicRegistration &&
+        (await this.canReadPositionAvailability(tx, row.visibilityCode, memberId))
           ? new Map(
               (positionIds.length === 0
                 ? []
@@ -390,7 +388,7 @@ export class AppActivitiesService {
       // invitation rows here already require the viewer's effective invitation.
       // Registration eligibility must not depend on whether capacity details were loaded.
       const publicRegistrationOpen =
-        (formalMember || row.visibilityCode === 'invitation') &&
+        qualification.activity.resultCode !== 'fail' &&
         this.activityParticipationPolicy.canRegisterSelf(row, now).allowed;
       return this.toDetailDto(
         row,
@@ -424,101 +422,118 @@ export class AppActivitiesService {
     memberId: string,
     user?: CurrentUserPayload,
   ): Promise<AppActivityPositionDto[]> {
-    if (!(await this.isFormalMember(memberId))) {
-      throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    }
     const scope = user ? await this.authz.getActivityManagementScope(user) : undefined;
-    const [activity, memberProfile, activeRegistration] = await this.prisma.$transaction([
-      this.prisma.activity.findFirst({
-        where: notDeletedWhere({
-          id: activityId,
-          statusCode: 'published',
-          isPublicRegistration: true,
-          ...memberActivityVisibilityWhere(memberId, new Date(), scope),
-        }),
-        select: {
-          statusCode: true,
-          isPublicRegistration: true,
-          registrationDeadline: true,
-          endAt: true,
-          genderRequirementCode: true,
-          activityPositions: {
-            where: { deletedAt: null },
-            select: {
-              id: true,
-              name: true,
-              attendanceRoleCode: true,
-              capacity: true,
-              startAt: true,
-              endAt: true,
-              genderRequirementCode: true,
-              description: true,
-              sortOrder: true,
-              _count: {
-                select: {
-                  registrations: { where: { statusCode: 'pass', deletedAt: null } },
+    return this.prisma.$transaction(async (tx) => {
+      const [activity, memberProfile, activeRegistration] = await Promise.all([
+        tx.activity.findFirst({
+          where: notDeletedWhere({
+            id: activityId,
+            statusCode: 'published',
+            isPublicRegistration: true,
+            ...memberActivityVisibilityWhere(memberId, new Date(), scope),
+          }),
+          select: {
+            id: true,
+            startAt: true,
+            visibilityCode: true,
+            statusCode: true,
+            isPublicRegistration: true,
+            registrationDeadline: true,
+            endAt: true,
+            genderRequirementCode: true,
+            activityPositions: {
+              where: { deletedAt: null },
+              select: {
+                id: true,
+                name: true,
+                attendanceRoleCode: true,
+                capacity: true,
+                startAt: true,
+                endAt: true,
+                genderRequirementCode: true,
+                description: true,
+                sortOrder: true,
+                _count: {
+                  select: {
+                    registrations: { where: { statusCode: 'pass', deletedAt: null } },
+                  },
                 },
               },
+              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
             },
-            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
           },
-        },
-      }),
-      this.prisma.memberProfile.findFirst({
-        where: notDeletedWhere({ memberId }),
-        select: { genderCode: true },
-      }),
-      this.prisma.activityRegistration.findFirst({
-        where: {
-          activityId,
-          memberId,
-          deletedAt: null,
-          statusCode: { not: 'cancelled' },
-        },
-        select: { id: true },
-      }),
-    ]);
-    if (activity === null) {
-      throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    }
+        }),
+        tx.memberProfile.findFirst({
+          where: notDeletedWhere({ memberId }),
+          select: { genderCode: true },
+        }),
+        tx.activityRegistration.findFirst({
+          where: {
+            activityId,
+            memberId,
+            deletedAt: null,
+            statusCode: { not: 'cancelled' },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (
+        activity === null ||
+        !(await this.canReadPositionAvailability(tx, activity.visibilityCode, memberId))
+      ) {
+        throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      }
 
-    const activityCanRegister = this.activityParticipationPolicy.canRegisterSelf(activity).allowed;
-    const matchesGender = (genderRequirementCode: string | null): boolean =>
-      genderRequirementCode === null ||
-      genderRequirementCode === 'any' ||
-      memberProfile?.genderCode === genderRequirementCode;
-    const commonCanRegister =
-      activityCanRegister &&
-      activeRegistration === null &&
-      matchesGender(activity.genderRequirementCode);
+      const activityCanRegister =
+        this.activityParticipationPolicy.canRegisterSelf(activity).allowed;
+      const matchesGender = (genderRequirementCode: string | null): boolean =>
+        genderRequirementCode === null ||
+        genderRequirementCode === 'any' ||
+        memberProfile?.genderCode === genderRequirementCode;
+      // This endpoint lists activity-level positions. Session and position rules are
+      // evaluated against the member's selected targets when the registration is submitted.
+      const qualification = await this.qualificationEvaluator.evaluate({ activity, memberId, tx });
+      const commonCanRegister =
+        qualification.activity.resultCode !== 'fail' &&
+        activityCanRegister &&
+        activeRegistration === null &&
+        matchesGender(activity.genderRequirementCode);
 
-    return activity.activityPositions.map((activityPosition) => ({
-      activityPositionId: activityPosition.id,
-      name: activityPosition.name,
-      attendanceRoleCode: activityPosition.attendanceRoleCode,
-      capacity: activityPosition.capacity,
-      remainingCapacity:
-        activityPosition.capacity === null
-          ? null
-          : Math.max(activityPosition.capacity - activityPosition._count.registrations, 0),
-      startAt: activityPosition.startAt,
-      endAt: activityPosition.endAt,
-      genderRequirementCode: activityPosition.genderRequirementCode,
-      description: activityPosition.description,
-      sortOrder: activityPosition.sortOrder,
-      canRegister: commonCanRegister && matchesGender(activityPosition.genderRequirementCode),
-    }));
+      return activity.activityPositions.map((activityPosition) => ({
+        activityPositionId: activityPosition.id,
+        name: activityPosition.name,
+        attendanceRoleCode: activityPosition.attendanceRoleCode,
+        capacity: activityPosition.capacity,
+        remainingCapacity:
+          activityPosition.capacity === null
+            ? null
+            : Math.max(activityPosition.capacity - activityPosition._count.registrations, 0),
+        startAt: activityPosition.startAt,
+        endAt: activityPosition.endAt,
+        genderRequirementCode: activityPosition.genderRequirementCode,
+        description: activityPosition.description,
+        sortOrder: activityPosition.sortOrder,
+        canRegister: commonCanRegister && matchesGender(activityPosition.genderRequirementCode),
+      }));
+    });
   }
 
-  private async isFormalMember(memberId: string): Promise<boolean> {
-    const member = await this.prisma.member.findFirst({
-      where: { id: memberId, status: MemberStatus.ACTIVE, deletedAt: null },
+  // 私有 mapper(沿评审稿 §8.3.3;第一版不抽独立 Presenter class)。
+  /** The grade preference applies to ordinary activities. Keep the existing
+   * capacity disclosure boundary for invited viewers. */
+  private async canReadPositionAvailability(
+    tx: Prisma.TransactionClient,
+    visibility: string | null,
+    memberId: string,
+  ) {
+    if (visibility !== 'invitation') return true;
+    const member = await tx.member.findFirst({
+      where: { id: memberId, status: 'ACTIVE', deletedAt: null },
       select: { gradeCode: true },
     });
     return isFormalMemberGradeCode(member?.gradeCode);
   }
 
-  // 私有 mapper(沿评审稿 §8.3.3;第一版不抽独立 Presenter class)。
   private async toListItemDto(row: AppActivityListRow): Promise<AppAvailableActivityListItemDto> {
     const { coverImageUrl } = await this.images.signCover(row);
     return {

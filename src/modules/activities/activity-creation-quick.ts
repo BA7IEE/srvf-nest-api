@@ -1,3 +1,4 @@
+import { QualificationRuleSetVersionService } from './qualification-rule-set-version.service';
 import { assertStoredMapLocations } from './activity-map-location';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -11,7 +12,10 @@ import { writeCreationPlaces } from './activity-place-writer';
 
 @Injectable()
 export class ActivityCreationQuick {
-  constructor(private readonly templates: ActivityFromTemplateService) {}
+  constructor(
+    private readonly templates: ActivityFromTemplateService,
+    private readonly qualifications: QualificationRuleSetVersionService,
+  ) {}
 
   async create(
     tx: Prisma.TransactionClient,
@@ -98,6 +102,9 @@ export class ActivityCreationQuick {
           }
         : {}),
     });
+    const grades = simple ? command.instance?.gradeCodes : command.gradeCodes;
+    if (grades?.length)
+      await this.qualifications.setDraftGrades(tx, materialized.created.id, grades);
     await assertStoredMapLocations(tx, materialized.created.id);
     return {
       activity: materialized.created,

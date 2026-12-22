@@ -155,6 +155,7 @@ function fixture(explicitPosition = false) {
       return Promise.resolve({ ...target });
     });
   const tx = {
+    activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn(() => Promise.resolve([{ id: activity.id }])),
     activity: {
       findFirst: jest.fn(() => Promise.resolve({ ...activity })),
@@ -238,6 +239,7 @@ function fixture(explicitPosition = false) {
     {} as AppManagedActivitiesService,
     {} as ActivityPublishReviewSubmitService,
     { activityResponsibilityWorkflow: { enabled: true } } as ConfigType<typeof appConfig>,
+    { setDraftGrades: jest.fn() } as never,
   );
   const input = async () => ({
     title: '新安排',

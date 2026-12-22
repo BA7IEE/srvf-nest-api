@@ -1,3 +1,4 @@
+import { RegistrationGrades } from '../registration-grades.decorator';
 import {
   ACTIVITY_VISIBILITY_CODES,
   type ActivityVisibilityCode,
@@ -240,6 +241,9 @@ export class AppActivityCreationRequestDto {
 }
 
 export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
+  @RegistrationGrades()
+  gradeCodes?: string[];
+
   @ApiPropertyOptional({
     enum: ACTIVITY_VISIBILITY_CODES,
     description: '仅覆盖这次活动的可见范围，省略时沿用所选模板。',

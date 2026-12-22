@@ -173,8 +173,7 @@ function makeService(tx: ReturnType<typeof makeTx>, opts: { transactionError?: E
 
 describe('RegistrationCommandService', () => {
   it.each([
-    { visibilityCode: 'internal', memberStatus: 'ACTIVE', biz: BizCode.ACTIVITY_NOT_FOUND },
-    { visibilityCode: null, memberStatus: 'ACTIVE', biz: BizCode.ACTIVITY_NOT_FOUND },
+    { visibilityCode: null, memberStatus: 'INACTIVE', biz: BizCode.FORBIDDEN },
     { visibilityCode: 'internal', memberStatus: 'INACTIVE', biz: BizCode.FORBIDDEN },
   ])(
     'denies registration (visibility=$visibilityCode) for $memberStatus ineligible members without writes',
@@ -214,6 +213,18 @@ describe('RegistrationCommandService', () => {
       ]) {
         expect(effect).not.toHaveBeenCalled();
       }
+    },
+  );
+
+  it.each(['volunteer', 'reserve'])(
+    'uses the qualification evaluator for an active %s',
+    async (gradeCode) => {
+      const tx = makeTx({ visibilityCode: 'internal', gradeCode });
+      const { service, qualificationEvaluator } = makeService(tx);
+      await expect(
+        service.submit('activity-1', command(), user(), { requestId: 'grade', ip: null, ua: null }),
+      ).resolves.toMatchObject({ registrationId: 'registration-1' });
+      expect(qualificationEvaluator.assertNoBlock).toHaveBeenCalledTimes(1);
     },
   );
 

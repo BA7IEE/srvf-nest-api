@@ -3960,4 +3960,13 @@ export const BizCode = {
   },
 } as const;
 
-export type BizCodeEntry = (typeof BizCode)[keyof typeof BizCode];
+// Keep the existing 21040 qualification contract. Only this fixed alternate message
+// may be returned for a grade mismatch, never rule text or member facts.
+export const GRADE_QUALIFICATION_NOT_MET = {
+  ...BizCode.ACTIVITY_QUALIFICATION_NOT_MET,
+  message: '报名者的队员等级不符合要求，请查看活动详情中的等级限制。',
+} as const;
+
+export type BizCodeEntry =
+  | (typeof BizCode)[keyof typeof BizCode]
+  | typeof GRADE_QUALIFICATION_NOT_MET;

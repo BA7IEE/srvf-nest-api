@@ -274,6 +274,8 @@ describe('ActivityWorkflowQueryService', () => {
   it('returns allocation mode in the managed activity detail projection', async () => {
     const registrationGroupBy = jest.fn().mockResolvedValue([]);
     const prisma = {
+      $transaction: (fn: (client: PrismaService) => Promise<unknown>) => fn(prisma),
+      activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
       activityRegistration: { groupBy: registrationGroupBy },
     } as unknown as PrismaService;
     const readSettledReadiness = jest.fn().mockResolvedValue('waiting');
@@ -389,6 +391,8 @@ describe('ActivityWorkflowQueryService', () => {
     const ref = { type: 'activity', id: 'a1' };
     function fixture(responsible: boolean) {
       const prisma = {
+        $transaction: (fn: (client: PrismaService) => Promise<unknown>) => fn(prisma),
+        activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
         activityRegistration: { groupBy: jest.fn().mockResolvedValue([]) },
       } as unknown as PrismaService;
       const can = jest.fn().mockResolvedValue(false);

@@ -180,6 +180,57 @@ async function evaluate(
 }
 
 describe('ActivityQualificationEvaluatorService', () => {
+  it.each([
+    { gradeCode: null, codes: ['volunteer'], result: 'pass' },
+    { gradeCode: null, codes: ['level-1'], result: 'fail' },
+    { gradeCode: 'reserve', codes: ['volunteer'], result: 'fail' },
+    { gradeCode: 'reserve', codes: ['reserve'], result: 'pass' },
+    { gradeCode: 'level-7', codes: ['level-7'], result: 'pass' },
+  ])(
+    'compares $gradeCode with $codes using the grade rule',
+    async ({ gradeCode, codes, result }) => {
+      const facts = { ...defaultFacts(), gradeCode };
+      const { service, tx } = makeHarness({
+        facts,
+        ruleSets: [ruleSet('activity', {}, [rule({ valueJson: { codes }, message: null })])],
+      });
+      const evaluation = await evaluate(service, tx);
+      expect(evaluation.activity.resultCode).toBe(result);
+      if (result === 'fail')
+        expect(evaluation.activity.unmetRules[0].message).toContain('队员等级');
+      expect(facts.gradeCode).toBe(gradeCode);
+    },
+  );
+
+  it('distinguishes an advisory from a blocking grade rule and names the affected place', async () => {
+    const valueJson = { codes: Array.from({ length: 7 }, (_, i) => `level-${i + 1}`) };
+    const { service, tx } = makeHarness({
+      facts: { ...defaultFacts(), gradeCode: 'volunteer' },
+      ruleSets: [
+        ruleSet('root', {}, [
+          rule({ id: 'a', valueJson, enforcementCode: 'warn', warnScore: 1, message: null }),
+        ]),
+        ruleSet('session', { sessionId: 's' }, [rule({ id: 'b', valueJson, message: null })]),
+        ruleSet('position', { sessionId: 's', positionId: 'p' }, [
+          rule({ id: 'c', valueJson, message: null }),
+        ]),
+      ],
+    });
+    const result = await evaluate(service, tx, [{ sessionId: 's', positionId: 'p' }]);
+    expect(result.activity.resultCode).toBe('warn');
+    expect(result.activity.unmetRules[0].message).toContain('提醒不影响报名');
+    expect(result.sessions.get('s')?.unmetRules[1].message).toContain('本场次仅限正式队员');
+    expect(result.positions.get('p')?.unmetRules[2].message).toContain('本岗位仅限正式队员');
+  });
+
+  it('does not infer volunteer when there is no active member row', async () => {
+    const { service, tx } = makeHarness({
+      facts: { ...defaultFacts(), gradeCode: null, inactiveMember: true },
+      ruleSets: [ruleSet('activity', {}, [rule({ valueJson: { codes: ['volunteer'] } })])],
+    });
+    expect((await evaluate(service, tx)).resultCode).toBe('fail');
+  });
+
   it('evaluates all seven frozen D83 rule types through their owner fact ports', async () => {
     const harness = makeHarness({
       ruleSets: [

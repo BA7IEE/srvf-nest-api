@@ -1,3 +1,4 @@
+import { RegistrationGrades } from './dto/registration-grades.decorator';
 import {
   ACTIVITY_VISIBILITY_CODES,
   DEFAULT_ACTIVITY_VISIBILITY,
@@ -236,6 +237,12 @@ export class ActivityResponseDto {
 // 列表精简版:不返 content / galleryImageUrls / registrationSchema(评审稿 §5.1)。
 export class ActivityDetailResponseDto extends ActivityResponseDto {
   @ApiPropertyOptional({
+    type: () => [String],
+    description: '可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。',
+  })
+  gradeCodes?: string[];
+
+  @ApiPropertyOptional({
     description: '当前已获授权活动的类型显示名称；找不到时为空',
     nullable: true,
     type: String,
@@ -436,6 +443,9 @@ export class CreateActivityDto {
   @MinLength(1)
   @MaxLength(64)
   genderRequirementCode?: string;
+
+  @RegistrationGrades()
+  gradeCodes?: string[];
 
   @ApiPropertyOptional({
     description: '报名截止时间(ISO 8601)',
@@ -675,6 +685,9 @@ export class UpdateActivityDto {
   @MinLength(1)
   @MaxLength(64)
   genderRequirementCode?: string;
+
+  @RegistrationGrades()
+  gradeCodes?: string[];
 
   @ApiPropertyOptional({
     description: '报名截止时间',

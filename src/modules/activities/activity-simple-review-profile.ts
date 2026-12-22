@@ -1,3 +1,4 @@
+import { simpleGradeOnly } from './activity-registration-grade';
 import type { ActivityPublishProposalV2Service } from './activity-publish-proposal-v2.service';
 import { DIRECT_POSITION, DIRECT_SESSION } from './activity-simple-direct';
 import { hashCanonical } from './activity-publish-review-idempotency';
@@ -46,7 +47,8 @@ export function matchesSimpleReviewProfile(
   if (
     facts.sessions.length !== 1 ||
     (template !== null && template.sessions.length !== 1) ||
-    facts.qualificationRuleSets.ruleSets.length !== 0
+    (facts.qualificationRuleSets.ruleSets.length !== 0 &&
+      (!currentDraftHashVerified || !simpleGradeOnly(facts.qualificationRuleSets)))
   )
     return false;
   const a = facts.activity,

@@ -674,7 +674,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
       const detail = await get(`${messages}/${own.id}`, member.auth).expect(200);
       expect(detail.body.data.activityId).toBe(id);
       expect((await get(activity, member.auth).expect(200)).body.data.publicRegistrationOpen).toBe(
-        member === formal,
+        true,
       );
     }
     for (const auth of [outsider.auth, departed.auth, reviewerAuth]) {
@@ -804,7 +804,10 @@ describe('activity responsibility workflow gate=true publish review', () => {
         .get(detailPath)
         .set('Authorization', creatorAuth)
         .expect(200);
-      const { activityTypeDisplayName, ...draft } = adminDetail.body.data;
+      // Grade configuration belongs to the editor's detail, never to the publish receipt.
+      const { activityTypeDisplayName, gradeCodes, ...draft } = adminDetail.body.data;
+      expect(gradeCodes).toEqual(isUser ? undefined : []);
+      expect(response.body.data).not.toHaveProperty('gradeCodes');
       expect(activityTypeDisplayName).toBe('发布审核训练');
       expect(response.body.data).toEqual(draft);
       const userDetail = await request(httpServer(app))

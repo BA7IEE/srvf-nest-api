@@ -1,3 +1,4 @@
+import { parseGradeCodes } from './activity-registration-grade';
 import { createHash } from 'node:crypto';
 import type { SimpleActivityInstance } from './activity-simple-draft-plan';
 import { instanceToPlain } from 'class-transformer';
@@ -368,6 +369,7 @@ export function mapQuickCreation(dto: AppQuickActivityCreationDto) {
       operationKey: dto.operationKey,
     },
     confirmedCapacity: dto.confirmedCapacity,
+    ...(dto.gradeCodes === undefined ? {} : { gradeCodes: parseGradeCodes(dto.gradeCodes) }),
     ...(dto.visibilityCode === undefined ? {} : { visibilityCode: dto.visibilityCode }),
     ...(dto.useActivityScheduleForSimpleTemplate === true
       ? { useActivityScheduleForSimpleTemplate: true }

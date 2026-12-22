@@ -27,10 +27,25 @@ export async function lockActivity(activityId: string, tx: PrismaTx): Promise<vo
   if (rows.length === 0) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
 }
 
+// 旧快照不含报名资格，也不会激活草稿规则。送审和批准时都要在活动锁内核对。
+export async function assertNoUnpublishedGradeRules(activityId: string, tx: PrismaTx) {
+  const rules = await tx.activityQualificationRuleSet.findMany({
+    where: {
+      activityId,
+      statusCode: 'draft',
+      rules: { some: { ruleTypeCode: 'grade' } },
+    },
+    select: { id: true },
+    take: 1,
+  });
+  if (rules.length) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+}
+
 export async function buildProposalSnapshot(
   activityId: string,
   tx: PrismaTx,
 ): Promise<Prisma.InputJsonValue> {
+  await assertNoUnpublishedGradeRules(activityId, tx);
   const row = await tx.activity.findUniqueOrThrow({
     where: { id: activityId },
     select: {

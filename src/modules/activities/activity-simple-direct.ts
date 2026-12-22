@@ -1,3 +1,4 @@
+import { gradeRule } from './activity-registration-grade';
 import { DEFAULT_ACTIVITY_VISIBILITY } from './activity-visibility-codes';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -58,6 +59,9 @@ export function directCommand(input: AdminCreateDirectActivityDto) {
     capacity,
     allocationModeCode: 'first_come',
     genderRequirementCode: instance.genderRequirementCode ?? undefined,
+    ...(instance.gradeCodes?.length
+      ? { qualificationRuleSets: [{ rules: [gradeRule(instance.gradeCodes)] }] }
+      : {}),
     registrationModeCode,
     isPublicRegistration: registrationModeCode === 'open_apply',
     visibilityCode: instance.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY,
