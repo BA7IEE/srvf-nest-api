@@ -1276,10 +1276,20 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       expect(await db.auditLog.count({ where: { resourceId: id } })).toBe(count);
     };
     await checkNoChange(updatedAt, ['reserve', 'level-1']);
+    const scope = { sessionId: null, positionId: null };
+    const readRules = async () =>
+      (
+        await request(server)
+          .get(route + '/' + id + '/qualification-rules')
+          .set('Authorization', publisher.auth)
+          .expect(200)
+      ).body.data.ruleSets;
+    expect(await readRules()).toMatchObject([{ scope, version: 1 }]);
     await request(server)
       .put(route + '/' + id + '/qualification-rules')
       .set('Authorization', publisher.auth)
       .send({
+        expectedVersions: [{ scope, version: 1 }],
         ruleSets: [
           {
             scope: { sessionId: null, positionId: null },
@@ -1304,6 +1314,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       })
       .expect(200);
     const afterRules = await read();
+    expect(await readRules()).toMatchObject([{ scope, version: 2 }]);
     expectBizError(
       await patch({ expectedUpdatedAt: updatedAt, gradeCodes: [] }),
       BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
@@ -1316,6 +1327,37 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     ).body.data;
     expect(saved.gradeCodes).toEqual(['volunteer']);
     expect(saved.activity.updatedAt).not.toBe(afterRules.activity.updatedAt);
+    // A second editor verified version 2, then this PATCH committed before its PUT.
+    const staleRules = await request(server)
+      .put(route + '/' + id + '/qualification-rules')
+      .set('Authorization', publisher.auth)
+      .send({
+        expectedVersions: [{ scope: { sessionId: null, positionId: null }, version: 2 }],
+        ruleSets: [
+          {
+            scope: { sessionId: null, positionId: null },
+            rules: [
+              {
+                ruleTypeCode: 'age',
+                operator: 'between',
+                minYears: 18,
+                enforcementCode: 'block',
+                sortOrder: 0,
+              },
+              {
+                ruleTypeCode: 'grade',
+                operator: 'in',
+                codes: ['level-1', 'reserve'],
+                enforcementCode: 'block',
+                sortOrder: 1,
+                message: '仅调整提示',
+              },
+            ],
+          },
+        ],
+      });
+    expectBizError(staleRules, BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+    expect((await read()).activity.updatedAt).toBe(saved.activity.updatedAt);
     const renamed = (
       await patch({
         title: '保留原有等级限制',

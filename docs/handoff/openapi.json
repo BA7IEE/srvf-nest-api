@@ -73458,7 +73458,7 @@
             }
           },
           "409": {
-            "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 资格规则配置无法安全判定(code=21041)",
+            "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 活动草稿已变化，请重新读取后再保存(code=20255) / 资格规则配置无法安全判定(code=21041)",
             "content": {
               "application/json": {
                 "schema": {
@@ -73474,9 +73474,10 @@
                       "enum": [
                         20037,
                         20030,
+                        20255,
                         21041
                       ],
-                      "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 21041: 资格规则配置无法安全判定",
+                      "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20255: 活动草稿已变化，请重新读取后再保存; 21041: 资格规则配置无法安全判定",
                       "example": 20037
                     },
                     "message": {
@@ -168320,6 +168321,22 @@
           "ruleSets"
         ]
       },
+      "AppActivityQualificationExpectedVersionDto": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/AppActivityQualificationRuleScopeDto"
+          },
+          "version": {
+            "type": "number",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "scope",
+          "version"
+        ]
+      },
       "AppActivityQualificationRuleSetInputDto": {
         "type": "object",
         "properties": {
@@ -168342,6 +168359,13 @@
       "PutAppManagedActivityQualificationRulesDto": {
         "type": "object",
         "properties": {
+          "expectedVersions": {
+            "description": "编辑时读取的所有范围和版本（含准备移除的范围）。空数组表示原来没有资格条件。版本变化返回 20255。",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppActivityQualificationExpectedVersionDto"
+            }
+          },
           "ruleSets": {
             "type": "array",
             "items": {

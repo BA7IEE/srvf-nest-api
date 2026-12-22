@@ -642,6 +642,7 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_NOT_FOUND,
     BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED,
     BizCode.ACTIVITY_STATUS_INVALID,
+    BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
     BizCode.ACTIVITY_QUALIFICATION_CONFIGURATION_INVALID,
   )
   async putQualificationRules(

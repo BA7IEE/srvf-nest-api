@@ -136,8 +136,22 @@ export class QualificationRuleSetVersionService {
             : BizCode.ACTIVITY_STATUS_INVALID,
         );
       }
-      await this.assertDraftScopeTargets(tx, activityId, target.definition);
       const existing = await this.currentVersions(tx, activityId, 'draft');
+      // Both the basic and full editors take the activity lock. Compare the entire
+      // set of original scopes here, including scopes a full PUT intends to clear.
+      if (dto.expectedVersions !== undefined) {
+        const expected = new Map(
+          dto.expectedVersions.map(({ scope, version }) => [scopeKey(scope), version]),
+        );
+        if (expected.size !== dto.expectedVersions.length)
+          throw new BizException(BizCode.BAD_REQUEST);
+        if (
+          existing.length !== expected.size ||
+          existing.some((row) => expected.get(scopeKey(row)) !== row.version)
+        )
+          throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+      }
+      await this.assertDraftScopeTargets(tx, activityId, target.definition);
       const existingTarget = this.targetFromRows(existing);
       if (existingTarget.targetHash === target.targetHash) return this.toDto(existing);
 
