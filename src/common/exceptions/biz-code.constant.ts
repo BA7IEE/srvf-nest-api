@@ -3995,6 +3995,18 @@ export const ATTENDANCE_MESSAGES = {
     message:
       '距签到不足 30 分钟，不能补签退。请先核对原签到，再在结算时手工认定，不能按提前离场记零。',
   },
+  shortPaper: {
+    ...BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED,
+    message: '这位队员到场不足 30 分钟，请单独核对纸质表并确认到离时间。',
+  },
+  overlap: {
+    ...BizCode.ACTIVITY_TIME_SETTLEMENT_OVERLAP,
+    message: '这段时间与该队员在本活动的其他到场记录重叠，请核对实际到离时间。',
+  },
+  missingOnsiteTimes: {
+    ...BizCode.EVIDENCE_SEAL_MANUAL_REVIEW_PENDING,
+    message: '还有结束后补录的到场队员没填到离时间。请先在「考勤整理」按纸质表核实并录入。',
+  },
   paperRecorded: {
     ...BizCode.BAD_REQUEST,
     message: '已有考勤记录，不能用纸质表重复录入。请先核对本场签到。',

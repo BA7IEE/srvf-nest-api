@@ -1,5 +1,8 @@
 import { closedSpanHours } from './settlement-manual-hours-policy';
-import { offersOnsiteParticipation } from '../../common/activity-workflow/attendance-cutoff';
+import {
+  countUnrecordedWalkIns,
+  offersOnsiteParticipation,
+} from '../../common/activity-workflow/attendance-cutoff';
 import { createHash } from 'node:crypto';
 
 import { Injectable, Optional } from '@nestjs/common';
@@ -611,6 +614,10 @@ export class ActivitySettlementHttpService {
       (status === 'not_started' || status === 'drafting') &&
       (activity.statusCode === 'terminated' ||
         (activity.statusCode === 'published' && activity.endAt < new Date()));
+    if (!seal && !submitted && !posted && !closure && activity.endAt < new Date()) {
+      const count = await countUnrecordedWalkIns(this.prisma, activityId, activity.endAt);
+      if (count) gaps.push({ gapCode: 'onsite_times_missing', count });
+    }
     const attendancePreparation = readyToPrepare
       ? {
           canReadRoster:

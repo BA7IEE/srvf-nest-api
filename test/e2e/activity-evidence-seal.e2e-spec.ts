@@ -398,6 +398,15 @@ describe('evidence seal (合同 §5.8)', () => {
     await expectRefusal(fixture.activityId, BizCode.EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN);
   });
 
+  it('未单独终止的场次不能在实际签退截止前被整场提前封掉', async () => {
+    const fixture = await createSealableActivity();
+    await prisma.activity.update({
+      where: { id: fixture.activityId },
+      data: { statusCode: 'terminated', terminatedAt: PAST, endAt: FUTURE },
+    });
+    await expectRefusal(fixture.activityId, BizCode.EVIDENCE_SEAL_CHECKOUT_WINDOW_OPEN);
+  });
+
   it('③ 翻面:已取消场次不产生签退义务 → 未来窗口也放行', async () => {
     const fixture = await createSealableActivity({
       checkOutCloseAt: FUTURE,

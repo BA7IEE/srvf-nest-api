@@ -1,3 +1,4 @@
+import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import {
   attendanceWriteBarrier,
   offersOnsiteParticipation,
@@ -111,6 +112,7 @@ export class ActivityWorkflowQueryService {
     private readonly images: ActivityImageSigningService,
     private readonly archives: ActivityArchiveService,
     private readonly outcomeAccess: ActivityOutcomeAccessService,
+    private readonly workflowGate: ActivityWorkflowGate,
   ) {}
 
   async list(
@@ -245,6 +247,8 @@ export class ActivityWorkflowQueryService {
 
     const canAddOnsiteParticipation =
       row.statusCode === 'published' &&
+      (row.endAt >= new Date() ||
+        (this.workflowGate.isV11Enabled() && !this.workflowGate.isReadonlyMaintenance())) &&
       canReadRegistrations &&
       (await this.authz.can(user, 'activity-registration.create.record', {
         type: 'activity',

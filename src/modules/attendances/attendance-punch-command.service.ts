@@ -70,6 +70,7 @@ interface LockedPunchFacts {
 }
 
 type PostEndPlan = LockedPunchFacts & {
+  startsAt: Date;
   arrival?: Date;
   original?: PunchEventRow;
   retainArrivalId?: string;
@@ -1218,7 +1219,13 @@ export class AttendancePunchCommandService {
                   occurredAt > deadline
                 )
                   throw new BizException(ATTENDANCE_MESSAGES.paperBounds);
+                if (
+                  dto.items.length > 1 &&
+                  occurredAt.getTime() - arrival.getTime() < MIN_ATTENDANCE_DURATION_MS
+                )
+                  throw new BizException(ATTENDANCE_MESSAGES.shortPaper);
                 planned[index] = {
+                  startsAt: arrival,
                   identity,
                   priorEvents,
                   occurredAt,
@@ -1243,6 +1250,7 @@ export class AttendancePunchCommandService {
               const facts = {
                 identity,
                 occurredAt,
+                startsAt: open.checkInAt,
                 priorEvents,
                 positionId: source?.positionId ?? null,
               };
@@ -1278,6 +1286,36 @@ export class AttendancePunchCommandService {
                 biz: error.biz === BizCode.BAD_REQUEST ? ATTENDANCE_MESSAGES.missing : error.biz,
               });
             }
+          }
+          // One activity lock protects all sessions. Never create two simultaneous
+          // effective intervals for a member by accepting the default late checkout.
+          const members = planned.map((item) => item.identity.memberId).filter(Boolean);
+          if (members.length) {
+            const spans = await tx.participantServiceSegmentRevision.findMany({
+              where: {
+                identity: { activityId, memberId: { in: members }, populationIncluded: true },
+                statusCode: { not: 'superseded' },
+                resultCode: 'valid',
+                checkOutAt: { not: null },
+              },
+              select: {
+                identity: { select: { memberId: true } },
+                checkInAt: true,
+                checkOutAt: true,
+              },
+            });
+            planned.forEach((item, index) => {
+              if (
+                spans.some(
+                  (span) =>
+                    span.identity.memberId === item.identity.memberId &&
+                    span.checkInAt < item.occurredAt &&
+                    span.checkOutAt &&
+                    item.startsAt < span.checkOutAt,
+                )
+              )
+                errors.push({ index, biz: ATTENDANCE_MESSAGES.overlap });
+            });
           }
           if (errors.length) throw new BatchItemException(errors.sort((x, y) => x.index - y.index));
           const created: PunchEventRow[] = [];

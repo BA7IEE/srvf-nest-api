@@ -616,7 +616,7 @@ export class SettlementDraftService {
       currentFlags && typeof currentFlags === 'object' && !Array.isArray(currentFlags)
         ? { ...currentFlags }
         : {};
-    if (!existing && contributionV6) flags.contributionV6 = contributionV6;
+    if (contributionV6 && flags.contributionV6 === undefined) flags.contributionV6 = contributionV6;
     if (legacy) {
       const blockers = (Array.isArray(flags.blockers) ? flags.blockers : []).filter(
         (value) => value !== BLOCKER_ZERO_POINTS_WITHOUT_EFFECTIVE_RULE,
@@ -627,6 +627,21 @@ export class SettlementDraftService {
           activity.activityTypeCode,
           tx,
         );
+        // Pending items and previously blocked rows can both lack day evidence.
+        // Use only effective spans. Never replace a frozen category or dated basis.
+        const old = flags.contributionV6;
+        if (
+          match.breakdown &&
+          (old === undefined ||
+            (old &&
+              typeof old === 'object' &&
+              !Array.isArray(old) &&
+              old.role === match.breakdown.role &&
+              old.limit === match.breakdown.limit &&
+              old.days === undefined))
+        ) {
+          flags.contributionV6 = match.breakdown;
+        }
         if (!match.hasEffectiveRule) blockers.push(BLOCKER_ZERO_POINTS_WITHOUT_EFFECTIVE_RULE);
         if (match.hasEffectiveRule && match.contributionPoints === 0)
           flags.contributionRuleResult = 'explicit_zero';

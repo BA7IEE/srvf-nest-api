@@ -76,6 +76,8 @@ describe('审核详情的时长来源', () => {
       reason: null,
     };
     expect(serviceHourSource(late, endAt)).toBe('负责人结束后补签退');
+    // A later reschedule cannot change a live proxy checkout into a backfill.
+    expect(serviceHourSource({ ...late, occurredAt: late.receivedAt }, endAt)).toBe('负责人代签');
     expect(serviceHourSource({ ...late, eventTypeCode: 'check_in' }, endAt)).toBe('负责人代签');
   });
   it('先按封场当时的证据版本解析作废，再从服务段来源取两端，普通报名不回传备注', async () => {

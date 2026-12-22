@@ -1,3 +1,4 @@
+import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { attendanceWriteBarrier } from '../../common/activity-workflow/attendance-cutoff';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma, UserStatus } from '@prisma/client';
@@ -127,6 +128,7 @@ export class OnsiteParticipationCommandService {
     private readonly registrationLifecycle: ActivityRegistrationLifecycleService,
     private readonly registrationAudit: ActivityRegistrationAuditRecorder,
     private readonly qualificationEvaluator: ActivityQualificationEvaluatorService,
+    private readonly workflowGate: ActivityWorkflowGate,
   ) {}
 
   async create(
@@ -220,7 +222,7 @@ export class OnsiteParticipationCommandService {
     // Activity is still FOR UPDATE here; formal posting and closure writers take that same root
     // lock before changing their facts. A new key therefore observes a serialized finality state.
     const now = new Date();
-    await this.assertNewOnsiteParticipationIsStillOpen(input.tx, activity);
+    await this.assertNewOnsiteParticipationIsStillOpen(input.tx, activity, now);
 
     const headers = await this.lockRegistrationHeaders(
       input.tx,
@@ -552,7 +554,9 @@ export class OnsiteParticipationCommandService {
   private async assertNewOnsiteParticipationIsStillOpen(
     tx: PrismaTx,
     activity: LockedActivity,
+    now: Date,
   ): Promise<void> {
+    if (now > activity.endAt) this.workflowGate.assertV11WriteAllowed();
     // Natural end does not close the registration roster. Preserve the onsite
     // command's existing refusal code and exact-replay semantics.
     if (await attendanceWriteBarrier(tx, activity.id)) {

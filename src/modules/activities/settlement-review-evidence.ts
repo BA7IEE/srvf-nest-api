@@ -23,10 +23,8 @@ export function serviceHourSource(event: FrozenEvent, endAt: Date): string {
       return event.eventTypeCode === 'check_out' &&
         // Online proxy operations use server time for both timestamps.
         // A typed reason alone cannot turn one into a retrospective event.
-        (event.receivedAt > endAt ||
-          (event.reason?.startsWith(POST_END_CHECKOUT_PREFIX) &&
-            event.occurredAt &&
-            event.occurredAt < event.receivedAt))
+        (!event.occurredAt || event.occurredAt < event.receivedAt) &&
+        (event.receivedAt > endAt || event.reason?.startsWith(POST_END_CHECKOUT_PREFIX))
         ? '负责人结束后补签退'
         : '负责人代签';
     case 'import':

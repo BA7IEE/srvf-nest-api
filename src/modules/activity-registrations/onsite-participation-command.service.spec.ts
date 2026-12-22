@@ -1,3 +1,4 @@
+import type { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { Role, UserStatus } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -95,6 +96,10 @@ describe('OnsiteParticipationCommandService transaction budget', () => {
       {} as ActivityRegistrationLifecycleService,
       {} as ActivityRegistrationAuditRecorder,
       {} as ActivityQualificationEvaluatorService,
+      {
+        isV11Enabled: () => true,
+        isReadonlyMaintenance: () => false,
+      } as unknown as ActivityWorkflowGate,
     );
     const currentUser: CurrentUserPayload = {
       id: 'actor-user',

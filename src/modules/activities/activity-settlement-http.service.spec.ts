@@ -96,7 +96,10 @@ describe('Admin frozen time sources', () => {
     const versions = new Map<string, ReturnType<typeof source>>([[initial.id, initial]]);
     const db = {
       $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
-      activityParticipationIdentity: { findMany: jest.fn().mockResolvedValue([]) },
+      activityParticipationIdentity: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+      },
       participantSettlementResultRevision: {
         findMany: jest.fn().mockResolvedValue([{ participationIdentityId: 'person' }]),
         count: jest.fn().mockResolvedValue(1),
