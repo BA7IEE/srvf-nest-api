@@ -337,7 +337,7 @@ export class EvidenceSealService {
         throw new BizException(BizCode.EVIDENCE_SEAL_OPEN_SEGMENT_EXISTS);
       }
 
-      if (await countUnrecordedWalkIns(tx, activityId, activity.endAt)) {
+      if (await countUnrecordedWalkIns(tx, activityId)) {
         throw new BizException(ATTENDANCE_MESSAGES.missingOnsiteTimes);
       }
       const manualReviewPendingCount = await this.countPendingManualReviewItems(tx, activityId);

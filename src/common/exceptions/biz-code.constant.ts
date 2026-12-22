@@ -4007,6 +4007,10 @@ export const ATTENDANCE_MESSAGES = {
     ...BizCode.EVIDENCE_SEAL_MANUAL_REVIEW_PENDING,
     message: '还有结束后补录的到场队员没填到离时间。请先在「考勤整理」按纸质表核实并录入。',
   },
+  protectedPunch: {
+    ...BizCode.BAD_REQUEST,
+    message: '不能直接替换事后核实的时间。封场前如需重录，请先作废相应签退，再核对签到。',
+  },
   paperRecorded: {
     ...BizCode.BAD_REQUEST,
     message: '已有考勤记录，不能用纸质表重复录入。请先核对本场签到。',

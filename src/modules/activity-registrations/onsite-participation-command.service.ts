@@ -423,6 +423,16 @@ export class OnsiteParticipationCommandService {
         revision: identity.currentRevision + 1,
         statusCode: 'pass',
         positionId: input.positionId,
+        // Snapshot the cutoff at admission. A later reschedule must neither erase
+        // the need to corroborate a late walk-in nor turn a normal entry into one.
+        ...(now > activity.endAt
+          ? {
+              preferenceSnapshot: {
+                positionIds: input.positionId ? [input.positionId] : [],
+                onsiteTiming: { postEnd: true, endAt: activity.endAt.toISOString() },
+              },
+            }
+          : {}),
         reviewedByUserId: input.currentUser.id,
         reviewedAt: now,
         reviewNote: input.reason,

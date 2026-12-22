@@ -1287,36 +1287,9 @@ export class AttendancePunchCommandService {
               });
             }
           }
-          // One activity lock protects all sessions. Never create two simultaneous
-          // effective intervals for a member by accepting the default late checkout.
-          const members = planned.map((item) => item.identity.memberId).filter(Boolean);
-          if (members.length) {
-            const spans = await tx.participantServiceSegmentRevision.findMany({
-              where: {
-                identity: { activityId, memberId: { in: members }, populationIncluded: true },
-                statusCode: { not: 'superseded' },
-                resultCode: 'valid',
-                checkOutAt: { not: null },
-              },
-              select: {
-                identity: { select: { memberId: true } },
-                checkInAt: true,
-                checkOutAt: true,
-              },
-            });
-            planned.forEach((item, index) => {
-              if (
-                spans.some(
-                  (span) =>
-                    span.identity.memberId === item.identity.memberId &&
-                    span.checkInAt < item.occurredAt &&
-                    span.checkOutAt &&
-                    item.startsAt < span.checkOutAt,
-                )
-              )
-                errors.push({ index, biz: ATTENDANCE_MESSAGES.overlap });
-            });
-          }
+          // The activity lock serializes imports and retrospective records across sessions.
+          const conflicts = await this.findSpanConflicts(tx, activityId, planned);
+          for (const index of conflicts) errors.push({ index, biz: ATTENDANCE_MESSAGES.overlap });
           if (errors.length) throw new BatchItemException(errors.sort((x, y) => x.index - y.index));
           const created: PunchEventRow[] = [];
           for (const [index, facts] of planned.entries()) {
@@ -1426,6 +1399,46 @@ export class AttendancePunchCommandService {
       });
   }
 
+  // Compare half-open intervals. An open arrival inside a proposed interval is
+  // evidence too. Do not block a *later* interval on an earlier unfinished one:
+  // the earlier one can still close exactly when the later one begins.
+  private async findSpanConflicts(
+    tx: PrismaTx,
+    activityId: string,
+    plans: Pick<PostEndPlan, 'identity' | 'startsAt' | 'occurredAt'>[],
+  ): Promise<number[]> {
+    const memberIds = plans.map(({ identity }) => identity.memberId).filter(Boolean);
+    if (!memberIds.length) return [];
+    const spans = await tx.participantServiceSegmentRevision.findMany({
+      where: {
+        identity: { activityId, memberId: { in: memberIds }, populationIncluded: true },
+        statusCode: { not: 'superseded' },
+        resultCode: 'valid',
+      },
+      select: {
+        identity: { select: { memberId: true } },
+        participationIdentityId: true,
+        checkInAt: true,
+        checkOutAt: true,
+      },
+    });
+    const conflicts: number[] = [];
+    plans.forEach(({ identity, startsAt, occurredAt }, index) => {
+      if (
+        spans.some(
+          (span) =>
+            span.identity.memberId === identity.memberId &&
+            span.checkInAt < occurredAt &&
+            (span.checkOutAt
+              ? startsAt < span.checkOutAt
+              : span.participationIdentityId !== identity.id && span.checkInAt >= startsAt),
+        )
+      )
+        conflicts.push(index);
+    });
+    return conflicts;
+  }
+
   private async writeManagedOnlinePunch(
     tx: PrismaTx,
     input: NormalizedManagedOnlinePunchInput,
@@ -1476,6 +1489,20 @@ export class AttendancePunchCommandService {
       if (occurredAt.getTime() - open.checkInAt.getTime() < MIN_ATTENDANCE_DURATION_MS) {
         throw new BizException(BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED);
       }
+    }
+    if (input.sourceCode === 'import') {
+      // A CSV can also arrive *after* a paper entry. Check an arrival as a
+      // single instant; on departure check the entire resulting interval.
+      const barrier = await attendanceWriteBarrier(tx, input.activityId);
+      if (barrier) throw new BizException(barrier);
+      const conflicts = await this.findSpanConflicts(tx, input.activityId, [
+        {
+          identity,
+          startsAt: open?.checkInAt ?? occurredAt,
+          occurredAt: open ? occurredAt : new Date(occurredAt.getTime() + 1),
+        },
+      ]);
+      if (conflicts.length) throw new BizException(ATTENDANCE_MESSAGES.overlap);
     }
     const checkInEvent = open
       ? (priorEvents.find((event) => event.id === open.sourceCheckInEventId) ?? null)
@@ -1802,6 +1829,33 @@ export class AttendancePunchCommandService {
 
         const now = new Date();
         const priorEvents = await this.eventsForIdentity(tx, identity.id);
+        // Ordinary replacement timestamps are server-now, so replacing a
+        // retrospective fact would move it outside the window and could also
+        // erase a short/manual decision. Replays have already returned above.
+        const retrospective = new Set(
+          priorEvents
+            .filter(
+              (event) =>
+                event.sourceCode === 'proxy' &&
+                event.occurredAt < event.receivedAt &&
+                /^post-end:[a-f0-9]{64}:\d+(?::(?:paper|short):in)?$/.test(event.eventKey),
+            )
+            .map((event) => event.id),
+        );
+        if (retrospective.size) {
+          const linked = this.project(priorEvents, session).segments.some(
+            (segment) =>
+              segment.sourceCheckInEventId === target.id &&
+              !!segment.sourceCloseEventId &&
+              (retrospective.has(segment.sourceCloseEventId) || retrospective.has(target.id)),
+          );
+          if (linked || retrospective.has(target.id)) {
+            const barrier = await attendanceWriteBarrier(tx, input.activityId);
+            if (barrier) throw new BizException(barrier);
+            if (linked || input.actionCode === 'replace')
+              throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
+          }
+        }
         const created = await this.appendCorrectionEvent(
           tx,
           input,

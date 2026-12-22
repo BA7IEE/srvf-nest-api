@@ -61,23 +61,25 @@ export async function offersOnsiteParticipation(db: Prisma.TransactionClient, ac
 // A post-end walk-in explicitly declares actual attendance, unlike an ordinary
 // registrant who may be absent. A seal cannot strand their paper times.
 // Return only a count. The roster still requires its own read permission.
-export function countUnrecordedWalkIns(
-  tx: Prisma.TransactionClient,
-  activityId: string,
-  endAt: Date,
-) {
+export function countUnrecordedWalkIns(tx: Prisma.TransactionClient, activityId: string) {
   return tx.activityParticipationIdentity.count({
     where: {
       activityId,
       populationIncluded: true,
       currentStatusCode: 'pass',
       session: { deletedAt: null, statusCode: 'scheduled' },
-      revisions: { some: { sourceCode: 'onsite', statusCode: 'pass', effectiveAt: { gt: endAt } } },
+      revisions: {
+        some: {
+          sourceCode: 'onsite',
+          statusCode: 'pass',
+          preferenceSnapshot: { path: ['onsiteTiming', 'postEnd'], equals: true },
+        },
+      },
       serviceSegmentRevisions: {
         none: {
           statusCode: { not: 'superseded' },
-          resultCode: { in: ['valid', 'early_departure_zero'] },
-          checkOutAt: { not: null },
+          // Open check-ins have a dedicated checkout flow (20041).
+          resultCode: { notIn: ['voided', 'replaced'] },
         },
       },
     },

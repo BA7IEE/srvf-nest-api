@@ -615,7 +615,7 @@ export class ActivitySettlementHttpService {
       (activity.statusCode === 'terminated' ||
         (activity.statusCode === 'published' && activity.endAt < new Date()));
     if (!seal && !submitted && !posted && !closure && activity.endAt < new Date()) {
-      const count = await countUnrecordedWalkIns(this.prisma, activityId, activity.endAt);
+      const count = await countUnrecordedWalkIns(this.prisma, activityId);
       if (count) gaps.push({ gapCode: 'onsite_times_missing', count });
     }
     const attendancePreparation = readyToPrepare

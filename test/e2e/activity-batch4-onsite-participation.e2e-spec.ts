@@ -9,9 +9,11 @@ import {
 } from '@prisma/client';
 import request from 'supertest';
 
+import { countUnrecordedWalkIns } from '../../src/common/activity-workflow/attendance-cutoff';
 import { ActivityWorkflowGate } from '../../src/common/activity-workflow/activity-workflow.gate';
 import { ATTENDANCE_MESSAGES, BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
+import { AttendancePunchCommandService } from '../../src/modules/attendances/attendance-punch-command.service';
 import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
 import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
@@ -1228,6 +1230,9 @@ describe('activity batch4 onsite participation', () => {
 
   it('post-end: only responsible staff can close selected open segments, exactly once and without GPS', async () => {
     const { scenario, ids, startAt, endAt } = await checkedIn(2);
+    // If a late addition already has an effective check-in (e.g. reconciled
+    // from a separate roster), only its checkout is missing, not a paper pair.
+    await expect(countUnrecordedWalkIns(prisma, scenario.activityId)).resolves.toBe(0);
     const activityId = scenario.activityId;
     await prisma.activitySession.update({
       where: { id: scenario.sessions[0].id },
@@ -1922,6 +1927,129 @@ describe('activity batch4 onsite participation', () => {
     await attendanceRecord(scenario, [normal], 'paper-normal-alone').expect(201);
   });
 
+  function imported(
+    scenario: Scenario,
+    participationIdentityId: string,
+    actionCode: 'check_in' | 'check_out',
+    occurredAt: Date,
+  ) {
+    return app.get(AttendancePunchCommandService).managedPunch({
+      activityId: scenario.activityId,
+      sessionId: scenario.sessions[0].id,
+      participationIdentityId,
+      memberCredential: null,
+      actionCode,
+      sourceCode: 'import',
+      eventKey: 'test-import-' + ++sequence,
+      reason: '核对导入',
+      occurredAt,
+      longitude: null,
+      latitude: null,
+      accuracy: null,
+      deviceId: null,
+      currentUser: {
+        id: managerUserId,
+        memberId: managerMemberId,
+        username: 'onsite-participation-manager',
+        role: Role.USER,
+        status: UserStatus.ACTIVE,
+      },
+      auditMeta: { requestId: 'onsite-import-' + sequence, ip: null, ua: null },
+    });
+  }
+
+  it('two open arrivals cannot be stranded by the first default checkout; adjacent times work', async () => {
+    const { scenario, ids, startAt } = await checkedIn(1, new Date(Date.now() - 4 * 3600_000), 2);
+    const { memberId } = await prisma.activityParticipationIdentity.findUniqueOrThrow({
+      where: { id: ids[0] },
+    });
+    const other = { ...scenario, sessions: scenario.sessions.slice(1) };
+    const second = await onsite(scenario, {
+      memberId,
+      sessionIndex: 1,
+      operationKey: 'overlap-open-afternoon',
+    }).expect(201);
+    const secondId = second.body.data.participationIdentityId as string;
+    const middle = new Date(startAt.getTime() + 2 * 3600_000);
+    await imported(other, secondId, 'check_in', middle);
+    // This late addition has an open arrival, not a missing paper pair.
+    await expect(countUnrecordedWalkIns(prisma, scenario.activityId)).resolves.toBe(0);
+    const row = { participationIdentityId: ids[0] };
+    expectBizError(
+      await finalCheckout(scenario, [row], 'open-am-default'),
+      BizCode.ACTIVITY_TIME_SETTLEMENT_OVERLAP,
+      { strictMessage: false },
+    );
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(2);
+    await finalCheckout(
+      scenario,
+      [{ ...row, checkOutAt: middle.toISOString() }],
+      'open-am-actual',
+    ).expect(201);
+    await finalCheckout(other, [{ participationIdentityId: secondId }], 'open-pm-actual').expect(
+      201,
+    );
+    await sealScenario(scenario).expect(200);
+  });
+
+  it('rechecks CSV arrival and departure after a paper pair and seals only adjacent time', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true, sessionCount: 2 });
+    const memberId = (await createTarget()).id;
+    const first = await onsite(scenario, { memberId, operationKey: 'paper-then-csv-am' }).expect(
+      201,
+    );
+    const second = await onsite(scenario, {
+      memberId,
+      sessionIndex: 1,
+      operationKey: 'paper-then-csv-pm',
+    }).expect(201);
+    const id = first.body.data.participationIdentityId as string;
+    const at = (h: number) => new Date(PAST.startAt.getTime() + h * 3600_000);
+    await attendanceRecord(
+      { ...scenario, sessions: scenario.sessions.slice(1) },
+      [
+        {
+          participationIdentityId: second.body.data.participationIdentityId,
+          checkInAt: at(2).toISOString(),
+          checkOutAt: at(4).toISOString(),
+        },
+      ],
+      'pm-then-import',
+    ).expect(201);
+    const refused = { biz: ATTENDANCE_MESSAGES.overlap };
+    await expect(imported(scenario, id, 'check_in', at(3))).rejects.toMatchObject(refused);
+    await imported(scenario, id, 'check_in', at(0));
+    await expect(imported(scenario, id, 'check_out', at(3))).rejects.toMatchObject(refused);
+    await imported(scenario, id, 'check_out', at(2));
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(4);
+    await sealScenario(scenario).expect(200);
+    await expect(imported(scenario, id, 'check_in', at(1))).rejects.toMatchObject({
+      biz: ATTENDANCE_MESSAGES.sealed,
+    });
+  });
+
+  it('keeps the walk-in time requirement if the end changes after admission', async () => {
+    // The seal uses the database clock. Move the *admission* clock only,
+    // leaving both the original and the rescheduled cutoff in the real past.
+    const { scenario, endAt: original } = await checkedIn(1, undefined, 1, true);
+    freezeSystemTime(new Date(original.getTime() + 60_000));
+    try {
+      await addOnsite(scenario);
+    } finally {
+      jest.useRealTimers();
+    }
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { endAt: new Date(original.getTime() + 120_000) },
+    });
+    await expect(countUnrecordedWalkIns(prisma, scenario.activityId)).resolves.toBe(1);
+    expectBizError(await sealScenario(scenario), ATTENDANCE_MESSAGES.missingOnsiteTimes);
+  });
+
   it('rejects a default checkout that overlaps another session and allows the actual departure', async () => {
     const { scenario, ids, startAt, endAt } = await checkedIn(
       1,
@@ -2007,8 +2135,8 @@ describe('activity batch4 onsite participation', () => {
   ])(
     'after repairing a missing contribution rule, reviewed 2 points respect the daily trainee cap over $name',
     async ({ hour, minute, credited }) => {
-      // Yesterday in Shenzhen. A relative offset can accidentally cross midnight on CI.
-      const startAt = new Date(Date.now() + (8 - 24) * 3600_000);
+      // Two local dates ago. Even the overnight case has finished at 00:00 in Shenzhen.
+      const startAt = new Date(Date.now() + (8 - 48) * 3600_000);
       startAt.setUTCHours(hour - 8, minute, 0, 0);
       const { scenario, ids } = await checkedIn(1, startAt);
       const identityId = ids[0];
@@ -2192,7 +2320,15 @@ describe('activity batch4 onsite participation', () => {
       manualAttendance: 'short',
       state: 'checked_out',
     });
+    const change = (verb: 'replace' | 'void') =>
+      request(httpServer(app))
+        .post(`${managed(scenario)}/onsite/punch-events/${segments[0].sourceCloseEventId}/${verb}`)
+        .set('Authorization', managerAuth)
+        .send({ operationKey: 'short-transfer-' + verb, reason: '核对结束后凭证' });
+    expectBizError(await change('replace'), ATTENDANCE_MESSAGES.protectedPunch);
     await sealScenario(scenario).expect(200);
+    expectBizError(await change('void'), ATTENDANCE_MESSAGES.sealed);
+    expect((await record().expect(201)).body.data).toEqual(saved.body.data);
     const base = managed(scenario) + '/settlement';
     const gen = await request(httpServer(app))
       .post(base + '/generate')
