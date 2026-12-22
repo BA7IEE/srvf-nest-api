@@ -11349,8 +11349,9 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "$ref": "#/components/schemas/AppActivityQualificationRuleScopeDto",
       },
       "version": {
+        "maximum": 2147483647,
         "minimum": 1,
-        "type": "number",
+        "type": "integer",
       },
     },
     "required": [

@@ -155,9 +155,10 @@ export class AppActivityQualificationExpectedVersionDto {
   @Type(() => AppActivityQualificationRuleScopeDto)
   scope!: AppActivityQualificationRuleScopeDto;
 
-  @ApiProperty({ minimum: 1 })
+  @ApiProperty({ type: 'integer', minimum: 1, maximum: 2147483647 })
   @IsInt()
   @Min(1)
+  @Max(2147483647)
   version!: number;
 }
 
@@ -170,6 +171,7 @@ export class PutAppManagedActivityQualificationRulesDto {
   })
   @OmittableOnly()
   @IsArray()
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => AppActivityQualificationExpectedVersionDto)
   expectedVersions?: AppActivityQualificationExpectedVersionDto[];

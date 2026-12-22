@@ -236,18 +236,25 @@ function canonicalRule(
   return { ...common, operator: 'covers_activity' };
 }
 
+export function qualificationScope(
+  input: QualificationRuleScope,
+  code: keyof typeof BizCode = 'BAD_REQUEST',
+): QualificationRuleScope {
+  if (!input || typeof input !== 'object') fail(code);
+  const scope = {
+    sessionId: nullableId(input.sessionId, code),
+    positionId: nullableId(input.positionId, code),
+  };
+  if (scope.positionId !== null && scope.sessionId === null) fail(code);
+  return scope;
+}
+
 function canonicalRuleSet(
   input: QualificationRuleSetInput,
   code: keyof typeof BizCode,
 ): CanonicalQualificationRuleSet {
-  if (!input || typeof input !== 'object' || !input.scope || typeof input.scope !== 'object') {
-    fail(code);
-  }
-  const scope = {
-    sessionId: nullableId(input.scope.sessionId, code),
-    positionId: nullableId(input.scope.positionId, code),
-  };
-  if (scope.positionId !== null && scope.sessionId === null) fail(code);
+  if (!input || typeof input !== 'object') fail(code);
+  const scope = qualificationScope(input.scope, code);
   if (!Array.isArray(input.rules) || input.rules.length === 0) fail(code);
   const sortOrders = new Set<number>();
   const rules = input.rules.map((rule) => {

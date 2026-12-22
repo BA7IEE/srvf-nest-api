@@ -1285,6 +1285,26 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
           .expect(200)
       ).body.data.ruleSets;
     expect(await readRules()).toMatchObject([{ scope, version: 1 }]);
+    const replaceAll = (expectedVersions: unknown) =>
+      request(server)
+        .put(route + '/' + id + '/qualification-rules')
+        .set('Authorization', publisher.auth)
+        .send({ expectedVersions, ruleSets: [] });
+    for (const invalid of [
+      null,
+      [[]],
+      [null],
+      [{ scope: {}, version: 1 }],
+      [{ scope: { sessionId: null }, version: 1 }],
+      [{ scope: { positionId: null }, version: 1 }],
+      [{ scope, version: 1.5 }],
+      [{ scope, version: 0 }],
+      [{ scope: { sessionId: null, positionId: 'position-x' }, version: 1 }],
+    ]) {
+      expectBizError(await replaceAll(invalid), BizCode.BAD_REQUEST, { strictMessage: false });
+    }
+    expectBizError(await replaceAll([]), BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+    expect(await readRules()).toMatchObject([{ scope, version: 1 }]);
     await request(server)
       .put(route + '/' + id + '/qualification-rules')
       .set('Authorization', publisher.auth)

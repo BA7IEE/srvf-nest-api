@@ -24,6 +24,7 @@ import {
   qualificationRuleSetsInputFromCanonical,
   qualificationRuleSetsFromStored,
   qualificationRuleStoredValue,
+  qualificationScope,
   type CanonicalQualificationRuleSet,
   type CanonicalQualificationRuleSetsDefinition,
   type CanonicalQualificationRuleSetsResult,
@@ -141,7 +142,10 @@ export class QualificationRuleSetVersionService {
       // set of original scopes here, including scopes a full PUT intends to clear.
       if (dto.expectedVersions !== undefined) {
         const expected = new Map(
-          dto.expectedVersions.map(({ scope, version }) => [scopeKey(scope), version]),
+          dto.expectedVersions.map(({ scope, version }) => [
+            scopeKey(qualificationScope(scope)),
+            version,
+          ]),
         );
         if (expected.size !== dto.expectedVersions.length)
           throw new BizException(BizCode.BAD_REQUEST);
