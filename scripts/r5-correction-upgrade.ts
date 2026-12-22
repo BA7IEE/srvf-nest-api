@@ -61,6 +61,11 @@ BEGIN
     OR NOT EXISTS(SELECT 1 FROM pg_auth_members WHERE roleid=${id.roles[roles.caller]}
         AND member=${id.roles[roles.untrusted]} AND NOT inherit_option AND set_option AND NOT admin_option)
     OR NOT has_function_privilege(${id.roles[roles.trusted]}::oid,'pg_catalog.pg_control_system()','EXECUTE')
+    OR NOT has_function_privilege(${n.oid}::oid,'pg_catalog.pg_control_system()','EXECUTE')
+    OR EXISTS(SELECT 1 FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
+        AND p.proname IN ('r5_correction_boundary_preflight','r5_correction_begin_phase',
+          'r5_correction_materialize_phase','r5_correction_seal_phase')
+        AND has_function_privilege(${n.oid}::oid,p.oid,'EXECUTE'))
     OR NOT EXISTS(SELECT 1 FROM pg_roles WHERE oid=${n.oid}::oid AND rolname='${n.name}' AND rolcanlogin
         AND (rolvaliduntil IS NULL OR rolvaliduntil>clock_timestamp())
         AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls OR rolreplication OR rolinherit)

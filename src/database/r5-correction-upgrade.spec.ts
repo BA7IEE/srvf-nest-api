@@ -86,7 +86,15 @@ describe('qualified correction installations, 169 to 173 only', () => {
       expect(side).toContain('locationSupplement');
       expect(side).toContain('pg_auth_members');
       expect(side).toContain('pg_stat_activity');
-      expect(side).toContain('pg_control_system()');
+      for (const oid of [identity.ordinaryRole.oid, identity.roles[R5_CI_ROLES.trusted]]) {
+        expect(side).toContain(
+          `has_function_privilege(${oid}::oid,'pg_catalog.pg_control_system()','EXECUTE')`,
+        );
+      }
+      expect(side).toContain(
+        'AND has_function_privilege(' + identity.ordinaryRole.oid + "::oid,p.oid,'EXECUTE')",
+      );
+
       expect(side.match(/protected catalog or privileges differ/g)).toHaveLength(2);
     }
     expect(right).toContain('SELECT public.r5_correction_boundary_preflight();');
