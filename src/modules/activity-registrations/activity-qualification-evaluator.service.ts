@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { gradeRequirementMessage } from '../activities/activity-registration-grade';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 import { beijingDateOnly } from '../../common/datetime/date-only.util';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizCode, GRADE_QUALIFICATION_NOT_MET } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { CertificateQualificationService } from '../certificates/certificate-qualification.service';
 import { InsuranceRequirementService } from '../insurances/insurance-requirement.service';
@@ -69,7 +70,10 @@ type ParsedRuleSet = {
   rules: ParsedRule[];
 };
 
-type EvaluatedRule = ParsedRule & { resultCode: QualificationResultCode };
+type EvaluatedRule = ParsedRule & {
+  resultCode: QualificationResultCode;
+  scopeLevel: QualificationScope['level'];
+};
 
 type EvaluatedRuleSet = {
   ruleSetVersionId: string;
@@ -88,6 +92,7 @@ export interface QualificationSnapshotCandidate {
 }
 
 export interface ActivityQualificationEvaluation {
+  readonly gradeBlocked?: boolean;
   resultCode: QualificationResultCode;
   activity: QualificationProjection;
   sessions: Map<string, QualificationProjection>;
@@ -265,6 +270,11 @@ export class ActivityQualificationEvaluatorService {
       activity,
       sessions,
       positions,
+      ...(evaluatedRuleSets.some(({ rules }) =>
+        rules.some((rule) => rule.ruleTypeCode === 'grade' && rule.resultCode === 'fail'),
+      )
+        ? { gradeBlocked: true }
+        : {}),
       snapshotCandidates: evaluatedRuleSets
         .sort((left, right) => left.ruleSetVersionId.localeCompare(right.ruleSetVersionId))
         .map((ruleSet) => ({
@@ -279,7 +289,11 @@ export class ActivityQualificationEvaluatorService {
 
   assertNoBlock(evaluation: ActivityQualificationEvaluation): void {
     if (evaluation.resultCode === 'fail') {
-      throw new BizException(BizCode.ACTIVITY_QUALIFICATION_NOT_MET);
+      throw new BizException(
+        evaluation.gradeBlocked
+          ? GRADE_QUALIFICATION_NOT_MET
+          : BizCode.ACTIVITY_QUALIFICATION_NOT_MET,
+      );
     }
   }
 
@@ -596,7 +610,14 @@ export class ActivityQualificationEvaluatorService {
     activity: { id: string; startAt: Date; endAt: Date };
   }): EvaluatedRuleSet {
     const rules = input.ruleSet.rules.map((rule) =>
-      this.evaluateRule(rule, input.facts, input.certificateFacts, input.insured, input.activity),
+      this.evaluateRule(
+        rule,
+        input.facts,
+        input.certificateFacts,
+        input.insured,
+        input.activity,
+        input.ruleSet.scope.level,
+      ),
     );
     const inputFactsHash = createHash('sha256')
       .update(
@@ -648,10 +669,13 @@ export class ActivityQualificationEvaluatorService {
     > | null,
     insured: boolean | null,
     activity: { startAt: Date; endAt: Date },
+    scopeLevel: QualificationScope['level'],
   ): EvaluatedRule {
     let passed = false;
     if (rule.ruleTypeCode === 'grade' && rule.value.kind === 'codes') {
-      passed = facts.gradeCode !== null && rule.value.codes.includes(facts.gradeCode);
+      // An active member without a recorded grade is a volunteer for this rule only.
+      // Keep the actual stored grade in facts and in the audit hash.
+      passed = !facts.inactiveMember && rule.value.codes.includes(facts.gradeCode ?? 'volunteer');
     } else if (rule.ruleTypeCode === 'gender' && rule.value.kind === 'codes') {
       passed = facts.profile !== null && rule.value.codes.includes(facts.profile.genderCode);
     } else if (rule.ruleTypeCode === 'organization' && rule.value.kind === 'organizationIds') {
@@ -682,6 +706,7 @@ export class ActivityQualificationEvaluatorService {
     }
     return {
       ...rule,
+      scopeLevel,
       resultCode: passed ? 'pass' : rule.enforcementCode === 'block' ? 'fail' : 'warn',
     };
   }
@@ -710,7 +735,15 @@ export class ActivityQualificationEvaluatorService {
           ruleId: rule.id,
           enforcementCode: rule.enforcementCode,
           resultCode: rule.resultCode as 'warn' | 'fail',
-          message: rule.message,
+          message:
+            rule.message ??
+            (rule.ruleTypeCode === 'grade' && rule.value.kind === 'codes'
+              ? gradeRequirementMessage(
+                  rule.value.codes,
+                  rule.scopeLevel,
+                  rule.resultCode === 'warn',
+                )
+              : null),
           warnScore: rule.warnScore,
         })),
     };

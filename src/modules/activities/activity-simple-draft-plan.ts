@@ -1,3 +1,4 @@
+import { parseGradeCodes } from './activity-registration-grade';
 import { isActivityVisibility } from './activity-visibility-codes';
 import { createHash } from 'node:crypto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -14,6 +15,7 @@ export interface SimpleActivityInstance {
   readonly registrationNotes?: string | null;
   readonly content?: ActivityMarkdown;
   readonly genderRequirementCode?: string | null;
+  readonly gradeCodes?: string[];
   readonly requiresInsurance?: boolean;
   readonly registrationModeCode?: string;
   readonly visibilityCode?: string;
@@ -34,6 +36,7 @@ const ORIGINAL_INSTANCE_FIELDS = [
 const OPTIONAL_INSTANCE_FIELDS = [
   'content',
   'genderRequirementCode',
+  'gradeCodes',
   'requiresInsurance',
   'registrationModeCode',
   'visibilityCode',
@@ -130,6 +133,7 @@ export function parseSimpleActivityInstance(
     ...(registrationNotes === undefined ? {} : { registrationNotes }),
     ...(content === undefined ? {} : { content }),
     ...(genderRequirementCode === undefined ? {} : { genderRequirementCode }),
+    ...(input.gradeCodes === undefined ? {} : { gradeCodes: parseGradeCodes(input.gradeCodes) }),
     ...(requiresInsurance === undefined ? {} : { requiresInsurance }),
     ...(registrationModeCode == null ? {} : { registrationModeCode }),
     ...(visibilityCode === undefined ? {} : { visibilityCode }),

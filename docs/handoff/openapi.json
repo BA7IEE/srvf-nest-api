@@ -73458,7 +73458,7 @@
             }
           },
           "409": {
-            "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 资格规则配置无法安全判定(code=21041)",
+            "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 活动草稿已变化，请重新读取后再保存(code=20255) / 资格规则配置无法安全判定(code=21041)",
             "content": {
               "application/json": {
                 "schema": {
@@ -73474,9 +73474,10 @@
                       "enum": [
                         20037,
                         20030,
+                        20255,
                         21041
                       ],
-                      "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 21041: 资格规则配置无法安全判定",
+                      "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20255: 活动草稿已变化，请重新读取后再保存; 21041: 资格规则配置无法安全判定",
                       "example": 20037
                     },
                     "message": {
@@ -159756,6 +159757,15 @@
             "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
             "default": false
           },
+          "gradeCodes": {
+            "maxItems": 9,
+            "uniqueItems": true,
+            "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "visibilityCode": {
             "type": "string",
             "enum": [
@@ -160965,6 +160975,15 @@
             "type": "string",
             "nullable": true,
             "maxLength": 64
+          },
+          "gradeCodes": {
+            "maxItems": 9,
+            "uniqueItems": true,
+            "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "requiresInsurance": {
             "type": "boolean"
@@ -162739,6 +162758,15 @@
             "description": "性别限制字典 code(typeCode=gender_requirement)",
             "maxLength": 64
           },
+          "gradeCodes": {
+            "maxItems": 9,
+            "uniqueItems": true,
+            "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "registrationDeadline": {
             "type": "string",
             "description": "报名截止时间(ISO 8601)",
@@ -163045,6 +163073,13 @@
             "type": "string",
             "description": "更新时间"
           },
+          "gradeCodes": {
+            "description": "可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "activityTypeDisplayName": {
             "type": "string",
             "description": "当前已获授权活动的类型显示名称；找不到时为空",
@@ -163143,6 +163178,15 @@
             "type": "string",
             "description": "性别限制字典 code",
             "maxLength": 64
+          },
+          "gradeCodes": {
+            "maxItems": 9,
+            "uniqueItems": true,
+            "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "registrationDeadline": {
             "type": "string",
@@ -167665,6 +167709,13 @@
       "AppManagedActivityDetailDto": {
         "type": "object",
         "properties": {
+          "gradeCodes": {
+            "description": "可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "draftCreationMode": {
             "type": "string",
             "description": "仅本人发起的草稿返回。模板、直接单场、自主编排分别进入对应编辑页，不授予编辑权限。",
@@ -167839,6 +167890,15 @@
           "genderRequirementCode": {
             "type": "string",
             "maxLength": 64
+          },
+          "gradeCodes": {
+            "maxItems": 9,
+            "uniqueItems": true,
+            "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "registrationDeadline": {
             "type": "string",
@@ -168261,6 +168321,23 @@
           "ruleSets"
         ]
       },
+      "AppActivityQualificationExpectedVersionDto": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/AppActivityQualificationRuleScopeDto"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "scope",
+          "version"
+        ]
+      },
       "AppActivityQualificationRuleSetInputDto": {
         "type": "object",
         "properties": {
@@ -168283,6 +168360,13 @@
       "PutAppManagedActivityQualificationRulesDto": {
         "type": "object",
         "properties": {
+          "expectedVersions": {
+            "description": "编辑时读取的所有范围和版本（含准备移除的范围）。空数组表示原来没有资格条件。版本变化返回 20255。",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppActivityQualificationExpectedVersionDto"
+            }
+          },
           "ruleSets": {
             "type": "array",
             "items": {
@@ -170013,6 +170097,15 @@
           },
           "locationLatitude": {
             "type": "number"
+          },
+          "gradeCodes": {
+            "maxItems": 9,
+            "uniqueItems": true,
+            "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "expectedUpdatedAt": {
             "type": "string",

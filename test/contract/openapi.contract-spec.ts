@@ -2464,6 +2464,37 @@ describe('OpenAPI 契约快照', () => {
     }
   });
 
+  it('grade allow-lists are optional across the mobile, direct, template and managed draft commands', () => {
+    const schemas = doc.components?.schemas ?? {};
+    // Changes after publication must use the versioned qualification collection.
+    expect((schemas.UpdateAppManagedActivityDto as OpenApiSchema).properties).not.toHaveProperty(
+      'gradeCodes',
+    );
+    for (const name of [
+      'CreateActivityDto',
+      'UpdateActivityDto',
+      'CreateAppManagedActivityDto',
+      'PatchAppManagedActivityDto',
+      'AdminSimpleActivityInstanceDto',
+      'AppQuickActivityCreationDto',
+    ]) {
+      const schema = schemas[name] as OpenApiSchema;
+      expect(schema.required ?? []).not.toContain('gradeCodes');
+      expect(schema.properties?.gradeCodes).toMatchObject({
+        type: 'array',
+        items: { type: 'string' },
+        uniqueItems: true,
+        maxItems: 9,
+      });
+    }
+    for (const name of ['AppManagedActivityDetailDto', 'ActivityDetailResponseDto']) {
+      expect((schemas[name] as OpenApiSchema).properties?.gradeCodes).toMatchObject({
+        type: 'array',
+        items: { type: 'string' },
+      });
+    }
+  });
+
   it('activity reach and the default place scope are independent, including template creation', () => {
     const schemas = doc.components?.schemas ?? {};
     for (const key of [

@@ -1,3 +1,5 @@
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
+import { QualificationRuleSetVersionService } from './qualification-rule-set-version.service';
 import { DEFAULT_ACTIVITY_VISIBILITY } from './activity-visibility-codes';
 import {
   assertActivityMapLocation,
@@ -11,7 +13,7 @@ import { assertActivityMarkdown, assertActivityMarkdownReferences } from './acti
 import { syncOrdinaryPrimaryPlace } from './activity-place-writer';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -76,6 +78,7 @@ export class ActivityWriteService {
     private readonly insuranceRequirement: InsuranceRequirementService,
     private readonly notificationProducer: ActivityNotificationProducer,
     @Inject(appConfig.KEY) private readonly config: ConfigType<typeof appConfig>,
+    private readonly qualifications: QualificationRuleSetVersionService,
   ) {}
 
   async create(
@@ -127,6 +130,9 @@ export class ActivityWriteService {
       }
       assertActivityMapLocation(dto);
       const created = await this.materializeDraft(tx, dto, currentUser);
+      if (dto.gradeCodes?.length)
+        await this.qualifications.setDraftGrades(tx, created.id, dto.gradeCodes);
+
       if (receipt && requestHash) {
         await tx.activityCreationCommandReceipt.create({
           data: { ...receipt, requestHash, activityId: created.id, managedWithoutTemplate: true },
@@ -164,6 +170,8 @@ export class ActivityWriteService {
     } else if (!this.config.activityResponsibilityWorkflow.enabled) {
       throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
     }
+    if (dto.gradeCodes?.length && !this.config.activityResponsibilityWorkflow.enabled)
+      throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
     const startAt = new Date(dto.startAt);
     const endAt = new Date(dto.endAt);
     // Service callers may bypass Controller ValidationPipe; new runtime creates never rely on the
@@ -297,8 +305,36 @@ export class ActivityWriteService {
           ? await this.access.lockAndFindManagedActivityOrThrow(id, currentUser, tx)
           : await this.access.lockAndFindActivityOrThrow(id, tx);
 
-      // Caller holds Activity FOR UPDATE through lockAndFind* above. Draft writes can change the
-      // parent mode, so every historical child batch must agree before any validation or write.
+      if (dto.gradeCodes !== undefined) {
+        // The activity lock can outlive a role or department assignment.
+        const actor = await loadActiveUserIdentityInTx(tx, currentUser.id);
+        if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
+        if (authorization === 'rbac')
+          await this.access.assertCanOrThrow(
+            actor,
+            'activity.update.record',
+            { type: 'activity', id },
+            tx,
+          );
+        if (
+          actor.role !== currentUser.role ||
+          actor.memberId !== currentUser.memberId ||
+          (actor.role !== Role.SUPER_ADMIN &&
+            (!actor.memberId || current.initiatorMemberId !== actor.memberId))
+        )
+          throw new BizException(
+            authorization === 'managed' ? BizCode.ACTIVITY_NOT_FOUND : BizCode.FORBIDDEN,
+          );
+        if (dto.gradeCodes.length && !this.config.activityResponsibilityWorkflow.enabled)
+          throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+      }
+      if (dto.gradeCodes !== undefined && current.statusCode !== ACTIVITY_STATUS_DRAFT) {
+        throw new BizException(
+          current.statusCode === ACTIVITY_STATUS_PUBLISHED
+            ? BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED
+            : BizCode.ACTIVITY_STATUS_INVALID,
+        );
+      }
       if (current.statusCode === ACTIVITY_STATUS_DRAFT) {
         await this.allocationModes.assertLockedActivityConsistent(tx, {
           ...current,
@@ -582,7 +618,17 @@ export class ActivityWriteService {
         expectedStatus: current.statusCode,
         invalidStatusBiz: BizCode.ACTIVITY_STATUS_INVALID,
       });
-      if (current.statusCode === ACTIVITY_STATUS_DRAFT && Object.keys(data).length > 0) {
+      const gradesChanged =
+        dto.gradeCodes !== undefined &&
+        (await this.qualifications.setDraftGrades(tx, id, dto.gradeCodes));
+      // 同一组等级（含换序和重复清空）未发生业务变更，不能制造修改记录。
+      if (dto.gradeCodes !== undefined && !gradesChanged && Object.keys(data).length === 0) {
+        return toResponseDto(current, await this.images.signImages(current));
+      }
+      if (
+        current.statusCode === ACTIVITY_STATUS_DRAFT &&
+        (gradesChanged || Object.keys(data).length > 0)
+      ) {
         data.updatedAt = new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1));
       }
       const updated = await tx.activity.update({
@@ -622,7 +668,7 @@ export class ActivityWriteService {
         actorUserId: currentUser.id,
         actorRoleSnap: currentUser.role,
         priorStatusCode: current.statusCode,
-        changedFields: Object.keys(dto),
+        changedFields: Object.keys(dto).filter((field) => field !== 'gradeCodes' || gradesChanged),
         auditMeta,
         tx,
       });

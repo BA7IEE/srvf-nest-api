@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:7da84f5f78db78082c9cd28b0ad6cabcc968de1b7279ff1afd543e5d7984150f
+// inputDigest: sha256:90a0d5a339f5d9f6fcf834aac06b0c94ca02a0193e2a96d95fc40db22f9686d7
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -73,6 +73,7 @@ export interface ActivityDetailResponseDto {
   "locationLatitude"?: string | null;
   "createdAt": string;
   "updatedAt": string;
+  "gradeCodes"?: string[];
   "activityTypeDisplayName"?: string | null;
 }
 
@@ -1150,6 +1151,7 @@ export interface AdminSimpleActivityInstanceDto {
   "content"?: { "format"?: "markdown";
   "body"?: string };
   "genderRequirementCode"?: string | null;
+  "gradeCodes"?: string[];
   "requiresInsurance"?: boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
   "visibilityCode"?: "internal" | "department" | "invitation";
@@ -1873,6 +1875,7 @@ export interface CreateActivityDto {
   "description"?: string;
   "capacity"?: number | null;
   "genderRequirementCode"?: string;
+  "gradeCodes"?: string[];
   "registrationDeadline"?: string | null;
   "registrationNotes"?: string;
   "isPublicRegistration"?: boolean;
@@ -3471,6 +3474,7 @@ export interface UpdateActivityDto {
   "description"?: string;
   "capacity"?: number | null;
   "genderRequirementCode"?: string;
+  "gradeCodes"?: string[];
   "registrationDeadline"?: string | null;
   "registrationNotes"?: string;
   "isPublicRegistration"?: boolean;

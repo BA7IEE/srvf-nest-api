@@ -1,3 +1,4 @@
+import { assertNoUnpublishedQualificationRules } from './activity-publish-review-access';
 import { assertStoredMapLocations } from './activity-map-location';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
 import { revalidateActivityMarkdownForPublication } from './activity-markdown';
@@ -204,6 +205,7 @@ export class ActivityStatusCommandService {
         throw new BizException(transition.biz);
       }
       await assertStoredMapLocations(tx, current.id);
+      await assertNoUnpublishedQualificationRules(id, tx);
       const { nextStatusCode } = transition;
 
       const now = new Date();
@@ -311,6 +313,7 @@ export class ActivityStatusCommandService {
       if (!transition.allowed) {
         throw new BizException(transition.biz);
       }
+      await assertNoUnpublishedQualificationRules(id, tx);
       const { nextStatusCode } = transition;
 
       const now = new Date();

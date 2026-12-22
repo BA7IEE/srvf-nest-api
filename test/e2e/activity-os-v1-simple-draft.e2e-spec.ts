@@ -1,3 +1,4 @@
+import type { AdminSimpleDraftResponseDto } from '../../src/modules/activities/dto/admin/admin-simple-activity-response.dto';
 import { hashCanonical } from '../../src/modules/activities/activity-publish-review-idempotency';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
@@ -941,6 +942,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       defaultPlaceVisibilityCode: 'staff',
       instance: {
         capacity: 8,
+        gradeCodes: ['level-2', 'reserve'],
         requiresInsurance: false,
         registrationModeCode: 'invitation_only',
         registrationDeadline: null,
@@ -1000,7 +1002,12 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       editable: true,
       isOnline: false,
       locationSupplement: '北门入口',
-      instance: { capacity: 8, requiresInsurance: false, registrationModeCode: 'invitation_only' },
+      instance: {
+        capacity: 8,
+        gradeCodes: ['reserve', 'level-2'],
+        requiresInsurance: false,
+        registrationModeCode: 'invitation_only',
+      },
       session: { capacity: 8 },
       position: { capacity: 8 },
     });
@@ -1023,7 +1030,13 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     const change = {
       ...facts,
       title: '已核对',
-      instance: { ...body.instance, capacity: 6, description: '合成测试', registrationNotes: null },
+      instance: {
+        ...body.instance,
+        gradeCodes: ['volunteer'],
+        capacity: 6,
+        description: '合成测试',
+        registrationNotes: null,
+      },
       places,
     };
     const save = (hash: string) =>
@@ -1039,6 +1052,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       session: { capacity: 6 },
       position: { capacity: 6 },
     });
+    expect(updated).toMatchObject({ instance: { gradeCodes: ['volunteer'] } });
     const second = await submit(updated.draftHash);
     await request(server)
       .post('/api/admin/v1/activity-publish-reviews/' + second + '/approve')
@@ -1054,6 +1068,21 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     expect(
       await db.activityRuleSnapshot.findFirstOrThrow({ where: { activityId: id } }),
     ).toMatchObject({ templateVersionId: null });
+    const ruleHistory = await db.activityQualificationRuleSet.findMany({
+      where: { activityId: id },
+      orderBy: { version: 'asc' },
+      include: { rules: true },
+    });
+    expect(ruleHistory).toMatchObject([
+      {
+        statusCode: 'retired',
+        rules: [{ ruleTypeCode: 'grade', valueJson: { codes: ['level-2', 'reserve'] } }],
+      },
+      {
+        statusCode: 'active',
+        rules: [{ ruleTypeCode: 'grade', valueJson: { codes: ['volunteer'] } }],
+      },
+    ]);
     expect(await managed()).not.toHaveProperty('draftCreationMode');
     const published = await db.activity.findUniqueOrThrow({
       where: { id },
@@ -1099,7 +1128,11 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     expectBizError(await post(body), BizCode.RBAC_FORBIDDEN);
   }, 30000);
 
-  async function confirmationDraft(auth = publisher.auth, templateVersionId = templateId) {
+  async function confirmationDraft(
+    auth = publisher.auth,
+    templateVersionId = templateId,
+    gradeCodes?: string[],
+  ) {
     const created = await request(httpServer(app))
       .post(`${ROOT}/from-template`)
       .set('Authorization', auth)
@@ -1115,6 +1148,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         defaultPlaceVisibilityCode: 'staff',
         confirmedCapacity: 2,
         instance: {
+          gradeCodes,
           capacity: 2,
           registrationDeadline: null,
           description: null,
@@ -1128,9 +1162,242 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         .get(`${ROOT}/${id}/simple-draft`)
         .set('Authorization', auth)
         .expect(200);
-    const draft = (await read()).body.data;
+    const draft = (await read()).body.data as AdminSimpleDraftResponseDto;
     return { id, draft, read };
   }
+
+  it('template grade: saves the visible grade in the hash, rejects stale edits and submits exactly what was read', async () => {
+    const { id, draft, read } = await confirmationDraft(publisher.auth, templateId, ['reserve']);
+    expect(draft.instance.gradeCodes).toEqual(['reserve']);
+    const oldSubmit = await request(httpServer(app))
+      .post(`/api/app/v1/my/managed-activities/${id}/submit-publish-review`)
+      .set('Authorization', publisher.auth)
+      .send({});
+    expectBizError(oldSubmit, BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+    expect(await db.activityPublishReview.count({ where: { activityId: id } })).toBe(0);
+    const change = (gradeCodes: unknown, hash: string) =>
+      request(httpServer(app))
+        .put(`${ROOT}/${id}/simple-draft`)
+        .set('Authorization', publisher.auth)
+        .send({
+          title: draft.title,
+          organizationId,
+          startAt: draft.startAt,
+          endAt: draft.endAt,
+          location: draft.location,
+          places: selectedAddress(draft.location),
+          expectedDraftHash: hash,
+          instance: { ...draft.instance, gradeCodes },
+        });
+    for (const invalid of [null, ['level-0'], ['volunteer', 'volunteer'], ['level-8'], 42]) {
+      expectBizError(await change(invalid, draft.draftHash), BizCode.BAD_REQUEST, {
+        strictMessage: false,
+      });
+    }
+    expect((await read()).body.data.draftHash).toBe(draft.draftHash);
+    const cleared = (await change([], draft.draftHash).expect(200)).body
+      .data as AdminSimpleDraftResponseDto;
+    expect(cleared.instance.gradeCodes).toEqual([]);
+    expect(cleared.draftHash).not.toBe(draft.draftHash);
+    expectBizError(await change(['reserve'], draft.draftHash), BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+    const current = (await change(['level-1'], cleared.draftHash).expect(200)).body
+      .data as AdminSimpleDraftResponseDto;
+    const submit = (expectedDraftHash: string) =>
+      request(httpServer(app))
+        .post(`${ROOT}/${id}/publish-reviews`)
+        .set('Authorization', publisher.auth)
+        .send({ operationKey: key('grade_submit'), confirmation: true, expectedDraftHash });
+    expectBizError(await submit(cleared.draftHash), BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+    await submit(current.draftHash).expect(200);
+    const review = await db.activityPublishReview.findFirstOrThrow({ where: { activityId: id } });
+    expect(review.snapshot).toMatchObject({
+      qualificationRuleSets: {
+        ruleSets: [
+          {
+            scope: { sessionId: null, positionId: null },
+            rules: [
+              {
+                ruleTypeCode: 'grade',
+                operator: 'in',
+                codes: ['level-1'],
+                enforcementCode: 'block',
+              },
+            ],
+          },
+        ],
+      },
+    });
+  });
+
+  it('mobile first-come draft: round-trips grade with PC, preserving the other rules and the draft concurrency guard', async () => {
+    const server = httpServer(app),
+      route = '/api/app/v1/my/managed-activities';
+    const body = {
+      title: '手机分级',
+      activityTypeCode: 'training',
+      organizationId,
+      startAt: '2099-10-01T01:00:00.000Z',
+      endAt: '2099-10-01T05:00:00.000Z',
+      location: '测试会场',
+      locationLongitude: selectedPoint.longitude,
+      locationLatitude: selectedPoint.latitude,
+      allocationModeCode: 'first_come',
+      operationKey: key('mobile_grade'),
+      gradeCodes: ['level-1', 'reserve'],
+    };
+    const create = (data: object) =>
+      request(server).post(route).set('Authorization', publisher.auth).send(data);
+    const created = (await create(body).expect(201)).body.data;
+    const { id, updatedAt } = created.activity as { id: string; updatedAt: string };
+    expect(created.gradeCodes).toEqual(['reserve', 'level-1']);
+    expect((await create(body).expect(201)).body.data.activity.id).toBe(id);
+    expectBizError(await create({ ...body, gradeCodes: [] }), BizCode.BAD_REQUEST, {
+      strictMessage: false,
+    });
+    const read = async (): Promise<{ activity: { updatedAt: string } }> =>
+      (
+        await request(server)
+          .get(route + '/' + id)
+          .set('Authorization', publisher.auth)
+          .expect(200)
+      ).body.data;
+    const patch = (data: object) =>
+      request(server)
+        .patch(route + '/' + id)
+        .set('Authorization', publisher.auth)
+        .send(data);
+    const checkNoChange = async (expected: string, codes: string[]) => {
+      const count = await db.auditLog.count({ where: { resourceId: id } });
+      const unchanged = (
+        await patch({ gradeCodes: codes, expectedUpdatedAt: expected }).expect(200)
+      ).body.data;
+      expect(unchanged.activity.updatedAt).toBe(expected);
+      expect(unchanged.gradeCodes).toEqual(codes);
+      expect(await db.auditLog.count({ where: { resourceId: id } })).toBe(count);
+    };
+    await checkNoChange(updatedAt, ['reserve', 'level-1']);
+    const scope = { sessionId: null, positionId: null };
+    const readRules = async () =>
+      (
+        await request(server)
+          .get(route + '/' + id + '/qualification-rules')
+          .set('Authorization', publisher.auth)
+          .expect(200)
+      ).body.data.ruleSets;
+    expect(await readRules()).toMatchObject([{ scope, version: 1 }]);
+    const replaceAll = (expectedVersions: unknown) =>
+      request(server)
+        .put(route + '/' + id + '/qualification-rules')
+        .set('Authorization', publisher.auth)
+        .send({ expectedVersions, ruleSets: [] });
+    for (const invalid of [
+      null,
+      [[]],
+      [null],
+      [{ scope: {}, version: 1 }],
+      [{ scope: { sessionId: null }, version: 1 }],
+      [{ scope: { positionId: null }, version: 1 }],
+      [{ scope, version: 1.5 }],
+      [{ scope, version: 0 }],
+      [{ scope: { sessionId: null, positionId: 'position-x' }, version: 1 }],
+    ]) {
+      expectBizError(await replaceAll(invalid), BizCode.BAD_REQUEST, { strictMessage: false });
+    }
+    expectBizError(await replaceAll([]), BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+    expect(await readRules()).toMatchObject([{ scope, version: 1 }]);
+    await request(server)
+      .put(route + '/' + id + '/qualification-rules')
+      .set('Authorization', publisher.auth)
+      .send({
+        expectedVersions: [{ scope, version: 1 }],
+        ruleSets: [
+          {
+            scope: { sessionId: null, positionId: null },
+            rules: [
+              {
+                ruleTypeCode: 'age',
+                operator: 'between',
+                minYears: 18,
+                enforcementCode: 'block',
+                sortOrder: 0,
+              },
+              {
+                ruleTypeCode: 'grade',
+                operator: 'in',
+                codes: ['level-1', 'reserve'],
+                enforcementCode: 'block',
+                sortOrder: 1,
+              },
+            ],
+          },
+        ],
+      })
+      .expect(200);
+    const afterRules = await read();
+    expect(await readRules()).toMatchObject([{ scope, version: 2 }]);
+    expectBizError(
+      await patch({ expectedUpdatedAt: updatedAt, gradeCodes: [] }),
+      BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
+    );
+    const saved = (
+      await patch({
+        gradeCodes: ['volunteer'],
+        expectedUpdatedAt: afterRules.activity.updatedAt,
+      }).expect(200)
+    ).body.data;
+    expect(saved.gradeCodes).toEqual(['volunteer']);
+    expect(saved.activity.updatedAt).not.toBe(afterRules.activity.updatedAt);
+    // A second editor verified version 2, then this PATCH committed before its PUT.
+    const staleRules = await request(server)
+      .put(route + '/' + id + '/qualification-rules')
+      .set('Authorization', publisher.auth)
+      .send({
+        expectedVersions: [{ scope: { sessionId: null, positionId: null }, version: 2 }],
+        ruleSets: [
+          {
+            scope: { sessionId: null, positionId: null },
+            rules: [
+              {
+                ruleTypeCode: 'age',
+                operator: 'between',
+                minYears: 18,
+                enforcementCode: 'block',
+                sortOrder: 0,
+              },
+              {
+                ruleTypeCode: 'grade',
+                operator: 'in',
+                codes: ['level-1', 'reserve'],
+                enforcementCode: 'block',
+                sortOrder: 1,
+                message: '仅调整提示',
+              },
+            ],
+          },
+        ],
+      });
+    expectBizError(staleRules, BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+    expect((await read()).activity.updatedAt).toBe(saved.activity.updatedAt);
+    const renamed = (
+      await patch({
+        title: '保留原有等级限制',
+        expectedUpdatedAt: saved.activity.updatedAt,
+      }).expect(200)
+    ).body.data;
+    expect(renamed.gradeCodes).toEqual(['volunteer']);
+    expect(
+      (await patch({ gradeCodes: [], expectedUpdatedAt: renamed.activity.updatedAt }).expect(200))
+        .body.data.gradeCodes,
+    ).toEqual([]);
+    await checkNoChange((await read()).activity.updatedAt, []);
+    const result = await request(server)
+      .get(route + '/' + id + '/qualification-rules')
+      .set('Authorization', publisher.auth)
+      .expect(200);
+    expect(result.body.data.ruleSets).toMatchObject([
+      { rules: [{ ruleTypeCode: 'age', minYears: 18 }] },
+    ]);
+  });
 
   it('omits templates without a metric choice in the simple flow and rejects stale direct selections', async () => {
     const source = await db.activityTemplate.findUniqueOrThrow({ where: { id: templateId } });
@@ -1800,8 +2067,8 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     'simple whitelist: permits simple form editing and preserves hidden %s configuration for professional approval',
     async (kind) => {
       const { id, draft } = await confirmationDraft();
-      const sessionId = draft.session.id as string;
-      const positionId = draft.position.id as string;
+      const sessionId = draft.session.id;
+      const positionId = draft.position.id;
       const managed = `/api/app/v1/my/managed-activities/${id}`;
       const preview = () =>
         db.$transaction(async (tx) => {

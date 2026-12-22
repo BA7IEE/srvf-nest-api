@@ -1,3 +1,7 @@
+import {
+  QualificationRuleSetVersionService,
+  readActivityGrades,
+} from './qualification-rule-set-version.service';
 import { CREATION_PLACE_VISIBILITIES } from './dto/app/app-managed-activity-creation-place.dto';
 import { assertStoredMapLocations } from './activity-map-location';
 import { Inject, Injectable } from '@nestjs/common';
@@ -109,6 +113,7 @@ export class ActivitySimpleDraftService {
     private readonly managed: AppManagedActivitiesService,
     private readonly reviewSubmit: ActivityPublishReviewSubmitService,
     @Inject(appConfig.KEY) private readonly config: ConfigType<typeof appConfig>,
+    private readonly qualifications: QualificationRuleSetVersionService,
   ) {}
 
   activityTypes(user: CurrentUserPayload) {
@@ -165,14 +170,9 @@ export class ActivitySimpleDraftService {
             assertCurrent: async (tx) => {
               const { activity } = await this.authorize(tx, activityId, user, false);
               // Called after exact replay under the Activity lock, also held by rule writers.
-              // The simple screen/hash omits all three scopes of qualification rules.
-              const qualification = await tx.activityQualificationRuleSet.findFirst({
-                where: { activityId, statusCode: { in: ['draft', 'active'] } },
-                select: { id: true },
-              });
-              if (qualification)
-                throw new BizException(BizCode.ACTIVITY_SIMPLE_REVIEW_REQUIRES_PROFESSIONAL_FLOW);
               const bundle = await this.readBundle(tx, activity);
+              if (!bundle.grades.simple)
+                throw new BizException(BizCode.ACTIVITY_SIMPLE_REVIEW_REQUIRES_PROFESSIONAL_FLOW);
               this.assertSimple(bundle);
               if (this.hash(bundle) !== input.expectedDraftHash)
                 throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
@@ -335,6 +335,9 @@ export class ActivitySimpleDraftService {
             instance.registrationDeadline === null ? null : new Date(instance.registrationDeadline),
         },
       });
+      const gradesChanged =
+        instance.gradeCodes !== undefined &&
+        (await this.qualifications.setDraftGrades(tx, activityId, instance.gradeCodes));
       await tx.activitySession.update({ where: { id: session.id }, data: layout.session });
       await tx.activitySessionPosition.update({
         where: { id: position.id },
@@ -441,6 +444,7 @@ export class ActivitySimpleDraftService {
           'registrationDeadline',
           'description',
           'registrationNotes',
+          ...(gradesChanged ? ['qualificationRuleSets'] : []),
           ...Object.keys(simpleActivityOverrideColumns(instance)).filter(
             (field) => !['capacity', 'description', 'registrationNotes'].includes(field),
           ),
@@ -533,63 +537,65 @@ export class ActivitySimpleDraftService {
       });
       if (receipt?.commandCode !== DIRECT_CREATION) throw new BizException(BizCode.BAD_REQUEST);
     }
-    const [sessions, positions, places, forms, review, time, contribution] = await Promise.all([
-      tx.activitySession.findMany({
-        where: notDeletedWhere({ activityId: activity.id }),
-        orderBy: { id: 'asc' },
-        take: 2,
-      }),
-      tx.activitySessionPosition.findMany({
-        where: notDeletedWhere({ activityId: activity.id }),
-        orderBy: { id: 'asc' },
-        take: 2,
-      }),
-      tx.activityPlace.findMany({
-        where: { activityId: activity.id },
-        orderBy: { id: 'asc' },
-        take: 13,
-      }),
-      tx.registrationFormVersion.findMany({
-        where: { activityId: activity.id },
-        include: { fields: { orderBy: { id: 'asc' } } },
-        orderBy: { id: 'asc' },
-      }),
-      tx.activityPublishReview.findFirst({
-        where: { activityId: activity.id },
-        select: { id: true, status: true, requestType: true },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      }),
-      activity.currentTimePolicySelectionRevisionId
-        ? tx.activityTimePolicySelectionRevision.findFirst({
-            where: {
-              id: activity.currentTimePolicySelectionRevisionId,
-              activityId: activity.id,
-              revision: activity.timePolicySelectionRevision,
-            },
-            include: {
-              items: {
-                include: { version: { include: { policy: true } } },
-                orderBy: { id: 'asc' },
+    const [sessions, positions, places, forms, review, time, contribution, grades] =
+      await Promise.all([
+        tx.activitySession.findMany({
+          where: notDeletedWhere({ activityId: activity.id }),
+          orderBy: { id: 'asc' },
+          take: 2,
+        }),
+        tx.activitySessionPosition.findMany({
+          where: notDeletedWhere({ activityId: activity.id }),
+          orderBy: { id: 'asc' },
+          take: 2,
+        }),
+        tx.activityPlace.findMany({
+          where: { activityId: activity.id },
+          orderBy: { id: 'asc' },
+          take: 13,
+        }),
+        tx.registrationFormVersion.findMany({
+          where: { activityId: activity.id },
+          include: { fields: { orderBy: { id: 'asc' } } },
+          orderBy: { id: 'asc' },
+        }),
+        tx.activityPublishReview.findFirst({
+          where: { activityId: activity.id },
+          select: { id: true, status: true, requestType: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+        activity.currentTimePolicySelectionRevisionId
+          ? tx.activityTimePolicySelectionRevision.findFirst({
+              where: {
+                id: activity.currentTimePolicySelectionRevisionId,
+                activityId: activity.id,
+                revision: activity.timePolicySelectionRevision,
               },
-            },
-          })
-        : null,
-      activity.currentContributionPolicySelectionRevisionId
-        ? tx.activityContributionPolicySelectionRevision.findFirst({
-            where: {
-              id: activity.currentContributionPolicySelectionRevisionId,
-              activityId: activity.id,
-              revision: activity.contributionPolicySelectionRevision,
-            },
-            include: {
-              items: {
-                include: { version: { include: { policy: true } } },
-                orderBy: { id: 'asc' },
+              include: {
+                items: {
+                  include: { version: { include: { policy: true } } },
+                  orderBy: { id: 'asc' },
+                },
               },
-            },
-          })
-        : null,
-    ]);
+            })
+          : null,
+        activity.currentContributionPolicySelectionRevisionId
+          ? tx.activityContributionPolicySelectionRevision.findFirst({
+              where: {
+                id: activity.currentContributionPolicySelectionRevisionId,
+                activityId: activity.id,
+                revision: activity.contributionPolicySelectionRevision,
+              },
+              include: {
+                items: {
+                  include: { version: { include: { policy: true } } },
+                  orderBy: { id: 'asc' },
+                },
+              },
+            })
+          : null,
+        readActivityGrades(tx, activity.id, activity.statusCode),
+      ]);
     if (
       activity.timePolicySelectionRevision > 0 !== (time !== null) ||
       activity.contributionPolicySelectionRevision > 0 !== (contribution !== null) ||
@@ -601,7 +607,18 @@ export class ActivitySimpleDraftService {
       throw new BizException(BizCode.BAD_REQUEST);
     if (time) readStoredActivityTimePolicySelection(time);
     if (contribution) readStoredActivityContributionPolicySelection(contribution);
-    return { activity, template, sessions, positions, places, forms, review, time, contribution };
+    return {
+      activity,
+      template,
+      sessions,
+      positions,
+      places,
+      forms,
+      review,
+      time,
+      contribution,
+      grades,
+    };
   }
 
   private assertSimple(bundle: Awaited<ReturnType<ActivitySimpleDraftService['readBundle']>>) {
@@ -706,6 +723,7 @@ export class ActivitySimpleDraftService {
           review,
           time: time?.selectionHash ?? null,
           contribution: contribution?.selectionHash ?? null,
+          grades: bundle.grades.fingerprint,
         }),
       ) as CanonicalValue,
     );
@@ -752,6 +770,7 @@ export class ActivitySimpleDraftService {
         registrationNotes: row.registrationNotes,
         ...(isActivityMarkdown(row.content) ? { content: { ...row.content } } : {}),
         genderRequirementCode: row.genderRequirementCode,
+        gradeCodes: bundle.grades.codes,
         requiresInsurance: row.requiresInsurance,
         registrationModeCode: row.registrationModeCode ?? undefined,
         visibilityCode: row.visibilityCode ?? undefined,

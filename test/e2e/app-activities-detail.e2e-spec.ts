@@ -233,7 +233,7 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
   };
 
   it.each(['internal', null, 'department'])(
-    '已绑定在册成员可看 %s，普通自助报名仍校验等级',
+    '已绑定在册成员可看 %s，未设等级条件时均可自助报名',
     async (visibilityCode) => {
       const label = visibilityCode ?? 'legacy';
       const { authHeader, memberId, userId } = await setupLinkedUser({
@@ -282,10 +282,8 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
         const detail = await get(path, authHeader);
         expect(detail.status).toBe(200);
         expect(detail.body.data.visibilityCode).toBe(visibilityCode ?? 'internal');
-        expect(detail.body.data.publicRegistrationOpen).toBe(false);
-        const denied = await submit();
-        expect(denied.status).toBe(404);
-        expectBizError(denied, BizCode.ACTIVITY_NOT_FOUND);
+        expect(detail.body.data.publicRegistrationOpen).toBe(true);
+        expect((await get(path + '/positions', authHeader)).status).toBe(200);
       }
       expect(await prisma.activityRegistration.count({ where: { activityId: activity.id } })).toBe(
         0,
@@ -331,6 +329,118 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
   // =====================================================
   // 1. success published + 详情允许字段
   // =====================================================
+
+  it.each(['internal', 'department'])(
+    '%s 自主报名：等级只影响资格，不隐藏详情或岗位；空等级按志愿者处理',
+    async (visibilityCode) => {
+      const roster = await Promise.all(
+        ['volunteer', 'reserve', null, 'level-1', 'level-7'].map(async (gradeCode, index) => {
+          const person = await setupLinkedUser({
+            username: `grades_${visibilityCode}_${index}`,
+            memberNo: `GR-${visibilityCode}-${index}`,
+          });
+          await prisma.member.update({ where: { id: person.memberId }, data: { gradeCode } });
+          if (visibilityCode === 'department') {
+            await prisma.memberOrganizationMembership.create({
+              data: { memberId: person.memberId, organizationId: childOrgId },
+            });
+          }
+          return { ...person, gradeCode };
+        }),
+      );
+      const formal = ['level-1', 'level-2', 'level-3', 'level-4', 'level-5', 'level-6', 'level-7'];
+      for (const [kind, codes] of Object.entries({
+        unrestricted: [] as string[],
+        formal,
+        selected: ['volunteer', 'level-7'],
+        reserve: ['reserve'],
+      })) {
+        const title = `matrix-${visibilityCode}-${kind}`;
+        const { id } = await createActivity('published', title);
+        await prisma.activity.update({
+          where: { id },
+          data: {
+            visibilityCode,
+            isPublicRegistration: true,
+            startAt: new Date('2099-06-01T08:00:00Z'),
+            endAt: new Date('2099-06-01T12:00:00Z'),
+            registrationDeadline: null,
+          },
+        });
+        await prisma.activityPosition.create({
+          data: { activityId: id, name: '现场服务', attendanceRoleCode: 'member', capacity: 10 },
+        });
+        if (codes.length) {
+          const ruleSet = await prisma.activityQualificationRuleSet.create({
+            data: {
+              activityId: id,
+              version: 1,
+              statusCode: 'draft',
+              rules: {
+                create: {
+                  ruleTypeCode: 'grade',
+                  operator: 'in',
+                  enforcementCode: 'block',
+                  valueJson: { codes },
+                  sortOrder: 1,
+                },
+              },
+            },
+          });
+          await prisma.activityQualificationRuleSet.update({
+            where: { id: ruleSet.id },
+            data: { statusCode: 'active' },
+          });
+        }
+        const path = `/api/app/v1/activities/${id}`;
+        for (const { authHeader, memberId, gradeCode, userId } of roster) {
+          const allowed = codes.length === 0 || codes.includes(gradeCode ?? 'volunteer');
+          const listed = await get(`/api/app/v1/activities?q=${title}`, authHeader).expect(200);
+          expect(listed.body.data.items).toEqual([expect.objectContaining({ id })]);
+          const detail = (await get(path, authHeader).expect(200)).body.data;
+          expect(detail.publicRegistrationOpen).toBe(allowed);
+          expect(detail.qualification.resultCode).toBe(allowed ? 'pass' : 'fail');
+          const positions = await get(path + '/positions', authHeader).expect(200);
+          expect(positions.body.data).toEqual([
+            expect.objectContaining({ name: '现场服务', canRegister: allowed }),
+          ]);
+          const response = await request(httpServer(app))
+            .post(path + '/registrations')
+            .set('Authorization', authHeader)
+            .send({
+              operationKey: `apply-${id}-${memberId}`,
+              formVersion: null,
+              answers: [],
+              preferences: [],
+            });
+          if (allowed) {
+            expect(response.status).toBe(201);
+          } else {
+            expect(detail.qualification.unmetRules[0].message).toContain('队员等级');
+            expect(response.status).toBe(409);
+            expectBizError(response, BizCode.ACTIVITY_QUALIFICATION_NOT_MET, {
+              strictMessage: false,
+            });
+            expect(response.body.message).toContain('队员等级');
+            expect(
+              await prisma.activityParticipationIdentity.count({
+                where: { activityId: id, memberId },
+              }),
+            ).toBe(0);
+            expect(
+              await prisma.auditLog.count({
+                where: { resourceId: id, actorUserId: userId, event: 'registration.create' },
+              }),
+            ).toBe(0);
+          }
+          expect(
+            await prisma.activityRegistration.count({ where: { activityId: id, memberId } }),
+          ).toBe(allowed ? 1 : 0);
+        }
+      }
+    },
+    60000,
+  );
 
   it('仅本部门：同树下级和外部普通账号即使拿到活动 ID 也不能读、取表或报名', async () => {
     const outsider = await setupLinkedUser({ username: 'p24b_outsider', memberNo: 'P24B-OUT' });
@@ -710,103 +820,107 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
       await probe(draft.id).expect(404);
     });
 
-    it('AUD-0052 reads canonical position availability from each visible session', async () => {
-      const { authHeader } = await setupLinkedUser({
-        username: 'aud0052_catalog_member',
-        memberNo: 'AUD0052-CATALOG-MEMBER',
-      });
-      const { id: activityId } = await createActivity('published', 'capacity-projection');
-      const startAt = new Date('2099-12-31T23:10:00Z');
-      const endAt = new Date('2100-01-01T00:10:00Z');
-      await prisma.activity.update({
-        where: { id: activityId },
-        data: { startAt, endAt, isPublicRegistration: true },
-      });
-      const session = (code: string, name: string, statusCode = 'scheduled') =>
-        prisma.activitySession.create({
-          data: {
-            activityId,
-            code,
-            name,
-            statusCode,
-            startAt,
-            endAt,
-            locationText: '本地合成场次',
-            locationRequired: false,
-            locationPolicySourceCode: 'activity',
-            checkInOpenAt: startAt,
-            checkInCloseAt: endAt,
-            checkOutOpenAt: startAt,
-            checkOutCloseAt: endAt,
-          },
+    it.each(['level-1', 'reserve', 'volunteer', null])(
+      'AUD-0052 reads canonical position availability for %s from each visible session',
+      async (gradeCode) => {
+        const { authHeader, memberId } = await setupLinkedUser({
+          username: `aud0052_${gradeCode}`,
+          memberNo: `AUD0052-${gradeCode}`,
         });
-      const morning = await session('morning', '第一场');
-      const evening = await session('evening', '第二场');
-      const cancelled = await session('cancelled', '取消场次', 'cancelled');
-      const position = (
-        sessionId: string,
-        code: string,
-        capacity: number | null,
-        deletedAt?: Date,
-      ) =>
-        prisma.activitySessionPosition.create({
-          data: {
-            activityId,
-            sessionId,
-            code,
-            capacity,
-            deletedAt,
-            name: code === 'service' ? '同名合成岗位' : `合成岗位 ${code}`,
-            attendanceRoleCode: 'service',
-          },
+        await prisma.member.update({ where: { id: memberId }, data: { gradeCode } });
+        const { id: activityId } = await createActivity('published', 'capacity-projection');
+        const startAt = new Date('2099-12-31T23:10:00Z');
+        const endAt = new Date('2100-01-01T00:10:00Z');
+        await prisma.activity.update({
+          where: { id: activityId },
+          data: { startAt, endAt, isPublicRegistration: true },
         });
-      const full = await position(morning.id, 'service', 1);
-      const room = await position(evening.id, 'service', 2);
-      const unlimited = await position(evening.id, 'unlimited', null);
-      const unresolved = await position(evening.id, 'unresolved', 3);
-      const hiddenBySession = await position(cancelled.id, 'service', 7);
-      const hiddenByDelete = await position(evening.id, 'removed', 8, new Date());
-      const legacy = await prisma.activityPosition.create({
-        data: { activityId, name: full.name, attendanceRoleCode: 'service', capacity: 9 },
-      });
-      await prisma.activityCapacityBucket.createMany({
-        data: [full, room, hiddenBySession, hiddenByDelete].map((row) => ({
-          activityId,
-          scopeId: row.id,
-          scopeTypeCode: 'position_participation',
-          capacity: row.capacity,
-          occupied: 1,
-        })),
-      });
-      const detail = await get(`/api/app/v1/activities/${activityId}`, authHeader).expect(200);
-      const returnedSessions = detail.body.data.sessions as Array<{
-        id: string;
-        positions: Array<Record<string, unknown>>;
-      }>;
-      const rows = new Map(returnedSessions.map((s) => [s.id, s.positions]));
-      expect([...rows.keys()].sort()).toEqual([morning.id, evening.id].sort());
-      expect(rows.get(morning.id)).toEqual([
-        expect.objectContaining({ id: full.id, capacity: 1, remainingCapacity: 0 }),
-      ]);
-      expect(rows.get(evening.id)).toHaveLength(3);
-      expect(rows.get(evening.id)).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: room.id, capacity: 2, remainingCapacity: 1 }),
-          expect.objectContaining({ id: unlimited.id, capacity: null, remainingCapacity: null }),
-          expect.objectContaining({ id: unresolved.id, capacity: 3 }),
-        ]),
-      );
-      expect(rows.get(evening.id)?.find((p) => p.id === unresolved.id)).not.toHaveProperty(
-        'remainingCapacity',
-      );
-      expect(JSON.stringify(detail.body.data.sessions)).not.toContain(legacy.id);
-      const old = await get(`/api/app/v1/activities/${activityId}/positions`, authHeader).expect(
-        200,
-      );
-      expect(old.body.data).toEqual([
-        expect.objectContaining({ activityPositionId: legacy.id, remainingCapacity: 9 }),
-      ]);
-    });
+        const session = (code: string, name: string, statusCode = 'scheduled') =>
+          prisma.activitySession.create({
+            data: {
+              activityId,
+              code,
+              name,
+              statusCode,
+              startAt,
+              endAt,
+              locationText: '本地合成场次',
+              locationRequired: false,
+              locationPolicySourceCode: 'activity',
+              checkInOpenAt: startAt,
+              checkInCloseAt: endAt,
+              checkOutOpenAt: startAt,
+              checkOutCloseAt: endAt,
+            },
+          });
+        const morning = await session('morning', '第一场');
+        const evening = await session('evening', '第二场');
+        const cancelled = await session('cancelled', '取消场次', 'cancelled');
+        const position = (
+          sessionId: string,
+          code: string,
+          capacity: number | null,
+          deletedAt?: Date,
+        ) =>
+          prisma.activitySessionPosition.create({
+            data: {
+              activityId,
+              sessionId,
+              code,
+              capacity,
+              deletedAt,
+              name: code === 'service' ? '同名合成岗位' : `合成岗位 ${code}`,
+              attendanceRoleCode: 'service',
+            },
+          });
+        const full = await position(morning.id, 'service', 1);
+        const room = await position(evening.id, 'service', 2);
+        const unlimited = await position(evening.id, 'unlimited', null);
+        const unresolved = await position(evening.id, 'unresolved', 3);
+        const hiddenBySession = await position(cancelled.id, 'service', 7);
+        const hiddenByDelete = await position(evening.id, 'removed', 8, new Date());
+        const legacy = await prisma.activityPosition.create({
+          data: { activityId, name: full.name, attendanceRoleCode: 'service', capacity: 9 },
+        });
+        await prisma.activityCapacityBucket.createMany({
+          data: [full, room, hiddenBySession, hiddenByDelete].map((row) => ({
+            activityId,
+            scopeId: row.id,
+            scopeTypeCode: 'position_participation',
+            capacity: row.capacity,
+            occupied: 1,
+          })),
+        });
+        const detail = await get(`/api/app/v1/activities/${activityId}`, authHeader).expect(200);
+        const returnedSessions = detail.body.data.sessions as Array<{
+          id: string;
+          positions: Array<Record<string, unknown>>;
+        }>;
+        const rows = new Map(returnedSessions.map((s) => [s.id, s.positions]));
+        expect([...rows.keys()].sort()).toEqual([morning.id, evening.id].sort());
+        expect(rows.get(morning.id)).toEqual([
+          expect.objectContaining({ id: full.id, capacity: 1, remainingCapacity: 0 }),
+        ]);
+        expect(rows.get(evening.id)).toHaveLength(3);
+        expect(rows.get(evening.id)).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: room.id, capacity: 2, remainingCapacity: 1 }),
+            expect.objectContaining({ id: unlimited.id, capacity: null, remainingCapacity: null }),
+            expect.objectContaining({ id: unresolved.id, capacity: 3 }),
+          ]),
+        );
+        expect(rows.get(evening.id)?.find((p) => p.id === unresolved.id)).not.toHaveProperty(
+          'remainingCapacity',
+        );
+        expect(JSON.stringify(detail.body.data.sessions)).not.toContain(legacy.id);
+        const old = await get(`/api/app/v1/activities/${activityId}/positions`, authHeader).expect(
+          200,
+        );
+        expect(old.body.data).toEqual([
+          expect.objectContaining({ activityPositionId: legacy.id, remainingCapacity: 9 }),
+        ]);
+      },
+    );
 
     it('returns a safe failed qualification projection without creating or changing display snapshots', async () => {
       const { authHeader } = await setupLinkedUser({

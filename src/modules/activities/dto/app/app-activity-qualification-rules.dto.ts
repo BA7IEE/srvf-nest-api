@@ -147,8 +147,35 @@ export class AppActivityQualificationRuleSetInputDto {
   rules!: AppActivityQualificationRuleInputDto[];
 }
 
+export class AppActivityQualificationExpectedVersionDto {
+  @ApiProperty({ type: () => AppActivityQualificationRuleScopeDto })
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AppActivityQualificationRuleScopeDto)
+  scope!: AppActivityQualificationRuleScopeDto;
+
+  @ApiProperty({ type: 'integer', minimum: 1, maximum: 2147483647 })
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  version!: number;
+}
+
 /** Full replacement; an explicit empty array clears every draft scope. */
 export class PutAppManagedActivityQualificationRulesDto {
+  @ApiPropertyOptional({
+    type: () => [AppActivityQualificationExpectedVersionDto],
+    description:
+      '编辑时读取的所有范围和版本（含准备移除的范围）。空数组表示原来没有资格条件。版本变化返回 20255。',
+  })
+  @OmittableOnly()
+  @IsArray()
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => AppActivityQualificationExpectedVersionDto)
+  expectedVersions?: AppActivityQualificationExpectedVersionDto[];
+
   @ApiProperty({ type: () => [AppActivityQualificationRuleSetInputDto] })
   @IsDefined()
   @IsArray()

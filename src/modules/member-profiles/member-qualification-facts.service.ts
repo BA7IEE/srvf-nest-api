@@ -6,6 +6,8 @@ import { PrismaService } from '../../database/prisma.service';
 type PrismaTx = Prisma.TransactionClient;
 
 export interface MemberQualificationFacts {
+  /** A missing or inactive member must never receive a volunteer fallback. */
+  inactiveMember?: true;
   memberId: string;
   gradeCode: string | null;
   profile: { genderCode: string; birthDate: Date } | null;
@@ -48,7 +50,7 @@ export class MemberQualificationFactsService {
       client.$queryRaw<LockedMemberRow[]>(Prisma.sql`
         SELECT "gradeCode"
         FROM "Member"
-        WHERE "id" = ${memberId} AND "deletedAt" IS NULL
+        WHERE "id" = ${memberId} AND "deletedAt" IS NULL AND "status" = 'ACTIVE'
         FOR SHARE
       `),
       client.$queryRaw<LockedProfileRow[]>(Prisma.sql`
@@ -83,6 +85,7 @@ export class MemberQualificationFactsService {
 
     return {
       memberId,
+      ...(members.length === 1 ? {} : { inactiveMember: true as const }),
       gradeCode: members[0]?.gradeCode ?? null,
       profile: profiles[0]
         ? { genderCode: profiles[0].genderCode, birthDate: profiles[0].birthDate }

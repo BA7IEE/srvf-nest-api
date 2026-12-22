@@ -1,3 +1,9 @@
+import {
+  editableGradeCodes,
+  gradeRule,
+  parseGradeCodes,
+  simpleGradeOnly,
+} from './activity-registration-grade';
 import { Injectable } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 
@@ -18,6 +24,7 @@ import {
   qualificationRuleSetsInputFromCanonical,
   qualificationRuleSetsFromStored,
   qualificationRuleStoredValue,
+  qualificationScope,
   type CanonicalQualificationRuleSet,
   type CanonicalQualificationRuleSetsDefinition,
   type CanonicalQualificationRuleSetsResult,
@@ -64,6 +71,29 @@ function scopeKey(scope: QualificationRuleScope): string {
   return `${scope.sessionId ?? ''}\u0000${scope.positionId ?? ''}`;
 }
 
+// The basic editor uses the same immutable rules as the advanced editor. An
+// activity-level grade is editable independently of the other six rule types.
+export async function readActivityGrades(
+  client: PrismaTx | PrismaService,
+  activityId: string,
+  status = 'draft',
+) {
+  const rows = await client.activityQualificationRuleSet.findMany({
+    where: { activityId, statusCode: { in: ['draft', 'active'] } },
+    select: ruleSetSelect,
+    orderBy: { id: 'asc' },
+  });
+  const activeOnDraft = status === 'draft' && rows.some((row) => row.statusCode === 'active');
+  const { definition, targetHash } = qualificationRuleSetsFromStored(
+    rows.filter((row) => row.statusCode === (status === 'draft' ? 'draft' : 'active')),
+  );
+  return {
+    codes: activeOnDraft ? undefined : editableGradeCodes(definition),
+    simple: !activeOnDraft && simpleGradeOnly(definition),
+    fingerprint: rows.length ? { targetHash, versions: rows.map((row) => row.id) } : undefined,
+  };
+}
+
 @Injectable()
 export class QualificationRuleSetVersionService {
   constructor(
@@ -107,8 +137,25 @@ export class QualificationRuleSetVersionService {
             : BizCode.ACTIVITY_STATUS_INVALID,
         );
       }
-      await this.assertDraftScopeTargets(tx, activityId, target.definition);
       const existing = await this.currentVersions(tx, activityId, 'draft');
+      // Both the basic and full editors take the activity lock. Compare the entire
+      // set of original scopes here, including scopes a full PUT intends to clear.
+      if (dto.expectedVersions !== undefined) {
+        const expected = new Map(
+          dto.expectedVersions.map(({ scope, version }) => [
+            scopeKey(qualificationScope(scope)),
+            version,
+          ]),
+        );
+        if (expected.size !== dto.expectedVersions.length)
+          throw new BizException(BizCode.BAD_REQUEST);
+        if (
+          existing.length !== expected.size ||
+          existing.some((row) => expected.get(scopeKey(row)) !== row.version)
+        )
+          throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+      }
+      await this.assertDraftScopeTargets(tx, activityId, target.definition);
       const existingTarget = this.targetFromRows(existing);
       if (existingTarget.targetHash === target.targetHash) return this.toDto(existing);
 
@@ -168,6 +215,46 @@ export class QualificationRuleSetVersionService {
     for (const ruleSet of target.definition.ruleSets) {
       await this.createVersion(tx, activityId, ruleSet, 'draft');
     }
+  }
+
+  /** Caller owns the locked draft, edit timestamp and audit. Replace only the
+   * activity-wide grade rule. Never retire an unrelated session or position rule. */
+  async setDraftGrades(tx: PrismaTx, activityId: string, value: string[]): Promise<boolean> {
+    const codes = parseGradeCodes(value);
+    if (
+      await tx.activityQualificationRuleSet.findFirst({
+        where: { activityId, statusCode: 'active' },
+        select: { id: true },
+      })
+    )
+      throw new BizException(BizCode.ACTIVITY_QUALIFICATION_CONFIGURATION_INVALID);
+    const current = (await this.currentVersions(tx, activityId, 'draft')).filter(
+      (row) => row.sessionId === null && row.positionId === null,
+    );
+    const { definition } = this.targetFromRows(current);
+    const previous = editableGradeCodes(definition);
+    if (previous === undefined)
+      throw new BizException(BizCode.ACTIVITY_SIMPLE_REVIEW_REQUIRES_PROFESSIONAL_FLOW);
+    if (previous.length === codes.length && codes.every((c, i) => c === previous[i])) return false;
+    const existing = qualificationRuleSetsInputFromCanonical(definition).ruleSets[0];
+    const rules = existing?.rules.filter((rule) => rule.ruleTypeCode !== 'grade') ?? [];
+    if (codes.length) {
+      let sortOrder = existing?.rules.find((rule) => rule.ruleTypeCode === 'grade')?.sortOrder ?? 0;
+      const occupied = new Set(rules.map((rule) => rule.sortOrder));
+      while (occupied.has(sortOrder)) sortOrder++;
+      rules.push(gradeRule(codes, sortOrder));
+    }
+    const target = canonicalizeQualificationRuleSets({
+      ruleSets: rules.length ? [{ scope: { sessionId: null, positionId: null }, rules }] : [],
+    });
+    if (current.length)
+      await tx.activityQualificationRuleSet.update({
+        where: { id: current[0].id },
+        data: { statusCode: 'retired' },
+      });
+    if (target.definition.ruleSets.length)
+      await this.createVersion(tx, activityId, target.definition.ruleSets[0], 'draft');
+    return true;
   }
 
   async currentTarget(

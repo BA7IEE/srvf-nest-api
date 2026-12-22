@@ -1,3 +1,4 @@
+import { readActivityGrades } from './qualification-rule-set-version.service';
 import { assertActivityReadAudience } from './app-activity-visibility';
 import { selectPlaceAudience, visibleLocation } from './app-activity-place-audience';
 import { Injectable } from '@nestjs/common';
@@ -423,9 +424,20 @@ export class ActivityAccessService {
   }
 
   async findOne(id: string, currentUser: CurrentUserPayload): Promise<ActivityDetailResponseDto> {
-    const row = await this.findActivityOrThrow(id);
-
-    const audience = await this.assertReadAudience(this.prisma, row, currentUser);
+    const { row, audience, gradeCodes } = await this.prisma.$transaction(
+      async (tx) => {
+        const row = await this.findActivityOrThrow(id, tx);
+        const audience = await this.assertReadAudience(tx, row, currentUser);
+        const gradeCodes =
+          row.statusCode === 'draft' &&
+          ((!!currentUser.memberId && row.initiatorMemberId === currentUser.memberId) ||
+            currentUser.role === Role.SUPER_ADMIN)
+            ? (await readActivityGrades(tx, id)).codes
+            : undefined;
+        return { row, audience, gradeCodes };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
 
     // Q-A7:USER 看 draft / cancelled → 404(避免存在性泄漏)。
     if (
@@ -454,6 +466,7 @@ export class ActivityAccessService {
     const labels = await this.activityTypes.findDisplayLabels([row.activityTypeCode]);
     return {
       ...toResponseDto(row, images),
+      ...(gradeCodes ? { gradeCodes } : {}),
       activityTypeDisplayName: labels.get(row.activityTypeCode) ?? null,
     };
   }

@@ -261,6 +261,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "gradeCodes": {
+        "description": "可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
       "id": {
         "description": "主键(cuid)",
         "example": "cl9z3a8b00000abcd1234efgh",
@@ -6084,6 +6091,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "string",
       },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
+      },
       "registrationDeadline": {
         "description": "本次报名截止；null 明确不限",
         "format": "date-time",
@@ -11327,6 +11343,23 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppActivityQualificationExpectedVersionDto": {
+    "properties": {
+      "scope": {
+        "$ref": "#/components/schemas/AppActivityQualificationRuleScopeDto",
+      },
+      "version": {
+        "maximum": 2147483647,
+        "minimum": 1,
+        "type": "integer",
+      },
+    },
+    "required": [
+      "scope",
+      "version",
+    ],
+    "type": "object",
+  },
   "AppActivityQualificationRuleDto": {
     "properties": {
       "codes": {
@@ -14260,6 +14293,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "managed",
         ],
         "type": "string",
+      },
+      "gradeCodes": {
+        "description": "可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
       },
       "initiator": {
         "allOf": [
@@ -18776,6 +18816,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "结束时间，必须晚于开始时间",
         "format": "date-time",
         "type": "string",
+      },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
       },
       "initiatorMemberId": {
         "description": "发起人；省略为本人，代设仍校验既有权限",
@@ -25927,6 +25976,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "maxLength": 64,
         "type": "string",
       },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
+      },
       "initiatorMemberId": {
         "description": "代建时指定业务发起人 Member.id(仅 SUPER_ADMIN 或 override 权限)",
         "type": "string",
@@ -26139,6 +26197,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "genderRequirementCode": {
         "maxLength": 64,
         "type": "string",
+      },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
       },
       "isOnline": {
         "default": false,
@@ -32464,6 +32531,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "maxLength": 64,
         "type": "string",
       },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
+      },
       "isOnline": {
         "default": false,
         "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
@@ -33929,6 +34005,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "PutAppManagedActivityQualificationRulesDto": {
     "properties": {
+      "expectedVersions": {
+        "description": "编辑时读取的所有范围和版本（含准备移除的范围）。空数组表示原来没有资格条件。版本变化返回 20255。",
+        "items": {
+          "$ref": "#/components/schemas/AppActivityQualificationExpectedVersionDto",
+        },
+        "type": "array",
+      },
       "ruleSets": {
         "items": {
           "$ref": "#/components/schemas/AppActivityQualificationRuleSetInputDto",
@@ -39443,6 +39526,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "性别限制字典 code",
         "maxLength": 64,
         "type": "string",
+      },
+      "gradeCodes": {
+        "description": "队员等级限制。空数组表示不限，编辑时省略则保留原值。可选 volunteer、reserve、level-1 至 level-7。",
+        "items": {
+          "type": "string",
+        },
+        "maxItems": 9,
+        "type": "array",
+        "uniqueItems": true,
       },
       "isOnline": {
         "default": false,
@@ -139590,10 +139682,11 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 21041: 资格规则配置无法安全判定",
+                    "description": "20037: 已发布活动修改需先提交审核; 20030: 活动当前状态不允许此操作; 20255: 活动草稿已变化，请重新读取后再保存; 21041: 资格规则配置无法安全判定",
                     "enum": [
                       20037,
                       20030,
+                      20255,
                       21041,
                     ],
                     "example": 20037,
@@ -139618,7 +139711,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 资格规则配置无法安全判定(code=21041)",
+          "description": "已发布活动修改需先提交审核(code=20037) / 活动当前状态不允许此操作(code=20030) / 活动草稿已变化，请重新读取后再保存(code=20255) / 资格规则配置无法安全判定(code=21041)",
         },
       },
       "security": [

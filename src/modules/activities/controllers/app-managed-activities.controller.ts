@@ -642,6 +642,7 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_NOT_FOUND,
     BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED,
     BizCode.ACTIVITY_STATUS_INVALID,
+    BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
     BizCode.ACTIVITY_QUALIFICATION_CONFIGURATION_INVALID,
   )
   async putQualificationRules(
@@ -1334,7 +1335,10 @@ export class AppManagedActivitiesController {
     await this.resolveMemberId(user);
     return this.service.update(
       params.activityId,
-      this.toUpdateDto(dto),
+      {
+        ...this.toUpdateDto(dto),
+        ...(dto.gradeCodes === undefined ? {} : { gradeCodes: dto.gradeCodes }),
+      },
       user,
       this.auditMeta(req),
       dto.expectedUpdatedAt,
@@ -1619,6 +1623,7 @@ export class AppManagedActivitiesController {
       locationSupplement: dto.locationSupplement,
       ...(dto.description === undefined ? {} : { description: dto.description }),
       ...(dto.capacity === undefined ? {} : { capacity: dto.capacity }),
+      ...(dto.gradeCodes === undefined ? {} : { gradeCodes: dto.gradeCodes }),
       ...(dto.genderRequirementCode === undefined
         ? {}
         : { genderRequirementCode: dto.genderRequirementCode }),

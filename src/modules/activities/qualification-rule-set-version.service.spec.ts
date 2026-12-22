@@ -1,6 +1,7 @@
 import { Role, UserStatus } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { BizCode } from '../../common/exceptions/biz-code.constant';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import type { ActivityDraftAuditRecorder } from './activity-draft-audit-recorder';
 import { canonicalizeQualificationRuleSets } from './qualification-rule-set-definition';
@@ -122,6 +123,45 @@ function createdRuleSetData(call: unknown): Record<string, unknown> {
 }
 
 describe('QualificationRuleSetVersionService', () => {
+  it('checks every original scope under the draft lock, even on clear, before any write', async () => {
+    const scope = { sessionId: null, positionId: null };
+    const { service, tx, audit } = harness();
+    for (const expectedVersions of [
+      [],
+      [{ scope, version: 2 }],
+      [{ scope: { sessionId: 'session-x', positionId: null }, version: 1 }],
+      [
+        { scope, version: 1 },
+        { scope: { sessionId: 'session-x', positionId: null }, version: 1 },
+      ],
+    ]) {
+      await expect(
+        service.putManaged(
+          'qualification-activity-1',
+          { ruleSets: [], expectedVersions },
+          USER,
+          META,
+        ),
+      ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_SIMPLE_DRAFT_STALE });
+    }
+    const duplicate = { scope, version: 1 };
+    await expect(
+      service.putManaged(
+        'qualification-activity-1',
+        { ruleSets: [], expectedVersions: [duplicate, duplicate] },
+        USER,
+        META,
+      ),
+    ).rejects.toMatchObject({ biz: BizCode.BAD_REQUEST });
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.activityQualificationRuleSet.findMany.mock.invocationCallOrder[0],
+    );
+    expect(tx.activityQualificationRuleSet.update).not.toHaveBeenCalled();
+    expect(tx.activity.update).not.toHaveBeenCalled();
+    expect(tx.activityQualificationRuleSet.create).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
   it('keeps an exact canonical draft PUT a true no-op with no version/audit write', async () => {
     const { service, tx, audit } = harness();
 

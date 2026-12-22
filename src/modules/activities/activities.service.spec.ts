@@ -284,6 +284,8 @@ function makePrismaMock() {
   const $transaction = jest.fn<Promise<unknown>, [unknown]>();
   const $queryRaw = jest.fn().mockResolvedValue([{ id: 'act-1' }]);
   const prisma = {
+    user: { findFirst: jest.fn().mockResolvedValue(makeCurrentUser()) },
+    activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
     activityEmergencyInitiation: { findUnique: jest.fn().mockResolvedValue(null) },
     activity,
     dictItem,
@@ -505,6 +507,7 @@ function makeService(
       insuranceRequirement as unknown as InsuranceRequirementService,
       notificationProducer as unknown as ActivityNotificationProducer,
       configMock,
+      { setDraftGrades: jest.fn() } as never,
     ),
     { createFromTemplate: jest.fn() } as unknown as ActivityFromTemplateService,
     new ActivityStatusCommandService(
@@ -969,6 +972,85 @@ describe('ActivitiesService (characterization)', () => {
   });
 
   // ============ D. create:校验链 fail-fast ============
+  describe('draft grade safeguards', () => {
+    it('rejects grade rules when the compatibility workflow cannot publish them', async () => {
+      const prisma = makePrismaMock();
+      const service = makeService(prisma, { workflowEnabled: false });
+      await expect(
+        service.create(makeCreateDto({ gradeCodes: ['reserve'] }), makeCurrentUser(), META),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_STATUS_INVALID));
+      expect(prisma.activity.create).not.toHaveBeenCalled();
+    });
+
+    it('blocks direct publication of grade-limited drafts after the workflow is disabled', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
+      prisma.activityQualificationRuleSet.findMany.mockResolvedValue([{ id: 'grade-set' }]);
+      const service = makeService(prisma, {
+        workflowEnabled: false,
+        stateMachine: makeStateMachineMock({ allowed: true, nextStatusCode: 'published' }),
+      });
+      await expect(
+        service.publish('act-1', { requiresInsuranceConfirmed: true }, makeCurrentUser(), META),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID));
+      expect(prisma.activity.update).not.toHaveBeenCalled();
+    });
+
+    it.each(['publish', 'publishWithAudienceTags'] as const)(
+      'rejects %s with any staged qualification even after the last grade has been removed',
+      async (action) => {
+        const prisma = makePrismaMock();
+        prisma.activity.findFirst.mockResolvedValue(
+          makeActivityRow({ statusCode: 'draft', isPublicRegistration: true }),
+        );
+        prisma.activityQualificationRuleSet.findMany.mockResolvedValue([{ id: 'age-only' }]);
+        const service = makeService(prisma, {
+          workflowEnabled: false,
+          stateMachine: makeStateMachineMock({ allowed: true, nextStatusCode: 'published' }),
+        });
+        await expect(
+          service[action](
+            'act-1',
+            { requiresInsuranceConfirmed: true, audienceTagCodes: [] },
+            makeCurrentUser(),
+            META,
+          ),
+        ).rejects.toEqual(new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID));
+        expect(prisma.activityQualificationRuleSet.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { activityId: 'act-1', statusCode: 'draft', rules: { some: {} } },
+          }),
+        );
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rechecks the effective editor and record permission after taking the activity lock', async () => {
+      const prisma = makePrismaMock();
+      const actor = makeCurrentUser({ memberId: 'initiator' });
+      prisma.user.findFirst.mockResolvedValue(actor);
+      prisma.activity.findFirst.mockResolvedValue(
+        makeActivityRow({ statusCode: 'draft', initiatorMemberId: actor.memberId }),
+      );
+      const authz = makeAuthzMock({ allow: false, reason: 'revoked' });
+      authz.explain.mockResolvedValueOnce({ allow: true, reason: 'matched' });
+      const service = makeService(prisma, { workflowEnabled: true, authz });
+      await expect(
+        service.update('act-1', makeUpdateDto({ gradeCodes: [] }), actor, META),
+      ).rejects.toEqual(new BizException(BizCode.RBAC_FORBIDDEN));
+      expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.user.findFirst.mock.invocationCallOrder[0],
+      );
+      expect(authz.explain).toHaveBeenLastCalledWith(
+        actor,
+        'activity.update.record',
+        { type: 'activity', id: 'act-1' },
+        prisma,
+      );
+      expect(prisma.activity.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('create — validation chain', () => {
     it('workflow=true 在 create 事务内执行统一发起资格策略', async () => {
       const prisma = makePrismaMock();

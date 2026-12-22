@@ -1,3 +1,4 @@
+import { RegistrationGrades } from '../registration-grades.decorator';
 import { ACTIVITY_VISIBILITY_CODES } from '../../activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -80,6 +81,9 @@ export class AdminSimpleActivityInstanceDto {
   @MinLength(1)
   @MaxLength(64)
   genderRequirementCode?: string | null;
+
+  @RegistrationGrades()
+  gradeCodes?: string[];
 
   @ApiPropertyOptional()
   @OmittableOnly()

@@ -2324,13 +2324,11 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       publicRegistrationOpen: false,
       qualification: formalDetail.body.data.qualification,
     });
-    // 本人可阅读活动与具体资格限制，报名用的岗位分配接口仍要求正式队员。
-    expectBizError(
-      await request(httpServer(app))
-        .get(`/api/app/v1/activities/${activity.id}/positions`)
-        .set('Authorization', nonFormal.auth),
-      BizCode.ACTIVITY_NOT_FOUND,
-    );
+    // 等级不匹配时仍可核对岗位，资格原因由详情给出。
+    await request(httpServer(app))
+      .get(`/api/app/v1/activities/${activity.id}/positions`)
+      .set('Authorization', nonFormal.auth)
+      .expect(200);
 
     const invitedActivity = await createActivity({
       title: 'AC-011 非正式会员受邀可见',

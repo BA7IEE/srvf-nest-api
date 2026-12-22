@@ -1,3 +1,4 @@
+import { RegistrationGrades } from '../registration-grades.decorator';
 import {
   ACTIVITY_VISIBILITY_CODES,
   DEFAULT_ACTIVITY_VISIBILITY,
@@ -277,6 +278,9 @@ export class CreateAppManagedActivityDto {
   @MaxLength(64)
   genderRequirementCode?: string;
 
+  @RegistrationGrades()
+  gradeCodes?: string[];
+
   @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
   @IsOptional()
   @IsDateString()
@@ -473,6 +477,9 @@ export class UpdateAppManagedActivityDto {
 }
 
 export class PatchAppManagedActivityDto extends UpdateAppManagedActivityDto {
+  @RegistrationGrades()
+  gradeCodes?: string[];
+
   @ApiPropertyOptional({
     type: String,
     format: 'date-time',
@@ -675,6 +682,12 @@ export class AppManagedActivityClosureDto {
 }
 
 export class AppManagedActivityDetailDto {
+  @ApiPropertyOptional({
+    type: () => [String],
+    description: '可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。',
+  })
+  gradeCodes?: string[];
+
   @ApiPropertyOptional({
     description:
       '仅本人发起的草稿返回。模板、直接单场、自主编排分别进入对应编辑页，不授予编辑权限。',
