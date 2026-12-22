@@ -1834,21 +1834,34 @@ export class AttendancePunchCommandService {
         // retrospective fact would move it outside the window and could also
         // erase a short/manual decision. Replays have already returned above.
         const retrospective = new Set(priorEvents.filter(isPostEndPunch).map((event) => event.id));
-        const linked =
-          retrospective.size > 0 &&
-          this.project(priorEvents, session).segments.some(
+        const imported = new Set(
+          priorEvents.filter((e) => e.sourceCode === 'import').map((e) => e.id),
+        );
+        if (retrospective.size || imported.size) {
+          const pair = this.project(priorEvents, session).segments.find(
             (segment) =>
-              segment.sourceCheckInEventId === target.id &&
-              !!segment.sourceCloseEventId &&
-              (retrospective.has(segment.sourceCloseEventId) || retrospective.has(target.id)),
+              segment.sourceCheckInEventId === target.id ||
+              segment.sourceCloseEventId === target.id,
           );
-        // Once sealed neither CSV imports nor post-end commands can re-close
-        // a segment. Keep their existing close facts intact.
-        if (linked || retrospective.has(target.id) || target.sourceCode === 'import') {
-          const barrier = await attendanceWriteBarrier(tx, input.activityId);
-          if (barrier) throw new BizException(barrier);
-          if (linked || (retrospective.has(target.id) && input.actionCode === 'replace'))
-            throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
+          const linked =
+            !!pair?.sourceCloseEventId &&
+            pair.sourceCheckInEventId === target.id &&
+            (retrospective.has(pair.sourceCloseEventId) || retrospective.has(target.id));
+          // Freeze both ends of an imported interval, even if the other
+          // endpoint was a live scan. Reopening it after sealing strands it.
+          const usesImport =
+            imported.has(target.id) ||
+            !!(
+              pair &&
+              (imported.has(pair.sourceCheckInEventId) ||
+                (pair.sourceCloseEventId && imported.has(pair.sourceCloseEventId)))
+            );
+          if (linked || retrospective.has(target.id) || usesImport) {
+            const barrier = await attendanceWriteBarrier(tx, input.activityId);
+            if (barrier) throw new BizException(barrier);
+            if (linked || (retrospective.has(target.id) && input.actionCode === 'replace'))
+              throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
+          }
         }
         const created = await this.appendCorrectionEvent(
           tx,

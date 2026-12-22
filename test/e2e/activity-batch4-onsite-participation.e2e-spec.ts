@@ -2069,6 +2069,58 @@ describe('activity batch4 onsite participation', () => {
     ).toBe(4);
   });
 
+  it.each(['check_in', 'check_out'] as const)(
+    'freezes both directions of a mixed segment when %s came from CSV',
+    async (csv) => {
+      const { scenario, ids, startAt, endAt } = await checkedIn(
+        1,
+        undefined,
+        1,
+        csv === 'check_in',
+      );
+      if (csv === 'check_in') {
+        await imported(scenario, ids[0], 'check_in', startAt);
+        freezeSystemTime(endAt);
+        try {
+          const auth = (await loginAs(app, 'onsite-participation-manager')).authHeader;
+          await request(httpServer(app))
+            .post(`${managed(scenario)}/onsite/sessions/${scenario.sessions[0].id}/proxy-punch`)
+            .set('Authorization', auth)
+            .send({
+              actionCode: 'check_out',
+              eventKey: 'mix-out-' + ++sequence,
+              participationIdentityId: ids[0],
+              reason: '现场核对离开',
+            })
+            .expect(201);
+        } finally {
+          jest.useRealTimers();
+        }
+      } else {
+        await imported(scenario, ids[0], 'check_out', endAt);
+      }
+      const before = await readPunchRules(scenario);
+      expect(before.map((r) => r.canCorrect)).toEqual([true, true]);
+      await sealScenario(scenario).expect(200);
+      const after = await readPunchRules(scenario);
+      expect(after).toHaveLength(2);
+      const other = after.find((r) => r.eventType !== csv)!;
+      for (const action of ['void', 'replace']) {
+        expectBizError(
+          await request(httpServer(app))
+            .post(`${managed(scenario)}/onsite/punch-events/${other.eventId}/${action}`)
+            .set('Authorization', managerAuth)
+            .send({ operationKey: 'mixed-freeze-' + ++sequence, reason: '检查混合凭证' }),
+          ATTENDANCE_MESSAGES.sealed,
+        );
+      }
+      expect(after.map((r) => r.canCorrect)).toEqual([false, false]);
+      expect(
+        await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+      ).toBe(2);
+    },
+  );
+
   it('does not mistake an earlier cancelled walk-in for the current ordinary admission', async () => {
     const scenario = await createScenario({ ...PAST, withPosition: true });
     const identityId = await addOnsite(scenario);

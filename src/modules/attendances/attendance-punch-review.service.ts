@@ -74,6 +74,11 @@ export class AttendancePunchReviewService {
           sessionId,
           eventTypeCode: { in: ['check_in', 'check_out', 'early_departure_close'] },
         } satisfies Prisma.AttendancePunchEventWhereInput;
+        const liveClosedSegment = {
+          statusCode: { not: 'superseded' },
+          sourceCloseEventId: { not: null },
+          resultCode: { notIn: ['voided', 'replaced'] },
+        } satisfies Prisma.ParticipantServiceSegmentRevisionWhereInput;
         const rows = await tx.attendancePunchEvent.findMany({
           where,
           orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
@@ -87,12 +92,13 @@ export class AttendancePunchReviewService {
             sourceCode: true,
             receivedAt: true,
             eventKey: true,
+            serviceSegmentCloses: {
+              where: { ...liveClosedSegment, sourceCheckInEvent: { sourceCode: 'import' } },
+              select: { sourceCheckInEventId: true },
+              take: 1,
+            },
             serviceSegmentCheckIns: {
-              where: {
-                statusCode: { not: 'superseded' },
-                sourceCloseEventId: { not: null },
-                resultCode: { notIn: ['voided', 'replaced'] },
-              },
+              where: liveClosedSegment,
               select: {
                 sourceCloseEvent: {
                   select: { sourceCode: true, occurredAt: true, receivedAt: true, eventKey: true },
@@ -110,9 +116,16 @@ export class AttendancePunchReviewService {
           session.statusCode === 'scheduled' &&
           this.workflow.isV11Enabled() &&
           !this.workflow.isReadonlyMaintenance();
+        const usesImport = (row: (typeof rows)[number]) =>
+          row.sourceCode === 'import' ||
+          row.serviceSegmentCloses.length > 0 ||
+          row.serviceSegmentCheckIns.some(
+            ({ sourceCloseEvent }) => sourceCloseEvent?.sourceCode === 'import',
+          );
+        // The other endpoint may not be in the page being returned.
         const protectedFactsFrozen =
           writable &&
-          rows.some((row) => row.sourceCode === 'import' || isPostEndPunch(row)) &&
+          rows.some((row) => usesImport(row) || isPostEndPunch(row)) &&
           !!(await attendanceWriteBarrier(tx, activityId));
         return {
           total,
@@ -141,7 +154,7 @@ export class AttendancePunchReviewService {
                 writable &&
                 !correction &&
                 !linked &&
-                !(protectedFactsFrozen && (postEnd || row.sourceCode === 'import')),
+                !(protectedFactsFrozen && (postEnd || usesImport(row))),
             };
           }),
         };
