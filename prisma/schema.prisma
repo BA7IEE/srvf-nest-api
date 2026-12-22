@@ -1448,6 +1448,8 @@ model Activity {
   startAt                                      DateTime
   endAt                                        DateTime
   location                                     String
+  isOnline                                     Boolean   @default(false)
+  locationSupplement                           String?
   description                                  String? // v0.5 修订(Q-D14 v1.4):NOT NULL → String? 可空
   capacity                                     Int?
   genderRequirementCode                        String?
@@ -1513,17 +1515,10 @@ model Activity {
   // 完成后另立 goal(`completed` 全仓 376 处引用,在建表 PR 里动它会打穿半个仓库)。
   // 同理 statusCode 的取值闭集本刀**不动**,不加 CHECK。
   //
-  // ⚠️ 为什么下面三列是**可空**而不是合同字面的 NOT NULL:
-  // goal DoD 2 要求「既有行零改写」⇒ 不许回填 ⇒ NOT NULL 必须配常量 default。
-  // 而 registrationModeCode 的常量 default 是**可证伪的错**:既有
-  // `isPublicRegistration=false` 的活动语义上是 `admin_only` 而非 `open_apply`,
-  // 一个常量填不对两种行。visibilityCode / defaultLocationRequired 同理是业务默认值,
-  // 不由 AI 代定。三列在本 expand 刀一律可空(null = 尚未解析),由后续 contract 刀
-  // 连同真回填一起收紧为 NOT NULL —— 沿证书标准库 PR-2 expand(standardId /
-  // recognitionPolicyId / sourceCode 先可空)→ PR-4b contract(转 NOT NULL)既有范式。
-  // 合同**明写了初值**的三列(archiveWaitingDays=7 / 两个 revision=0)则照字面带 default。
+  // 旧记录允许为空。报名方式缺省时由 isPublicRegistration 解析，定位要求另看实际配置。
+  // 新活动默认全队可见；有模板时先继承模板，再应用本次显式选择。地点权限是另一项。
   registrationModeCode       String? // open_apply / invitation_only / admin_only / paused
-  visibilityCode             String? // internal / invitation;不得兼任报名方式
+  visibilityCode             String? // internal / department / invitation;不得兼任报名方式
   defaultCheckInRadiusMeters Int? // null = 沿模板／系统默认,**不是**"不限制"
   defaultLocationRequired    Boolean?
   archiveWaitingDays         Int      @default(7) // 合同 §3.1:默认 7,范围 0..365(CHECK 兜底)
@@ -2418,6 +2413,10 @@ model ActivitySeriesRevision {
   title                             String
   organizationId                    String
   location                          String
+  isOnline                          Boolean  @default(false)
+  locationLongitude                 Decimal? @db.Decimal(10, 7)
+  locationLatitude                  Decimal? @db.Decimal(10, 7)
+  locationSupplement                String?
   registrationDeadlineOffsetMinutes Int?
   effectiveFromLocalDate            DateTime @db.Date
   effectiveToLocalDate              DateTime @db.Date
@@ -2490,13 +2489,14 @@ model ActivitySeriesOccurrence {
 // 专业 / 紧急创建各自以 actor + command + operation key 精确幂等；快速模式继续使用
 // Activity 上既有 A6 锚点，不能混用。收据不保存原请求、响应体、受众或其它敏感内容。
 model ActivityCreationCommandReceipt {
-  id           String   @id @default(cuid())
-  createdAt    DateTime @default(now())
-  actorUserId  String
-  commandCode  String
-  operationKey String
-  requestHash  String
-  activityId   String   @unique(map: "activity_creation_command_receipt_activity_id_key")
+  id                     String   @id @default(cuid())
+  createdAt              DateTime @default(now())
+  actorUserId            String
+  commandCode            String
+  operationKey           String
+  requestHash            String
+  activityId             String   @unique(map: "activity_creation_command_receipt_activity_id_key")
+  managedWithoutTemplate Boolean  @default(false)
 
   activity                             Activity                                      @relation("ActivityCreationCommandReceiptActivity", fields: [activityId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   actor                                User                                          @relation("ActivityCreationCommandReceiptActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -5497,10 +5497,10 @@ model WecomAuthAttempt {
   status        String  @default("pending")
   subjectUserId String? // bind_self 时固定为发起 authorize 的登录用户;login 恒 null
 
-  stateHash       String    @unique // sha256(原始 state);原始值只出现在 authorize URL
-  returnPath      String
-  stateExpiresAt  DateTime
-  stateConsumedAt DateTime?
+  stateHash        String    @unique // sha256(原始 state);原始值只出现在 authorize URL
+  returnPath       String
+  stateExpiresAt   DateTime
+  stateConsumedAt  DateTime?
   sealedScanReturn String?
 
   bindingTicketHash String?   @unique // sha256(原始 ticket);原始值仅在 bindingRequired 响应里出现一次
@@ -5557,13 +5557,14 @@ model ActivitySession {
   startAt DateTime
   endAt   DateTime
 
-  locationText    String
-  meetingPoint    String?
-  executionPoint  String?
-  evacuationPoint String?
+  locationText       String
+  locationSupplement String?
+  meetingPoint       String?
+  executionPoint     String?
+  evacuationPoint    String?
   // 沿 Activity.locationLongitude / locationLatitude 的 Decimal(10,7)(WGS84 ~1.1cm)
-  longitude       Decimal? @db.Decimal(10, 7)
-  latitude        Decimal? @db.Decimal(10, 7)
+  longitude          Decimal? @db.Decimal(10, 7)
+  latitude           Decimal? @db.Decimal(10, 7)
 
   capacity Int? // 场次参与人次上限;null 不限
 
@@ -5629,12 +5630,14 @@ model ActivitySession {
 
 // ===== Activity OS Release 2 / B1：地点预设与活动地点快照 =====
 //
-// PlacePreset 是未来定义层可选来源；ActivityPlace 保存活动 / 场次自己的本地快照。
-// B1 不提供预设 writer、生命周期、地图接入或旧字段投影，因而不臆造 status / owner / JSON 配置。
+// 个人常用地点仅本人可用；已选用的活动保存独立快照。
+// 旧预设没有归属，不列入个人列表，也不推断其所有者。
 model PlacePreset {
-  id        String   @id @default(cuid())
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  ownerUserId String?
+  archivedAt  DateTime?
+  id          String    @id @default(cuid())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   name                 String
   addressText          String
@@ -5650,6 +5653,8 @@ model PlacePreset {
   radiusMeters         Int?
 
   activityPlaces ActivityPlace[]
+
+  @@unique([ownerUserId, longitude, latitude])
 }
 
 // ActivityPlace 是计划层快照。sourcePresetId 仅保留来源；将来的 writer 必须复制预设值，
@@ -5673,7 +5678,7 @@ model ActivityPlace {
   coordinateSystemCode String?
   providerCode         String?
   providerPlaceId      String?
-  visibilityCode       String
+  visibilityCode       String   @default("public")
   checkInEligible      Boolean
   radiusMeters         Int?
   sourcePresetId       String?
@@ -7655,7 +7660,7 @@ model CorrectionTimeSourceProof {
   application           CorrectionApplication                    @relation(fields: [applicationId, postingBatchId, settlementVersionId], references: [id, newPostingBatchId, newSettlementVersionId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_application_fkey")
   correctionManifest    ParticipationTimeCorrectionManifest      @relation("CorrectionTimeSourceProofManifest", fields: [correctionManifestId, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], references: [id, postingBatchId, activityId, settlementRunId, baseSettlementVersionId, settlementVersionId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_manifest_fkey")
   rootManifest          ParticipationTimeLedgerManifest          @relation(fields: [rootManifestId, activityId, settlementRunId], references: [id, activityId, settlementRunId], onDelete: Restrict, onUpdate: Restrict, map: "ctsp_root_fkey")
-  referencingManifests   ParticipationTimeCorrectionManifest[]     @relation("TimeCorrectionManifestSourceProof")
+  referencingManifests  ParticipationTimeCorrectionManifest[]    @relation("TimeCorrectionManifestSourceProof")
   bindings              CorrectionTimeAllocationBinding[]
   contributionRevisions ActivitySettlementContributionRevision[]
 

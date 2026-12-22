@@ -1,3 +1,5 @@
+import { AuthzService } from '../authz/authz.service';
+import { memberActivityVisibilityWhere } from '../activities/app-activity-visibility';
 import { createHash, randomBytes } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
@@ -47,6 +49,7 @@ export class RegistrationUploadSessionService {
     private readonly prisma: PrismaService,
     private readonly participationPolicy: ActivityParticipationPolicy,
     private readonly attachments: AttachmentsService,
+    private readonly authz: AuthzService,
   ) {}
 
   async create(
@@ -57,7 +60,7 @@ export class RegistrationUploadSessionService {
     return this.prisma.$transaction(async (tx) => {
       await this.lockActivity(tx, activityId, BizCode.ACTIVITY_NOT_FOUND);
       const now = new Date();
-      const activity = await this.findVisibleActivity(tx, activityId, memberId, now);
+      const activity = await this.findVisibleActivity(tx, activityId, memberId, now, user);
       if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
       const decision = this.resolveUploadEligibility(activity, now);
       if (!decision.allowed) throw new BizException(decision.biz);
@@ -111,6 +114,7 @@ export class RegistrationUploadSessionService {
         sessionId: input.sessionId,
         tokenHash,
         memberId: input.memberId,
+        user: input.user,
       });
       const existing = await this.findSessionAttachment(tx, verified.id);
       return { verified, existing };
@@ -136,6 +140,7 @@ export class RegistrationUploadSessionService {
         sessionId: input.sessionId,
         tokenHash,
         memberId: input.memberId,
+        user: input.user,
       });
       const existing = await this.findSessionAttachment(tx, verified.id);
       if (existing) return { existing, prepared: null };
@@ -161,6 +166,7 @@ export class RegistrationUploadSessionService {
           sessionId: input.sessionId,
           tokenHash,
           memberId: input.memberId,
+          user: input.user,
         });
         const existing = await this.findSessionAttachment(tx, verified.id);
         if (existing) return { existing, finalized: null };
@@ -195,7 +201,13 @@ export class RegistrationUploadSessionService {
 
   private async lockAndVerifySession(
     tx: PrismaTx,
-    input: { activityId: string; sessionId: string; tokenHash: string; memberId: string },
+    input: {
+      activityId: string;
+      sessionId: string;
+      tokenHash: string;
+      memberId: string;
+      user: CurrentUserPayload;
+    },
   ): Promise<VerifiedUploadSession> {
     await this.lockActivity(tx, input.activityId, BizCode.ATTACHMENT_NOT_FOUND);
     const sessionRows = await tx.$queryRaw<
@@ -227,7 +239,13 @@ export class RegistrationUploadSessionService {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
     const now = new Date();
-    const activity = await this.findVisibleActivity(tx, input.activityId, input.memberId, now);
+    const activity = await this.findVisibleActivity(
+      tx,
+      input.activityId,
+      input.memberId,
+      now,
+      input.user,
+    );
     if (!activity || !this.resolveUploadEligibility(activity, now).allowed) {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
@@ -267,20 +285,17 @@ export class RegistrationUploadSessionService {
     activityId: string,
     memberId: string,
     now: Date,
+    user: CurrentUserPayload,
   ): Promise<(ActivityParticipationSnapshot & { invitations: { id: string }[] }) | null> {
     return tx.activity.findFirst({
       where: {
         id: activityId,
         deletedAt: null,
-        OR: [
-          { visibilityCode: null },
-          { visibilityCode: { not: 'invitation' } },
-          {
-            invitations: {
-              some: { memberId, statusCode: { in: ['pending', 'accepted'] } },
-            },
-          },
-        ],
+        ...memberActivityVisibilityWhere(
+          memberId,
+          now,
+          await this.authz.getActivityManagementScope(user, tx),
+        ),
       },
       select: {
         statusCode: true,

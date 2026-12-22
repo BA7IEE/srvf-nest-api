@@ -1,6 +1,15 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  type ActivityVisibilityCode,
+} from '../../activity-visibility-codes';
 import { ApiProperty } from '@nestjs/swagger';
 import { AdminSimpleActivityInstanceDto } from './admin-simple-activity.dto';
 import { AdminSimpleActivityPlaceDto } from './admin-simple-activity-place.dto';
+
+export class AdminActivityAuthoringOptionDto {
+  @ApiProperty() code!: string;
+  @ApiProperty() label!: string;
+}
 
 export class AdminSimpleOrganizationOptionDto {
   @ApiProperty({ description: '有权发起组织 ID' }) organizationId!: string;
@@ -24,8 +33,13 @@ export class AdminSimpleTemplateFamilyOptionDto {
   @ApiProperty({ description: '模板分类码' }) categoryCode!: string;
 }
 
-/** Physical Admin projection; the source query and its 13-field whitelist are shared. */
+/** Physical Admin projection; shares the safe template summary and its activity visibility with the App. */
 export class AdminSimpleTemplateVersionOptionDto {
+  @ApiProperty({
+    description: '活动范围：全队可见、仅本部门可见、仅受邀人可见',
+    enum: ACTIVITY_VISIBILITY_CODES,
+  })
+  visibilityCode!: ActivityVisibilityCode;
   @ApiProperty({ description: '精确模板版本 ID' }) id!: string;
   @ApiProperty({ description: '模板稳定编码' }) code!: string;
   @ApiProperty({ description: '模板版本名称' }) name!: string;
@@ -132,6 +146,13 @@ export class AdminSimpleDraftResponseDto {
   @ApiProperty({ description: '活动开始', format: 'date-time' }) startAt!: string;
   @ApiProperty({ description: '活动结束', format: 'date-time' }) endAt!: string;
   @ApiProperty({ description: '最终主地点文字' }) location!: string;
+
+  @ApiProperty({ description: '是否线上活动' })
+  isOnline!: boolean;
+
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
+
   @ApiProperty({ description: '最终实例事实', type: () => AdminSimpleActivityInstanceDto })
   instance!: AdminSimpleActivityInstanceDto;
   @ApiProperty({ description: '实际活动状态' }) statusCode!: string;
@@ -141,13 +162,23 @@ export class AdminSimpleDraftResponseDto {
     nullable: true,
   })
   review!: AdminSimpleDraftReviewDto | null;
-  @ApiProperty({ description: '仅当前草稿无待审且模板仍可选时为 true，操作仍重新鉴权' })
+  @ApiProperty({ description: '仅当前草稿无待审且所选模板（如有）仍可选，操作仍重新鉴权' })
   editable!: boolean;
   @ApiProperty({ description: '本次读取的完整并发指纹', pattern: '^[0-9a-f]{64}$' })
   draftHash!: string;
-  @ApiProperty({ description: '原精确模板版本 ID' }) selectedTemplateVersionId!: string;
-  @ApiProperty({ description: '原精确模板定义摘要', pattern: '^[0-9a-f]{64}$' })
-  definitionHash!: string;
+  @ApiProperty({
+    description: '直接创建时为 null，否则是原精确模板版本 ID',
+    type: String,
+    nullable: true,
+  })
+  selectedTemplateVersionId!: string | null;
+  @ApiProperty({
+    description: '直接创建时为 null，否则是原精确模板定义摘要',
+    type: String,
+    nullable: true,
+    pattern: '^[0-9a-f]{64}$',
+  })
+  definitionHash!: string | null;
   @ApiProperty({ description: '唯一场次最终事实', type: () => AdminSimpleDraftSessionDto })
   session!: AdminSimpleDraftSessionDto;
   @ApiProperty({ description: '唯一默认岗位最终事实', type: () => AdminSimpleDraftPositionDto })

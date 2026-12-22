@@ -61,14 +61,14 @@ export class AppInlineCreationPlaceDto {
   @MaxLength(200)
   addressText!: string;
 
-  @ApiPropertyOptional({ description: '地点说明', maxLength: 2000 })
+  @ApiPropertyOptional({ description: '具体集合点或位置补充，不写入地图标准地址', maxLength: 2000 })
   @OmittableOnly()
   @IsString()
   @MaxLength(2000)
   instruction?: string;
 
   @ApiPropertyOptional({
-    description: '完整坐标；省略表示纯文字地点',
+    description: '地图选点的完整坐标，线下主地点必填。线上地点禁止传入。',
     type: () => AppCreationPlaceCoordinateDto,
   })
   @OmittableOnly()
@@ -123,12 +123,14 @@ export class AppActivityCreationPlaceDto {
   @IsIn(CREATION_PLACE_ROLES)
   roleCode!: (typeof CREATION_PLACE_ROLES)[number];
 
-  @ApiProperty({
-    description: '明确的地点可见性，不继承活动可见性',
+  @ApiPropertyOptional({
+    description: '地点范围，新建时默认公开；沿用原有受限地点时保留原范围',
     enum: CREATION_PLACE_VISIBILITIES,
+    default: 'public',
   })
+  @OmittableOnly()
   @IsIn(CREATION_PLACE_VISIBILITIES)
-  visibilityCode!: (typeof CREATION_PLACE_VISIBILITIES)[number];
+  visibilityCode?: (typeof CREATION_PLACE_VISIBILITIES)[number];
 
   @ApiPropertyOptional({
     description: '精确预设 ID；与 inline 互斥，完整锁读复制，不允许覆盖',

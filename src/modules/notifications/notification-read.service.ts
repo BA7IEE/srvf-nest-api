@@ -1,3 +1,4 @@
+import { AuthzService } from '../authz/authz.service';
 import { Injectable } from '@nestjs/common';
 import { type Member, Prisma, type Notification } from '@prisma/client';
 
@@ -54,6 +55,7 @@ export class NotificationReadService {
     private readonly prisma: PrismaService,
     private readonly rbac: RbacService,
     private readonly appIdentity: AppIdentityResolver,
+    private readonly authz: AuthzService,
   ) {}
 
   // 准入:canUseApp=false(memberId=null / member 软删 / member 非 ACTIVE)→ 403(镜像 content-read)。
@@ -159,13 +161,13 @@ export class NotificationReadService {
     const row = await this.findVisibleOrThrow(ctx, member.id, id);
     const [read, activity] = await Promise.all([
       this.hasRead(member.id, id),
-      this.linkedActivity(row, member.id, ctx),
+      this.linkedActivity(row, member.id, currentUser),
     ]);
     return { ...this.toReadDetailDto(row, read), ...(activity ? { activityId: activity.id } : {}) };
   }
 
   // 系统站内通知使用投递意图的 id。仅在投递目标与当前可见活动都匹配时提供入口。
-  private async linkedActivity(row: Notification, memberId: string, ctx: CallerVisibilityContext) {
+  private async linkedActivity(row: Notification, memberId: string, user: CurrentUserPayload) {
     if (row.sourceType !== NOTIFICATION_SOURCE_SYSTEM) return null;
     const target =
       row.audienceType === NOTIFICATION_AUDIENCE_DIRECTED
@@ -189,7 +191,7 @@ export class NotificationReadService {
         intent.aggregateId,
         memberId,
         new Date(),
-        ctx.isFormalMember,
+        await this.authz.getActivityManagementScope(user),
       ),
       select: { id: true },
     });

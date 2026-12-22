@@ -455,10 +455,12 @@ describe('C1 D2b nonempty 111 to 112 upgrade', () => {
       deploy();
       deploy();
       expect(
-        sql(
-          "SELECT (to_jsonb(a) - ARRAY['metricRequirementCode','selectedMetricSetVersionId','selectedMetricSetDefinitionHash','metricSelectionRevision','timePolicySelectionRevision','currentTimePolicySelectionRevisionId','contributionPolicySelectionRevision','currentContributionPolicySelectionRevisionId'])::text FROM \"Activity\" a ORDER BY id",
+        JSON.parse(
+          sql(
+            "SELECT (to_jsonb(a) - ARRAY['metricRequirementCode','selectedMetricSetVersionId','selectedMetricSetDefinitionHash','metricSelectionRevision','timePolicySelectionRevision','currentTimePolicySelectionRevisionId','contributionPolicySelectionRevision','currentContributionPolicySelectionRevisionId'])::text FROM \"Activity\" a ORDER BY id",
+          ),
         ),
-      ).toBe(before);
+      ).toEqual({ ...JSON.parse(before), isOnline: false, locationSupplement: null });
       expect(
         sql(
           'SELECT row_to_json(s)::text FROM (SELECT "timePolicySelectionRevision","currentTimePolicySelectionRevisionId" FROM "Activity" ORDER BY id) s',

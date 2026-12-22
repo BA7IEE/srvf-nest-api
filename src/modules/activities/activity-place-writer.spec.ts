@@ -82,6 +82,7 @@ describe('B6 creation place snapshot writer', () => {
       where: { id: 'activity-1' },
       data: {
         location: '预设地址',
+        locationSupplement: '沿北门进入',
         locationLongitude: '120.1000000',
         locationLatitude: '30.2000000',
       },
@@ -103,11 +104,12 @@ describe('B6 creation place snapshot writer', () => {
     expect(tx.activity.update).not.toHaveBeenCalled();
   });
 
-  it('creates template text fallbacks per scope with explicit visibility, null coordinates, and no preset', async () => {
+  it('creates online template text fallbacks per scope with explicit visibility, null coordinates, and no preset', async () => {
     const { client, tx, writes } = fixture();
     expect(
       await writeCreationPlaces(client, {
         activityId: 'activity-1',
+        isOnline: true,
         sessions: [{ id: 'session-1', code: 'morning', locationText: '场次集合点' }],
         places: [],
         fallback: {
@@ -133,7 +135,64 @@ describe('B6 creation place snapshot writer', () => {
       });
     expect(tx.activitySession.update).toHaveBeenCalledWith({
       where: { id: 'session-1' },
-      data: { locationText: '场次集合点' },
+      data: {
+        locationText: '场次集合点',
+        locationSupplement: null,
+        longitude: null,
+        latitude: null,
+      },
+    });
+  });
+
+  it.each(['meeting', 'parking'] as const)(
+    'online rejects coordinates on %s as well as the primary place',
+    async (roleCode) => {
+      const { client } = fixture();
+      await expect(
+        writeCreationPlaces(client, {
+          activityId: 'activity-1',
+          sessions: [],
+          isOnline: true,
+          places: [
+            inline(),
+            inline({
+              roleCode,
+              inline: {
+                name: '北门',
+                addressText: '北门',
+                checkInEligible: false,
+                coordinate: { longitude: 114.05, latitude: 22.55, coordinateSystemCode: 'wgs84' },
+              },
+            }),
+          ],
+        }),
+      ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_MAP_LOCATION_INVALID });
+    },
+  );
+
+  it('preserves restricted online instructions only for the sessions that inherit them', async () => {
+    const { client, writes } = fixture();
+    await writeCreationPlaces(client, {
+      activityId: 'online',
+      isOnline: true,
+      sessions: [
+        { id: 'same', code: 'same', locationText: ' 地点文字 ' },
+        { id: 'other', code: 'other', locationText: '独立说明' },
+      ],
+      places: [inline()],
+      fallback: { location: '地点文字', visibilityCode: 'public', inheritSameAddressPoint: true },
+    });
+    expect(writes.find((row) => row.sessionId === 'same')).toMatchObject({
+      visibilityCode: 'staff',
+      addressText: '地点文字',
+      longitude: null,
+      latitude: null,
+    });
+    expect(writes.find((row) => row.sessionId === 'other')).toMatchObject({
+      visibilityCode: 'public',
+      addressText: '独立说明',
+      longitude: null,
+      latitude: null,
     });
   });
 
@@ -143,6 +202,7 @@ describe('B6 creation place snapshot writer', () => {
       inline: {
         name: '集合点',
         addressText: '同一集合点',
+        instruction: '仅工作人员可见的后门',
         checkInEligible: false,
         coordinate: { longitude: 114.05, latitude: 22.55, coordinateSystemCode: 'wgs84' },
       },
@@ -152,6 +212,7 @@ describe('B6 creation place snapshot writer', () => {
       sessionCode: scope.code,
       inline: {
         ...root.inline!,
+        instruction: undefined,
         addressText: '指定场次集合点',
         coordinate: { longitude: 114.06, latitude: 22.56, coordinateSystemCode: 'wgs84' },
       },
@@ -160,12 +221,18 @@ describe('B6 creation place snapshot writer', () => {
       activityId: 'activity-1',
       sessions: [
         { id: 'same', code: 'same', locationText: '同一集合点 ' },
-        { id: 'independent', code: 'independent', locationText: '独立集合点' },
+        {
+          id: 'independent',
+          code: 'independent',
+          locationText: '独立集合点',
+          savedPoint: { longitude: 114.11, latitude: 22.66 },
+        },
         {
           id: 'existing',
           code: 'existing',
           locationText: '同一集合点',
           hasLegacyCoordinates: true,
+          savedPoint: { longitude: 114.12, latitude: 22.67 },
         },
         scope,
       ],
@@ -181,6 +248,7 @@ describe('B6 creation place snapshot writer', () => {
       where: { id: 'activity-1' },
       data: {
         location: '同一集合点',
+        locationSupplement: '仅工作人员可见的后门',
         locationLongitude: '114.0500000',
         locationLatitude: '22.5500000',
       },
@@ -189,29 +257,45 @@ describe('B6 creation place snapshot writer', () => {
       longitude: '114.0500000',
       latitude: '22.5500000',
       coordinateSystemCode: 'wgs84',
-      visibilityCode: 'accepted',
+      instruction: '仅工作人员可见的后门',
+      visibilityCode: 'staff',
     });
     expect(tx.activitySession.update).toHaveBeenCalledWith({
       where: { id: 'same' },
-      data: { locationText: '同一集合点 ', longitude: '114.0500000', latitude: '22.5500000' },
+      data: {
+        locationText: '同一集合点',
+        locationSupplement: '仅工作人员可见的后门',
+        longitude: '114.0500000',
+        latitude: '22.5500000',
+      },
     });
-    for (const [id, locationText] of [
-      ['independent', '独立集合点'],
-      ['existing', '同一集合点'],
-    ]) {
+    for (const [id, locationText, longitude, latitude] of [
+      ['independent', '独立集合点', 114.11, 22.66],
+      ['existing', '同一集合点', 114.12, 22.67],
+    ] as const) {
       expect(writes.find((row) => row.sessionId === id)).toMatchObject({
-        longitude: null,
-        latitude: null,
-        coordinateSystemCode: null,
+        longitude,
+        latitude,
+        coordinateSystemCode: 'wgs84',
       });
       expect(tx.activitySession.update).toHaveBeenCalledWith({
         where: { id },
-        data: { locationText },
+        data: {
+          locationText,
+          locationSupplement: null,
+          longitude: longitude.toFixed(7),
+          latitude: latitude.toFixed(7),
+        },
       });
     }
     expect(tx.activitySession.update).toHaveBeenCalledWith({
       where: { id: 'explicit' },
-      data: { locationText: '指定场次集合点', longitude: '114.0600000', latitude: '22.5600000' },
+      data: {
+        locationText: '指定场次集合点',
+        locationSupplement: null,
+        longitude: '114.0600000',
+        latitude: '22.5600000',
+      },
     });
   });
 
@@ -226,19 +310,18 @@ describe('B6 creation place snapshot writer', () => {
         coordinate: { longitude: 10, latitude: 70, coordinateSystemCode: 'gcj02' },
       },
     });
-    await writeCreationPlaces(client, {
-      activityId: 'activity-1',
-      sessions: [{ id: 'session-1', code: 'morning', locationText: '旧地点' }],
-      places: [
-        primary,
-        inline({ sessionCode: 'morning', roleCode: 'meeting' }),
-        inline({ sessionCode: 'morning', roleCode: 'parking' }),
-      ],
-    });
-    expect(tx.activitySession.update).toHaveBeenCalledWith({
-      where: { id: 'session-1' },
-      data: { locationText: '主地点', meetingPoint: '地点文字' },
-    });
+    await expect(
+      writeCreationPlaces(client, {
+        activityId: 'activity-1',
+        sessions: [{ id: 'session-1', code: 'morning', locationText: '旧地点' }],
+        places: [
+          primary,
+          inline({ sessionCode: 'morning', roleCode: 'meeting' }),
+          inline({ sessionCode: 'morning', roleCode: 'parking' }),
+        ],
+      }),
+    ).rejects.toEqual(new BizException(BizCode.ACTIVITY_MAP_LOCATION_INVALID));
+    expect(tx.activitySession.update).not.toHaveBeenCalled();
     expect(tx.activity.update).not.toHaveBeenCalled();
   });
 
@@ -252,11 +335,18 @@ describe('B6 creation place snapshot writer', () => {
       await writeCreationPlaces(client, {
         activityId: 'activity-1',
         sessions: [{ id: 'session-1', code: 'morning', locationText: '旧地点' }],
+        isOnline: true,
         places: [inline({ sessionCode: 'morning' }), inline({ sessionCode: 'morning', roleCode })],
       });
       expect(tx.activitySession.update).toHaveBeenCalledWith({
         where: { id: 'session-1' },
-        data: { locationText: '地点文字', [field]: '地点文字' },
+        data: {
+          locationText: '地点文字',
+          locationSupplement: null,
+          longitude: null,
+          latitude: null,
+          [field]: '地点文字',
+        },
       });
     },
   );

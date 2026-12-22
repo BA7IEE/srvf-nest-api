@@ -123,6 +123,8 @@ async function seedExistingFacts(): Promise<void> {
       data: { id: 'e11-member', memberNo: 'E11-MEMBER', ...memberIdentityData('E1-1 Member') },
     });
     const session = await db.activitySession.create({
+      // Seed the historical schema without asking Prisma to return later columns.
+      select: { id: true },
       data: {
         id: 'e11-session',
         activityId: activity.id,

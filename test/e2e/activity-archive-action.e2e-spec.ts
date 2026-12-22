@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Role } from '@prisma/client';
 import request from 'supertest';
@@ -139,6 +140,7 @@ describe('Activity archive action', () => {
         startAt: new Date('2020-07-23T01:00:00.000Z'),
         endAt: new Date('2020-07-23T05:00:00.000Z'),
         location: '深圳',
+        ...activityMapPoint,
         statusCode: options.statusCode,
         initiatorMemberId: options.owner.memberId,
         allocationModeCode: 'first_come',
@@ -586,6 +588,7 @@ describe('Activity archive action', () => {
       startAt: '2020-07-23T01:00:00.000Z',
       endAt: '2020-07-23T05:00:00.000Z',
       locationText: '深圳会场',
+      ...sessionMapPoint,
       checkInOpenAt: '2020-07-23T01:00:00.000Z',
       checkInCloseAt: '2020-07-23T05:00:00.000Z',
       checkOutOpenAt: '2020-07-23T01:00:00.000Z',

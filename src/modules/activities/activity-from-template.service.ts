@@ -1,3 +1,13 @@
+import {
+  DEFAULT_ACTIVITY_VISIBILITY,
+  type ActivityVisibilityCode,
+} from './activity-visibility-codes';
+import {
+  assertStoredMapLocations,
+  cleanSupplement,
+  readTemplatePoint,
+  templatePointHash,
+} from './activity-map-location';
 import { assertActivityMarkdownReferences } from './activity-markdown';
 import { createHash } from 'node:crypto';
 
@@ -36,6 +46,7 @@ import {
   parseSimpleActivityInstance,
   simpleActivityOverrideColumns,
   simpleDraftLayout,
+  isSimpleDraftTemplate,
   type SimpleActivityInstance,
 } from './activity-simple-draft-plan';
 import { ActivityResponseDto } from './activities.dto';
@@ -93,6 +104,10 @@ export interface CreateActivityFromTemplateCommand {
   readonly startAt: string;
   readonly endAt: string;
   readonly location: string;
+  readonly isOnline?: boolean;
+  readonly locationLongitude?: number;
+  readonly locationLatitude?: number;
+  readonly locationSupplement?: string;
   readonly registrationDeadline?: string | null;
   readonly initiatorMemberId?: string;
   readonly operationKey: string;
@@ -117,6 +132,7 @@ export interface MaterializedActivityFromTemplate {
   readonly definitionHash: string;
   readonly actor?: CurrentUserPayload;
   readonly revalidateSimpleCreation?: () => Promise<CurrentUserPayload>;
+  readonly usesSimpleLayout?: boolean;
   readonly simpleLocationPolicy?: { locationRequired: boolean; radiusMeters: number | null };
   /** The outer command supplies its real source receipt/review before persisting this fact. */
   readonly timePolicySelectionInitialization?: {
@@ -141,6 +157,10 @@ interface NormalizedCreateActivityFromTemplateCommand {
   readonly startAt: Date;
   readonly endAt: Date;
   readonly location: string;
+  readonly isOnline?: boolean;
+  readonly locationLongitude?: number;
+  readonly locationLatitude?: number;
+  readonly locationSupplement?: string;
   readonly registrationDeadline: Date | null;
   readonly initiatorMemberId: string | undefined;
   readonly operationKey: string;
@@ -293,6 +313,7 @@ function toHashPayload(
     startAt: command.startAt.toISOString(),
     endAt: command.endAt.toISOString(),
     location: command.location,
+    ...templatePointHash(command),
     registrationDeadline: command.registrationDeadline?.toISOString() ?? null,
     initiatorMemberId: command.initiatorMemberId ?? null,
   };
@@ -436,6 +457,8 @@ export class ActivityFromTemplateService {
     readonly creationContextHash?: string;
     readonly confirmedCapacity?: number | null;
     readonly simple?: boolean;
+    readonly useActivityScheduleForSimpleTemplate?: boolean;
+    readonly quickVisibility?: ActivityVisibilityCode;
     readonly instance?: SimpleActivityInstance;
     readonly creationSurface?: 'admin' | 'app';
   }): Promise<MaterializedActivityFromTemplate> {
@@ -447,6 +470,8 @@ export class ActivityFromTemplateService {
       expectedDefinitionHash: args.expectedDefinitionHash,
       creationContextHash: args.creationContextHash,
       confirmedCapacity: args.confirmedCapacity,
+      useActivityScheduleForSimpleTemplate: args.useActivityScheduleForSimpleTemplate,
+      quickVisibility: args.quickVisibility,
       ...(args.simple
         ? {
             simple: true,
@@ -580,6 +605,8 @@ export class ActivityFromTemplateService {
     readonly creationContextHash?: string;
     readonly confirmedCapacity?: number | null;
     readonly simple?: boolean;
+    readonly useActivityScheduleForSimpleTemplate?: boolean;
+    readonly quickVisibility?: ActivityVisibilityCode;
     readonly instance?: SimpleActivityInstance;
     readonly creationSurface?: 'admin' | 'app';
   }): Promise<MaterializedActivityFromTemplate> {
@@ -596,6 +623,8 @@ export class ActivityFromTemplateService {
       );
       actor = current.actor;
       v3Initiator = current.initiatorMemberId;
+      if (!hasMetricSelection(definition))
+        throw new BizException(BizCode.ACTIVITY_TEMPLATE_VERSION_NOT_SELECTABLE);
     }
     if (
       hasMetricSelection(definition) ||
@@ -709,7 +738,11 @@ export class ActivityFromTemplateService {
       materializedInput.registrationDeadline,
       args.input.startAt,
     );
-    const sessions = args.simple
+    // The layout hint never changes the App permission checks or accepts admin instance overrides.
+    const usesSimpleLayout =
+      args.simple ||
+      (args.useActivityScheduleForSimpleTemplate && isSimpleDraftTemplate(definition));
+    const sessions = usesSimpleLayout
       ? this.materializeSimpleSessions(
           definition,
           args.input.startAt,
@@ -773,6 +806,7 @@ export class ActivityFromTemplateService {
           requestHash,
           initiatorMemberId,
         }),
+        ...(args.quickVisibility === undefined ? {} : { visibilityCode: args.quickVisibility }),
         ...(args.instance === undefined ? {} : simpleActivityOverrideColumns(args.instance)),
         ...(hasMetricSelection(definition)
           ? metricSelectionColumns(definition.metricSelection)
@@ -781,8 +815,18 @@ export class ActivityFromTemplateService {
       select: activitySafeSelect,
     });
 
+    if (
+      usesSimpleLayout &&
+      created.defaultLocationRequired &&
+      sessions[0].positions[0].locationRequired === false
+    ) {
+      throw new BizException(BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID);
+    }
     const timePolicySessions: ActivityTemplateTimePolicyMaterializationSession[] = [];
     for (const session of sessions) {
+      const usePoint =
+        args.creationContextHash === undefined &&
+        (sessions.length === 1 || session.locationText.trim() === created.location);
       const createdSession = await args.tx.activitySession.create({
         data: {
           activityId: created.id,
@@ -790,12 +834,13 @@ export class ActivityFromTemplateService {
           name: session.name,
           startAt: session.startAt,
           endAt: session.endAt,
-          locationText: session.locationText,
+          locationText: usePoint ? created.location : session.locationText,
+          locationSupplement: usePoint ? created.locationSupplement : null,
           meetingPoint: null,
           executionPoint: null,
           evacuationPoint: null,
-          longitude: null,
-          latitude: null,
+          longitude: usePoint ? created.locationLongitude : null,
+          latitude: usePoint ? created.locationLatitude : null,
           capacity: session.capacity,
           checkInOpenAt: session.checkInOpenAt,
           checkInCloseAt: session.checkInCloseAt,
@@ -838,6 +883,9 @@ export class ActivityFromTemplateService {
       }
       timePolicySessions.push({ id: createdSession.id, code: session.code, positions });
     }
+
+    // External creation resolves request-local preset/inline overrides before validation.
+    if (args.creationContextHash === undefined) await assertStoredMapLocations(args.tx, created.id);
 
     // V2 owns a new Activity-local draft Form v1. This invocation shares the exact root
     // transaction with Activity / Session / Position creation, so a governed Form failure cannot
@@ -897,11 +945,13 @@ export class ActivityFromTemplateService {
                 ).actor),
           }
         : {}),
-      ...(args.simple && args.instance?.defaultLocationRequired !== undefined
+      ...(usesSimpleLayout ? { usesSimpleLayout: true } : {}),
+      ...(usesSimpleLayout &&
+      (created.defaultLocationRequired || args.instance?.defaultLocationRequired !== undefined)
         ? {
             simpleLocationPolicy: {
-              locationRequired: args.instance.defaultLocationRequired,
-              radiusMeters: args.instance.defaultLocationRequired
+              locationRequired: !!created.defaultLocationRequired,
+              radiusMeters: created.defaultLocationRequired
                 ? (created.defaultCheckInRadiusMeters ?? this.config.attendance.checkInRadiusMeters)
                 : null,
             },
@@ -926,6 +976,10 @@ export class ActivityFromTemplateService {
       'startAt',
       'endAt',
       'location',
+      'isOnline',
+      'locationLongitude',
+      'locationLatitude',
+      'locationSupplement',
       'registrationDeadline',
       'initiatorMemberId',
       'operationKey',
@@ -947,6 +1001,7 @@ export class ActivityFromTemplateService {
       startAt: requireDate(input.startAt),
       endAt: requireDate(input.endAt),
       location: requireString(input.location, 1, 200),
+      ...readTemplatePoint(input),
       registrationDeadline: optionalDate(input.registrationDeadline),
       initiatorMemberId,
       operationKey: requireString(input.operationKey, 8, 128),
@@ -1338,7 +1393,11 @@ export class ActivityFromTemplateService {
       organizationId: args.input.organizationId,
       startAt: args.input.startAt,
       endAt: args.input.endAt,
-      location: args.input.location,
+      location: args.input.location.trim(),
+      isOnline: args.input.isOnline ?? false,
+      locationLongitude: args.input.locationLongitude,
+      locationLatitude: args.input.locationLatitude,
+      locationSupplement: cleanSupplement(args.input.locationSupplement),
       statusCode: ACTIVITY_STATUS_DRAFT,
       selectedTemplateVersionId: args.templateVersionId,
       createFromTemplateOperationKey: args.input.operationKey,
@@ -1362,7 +1421,7 @@ export class ActivityFromTemplateService {
     if (activity.registrationModeCode !== undefined) {
       data.registrationModeCode = activity.registrationModeCode;
     }
-    if (activity.visibilityCode !== undefined) data.visibilityCode = activity.visibilityCode;
+    data.visibilityCode = activity.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY;
     if (activity.defaultLocationRequired !== undefined) {
       data.defaultLocationRequired = activity.defaultLocationRequired;
     }

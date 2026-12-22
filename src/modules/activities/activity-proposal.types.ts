@@ -10,6 +10,8 @@ export interface ActivityProposalActivity {
   startAt: string;
   endAt: string;
   location: string;
+  isOnline?: boolean;
+  locationSupplement?: string | null;
   description: string | null;
   capacity: number | null;
   genderRequirementCode: string | null;

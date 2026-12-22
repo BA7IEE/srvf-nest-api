@@ -1,3 +1,5 @@
+import { CREATION_PLACE_VISIBILITIES } from './dto/app/app-managed-activity-creation-place.dto';
+import { assertStoredMapLocations } from './activity-map-location';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -28,6 +30,8 @@ import {
   simpleDraftLayout,
 } from './activity-simple-draft-plan';
 import { parseStoredTemplateVersion } from './activity-template-version-presenter';
+import { DIRECT_CREATION } from './activity-simple-origin';
+import { DIRECT_SESSION, DIRECT_POSITION } from './activity-simple-direct';
 import { matchesSimpleReviewProfile } from './activity-simple-review-profile';
 import { ActivityTimePolicySelectionAccess } from './activity-time-policy-selection-access';
 import { ActivityTimePolicySelectionService } from './activity-time-policy-selection.service';
@@ -36,6 +40,7 @@ import { ActivityContributionPolicySelectionService } from './activity-contribut
 import { readStoredActivityTimePolicySelection } from './activity-time-policy-selection-presenter';
 import { readStoredActivityContributionPolicySelection } from './activity-contribution-policy-selection-presenter';
 import type {
+  AdminCreateDirectActivityDto,
   AdminCreateSimpleActivityDto,
   AdminSaveSimpleActivityDto,
 } from './dto/admin/admin-simple-activity.dto';
@@ -53,6 +58,8 @@ const ACTIVITY = {
   startAt: true,
   endAt: true,
   location: true,
+  isOnline: true,
+  locationSupplement: true,
   description: true,
   capacity: true,
   registrationDeadline: true,
@@ -104,12 +111,28 @@ export class ActivitySimpleDraftService {
     @Inject(appConfig.KEY) private readonly config: ConfigType<typeof appConfig>,
   ) {}
 
+  activityTypes(user: CurrentUserPayload) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.identities.current(tx, user, 'app');
+        return this.access.listAuthoringActivityTypes(tx);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   organizationOptions(user: CurrentUserPayload) {
     return this.prisma.$transaction(
       async (tx) => {
         const actor = await this.identities.current(tx, user, 'app');
         if (!actor.memberId) throw new BizException(BizCode.ACTIVITY_INITIATOR_NOT_FORMAL);
-        return this.managed.organizationOptions(actor, actor.memberId, tx);
+        const eligible = await this.managed.organizationOptions(actor, actor.memberId, tx);
+        const scope = await this.access.creationOrganizationScope(actor, tx);
+        if (!scope.hasPermission) return [];
+        if (scope.global) return eligible;
+        const ids = new Set(scope.organizationIds);
+        const options = eligible.filter((option) => ids.has(option.organizationId));
+        return options;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
@@ -153,7 +176,7 @@ export class ActivitySimpleDraftService {
               this.assertSimple(bundle);
               if (this.hash(bundle) !== input.expectedDraftHash)
                 throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
-              const template = parseStoredTemplateVersion(bundle.template);
+              const template = bundle.template ? parseStoredTemplateVersion(bundle.template) : null;
               return (proposal) => {
                 if (!matchesSimpleReviewProfile(proposal, template, bundle.places))
                   throw new BizException(BizCode.ACTIVITY_SIMPLE_REVIEW_REQUIRES_PROFESSIONAL_FLOW);
@@ -161,6 +184,20 @@ export class ActivitySimpleDraftService {
             },
           },
     );
+  }
+
+  async createDirect(
+    input: AdminCreateDirectActivityDto,
+    user: CurrentUserPayload,
+    meta: AuditMeta,
+  ) {
+    const result = await this.creation.createDirect(input, user, meta);
+    return {
+      activityId: result.activity.activityId,
+      createdAt: result.activity.createdAt,
+      createdStatusCode: result.activity.createdStatusCode,
+      replayed: result.replayed,
+    };
   }
 
   async create(input: AdminCreateSimpleActivityDto, user: CurrentUserPayload, meta: AuditMeta) {
@@ -173,6 +210,7 @@ export class ActivitySimpleDraftService {
         startAt: input.startAt,
         endAt: input.endAt,
         location: input.location,
+        isOnline: input.isOnline,
         confirmedCapacity: input.confirmedCapacity,
         defaultPlaceVisibilityCode: input.defaultPlaceVisibilityCode,
         places: input.places,
@@ -228,12 +266,14 @@ export class ActivitySimpleDraftService {
       this.assertSimple(before);
       if (this.hash(before) !== input.expectedDraftHash)
         throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
-      const selected = await this.templates.simpleDraftTemplateWithinTransaction(
-        tx,
-        before.template.id,
-        revalidate,
-      );
-      if (selected.definitionHash !== before.template.definitionHash)
+      const selected = before.template
+        ? await this.templates.simpleDraftTemplateWithinTransaction(
+            tx,
+            before.template.id,
+            revalidate,
+          )
+        : null;
+      if (selected?.definitionHash !== before.template?.definitionHash)
         throw new BizException(BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
       const startAt = new Date(input.startAt),
         endAt = new Date(input.endAt);
@@ -243,7 +283,7 @@ export class ActivitySimpleDraftService {
         startAt,
       );
       const layout = simpleDraftLayout(
-        selected.definition,
+        selected?.definition ?? null,
         startAt,
         endAt,
         instance.capacity,
@@ -278,6 +318,9 @@ export class ActivitySimpleDraftService {
         instance.defaultLocationRequired !== undefined ||
         instance.defaultCheckInRadiusMeters !== undefined;
       const locationRequired = instance.defaultLocationRequired ?? session.locationRequired;
+      if (locationRequired && position.locationRequired === false) {
+        throw new BizException(BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID);
+      }
       await tx.activity.update({
         where: { id: activityId },
         data: {
@@ -286,6 +329,7 @@ export class ActivitySimpleDraftService {
           startAt,
           endAt,
           location: input.location,
+          isOnline: input.isOnline ?? current.activity.isOnline,
           ...simpleActivityOverrideColumns(instance),
           registrationDeadline:
             instance.registrationDeadline === null ? null : new Date(instance.registrationDeadline),
@@ -296,8 +340,24 @@ export class ActivitySimpleDraftService {
         where: { id: position.id },
         data: layout.position,
       });
-      const places = input.places.map(mapCreationPlace);
+      const places = input.places.map((place) => {
+        const existing = before.places.find(
+          (row) => row.sessionId === null && row.roleCode === place.roleCode,
+        );
+        // 编辑旧受限地点时，省略范围表示不改变原值。
+        const mapped = mapCreationPlace(place);
+        if (place.visibilityCode === undefined && existing) {
+          const visibility = CREATION_PLACE_VISIBILITIES.find(
+            (code) => code === existing.visibilityCode,
+          );
+          if (!visibility) throw new BizException(BizCode.BAD_REQUEST);
+          mapped.visibilityCode = visibility;
+        }
+        return mapped;
+      });
       await writeSimpleDraftPlaces(tx, {
+        actorUserId: user.id,
+        isOnline: input.isOnline ?? current.activity.isOnline,
         activityId,
         revalidate,
         sessions: [
@@ -328,6 +388,7 @@ export class ActivitySimpleDraftService {
           : {}),
         places: places.flatMap((place) => [place, { ...place, sessionCode: session.code }]),
       });
+      await assertStoredMapLocations(tx, activityId);
       await revalidate();
       if (current.activity.metricRequirementCode !== null) {
         const pointer =
@@ -464,7 +525,14 @@ export class ActivitySimpleDraftService {
           include: { family: true },
         })
       : null;
-    if (!template) throw new BizException(BizCode.BAD_REQUEST);
+    if (!template) {
+      if (activity.selectedTemplateVersionId !== null) throw new BizException(BizCode.BAD_REQUEST);
+      const receipt = await tx.activityCreationCommandReceipt.findUnique({
+        where: { activityId: activity.id },
+        select: { commandCode: true },
+      });
+      if (receipt?.commandCode !== DIRECT_CREATION) throw new BizException(BizCode.BAD_REQUEST);
+    }
     const [sessions, positions, places, forms, review, time, contribution] = await Promise.all([
       tx.activitySession.findMany({
         where: notDeletedWhere({ activityId: activity.id }),
@@ -548,7 +616,7 @@ export class ActivitySimpleDraftService {
       throw new BizException(BizCode.BAD_REQUEST);
     const definition = (() => {
       try {
-        return parseStoredTemplateVersion(template);
+        return template ? parseStoredTemplateVersion(template) : null;
       } catch {
         throw new BizException(BizCode.ACTIVITY_TEMPLATE_VERSION_NOT_SELECTABLE);
       }
@@ -575,8 +643,14 @@ export class ActivitySimpleDraftService {
       !sameInstant(position.startAt, expected.position.startAt) ||
       !sameInstant(position.endAt, expected.position.endAt) ||
       !sameInstant(session.preparationStartAt, expected.session.preparationStartAt) ||
-      position.code !== definition.sessions[0].positions[0].code ||
-      session.code !== definition.sessions[0].code
+      position.code !==
+        (definition ? definition.sessions[0].positions[0].code : DIRECT_POSITION.code) ||
+      session.code !== (definition ? definition.sessions[0].code : DIRECT_SESSION.code) ||
+      (!definition &&
+        (position.attendanceRoleCode !== DIRECT_POSITION.attendanceRoleCode ||
+          activity.metricRequirementCode !== 'not_required' ||
+          activity.timePolicySelectionRevision !== 0 ||
+          activity.contributionPolicySelectionRevision !== 0))
     )
       throw new BizException(BizCode.BAD_REQUEST);
     const root = places.filter((place) => place.sessionId === null),
@@ -619,7 +693,7 @@ export class ActivitySimpleDraftService {
       JSON.parse(
         JSON.stringify({
           activity,
-          template: {
+          template: template && {
             id: template.id,
             definitionHash: template.definitionHash,
             statusCode: template.statusCode,
@@ -669,6 +743,8 @@ export class ActivitySimpleDraftService {
       startAt: row.startAt.toISOString(),
       endAt: row.endAt.toISOString(),
       location: row.location,
+      isOnline: row.isOnline,
+      locationSupplement: row.locationSupplement,
       instance: {
         capacity: row.capacity,
         registrationDeadline: row.registrationDeadline?.toISOString() ?? null,
@@ -687,10 +763,10 @@ export class ActivitySimpleDraftService {
       editable:
         row.statusCode === 'draft' &&
         review?.status !== 'pending' &&
-        template.statusCode === 'active',
+        (!template || template.statusCode === 'active'),
       draftHash: this.hash(bundle),
-      selectedTemplateVersionId: template.id,
-      definitionHash: template.definitionHash!,
+      selectedTemplateVersionId: template?.id ?? null,
+      definitionHash: template?.definitionHash ?? null,
       session: {
         id: session.id,
         code: session.code,

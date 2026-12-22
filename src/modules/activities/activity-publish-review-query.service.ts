@@ -87,6 +87,8 @@ const V7_SAFE_ACTIVITY_FIELDS = [
   'genderRequirementCode',
   'isPublicRegistration',
   'location',
+  'isOnline',
+  'locationSupplement',
   'locationLatitude',
   'locationLongitude',
   'organizationId',

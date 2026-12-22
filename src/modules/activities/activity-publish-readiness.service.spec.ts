@@ -36,8 +36,9 @@ function session(overrides: Partial<ReadinessSession> = {}): ReadinessSession {
     startAt: new Date('2099-05-01T08:00:00.000Z'),
     endAt: new Date('2099-05-01T10:00:00.000Z'),
     capacity: 10,
-    longitude: null,
-    latitude: null,
+    locationText: '深圳市南山区演练路',
+    longitude: '113.9',
+    latitude: '22.5',
     locationRequired: false,
     radiusMeters: null,
     positions: [position()],
@@ -158,6 +159,11 @@ function facts(
   return {
     activity: {
       title: '常规救援活动',
+      isOnline: false,
+      location: '深圳市南山区演练路',
+      locationLongitude: '113.9',
+      locationLatitude: '22.5',
+      defaultLocationRequired: false,
       activityTypeCode: 'rescue_mission',
       startAt: new Date('2099-05-01T07:00:00.000Z'),
       endAt: new Date('2099-05-01T12:00:00.000Z'),
@@ -414,6 +420,8 @@ describe('ActivityPublishReadinessService (Activity OS R2 / B4)', () => {
       sessions: [
         session({
           id: 'session-z',
+          longitude: null,
+          latitude: null,
           startAt: new Date('2099-05-01T11:00:00.000Z'),
           endAt: new Date('2099-05-01T10:00:00.000Z'),
           capacity: 2,
@@ -745,6 +753,22 @@ describe('ActivityPublishReadinessService (Activity OS R2 / B4)', () => {
       { id: 'asc' },
     ]);
   });
+
+  it.each([true, false])(
+    '手机快建不用模板的回执为 %s 时仅跳过明确不需要的模板解析',
+    async (managedWithoutTemplate) => {
+      const sample = makeServiceSubject(null);
+      sample.tx.activity.findFirst.mockResolvedValueOnce({
+        ...loadedActivity(null),
+        creationCommandReceipts: [{ commandCode: 'create_managed_draft', managedWithoutTemplate }],
+      });
+      await sample.service.evaluate('activity-b4', REFERENCE_TIME);
+      expect(sample.tx.activityTemplate.findFirst).toHaveBeenCalledTimes(
+        managedWithoutTemplate ? 0 : 1,
+      );
+      expect(sample.tx.activityTemplate.findUnique).not.toHaveBeenCalled();
+    },
+  );
 
   it('在没有显式 Version 时使用 A5 的 active legacy fallback 与固定排序', async () => {
     const fallback = makeServiceSubject(null);

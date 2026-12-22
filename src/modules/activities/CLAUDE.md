@@ -67,7 +67,7 @@ Human GLOBAL目录写/重放根事务复核当前User/显式权限，等待命�
 收据只原安全字段，不返配置/operationKey，目录/收据/audit同事务，不自动授内建角色。
 
 TemplateFamily稳定身份，不回填旧版本元数据。
-Activity.selectedTemplateVersionId非空精确优先，NULL保留legacy fallback；
+Activity.selectedTemplateVersionId非空时只用明确选择的版本。未选时，电脑直接创建和带新快建标记的手机草稿不套同类型模板，判断见activity-simple-origin.ts。旧记录按原规则解析。
 from-template按operationKey重放后锁精确Version，验hash/grammar，同事务物化Activity/Session/Position。
 不以Family状态/effective interval发明“当前版本”，不复制Form答案或历史事实。
 V1不含坐标，要求定位/半径的场次岗位必须fail-closed；

@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  DEFAULT_ACTIVITY_VISIBILITY,
+} from '../../activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -209,6 +213,15 @@ export class AppProfessionalActivityCreationDto extends AppActivityCreationReque
   @Max(90)
   locationLatitude?: number;
 
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
+
   @ApiPropertyOptional({ description: '是否公开报名；沿既有草稿语义' })
   @OmittableOnly()
   @IsBoolean()
@@ -228,11 +241,12 @@ export class AppProfessionalActivityCreationDto extends AppActivityCreationReque
   registrationModeCode?: string;
 
   @ApiPropertyOptional({
+    default: DEFAULT_ACTIVITY_VISIBILITY,
     description: '活动可见性，不决定地点可见性',
-    enum: ['internal', 'invitation'],
+    enum: ACTIVITY_VISIBILITY_CODES,
   })
   @OmittableOnly()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional({ description: '既有默认定位要求' })

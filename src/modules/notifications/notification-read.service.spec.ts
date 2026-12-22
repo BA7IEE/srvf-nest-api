@@ -65,7 +65,9 @@ function makeService(options?: { transactionError?: Error }) {
     }),
   } as unknown as AppIdentityResolver;
   return {
-    service: new NotificationReadService(prisma, rbac, appIdentity),
+    service: new NotificationReadService(prisma, rbac, appIdentity, {
+      getActivityManagementScope: jest.fn().mockResolvedValue(undefined),
+    } as never),
     intent,
     activity,
     notification,
@@ -144,7 +146,30 @@ describe('app notification detail and activity visibility', () => {
             deletedAt: null,
             OR: [
               { visibilityCode: null },
-              { visibilityCode: { not: 'invitation' } },
+              { visibilityCode: 'internal' },
+              {
+                visibilityCode: 'department',
+                OR: [
+                  {
+                    organization: {
+                      memberOrganizationMemberships: {
+                        some: {
+                          memberId: 'member-1',
+                          status: 'ACTIVE',
+                          deletedAt: null,
+                          endedAt: null,
+                          member: {
+                            status: 'ACTIVE',
+                            deletedAt: null,
+                            users: { some: { status: 'ACTIVE', deletedAt: null } },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  { initiatorMemberId: 'member-1' },
+                ],
+              },
               {
                 visibilityCode: 'invitation',
                 invitations: {

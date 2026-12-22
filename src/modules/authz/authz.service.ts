@@ -87,6 +87,10 @@ export interface VisibleOrganizationScope {
   organizationIds: string[];
 }
 
+export interface VisibleActivityScope extends VisibleOrganizationScope {
+  activityIds: string[];
+}
+
 // BD-3:分管推导的监督角色(seed PR7 内置,只读 4 码)。角色码是配置锚点:如未来要换监督角色,
 // 改此常量即可(deny/allow 逻辑不含任何组织/部门字面量,镜像 BD-2「绝不 hardcode APD」纪律)。
 const SUPERVISOR_ROLE_CODE = 'org-supervisor';
@@ -152,6 +156,61 @@ export class AuthzService {
     return this.collectVisibleOrganizationScope(user, action, tx);
   }
 
+  // 活动目录在分页前需要求管理和发布审核范围的并集。任职只读一次，
+  // 单活动授权只覆盖对应活动，不能换算成整个承办部门的权限。
+  async getActivityManagementScope(
+    user: CurrentUserPayload,
+    tx?: Prisma.TransactionClient,
+  ): Promise<VisibleActivityScope> {
+    if (user.role === Role.SUPER_ADMIN) {
+      return { hasPermission: true, global: true, organizationIds: [], activityIds: [] };
+    }
+    const client = tx ?? this.prisma;
+    const grants = (await this.collectGrants(user, tx)).filter((g) => g.valid);
+    const roleIds = [...new Set(grants.map((g) => g.roleId))];
+    const permissions =
+      roleIds.length === 0
+        ? []
+        : await client.rolePermission.findMany({
+            where: {
+              roleId: { in: roleIds },
+              role: { deletedAt: null },
+              permission: {
+                code: {
+                  in: [
+                    'activity.publish.record',
+                    'activity.update.record',
+                    'activity.cancel.record',
+                    'activity.complete.record',
+                    'activity-review.read.request',
+                    'activity-review.return.request',
+                  ],
+                },
+              },
+            },
+            select: { roleId: true },
+          });
+    const managingRoles = new Set(permissions.map(({ roleId }) => roleId));
+    const allowed = grants.filter((g) => managingRoles.has(g.roleId));
+    const activityIds = new Set<string>();
+    for (const grant of allowed) {
+      if (grant.scopeType === BindingScopeType.ACTIVITY && grant.scopeActivityId) {
+        activityIds.add(grant.scopeActivityId);
+      }
+      if (
+        grant.scopeType === BindingScopeType.RESOURCE &&
+        grant.scopeResourceType === 'activity' &&
+        grant.scopeResourceId
+      ) {
+        activityIds.add(grant.scopeResourceId);
+      }
+    }
+    return {
+      ...(await this.organizationScopeFromGrants(allowed, tx)),
+      activityIds: [...activityIds].sort(),
+    };
+  }
+
   private async collectVisibleOrganizationScope(
     user: CurrentUserPayload,
     action: string,
@@ -161,6 +220,13 @@ export class AuthzService {
     const roleIds = [...new Set(grants.map((g) => g.roleId))];
     const rolesWithCode = await this.rbac.getRoleIdsWithPermission(roleIds, action, tx);
     const validWithCode = grants.filter((g) => g.valid && rolesWithCode.has(g.roleId));
+    return this.organizationScopeFromGrants(validWithCode, tx);
+  }
+
+  private async organizationScopeFromGrants(
+    validWithCode: InternalGrant[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<VisibleOrganizationScope> {
     if (validWithCode.length === 0) {
       return { hasPermission: false, global: false, organizationIds: [] };
     }

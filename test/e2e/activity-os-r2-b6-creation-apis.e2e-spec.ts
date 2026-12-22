@@ -15,6 +15,10 @@ import { ActivityWriteService } from '../../src/modules/activities/activity-writ
 import { RegistrationFormVersionService } from '../../src/modules/activities/registration-form-version.service';
 import { QualificationRuleSetVersionService } from '../../src/modules/activities/qualification-rule-set-version.service';
 import { computeActivityTemplateDefinitionHash } from '../../src/modules/activities/activity-template-definition';
+import {
+  selectPlaceAudience,
+  visibleLocation,
+} from '../../src/modules/activities/app-activity-place-audience';
 import * as placeWriter from '../../src/modules/activities/activity-place-writer';
 import { createTestUser } from '../fixtures/users.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
@@ -147,6 +151,7 @@ describe('B6 quick and professional creation: real root transactions', () => {
           inline: {
             name: '场次地点',
             addressText: '精确场次地址',
+            coordinate: { longitude: 120.2, latitude: 30.3, coordinateSystemCode: 'wgs84' },
             checkInEligible: false,
           },
         },
@@ -413,7 +418,105 @@ describe('B6 quick and professional creation: real root transactions', () => {
     },
   );
 
-  it('quick uses exact A6 version and text place fallbacks, and replays after template retirement', async () => {
+  it('App single-session schedule keeps fixed template capacity and mirrors the chosen point without widening its audience', async () => {
+    const templateVersionId = await template();
+    const command = {
+      operationKey: unique('mobile-single'),
+      title: '手机套模板',
+      organizationId,
+      templateVersionId,
+      startAt: START,
+      endAt: END,
+      useActivityLocationForUnmappedSessions: true,
+      useActivityScheduleForSimpleTemplate: true,
+      location: '活动主地址',
+      defaultPlaceVisibilityCode: 'public',
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: {
+            name: '活动主地址',
+            addressText: '活动主地址',
+            instruction: '北门集合',
+            checkInEligible: false,
+            coordinate: { longitude: 114.05, latitude: 22.55, coordinateSystemCode: 'wgs84' },
+          },
+        },
+      ],
+    };
+    expectBizError(
+      await post('from-template', { ...command, confirmedCapacity: null }),
+      BizCode.BAD_REQUEST,
+    );
+    const response = await post('from-template', command).expect(201);
+    const activityId = (response.body as CreationResponse).data.activity.activityId;
+    const session = await prisma.activitySession.findFirstOrThrow({ where: { activityId } });
+    expect(session).toMatchObject({
+      startAt: new Date(START),
+      endAt: new Date(END),
+      capacity: 10,
+      locationText: '活动主地址',
+      locationSupplement: '北门集合',
+    });
+    const places = await prisma.activityPlace.findMany({ where: { activityId } });
+    expect(places).toHaveLength(2);
+    for (const place of places)
+      expect(place).toMatchObject({ visibilityCode: 'staff', instruction: '北门集合' });
+    const retry = await post('from-template', command).expect(201);
+    expect(retry.body.data).toMatchObject({ replayed: true, activity: { activityId } });
+  });
+
+  it('keeps the online meeting private when a session inherits the restricted primary and the fallback is public', async () => {
+    const response = await post('from-template', {
+      operationKey: unique('online_scope'),
+      title: '线上演练',
+      organizationId,
+      startAt: START,
+      endAt: END,
+      location: '会议说明',
+      isOnline: true,
+      templateVersionId: await template(),
+      useActivityLocationForUnmappedSessions: true,
+      defaultPlaceVisibilityCode: 'public',
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: { name: '线上', addressText: '会议说明', checkInEligible: false },
+        },
+      ],
+    }).expect(201);
+    const places = await prisma.activityPlace.findMany({
+      where: { activityId: (response.body as CreationResponse).data.activity.activityId },
+    });
+    expect(places).toHaveLength(2);
+    expect(places.filter((place) => place.sessionId !== null)).toHaveLength(1);
+    for (const place of places)
+      expect(place).toMatchObject({
+        visibilityCode: 'staff',
+        addressText: '会议说明',
+        longitude: null,
+        latitude: null,
+      });
+    const audience = await prisma.activity.findUniqueOrThrow({
+      where: { id: (response.body as CreationResponse).data.activity.activityId },
+      select: selectPlaceAudience(unique('ordinary')),
+    });
+    expect(audience.activityPlaces).toHaveLength(2);
+    for (const place of audience.activityPlaces) {
+      expect(visibleLocation(audience, place.addressText, place.sessionId)).toBe('');
+      expect(
+        visibleLocation(
+          { ...audience, responsibilityAssignments: [{ id: 'staff' }] },
+          place.addressText,
+          place.sessionId,
+        ),
+      ).toBe('会议说明');
+    }
+  });
+
+  it('online quick uses the exact A6 version and a meeting description, and replays after template retirement', async () => {
     const templateVersionId = await template();
     const input = {
       operationKey: unique('quick'),
@@ -422,6 +525,8 @@ describe('B6 quick and professional creation: real root transactions', () => {
       startAt: START,
       endAt: END,
       location: '活动文字',
+      isOnline: true,
+      useActivityLocationForUnmappedSessions: true,
       templateVersionId,
       confirmedCapacity: 10,
       defaultPlaceVisibilityCode: 'command',
@@ -461,11 +566,12 @@ describe('B6 quick and professional creation: real root transactions', () => {
   it.each([
     ['同址场次', '活动集合点', undefined, [114.05, 22.55]],
     ['独立模板地址', '另一集合点', undefined, [null, null]],
+    ['明确为未选点场次使用活动地点', '另一集合点', undefined, [114.05, 22.55]],
     ['显式场次地点', '活动集合点', { longitude: 114.06, latitude: 22.56 }, [114.06, 22.56]],
     ['显式无坐标场次地点', '活动集合点', null, [null, null]],
   ] as const)(
     'quick projects the selected point only for %s',
-    async (_, locationText, scoped, expected) => {
+    async (label, locationText, scoped, expected) => {
       const templateVersionId = await template(locationText);
       const place = (
         addressText: string,
@@ -482,7 +588,10 @@ describe('B6 quick and professional creation: real root transactions', () => {
             : { coordinate: { ...coordinate, coordinateSystemCode: 'wgs84' } }),
         },
       });
+      const inherit = label === '明确为未选点场次使用活动地点';
+      const before = await counts();
       const response = await post('from-template', {
+        useActivityLocationForUnmappedSessions: inherit,
         operationKey: unique('quick-point'),
         title: '带选点的快速创建',
         organizationId,
@@ -498,7 +607,13 @@ describe('B6 quick and professional creation: real root transactions', () => {
             ? []
             : [{ ...place('指定场次集合点', scoped ?? undefined), sessionCode: 'morning' }]),
         ],
-      }).expect(201);
+      });
+      if (expected[0] === null) {
+        expectBizError(response, BizCode.ACTIVITY_MAP_LOCATION_INVALID);
+        expect(await counts()).toEqual(before);
+        return;
+      }
+      expect(response.status).toBe(201);
       const activityId = (response.body as CreationResponse).data.activity.activityId;
       const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
       const session = await prisma.activitySession.findFirstOrThrow({ where: { activityId } });
@@ -512,8 +627,8 @@ describe('B6 quick and professional creation: real root transactions', () => {
       expect(point(activity.locationLongitude, activity.locationLatitude)).toEqual([114.05, 22.55]);
       expect(point(session.longitude, session.latitude)).toEqual(expected);
       expect(point(sessionPlace.longitude, sessionPlace.latitude)).toEqual(expected);
-      expect(sessionPlace.coordinateSystemCode).toBe(expected[0] === null ? null : 'wgs84');
-      expect(session.locationText).toBe(scoped === undefined ? locationText : '指定场次集合点');
+      expect(sessionPlace.coordinateSystemCode).toBe('wgs84');
+      expect(session.locationText).toBe(scoped === undefined ? '活动集合点' : '指定场次集合点');
       expect(sessionPlace.addressText).toBe(session.locationText);
     },
   );

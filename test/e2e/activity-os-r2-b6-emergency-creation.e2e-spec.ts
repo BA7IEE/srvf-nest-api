@@ -292,7 +292,10 @@ describe('B6 emergency creation: frozen calls, real facts and publication refusa
     allocationModeCode: 'first_come',
     startAt: START,
     endAt: END,
-    location: '粗略集合区域',
+    location: '深圳市合成路2号',
+    coarseLocation: '粗略集合区域',
+    locationLongitude: 114.08,
+    locationLatitude: 22.54,
   });
   const post = (body: object, authorization = auth) =>
     request(httpServer(app))

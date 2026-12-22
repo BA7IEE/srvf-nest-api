@@ -1,3 +1,4 @@
+import { assertStoredMapLocations } from './activity-map-location';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
 import { revalidateActivityMarkdownForPublication } from './activity-markdown';
 import { Inject, Injectable } from '@nestjs/common';
@@ -202,6 +203,7 @@ export class ActivityStatusCommandService {
       if (!transition.allowed) {
         throw new BizException(transition.biz);
       }
+      await assertStoredMapLocations(tx, current.id);
       const { nextStatusCode } = transition;
 
       const now = new Date();
@@ -240,14 +242,14 @@ export class ActivityStatusCommandService {
         tx,
       });
 
-      const broadcastAudience = await freezeAudienceTags(tx, {
+      const publicationAudience = await freezeAudienceTags(tx, {
+        publication: updated,
         activityId: updated.id,
         audienceTagCodes: null,
         at: now,
       });
-      if (isFrozenCohort(broadcastAudience)) throw new BizException(BizCode.BAD_REQUEST);
       await this.notificationProducer.enqueuePublished(tx, {
-        audience: broadcastAudience,
+        audience: publicationAudience,
         activityId: updated.id,
         activityTitle: updated.title,
         publishedAt: now,
@@ -336,6 +338,7 @@ export class ActivityStatusCommandService {
       });
 
       const audienceCohort = await freezeAudienceTags(tx, {
+        publication: updated,
         activityId: updated.id,
         audienceTagCodes,
         audienceOrganizationIds,

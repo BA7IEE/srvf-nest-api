@@ -1,3 +1,11 @@
+import { DEFAULT_ACTIVITY_VISIBILITY } from './activity-visibility-codes';
+import {
+  assertActivityMapLocation,
+  assertLocationEdit,
+  assertStoredMapLocations,
+  cleanSupplement,
+  invalidMapLocation,
+} from './activity-map-location';
 import { randomUUID } from 'node:crypto';
 import { assertActivityMarkdown, assertActivityMarkdownReferences } from './activity-markdown';
 import { syncOrdinaryPrimaryPlace } from './activity-place-writer';
@@ -117,10 +125,11 @@ export class ActivityWriteService {
           return toResponseDto(activity, await this.images.signImages(activity));
         }
       }
+      assertActivityMapLocation(dto);
       const created = await this.materializeDraft(tx, dto, currentUser);
       if (receipt && requestHash) {
         await tx.activityCreationCommandReceipt.create({
-          data: { ...receipt, requestHash, activityId: created.id },
+          data: { ...receipt, requestHash, activityId: created.id, managedWithoutTemplate: true },
         });
       }
       await this.activityAuditRecorder.logCreate({
@@ -208,7 +217,9 @@ export class ActivityWriteService {
       organizationId: dto.organizationId,
       startAt,
       endAt,
-      location: dto.location,
+      location: dto.location.trim(),
+      isOnline: dto.isOnline ?? false,
+      locationSupplement: cleanSupplement(dto.locationSupplement),
       statusCode: ACTIVITY_STATUS_DRAFT,
       ...(initiatorMemberId ? { initiatorMemberId } : {}),
     };
@@ -231,7 +242,7 @@ export class ActivityWriteService {
       data.registrationModeCode = dto.registrationModeCode;
       data.isPublicRegistration = dto.registrationModeCode === 'open_apply';
     }
-    if (dto.visibilityCode !== undefined) data.visibilityCode = dto.visibilityCode;
+    data.visibilityCode = dto.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY;
     if (dto.defaultCheckInRadiusMeters !== undefined) {
       data.defaultCheckInRadiusMeters = dto.defaultCheckInRadiusMeters;
     }
@@ -497,7 +508,34 @@ export class ActivityWriteService {
       }
       if (dto.startAt !== undefined) data.startAt = new Date(dto.startAt);
       if (dto.endAt !== undefined) data.endAt = new Date(dto.endAt);
-      if (dto.location !== undefined) data.location = dto.location;
+      const online = dto.isOnline ?? current.isOnline;
+      const modeChanged = dto.isOnline !== undefined && dto.isOnline !== current.isOnline;
+      if (online && dto.defaultLocationRequired) invalidMapLocation();
+      assertLocationEdit(
+        online,
+        {
+          address: current.location,
+          required: current.defaultLocationRequired,
+          longitude: current.locationLongitude,
+          latitude: current.locationLatitude,
+        },
+        {
+          address: dto.location?.trim(),
+          longitude: dto.locationLongitude,
+          latitude: dto.locationLatitude,
+          locationSupplement: dto.locationSupplement,
+          modeChanged,
+          required: dto.defaultLocationRequired,
+        },
+      );
+      if (dto.isOnline !== undefined) data.isOnline = dto.isOnline;
+      if (modeChanged && online) {
+        data.locationLongitude = null;
+        data.locationLatitude = null;
+      }
+      if (dto.location !== undefined) data.location = dto.location.trim();
+      if (dto.locationSupplement !== undefined || modeChanged)
+        data.locationSupplement = cleanSupplement(dto.locationSupplement);
       if (dto.description !== undefined) data.description = dto.description;
       if (dto.capacity !== undefined) data.capacity = dto.capacity;
       if (dto.genderRequirementCode !== undefined) {
@@ -553,7 +591,9 @@ export class ActivityWriteService {
         select: activitySafeSelect,
       });
       const locationChanged = dto.location !== undefined && updated.location !== current.location;
+      if (modeChanged) await assertStoredMapLocations(tx, current.id);
       const coordinatesChanged =
+        modeChanged ||
         (dto.locationLongitude !== undefined &&
           updated.locationLongitude?.toString() !== current.locationLongitude?.toString()) ||
         (dto.locationLatitude !== undefined &&
@@ -561,6 +601,9 @@ export class ActivityWriteService {
       await syncOrdinaryPrimaryPlace(tx, {
         activityId: current.id,
         sessionId: null,
+        ...(dto.locationSupplement !== undefined || modeChanged
+          ? { instruction: updated.locationSupplement }
+          : {}),
         ...(locationChanged ? { addressText: updated.location } : {}),
         ...(coordinatesChanged
           ? {

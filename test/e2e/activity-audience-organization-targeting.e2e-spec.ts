@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import request from 'supertest';
@@ -184,6 +185,7 @@ describe('活动通知按组织定向 —— 真闭包表 / 真任职 / 真 HTTP
         endAt: '2099-09-02T05:00:00.000Z',
         registrationDeadline: '2099-09-01T12:00:00.000Z',
         location: '深圳',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
         isPublicRegistration: true,
       });

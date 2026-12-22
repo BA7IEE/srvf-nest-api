@@ -271,12 +271,16 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "string",
       },
+      "isOnline": {
+        "description": "是否线上活动",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "description": "是否公开报名(默认 true)",
         "type": "boolean",
       },
       "location": {
-        "description": "活动地点(自由文本)",
+        "description": "线下显示地图标准地址，线上显示参与说明；历史记录保留原地点",
         "type": "string",
       },
       "locationLatitude": {
@@ -286,6 +290,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "locationLongitude": {
         "description": "经度(WGS84;Decimal(10,7);序列化为 string)",
+        "nullable": true,
+        "type": "string",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充",
         "nullable": true,
         "type": "string",
       },
@@ -366,6 +375,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "可见范围",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "nullable": true,
@@ -387,6 +397,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "location",
+      "isOnline",
+      "locationSupplement",
       "statusCode",
       "phase",
       "isPublicRegistration",
@@ -474,6 +486,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "主键(cuid)",
         "type": "string",
       },
+      "isOnline": {
+        "description": "是否线上活动",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "description": "是否公开报名",
         "type": "boolean",
@@ -536,6 +552,16 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "format": "date-time",
         "type": "string",
       },
+      "visibilityCode": {
+        "description": "活动可见范围，旧记录为空时按全队可见",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "nullable": true,
+        "type": "string",
+      },
     },
     "required": [
       "id",
@@ -545,9 +571,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "location",
+      "isOnline",
       "statusCode",
       "phase",
       "isPublicRegistration",
+      "visibilityCode",
       "requiresInsurance",
       "createdAt",
       "updatedAt",
@@ -1540,12 +1568,16 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "string",
       },
+      "isOnline": {
+        "description": "是否线上活动",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "description": "是否公开报名(默认 true)",
         "type": "boolean",
       },
       "location": {
-        "description": "活动地点(自由文本)",
+        "description": "线下显示地图标准地址，线上显示参与说明；历史记录保留原地点",
         "type": "string",
       },
       "locationLatitude": {
@@ -1555,6 +1587,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "locationLongitude": {
         "description": "经度(WGS84;Decimal(10,7);序列化为 string)",
+        "nullable": true,
+        "type": "string",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充",
         "nullable": true,
         "type": "string",
       },
@@ -1635,6 +1672,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "可见范围",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "nullable": true,
@@ -1656,6 +1694,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "location",
+      "isOnline",
+      "locationSupplement",
       "statusCode",
       "phase",
       "isPublicRegistration",
@@ -1900,6 +1940,21 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "operationKey",
       "expectedDefinitionHash",
       "expectedStatusCode",
+    ],
+    "type": "object",
+  },
+  "AdminActivityAuthoringOptionDto": {
+    "properties": {
+      "code": {
+        "type": "string",
+      },
+      "label": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "code",
+      "label",
     ],
     "type": "object",
   },
@@ -3256,6 +3311,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           2,
           3,
           4,
+          5,
         ],
         "type": "number",
       },
@@ -3350,6 +3406,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           2,
           3,
           4,
+          5,
         ],
         "type": "number",
       },
@@ -3969,16 +4026,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
-  "AdminCreateSimpleActivityDto": {
+  "AdminCreateDirectActivityDto": {
     "properties": {
-      "confirmedCapacity": {
-        "description": "仅确认模板容量，必须等值；不是实例覆盖",
-        "minimum": 1,
-        "nullable": true,
-        "type": "number",
+      "activityTypeCode": {
+        "description": "活动类型字典码。直接创建不读取活动模板",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string",
       },
       "defaultPlaceVisibilityCode": {
-        "description": "缺省文字地点的明确可见性",
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
         "enum": [
           "public",
           "accepted",
@@ -3998,10 +4056,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
             "$ref": "#/components/schemas/AdminSimpleActivityInstanceDto",
           },
         ],
-        "description": "可选封闭实例参数；缺省保留模板默认和旧 Quick hash",
+        "description": "本次活动设置。选模板时未填写的字段沿用所选版本，直接创建时使用常规默认值",
+      },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
       },
       "location": {
-        "description": "文字地点；有明确地点快照时以服务端最终主地点为准",
+        "description": "线下为地图标准地址，最终以服务端解析的主地点为准。线上填写参加说明",
         "maxLength": 200,
         "minLength": 1,
         "type": "string",
@@ -4019,7 +4082,94 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "places": {
-        "description": "活动及唯一场次使用同一份类型化地点，省略复制文字地点",
+        "description": "活动及唯一场次共用主地点。线下必须选取含标准地址及坐标的地点，线上可省略",
+        "items": {
+          "$ref": "#/components/schemas/AdminSimpleActivityPlaceDto",
+        },
+        "maxItems": 6,
+        "minItems": 1,
+        "type": "array",
+      },
+      "startAt": {
+        "description": "本次开始时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "title": {
+        "description": "本次活动标题",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string",
+      },
+    },
+    "required": [
+      "title",
+      "organizationId",
+      "startAt",
+      "endAt",
+      "location",
+      "operationKey",
+      "activityTypeCode",
+    ],
+    "type": "object",
+  },
+  "AdminCreateSimpleActivityDto": {
+    "properties": {
+      "confirmedCapacity": {
+        "description": "仅确认模板容量，必须等值；不是实例覆盖",
+        "minimum": 1,
+        "nullable": true,
+        "type": "number",
+      },
+      "defaultPlaceVisibilityCode": {
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
+        "enum": [
+          "public",
+          "accepted",
+          "staff",
+          "command",
+        ],
+        "type": "string",
+      },
+      "endAt": {
+        "description": "本次结束时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "instance": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AdminSimpleActivityInstanceDto",
+          },
+        ],
+        "description": "本次活动设置。选模板时未填写的字段沿用所选版本，直接创建时使用常规默认值",
+      },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
+      "location": {
+        "description": "线下为地图标准地址，最终以服务端解析的主地点为准。线上填写参加说明",
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string",
+      },
+      "operationKey": {
+        "description": "同内容重试复用的创建幂等键",
+        "maxLength": 128,
+        "minLength": 8,
+        "type": "string",
+      },
+      "organizationId": {
+        "description": "本人具备发起资格的组织 ID",
+        "maxLength": 64,
+        "minLength": 8,
+        "type": "string",
+      },
+      "places": {
+        "description": "活动及唯一场次共用主地点。线下必须选取含标准地址及坐标的地点，线上可省略",
         "items": {
           "$ref": "#/components/schemas/AdminSimpleActivityPlaceDto",
         },
@@ -4051,9 +4201,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "location",
-      "templateVersionId",
       "operationKey",
-      "defaultPlaceVisibilityCode",
+      "templateVersionId",
     ],
     "type": "object",
   },
@@ -4989,6 +5138,39 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AdminSaveActivityPlaceDto": {
+    "properties": {
+      "addressText": {
+        "description": "地图标准地址",
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string",
+      },
+      "instruction": {
+        "description": "具体集合点或位置补充",
+        "maxLength": 2000,
+        "type": "string",
+      },
+      "latitude": {
+        "description": "地图选点纬度 WGS84",
+        "maximum": 90,
+        "minimum": -90,
+        "type": "number",
+      },
+      "longitude": {
+        "description": "地图选点经度 WGS84",
+        "maximum": 180,
+        "minimum": -180,
+        "type": "number",
+      },
+    },
+    "required": [
+      "addressText",
+      "longitude",
+      "latitude",
+    ],
+    "type": "object",
+  },
   "AdminSaveSimpleActivityDto": {
     "properties": {
       "endAt": {
@@ -5009,8 +5191,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         ],
         "description": "完整目标实例参数；不接受局部补丁",
       },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
       "location": {
-        "description": "文字地点；有明确地点快照时以服务端最终主地点为准",
+        "description": "线下为地图标准地址，最终以服务端解析的主地点为准。线上填写参加说明",
         "maxLength": 200,
         "minLength": 1,
         "type": "string",
@@ -5051,6 +5238,34 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "expectedDraftHash",
       "instance",
       "places",
+    ],
+    "type": "object",
+  },
+  "AdminSavedActivityPlaceDto": {
+    "properties": {
+      "addressText": {
+        "type": "string",
+      },
+      "id": {
+        "type": "string",
+      },
+      "instruction": {
+        "nullable": true,
+        "type": "string",
+      },
+      "latitude": {
+        "type": "number",
+      },
+      "longitude": {
+        "type": "number",
+      },
+    },
+    "required": [
+      "id",
+      "addressText",
+      "longitude",
+      "latitude",
+      "instruction",
     ],
     "type": "object",
   },
@@ -5896,6 +6111,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "visibilityCode": {
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -5932,7 +6148,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
-        "description": "明确可见性",
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
         "enum": [
           "public",
           "accepted",
@@ -5944,7 +6161,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "roleCode",
-      "visibilityCode",
     ],
     "type": "object",
   },
@@ -6071,7 +6287,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "definitionHash": {
-        "description": "原精确模板定义摘要",
+        "description": "直接创建时为 null，否则是原精确模板定义摘要",
+        "nullable": true,
         "pattern": "^[0-9a-f]{64}$",
         "type": "string",
       },
@@ -6081,7 +6298,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "editable": {
-        "description": "仅当前草稿无待审且模板仍可选时为 true，操作仍重新鉴权",
+        "description": "仅当前草稿无待审且所选模板（如有）仍可选，操作仍重新鉴权",
         "type": "boolean",
       },
       "endAt": {
@@ -6097,8 +6314,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         ],
         "description": "最终实例事实",
       },
+      "isOnline": {
+        "description": "是否线上活动",
+        "type": "boolean",
+      },
       "location": {
         "description": "最终主地点文字",
+        "type": "string",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充",
+        "nullable": true,
         "type": "string",
       },
       "organizationId": {
@@ -6138,7 +6364,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "object",
       },
       "selectedTemplateVersionId": {
-        "description": "原精确模板版本 ID",
+        "description": "直接创建时为 null，否则是原精确模板版本 ID",
+        "nullable": true,
         "type": "string",
       },
       "session": {
@@ -6172,6 +6399,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "location",
+      "isOnline",
+      "locationSupplement",
       "instance",
       "statusCode",
       "review",
@@ -6308,10 +6537,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
             "$ref": "#/components/schemas/AdminSimplePlaceCoordinateDto",
           },
         ],
-        "description": "明确坐标，省略为纯文字地点",
+        "description": "地图选点的完整坐标，线下主地点必填。线上地点禁止传入。",
       },
       "instruction": {
-        "description": "有界地点说明",
+        "description": "有界具体集合点或位置补充，不写入地图标准地址",
         "maxLength": 2000,
         "type": "string",
       },
@@ -6521,8 +6750,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minimum": 1,
         "type": "number",
       },
+      "visibilityCode": {
+        "description": "活动范围：全队可见、仅本部门可见、仅受邀人可见",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "type": "string",
+      },
     },
     "required": [
+      "visibilityCode",
       "id",
       "code",
       "name",
@@ -6639,6 +6878,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "可见性",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "nullable": true,
@@ -6706,6 +6946,34 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "activityDefault",
       "positionOverrides",
+    ],
+    "type": "object",
+  },
+  "AdminTemplateEditorOptionsDto": {
+    "properties": {
+      "categories": {
+        "items": {
+          "$ref": "#/components/schemas/AdminActivityAuthoringOptionDto",
+        },
+        "type": "array",
+      },
+      "roles": {
+        "items": {
+          "$ref": "#/components/schemas/AdminActivityAuthoringOptionDto",
+        },
+        "type": "array",
+      },
+      "types": {
+        "items": {
+          "$ref": "#/components/schemas/AdminActivityAuthoringOptionDto",
+        },
+        "type": "array",
+      },
+    },
+    "required": [
+      "types",
+      "categories",
+      "roles",
     ],
     "type": "object",
   },
@@ -8185,7 +8453,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
-        "description": "明确的地点可见性，不继承活动可见性",
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
         "enum": [
           "public",
           "accepted",
@@ -8197,7 +8466,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     },
     "required": [
       "roleCode",
-      "visibilityCode",
     ],
     "type": "object",
   },
@@ -8314,9 +8582,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "example": "cl9z3a8b00000abcd1234efgh",
         "type": "string",
       },
+      "isOnline": {
+        "description": "是否线上活动",
+        "type": "boolean",
+      },
       "location": {
-        "description": "活动地点(自由文本)",
+        "description": "线下显示地图标准地址，线上显示参与说明；历史记录保留原地点",
         "example": "梧桐山东门",
+        "type": "string",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充",
+        "nullable": true,
         "type": "string",
       },
       "myInvitations": {
@@ -8397,8 +8674,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "example": "梧桐山轮值演练",
         "type": "string",
       },
+      "visibilityCode": {
+        "description": "活动范围：全队可见、仅本部门可见、仅受邀人可见",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "type": "string",
+      },
     },
     "required": [
+      "visibilityCode",
       "id",
       "title",
       "activityTypeCode",
@@ -8408,6 +8695,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "location",
+      "isOnline",
+      "locationSupplement",
       "requiresInsurance",
       "passCount",
       "createdAt",
@@ -8490,6 +8779,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "本场次签到签退是否需要队员主动提供定位",
         "type": "boolean",
       },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充",
+        "nullable": true,
+        "type": "string",
+      },
       "locationText": {
         "type": "string",
       },
@@ -8517,6 +8811,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "locationText",
+      "locationSupplement",
       "locationRequired",
       "positions",
       "qualification",
@@ -11543,8 +11838,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minimum": 1,
         "type": "number",
       },
+      "visibilityCode": {
+        "description": "活动范围：全队可见、仅本部门可见、仅受邀人可见",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "type": "string",
+      },
     },
     "required": [
+      "visibilityCode",
       "id",
       "code",
       "name",
@@ -12387,7 +12692,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "location": {
-        "description": "活动地点(自由文本)",
+        "description": "线下显示地图标准地址，线上显示参与说明；历史记录保留原地点",
         "example": "梧桐山东门",
         "type": "string",
       },
@@ -13236,6 +13541,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         ],
         "type": "string",
       },
+      "coarseLocation": {
+        "description": "仅用于呼叫通知的粗略地点，不包含精确地址或集合点",
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string",
+      },
       "contributionPolicySelection": {
         "allOf": [
           {
@@ -13255,10 +13566,30 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minLength": 8,
         "type": "string",
       },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
       "location": {
-        "description": "地点文字；紧急模式仅限粗略地点，不填精确坐标",
+        "description": "地图标准地址或线上参与说明。紧急通知只发送单独的粗略地点。",
         "maxLength": 200,
         "minLength": 1,
+        "type": "string",
+      },
+      "locationLatitude": {
+        "maximum": 90,
+        "minimum": -90,
+        "type": "number",
+      },
+      "locationLongitude": {
+        "maximum": 180,
+        "minimum": -180,
+        "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
         "type": "string",
       },
       "memberIds": {
@@ -13326,6 +13657,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "location",
+      "coarseLocation",
       "initiatorMemberId",
       "activityTypeCode",
       "allocationModeCode",
@@ -13650,10 +13982,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
             "$ref": "#/components/schemas/AppCreationPlaceCoordinateDto",
           },
         ],
-        "description": "完整坐标；省略表示纯文字地点",
+        "description": "地图选点的完整坐标，线下主地点必填。线上地点禁止传入。",
       },
       "instruction": {
-        "description": "地点说明",
+        "description": "具体集合点或位置补充，不写入地图标准地址",
         "maxLength": 2000,
         "type": "string",
       },
@@ -13919,6 +14251,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "counts": {
         "$ref": "#/components/schemas/AppManagedActivityCountsDto",
+      },
+      "draftCreationMode": {
+        "description": "仅本人发起的草稿返回。模板、直接单场、自主编排分别进入对应编辑页，不授予编辑权限。",
+        "enum": [
+          "template",
+          "direct",
+          "managed",
+        ],
+        "type": "string",
       },
       "initiator": {
         "allOf": [
@@ -14221,6 +14562,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "id": {
         "type": "string",
       },
+      "isOnline": {
+        "description": "是否线上活动",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "type": "boolean",
       },
@@ -14234,6 +14579,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "locationLongitude": {
         "nullable": true,
         "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充",
+        "nullable": true,
+        "type": "string",
       },
       "organizationId": {
         "type": "string",
@@ -14277,6 +14627,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "visibilityCode": {
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "nullable": true,
@@ -14295,6 +14646,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "location",
+      "isOnline",
+      "locationSupplement",
       "statusCode",
       "workflowRevision",
       "requiresInsurance",
@@ -14376,6 +14729,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "locationRequired": {
         "type": "boolean",
       },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充",
+        "nullable": true,
+        "type": "string",
+      },
       "locationText": {
         "type": "string",
       },
@@ -14428,6 +14786,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "startAt",
       "endAt",
       "locationText",
+      "locationSupplement",
       "checkInOpenAt",
       "checkInCloseAt",
       "checkOutOpenAt",
@@ -17084,7 +17443,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "location": {
-        "description": "活动地点(自由文本)",
+        "description": "线下显示地图标准地址，线上显示参与说明；历史记录保留原地点",
         "example": "梧桐山东门",
         "type": "string",
       },
@@ -18223,12 +18582,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minLength": 8,
         "type": "string",
       },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "description": "是否公开报名；沿既有草稿语义",
         "type": "boolean",
       },
       "location": {
-        "description": "地点文字；紧急模式仅限粗略地点，不填精确坐标",
+        "description": "地图标准地址或线上参与说明。紧急通知只发送单独的粗略地点。",
         "maxLength": 200,
         "minLength": 1,
         "type": "string",
@@ -18244,6 +18608,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "maximum": 180,
         "minimum": -180,
         "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
       },
       "metricSelection": {
         "allOf": [
@@ -18336,9 +18705,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
+        "default": "internal",
         "description": "活动可见性，不决定地点可见性",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -18391,7 +18762,8 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "number",
       },
       "defaultPlaceVisibilityCode": {
-        "description": "模板文字地点转换为本地快照时使用的明确可见性",
+        "default": "public",
+        "description": "地点范围，新建时默认公开；沿用原有受限地点时保留原范围",
         "enum": [
           "public",
           "accepted",
@@ -18411,8 +18783,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minLength": 8,
         "type": "string",
       },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
       "location": {
-        "description": "地点文字；紧急模式仅限粗略地点，不填精确坐标",
+        "description": "地图标准地址或线上参与说明。紧急通知只发送单独的粗略地点。",
         "maxLength": 200,
         "minLength": 1,
         "type": "string",
@@ -18460,6 +18837,23 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minLength": 1,
         "type": "string",
       },
+      "useActivityLocationForUnmappedSessions": {
+        "description": "明确将本次活动地点用于没有独立选点的模板场次，保留各场次已选位置",
+        "type": "boolean",
+      },
+      "useActivityScheduleForSimpleTemplate": {
+        "description": "常规单场单岗模板按本次活动起止时间和主地点创建。多场次、独立场次选点和专业模板保留原编排。",
+        "type": "boolean",
+      },
+      "visibilityCode": {
+        "description": "仅覆盖这次活动的可见范围，省略时沿用所选模板。",
+        "enum": [
+          "internal",
+          "department",
+          "invitation",
+        ],
+        "type": "string",
+      },
     },
     "required": [
       "operationKey",
@@ -18469,7 +18863,6 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "endAt",
       "location",
       "templateVersionId",
-      "defaultPlaceVisibilityCode",
     ],
     "type": "object",
   },
@@ -18830,6 +19223,67 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "actionCode",
       "expectedRequestVersion",
+    ],
+    "type": "object",
+  },
+  "AppSaveActivityPlaceDto": {
+    "properties": {
+      "addressText": {
+        "description": "地图标准地址",
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string",
+      },
+      "instruction": {
+        "description": "具体集合点或位置补充",
+        "maxLength": 2000,
+        "type": "string",
+      },
+      "latitude": {
+        "description": "地图选点纬度 WGS84",
+        "maximum": 90,
+        "minimum": -90,
+        "type": "number",
+      },
+      "longitude": {
+        "description": "地图选点经度 WGS84",
+        "maximum": 180,
+        "minimum": -180,
+        "type": "number",
+      },
+    },
+    "required": [
+      "addressText",
+      "longitude",
+      "latitude",
+    ],
+    "type": "object",
+  },
+  "AppSavedActivityPlaceDto": {
+    "properties": {
+      "addressText": {
+        "type": "string",
+      },
+      "id": {
+        "type": "string",
+      },
+      "instruction": {
+        "nullable": true,
+        "type": "string",
+      },
+      "latitude": {
+        "type": "number",
+      },
+      "longitude": {
+        "type": "number",
+      },
+    },
+    "required": [
+      "id",
+      "addressText",
+      "longitude",
+      "latitude",
+      "instruction",
     ],
     "type": "object",
   },
@@ -24188,6 +24642,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "locationRequired": {
         "type": "boolean",
       },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
+      },
       "locationText": {
         "maxLength": 200,
         "minLength": 1,
@@ -24493,6 +24952,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "locationRequired": {
         "type": "boolean",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
       },
       "locationText": {
         "maxLength": 200,
@@ -25467,12 +25931,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "代建时指定业务发起人 Member.id(仅 SUPER_ADMIN 或 override 权限)",
         "type": "string",
       },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "description": "是否公开报名(默认 true)",
         "type": "boolean",
       },
       "location": {
-        "description": "活动地点(必填)",
+        "description": "线下须提交地图标准地址和完整坐标；线上填写参与说明",
         "maxLength": 200,
         "type": "string",
       },
@@ -25483,6 +25952,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "locationLongitude": {
         "description": "经度(WGS84;Decimal(10,7);数字入参,后端规范化)",
         "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
       },
       "organizationId": {
         "description": "承办组织节点 Organization.id(必填;不允许根节点)",
@@ -25529,9 +26003,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
-        "description": "可见范围；App 草稿创建时由 App DTO 设为必填",
+        "default": "internal",
+        "description": "活动范围，默认全队可见；与报名资格、地点可见范围相互独立",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -25664,6 +26140,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "maxLength": 64,
         "type": "string",
       },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "type": "boolean",
       },
@@ -25676,6 +26157,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "locationLongitude": {
         "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
       },
       "operationKey": {
         "description": "普通草稿创建操作标识；同账号同键同请求返回第一次创建的活动",
@@ -25721,9 +26207,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "visibilityCode": {
-        "description": "未传时兼容既有 App 草稿调用并收敛为 internal",
+        "default": "internal",
+        "description": "默认全队可见；department 仅本部门可见，invitation 仅受邀人可见",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -25918,6 +26406,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "locationRequired": {
         "type": "boolean",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
       },
       "locationText": {
         "maxLength": 200,
@@ -28865,6 +29358,21 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "url",
       "expiresAt",
+    ],
+    "type": "object",
+  },
+  "IdParamDto": {
+    "properties": {
+      "id": {
+        "description": "资源主键(cuid 字符串)",
+        "example": "cl9z3a8b00000abcd1234efgh",
+        "maxLength": 64,
+        "minLength": 8,
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
     ],
     "type": "object",
   },
@@ -31956,6 +32464,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "maxLength": 64,
         "type": "string",
       },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "type": "boolean",
       },
@@ -31968,6 +32481,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "locationLongitude": {
         "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
       },
       "organizationId": {
         "maxLength": 64,
@@ -32008,6 +32526,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "visibilityCode": {
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -38925,12 +39444,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "maxLength": 64,
         "type": "string",
       },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "description": "是否公开报名",
         "type": "boolean",
       },
       "location": {
-        "description": "活动地点",
+        "description": "更换线下地址须重新选点并完整提交坐标；线上填写参与说明",
         "maxLength": 200,
         "type": "string",
       },
@@ -38941,6 +39465,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "locationLongitude": {
         "description": "经度",
         "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
       },
       "organizationId": {
         "description": "承办组织节点 id(不允许根节点)",
@@ -38990,6 +39519,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "可见范围",
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -39107,6 +39637,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "maxLength": 64,
         "type": "string",
       },
+      "isOnline": {
+        "default": false,
+        "description": "活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。",
+        "type": "boolean",
+      },
       "isPublicRegistration": {
         "type": "boolean",
       },
@@ -39119,6 +39654,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "locationLongitude": {
         "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
       },
       "organizationId": {
         "maxLength": 64,
@@ -39159,6 +39699,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "visibilityCode": {
         "enum": [
           "internal",
+          "department",
           "invitation",
         ],
         "type": "string",
@@ -39257,6 +39798,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "locationRequired": {
         "type": "boolean",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
       },
       "locationText": {
         "maxLength": 200,
@@ -42380,6 +42926,123 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       ],
     },
   },
+  "/api/admin/v1/activities/activity-type-options": {
+    "get": {
+      "operationId": "AdminSimpleActivitiesController_activityTypes",
+      "parameters": [],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "items": {
+                      "$ref": "#/components/schemas/AdminActivityAuthoringOptionDto",
+                    },
+                    "type": "array",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "本人直接创建可选的已启用活动类型，与队员端同源 [auth]",
+      "tags": [
+        "Admin - Simple Activities",
+      ],
+    },
+  },
   "/api/admin/v1/activities/from-template": {
     "post": {
       "operationId": "AdminSimpleActivitiesController_create",
@@ -42951,6 +43614,278 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         },
       ],
       "summary": "当前正式成员本人可发起组织，不授予 GLOBAL 权限 [auth]",
+      "tags": [
+        "Admin - Simple Activities",
+      ],
+    },
+  },
+  "/api/admin/v1/activities/simple-direct": {
+    "post": {
+      "operationId": "AdminSimpleActivitiesController_createDirect",
+      "parameters": [],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AdminCreateDirectActivityDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "201": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/AdminSimpleActivityCreationResultDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误; 20011: 活动不允许挂在组织根节点; 20012: 活动类型字典 code 不存在或已停用; 20136: 场次定位策略无效; 20013: 活动性别要求字典 code 不存在或已停用; 22051: 考勤角色字典 code 不存在或已停用; 20135: 场次考勤时间配置无效; 20015: 活动起止时间无效(startAt 必须早于 endAt); 20016: 报名截止时间不得晚于活动结束时间",
+                    "enum": [
+                      40000,
+                      20011,
+                      20012,
+                      20136,
+                      20013,
+                      22051,
+                      20135,
+                      20015,
+                      20016,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000) / 活动不允许挂在组织根节点(code=20011) / 活动类型字典 code 不存在或已停用(code=20012) / 场次定位策略无效(code=20136) / 活动性别要求字典 code 不存在或已停用(code=20013) / 考勤角色字典 code 不存在或已停用(code=22051) / 场次考勤时间配置无效(code=20135) / 活动起止时间无效(startAt 必须早于 endAt)(code=20015) / 报名截止时间不得晚于活动结束时间(code=20016)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问; 30100: 无权执行此操作; 20019: 只有正式队员可以发起活动; 20020: 无权为该组织发起活动",
+                    "enum": [
+                      40300,
+                      30100,
+                      20019,
+                      20020,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300) / 无权执行此操作(code=30100) / 只有正式队员可以发起活动(code=20019) / 无权为该组织发起活动(code=20020)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "11001: 组织节点不存在",
+                    "enum": [
+                      11001,
+                    ],
+                    "example": 11001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "组织节点不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "组织节点不存在(code=11001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20030: 活动当前状态不允许此操作; 17031: 组织节点状态非活跃,不能挂队员",
+                    "enum": [
+                      20030,
+                      17031,
+                    ],
+                    "example": 20030,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动当前状态不允许此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动当前状态不允许此操作(code=20030) / 组织节点状态非活跃,不能挂队员(code=17031)",
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20163: 活动新建控制面暂未开放",
+                    "enum": [
+                      20163,
+                    ],
+                    "example": 20163,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动新建控制面暂未开放",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动新建控制面暂未开放(code=20163)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "本人不使用模板，原子创建单场次、单岗位草稿 [rbac: activity.create.record]",
       "tags": [
         "Admin - Simple Activities",
       ],
@@ -58932,6 +59867,120 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       ],
     },
   },
+  "/api/admin/v1/activity-template-versions/editor-options": {
+    "get": {
+      "operationId": "AdminActivityTemplateVersionsController_editorOptions",
+      "parameters": [],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/AdminTemplateEditorOptionsDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "模板编辑所需的启用分类、活动类型和考勤角色 [rbac: activity-template.read.catalog]",
+      "tags": [
+        "Admin - Activity Template Versions",
+      ],
+    },
+  },
   "/api/admin/v1/activity-template-versions/{id}": {
     "get": {
       "operationId": "AdminActivityTemplateVersionsController_get",
@@ -59369,7 +60418,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "复验并激活 draft V3/V4 [rbac: activity-template.manage.version]",
+      "summary": "复验并激活 draft V3/V4/V5 [rbac: activity-template.manage.version]",
       "tags": [
         "Admin - Activity Template Versions",
       ],
@@ -84684,6 +85733,441 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       "summary": "批量 id→label 解析(refs≤200;per-type 读权限过滤 + 无权/不存在静默省略) [rbac: meta.resolve.label]",
       "tags": [
         "Admin - Meta",
+      ],
+    },
+  },
+  "/api/admin/v1/my/activity-place-presets": {
+    "get": {
+      "operationId": "AdminActivityPlacePresetsController_list",
+      "parameters": [],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "items": {
+                      "$ref": "#/components/schemas/AdminSavedActivityPlaceDto",
+                    },
+                    "type": "array",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "我的常用活动地点 [auth]",
+      "tags": [
+        "Admin - My Activity Places",
+      ],
+    },
+    "post": {
+      "operationId": "AdminActivityPlacePresetsController_save",
+      "parameters": [],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AdminSaveActivityPlaceDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/AdminSavedActivityPlaceDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误; 20260: 线下活动和每个场次都要在地图选点，或选带坐标的常用地点。线上活动请填写参与说明并关闭定位签到。",
+                    "enum": [
+                      40000,
+                      20260,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000) / 线下活动和每个场次都要在地图选点，或选带坐标的常用地点。线上活动请填写参与说明并关闭定位签到。(code=20260)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "保存本人选中的地图地点，同一坐标更新说明 [auth]",
+      "tags": [
+        "Admin - My Activity Places",
+      ],
+    },
+  },
+  "/api/admin/v1/my/activity-place-presets/{id}": {
+    "delete": {
+      "operationId": "AdminActivityPlacePresetsController_remove",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/IdParamDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "移除本人的常用地点，保留活动中已使用的地点 [auth]",
+      "tags": [
+        "Admin - My Activity Places",
       ],
     },
   },
@@ -117118,6 +118602,441 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       "summary": "App 队员拒绝自己的未过期 pending 邀请 [auth]",
       "tags": [
         "Mobile - My Activity Invitations",
+      ],
+    },
+  },
+  "/api/app/v1/my/activity-place-presets": {
+    "get": {
+      "operationId": "AppActivityPlacePresetsController_list",
+      "parameters": [],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "items": {
+                      "$ref": "#/components/schemas/AppSavedActivityPlaceDto",
+                    },
+                    "type": "array",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "我的常用活动地点 [auth]",
+      "tags": [
+        "App - My Activity Places",
+      ],
+    },
+    "post": {
+      "operationId": "AppActivityPlacePresetsController_save",
+      "parameters": [],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AppSaveActivityPlaceDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/AppSavedActivityPlaceDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误; 20260: 线下活动和每个场次都要在地图选点，或选带坐标的常用地点。线上活动请填写参与说明并关闭定位签到。",
+                    "enum": [
+                      40000,
+                      20260,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000) / 线下活动和每个场次都要在地图选点，或选带坐标的常用地点。线上活动请填写参与说明并关闭定位签到。(code=20260)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "保存本人选中的地图地点，同一坐标更新说明 [auth]",
+      "tags": [
+        "App - My Activity Places",
+      ],
+    },
+  },
+  "/api/app/v1/my/activity-place-presets/{id}": {
+    "delete": {
+      "operationId": "AppActivityPlacePresetsController_remove",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/IdParamDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40300: 无权限访问",
+                    "enum": [
+                      40300,
+                    ],
+                    "example": 40300,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权限访问",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权限访问(code=40300)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "移除本人的常用地点，保留活动中已使用的地点 [auth]",
+      "tags": [
+        "App - My Activity Places",
       ],
     },
   },

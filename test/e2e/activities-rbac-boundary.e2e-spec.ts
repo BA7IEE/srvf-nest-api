@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import request from 'supertest';
@@ -41,6 +42,7 @@ describe('activities RBAC 权限边界(Slow-4 T3)', () => {
         startAt: '2099-08-01T08:00:00.000Z',
         endAt: '2099-08-01T12:00:00.000Z',
         location: '边界演示',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
       });
     return res.body.data.id as string;
@@ -131,6 +133,7 @@ describe('activities RBAC 权限边界(Slow-4 T3)', () => {
         startAt: '2099-08-02T08:00:00.000Z',
         endAt: '2099-08-02T12:00:00.000Z',
         location: 'X',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
       };
       expectBizError(

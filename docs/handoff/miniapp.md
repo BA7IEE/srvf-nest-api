@@ -242,15 +242,18 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 专业/紧急创建只有显式提供选择时才进入新分支；Quick 从精确 V3/V4/V5 模板取得指标选择，不能另外覆盖；V4 另含时长选择，V5 另含贡献选择。
 模板选项覆盖现有 V1–V5，仅返回相同安全摘要；失效的指标、时长或贡献引用不作为可新选项返回。
 
-### Activity OS R2 / B6 D2：三种受控创建（生产未部署）
+### 活动创建和地点
 
-三个新增 `POST /api/app/v1/my/managed-activities/{from-template|professional|emergency}` 都只创建草稿，且要求既有责任制开关开启。原 `POST /my/managed-activities` 不变，不用它绕过三种创建的校验。
+普通草稿用 `POST /api/app/v1/my/managed-activities`。模板、专业和应急草稿分别用同一路径下的 `from-template`、`professional`、`emergency`，沿用责任制开关和原有权限。组织只从 `organization-options` 选取，优先本人主组织，允许改选已有授权的其他组织。
 
-- **模板快速**：指定精确 `templateVersionId`（不是 Family ID）、标题、组织、起止时间和地点文字；`confirmedCapacity` 只能省略或与模板一致（null 表示不限），不能覆盖模板容量。`defaultPlaceVisibilityCode` 必填；未指定的活动/场次地点转成无坐标、不可用于签到的文字快照。
+- **线下**默认 `isOnline=false`。普通草稿的 `location` 是地图标准地址，`locationLongitude/locationLatitude` 是配对的 WGS84 坐标。场次用 `locationText` 和 `longitude/latitude`。选填的 `locationSupplement` 只给队员指路。更换地址要重新选点，定位签到关闭也要验地点。老记录没有坐标仍可查看，改线下地点、提交发布审核或发布须符合新规则。
+- **线上**明确传 `isOnline=true`，用文字说明参与方式，不带坐标，不要求定位签到。
+- **常用地点**用 `/api/{app,admin}/v1/my/activity-place-presets` 查询、保存，按 ID 移除。两端共用本人保存的地点。活动保存当时的快照，不随常用地点变化。
+- **模板快速**指定精确 `templateVersionId`、标题、组织、起止时间和地点。线下用 `places` 提供主地点，标准地址和 WGS84 坐标放在 `inline.addressText` 和 `inline.coordinate`，集合说明用 `inline.instruction`。缺地点的场次要单独选点，或用 `useActivityLocationForUnmappedSessions=true` 明确沿用本次活动地点。`defaultPlaceVisibilityCode` 必填。`confirmedCapacity` 只能省略或与模板一致，null 表示不限。
 - **专业**：提交封闭的 Activity 字段与 `sessions[{session,positions}]`，可附地点、受治理 `form`、`qualificationRuleSets`。资格配置以本次 `sessionCode/positionCode` 关联新行。失败整笔回滚；不收任意 `content`、`registrationSchema`、事故或安全 JSON。表单继续遵守 B3 八种题型与逐题治理，未获审批的敏感题仍不能启用。
-- **紧急**：明确发起人、类型、分配方式、预计时间和粗略地点，`organizationIds` 与 `memberIds` 恰选一个非空集合。还须已有紧急创建权；当前仍仅超级管理员可用。成功只把一次定向 `emergency` 站内呼叫入队，不代表已发送或正式发布。不要在标题/粗略地点中放精确坐标、敏感人员资料或处置细节。
+- **紧急**：明确发起人、类型、分配方式、预计时间和活动地点。呼叫通知另填 `coarseLocation`，不要复制详细地址或集合点。`organizationIds` 与 `memberIds` 恰选一个非空集合。还须已有紧急创建权；当前仍仅超级管理员可用。成功只把一次定向 `emergency` 站内呼叫入队，不代表已发送或正式发布。不要在标题/粗略地点中放精确坐标、敏感人员资料或处置细节。
 
-地点项为明确的 `roleCode/visibilityCode` 与 `presetId` 或 `inline` 二选一；省略 `sessionCode` 表示活动级。每个提供地点的 scope 必须恰有一个 primary；meeting/execution/evacuation 各至多一个。预设复制为本地快照，不跟随预设后改；可见性不能从 Activity 推断。只按 B2 安全规则投影坐标；不安全或非 WGS84 坐标不覆盖既有兼容坐标。
+地点项为明确的 `roleCode/visibilityCode` 与 `presetId` 或 `inline` 二选一；省略 `sessionCode` 表示活动级。每个提供地点的 scope 必须恰有一个 primary；meeting/execution/evacuation 各至多一个。预设复制为本地快照，不跟随预设后改；可见性不能从 Activity 推断。地图选点或选择常用地点后，标准地址和坐标只读。线下主地点须提供有效的 WGS84 坐标。
 
 统一成功 `data={activity:{activityId,createdAt,createdStatusCode:'draft'},mode,replayed,followUpItems}`。`createdStatusCode` 是首次创建事实，不是活动后续实时状态；创建后用 `activityId` 刷新 managed detail。响应不含原始名单、操作键、精确地点或签名 URL。网络重试必须保留同一 `operationKey` 和同一意图；专业/紧急同键改意图返 `40000`，快速模式沿 A6 的操作键冲突码。不要换键自动补偿未确认结果。
 

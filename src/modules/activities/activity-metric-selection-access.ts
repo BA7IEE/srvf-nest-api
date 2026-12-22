@@ -168,6 +168,12 @@ export class ActivityMetricSelectionAccess {
       where.statusCode = { in: [...USER_VISIBLE_STATUS_CODES] };
     const row = await tx.activity.findFirst({ where });
     if (!row) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    if (
+      surface === 'admin' &&
+      (row.visibilityCode === 'department' || row.visibilityCode === 'invitation')
+    ) {
+      await this.access.assertReadAudience(tx, row, actor);
+    }
     return row;
   }
 }

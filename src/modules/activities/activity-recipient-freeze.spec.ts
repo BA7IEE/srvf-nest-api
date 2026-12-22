@@ -138,6 +138,7 @@ describe('收件人冻结 —— D2 五条不变量', () => {
 
       // 现实已经变了:标签换了一批人。但冻结批次在库里,重算结果必须被丢弃。
       const audience = await freezeAudienceTags(tx, {
+        publication: { visibilityCode: 'internal', organizationId: 'org-1' },
         activityId: 'act-1',
         audienceTagCodes: ['tag-changed'],
         at: new Date('2026-08-18T00:00:00.000Z'),
@@ -342,8 +343,34 @@ describe('收件人冻结 —— D2 五条不变量', () => {
   // ⑤ 受众标签口径不重造(B7 三分支)
   // ────────────────────────────────────────────────────────────────
   describe('⑤ 受众标签三分支', () => {
+    it('部门没有有效收件人也必须冻结空集合，不得退回全队广播', async () => {
+      const member = { findMany: jest.fn().mockResolvedValue([]) };
+      const tx = {
+        notificationOutboxIntent: { findMany: jest.fn().mockResolvedValue([]) },
+        member,
+      } as unknown as Prisma.TransactionClient;
+      const audience = await freezeAudienceTags(tx, {
+        publication: { visibilityCode: 'department', organizationId: 'org-host' },
+        activityId: 'act-private',
+        audienceTagCodes: null,
+        at: new Date('2026-08-18T00:00:00.000Z'),
+      });
+      if (!isFrozenCohort(audience)) throw new Error('department must not broadcast');
+      expect(audience.memberIds).toEqual([]);
+      expect(audience.stamp).toMatchObject({
+        basisKind: 'hosting-department',
+        basisRef: ['host:org-host'],
+        cohortSize: 0,
+      });
+      expect(member.findMany).toHaveBeenCalledTimes(1);
+      expect(member.findMany.mock.calls).toMatchObject([
+        [{ where: { memberOrganizationMemberships: { some: { organizationId: 'org-host' } } } }],
+      ]);
+    });
+
     it('null ⇒ 广播,不冻结集合,但拿到显式的 broadcast-visibility 盖章', async () => {
       const audience = await freezeAudienceTags(emptyOutboxTx(), {
+        publication: { visibilityCode: 'internal', organizationId: 'org-1' },
         activityId: 'act-1',
         audienceTagCodes: null,
         at: new Date('2026-08-18T00:00:00.000Z'),
@@ -364,6 +391,7 @@ describe('收件人冻结 —— D2 五条不变量', () => {
       } as unknown as Prisma.TransactionClient;
 
       const audience = await freezeAudienceTags(tx, {
+        publication: { visibilityCode: 'internal', organizationId: 'org-1' },
         activityId: 'act-1',
         audienceTagCodes: [],
         at: new Date('2026-08-18T00:00:00.000Z'),
@@ -395,6 +423,7 @@ describe('收件人冻结 —— D2 五条不变量', () => {
       } as unknown as Prisma.TransactionClient;
 
       const audience = await freezeAudienceTags(tx, {
+        publication: { visibilityCode: 'internal', organizationId: 'org-1' },
         activityId: 'act-1',
         audienceTagCodes: ['b', 'a'],
         at: new Date('2026-08-18T00:00:00.000Z'),
@@ -423,6 +452,7 @@ describe('收件人冻结 —— D2 五条不变量', () => {
 
       await expect(
         freezeAudienceTags(tx, {
+          publication: { visibilityCode: 'internal', organizationId: 'org-1' },
           activityId: 'act-1',
           audienceTagCodes: ['a', 'b'],
           at: new Date('2026-08-18T00:00:00.000Z'),
@@ -550,6 +580,7 @@ describe('收件人冻结 —— D2 五条不变量', () => {
     }> {
       const { tx, closureFindMany, membershipFindMany } = orgWorldTx();
       const audience = await freezeAudienceTags(tx, {
+        publication: { visibilityCode: 'internal', organizationId: 'org-1' },
         activityId: 'act-1',
         at: AT,
         ...input,
@@ -677,6 +708,7 @@ describe('收件人冻结 —— D2 五条不变量', () => {
       //    不能拿一棵已经不存在的子树算收件人 —— 与标签码在审批时重新解析对称。
       await expect(
         freezeAudienceTags(tx, {
+          publication: { visibilityCode: 'internal', organizationId: 'org-1' },
           activityId: 'act-1',
           at: AT,
           audienceTagCodes: ['diving'],

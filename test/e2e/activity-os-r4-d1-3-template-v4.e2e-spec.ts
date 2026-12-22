@@ -1,3 +1,4 @@
+import { primaryMapPlace } from '../helpers/activity-map-location.fixture';
 import { BindingScopeType, PrincipalType } from '@prisma/client';
 import request from 'supertest';
 
@@ -133,6 +134,8 @@ describe('D1-3 V4 template time-policy materialization', () => {
         startAt: '2099-09-01T08:00:00.000Z',
         endAt: '2099-09-01T10:00:00.000Z',
         location: 'D1-3 集合点',
+        places: primaryMapPlace('D1-3 集合点'),
+        useActivityLocationForUnmappedSessions: true,
         templateVersionId: createdTemplate.body.data.id,
         defaultPlaceVisibilityCode: 'staff',
       })

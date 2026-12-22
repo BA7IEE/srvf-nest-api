@@ -49,6 +49,8 @@ type AuditActivitySnapshotInput = {
   startAt: Date;
   endAt: Date;
   location: string;
+  isOnline?: boolean;
+  locationSupplement?: string | null;
   description: string | null;
   capacity: number | null;
   genderRequirementCode: string | null;
@@ -105,6 +107,8 @@ export class ActivityAuditRecorder {
       startAt: row.startAt,
       endAt: row.endAt,
       location: row.location,
+      isOnline: row.isOnline ?? false,
+      locationSupplement: row.locationSupplement ?? null,
       description: row.description,
       capacity: row.capacity,
       genderRequirementCode: row.genderRequirementCode,
@@ -160,7 +164,12 @@ export class ActivityAuditRecorder {
     actorUserId: string;
     actorRoleSnap: Role;
     auditMeta: AuditMeta;
-    operation: 'create_quick' | 'create_professional' | 'create_emergency' | 'emergency_call';
+    operation:
+      | 'create_simple_direct'
+      | 'create_quick'
+      | 'create_professional'
+      | 'create_emergency'
+      | 'emergency_call';
     requestHash: string;
     commandId?: string;
     placeCount?: number;

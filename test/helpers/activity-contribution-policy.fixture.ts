@@ -412,6 +412,44 @@ export function installE4ValidationDatabase(options?: {
   function deploySourceParameterizedMigrations(timeout?: number) {
     return deployHistoricalMigrations(153, timeout);
   }
+  // These suites deploy an old E4 prefix, then create real source rows through today's
+  // HTTP service. Its Prisma projection includes these three unrelated scalar columns.
+  // Supply only that projection on the freshly created, empty historical worker, before
+  // any fixture or catalog snapshot. Never change a migration, its receipt, or E4 data.
+  async function prepareHistoricalAppProjection() {
+    assertTestDatabaseUrl(process.env.DATABASE_URL);
+    if (
+      !initialized ||
+      !historicalSchema ||
+      !worker ||
+      Number(process.env.JEST_WORKER_ID) !== worker
+    )
+      throw new Error('Missing historical E4 worker lease');
+    const db = new PrismaService();
+    try {
+      await db.$transaction(async (tx) => {
+        const [state] = await tx.$queryRaw<{ name: string; prefix: number; empty: boolean }[]>`
+          SELECT current_database()::text AS name,
+            (SELECT count(*)::int FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) AS prefix,
+            NOT EXISTS (SELECT FROM "Activity") AND NOT EXISTS (SELECT FROM "ActivitySession") AS empty
+        `;
+        if (state.name !== deriveTestDbName() || !state.empty || ![136, 137].includes(state.prefix))
+          throw new Error('Unexpected historical E4 database before seeding');
+        await tx.$executeRaw`
+          ALTER TABLE "Activity"
+          ADD COLUMN "isOnline" BOOLEAN NOT NULL DEFAULT false CHECK ("isOnline" = false),
+          ADD COLUMN "locationSupplement" TEXT CHECK ("locationSupplement" IS NULL)
+        `;
+        await tx.$executeRaw`
+          ALTER TABLE "ActivitySession"
+          ADD COLUMN "locationSupplement" TEXT CHECK ("locationSupplement" IS NULL)
+        `;
+      });
+    } finally {
+      await db.$disconnect();
+    }
+  }
+
   const previous = {
     worker: process.env.JEST_WORKER_ID,
     url: process.env.DATABASE_URL,
@@ -490,6 +528,7 @@ export function installE4ValidationDatabase(options?: {
             JSON.stringify({ stage: 'BASELINE_DEPLOY', elapsedMs: performance.now() - started }),
           );
         await deploy(baselineSchema, options?.boundMigrationProcesses ? remaining : undefined);
+        if (baselineSchema) await prepareHistoricalAppProjection();
       }
       process.env.ACTIVITY_E4_CONTRIBUTION_SETTLEMENT_MODE = options?.settlementMode ?? 'fixture';
     } finally {
@@ -573,6 +612,7 @@ export function installE4ValidationDatabase(options?: {
       await lifecycle.create(deriveTestDbName());
       if (!historicalSchema) throw new Error('E4 historical schema missing');
       deploy(historicalSchema);
+      await prepareHistoricalAppProjection();
     },
   };
 }
@@ -858,6 +898,8 @@ export async function createE13Draft(
       endAt: '2099-09-01T10:00:00.000Z',
       registrationDeadline: '2099-08-31T12:00:00.000Z',
       location: 'E1-3 集合点',
+      locationLongitude: 114.0612,
+      locationLatitude: 22.5461,
       visibilityCode: 'internal',
       isPublicRegistration: true,
     })
@@ -879,6 +921,8 @@ export async function createE13Draft(
       startAt: '2099-09-01T08:00:00.000Z',
       endAt: '2099-09-01T10:00:00.000Z',
       locationText: 'E1-3 集合点',
+      longitude: 114.0612,
+      latitude: 22.5461,
       checkInOpenAt: '2099-09-01T07:30:00.000Z',
       checkInCloseAt: '2099-09-01T08:30:00.000Z',
       checkOutOpenAt: '2099-09-01T09:00:00.000Z',

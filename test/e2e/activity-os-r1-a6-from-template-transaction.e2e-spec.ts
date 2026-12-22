@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma, Role, UserStatus } from '@prisma/client';
@@ -221,6 +222,7 @@ describe('Activity OS R1 A6 从模板创建活动事务', () => {
       startAt: '2099-09-01T08:00:00.000Z',
       endAt: '2099-09-01T12:00:00.000Z',
       location: 'A6 活动集合点',
+      ...activityMapPoint,
       registrationDeadline: '2099-09-01T07:30:00.000Z',
       operationKey: unique('operation'),
       ...overrides,
@@ -345,8 +347,8 @@ describe('Activity OS R1 A6 从模板创建活动事务', () => {
       code: 'morning',
       locationPolicySourceCode: 'template',
       locationRequired: false,
-      longitude: null,
-      latitude: null,
+      longitude: new Prisma.Decimal(activityMapPoint.locationLongitude),
+      latitude: new Prisma.Decimal(activityMapPoint.locationLatitude),
       sortOrder: 2,
     });
     if (!session) throw new Error('A6 materialized session is missing');

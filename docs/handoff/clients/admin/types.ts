@@ -3,11 +3,11 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:e642c852d74bffbd0e0840fd288a957c6f6a746aa8492f0a2fcf0959f26202f3
+// inputDigest: sha256:7da84f5f78db78082c9cd28b0ad6cabcc968de1b7279ff1afd543e5d7984150f
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
-import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
-export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto };
+import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
+export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto };
 
 export interface ActionStateBatchDto {
   "items": ActionStateItemDto[];
@@ -44,6 +44,8 @@ export interface ActivityDetailResponseDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline": boolean;
+  "locationSupplement": string | null;
   "description"?: Record<string, unknown> | null;
   "capacity"?: Record<string, unknown> | null;
   "genderRequirementCode"?: Record<string, unknown> | null;
@@ -59,7 +61,7 @@ export interface ActivityDetailResponseDto {
   "isPublicRegistration": boolean;
   "requiresInsurance": boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused" | null;
-  "visibilityCode"?: "internal" | "invitation" | null;
+  "visibilityCode"?: "internal" | "department" | "invitation" | null;
   "defaultCheckInRadiusMeters"?: number | null;
   "defaultLocationRequired"?: boolean | null;
   "archiveWaitingDays": number;
@@ -92,6 +94,7 @@ export interface ActivityListItemDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline": boolean;
   "description"?: Record<string, unknown> | null;
   "capacity"?: Record<string, unknown> | null;
   "genderRequirementCode"?: Record<string, unknown> | null;
@@ -99,6 +102,7 @@ export interface ActivityListItemDto {
   "statusCode": string;
   "phase": "upcoming" | "ongoing" | "ended";
   "isPublicRegistration": boolean;
+  "visibilityCode": "internal" | "department" | "invitation" | null;
   "requiresInsurance": boolean;
   "coverImageUrl"?: Record<string, unknown> | null;
   "locationLongitude"?: string | null;
@@ -275,6 +279,8 @@ export interface ActivityResponseDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline": boolean;
+  "locationSupplement": string | null;
   "description"?: Record<string, unknown> | null;
   "capacity"?: Record<string, unknown> | null;
   "genderRequirementCode"?: Record<string, unknown> | null;
@@ -290,7 +296,7 @@ export interface ActivityResponseDto {
   "isPublicRegistration": boolean;
   "requiresInsurance": boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused" | null;
-  "visibilityCode"?: "internal" | "invitation" | null;
+  "visibilityCode"?: "internal" | "department" | "invitation" | null;
   "defaultCheckInRadiusMeters"?: number | null;
   "defaultLocationRequired"?: boolean | null;
   "archiveWaitingDays": number;
@@ -350,6 +356,11 @@ export interface AdminActivateTimePolicyVersionDto {
   "operationKey": string;
   "expectedDefinitionHash": string;
   "expectedStatusCode": "draft";
+}
+
+export interface AdminActivityAuthoringOptionDto {
+  "code": string;
+  "label": string;
 }
 
 export interface AdminActivityCheckInListItemDto {
@@ -618,7 +629,7 @@ export interface AdminActivityTemplateVersionResponseDto {
   "code": string;
   "name": string;
   "version": number;
-  "schemaVersion": 1 | 2 | 3 | 4;
+  "schemaVersion": 1 | 2 | 3 | 4 | 5;
   "definitionHash": string;
   "statusCode": "draft" | "active" | "retired";
   "activityTypeCode": string;
@@ -635,7 +646,7 @@ export interface AdminActivityTemplateVersionSummaryDto {
   "code": string;
   "name": string;
   "version": number;
-  "schemaVersion": 1 | 2 | 3 | 4;
+  "schemaVersion": 1 | 2 | 3 | 4 | 5;
   "definitionHash": string;
   "statusCode": "draft" | "active" | "retired";
   "activityTypeCode": string;
@@ -770,18 +781,33 @@ export interface AdminCreateActivityTemplateVersionDto {
   "metricSelection"?: AdminActivityMetricSelectionInputDto;
 }
 
+export interface AdminCreateDirectActivityDto {
+  "title": string;
+  "organizationId": string;
+  "startAt": string;
+  "endAt": string;
+  "location": string;
+  "isOnline"?: boolean;
+  "operationKey": string;
+  "defaultPlaceVisibilityCode"?: "public" | "accepted" | "staff" | "command";
+  "instance"?: AdminSimpleActivityInstanceDto;
+  "places"?: AdminSimpleActivityPlaceDto[];
+  "activityTypeCode": string;
+}
+
 export interface AdminCreateSimpleActivityDto {
   "title": string;
   "organizationId": string;
   "startAt": string;
   "endAt": string;
   "location": string;
-  "templateVersionId": string;
+  "isOnline"?: boolean;
   "operationKey": string;
-  "confirmedCapacity"?: number | null;
-  "defaultPlaceVisibilityCode": "public" | "accepted" | "staff" | "command";
+  "defaultPlaceVisibilityCode"?: "public" | "accepted" | "staff" | "command";
   "instance"?: AdminSimpleActivityInstanceDto;
   "places"?: AdminSimpleActivityPlaceDto[];
+  "templateVersionId": string;
+  "confirmedCapacity"?: number | null;
 }
 
 export interface AdminCreateTimePolicyDto {
@@ -915,15 +941,31 @@ export interface AdminRetireTimePolicyVersionDto {
   "expectedStatusCode": "active";
 }
 
+export interface AdminSaveActivityPlaceDto {
+  "addressText": string;
+  "longitude": number;
+  "latitude": number;
+  "instruction"?: string;
+}
+
 export interface AdminSaveSimpleActivityDto {
   "title": string;
   "organizationId": string;
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline"?: boolean;
   "expectedDraftHash": string;
   "instance": AdminSimpleActivityInstanceDto;
   "places": AdminSimpleActivityPlaceDto[];
+}
+
+export interface AdminSavedActivityPlaceDto {
+  "id": string;
+  "addressText": string;
+  "longitude": number;
+  "latitude": number;
+  "instruction": string | null;
 }
 
 export interface AdminSelectActivityMetricSetDto {
@@ -1110,14 +1152,14 @@ export interface AdminSimpleActivityInstanceDto {
   "genderRequirementCode"?: string | null;
   "requiresInsurance"?: boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultLocationRequired"?: boolean;
   "defaultCheckInRadiusMeters"?: number | null;
 }
 
 export interface AdminSimpleActivityPlaceDto {
   "roleCode": "primary" | "meeting" | "execution" | "evacuation" | "parking" | "other";
-  "visibilityCode": "public" | "accepted" | "staff" | "command";
+  "visibilityCode"?: "public" | "accepted" | "staff" | "command";
   "presetId"?: string;
   "inline"?: AdminSimpleInlinePlaceDto;
 }
@@ -1151,13 +1193,15 @@ export interface AdminSimpleDraftResponseDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline": boolean;
+  "locationSupplement": string | null;
   "instance": AdminSimpleActivityInstanceDto;
   "statusCode": string;
   "review": (AdminSimpleDraftReviewDto | null);
   "editable": boolean;
   "draftHash": string;
-  "selectedTemplateVersionId": string;
-  "definitionHash": string;
+  "selectedTemplateVersionId": string | null;
+  "definitionHash": string | null;
   "session": AdminSimpleDraftSessionDto;
   "position": AdminSimpleDraftPositionDto;
   "places": AdminSimpleActivityPlaceDto[];
@@ -1217,6 +1261,7 @@ export interface AdminSimpleTemplateFamilyOptionDto {
 }
 
 export interface AdminSimpleTemplateVersionOptionDto {
+  "visibilityCode": "internal" | "department" | "invitation";
   "id": string;
   "code": string;
   "name": string;
@@ -1247,7 +1292,7 @@ export interface AdminTemplateActivityDefinitionDto {
   "isPublicRegistration"?: boolean;
   "requiresInsurance"?: boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused" | null;
-  "visibilityCode"?: "internal" | "invitation" | null;
+  "visibilityCode"?: "internal" | "department" | "invitation" | null;
   "defaultLocationRequired"?: boolean | null;
   "defaultCheckInRadiusMeters"?: number | null;
   "archiveWaitingDays"?: number;
@@ -1267,6 +1312,12 @@ export interface AdminTemplateContributionPolicyPositionOverrideDto {
 export interface AdminTemplateContributionPolicySelectionDto {
   "activityDefault": AdminActivityContributionPolicySelectionValueDto;
   "positionOverrides": AdminTemplateContributionPolicyPositionOverrideDto[];
+}
+
+export interface AdminTemplateEditorOptionsDto {
+  "types": AdminActivityAuthoringOptionDto[];
+  "categories": AdminActivityAuthoringOptionDto[];
+  "roles": AdminActivityAuthoringOptionDto[];
 }
 
 export interface AdminTemplateFormChoiceDto {
@@ -1817,6 +1868,8 @@ export interface CreateActivityDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline"?: boolean;
+  "locationSupplement"?: string;
   "description"?: string;
   "capacity"?: number | null;
   "genderRequirementCode"?: string;
@@ -1825,7 +1878,7 @@ export interface CreateActivityDto {
   "isPublicRegistration"?: boolean;
   "requiresInsurance"?: boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultCheckInRadiusMeters"?: number | null;
   "defaultLocationRequired"?: boolean | null;
   "archiveWaitingDays"?: number;
@@ -3413,6 +3466,8 @@ export interface UpdateActivityDto {
   "startAt"?: string;
   "endAt"?: string;
   "location"?: string;
+  "isOnline"?: boolean;
+  "locationSupplement"?: string;
   "description"?: string;
   "capacity"?: number | null;
   "genderRequirementCode"?: string;
@@ -3421,7 +3476,7 @@ export interface UpdateActivityDto {
   "isPublicRegistration"?: boolean;
   "requiresInsurance"?: boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultCheckInRadiusMeters"?: number | null;
   "defaultLocationRequired"?: boolean | null;
   "archiveWaitingDays"?: number;

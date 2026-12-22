@@ -44,12 +44,15 @@ const APP_DETAIL_KEYS = [
   'genderRequirementCode',
   'id',
   'location',
+  'isOnline',
+  'locationSupplement',
   'myInvitations',
   'passCount',
   'publicRegistrationOpen',
   'phase',
   'registrationDeadline',
   'registrationMode',
+  'visibilityCode',
   'registrationNotes',
   'registrationForm',
   'qualification',
@@ -229,72 +232,172 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
     return authHeader ? r.set('Authorization', authHeader) : r;
   };
 
-  it.each(['internal', null])('treats %s as internal', async (visibilityCode) => {
-    const label = visibilityCode ?? 'legacy';
-    const { authHeader, memberId, userId } = await setupLinkedUser({
-      username: `p24b_${label}_registration`,
-      memberNo: `P24B-${label}-REG`,
-    });
-    await prisma.member.update({ where: { id: memberId }, data: { gradeCode: 'informal' } });
-    const title = `${label}-public-registration`;
-    const activity = await createActivity('published', title);
-    await prisma.activity.update({
-      where: { id: activity.id },
-      data: {
-        visibilityCode,
-        isPublicRegistration: true,
-        startAt: new Date('2099-06-01T08:00:00.000Z'),
-        endAt: new Date('2099-06-01T12:00:00.000Z'),
-        registrationDeadline: null,
-      },
-    });
-    const path = `/api/app/v1/activities/${activity.id}`;
-    const directory = () => get(`/api/app/v1/activities?q=${title}`, authHeader);
-    const submit = () =>
-      request(httpServer(app))
-        .post(`${path}/registrations`)
-        .set('Authorization', authHeader)
-        .send({
-          operationKey: `${title}-0001`,
-          formVersion: null,
-          answers: [],
-          preferences: [],
+  it.each(['internal', null, 'department'])(
+    '已绑定在册成员可看 %s，普通自助报名仍校验等级',
+    async (visibilityCode) => {
+      const label = visibilityCode ?? 'legacy';
+      const { authHeader, memberId, userId } = await setupLinkedUser({
+        username: `p24b_${label}_registration`,
+        memberNo: `P24B-${label}-REG`,
+      });
+      if (visibilityCode === 'department') {
+        await prisma.memberOrganizationMembership.create({
+          data: { memberId, organizationId: childOrgId },
         });
+      }
+      const title = `${label}-public-registration`;
+      const activity = await createActivity('published', title);
+      await prisma.activity.update({
+        where: { id: activity.id },
+        data: {
+          visibilityCode,
+          isPublicRegistration: true,
+          startAt: new Date('2099-06-01T08:00:00.000Z'),
+          endAt: new Date('2099-06-01T12:00:00.000Z'),
+          registrationDeadline: null,
+        },
+      });
+      const path = `/api/app/v1/activities/${activity.id}`;
+      const directory = () => get(`/api/app/v1/activities?q=${title}`, authHeader);
+      const submit = () =>
+        request(httpServer(app))
+          .post(`${path}/registrations`)
+          .set('Authorization', authHeader)
+          .send({
+            operationKey: `${title}-0001`,
+            formVersion: null,
+            answers: [],
+            preferences: [],
+          });
 
-    const hidden = await directory();
-    expect(hidden.status).toBe(200);
-    expect(hidden.body.data.items).toEqual([]);
-    const detail = await get(path, authHeader);
-    const denied = await submit();
-    expect(detail.status).toBe(404);
-    expect(denied.status).toBe(404);
-    expect(denied.body.code).toBe(20001);
-    expect(denied.body.code).toBe(detail.body.code);
-    expect(await prisma.activityRegistration.count({ where: { activityId: activity.id } })).toBe(0);
-    expect(
-      await prisma.activityParticipationIdentity.count({ where: { activityId: activity.id } }),
-    ).toBe(0);
-    expect(
-      await prisma.auditLog.count({
-        where: { actorUserId: userId, event: 'registration.create' },
-      }),
-    ).toBe(0);
+      for (const gradeCode of ['reserve', 'volunteer', null]) {
+        await prisma.member.update({ where: { id: memberId }, data: { gradeCode } });
+        const listed = await directory();
+        expect(listed.status).toBe(200);
+        expect(listed.body.data.items).toEqual([expect.objectContaining({ id: activity.id })]);
+        const available = await get('/api/app/v1/activities/available?pageSize=100', authHeader);
+        expect(available.body.data.items).toContainEqual(
+          expect.objectContaining({ id: activity.id }),
+        );
+        const detail = await get(path, authHeader);
+        expect(detail.status).toBe(200);
+        expect(detail.body.data.visibilityCode).toBe(visibilityCode ?? 'internal');
+        expect(detail.body.data.publicRegistrationOpen).toBe(false);
+        const denied = await submit();
+        expect(denied.status).toBe(404);
+        expectBizError(denied, BizCode.ACTIVITY_NOT_FOUND);
+      }
+      expect(await prisma.activityRegistration.count({ where: { activityId: activity.id } })).toBe(
+        0,
+      );
+      expect(
+        await prisma.activityParticipationIdentity.count({ where: { activityId: activity.id } }),
+      ).toBe(0);
+      expect(
+        await prisma.auditLog.count({
+          where: { actorUserId: userId, event: 'registration.create' },
+        }),
+      ).toBe(0);
 
-    await prisma.member.update({ where: { id: memberId }, data: { gradeCode: 'level-1' } });
-    expect((await directory()).body.data.items).toEqual([
-      expect.objectContaining({ id: activity.id }),
-    ]);
-    expect((await get(path, authHeader)).status).toBe(200);
-    const registered = await submit();
-    expect(registered.status).toBe(201);
-    const replay = await submit();
-    expect(replay.status).toBe(201);
-    expect(replay.body.data).toEqual(registered.body.data);
-  });
+      for (const gradeCode of ['level-2', 'level-3', 'level-4', 'level-5', 'level-6', 'level-7']) {
+        await prisma.member.update({ where: { id: memberId }, data: { gradeCode } });
+        expect((await directory()).body.data.items).toContainEqual(
+          expect.objectContaining({ id: activity.id }),
+        );
+        expect((await get(path, authHeader)).body.data.publicRegistrationOpen).toBe(true);
+      }
+      await prisma.member.update({ where: { id: memberId }, data: { gradeCode: 'level-1' } });
+      expect((await directory()).body.data.items).toEqual([
+        expect.objectContaining({ id: activity.id }),
+      ]);
+      expect((await get(path, authHeader)).status).toBe(200);
+      const registered = await submit();
+      expect(registered.status).toBe(201);
+      const replay = await submit();
+      expect(replay.status).toBe(201);
+      expect(replay.body.data).toEqual(registered.body.data);
+      if (visibilityCode === 'department') {
+        await prisma.memberOrganizationMembership.updateMany({
+          where: { memberId },
+          data: { status: 'ENDED', endedAt: new Date() },
+        });
+        expect((await directory()).body.data.total).toBe(0);
+        expect((await get(path, authHeader)).status).toBe(404);
+        expect((await submit()).status).toBe(404);
+      }
+    },
+  );
 
   // =====================================================
   // 1. success published + 详情允许字段
   // =====================================================
+
+  it('仅本部门：同树下级和外部普通账号即使拿到活动 ID 也不能读、取表或报名', async () => {
+    const outsider = await setupLinkedUser({ username: 'p24b_outsider', memberNo: 'P24B-OUT' });
+    const sibling = await prisma.organization.create({
+      data: { name: '其他部门', nodeTypeCode: 'p2-4b-child', parentId: childOrgId },
+    });
+    await prisma.memberOrganizationMembership.create({
+      data: { memberId: outsider.memberId, organizationId: sibling.id },
+    });
+    const title = 'private-host-department';
+    const { id } = await createActivity('published', title);
+    await prisma.activity.update({
+      where: { id },
+      data: {
+        visibilityCode: 'department',
+        isPublicRegistration: true,
+        startAt: new Date('2099-06-01T08:00:00Z'),
+        endAt: new Date('2099-06-01T12:00:00Z'),
+        registrationDeadline: null,
+      },
+    });
+    const auth = outsider.authHeader;
+    const root = '/api/app/v1/activities';
+    const page = await get(`${root}?q=${title}&pageSize=1`, auth);
+    expect(page.body.data).toMatchObject({ total: 0, items: [] });
+    expect((await get(`${root}/available?pageSize=100`, auth)).body.data.items).not.toContainEqual(
+      expect.objectContaining({ id }),
+    );
+    const url = `${root}/${id}`;
+    for (const route of [
+      url,
+      url + '/positions',
+      url + '/registration-insurance',
+      `/api/admin/v1/activities/${id}`,
+      `/api/admin/v1/activities/${id}/positions`,
+      `/api/admin/v1/activities/${id}/metric-selection`,
+    ]) {
+      const denied = await get(route, auth);
+      expect(denied.status).toBe(404);
+      expectBizError(denied, BizCode.ACTIVITY_NOT_FOUND);
+    }
+    const submit = await request(httpServer(app))
+      .post(url + '/registrations')
+      .set('Authorization', auth)
+      .send({
+        operationKey: 'department-deny-write-1',
+        formVersion: null,
+        answers: [],
+        preferences: [],
+      });
+    expect(submit.status).toBe(404);
+    expectBizError(submit, BizCode.ACTIVITY_NOT_FOUND);
+    const upload = await request(httpServer(app))
+      .post(url + '/registration-upload-sessions')
+      .set('Authorization', auth)
+      .send({});
+    expect(upload.status).toBe(404);
+    expectBizError(upload, BizCode.ACTIVITY_NOT_FOUND);
+    expect(await prisma.activityRegistration.count({ where: { activityId: id } })).toBe(0);
+    const admin = await setupLinkedUser({
+      username: 'p24b_global',
+      memberNo: 'P24B-GL',
+      role: Role.SUPER_ADMIN,
+    });
+    expect((await get(url, admin.authHeader)).status).toBe(200);
+    expect((await get(`${root}?q=${title}`, admin.authHeader)).body.data.total).toBe(1);
+  });
 
   describe('success + 详情允许字段', () => {
     it('200 + statusCode=published + 正文原样显示且没有审计字段', async () => {
@@ -384,7 +487,15 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
         const sessionAddress = '合成场次地点';
         await prisma.activity.update({
           where: { id: activityId },
-          data: { startAt, endAt, isPublicRegistration: true, location: address },
+          data: {
+            startAt,
+            endAt,
+            isPublicRegistration: true,
+            location: address,
+            locationSupplement: '合成主地点补充',
+            locationLongitude: 114,
+            locationLatitude: 22,
+          },
         });
         const session = await prisma.activitySession.create({
           data: {
@@ -463,6 +574,17 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
             location: expectedAddress,
             sessions: [{ id: session.id, locationText: view.canSee ? sessionAddress : '' }],
           });
+          const adminRead = await get(
+            `/api/admin/v1/activities/${activityId}`,
+            view.authHeader,
+          ).expect(200);
+          expect(adminRead.body.data).toMatchObject({
+            location: expectedAddress,
+            locationSupplement: view.canSee ? '合成主地点补充' : null,
+            locationLongitude: view.canSee ? expect.any(String) : null,
+            locationLatitude: view.canSee ? expect.any(String) : null,
+          });
+          expect(detail.body.data.locationSupplement).toBe(view.canSee ? '合成主地点补充' : null);
           expect(detail.body.data).not.toHaveProperty('locationLongitude');
           expect(detail.body.data.sessions[0]).not.toHaveProperty('longitude');
 

@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
@@ -140,6 +141,7 @@ describe('activity publish review multi-instance concurrency', () => {
         startAt: new Date('2099-09-01T01:00:00.000Z'),
         endAt: new Date('2099-09-01T05:00:00.000Z'),
         location: '深圳',
+        ...activityMapPoint,
         statusCode: 'draft',
       },
       select: { id: true },
@@ -152,6 +154,7 @@ describe('activity publish review multi-instance concurrency', () => {
         startAt: new Date('2099-09-01T01:00:00.000Z'),
         endAt: new Date('2099-09-01T05:00:00.000Z'),
         locationText: '深圳会场',
+        ...sessionMapPoint,
         checkInOpenAt: new Date('2099-09-01T00:30:00.000Z'),
         checkInCloseAt: new Date('2099-09-01T02:00:00.000Z'),
         checkOutOpenAt: new Date('2099-09-01T03:00:00.000Z'),

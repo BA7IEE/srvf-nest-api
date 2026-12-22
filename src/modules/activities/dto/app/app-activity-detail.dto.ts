@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  type ActivityVisibilityCode,
+} from '../../activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA, type ActivityMarkdown } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ACTIVITY_PHASE_VALUES, type ActivityPhase } from '../../activity-phase';
@@ -69,6 +73,9 @@ export class AppActivityDetailSessionDto {
   @ApiProperty()
   locationText!: string;
 
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
+
   @ApiProperty({ description: '本场次签到签退是否需要队员主动提供定位' })
   locationRequired!: boolean;
 
@@ -137,6 +144,11 @@ export class AppActivityDetailInvitationDto {
 // 再 additive 追加上述 4 字段。
 // statusCode 由 service where 子句锁定 `published`,字段保留便于前端泛化。
 export class AppActivityDetailDto {
+  @ApiProperty({
+    description: '活动范围：全队可见、仅本部门可见、仅受邀人可见',
+    enum: ACTIVITY_VISIBILITY_CODES,
+  })
+  visibilityCode!: ActivityVisibilityCode;
   @ApiProperty({ description: '活动主键(cuid)', example: 'cl9z3a8b00000abcd1234efgh' })
   id!: string;
 
@@ -182,8 +194,17 @@ export class AppActivityDetailDto {
   @ApiProperty({ description: '结束时间(ISO 8601)' })
   endAt!: Date;
 
-  @ApiProperty({ description: '活动地点(自由文本)', example: '梧桐山东门' })
+  @ApiProperty({
+    description: '线下显示地图标准地址，线上显示参与说明；历史记录保留原地点',
+    example: '梧桐山东门',
+  })
   location!: string;
+
+  @ApiProperty({ description: '是否线上活动' })
+  isOnline!: boolean;
+
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
 
   @ApiPropertyOptional({
     description: '名额上限(NULL = 不限名额)',

@@ -1,3 +1,5 @@
+import { NotificationOutboxWorker } from '../../src/modules/notifications/notification-outbox.worker';
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { BindingScopeType, PrismaClient, PrincipalType, Role, UserStatus } from '@prisma/client';
 import request from 'supertest';
@@ -239,16 +241,17 @@ describe('activity responsibility workflow gate=true publish review', () => {
       endAt: '2099-08-01T05:00:00.000Z',
       registrationDeadline: '2099-07-31T12:00:00.000Z',
       location: '深圳',
+      ...activityMapPoint,
       allocationModeCode: 'first_come',
       ...overrides,
     };
   }
 
-  async function createActivity(): Promise<string> {
+  async function createActivity(overrides: Record<string, unknown> = {}): Promise<string> {
     const response = await request(httpServer(app))
       .post('/api/admin/v1/activities')
       .set('Authorization', creatorAuth)
-      .send(createPayload());
+      .send(createPayload(overrides));
     expect(response.status).toBe(201);
     expect(response.body.data.initiatorMemberId).toBe(creatorPayload.memberId);
     expect(response.body.data.workflowRevision).toBe(0);
@@ -261,6 +264,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
         startAt: new Date('2099-08-01T01:00:00.000Z'),
         endAt: new Date('2099-08-01T05:00:00.000Z'),
         locationText: '深圳会场',
+        ...sessionMapPoint,
         checkInOpenAt: new Date('2099-08-01T00:30:00.000Z'),
         checkInCloseAt: new Date('2099-08-01T02:00:00.000Z'),
         checkOutOpenAt: new Date('2099-08-01T03:00:00.000Z'),
@@ -399,6 +403,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
         startAt: new Date('2099-08-02T01:00:00.000Z'),
         endAt: new Date('2099-08-02T05:00:00.000Z'),
         location: '深圳',
+        ...activityMapPoint,
         statusCode: 'draft',
       },
       select: { id: true },
@@ -593,6 +598,110 @@ describe('activity responsibility workflow gate=true publish review', () => {
     ]);
   });
 
+  it('部门发布经异人审批，仅承办部门的在册成员收信，跨部门审核权不变', async () => {
+    const recipient = async (label: string, dept: string, gradeCode: string | null) => {
+      const user = await createTestUser(app, { username: `dept-notice-${label}` });
+      const member = await prisma.member.create({
+        data: { memberNo: `dept-notice-${label}`, ...memberIdentityData(label), gradeCode },
+      });
+      await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+      const membership = await prisma.memberOrganizationMembership.create({
+        data: { memberId: member.id, organizationId: dept },
+      });
+      return {
+        memberId: member.id,
+        membershipId: membership.id,
+        auth: (await loginAs(app, user.username)).authHeader,
+      };
+    };
+    const formal = await recipient('regular', organizationId, 'level-7');
+    const reserve = await recipient('reserve', organizationId, 'reserve');
+    const volunteer = await recipient('volunteer', organizationId, 'volunteer');
+    const unrated = await recipient('unrated', organizationId, null);
+    const outsider = await recipient('other', outsideOrganizationId, 'level-2');
+    const departed = await recipient('departed', organizationId, 'level-2');
+    const unbound = await prisma.member.create({
+      data: { memberNo: 'dept-notice-unbound', ...memberIdentityData('未关联') },
+    });
+    await prisma.memberOrganizationMembership.create({
+      data: { memberId: unbound.id, organizationId },
+    });
+    const id = await createActivity({ visibilityCode: 'department', isPublicRegistration: true });
+    const review = await reviewService.submitInitial(id, creatorPayload, AUDIT_META);
+    await prisma.memberOrganizationMembership.update({
+      where: { id: departed.membershipId },
+      data: { status: 'ENDED', endedAt: new Date() },
+    });
+    await request(httpServer(app))
+      .post(`/api/admin/v1/activity-publish-reviews/${review.id}/approve`)
+      .set('Authorization', reviewerAuth)
+      .send({ requiresInsuranceConfirmed: true })
+      .expect(200);
+    const notices = await prisma.notificationOutboxIntent.findMany({
+      where: { aggregateType: 'activity', aggregateId: id },
+      select: { id: true, eventKey: true, eventType: true, destinationRef: true, payload: true },
+    });
+    const recipients = [formal, reserve, volunteer, unrated];
+    const expected = [...recipients.map((r) => r.memberId), creatorPayload.memberId!].sort();
+    expect(notices.map((r) => r.destinationRef).sort()).toEqual(expected);
+    const worker = app.get(NotificationOutboxWorker);
+    for (const notice of notices) {
+      expect(notice.eventType).toBe('notification.targeted');
+      expect(notice.payload).toMatchObject({
+        notificationTypeCode: 'activity-published',
+        recipientFreeze: {
+          basisKind: 'hosting-department',
+          basisRef: [`host:${organizationId}`],
+          cohortSize: expected.length,
+        },
+      });
+      expect(notice.payload).toMatchObject({
+        body: expect.stringContaining('地点请在活动详情中查看'),
+      });
+      await worker.drainEventKey(notice.eventKey);
+    }
+    const get = (url: string, auth: string) =>
+      request(httpServer(app)).get(url).set('Authorization', auth);
+    const messages = '/api/app/v1/notifications';
+    const activity = `/api/app/v1/activities/${id}`;
+    const noticeIds = notices.map((n) => n.id);
+    for (const member of recipients) {
+      const own = notices.find((row) => row.destinationRef === member.memberId)!;
+      const feed = await get(messages, member.auth).expect(200);
+      expect(
+        feed.body.data.items.filter((it: { id: string }) => noticeIds.includes(it.id)),
+      ).toEqual([expect.objectContaining({ id: own.id })]);
+      const detail = await get(`${messages}/${own.id}`, member.auth).expect(200);
+      expect(detail.body.data.activityId).toBe(id);
+      expect((await get(activity, member.auth).expect(200)).body.data.publicRegistrationOpen).toBe(
+        member === formal,
+      );
+    }
+    for (const auth of [outsider.auth, departed.auth, reviewerAuth]) {
+      const feed = await get(messages, auth).expect(200);
+      expect(
+        feed.body.data.items.filter((it: { id: string }) => noticeIds.includes(it.id)),
+      ).toEqual([]);
+      await get(`${messages}/${notices[0].id}`, auth).expect(404);
+    }
+    await get(activity, outsider.auth).expect(404);
+    await get(activity, departed.auth).expect(404);
+    await get(activity, reviewerAuth).expect(200);
+    await get(activity, creatorAuth).expect(200);
+    await prisma.roleBinding.updateMany({
+      where: { principalId: reviewerUserId, scopeOrgId: organizationId },
+      data: { status: 'SUSPENDED' },
+    });
+    try {
+      await get(activity, reviewerAuth).expect(404);
+    } finally {
+      await prisma.roleBinding.updateMany({
+        where: { principalId: reviewerUserId, scopeOrgId: organizationId },
+        data: { status: 'ACTIVE' },
+      });
+    }
+  });
+
   describe('compatibility publish receipts', () => {
     const tagCode = 'compat-receipt-audience';
     let userId: string;
@@ -758,7 +867,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
 
     const approvedReview = await reviewService.submitChange(
       activityId,
-      { location: '莲花山' },
+      { location: '莲花山', locationLongitude: 114.1, locationLatitude: 22.51 },
       undefined,
       creatorPayload,
       AUDIT_META,
@@ -789,7 +898,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
 
     const returnedReview = await reviewService.submitChange(
       activityId,
-      { location: '大鹏' },
+      { location: '大鹏', locationLongitude: 114.1, locationLatitude: 22.51 },
       undefined,
       creatorPayload,
       AUDIT_META,

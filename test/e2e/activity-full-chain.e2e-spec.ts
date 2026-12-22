@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import { readFileSync } from 'node:fs';
 
 import type { INestApplication } from '@nestjs/common';
@@ -378,6 +379,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       endAt: SESSION_END.toISOString(),
       registrationDeadline: DEADLINE.toISOString(),
       location: 'Synthetic venue',
+      ...activityMapPoint,
       capacity: 1,
       isPublicRegistration: true,
     }).expect(201);
@@ -390,6 +392,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
       startAt: SESSION_START.toISOString(),
       endAt: SESSION_END.toISOString(),
       locationText: 'Synthetic venue',
+      ...sessionMapPoint,
       capacity: 1,
       checkInOpenAt: CHECK_IN_OPEN.toISOString(),
       checkInCloseAt: CHECK_IN_CLOSE.toISOString(),
@@ -552,6 +555,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
           endAt: SESSION_END.toISOString(),
           registrationDeadline: DEADLINE.toISOString(),
           location: '深圳',
+          ...activityMapPoint,
           capacity: 1,
           isPublicRegistration: true,
         }),
@@ -589,6 +593,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
           startAt: SESSION_START.toISOString(),
           endAt: SESSION_END.toISOString(),
           locationText: '深圳集合点',
+          ...sessionMapPoint,
           capacity: 1,
           checkInOpenAt: CHECK_IN_OPEN.toISOString(),
           checkInCloseAt: CHECK_IN_CLOSE.toISOString(),

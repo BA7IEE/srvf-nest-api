@@ -62,8 +62,9 @@ export class AdminActivityPositionsController {
   @ApiBizErrorResponse(BizCode.BAD_REQUEST, BizCode.UNAUTHORIZED, BizCode.ACTIVITY_NOT_FOUND)
   list(
     @Param() params: ActivityPositionsActivityParamsDto,
+    @CurrentUser() currentUser: CurrentUserPayload,
   ): Promise<ActivityPositionResponseDto[]> {
-    return this.service.list(params.activityId);
+    return this.service.list(params.activityId, currentUser);
   }
 
   @Get(':activityId/positions/:activityPositionId')
@@ -76,8 +77,11 @@ export class AdminActivityPositionsController {
     BizCode.ACTIVITY_NOT_FOUND,
     BizCode.ACTIVITY_POSITION_NOT_FOUND,
   )
-  findOne(@Param() params: ActivityPositionParamsDto): Promise<ActivityPositionResponseDto> {
-    return this.service.findOne(params.activityId, params.activityPositionId);
+  findOne(
+    @Param() params: ActivityPositionParamsDto,
+    @CurrentUser() currentUser: CurrentUserPayload,
+  ): Promise<ActivityPositionResponseDto> {
+    return this.service.findOne(params.activityId, params.activityPositionId, currentUser);
   }
 
   @Patch(':activityId/positions/:activityPositionId')

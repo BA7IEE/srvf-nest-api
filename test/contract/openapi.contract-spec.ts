@@ -150,6 +150,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/metric-candidates/{candidateId}'],
   // C1 D2b/D1-3: global template versions + App initiation options + independent metric/time selections.
   ['get', '/api/admin/v1/activity-template-versions'],
+  ['get', '/api/admin/v1/activity-template-versions/editor-options'],
   ['get', '/api/admin/v1/activity-template-versions/{id}'],
   ['post', '/api/admin/v1/activity-template-versions'],
   ['put', '/api/admin/v1/activity-template-versions/{id}/draft'],
@@ -180,6 +181,9 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/entry-context'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/{outcomeRevisionId}'],
+  ['get', '/api/admin/v1/my/activity-place-presets'],
+  ['post', '/api/admin/v1/my/activity-place-presets'],
+  ['delete', '/api/admin/v1/my/activity-place-presets/{id}'],
   ['get', '/api/admin/v1/activities/{id}/metric-selection'],
   ['put', '/api/admin/v1/activities/{id}/metric-selection'],
   ['get', '/api/admin/v1/activities/{id}/time-policy-selection'],
@@ -568,6 +572,9 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['patch', '/api/app/v1/my/registrations/{id}/cancel'],
 
   ['get', '/api/app/v1/my/participation-summary'],
+  ['get', '/api/app/v1/my/activity-place-presets'],
+  ['post', '/api/app/v1/my/activity-place-presets'],
+  ['delete', '/api/app/v1/my/activity-place-presets/{id}'],
   ['get', '/api/app/v1/my/participation-ledger'],
   ['get', '/api/app/v1/my/participation-time-proof'],
   ['put', '/api/app/v1/my/activities/{activityId}/feedback'],
@@ -842,8 +849,10 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/admin/v1/activities/options'],
   // ActivityOS V1 L2:本人单场次草稿及发布提审；复用既有组织/责任/授权，不新增权限码。
   ['get', '/api/admin/v1/activities/organization-options'],
+  ['get', '/api/admin/v1/activities/activity-type-options'],
   ['get', '/api/admin/v1/activities/template-version-options'],
   ['post', '/api/admin/v1/activities/from-template'],
+  ['post', '/api/admin/v1/activities/simple-direct'],
   ['get', '/api/admin/v1/activities/{id}/simple-draft'],
   ['put', '/api/admin/v1/activities/{id}/simple-draft'],
   ['post', '/api/admin/v1/activities/{id}/publish-reviews'],
@@ -1240,7 +1249,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 676;
+const EXPECTED_ROUTE_COUNT = 685;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -2343,6 +2352,7 @@ describe('OpenAPI 契约快照', () => {
       'statusCode',
       'updatedAt',
       'version',
+      'visibilityCode',
     ]);
     expect(template.properties?.schemaVersion.enum).toEqual([1, 2, 3, 4, 5]);
     expect(template.properties?.statusCode.enum).toEqual(['active']);
@@ -2350,9 +2360,11 @@ describe('OpenAPI 契约快照', () => {
     expect(JSON.stringify(metric)).not.toContain('Admin');
   });
   it.each([
+    ['get', 'activity-type-options'],
     ['get', 'organization-options'],
     ['get', 'template-version-options'],
     ['post', 'from-template'],
+    ['post', 'simple-direct'],
     ['get', '{id}/simple-draft'],
     ['put', '{id}/simple-draft'],
     ['post', '{id}/publish-reviews'],
@@ -2374,6 +2386,7 @@ describe('OpenAPI 契约快照', () => {
       'defaultPlaceVisibilityCode',
       'endAt',
       'instance',
+      'isOnline',
       'location',
       'operationKey',
       'organizationId',
@@ -2382,17 +2395,37 @@ describe('OpenAPI 契约快照', () => {
       'templateVersionId',
       'title',
     ]);
+    const direct = schemas.AdminCreateDirectActivityDto as OpenApiSchema;
+    expect(direct.required).toContain('activityTypeCode');
+    expect(Object.keys(direct.properties ?? {}).sort()).toEqual(
+      [
+        ...Object.keys(create.properties ?? {}).filter(
+          (key) => !['confirmedCapacity', 'templateVersionId'].includes(key),
+        ),
+        'activityTypeCode',
+      ].sort(),
+    );
+    const simple = schemas.AdminSimpleDraftResponseDto as OpenApiSchema;
+    for (const field of ['selectedTemplateVersionId', 'definitionHash']) {
+      expect(simple.properties?.[field]?.nullable).toBe(true);
+    }
     expect(Object.keys(save.properties ?? {}).sort()).toEqual([
       'endAt',
       'expectedDraftHash',
       'instance',
+      'isOnline',
       'location',
       'organizationId',
       'places',
       'startAt',
       'title',
     ]);
-    expect(save.required?.slice().sort()).toEqual(Object.keys(save.properties ?? {}).sort());
+    expect(save.required?.slice().sort()).toEqual(
+      Object.keys(save.properties ?? {})
+        .filter((key) => key !== 'isOnline')
+        .sort(),
+    );
+    expect(create.properties?.isOnline).toMatchObject({ type: 'boolean', default: false });
     expect(save.properties?.expectedDraftHash).toMatchObject({
       type: 'string',
       pattern: '^[0-9a-f]{64}$',
@@ -2431,6 +2464,45 @@ describe('OpenAPI 契约快照', () => {
     }
   });
 
+  it('activity reach and the default place scope are independent, including template creation', () => {
+    const schemas = doc.components?.schemas ?? {};
+    for (const key of [
+      'AppActivityTemplateVersionOptionDto',
+      'AdminSimpleTemplateVersionOptionDto',
+      'AppActivityDetailDto',
+      'ActivityListItemDto',
+      'AppQuickActivityCreationDto',
+      'CreateActivityDto',
+      'CreateAppManagedActivityDto',
+    ]) {
+      const schema = schemas[key] as OpenApiSchema;
+      expect(schema.properties?.visibilityCode.enum).toEqual([
+        'internal',
+        'department',
+        'invitation',
+      ]);
+    }
+    for (const key of [
+      'AdminCreateSimpleActivityDto',
+      'AdminCreateDirectActivityDto',
+      'AppQuickActivityCreationDto',
+    ]) {
+      const schema = schemas[key] as OpenApiSchema;
+      expect(schema.required).not.toContain('defaultPlaceVisibilityCode');
+      expect(schema.properties?.defaultPlaceVisibilityCode).toMatchObject({
+        default: 'public',
+        enum: ['public', 'accepted', 'staff', 'command'],
+      });
+    }
+    for (const key of ['CreateActivityDto', 'CreateAppManagedActivityDto']) {
+      expect((schemas[key] as OpenApiSchema).properties?.visibilityCode).toMatchObject({
+        default: 'internal',
+      });
+    }
+    expect(
+      (schemas.AppQuickActivityCreationDto as OpenApiSchema).properties?.visibilityCode,
+    ).not.toHaveProperty('default');
+  });
   it('L2 Admin template options keep the exact safe summary without a full definition', () => {
     const schema = doc.components?.schemas?.AdminSimpleTemplateVersionOptionDto as OpenApiSchema;
     expect(Object.keys(schema.properties ?? {}).sort()).toEqual([
@@ -2447,6 +2519,7 @@ describe('OpenAPI 契约快照', () => {
       'statusCode',
       'updatedAt',
       'version',
+      'visibilityCode',
     ]);
     expect(schema.properties?.schemaVersion.enum).toEqual([1, 2, 3, 4, 5]);
     expect(schema.properties?.statusCode.enum).toEqual(['active']);

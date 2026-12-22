@@ -1,3 +1,5 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
+import { Prisma } from '@prisma/client';
 import type { INestApplication } from '@nestjs/common';
 import { BindingScopeType, PrincipalType, Role } from '@prisma/client';
 import request from 'supertest';
@@ -187,6 +189,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
         endAt: '2099-08-01T05:00:00.000Z',
         registrationDeadline: '2099-07-31T12:00:00.000Z',
         location: '深圳',
+        ...activityMapPoint,
         allocationModeCode: 'first_come',
       });
     expect(activity.status).toBe(201);
@@ -214,6 +217,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
         startAt: '2099-08-01T01:00:00.000Z',
         endAt: '2099-08-01T05:00:00.000Z',
         locationText: '深圳会场',
+        ...sessionMapPoint,
         checkInOpenAt: '2099-08-01T00:30:00.000Z',
         checkInCloseAt: '2099-08-01T02:00:00.000Z',
         checkOutOpenAt: '2099-08-01T03:00:00.000Z',
@@ -269,7 +273,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       await request(httpServer(app))
         .patch(`${managed}/sessions/${sessionId}`)
         .set('Authorization', creatorAuth)
-        .send(point)
+        .send({ locationText: '深圳会场', ...point })
         .expect(200);
     }
     await prisma.activityPlace.create({
@@ -307,14 +311,20 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       const activity = await prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
       expect([activity.location, activity.locationLongitude, activity.locationLatitude]).toEqual([
         '深圳',
-        null,
-        null,
+        new Prisma.Decimal('114.0612'),
+        new Prisma.Decimal('22.5461'),
       ]);
     }
     await request(httpServer(app))
       .patch(`${managed}/sessions/${b}`)
       .set('Authorization', creatorAuth)
       .send({ locationText: 'B 草稿地址' })
+      .expect(400);
+    await expectPoint('深圳会场', pointB);
+    await request(httpServer(app))
+      .patch(`${managed}/sessions/${b}`)
+      .set('Authorization', creatorAuth)
+      .send({ locationText: 'B 草稿地址', ...pointB })
       .expect(200);
     await expectPoint('B 草稿地址', pointB);
     const initial = await request(httpServer(app))
@@ -357,7 +367,10 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     await expectPoint('B 草稿地址', pointB);
     await approve(moved.body.data.id as string, 'independent-session-approve-move');
     await expectPoint('B 新地图地点', newPoint);
-    const text = await propose('independent-session-text', { locationText: 'B 新文字' });
+    const text = await propose('independent-session-text', {
+      locationText: 'B 新文字',
+      ...newPoint,
+    });
     await approve(text.body.data.id as string, 'independent-session-approve-text');
     await expectPoint('B 新文字', newPoint);
   });
@@ -640,7 +653,11 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
           expectedWorkflowRevision,
           confirmation: true,
           activityPatch: {},
-          sessions: { create: [], update: [{ sessionId, locationText }], cancel: [] },
+          sessions: {
+            create: [],
+            update: [{ sessionId, locationText, longitude: 114.13, latitude: 22.58 }],
+            cancel: [],
+          },
           positions: { create: [], update: [], cancel: [] },
         });
     const approve = (reviewId: string, operationKey: string) =>
@@ -749,7 +766,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       activityPatch: { title: '提案内标题' },
       sessions: {
         create: [],
-        update: [{ sessionId, locationText: '提案内会场' }],
+        update: [{ sessionId, locationText: '提案内会场', longitude: 114.13, latitude: 22.58 }],
         cancel: [],
       },
       positions: { create: [], update: [], cancel: [] },
@@ -1033,6 +1050,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
               startAt: '2099-08-01T01:00:00.000Z',
               endAt: '2099-08-01T05:00:00.000Z',
               locationText: '歧义会场',
+              ...sessionMapPoint,
               checkInOpenAt: '2099-08-01T00:30:00.000Z',
               checkInCloseAt: '2099-08-01T02:00:00.000Z',
               checkOutOpenAt: '2099-08-01T03:00:00.000Z',
@@ -1075,6 +1093,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
             startAt: '2099-08-01T01:00:00.000Z',
             endAt: '2099-08-01T05:00:00.000Z',
             locationText: '提案新增会场',
+            ...sessionMapPoint,
             checkInOpenAt: '2099-08-01T00:30:00.000Z',
             checkInCloseAt: '2099-08-01T02:00:00.000Z',
             checkOutOpenAt: '2099-08-01T03:00:00.000Z',

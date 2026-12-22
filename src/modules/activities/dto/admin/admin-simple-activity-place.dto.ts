@@ -42,13 +42,16 @@ export class AdminSimpleInlinePlaceDto {
   @MinLength(1)
   @MaxLength(200)
   addressText!: string;
-  @ApiPropertyOptional({ description: '有界地点说明', maxLength: 2000 })
+  @ApiPropertyOptional({
+    description: '有界具体集合点或位置补充，不写入地图标准地址',
+    maxLength: 2000,
+  })
   @OmittableOnly()
   @IsString()
   @MaxLength(2000)
   instruction?: string;
   @ApiPropertyOptional({
-    description: '明确坐标，省略为纯文字地点',
+    description: '地图选点的完整坐标，线下主地点必填。线上地点禁止传入。',
     type: () => AdminSimplePlaceCoordinateDto,
   })
   @OmittableOnly()
@@ -87,9 +90,14 @@ export class AdminSimpleActivityPlaceDto {
   })
   @IsIn(['primary', 'meeting', 'execution', 'evacuation', 'parking', 'other'])
   roleCode!: 'primary' | 'meeting' | 'execution' | 'evacuation' | 'parking' | 'other';
-  @ApiProperty({ description: '明确可见性', enum: ['public', 'accepted', 'staff', 'command'] })
+  @ApiPropertyOptional({
+    description: '地点范围，新建时默认公开；沿用原有受限地点时保留原范围',
+    enum: ['public', 'accepted', 'staff', 'command'],
+    default: 'public',
+  })
+  @OmittableOnly()
   @IsIn(['public', 'accepted', 'staff', 'command'])
-  visibilityCode!: 'public' | 'accepted' | 'staff' | 'command';
+  visibilityCode?: 'public' | 'accepted' | 'staff' | 'command';
   @ApiPropertyOptional({
     description: '精确预设 ID，与 inline 恰选一个',
     minLength: 8,

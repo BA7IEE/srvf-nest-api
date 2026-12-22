@@ -1,3 +1,4 @@
+import { assertActivityMapLocation, invalidMapLocation } from './activity-map-location';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -24,6 +25,8 @@ export class ActivityCreationEmergency {
     for (const organizationId of command.organizationIds ?? []) {
       await this.access.assertOrganizationValidAndNonRoot(organizationId, tx);
     }
+    assertActivityMapLocation(command.activity);
+    if (!command.coarseLocation?.trim()) invalidMapLocation();
     return this.activities.createDraftWithinTransaction(tx, command.activity, user);
   }
 
@@ -62,7 +65,7 @@ export class ActivityCreationEmergency {
       title: input.command.activity.title,
       startAt: new Date(input.command.activity.startAt),
       endAt: new Date(input.command.activity.endAt),
-      coarseLocation: input.command.activity.location,
+      coarseLocation: input.command.coarseLocation,
       cohort,
     });
     return cohort.memberIds.length;

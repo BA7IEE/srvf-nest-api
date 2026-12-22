@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:2ad886b0cf5f84ab16f51e80791394270ee1793f4f6cbce2bdbb9d0b65d91542 |
-| endpoint count | 676 |
-| legacy [auth] count | 195 |
+| inputDigest | sha256:31c925de3cc2f5d4d2b5abbafc160a3d6581a1e5e6f7219baec82c01a468886d |
+| endpoint count | 685 |
+| legacy [auth] count | 202 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -29,8 +29,8 @@
 
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
-| admin | 308 | 308 | 0 |
-| app | 221 | 221 | 0 |
+| admin | 314 | 314 | 0 |
+| app | 224 | 224 | 0 |
 | system | 102 | 102 | 0 |
 | auth | 27 | 27 | 0 |
 | open | 16 | 16 | 0 |
@@ -41,8 +41,8 @@
 | marker | count |
 |---|---:|
 | public | 38 |
-| rbac | 443 |
-| auth | 195 |
+| rbac | 445 |
+| auth | 202 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -51,24 +51,29 @@
 
 | review scope | endpoint or family | declared policy | status | evidence |
 |---|---|---|---|---|
+| admin individual | DELETE /api/admin/v1/my/activity-place-presets/:id | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:84; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:90 |
 | admin individual | GET /api/admin/v1/activities | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/activities.controller.ts:82; src/modules/activities/activities.controller.ts:94 |
 | admin individual | GET /api/admin/v1/activities/:activityId/participation-summary | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-participation.controller.ts:79; src/modules/activities/controllers/admin-activity-participation.controller.ts:99 |
-| admin individual | GET /api/admin/v1/activities/:activityId/positions | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:58; src/modules/activities/controllers/admin-activity-positions.controller.ts:66 |
-| admin individual | GET /api/admin/v1/activities/:activityId/positions/:activityPositionId | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:69; src/modules/activities/controllers/admin-activity-positions.controller.ts:80 |
+| admin individual | GET /api/admin/v1/activities/:activityId/positions | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:58; src/modules/activities/controllers/admin-activity-positions.controller.ts:67 |
+| admin individual | GET /api/admin/v1/activities/:activityId/positions/:activityPositionId | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:70; src/modules/activities/controllers/admin-activity-positions.controller.ts:84 |
 | admin individual | GET /api/admin/v1/activities/:activityId/reconciliation | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-participation.controller.ts:55; src/modules/activities/controllers/admin-activity-participation.controller.ts:76 |
 | admin individual | GET /api/admin/v1/activities/:id | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/activities.controller.ts:142; src/modules/activities/activities.controller.ts:153 |
 | admin individual | GET /api/admin/v1/activities/:id/metric-selection | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-metric-selection.controller.ts:31; src/modules/activities/controllers/admin-activity-metric-selection.controller.ts:42 |
-| admin individual | GET /api/admin/v1/activities/:id/simple-draft | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:136; src/modules/activities/controllers/admin-simple-activities.controller.ts:160 |
+| admin individual | GET /api/admin/v1/activities/:id/simple-draft | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:191; src/modules/activities/controllers/admin-simple-activities.controller.ts:215 |
+| admin individual | GET /api/admin/v1/activities/activity-type-options | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:56; src/modules/activities/controllers/admin-simple-activities.controller.ts:67 |
 | admin individual | GET /api/admin/v1/activities/options | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/activities.controller.ts:99; src/modules/activities/activities.controller.ts:110 |
-| admin individual | GET /api/admin/v1/activities/organization-options | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:54; src/modules/activities/controllers/admin-simple-activities.controller.ts:69 |
-| admin individual | GET /api/admin/v1/activities/template-version-options | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:72; src/modules/activities/controllers/admin-simple-activities.controller.ts:96 |
+| admin individual | GET /api/admin/v1/activities/organization-options | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:70; src/modules/activities/controllers/admin-simple-activities.controller.ts:85 |
+| admin individual | GET /api/admin/v1/activities/template-version-options | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:88; src/modules/activities/controllers/admin-simple-activities.controller.ts:112 |
 | admin individual | GET /api/admin/v1/me | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/users/controllers/admin-me.controller.ts:34; src/modules/users/controllers/admin-me.controller.ts:43 |
 | admin individual | GET /api/admin/v1/meta/dashboard-summary | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:59; src/modules/meta/meta.controller.ts:68 |
 | admin individual | GET /api/admin/v1/meta/participation-overview | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:71; src/modules/meta/meta.controller.ts:86 |
-| admin individual | POST /api/admin/v1/activities/:id/publish-reviews | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:201; src/modules/activities/controllers/admin-simple-activities.controller.ts:233 |
+| admin individual | GET /api/admin/v1/my/activity-place-presets | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:60; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:66 |
+| admin individual | POST /api/admin/v1/activities/:id/publish-reviews | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:256; src/modules/activities/controllers/admin-simple-activities.controller.ts:288 |
 | admin individual | POST /api/admin/v1/contents/:id/attachments/confirm | RBAC; admission=-; codes=attachment.upload.content-file,attachment.upload.content-image; require=any; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:248; src/modules/content/content-admin.controller.ts:274 |
+| admin individual | POST /api/admin/v1/my/activity-place-presets | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:69; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:81 |
 | app tag family | App - Activity Authoring Options (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/activity-authoring-resources.controller.ts:205 |
 | app tag family | App - Managed Activity Images (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/activity-authoring-resources.controller.ts:104 |
+| app tag family | App - My Activity Places (3) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:94 |
 | app tag family | Mobile - Activities (5) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:50 |
 | app tag family | Mobile - Activity Registration Upload Sessions (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:78 |
 | app tag family | Mobile - Activity Registrations (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-activity-registrations.controller.ts:29 |
@@ -118,7 +123,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:2ad886b0cf5f84ab16f51e80791394270ee1793f4f6cbce2bdbb9d0b65d91542",
+  "inputDigest": "sha256:31c925de3cc2f5d4d2b5abbafc160a3d6581a1e5e6f7219baec82c01a468886d",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -368,6 +373,22 @@
       }
     },
     {
+      "routeKey": "DELETE /api/admin/v1/my/activity-place-presets/:id",
+      "controller": "AdminActivityPlacePresetsController",
+      "handler": "remove",
+      "legacy": "auth",
+      "policy": {
+        "admission": null,
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "DELETE /api/admin/v1/notifications/:id",
       "controller": "NotificationAdminController",
       "handler": "remove",
@@ -596,6 +617,22 @@
       "routeKey": "DELETE /api/app/v1/me/insurances/:id",
       "controller": "AppMeInsurancesController",
       "handler": "softDelete",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "DELETE /api/app/v1/my/activity-place-presets/:id",
+      "controller": "AppActivityPlacePresetsController",
+      "handler": "remove",
       "legacy": "auth",
       "policy": {
         "admission": "app-member",
@@ -1242,6 +1279,22 @@
       }
     },
     {
+      "routeKey": "GET /api/admin/v1/activities/activity-type-options",
+      "controller": "AdminSimpleActivitiesController",
+      "handler": "activityTypes",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "GET /api/admin/v1/activities/options",
       "controller": "ActivitiesController",
       "handler": "options",
@@ -1464,6 +1517,25 @@
       "routeKey": "GET /api/admin/v1/activity-template-versions/:id",
       "controller": "AdminActivityTemplateVersionsController",
       "handler": "get",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "activity-template.read.catalog",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [],
+        "engine": "rbac-global"
+      }
+    },
+    {
+      "routeKey": "GET /api/admin/v1/activity-template-versions/editor-options",
+      "controller": "AdminActivityTemplateVersionsController",
+      "handler": "editorOptions",
       "legacy": "rbac",
       "policy": {
         "admission": null,
@@ -2415,6 +2487,22 @@
         ],
         "require": "all",
         "scopes": [],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/admin/v1/my/activity-place-presets",
+      "controller": "AdminActivityPlacePresetsController",
+      "handler": "list",
+      "legacy": "auth",
+      "policy": {
+        "admission": null,
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
         "engine": "authz-scoped"
       }
     },
@@ -3739,6 +3827,22 @@
         "require": "all",
         "scopes": [
           "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/activity-place-presets",
+      "controller": "AppActivityPlacePresetsController",
+      "handler": "list",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
         ],
         "engine": "authz-scoped"
       }
@@ -7673,6 +7777,27 @@
       }
     },
     {
+      "routeKey": "POST /api/admin/v1/activities/simple-direct",
+      "controller": "AdminSimpleActivitiesController",
+      "handler": "createDirect",
+      "legacy": "rbac",
+      "policy": {
+        "admission": "app-member",
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "activity.create.record",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "responsibility"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "POST /api/admin/v1/activity-metric-definitions",
       "controller": "AdminActivityMetricDefinitionsController",
       "handler": "create",
@@ -8665,6 +8790,22 @@
       }
     },
     {
+      "routeKey": "POST /api/admin/v1/my/activity-place-presets",
+      "controller": "AdminActivityPlacePresetsController",
+      "handler": "save",
+      "legacy": "auth",
+      "policy": {
+        "admission": null,
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "POST /api/admin/v1/notifications",
       "controller": "NotificationAdminController",
       "handler": "create",
@@ -9525,6 +9666,22 @@
       "routeKey": "POST /api/app/v1/my/activity-invitations/:invitationId/decline",
       "controller": "AppMyActivityInvitationsController",
       "handler": "decline",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "POST /api/app/v1/my/activity-place-presets",
+      "controller": "AppActivityPlacePresetsController",
+      "handler": "save",
       "legacy": "auth",
       "policy": {
         "admission": "app-member",
@@ -12522,11 +12679,11 @@
 | `activity-registration.read.record` | 7 | GET /api/admin/v1/activities/:activityId/participation-summary · GET /api/admin/v1/activities/:activityId/reconciliation · GET /api/admin/v1/activities/:activityId/registrations · GET /api/admin/v1/activities/:activityId/registrations/export · GET /api/admin/v1/members/:memberId/registrations · GET /api/admin/v1/meta/participation-overview · GET /api/admin/v1/registrations |
 | `activity.create.cross-org` | 7 | PATCH /api/app/v1/my/managed-activities/:activityId · POST /api/app/v1/my/managed-activities · POST /api/app/v1/my/managed-activities/:activityId/clone · POST /api/app/v1/my/managed-activities/:activityId/transfer-initiator · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional |
 | `recruitment-application.read.record` | 7 | GET /api/admin/v1/recruitment/applications · GET /api/admin/v1/recruitment/applications/:applicationId/certificate-claims · GET /api/admin/v1/recruitment/applications/:id · GET /api/admin/v1/recruitment/certificate-claims/:id · GET /api/admin/v1/recruitment/cycles/:id/publicity-list · GET /api/admin/v1/recruitment/cycles/:id/stats · POST /api/admin/v1/recruitment/applications/export |
+| `activity.create.record` | 6 | POST /api/admin/v1/activities · POST /api/admin/v1/activities/from-template · POST /api/admin/v1/activities/simple-direct · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional |
 | `member.read.record` | 6 | GET /api/admin/v1/members · GET /api/admin/v1/members/:id · GET /api/admin/v1/members/:id/audience-tags · GET /api/admin/v1/members/:id/official-portrait · GET /api/admin/v1/members/options · GET /api/admin/v1/organizations/:orgId/members/options |
 | `org.read.node` | 6 | GET /api/admin/v1/organizations · GET /api/admin/v1/organizations/:id · GET /api/admin/v1/organizations/options · GET /api/admin/v1/organizations/tree · GET /api/admin/v1/organizations/tree-options · GET /api/admin/v1/organizations/tree-with-summary |
 | `supervision-assignment.read.record` | 6 | GET /api/admin/v1/members/:memberId/supervision-scope · GET /api/admin/v1/organizations/:orgId/supervisors · GET /api/admin/v1/supervision-assignments · GET /api/admin/v1/supervision-assignments/:id · GET /api/admin/v1/supervision-assignments/page · POST /api/admin/v1/supervision-assignments/coverage-preview |
 | `activity-metric.read.catalog` | 5 | GET /api/admin/v1/activity-metric-definitions · GET /api/admin/v1/activity-metric-definitions/:id · GET /api/admin/v1/activity-metric-rule-bindings · GET /api/admin/v1/activity-metric-sets · GET /api/admin/v1/activity-metric-sets/:id |
-| `activity.create.record` | 5 | POST /api/admin/v1/activities · POST /api/admin/v1/activities/from-template · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional |
 | `activity.settlement-submit.record` | 5 | POST /api/app/v1/my/managed-activities/:activityId/settlement/submit · POST /api/app/v1/my/managed-activities/:activityId/settlement/versions/:versionId/resubmit · POST /api/app/v1/my/managed-activities/:activityId/time-corrections · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/resubmit · POST /api/app/v1/my/managed-activities/:activityId/time-settlement/submit |
 | `certificate.read.record` | 5 | GET /api/admin/v1/certificates · GET /api/admin/v1/certificates/stats · GET /api/admin/v1/members/:memberId/certificates · GET /api/admin/v1/members/:memberId/certificates/:id · GET /api/admin/v1/members/:memberId/certificates/qualification-flag |
 | `contribution-shadow.read.evidence` | 5 | GET /api/system/v1/contribution-shadow/windows · GET /api/system/v1/contribution-shadow/windows/:windowId/attempts/:attemptId/comparisons · GET /api/system/v1/contribution-shadow/windows/:windowId/candidates · GET /api/system/v1/contribution-shadow/windows/:windowId/candidates/:auditLogId · GET /api/system/v1/contribution-shadow/windows/:windowId/summary |
@@ -12549,6 +12706,7 @@
 | `rbac.role.read` | 4 | GET /api/system/v1/roles · GET /api/system/v1/roles/:id · GET /api/system/v1/roles/:id/permissions · GET /api/system/v1/roles/options |
 | `role-binding.read.record` | 4 | GET /api/admin/v1/role-bindings · GET /api/admin/v1/role-bindings/:id · GET /api/admin/v1/role-bindings/page · GET /api/admin/v1/role-bindings/preview |
 | `activity-review.read.request` | 3 | GET /api/admin/v1/activity-publish-reviews · GET /api/admin/v1/activity-publish-reviews/:id · GET /api/admin/v1/activity-publish-reviews/:id/referenced-policies |
+| `activity-template.read.catalog` | 3 | GET /api/admin/v1/activity-template-versions · GET /api/admin/v1/activity-template-versions/:id · GET /api/admin/v1/activity-template-versions/editor-options |
 | `activity.contribution-policy.read` | 3 | GET /api/admin/v1/activities/:id/contribution-policy-selection · GET /api/app/v1/my/managed-activities/:activityId/contribution-policy-selection · GET /api/app/v1/my/managed-activities/contribution-policy-options |
 | `activity.publish.record` | 3 | PATCH /api/admin/v1/activities/:id/publish · PATCH /api/admin/v1/activities/:id/publish-with-audience-tags · POST /api/admin/v1/activity-publish-reviews/:id/approve |
 | `attachment.view.*` | 3 | GET /api/admin/v1/attachments · GET /api/admin/v1/attachments/:id · GET /api/admin/v1/attachments/by-owner |
@@ -12565,7 +12723,6 @@
 | `user.read.account` | 3 | GET /api/admin/v1/users · GET /api/admin/v1/users/:id · GET /api/admin/v1/users/options |
 | `activity-registration.create.record` | 2 | POST /api/admin/v1/activities/:activityId/registrations · POST /api/app/v1/my/managed-activities/:activityId/onsite-participations |
 | `activity-registration.reject.record` | 2 | PATCH /api/admin/v1/activities/:activityId/registrations/:id/reject · PATCH /api/admin/v1/activities/:activityId/registrations/bulk-reject |
-| `activity-template.read.catalog` | 2 | GET /api/admin/v1/activity-template-versions · GET /api/admin/v1/activity-template-versions/:id |
 | `activity.contribution-policy.select` | 2 | PATCH /api/admin/v1/activities/:id/contribution-policy-selection · PATCH /api/app/v1/my/managed-activities/:activityId/contribution-policy-selection |
 | `activity.outcome.correct` | 2 | POST /api/app/v1/my/managed-activities/:activityId/outcome-corrections · POST /api/app/v1/my/managed-activities/:activityId/outcome-corrections/:outcomeRevisionId/cancel |
 | `activity.outcome.record` | 2 | GET /api/app/v1/my/managed-activities/:activityId/outcomes/entry-context · POST /api/app/v1/my/managed-activities/:activityId/outcomes |
@@ -12756,7 +12913,7 @@
 
 | method | path | tag family | legacy declaration | structured policy | truth source | evidence |
 |---|---|---|---|---|---|
-| DELETE | /api/admin/v1/activities/:activityId/positions/:activityPositionId | Admin - Activity Positions | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:116; src/modules/activities/controllers/admin-activity-positions.controller.ts:135 |
+| DELETE | /api/admin/v1/activities/:activityId/positions/:activityPositionId | Admin - Activity Positions | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:120; src/modules/activities/controllers/admin-activity-positions.controller.ts:139 |
 | DELETE | /api/admin/v1/activities/:activityId/responsibilities/collaborators/:assignmentId | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:101; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:124 |
 | DELETE | /api/admin/v1/activities/:id | Admin - Activities | rbac | RBAC; admission=-; codes=activity.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/activities.controller.ts:266; src/modules/activities/activities.controller.ts:284 |
 | DELETE | /api/admin/v1/attachments/:id | Admin - Attachments | rbac | RBAC; admission=-; codes=attachment.delete.*; require=all; scopes=-; engine=rbac-global | code | src/modules/attachments/attachments.controller.ts:237; src/modules/attachments/attachments.controller.ts:258 |
@@ -12769,6 +12926,7 @@
 | DELETE | /api/admin/v1/members/:memberId/certificates/:id | Admin - Certificates | rbac | RBAC; admission=-; codes=certificate.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates.controller.ts:207; src/modules/certificates/certificates.controller.ts:227 |
 | DELETE | /api/admin/v1/members/:memberId/emergency-contacts/:id | Admin - Emergency Contacts | rbac | RBAC; admission=-; codes=emergency-contact.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/emergency-contacts/emergency-contacts.controller.ts:114; src/modules/emergency-contacts/emergency-contacts.controller.ts:134 |
 | DELETE | /api/admin/v1/members/:memberId/memberships/:id | Admin - Member Memberships | rbac | RBAC; admission=-; codes=membership.end.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships.controller.ts:106; src/modules/member-departments/memberships.controller.ts:124 |
+| DELETE | /api/admin/v1/my/activity-place-presets/:id | Admin - My Activity Places | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:84; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:90 |
 | DELETE | /api/admin/v1/notifications/:id | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:143; src/modules/notifications/notification-admin.controller.ts:161 |
 | DELETE | /api/admin/v1/organizations/:id | Admin - Organizations | rbac | RBAC; admission=-; codes=org.delete.node; require=all; scopes=-; engine=rbac-global | code | src/modules/organizations/organizations.controller.ts:259; src/modules/organizations/organizations.controller.ts:280 |
 | DELETE | /api/admin/v1/position-rules/:id | Admin - Position Rules | rbac | RBAC; admission=-; codes=position-rule.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/positions/position-rules.controller.ts:104; src/modules/positions/position-rules.controller.ts:119 |
@@ -12782,6 +12940,7 @@
 | DELETE | /api/admin/v1/users/:id/wecom | Admin - Users | rbac | RBAC; admission=-; codes=user.wecom.clear; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:303; src/modules/users/users.controller.ts:321 |
 | DELETE | /api/app/v1/me/avatar | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:363; src/modules/users/controllers/app-me.controller.ts:380 |
 | DELETE | /api/app/v1/me/insurances/:id | Mobile - My Insurances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/insurances/controllers/app-me-insurances.controller.ts:124; src/modules/insurances/controllers/app-me-insurances.controller.ts:148 |
+| DELETE | /api/app/v1/my/activity-place-presets/:id | App - My Activity Places | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:94; src/modules/activities/controllers/app-activity-place-presets.controller.ts:105 |
 | DELETE | /api/app/v1/my/managed-activities/:activityId | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1344; src/modules/activities/controllers/app-managed-activities.controller.ts:1367 |
 | DELETE | /api/app/v1/my/managed-activities/:activityId/collaborators/:assignmentId | Mobile - Managed Activity Responsibilities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:141; src/modules/activities/controllers/app-managed-activity-responsibilities.controller.ts:164 |
 | DELETE | /api/app/v1/my/managed-activities/:activityId/positions/:activityPositionId | Mobile - Managed Activity Positions | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-positions.controller.ts:139; src/modules/activities/controllers/app-managed-activity-positions.controller.ts:163 |
@@ -12802,8 +12961,8 @@
 | GET | /api/admin/v1/activities/:activityId/feedbacks | Admin - Activities | rbac | RBAC; admission=-; codes=attendance.read.sheet; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-feedbacks/controllers/admin-activity-feedbacks.controller.ts:29; src/modules/activity-feedbacks/controllers/admin-activity-feedbacks.controller.ts:46 |
 | GET | /api/admin/v1/activities/:activityId/participation-ledger | Admin - Activities | rbac | RBAC; admission=-; codes=attendance.read.sheet; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-participation.controller.ts:37; src/modules/activities/controllers/admin-activity-participation.controller.ts:52 |
 | GET | /api/admin/v1/activities/:activityId/participation-summary | Admin - Activities | auth | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-participation.controller.ts:79; src/modules/activities/controllers/admin-activity-participation.controller.ts:99 |
-| GET | /api/admin/v1/activities/:activityId/positions | Admin - Activity Positions | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:58; src/modules/activities/controllers/admin-activity-positions.controller.ts:66 |
-| GET | /api/admin/v1/activities/:activityId/positions/:activityPositionId | Admin - Activity Positions | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:69; src/modules/activities/controllers/admin-activity-positions.controller.ts:80 |
+| GET | /api/admin/v1/activities/:activityId/positions | Admin - Activity Positions | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:58; src/modules/activities/controllers/admin-activity-positions.controller.ts:67 |
+| GET | /api/admin/v1/activities/:activityId/positions/:activityPositionId | Admin - Activity Positions | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:70; src/modules/activities/controllers/admin-activity-positions.controller.ts:84 |
 | GET | /api/admin/v1/activities/:activityId/reconciliation | Admin - Activities | auth | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-participation.controller.ts:55; src/modules/activities/controllers/admin-activity-participation.controller.ts:76 |
 | GET | /api/admin/v1/activities/:activityId/registrations | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:99; src/modules/activity-registrations/activity-registrations.controller.ts:119 |
 | GET | /api/admin/v1/activities/:activityId/registrations/:id/attachments | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/activity-registrations/controllers/registration-attachments.controller.ts:82; src/modules/activity-registrations/controllers/registration-attachments.controller.ts:94 |
@@ -12814,11 +12973,12 @@
 | GET | /api/admin/v1/activities/:id/contribution-policy-selection | Admin - Activity Contribution Policy Selection | rbac | RBAC; admission=-; codes=activity.contribution-policy.read; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-contribution-policy-selection.controller.ts:33; src/modules/activities/controllers/admin-activity-contribution-policy-selection.controller.ts:53 |
 | GET | /api/admin/v1/activities/:id/metric-selection | Admin - Activity Metric Selection | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-metric-selection.controller.ts:31; src/modules/activities/controllers/admin-activity-metric-selection.controller.ts:42 |
 | GET | /api/admin/v1/activities/:id/registration-form | Admin - Activity Registration Form | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/activity-authoring-resources.controller.ts:145; src/modules/activities/controllers/activity-authoring-resources.controller.ts:161 |
-| GET | /api/admin/v1/activities/:id/simple-draft | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:136; src/modules/activities/controllers/admin-simple-activities.controller.ts:160 |
+| GET | /api/admin/v1/activities/:id/simple-draft | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:191; src/modules/activities/controllers/admin-simple-activities.controller.ts:215 |
 | GET | /api/admin/v1/activities/:id/time-policy-selection | Admin - Activity Time Policy Selection | rbac | RBAC; admission=-; codes=activity.time-policy.read; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-time-policy-selection.controller.ts:33; src/modules/activities/controllers/admin-activity-time-policy-selection.controller.ts:48 |
+| GET | /api/admin/v1/activities/activity-type-options | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:56; src/modules/activities/controllers/admin-simple-activities.controller.ts:67 |
 | GET | /api/admin/v1/activities/options | Admin - Activities | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/activities.controller.ts:99; src/modules/activities/activities.controller.ts:110 |
-| GET | /api/admin/v1/activities/organization-options | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:54; src/modules/activities/controllers/admin-simple-activities.controller.ts:69 |
-| GET | /api/admin/v1/activities/template-version-options | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:72; src/modules/activities/controllers/admin-simple-activities.controller.ts:96 |
+| GET | /api/admin/v1/activities/organization-options | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:70; src/modules/activities/controllers/admin-simple-activities.controller.ts:85 |
+| GET | /api/admin/v1/activities/template-version-options | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:88; src/modules/activities/controllers/admin-simple-activities.controller.ts:112 |
 | GET | /api/admin/v1/activity-metric-definitions | Admin - Activity Metric Definitions | rbac | RBAC; admission=-; codes=activity-metric.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:38; src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:47 |
 | GET | /api/admin/v1/activity-metric-definitions/:id | Admin - Activity Metric Definitions | rbac | RBAC; admission=-; codes=activity-metric.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:50; src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:61 |
 | GET | /api/admin/v1/activity-metric-rule-bindings | Admin - Activity Metric Rule Bindings | rbac | RBAC; admission=-; codes=activity-metric.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-rule-bindings.controller.ts:57; src/modules/activities/controllers/admin-activity-metric-rule-bindings.controller.ts:63 |
@@ -12827,8 +12987,9 @@
 | GET | /api/admin/v1/activity-publish-reviews | Admin - Activity Publish Reviews | rbac | RBAC; admission=-; codes=activity-review.read.request; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:61; src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:73 |
 | GET | /api/admin/v1/activity-publish-reviews/:id | Admin - Activity Publish Reviews | rbac | RBAC; admission=-; codes=activity-review.read.request; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:76; src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:92 |
 | GET | /api/admin/v1/activity-publish-reviews/:id/referenced-policies | Admin - Activity Publish Reviews | rbac | RBAC; admission=-; codes=activity-review.read.request; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:95; src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:114 |
-| GET | /api/admin/v1/activity-template-versions | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:37; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:46 |
-| GET | /api/admin/v1/activity-template-versions/:id | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:48; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:60 |
+| GET | /api/admin/v1/activity-template-versions | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:38; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:47 |
+| GET | /api/admin/v1/activity-template-versions/:id | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:60; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:72 |
+| GET | /api/admin/v1/activity-template-versions/editor-options | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:49; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:57 |
 | GET | /api/admin/v1/activity-time-policies | Admin - Activity Time Policies | rbac | RBAC; admission=-; codes=activity-time-policy.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-time-policies.controller.ts:56; src/modules/activities/controllers/admin-activity-time-policies.controller.ts:72 |
 | GET | /api/admin/v1/activity-time-policies/:id | Admin - Activity Time Policies | rbac | RBAC; admission=-; codes=activity-time-policy.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-time-policies.controller.ts:75; src/modules/activities/controllers/admin-activity-time-policies.controller.ts:91 |
 | GET | /api/admin/v1/activity-time-policies/:id/versions | Admin - Activity Time Policies | rbac | RBAC; admission=-; codes=activity-time-policy.read.catalog; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-time-policies.controller.ts:94; src/modules/activities/controllers/admin-activity-time-policies.controller.ts:114 |
@@ -12878,6 +13039,7 @@
 | GET | /api/admin/v1/memberships/conflicts | Admin - Memberships | rbac | RBAC; admission=-; codes=membership.list.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships-admin.controller.ts:75; src/modules/member-departments/memberships-admin.controller.ts:87 |
 | GET | /api/admin/v1/meta/dashboard-summary | Admin - Meta | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:59; src/modules/meta/meta.controller.ts:68 |
 | GET | /api/admin/v1/meta/participation-overview | Admin - Meta | auth | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:71; src/modules/meta/meta.controller.ts:86 |
+| GET | /api/admin/v1/my/activity-place-presets | Admin - My Activity Places | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:60; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:66 |
 | GET | /api/admin/v1/notification-wechat-templates | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-wechat-template.admin.controller.ts:31; src/modules/notifications/notification-wechat-template.admin.controller.ts:40 |
 | GET | /api/admin/v1/notifications | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:91; src/modules/notifications/notification-admin.controller.ts:100 |
 | GET | /api/admin/v1/notifications/:id | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:103; src/modules/notifications/notification-admin.controller.ts:114 |
@@ -12930,8 +13092,8 @@
 | GET | /api/app/v1/activities | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:50; src/modules/activities/controllers/app-activities.controller.ts:65 |
 | GET | /api/app/v1/activities/:activityId/positions | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:97; src/modules/activities/controllers/app-activities.controller.ts:117 |
 | GET | /api/app/v1/activities/:activityId/sessions/:sessionId/my-punch-state | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:137; src/modules/attendances/controllers/app-activity-punches.controller.ts:158 |
-| GET | /api/app/v1/activities/:id | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:147; src/modules/activities/controllers/app-activities.controller.ts:170 |
-| GET | /api/app/v1/activities/:id/registration-insurance | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:124; src/modules/activities/controllers/app-activities.controller.ts:142 |
+| GET | /api/app/v1/activities/:id | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:155; src/modules/activities/controllers/app-activities.controller.ts:178 |
+| GET | /api/app/v1/activities/:id/registration-insurance | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:128; src/modules/activities/controllers/app-activities.controller.ts:146 |
 | GET | /api/app/v1/activities/available | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:72; src/modules/activities/controllers/app-activities.controller.ts:89 |
 | GET | /api/app/v1/contents | Mobile - Content | auth | LOGIN_SCOPED; admission=app-member; codes=content.read.record; require=all; scopes=visibility:content-visibility; engine=authz-scoped | code | src/modules/content/content-app.controller.ts:36; src/modules/content/content-app.controller.ts:50 |
 | GET | /api/app/v1/contents/:id | Mobile - Content | auth | LOGIN_SCOPED; admission=app-member; codes=content.read.record; require=all; scopes=visibility:content-visibility; engine=authz-scoped | code | src/modules/content/content-app.controller.ts:53; src/modules/content/content-app.controller.ts:70 |
@@ -12951,6 +13113,7 @@
 | GET | /api/app/v1/my/activity-batch-jobs | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:47; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:61 |
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:64; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:83 |
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId/items | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:86; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:106 |
+| GET | /api/app/v1/my/activity-place-presets | App - My Activity Places | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:60; src/modules/activities/controllers/app-activity-place-presets.controller.ts:71 |
 | GET | /api/app/v1/my/certificates | Mobile - My Certificates | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:42; src/modules/certificates/controllers/app-my-certificates.controller.ts:64 |
 | GET | /api/app/v1/my/managed-activities | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:236; src/modules/activities/controllers/app-managed-activities.controller.ts:250 |
 | GET | /api/app/v1/my/managed-activities/:activityId | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1281; src/modules/activities/controllers/app-managed-activities.controller.ts:1300 |
@@ -13076,7 +13239,7 @@
 | GET | /api/system/v1/users/:userId/roles | Ops - User Roles | rbac | RBAC; admission=-; codes=rbac.user-role.read; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/user-roles.controller.ts:57; src/modules/permissions/user-roles.controller.ts:71 |
 | GET | /api/system/v1/wechat-settings | Ops - WeChat Settings | rbac | RBAC; admission=-; codes=wechat-setting.read.singleton; require=all; scopes=-; engine=rbac-global | code | src/modules/wechat/wechat-settings.controller.ts:45; src/modules/wechat/wechat-settings.controller.ts:54 |
 | GET | /api/system/v1/wecom-settings | Ops - WeCom Settings | rbac | RBAC; admission=-; codes=wecom-setting.read.singleton; require=all; scopes=-; engine=rbac-global | code | src/modules/wecom/wecom-settings.controller.ts:53; src/modules/wecom/wecom-settings.controller.ts:62 |
-| PATCH | /api/admin/v1/activities/:activityId/positions/:activityPositionId | Admin - Activity Positions | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:83; src/modules/activities/controllers/admin-activity-positions.controller.ts:107 |
+| PATCH | /api/admin/v1/activities/:activityId/positions/:activityPositionId | Admin - Activity Positions | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:87; src/modules/activities/controllers/admin-activity-positions.controller.ts:111 |
 | PATCH | /api/admin/v1/activities/:activityId/registrations/:id/approve | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:247; src/modules/activity-registrations/activity-registrations.controller.ts:278 |
 | PATCH | /api/admin/v1/activities/:activityId/registrations/:id/cancel | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.cancel.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:316; src/modules/activity-registrations/activity-registrations.controller.ts:341 |
 | PATCH | /api/admin/v1/activities/:activityId/registrations/:id/reject | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.reject.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:289; src/modules/activity-registrations/activity-registrations.controller.ts:313 |
@@ -13163,8 +13326,9 @@
 | POST | /api/admin/v1/activities/:activityId/responsibilities/collaborators | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:74; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:98 |
 | POST | /api/admin/v1/activities/:activityId/responsibilities/transfer | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:132; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:158 |
 | POST | /api/admin/v1/activities/:id/complete | Admin - Activities | rbac | RBAC; admission=-; codes=activity.complete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/activities.controller.ts:367; src/modules/activities/activities.controller.ts:387 |
-| POST | /api/admin/v1/activities/:id/publish-reviews | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:201; src/modules/activities/controllers/admin-simple-activities.controller.ts:233 |
-| POST | /api/admin/v1/activities/from-template | Admin - Simple Activities | rbac | RBAC; admission=app-member; codes=activity.create.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:99; src/modules/activities/controllers/admin-simple-activities.controller.ts:133 |
+| POST | /api/admin/v1/activities/:id/publish-reviews | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:256; src/modules/activities/controllers/admin-simple-activities.controller.ts:288 |
+| POST | /api/admin/v1/activities/from-template | Admin - Simple Activities | rbac | RBAC; admission=app-member; codes=activity.create.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:115; src/modules/activities/controllers/admin-simple-activities.controller.ts:149 |
+| POST | /api/admin/v1/activities/simple-direct | Admin - Simple Activities | rbac | RBAC; admission=app-member; codes=activity.create.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:152; src/modules/activities/controllers/admin-simple-activities.controller.ts:188 |
 | POST | /api/admin/v1/activity-metric-definitions | Admin - Activity Metric Definitions | rbac | RBAC; admission=-; codes=activity-metric.manage.definition; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:64; src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:89 |
 | POST | /api/admin/v1/activity-metric-definitions/:id/activate | Admin - Activity Metric Definitions | rbac | RBAC; admission=-; codes=activity-metric.manage.definition; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:130; src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:157 |
 | POST | /api/admin/v1/activity-metric-definitions/:id/retire | Admin - Activity Metric Definitions | rbac | RBAC; admission=-; codes=activity-metric.manage.definition; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:164; src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:191 |
@@ -13174,9 +13338,9 @@
 | POST | /api/admin/v1/activity-metric-sets/:id/retire | Admin - Activity Metric Sets | rbac | RBAC; admission=-; codes=activity-metric.manage.set; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-sets.controller.ts:155; src/modules/activities/controllers/admin-activity-metric-sets.controller.ts:179 |
 | POST | /api/admin/v1/activity-publish-reviews/:id/approve | Admin - Activity Publish Reviews | rbac | RBAC; admission=-; codes=activity.publish.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:117; src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:149 |
 | POST | /api/admin/v1/activity-publish-reviews/:id/return | Admin - Activity Publish Reviews | rbac | RBAC; admission=-; codes=activity-review.return.request; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:152; src/modules/activities/controllers/admin-activity-publish-reviews.controller.ts:175 |
-| POST | /api/admin/v1/activity-template-versions | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:62; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:88 |
-| POST | /api/admin/v1/activity-template-versions/:id/activate | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:119; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:145 |
-| POST | /api/admin/v1/activity-template-versions/:id/retire | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:147; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:170 |
+| POST | /api/admin/v1/activity-template-versions | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:74; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:100 |
+| POST | /api/admin/v1/activity-template-versions/:id/activate | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:131; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:157 |
+| POST | /api/admin/v1/activity-template-versions/:id/retire | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:159; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:182 |
 | POST | /api/admin/v1/activity-time-policies | Admin - Activity Time Policies | rbac | RBAC; admission=-; codes=activity-time-policy.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-time-policies.controller.ts:136; src/modules/activities/controllers/admin-activity-time-policies.controller.ts:162 |
 | POST | /api/admin/v1/activity-time-policies/:id/versions | Admin - Activity Time Policies | rbac | RBAC; admission=-; codes=activity-time-policy.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-time-policies.controller.ts:169; src/modules/activities/controllers/admin-activity-time-policies.controller.ts:196 |
 | POST | /api/admin/v1/activity-time-policies/:id/versions/:versionId/activate | Admin - Activity Time Policies | rbac | RBAC; admission=-; codes=activity-time-policy.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-time-policies.controller.ts:203; src/modules/activities/controllers/admin-activity-time-policies.controller.ts:231 |
@@ -13217,6 +13381,7 @@
 | POST | /api/admin/v1/members/accounts/bulk-grant | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:158; src/modules/members/members.controller.ts:172 |
 | POST | /api/admin/v1/memberships/transfer | Admin - Memberships | rbac | RBAC; admission=-; codes=membership.transfer.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships-admin.controller.ts:91; src/modules/member-departments/memberships-admin.controller.ts:115 |
 | POST | /api/admin/v1/meta/resolve-labels | Admin - Meta | rbac | RBAC; admission=-; codes=meta.resolve.label; require=all; scopes=-; engine=rbac-global | code | src/modules/meta/meta.controller.ts:39; src/modules/meta/meta.controller.ts:52 |
+| POST | /api/admin/v1/my/activity-place-presets | Admin - My Activity Places | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:69; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:81 |
 | POST | /api/admin/v1/notifications | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:71; src/modules/notifications/notification-admin.controller.ts:88 |
 | POST | /api/admin/v1/notifications/:id/archive | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.publish.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:209; src/modules/notifications/notification-admin.controller.ts:228 |
 | POST | /api/admin/v1/notifications/:id/publish | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.publish.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:165; src/modules/notifications/notification-admin.controller.ts:184 |
@@ -13265,6 +13430,7 @@
 | POST | /api/app/v1/my/activity-batch-jobs/:jobId/retry-failed | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:109; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:129 |
 | POST | /api/app/v1/my/activity-invitations/:invitationId/accept | Mobile - My Activity Invitations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:36; src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:64 |
 | POST | /api/app/v1/my/activity-invitations/:invitationId/decline | Mobile - My Activity Invitations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:71; src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:95 |
+| POST | /api/app/v1/my/activity-place-presets | App - My Activity Places | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:74; src/modules/activities/controllers/app-activity-place-presets.controller.ts:91 |
 | POST | /api/app/v1/my/attendance-member-credential/render | Mobile - My Attendance Member Credential | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:25; src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:44 |
 | POST | /api/app/v1/my/attendance/qr-reference/resolve | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-attendance-qr-reference.controller.ts:44; src/modules/attendances/controllers/app-attendance-qr-reference.controller.ts:65 |
 | POST | /api/app/v1/my/managed-activities | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record,activity.create.cross-org; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:253; src/modules/activities/controllers/app-managed-activities.controller.ts:281 |
@@ -13413,10 +13579,10 @@
 | PUT | /api/admin/v1/activities/:id/gallery | Admin - Activities | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/activities.controller.ts:238; src/modules/activities/activities.controller.ts:258 |
 | PUT | /api/admin/v1/activities/:id/metric-selection | Admin - Activity Metric Selection | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-metric-selection.controller.ts:44; src/modules/activities/controllers/admin-activity-metric-selection.controller.ts:72 |
 | PUT | /api/admin/v1/activities/:id/registration-form | Admin - Activity Registration Form | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/activity-authoring-resources.controller.ts:164; src/modules/activities/controllers/activity-authoring-resources.controller.ts:187 |
-| PUT | /api/admin/v1/activities/:id/simple-draft | Admin - Simple Activities | rbac | RBAC; admission=app-member; codes=activity.update.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:163; src/modules/activities/controllers/admin-simple-activities.controller.ts:198 |
+| PUT | /api/admin/v1/activities/:id/simple-draft | Admin - Simple Activities | rbac | RBAC; admission=app-member; codes=activity.update.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:218; src/modules/activities/controllers/admin-simple-activities.controller.ts:253 |
 | PUT | /api/admin/v1/activity-metric-definitions/:id/draft | Admin - Activity Metric Definitions | rbac | RBAC; admission=-; codes=activity-metric.manage.definition; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:96; src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:123 |
 | PUT | /api/admin/v1/activity-metric-sets/:id/draft | Admin - Activity Metric Sets | rbac | RBAC; admission=-; codes=activity-metric.manage.set; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-sets.controller.ts:93; src/modules/activities/controllers/admin-activity-metric-sets.controller.ts:117 |
-| PUT | /api/admin/v1/activity-template-versions/:id/draft | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:90; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:117 |
+| PUT | /api/admin/v1/activity-template-versions/:id/draft | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:102; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:129 |
 | PUT | /api/admin/v1/contents/:id/cover | Admin - Content | rbac | RBAC; admission=-; codes=content.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:303; src/modules/content/content-admin.controller.ts:323 |
 | PUT | /api/admin/v1/members/:id/audience-tags | Admin - Members | rbac | RBAC; admission=-; codes=member.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:339; src/modules/members/members.controller.ts:356 |
 | PUT | /api/admin/v1/notification-wechat-templates/:typeCode | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.update.template; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-wechat-template.admin.controller.ts:43; src/modules/notifications/notification-wechat-template.admin.controller.ts:61 |

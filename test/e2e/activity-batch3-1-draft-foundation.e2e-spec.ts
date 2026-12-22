@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Prisma, Role } from '@prisma/client';
 import request from 'supertest';
@@ -207,6 +208,7 @@ describe('Activity batch3 slice1 draft foundation', () => {
       startAt: '2099-10-01T01:00:00.000Z',
       endAt: '2099-10-01T08:00:00.000Z',
       location: '深圳',
+      ...activityMapPoint,
       allocationModeCode: 'first_come',
       registrationModeCode: 'open_apply',
       visibilityCode: 'internal',
@@ -222,6 +224,7 @@ describe('Activity batch3 slice1 draft foundation', () => {
       startAt: '2099-10-01T02:00:00.000Z',
       endAt: '2099-10-01T05:00:00.000Z',
       locationText: '集合点',
+      ...sessionMapPoint,
       capacity: 12,
       checkInOpenAt: '2099-10-01T01:30:00.000Z',
       checkInCloseAt: '2099-10-01T02:30:00.000Z',

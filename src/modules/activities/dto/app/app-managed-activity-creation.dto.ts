@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  type ActivityVisibilityCode,
+} from '../../activity-visibility-codes';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -10,6 +14,8 @@ import {
   IsDateString,
   IsIn,
   IsInt,
+  IsNumber,
+  Max,
   IsObject,
   IsString,
   Matches,
@@ -215,7 +221,7 @@ export class AppActivityCreationRequestDto {
   endAt!: string;
 
   @ApiProperty({
-    description: '地点文字；紧急模式仅限粗略地点，不填精确坐标',
+    description: '地图标准地址或线上参与说明。紧急通知只发送单独的粗略地点。',
     minLength: 1,
     maxLength: 200,
   })
@@ -223,9 +229,40 @@ export class AppActivityCreationRequestDto {
   @MinLength(1)
   @MaxLength(200)
   location!: string;
+
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
 }
 
 export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
+  @ApiPropertyOptional({
+    enum: ACTIVITY_VISIBILITY_CODES,
+    description: '仅覆盖这次活动的可见范围，省略时沿用所选模板。',
+  })
+  @OmittableOnly()
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
+  visibilityCode?: ActivityVisibilityCode;
+
+  @ApiPropertyOptional({
+    description:
+      '常规单场单岗模板按本次活动起止时间和主地点创建。多场次、独立场次选点和专业模板保留原编排。',
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  useActivityScheduleForSimpleTemplate?: boolean;
+
+  @ApiPropertyOptional({
+    description: '明确将本次活动地点用于没有独立选点的模板场次，保留各场次已选位置',
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  useActivityLocationForUnmappedSessions?: boolean;
+
   @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' })
   @ValidateIf((_, value: unknown) => value !== undefined && value !== null)
   @IsDateString()
@@ -263,12 +300,14 @@ export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
   @Min(1)
   confirmedCapacity?: number | null;
 
-  @ApiProperty({
-    description: '模板文字地点转换为本地快照时使用的明确可见性',
+  @ApiPropertyOptional({
+    description: '地点范围，新建时默认公开；沿用原有受限地点时保留原范围',
     enum: CREATION_PLACE_VISIBILITIES,
+    default: 'public',
   })
+  @OmittableOnly()
   @IsIn(CREATION_PLACE_VISIBILITIES)
-  defaultPlaceVisibilityCode!: (typeof CREATION_PLACE_VISIBILITIES)[number];
+  defaultPlaceVisibilityCode?: (typeof CREATION_PLACE_VISIBILITIES)[number];
 
   @ApiPropertyOptional({
     description: '按活动/场次 scope 指定地点；未指定 scope 复制模板文字地点',
@@ -286,6 +325,39 @@ export class AppQuickActivityCreationDto extends AppActivityCreationRequestDto {
 }
 
 export class AppEmergencyActivityCreationDto extends AppActivityCreationRequestDto {
+  @ApiProperty({
+    description: '仅用于呼叫通知的粗略地点，不包含精确地址或集合点',
+    minLength: 1,
+    maxLength: 200,
+  })
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(200)
+  coarseLocation!: string;
+
+  @ApiPropertyOptional({ minimum: -180, maximum: 180 })
+  @OmittableOnly()
+  @IsNumber({ maxDecimalPlaces: 7 })
+  @Min(-180)
+  @Max(180)
+  locationLongitude?: number;
+
+  @ApiPropertyOptional({ minimum: -90, maximum: 90 })
+  @OmittableOnly()
+  @IsNumber({ maxDecimalPlaces: 7 })
+  @Min(-90)
+  @Max(90)
+  locationLatitude?: number;
+
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
+
   @ApiPropertyOptional({
     description: '显式指标选择；省略保留 unconfigured，不改变旧请求 hash',
     type: () => AppActivityMetricSelectionInputDto,

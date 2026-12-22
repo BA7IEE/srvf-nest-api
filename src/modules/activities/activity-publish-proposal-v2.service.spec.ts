@@ -448,7 +448,12 @@ describe('ActivityPublishProposalV2Service', () => {
     const internals = service as unknown as Record<string, jest.Mock>;
     const state = {
       workflowRevision: 11,
-      activity: { title: 'initial qualification probe', allocationModeCode: 'qualification_rank' },
+      activity: {
+        isOnline: true,
+        location: '视频会议',
+        title: 'initial qualification probe',
+        allocationModeCode: 'qualification_rank',
+      },
       sessions: [],
       templateVersionId: null,
       resolvedConfig: { templateVersionId: null },
@@ -501,7 +506,12 @@ describe('ActivityPublishProposalV2Service', () => {
     const internals = service as unknown as Record<string, jest.Mock>;
     const state = {
       workflowRevision: 12,
-      activity: { title: 'configured time policy', allocationModeCode: 'qualification_rank' },
+      activity: {
+        isOnline: true,
+        location: '视频会议',
+        title: 'configured time policy',
+        allocationModeCode: 'qualification_rank',
+      },
       sessions: [],
       templateVersionId: null,
       resolvedConfig: { templateVersionId: null },

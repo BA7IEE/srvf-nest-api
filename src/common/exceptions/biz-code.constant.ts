@@ -1637,6 +1637,12 @@ export const BizCode = {
     message: '场次考勤时间配置无效',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
+  ACTIVITY_MAP_LOCATION_INVALID: {
+    code: 20260,
+    message:
+      '线下活动和每个场次都要在地图选点，或选带坐标的常用地点。线上活动请填写参与说明并关闭定位签到。',
+    httpStatus: HttpStatus.BAD_REQUEST,
+  },
   ACTIVITY_SESSION_LOCATION_POLICY_INVALID: {
     code: 20136,
     message: '场次定位策略无效',

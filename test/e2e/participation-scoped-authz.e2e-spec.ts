@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
 import type { INestApplication } from '@nestjs/common';
 import {
@@ -282,6 +283,7 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
           startAt: new Date(pastIso('06-01T01:00:00.000Z')),
           endAt: new Date(futureIso('06-01T05:00:00.000Z')),
           location: '训练场',
+          ...activityMapPoint,
           statusCode,
           isPublicRegistration: true,
         },

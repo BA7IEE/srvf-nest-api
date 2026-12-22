@@ -487,7 +487,7 @@ describe('C1 D1 nonempty migration rehearsal', () => {
             "SELECT (to_jsonb(a) - ARRAY['metricRequirementCode','selectedMetricSetVersionId','selectedMetricSetDefinitionHash','metricSelectionRevision','timePolicySelectionRevision','currentTimePolicySelectionRevisionId','contributionPolicySelectionRevision','currentContributionPolicySelectionRevisionId'])::text FROM \"Activity\" a WHERE \"id\"='c1_legacy_activity'",
           ),
         ),
-      ).toEqual(JSON.parse(before));
+      ).toEqual({ ...JSON.parse(before), isOnline: false, locationSupplement: null });
       expect(
         JSON.parse(
           sql(

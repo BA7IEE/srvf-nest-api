@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  type ActivityVisibilityCode,
+} from '../../activity-visibility-codes';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -85,11 +89,11 @@ export class AdminTemplateActivityDefinitionDto {
     description: '可见性',
     type: String,
     nullable: true,
-    enum: ['internal', 'invitation'],
+    enum: ACTIVITY_VISIBILITY_CODES,
   })
   @IsOptional()
-  @IsIn(['internal', 'invitation'])
-  visibilityCode?: 'internal' | 'invitation' | null;
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
+  visibilityCode?: ActivityVisibilityCode | null;
   @ApiPropertyOptional({ description: '默认定位要求', type: Boolean, nullable: true })
   @IsOptional()
   @IsBoolean()

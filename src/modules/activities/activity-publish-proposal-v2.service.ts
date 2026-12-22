@@ -1,5 +1,12 @@
+import {
+  assertMapLocations,
+  assertLocationEdit,
+  cleanSupplement,
+  invalidMapLocation,
+} from './activity-map-location';
+import { templateChoiceReceipt, skipsImplicitTemplate } from './activity-simple-origin';
 import { assertActivityMarkdown, assertActivityMarkdownReferences } from './activity-markdown';
-import { syncOrdinaryPrimaryPlace } from './activity-place-writer';
+import { syncApprovedActivityPlace, syncOrdinaryPrimaryPlace } from './activity-place-writer';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
 import { createHash } from 'node:crypto';
 
@@ -134,6 +141,8 @@ interface ProposalActivity {
   startAt: string;
   endAt: string;
   location: string;
+  isOnline?: boolean;
+  locationSupplement?: string | null;
   description: string | null;
   capacity: number | null;
   genderRequirementCode: string | null;
@@ -192,6 +201,7 @@ interface ProposalSession {
   startAt: string;
   endAt: string;
   locationText: string;
+  locationSupplement?: string | null;
   meetingPoint: string | null;
   executionPoint: string | null;
   evacuationPoint: string | null;
@@ -561,6 +571,7 @@ interface CurrentProposalState {
   workflowRevision: number;
   activity: ProposalActivity;
   sessions: ProposalSession[];
+  directCreation: boolean;
   /** Stored selection fact; unlike templateVersionId it is never synthesized from fallback. */
   selectedTemplateVersionId: string | null;
   templateVersionId: string | null;
@@ -602,11 +613,14 @@ const proposalActivitySelect = {
   title: true,
   activityTypeCode: true,
   selectedTemplateVersionId: true,
+  creationCommandReceipts: templateChoiceReceipt,
   allocationModeCode: true,
   organizationId: true,
   startAt: true,
   endAt: true,
   location: true,
+  isOnline: true,
+  locationSupplement: true,
   description: true,
   capacity: true,
   genderRequirementCode: true,
@@ -633,6 +647,7 @@ const proposalActivitySelect = {
       startAt: true,
       endAt: true,
       locationText: true,
+      locationSupplement: true,
       meetingPoint: true,
       executionPoint: true,
       evacuationPoint: true,
@@ -895,6 +910,7 @@ export class ActivityPublishProposalV2Service {
       expectedRegistrationFormVersion,
     );
     this.assertProposalValid(current.activity, current.sessions);
+    assertMapLocations(current.activity, current.sessions);
     const metric = this.currentV7MetricSelection(current);
     if (metric.selection === null) {
       throw new BizException(BizCode.ACTIVITY_METRIC_SELECTION_INVALID);
@@ -995,17 +1011,68 @@ export class ActivityPublishProposalV2Service {
         current.activity.content,
       );
     }
+    const nextOnline = dto.activityPatch.isOnline ?? activity.isOnline ?? false;
+    const modeChanged = nextOnline !== (activity.isOnline ?? false);
+    assertLocationEdit(
+      nextOnline,
+      {
+        address: activity.location,
+        longitude: activity.locationLongitude,
+        latitude: activity.locationLatitude,
+      },
+      {
+        address: dto.activityPatch.location?.trim(),
+        longitude: dto.activityPatch.locationLongitude,
+        latitude: dto.activityPatch.locationLatitude,
+        locationSupplement: dto.activityPatch.locationSupplement,
+        modeChanged,
+      },
+    );
+    for (const patch of dto.sessions.update) {
+      const session = sessions.find((s) => s.sessionId === patch.sessionId);
+      if (session)
+        assertLocationEdit(
+          nextOnline,
+          {
+            address: session.locationText,
+            longitude: session.longitude,
+            latitude: session.latitude,
+          },
+          {
+            address: patch.locationText?.trim(),
+            longitude: patch.longitude,
+            latitude: patch.latitude,
+            locationSupplement: patch.locationSupplement,
+            modeChanged,
+          },
+        );
+    }
     this.applyActivityPatch(activity, dto.activityPatch as unknown as Partial<ProposalActivity>);
+    if (modeChanged && nextOnline) {
+      activity.locationLongitude = activity.locationLatitude = null;
+      activity.locationSupplement = cleanSupplement(dto.activityPatch.locationSupplement);
+      for (const session of sessions) {
+        if (
+          session.statusCode !== 'scheduled' ||
+          dto.sessions.cancel.some((item) => item.sessionId === session.sessionId)
+        )
+          continue;
+        // Do not turn a street address into an online meeting instruction on approval.
+        const change = dto.sessions.update.find((item) => item.sessionId === session.sessionId);
+        if (!change?.locationText?.trim()) invalidMapLocation();
+        session.locationSupplement = cleanSupplement(change.locationSupplement);
+        session.longitude = session.latitude = null;
+      }
+    }
     this.applySessionCollections(sessions, dto);
     this.applyPositionCollections(sessions, dto);
     this.sortCollections(sessions);
     this.assertProposalValid(activity, sessions);
+    assertMapLocations(activity, sessions);
 
-    const template = await this.findTemplate(
-      tx,
-      current.selectedTemplateVersionId,
-      activity.activityTypeCode,
-    );
+    const template = current.directCreation
+      ? null
+      : await this.findTemplate(tx, current.selectedTemplateVersionId, activity.activityTypeCode);
     const resolvedConfig = this.resolveConfig(activity, sessions, template);
     const registrationForm =
       dto.registrationForm === undefined
@@ -1686,6 +1753,9 @@ export class ActivityPublishProposalV2Service {
         ? this.snapshotV7MetricFields(snapshot)
         : undefined,
     );
+    if (!input.publish && snapshot.base) {
+      await syncApprovedActivityPlace(tx, activityId, snapshot.base.activity, snapshot.activity);
+    }
     const sessionIds = await this.applySessions(
       tx,
       activityId,
@@ -1994,6 +2064,8 @@ export class ActivityPublishProposalV2Service {
       startAt: row.startAt.toISOString(),
       endAt: row.endAt.toISOString(),
       location: row.location,
+      ...(row.isOnline ? { isOnline: true } : {}),
+      ...(row.locationSupplement ? { locationSupplement: row.locationSupplement } : {}),
       description: row.description,
       capacity: row.capacity,
       genderRequirementCode: row.genderRequirementCode,
@@ -2024,6 +2096,7 @@ export class ActivityPublishProposalV2Service {
       startAt: session.startAt.toISOString(),
       endAt: session.endAt.toISOString(),
       locationText: session.locationText,
+      ...(session.locationSupplement ? { locationSupplement: session.locationSupplement } : {}),
       meetingPoint: session.meetingPoint,
       executionPoint: session.executionPoint,
       evacuationPoint: session.evacuationPoint,
@@ -2064,11 +2137,10 @@ export class ActivityPublishProposalV2Service {
       })),
     }));
     this.sortCollections(sessions);
-    const template = await this.findTemplate(
-      tx,
-      row.selectedTemplateVersionId,
-      activity.activityTypeCode,
-    );
+    const directCreation = skipsImplicitTemplate(row);
+    const template = directCreation
+      ? null
+      : await this.findTemplate(tx, row.selectedTemplateVersionId, activity.activityTypeCode);
     let timePolicySelection: CurrentProposalState['timePolicySelection'];
     if (includeV8Facts) {
       const pointer = await tx.activity.findUniqueOrThrow({
@@ -2155,6 +2227,7 @@ export class ActivityPublishProposalV2Service {
       workflowRevision: row.workflowRevision,
       activity,
       sessions,
+      directCreation,
       selectedTemplateVersionId: row.selectedTemplateVersionId,
       templateVersionId: template?.id ?? null,
       resolvedConfig: this.resolveConfig(activity, sessions, template),
@@ -4703,6 +4776,9 @@ export class ActivityPublishProposalV2Service {
     } = patch;
     if (directValues.content !== undefined) assertActivityMarkdown(directValues.content);
     assignDefined(activity, directValues);
+    if (patch.location !== undefined) activity.location = patch.location.trim();
+    if (patch.locationSupplement !== undefined)
+      activity.locationSupplement = cleanSupplement(patch.locationSupplement);
     if (startAt !== undefined) {
       activity.startAt = dateInput(startAt, BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
     }
@@ -4923,7 +4999,9 @@ export class ActivityPublishProposalV2Service {
     if (patch.endAt !== undefined) {
       session.endAt = dateInput(patch.endAt, BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
     }
-    if (patch.locationText !== undefined) session.locationText = patch.locationText;
+    if (patch.locationText !== undefined) session.locationText = patch.locationText.trim();
+    if (patch.locationSupplement !== undefined)
+      session.locationSupplement = cleanSupplement(patch.locationSupplement);
     if (patch.meetingPoint !== undefined) session.meetingPoint = patch.meetingPoint;
     if (patch.executionPoint !== undefined) session.executionPoint = patch.executionPoint;
     if (patch.evacuationPoint !== undefined) session.evacuationPoint = patch.evacuationPoint;
@@ -4996,7 +5074,8 @@ export class ActivityPublishProposalV2Service {
       name: input.name,
       startAt: dateInput(input.startAt, BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID),
       endAt: dateInput(input.endAt, BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID),
-      locationText: input.locationText,
+      locationText: input.locationText.trim(),
+      locationSupplement: cleanSupplement(input.locationSupplement),
       meetingPoint: input.meetingPoint ?? null,
       executionPoint: input.executionPoint ?? null,
       evacuationPoint: input.evacuationPoint ?? null,
@@ -5338,6 +5417,8 @@ export class ActivityPublishProposalV2Service {
         startAt: new Date(activity.startAt),
         endAt: new Date(activity.endAt),
         location: activity.location,
+        isOnline: activity.isOnline ?? false,
+        locationSupplement: activity.locationSupplement ?? null,
         description: activity.description,
         capacity: activity.capacity,
         genderRequirementCode: activity.genderRequirementCode,
@@ -5389,6 +5470,7 @@ export class ActivityPublishProposalV2Service {
         startAt: new Date(session.startAt),
         endAt: new Date(session.endAt),
         locationText: session.locationText,
+        locationSupplement: session.locationSupplement ?? null,
         meetingPoint: session.meetingPoint,
         executionPoint: session.executionPoint,
         evacuationPoint: session.evacuationPoint,
@@ -5464,6 +5546,9 @@ export class ActivityPublishProposalV2Service {
       activityId,
       sessionId,
       ...(locationChanged ? { addressText: target.locationText } : {}),
+      ...(base.locationSupplement !== target.locationSupplement
+        ? { instruction: target.locationSupplement ?? null }
+        : {}),
       ...(coordinatesChanged ? { coordinate: { longitude, latitude } } : {}),
     });
   }

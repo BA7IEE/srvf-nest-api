@@ -1,3 +1,4 @@
+import { AuthzModule } from '../authz/authz.module';
 import { Logger, Module, type OnModuleInit } from '@nestjs/common';
 
 import { DatabaseModule } from '../../database/database.module';
@@ -60,6 +61,7 @@ import { WechatSubscribeTemplateService } from './wechat-subscribe-template.serv
 // .github/workflows/docker-smoke.yml 的 grep 步骤)。
 @Module({
   imports: [
+    AuthzModule,
     DatabaseModule,
     SmsModule,
     PermissionsModule,

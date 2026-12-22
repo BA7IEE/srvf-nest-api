@@ -19,6 +19,26 @@ import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 
+const selectedPoint = {
+  longitude: 114.0612,
+  latitude: 22.5461,
+  coordinateSystemCode: 'wgs84',
+} as const;
+function selectedAddress(addressText: string) {
+  return [
+    {
+      roleCode: 'primary',
+      visibilityCode: 'staff',
+      inline: {
+        name: addressText,
+        addressText,
+        checkInEligible: false,
+        coordinate: selectedPoint,
+      },
+    },
+  ];
+}
+
 const ROOT = '/api/admin/v1/activities';
 const baseDefinition = {
   activity: { allocationModeCode: 'first_come', capacity: 2, requiresInsurance: true },
@@ -141,6 +161,8 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       const type = await db.dictType.create({ data: { code, label: code } });
       await db.dictItem.create({ data: { typeId: type.id, code: value, label: value } });
     }
+    const roleType = await db.dictType.findUniqueOrThrow({ where: { code: 'attendance_role' } });
+    await db.dictItem.create({ data: { typeId: roleType.id, code: 'member', label: '队员' } });
     await seedActivityResponsibilitySystemRoles(app);
     publisher = await user('publisher');
     reviewer = await user('reviewer');
@@ -330,6 +352,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         'definitionHash',
         'statusCode',
         'activityTypeCode',
+        'visibilityCode',
         'family',
         'effectiveFrom',
         'effectiveTo',
@@ -345,6 +368,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       startAt: '2099-09-01T00:00:00.000Z',
       endAt: '2099-09-01T03:00:00.000Z',
       location: '原集合点',
+      places: selectedAddress('原集合点'),
       defaultPlaceVisibilityCode: 'staff',
       confirmedCapacity: 2,
       instance: {
@@ -421,7 +445,12 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         {
           roleCode: 'primary',
           visibilityCode: 'staff',
-          inline: { name: '新集合点', addressText: '新集合点', checkInEligible: false },
+          inline: {
+            name: '新集合点',
+            addressText: '新集合点',
+            checkInEligible: false,
+            coordinate: selectedPoint,
+          },
         },
       ],
     };
@@ -724,6 +753,352 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     evidence.outcome = 'PASS';
   }, 30000);
 
+  it('denies the type picker to a signed-in non-member even with a create grant', async () => {
+    const account = await createTestUser(app, { username: key('no_member'), role: Role.USER });
+    await grant(account.id, ['activity.create.record']);
+    const auth = (await loginAs(app, account.username)).authHeader;
+    expectBizError(
+      await request(httpServer(app))
+        .get(ROOT + '/activity-type-options')
+        .set('Authorization', auth),
+      BizCode.FORBIDDEN,
+    );
+  });
+
+  it('limits desktop organization choices to the intersection of membership and creation grants', async () => {
+    const author = await user('orgfilter');
+    const { memberId } = await db.user.findUniqueOrThrow({ where: { id: author.id } });
+    const parent = await db.organization.findUniqueOrThrow({ where: { id: organizationId } });
+    const other = await db.organization.create({
+      data: { name: '仅任职无创建权限', nodeTypeCode: 'team', parentId: parent.parentId },
+    });
+    await db.organizationClosure.createMany({
+      data: [
+        { ancestorId: other.id, descendantId: other.id, depth: 0 },
+        { ancestorId: parent.parentId!, descendantId: other.id, depth: 1 },
+      ],
+    });
+    await db.memberOrganizationMembership.create({
+      data: { memberId: memberId!, organizationId: other.id, membershipType: 'SECONDARY' },
+    });
+    await grant(author.id, ['activity.create.record']);
+    const res = await request(httpServer(app))
+      .get(ROOT + '/organization-options')
+      .set('Authorization', author.auth)
+      .expect(200);
+    expect(res.body.data).toEqual([expect.objectContaining({ organizationId })]);
+  });
+
+  it('rolls back missing GPS, then saves an unlimited insured direct session and its own map point', async () => {
+    const server = httpServer(app);
+    const body = {
+      operationKey: key('direct_gps'),
+      organizationId,
+      title: '直接创建有定位',
+      activityTypeCode: 'training',
+      startAt: '2099-09-08T00:00:00.000Z',
+      endAt: '2099-09-08T02:00:00.000Z',
+      location: '合成地图集合点',
+      defaultPlaceVisibilityCode: 'staff',
+      instance: {
+        capacity: null,
+        requiresInsurance: true,
+        defaultLocationRequired: true,
+        defaultCheckInRadiusMeters: 120,
+      },
+    };
+    const post = (command: object) =>
+      request(server)
+        .post(ROOT + '/simple-direct')
+        .set('Authorization', publisher.auth)
+        .send(command);
+    const count = await db.activity.count();
+    expectBizError(await post(body), BizCode.ACTIVITY_MAP_LOCATION_INVALID);
+    expectBizError(await post({ ...body, isOnline: true }), BizCode.ACTIVITY_MAP_LOCATION_INVALID);
+    expect(await db.activity.count()).toBe(count);
+    const coordinate = {
+      longitude: 116.4102445,
+      latitude: 39.9164043,
+      coordinateSystemCode: 'gcj02',
+    };
+    const created = await post({
+      ...body,
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: {
+            name: body.location,
+            addressText: body.location,
+            coordinate,
+            checkInEligible: true,
+          },
+        },
+      ],
+    }).expect(201);
+    const activityId = created.body.data.activityId as string;
+    const session = await db.activitySession.findFirstOrThrow({ where: { activityId } });
+    expect(session).toMatchObject({ capacity: null, locationRequired: true, radiusMeters: 120 });
+    expect(session.longitude?.toFixed(7)).toBe('116.4040000');
+    expect(session.latitude?.toFixed(7)).toBe('39.9150000');
+    const draft = (
+      await request(server)
+        .get(ROOT + '/' + activityId + '/simple-draft')
+        .set('Authorization', publisher.auth)
+        .expect(200)
+    ).body.data;
+    expect(draft).toMatchObject({
+      selectedTemplateVersionId: null,
+      instance: { requiresInsurance: true, capacity: null },
+      position: { capacity: null },
+    });
+    await request(server)
+      .post(ROOT + '/' + activityId + '/publish-reviews')
+      .set('Authorization', publisher.auth)
+      .send({
+        operationKey: key('send_gps'),
+        confirmation: true,
+        expectedDraftHash: draft.draftHash,
+      })
+      .expect(200);
+  });
+
+  it('keeps an ordinary mobile draft template-free when an active same-type template exists, without changing the legacy path', async () => {
+    const server = httpServer(app);
+    const route = '/api/app/v1/my/managed-activities';
+    const body = {
+      title: '不套用同类型模板',
+      activityTypeCode: 'training',
+      organizationId,
+      startAt: '2099-10-01T01:00:00.000Z',
+      endAt: '2099-10-01T05:00:00.000Z',
+      location: '手机快建会场',
+      locationLongitude: selectedPoint.longitude,
+      locationLatitude: selectedPoint.latitude,
+      allocationModeCode: 'first_come',
+    };
+    const create = (payload: object) =>
+      request(server).post(route).set('Authorization', publisher.auth).send(payload).expect(201);
+    const resolution = async (id: string) =>
+      (
+        await request(server)
+          .get(route + '/' + id + '/template-resolution')
+          .set('Authorization', publisher.auth)
+          .expect(200)
+      ).body.data;
+    const payload = { ...body, operationKey: key('mobile_no_template') };
+    const created = await create(payload);
+    const id: unknown = created.body.data.activity.id;
+    if (typeof id !== 'string') throw new Error('Missing activity ID');
+    expect(created.body.data.draftCreationMode).toBe('managed');
+    expect((await create(payload)).body.data.activity.id).toBe(id);
+    expect(
+      await db.activityCreationCommandReceipt.findUniqueOrThrow({ where: { activityId: id } }),
+    ).toMatchObject({
+      commandCode: 'create_managed_draft',
+      managedWithoutTemplate: true,
+    });
+    expect(await resolution(id)).toMatchObject({ templateVersionId: null });
+    const legacy = await create(body);
+    const legacyId: unknown = legacy.body.data.activity.id;
+    if (typeof legacyId !== 'string') throw new Error('Missing activity ID');
+    expect(await resolution(legacyId)).toMatchObject({
+      templateVersionId: templateId,
+    });
+  });
+
+  it('creates a direct draft with organization rights only, resubmits after return and never inherits an active same-type template', async () => {
+    const server = httpServer(app);
+    const owner = await user('direct');
+    const binding = await grant(owner.id, ['activity.create.record', 'activity.update.record']);
+    const types = await request(server)
+      .get(ROOT + '/activity-type-options')
+      .set('Authorization', owner.auth)
+      .expect(200);
+    expect(types.body.data).toEqual([{ code: 'training', label: 'training' }]);
+    expectBizError(
+      await request(server)
+        .get('/api/admin/v1/activity-template-versions/editor-options')
+        .set('Authorization', owner.auth),
+      BizCode.RBAC_FORBIDDEN,
+    );
+    const facts = {
+      organizationId,
+      startAt: '2099-10-01T15:00:00.000Z',
+      endAt: '2099-10-01T17:00:00.000Z',
+      location: '合成集合点',
+    };
+    const places = selectedAddress(facts.location).map((place) => ({
+      ...place,
+      inline: { ...place.inline, instruction: '北门入口' },
+    }));
+    const body = {
+      ...facts,
+      places,
+      operationKey: key('direct'),
+      title: '独立创建',
+      activityTypeCode: 'training',
+      defaultPlaceVisibilityCode: 'staff',
+      instance: {
+        capacity: 8,
+        requiresInsurance: false,
+        registrationModeCode: 'invitation_only',
+        registrationDeadline: null,
+      },
+    };
+    const post = (input: object, auth = owner.auth) =>
+      request(server)
+        .post(ROOT + '/simple-direct')
+        .set('Authorization', auth)
+        .send(input);
+    const before = await db.activity.count();
+    expectBizError(await post(body, outsider.auth), BizCode.RBAC_FORBIDDEN);
+    expectBizError(
+      await post({ ...body, places: undefined }),
+      BizCode.ACTIVITY_MAP_LOCATION_INVALID,
+    );
+    expectBizError(await post({ ...body, isOnline: true }), BizCode.ACTIVITY_MAP_LOCATION_INVALID);
+    const mixed = await post({ ...body, templateVersionId: templateId });
+    expectBizError(mixed, BizCode.BAD_REQUEST, { strictMessage: false });
+    expect(mixed.body.message).toContain('templateVersionId');
+    expectBizError(
+      await post({ ...body, instance: { ...body.instance, registrationDeadline: facts.endAt } }),
+      BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID,
+    );
+    expect(await db.activity.count()).toBe(before);
+    const created = await post(body).expect(201);
+    const id = created.body.data.activityId as string;
+    expect((await post(body).expect(201)).body.data).toMatchObject({
+      activityId: id,
+      replayed: true,
+    });
+    expectBizError(await post({ ...body, title: '另一场' }), BizCode.BAD_REQUEST);
+    expect(await db.activity.count()).toBe(before + 1);
+    expect(
+      await db.activityCreationCommandReceipt.findUniqueOrThrow({ where: { activityId: id } }),
+    ).toMatchObject({ commandCode: 'create_simple_direct', actorUserId: owner.id });
+    const managed = async () =>
+      (
+        await request(server)
+          .get('/api/app/v1/my/managed-activities/' + id)
+          .set('Authorization', owner.auth)
+          .expect(200)
+      ).body.data;
+    expect(await managed()).toMatchObject({ draftCreationMode: 'direct' });
+    const path = ROOT + '/' + id;
+    const read = async () =>
+      (
+        await request(server)
+          .get(path + '/simple-draft')
+          .set('Authorization', owner.auth)
+          .expect(200)
+      ).body.data as { draftHash: string; review: unknown };
+    const draft = await read();
+    expect(draft).toMatchObject({
+      selectedTemplateVersionId: null,
+      definitionHash: null,
+      editable: true,
+      isOnline: false,
+      locationSupplement: '北门入口',
+      instance: { capacity: 8, requiresInsurance: false, registrationModeCode: 'invitation_only' },
+      session: { capacity: 8 },
+      position: { capacity: 8 },
+    });
+    const submit = async (hash: string) =>
+      (
+        await request(server)
+          .post(path + '/publish-reviews')
+          .set('Authorization', owner.auth)
+          .send({ operationKey: key('send'), confirmation: true, expectedDraftHash: hash })
+          .expect(200)
+      ).body.data.id as string;
+    const first = await submit(draft.draftHash);
+    await request(server)
+      .post('/api/admin/v1/activity-publish-reviews/' + first + '/return')
+      .set('Authorization', reviewer.auth)
+      .send({ operationKey: key('return'), reviewNote: '请核对名额' })
+      .expect(200);
+    const returned = await read();
+    expect(returned).toMatchObject({ editable: true, review: { status: 'returned' } });
+    const change = {
+      ...facts,
+      title: '已核对',
+      instance: { ...body.instance, capacity: 6, description: '合成测试', registrationNotes: null },
+      places,
+    };
+    const save = (hash: string) =>
+      request(server)
+        .put(path + '/simple-draft')
+        .set('Authorization', owner.auth)
+        .send({ ...change, expectedDraftHash: hash });
+    expectBizError(await save(draft.draftHash), BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+    await save(returned.draftHash).expect(200);
+    const updated = await read();
+    expect(updated).toMatchObject({
+      instance: { capacity: 6 },
+      session: { capacity: 6 },
+      position: { capacity: 6 },
+    });
+    const second = await submit(updated.draftHash);
+    await request(server)
+      .post('/api/admin/v1/activity-publish-reviews/' + second + '/approve')
+      .set('Authorization', reviewer.auth)
+      .send({ operationKey: key('approval'), requiresInsuranceConfirmed: false })
+      .expect(200);
+    expect(await read()).toMatchObject({
+      editable: false,
+      statusCode: 'published',
+      review: { status: 'approved' },
+      selectedTemplateVersionId: null,
+    });
+    expect(
+      await db.activityRuleSnapshot.findFirstOrThrow({ where: { activityId: id } }),
+    ).toMatchObject({ templateVersionId: null });
+    expect(await managed()).not.toHaveProperty('draftCreationMode');
+    const published = await db.activity.findUniqueOrThrow({
+      where: { id },
+      include: { sessions: true },
+    });
+    expect(published).toMatchObject({
+      location: facts.location,
+      locationSupplement: '北门入口',
+      isOnline: false,
+      sessions: [{ locationText: facts.location, locationSupplement: '北门入口' }],
+    });
+    expect(published.locationLongitude?.toNumber()).toBe(selectedPoint.longitude);
+    expect(published.locationLatitude?.toNumber()).toBe(selectedPoint.latitude);
+    expect(published.sessions[0].longitude?.toNumber()).toBe(selectedPoint.longitude);
+    expect(published.sessions[0].latitude?.toNumber()).toBe(selectedPoint.latitude);
+    const online = await post({
+      ...body,
+      operationKey: key('directOnline'),
+      isOnline: true,
+      location: '合成线上会议室',
+      places: undefined,
+    }).expect(201);
+    expect(
+      await db.activity.findUniqueOrThrow({
+        where: { id: online.body.data.activityId as string },
+        include: { sessions: true },
+      }),
+    ).toMatchObject({
+      isOnline: true,
+      location: '合成线上会议室',
+      locationLongitude: null,
+      locationLatitude: null,
+      sessions: [
+        {
+          locationText: '合成线上会议室',
+          longitude: null,
+          latitude: null,
+          locationRequired: false,
+        },
+      ],
+    });
+    await db.roleBinding.delete({ where: { id: binding.id } });
+    expectBizError(await post(body), BizCode.RBAC_FORBIDDEN);
+  }, 30000);
+
   async function confirmationDraft(auth = publisher.auth, templateVersionId = templateId) {
     const created = await request(httpServer(app))
       .post(`${ROOT}/from-template`)
@@ -736,6 +1111,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         startAt: '2099-09-01T00:00:00.000Z',
         endAt: '2099-09-01T02:00:00.000Z',
         location: '合成会场',
+        places: selectedAddress('合成会场'),
         defaultPlaceVisibilityCode: 'staff',
         confirmedCapacity: 2,
         instance: {
@@ -755,6 +1131,134 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     const draft = (await read()).body.data;
     return { id, draft, read };
   }
+
+  it('omits templates without a metric choice in the simple flow and rejects stale direct selections', async () => {
+    const source = await db.activityTemplate.findUniqueOrThrow({ where: { id: templateId } });
+    for (const schemaVersion of [1, 2] as const) {
+      const definition =
+        schemaVersion === 1 ? baseDefinition : { ...baseDefinition, registrationForm: null };
+      const version = await db.activityTemplate.create({
+        data: {
+          code: key('metricless'),
+          name: '未指定成果要求',
+          activityTypeCode: 'training',
+          version: source.version + 20 + schemaVersion,
+          familyId: source.familyId,
+          statusCode: 'draft',
+          schemaVersion,
+          definitionJson: definition,
+          definitionHash: computeActivityTemplateDefinitionHash({ schemaVersion, definition }),
+          effectiveFrom: source.effectiveFrom,
+        },
+      });
+      await db.activityTemplate.update({
+        where: { id: version.id },
+        data: { statusCode: 'active' },
+      });
+      const options = await request(httpServer(app))
+        .get(ROOT + '/template-version-options')
+        .query({ organizationId })
+        .set('Authorization', publisher.auth)
+        .expect(200);
+      const ids = options.body.data.items.map((item: { id: string }) => item.id);
+      expect(ids).toContain(templateId);
+      expect(ids).not.toContain(version.id);
+      const before = await db.activity.count();
+      const res = await request(httpServer(app))
+        .post(ROOT + '/from-template')
+        .set('Authorization', publisher.auth)
+        .send({
+          operationKey: key('old_metric'),
+          organizationId,
+          templateVersionId: version.id,
+          title: '过期选项',
+          startAt: '2099-09-01T00:00:00.000Z',
+          endAt: '2099-09-01T03:00:00.000Z',
+          location: '合成会场',
+          places: selectedAddress('合成会场'),
+          defaultPlaceVisibilityCode: 'staff',
+        });
+      expectBizError(res, BizCode.ACTIVITY_TEMPLATE_VERSION_NOT_SELECTABLE);
+      expect(await db.activity.count()).toBe(before);
+      await db.activityTemplate.update({
+        where: { id: version.id },
+        data: { statusCode: 'retired' },
+      });
+    }
+  });
+
+  it('projects a template-required geofence even if the creator leaves it unchanged and rejects a conflicting position', async () => {
+    const source = await db.activityTemplate.findUniqueOrThrow({ where: { id: templateId } });
+    for (const conflict of [false, true]) {
+      const definition = JSON.parse(JSON.stringify(source.definitionJson));
+      Object.assign(definition.activity, {
+        defaultLocationRequired: true,
+        defaultCheckInRadiusMeters: 230,
+      });
+      if (conflict) definition.sessions[0].positions[0].locationRequired = false;
+      const version = await db.activityTemplate.create({
+        data: {
+          code: key('geoTemplate'),
+          name: '定位模板',
+          activityTypeCode: 'training',
+          version: source.version + (conflict ? 12 : 11),
+          familyId: source.familyId,
+          statusCode: 'draft',
+          schemaVersion: 5,
+          definitionJson: definition,
+          definitionHash: computeActivityTemplateDefinitionHash({ schemaVersion: 5, definition }),
+          effectiveFrom: source.effectiveFrom,
+        },
+      });
+      await db.activityTemplate.update({
+        where: { id: version.id },
+        data: { statusCode: 'active' },
+      });
+      const options = await request(httpServer(app))
+        .get(ROOT + '/template-version-options')
+        .query({ organizationId })
+        .set('Authorization', publisher.auth)
+        .expect(200);
+      expect(options.body.data.items.some((item: { id: string }) => item.id === version.id)).toBe(
+        !conflict,
+      );
+      const before = await db.activity.count();
+      const res = await request(httpServer(app))
+        .post(ROOT + '/from-template')
+        .set('Authorization', publisher.auth)
+        .send({
+          operationKey: key('use_geo'),
+          organizationId,
+          templateVersionId: version.id,
+          title: '模板自带定位',
+          startAt: '2099-09-01T00:00:00.000Z',
+          endAt: '2099-09-01T03:00:00.000Z',
+          location: '合成会场',
+          places: selectedAddress('合成会场'),
+          defaultPlaceVisibilityCode: 'staff',
+        });
+      if (conflict) {
+        expectBizError(res, BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID);
+        expect(await db.activity.count()).toBe(before);
+      } else {
+        expect(res.status).toBe(201);
+        const activityId = res.body.data.activityId as string;
+        expect(await db.activitySession.findFirstOrThrow({ where: { activityId } })).toMatchObject({
+          locationRequired: true,
+          radiusMeters: 230,
+        });
+        const managed = await request(httpServer(app))
+          .get('/api/app/v1/my/managed-activities/' + activityId)
+          .set('Authorization', publisher.auth)
+          .expect(200);
+        expect(managed.body.data.draftCreationMode).toBe('template');
+      }
+      await db.activityTemplate.update({
+        where: { id: version.id },
+        data: { statusCode: 'retired' },
+      });
+    }
+  });
 
   it('confirmation: preserves legacy submission and its exact request fingerprint after an intervening edit', async () => {
     const { id } = await confirmationDraft();
@@ -858,7 +1362,12 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
             {
               roleCode: 'primary',
               visibilityCode: 'staff',
-              inline: { name: '合成会场', addressText: '合成会场', checkInEligible: false },
+              inline: {
+                name: '合成会场',
+                addressText: '合成会场',
+                checkInEligible: false,
+                coordinate: selectedPoint,
+              },
             },
           ],
         })
@@ -1324,6 +1833,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
           archiveWaitingDays: 13,
           content: { format: 'markdown', body: '合成新增正文' },
           registrationSchema: { syntheticNote: { type: 'string' } },
+          location: '深圳市合成路2号',
           locationLongitude: 120.25,
           locationLatitude: 30.25,
         };
@@ -1347,7 +1857,13 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         await request(httpServer(app))
           .patch(`${managed}/sessions/${sessionId}`)
           .set('Authorization', publisher.auth)
-          .send({ longitude: 120.25, latitude: 30.25, locationRequired: true, radiusMeters: 300 })
+          .send({
+            locationText: '深圳市合成路3号',
+            longitude: 120.25,
+            latitude: 30.25,
+            locationRequired: true,
+            radiusMeters: 300,
+          })
           .expect(200);
         const actor = await db.user.findUniqueOrThrow({
           where: { id: publisher.id },
@@ -1503,7 +2019,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         expect(form.fields[0]).toMatchObject({ fieldCode: 'synthetic_note', required: true });
       }
       expect(changedFields).toHaveLength(
-        kind === 'activity' ? 12 : kind === 'session' ? 11 : kind === 'position' ? 7 : 1,
+        kind === 'activity' ? 13 : kind === 'session' ? 11 : kind === 'position' ? 7 : 1,
       );
     },
   );
@@ -1812,6 +2328,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         startAt: '2099-09-01T00:00:00.000Z',
         endAt: '2099-09-01T03:00:00.000Z',
         location: '合成会场',
+        places: selectedAddress('合成会场'),
         defaultPlaceVisibilityCode: 'staff',
         confirmedCapacity: 2,
         instance: {
@@ -2017,6 +2534,8 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       endAt: '2099-10-01T18:30:00.000Z',
       registrationDeadline: '2099-10-01T15:30:00.000Z',
       location: '合成地点',
+      locationLongitude: 114.06,
+      locationLatitude: 22.55,
       description: '活动说明',
       registrationNotes: '报名说明',
       content: { format: 'markdown', body: '**详情正文**' },
@@ -2117,7 +2636,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         .post(`${ROOT}/from-template`)
         .set('Authorization', publisher.auth)
         .send({ ...draft, places: undefined, operationKey: key('create_without_point') }),
-      BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID,
+      BizCode.ACTIVITY_MAP_LOCATION_INVALID,
     );
     expect(await db.activity.count()).toBe(beforeInvalid);
 
@@ -2142,13 +2661,14 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       .patch(`${ROOT}/${activityId}`)
       .set('Authorization', publisher.auth)
       .send({ location: '合成活动地址文字更正' })
-      .expect(200);
+      .expect(400)
+      .expect(({ body }) => expect(body.code).toBe(BizCode.ACTIVITY_MAP_LOCATION_INVALID.code));
     const rootPlace = () =>
       db.activityPlace.findFirstOrThrow({
         where: { activityId, sessionId: null, roleCode: 'primary' },
       });
     const addressEdited = await rootPlace();
-    expect(addressEdited.addressText).toBe('合成活动地址文字更正');
+    expect(addressEdited.addressText).toBe(location);
     expect(addressEdited.longitude?.toFixed(7)).toBe('116.4102445');
     expect(addressEdited.coordinateSystemCode).toBe('gcj02');
 
@@ -2167,5 +2687,84 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     });
     expect(retainedSession.longitude?.toFixed(7)).toBe('116.4040000');
     expect(retainedSession.latitude?.toFixed(7)).toBe('39.9150000');
+  });
+  it('scopes saved map places to the creator across clients and never mutates a draft snapshot on removal', async () => {
+    await grant(publisher.id, ['activity.create.record', 'activity.update.record']);
+    const server = httpServer(app);
+    const personal = '/api/admin/v1/my/activity-place-presets';
+    const phone = '/api/app/v1/my/activity-place-presets';
+    const point = {
+      addressText: '深圳市福田区合成路1号',
+      longitude: 114.121,
+      latitude: 22.55,
+      instruction: '北门停车场',
+    };
+    await request(server)
+      .post(personal)
+      .set('Authorization', publisher.auth)
+      .send({ addressText: point.addressText })
+      .expect(400);
+    await request(server)
+      .post(phone)
+      .set('Authorization', publisher.auth)
+      .send({ ...point, longitude: 0, latitude: 0 })
+      .expect(400);
+    const saved = await request(server)
+      .post(personal)
+      .set('Authorization', publisher.auth)
+      .send(point)
+      .expect(200);
+    const id = saved.body.data.id as string;
+    const list = async (auth: string) =>
+      (await request(server).get(phone).set('Authorization', auth).expect(200)).body.data;
+    expect(await list(publisher.auth)).toContainEqual({ ...point, id });
+    expect(await list(outsider.auth)).not.toContainEqual(expect.objectContaining({ id }));
+    await request(server)
+      .delete(personal + '/' + id)
+      .set('Authorization', outsider.auth)
+      .expect(200);
+    const draft = (user: string, placeId: string) =>
+      request(server)
+        .post(ROOT + '/from-template')
+        .set('Authorization', user)
+        .send({
+          operationKey: key('personal_place'),
+          templateVersionId: templateId,
+          organizationId,
+          title: '常用地点',
+          startAt: '2099-10-01T08:00:00.000Z',
+          endAt: '2099-10-01T10:00:00.000Z',
+          location: point.addressText,
+          confirmedCapacity: 2,
+          defaultPlaceVisibilityCode: 'staff',
+          places: [{ roleCode: 'primary', visibilityCode: 'staff', presetId: placeId }],
+        });
+    const other = await request(server)
+      .post(phone)
+      .set('Authorization', outsider.auth)
+      .send(point)
+      .expect(200);
+    await draft(publisher.auth, other.body.data.id as string).expect(400);
+    const result = await draft(publisher.auth, id).expect(201);
+    const activityId = result.body.data.activityId as string;
+    await request(server)
+      .delete(phone + '/' + id)
+      .set('Authorization', publisher.auth)
+      .expect(200);
+    expect(await list(publisher.auth)).not.toContainEqual(expect.objectContaining({ id }));
+    await draft(publisher.auth, id).expect(400);
+    expect(await db.activity.findUniqueOrThrow({ where: { id: activityId } })).toMatchObject({
+      location: point.addressText,
+      locationSupplement: point.instruction,
+      isOnline: false,
+    });
+    const slots = await db.activitySession.findMany({ where: { activityId } });
+    expect(slots).toHaveLength(1);
+    expect(slots[0]).toMatchObject({
+      locationText: point.addressText,
+      locationSupplement: point.instruction,
+    });
+    expect(slots[0].longitude?.toNumber()).toBe(point.longitude);
+    expect(slots[0].latitude?.toNumber()).toBe(point.latitude);
   });
 });

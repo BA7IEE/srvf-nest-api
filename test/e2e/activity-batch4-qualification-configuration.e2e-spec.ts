@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Role } from '@prisma/client';
 import request from 'supertest';
@@ -123,6 +124,7 @@ describe('activity batch4 qualification configuration', () => {
         endAt: '2199-08-01T05:00:00.000Z',
         registrationDeadline: '2199-07-31T12:00:00.000Z',
         location: '深圳',
+        ...activityMapPoint,
         allocationModeCode: 'qualification_rank',
       });
     expect(response.status).toBe(201);
@@ -152,6 +154,7 @@ describe('activity batch4 qualification configuration', () => {
         startAt: '2199-08-01T01:00:00.000Z',
         endAt: '2199-08-01T05:00:00.000Z',
         locationText: '深圳会场',
+        ...sessionMapPoint,
         checkInOpenAt: '2199-08-01T00:30:00.000Z',
         checkInCloseAt: '2199-08-01T02:00:00.000Z',
         checkOutOpenAt: '2199-08-01T03:00:00.000Z',

@@ -44,7 +44,7 @@ it('reauthorizes immediately after a preset lock wait and before any local place
   expect(tx.activitySession.update).not.toHaveBeenCalled();
 });
 
-it('只改文字时保留不可从旧地点重新投影的活动和场次坐标', async () => {
+it('线下只提交文字时整次拒绝，不能借旧坐标保存新地址', async () => {
   const rows = [null, 'session-1'].map((sessionId, index) => ({
     id: 'place-' + index,
     sessionId,
@@ -70,22 +70,18 @@ it('只改文字时保留不可从旧地点重新投影的活动和场次坐标'
     visibilityCode: 'staff',
     inline: { name: '新集合点文字', addressText: '新文字地址', checkInEligible: false },
   });
-  await writeSimpleDraftPlaces(tx as unknown as Prisma.TransactionClient, {
-    activityId: 'activity-0001',
-    sessions: [{ id: 'session-1', code: 'single', locationText: '旧地址' }],
-    places: [place, { ...place, sessionCode: 'single' }],
-  });
-  expect(tx.activity.update).toHaveBeenCalledWith({
-    where: { id: 'activity-0001' },
-    data: { location: '新文字地址' },
-  });
-  expect(tx.activitySession.update).toHaveBeenCalledWith({
-    where: { id: 'session-1' },
-    data: { locationText: '新文字地址' },
-  });
+  await expect(
+    writeSimpleDraftPlaces(tx as unknown as Prisma.TransactionClient, {
+      activityId: 'activity-0001',
+      sessions: [{ id: 'session-1', code: 'single', locationText: '旧地址' }],
+      places: [place, { ...place, sessionCode: 'single' }],
+    }),
+  ).rejects.toEqual(new BizException(BizCode.ACTIVITY_MAP_LOCATION_INVALID));
+  expect(tx.activity.update).not.toHaveBeenCalled();
+  expect(tx.activitySession.update).not.toHaveBeenCalled();
 });
 
-it('旧地点即使可投影，只改地址也不会覆盖另一个入口已保存的坐标', async () => {
+it('线下选点始终按最新有效坐标投影，不混用旧入口的数据', async () => {
   const coordinate = { longitude: 114, latitude: 22, coordinateSystemCode: 'wgs84' as const };
   const tx = {
     activityPlace: {
@@ -118,13 +114,19 @@ it('旧地点即使可投影，只改地址也不会覆盖另一个入口已保�
   await writeSimpleDraftPlaces(transaction, buildInput(114));
   expect(tx.activity.update).toHaveBeenLastCalledWith({
     where: { id: 'activity-0001' },
-    data: { location: '新文字地址' },
+    data: {
+      location: '新文字地址',
+      locationSupplement: null,
+      locationLongitude: '114.0000000',
+      locationLatitude: '22.0000000',
+    },
   });
   await writeSimpleDraftPlaces(transaction, buildInput(115));
   expect(tx.activity.update).toHaveBeenLastCalledWith({
     where: { id: 'activity-0001' },
     data: {
       location: '新文字地址',
+      locationSupplement: null,
       locationLongitude: '115.0000000',
       locationLatitude: '22.0000000',
     },

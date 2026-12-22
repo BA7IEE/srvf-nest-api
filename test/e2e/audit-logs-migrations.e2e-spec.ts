@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
 import { DictItemStatus, Role } from '@prisma/client';
@@ -1032,6 +1033,7 @@ describe('audit-logs 写入迁移', () => {
           startAt: '2099-06-01T08:00:00.000Z',
           endAt: '2099-06-01T12:00:00.000Z',
           location: '梧桐山',
+          ...activityMapPoint,
           allocationModeCode: 'first_come',
           ...overrides,
         });
@@ -1256,6 +1258,7 @@ describe('audit-logs 写入迁移', () => {
           startAt: '2099-06-01T08:00:00.000Z',
           endAt: '2099-06-01T12:00:00.000Z',
           location: 'X',
+          ...activityMapPoint,
           allocationModeCode: 'first_come',
         });
       expect(res.status).toBe(400);

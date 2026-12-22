@@ -1,3 +1,4 @@
+import { ACTIVITY_VISIBILITY_CODES } from '../../activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -90,9 +91,9 @@ export class AdminSimpleActivityInstanceDto {
   @IsIn(['open_apply', 'invitation_only', 'admin_only', 'paused'])
   registrationModeCode?: string;
 
-  @ApiPropertyOptional({ enum: ['internal', 'invitation'] })
+  @ApiPropertyOptional({ enum: ACTIVITY_VISIBILITY_CODES })
   @OmittableOnly()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional()
@@ -125,7 +126,7 @@ export class AdminSimpleActivityFactsDto {
   @IsDateString()
   endAt!: string;
   @ApiProperty({
-    description: '文字地点；有明确地点快照时以服务端最终主地点为准',
+    description: '线下为地图标准地址，最终以服务端解析的主地点为准。线上填写参加说明',
     minLength: 1,
     maxLength: 200,
   })
@@ -133,41 +134,32 @@ export class AdminSimpleActivityFactsDto {
   @MinLength(1)
   @MaxLength(200)
   location!: string;
+
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
 }
 
-export class AdminCreateSimpleActivityDto extends AdminSimpleActivityFactsDto {
-  @ApiProperty({
-    description: '精确模板版本 ID，不接受族 ID 或自动取最新',
-    minLength: 8,
-    maxLength: 64,
-  })
-  @IsString()
-  @MinLength(8)
-  @MaxLength(64)
-  templateVersionId!: string;
+abstract class AdminSimpleCreationFactsDto extends AdminSimpleActivityFactsDto {
   @ApiProperty({ description: '同内容重试复用的创建幂等键', minLength: 8, maxLength: 128 })
   @IsString()
   @MinLength(8)
   @MaxLength(128)
   operationKey!: string;
   @ApiPropertyOptional({
-    description: '仅确认模板容量，必须等值；不是实例覆盖',
-    nullable: true,
-    type: Number,
-    minimum: 1,
-  })
-  @ValidateIf((_, value: unknown) => value !== undefined && value !== null)
-  @IsInt()
-  @Min(1)
-  confirmedCapacity?: number | null;
-  @ApiProperty({
-    description: '缺省文字地点的明确可见性',
+    description: '地点范围，新建时默认公开；沿用原有受限地点时保留原范围',
     enum: ['public', 'accepted', 'staff', 'command'],
+    default: 'public',
   })
+  @OmittableOnly()
   @IsIn(['public', 'accepted', 'staff', 'command'])
-  defaultPlaceVisibilityCode!: 'public' | 'accepted' | 'staff' | 'command';
+  defaultPlaceVisibilityCode?: 'public' | 'accepted' | 'staff' | 'command';
   @ApiPropertyOptional({
-    description: '可选封闭实例参数；缺省保留模板默认和旧 Quick hash',
+    description: '本次活动设置。选模板时未填写的字段沿用所选版本，直接创建时使用常规默认值',
     type: () => AdminSimpleActivityInstanceDto,
   })
   @OmittableOnly()
@@ -176,7 +168,7 @@ export class AdminCreateSimpleActivityDto extends AdminSimpleActivityFactsDto {
   @Type(() => AdminSimpleActivityInstanceDto)
   instance?: AdminSimpleActivityInstanceDto;
   @ApiPropertyOptional({
-    description: '活动及唯一场次使用同一份类型化地点，省略复制文字地点',
+    description: '活动及唯一场次共用主地点。线下必须选取含标准地址及坐标的地点，线上可省略',
     type: () => [AdminSimpleActivityPlaceDto],
     minItems: 1,
     maxItems: 6,
@@ -188,6 +180,40 @@ export class AdminCreateSimpleActivityDto extends AdminSimpleActivityFactsDto {
   @ValidateNested({ each: true })
   @Type(() => AdminSimpleActivityPlaceDto)
   places?: AdminSimpleActivityPlaceDto[];
+}
+
+export class AdminCreateSimpleActivityDto extends AdminSimpleCreationFactsDto {
+  @ApiProperty({
+    description: '精确模板版本 ID，不接受族 ID 或自动取最新',
+    minLength: 8,
+    maxLength: 64,
+  })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  templateVersionId!: string;
+  @ApiPropertyOptional({
+    description: '仅确认模板容量，必须等值；不是实例覆盖',
+    nullable: true,
+    type: Number,
+    minimum: 1,
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined && value !== null)
+  @IsInt()
+  @Min(1)
+  confirmedCapacity?: number | null;
+}
+
+export class AdminCreateDirectActivityDto extends AdminSimpleCreationFactsDto {
+  @ApiProperty({
+    description: '活动类型字典码。直接创建不读取活动模板',
+    minLength: 1,
+    maxLength: 64,
+  })
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(64)
+  activityTypeCode!: string;
 }
 
 export class AdminSaveSimpleActivityDto extends AdminSimpleActivityFactsDto {

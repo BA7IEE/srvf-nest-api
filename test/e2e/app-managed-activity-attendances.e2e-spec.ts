@@ -1,3 +1,4 @@
+import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Role } from '@prisma/client';
 import request from 'supertest';
@@ -124,6 +125,7 @@ describe('App managed activity attendances', () => {
         endAt: '2099-11-01T05:00:00.000Z',
         registrationDeadline: '2099-10-31T12:00:00.000Z',
         location: '深圳',
+        ...activityMapPoint,
         capacity: 50,
         allocationModeCode: 'first_come',
       });
@@ -147,6 +149,7 @@ describe('App managed activity attendances', () => {
         startAt: '2099-11-01T01:00:00.000Z',
         endAt: '2099-11-01T05:00:00.000Z',
         locationText: '深圳会场',
+        ...sessionMapPoint,
         checkInOpenAt: '2099-11-01T00:30:00.000Z',
         checkInCloseAt: '2099-11-01T02:00:00.000Z',
         checkOutOpenAt: '2099-11-01T03:00:00.000Z',

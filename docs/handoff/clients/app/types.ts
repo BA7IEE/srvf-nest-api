@@ -3,11 +3,11 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:e642c852d74bffbd0e0840fd288a957c6f6a746aa8492f0a2fcf0959f26202f3
+// inputDigest: sha256:7da84f5f78db78082c9cd28b0ad6cabcc968de1b7279ff1afd543e5d7984150f
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
-import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
-export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto };
+import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
+export type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto };
 
 export interface AccountAvatarDto {
   "attachmentId": string;
@@ -150,7 +150,7 @@ export interface AppActivityCreationDetailDto {
 export interface AppActivityCreationPlaceDto {
   "sessionCode"?: string;
   "roleCode": "primary" | "meeting" | "execution" | "evacuation" | "parking" | "other";
-  "visibilityCode": "public" | "accepted" | "staff" | "command";
+  "visibilityCode"?: "public" | "accepted" | "staff" | "command";
   "presetId"?: string;
   "inline"?: AppInlineCreationPlaceDto;
 }
@@ -163,6 +163,7 @@ export interface AppActivityCreationResultDto {
 }
 
 export interface AppActivityDetailDto {
+  "visibilityCode": "internal" | "department" | "invitation";
   "id": string;
   "title": string;
   "description"?: Record<string, unknown> | null;
@@ -175,6 +176,8 @@ export interface AppActivityDetailDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline": boolean;
+  "locationSupplement": string | null;
   "capacity"?: Record<string, unknown> | null;
   "registrationDeadline"?: Record<string, unknown> | null;
   "registrationNotes"?: Record<string, unknown> | null;
@@ -208,6 +211,7 @@ export interface AppActivityDetailSessionDto {
   "startAt": string;
   "endAt": string;
   "locationText": string;
+  "locationSupplement": string | null;
   "locationRequired": boolean;
   "capacity"?: Record<string, unknown> | null;
   "positions": AppActivityDetailSessionPositionDto[];
@@ -758,6 +762,7 @@ export interface AppActivityTemplateFamilyOptionDto {
 }
 
 export interface AppActivityTemplateVersionOptionDto {
+  "visibilityCode": "internal" | "department" | "invitation";
   "id": string;
   "code": string;
   "name": string;
@@ -1157,6 +1162,11 @@ export interface AppEmergencyActivityCreationDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline"?: boolean;
+  "coarseLocation": string;
+  "locationLongitude"?: number;
+  "locationLatitude"?: number;
+  "locationSupplement"?: string;
   "metricSelection"?: AppActivityMetricSelectionInputDto;
   "timePolicySelection"?: AppEmergencyTimePolicySelectionInputDto;
   "contributionPolicySelection"?: AppEmergencyContributionPolicySelectionInputDto;
@@ -1301,6 +1311,7 @@ export interface AppManagedActivityCountsDto {
 }
 
 export interface AppManagedActivityDetailDto {
+  "draftCreationMode"?: "template" | "direct" | "managed";
   "activity": AppManagedActivityProjectionDto;
   "canReadRegistrations": boolean;
   "canReadEndingWorkbench": boolean;
@@ -1361,6 +1372,8 @@ export interface AppManagedActivityProjectionDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline": boolean;
+  "locationSupplement": string | null;
   "description"?: string | null;
   "registrationNotes"?: string | null;
   "registrationDeadline"?: string | null;
@@ -1376,7 +1389,7 @@ export interface AppManagedActivityProjectionDto {
   "requiresInsurance": boolean;
   "isPublicRegistration": boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused" | null;
-  "visibilityCode"?: "internal" | "invitation" | null;
+  "visibilityCode"?: "internal" | "department" | "invitation" | null;
   "defaultCheckInRadiusMeters"?: number | null;
   "defaultLocationRequired"?: boolean | null;
   "archiveWaitingDays": number;
@@ -1394,6 +1407,7 @@ export interface AppManagedActivitySessionDto {
   "startAt": string;
   "endAt": string;
   "locationText": string;
+  "locationSupplement": string | null;
   "meetingPoint"?: string | null;
   "executionPoint"?: string | null;
   "evacuationPoint"?: string | null;
@@ -2169,6 +2183,7 @@ export interface AppProfessionalActivityCreationDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline"?: boolean;
   "metricSelection"?: AppActivityMetricSelectionInputDto;
   "timePolicySelection"?: AppCreationTimePolicySelectionInputDto;
   "contributionPolicySelection"?: AppCreationContributionPolicySelectionInputDto;
@@ -2184,10 +2199,11 @@ export interface AppProfessionalActivityCreationDto {
   "body"?: string };
   "locationLongitude"?: number;
   "locationLatitude"?: number;
+  "locationSupplement"?: string;
   "isPublicRegistration"?: boolean;
   "requiresInsurance"?: boolean;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultLocationRequired"?: boolean;
   "defaultCheckInRadiusMeters"?: number;
   "archiveWaitingDays"?: number;
@@ -2209,11 +2225,15 @@ export interface AppQuickActivityCreationDto {
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline"?: boolean;
+  "visibilityCode"?: "internal" | "department" | "invitation";
+  "useActivityScheduleForSimpleTemplate"?: boolean;
+  "useActivityLocationForUnmappedSessions"?: boolean;
   "registrationDeadline"?: string | null;
   "templateVersionId": string;
   "initiatorMemberId"?: string;
   "confirmedCapacity"?: number | null;
-  "defaultPlaceVisibilityCode": "public" | "accepted" | "staff" | "command";
+  "defaultPlaceVisibilityCode"?: "public" | "accepted" | "staff" | "command";
   "places"?: AppActivityCreationPlaceDto[];
 }
 
@@ -2291,6 +2311,21 @@ export interface AppReviewActivityTimeCorrectionDto {
   "actionCode": "approve" | "return" | "reject";
   "expectedRequestVersion": number;
   "note"?: string;
+}
+
+export interface AppSaveActivityPlaceDto {
+  "addressText": string;
+  "longitude": number;
+  "latitude": number;
+  "instruction"?: string;
+}
+
+export interface AppSavedActivityPlaceDto {
+  "id": string;
+  "addressText": string;
+  "longitude": number;
+  "latitude": number;
+  "instruction": string | null;
 }
 
 export interface AppSelectActivityMetricSetDto {
@@ -3092,6 +3127,7 @@ export interface ChangeReviewSessionCreateDto {
   "startAt": string;
   "endAt": string;
   "locationText": string;
+  "locationSupplement"?: string;
   "meetingPoint"?: string | null;
   "executionPoint"?: string | null;
   "evacuationPoint"?: string | null;
@@ -3162,6 +3198,7 @@ export interface ChangeReviewSessionUpdateDto {
   "startAt"?: string;
   "endAt"?: string;
   "locationText"?: string;
+  "locationSupplement"?: string;
   "meetingPoint"?: string | null;
   "executionPoint"?: string | null;
   "evacuationPoint"?: string | null;
@@ -3221,13 +3258,15 @@ export interface CreateAppManagedActivityDto {
   "allocationModeCode": "first_come" | "qualification_rank" | "lottery";
   "organizationId": string;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultLocationRequired"?: boolean;
   "defaultCheckInRadiusMeters"?: number | null;
   "archiveWaitingDays"?: number;
   "startAt": string;
   "endAt": string;
   "location": string;
+  "isOnline"?: boolean;
+  "locationSupplement"?: string;
   "description"?: string;
   "capacity"?: number | null;
   "genderRequirementCode"?: string;
@@ -3274,6 +3313,7 @@ export interface CreateAppManagedActivitySessionDto {
   "startAt": string;
   "endAt": string;
   "locationText": string;
+  "locationSupplement"?: string;
   "meetingPoint"?: string | null;
   "executionPoint"?: string | null;
   "evacuationPoint"?: string | null;
@@ -3411,13 +3451,15 @@ export interface PatchAppManagedActivityDto {
   "allocationModeCode"?: "first_come" | "qualification_rank" | "lottery";
   "organizationId"?: string;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultLocationRequired"?: boolean;
   "defaultCheckInRadiusMeters"?: number | null;
   "archiveWaitingDays"?: number;
   "startAt"?: string;
   "endAt"?: string;
   "location"?: string;
+  "isOnline"?: boolean;
+  "locationSupplement"?: string;
   "description"?: string;
   "capacity"?: number | null;
   "genderRequirementCode"?: string;
@@ -3505,13 +3547,15 @@ export interface UpdateAppManagedActivityDto {
   "allocationModeCode"?: "first_come" | "qualification_rank" | "lottery";
   "organizationId"?: string;
   "registrationModeCode"?: "open_apply" | "invitation_only" | "admin_only" | "paused";
-  "visibilityCode"?: "internal" | "invitation";
+  "visibilityCode"?: "internal" | "department" | "invitation";
   "defaultLocationRequired"?: boolean;
   "defaultCheckInRadiusMeters"?: number | null;
   "archiveWaitingDays"?: number;
   "startAt"?: string;
   "endAt"?: string;
   "location"?: string;
+  "isOnline"?: boolean;
+  "locationSupplement"?: string;
   "description"?: string;
   "capacity"?: number | null;
   "genderRequirementCode"?: string;
@@ -3542,6 +3586,7 @@ export interface UpdateAppManagedActivitySessionDto {
   "startAt"?: string;
   "endAt"?: string;
   "locationText"?: string;
+  "locationSupplement"?: string;
   "meetingPoint"?: string | null;
   "executionPoint"?: string | null;
   "evacuationPoint"?: string | null;

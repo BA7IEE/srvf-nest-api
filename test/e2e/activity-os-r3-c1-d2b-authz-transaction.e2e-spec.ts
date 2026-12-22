@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
 import { OrganizationStatus, Prisma, Role, UserStatus } from '@prisma/client';
@@ -113,6 +114,7 @@ describe('C1 D2b V3 creation and replay current identity', () => {
       title: '身份测试',
       organizationId,
       location: '测试',
+      ...activityMapPoint,
       effectiveFromLocalDate: '2099-01-01',
       effectiveToLocalDate: '2099-03-31',
       generationWindowDays: 31,
@@ -281,6 +283,7 @@ describe('C1 D2b V3 creation and replay current identity', () => {
       startAt: '2099-01-01T08:00:00.000Z',
       endAt: '2099-01-01T10:00:00.000Z',
       location: '测试',
+      ...activityMapPoint,
       operationKey: key(),
     };
     const row = await service.createFromTemplate(command, actor, meta);
@@ -452,6 +455,7 @@ describe('C1 D2b V3 creation and replay current identity', () => {
             startAt: '2099-01-01T08:00:00.000Z',
             endAt: '2099-01-01T10:00:00.000Z',
             location: '测试',
+            ...activityMapPoint,
             operationKey: key(),
           },
           actor,

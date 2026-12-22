@@ -1,3 +1,4 @@
+import { DEFAULT_ACTIVITY_VISIBILITY } from './activity-visibility-codes';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -144,7 +145,16 @@ export class ActivityMetricSelectionQueryService {
             )
               throw new TypeError('invalid template effective window');
             const definition = parseStoredTemplateVersion(row);
-            if (simpleOnly && !isSimpleDraftTemplate(definition)) return [];
+            // The single-session screen inherits the metric selection. Unlike the App planner
+            // it cannot supply a missing one or reconcile a contradictory position rule.
+            if (
+              simpleOnly &&
+              (!('metricSelection' in definition) ||
+                !isSimpleDraftTemplate(definition) ||
+                (definition.activity.defaultLocationRequired === true &&
+                  definition.sessions[0]?.positions[0]?.locationRequired === false))
+            )
+              return [];
             if ('registrationForm' in definition && definition.registrationForm)
               canonicalizeRegistrationFormDefinitionForB3(definition.registrationForm);
             const selection = 'metricSelection' in definition ? definition.metricSelection : null;
@@ -169,7 +179,10 @@ export class ActivityMetricSelectionQueryService {
               : [];
             return [
               {
-                summary: presentTemplateVersionSummary(row),
+                summary: {
+                  ...presentTemplateVersionSummary(row),
+                  visibilityCode: definition.activity.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY,
+                },
                 selection,
                 timePointers,
                 contributionPointers,

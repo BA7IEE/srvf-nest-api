@@ -1,3 +1,8 @@
+import {
+  activityMapPoint,
+  sessionMapPoint,
+  primaryMapPlace,
+} from '../helpers/activity-map-location.fixture';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
@@ -133,10 +138,11 @@ describe('C1 D2b five materialization chains and legacy compatibility', () => {
   function input(mode: 'professional' | 'emergency', metricSelection?: ActivityMetricSelection) {
     return {
       ...base(),
+      ...activityMapPoint,
       activityTypeCode: 'd2b_training',
       allocationModeCode: 'first_come',
       ...(mode === 'emergency'
-        ? { memberIds: [memberId] }
+        ? { memberIds: [memberId], coarseLocation: '测试区域' }
         : {
             sessions: [
               {
@@ -146,6 +152,7 @@ describe('C1 D2b five materialization chains and legacy compatibility', () => {
                   startAt: START,
                   endAt: END,
                   locationText: '集合点',
+                  ...sessionMapPoint,
                   checkInOpenAt: START,
                   checkInCloseAt: START,
                   checkOutOpenAt: END,
@@ -347,6 +354,7 @@ describe('C1 D2b five materialization chains and legacy compatibility', () => {
           ...base(),
           templateVersionId: selected.id,
           defaultPlaceVisibilityCode: 'staff',
+          places: primaryMapPlace('集合点'),
         }),
         actor, // Deliberately stale SUPER_ADMIN request identity.
         META,
@@ -399,7 +407,12 @@ describe('C1 D2b five materialization chains and legacy compatibility', () => {
         where: { id: row.id },
         data: { statusCode: 'active' },
       });
-      const command = { ...base(), templateVersionId: row.id, defaultPlaceVisibilityCode: 'staff' };
+      const command = {
+        ...base(),
+        templateVersionId: row.id,
+        defaultPlaceVisibilityCode: 'staff',
+        places: primaryMapPlace('集合点'),
+      };
       const first = (await send(`${ROOT}/from-template`, command).expect(201)).body as CreationBody;
       await assertSelection(first.data.activity.activityId, null);
       const replay = (await send(`${ROOT}/from-template`, command).expect(201))
@@ -415,9 +428,18 @@ describe('C1 D2b five materialization chains and legacy compatibility', () => {
     const row = await template(selection);
     const direct = await app
       .get(ActivityFromTemplateService)
-      .createFromTemplate({ ...base(), templateVersionId: row.id }, actor, META);
+      .createFromTemplate(
+        { ...base(), ...activityMapPoint, templateVersionId: row.id },
+        actor,
+        META,
+      );
     await assertSelection(direct.id, selection);
-    const command = { ...base(), templateVersionId: row.id, defaultPlaceVisibilityCode: 'staff' };
+    const command = {
+      ...base(),
+      templateVersionId: row.id,
+      defaultPlaceVisibilityCode: 'staff',
+      places: primaryMapPlace('集合点'),
+    };
     const first = (await send(`${ROOT}/from-template`, command).expect(201)).body as CreationBody;
     await assertSelection(first.data.activity.activityId, selection);
     expect(
@@ -475,6 +497,7 @@ describe('C1 D2b five materialization chains and legacy compatibility', () => {
         title: '周期测试',
         organizationId,
         location: '集合点',
+        ...activityMapPoint,
         registrationDeadlineOffsetMinutes: 60,
         effectiveFromLocalDate: '2099-01-01',
         effectiveToLocalDate: '2099-03-31',

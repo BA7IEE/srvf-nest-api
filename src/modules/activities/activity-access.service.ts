@@ -1,3 +1,5 @@
+import { assertActivityReadAudience } from './app-activity-visibility';
+import { selectPlaceAudience, visibleLocation } from './app-activity-place-audience';
 import { Injectable } from '@nestjs/common';
 import { DictItemStatus, DictTypeStatus, OrganizationStatus, Prisma, Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -67,6 +69,8 @@ export const activitySafeSelect = {
   startAt: true,
   endAt: true,
   location: true,
+  isOnline: true,
+  locationSupplement: true,
   description: true,
   capacity: true,
   genderRequirementCode: true,
@@ -134,12 +138,14 @@ export const activityListItemSelect = {
   startAt: true,
   endAt: true,
   location: true,
+  isOnline: true,
   description: true,
   capacity: true,
   genderRequirementCode: true,
   registrationDeadline: true,
   statusCode: true,
   isPublicRegistration: true,
+  visibilityCode: true,
   requiresInsurance: true,
   // 同上:列表的 coverImageUrl 也改由 coverImageKey 现签(列表不带图集)。
   coverImageKey: true,
@@ -196,6 +202,10 @@ export class ActivityAccessService {
   // 时退回 rbac.can 全局码判定——持码者 return(交回调用方后续 findActivityOrThrow 抛既有 ACTIVITY_NOT_FOUND,
   // 「先判权后查资源」行为锁不变),无码者 30100 防枚举。5 个写方法第一条语句调用;list / findOne 无码化
   // (仅登录)不变,Q-A7 USER 过滤逻辑原样保留。
+  creationOrganizationScope(user: CurrentUserPayload, tx: Prisma.TransactionClient) {
+    return this.authz.getVisibleOrganizationScope(user, 'activity.create.record', tx);
+  }
+
   async assertCanOrThrow(
     user: CurrentUserPayload,
     action: string,
@@ -237,8 +247,8 @@ export class ActivityAccessService {
     if (!item) throw new BizException(biz);
   }
 
-  listAuthoringActivityTypes(): Promise<{ code: string; label: string }[]> {
-    return this.prisma.dictItem.findMany({
+  listAuthoringActivityTypes(tx?: PrismaTx): Promise<{ code: string; label: string }[]> {
+    return (tx ?? this.prisma).dictItem.findMany({
       where: {
         status: DictItemStatus.ACTIVE,
         deletedAt: null,
@@ -404,8 +414,18 @@ export class ActivityAccessService {
     return found;
   }
 
+  assertReadAudience(
+    tx: PrismaTx,
+    row: Pick<ActivityFullRow, 'id' | 'visibilityCode' | 'initiatorMemberId' | 'organizationId'>,
+    actor: CurrentUserPayload,
+  ) {
+    return assertActivityReadAudience(tx, this.authz, row, actor);
+  }
+
   async findOne(id: string, currentUser: CurrentUserPayload): Promise<ActivityDetailResponseDto> {
     const row = await this.findActivityOrThrow(id);
+
+    const audience = await this.assertReadAudience(this.prisma, row, currentUser);
 
     // Q-A7:USER 看 draft / cancelled → 404(避免存在性泄漏)。
     if (
@@ -417,6 +437,19 @@ export class ActivityAccessService {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     }
 
+    if (audience === 'member') {
+      const places = await this.prisma.activity.findFirst({
+        where: { id, deletedAt: null },
+        select: selectPlaceAudience(currentUser.memberId ?? '__missing_member__'),
+      });
+      if (!places) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      if (!visibleLocation(places, row.location, null)) {
+        row.location = '';
+        row.locationSupplement = null;
+        row.locationLongitude = null;
+        row.locationLatitude = null;
+      }
+    }
     const images = await this.images.signImages(row);
     const labels = await this.activityTypes.findDisplayLabels([row.activityTypeCode]);
     return {

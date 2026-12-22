@@ -288,6 +288,8 @@ describe('ActivityWorkflowQueryService', () => {
     const row = {
       id: 'activity-1',
       title: 'Allocation detail',
+      selectedTemplateVersionId: null,
+      creationCommandReceipts: [],
       emergencyInitiation: null,
       activityTypeCode: 'training',
       allocationModeCode: 'lottery',
@@ -295,6 +297,8 @@ describe('ActivityWorkflowQueryService', () => {
       startAt: new Date('2026-07-24T01:00:00.000Z'),
       endAt: new Date('2026-07-24T02:00:00.000Z'),
       location: '深圳',
+      isOnline: false,
+      locationSupplement: null,
       description: null,
       content: { format: 'markdown', body: '![正文图](attachment:sample123)' },
       genderRequirementCode: null,

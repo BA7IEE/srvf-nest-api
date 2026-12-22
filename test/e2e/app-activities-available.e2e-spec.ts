@@ -22,7 +22,7 @@ import { memberIdentityData } from '../helpers/member-identity.fixture';
 // 可见性沿 D-P2-4-1 = A(v0.1 锁定):仅 statusCode='published' AND deletedAt IS NULL;
 // draft / cancelled / completed / 软删 一律不返;query 严格 page / pageSize(沿 §9.1)。
 //
-// 旧 /api/admin/v1/activities* 行为**逐字不变**(沿 §11.4 + 风险表 13.12)。
+// 后台列表返回活动可见范围。App 可报名列表维持原有字段集。
 
 interface ResBody {
   code: number;
@@ -489,13 +489,12 @@ describe('App GET /api/app/v1/activities/available (P2-4a)', () => {
   });
 
   // =====================================================
-  // 8. 旧 /api/admin/v1/activities 行为不变(沿 §11.4 + 风险表 13.12)
+  // 8. 后台活动列表的范围字段与状态过滤
   // =====================================================
 
-  describe('legacy /api/admin/v1/activities 行为不变', () => {
-    it('ADMIN GET /api/admin/v1/activities 仍返既有 ActivityListItemDto 字段集', async () => {
-      // 既有 ActivityListItemDto 字段集(沿 src/modules/activities/activities.dto.ts)
-      const ADMIN_LEGACY_KEYS = [
+  describe('后台 /api/admin/v1/activities 列表契约', () => {
+    it('ADMIN 列表精确匹配 ActivityListItemDto，逐条返回三档可见范围及存量空值', async () => {
+      const ADMIN_LIST_ITEM_KEYS = [
         'id',
         'title',
         'activityTypeCode',
@@ -503,6 +502,7 @@ describe('App GET /api/app/v1/activities/available (P2-4a)', () => {
         'startAt',
         'endAt',
         'location',
+        'isOnline',
         'description',
         'capacity',
         'genderRequirementCode',
@@ -510,9 +510,7 @@ describe('App GET /api/app/v1/activities/available (P2-4a)', () => {
         'statusCode',
         'phase',
         'isPublicRegistration',
-        // 保险 T3(2026-06-13,评审稿 insurance-module-review.md E-19):admin ListItem DTO
-        // 加性新增 requiresInsurance,本锁同步 +1 字段(goal 明令的 DTO 变更之镜像,
-        // 与 contract snapshot 同性质;App 侧字段集锁零修改 = App DTO 不动的反向证据)。
+        'visibilityCode',
         'requiresInsurance',
         'coverImageUrl',
         'locationLongitude',
@@ -521,24 +519,33 @@ describe('App GET /api/app/v1/activities/available (P2-4a)', () => {
         'updatedAt',
       ].sort();
 
-      // 用一个新 ADMIN 账号(不绑定 member),只为验证旧路径权限 + 字段集。
+      // ADMIN 不绑定队员，使用既有管理范围查看全部样本。
       // 列表已接组织数据范围:裸 ADMIN 无活动管理授权且无 memberId 时会得到空列表。
       // 按既有业务 e2e 约定补 GLOBAL 活动管理范围(与 activities.e2e-spec 相同),不放宽产品门。
       const admin = await createTestUser(app, { username: 'p24a_legacy_admin', role: Role.ADMIN });
       const bizSeed = await seedBizAdminPermissionsAndRole(app);
       await grantBizAdminToUser(app, admin.id, bizSeed.bizAdminRoleId);
       const { authHeader } = await loginAs(app, 'p24a_legacy_admin');
-      // 保证至少一条 published 活动可见
-      await createActivity('published', 'legacy-1');
-
-      const res = await get('/api/admin/v1/activities?pageSize=5', authHeader);
-      expect(res.status).toBe(200);
-      const data = res.body.data as { items: Array<Record<string, unknown>> };
-      expect(data.items.length).toBeGreaterThan(0);
-      for (const item of data.items) {
-        // 字段集 = legacy(包含 organizationId / description / updatedAt 等 App 不返字段)
-        expect(Object.keys(item).sort()).toEqual(ADMIN_LEGACY_KEYS);
+      const expected = new Map<string, string | null>();
+      for (const visibilityCode of ['internal', 'department', 'invitation', null]) {
+        const { id } = await createActivity(
+          'published',
+          `admin-scope-${visibilityCode ?? 'legacy'}`,
+        );
+        if (visibilityCode !== null) {
+          await prisma.activity.update({ where: { id }, data: { visibilityCode } });
+        }
+        expected.set(id, visibilityCode);
       }
+
+      const res = await get('/api/admin/v1/activities?pageSize=5&q=admin-scope-', authHeader);
+      expect(res.status).toBe(200);
+      const data = res.body.data as { items: Array<{ id: string; visibilityCode: string | null }> };
+      expect(data.items).toHaveLength(expected.size);
+      for (const item of data.items) {
+        expect(Object.keys(item).sort()).toEqual(ADMIN_LIST_ITEM_KEYS);
+      }
+      expect(new Map(data.items.map((item) => [item.id, item.visibilityCode]))).toEqual(expected);
     });
 
     it('USER GET /api/admin/v1/activities Q-A7 仍仅返 published / completed', async () => {

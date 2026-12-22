@@ -1,3 +1,9 @@
+import {
+  assertSessionMapLocation,
+  assertLocationEdit,
+  cleanSupplement,
+  invalidMapLocation,
+} from './activity-map-location';
 import { Inject, Injectable } from '@nestjs/common';
 import { syncOrdinaryPrimaryPlace } from './activity-place-writer';
 import type { ConfigType } from '@nestjs/config';
@@ -27,6 +33,7 @@ const DICT_TYPE_ATTENDANCE_ROLE = 'attendance_role';
 const DICT_TYPE_GENDER_REQUIREMENT = 'gender_requirement';
 
 const DRAFT_ACTIVITY_SELECT = {
+  isOnline: true,
   id: true,
   startAt: true,
   endAt: true,
@@ -43,6 +50,7 @@ const SESSION_SELECT = {
   startAt: true,
   endAt: true,
   locationText: true,
+  locationSupplement: true,
   meetingPoint: true,
   executionPoint: true,
   evacuationPoint: true,
@@ -161,6 +169,7 @@ export class ActivityDraftService {
     tx: PrismaTx,
     activity: DraftActivityRow,
     dto: CreateAppManagedActivitySessionDto,
+    hasPendingPlaceProjection = false,
   ): Promise<AppManagedActivitySessionDto> {
     const activityId = activity.id;
     await this.assertSessionCodeAvailable(tx, activityId, dto.code);
@@ -171,6 +180,7 @@ export class ActivityDraftService {
         activity.defaultCheckInRadiusMeters ?? this.config?.attendance.checkInRadiusMeters ?? null;
     }
     this.assertSessionValid(activity, input);
+    if (!hasPendingPlaceProjection) assertSessionMapLocation(activity.isOnline, dto);
 
     const created = await tx.activitySession.create({
       data: {
@@ -179,7 +189,8 @@ export class ActivityDraftService {
         name: dto.name,
         startAt: input.startAt,
         endAt: input.endAt,
-        locationText: dto.locationText,
+        locationText: dto.locationText.trim(),
+        locationSupplement: cleanSupplement(dto.locationSupplement),
         meetingPoint: dto.meetingPoint ?? null,
         executionPoint: dto.executionPoint ?? null,
         evacuationPoint: dto.evacuationPoint ?? null,
@@ -248,7 +259,26 @@ export class ActivityDraftService {
         if (dto.name !== undefined) data.name = dto.name;
         if (dto.startAt !== undefined) data.startAt = input.startAt;
         if (dto.endAt !== undefined) data.endAt = input.endAt;
-        if (dto.locationText !== undefined) data.locationText = dto.locationText;
+        if (activity.isOnline && dto.locationRequired) invalidMapLocation();
+        assertLocationEdit(
+          activity.isOnline,
+          {
+            address: current.locationText,
+            required: current.locationRequired,
+            longitude: current.longitude,
+            latitude: current.latitude,
+          },
+          {
+            address: dto.locationText?.trim(),
+            longitude: dto.longitude,
+            latitude: dto.latitude,
+            locationSupplement: dto.locationSupplement,
+            required: dto.locationRequired,
+          },
+        );
+        if (dto.locationText !== undefined) data.locationText = dto.locationText.trim();
+        if (dto.locationSupplement !== undefined)
+          data.locationSupplement = cleanSupplement(dto.locationSupplement);
         if (dto.meetingPoint !== undefined) data.meetingPoint = dto.meetingPoint;
         if (dto.executionPoint !== undefined) data.executionPoint = dto.executionPoint;
         if (dto.evacuationPoint !== undefined) data.evacuationPoint = dto.evacuationPoint;
@@ -286,6 +316,9 @@ export class ActivityDraftService {
         await syncOrdinaryPrimaryPlace(tx, {
           activityId,
           sessionId: current.id,
+          ...(dto.locationSupplement === undefined
+            ? {}
+            : { instruction: updated.locationSupplement }),
           ...(locationChanged ? { addressText: updated.locationText } : {}),
           ...(coordinatesChanged
             ? { coordinate: { longitude: updated.longitude, latitude: updated.latitude } }
@@ -390,7 +423,8 @@ export class ActivityDraftService {
   ): Promise<AppManagedActivitySessionPositionDto> {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await this.lockManagedDraftActivity(activityId, user, tx);
+        const activity = await this.lockManagedDraftActivity(activityId, user, tx);
+        if (activity.isOnline && dto.locationRequired) invalidMapLocation();
         const created = await this.createPositionWithinTransaction(tx, activityId, sessionId, dto);
         await markDraftEdited(tx, activityId);
         await reconcileEmergencyFollowUps(tx, activityId, user.id);
@@ -474,7 +508,7 @@ export class ActivityDraftService {
   ): Promise<AppManagedActivitySessionPositionDto> {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await this.lockManagedDraftActivity(activityId, user, tx);
+        const activity = await this.lockManagedDraftActivity(activityId, user, tx);
         const session = await this.findSessionOrThrow(tx, activityId, sessionId);
         const current = await this.findPositionOrThrow(tx, activityId, sessionId, positionId);
         if (dto.name !== undefined) {
@@ -499,6 +533,7 @@ export class ActivityDraftService {
         if (dto.leaderMemberId !== undefined && dto.leaderMemberId !== null) {
           await this.assertActiveLeader(tx, dto.leaderMemberId);
         }
+        if (activity.isOnline && dto.locationRequired) invalidMapLocation();
         const input = this.mergePositionInput(current, dto);
         this.assertPositionValid(session, input);
 
@@ -1042,6 +1077,7 @@ export class ActivityDraftService {
       startAt: row.startAt,
       endAt: row.endAt,
       locationText: row.locationText,
+      locationSupplement: row.locationSupplement,
       meetingPoint: row.meetingPoint,
       executionPoint: row.executionPoint,
       evacuationPoint: row.evacuationPoint,

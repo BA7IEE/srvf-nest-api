@@ -24,6 +24,9 @@ const base = {
 };
 const quick = { ...base, templateVersionId: 'template-0001', defaultPlaceVisibilityCode: 'staff' };
 const emergency = {
+  coarseLocation: '演练区',
+  locationLongitude: 114,
+  locationLatitude: 22.5,
   ...base,
   initiatorMemberId: 'member-0001',
   activityTypeCode: 'training',
@@ -67,16 +70,37 @@ describe('B6 physical App DTO and explicit command mapping', () => {
     ).toEqual([]);
   });
 
-  it.each(['operationKey', 'templateVersionId', 'defaultPlaceVisibilityCode'])(
-    'quick requires %s',
-    async (field) => {
-      const input: Record<string, unknown> = { ...quick };
-      delete input[field];
+  it.each(['operationKey', 'templateVersionId'])('quick requires %s', async (field) => {
+    const input: Record<string, unknown> = { ...quick };
+    delete input[field];
+    expect(
+      (await validate(plainToInstance(AppQuickActivityCreationDto, input), validation)).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('地点不填范围默认为公开，显式限制保留，非法范围和 null 被拒绝', async () => {
+    const input = { ...base, templateVersionId: quick.templateVersionId };
+    const mapped = mapQuickCreation(input);
+    expect(mapped.defaultPlaceVisibilityCode).toBe('public');
+    expect(
+      mapQuickCreation({ ...input, defaultPlaceVisibilityCode: 'staff' })
+        .defaultPlaceVisibilityCode,
+    ).toBe('staff');
+    expect(await validate(plainToInstance(AppQuickActivityCreationDto, input), validation)).toEqual(
+      [],
+    );
+    for (const invalid of ['department', null]) {
       expect(
-        (await validate(plainToInstance(AppQuickActivityCreationDto, input), validation)).length,
-      ).toBeGreaterThan(0);
-    },
-  );
+        await validate(
+          plainToInstance(AppQuickActivityCreationDto, {
+            ...input,
+            defaultPlaceVisibilityCode: invalid,
+          }),
+          validation,
+        ),
+      ).not.toEqual([]);
+    }
+  });
 
   it.each(['safetyPolicy', 'incidentId', 'registrationSchema', 'statusCode', 'createdBy'])(
     'professional rejects unsupported field %s',

@@ -1,3 +1,4 @@
+import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import { withTimeLedgerFixtureCleanup } from '../setup/time-ledger-fixture-cleanup';
 import type { INestApplication } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
@@ -168,6 +169,7 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
         startAt: new Date('2099-08-01T08:00:00.000Z'),
         endAt: new Date('2099-08-01T12:00:00.000Z'),
         location: 'S4 演示',
+        ...activityMapPoint,
         statusCode: 'published',
         isPublicRegistration: true,
         capacity,
@@ -313,6 +315,7 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
           startAt: new Date('2099-08-01T08:00:00.000Z'),
           endAt: new Date('2099-08-01T12:00:00.000Z'),
           location: '梧桐山',
+          ...activityMapPoint,
           statusCode: 'draft',
           isPublicRegistration: true,
         },
@@ -350,6 +353,7 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
             startAt: new Date('2099-08-01T08:00:00.000Z'),
             endAt: new Date('2099-08-01T12:00:00.000Z'),
             location: '梧桐山',
+            ...activityMapPoint,
             statusCode: 'draft',
             isPublicRegistration,
           },
@@ -411,6 +415,8 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
           startAt: '2099-08-02T08:00:00.000Z',
           endAt: '2099-08-02T12:00:00.000Z',
           location: '莲花山',
+          locationLongitude: 114.07,
+          locationLatitude: 22.56,
         },
         adminPayload,
         AUDIT_META,

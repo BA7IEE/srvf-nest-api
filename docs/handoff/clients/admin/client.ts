@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:e642c852d74bffbd0e0840fd288a957c6f6a746aa8492f0a2fcf0959f26202f3
+// inputDigest: sha256:7da84f5f78db78082c9cd28b0ad6cabcc968de1b7279ff1afd543e5d7984150f
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -43,6 +43,7 @@ import type {
   AddAllActiveCoverageResultDto,
   AddTeamInsuranceCoverageDto,
   AdminActivateTimePolicyVersionDto,
+  AdminActivityAuthoringOptionDto,
   AdminActivityCheckInListItemDto,
   AdminActivityCheckInMemberDto,
   AdminActivityContributionPolicyPointerDto,
@@ -88,6 +89,7 @@ import type {
   AdminCreateActivityMetricRuleBindingDto,
   AdminCreateActivityMetricSetDto,
   AdminCreateActivityTemplateVersionDto,
+  AdminCreateDirectActivityDto,
   AdminCreateSimpleActivityDto,
   AdminCreateTimePolicyDto,
   AdminCreateTimePolicyVersionDto,
@@ -110,7 +112,9 @@ import type {
   AdminRegistrationExpandedMemberDto,
   AdminRegistrationListItemDto,
   AdminRetireTimePolicyVersionDto,
+  AdminSaveActivityPlaceDto,
   AdminSaveSimpleActivityDto,
+  AdminSavedActivityPlaceDto,
   AdminSelectActivityMetricSetDto,
   AdminSettlementActivitySummaryDto,
   AdminSettlementApproveCommandDto,
@@ -146,6 +150,7 @@ import type {
   AdminTemplateContributionPolicyExplicitSelectionDto,
   AdminTemplateContributionPolicyPositionOverrideDto,
   AdminTemplateContributionPolicySelectionDto,
+  AdminTemplateEditorOptionsDto,
   AdminTemplateFormChoiceDto,
   AdminTemplateFormFieldDto,
   AdminTemplateFormGovernanceDto,
@@ -266,6 +271,7 @@ import type {
   GrantMemberAccountDto,
   GrantMemberAccountResponseDto,
   IdCardImageUrlResponseDto,
+  IdParamDto,
   ImportOrganizationRowDto,
   ImportOrganizationRowResultDto,
   ImportPositionRowDto,
@@ -465,6 +471,10 @@ export function createAdminClient(fetcher: Fetcher) {
     ActivitiesControllerCreate(body: CreateActivityDto): Promise<ApiEnvelope<ActivityResponseDto>> {
       return fetcher<ActivityResponseDto>({ method: "POST", path: "/api/admin/v1/activities", body });
     },
+    /** 本人直接创建可选的已启用活动类型，与队员端同源 [auth] */
+    AdminSimpleActivitiesControllerActivityTypes(): Promise<ApiEnvelope<AdminActivityAuthoringOptionDto[]>> {
+      return fetcher<AdminActivityAuthoringOptionDto[]>({ method: "GET", path: "/api/admin/v1/activities/activity-type-options" });
+    },
     /** 本人从精确模板原子创建单场次草稿 [rbac: activity.create.record] */
     AdminSimpleActivitiesControllerCreate(body: AdminCreateSimpleActivityDto): Promise<ApiEnvelope<AdminSimpleActivityCreationResultDto>> {
       return fetcher<AdminSimpleActivityCreationResultDto>({ method: "POST", path: "/api/admin/v1/activities/from-template", body });
@@ -476,6 +486,10 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 当前正式成员本人可发起组织，不授予 GLOBAL 权限 [auth] */
     AdminSimpleActivitiesControllerOrganizationOptions(): Promise<ApiEnvelope<AdminSimpleOrganizationOptionDto[]>> {
       return fetcher<AdminSimpleOrganizationOptionDto[]>({ method: "GET", path: "/api/admin/v1/activities/organization-options" });
+    },
+    /** 本人不使用模板，原子创建单场次、单岗位草稿 [rbac: activity.create.record] */
+    AdminSimpleActivitiesControllerCreateDirect(body: AdminCreateDirectActivityDto): Promise<ApiEnvelope<AdminSimpleActivityCreationResultDto>> {
+      return fetcher<AdminSimpleActivityCreationResultDto>({ method: "POST", path: "/api/admin/v1/activities/simple-direct", body });
     },
     /** 本人可发起组织的安全模板版本摘要，与 App 同源 [auth] */
     AdminSimpleActivitiesControllerTemplateOptions(query: { "page"?: number; "pageSize"?: number; "organizationId": string }): Promise<ApiEnvelope<PageResultDto & { "items": AdminSimpleTemplateVersionOptionDto[] }>> {
@@ -757,11 +771,15 @@ export function createAdminClient(fetcher: Fetcher) {
     AdminActivityTemplateVersionsControllerCreate(body: AdminCreateActivityTemplateVersionDto): Promise<ApiEnvelope<AdminActivityTemplateVersionCommandResultDto>> {
       return fetcher<AdminActivityTemplateVersionCommandResultDto>({ method: "POST", path: "/api/admin/v1/activity-template-versions", body });
     },
+    /** 模板编辑所需的启用分类、活动类型和考勤角色 [rbac: activity-template.read.catalog] */
+    AdminActivityTemplateVersionsControllerEditorOptions(): Promise<ApiEnvelope<AdminTemplateEditorOptionsDto>> {
+      return fetcher<AdminTemplateEditorOptionsDto>({ method: "GET", path: "/api/admin/v1/activity-template-versions/editor-options" });
+    },
     /** 读取精确模板版本定义 [rbac: activity-template.read.catalog] */
     AdminActivityTemplateVersionsControllerGet(id: string): Promise<ApiEnvelope<AdminActivityTemplateVersionResponseDto>> {
       return fetcher<AdminActivityTemplateVersionResponseDto>({ method: "GET", path: `/api/admin/v1/activity-template-versions/${id}` });
     },
-    /** 复验并激活 draft V3/V4 [rbac: activity-template.manage.version] */
+    /** 复验并激活 draft V3/V4/V5 [rbac: activity-template.manage.version] */
     AdminActivityTemplateVersionsControllerActivate(id: string, body: AdminActivityTemplateVersionCommandDto): Promise<ApiEnvelope<AdminActivityTemplateVersionCommandResultDto>> {
       return fetcher<AdminActivityTemplateVersionCommandResultDto>({ method: "POST", path: `/api/admin/v1/activity-template-versions/${id}/activate`, body });
     },
@@ -1236,6 +1254,18 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 批量 id→label 解析(refs≤200;per-type 读权限过滤 + 无权/不存在静默省略) [rbac: meta.resolve.label] */
     MetaControllerResolveLabels(body: ResolveLabelsDto): Promise<ApiEnvelope<ResolveLabelsResponseDto>> {
       return fetcher<ResolveLabelsResponseDto>({ method: "POST", path: "/api/admin/v1/meta/resolve-labels", body });
+    },
+    /** 我的常用活动地点 [auth] */
+    AdminActivityPlacePresetsControllerList(): Promise<ApiEnvelope<AdminSavedActivityPlaceDto[]>> {
+      return fetcher<AdminSavedActivityPlaceDto[]>({ method: "GET", path: "/api/admin/v1/my/activity-place-presets" });
+    },
+    /** 保存本人选中的地图地点，同一坐标更新说明 [auth] */
+    AdminActivityPlacePresetsControllerSave(body: AdminSaveActivityPlaceDto): Promise<ApiEnvelope<AdminSavedActivityPlaceDto>> {
+      return fetcher<AdminSavedActivityPlaceDto>({ method: "POST", path: "/api/admin/v1/my/activity-place-presets", body });
+    },
+    /** 移除本人的常用地点，保留活动中已使用的地点 [auth] */
+    AdminActivityPlacePresetsControllerRemove(id: string): Promise<ApiEnvelope<IdParamDto>> {
+      return fetcher<IdParamDto>({ method: "DELETE", path: `/api/admin/v1/my/activity-place-presets/${id}` });
     },
     /** 列出启用的通知类型及订阅模板状态，保留已失效类型的现存配置 [rbac: notification.read.record] */
     NotificationWechatTemplateAdminControllerList(): Promise<ApiEnvelope<WechatSubscribeTemplateListItemDto[]>> {

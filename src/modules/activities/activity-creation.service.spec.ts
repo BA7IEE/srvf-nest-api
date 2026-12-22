@@ -66,6 +66,9 @@ const commands = {
     ],
   }),
   emergency: mapEmergencyCreation({
+    coarseLocation: '演练区',
+    locationLongitude: 114,
+    locationLatitude: 22.5,
     ...base,
     initiatorMemberId: actor.memberId!,
     activityTypeCode: 'training',

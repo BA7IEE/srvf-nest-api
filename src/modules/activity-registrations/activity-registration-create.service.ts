@@ -365,7 +365,10 @@ export class ActivityRegistrationCreateService {
   ): Promise<ActivityRegistrationResponseDto> {
     await this.access.assertCanOrThrow(currentUser, 'activity-registration.create.record');
     return this.prisma.$transaction(async (tx) => {
-      await this.access.lockActivityForRegistrationCreate(activityId, tx);
+      await this.access.lockActivityForRegistrationCreate(activityId, tx, {
+        memberId: dto.memberId,
+        actor: currentUser.memberId === dto.memberId ? currentUser : null,
+      });
       await this.assertLegacyRegistrationFlowAllowed(activityId, tx);
       const act = await this.assertActivityRegistrable(activityId, 'admin', tx);
       await this.access.assertMemberActiveSnapshot(dto.memberId, tx);
@@ -449,7 +452,10 @@ export class ActivityRegistrationCreateService {
   ): Promise<ActivityRegistrationResponseDto> {
     return this.prisma.$transaction(async (tx) => {
       const memberId = await this.access.resolveUserMemberIdOrThrow(currentUser.id, tx);
-      await this.access.lockActivityForRegistrationCreate(activityId, tx);
+      await this.access.lockActivityForRegistrationCreate(activityId, tx, {
+        memberId,
+        actor: currentUser,
+      });
       await this.assertLegacyRegistrationFlowAllowed(activityId, tx);
       const act = await this.assertActivityRegistrable(activityId, 'self', tx);
       await this.access.assertMemberActiveSnapshot(memberId, tx);

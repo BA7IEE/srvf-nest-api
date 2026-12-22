@@ -61,6 +61,15 @@ export class CreateAppManagedActivitySessionDto {
   @MaxLength(200)
   locationText!: string;
 
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
+
   @ApiPropertyOptional({ nullable: true, maxLength: 200, type: String })
   @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsString()
@@ -167,6 +176,15 @@ export class UpdateAppManagedActivitySessionDto {
   @MinLength(1)
   @MaxLength(200)
   locationText?: string;
+
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
 
   @ApiPropertyOptional({ nullable: true, maxLength: 200, type: String })
   @ValidateIf((_, value) => value !== undefined && value !== null)
@@ -276,6 +294,9 @@ export class AppManagedActivitySessionDto {
 
   @ApiProperty()
   locationText!: string;
+
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
 
   @ApiPropertyOptional({ nullable: true, type: String })
   meetingPoint!: string | null;

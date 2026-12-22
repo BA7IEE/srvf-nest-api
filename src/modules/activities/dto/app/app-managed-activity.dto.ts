@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  DEFAULT_ACTIVITY_VISIBILITY,
+} from '../../activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
@@ -197,12 +201,13 @@ export class CreateAppManagedActivityDto {
   registrationModeCode?: string;
 
   @ApiPropertyOptional({
-    enum: ['internal', 'invitation'],
-    description: '未传时兼容既有 App 草稿调用并收敛为 internal',
+    enum: ACTIVITY_VISIBILITY_CODES,
+    default: DEFAULT_ACTIVITY_VISIBILITY,
+    description: '默认全队可见；department 仅本部门可见，invitation 仅受邀人可见',
   })
   @OmittableOnly()
   @IsString()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional({
@@ -235,6 +240,23 @@ export class CreateAppManagedActivityDto {
   @MinLength(1)
   @MaxLength(200)
   location!: string;
+
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
+
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
 
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
@@ -334,10 +356,10 @@ export class UpdateAppManagedActivityDto {
   @IsIn(['open_apply', 'invitation_only', 'admin_only', 'paused'])
   registrationModeCode?: string;
 
-  @ApiPropertyOptional({ enum: ['internal', 'invitation'] })
+  @ApiPropertyOptional({ enum: ACTIVITY_VISIBILITY_CODES })
   @OmittableOnly()
   @IsString()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional({ type: Boolean })
@@ -371,6 +393,23 @@ export class UpdateAppManagedActivityDto {
   @MinLength(1)
   @MaxLength(200)
   location?: string;
+
+  @ApiPropertyOptional({
+    description: '活动形式，默认线下。线上填写参与说明，不使用地图和定位签到。',
+    default: false,
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  isOnline?: boolean;
+
+  @ApiPropertyOptional({
+    description: '具体集合点或位置补充，不能代替地图标准地址。空串清空。',
+    maxLength: 2000,
+  })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(2000)
+  locationSupplement?: string;
 
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
@@ -537,6 +576,12 @@ export class AppManagedActivityProjectionDto {
   @ApiProperty()
   location!: string;
 
+  @ApiProperty({ description: '是否线上活动' })
+  isOnline!: boolean;
+
+  @ApiProperty({ description: '具体集合点或位置补充', type: String, nullable: true })
+  locationSupplement!: string | null;
+
   @ApiPropertyOptional({ nullable: true, type: String })
   description!: string | null;
 
@@ -582,7 +627,7 @@ export class AppManagedActivityProjectionDto {
   })
   registrationModeCode!: string | null;
 
-  @ApiPropertyOptional({ nullable: true, enum: ['internal', 'invitation'] })
+  @ApiPropertyOptional({ nullable: true, enum: ACTIVITY_VISIBILITY_CODES })
   visibilityCode!: string | null;
 
   @ApiPropertyOptional({ nullable: true, type: Number })
@@ -630,6 +675,13 @@ export class AppManagedActivityClosureDto {
 }
 
 export class AppManagedActivityDetailDto {
+  @ApiPropertyOptional({
+    description:
+      '仅本人发起的草稿返回。模板、直接单场、自主编排分别进入对应编辑页，不授予编辑权限。',
+    enum: ['template', 'direct', 'managed'],
+  })
+  draftCreationMode?: 'template' | 'direct' | 'managed';
+
   @ApiProperty({ type: AppManagedActivityProjectionDto })
   activity!: AppManagedActivityProjectionDto;
 

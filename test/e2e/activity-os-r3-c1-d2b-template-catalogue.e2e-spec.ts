@@ -298,7 +298,8 @@ describe('C1 D2b App options HTTP eligibility and exact pagination', () => {
       versions.map((item) => item.id).sort(),
     );
     expect(page.items.map((item) => item.schemaVersion).sort()).toEqual([4, 5]);
-    for (const item of page.items) expect(Object.keys(item).sort()).toEqual(summaryKeys);
+    for (const item of page.items)
+      expect(Object.keys(item).sort()).toEqual([...summaryKeys, 'visibilityCode'].sort());
     expect(response.body.data).not.toHaveProperty('definitionJson');
   });
   it('returns only valid global V1/V2/V3 summaries, with tie ordering and exact filtered total', async () => {
@@ -325,7 +326,7 @@ describe('C1 D2b App options HTTP eligibility and exact pagination', () => {
     }).expect(200);
     const result = response.body.data as Page;
     expect(result).toMatchObject({ items: [{ id: expected[1] }], total: 3, page: 2, pageSize: 1 });
-    expect(Object.keys(result.items[0]).sort()).toEqual(summaryKeys);
+    expect(Object.keys(result.items[0]).sort()).toEqual([...summaryKeys, 'visibilityCode'].sort());
     expect(Object.keys(result.items[0].family).sort()).toEqual([
       'categoryCode',
       'code',
@@ -620,6 +621,21 @@ describe('C1 D2b Human template catalogue HTTP contract', () => {
     }
     return { user, auth: (await loginAs(app, user.username)).authHeader };
   }
+  it('shows active editor labels to catalogue readers without granting dictionary or template write access', async () => {
+    const reader = await human(['activity-template.read.catalog']);
+    const type = await prisma.dictType.findUniqueOrThrow({ where: { code: 'activity_type' } });
+    await prisma.dictItem.create({
+      data: { typeId: type.id, code: 'hidden', label: '已删除', deletedAt: new Date() },
+    });
+    const expected = [{ code: 'catalogue_training', label: '测试分类' }];
+    expect(data(await get(ROOT + '/editor-options', reader.auth), 200)).toEqual({
+      types: expected,
+      categories: expected,
+      roles: [],
+    });
+    expectBizError(await post(ROOT, createInput(), reader.auth), BizCode.RBAC_FORBIDDEN);
+  });
+
   async function state() {
     return {
       families: await prisma.activityTemplateFamily.findMany({ orderBy: { id: 'asc' } }),
@@ -1156,6 +1172,18 @@ describe('C1 D2b Human template catalogue HTTP contract', () => {
       startAt: '2099-09-01T08:00:00.000Z',
       endAt: '2099-09-01T10:00:00.000Z',
       location: '测试集合点',
+      places: [
+        {
+          roleCode: 'primary',
+          visibilityCode: 'staff',
+          inline: {
+            name: '集合点',
+            addressText: '测试集合点',
+            checkInEligible: false,
+            coordinate: { longitude: 114.0612, latitude: 22.5461, coordinateSystemCode: 'wgs84' },
+          },
+        },
+      ],
       defaultPlaceVisibilityCode: 'staff',
     };
     const result = data<{ activity: { activityId: string } }>(
