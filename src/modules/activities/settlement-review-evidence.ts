@@ -100,18 +100,24 @@ export async function reviewEvidence(
       person.serviceSegmentRevisions
         .filter((s) => {
           const start = byId.get(s.sourceCheckInEventId);
-          return start && manualAttendanceKind(start);
+          if (!start || !s.sourceCloseEventId) return false;
+          const kind = manualAttendanceKind(start);
+          const close = byId.get(s.sourceCloseEventId);
+          // Suppress only the other half of the same attestation. A later
+          // independently recorded checkout has its own source and reason.
+          return !!kind && !!close && start.eventKey === `${close.eventKey}:${kind}:in`;
         })
         .map((s) => s.sourceCloseEventId),
     );
     for (const fact of resolveEffectiveFacts(person.punchEvents)) {
       const event = byId.get(fact.eventId);
       if (!event || !sourceIds.has(event.id)) continue;
+      if (manualCloses.has(event.id)) continue;
       const manual = manualAttendanceKind(event);
       if (manual) {
         labels.add(manual === 'paper' ? '负责人手工录入（纸质表）' : '不足 30 分钟转手工认定');
         if (event.reason) reasons.add(event.reason);
-      } else if (!manualCloses.has(event.id)) {
+      } else {
         const label = serviceHourSource(event, person.activity.endAt);
         labels.add(label);
         if (label === '负责人结束后补签退' && event.reason) reasons.add(event.reason);

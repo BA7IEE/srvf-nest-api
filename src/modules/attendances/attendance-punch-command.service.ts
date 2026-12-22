@@ -72,6 +72,7 @@ interface LockedPunchFacts {
 type PostEndPlan = LockedPunchFacts & {
   arrival?: Date;
   original?: PunchEventRow;
+  retainArrivalId?: string;
 };
 
 type SelfAction = 'check_in' | 'check_out';
@@ -1118,7 +1119,11 @@ export class AttendancePunchCommandService {
               manual.items.map((item) => [item.checkInAt, item.sourceCheckInEventId ?? null]),
             ]
           : []),
-        dto.items.map((item) => [item.participationIdentityId, item.checkOutAt ?? null]),
+        dto.items.map((item) => [
+          item.participationIdentityId,
+          item.checkOutAt ?? null,
+          item.sourceCheckInEventId ?? null,
+        ]),
       ]),
     );
     const receipt = (events: PunchEventRow[]) => ({
@@ -1208,6 +1213,7 @@ export class AttendancePunchCommandService {
                   !Number.isFinite(arrival.getTime()) ||
                   !Number.isFinite(occurredAt.getTime()) ||
                   arrival < session.activity.startAt ||
+                  (session.activity.terminatedAt && arrival > session.activity.terminatedAt) ||
                   arrival >= occurredAt ||
                   occurredAt > deadline
                 )
@@ -1222,6 +1228,9 @@ export class AttendancePunchCommandService {
                 continue;
               }
               if (!open) throw new BizException(ATTENDANCE_MESSAGES.noOpen);
+              const expectedIn = dto.items[index].sourceCheckInEventId;
+              if (expectedIn !== undefined && expectedIn !== open.sourceCheckInEventId)
+                throw new BizException(ATTENDANCE_MESSAGES.staleCheckIn);
               if (
                 !Number.isFinite(occurredAt.getTime()) ||
                 occurredAt <= open.checkInAt ||
@@ -1248,17 +1257,20 @@ export class AttendancePunchCommandService {
               const row = manual.items[index];
               if (
                 !source ||
-                source.eventTypeCode !== 'check_in' ||
+                !['check_in', 'replace'].includes(source.eventTypeCode) ||
                 row.sourceCheckInEventId !== source.id ||
-                new Date(row.checkInAt).getTime() !== open.checkInAt.getTime() ||
-                priorEvents.some((e) => e.supersedesEventId === source.id)
+                new Date(row.checkInAt).getTime() !== open.checkInAt.getTime()
               )
                 throw new BizException(ATTENDANCE_MESSAGES.staleCheckIn);
-              planned[index] = {
-                ...facts,
-                arrival: open.checkInAt,
-                original: await this.access.lockEvent(tx, activityId, source.id),
-              };
+              const locked = await this.access.lockEvent(tx, activityId, source.id);
+              // The projection, not the stored event type, tells us which check-in is
+              // effective. Never void a replacement (it would revive the old time)
+              // or supersede an event twice. Mark its closing fact for manual review.
+              planned[index] =
+                source.eventTypeCode === 'replace' ||
+                priorEvents.some((e) => e.supersedesEventId === source.id)
+                  ? { ...facts, retainArrivalId: locked.id }
+                  : { ...facts, arrival: open.checkInAt, original: locked };
             } catch (error) {
               if (!(error instanceof BizException)) throw error;
               errors.push({
@@ -1271,7 +1283,13 @@ export class AttendancePunchCommandService {
           const created: PunchEventRow[] = [];
           for (const [index, facts] of planned.entries()) {
             const key = keys[index];
-            const tag = manual ? MANUAL_REASON_PREFIX[manual.mode] : '';
+            // The short-transfer prefix immediately after the system prefix is
+            // reserved. Separate an identical piece of user text in a normal note.
+            const tag = manual
+              ? MANUAL_REASON_PREFIX[manual.mode]
+              : reason.startsWith(MANUAL_REASON_PREFIX.short)
+                ? ' '
+                : '';
             const context = { activityId, sessionId, currentUser, auditMeta };
             const events = [...facts.priorEvents];
             const append = (actionCode: SelfAction, eventKey: string, time: Date) =>
@@ -1343,7 +1361,8 @@ export class AttendancePunchCommandService {
               !resolved.segments.some(
                 (s) =>
                   s.sourceCloseEventId === close.id &&
-                  (!facts.arrival || s.sourceCheckInEventId === events.at(-1)?.id),
+                  (!facts.arrival || s.sourceCheckInEventId === events.at(-1)?.id) &&
+                  (!facts.retainArrivalId || s.sourceCheckInEventId === facts.retainArrivalId),
               )
             )
               throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);

@@ -4001,7 +4001,8 @@ export const ATTENDANCE_MESSAGES = {
   },
   paperBounds: {
     ...BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
-    message: '请按纸质表填写实际到离时间。到场不能早于活动开始，离开须晚于到场且不超过签退截止。',
+    message:
+      '请按纸质表填写实际到离时间。到场须在活动开始至结束或提前终止之间。离开须晚于到场且不超过签退截止。',
   },
   staleCheckIn: { ...BizCode.BAD_REQUEST, message: '原签到已变化，请刷新名单后核对。' },
   notShort: { ...BizCode.BAD_REQUEST, message: '已满 30 分钟，请用补签退。' },

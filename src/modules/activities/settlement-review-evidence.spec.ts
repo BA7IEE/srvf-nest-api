@@ -2,6 +2,47 @@ import { reviewEvidence, serviceHourSource } from './settlement-review-evidence'
 
 describe('审核详情的时长来源', () => {
   const endAt = new Date('2026-12-22T07:00:00Z');
+  it('纸质签到后独立补签退，分别保留两次依据', async () => {
+    const key = `post-end:${'a'.repeat(64)}:0`;
+    const start = {
+      id: 'paper',
+      sourceCode: 'proxy',
+      eventTypeCode: 'check_in',
+      eventKey: key + ':paper:in',
+      reason: '【纸质表录入】签到簿',
+      occurredAt: new Date(endAt.getTime() - 3600000),
+      receivedAt: new Date(endAt.getTime() + 1000),
+      supersedesEventId: null,
+    };
+    const close = {
+      ...start,
+      id: 'new',
+      eventTypeCode: 'check_out',
+      eventKey: key.replace(/a/g, 'b'),
+      reason: '【结束后补签退】重新核对',
+      occurredAt: endAt,
+    };
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'id',
+        activity: { endAt },
+        revisions: [],
+        serviceSegmentRevisions: [{ sourceCheckInEventId: 'paper', sourceCloseEventId: 'new' }],
+        punchEvents: [start, close],
+      },
+    ]);
+    const rows = await reviewEvidence(
+      { activityParticipationIdentity: { findMany } } as unknown as Parameters<
+        typeof reviewEvidence
+      >[0],
+      ['id'],
+      { evidenceRevision: 5, createdAt: endAt, submittedAt: endAt },
+    );
+    expect(rows.get('id')).toMatchObject({
+      serviceHourSources: ['负责人手工录入（纸质表）', '负责人结束后补签退'],
+      attendanceReasons: [start.reason, close.reason],
+    });
+  });
   it.each([
     ['self_qr', '扫码'],
     ['staff_scan', '扫码'],

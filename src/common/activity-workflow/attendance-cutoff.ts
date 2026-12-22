@@ -18,13 +18,21 @@ export function manualAttendanceKind(event: {
   receivedAt?: Date;
 }) {
   if (
-    event.eventTypeCode !== 'check_in' ||
     event.sourceCode !== 'proxy' ||
     !event.occurredAt ||
     !event.receivedAt ||
     event.occurredAt >= event.receivedAt
   )
     return null;
+  // A corrected check-in must stay effective. Voiding a replacement revives
+  // its predecessor. The explicit transfer is attached to the closing fact.
+  if (
+    event.eventTypeCode === 'check_out' &&
+    /^post-end:[a-f0-9]{64}:0$/.test(event.eventKey ?? '') &&
+    event.reason?.startsWith(POST_END_CHECKOUT_PREFIX + MANUAL_REASON_PREFIX.short)
+  )
+    return 'short';
+  if (event.eventTypeCode !== 'check_in') return null;
   const kind = event.eventKey?.match(/^post-end:[a-f0-9]{64}:\d+:(paper|short):in$/)?.[1];
   if (
     (kind === 'paper' || kind === 'short') &&

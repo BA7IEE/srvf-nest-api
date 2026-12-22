@@ -1865,7 +1865,220 @@ describe('activity batch4 onsite participation', () => {
       .send({ items, operationKey, mode, confirmed, reason: '已核对纸质表和本人到离时间' });
   }
 
+  it('paper arrivals stop at termination, while people already there may leave in the grace period', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const id = await addOnsite(scenario);
+    const terminatedAt = new Date(PAST.startAt.getTime() + 3_600_000);
+    const deadline = new Date(terminatedAt.getTime() + 1_800_000);
+    await prisma.activitySession.update({
+      where: { id: scenario.sessions[0].id },
+      data: { terminationCheckOutDeadline: deadline },
+    });
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { statusCode: 'terminated', terminatedAt },
+    });
+    const row = {
+      participationIdentityId: id,
+      checkInAt: new Date(terminatedAt.getTime() + 1).toISOString(),
+      checkOutAt: deadline.toISOString(),
+    };
+    expectBizError(
+      await attendanceRecord(scenario, [row], 'grace-invalid'),
+      ATTENDANCE_MESSAGES.paperBounds,
+      { strictMessage: false },
+    );
+    const roster = await request(httpServer(app))
+      .get(`${managed(scenario)}/sessions/${scenario.sessions[0].id}/attendance-roster`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(roster.body.data).toMatchObject({
+      paperCheckInDeadline: terminatedAt.toISOString(),
+      checkOutDeadline: deadline.toISOString(),
+    });
+    await attendanceRecord(
+      scenario,
+      [{ ...row, checkInAt: PAST.startAt.toISOString() }],
+      'grace-valid',
+    ).expect(201);
+  });
+
+  it('an effective replaced check-in can be transferred without reviving the superseded arrival', async () => {
+    const { scenario, ids, endAt } = await checkedIn(1);
+    const where = { participationIdentityId: ids[0] };
+    const original = await prisma.attendancePunchEvent.findFirstOrThrow({ where });
+    const correctedAt = new Date(endAt.getTime() - 900_000);
+    freezeSystemTime(correctedAt);
+    try {
+      const auth = (await loginAs(app, 'onsite-participation-manager')).authHeader;
+      await request(httpServer(app))
+        .post(`${managed(scenario)}/onsite/punch-events/${original.id}/replace`)
+        .set('Authorization', auth)
+        .send({ operationKey: 'correct-arrival-1', reason: '本人确认实际到场' })
+        .expect(201);
+    } finally {
+      jest.useRealTimers();
+    }
+    const effective = await prisma.attendancePunchEvent.findFirstOrThrow({
+      where: { supersedesEventId: original.id },
+    });
+    const row = {
+      ...where,
+      sourceCheckInEventId: effective.id,
+      checkInAt: correctedAt.toISOString(),
+      checkOutAt: endAt.toISOString(),
+    };
+    await attendanceRecord(
+      scenario,
+      [{ ...row, sourceCheckInEventId: original.id }],
+      'incorrect-source',
+      'short',
+    ).expect(400);
+    const record = () => attendanceRecord(scenario, [row], 'corrected-short', 'short');
+    const saved = await record().expect(201);
+    expect((await record().expect(201)).body.data).toEqual(saved.body.data);
+    const segments = await prisma.participantServiceSegmentRevision.findMany({
+      where: { ...where, statusCode: { not: 'superseded' } },
+    });
+    expect(segments).toHaveLength(1);
+    expect(segments[0]).toMatchObject({
+      checkInAt: correctedAt,
+      checkOutAt: endAt,
+      sourceCheckInEventId: effective.id,
+    });
+    const roster = await request(httpServer(app))
+      .get(`${managed(scenario)}/sessions/${scenario.sessions[0].id}/attendance-roster`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(roster.body.data.items[0]).toMatchObject({
+      manualAttendance: 'short',
+      state: 'checked_out',
+    });
+    await sealScenario(scenario).expect(200);
+    const base = managed(scenario) + '/settlement';
+    const gen = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'corrected-short-draft' })
+      .expect(200);
+    const page = await request(httpServer(app))
+      .get(base + '/items')
+      .set('Authorization', superAuth)
+      .expect(200);
+    expect(page.body.data.items[0]).toMatchObject({
+      decisionCode: 'pending',
+      evidenceHoursLimit: 0.25,
+    });
+    await ensureTrainingPoints();
+    await request(httpServer(app))
+      .patch(base + '/items')
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion: gen.body.data.settlementVersion,
+        reason: '按更正后签到认定',
+        items: [
+          {
+            identityId: ids[0],
+            resultCode: 'present',
+            recognizedServiceHours: 0.25,
+            recognizedContributionPoints: 0.5,
+          },
+        ],
+      })
+      .expect(200);
+  });
+
+  it('manual presence checks the role rule and uses the exact closed interval and late/early facts', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const id = await addOnsite(scenario);
+    const role = 'organizer';
+    await prisma.activitySessionPosition.update({
+      where: { id: scenario.sessions[0].positionId! },
+      data: { attendanceRoleCode: role },
+    });
+    const checkInAt = new Date(PAST.startAt.getTime() + 3_600_000);
+    const checkOutAt = new Date(checkInAt.getTime() + 3_618_000);
+    await attendanceRecord(
+      scenario,
+      [
+        {
+          participationIdentityId: id,
+          checkInAt: checkInAt.toISOString(),
+          checkOutAt: checkOutAt.toISOString(),
+        },
+      ],
+      'exact-hours',
+    ).expect(201);
+    const sealed = await sealScenario(scenario).expect(200);
+    const base = managed(scenario) + '/settlement';
+    const gen = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'manual-rule-draft' })
+      .expect(200);
+    const expectedDraftVersion = gen.body.data.settlementVersion;
+    const page = await request(httpServer(app))
+      .get(base + '/items')
+      .set('Authorization', superAuth)
+      .expect(200);
+    const edit = () =>
+      request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', superAuth)
+        .send({
+          expectedDraftVersion,
+          reason: '纸质签到表核对',
+          items: [
+            {
+              identityId: id,
+              resultCode: 'present',
+              recognizedServiceHours: 1.01,
+              recognizedContributionPoints: 0.5,
+            },
+          ],
+        });
+    const submit = (operationKey: string) =>
+      request(httpServer(app))
+        .post(base + '/submit')
+        .set('Authorization', superAuth)
+        .send({
+          operationKey,
+          expectedDraftVersion,
+          evidenceSealId: sealed.body.data.sealId,
+          confirmation: true,
+        });
+    await edit().expect(200);
+    expectBizError(await submit('manual-rule-missing'), BizCode.SETTLEMENT_SUBMIT_MISSING_RULE);
+    expect(page.body.data.items[0].evidenceHoursLimit).toBe(1.01);
+    const rule = await prisma.contributionRule.create({
+      data: {
+        activityTypeCode: 'training',
+        attendanceRoleCode: role,
+        pointsBelow: 0,
+        status: 'ACTIVE',
+      },
+    });
+    try {
+      await edit().expect(200);
+      const submitted = await submit('manual-rule-explicit-zero').expect(200);
+      const fixed = await prisma.participantSettlementResultRevision.findFirstOrThrow({
+        where: {
+          participationIdentityId: id,
+          settlementVersionId: submitted.body.data.settlementVersionId,
+        },
+      });
+      expect(fixed).toMatchObject({ lateFlag: true, earlyLeaveFlag: true });
+      expect(fixed.recognizedContributionPoints.toString()).toBe('0.5');
+    } finally {
+      await prisma.contributionRule.update({
+        where: { id: rule.id },
+        data: { deletedAt: new Date() },
+      });
+    }
+  });
+
   it('requires a reasoned, explicit single-person transfer for a short attendance and posts only reviewed values', async () => {
+    await ensureTrainingPoints();
     const { scenario, ids, startAt, endAt } = await checkedIn(1);
     const identityId = ids[0];
     const where = { participationIdentityId: identityId };
@@ -2028,6 +2241,7 @@ describe('activity batch4 onsite participation', () => {
   });
 
   it('accepts an attested paper roster after end, blocks changes at seal, requires manual review and posts with no scans', async () => {
+    await ensureTrainingPoints();
     const scenario = await createScenario({ ...PAST, withPosition: true });
     const activityId = scenario.activityId;
     const target = await createTarget();

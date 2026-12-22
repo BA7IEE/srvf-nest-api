@@ -111,7 +111,9 @@ export class AppManagedActivityAttendancesService {
           where: { id: sessionId, activityId, deletedAt: null, activity: { deletedAt: null } },
           select: {
             statusCode: true,
-            activity: { select: { statusCode: true, startAt: true, endAt: true } },
+            activity: {
+              select: { statusCode: true, startAt: true, endAt: true, terminatedAt: true },
+            },
             checkOutCloseAt: true,
             terminationCheckOutDeadline: true,
             locationRequired: true,
@@ -145,6 +147,16 @@ export class AppManagedActivityAttendancesService {
                 checkInAt: true,
                 checkOutAt: true,
                 sourceCheckInEventId: true,
+                sourceCloseEvent: {
+                  select: {
+                    eventKey: true,
+                    eventTypeCode: true,
+                    sourceCode: true,
+                    receivedAt: true,
+                    occurredAt: true,
+                    reason: true,
+                  },
+                },
                 sourceCheckInEvent: {
                   select: {
                     eventKey: true,
@@ -195,6 +207,10 @@ export class AppManagedActivityAttendancesService {
           checkOutDeadline,
           canPostEndCheckout,
           attendanceStartAt: session.activity.startAt,
+          paperCheckInDeadline:
+            session.activity.terminatedAt && session.activity.terminatedAt < checkOutDeadline
+              ? session.activity.terminatedAt
+              : checkOutDeadline,
           items: rows.map((row): AppManagedSessionRosterItemDto => {
             const segment = row.serviceSegmentRevisions[0];
             const open = segment?.checkOutAt === null;
@@ -216,9 +232,11 @@ export class AppManagedActivityAttendancesService {
               state: open ? 'present' : segment ? 'checked_out' : 'not_checked_in',
               openCheckInAt: open ? segment.checkInAt : null,
               openCheckInEventId: open ? segment.sourceCheckInEventId : null,
-              manualAttendance: segment?.sourceCheckInEvent
-                ? manualAttendanceKind(segment.sourceCheckInEvent)
-                : null,
+              manualAttendance:
+                (segment?.sourceCheckInEvent
+                  ? manualAttendanceKind(segment.sourceCheckInEvent)
+                  : null) ??
+                (segment?.sourceCloseEvent ? manualAttendanceKind(segment.sourceCloseEvent) : null),
               allowedAction,
               locationRequired: position?.locationRequired ?? session.locationRequired,
             };

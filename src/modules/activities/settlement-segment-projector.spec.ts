@@ -99,6 +99,20 @@ describe('legacy manual hours — complete effective evidence', () => {
     expect(() => assertManualHoursWithinEvidence(new Prisma.Decimal('0.01'), facts)).toThrow();
   });
 
+  it('a duplicate check-in cannot lift the upper bound of a completed interval', () => {
+    const facts = rebuildServiceSegments(
+      [
+        event('in', 'check_in', '2020-03-01T00:00:00Z'),
+        event('extra', 'check_in', '2020-03-01T00:12:00Z'),
+        event('out', 'check_out', '2020-03-01T01:00:00Z'),
+      ],
+      THRESHOLDS,
+    );
+    expect(facts.chainAnomalies).toContain('duplicate_check_in');
+    expect(() => assertManualHoursWithinEvidence(new Prisma.Decimal(1), facts)).not.toThrow();
+    expect(() => assertManualHoursWithinEvidence(new Prisma.Decimal('1.01'), facts)).toThrow();
+  });
+
   it('zero cannot settle duplicate, open, or short-span unresolved evidence', () => {
     for (const events of [
       [event('in', 'check_in', '2020-03-01T09:00:00Z')],

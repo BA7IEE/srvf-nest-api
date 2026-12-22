@@ -15,8 +15,9 @@ export async function validateManualHoursEvidence(
     recognizedContributionPoints?: Prisma.Decimal | number;
   }[],
   options?: { requireServiceDay: boolean },
-): Promise<void> {
-  if (items.length === 0) return;
+) {
+  const verified = new Map<string, ReturnType<typeof rebuildServiceSegments>>();
+  if (items.length === 0) return verified;
   const identities = await tx.activityParticipationIdentity.findMany({
     where: {
       activityId,
@@ -73,6 +74,13 @@ export async function validateManualHoursEvidence(
         .filter((event) => manualAttendanceKind(event) !== null)
         .map((event) => event.id),
     );
+    for (const segment of projection.segments) {
+      if (segment.sourceCloseEventId && confirmed.has(segment.sourceCloseEventId)) {
+        confirmed.add(segment.sourceCheckInEventId);
+      }
+    }
     assertManualHoursWithinEvidence(hours, projection, confirmed);
+    verified.set(item.participationIdentityId, projection);
   }
+  return verified;
 }

@@ -88,6 +88,11 @@ export class AppManagedSessionRosterPageDto {
   checkOutDeadline?: Date;
   @ApiPropertyOptional({ type: Date, description: '允许登记的最早到场时间' })
   attendanceStartAt?: Date;
+  @ApiPropertyOptional({
+    type: Date,
+    description: '纸质表最晚实际到场时间。提前终止后的宽限期只能签退。',
+  })
+  paperCheckInDeadline?: Date;
   @ApiPropertyOptional({ description: '当前允许在此场次补签退，提交时会重新核对' })
   canPostEndCheckout?: boolean;
   @ApiProperty({ type: [AppManagedSessionRosterItemDto] }) items!: AppManagedSessionRosterItemDto[];

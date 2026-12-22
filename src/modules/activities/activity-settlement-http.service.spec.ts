@@ -383,12 +383,13 @@ describe('E4 settlement HTTP read proof wiring', () => {
     type Dependencies = ConstructorParameters<typeof ActivitySettlementHttpService>;
     const reviews = { firstReview: jest.fn(), finalReview: jest.fn() };
     const config = { get: jest.fn() };
+    const canEditDraftItems = jest.fn().mockReturnValue(true);
     const service = new ActivitySettlementHttpService(
       db as unknown as Dependencies[0],
       authz as unknown as Dependencies[1],
       rbac as unknown as Dependencies[2],
       { currentGenerationJob: jest.fn().mockResolvedValue(null) } as unknown as Dependencies[3],
-      {} as Dependencies[4],
+      { canEditDraftItems } as unknown as Dependencies[4],
       {} as Dependencies[5],
       reviews as unknown as Dependencies[6],
       {} as Dependencies[7],
@@ -398,7 +399,18 @@ describe('E4 settlement HTTP read proof wiring', () => {
       timeQueries as unknown as Dependencies[11],
       config as unknown as Dependencies[12],
     );
-    return { db, authz, rbac, config, contributions, service, version, run, reviews };
+    return {
+      db,
+      authz,
+      rbac,
+      config,
+      contributions,
+      service,
+      version,
+      run,
+      reviews,
+      canEditDraftItems,
+    };
   }
 
   it('does not add native evidence to legacy workbench or version detail', async () => {
@@ -417,6 +429,29 @@ describe('E4 settlement HTTP read proof wiring', () => {
       changedItemCount: 0,
     });
     expect(f.contributions.readSummaryInTx).not.toHaveBeenCalled();
+  });
+
+  it('keeps the roster and draft read-only when their actual write path is disabled', async () => {
+    const f = setup();
+    const read = () => f.service.workbench('activity', actor);
+    f.canEditDraftItems.mockImplementation((regime?: string) => regime !== 'policy_v1');
+    await expect(read()).resolves.toMatchObject({ canEditDraftItems: false });
+    expect(f.canEditDraftItems).toHaveBeenCalledWith('policy_v1');
+    f.canEditDraftItems.mockReturnValue(true);
+    await expect(read()).resolves.toMatchObject({ canEditDraftItems: true });
+    f.version.workflowRevision += 1;
+    await expect(read()).resolves.toMatchObject({ canEditDraftItems: false });
+    f.db.activity.findFirst.mockResolvedValue({
+      workflowRevision: 0,
+      evidenceState: null,
+      settlementRun: null,
+      endAt: new Date(0),
+      statusCode: 'published',
+      responsibilityAssignments: [{ canManageAttendance: true, canManageRegistrations: true }],
+    });
+    f.db.evidenceSeal.findFirst.mockResolvedValue(null);
+    f.canEditDraftItems.mockReturnValue(false);
+    expect((await read()).attendancePreparation).toBeUndefined();
   });
 
   it('offers attendance lookup and onsite addition only to their respective assigned staff before sealing', async () => {

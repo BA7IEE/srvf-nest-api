@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:674b32e3e699b4191aaed444549d510da997f6c881e53780a2f2b1759b5f8767
+// inputDigest: sha256:4339d25f3f1cef85a589cdfc2df09117ca799e2c41eed4b780b3a0657bbfbc38
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1843,6 +1843,7 @@ export interface AppManagedSessionRosterItemDto {
 export interface AppManagedSessionRosterPageDto {
   "checkOutDeadline"?: string;
   "attendanceStartAt"?: string;
+  "paperCheckInDeadline"?: string;
   "canPostEndCheckout"?: boolean;
   "items": AppManagedSessionRosterItemDto[];
   "total": number;
@@ -3536,6 +3537,7 @@ export interface PatchAppManagedActivityDto {
 export interface PostEndCheckoutItemDto {
   "participationIdentityId": string;
   "checkOutAt"?: string;
+  "sourceCheckInEventId"?: string;
 }
 
 export interface PostEndCheckoutReceiptItemDto {

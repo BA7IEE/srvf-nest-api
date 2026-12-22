@@ -29,6 +29,12 @@ export class PostEndCheckoutItemDto {
   @IsISO8601({ strict: true, strictSeparator: true })
   @Matches(/T.*(?:Z|[+-]\d{2}:\d{2})$/)
   checkOutAt?: string;
+
+  @ApiPropertyOptional({ description: '名单中的原签到记录。指定时必须仍是该人的有效签到。' })
+  @OmittableOnly()
+  @IsString()
+  @Length(8, 128)
+  sourceCheckInEventId?: string;
 }
 
 class AttendanceOperationDto {
@@ -92,7 +98,8 @@ export class ManualAttendanceDto extends AttendanceOperationDto {
 
   @ApiProperty({
     type: Boolean,
-    description: '已核实真实到离时间并确认依据。转手工认定将留痕作废原开放签到，历史记录保留。',
+    description:
+      '已核实真实到离时间并确认依据。转手工认定保留原签到及其更正轨迹，以确认后的实际时间进行人工认定。',
   })
   @Equals(true)
   confirmed!: boolean;

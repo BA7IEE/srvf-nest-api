@@ -16865,6 +16865,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "pageSize": {
         "type": "number",
       },
+      "paperCheckInDeadline": {
+        "description": "纸质表最晚实际到场时间。提前终止后的宽限期只能签退。",
+        "format": "date-time",
+        "type": "string",
+      },
       "total": {
         "type": "number",
       },
@@ -30371,7 +30376,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "ManualAttendanceDto": {
     "properties": {
       "confirmed": {
-        "description": "已核实真实到离时间并确认依据。转手工认定将留痕作废原开放签到，历史记录保留。",
+        "description": "已核实真实到离时间并确认依据。转手工认定保留原签到及其更正轨迹，以确认后的实际时间进行人工认定。",
         "type": "boolean",
       },
       "items": {
@@ -33667,6 +33672,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "participationIdentityId": {
         "maxLength": 64,
         "minLength": 8,
+        "type": "string",
+      },
+      "sourceCheckInEventId": {
+        "description": "名单中的原签到记录。指定时必须仍是该人的有效签到。",
         "type": "string",
       },
     },

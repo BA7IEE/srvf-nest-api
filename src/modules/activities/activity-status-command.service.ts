@@ -4,6 +4,7 @@ import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-pu
 import { revalidateActivityMarkdownForPublication } from './activity-markdown';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
+import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { ATTENDANCE_MESSAGES, BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -69,6 +70,7 @@ export class ActivityStatusCommandService {
     private readonly notificationProducer: ActivityNotificationProducer,
     private readonly publishReviewService: ActivityPublishReviewService,
     @Inject(appConfig.KEY) private readonly config: ConfigType<typeof appConfig>,
+    private readonly workflowGate: ActivityWorkflowGate,
   ) {}
 
   private assertAudienceTagsHttpEnabled(): void {
@@ -542,10 +544,23 @@ export class ActivityStatusCommandService {
 
       // Held under the same activity lock as attendance, seal and submission.
       // Old activities with no settlement sessions have nothing to close.
-      const { settlementRun: run, sessions } = await tx.activity.findUniqueOrThrow({
+      const {
+        settlementRun: run,
+        sessions,
+        participationIdentities,
+        evidenceSeals,
+        punchEvents,
+      } = await tx.activity.findUniqueOrThrow({
         where: { id: current.id },
         select: {
           settlementRun: { select: { statusCode: true, currentPostedVersion: true } },
+          participationIdentities: {
+            where: { populationIncluded: true },
+            take: 1,
+            select: { id: true },
+          },
+          evidenceSeals: { where: { statusCode: 'active' }, take: 1, select: { id: true } },
+          punchEvents: { take: 1, select: { id: true } },
           sessions: {
             where: { deletedAt: null, statusCode: 'scheduled' },
             take: 1,
@@ -556,7 +571,10 @@ export class ActivityStatusCommandService {
       if (
         run
           ? !run.currentPostedVersion || !['posted', 'closed'].includes(run.statusCode)
-          : sessions.length > 0
+          : (this.workflowGate.isV11Enabled() && sessions.length > 0) ||
+            !!participationIdentities?.length ||
+            !!evidenceSeals?.length ||
+            !!punchEvents?.length
       ) {
         throw new BizException(ATTENDANCE_MESSAGES.complete);
       }

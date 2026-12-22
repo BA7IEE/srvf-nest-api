@@ -1,3 +1,4 @@
+import { closedSpanHours } from './settlement-manual-hours-policy';
 import { offersOnsiteParticipation } from '../../common/activity-workflow/attendance-cutoff';
 import { createHash } from 'node:crypto';
 
@@ -602,6 +603,7 @@ export class ActivitySettlementHttpService {
     const mine = activity.responsibilityAssignments[0];
     const readyToPrepare =
       mine &&
+      this.draftItems.canEditDraftItems() &&
       !seal &&
       !closure &&
       !submitted &&
@@ -626,6 +628,8 @@ export class ActivitySettlementHttpService {
       !!draft &&
       !!seal &&
       !gaps.some(({ gapCode }) => gapCode === 'draft_version_stale') &&
+      !sealIsStale &&
+      this.draftItems.canEditDraftItems(draft.contributionRegimeCode) &&
       (await can(ACTIVITY_SETTLEMENT_ACTION.updateDraft));
     const draftGenerationJob =
       seal && !sealIsStale && (status === 'not_started' || status === 'drafting')
@@ -745,7 +749,7 @@ export class ActivitySettlementHttpService {
               resultCode: 'valid',
               checkOutAt: { not: null },
             },
-            select: { serviceHours: true },
+            select: { checkInAt: true, checkOutAt: true },
           },
           settlementResultRevisions: {
             where: { settlementVersionId: selected.id },
@@ -805,7 +809,10 @@ export class ActivitySettlementHttpService {
         const validSegments = row.serviceSegmentRevisions ?? [];
         const evidenceHoursLimit = validSegments.length
           ? validSegments
-              .reduce((sum, s) => sum.plus(s.serviceHours ?? 0), new Prisma.Decimal(0))
+              .reduce(
+                (sum, s) => sum.plus(closedSpanHours(s.checkInAt, s.checkOutAt!)),
+                new Prisma.Decimal(0),
+              )
               .toNumber()
           : null;
 

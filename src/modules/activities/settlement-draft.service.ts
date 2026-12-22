@@ -408,6 +408,21 @@ export class SettlementDraftService {
     return run;
   }
 
+  /** Same switches as the write commands, evaluated without touching a draft. */
+  canEditDraftItems(regime?: string): boolean {
+    try {
+      this.activityWorkflowGate.assertV11WriteAllowed();
+      if (frozenContributionRegime(regime) === 'policy_v1') {
+        if (!this.contributions) return false;
+        this.contributions.assertNativeWriteAllowed();
+      }
+      return true;
+    } catch (error) {
+      if (error instanceof BizException) return false;
+      throw error;
+    }
+  }
+
   async updateItem(
     input: SettlementDraftItemUpdateInput,
     reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
@@ -555,7 +570,7 @@ export class SettlementDraftService {
         activityId: input.activityId,
         populationIncluded: true,
       },
-      select: { id: true, position: { select: { attendanceRoleCode: true } } },
+      select: { id: true, memberId: true, position: { select: { attendanceRoleCode: true } } },
     });
     if (identity === null) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     // 无打卡的待认定项在人工确认时才产生首份结果，后续若改认到场也必须使用原分类。
@@ -570,7 +585,10 @@ export class SettlementDraftService {
     }
     // A manually entered draft duration must fit the closed evidence, regardless
     // of the point regime. The classified allocations and ledger remain separate.
-    await validateManualHoursEvidence(tx, input.activityId, [input], { requireServiceDay: true });
+    const checked = await validateManualHoursEvidence(tx, input.activityId, [input], {
+      requireServiceDay: true,
+    });
+    const segments = checked.get(identity.id)!.segments;
 
     const existing = await tx.participantSettlementResultRevision.findUnique({
       where: {
@@ -585,9 +603,43 @@ export class SettlementDraftService {
         calculatedContributionPoints: true,
         lateFlag: true,
         earlyLeaveFlag: true,
+        exceptionFlagsJson: true,
       },
     });
 
+    // Pending people did not have a machine-prefilled row. Validate their role
+    // with the same rule selector without overwriting a reviewed amount. Also
+    // do this on edits, including a later absence -> present change.
+    const legacy = frozenContributionRegime(draft.contributionRegimeCode) === 'legacy';
+    const currentFlags = existing?.exceptionFlagsJson;
+    const flags: Prisma.JsonObject =
+      currentFlags && typeof currentFlags === 'object' && !Array.isArray(currentFlags)
+        ? { ...currentFlags }
+        : {};
+    if (!existing && contributionV6) flags.contributionV6 = contributionV6;
+    if (legacy) {
+      const blockers = (Array.isArray(flags.blockers) ? flags.blockers : []).filter(
+        (value) => value !== BLOCKER_ZERO_POINTS_WITHOUT_EFFECTIVE_RULE,
+      );
+      if (input.resultCode === 'present') {
+        const [match] = await this.contributionCalculator.applyContributionRulePrefill(
+          [this.prefillInput(identity.id, identity.memberId, role, segments)],
+          activity.activityTypeCode,
+          tx,
+        );
+        if (!match.hasEffectiveRule) blockers.push(BLOCKER_ZERO_POINTS_WITHOUT_EFFECTIVE_RULE);
+        if (match.hasEffectiveRule && match.contributionPoints === 0)
+          flags.contributionRuleResult = 'explicit_zero';
+        else delete flags.contributionRuleResult;
+      } else {
+        delete flags.contributionRuleResult;
+      }
+      if (blockers.length) flags.blockers = blockers;
+      else delete flags.blockers;
+    }
+    const exceptionFlagsJson = Object.keys(flags).length
+      ? (flags as Prisma.InputJsonObject)
+      : Prisma.DbNull;
     const result =
       existing === null
         ? await tx.participantSettlementResultRevision.create({
@@ -602,7 +654,9 @@ export class SettlementDraftService {
               recognizedContributionPoints: input.recognizedContributionPoints,
               calculatedServiceHours: 0,
               calculatedContributionPoints: 0,
-              ...(contributionV6 ? { exceptionFlagsJson: { contributionV6 } } : {}),
+              lateFlag: segments.some((s) => s.lateFlag),
+              earlyLeaveFlag: segments.some((s) => s.earlyLeaveFlag),
+              exceptionFlagsJson,
               adjustmentReason: reason,
               statusCode: 'draft',
             },
@@ -622,6 +676,7 @@ export class SettlementDraftService {
             data: {
               revision: { increment: 1 },
               resultCode: input.resultCode,
+              ...(legacy ? { exceptionFlagsJson } : {}),
               recognizedServiceHours: input.recognizedServiceHours,
               recognizedContributionPoints: input.recognizedContributionPoints,
               adjustmentReason: reason,
@@ -1021,6 +1076,27 @@ export class SettlementDraftService {
   // §5.9「贡献规则按 activityType×role 查找;应计分无规则标 blocker」。
   // 只有 `present` 参与查规则:`early_departure_zero` 是合同定死的 0 分零结果,
   // 不需要规则,也**不该**因此被标 blocker。
+  private prefillInput(
+    identityId: string,
+    memberId: string,
+    roleCode: string,
+    segments: ProjectedSegment[],
+  ) {
+    const spans = segments.flatMap((segment) =>
+      segment.resultCode === 'valid' && segment.checkOutAt !== null
+        ? [{ startAt: segment.checkInAt, endAt: segment.checkOutAt }]
+        : [],
+    );
+    return {
+      roleCode,
+      participation: { identityId, memberId, spans },
+      // 比较档线用原始闭合区间，避免 6 小时多 1 秒被展示精度舍到低档。
+      serviceHours:
+        spans.reduce((sum, span) => sum + (span.endAt.getTime() - span.startAt.getTime()), 0) /
+        3_600_000,
+    };
+  }
+
   private async applyContributionPoints(
     tx: PrismaTx,
     items: SettlementDraftItem[],
@@ -1042,19 +1118,12 @@ export class SettlementDraftService {
     const prefilled = await this.contributionCalculator.applyContributionRulePrefill(
       accruing.map((item) => {
         const identityId = item.participationIdentityId;
-        const spans = (projectionByIdentity.get(identityId) ?? []).flatMap((segment) =>
-          segment.resultCode === 'valid' && segment.checkOutAt !== null
-            ? [{ startAt: segment.checkInAt, endAt: segment.checkOutAt }]
-            : [],
+        return this.prefillInput(
+          identityId,
+          item.memberId,
+          roleByIdentityId.get(identityId) ?? DEFAULT_ATTENDANCE_ROLE_CODE,
+          projectionByIdentity.get(identityId) ?? [],
         );
-        return {
-          roleCode: roleByIdentityId.get(identityId) ?? DEFAULT_ATTENDANCE_ROLE_CODE,
-          participation: { identityId, memberId: item.memberId, spans },
-          // 比较档线用原始闭合区间，避免 6 小时多 1 秒被展示精度舍到低档。
-          serviceHours:
-            spans.reduce((sum, span) => sum + (span.endAt.getTime() - span.startAt.getTime()), 0) /
-            3_600_000,
-        };
       }),
       activityTypeCode,
       tx,
@@ -1237,7 +1306,11 @@ export class SettlementDraftService {
           identity,
           projection.segments,
           projection.chainAnomalies,
-          projection.segments.some((s) => attested.has(s.sourceCheckInEventId)),
+          projection.segments.some(
+            (s) =>
+              attested.has(s.sourceCheckInEventId) ||
+              (s.sourceCloseEventId !== null && attested.has(s.sourceCloseEventId)),
+          ),
         ),
       );
       roleByIdentityId.set(

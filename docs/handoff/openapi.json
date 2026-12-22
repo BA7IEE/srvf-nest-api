@@ -178865,6 +178865,11 @@
             "type": "string",
             "description": "允许登记的最早到场时间"
           },
+          "paperCheckInDeadline": {
+            "format": "date-time",
+            "type": "string",
+            "description": "纸质表最晚实际到场时间。提前终止后的宽限期只能签退。"
+          },
           "canPostEndCheckout": {
             "type": "boolean",
             "description": "当前允许在此场次补签退，提交时会重新核对"
@@ -178943,6 +178948,10 @@
             "type": "string",
             "format": "date-time",
             "description": "实际离开时间，带时区。省略时使用该场次的签退截止时间。"
+          },
+          "sourceCheckInEventId": {
+            "type": "string",
+            "description": "名单中的原签到记录。指定时必须仍是该人的有效签到。"
           }
         },
         "required": [
@@ -179031,7 +179040,7 @@
           },
           "confirmed": {
             "type": "boolean",
-            "description": "已核实真实到离时间并确认依据。转手工认定将留痕作废原开放签到，历史记录保留。"
+            "description": "已核实真实到离时间并确认依据。转手工认定保留原签到及其更正轨迹，以确认后的实际时间进行人工认定。"
           },
           "items": {
             "minItems": 1,

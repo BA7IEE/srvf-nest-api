@@ -2034,6 +2034,21 @@ describe('OpenAPI 契约快照', () => {
     expect(schemas.ManualAttendanceItemDto).toMatchObject({
       required: expect.arrayContaining(['participationIdentityId', 'checkInAt', 'checkOutAt']),
     });
+    expect(schemas.PostEndCheckoutItemDto).toMatchObject({
+      required: ['participationIdentityId'],
+      properties: {
+        sourceCheckInEventId: { type: 'string' },
+        checkOutAt: { type: 'string', format: 'date-time' },
+      },
+    });
+    expect(schemas.AppManagedSessionRosterPageDto).toMatchObject({
+      properties: {
+        attendanceStartAt: { type: 'string', format: 'date-time' },
+        paperCheckInDeadline: { type: 'string', format: 'date-time' },
+        checkOutDeadline: { type: 'string', format: 'date-time' },
+        canPostEndCheckout: { type: 'boolean' },
+      },
+    });
     expect(schemas.PostEndCheckoutsDto).toMatchObject({
       required: expect.arrayContaining(['operationKey']),
     });
