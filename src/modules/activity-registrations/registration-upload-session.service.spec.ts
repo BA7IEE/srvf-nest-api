@@ -127,6 +127,7 @@ function harness(options: { session?: Record<string, unknown>; existing?: unknow
       prisma as never,
       policy as never,
       attachments as never,
+      { getActivityManagementScope: jest.fn().mockResolvedValue(undefined) } as never,
     ),
     tx,
     prisma,

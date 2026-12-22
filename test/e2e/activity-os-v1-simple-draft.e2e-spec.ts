@@ -352,6 +352,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         'definitionHash',
         'statusCode',
         'activityTypeCode',
+        'visibilityCode',
         'family',
         'effectiveFrom',
         'effectiveTo',

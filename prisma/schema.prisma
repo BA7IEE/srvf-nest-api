@@ -1515,17 +1515,10 @@ model Activity {
   // 完成后另立 goal(`completed` 全仓 376 处引用,在建表 PR 里动它会打穿半个仓库)。
   // 同理 statusCode 的取值闭集本刀**不动**,不加 CHECK。
   //
-  // ⚠️ 为什么下面三列是**可空**而不是合同字面的 NOT NULL:
-  // goal DoD 2 要求「既有行零改写」⇒ 不许回填 ⇒ NOT NULL 必须配常量 default。
-  // 而 registrationModeCode 的常量 default 是**可证伪的错**:既有
-  // `isPublicRegistration=false` 的活动语义上是 `admin_only` 而非 `open_apply`,
-  // 一个常量填不对两种行。visibilityCode / defaultLocationRequired 同理是业务默认值,
-  // 不由 AI 代定。三列在本 expand 刀一律可空(null = 尚未解析),由后续 contract 刀
-  // 连同真回填一起收紧为 NOT NULL —— 沿证书标准库 PR-2 expand(standardId /
-  // recognitionPolicyId / sourceCode 先可空)→ PR-4b contract(转 NOT NULL)既有范式。
-  // 合同**明写了初值**的三列(archiveWaitingDays=7 / 两个 revision=0)则照字面带 default。
+  // 旧记录允许为空。报名方式缺省时由 isPublicRegistration 解析，定位要求另看实际配置。
+  // 新活动默认全队可见；有模板时先继承模板，再应用本次显式选择。地点权限是另一项。
   registrationModeCode       String? // open_apply / invitation_only / admin_only / paused
-  visibilityCode             String? // internal / invitation;不得兼任报名方式
+  visibilityCode             String? // internal / department / invitation;不得兼任报名方式
   defaultCheckInRadiusMeters Int? // null = 沿模板／系统默认,**不是**"不限制"
   defaultLocationRequired    Boolean?
   archiveWaitingDays         Int      @default(7) // 合同 §3.1:默认 7,范围 0..365(CHECK 兜底)
@@ -5685,7 +5678,7 @@ model ActivityPlace {
   coordinateSystemCode String?
   providerCode         String?
   providerPlaceId      String?
-  visibilityCode       String
+  visibilityCode       String   @default("public")
   checkInEligible      Boolean
   radiusMeters         Int?
   sourcePresetId       String?

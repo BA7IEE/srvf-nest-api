@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  type ActivityVisibilityCode,
+} from '../../activity-visibility-codes';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsString, MaxLength, MinLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
@@ -33,6 +37,11 @@ export class AppActivityTemplateFamilyOptionDto {
 
 /** App-only safe summary; never returns definitions, forms or raw authorization data. */
 export class AppActivityTemplateVersionOptionDto {
+  @ApiProperty({
+    description: '活动范围：全队可见、仅本部门可见、仅受邀人可见',
+    enum: ACTIVITY_VISIBILITY_CODES,
+  })
+  visibilityCode!: ActivityVisibilityCode;
   @ApiProperty({ description: '精确模板版本 ID' })
   id!: string;
   @ApiProperty({ description: '模板稳定编码' })

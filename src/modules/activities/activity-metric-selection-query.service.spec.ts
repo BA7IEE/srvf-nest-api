@@ -620,7 +620,7 @@ describe('C1 D2b bounded App options', () => {
       requestActor,
     );
     expect(result).toMatchObject({
-      items: [{ id: 'v2', schemaVersion: 2 }],
+      items: [{ id: 'v2', schemaVersion: 2, visibilityCode: 'internal' }],
       total: 3,
       page: 2,
       pageSize: 1,
@@ -635,6 +635,7 @@ describe('C1 D2b bounded App options', () => {
         'definitionHash',
         'statusCode',
         'activityTypeCode',
+        'visibilityCode',
         'family',
         'effectiveFrom',
         'effectiveTo',

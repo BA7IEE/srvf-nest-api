@@ -359,6 +359,18 @@ function projectActivityLocations(tables: SourceTable[], target: 'Activity' | 'A
   });
 }
 
+/** 20261222113000 changes only this constraint in the frozen Activity catalog.
+ * The migration bytes are verified by r5CiMigrationSources before this projection. */
+function projectDepartmentVisibility(tables: SourceTable[]) {
+  const checks = tables
+    .find((table) => table.name === 'Activity')
+    ?.constraints.filter((entry) => entry.name === 'activity_visibility_code_check');
+  const original = `CHECK ((("visibilityCode" IS NULL) OR ("visibilityCode" = ANY (ARRAY['internal'::text, 'invitation'::text]))))`;
+  if (checks?.length !== 1 || checks[0].definition !== original)
+    throw new Error('R5_ACTIVITY_VISIBILITY_SOURCE_CHANGED');
+  checks[0].definition = `CHECK ((("visibilityCode" IS NULL) OR ("visibilityCode" = ANY (ARRAY['internal'::text, 'department'::text, 'invitation'::text]))))`;
+}
+
 /** Migration 169 leaves the ordinary queue in place and moves the exact
  * column capability, including the per-column ACLs, to the protected item. */
 function projectHumanItems(tables: SourceTable[]) {
@@ -465,8 +477,10 @@ function compileBinding(
     catalog.database = identity.database;
     catalog.databaseOid = identity.databaseOid;
     const tables = catalog.tables as SourceTable[];
-    if (includeCorrectionProofIndexes) applyInheritedCorrectionProofIndexes(catalog, checkout);
-    else projectHumanItems(tables);
+    if (includeCorrectionProofIndexes) {
+      applyInheritedCorrectionProofIndexes(catalog, checkout);
+      projectDepartmentVisibility(tables);
+    } else projectHumanItems(tables);
     projectActivityLocations(
       tables,
       includeCorrectionProofIndexes ? 'Activity' : 'ActivitySession',

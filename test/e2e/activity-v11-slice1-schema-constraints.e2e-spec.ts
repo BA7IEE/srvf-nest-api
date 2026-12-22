@@ -284,12 +284,13 @@ describe('活动改造 v1.1 schema 约束(第 71–81 migration)', () => {
       await expectAccepted(upd(`"registrationModeCode" = NULL`));
     });
 
-    it('visibilityCode 闭集外被拒;internal / invitation / NULL 放行', async () => {
+    it('visibilityCode 闭集外被拒;internal / department / invitation / NULL 放行', async () => {
       await expectRejected(upd(`"visibilityCode" = 'public'`), {
         sqlState: '23514',
         constraint: 'activity_visibility_code_check',
       });
       await expectAccepted(upd(`"visibilityCode" = 'internal'`));
+      await expectAccepted(upd(`"visibilityCode" = 'department'`));
       await expectAccepted(upd(`"visibilityCode" = 'invitation'`));
       await expectAccepted(upd(`"visibilityCode" = NULL`));
     });

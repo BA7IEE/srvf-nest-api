@@ -36,7 +36,7 @@ import {
   freezeRegistrationRoster,
   freezeResponsibility,
   isFrozenCohort,
-  type FrozenBroadcastAudience,
+  type FrozenAudience,
   type FrozenRecipientCohort,
 } from './activity-recipient-freeze';
 import { ACTIVE_REGISTRATION_STATUS_CODES } from './activity-access.service';
@@ -86,6 +86,8 @@ import {
 } from './activity-proposal.types';
 
 interface PublishedActivityEffect {
+  visibilityCode: string | null;
+  organizationId: string;
   activityId: string;
   activityTitle: string;
   startAt: Date;
@@ -195,18 +197,16 @@ export class ActivityPublishReviewService {
     });
   }
 
-  private async freezeBroadcastAudience(
+  private freezeDefaultAudience(
     tx: PrismaTx,
-    activityId: string,
-    publishedAt: Date,
-  ): Promise<FrozenBroadcastAudience> {
-    const audience = await freezeAudienceTags(tx, {
-      activityId,
+    publication: PublishedActivityEffect,
+  ): Promise<FrozenAudience> {
+    return freezeAudienceTags(tx, {
+      publication,
+      activityId: publication.activityId,
       audienceTagCodes: null,
-      at: publishedAt,
+      at: publication.publishedAt,
     });
-    if (isFrozenCohort(audience)) throw new BizException(BizCode.BAD_REQUEST);
-    return audience;
   }
 
   async approve(
@@ -403,6 +403,7 @@ export class ActivityPublishReviewService {
           if (!publishedEffect?.isPublicRegistration) throw new BizException(BizCode.BAD_REQUEST);
           const cohort = await freezeAudienceTags(tx, {
             activityId: review.activityId,
+            publication: publishedEffect,
             audienceTagCodes,
             audienceOrganizationIds,
             at: publishedEffect.publishedAt,
@@ -458,11 +459,7 @@ export class ActivityPublishReviewService {
           if (audienceCohort === null) {
             await this.notificationProducer.enqueuePublished(tx, {
               ...publishedEffect,
-              audience: await this.freezeBroadcastAudience(
-                tx,
-                review.activityId,
-                publishedEffect.publishedAt,
-              ),
+              audience: await this.freezeDefaultAudience(tx, publishedEffect),
             });
           } else {
             await this.notificationProducer.enqueuePublishedWithAudienceTags(tx, {
@@ -999,6 +996,7 @@ export class ActivityPublishReviewService {
       if (!effect.isPublicRegistration) throw new BizException(BizCode.BAD_REQUEST);
       const cohort = await freezeAudienceTags(tx, {
         activityId: review.activityId,
+        publication: effect,
         audienceTagCodes,
         audienceOrganizationIds,
         at: effect.publishedAt,
@@ -1050,7 +1048,7 @@ export class ActivityPublishReviewService {
       if (audienceCohort === null) {
         await this.notificationProducer.enqueuePublished(tx, {
           ...effect,
-          audience: await this.freezeBroadcastAudience(tx, review.activityId, effect.publishedAt),
+          audience: await this.freezeDefaultAudience(tx, effect),
         });
       } else {
         await this.notificationProducer.enqueuePublishedWithAudienceTags(tx, {
@@ -1401,6 +1399,8 @@ export class ActivityPublishReviewService {
         publishedAt: true,
         requiresInsurance: true,
         isPublicRegistration: true,
+        visibilityCode: true,
+        organizationId: true,
         initiatorMemberId: true,
       },
     });
@@ -1411,6 +1411,8 @@ export class ActivityPublishReviewService {
       activityId: activity.id,
       activityTitle: activity.title,
       startAt: activity.startAt,
+      visibilityCode: activity.visibilityCode,
+      organizationId: activity.organizationId,
       location: activity.location,
       publishedAt: activity.publishedAt,
       requiresInsurance: activity.requiresInsurance,

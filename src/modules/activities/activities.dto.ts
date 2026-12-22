@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  DEFAULT_ACTIVITY_VISIBILITY,
+} from './activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA } from './activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
@@ -168,7 +172,7 @@ export class ActivityResponseDto {
   @ApiPropertyOptional({
     description: '可见范围',
     nullable: true,
-    enum: ['internal', 'invitation'],
+    enum: ACTIVITY_VISIBILITY_CODES,
   })
   visibilityCode!: string | null;
 
@@ -287,6 +291,13 @@ export class ActivityListItemDto {
 
   @ApiProperty({ description: '是否公开报名' })
   isPublicRegistration!: boolean;
+
+  @ApiProperty({
+    description: '活动可见范围，旧记录为空时按全队可见',
+    nullable: true,
+    enum: ACTIVITY_VISIBILITY_CODES,
+  })
+  visibilityCode!: string | null;
 
   @ApiProperty({ description: '是否要求保险(保险 T3)' })
   requiresInsurance!: boolean;
@@ -464,12 +475,13 @@ export class CreateActivityDto {
   registrationModeCode?: string;
 
   @ApiPropertyOptional({
-    description: '可见范围；App 草稿创建时由 App DTO 设为必填',
-    enum: ['internal', 'invitation'],
+    default: DEFAULT_ACTIVITY_VISIBILITY,
+    description: '活动范围，默认全队可见；与报名资格、地点可见范围相互独立',
+    enum: ACTIVITY_VISIBILITY_CODES,
   })
   @OmittableOnly()
   @IsString()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional({ description: '默认签到半径(米)', nullable: true, type: Number })
@@ -701,10 +713,10 @@ export class UpdateActivityDto {
   @IsIn(['open_apply', 'invitation_only', 'admin_only', 'paused'])
   registrationModeCode?: string;
 
-  @ApiPropertyOptional({ description: '可见范围', enum: ['internal', 'invitation'] })
+  @ApiPropertyOptional({ description: '可见范围', enum: ACTIVITY_VISIBILITY_CODES })
   @OmittableOnly()
   @IsString()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional({ description: '默认签到半径(米)', nullable: true, type: Number })

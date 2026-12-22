@@ -242,14 +242,14 @@ export class ActivityStatusCommandService {
         tx,
       });
 
-      const broadcastAudience = await freezeAudienceTags(tx, {
+      const publicationAudience = await freezeAudienceTags(tx, {
+        publication: updated,
         activityId: updated.id,
         audienceTagCodes: null,
         at: now,
       });
-      if (isFrozenCohort(broadcastAudience)) throw new BizException(BizCode.BAD_REQUEST);
       await this.notificationProducer.enqueuePublished(tx, {
-        audience: broadcastAudience,
+        audience: publicationAudience,
         activityId: updated.id,
         activityTitle: updated.title,
         publishedAt: now,
@@ -338,6 +338,7 @@ export class ActivityStatusCommandService {
       });
 
       const audienceCohort = await freezeAudienceTags(tx, {
+        publication: updated,
         activityId: updated.id,
         audienceTagCodes,
         audienceOrganizationIds,

@@ -136,6 +136,7 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       endAt?: Date;
       initiatorMemberId?: string | null;
       registrationModeCode?: string | null;
+      isPublicRegistration?: boolean;
       visibilityCode?: string | null;
       organizationOverrideId?: string;
     } = {},
@@ -159,6 +160,7 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
         statusCode,
         initiatorMemberId: options.initiatorMemberId ?? null,
         registrationModeCode: options.registrationModeCode ?? 'open_apply',
+        isPublicRegistration: options.isPublicRegistration ?? true,
         visibilityCode: options.visibilityCode ?? 'internal',
         ...(statusCode === 'published'
           ? { publishedAt: new Date('2020-01-01T00:00:00.000Z') }
@@ -2113,9 +2115,7 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
   //
   // 判据形状 = **一次读出六个人 × 两个活动的完整矩阵**(比集合,不比计数):
   //   正向格 —— 正式且受邀者两个都看得到(证明夹具与路由是活的,矩阵不是恒空);
-  //   反向格 —— 未受邀者看不到邀请制那个,非正式者看不到内部那个;
-  //   ⭐ 组合格 —— **非正式 × 受邀**:只看得到邀请制那个、看不到内部那个
-  //               (两轴各自的结论叠加,不是其中任一轴单独能给出的);
+  //   未受邀者看不到邀请活动。全队活动对有效在册成员开放，不按队员等级过滤。
   //   ⭐ 组合格 —— **停用 × (正式 + 受邀)**:另外两轴全满足,仍然被挡在门外,
   //               证明停用这一轴**压过**可见性计算,而不是"少看到几条"。
   it('ADV-019 正式/停用/非正式/未受邀四轴在新目录路由上的可见性组合矩阵', async () => {
@@ -2206,10 +2206,8 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       正式受邀: { 内部: true, 邀请: true },
       // 反向:未受邀 ⇒ 邀请制那个不进目录(内部那个照旧看得到)。
       正式未受邀: { 内部: true, 邀请: false },
-      // ⭐ 组合:非正式 × 受邀 ⇒ 只剩邀请那条通路,内部活动对他关闭。
-      非正式受邀: { 内部: false, 邀请: true },
-      // 两轴都不满足 ⇒ 两个都看不到(而不是报错)。
-      非正式未受邀: { 内部: false, 邀请: false },
+      非正式受邀: { 内部: true, 邀请: true },
+      非正式未受邀: { 内部: true, 邀请: false },
       // ⭐ 组合:停用 × (正式 + 受邀) ⇒ 另两轴全满足仍被挡,且两条停用路**分码**。
       账号停用: { 拒绝码: BizCode.UNAUTHORIZED.code },
       队员停用: { 拒绝码: BizCode.FORBIDDEN.code },
@@ -2223,6 +2221,8 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       正式未受邀_邀请: await detailOutcome(formalUninvited.auth, invitationOnly.id),
       非正式受邀_内部: await detailOutcome(nonFormalInvited.auth, internal.id),
       非正式受邀_邀请: await detailOutcome(nonFormalInvited.auth, invitationOnly.id),
+      非正式未受邀_内部: await detailOutcome(nonFormalUninvited.auth, internal.id),
+      非正式未受邀_邀请: await detailOutcome(nonFormalUninvited.auth, invitationOnly.id),
       账号停用_内部: await detailOutcome(disabledAccount.auth, internal.id),
       队员停用_内部: await detailOutcome(inactiveMember.auth, internal.id),
     }).toStrictEqual({
@@ -2230,14 +2230,16 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       正式受邀_邀请: 200,
       // 防枚举:不是 403「你没权限看这条」,而是 404 式「这条不存在」。
       正式未受邀_邀请: { 拒绝码: BizCode.ACTIVITY_NOT_FOUND.code },
-      非正式受邀_内部: { 拒绝码: BizCode.ACTIVITY_NOT_FOUND.code },
+      非正式受邀_内部: 200,
       非正式受邀_邀请: 200,
+      非正式未受邀_内部: 200,
+      非正式未受邀_邀请: { 拒绝码: BizCode.ACTIVITY_NOT_FOUND.code },
       账号停用_内部: { 拒绝码: BizCode.UNAUTHORIZED.code },
       队员停用_内部: { 拒绝码: BizCode.FORBIDDEN.code },
     });
   });
 
-  it('AC-011 exposes ordinary activities only to formal members while preserving qualification reasons', async () => {
+  it('AC-011 shows team activities to every active member while preserving qualification reasons', async () => {
     const formal = await createMember('formal-visibility');
     const nonFormal = await createMember('non-formal-visibility');
     await prisma.member.update({
@@ -2245,7 +2247,7 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       data: { gradeCode: 'volunteer' },
     });
     const activity = await createActivity({
-      title: 'AC-011 正式会员可见活动',
+      title: 'AC-011 在册全队可见活动',
       statusCode: 'published',
       visibilityCode: 'internal',
       startAt: FUTURE_START,
@@ -2298,24 +2300,31 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       ],
     });
 
-    const hiddenDirectory = await request(httpServer(app))
+    const volunteerDirectory = await request(httpServer(app))
       .get(`/api/app/v1/activities?page=1&pageSize=10&q=${encodeURIComponent('AC-011')}`)
-      .set('Authorization', nonFormal.auth);
-    expect(hiddenDirectory.status).toBe(200);
-    expect(hiddenDirectory.body.data.items).toEqual([]);
-    const hiddenAvailable = await request(httpServer(app))
+      .set('Authorization', nonFormal.auth)
+      .expect(200);
+    expect(volunteerDirectory.body.data.items).toEqual([
+      expect.objectContaining({ id: activity.id }),
+    ]);
+    const volunteerAvailable = await request(httpServer(app))
       .get('/api/app/v1/activities/available?page=1&pageSize=100')
-      .set('Authorization', nonFormal.auth);
-    expect(hiddenAvailable.status).toBe(200);
-    expect(
-      (hiddenAvailable.body.data.items as Array<{ id: string }>).map((item) => item.id),
-    ).not.toContain(activity.id);
-    expectBizError(
-      await request(httpServer(app))
-        .get(`/api/app/v1/activities/${activity.id}`)
-        .set('Authorization', nonFormal.auth),
-      BizCode.ACTIVITY_NOT_FOUND,
+      .set('Authorization', nonFormal.auth)
+      .expect(200);
+    expect(volunteerAvailable.body.data.items).toContainEqual(
+      expect.objectContaining({ id: activity.id }),
     );
+    const volunteerDetail = await request(httpServer(app))
+      .get(`/api/app/v1/activities/${activity.id}`)
+      .set('Authorization', nonFormal.auth)
+      .expect(200);
+    expect(volunteerDetail.body.data).toMatchObject({
+      id: activity.id,
+      visibilityCode: 'internal',
+      publicRegistrationOpen: false,
+      qualification: formalDetail.body.data.qualification,
+    });
+    // 本人可阅读活动与具体资格限制，报名用的岗位分配接口仍要求正式队员。
     expectBizError(
       await request(httpServer(app))
         .get(`/api/app/v1/activities/${activity.id}/positions`)
@@ -2325,6 +2334,7 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
 
     const invitedActivity = await createActivity({
       title: 'AC-011 非正式会员受邀可见',
+      isPublicRegistration: false,
       statusCode: 'published',
       registrationModeCode: 'invitation_only',
       visibilityCode: 'invitation',
@@ -2346,10 +2356,31 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
     expect(invitedDirectory.body.data.items).toEqual([
       expect.objectContaining({ id: invitedActivity.id }),
     ]);
-    await request(httpServer(app))
-      .get(`/api/app/v1/activities/${invitedActivity.id}`)
-      .set('Authorization', nonFormal.auth)
-      .expect(200);
+    const readInvited = async () =>
+      request(httpServer(app))
+        .get(`/api/app/v1/activities/${invitedActivity.id}`)
+        .set('Authorization', nonFormal.auth)
+        .expect(200);
+    expect((await readInvited()).body.data).toMatchObject({
+      visibilityCode: 'invitation',
+      publicRegistrationOpen: false,
+    });
+
+    // 可见性和公开报名是两项独立设置。持有效邀请者仍可沿用原有自助申请路径。
+    await prisma.activity.update({
+      where: { id: invitedActivity.id },
+      data: { registrationModeCode: 'open_apply', isPublicRegistration: true },
+    });
+    expect((await readInvited()).body.data).toMatchObject({
+      visibilityCode: 'invitation',
+      publicRegistrationOpen: true,
+    });
+    expectBizError(
+      await request(httpServer(app))
+        .get(`/api/app/v1/activities/${invitedActivity.id}/positions`)
+        .set('Authorization', nonFormal.auth),
+      BizCode.ACTIVITY_NOT_FOUND,
+    );
   });
 
   it('treats only unexpired pending invitations as visibility grants and exposes only the caller own invitation summaries', async () => {

@@ -69,7 +69,7 @@ export function matchesSimpleReviewProfile(
     isPublicRegistration: d.isPublicRegistration ?? true,
     requiresInsurance: d.requiresInsurance ?? false,
     registrationModeCode: d.registrationModeCode ?? null,
-    visibilityCode: d.visibilityCode ?? null,
+    visibilityCode: d.visibilityCode ?? (a.visibilityCode === null ? null : 'internal'),
     defaultLocationRequired: d.defaultLocationRequired ?? null,
     defaultCheckInRadiusMeters: d.defaultCheckInRadiusMeters ?? null,
     archiveWaitingDays: d.archiveWaitingDays ?? 7,

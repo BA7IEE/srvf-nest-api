@@ -2352,6 +2352,7 @@ describe('OpenAPI 契约快照', () => {
       'statusCode',
       'updatedAt',
       'version',
+      'visibilityCode',
     ]);
     expect(template.properties?.schemaVersion.enum).toEqual([1, 2, 3, 4, 5]);
     expect(template.properties?.statusCode.enum).toEqual(['active']);
@@ -2463,6 +2464,45 @@ describe('OpenAPI 契约快照', () => {
     }
   });
 
+  it('activity reach and the default place scope are independent, including template creation', () => {
+    const schemas = doc.components?.schemas ?? {};
+    for (const key of [
+      'AppActivityTemplateVersionOptionDto',
+      'AdminSimpleTemplateVersionOptionDto',
+      'AppActivityDetailDto',
+      'ActivityListItemDto',
+      'AppQuickActivityCreationDto',
+      'CreateActivityDto',
+      'CreateAppManagedActivityDto',
+    ]) {
+      const schema = schemas[key] as OpenApiSchema;
+      expect(schema.properties?.visibilityCode.enum).toEqual([
+        'internal',
+        'department',
+        'invitation',
+      ]);
+    }
+    for (const key of [
+      'AdminCreateSimpleActivityDto',
+      'AdminCreateDirectActivityDto',
+      'AppQuickActivityCreationDto',
+    ]) {
+      const schema = schemas[key] as OpenApiSchema;
+      expect(schema.required).not.toContain('defaultPlaceVisibilityCode');
+      expect(schema.properties?.defaultPlaceVisibilityCode).toMatchObject({
+        default: 'public',
+        enum: ['public', 'accepted', 'staff', 'command'],
+      });
+    }
+    for (const key of ['CreateActivityDto', 'CreateAppManagedActivityDto']) {
+      expect((schemas[key] as OpenApiSchema).properties?.visibilityCode).toMatchObject({
+        default: 'internal',
+      });
+    }
+    expect(
+      (schemas.AppQuickActivityCreationDto as OpenApiSchema).properties?.visibilityCode,
+    ).not.toHaveProperty('default');
+  });
   it('L2 Admin template options keep the exact safe summary without a full definition', () => {
     const schema = doc.components?.schemas?.AdminSimpleTemplateVersionOptionDto as OpenApiSchema;
     expect(Object.keys(schema.properties ?? {}).sort()).toEqual([
@@ -2479,6 +2519,7 @@ describe('OpenAPI 契约快照', () => {
       'statusCode',
       'updatedAt',
       'version',
+      'visibilityCode',
     ]);
     expect(schema.properties?.schemaVersion.enum).toEqual([1, 2, 3, 4, 5]);
     expect(schema.properties?.statusCode.enum).toEqual(['active']);

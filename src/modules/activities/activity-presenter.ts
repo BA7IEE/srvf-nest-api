@@ -110,6 +110,7 @@ export function toListItemDto(
     statusCode: row.statusCode,
     phase: deriveActivityPhase(row.startAt, row.endAt),
     isPublicRegistration: row.isPublicRegistration,
+    visibilityCode: row.visibilityCode,
     requiresInsurance: row.requiresInsurance,
     coverImageUrl: cover.coverImageUrl,
     locationLongitude: decimalToString(row.locationLongitude),

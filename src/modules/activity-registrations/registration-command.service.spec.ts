@@ -159,6 +159,7 @@ function makeService(tx: ReturnType<typeof makeTx>, opts: { transactionError?: E
       lifecycle as unknown as ActivityRegistrationLifecycleService,
       qualificationEvaluator as unknown as ActivityQualificationEvaluatorService,
       allocations as unknown as ActivityAllocationService,
+      { getActivityManagementScope: jest.fn().mockResolvedValue(undefined) } as never,
     ),
     prisma,
     appIdentity,

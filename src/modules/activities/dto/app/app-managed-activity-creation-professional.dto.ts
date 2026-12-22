@@ -1,3 +1,7 @@
+import {
+  ACTIVITY_VISIBILITY_CODES,
+  DEFAULT_ACTIVITY_VISIBILITY,
+} from '../../activity-visibility-codes';
 import { ACTIVITY_MARKDOWN_SCHEMA } from '../../activity-markdown';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -237,11 +241,12 @@ export class AppProfessionalActivityCreationDto extends AppActivityCreationReque
   registrationModeCode?: string;
 
   @ApiPropertyOptional({
+    default: DEFAULT_ACTIVITY_VISIBILITY,
     description: '活动可见性，不决定地点可见性',
-    enum: ['internal', 'invitation'],
+    enum: ACTIVITY_VISIBILITY_CODES,
   })
   @OmittableOnly()
-  @IsIn(['internal', 'invitation'])
+  @IsIn(ACTIVITY_VISIBILITY_CODES)
   visibilityCode?: string;
 
   @ApiPropertyOptional({ description: '既有默认定位要求' })

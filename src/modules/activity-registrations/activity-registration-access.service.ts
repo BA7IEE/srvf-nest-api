@@ -1,3 +1,4 @@
+import { assertRegistrationAudience } from '../activities/app-activity-visibility';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -222,14 +223,21 @@ export class ActivityRegistrationAccessService {
   // registration create 与 approve / pass cancel / 岗位写侧统一使用 Activity 聚合锁。
   // 锁必须先于 Activity / ActivityPosition / passCount 基线读取，避免 create 使用陈旧容量
   // 落入 waitlisted，或在岗位软删提交后继续插入指向已删岗位的 active registration。
-  async lockActivityForRegistrationCreate(activityId: string, tx: PrismaTx): Promise<void> {
-    const locked = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "Activity"
+  async lockActivityForRegistrationCreate(
+    activityId: string,
+    tx: PrismaTx,
+    registration?: { memberId: string; actor: CurrentUserPayload | null },
+  ): Promise<void> {
+    const locked = await tx.$queryRaw<Array<{ id: string; visibilityCode: string | null }>>`
+      SELECT id,"visibilityCode" FROM "Activity"
       WHERE id = ${activityId} AND "deletedAt" IS NULL
       FOR UPDATE
     `;
     if (locked.length === 0) {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    }
+    if (registration) {
+      await assertRegistrationAudience(tx, this.authz, locked[0], registration);
     }
   }
 

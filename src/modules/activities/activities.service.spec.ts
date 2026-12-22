@@ -339,6 +339,12 @@ function makeAuthzMock(
   decision: { allow: boolean; reason: string } = { allow: true, reason: 'matched' },
 ) {
   return {
+    getActivityManagementScope: jest.fn().mockResolvedValue({
+      hasPermission: true,
+      global: true,
+      organizationIds: [],
+      activityIds: [],
+    }),
     getVisibleOrganizationScope: jest
       .fn<Promise<VisibleOrganizationScope>, [CurrentUserPayload, string]>()
       .mockResolvedValue({ hasPermission: true, global: true, organizationIds: [] }),

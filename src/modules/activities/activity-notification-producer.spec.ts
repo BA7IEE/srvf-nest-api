@@ -36,6 +36,7 @@ async function frozenRoster(
 
 async function frozenBroadcast(at: Date): Promise<FrozenBroadcastAudience> {
   const audience = await freezeAudienceTags(emptyOutboxTx, {
+    publication: { visibilityCode: 'internal', organizationId: 'org-1' },
     activityId: 'act-1',
     audienceTagCodes: null,
     at,

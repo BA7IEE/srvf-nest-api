@@ -90,9 +90,14 @@ export class AdminSimpleActivityPlaceDto {
   })
   @IsIn(['primary', 'meeting', 'execution', 'evacuation', 'parking', 'other'])
   roleCode!: 'primary' | 'meeting' | 'execution' | 'evacuation' | 'parking' | 'other';
-  @ApiProperty({ description: '明确可见性', enum: ['public', 'accepted', 'staff', 'command'] })
+  @ApiPropertyOptional({
+    description: '地点范围，新建时默认公开；沿用原有受限地点时保留原范围',
+    enum: ['public', 'accepted', 'staff', 'command'],
+    default: 'public',
+  })
+  @OmittableOnly()
   @IsIn(['public', 'accepted', 'staff', 'command'])
-  visibilityCode!: 'public' | 'accepted' | 'staff' | 'command';
+  visibilityCode?: 'public' | 'accepted' | 'staff' | 'command';
   @ApiPropertyOptional({
     description: '精确预设 ID，与 inline 恰选一个',
     minLength: 8,

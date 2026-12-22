@@ -1,3 +1,4 @@
+import { DEFAULT_ACTIVITY_VISIBILITY, isActivityVisibility } from './activity-visibility-codes';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { MemberStatus, MembershipStatus, OrganizationStatus, Prisma } from '@prisma/client';
@@ -170,7 +171,7 @@ export class AppManagedActivitiesService {
     const normalizedDto: CreateActivityDto = {
       ...dto,
       registrationModeCode: dto.registrationModeCode ?? 'open_apply',
-      visibilityCode: dto.visibilityCode ?? 'internal',
+      visibilityCode: dto.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY,
       defaultLocationRequired: dto.defaultLocationRequired ?? false,
     };
     this.assertManagedDraftConfiguration(normalizedDto);
@@ -390,7 +391,7 @@ export class AppManagedActivitiesService {
 
   async listPositions(activityId: string, memberId: string) {
     await this.workflowQuery.loadManaged(activityId, memberId);
-    return this.positions.list(activityId);
+    return this.positions.listAfterAccessCheck(activityId);
   }
 
   async createPosition(
@@ -605,13 +606,12 @@ export class AppManagedActivitiesService {
 
   private assertManagedDraftConfiguration(dto: CreateActivityDto): void {
     const registrationModes = ['open_apply', 'invitation_only', 'admin_only', 'paused'];
-    const visibilityModes = ['internal', 'invitation'];
     if (
       dto.registrationModeCode === undefined ||
       dto.visibilityCode === undefined ||
       dto.defaultLocationRequired === undefined ||
       !registrationModes.includes(dto.registrationModeCode) ||
-      !visibilityModes.includes(dto.visibilityCode)
+      !isActivityVisibility(dto.visibilityCode)
     ) {
       throw new BizException(BizCode.ACTIVITY_DRAFT_CONFIGURATION_INVALID);
     }

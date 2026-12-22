@@ -1,24 +1,58 @@
 import type { Prisma } from '@prisma/client';
+import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
+import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
+import type { AuthzService, VisibleActivityScope } from '../authz/authz.service';
+import { activeDepartmentMembershipWhere } from '../organizations/organization-audience-scope';
 
-// 列表、详情与站内通知入口共用当前队员的可见范围。
+// 只判断能否看活动。登录和在册状态由 AppIdentityResolver 校验，报名等级与发起资格另判。
+export function departmentActivityWhere(
+  memberId: string | null,
+  now: Date,
+  scope?: VisibleActivityScope,
+): Prisma.ActivityWhereInput {
+  if (scope?.global) return { visibilityCode: 'department' };
+  const eligible: Prisma.ActivityWhereInput[] = [];
+  if (memberId) {
+    eligible.push(
+      {
+        organization: {
+          memberOrganizationMemberships: {
+            some: { ...activeDepartmentMembershipWhere(now), memberId },
+          },
+        },
+      },
+      { initiatorMemberId: memberId },
+    );
+  }
+  if (scope?.organizationIds.length)
+    eligible.push({ organizationId: { in: scope.organizationIds } });
+  if (scope?.activityIds.length) eligible.push({ id: { in: scope.activityIds } });
+  if (!eligible.length) return { id: { in: [] } };
+  return { visibilityCode: 'department', OR: eligible };
+}
+
 export function memberActivityVisibilityWhere(
   memberId: string,
   now: Date,
-  formalMember: boolean,
+  scope?: VisibleActivityScope,
 ): Prisma.ActivityWhereInput {
-  const invitationVisibility: Prisma.ActivityWhereInput = {
-    visibilityCode: 'invitation',
-    invitations: {
-      some: {
-        memberId,
-        OR: [{ statusCode: 'accepted' }, { statusCode: 'pending', expiresAt: { gt: now } }],
-      },
-    },
-  };
-  if (!formalMember) return invitationVisibility;
   return {
-    OR: [{ visibilityCode: null }, { visibilityCode: { not: 'invitation' } }, invitationVisibility],
+    OR: [
+      { visibilityCode: null },
+      { visibilityCode: 'internal' },
+      departmentActivityWhere(memberId, now, scope),
+      {
+        visibilityCode: 'invitation',
+        invitations: {
+          some: {
+            memberId,
+            OR: [{ statusCode: 'accepted' }, { statusCode: 'pending', expiresAt: { gt: now } }],
+          },
+        },
+      },
+    ],
   };
 }
 
@@ -26,11 +60,69 @@ export function visibleMemberActivityWhere(
   id: string,
   memberId: string,
   now: Date,
-  formalMember: boolean,
+  scope?: VisibleActivityScope,
 ): Prisma.ActivityWhereInput {
   return notDeletedWhere({
     id,
     statusCode: 'published',
-    ...memberActivityVisibilityWhere(memberId, now, formalMember),
+    ...memberActivityVisibilityWhere(memberId, now, scope),
   });
+}
+
+type AudienceRow = { id: string; visibilityCode: string | null };
+
+// 已锁定活动后按被报名人判定。代录不能借操作人的权限，受众校验也不能代替锁后的本人资格重验。
+export async function assertRegistrationAudience(
+  tx: Prisma.TransactionClient,
+  authz: AuthzService,
+  activity: AudienceRow,
+  subject: { memberId: string; actor: CurrentUserPayload | null },
+): Promise<void> {
+  if (activity.visibilityCode !== 'department' && activity.visibilityCode !== 'invitation') return;
+  const { actor, memberId } = subject;
+  const scope =
+    actor && actor.memberId === memberId && activity.visibilityCode === 'department'
+      ? await authz.getActivityManagementScope(actor, tx)
+      : undefined;
+  await assertAudience(tx, activity, memberId, scope);
+}
+
+async function assertAudience(
+  tx: Prisma.TransactionClient,
+  activity: AudienceRow,
+  memberId: string | null,
+  scope?: VisibleActivityScope,
+): Promise<void> {
+  if (!memberId) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+  const found = await tx.activity.findFirst({
+    where: {
+      id: activity.id,
+      deletedAt: null,
+      visibilityCode: activity.visibilityCode,
+      ...memberActivityVisibilityWhere(memberId, new Date(), scope),
+    },
+    select: { id: true },
+  });
+  if (!found) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+}
+
+// 登录即可访问的后台读接口不能绕过活动的可见范围。返回值只用于区分管理查看与队员查看。
+export async function assertActivityReadAudience(
+  tx: Prisma.TransactionClient,
+  authz: AuthzService,
+  activity: AudienceRow & { organizationId: string; initiatorMemberId: string | null },
+  actor: CurrentUserPayload,
+): Promise<'manager' | 'member'> {
+  const scope = await authz.getActivityManagementScope(actor, tx);
+  if (
+    scope.global ||
+    scope.activityIds.includes(activity.id) ||
+    scope.organizationIds.includes(activity.organizationId) ||
+    (actor.memberId && actor.memberId === activity.initiatorMemberId)
+  )
+    return 'manager';
+  if (activity.visibilityCode === 'department' || activity.visibilityCode === 'invitation') {
+    await assertAudience(tx, activity, actor.memberId);
+  }
+  return 'member';
 }

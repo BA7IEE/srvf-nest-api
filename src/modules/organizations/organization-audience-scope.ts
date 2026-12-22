@@ -1,4 +1,4 @@
-import { MemberStatus, OrganizationStatus, type Prisma } from '@prisma/client';
+import { MemberStatus, OrganizationStatus, UserStatus, type Prisma } from '@prisma/client';
 
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -6,6 +6,21 @@ import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { MembershipTermStateMachine } from '../member-departments/membership-term-state-machine';
 
 type PrismaTx = Prisma.TransactionClient;
+
+// 精确部门的在册成员。与发起、报名资格分开，按当前有效归属判断，不展开子部门。
+export function activeDepartmentMembershipWhere(
+  at: Date,
+): Prisma.MemberOrganizationMembershipWhereInput {
+  return {
+    ...MembershipTermStateMachine.effectiveWhere(at),
+    organization: { status: OrganizationStatus.ACTIVE, deletedAt: null },
+    member: {
+      status: MemberStatus.ACTIVE,
+      deletedAt: null,
+      users: { some: { status: UserStatus.ACTIVE, deletedAt: null } },
+    },
+  };
+}
 
 /**
  * 组织受众范围原语 —— **属主侧导出的 tx 原语**(维护者 2026-08-25 拍板的活动通知组织定向)。

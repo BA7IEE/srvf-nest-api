@@ -104,17 +104,15 @@ describe('ActivityPositionsService', () => {
     const { prisma, service } = makeMocks();
     prisma.activityPosition.findMany.mockResolvedValue([activityPositionRow()]);
 
-    const result = await service.list(ACTIVITY_ID);
+    const result = await service.list(ACTIVITY_ID, USER);
 
     expect(result).toHaveLength(1);
     expect(prisma.activity.findFirst).toHaveBeenCalledWith({
       where: { id: ACTIVITY_ID, deletedAt: null },
       select: {
         id: true,
-        startAt: true,
-        endAt: true,
-        capacity: true,
-        statusCode: true,
+        visibilityCode: true,
+        organizationId: true,
         initiatorMemberId: true,
       },
     });
@@ -130,7 +128,7 @@ describe('ActivityPositionsService', () => {
     const { prisma, service } = makeMocks();
     prisma.activityPosition.findFirst.mockResolvedValue(null);
 
-    await expect(service.findOne(ACTIVITY_ID, ACTIVITY_POSITION_ID)).rejects.toEqual(
+    await expect(service.findOne(ACTIVITY_ID, ACTIVITY_POSITION_ID, USER)).rejects.toEqual(
       new BizException(BizCode.ACTIVITY_POSITION_NOT_FOUND),
     );
     expect(prisma.activityPosition.findFirst).toHaveBeenCalledWith(

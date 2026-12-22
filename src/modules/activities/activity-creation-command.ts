@@ -325,7 +325,7 @@ export function mapCreationPlace(dto: AppActivityCreationPlaceDto) {
   return {
     sessionCode: dto.sessionCode,
     roleCode: dto.roleCode,
-    visibilityCode: dto.visibilityCode,
+    visibilityCode: dto.visibilityCode ?? 'public',
     presetId: dto.presetId,
     inline:
       dto.inline === undefined
@@ -368,13 +368,14 @@ export function mapQuickCreation(dto: AppQuickActivityCreationDto) {
       operationKey: dto.operationKey,
     },
     confirmedCapacity: dto.confirmedCapacity,
+    ...(dto.visibilityCode === undefined ? {} : { visibilityCode: dto.visibilityCode }),
     ...(dto.useActivityScheduleForSimpleTemplate === true
       ? { useActivityScheduleForSimpleTemplate: true }
       : {}),
     ...(dto.useActivityLocationForUnmappedSessions === true
       ? { useActivityLocationForUnmappedSessions: true }
       : {}),
-    defaultPlaceVisibilityCode: dto.defaultPlaceVisibilityCode,
+    defaultPlaceVisibilityCode: dto.defaultPlaceVisibilityCode ?? 'public',
     places: (dto.places ?? []).map(mapCreationPlace),
   };
 }

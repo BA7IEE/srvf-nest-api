@@ -1,3 +1,4 @@
+import { isActivityVisibility } from './activity-visibility-codes';
 import { createHash } from 'node:crypto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -96,12 +97,7 @@ export function parseSimpleActivityInstance(
   )
     invalid();
   const visibilityCode = text('visibilityCode', 32);
-  if (
-    visibilityCode !== undefined &&
-    visibilityCode !== 'internal' &&
-    visibilityCode !== 'invitation'
-  )
-    invalid();
+  if (visibilityCode !== undefined && !isActivityVisibility(visibilityCode)) invalid();
   const genderRequirementCode = text('genderRequirementCode', 64);
   if (genderRequirementCode === '') invalid();
   const boolean = (key: string) => {

@@ -1,3 +1,5 @@
+import { assertActivityReadAudience } from './app-activity-visibility';
+import { selectPlaceAudience, visibleLocation } from './app-activity-place-audience';
 import { Injectable } from '@nestjs/common';
 import { DictItemStatus, DictTypeStatus, OrganizationStatus, Prisma, Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -143,6 +145,7 @@ export const activityListItemSelect = {
   registrationDeadline: true,
   statusCode: true,
   isPublicRegistration: true,
+  visibilityCode: true,
   requiresInsurance: true,
   // 同上:列表的 coverImageUrl 也改由 coverImageKey 现签(列表不带图集)。
   coverImageKey: true,
@@ -411,8 +414,18 @@ export class ActivityAccessService {
     return found;
   }
 
+  assertReadAudience(
+    tx: PrismaTx,
+    row: Pick<ActivityFullRow, 'id' | 'visibilityCode' | 'initiatorMemberId' | 'organizationId'>,
+    actor: CurrentUserPayload,
+  ) {
+    return assertActivityReadAudience(tx, this.authz, row, actor);
+  }
+
   async findOne(id: string, currentUser: CurrentUserPayload): Promise<ActivityDetailResponseDto> {
     const row = await this.findActivityOrThrow(id);
+
+    const audience = await this.assertReadAudience(this.prisma, row, currentUser);
 
     // Q-A7:USER 看 draft / cancelled → 404(避免存在性泄漏)。
     if (
@@ -424,6 +437,19 @@ export class ActivityAccessService {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     }
 
+    if (audience === 'member') {
+      const places = await this.prisma.activity.findFirst({
+        where: { id, deletedAt: null },
+        select: selectPlaceAudience(currentUser.memberId ?? '__missing_member__'),
+      });
+      if (!places) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      if (!visibleLocation(places, row.location, null)) {
+        row.location = '';
+        row.locationSupplement = null;
+        row.locationLongitude = null;
+        row.locationLatitude = null;
+      }
+    }
     const images = await this.images.signImages(row);
     const labels = await this.activityTypes.findDisplayLabels([row.activityTypeCode]);
     return {
