@@ -1612,6 +1612,33 @@ describe('ActivitiesService (characterization)', () => {
 
   // ============ G2. complete:state-machine 接线(v0.40.0)============
   describe('complete — state-machine wiring', () => {
+    it('手机端等锁后用当前负责人身份复核活动权限，撤权时不写状态和审计', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ statusCode: 'published' }));
+      const authz = makeAuthzMock({ allow: false, reason: 'revoked' });
+      authz.explain.mockResolvedValueOnce({ allow: true, reason: 'matched' });
+      const recorder = makeRecorderMock();
+      const actor = makeCurrentUser({ role: Role.USER, memberId: 'owner' });
+      const resolveOwner = jest.fn().mockResolvedValue(actor);
+      const service = makeService(prisma, { authz, recorder });
+
+      await expect(
+        service.complete('act-1', makeCurrentUser(), META, resolveOwner),
+      ).rejects.toEqual(new BizException(BizCode.RBAC_FORBIDDEN));
+      expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        resolveOwner.mock.invocationCallOrder[0],
+      );
+      expect(resolveOwner).toHaveBeenCalledWith(prisma);
+      expect(authz.explain).toHaveBeenLastCalledWith(
+        actor,
+        'activity.complete.record',
+        { type: 'activity', id: 'act-1' },
+        prisma,
+      );
+      expect(prisma.activity.update).not.toHaveBeenCalled();
+      expect(recorder.logComplete).not.toHaveBeenCalled();
+    });
+
     it('非 published → 抛 decision.biz;不 update', async () => {
       const prisma = makePrismaMock();
       const stateMachine = makeStateMachineMock(DENY_DECISION);

@@ -522,6 +522,7 @@ export class ActivityStatusCommandService {
     id: string,
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
+    resolveManagedOwner?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
   ): Promise<ActivityResponseDto> {
     await this.access.assertCanOrThrow(currentUser, 'activity.complete.record', {
       type: 'activity',
@@ -529,6 +530,16 @@ export class ActivityStatusCommandService {
     });
     return this.prisma.$transaction(async (tx) => {
       const current = await this.access.lockAndFindActivityOrThrow(id, tx);
+      // App 等锁期间可能发生移交或撤权。只追加负责人约束，不能代替完结权限。
+      const actor = resolveManagedOwner ? await resolveManagedOwner(tx) : currentUser;
+      if (resolveManagedOwner) {
+        await this.access.assertCanOrThrow(
+          actor,
+          'activity.complete.record',
+          { type: 'activity', id },
+          tx,
+        );
+      }
       if (this.config.activityResponsibilityWorkflow.enabled) {
         await this.publishReviewService.assertNoPendingChangeReview(id, tx);
       }
@@ -595,8 +606,8 @@ export class ActivityStatusCommandService {
         activityId: current.id,
         before: current,
         after: updated,
-        actorUserId: currentUser.id,
-        actorRoleSnap: currentUser.role,
+        actorUserId: actor.id,
+        actorRoleSnap: actor.role,
         priorStatusCode: current.statusCode,
         nextStatusCode,
         auditMeta,

@@ -129,6 +129,14 @@ export class AppManagedActivityCloneCommandDto {
   organizationId?: string;
 }
 
+export class AppActivityCompleteResultDto {
+  @ApiProperty({ description: '已完结的活动主键' })
+  activityId!: string;
+
+  @ApiProperty({ enum: ['completed'] })
+  statusCode!: 'completed';
+}
+
 export class AppActivityLifecycleResultDto {
   @ApiProperty({ description: '活动主键' })
   activityId!: string;

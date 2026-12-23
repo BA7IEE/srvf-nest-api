@@ -369,6 +369,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/my/managed-activities/emergency'],
   // 第 3 批第三刀：App 生命周期命令、配置 clone 与既有 evidence seal 的 HTTP 接线。
   ['post', '/api/app/v1/my/managed-activities/{activityId}/cancel'],
+  ['post', '/api/app/v1/my/managed-activities/{activityId}/complete'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/terminate'],
   // 归档动作(2026-08-25 拍板;§6.6 + AC-004 / AC-064):同一个标记、两套开工条件,可撤销且留痕。
   ['post', '/api/app/v1/my/managed-activities/{activityId}/archive'],
@@ -1256,7 +1257,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 689;
+const EXPECTED_ROUTE_COUNT = 690;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

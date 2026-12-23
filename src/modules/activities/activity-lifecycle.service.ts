@@ -681,6 +681,15 @@ export class ActivityLifecycleService {
     });
   }
 
+  async complete(activityId: string, user: CurrentUserPayload, auditMeta: AuditMeta) {
+    const result = await this.activities.complete(activityId, user, auditMeta, async (tx) => {
+      const actor = await this.metricAccess.current(tx, user, 'app');
+      await this.responsibilityPolicy.assertOwner(tx, activityId, actor);
+      return actor;
+    });
+    return { activityId: result.id, statusCode: 'completed' as const };
+  }
+
   async unlockAttendance(
     activityId: string,
     sealId: string,
