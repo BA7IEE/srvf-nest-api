@@ -7,6 +7,7 @@ import { AllExceptionsFilter } from '../common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from '../common/interceptors/response.interceptor';
 import { isProductionLike, type AppConfig } from '../config/app.config';
 import { genReqId } from './request-id';
+import { validationException } from './validation-exception';
 
 const IPV4_MAPPED_CANONICAL_PATTERN = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
 const CLIENT_IDENTITY_REJECTED_EVENT = 'client_identity_rejected';
@@ -225,6 +226,7 @@ export function applyGlobalSetup(app: INestApplication, appCfg: AppConfig): void
     new ValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
+      exceptionFactory: validationException,
       transform: true,
     }),
   );

@@ -2590,7 +2590,7 @@ export const RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES: readonly string[] = Obj
 // ──────────────────────────────────────────────────────────────────────────
 // 🔴 两条残留风险(不许在别处被转述成「已全面复核」)
 //
-// 1. 风险分档的**第二套判据覆盖 213/237**。初稿按命名规律推,2026-08-22 用
+// 1. 风险分档的**第二套判据在初次复核时覆盖了 213 项**。初稿按命名规律推,2026-08-22 用
 //    「每条码实际守着的端点(ROUTE_AUTHZ Permission code surface)」重推并对拍,改档 9 条。
 //    另 24 条(`attachment.*` 与 2 条 `*.read.sensitive`)权限码是**动态拼**的
 //    (`` `attachment.upload.${ownerType}` ``)或在 service 内 `rbac.can()` 判权,
@@ -2700,7 +2700,7 @@ export const PERMISSION_CATALOG_GROUPS: ReadonlyArray<PermissionCatalogGroup> = 
   {
     code: 'activity-metric',
     sectionCode: 'activity-participation',
-    displayName: '活动指标目录',
+    displayName: '成果统计项目',
     sortOrder: 95,
   },
   {
@@ -2840,23 +2840,28 @@ export const PERMISSION_CATALOG_GROUPS: ReadonlyArray<PermissionCatalogGroup> = 
   },
   { code: 'user-account', sectionCode: 'system-security', displayName: '用户账号', sortOrder: 10 },
   { code: 'role', sectionCode: 'system-security', displayName: '角色', sortOrder: 20 },
-  { code: 'permission', sectionCode: 'system-security', displayName: '权限点', sortOrder: 30 },
-  { code: 'integration', sectionCode: 'system-security', displayName: '系统集成', sortOrder: 45 },
+  { code: 'permission', sectionCode: 'system-security', displayName: '权限清单', sortOrder: 30 },
+  {
+    code: 'integration',
+    sectionCode: 'system-security',
+    displayName: '外部系统接入',
+    sortOrder: 45,
+  },
   { code: 'user-role', sectionCode: 'system-security', displayName: '用户角色', sortOrder: 40 },
   {
     code: 'rbac-runtime',
     sectionCode: 'system-security',
-    displayName: '权限运行时',
+    displayName: '刷新权限',
     sortOrder: 50,
   },
-  { code: 'role-binding', sectionCode: 'system-security', displayName: '角色绑定', sortOrder: 60 },
+  { code: 'role-binding', sectionCode: 'system-security', displayName: '角色授权', sortOrder: 60 },
   {
     code: 'authz-diagnostics',
     sectionCode: 'system-security',
     displayName: '权限诊断',
     sortOrder: 70,
   },
-  { code: 'audit', sectionCode: 'system-security', displayName: '审计', sortOrder: 80 },
+  { code: 'audit', sectionCode: 'system-security', displayName: '操作日志', sortOrder: 80 },
   { code: 'sms', sectionCode: 'system-security', displayName: '短信', sortOrder: 90 },
   { code: 'wechat', sectionCode: 'system-security', displayName: '微信', sortOrder: 100 },
   { code: 'wecom', sectionCode: 'system-security', displayName: '企业微信', sortOrder: 110 },
@@ -2872,8 +2877,8 @@ export const PERMISSION_CATALOG_GROUPS: ReadonlyArray<PermissionCatalogGroup> = 
     displayName: '存储设置',
     sortOrder: 130,
   },
-  { code: 'dict', sectionCode: 'master-data', displayName: '字典', sortOrder: 10 },
-  { code: 'meta', sectionCode: 'master-data', displayName: '元数据', sortOrder: 20 },
+  { code: 'dict', sectionCode: 'master-data', displayName: '下拉选项', sortOrder: 10 },
+  { code: 'meta', sectionCode: 'master-data', displayName: '名称查询', sortOrder: 20 },
 ]);
 
 /**
@@ -2917,8 +2922,9 @@ export const CRITICAL_RISK_TAGS: readonly PermissionRiskTag[] = Object.freeze([
 export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCatalogMetadata>> =
   Object.freeze({
     'activity.outcome.calculate': {
-      displayName: '计算活动指标候选',
-      businessDescription: '真人计算有权活动的系统指标候选；不确认成果，不自动授予内建角色。',
+      displayName: '试算活动成果',
+      businessDescription:
+        '根据有权管理的活动记录，算出供负责人核对的成果数据。不能代替正式确认。需要单独授权给本人，系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 192,
@@ -2931,7 +2937,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.outcome.confirm': {
       displayName: '确认活动成果',
       businessDescription:
-        '真人确认完整成果或正式更正；显式授权及当前负责人、组织范围同时满足，不自动授予内建角色。',
+        '确认整份活动成果或正式更正。只有在授权组织范围内、单独获得许可的现任负责人才能确认。系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 193,
@@ -2942,9 +2948,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.outcome.correct': {
-      displayName: '准备活动成果更正',
+      displayName: '准备更正活动成果',
       businessDescription:
-        '真人准备或取消更正草稿，保留现行正式成果和全部历史；不含确认权限，不自动授予内建角色。',
+        '本人可新建或取消更正草稿，原成果和历史记录都会保留。正式确认需要另行授权。系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 194,
@@ -2955,8 +2961,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity-metric.manage.rule-binding': {
-      displayName: '绑定指标计算规则',
-      businessDescription: '真人以显式 GLOBAL 权限创建精确指标与代码规则绑定；不自动赋予内建角色。',
+      displayName: '设置成果计算规则',
+      businessDescription:
+        '为指定统计项目选择对应的计算规则。须单独授予本人全队范围的权限，系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-metric',
       sortOrder: 40,
@@ -2967,9 +2974,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.outcome.record': {
-      displayName: '记录活动成果',
+      displayName: '填写活动成果',
       businessDescription:
-        '真人追加人工成果草稿；显式授权及当前活动责任、组织范围必须同时满足，不自动授予内建角色。',
+        '在负责的活动中手动填写成果草稿。本人还要获得单独授权，且活动须在授权的组织范围内。系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 190,
@@ -2982,7 +2989,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.outcome.read': {
       displayName: '查看活动成果',
       businessDescription:
-        '真人查看有权活动的成果历史、明细、当前唯一正式成果、系统指标候选、可选指标规则的名称和当前修订、结束工作台摘要及正式成果单活动或有界批量报告；新更正草稿不替代正式读面，报告不跨活动求和。无管理员角色直通，不自动授予内建角色。',
+        '查看授权范围内的成果明细、历史、当前正式结果、试算数据、可选统计规则及版本和收尾进度。可逐场或批量查看报告，各场分开统计。更正草稿不替代正式结果。管理员也要单独获准，系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 191,
@@ -2993,9 +3000,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.contribution-policy.read': {
-      displayName: '查看活动贡献政策选择',
+      displayName: '查看活动贡献分规则',
       businessDescription:
-        '真人查看有权活动的贡献政策选择、解析来源与问题；显式授权、当前组织范围及活动资格同时满足，不自动授予内建角色。',
+        '查看活动采用的贡献分规则、选择依据和待解决的问题。本人须单独获准，且同时符合组织和活动的管理范围。系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 201,
@@ -3006,9 +3013,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.contribution-policy.select': {
-      displayName: '设置活动贡献政策选择',
+      displayName: '选择活动贡献分规则',
       businessDescription:
-        '真人在有权草稿活动中设置贡献政策选择；显式授权、当前组织范围及活动资格同时满足，不自动授予内建角色。',
+        '为活动草稿选择贡献分规则。本人须单独获准，且同时符合组织和活动的管理范围。系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 202,
@@ -3019,9 +3026,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.time-policy.read': {
-      displayName: '查看活动时长政策选择',
+      displayName: '查看活动时长规则',
       businessDescription:
-        '查看有权活动的时长政策选择、解析摘要以及场次和岗位的政策覆盖问题。须同时具备显式授权、当前组织范围和活动资格，不自动授予内建角色。',
+        '查看活动采用的时长规则、应用结果，以及哪些场次和岗位缺少适用的规则。本人须单独获准，且同时符合组织和活动的管理范围。系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 194,
@@ -3032,9 +3039,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.time-policy.select': {
-      displayName: '设置活动时长政策选择',
+      displayName: '选择活动时长规则',
       businessDescription:
-        '真人在有权草稿活动中设置时长政策选择；显式授权、当前组织范围及活动资格同时满足，不自动授予内建角色。',
+        '为活动草稿选择时长规则。本人须单独获准，且同时符合组织和活动的管理范围。系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 195,
@@ -3045,9 +3052,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.time-allocation.recognize': {
-      displayName: '认定活动参与时长',
+      displayName: '认定活动出勤时长',
       businessDescription:
-        '真人依据冻结政策认定已提交参与段或有当前封印证明的结算草稿段的原始区间，不累计。内置角色中仅活动负责人默认获得本活动的草稿认定权限。',
+        '按已锁定的规则，逐段确认已提交的出勤时间，或确认考勤仍处于锁定状态的结算草稿。认定时不累计时长。系统自带的角色中，只有活动负责人默认能认定自己负责的活动草稿。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 196,
@@ -3060,7 +3067,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.time-settlement.read': {
       displayName: '查看分类时长结算',
       businessDescription:
-        '内置角色中仅活动负责人默认可查看本人负责活动的冻结分类桶、证据和已提交分类时长账本。审核人须有对应版本的审核资格。查看指定版本更正账本、事实更正申请摘要与可见差异另需组织授权。只有可逐段申请更正或终审的人员能核对已入账时段及当前有效分摊。更正原因与证据仅向复核通过的申请人或审核人返回。查看权限不包含准备权限。',
+        '系统自带的角色中，只有活动负责人默认能查看自己负责的活动已锁定的分类时长、证明材料和已提交明细。审核人须有该版本的审核资格。查看更正明细、申请摘要和变化还需组织授权。仅能申请该时段更正或终审的人可核对已入账时段及分配结果。更正原因和材料只向经核实的申请人或审核人显示。准备结算需另行授权。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 197,
@@ -3073,7 +3080,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.time-settlement.prepare': {
       displayName: '准备分类时长结算',
       businessDescription:
-        '内置角色中仅活动负责人默认可为本人负责的活动准备冻结分类桶。送审还须具备结算提交权限。提交或重提事实更正申请另须核验组织范围与结算提交权限。准备权限不包含读取或审核权限。',
+        '按已锁定的分类为活动准备时长结算。系统自带的角色中，只有活动负责人默认能为自己负责的活动办理。送审还需提交结算的权限，提交或重新提交出勤更正还要符合组织范围要求。查看和审核需另行授权。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 198,
@@ -3084,9 +3091,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity-time-policy.read.catalog': {
-      displayName: '查看时长政策目录',
+      displayName: '查看时长规则和历史版本',
       businessDescription:
-        '真人以显式GLOBAL权限查看政策和历史版本；超级管理员不直通，不自动授予内建角色。',
+        '查看全队的时长规则和历史版本。本人须单独获得全队范围的授权，超级管理员也不例外。系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 192,
@@ -3097,9 +3104,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity-time-policy.manage.version': {
-      displayName: '管理时长政策版本',
+      displayName: '管理时长规则版本',
       businessDescription:
-        '真人以显式GLOBAL权限创建政策及不可变版本、激活和退役；不授予读权限，不自动授予内建角色。',
+        '新建时长规则和不可修改的版本，启用或停用版本。本人须单独获得全队范围的授权。查看需另行授权，系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 193,
@@ -3110,9 +3117,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'contribution-policy.read.catalog': {
-      displayName: '查看贡献政策目录',
+      displayName: '查看贡献分规则和历史版本',
       businessDescription:
-        '真人以显式GLOBAL权限查看贡献政策和历史版本；超级管理员不直通，不自动授予内建角色。',
+        '查看全队的贡献分规则和历史版本。本人须单独获得全队范围的授权，超级管理员也不例外。系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 199,
@@ -3123,9 +3130,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'contribution-policy.manage.version': {
-      displayName: '管理贡献政策版本',
+      displayName: '管理贡献分规则版本',
       businessDescription:
-        '真人以显式GLOBAL权限创建贡献政策及不可变版本、激活和退役；不授予读权限，不自动授予内建角色。',
+        '新建贡献分规则和不可修改的版本，启用或停用版本。本人须单独获得全队范围的授权。查看需另行授权，系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 200,
@@ -3136,9 +3143,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'contribution-shadow-mapping.register.approval': {
-      displayName: '登记贡献影子映射批准',
+      displayName: '登记贡献分新旧规则对应关系',
       businessDescription:
-        '仅真人显式GLOBAL授权登记逐项批准的不可变映射；内建角色零默认授予，超级管理员不直通，不允许Service Principal或delegation。',
+        '逐项登记已获批准的新旧规则对应关系，登记后不能修改。本人须单独获得全队范围的授权，超级管理员也不例外。系统自带的角色没有这项权限，不能由外部系统或受委托人代办。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 201,
@@ -3149,9 +3156,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'contribution-shadow.read.evidence': {
-      displayName: '查看贡献影子复核证据',
+      displayName: '查看贡献分核对材料',
       businessDescription:
-        '仅真人显式GLOBAL查看窗口、原始缺口与可信人工处置；不授予登记或签字，内建角色零默认，超级管理员不直通，禁止Service Principal和delegation。',
+        '查看核对时段、原始差异和人工处理记录。不能登记时段或签字确认。本人须单独获得全队范围的授权，超级管理员也不例外。系统自带的角色没有这项权限，不能由外部系统或受委托人代办。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 202,
@@ -3162,9 +3169,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'contribution-shadow.register.window': {
-      displayName: '登记贡献影子观察窗口',
+      displayName: '登记贡献分核对时段',
       businessDescription:
-        '仅真人显式GLOBAL经受控命令登记已逐项批准的未来窗口；不启用影子开关或授予读和签字权限，内建角色零默认，超级管理员不直通，禁止Service Principal和delegation。',
+        '通过指定工具登记逐项获批的未来核对时段。登记后不会自动开始核对，也不会获得查看或签字权限。本人须单独获得全队范围的授权，超级管理员也不例外。系统自带的角色没有这项权限，不能由外部系统或受委托人代办。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 203,
@@ -3175,9 +3182,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'contribution-shadow.sign.disposition': {
-      displayName: '逐项签署贡献影子处置',
+      displayName: '签署贡献分差异处理意见',
       businessDescription:
-        '仅真人显式GLOBAL经受控命令对关闭窗口的准确单候选及新鲜证据作不可变处置；不清除原始缺口或授予查看和窗口权限，内建角色零默认，超级管理员不直通，禁止Service Principal和delegation。',
+        '核对时段结束后，通过指定工具按最新材料逐项签署处理意见，签署后不可修改。保留原始差异，查看和登记时段须另行授权。本人须单独获得全队范围的授权，超级管理员也不例外。系统自带的角色没有这项权限，不能由外部系统或受委托人代办。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 204,
@@ -3188,9 +3195,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity-template.read.catalog': {
-      displayName: '查看全局活动模板目录',
+      displayName: '查看全队活动模板',
       businessDescription:
-        '查看全局活动模板目录、指定版本和编辑所需的活动类型、分类及考勤角色。仅限真人 GLOBAL 授权，不能凭此修改模板或访问活动数据。',
+        '查看全队模板、指定版本和编辑所需的活动类型、分类及考勤角色。仅限本人获全队范围授权后使用。修改模板和查看活动资料需另行授权。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-template',
       sortOrder: 10,
@@ -3201,9 +3208,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity-template.manage.version': {
-      displayName: '管理全局活动模板版本',
+      displayName: '管理全队活动模板',
       businessDescription:
-        '新建全局模板族和 V3 版本、编辑草稿、激活或退役；仅真人 GLOBAL 授权，不自动授予内建角色。',
+        '新建全队活动模板和版本、编辑草稿、启用或停用版本。本人须单独获得全队范围的授权，系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-template',
       sortOrder: 20,
@@ -3214,9 +3221,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity-metric.read.catalog': {
-      displayName: '查看指标目录',
+      displayName: '查看成果统计项目',
       businessDescription:
-        '真人查看指标定义、指标集及不可变规则绑定目录；仅允许明确 GLOBAL 授权，不自动授予内置角色。',
+        '查看统计项目、项目组合和已确定的计算规则。须单独授予本人全队范围的权限，系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-metric',
       sortOrder: 10,
@@ -3227,8 +3234,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity-metric.manage.definition': {
-      displayName: '管理指标定义',
-      businessDescription: '管理指标定义；仅允许获明确授权的真人操作，不自动授予内置角色。',
+      displayName: '管理成果统计项目',
+      businessDescription:
+        '管理每项活动成果的统计方式。仅限单独获准的本人操作，系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-metric',
       sortOrder: 20,
@@ -3239,8 +3247,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity-metric.manage.set': {
-      displayName: '管理指标集',
-      businessDescription: '管理指标集；仅允许获明确授权的真人操作，不自动授予内置角色。',
+      displayName: '管理成果统计项目组合',
+      businessDescription:
+        '把多项成果统计项目编成一组，供活动选用。仅限单独获准的本人操作，系统自带的角色没有这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-metric',
       sortOrder: 30,
@@ -3293,7 +3302,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'org.read.node': {
       displayName: '查看组织架构',
       businessDescription:
-        '能看到整棵组织树、每个分队/小组的资料,以及各级的人数统计;各种表单里的「所属单位」下拉也走这条',
+        '查看全队组织架构、各分队和小组资料，以及各级人数。填写表单时，选择所属单位也需要这项权限。',
       sectionCode: 'organization-people',
       groupCode: 'organization-structure',
       sortOrder: 10540,
@@ -3333,7 +3342,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'member.correct.identity': {
       displayName: '订正队员身份信息',
       businessDescription:
-        '改队员编号、入队日期或入队来源这三样「建档时就定死的事实」。必须写订正理由,改编号还要再确认一次,改完单独留一条订正记录。改了编号,他原来的登录名不会跟着变(旧编号本身不再能登录 —— 按编号登录是查当前 Member,订正后没有任何行持有旧号;但原来那个登录名仍然有效)。',
+        '订正队员编号、入队日期或入队来源。要写明原因，改编号还须再次确认。系统会单独保留订正记录。改号后不能再用旧编号登录，原来的登录名仍可使用。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11020,
@@ -3344,9 +3353,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'member.create.record': {
-      displayName: '建队员档案',
+      displayName: '建立队员档案',
       businessDescription:
-        '新建一份队员档案:编号、姓名、入队日期、入队来源、等级。编号历史永不复用(⚠️ 业务目标,尚未被完整保证 —— 身份订正会把旧号放出来,历史占号刀已拍板未落地),哪怕档案后来被删也不能再发给别人。',
+        '登记队员编号、姓名、入队日期、入队来源和等级。请先核对历史编号，避免把曾经用过的编号发给其他人。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11030,
@@ -3398,7 +3407,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'member.read.record': {
       displayName: '查看队员',
       businessDescription:
-        '能看到队员名单、每个人的档案,以及队员选择器。还包括队员的当前标准照和受众标签(这两样后来复用了同一条权限,给了这条权限就一并给了)',
+        '查看队员名单、档案、当前标准照和分组标签，也可以在表单中查找和选择队员。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11070,
@@ -3411,7 +3420,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'member.update.record': {
       displayName: '修改队员资料',
       businessDescription:
-        '改队员的真实姓名、外号和等级,以及整体替换队员的受众标签(B7 起复用同一条权限)。改不了队员编号,也改不了在队 / 离队状态,那两样各有专门入口。',
+        '修改队员姓名、外号和等级，也能替换队员的全部分组标签。修改队员编号和在队状态需另行授权。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11080,
@@ -3515,7 +3524,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'emergency-contact.read.record': {
       displayName: '查看紧急联系人',
       businessDescription:
-        '能看到队员填的紧急联系人名单。默认看到的是打过码的姓名、电话和住址(「张*」「138****1234」),要看完整的另有一条权限。',
+        '查看队员的紧急联系人名单。姓名、电话和住址默认只显示一部分，查看完整信息需另行授权。',
       sectionCode: 'organization-people',
       groupCode: 'emergency-contact',
       sortOrder: 12030,
@@ -3526,7 +3535,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'emergency-contact.read.sensitive': {
-      displayName: '看紧急联系人明文',
+      displayName: '查看完整紧急联系人信息',
       businessDescription:
         '让紧急联系人的姓名、两个电话和住址不再打码,直接显示完整内容。带队处理事故真要打电话的人才配,平时看打码的就够。',
       sectionCode: 'organization-people',
@@ -3604,7 +3613,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'membership.transfer.record': {
-      displayName: '转队(归属迁移)',
+      displayName: '转队',
       businessDescription:
         '把队员从一个分队 / 小组转到另一个,一步办完:原来那条归属当场结束,在新组织建一条同类型的新归属。原来的归属留在历史里,不会被抹掉。',
       sectionCode: 'organization-people',
@@ -3751,7 +3760,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'position-assignment.read.record': {
       displayName: '查看任职情况',
       businessDescription:
-        '能看到谁在哪个单位担任什么职务:按单位看只列现任,按人看和全局总表会带上已结束、已撤销的记录。任命前的「预检」也归这条 —— 填好人和职务先试算会不会被规则挡下,不会真的写进去',
+        '按单位查看现任职务，或按人、按全队查看现任和历任职务，包括已撤销的任命。正式任命前可以先检查是否符合要求。',
       sectionCode: 'organization-people',
       groupCode: 'position-assignment',
       sortOrder: 13530,
@@ -3870,8 +3879,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     'activity.complete.record': {
       displayName: '完结活动',
-      businessDescription:
-        '把一场办完的活动标成「已完结」。必须等活动的结束时间过了才点得动;点完不给任何人发通知。',
+      businessDescription: '活动结束并完成所需结算后，标记为已完结。完结时不会发送通知。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20520,
@@ -3882,9 +3890,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.create.cross-org': {
-      displayName: '替别的分队发起活动',
+      displayName: '替其他分队发起活动',
       businessDescription:
-        '责任制开启时，允许在获准的其他组织发起活动或调整草稿归属；同样约束模板快速、专业和紧急创建。它扩大的是可选组织范围，不代替普通或紧急创建权，也不免除有效发起人校验。责任制关闭时，旧创建保持兼容，三种新创建入口不受理。',
+        '启用活动责任制后，可在获准的其他组织发起活动或调整草稿归属，按模板创建、专业创建和紧急创建也受此限制。仍需相应的创建权限和合格的发起人。未启用时只能按原方式创建。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20530,
@@ -3897,7 +3905,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.create.emergency.record': {
       displayName: '发起紧急活动',
       businessDescription:
-        '在同时持有普通创建权、通过发起人及组织范围校验后，创建紧急草稿并把一次定向紧急呼叫入队；同键重试不重复呼叫。草稿不能正式发布，补齐事项也不会解除该限制，不代替事故或安全处置。仍仅超级管理员可用，不能下放给角色。',
+        '仅超级管理员可用，不能授给角色。还需普通创建权限，发起人和所属组织也须符合要求。创建草稿后会安排一次定向紧急呼叫，重复提交同一次操作不会重复呼叫。补齐资料后仍不能正式发布，紧急呼叫不能替代现场应急处置。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20535,
@@ -3923,7 +3931,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.delete.record': {
       displayName: '删除活动',
       businessDescription:
-        '软删活动。有待审核发布、有效报名或参与身份时不可删除。删除后后台没有恢复入口。',
+        '活动有待审核的发布申请、有效报名或参与记录时不能删除。删除后无法在后台恢复。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20550,
@@ -3936,7 +3944,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.publish.record': {
       displayName: '发布活动',
       businessDescription:
-        '把草稿活动放出去,队员就能看到并报名了(含按受众标签定向发布,B7 起复用同一条权限;审核通过发布也走它)。发布时必须先勾选确认保险要求;如果这场活动是公开报名,全队会收到一条「新活动已发布」。',
+        '发布草稿，让符合条件的队员看到活动并报名。可以按分组标签定向发布，审核通过后发布也需要这项权限。发布前须确认保险要求，公开报名时会通知全队。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20560,
@@ -3949,7 +3957,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.update.record': {
       displayName: '修改活动',
       businessDescription:
-        '改活动的标题、时间、地点、名额这些,顺带也管活动岗位的增删改。改了时间或地点会给所有在报名的人发通知;调大名额会自动把候补的人递补进来。也管草稿活动的指标选择；仍须满足活动范围、草稿管理资格、无待处理发布审核和版本校验。还可查看活动报名表、修改草稿的报名表题目。',
+        '修改标题、时间、地点、名额和岗位，查看报名表。时间或地点变动会通知已报名的人，增加名额会自动递补候补人员。还可编辑草稿的报名表和成果统计项目。调整统计项目须有管理该草稿的资格，活动不能正在等候发布审核，且须使用最新版本。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20570,
@@ -3963,7 +3971,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity-review.read.request': {
       displayName: '查看发布审核申请',
       businessDescription:
-        '查看待审活动数量、获准读取的发布申请及其引用的时长与贡献政策。只显示这份申请冻结的政策版本。',
+        '查看待审活动数量、获准查看的发布申请，以及提交申请时选定的时长和贡献分规则版本。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-publish-review',
       sortOrder: 21010,
@@ -3988,9 +3996,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     // ===== 活动与参与 / 活动责任 =====
     'activity-responsibility.override.record': {
-      displayName: '强行接管活动负责人',
+      displayName: '代为调整活动负责人',
       businessDescription:
-        '责任制开启后，按既有范围代设活动发起人、换负责人、增撤协办、补认领和归档或撤销归档；三种新创建入口代设发起人也复用此权。它不代替创建权或跨组织范围校验，不解除紧急草稿的正式发布限制。加协办会分出管理权，归档会让活动默认不在列表出现。',
+        '启用活动责任制后，可在授权范围内指定发起人、更换负责人、增减协办人、补认领、归档或取消归档。协办人会获得相应管理权限，归档的活动默认不再显示。创建和跨组织操作仍需相应权限，紧急草稿仍不能正式发布。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-responsibility',
       sortOrder: 21510,
@@ -4082,7 +4090,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'attendance.read.sheet': {
       displayName: '查看考勤与贡献数据',
       businessDescription:
-        '查看官方服务段、结算审核、活动评价、参与时长证明与贡献账本；各入口仍按自身资源范围判权。',
+        '查看正式出勤时段、结算审核、活动评价、时长证明和贡献分明细。每项内容只能查看本人获准的范围。',
       sectionCode: 'activity-participation',
       groupCode: 'attendance',
       sortOrder: 22530,
@@ -4095,9 +4103,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     // ===== 活动与参与 / 考勤审核 =====
     // ===== 活动与参与 / 活动结算 =====
     'activity.settlement-close.record': {
-      displayName: '关账(结算收尾)',
+      displayName: '完成结算核对',
       businessDescription:
-        '这项功能当前未启用。开启后:对一场活动点关账,系统自动跑一轮检查,全过才把这场的账封存成最终结果 —— 之后统计、评价资格、入队进度都按它算。有一项没过就一个字都不写,直接把缺口列出来给你看。',
+        '启用结算后，核对活动是否已满足所有结算要求。有问题时会列出待处理事项，全部通过后锁定最终结果，供统计、评价资格和入队进度使用。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23510,
@@ -4110,7 +4118,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.settlement-final-review.record': {
       displayName: '结算终审',
       businessDescription:
-        '这项功能当前未启用。开启后:对一审通过的结算做最后一道确认,通过之后系统才开始准备把服务时长和贡献值记到每个人账上。不能审自己提交的,也不能审自己一审过的；同一权限还用于审核、准备及提交已批准的事实更正，申请人不得自审且每一步仍须复核当前活动和目标资格。原准备人可以按活动找回本人提交的后台更正任务、查看进度，在系统确认尚未生效后重试。',
+        '启用结算后，对一审通过的结果做最后确认，通过后准备登记时长和贡献分。不能审核自己提交或一审过的结算。也可审核更正申请、准备和提交已批准的更正。申请人不能自审，每一步都要核对活动和人员资格。原准备人可按活动查看本人提交的更正进度，确认尚未生效后可重试。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23520,
@@ -4123,7 +4131,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.settlement-first-review.record': {
       displayName: '结算一审',
       businessDescription:
-        '这项功能当前未启用。开启后:对负责人送上来的结算做第一道审,通过就往终审走,退回就让负责人改完重交。不能审自己提交的那一份。',
+        '启用结算后，审核负责人提交的结果。通过后交终审，退回后由负责人修改并重新提交。不能审核自己提交的结算。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23530,
@@ -4136,7 +4144,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.settlement-generate.record': {
       displayName: '生成并查看结算',
       businessDescription:
-        '这项功能当前未启用。开启后:按打卡记录算出一份逐人的服务时长和贡献值草稿(可以反复重算),同时也能看到这场活动每个人算了多少。',
+        '启用结算后，按打卡记录生成每位队员的服务时长和贡献分草稿，可以重新计算和查看每个人的结果。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23540,
@@ -4147,9 +4155,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'activity.settlement-submit.record': {
-      displayName: '提交结算送审',
+      displayName: '提交结算审核',
       businessDescription:
-        '这项功能当前未启用。开启后:把当前的结算草稿定稿送审。送出去这一版就锁死了,自己改不动,要改只能等审核的人退回来重走一遍；同一权限须与“准备分类时长结算”共同满足，才可提交或重提事实更正申请，申请仍须另经审核且不会直接记账。',
+        '启用结算后，把草稿提交审核。提交的版本会锁定，退回后才能修改。提交或重新提交出勤更正还要有准备分类时长结算的权限，更正须经审核才可生效。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23550,
@@ -4334,7 +4342,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'certificate-standard.delete.record': {
       displayName: '删除证书标准',
       businessDescription:
-        '删掉一种全队通用的证书标准。只有从没启用过的草稿能删;下面挂了子项、认定规则、队员证书或招新申报的一律删不掉。删掉后它的编码被永久占用。',
+        '删除从未启用的证书标准草稿。已有下级标准、认定规则、队员证书或招新申报在使用时不能删除。删除后编号也不能再用。',
       sectionCode: 'certificate-qualification',
       groupCode: 'certificate-standard',
       sortOrder: 31020,
@@ -4796,7 +4804,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'content.delete.record': {
       displayName: '删除文章',
       businessDescription:
-        '把一篇文章从后台和 App 里去掉,草稿 / 已发布 / 已归档都能删。后台没有恢复入口,删了就找不回来了。',
+        '从后台和手机端删除文章。草稿、已发布和已归档的文章都能删除，删除后无法在后台恢复。',
       sectionCode: 'content-notification',
       groupCode: 'content',
       sortOrder: 60520,
@@ -4822,7 +4830,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'content.read.record': {
       displayName: '后台查看文章',
       businessDescription:
-        '在后台看全部文章,草稿和已归档的也能看到。另外,持有这条权限的人在 App 里会额外看到「仅管理层可见」那一档文章 —— 给谁这条权限等于给他一层额外的阅读范围。',
+        '在后台查看全部文章，包括草稿和已归档的文章。获得这项权限后，在手机端也能阅读仅管理层可见的文章。',
       sectionCode: 'content-notification',
       groupCode: 'content',
       sortOrder: 60540,
@@ -4873,9 +4881,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'notification.publish.record': {
-      displayName: '发布 / 撤回 / 归档通知',
+      displayName: '发布、撤回或归档通知',
       businessDescription:
-        '发布后队员在 App 里就能看到;如果这条通知建的时候勾了微信或企业微信渠道,发布会同时把对应消息推出去(企业微信还得后台开关是开的)。发布不会发短信 —— 短信是另一个单独的动作。撤回 = 变回草稿,队员立刻看不到(谁读过的记录保留);归档是终点,归档后改不回去。',
+        '发布后队员可在手机端查看通知，选中的微信或企业微信渠道会同时推送。企业微信需要先启用，短信须单独发送。撤回后变回草稿，保留阅读记录。归档后不能恢复。',
       sectionCode: 'content-notification',
       groupCode: 'notification',
       sortOrder: 61030,
@@ -4901,7 +4909,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'notification.replay.wecom': {
       displayName: '重发企业微信消息',
       businessDescription:
-        '系统自动发给某个人的企业微信消息没送到时,手动再发一次。默认只放行两种失败:被限流、对方接口出错;已经发成功的、正在发的、从来没发过的一律拒绝。要越过这个限制得显式勾「强制重发」,谁强制过会记进操作日志。',
+        '给未收到消息的人补发。一般只允许重发因发送过于频繁或企业微信服务异常而失败的消息。其他情况需勾选强制重发，系统会记录操作人。',
       sectionCode: 'content-notification',
       groupCode: 'notification',
       sortOrder: 61050,
@@ -4938,9 +4946,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'notification.update.template': {
-      displayName: '配微信通知模板',
+      displayName: '设置微信通知模板',
       businessDescription:
-        '给每种通知类型填上微信小程序那边审批下来的模板 ID,并决定这类通知走不走微信推送。保存时如果不填模板 ID,就等于把原来填的清空了,那一类通知的微信推送随即停掉;备注同理。',
+        '为每种通知填写微信小程序已审核通过的模板编号，选择是否推送。编号留空保存会清除原编号并停止这类推送，备注留空也会清除原备注。',
       sectionCode: 'content-notification',
       groupCode: 'notification',
       sortOrder: 61080,
@@ -4952,9 +4960,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     // ===== 内容与通知 / 公告导入 =====
     'announcement-import.execute.record': {
-      displayName: '执行公告导入',
+      displayName: '导入公告',
       businessDescription:
-        '按整理好的公告表格真的建组、任命职务、指定分管。同一份表可以重复跑,已经建好的会自动跳过;某一行有问题只有那一行不落库,其它行照常执行。建议先跑一次「预览」再执行。',
+        '根据公告表格建立小组、任命职务和指定分管人。可重复导入，已完成的会跳过。有问题的行不会保存，其他行可正常处理。建议先预览。',
       sectionCode: 'content-notification',
       groupCode: 'announcement-import',
       sortOrder: 61510,
@@ -5017,9 +5025,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'attachment.delete.content-file': {
-      displayName: '删除文章附件文件',
+      displayName: '删除文章附件',
       businessDescription:
-        '把文章里挂的 PDF / Word / Excel 等文件彻底删掉,文件找不回来。只有文章还是草稿、且这个文件没被正文引用时才删得掉,另外还得有内容编辑权限',
+        '永久删除草稿中未被正文引用的附件，删除后无法找回。还须有编辑文章的权限。',
       sectionCode: 'attachment-storage',
       groupCode: 'attachment',
       sortOrder: 70540,
@@ -5168,8 +5176,8 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'DEFAULT',
     },
     'attachment.upload.content-file': {
-      displayName: '上传文章附件文件',
-      businessDescription: '给文章挂 PDF / Word / Excel 等文件,供读者下载',
+      displayName: '上传文章附件',
+      businessDescription: '给文章添加可供读者下载的文档或表格等附件。',
       sectionCode: 'attachment-storage',
       groupCode: 'attachment',
       sortOrder: 70660,
@@ -5279,9 +5287,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     // ===== 附件与存储 / 附件类型配置 =====
     'attachment-config.create.mime': {
-      displayName: '新增可传的文件格式',
+      displayName: '新增可上传的文件格式',
       businessDescription:
-        '给某一类附件多开一种能上传的文件格式(比如允许资质证书传 PDF)。可执行文件、压缩包、网页文件、视频是系统写死禁掉的,配了也传不上来',
+        '为某类附件增加允许上传的文件格式。可执行文件、压缩包、网页和视频仍不能上传。',
       sectionCode: 'attachment-storage',
       groupCode: 'attachment-config',
       sortOrder: 71010,
@@ -5563,9 +5571,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     // ===== 系统与安全 / 角色 =====
     'rbac.role-permission.create': {
-      displayName: '给角色加权限',
+      displayName: '给角色增加权限',
       businessDescription:
-        '让某个角色多一项能力。加错了等于给一批人开了不该开的口子。⚠️ 现在改角色权限**只有整批保存一种做法**:一次提交这个角色应当拥有的全部能力,系统按差集算出这次加了哪些、撤了哪些(2026-08-24 起,原先那种「单独加一条 / 单独撤一条」的旧做法已停用)。因此本条**必须与「撤销角色的权限」一起持有**才动得了角色权限 —— 只有其中一条的人什么都改不了。另外,「按保存前先看一眼这次改动会加哪些、撤哪些能力」那个**只读预览**也归这条管,同样要两条齐全;它给出的结论与真保存出自同一段判断,不会出现「预览说能过、保存却被拒」。',
+        '给角色增加权限会影响拥有该角色的所有人。预览或一次保存整份权限清单，都必须同时有增加和撤销角色权限这两项权限。',
       sectionCode: 'system-security',
       groupCode: 'role',
       sortOrder: 81010,
@@ -5578,7 +5586,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'rbac.role-permission.delete': {
       displayName: '撤销角色的权限',
       businessDescription:
-        '把某个角色的能力收回来。这个角色下的所有人立刻少一项能力,撤错了会让一批人当场干不了活。⚠️ 现在改角色权限**只有整批保存一种做法**:「撤一项」= 保存一份不含它的能力清单(2026-08-24 起,原先那种「按权限点单独撤一条」的旧做法已停用)。因此本条**必须与「给角色加权限」一起持有**才动得了角色权限 —— 只有其中一条的人什么都改不了。另外,「按保存前先看一眼这次改动会加哪些、撤哪些能力」那个**只读预览**也归这条管,同样要两条齐全。',
+        '从角色的权限清单中移除某项权限后，拥有该角色的所有人都会失去这项授权。预览或保存整份清单，都必须同时有增加和撤销角色权限这两项权限。',
       sectionCode: 'system-security',
       groupCode: 'role',
       sortOrder: 81020,
@@ -5617,7 +5625,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'rbac.role.read': {
       displayName: '查看角色清单',
       businessDescription:
-        '能看到全部角色的清单,以及每个角色具体带了哪些权限。单个角色的权限清单另有一个**专门的只读入口**,一次给出它当前带的全部权限码、权限集的版本号(改权限时要带上它,免得两个人同时改把对方的改动冲掉),以及这个角色的权限能不能在后台改、不能改是什么原因 —— 系统内置的那 15 个角色照样看得到,只是标着不可改。后台各处把「角色 id」显示成角色名,靠的也是这条。只是看,不改。',
+        '查看角色名称、当前权限和能否修改的原因。系统自带的角色只能查看。此权限也用于在其他页面显示角色名称。',
       sectionCode: 'system-security',
       groupCode: 'role',
       sortOrder: 81050,
@@ -5644,7 +5652,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'rbac.permission.create': {
       displayName: '新增权限项',
       businessDescription:
-        '兼容入口,正常情况下用不上。 本系统不允许从后台凭空造新权限码 —— 权限码必须先随代码进入权限目录并发版(#1137 起,目录外的码直接被拒)。目录内的码本来就已经存在,再建会报重复。⇒ 健康的库里这个入口基本不会成功。',
+        '只能补充系统权限目录中已登记但尚未建立的权限项。不能自行增加目录外的权限，已有的权限也不能重复添加。',
       sectionCode: 'system-security',
       groupCode: 'permission',
       sortOrder: 81510,
@@ -5657,7 +5665,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'rbac.permission.delete': {
       displayName: '删除权限项',
       businessDescription:
-        '只能清理历史遗留的目录外权限项。 系统正式登记的 237 条权限码禁止从后台删除,超级管理员也不能(#1137 起)。〔历史事故留档:此前 Permission 是物理删且级联清 RolePermission —— 实测删掉「查看队员」后 4 个角色同一时刻失去该权限;#1137 已把这条路堵死。〕结果是那个功能对所有人关闭,只剩超级管理员还能用;就算把权限项重新建一遍,原来那些角色授权也补不回来,得一个个重发。',
+        '只能清理过去遗留在目录外的权限项。删除后，相关角色会失去这项授权，重新添加也不能自动恢复。系统正式登记的权限连超级管理员也不能删除。',
       sectionCode: 'system-security',
       groupCode: 'permission',
       sortOrder: 81520,
@@ -5669,9 +5677,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     // ===== Integration Foundation v1 PR2(P1-30;规格书 §35):ServicePrincipal 控制面 =====
     'service-principal.create.record': {
-      displayName: '创建服务主体',
+      displayName: '创建外部系统账号',
       businessDescription:
-        '新建一个机器身份(代表某个外部系统或自动化任务)。系统自动生成永不复用的 clientId;创建后默认启用,还需要再给它发凭证才能换 Token。这是接入外部系统的第一步。',
+        '为外部系统或自动任务创建账号。系统会分配一个永久专用编号，账号默认启用。还要单独签发密钥才能使用。',
       sectionCode: 'system-security',
       groupCode: 'integration',
       sortOrder: 84510,
@@ -5682,9 +5690,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'service-principal.read.record': {
-      displayName: '查看服务主体',
+      displayName: '查看外部系统账号',
       businessDescription:
-        '看服务主体列表和详情,包括它的名称、状态、属主组织;也能看它的凭证元数据列表(只剩创建时间和撤销状态,任何情况下都看不到原始 Secret 或哈希)。',
+        '查看外部系统账号的名称、状态、所属组织，以及密钥的创建时间和撤销状态。不能查看密钥内容。',
       sectionCode: 'system-security',
       groupCode: 'integration',
       sortOrder: 84520,
@@ -5695,9 +5703,8 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'service-principal.update.record': {
-      displayName: '改服务主体资料',
-      businessDescription:
-        '修改服务主体的名称、描述或属主组织。不能改 clientId(那个是永久身份标识);也不能在这里改状态(启用/停用走独立的开关)。',
+      displayName: '修改外部系统账号',
+      businessDescription: '修改账号名称、说明和所属组织。专用编号不能修改，启用和停用须另行操作。',
       sectionCode: 'system-security',
       groupCode: 'integration',
       sortOrder: 84530,
@@ -5708,9 +5715,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'service-principal.update.status': {
-      displayName: '启用/停用服务主体',
+      displayName: '启用或停用外部系统账号',
       businessDescription:
-        '把服务主体在启用和停用之间切换。停用后它持有的所有 Token 立即失效(下一次请求就被拒绝),但绑定和委托关系都保留;重新启用即恢复。这是泄露或误配时的第一道止血开关。',
+        '停用后，外部系统不能再用该账号访问，已有授权和委托关系仍保留。重新启用后恢复使用。',
       sectionCode: 'system-security',
       groupCode: 'integration',
       sortOrder: 84540,
@@ -5721,9 +5728,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'service-principal.create.credential': {
-      displayName: '为服务主体发凭证',
+      displayName: '签发外部系统密钥',
       businessDescription:
-        '给服务主体新建一对凭证。原始 Secret 只在创建成功那一次的响应里出现,之后任何接口都看不到;每个服务主体同时最多 2 条有效凭证,支持不停机轮换。',
+        '为外部系统账号签发新密钥。密钥只在创建成功时显示一次，请妥善保管。每个账号最多可同时使用两组密钥，方便更换时保持服务正常。',
       sectionCode: 'system-security',
       groupCode: 'integration',
       sortOrder: 84550,
@@ -5734,9 +5741,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'service-principal.revoke.credential': {
-      displayName: '撤销服务主体凭证',
+      displayName: '撤销外部系统密钥',
       businessDescription:
-        '把某条凭证标记为已撤销。撤销后用它换过的所有 Token 立即失效;已撤销的凭证不能恢复,只能重新发一条新的。怀疑 Secret 泄露时的正确做法就是先撤销凭证。',
+        '怀疑密钥泄露时可立即撤销。用这组密钥登录的外部系统将无法继续访问。撤销后不能恢复，须重新签发。',
       sectionCode: 'system-security',
       groupCode: 'integration',
       sortOrder: 84560,
@@ -5750,7 +5757,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'delegation-grant.create.record': {
       displayName: '创建委托',
       businessDescription:
-        '系统委托控制面的创建操作：允许某个服务主体在指定权限、指定范围、指定期限内代表某个真人操作。创建后立即生效;GLOBAL 委托只允许超管创建,普通运营只能授予有边界的组织/活动/资源范围。',
+        '允许外部系统在指定时间和范围内，代表某人办理获准的事项。创建后立即生效。仅超级管理员可授权全队范围，其他获准人员须限定组织、活动或具体记录。',
       sectionCode: 'system-security',
       groupCode: 'integration',
       sortOrder: 84570,
@@ -5763,7 +5770,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'delegation-grant.read.record': {
       displayName: '查看委托',
       businessDescription:
-        '系统委托控制面的列表和详情读取：看谁委托谁、哪些权限、什么范围、什么时候到期。只是看,不能改。',
+        '查看谁委托了哪个外部系统、可以办理哪些事项、适用范围和到期时间。不能修改委托。',
       sectionCode: 'system-security',
       groupCode: 'integration',
       sortOrder: 84580,
@@ -5776,7 +5783,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'delegation-grant.revoke.record': {
       displayName: '撤销委托',
       businessDescription:
-        '系统委托控制面的撤销操作：把某条委托标记为已撤销。撤销后用它换的 Delegated Token 立即失效;已撤销的不能恢复。人员变动或怀疑滥用时的止血开关。',
+        '立即停止外部系统代表他人办理这项委托，已登录的系统也不能再使用该委托。撤销后不能恢复。',
       sectionCode: 'system-security',
       groupCode: 'integration',
       sortOrder: 84590,
@@ -5789,7 +5796,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'rbac.permission.read': {
       displayName: '查看权限清单',
       businessDescription:
-        '能看到系统里全部权限项的清单,可以按模块或资源类型筛选;也能打开**权限目录** —— 按业务区分组、带每条权限的中文名、人话说明、风险等级与授予策略,等于一张系统能力全景图。只是看,不改。',
+        '按业务分类查找权限，查看每项权限的用途、风险和哪些角色可以获得它。只能查看，不能修改。',
       sectionCode: 'system-security',
       groupCode: 'permission',
       sortOrder: 81530,
@@ -5800,9 +5807,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'rbac.permission.update': {
-      displayName: '改权限项的说明',
+      displayName: '修改权限说明',
       businessDescription:
-        '只能改这条权限项的说明文字(就是本表这类文案)。权限码本身、归属模块、动作都改不了,改说明也不影响谁能做什么。',
+        '只能修改历史遗留权限的说明。系统正式登记的权限不能在后台修改。修改说明不会改变任何人的权限。',
       sectionCode: 'system-security',
       groupCode: 'permission',
       sortOrder: 81540,
@@ -5854,9 +5861,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     // ===== 系统与安全 / 权限运行时 =====
     'rbac.config.reload': {
-      displayName: '重载权限配置',
+      displayName: '刷新权限设置',
       businessDescription:
-        '早年留下的兼容按钮:点了之后什么都不会发生。系统现在每次请求都直接查库算权限,没有缓存需要刷新 —— 改完角色权限下一次请求就生效,不用点这里。',
+        '更改权限后，下次操作就会按新权限判断。这个旧功能已不需要使用，点击也不会改变任何人的权限。',
       sectionCode: 'system-security',
       groupCode: 'rbac-runtime',
       sortOrder: 82510,
@@ -5870,7 +5877,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'role-binding.create.record': {
       displayName: '按范围给人授权',
       businessDescription:
-        '把一个角色发给某人,可以限定只在某个分队、某棵组织树、某场活动或某条记录上生效,还能设起止日期;对方在这个范围内立刻拿到该角色的全部权限。除了发给个人,还能发给「某个人的一份任职」(任职一到期或被撤,这条授权自动失效);同一条权限还能一次批量发最多 200 条,某条失败不影响其他条。',
+        '把角色授予个人或担任特定职务的队员。可限定到某个分队、某个组织及其下级、某场活动或某条记录，并设置起止日期。生效后，队员在指定范围内获得该角色的全部权限。按职务授权时，任期结束或撤销任命后授权自动失效。一次最多办理 200 条，单条失败不影响其他授权。',
       sectionCode: 'system-security',
       groupCode: 'role-binding',
       sortOrder: 83010,
@@ -5977,7 +5984,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'sms-send-log.read.list': {
       displayName: '查看短信发送记录',
       businessDescription:
-        '看系统发过哪些短信、发给谁、成功还是失败、失败原因是什么。列表里手机号是打码的(如 138****1234),但可以用完整手机号去精确搜。记录只增不改,删不掉。',
+        '查看短信接收人、发送结果和失败原因。手机号只显示一部分，可用完整手机号查找。发送记录不能修改或删除。',
       sectionCode: 'system-security',
       groupCode: 'sms',
       sortOrder: 84510,
@@ -5988,9 +5995,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'sms-setting.read.singleton': {
-      displayName: '查看短信配置',
+      displayName: '查看短信设置',
       businessDescription:
-        '看短信通道现在是怎么配的:服务商、总开关、短信签名、三个模板 ID(验证码 / 生日祝福 / 通知兜底)。密钥本身永远不显示,只显示「已配 / 未配 / 无效」。',
+        '查看短信服务商、发送开关、短信签名，以及验证码、生日祝福和备用通知的模板编号。密钥只显示是否已设置、是否有效。',
       sectionCode: 'system-security',
       groupCode: 'sms',
       sortOrder: 84520,
@@ -6001,9 +6008,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'sms-setting.reset.credentials': {
-      displayName: '重换短信密钥',
+      displayName: '更换短信密钥',
       businessDescription:
-        '把腾讯云短信的 SecretId / SecretKey 换成新的一组。要先去腾讯云控制台拿到新密钥再填进来;一保存立刻生效,旧的那组系统从此不再使用。填错了短信马上全停 —— 登录验证码、生日祝福、紧急召集一起停。',
+        '更换腾讯云短信密钥，保存后立即生效，旧密钥将停用。填写错误会导致登录验证码、生日祝福和紧急召集短信都无法发送。',
       sectionCode: 'system-security',
       groupCode: 'sms',
       sortOrder: 84530,
@@ -6014,9 +6021,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'HIDDEN',
     },
     'sms-setting.update.singleton': {
-      displayName: '修改短信配置',
+      displayName: '修改短信设置',
       businessDescription:
-        '改短信服务商、总开关、签名、地域和三个模板 ID。这里改不了密钥(密钥是另一个动作)。签名和模板必须是腾讯云那边已经审核通过的,填错了短信会发失败。把总开关关掉,所有短信立刻停发;正式环境不允许选「联调假通道」。',
+        '修改服务商、发送开关、签名、地区和三种模板编号。签名和模板须经腾讯云审核通过。关闭后所有短信停发。正式使用时不能选择模拟发送，密钥需单独更换。',
       sectionCode: 'system-security',
       groupCode: 'sms',
       sortOrder: 84540,
@@ -6028,9 +6035,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     // ===== 系统与安全 / 微信 =====
     'wechat-setting.read.singleton': {
-      displayName: '查看小程序配置',
+      displayName: '查看小程序设置',
       businessDescription:
-        '看微信小程序接入怎么配的:AppID、总开关、有没有配 AppSecret。AppSecret 永远不显示,只显示「已配 / 未配 / 无效」。',
+        '查看微信小程序编号、启用状态和密钥是否已设置、是否有效。无法查看密钥内容。',
       sectionCode: 'system-security',
       groupCode: 'wechat',
       sortOrder: 85010,
@@ -6041,9 +6048,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'wechat-setting.reset.credentials': {
-      displayName: '重换小程序密钥',
+      displayName: '更换小程序密钥',
       businessDescription:
-        '把微信小程序的 AppSecret 换成新的一组。要先去微信公众平台重新生成再填进来;一保存立刻生效,旧的从此不再使用。填错了队员就用不了微信一键登录,微信通知也推不出去。',
+        '在微信公众平台生成新密钥后，在此更换。保存后立即生效，旧密钥将停用。填错会影响微信一键登录和通知推送。',
       sectionCode: 'system-security',
       groupCode: 'wechat',
       sortOrder: 85020,
@@ -6054,9 +6061,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'HIDDEN',
     },
     'wechat-setting.update.singleton': {
-      displayName: '修改小程序配置',
+      displayName: '修改小程序设置',
       businessDescription:
-        '改小程序 AppID、总开关和运维备注。这里改不了 AppSecret。把总开关关掉,微信一键登录立刻用不了;正式环境不允许选「联调假通道」。',
+        '修改小程序编号、启用状态和维护备注。关闭后队员无法用微信一键登录。正式使用时不能选择模拟服务，密钥需单独更换。',
       sectionCode: 'system-security',
       groupCode: 'wechat',
       sortOrder: 85030,
@@ -6068,9 +6075,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     // ===== 系统与安全 / 企业微信 =====
     'wecom-setting.read.singleton': {
-      displayName: '查看企业微信配置',
+      displayName: '查看企业微信设置',
       businessDescription:
-        '看企业微信接入怎么配的:总开关、登录开关、消息开关、AgentID、H5 网址。CorpSecret 永远不显示,企业 CorpID 也只给你看打码后的。',
+        '查看企业微信的启用、登录和消息开关、应用编号和手机端网址。企业编号只显示一部分，密钥内容不会显示。',
       sectionCode: 'system-security',
       groupCode: 'wecom',
       sortOrder: 85510,
@@ -6081,9 +6088,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'wecom-setting.reset.credentials': {
-      displayName: '重换企业微信密钥',
+      displayName: '更换企业微信密钥',
       businessDescription:
-        '把企业微信自建应用的 CorpSecret 换成新的一组。要先去企业微信管理后台拿到新的再填进来;一保存立刻生效,旧的从此不再使用。填错了企业微信登录和企业微信消息都会停。',
+        '在企业微信管理后台取得新密钥后，在此更换。保存后立即生效，旧密钥将停用。填错会影响企业微信登录和消息发送。',
       sectionCode: 'system-security',
       groupCode: 'wecom',
       sortOrder: 85520,
@@ -6094,9 +6101,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'HIDDEN',
     },
     'wecom-setting.test.connection': {
-      displayName: '测企业微信连通性',
+      displayName: '检查企业微信连接',
       businessDescription:
-        '拿当前配置去企业微信那边现试一次,回来告诉你能不能换到令牌、应用对不对得上、应用有没有被停用,以及应用可见范围里有多少人 / 多少部门 / 多少标签。只是体检:不发任何消息、不动任何人的绑定、不改配置;只给数量,不会拉出通讯录名单。',
+        '检查企业微信连接、应用状态和可见范围，只显示人员、部门和标签数量。不会发送消息、读取通讯录名单或修改绑定和设置。',
       sectionCode: 'system-security',
       groupCode: 'wecom',
       sortOrder: 85530,
@@ -6107,9 +6114,9 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       uiVisibility: 'ADVANCED',
     },
     'wecom-setting.update.singleton': {
-      displayName: '改企业微信配置',
+      displayName: '修改企业微信设置',
       businessDescription:
-        '改总开关、登录开关、消息开关、企业 CorpID、AgentID 和 H5 网址。登录 / 消息开关要打开,必须先打开总开关。只要已经有人绑了企业微信,企业 CorpID 就改不了 —— 换了等于换一套身份,所有人的绑定会集体失配。这里改不了 CorpSecret;正式环境不允许选「联调假通道」。',
+        '修改总开关、登录和消息开关、企业编号、应用编号和手机端网址。须先启用企业微信，才能开启登录和消息。已有人员绑定时不能改企业编号。正式使用时不能选择模拟服务，密钥需单独更换。',
       sectionCode: 'system-security',
       groupCode: 'wecom',
       sortOrder: 85540,

@@ -62,12 +62,12 @@ describe('Response format (横切)', () => {
     expect(res.body.message.length).toBeGreaterThan(0);
   });
 
-  it('POST 多余字段 → BAD_REQUEST,message 必须包含字段名(forbidNonWhitelisted 生效)', async () => {
+  it('POST 多余字段 → BAD_REQUEST,提示多余内容且不回显原始字段名', async () => {
     const res = await request(httpServer(app))
       .post('/api/auth/v1/login')
       .send({ username: 'admin1', password: 'whatever', extra: 'y' });
 
     expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-    expect(res.body.message).toContain('extra');
+    expect(res.body.message).toBe('提交的内容中有多余信息，请刷新页面后重试');
   });
 });

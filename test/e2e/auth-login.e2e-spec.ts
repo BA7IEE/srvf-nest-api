@@ -173,12 +173,12 @@ describe('POST /api/auth/v1/login', () => {
   });
 
   describe('ValidationPipe 边界(直接走 BAD_REQUEST,不查库)', () => {
-    it('空 body → BAD_REQUEST,message 含 username 与 password', async () => {
+    it('空 body → BAD_REQUEST,message 含用户名 与 password', async () => {
       const res = await request(httpServer(app)).post('/api/auth/v1/login').send({});
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('username');
-      expect(res.body.message).toContain('password');
+      expect(res.body.message).toContain('用户名');
+      expect(res.body.message).toContain('密码');
     });
 
     it('username 太短(2 字符)或含非法字符 → BAD_REQUEST', async () => {
@@ -186,13 +186,13 @@ describe('POST /api/auth/v1/login', () => {
         .post('/api/auth/v1/login')
         .send({ username: 'ab', password: TEST_PASSWORD });
       expectBizError(resTooShort, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(resTooShort.body.message).toContain('username');
+      expect(resTooShort.body.message).toContain('用户名');
 
       const resBadChar = await request(httpServer(app))
         .post('/api/auth/v1/login')
         .send({ username: 'bad!@#', password: TEST_PASSWORD });
       expectBizError(resBadChar, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(resBadChar.body.message).toContain('username');
+      expect(resBadChar.body.message).toContain('用户名');
     });
   });
 });

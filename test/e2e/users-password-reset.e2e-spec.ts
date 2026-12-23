@@ -107,24 +107,24 @@ describe('管理员重置密码 PUT /api/admin/v1/users/:id/password', () => {
       targetId = t.id;
     });
 
-    it('body 含 oldPassword(本设计不接受) → BAD_REQUEST,message 含 oldPassword', async () => {
+    it('body 含 oldPassword(本设计不接受) → BAD_REQUEST,message 含原密码', async () => {
       const res = await request(httpServer(app))
         .put(`/api/admin/v1/users/${targetId}/password`)
         .set('Authorization', superAuth)
         .send({ oldPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('oldPassword');
+      expect(res.body.message).toContain('原密码');
     });
 
-    it('缺 newPassword → BAD_REQUEST,message 含 newPassword', async () => {
+    it('缺 newPassword → BAD_REQUEST,message 含新密码', async () => {
       const res = await request(httpServer(app))
         .put(`/api/admin/v1/users/${targetId}/password`)
         .set('Authorization', superAuth)
         .send({});
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('newPassword');
+      expect(res.body.message).toContain('新密码');
     });
   });
 
@@ -135,14 +135,9 @@ describe('管理员重置密码 PUT /api/admin/v1/users/:id/password', () => {
       targetId = t.id;
     });
 
-    // 注:三类 message 来源不同:
-    //   - 短(MinLength) → "newPassword must be longer than or equal to 8 characters"
-    //   - 纯字母 / 纯数字(@Matches) → "password 至少 8 位,且必须包含字母和数字"
-    //     (DTO 自定义 message 字面量写 'password' 而非字段名 'newPassword',src 内文案小不一致)
-    // 用 toLowerCase + toContain('password') 兼容两类,'newPassword'.toLowerCase() 含 'password' 子串。
-    // v1 不动 src,测试按实际 message 适配。
+    // 长度和复杂度分别验证，均需指出是新密码。
     it.each(WEAK_PASSWORDS)(
-      'newPassword %s → BAD_REQUEST,message 含 password 关键词(大小写不敏感)',
+      'newPassword %s → BAD_REQUEST,中文提示指明新密码的具体要求',
       async (_label, weak) => {
         const res = await request(httpServer(app))
           .put(`/api/admin/v1/users/${targetId}/password`)
@@ -150,7 +145,11 @@ describe('管理员重置密码 PUT /api/admin/v1/users/:id/password', () => {
           .send({ newPassword: weak });
 
         expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-        expect(res.body.message.toLowerCase()).toContain('password');
+        expect(res.body.message).toBe(
+          weak.length < 8
+            ? '新密码至少需要 8 个字符'
+            : '新密码至少需要 8 位，且要同时包含字母和数字',
+        );
       },
     );
   });

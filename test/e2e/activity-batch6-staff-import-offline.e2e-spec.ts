@@ -1751,9 +1751,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
     expectBizError(await lookup(operationKey, applicantAuth), BizCode.RBAC_FORBIDDEN);
     const invalidKey = await lookup('invalid key');
     expectBizError(invalidKey, BizCode.BAD_REQUEST, { strictMessage: false });
-    expect(invalidKey.body.message).toBe(
-      'operationKey must match /^[A-Za-z0-9_-]+$/u regular expression',
-    );
+    expect(invalidKey.body.message).toBe('本次操作信息有误，请刷新页面后重试');
 
     const csv = [
       'participationIdentityId,actionCode,occurredAt,longitude,latitude,accuracy',

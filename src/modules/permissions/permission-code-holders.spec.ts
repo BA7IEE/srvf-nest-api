@@ -214,10 +214,12 @@ describe('分类时长默认授码与人工授码例外边界', () => {
     const code = 'contribution-shadow-mapping.register.approval';
     expect(PERMISSION_CATALOG_METADATA[code].riskLevel).toBe('HIGH');
     expect(PERMISSION_CATALOG_METADATA[code].riskTags).toEqual(['WRITE']);
-    expect(PERMISSION_CATALOG_METADATA[code].businessDescription).toContain('真人显式GLOBAL');
-    expect(PERMISSION_CATALOG_METADATA[code].businessDescription).toContain('超级管理员不直通');
     expect(PERMISSION_CATALOG_METADATA[code].businessDescription).toContain(
-      '不允许Service Principal或delegation',
+      '本人须单独获得全队范围的授权',
+    );
+    expect(PERMISSION_CATALOG_METADATA[code].businessDescription).toContain('超级管理员也不例外');
+    expect(PERMISSION_CATALOG_METADATA[code].businessDescription).toContain(
+      '不能由外部系统或受委托人代办',
     );
     expect(isHeld(code)).toBe(false);
     expect(RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODE_SET.has(code)).toBe(false);
@@ -320,5 +322,17 @@ describe('豁免口纪律:白名单必须是「有牙的豁免」而不是摆设
       .filter(([, reason]) => !reason.includes('【到期条件】'))
       .map(([code]) => code);
     expect(missingExpiry).toEqual([]);
+  });
+});
+
+describe('权限目录中文展示', () => {
+  it('逐项检查名称和说明，不向管理员展示内部用语或开发备忘', () => {
+    const jargon =
+      /[a-zA-Z]{3,}|\b(?:ID|id|V\d+)\b|#\d+|⚠|\*\*|冻结|物理删|软删|落库|封印|账本|哈希|指标集|解析摘要|服务段|分类桶|分录|冲销|直通|全局总表|组织树|内建角色|服务主体|控制面|查库|关账/;
+    const entries = Object.entries(PERMISSION_CATALOG_METADATA);
+    expect(entries.length).toBeGreaterThanOrEqual(260);
+    expect(
+      entries.filter(([, item]) => jargon.test(item.displayName + item.businessDescription)),
+    ).toEqual([]);
   });
 });
