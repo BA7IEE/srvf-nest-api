@@ -148,6 +148,21 @@ export class AppManagedActivityCloneResultDto {
   activityId!: string;
 }
 
+export class AppUnlockAttendanceDto {
+  @ApiProperty({ minLength: 8, maxLength: 64, description: '本次确认解锁的有效封场凭证' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  expectedSealId!: string;
+}
+
+export class AppUnlockAttendanceResultDto {
+  @ApiProperty()
+  activityId!: string;
+  @ApiProperty()
+  supersededSealId!: string;
+}
+
 export class AppEvidenceSealResultDto {
   @ApiProperty()
   sealId!: string;

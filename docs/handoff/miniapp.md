@@ -2,6 +2,14 @@
 
 > 历史客户端接入表含旧考勤方案。复用接口前请查[当前接入说明](../reference/attendance-authz-wecom.md)。
 
+## 封场后补录与重封（候选，未部署）
+
+结算工作台新增 `activityStatusCode` 及 `canUnlockAttendance`。仅当后一项为 true 且有当前封场凭证时才展示解锁，确认后调用 `POST /api/app/v1/my/managed-activities/:activityId/evidence-seals/unlock`，正文传 `expectedSealId`。成功回执包含 `activityId` 和 `supersededSealId`。重读工作台与人员名单，响应丢失不要自动重发。凭证已更换则刷新并重新确认。
+
+仅活动负责人可在未送审或实际审核退回、尚未入账及关账时解锁。解锁后按 `attendancePreparation` 提供补录。已结束或提前终止的活动可以作废错误打卡并按实际时间补录，不能用当前时间替代历史打卡。提前终止也按工作台的 `canAddOnsiteParticipation` 提供到场补录，先补齐实际到离时间再重封。旧草稿在重封前和 `draft_version_stale` 期间不能编辑或送审，重封后重新生成并核对人工认定。
+
+关账后仅当活动状态仍为 `published` 时提示管理员在电脑后台点击「完结」。本次没有自动完结操作。
+
 ## A6 手工结算小时（候选，未合并、未部署）
 
 完整现场证据下，既有结算项编辑与送审会校验有效服务段的合计小时上限。

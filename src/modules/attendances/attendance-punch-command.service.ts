@@ -1782,7 +1782,11 @@ export class AttendancePunchCommandService {
     if (reason === null) throw new BizException(BizCode.BAD_REQUEST);
     return this.prisma.$transaction(
       async (tx) => {
-        await this.access.lockActivity(tx, input.activityId);
+        await this.access.lockActivity(
+          tx,
+          input.activityId,
+          input.actionCode === 'void' ? ['published', 'terminated'] : ['published'],
+        );
         await this.access.assertManagedAttendance(tx, input.activityId, input.currentUser);
         const targetReference = await tx.attendancePunchEvent.findFirst({
           where: { id: input.eventId, activityId: input.activityId },
@@ -1828,39 +1832,29 @@ export class AttendancePunchCommandService {
         });
         if (committed) throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
 
+        const barrier = await attendanceWriteBarrier(tx, input.activityId);
+        if (barrier) throw new BizException(barrier);
         const now = new Date();
         const priorEvents = await this.eventsForIdentity(tx, identity.id);
         // Ordinary replacement timestamps are server-now, so replacing a
         // retrospective fact would move it outside the window and could also
         // erase a short/manual decision. Replays have already returned above.
         const retrospective = new Set(priorEvents.filter(isPostEndPunch).map((event) => event.id));
-        const imported = new Set(
-          priorEvents.filter((e) => e.sourceCode === 'import').map((e) => e.id),
-        );
-        if (retrospective.size || imported.size) {
+        if (
+          input.actionCode === 'replace' &&
+          (now > session.activity.endAt || retrospective.has(target.id))
+        ) {
+          throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
+        }
+        if (retrospective.size) {
           const pair = this.project(priorEvents, session).segments.find(
-            (segment) =>
-              segment.sourceCheckInEventId === target.id ||
-              segment.sourceCloseEventId === target.id,
+            (segment) => segment.sourceCheckInEventId === target.id,
           );
-          const linked =
-            !!pair?.sourceCloseEventId &&
-            pair.sourceCheckInEventId === target.id &&
-            (retrospective.has(pair.sourceCloseEventId) || retrospective.has(target.id));
-          // Freeze both ends of an imported interval, even if the other
-          // endpoint was a live scan. Reopening it after sealing strands it.
-          const usesImport =
-            imported.has(target.id) ||
-            !!(
-              pair &&
-              (imported.has(pair.sourceCheckInEventId) ||
-                (pair.sourceCloseEventId && imported.has(pair.sourceCloseEventId)))
-            );
-          if (linked || retrospective.has(target.id) || usesImport) {
-            const barrier = await attendanceWriteBarrier(tx, input.activityId);
-            if (barrier) throw new BizException(barrier);
-            if (linked || (retrospective.has(target.id) && input.actionCode === 'replace'))
-              throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
+          if (
+            pair?.sourceCloseEventId &&
+            (retrospective.has(pair.sourceCloseEventId) || retrospective.has(target.id))
+          ) {
+            throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
           }
         }
         const created = await this.appendCorrectionEvent(

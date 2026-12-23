@@ -252,20 +252,35 @@ describe('v0.49 Authz visible organization scope + effective permissions', () =>
     expect(scope.organizationIds).toEqual(expect.arrayContaining([sectId, sectChildId]));
   });
 
-  it('derived-only 副职的新出口非空只读；旧 me/permissions 仍为空', async () => {
+  it('副队长获得只读投影和独立发布审核三项权限；旧 me/permissions 仍为空', async () => {
     const effective = await request(httpServer(app))
       .get('/api/system/v1/authz/me/effective-permissions')
       .set('Authorization', vice.authHeader);
     expect(effective.status).toBe(200);
     expect(effective.body.data.permissions.length).toBeGreaterThan(0);
     expect(effective.body.data.permissions).toEqual([...effective.body.data.permissions].sort());
+    const readonly = await prisma.rolePermission.findMany({
+      where: { role: { code: 'org-readonly' } },
+      select: { permission: { select: { code: true } } },
+    });
+    const codes = readonly.map((r) => r.permission.code);
     expect(
-      effective.body.data.permissions.every(
-        (code: string) =>
+      codes.every(
+        (code) =>
           !code.endsWith('.read.sensitive') &&
           (code.includes('.read.') || code.startsWith('attachment.view.')),
       ),
     ).toBe(true);
+    expect(effective.body.data.permissions).toEqual(
+      [
+        ...new Set([
+          ...codes,
+          'activity-review.read.request',
+          'activity.publish.record',
+          'activity-review.return.request',
+        ]),
+      ].sort(),
+    );
 
     const legacy = await request(httpServer(app))
       .get('/api/system/v1/rbac/me/permissions')

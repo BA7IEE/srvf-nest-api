@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:4339d25f3f1cef85a589cdfc2df09117ca799e2c41eed4b780b3a0657bbfbc38
+// inputDigest: sha256:ca8fc8e7c3915aea414e37a271a75aeefb90ec211e3b8edb9a4e021ad11cc6c4
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -118,6 +118,8 @@ import type {
   AdminSelectActivityMetricSetDto,
   AdminSettlementActivitySummaryDto,
   AdminSettlementApproveCommandDto,
+  AdminSettlementContributionChangeDto,
+  AdminSettlementFirstApproveCommandDto,
   AdminSettlementFrozenResultDto,
   AdminSettlementFrozenResultsPageDto,
   AdminSettlementFrozenTimeBucketDto,
@@ -876,7 +878,7 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<AdminSettlementReviewResponseDto>({ method: "POST", path: `/api/admin/v1/attendance-settlements/${id}/final-return`, body });
     },
     /** 一审通过结算版本 [rbac: activity.settlement-first-review.record] */
-    AdminAttendanceSettlementsControllerFirstApprove(id: string, body: AdminSettlementApproveCommandDto): Promise<ApiEnvelope<AdminSettlementReviewResponseDto>> {
+    AdminAttendanceSettlementsControllerFirstApprove(id: string, body: AdminSettlementFirstApproveCommandDto): Promise<ApiEnvelope<AdminSettlementReviewResponseDto>> {
       return fetcher<AdminSettlementReviewResponseDto>({ method: "POST", path: `/api/admin/v1/attendance-settlements/${id}/first-approve`, body });
     },
     /** 一审退回结算版本 [rbac: activity.settlement-first-review.record] */

@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:4339d25f3f1cef85a589cdfc2df09117ca799e2c41eed4b780b3a0657bbfbc38
+// inputDigest: sha256:ca8fc8e7c3915aea414e37a271a75aeefb90ec211e3b8edb9a4e021ad11cc6c4
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -344,6 +344,8 @@ import type {
   AppTimeShadowPageDto,
   AppTimeShadowReportDto,
   AppTimeShadowSummaryDto,
+  AppUnlockAttendanceDto,
+  AppUnlockAttendanceResultDto,
   ApproveAppManagedRegistrationDto,
   BindMyPhoneDto,
   BindMyWechatDto,
@@ -800,6 +802,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 负责人执行机器证据封场；缺口与 seal 结果沿既有服务透传 [auth] */
     AppManagedActivitiesControllerEvidenceSeal(activityId: string): Promise<ApiEnvelope<AppEvidenceSealResultDto>> {
       return fetcher<AppEvidenceSealResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/evidence-seals` });
+    },
+    /** 负责人解锁未送审或审核退回的考勤，原封场凭证失效 [auth] */
+    AppManagedActivitiesControllerUnlockAttendance(activityId: string, body: AppUnlockAttendanceDto): Promise<ApiEnvelope<AppUnlockAttendanceResultDto>> {
+      return fetcher<AppUnlockAttendanceResultDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/evidence-seals/unlock`, body });
     },
     /** App 设 / 清本人 managed 活动图集(每个 id 须为本活动附件;[] 清空) [auth] */
     AppManagedActivitiesControllerSetGallery(activityId: string, body: SetAppManagedActivityGalleryDto): Promise<ApiEnvelope<AppManagedActivityDetailDto>> {

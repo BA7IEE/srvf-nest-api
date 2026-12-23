@@ -36,6 +36,14 @@ class FactCorrectionBodyProbeController {
   }
 }
 
+@Controller('admin/v1/attendance-settlements/:id')
+class ReviewBodyProbeController {
+  @Post(['first-approve', 'final-approve'])
+  post(@Body() body: { value: string }) {
+    return { length: body.value.length };
+  }
+}
+
 @Controller('system/v1/body-limit-probe')
 class OrdinaryBodyProbeController {
   @Post()
@@ -428,7 +436,11 @@ describe('D7-2 scoped fact-correction JSON envelope', () => {
     const config = fakeConfig([]);
     const moduleRef = await Test.createTestingModule({
       imports: [LoggerModule.forRoot(buildLoggerModuleParams(config))],
-      controllers: [FactCorrectionBodyProbeController, OrdinaryBodyProbeController],
+      controllers: [
+        FactCorrectionBodyProbeController,
+        OrdinaryBodyProbeController,
+        ReviewBodyProbeController,
+      ],
     }).compile();
     const app = moduleRef.createNestApplication();
     app.useLogger(false);
@@ -455,6 +467,22 @@ describe('D7-2 scoped fact-correction JSON envelope', () => {
         message: 'ok',
         data: { length: value.length },
       });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('bounds first approval to 5 MiB without widening final approval', async () => {
+    const app = await createBodyProbe();
+    try {
+      const send = (stage: string, value: string) =>
+        request(app.getHttpServer() as Server)
+          .post('/api/admin/v1/attendance-settlements/version/' + stage + '-approve')
+          .send({ value });
+      const batch = '核'.repeat(500 * 2000);
+      expect((await send('first', batch)).status).toBe(201);
+      expect((await send('first', 'a'.repeat(5 * 1024 * 1024))).status).toBe(413);
+      expect((await send('final', 'a'.repeat(150 * 1024))).status).toBeGreaterThanOrEqual(400);
     } finally {
       await app.close();
     }

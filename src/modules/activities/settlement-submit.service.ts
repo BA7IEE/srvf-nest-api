@@ -11,8 +11,7 @@ import { freezeResponsibility } from './activity-recipient-freeze';
 import { SettlementSubmitAuditRecorder } from './settlement-submit-audit-recorder';
 import {
   computeSettlementContentHash,
-  computeTimeSettlementContentHash,
-  computeContributionSettlementContentHash,
+  freezeSettlementHash,
   decimalToCanonicalString,
   SETTLEMENT_CONTENT_SCHEMA_VERSION,
   type CanonicalValue,
@@ -851,24 +850,7 @@ export class SettlementSubmitService {
       validateLegacyManualHours: !classified && regime === 'legacy',
     });
 
-    const contentHash =
-      classified && contribution
-        ? computeContributionSettlementContentHash({
-            originalContentHash,
-            bucketContentHash: classified.bucketContentHash,
-            sourceSetHash: classified.sourceSetHash,
-            contributionSelectionHash: contribution.selectionRevisionHash,
-            contributionSourceSetHash: contribution.sourceSetHash,
-            contributionEvaluationSetHash: contribution.evaluationSetHash,
-            contributionRegimeCode: 'policy_v1',
-          })
-        : classified
-          ? computeTimeSettlementContentHash({
-              originalContentHash,
-              bucketContentHash: classified.bucketContentHash,
-              sourceSetHash: classified.sourceSetHash,
-            })
-          : originalContentHash;
+    const contentHash = freezeSettlementHash(originalContentHash, classified, contribution);
     if (classified) currentUser = await classified.reauthorize();
 
     // ⑦ 写不可变版本 + 结果行快照。

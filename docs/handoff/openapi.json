@@ -73506,6 +73506,245 @@
         ]
       }
     },
+    "/api/app/v1/my/managed-activities/{activityId}/evidence-seals/unlock": {
+      "post": {
+        "operationId": "AppManagedActivitiesController_unlockAttendance",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "Activity.id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppUnlockAttendanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppUnlockAttendanceResultDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100
+                      ],
+                      "description": "30100: 无权执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001
+                      ],
+                      "description": "20001: 活动不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "活动当前状态不允许此操作(code=20030) / 证据或人口版本在封场过程中发生变化,请重试(code=20045)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20030,
+                        20045
+                      ],
+                      "description": "20030: 活动当前状态不允许此操作; 20045: 证据或人口版本在封场过程中发生变化,请重试",
+                      "example": 20030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "负责人解锁未送审或审核退回的考勤，原封场凭证失效 [auth]",
+        "tags": [
+          "Mobile - Managed Activities"
+        ]
+      }
+    },
     "/api/app/v1/my/managed-activities/{activityId}/evidence-seals": {
       "post": {
         "operationId": "AppManagedActivitiesController_evidenceSeal",
@@ -81148,7 +81387,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AdminSettlementApproveCommandDto"
+                "$ref": "#/components/schemas/AdminSettlementFirstApproveCommandDto"
               }
             }
           }
@@ -169140,6 +169379,35 @@
           "ruleSets"
         ]
       },
+      "AppUnlockAttendanceResultDto": {
+        "type": "object",
+        "properties": {
+          "activityId": {
+            "type": "string"
+          },
+          "supersededSealId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "activityId",
+          "supersededSealId"
+        ]
+      },
+      "AppUnlockAttendanceDto": {
+        "type": "object",
+        "properties": {
+          "expectedSealId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64,
+            "description": "本次确认解锁的有效封场凭证"
+          }
+        },
+        "required": [
+          "expectedSealId"
+        ]
+      },
       "AppEvidenceSealResultDto": {
         "type": "object",
         "properties": {
@@ -170197,6 +170465,14 @@
       "AppSettlementWorkbenchResponseDto": {
         "type": "object",
         "properties": {
+          "activityStatusCode": {
+            "type": "string",
+            "description": "活动当前状态，用于关账后判断是否仍需完结"
+          },
+          "canUnlockAttendance": {
+            "type": "boolean",
+            "description": "当前负责人可明确解锁本次封场，修改后需要重新封场"
+          },
           "attendancePreparation": {
             "description": "活动结束或提前终止后、封场前的可用操作；按场次读回实际签退截止时间",
             "allOf": [
@@ -170285,6 +170561,8 @@
           }
         },
         "required": [
+          "activityStatusCode",
+          "canUnlockAttendance",
           "activityId",
           "gaps"
         ]
@@ -172468,7 +172746,21 @@
           },
           "recognizedContributionPoints": {
             "type": "string",
-            "description": "版本冻结的遗留认定分值；policy_v1 的正式贡献以 contributionProof 为准"
+            "description": "版本冻结的认定贡献值，实际入账以账本为准"
+          },
+          "submittedContributionPoints": {
+            "type": "string",
+            "description": "负责人原送审的贡献值"
+          },
+          "firstReviewContributionPoints": {
+            "type": "string",
+            "nullable": true,
+            "description": "一审调整后的贡献值，未改为 null"
+          },
+          "firstReviewAdjustmentReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "一审逐人调整理由，未改为 null"
           },
           "calculatedContributionPoints": {
             "type": "string"
@@ -172532,6 +172824,9 @@
           "recognizedServiceHours",
           "calculatedServiceHours",
           "recognizedContributionPoints",
+          "submittedContributionPoints",
+          "firstReviewContributionPoints",
+          "firstReviewAdjustmentReason",
           "calculatedContributionPoints",
           "hasAdjustment",
           "adjustmentReason",
@@ -173059,7 +173354,35 @@
           "replayed"
         ]
       },
-      "AdminSettlementApproveCommandDto": {
+      "AdminSettlementContributionChangeDto": {
+        "type": "object",
+        "properties": {
+          "participationIdentityId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64,
+            "description": "本版本对应的场次参与身份"
+          },
+          "recognizedContributionPoints": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999.99,
+            "description": "一审认定贡献值，最多两位小数"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "本人的一审调整理由"
+          }
+        },
+        "required": [
+          "participationIdentityId",
+          "recognizedContributionPoints",
+          "reason"
+        ]
+      },
+      "AdminSettlementFirstApproveCommandDto": {
         "type": "object",
         "properties": {
           "operationKey": {
@@ -173100,6 +173423,15 @@
             "minLength": 1,
             "maxLength": 500,
             "description": "通过时可选的审核备注"
+          },
+          "contributionChanges": {
+            "minItems": 1,
+            "maxItems": 2000,
+            "description": "仅需提交有变化的到场人员。原送审版保留，调整后另生成待终审版。",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSettlementContributionChangeDto"
+            }
           }
         },
         "required": [
@@ -173162,6 +173494,58 @@
           "workflowRevision",
           "contentHash",
           "note"
+        ]
+      },
+      "AdminSettlementApproveCommandDto": {
+        "type": "object",
+        "properties": {
+          "operationKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "调用方生成的审核幂等键"
+          },
+          "evidenceSealId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64,
+            "description": "审核人确认过的封场凭证标识"
+          },
+          "evidenceRevision": {
+            "type": "number",
+            "minimum": 0,
+            "description": "审核人确认过的证据修订号"
+          },
+          "populationRevision": {
+            "type": "number",
+            "minimum": 0,
+            "description": "审核人确认过的人口修订号"
+          },
+          "workflowRevision": {
+            "type": "number",
+            "minimum": 0,
+            "description": "审核人确认过的工作流修订号"
+          },
+          "contentHash": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "审核人确认过的不可变版本内容摘要哈希"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "通过时可选的审核备注"
+          }
+        },
+        "required": [
+          "operationKey",
+          "evidenceSealId",
+          "evidenceRevision",
+          "populationRevision",
+          "workflowRevision",
+          "contentHash"
         ]
       },
       "AppManagedActivityPositionDto": {

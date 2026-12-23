@@ -85,6 +85,8 @@ import {
   AppActivityArchiveResultDto,
   AppActivityLifecycleResultDto,
   AppEvidenceSealResultDto,
+  AppUnlockAttendanceDto,
+  AppUnlockAttendanceResultDto,
   AppManagedActivityArchiveCommandDto,
   AppManagedActivityCancelCommandDto,
   AppManagedActivityCloneCommandDto,
@@ -657,6 +659,39 @@ export class AppManagedActivitiesController {
     return await this.qualificationRules.putManaged(
       params.activityId,
       dto,
+      user,
+      this.auditMeta(req),
+    );
+  }
+
+  @Post(':activityId/evidence-seals/unlock')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '负责人解锁未送审或审核退回的考勤，原封场凭证失效 [auth]' })
+  @ApiWrappedOkResponse(AppUnlockAttendanceResultDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_STATUS_INVALID,
+    BizCode.EVIDENCE_SEAL_REVISION_CHANGED,
+  )
+  async unlockAttendance(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: AppManagedActivityParamsDto,
+    @Body() dto: AppUnlockAttendanceDto,
+    @Req() req: Request,
+  ): Promise<AppUnlockAttendanceResultDto> {
+    await this.resolveMemberId(user);
+    return this.lifecycle.unlockAttendance(
+      params.activityId,
+      dto.expectedSealId,
       user,
       this.auditMeta(req),
     );

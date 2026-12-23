@@ -1,3 +1,7 @@
+import { EvidenceSealService } from '../../src/modules/activities/evidence-seal.service';
+import { SettlementDraftService } from '../../src/modules/activities/settlement-draft.service';
+import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
+import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
 import {
   closeE5MatrixApp,
   e5ActiveMatrixOptions,
@@ -13,6 +17,10 @@ import {
   E13_ADMIN,
   E13_APP,
   createE4Fixture,
+  prepareE4Time,
+  submitE4Time,
+  e4Actor,
+  E4_META,
   createE4Source,
   installE4ValidationDatabase,
   type E4Fixture,
@@ -329,6 +337,150 @@ describe('E4 contribution HTTP: real JWT, scoped workbench and immutable Admin p
         where: { id: formalRoot.id },
       }),
     ).toEqual(formalRoot);
+  }, 120_000);
+
+  it('regenerates a policy draft after an explicit unlock and reseal, preserving the old proof', async () => {
+    const f = fixture();
+    const source = await createE4Source(f);
+    await prepareE4Time(f, source);
+    const actor = e4Actor(f.creator, true);
+    const { activityId, expectation } = source;
+    successData(
+      await request(httpServer(f.app))
+        .post(`${E13_APP}/${activityId}/evidence-seals/unlock`)
+        .set('Authorization', f.creator.auth)
+        .send({ expectedSealId: expectation.expectedEvidenceSealId }),
+    );
+    const seal = await f.app.get(EvidenceSealService).seal(activityId, actor, E4_META);
+    const regenerated = await f.app
+      .get(SettlementDraftService)
+      .generate(activityId, actor, E4_META);
+    expect(regenerated.evidenceSealId).toBe(seal.sealId);
+    expect(regenerated.evidenceSealId).not.toBe(expectation.expectedEvidenceSealId);
+    expect(regenerated.settlementVersion).toBeGreaterThan(expectation.expectedDraftVersion);
+    const run = await f.db.attendanceSettlementRun.findUniqueOrThrow({ where: { activityId } });
+    expect(run.currentDraftVersion).toBe(regenerated.settlementVersion);
+    expect(
+      await f.db.activitySettlementContributionRevision.count({
+        where: { activityId, kindCode: 'draft' },
+      }),
+    ).toBe(1);
+  });
+
+  it('keeps the policy proof and original submission when first review revises points, then posts only the approved amount', async () => {
+    const f = fixture();
+    const source = await createE4Source(f);
+    const submitted = await submitE4Time(f, source, await prepareE4Time(f, source));
+    const frozen = (id: string) =>
+      f.db.attendanceSettlementVersion.findUniqueOrThrow({
+        where: { id },
+        include: { resultRevisions: true, settlementContributionRevisions: true },
+      });
+    const original = await frozen(submitted.settlementVersionId);
+    const [person] = original.resultRevisions;
+    const change = {
+      participationIdentityId: person.participationIdentityId,
+      recognizedContributionPoints: 0.75,
+      reason: '核对现场分工',
+    };
+    const snapshot = (v: typeof original) => ({
+      evidenceSealId: v.evidenceSealId,
+      evidenceRevision: v.evidenceRevision,
+      populationRevision: v.populationRevision,
+      workflowRevision: v.workflowRevision,
+      contentHash: v.contentHash,
+    });
+    const first = (changes = [change]) =>
+      request(httpServer(f.app))
+        .post(`${E13_ADMIN}/attendance-settlements/${original.id}/first-approve`)
+        .set('Authorization', f.reviewer.auth)
+        .send({ ...snapshot(original), operationKey: key, contributionChanges: changes });
+    const key = f.key('review_change');
+    await first([{ ...change, reason: '  ' }]).expect(400);
+    await first([change, change]).expect(400);
+    const result = successData(await first());
+    const versionId = stringField(result.settlementVersionId);
+    expect(versionId).not.toBe(original.id);
+    expect(successData(await first())).toMatchObject({
+      settlementVersionId: versionId,
+      replayed: true,
+    });
+    expectError(
+      await first([{ ...change, reason: '不同理由' }]),
+      BizCode.SETTLEMENT_REVIEW_OPERATION_KEY_CONFLICT,
+    );
+    expect(await frozen(original.id)).toMatchObject({
+      statusCode: 'voided',
+      contentHash: original.contentHash,
+      resultRevisions: original.resultRevisions,
+      settlementContributionRevisions: original.settlementContributionRevisions,
+    });
+    const revised = await frozen(versionId);
+    expect(revised).toMatchObject({
+      priorVersionId: original.id,
+      createdByUserId: original.createdByUserId,
+      statusCode: 'submitted',
+    });
+    expect(revised.contentHash).not.toBe(original.contentHash);
+    const [proof] = revised.settlementContributionRevisions;
+    expect(proof.evaluationSetHash).toBe(
+      original.settlementContributionRevisions[0].evaluationSetHash,
+    );
+    await f.db.$queryRaw`SELECT e4_assert_complete(${proof.id})::text`;
+    const detail = successData(
+      await request(httpServer(f.app))
+        .get(detailUrl(versionId))
+        .set('Authorization', f.creator.auth),
+    );
+    expect(object(detail.results).items).toMatchObject([
+      {
+        submittedContributionPoints: '1.00',
+        firstReviewContributionPoints: '0.75',
+        firstReviewAdjustmentReason: change.reason,
+        nativeCalculatedContributionPoints: '1.00',
+        nativeRecognizedContributionPoints: '0.75',
+      },
+    ]);
+    const audit = await f.db.auditLog.findFirstOrThrow({
+      where: {
+        resourceId: source.activityId,
+        context: { path: ['extra', 'originalSettlementVersionId'], equals: original.id },
+      },
+    });
+    expect(object(audit.context).extra).toMatchObject({
+      contributionChanges: [
+        { before: '1.00', after: '0.75', originalAdjustmentReason: null, reason: change.reason },
+      ],
+    });
+    const approve = (body: object) =>
+      request(httpServer(f.app))
+        .post(`${E13_ADMIN}/attendance-settlements/${versionId}/final-approve`)
+        .set('Authorization', f.finalReviewer.auth)
+        .send({ ...snapshot(revised), operationKey: f.key('final'), ...body });
+    await approve({ contributionChanges: [change] }).expect(400);
+    expectError(
+      await approve({ contentHash: original.contentHash }),
+      BizCode.SETTLEMENT_REVIEW_CONTENT_HASH_CHANGED,
+    );
+    const postingBatchId = stringField(successData(await approve({})).ledgerPostingBatchId);
+    expect(await f.db.participationLedgerEntry.count({ where: { postingBatchId } })).toBe(0);
+    const preparation = f.app.get(LedgerPreparationService);
+    const job = await preparation.ensurePrepareJob(postingBatchId);
+    for (const item of await f.db.activityBatchJobItem.findMany({ where: { jobId: job.jobId } }))
+      await preparation.prepareChunk(job.jobId, item.id);
+    expect(await preparation.finalize(job.jobId)).toMatchObject({ batchStatus: 'ready' });
+    await f.app
+      .get(LedgerPostingService)
+      .commitBatch(
+        { postingBatchId, operationKey: f.key('commit') },
+        e4Actor(f.finalReviewer),
+        E4_META,
+      );
+    const credit = await f.db.participationLedgerEntry.findFirstOrThrow({
+      where: { postingBatchId, entryTypeCode: 'contribution_credit' },
+    });
+    expect(credit.creditedPointsDelta.toFixed(2)).toBe('0.75');
+    await f.db.$queryRaw`SELECT e4_assert_ledger_complete(${proof.id}, ${postingBatchId})::text`;
   }, 120_000);
 
   it('distinguishes an explicit zero policy from pending and retains its four-tuple and explanation', async () => {

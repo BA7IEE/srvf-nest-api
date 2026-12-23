@@ -681,6 +681,18 @@ export class ActivityLifecycleService {
     });
   }
 
+  async unlockAttendance(
+    activityId: string,
+    sealId: string,
+    user: CurrentUserPayload,
+    meta: AuditMeta,
+  ) {
+    return this.evidenceSeal.unlock(activityId, sealId, user, meta, async (tx) => {
+      const current = await this.metricAccess.current(tx, user, 'app');
+      await this.responsibilityPolicy.assertOwner(tx, activityId, current);
+    });
+  }
+
   async seal(
     activityId: string,
     user: CurrentUserPayload,

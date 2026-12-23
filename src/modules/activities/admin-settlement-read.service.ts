@@ -57,7 +57,11 @@ export class AdminSettlementReadService {
             page: rows.page,
             pageSize: rows.pageSize,
             items: rows.items.map((row) => ({
-              ...presentSettlementReviewResult(row, rows.evidence.get(row.participationIdentityId)),
+              ...presentSettlementReviewResult(
+                row,
+                rows.evidence.get(row.participationIdentityId),
+                rows.submitted.get(row.participationIdentityId),
+              ),
               timeResultState: rows.timeState,
               contributionResultState:
                 rows.regimeCode === 'legacy'

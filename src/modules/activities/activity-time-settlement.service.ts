@@ -622,6 +622,68 @@ export class ActivityTimeSettlementService {
     }
   }
 
+  /** Activity, Run and submitted version are already locked by first review.
+   * D4 requires the latest prepared draft immediately before each submission.
+   * Copy both immutable bucket sets and issue fresh receipts against the same source. */
+  async copyForFirstReview(
+    tx: Tx,
+    source: ActivitySettlementTimeRevision,
+    target: { id: string; version: number; contentHash: string },
+    requestHash: string,
+    reauthorize: () => Promise<CurrentUserPayload>,
+  ) {
+    const draft = await tx.activitySettlementTimeRevision.findFirst({
+      where: {
+        id: source.sourceDraftTimeRevisionId ?? '',
+        settlementRunId: source.settlementRunId,
+        kindCode: 'draft',
+      },
+      include: { settlementVersion: { select: { version: true, contentHash: true } } },
+    });
+    if (
+      !draft ||
+      draft.bucketContentHash !== source.bucketContentHash ||
+      draft.sourceSetHash !== source.sourceSetHash ||
+      draft.draftContentHash !== source.draftContentHash
+    )
+      throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_STALE);
+
+    const { id: _id, createdAt: _at, createdByUserId: _actor, ...basis } = source;
+    void _id;
+    void _at;
+    void _actor;
+    let previous = source;
+    for (const kindCode of ['draft', 'submitted'] as const) {
+      const actor = await reauthorize();
+      const preparing = kindCode === 'draft';
+      const copy = await tx.activitySettlementTimeRevision.create({
+        data: {
+          ...basis,
+          kindCode,
+          settlementVersionId: preparing ? draft.settlementVersionId : target.id,
+          previousTimeRevisionId: previous.id,
+          revision: previous.revision + 1,
+          sourceDraftTimeRevisionId: preparing ? null : previous.id,
+          createdAt: new Date(),
+          createdByUserId: actor.id,
+        },
+      });
+      await this.copyBuckets(tx, source, copy);
+      const version = preparing ? draft.settlementVersion : target;
+      await this.receipt(
+        tx,
+        actor.id,
+        preparing ? TIME_SETTLEMENT_PREPARE_OPERATION : TIME_SETTLEMENT_SUBMIT_OPERATION,
+        `review-time:${target.id}:${kindCode}`,
+        requestHash,
+        this.result(copy, version.version, version.contentHash),
+        copy.createdAt,
+      );
+      previous = copy;
+    }
+    return previous;
+  }
+
   private result(
     revision: ActivitySettlementTimeRevision,
     settlementVersion: number,

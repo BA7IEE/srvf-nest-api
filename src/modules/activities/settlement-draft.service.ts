@@ -1389,18 +1389,9 @@ export class SettlementDraftService {
 
     // ===== working draft 版本:内容寻址,**零删除** =====
     //
-    // 与段的处置同一口径(goal DoD 8「幂等 or 新 revision + 旧的标 superseded」),
-    // 两半都用上:
-    //   - `contentHash` 与当前 draft 版本相同 ⇒ **一行不动**(幂等);
-    //   - 不同 ⇒ 旧 draft 版本标 `voided`(§3.19 闭集里的终态),另开 version+1。
-    //
-    // ⚠️ **为什么不"就地重写"**:就地重写要先把旧草稿项删掉,而本仓铁律是
-    //    「业务数据一律软删」,`ParticipantSettlementResultRevision` 连 `deletedAt`
-    //    列都没有 ⇒ 硬删是唯一写法,而那正是 lint 拦下的形态(初版实测被拦)。
-    //    退一步说,就地重写还会留下"某人上一轮被判 present、这一轮变待定"时那条
-    //    **陈旧的认定行**没人清 —— 换成整版 `voided` 之后,"当前草稿"永远是
-    //    一个内部自洽的快照,读面按 `statusCode='draft'` 一刀切干净。
-    //
+    // 相同内容复用当前草稿。变更时保留旧结果，改由 currentDraftVersion 指向最新版本。
+    // legacy 旧版可标 voided。policy_v1 的非 draft 行必须有自己的送审评估凭证，
+    // 因此保留历史草稿原状，读写入口按当前版本指针或最大草稿版本取值。
     // 版本号只在**内容真的变了**时才前进,所以它不会退化成"生成次数"。
     let settlementVersionId: string;
     let settlementVersion: number;
@@ -1408,7 +1399,7 @@ export class SettlementDraftService {
       settlementVersionId = existingDraft.id;
       settlementVersion = existingDraft.version;
     } else {
-      if (existingDraft !== null) {
+      if (existingDraft !== null && existingDraft.contributionRegimeCode !== 'policy_v1') {
         await tx.attendanceSettlementVersion.update({
           where: { id: existingDraft.id },
           data: { statusCode: 'voided' },

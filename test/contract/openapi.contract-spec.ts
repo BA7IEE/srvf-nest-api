@@ -375,6 +375,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/app/v1/my/managed-activities/{activityId}/unarchive'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/clone'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/evidence-seals'],
+  ['post', '/api/app/v1/my/managed-activities/{activityId}/evidence-seals/unlock'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}'],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}'],
   ['delete', '/api/app/v1/my/managed-activities/{activityId}'],
@@ -1255,7 +1256,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 688;
+const EXPECTED_ROUTE_COUNT = 689;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

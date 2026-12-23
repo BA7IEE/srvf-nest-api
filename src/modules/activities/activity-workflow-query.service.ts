@@ -246,8 +246,8 @@ export class ActivityWorkflowQueryService {
       }));
 
     const canAddOnsiteParticipation =
-      row.statusCode === 'published' &&
-      (row.endAt >= new Date() ||
+      ['published', 'terminated'].includes(row.statusCode) &&
+      ((row.statusCode === 'published' && row.endAt >= new Date()) ||
         (this.workflowGate.isV11Enabled() && !this.workflowGate.isReadonlyMaintenance())) &&
       canReadRegistrations &&
       (await this.authz.can(user, 'activity-registration.create.record', {

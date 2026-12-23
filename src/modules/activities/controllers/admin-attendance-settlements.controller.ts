@@ -30,6 +30,7 @@ import {
 } from '../activity-settlement-http.service';
 import {
   AdminSettlementApproveCommandDto,
+  AdminSettlementFirstApproveCommandDto,
   AdminSettlementReviewParamsDto,
   AdminSettlementReviewResponseDto,
   AdminSettlementReturnCommandDto,
@@ -135,14 +136,14 @@ export class AdminAttendanceSettlementsController {
   async firstApprove(
     @CurrentUser() user: CurrentUserPayload,
     @Param() params: AdminSettlementReviewParamsDto,
-    @Body() dto: AdminSettlementApproveCommandDto,
+    @Body() dto: AdminSettlementFirstApproveCommandDto,
     @Req() req: Request,
   ): Promise<AdminSettlementReviewResponseDto> {
     return await this.settlements.review(
       params.id,
       'first',
       'approve',
-      this.toApprovalCommand(dto),
+      { ...this.toApprovalCommand(dto), contributionChanges: dto.contributionChanges },
       user,
       this.auditMeta(req),
     );
