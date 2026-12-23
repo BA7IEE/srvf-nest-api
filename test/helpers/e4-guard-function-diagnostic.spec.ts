@@ -45,7 +45,7 @@ describe('E4 guard function diagnostic offline', () => {
   });
   it('keeps the original dedicated entry, closed reporter and one-shot function mode', () => {
     const workflow = fs.readFileSync(
-      resolve(__dirname, '../../.github/workflows/activity-os-r5-e4-validation.yml'),
+      resolve(__dirname, '../fixtures/archived-e4-validation.yml.txt'),
       'utf8',
     );
     const job = workflow.split('\n  guard-functions:\n')[1];
