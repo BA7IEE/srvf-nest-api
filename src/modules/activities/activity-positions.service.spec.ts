@@ -82,6 +82,12 @@ function makeMocks() {
   const rbac = { can: jest.fn().mockResolvedValue(false) };
   const authz = {
     explain: jest.fn().mockResolvedValue({ allow: true, reason: 'allowed' }),
+    getActivityManagementScope: jest.fn().mockResolvedValue({
+      hasPermission: false,
+      global: false,
+      organizationIds: [],
+      activityIds: [],
+    }),
   };
   const auditLogs = { log: jest.fn().mockResolvedValue(undefined) };
   const notificationProducer = {
@@ -100,6 +106,72 @@ function makeMocks() {
 }
 
 describe('ActivityPositionsService', () => {
+  it.each(['draft', 'cancelled', 'archived', 'terminated'])(
+    'USER 不能从列表或详情读取 %s 活动岗位，即便是发起人',
+    async (statusCode) => {
+      const { prisma, service } = makeMocks();
+      const actor = { ...USER, role: Role.USER, memberId: 'initiator' };
+      prisma.activity.findFirst.mockResolvedValue({
+        id: ACTIVITY_ID,
+        statusCode,
+        visibilityCode: 'internal',
+        initiatorMemberId: actor.memberId,
+      });
+      await expect(service.list(ACTIVITY_ID, actor)).rejects.toMatchObject({
+        biz: BizCode.ACTIVITY_NOT_FOUND,
+      });
+      await expect(service.findOne(ACTIVITY_ID, ACTIVITY_POSITION_ID, actor)).rejects.toMatchObject(
+        { biz: BizCode.ACTIVITY_NOT_FOUND },
+      );
+      expect(prisma.activityPosition.findMany).not.toHaveBeenCalled();
+      expect(prisma.activityPosition.findFirst).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['published', 'completed'])(
+    'internal %s 的岗位列表与详情都核对组织范围',
+    async (statusCode) => {
+      const { prisma, service, authz } = makeMocks();
+      const actor = { ...USER, role: Role.USER, memberId: 'other-member' };
+      const activity = {
+        id: ACTIVITY_ID,
+        organizationId: 'host',
+        statusCode,
+        visibilityCode: 'internal',
+        initiatorMemberId: null,
+      };
+      const scope = {
+        hasPermission: true,
+        global: false,
+        organizationIds: ['other'],
+        activityIds: [],
+      };
+      authz.getActivityManagementScope.mockResolvedValue(scope);
+      prisma.activity.findFirst
+        .mockResolvedValueOnce(activity)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(activity)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue(activity);
+      await expect(service.list(ACTIVITY_ID, actor)).rejects.toMatchObject({
+        biz: BizCode.ACTIVITY_NOT_FOUND,
+      });
+      await expect(service.findOne(ACTIVITY_ID, ACTIVITY_POSITION_ID, actor)).rejects.toMatchObject(
+        { biz: BizCode.ACTIVITY_NOT_FOUND },
+      );
+      expect(prisma.activityPosition.findMany).not.toHaveBeenCalled();
+      expect(prisma.activityPosition.findFirst).not.toHaveBeenCalled();
+      authz.getActivityManagementScope.mockResolvedValue({ ...scope, organizationIds: ['host'] });
+      prisma.activityPosition.findFirst.mockResolvedValue(activityPositionRow());
+      prisma.activityPosition.findMany.mockResolvedValue([activityPositionRow()]);
+      await expect(service.list(ACTIVITY_ID, actor)).resolves.toHaveLength(1);
+      await expect(
+        service.findOne(ACTIVITY_ID, ACTIVITY_POSITION_ID, actor),
+      ).resolves.toMatchObject({ activityPositionId: ACTIVITY_POSITION_ID });
+      expect(authz.getActivityManagementScope).toHaveBeenCalledWith(actor, prisma);
+    },
+  );
+
   it('list 先校验 activity live 存在，再按固定三键列出 live 岗位', async () => {
     const { prisma, service } = makeMocks();
     prisma.activityPosition.findMany.mockResolvedValue([activityPositionRow()]);
@@ -111,6 +183,7 @@ describe('ActivityPositionsService', () => {
       where: { id: ACTIVITY_ID, deletedAt: null },
       select: {
         id: true,
+        statusCode: true,
         visibilityCode: true,
         organizationId: true,
         initiatorMemberId: true,

@@ -107,6 +107,41 @@ function p2002(target: string[]): Prisma.PrismaClientKnownRequestError {
   });
 }
 
+describe('MembersService.update 等级变更', () => {
+  it.each([
+    { input: { gradeCode: null }, gradeCode: null, checksIdentity: true },
+    { input: { nickname: '队员' }, gradeCode: 'level-1', checksIdentity: false },
+  ])('显式清空与省略分开处理 $input', async ({ input, gradeCode, checksIdentity }) => {
+    const tx = {
+      ...makeTx(),
+      memberOrganizationMembership: { findMany: jest.fn().mockResolvedValue([]) },
+      member: {
+        findFirst: jest.fn().mockResolvedValue({ ...ACTIVE_MEMBER, gradeCode: 'level-1' }),
+        update: jest.fn().mockResolvedValue({ ...ACTIVE_MEMBER, gradeCode }),
+      },
+      dictItem: { findFirst: jest.fn() },
+    };
+    const prisma = makePrisma(tx);
+    const access = new MemberAccessService(prisma, rbacAllow, authzAllow);
+    const service = new MembersService(
+      access,
+      new MemberAccountService(prisma, access, auditNoop, authzAllow, lastAdminProtectionNoop),
+      prisma,
+      rbacAllow,
+      authzAllow,
+      lastAdminProtectionNoop,
+      auditNoop,
+      activityOffboardImpactNoop,
+      { findLinkedUser: jest.fn().mockResolvedValue(undefined) } as unknown as MembersQueryService,
+      audienceTagsConfig,
+    );
+    await expect(service.update('m1', input, USER)).resolves.toMatchObject({ gradeCode });
+    expect(tx.member.update).toHaveBeenCalledWith(expect.objectContaining({ data: input }));
+    expect(tx.memberOrganizationMembership.findMany).toHaveBeenCalledTimes(checksIdentity ? 1 : 0);
+    expect(tx.dictItem.findFirst).not.toHaveBeenCalled();
+  });
+});
+
 describe('MembersService.grantAccount — runWithUniqueConstraintGuard P2002 兜底', () => {
   it('target 含 memberId → MEMBER_HAS_LINKED_USER(并发双开号,输家 INSERT 撞 memberId 唯一约束)', async () => {
     const tx = makeTx();

@@ -107,6 +107,32 @@ export class ListDictTypesQueryDto extends PaginationQueryDto {
 
 // ============ dict_items 出参 ============
 
+export class DictOptionsParamDto {
+  @ApiProperty({
+    description: '字典类型编码',
+    example: 'member_grade',
+    minLength: 1,
+    maxLength: 64,
+  })
+  @IsString()
+  @Length(1, 64)
+  typeCode!: string;
+}
+
+export class DictOptionDto {
+  @ApiProperty({ description: '选项编码' })
+  code!: string;
+
+  @ApiProperty({ description: '显示名' })
+  label!: string;
+
+  @ApiProperty({ description: '停用项仅用于历史回显', enum: DictItemStatus })
+  status!: DictItemStatus;
+
+  @ApiProperty({ description: '排序权重' })
+  sortOrder!: number;
+}
+
 export class DictItemResponseDto {
   @ApiProperty({ description: '主键(cuid)' })
   id!: string;

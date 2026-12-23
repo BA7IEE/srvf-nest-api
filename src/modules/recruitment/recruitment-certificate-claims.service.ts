@@ -579,6 +579,10 @@ export class RecruitmentCertificateClaimsService {
       await lockActiveApplicationOrThrow(tx, pre.applicationId);
       const claim = await this.findClaimOrThrow(tx, claimId);
       assertClaimVersionMatches(dto.version, claim.version);
+      // 补件重提也会回到 SUBMITTED，只有申请人能走那条路径。
+      if (claim.status !== RecruitmentCertificateClaimStatus.APPROVED) {
+        throw new BizException(BizCode.RECRUITMENT_CERTIFICATE_CLAIM_STATE_INVALID);
+      }
       assertClaimTransitionAllowed(claim.status, RecruitmentCertificateClaimStatus.SUBMITTED);
 
       // 评审 findings F5(R9):撤回**只清不写**。

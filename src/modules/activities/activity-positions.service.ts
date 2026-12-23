@@ -4,6 +4,7 @@ import { DictItemStatus, DictTypeStatus, Prisma, Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
+import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import appConfig from '../../config/app.config';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
@@ -13,7 +14,8 @@ import type { ResourceRef } from '../authz/authz.types';
 import { RbacService } from '../permissions/rbac.service';
 import { ActivityNotificationProducer } from './activity-notification-producer';
 import { freezeRegistrationRoster } from './activity-recipient-freeze';
-import { assertActivityReadAudience } from './app-activity-visibility';
+import { assertActivityReadAudience, hostDepartmentMemberWhere } from './app-activity-visibility';
+import { assertActivityStatusReadable } from './activity-access.service';
 import { ActivityPositionAuditRecorder } from './activity-position-audit-recorder';
 import { getActivityCapacityHeadroom } from './activity-capacity';
 import {
@@ -74,13 +76,17 @@ export class ActivityPositionsService {
     activityId: string,
     actor: CurrentUserPayload,
   ): Promise<ActivityPositionResponseDto[]> {
-    await this.assertReadable(activityId, actor);
-    return this.listAfterAccessCheck(activityId);
+    return this.withReadableActivity(activityId, actor, (tx) =>
+      this.listAfterAccessCheck(activityId, tx),
+    );
   }
 
   // 后台由上面的受众校验放行，手机管理页由 loadManaged 核验发起人或协办职责。
-  async listAfterAccessCheck(activityId: string): Promise<ActivityPositionResponseDto[]> {
-    const rows = await this.prisma.activityPosition.findMany({
+  async listAfterAccessCheck(
+    activityId: string,
+    tx: PrismaTx = this.prisma,
+  ): Promise<ActivityPositionResponseDto[]> {
+    const rows = await tx.activityPosition.findMany({
       where: { activityId, deletedAt: null },
       select: ACTIVITY_POSITION_SELECT,
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
@@ -93,13 +99,10 @@ export class ActivityPositionsService {
     activityPositionId: string,
     actor: CurrentUserPayload,
   ): Promise<ActivityPositionResponseDto> {
-    await this.assertReadable(activityId, actor);
-    const activityPosition = await this.findActivityPositionOrThrow(
-      this.prisma,
-      activityId,
-      activityPositionId,
-    );
-    return this.toResponseDto(activityPosition);
+    return this.withReadableActivity(activityId, actor, async (tx) => {
+      const position = await this.findActivityPositionOrThrow(tx, activityId, activityPositionId);
+      return this.toResponseDto(position);
+    });
   }
 
   async create(
@@ -396,15 +399,42 @@ export class ActivityPositionsService {
     throw new BizException(BizCode.RBAC_FORBIDDEN);
   }
 
-  private async assertReadable(activityId: string, actor: CurrentUserPayload): Promise<void> {
-    const row = await this.prisma.activity.findFirst({
-      where: { id: activityId, deletedAt: null },
-      select: { id: true, visibilityCode: true, organizationId: true, initiatorMemberId: true },
-    });
-    if (!row) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    if (row.visibilityCode === 'department' || row.visibilityCode === 'invitation') {
-      await assertActivityReadAudience(this.prisma, this.authz, row, actor);
-    }
+  private withReadableActivity<T>(
+    activityId: string,
+    actor: CurrentUserPayload,
+    read: (tx: PrismaTx) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const row = await tx.activity.findFirst({
+          where: notDeletedWhere({ id: activityId }),
+          select: {
+            id: true,
+            statusCode: true,
+            visibilityCode: true,
+            organizationId: true,
+            initiatorMemberId: true,
+          },
+        });
+        if (!row) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+        assertActivityStatusReadable(row.statusCode, actor);
+        const audience = await assertActivityReadAudience(tx, this.authz, row, actor);
+        // internal 在队员端可见，不能据此跨部门读取后台岗位。管理范围外只认承办部门的有效归属。
+        if (row.visibilityCode === 'internal' && audience !== 'manager') {
+          if (!actor.memberId) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+          const member = await tx.activity.findFirst({
+            where: notDeletedWhere({
+              id: activityId,
+              ...hostDepartmentMemberWhere(actor.memberId, new Date()),
+            }),
+            select: { id: true },
+          });
+          if (!member) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+        }
+        return read(tx);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   private async lockActivityOrThrow(tx: PrismaTx, activityId: string): Promise<ActivityWindow> {

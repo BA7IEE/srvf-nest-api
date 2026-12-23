@@ -3,7 +3,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:2e74dfaf438fb8e52ff413315413c8695eca9be25abadd258e48f4974e985ccc
+// inputDigest: sha256:44556c6eab68185efca96bffd9b125bcc32f764eac8518136087f312ef99ce7e
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher } from '../shared/types';

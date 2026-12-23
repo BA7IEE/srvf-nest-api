@@ -2,7 +2,7 @@
 // surface: System 系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:2e74dfaf438fb8e52ff413315413c8695eca9be25abadd258e48f4974e985ccc
+// inputDigest: sha256:44556c6eab68185efca96bffd9b125bcc32f764eac8518136087f312ef99ce7e
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -40,6 +40,7 @@ import type {
   DelegationGrantResponseDto,
   DictItemResponseDto,
   DictItemTreeNodeDto,
+  DictOptionDto,
   DictTypeResponseDto,
   EffectivePermissionsResponseDto,
   EffectiveRoleDto,
@@ -321,6 +322,10 @@ export function createSystemClient(fetcher: Fetcher) {
     DictItemsControllerUpdateStatus(id: string, body: UpdateDictItemStatusDto): Promise<ApiEnvelope<DictItemResponseDto>> {
       return fetcher<DictItemResponseDto>({ method: "PATCH", path: `/api/system/v1/dict-items/${id}/status`, body });
     },
+    /** 按类型编码读取业务字典选项，含停用项 [auth] */
+    DictOptionsControllerList(typeCode: string): Promise<ApiEnvelope<DictOptionDto[]>> {
+      return fetcher<DictOptionDto[]>({ method: "GET", path: `/api/system/v1/dict-options/${typeCode}` });
+    },
     /** 列出字典类型(分页) [rbac: dict.read.type] */
     DictTypesControllerList(query?: { "page"?: number; "pageSize"?: number; "status"?: "ACTIVE" | "INACTIVE" }): Promise<ApiEnvelope<PageResultDto & { "items": DictTypeResponseDto[] }>> {
       return fetcher<PageResultDto & { "items": DictTypeResponseDto[] }>({ method: "GET", path: "/api/system/v1/dict-types", query });
@@ -458,8 +463,8 @@ export function createSystemClient(fetcher: Fetcher) {
       return fetcher<ServicePrincipalCredentialCreatedDto>({ method: "POST", path: `/api/system/v1/service-principals/${id}/credentials` });
     },
     /** 撤销凭证(撤销后以其换的 Token 下一请求即失效) [rbac: service-principal.revoke.credential] */
-    ServicePrincipalsControllerRevokeCredential(): Promise<ApiEnvelope<ServicePrincipalCredentialResponseDto>> {
-      return fetcher<ServicePrincipalCredentialResponseDto>({ method: "POST", path: "/api/system/v1/service-principals/{id}/credentials/{credentialId}/revoke" });
+    ServicePrincipalsControllerRevokeCredential(id: string, credentialId: string): Promise<ApiEnvelope<ServicePrincipalCredentialResponseDto>> {
+      return fetcher<ServicePrincipalCredentialResponseDto>({ method: "POST", path: `/api/system/v1/service-principals/${id}/credentials/${credentialId}/revoke` });
     },
     /** 启用/停用服务主体(停用即止血开关) [rbac: service-principal.update.status] */
     ServicePrincipalsControllerUpdateStatus(id: string, body: UpdateServicePrincipalStatusDto): Promise<ApiEnvelope<ServicePrincipalResponseDto>> {

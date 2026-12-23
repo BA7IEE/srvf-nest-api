@@ -6,6 +6,16 @@ import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import type { AuthzService, VisibleActivityScope } from '../authz/authz.service';
 import { activeDepartmentMembershipWhere } from '../organizations/organization-audience-scope';
 
+export function hostDepartmentMemberWhere(memberId: string, now: Date): Prisma.ActivityWhereInput {
+  return {
+    organization: {
+      memberOrganizationMemberships: {
+        some: { ...activeDepartmentMembershipWhere(now), memberId },
+      },
+    },
+  };
+}
+
 // 只判断能否看活动。登录和在册状态由 AppIdentityResolver 校验，报名等级与发起资格另判。
 export function departmentActivityWhere(
   memberId: string | null,
@@ -15,16 +25,7 @@ export function departmentActivityWhere(
   if (scope?.global) return { visibilityCode: 'department' };
   const eligible: Prisma.ActivityWhereInput[] = [];
   if (memberId) {
-    eligible.push(
-      {
-        organization: {
-          memberOrganizationMemberships: {
-            some: { ...activeDepartmentMembershipWhere(now), memberId },
-          },
-        },
-      },
-      { initiatorMemberId: memberId },
-    );
+    eligible.push(hostDepartmentMemberWhere(memberId, now), { initiatorMemberId: memberId });
   }
   if (scope?.organizationIds.length)
     eligible.push({ organizationId: { in: scope.organizationIds } });

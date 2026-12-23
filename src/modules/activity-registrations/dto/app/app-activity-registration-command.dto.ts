@@ -84,7 +84,10 @@ export class AppActivityRegistrationCommandDto {
   @Type(() => AppActivityRegistrationAnswerCommandDto)
   answers!: AppActivityRegistrationAnswerCommandDto[];
 
-  @ApiProperty({ type: [AppActivityRegistrationPreferenceCommandDto] })
+  @ApiProperty({
+    type: [AppActivityRegistrationPreferenceCommandDto],
+    description: '有可报名场次时至少选一场。所选场次有岗位时须选岗，无岗位时传 positionIds: []。',
+  })
   @IsDefined()
   @IsArray()
   @ValidateNested({ each: true })

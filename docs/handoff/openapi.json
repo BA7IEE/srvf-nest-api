@@ -21166,6 +21166,170 @@
         ]
       }
     },
+    "/api/system/v1/dict-options/{typeCode}": {
+      "get": {
+        "operationId": "DictOptionsController_list",
+        "parameters": [
+          {
+            "name": "typeCode",
+            "required": true,
+            "in": "path",
+            "description": "字典类型编码",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 64,
+              "example": "member_grade",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DictOptionDto"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "字典类型不存在(code=12001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        12001
+                      ],
+                      "description": "12001: 字典类型不存在",
+                      "example": 12001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "字典类型不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "按类型编码读取业务字典选项，含停用项 [auth]",
+        "tags": [
+          "Ops - Dictionaries"
+        ]
+      }
+    },
     "/api/admin/v1/organizations": {
       "get": {
         "operationId": "OrganizationsController_list",
@@ -54031,6 +54195,7 @@
         ]
       },
       "put": {
+        "description": "保存时复核发起人、组织范围、审核状态和草稿指纹。创建权限只允许保留模板预设，不授予政策选择权或跨部门改派权。",
         "operationId": "AdminSimpleActivitiesController_save",
         "parameters": [
           {
@@ -54275,7 +54440,7 @@
             "bearer": []
           }
         ],
-        "summary": "根锁和指纹保护的一次完整草稿保存 [rbac: activity.update.record]",
+        "summary": "保存本人简单草稿，原组织内无待审发布单时也可凭 activity.create.record [rbac: activity.update.record]",
         "tags": [
           "Admin - Simple Activities"
         ]
@@ -126472,7 +126637,26 @@
     "/api/system/v1/service-principals/{id}/credentials/{credentialId}/revoke": {
       "post": {
         "operationId": "ServicePrincipalsController_revokeCredential",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "服务主体 ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "credentialId",
+            "required": true,
+            "in": "path",
+            "description": "凭证 ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "",
@@ -150536,6 +150720,37 @@
           "status"
         ]
       },
+      "DictOptionDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "选项编码"
+          },
+          "label": {
+            "type": "string",
+            "description": "显示名"
+          },
+          "status": {
+            "type": "string",
+            "description": "停用项仅用于历史回显",
+            "enum": [
+              "ACTIVE",
+              "INACTIVE"
+            ]
+          },
+          "sortOrder": {
+            "type": "number",
+            "description": "排序权重"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "status",
+          "sortOrder"
+        ]
+      },
       "OrganizationResponseDto": {
         "type": "object",
         "properties": {
@@ -153016,8 +153231,9 @@
           },
           "gradeCode": {
             "type": "string",
-            "description": "等级字典 code",
-            "maxLength": 64
+            "description": "等级字典 code。传 null 清空为非正式级别，省略则保留原级别。",
+            "maxLength": 64,
+            "nullable": true
           }
         }
       },
@@ -183073,6 +183289,7 @@
             }
           },
           "preferences": {
+            "description": "有可报名场次时至少选一场。所选场次有岗位时须选岗，无岗位时传 positionIds: []。",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AppActivityRegistrationPreferenceCommandDto"

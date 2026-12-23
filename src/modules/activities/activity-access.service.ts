@@ -58,6 +58,12 @@ export const USER_VISIBLE_STATUS_CODES = [
   ACTIVITY_STATUS_COMPLETED,
 ] as const;
 
+export function assertActivityStatusReadable(statusCode: string, actor: CurrentUserPayload) {
+  if (actor.role === Role.USER && !USER_VISIBLE_STATUS_CODES.some((code) => code === statusCode)) {
+    throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+  }
+}
+
 // 完整字段 select(永不含 deletedAt 软删内部状态)。
 export const activitySafeSelect = {
   id: true,
@@ -205,6 +211,15 @@ export class ActivityAccessService {
   // (仅登录)不变,Q-A7 USER 过滤逻辑原样保留。
   creationOrganizationScope(user: CurrentUserPayload, tx: Prisma.TransactionClient) {
     return this.authz.getVisibleOrganizationScope(user, 'activity.create.record', tx);
+  }
+
+  canCreateInOrganization(user: CurrentUserPayload, organizationId: string, tx: PrismaTx) {
+    return this.authz.can(
+      user,
+      'activity.create.record',
+      { type: 'organization', id: organizationId },
+      tx,
+    );
   }
 
   async assertCanOrThrow(
@@ -427,6 +442,7 @@ export class ActivityAccessService {
     const { row, audience, gradeCodes } = await this.prisma.$transaction(
       async (tx) => {
         const row = await this.findActivityOrThrow(id, tx);
+        assertActivityStatusReadable(row.statusCode, currentUser);
         const audience = await this.assertReadAudience(tx, row, currentUser);
         const gradeCodes =
           row.statusCode === 'draft' &&
@@ -438,16 +454,6 @@ export class ActivityAccessService {
       },
       { isolationLevel: 'RepeatableRead' },
     );
-
-    // Q-A7:USER 看 draft / cancelled → 404(避免存在性泄漏)。
-    if (
-      currentUser.role === Role.USER &&
-      !USER_VISIBLE_STATUS_CODES.includes(
-        row.statusCode as (typeof USER_VISIBLE_STATUS_CODES)[number],
-      )
-    ) {
-      throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    }
 
     if (audience === 'member') {
       const places = await this.prisma.activity.findFirst({

@@ -11867,6 +11867,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
       "preferences": {
+        "description": "有可报名场次时至少选一场。所选场次有岗位时须选岗，无岗位时传 positionIds: []。",
         "items": {
           "$ref": "#/components/schemas/AppActivityRegistrationPreferenceCommandDto",
         },
@@ -28999,6 +29000,37 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "DictOptionDto": {
+    "properties": {
+      "code": {
+        "description": "选项编码",
+        "type": "string",
+      },
+      "label": {
+        "description": "显示名",
+        "type": "string",
+      },
+      "sortOrder": {
+        "description": "排序权重",
+        "type": "number",
+      },
+      "status": {
+        "description": "停用项仅用于历史回显",
+        "enum": [
+          "ACTIVE",
+          "INACTIVE",
+        ],
+        "type": "string",
+      },
+    },
+    "required": [
+      "code",
+      "label",
+      "status",
+      "sortOrder",
+    ],
+    "type": "object",
+  },
   "DictTypeResponseDto": {
     "properties": {
       "code": {
@@ -41083,8 +41115,9 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "UpdateMemberDto": {
     "properties": {
       "gradeCode": {
-        "description": "等级字典 code",
+        "description": "等级字典 code。传 null 清空为非正式级别，省略则保留原级别。",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "nickname": {
@@ -54888,6 +54921,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       ],
     },
     "put": {
+      "description": "保存时复核发起人、组织范围、审核状态和草稿指纹。创建权限只允许保留模板预设，不授予政策选择权或跨部门改派权。",
       "operationId": "AdminSimpleActivitiesController_save",
       "parameters": [
         {
@@ -55132,7 +55166,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "根锁和指纹保护的一次完整草稿保存 [rbac: activity.update.record]",
+      "summary": "保存本人简单草稿，原组织内无待审发布单时也可凭 activity.create.record [rbac: activity.update.record]",
       "tags": [
         "Admin - Simple Activities",
       ],
@@ -179368,6 +179402,170 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       ],
     },
   },
+  "/api/system/v1/dict-options/{typeCode}": {
+    "get": {
+      "operationId": "DictOptionsController_list",
+      "parameters": [
+        {
+          "description": "字典类型编码",
+          "in": "path",
+          "name": "typeCode",
+          "required": true,
+          "schema": {
+            "example": "member_grade",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "items": {
+                      "$ref": "#/components/schemas/DictOptionDto",
+                    },
+                    "type": "array",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "12001: 字典类型不存在",
+                    "enum": [
+                      12001,
+                    ],
+                    "example": 12001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "字典类型不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "字典类型不存在(code=12001)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "按类型编码读取业务字典选项，含停用项 [auth]",
+      "tags": [
+        "Ops - Dictionaries",
+      ],
+    },
+  },
   "/api/system/v1/dict-types": {
     "get": {
       "operationId": "DictTypesController_list",
@@ -185168,7 +185366,26 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
   "/api/system/v1/service-principals/{id}/credentials/{credentialId}/revoke": {
     "post": {
       "operationId": "ServicePrincipalsController_revokeCredential",
-      "parameters": [],
+      "parameters": [
+        {
+          "description": "服务主体 ID",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string",
+          },
+        },
+        {
+          "description": "凭证 ID",
+          "in": "path",
+          "name": "credentialId",
+          "required": true,
+          "schema": {
+            "type": "string",
+          },
+        },
+      ],
       "responses": {
         "201": {
           "content": {

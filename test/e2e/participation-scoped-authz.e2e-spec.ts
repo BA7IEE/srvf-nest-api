@@ -374,6 +374,49 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
   // ============ ①team-leader:activity update/publish/cancel(本队 ALLOW / 他队 DENY) ============
 
   describe('①team-leader@SMRT → org-admin@TREE(SMRT)', () => {
+    it('后台岗位列表和详情均按活动状态、管理范围隔离 internal 活动', async () => {
+      for (const [organizationId, statusCode, allowed] of [
+        [groupId, 'published', true],
+        [smrtId, 'completed', true],
+        [smrtId, 'draft', false],
+        [swrtId, 'published', false],
+        [swrtId, 'cancelled', false],
+      ] as const) {
+        const activity = await prisma.activity.create({
+          data: {
+            title: '内部活动岗位范围',
+            activityTypeCode: 'pr12-demo',
+            organizationId,
+            startAt: new Date(pastIso('06-01T01:00:00.000Z')),
+            endAt: new Date(futureIso('06-01T05:00:00.000Z')),
+            location: '训练场',
+            ...activityMapPoint,
+            statusCode,
+            visibilityCode: 'internal',
+            activityPositions: { create: { name: '内部岗位', attendanceRoleCode: 'member' } },
+          },
+          select: { id: true, activityPositions: { select: { id: true } } },
+        });
+        const positionId = activity.activityPositions[0].id;
+        const path = `/api/admin/v1/activities/${activity.id}/positions`;
+        for (const url of [path, `${path}/${positionId}`]) {
+          const result = await request(httpServer(app))
+            .get(url)
+            .set('Authorization', teamLeaderAuth);
+          if (allowed) {
+            expect(result.status).toBe(200);
+            expect(result.body.data).toMatchObject(
+              url === path
+                ? [{ activityPositionId: positionId }]
+                : { activityPositionId: positionId },
+            );
+          } else {
+            expectBizError(result, BizCode.ACTIVITY_NOT_FOUND);
+          }
+        }
+      }
+    });
+
     it('本队(SMRT)活动:update → publish → cancel 全链 ALLOW', async () => {
       const upd = await request(httpServer(app))
         .patch(`/api/admin/v1/activities/${smrtActivityId}`)

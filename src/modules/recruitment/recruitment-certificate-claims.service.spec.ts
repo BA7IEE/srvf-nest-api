@@ -6,6 +6,46 @@ import { RecruitmentCertificateClaimsService } from './recruitment-certificate-c
 const META: AuditMeta = { requestId: 'req-claim-1', ip: '127.0.0.1', ua: 'jest' };
 const ADMIN_USER = { id: 'admin-1', username: 'admin', role: 'ADMIN', memberId: null } as never;
 
+describe('RecruitmentCertificateClaimsService.revokeReview', () => {
+  it.each(['NEEDS_INFO', 'SUBMITTED', 'REJECTED', 'WITHDRAWN', 'PROMOTED'])(
+    '锁后复读为 %s，拒绝撤回且不写申报或审计',
+    async (status) => {
+      const claim = { id: 'claim-1', applicationId: 'app-1', version: 2 };
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: claim.applicationId }]),
+        recruitmentApplication: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValue({ id: claim.applicationId, statusCode: 'verified' }),
+        },
+        recruitmentCertificateClaim: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce({ ...claim, status: 'APPROVED' })
+            .mockResolvedValueOnce({ ...claim, status }),
+          update: jest.fn(),
+        },
+      };
+      const audit = { log: jest.fn() };
+      const service = new RecruitmentCertificateClaimsService(
+        { $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) } as never,
+        { can: jest.fn().mockResolvedValue(true) } as never,
+        audit as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      await expect(
+        service.revokeReview(ADMIN_USER, claim.id, { version: claim.version, note: '更正' }, META),
+      ).rejects.toMatchObject({ biz: BizCode.RECRUITMENT_CERTIFICATE_CLAIM_STATE_INVALID });
+      expect(tx.recruitmentCertificateClaim.update).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    },
+  );
+});
+
 // 证书标准库 PR-4a-2:两条 fail-closed 不变量从退役的 `getCertificateImageUrls`
 // 迁到这里(§13.4 删旧 category 端点,但不变量必须跟着新端点走,不能随端点一起消失):
 //

@@ -46,6 +46,7 @@ function makeTx(
     gradeCode?: string;
     memberStatus?: string;
     isPublicRegistration?: boolean;
+    allocationModeCode?: string;
   } = {},
 ) {
   const tx = {
@@ -60,7 +61,7 @@ function makeTx(
           registrationDeadline: null,
           genderRequirementCode: null,
           requiresInsurance: false,
-          allocationModeCode: 'manual',
+          allocationModeCode: options.allocationModeCode ?? 'manual',
           title: '活动',
           startAt: new Date('2099-12-30T00:00:00.000Z'),
           endAt: new Date('2099-12-31T00:00:00.000Z'),
@@ -83,6 +84,7 @@ function makeTx(
       create: jest.fn().mockResolvedValue({ id: 'registration-revision-1', submittedAt: NOW }),
     },
     registrationFormVersion: { findFirst: jest.fn().mockResolvedValue(null) },
+    activitySession: { findFirst: jest.fn().mockResolvedValue(null) },
     activityRegistration: {
       create: jest.fn().mockResolvedValue({ id: 'registration-1', currentRevision: 0 }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -172,6 +174,29 @@ function makeService(tx: ReturnType<typeof makeTx>, opts: { transactionError?: E
 }
 
 describe('RegistrationCommandService', () => {
+  it('有可报名场次但没有岗位时，先到先得拒绝空偏好且不写入报名', async () => {
+    const tx = makeTx({ allocationModeCode: 'first_come' });
+    tx.activitySession.findFirst.mockResolvedValue({ id: 'session-1' });
+    const { service, allocations, audit } = makeService(tx);
+    allocations.hasInitializedCapacityTopologyInTransactionTrusted.mockResolvedValue(true);
+    await expect(
+      service.submit('activity-1', command(), user(), {
+        requestId: 'request-1',
+        ip: null,
+        ua: null,
+      }),
+    ).rejects.toMatchObject({ biz: BizCode.BAD_REQUEST });
+    expect(tx.activitySession.findFirst).toHaveBeenCalledWith({
+      where: { activityId: 'activity-1', statusCode: 'scheduled', deletedAt: null },
+      select: { id: true },
+    });
+    expect(tx.activityRegistration.create).not.toHaveBeenCalled();
+    expect(tx.activityRegistrationRevision.create).not.toHaveBeenCalled();
+    expect(tx.activityParticipationIdentity.create).not.toHaveBeenCalled();
+    expect(allocations.applyFirstComeAfterSubmissionInTransactionTrusted).not.toHaveBeenCalled();
+    expect(audit.logCommandCreate).not.toHaveBeenCalled();
+  });
+
   it.each([
     { visibilityCode: null, memberStatus: 'INACTIVE', biz: BizCode.FORBIDDEN },
     { visibilityCode: 'internal', memberStatus: 'INACTIVE', biz: BizCode.FORBIDDEN },
