@@ -13,7 +13,7 @@
 | 你要什么 | 权威源(live / 机器校验) | 本目录做什么 |
 |---|---|---|
 | 端点清单 / 入参出参 / 字段 | **`/api/docs-json`**(live)· `test/contract/openapi.contract-spec.ts` 的 `EXPECTED_ROUTES` | 不复制;只在能力图里引用端点名 |
-| RBAC 权限码(总数见 [`current-state.md §1`](../current-state.md)) | [`docs/ai-harness/RBAC_MAP.md`](../ai-harness/RBAC_MAP.md) · 各端点 `[rbac: x]` summary | 不复制;能力图里写"用哪个码门" |
+| RBAC 权限码 | [权限目录](../../src/modules/permissions/permission-catalog.ts) · [判权边界](../ai-harness/RBAC_MAP.md) · 端点访问声明 | 能力图标出所需权限，实际授权由后端校验 |
 | 当前版本 / surface 状态 / 债务 | [`docs/current-state.md`](../current-state.md) | 不复制 |
 
 **本目录只放契约表达不了的这几样**(需要人/AI curate、且不会被 contract 测出来的):
@@ -36,7 +36,7 @@
 
 | 文件 | 给谁 | 内容 |
 |---|---|---|
-| [`admin-web.md`](admin-web.md) | `srvf-admin-web`(PC 管理后台,Vue3 + pure-admin,私有仓) | 轴模型 + 任务→端点图 + 踩坑(§3;**登录/令牌接线 §3.1 为全端通用节**)+ 缺口台账 + IA 建议 |
+| [`admin-web.md`](admin-web.md) | `srvf-admin-web`(PC 管理后台,Vue3 + pure-admin,公开仓) | 轴模型 + 任务→端点图 + 踩坑(§3;**登录/令牌接线 §3.1 为全端通用节**)+ 缺口台账 + IA 建议 |
 | [`miniapp.md`](miniapp.md) | `SRVFApp`、小程序与招新 H5 | 队员端 `/api/app/v1/*`、无账号 `open/v1` 及缺口台账 |
 | [`h5-session.md`](h5-session.md) | 需要登录的同源 HTTPS H5 | 登录、启动时续登、退出及代理/Cookie 接线；不影响 `open/v1` 无账号链 |
 | [`openapi.json`](openapi.json) | 离线核对与版本审查 | 从同一提交的后端代码离线生成，运行版本单独核对 |

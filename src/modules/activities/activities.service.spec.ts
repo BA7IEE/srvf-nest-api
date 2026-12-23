@@ -336,9 +336,7 @@ function makeRbacMock() {
   return { can: jest.fn<Promise<boolean>, [unknown, string]>().mockResolvedValue(true) };
 }
 
-// 终态 scoped-authz PR12(2026-07-02):authz mock —— explain 默认 allow(matched),既有
-// characterization 断言零修改(判权切换不动业务行为);风格镜像 attendances.service.spec.ts
-// 的 makeAuthzMock(PR9 先例)。
+// explain 默认允许访问，便于单独验证服务编排。拒绝场景显式传入判定结果。
 function makeAuthzMock(
   decision: { allow: boolean; reason: string } = { allow: true, reason: 'matched' },
 ) {

@@ -3,9 +3,23 @@
 维护者依靠 AI 长期维护本项目。优先保证稳定、清晰、可维护；用代码检查和行为测试验证结果。
 任务授权内连续推进，范围外的问题先报告。已有授权无需重复申请。
 
+## 分层快测梯子
+
+- 只改文档：运行 `git diff --check`，核对链接、路径和引用。若单测读取这份文档，再跑对应单测。
+- 改代码：先跑 `pnpm typecheck:src`，再跑受影响的单文件单测（如 `pnpm test --runInBand --runTestsByPath src/modules/permissions/protected-role-codes.spec.ts`）和 `pnpm check:rbac`。
+- 需要扩大检查时，`pnpm typecheck` 还覆盖测试和脚本。缓存 lint 用 `pnpm lint:cached`，跨文件规则以 CI 冷检查为准。
+- 禁止在本机跑全量 E2E（440+ 个测试文件），包括会间接触发全量的 `pnpm agent:check:full`。全套交给 GitHub CI 并行跑。
+
+## 已拍板不重做清单
+
+- 三仓首发已上线。活动报名不设贡献分门槛。
+- E4、短信、企微保持关闭。旧考勤单已退役，考勤看场次打卡事件和有效服务时段。
+- 不使用 `.cursorignore`。默认检索范围由 `.ignore` 控制，查迁移、变更记录、测试夹具或生成客户端时指定路径。
+- 协作规则统一写在各级 `AGENTS.md`，同目录 `CLAUDE.md` 只保留 `@AGENTS.md`。
+
 ## 工作方式
 
-- 阅读本文件；首发候选查[固定提交](docs/stage1/PROGRESS.md)，运行环境查[现场边界](docs/current-state.md)，进入模块时读当地 `CLAUDE.md`。
+- 阅读本文件；首发候选查[固定提交](docs/stage1/PROGRESS.md)，运行环境查[现场边界](docs/current-state.md)，进入模块时读该目录的 `AGENTS.md`。
   细则按需读 `docs/reference/`、`docs/api-surface-policy.md` 和相关 `docs/ops/`。
 - 先查实际代码、引用链和测试，再改动。当前事实以代码、GitHub 状态和现场证据为准；
   历史文档只作证据。规则与事实冲突时说明冲突，不默默选一边。
@@ -15,7 +29,7 @@
 
 ## 工具入口
 
-环境版本、命令、CI 与发版流程见 [开发与交付](docs/process.md)。日常用 `pnpm agent:check:quick`；
+环境版本、命令、CI 与发版流程见 [开发与交付](docs/process.md)。按上面的分层快测选择检查，
 涉及 API 契约用 `pnpm agent:check:api`。按实际改动选择定向行为测试，隔离库和现场验收各留证据。
 
 结构和授权声明的机器检查入口是 [ESLint 配置](eslint.config.mjs)、[仓库规则](eslint.harness.mjs)
@@ -38,7 +52,7 @@
   capabilities 不是权限码，`/me/*` 与 `/my/*` 分离。D-6：App DTO 不派生自 Admin，
   L3 默认不返回（content 读面既有例外见 `docs/api-surface-policy.md` §9.6）。
 - 保持 [会话与防枚举合同](docs/reference/auth-jwt-refresh.md) 及
-  [认证模块约束](src/modules/auth/CLAUDE.md)。我方可控耗时分支归一，上游耗时仅有界缓解，
+  [认证模块约束](src/modules/auth/AGENTS.md)。我方可控耗时分支归一，上游耗时仅有界缓解，
   残余差异为已接受决策。第三方真实链仍须 T6 真机验证。
 - 基础设施维持两个 cron；不自行新增 Redis、queue、LLM、vector、多租户或自动数据清理。
   既定业务行为及以上决策需维护者明确授权才能重开。

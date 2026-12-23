@@ -48,15 +48,11 @@ const ACTIVITY_LIST_SCOPE_CODES = [
   'activity.complete.record',
 ] as const;
 
-// V2 第一阶段批次 3A activities service。
-// 详见 docs:
-//   - 批次3_API前评审决议表.md v1.0 §1.7 / §1.11 / §1.12
-//   - 批次3_schema草案_activities_attendances.md v0.5
+// 活动编排。发布、责任和结算约束见本目录 AGENTS.md。
 //
 // 关键约定:
 // - Role 过滤(Q-A7):USER 仅可见 statusCode ∈ {published, completed} 且 deletedAt=null
-// - 状态机闭集:draft / published / cancelled / completed(completed 留字典占位,Q-A11)
-// - 状态机转移:draft → published(publish);draft|published → cancelled(cancel);published → completed
+// - 发布、取消与完结的合法状态转换见 ActivityStateMachine。
 // - completed/cancelled 终态仅允许展示字段白名单更新；软删另受参与数据守卫约束
 // - 字典校验:activityTypeCode 必填,genderRequirementCode 传入时校验
 // - 组织节点禁根:organizationId 必填,但 service 校验 organization.parentId !== null

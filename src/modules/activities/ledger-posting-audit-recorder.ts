@@ -7,7 +7,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 // 账本统一生效(合同 §5.13)的 audit 组装。
 //
 // ⚠️ **不新增 AuditLogEvent**:沿本模块既有 `activity.publish` 伞事件 + `extra.operation`
-//    区分的范式(activities/CLAUDE.md「不改 audit event 名」红线;前四刀同处置)。
+//    区分的范式(activities/AGENTS.md「不改 audit event 名」红线;前四刀同处置)。
 //    `operation` 取 `settlement-ledger-commit`。
 //
 // 🔴 **本 recorder 是"原子切换"那条判据的落点**:它是 `commitBatch` 事务里的**最后一步**。

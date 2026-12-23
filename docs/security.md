@@ -169,7 +169,8 @@ req.body.stepUpToken
 
 - **`tokenVersion` 字段**(本期不做;`User` schema 不增字段):依靠 access TTL 15m 自然过期 + `JwtStrategy.validate` 每请求查库阻断 DISABLED / 软删 user
 - **access token 不主动吊销**:改密 / 手机或微信身份换绑 / 禁用 / 删除后不做 blacklist；ACTIVE 且未软删用户的旧 access 在剩余 ≤ 15m TTL 内仍可用，禁用 / 删除由 `JwtStrategy.validate()` 下一请求阻断；strategy 只看 `deletedAt === null && status === UserStatus.ACTIVE`,**不读** `passwordHash` / `tokenVersion`
-- access token blacklist / JWT revoke list / Redis / Queue / Cron(2026-06-11 注:cron 能力已按升级路径限定解锁**仅生日批**,见 current-state §3;**token 清理类 cron 仍不做**)/ 完整 OAuth tree / refresh_tokens 查询接口 / 已登录设备列表 UI / 单设备管理 / device fingerprint / 微信小程序 OAuth(2026-06-12 注:微信小程序**登录**已解锁落地——code2session 第三认证端点,见上文速查表与 [`wechat-mini-login-review.md`](archive/reviews/wechat-mini-login-review.md);完整 OAuth 网页授权 / unionid 体系 / session_key 存储仍不做)
+- 不引入 access token 黑名单、JWT 撤销列表、Redis、队列或 token 清理定时任务。现有定时任务仅限[生日祝福和到期提醒](../src/modules/notifications/AGENTS.md#两个-cron)。
+- 不提供 refresh token 查询、已登录设备列表、单设备管理或设备指纹。微信小程序登录已接入 code2session，范围见[登录评审](archive/reviews/wechat-mini-login-review.md)，不扩展到完整网页 OAuth、unionid 体系或 session_key 存储。
 - 续登凭证默认仍走原 JSON 契约。HttpOnly Cookie 仅允许用于 [P0-E 同源 HTTPS H5 传输例外](reference/auth-jwt-refresh.md);不得扩到其他端点、跨域或 CORS 凭证。代理须屏蔽原始 Cookie/Set-Cookie 日志。
 
 ### refresh token 安全策略(P0-E PR-3 + [`identity session P0 PR2`](archive/reviews/identity-session-p0-step-up-logout-review.md) 锁定)
@@ -207,7 +208,7 @@ req.body.stepUpToken
 
 ## RBAC / scoped-authz 交叉引用
 
-本文件不是 RBAC / scoped-authz(组织职务 + 分管 + 统一鉴权)的权威源,只覆盖认证(登录 / 密码 / token)相关安全策略,不重复判权设计。权威入口:[`AGENTS.md §2`](../AGENTS.md)(判权单轨)、[`reference/auth-jwt-refresh.md`](reference/auth-jwt-refresh.md) / [`reference/roles-admin-protection.md`](reference/roles-admin-protection.md)、[`src/modules/authz/CLAUDE.md`](../src/modules/authz/CLAUDE.md)(判权大脑本地事实)、[`ops/scoped-authz-go-live-checklist.md`](ops/scoped-authz-go-live-checklist.md)(上线初始化 SOP)。
+本文件覆盖登录、密码和令牌。业务授权见[根规则](../AGENTS.md#实现边界与既定决策)、[认证与续登](reference/auth-jwt-refresh.md)、[管理员保护](reference/roles-admin-protection.md)和[授权模块](../src/modules/authz/AGENTS.md)。权限初始化见[上线核对清单](ops/scoped-authz-go-live-checklist.md)。
 
 ## 控制面审计(control-plane audit)权威规则
 
@@ -249,7 +250,7 @@ Admin 读取他人档案、紧急联系人、自购保险、证书、考勤与�
 | 队员自购保险 | `member-insurance.read.other` | `member` / member id |
 | 证书列表 / 详情 | `certificate.read.other` | list=`member`;detail=`certificate` |
 | 资质布尔查询 | `certificate.read.qualification-flag` | `member` / member id |
-| 考勤单列表 / 详情 / 审核详情 | `attendance-sheet.read.other` | list=`activity`;detail=`attendance_sheet` |
+| 结算审核列表 / 审核详情 | `attendance-sheet.read.other`（保留原事件名） | [结算读取审计](../src/modules/activities/settlement-read-audit-recorder.ts)使用 `attendance_settlement_version`，以 `extra.operation` 区分列表和详情 |
 | 活动报名 CSV | `registration.review` + `extra.operation='export'` | `activity` / activity id |
 | 招新列表 / 详情 / CSV / 证书图 / 发号预检 | `recruitment-application.read.other` | `recruitment_application` 或 `recruitment_cycle` |
 | 招新证件图 | `recruitment-application.id-card-image.read` | `recruitment_application` / application id |

@@ -6,7 +6,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 // 一审 / 终审(合同 §5.11)的 audit 组装。
 //
 // ⚠️ **不新增 AuditLogEvent**:沿本模块既有 `activity.publish` 伞事件 + `extra.operation`
-//    区分的范式(activities/CLAUDE.md「不改 audit event 名」红线;前三刀同处置)。
+//    区分的范式(activities/AGENTS.md「不改 audit event 名」红线;前三刀同处置)。
 //    `operation` 取 `settlement-first-review` / `settlement-final-review`。
 //
 // extra 闭集(只放机器判定的输入与结论,不放人名；一审调整仅记录参与身份、分值与两次依据):

@@ -16,7 +16,7 @@ import { WECOM_IDENTITY_STATUS } from '../wecom/wecom.types';
 // 只吃 `tx`,不吃 Service,跨模块 import 不产生任何 Nest 模块边。
 //
 // 为什么落在 users 而不是 wecom(§4.2 依赖方向):`wecom` 是**通道层**,
-// [`wecom/CLAUDE.md`](../wecom/CLAUDE.md) 明文「`wecom_identities` 的**写**不归本模块,
+// [`wecom/AGENTS.md`](../wecom/AGENTS.md) 明文「`wecom_identities` 的**写**不归本模块,
 // 本模块对 User 无感知」。本原语的入参恰恰是两个 userId,归属 users。
 //
 // ⚠️ 锁序(§9.1 全局固定):`WecomSettings → User → WecomIdentity → WecomAuthAttempt →

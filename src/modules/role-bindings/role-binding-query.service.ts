@@ -63,7 +63,7 @@ export class RoleBindingQueryService {
   // 分页总表(旧 bare 数组端点逐字不动的兄弟路由)。过滤 = 既有 5 项 + scopeOrgId / roleCode /
   // principalQ(多态主体模糊,批量解析 id 集,零 N+1)/ includeExpired(默认 false = 仅当前生效)/
   // q(note + 角色 code/显示名)/ expand=role,principal(D6 约定;缺省不展开,响应形状与旧端点一致)。
-  // 仅展示,不判权(scoped 绑定入库即止铁律不变)。
+  // 列表用于展示绑定，实际生效范围由 AuthzService 按资源核对。
   async page(
     user: CurrentUserPayload,
     query: PageRoleBindingsQueryDto,

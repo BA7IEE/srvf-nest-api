@@ -2,22 +2,22 @@
 
 > **本文件只用于专用本地联调数据库，不得复制命令操作正式环境。**
 >
-> 当前能力已随 **v0.62.0 release**，但 production 尚未部署；本文件仍只用于本地验收。前端手工联调只使用按
+> 三仓首发已上线。本文仅说明隔离环境的验收步骤。前端手工联调只使用按
 > [`activity-responsibility-workflow-local-bootstrap.md`](activity-responsibility-workflow-local-bootstrap.md)
 > 建立的 `app_local_frontend` / `app_local_frontend_<suffix>` 专用可销毁数据库；自动测试继续只用自动派生的
 > `app_test_*`、CI 临时测试库或 Docker Smoke 临时库。它不是正式上线、部署或切换指令。
 
 ## 1. 现在能做什么
 
-后端已经提供从“正式队员发起活动”到“发布审核、报名管理、考勤提交、独立两级审核、退回修改、负责人移交、活动完结”的完整开发版接口。当前本地验收的完成标志是：
+先核对专用联调环境的活动责任开关和 `ACTIVITY_V11_WORKFLOW_ENABLED`。场次写入和结算需要对应工作流已获准启用。只准备测试账号不会自动满足这些条件，开关关闭时不能改走旧考勤入口。
 
-- 活动为 `completed`；
-- owner 已声明考勤全部提交；
-- 没有 `pending`、`pending_final_review` 或 `returned` 的有效考勤单；
-- 详情返回 `closure.status === 'closed'`；
-- `closure.nextAction === null`。
+验收范围包括发起与发布、报名、现场打卡、委托和移交、结算审核、入账、关账与完结。旧考勤单及负责人声明入口已退役，现行读写见[场次考勤](../reference/attendance-authz-wecom.md)。
 
-`closure` 没有 `closed` 布尔字段。前端必须判断 `closure.status`，不要自行汇总考勤单推导闭环。
+验收普通活动的最终状态时，分别核对以下结果。
+
+- 结算版本已批准，关联账本批次为 `committed`。
+- 结算工作台的 `run.currentClosureRevision` 有值，管理详情返回 `closure.status='closed'` 和 `closure.nextAction=null`。
+- 活动状态为 `completed`。完结和关账分别验证，不用其中一项推断另一项。
 
 ## 2. 本地测试账号
 
@@ -31,16 +31,16 @@ A–I 会使用以下职责账号：
 - `local_fe_owner`：普通正式队员、主流程发起人和发布后的初始 owner；
 - `local_fe_publish_reviewer`：组织 A 的显式发布审核员，也单独验证本人活动直发；
 - `local_fe_registration_collab` / `local_fe_attendance_collab`：发布后由 owner 通过业务接口委托；
-- `local_fe_first_a` / `local_fe_first_b`：组织 A 的显式考勤一审员；
-- `local_fe_final_a` / `local_fe_final_b`：组织 A 的显式考勤终审员；
+- `local_fe_first_a` / `local_fe_first_b` 用于组织 A 的结算一审。
+- `local_fe_final_a` / `local_fe_final_b` 用于组织 A 的结算终审。
 - `local_fe_new_owner`：负责人移交目标；
-- `local_fe_participant_a` / `local_fe_participant_b`：报名、GPS 签到签退和 approved-only 对账；
+- `local_fe_participant_a` / `local_fe_participant_b` 用于报名、场次打卡和入账后对账。
 - `local_fe_unrelated_admin`：只有正常 `biz-admin`，没有 test-only legacy activity role；
 - `local_fe_cross_org`：本人属于组织 A，只对组织 B 持有精确跨组织发起授权；
 - `local_fe_org_b_owner`：组织 B 的正式队员和发布审核员，用于建立“组织 B 中别人负责”的活动；
 - `local_fe_volunteer` / `local_fe_reserve` / `local_fe_no_grade`：三个发起准入负例。
 
-本地正常验收中的发布审核员、考勤一审员和终审员必须使用显式 scoped RoleBinding，不能使用 SUPER_ADMIN 掩盖角色配置问题。实际系统中 SUPER_ADMIN 保留紧急兜底权限，但仍受考勤提交人不能审核自己、最近重提人不能审核自己、一审人不能终审同一张单等人员隔离规则约束，不应作为日常审核人员配置使用。
+本地验收用有明确范围的 RoleBinding 验证发布审核和结算一审、终审。提交人、一审人、终审人须为三个不同账号，SUPER_ADMIN 也受人员隔离约束。
 
 开始 A–I 前的 fixture verify 还会拒绝 fixture Member 的 active 职务、分管关系，以及关联职务的 active
 `POSITION_ASSIGNMENT` RoleBinding；这些来源为零，才能证明 reviewer、owner 和跨组织能力没有被动态授权掩盖。
@@ -52,8 +52,8 @@ A–I 会使用以下职责账号：
 | 看我参加过或报名的活动 | 我参与的活动 | `GET /api/app/v1/my/activities` |
 | 看我发起、主责或协办的活动 | 我发起或负责的活动 | `GET /api/app/v1/my/managed-activities` |
 | 审核活动发布 | 待发布审核 | `GET /api/admin/v1/activity-publish-reviews?status=pending` |
-| 审核考勤一审 | 待一审 | `GET /api/admin/v1/attendance-sheets?statusCode=pending` |
-| 审核考勤终审 | 待终审 | `GET /api/admin/v1/attendance-sheets?statusCode=pending_final_review` |
+| 审核结算版本 | 待一审 | `GET /api/admin/v1/attendance-settlements?reviewStage=first` |
+| 终审结算版本 | 待终审 | `GET /api/admin/v1/attendance-settlements?reviewStage=final` |
 
 后三项是 Admin 审批面，不要塞进 App 的“我参与的活动”。能看到列表也不等于能操作某条资源。
 
@@ -67,8 +67,8 @@ A–I 会使用以下职责账号：
 2. `endAt` 使用当天可实际等待结束的短时间窗；
 3. `registrationDeadline` 早于 `endAt`，但要给前端操作保留足够时间；
 4. `locationLongitude` / `locationLatitude` 填前端测试设备可实际到达的位置；
-5. 活动开始后，由两名参与者走真实 GPS 签到、签退；首次签退至少在签到 36 秒后；
-6. 活动自然到达 `endAt` 后再执行 I。若时间安排失误，重建一场本地活动，不得用 SQL、Prisma Studio 或手改系统时钟跳状态。
+5. 为参加者安排有效场次和岗位，按该场次的打卡时间窗、位置和二维码要求完成签到、签退。
+6. 等待活动自然结束并满足签退宽限期后再封场。若时间安排失误，重建一场本地活动，不得用 SQL、Prisma Studio 或手改系统时钟跳状态。
 
 建议分别建立三场本地活动：A + C–I 共用的“普通送审主流程”、B 的“审核员本人直发”、H 的“跨组织授权边界”。不要把三类互斥角色关系硬塞进同一场活动。
 
@@ -98,8 +98,8 @@ A–I 会使用以下职责账号：
 
 ### C. 报名审核责任
 
-1. `local_fe_participant_a` 和 `local_fe_participant_b` 分别调 `POST /api/app/v1/my/registrations`，状态进入 `pending`。
-2. owner 可在 `/:activityId/registrations` 审核通过。
+1. 两名参与者按[队员端交接](../handoff/miniapp.md)提交场次报名，使用响应中的真实状态。选择先到先得时，成功分配的报名可直接通过，满员时进入候补。
+2. 用 `GET /api/app/v1/my/managed-activities/:activityId/registrations` 核对报名和分配结果。需要审核的记录按其当前状态和授权操作，不预设每条都是 pending。
 3. `local_fe_unrelated_admin` 即使有通用管理角色也应收到 `30100`。
 4. owner 通过真实协办接口把 `local_fe_registration_collab` 添加为
    `canManageRegistrations=true, canManageAttendance=false` 的协办人。
@@ -109,37 +109,23 @@ A–I 会使用以下职责账号：
 
 1. owner 通过真实协办接口把 `local_fe_attendance_collab` 添加为
    `canManageRegistrations=false, canManageAttendance=true` 的协办人。
-2. 到主流程活动时间窗后，`local_fe_participant_a` / `local_fe_participant_b` 分别通过
-   `POST /api/app/v1/my/activities/:activityId/check-in` 和 `check-out` 产生真实 GPS 证据；经纬度使用测试设备当前位置，
-   不从数据库伪造，签到后至少 36 秒再首次签退。
-3. `local_fe_attendance_collab` 从 `check-ins` 和 `attendance-sheet-draft` 整理草稿，再向
-   `attendance-sheets` 提交。
-4. 返回的 `submitterUserId`、`lastSubmittedByUserId` 应是真实协办用户；owner assignment 不变。
-5. 报名协办人和无活动责任的通用管理员不能提交考勤。
-6. 考勤提交按钮与审核按钮必须分开。拥有考勤协办责任不等于拥有一审或终审权限。
+2. 两名参与者分别调用 `POST /api/app/v1/activities/:activityId/sessions/:sessionId/punches/check-in` 和同路径的 `check-out`。位置从设备获取，不伪造坐标。
+3. 考勤协办人从管理活动的 `onsite/sessions` 和 `sessions/:sessionId/attendance-roster` 核对到场与服务时段。只有报名管理职责的协办人不能代办考勤。
+4. 由负责人在满足封场条件后调用 `POST .../:activityId/evidence-seals`。有缺口时核查打卡、待复核事件和人员范围，再重试。
 
-### E. 独立一审和终审
+### E. 生成草稿、送审和独立审核
 
-1. 有效考勤单从 `pending` 开始。
-2. `local_fe_first_a` / `local_fe_first_b` 承担互相独立的一审轮次，通过后进入
-   `pending_final_review`。
-3. `local_fe_final_a` / `local_fe_final_b` 承担独立终审，通过后进入 `approved`。
-4. 原提交人或最近重提人不能一审、不能终审；一审人不能终审同一张单。
-5. 上述人员隔离对 `SUPER_ADMIN` 同样生效。
-6. 只有终审通过后，`/api/app/v1/my/attendance-records` 和 `/api/app/v1/my/participation-summary` 才计入工时、记录数和贡献值。
+1. 以下 App 路径均相对 `/api/app/v1/my/managed-activities/:activityId`。负责人或有权限的考勤协办人调用 `POST settlement/generate`。若返回 `outcome=job`，用返回的任务 ID 查询进度，成功后刷新 `GET settlement`。
+2. 从工作台核对封场、缺口与草稿版本。按需要校对明细和分类时长，用 `POST settlement/submit` 提交，带上操作键、草稿版本、封场 ID 和确认信息。
+3. 后台从 §3 对应列表进入 `GET /api/admin/v1/attendance-settlements/:id/review-detail`，这里的 ID 是结算版本 ID。每次操作先读取当前详情，按契约提交封场与版本信息、内容摘要和操作键。
+4. 独立一审员调用 `POST .../:id/first-approve`。一审后版本仍为 `submitted`，流程进入待终审。另一名终审员刷新详情后调用 `POST .../:id/final-approve`。
+5. 用 `GET .../:id/posting-batch` 核对账本批次。版本 `approved` 只证明审核通过，批次 `committed` 后再核对已入账结果。
 
-### F. 一审、终审退回修改
+### F. 退回与重提
 
-一审退回和终审退回都要实际走一遍：
+在独立轮次分别验证一审和终审退回。审核员对对应版本调用 `POST .../:id/first-return` 或 `final-return`，填写 `note`。核对原版本为 `returned`，工作台可重新处理草稿。
 
-1. 审核员必须填写退回原因；单据进入 `returned`。
-2. 前端展示退回原因、“修改”和“重新提交”，原 records 必须仍可读取。
-3. owner 或考勤协办人先 `PATCH` 编辑，再 `POST .../:sheetId/resubmit`。
-4. 重提后回到 `pending`，当前审核人、终审人、退回人、退回原因和退回阶段字段按契约清空，历史由审计保留。
-5. 最近重提人不能审核自己的单据。
-6. 重新从一审开始，由另一名一审员和独立终审员最终通过。
-
-`22082` 表示退回原因缺失，`22083` 表示当前状态不能重提。
+修改后，提交人携带当前草稿版本和封场信息，调用 App 的 `POST settlement/versions/:versionId/resubmit`。核对新版本重新进入一审，原版本及其审核记录保留。按新版本重新验证人员隔离。
 
 ### G. 负责人移交
 
@@ -151,7 +137,7 @@ A–I 会使用以下职责账号：
 - `retainPreviousOwnerAsCollaborator=true` 时，旧 owner 转为同时管理报名和考勤的协办人；
 - 历史 assignment、binding 和 transfer audit 不删除。
 
-移交后只有新 owner 能声明考勤全部提交。
+移交后刷新双方的管理详情。只有新负责人可以行使负责人专属权限，旧负责人若保留协办身份，仍按协办范围判权。
 
 ### H. 跨组织发起
 
@@ -171,16 +157,10 @@ A–I 会使用以下职责账号：
 
 ### I. 最终闭环
 
-本地验收使用真实状态接口，顺序如下：
-
-1. 等待主流程活动自然到达 `endAt`；不得直接修改数据库时间、Activity 状态、审核状态或 closure 字段。
-2. 当前 owner `local_fe_new_owner` 调 `POST /api/admin/v1/activities/:id/complete`，活动从
-   `published` 进入 `completed`。
-3. 当前 owner 调 `POST /api/app/v1/my/managed-activities/:id/declare-attendance-complete`。
-4. 所有 `returned` 单修改重提，所有 `pending` 完成一审，所有 `pending_final_review` 完成终审。
-5. 重新读取 managed detail，确认 `closure.status='closed'`、`closure.nextAction=null`、`counts.unresolvedAttendanceSheets=0`。
-
-代码也允许在活动已结束但仍为 `published` 时先声明、后完结；前端不用推导顺序，按 detail 的 `closure.nextAction` 引导即可。`rejected`、`final_rejected` 和软删除单属于已解决历史，不阻挡闭环。
+1. 等待真实结束时间和签退宽限期，不直接修改数据库时间、审核状态或关账字段。核对封场、送审和入账已完成。
+2. 新负责人读取 `GET /api/app/v1/my/managed-activities/:activityId/settlement` 后调用 `POST .../:activityId/settlement/close`，传 `operationKey`、`expectedSettlementVersionId`、`expectedPostingBatchId`。如返回 `blocked`，展示缺口并处理后再核对。
+3. 若关账后活动仍为 `published`，由当前负责人按[手机端完结活动](../handoff/miniapp.md#手机端完结活动)调用 `POST .../:activityId/complete`。
+4. 重新读取管理详情、结算工作台与本人参与汇总，按 §1 核对结果。
 
 ## 5. 按钮显示规则
 
@@ -190,17 +170,16 @@ A–I 会使用以下职责账号：
 | 直接发布 | 详情 `publishReview.canDirectPublish=true` 且活动状态允许 | `publishedBy`、页面可见 |
 | 提交发布审核 | 本人是 initiator、活动为可提交 draft、无 pending review | capability 单独为 true |
 | 管理报名 | `myResponsibility.canManageRegistrations=true` + 报名状态允许 | 通用管理员 |
-| 管理考勤 | `myResponsibility.canManageAttendance=true` + 单据状态允许 | 管理报名能力 |
-| 一审 | Admin action/resource 判权通过 + `statusCode=pending` + 非提交/重提人 | 能看考勤页 |
-| 终审 | Admin action/resource 判权通过 + `statusCode=pending_final_review` + 人员隔离通过 | 一审资格或 SUPER_ADMIN |
-| 修改、重提 | `statusCode=returned` + 本活动考勤责任 | 任意管理员 |
-| 声明考勤完成 | 当前 `myResponsibility.responsibilityType='owner'` + `closure.nextAction` 对应 | initiator、旧 owner、`publishedBy` |
+| 管理考勤 | `myResponsibility.canManageAttendance=true`、场次状态和操作条件 | 管理报名能力 |
+| 一审 / 终审 | 结算版本、当前审核阶段、授权范围与人员隔离 | 能看结算页或具备管理员身份 |
+| 修改 / 重提 | 有对应权限、原版本为 `returned`、当前草稿允许处理 | 任意管理员身份 |
+| 关账 / 完结 | 当前负责人、对应权限及工作台实际状态，分别判断 | 发起人、旧负责人、`publishedBy` |
 
 `GET /api/app/v1/me/capabilities` 是产品入口提示，不是某一活动的最终授权证明。按钮还必须结合 resource-specific responsibility 和状态；服务端每次请求的判定才是最终结果。
 
 fixture HTTP verify 会按当前 OpenAPI 精确校验 `/me/capabilities` 和 `organization-options` 的固定字段，并继续扫描
 L3 黑名单。unknown 字段、unrelated admin 获得任何活动责任 capability、普通/负向等级账号获得审核 capability，或组织 B
-负责人同时获得考勤一审/终审能力，都会使 verify 失败。
+负责人同时获得结算一审/终审能力，都会使 verify 失败。
 
 ## 6. 常见错误码与排查
 
@@ -213,13 +192,9 @@ L3 黑名单。unknown 字段、unrelated admin 获得任何活动责任 capabil
 | `20030` | 409 | 活动当前状态不允许这个动作 |
 | `20032` | 409 | 已有待处理发布审核，不能重复提交或直接改 |
 | `20037` | 409 | 已发布活动不能直接改，要提交变更审核 |
-| `20039` | 409 | 当前还不能声明考勤全部提交，或已经声明过 |
-| `22074` | 403 | 考勤提交人或最近重提人不能终审自己的单。换用没有提交/重提过该单的显式终审员；SUPER_ADMIN 也不能绕过 |
-| `22075` | 403 | 一审人不能终审同一张单。换用另一名显式终审员；SUPER_ADMIN 也不能绕过 |
-| `22081` | 403 | 考勤提交人或最近重提人不能一审 |
-| `22082` | 400 | 退回原因不能为空 |
-| `22083` | 409 | 只有 `returned` 单据可以重提 |
-| `30100` | 403 | 对这条具体活动、报名或考勤没有操作权限。先区分“工作台可见”和“资源可操作”，再核对 scoped reviewer grant、`myResponsibility`、Activity/Sheet 状态；不要给 `biz-admin` 或 unrelated admin 补 legacy 活动角色 |
+| `20062` / `20063` | 409 | 提交人不能一审或终审自己提交的结算版本 |
+| `20064` | 409 | 一审人不能终审同一结算版本 |
+| `30100` | 403 | 核对当前活动责任、审核范围及操作权限。不能用通用角色补权掩盖问题 |
 
 前端按 `HTTP status + BizCode` 处理，不要只比对 message 文案。
 
@@ -229,57 +204,19 @@ L3 黑名单。unknown 字段、unrelated admin 获得任何活动责任 capabil
 - App 岗位：`/api/app/v1/my/managed-activities/:activityId/positions`
 - App 责任：`responsibilities`、`collaborators`、`transfer-owner`
 - App 报名管理：`/:activityId/registrations`
-- App 考勤管理：`check-ins`、`attendance-sheet-draft`、`attendance-sheets`
-- App 本人报名：`/api/app/v1/my/registrations`
-- Admin 发布审核：`/api/admin/v1/activity-publish-reviews`
-- Admin 考勤一审/终审/退回/重提：`/api/admin/v1/attendance-sheets`
-- Admin 活动完结：`POST /api/admin/v1/activities/:id/complete`
-- App 本人工时/贡献：`/api/app/v1/my/attendance-records`、`participation-summary`
+- App 场次考勤和结算见上文 D 至 I。查看报名历史用 `GET /api/app/v1/my/registrations`。
+- Admin 发布审核用 `/api/admin/v1/activity-publish-reviews`，结算审核用 `/api/admin/v1/attendance-settlements`。
+- 后台完结活动用 `POST /api/admin/v1/activities/:id/complete`。本人参与汇总用 `GET /api/app/v1/my/participation-summary`。
 
 字段和响应形状以同一提交的 `docs/handoff/openapi.json`、contract snapshot 和实际 `/api/docs-json` 为准。
 
-## 8. 30 条业务规则与现有测试
+## 8. 现有测试
 
-聚合验收只补零散用例没有串起来的接缝；已有稳定矩阵不复制。
-
-| # | 规则 | 主要现有测试锚点 |
-|---:|---|---|
-| 1 | 正式队员发起 | `activity-initiation-policy.spec.ts` — `accepts formal grade...`；`app-managed-activities.e2e-spec.ts` — `keeps /my/activities separate...` |
-| 2 | volunteer/reserve/null 不能发起 | `activity-initiation-policy.spec.ts` — `rejects non-formal grade...`；`app-managed-activities.e2e-spec.ts` — `rejects non-formal members...` |
-| 3 | 本组织发起 | 同上 initiation policy 与 managed activities E2E |
-| 4 | 跨组织 EXACT | `app-managed-activities.e2e-spec.ts` — `allows a draft move with an EXACT...` |
-| 5 | 跨组织 TREE | `app-managed-activities.e2e-spec.ts` — `allows a draft move with an ORGANIZATION_TREE...` |
-| 6 | 无跨组织权限拒绝 | `app-managed-activities.e2e-spec.ts` — `rejects an A-member moving a draft to B...` |
-| 7 | 停用/根组织拒绝 | `activity-initiation-policy.spec.ts` — `rejects ... target organization...`；managed activities root/inactive cases |
-| 8 | 普通发起人送审 | `app-managed-activities.e2e-spec.ts` — draft CRUD/submit/withdraw；本地聚合 E2E 第一条 |
-| 9 | 发布审核通过 | `activity-publish-review.e2e-spec.ts` — reviewer return then approve；本地聚合 E2E 第一条 |
-| 10 | 发布审核退回 | `activity-publish-review.e2e-spec.ts` — reviewer returns then approves v2 |
-| 11 | 持审核资格直发 | `activity-publish-review.e2e-spec.ts` — `legacy publish direct-publishes...`；本地聚合 E2E 第二条 |
-| 12 | 发布后发起人成 owner | `activity-publish-review.e2e-spec.ts`；本地聚合 E2E |
-| 13 | owner 投影 RoleBinding | `activity-publish-review-concurrency.e2e-spec.ts`；本地聚合 E2E |
-| 14 | 报名仅 owner/报名协办管理 | `app-managed-activity-registrations.e2e-spec.ts`；本地聚合自助报名→审核链 |
-| 15 | 考勤仅 owner/考勤协办提交 | `app-managed-activity-attendances.e2e-spec.ts`；本地聚合 E2E |
-| 16 | 临时协办 | registration/attendance 两个 managed E2E；本地聚合 E2E |
-| 17 | 负责人移交 | `activity-responsibilities.e2e-spec.ts`；本地聚合 E2E 的 retain/history/binding/audit |
-| 18 | 一审独立配置 | `seed-position-role-policies.e2e-spec.ts`；`participation-scoped-authz.e2e-spec.ts` |
-| 19 | 终审独立配置 | `seed-position-role-policies.e2e-spec.ts`；`attendances-final-review-authz.e2e-spec.ts` |
-| 20 | 提交人不能一审 | `action-constraints.spec.ts`；`attendances-final-review-authz.e2e-spec.ts` |
-| 21 | 提交人不能终审 | 同上 |
-| 22 | 一审人不能终审 | 同上 same-reviewer cases |
-| 23 | 一审退回修改 | `attendance-return-resubmit.e2e-spec.ts`；本地聚合真实 PATCH+resubmit |
-| 24 | 终审退回修改 | `attendance-return-resubmit.e2e-spec.ts`；本地聚合真实 PATCH+resubmit |
-| 25 | 重提后从一审开始 | `attendance-sheet-state-machine.spec.ts`；本地聚合换人复审 |
-| 26 | 终审后工时/贡献生效 | `attendances.e2e-spec.ts` approved-only cases；本地聚合前后 summary 对账 |
-| 27 | 活动责任闭环状态 | `activity-closure-policy.spec.ts`；本地聚合真实 complete/declare/review HTTP 链 |
-| 28 | 离队结束责任/投影 | `activity-responsibilities.e2e-spec.ts` — `member offboard revokes...` |
-| 29 | 已发布普通变更不能迁组织 | `app-managed-activities.e2e-spec.ts` — `rejects a published change proposal...` |
-| 30 | 发布审核快照篡改拒绝 | `activity-publish-review.e2e-spec.ts` — snapshot tamper cases |
-
-新增的 `test/e2e/activity-workflow-local-acceptance.e2e-spec.ts` 有三条聚合用例：
-
-1. App 普通送审 → 独立发布审核 → 公开可见 → 唯一 owner/binding；
-2. 无 test-only legacy role 的直发 → 自助报名 → 责任审核 → 考勤协办提交 → 一审退回/编辑/重提 → 终审退回/编辑/重提 → owner 移交 → complete/declare → approved-only 生效 → closed；
-3. 跨组织发起 grant 对别人活动的报名、考勤和完结管理不外溢。
+| 核对范围 | 相关用例 |
+|---|---|
+| 发起、发布、管理范围与移交 | [本地流程](../../test/e2e/activity-workflow-local-acceptance.e2e-spec.ts)、[管理活动](../../test/e2e/app-managed-activities.e2e-spec.ts) |
+| 报名与考勤职责 | [报名](../../test/e2e/app-managed-activity-registrations.e2e-spec.ts)、[考勤](../../test/e2e/app-managed-activity-attendances.e2e-spec.ts) |
+| 结算、人员隔离与关账 | [工作台](../../test/e2e/activity-batch2-9a-settlement-workbench.e2e-spec.ts)、[审核](../../test/e2e/activity-settlement-review.e2e-spec.ts)、[关账](../../test/e2e/activity-settlement-closure.e2e-spec.ts) |
 
 ## 9. 本地执行与清理
 
@@ -315,7 +252,7 @@ token、密码、`DATABASE_URL`、数据库确认值或其他 secret 贴进 issu
 - activity.statusCode：
 - publishReview.status：
 - myResponsibility：
-- attendanceSheet.statusCode：
+- 结算版本、审核阶段和账本批次状态：
 - closure.status：
 - 预期行为：
 - 实际行为：
@@ -323,9 +260,9 @@ token、密码、`DATABASE_URL`、数据库确认值或其他 secret 贴进 issu
 - 是否每次必现：
 ```
 
-## 11. 后端功能冻结
+## 11. 联调反馈分类
 
-本地 bootstrap 合并后，活动责任闭环后端进入前端联调冻结。联调反馈先分类：
+按下列情况区分联调反馈。
 
 1. 后端已有，只是前端未使用；
 2. 契约漏写；
@@ -335,12 +272,7 @@ token、密码、`DATABASE_URL`、数据库确认值或其他 secret 贴进 issu
 联调修复 PR 可以处理第 2、3 类，以及明确复现的权限、状态机、性能或安全问题。第 4 类必须回到产品确认，不能直接修改
 业务角色、审核层级、活动主状态、谁发起谁负责、临时委托、一审/终审隔离、跨组织授权、贡献值/工时制度或已发布活动组织迁移规则。
 
-## 12. 当前没有做什么
+## 12. 环境边界
 
-- 没有正式环境、正式用户、真实业务数据或正式 fleet；
-- 没有执行正式环境 migration、seed、历史活动认领或真实 RoleBinding 配置；
-- 没有修改正式环境变量，没有 drain、部署、恢复流量、release、tag 或版本号变更；
-- 没有新增活动 endpoint、DTO 字段、BizCode、业务角色、Permission、schema、migration 或 cron；
-- 没有预制 draft/published 活动、owner/collaborator 投影、发布审核、报名、考勤或闭环状态；
-- 没有删除 gate=false 兼容分支；
-- 未来正式上线必须按届时批准的 release tag 和不可变 image digest 重新验证，不能把本次 SHA 当作永久发布锚点。
+本地仅用合成数据，不执行生产迁移、初始化、认领、配置、部署或切换。本地验收结果不代表线上版本或开关状态。
+生产变更另行授权，按目标版本和现场回执核对[维护步骤](activity-responsibility-workflow-rollout.md)。

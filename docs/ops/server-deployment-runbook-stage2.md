@@ -144,10 +144,8 @@ region = ap-guangzhou
 两者都是纯 env,**改了重启即可生效**,与 1.3 的不可逆完全不同。
 
 ⚠️ 「新增两个」是**相对第一阶段的增量**,不是必填项的全集。
-production 下 fail-fast 的必填项共 **12 条**,另外 10 条在 smoke 阶段就已必填 ——
-完整清单见[第一阶段 §2.6](./server-deployment-runbook.md);
-其中五把 `*_ENCRYPTION_KEY` **一经启用不得更换**,那一节写了后果。
-清单由 `pnpm ops:required:check` 机器核对(CI Fast checks 里跑)。
+切换前对照[第一阶段清单](./server-deployment-runbook.md)和目标版本的[启动配置](../../src/config/app.config.ts)，逐项核对两阶段共用变量及生产专用变量。
+其中五把 `*_ENCRYPTION_KEY` **一经启用不得更换**，后果见第一阶段的密钥纪律。
 
 ### 1.6 `APP_CORS_ORIGIN` 要换成真实域名
 

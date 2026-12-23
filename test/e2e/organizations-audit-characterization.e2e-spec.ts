@@ -13,7 +13,7 @@ import { createTestApp } from '../setup/test-app';
 //
 // 目标:锁定 organizations.service.ts(create/move/updateStatus/softDelete)四处新增
 // `auditLogs.log(...)` 调用的 payload 形状(event / resourceType / before-after),并证明:
-//   - update(PATCH)不写 audit(锁定设计,非遗漏;详见 src/modules/organizations/CLAUDE.md)
+//   - update(PATCH)不写 audit(锁定设计,非遗漏;详见 src/modules/organizations/AGENTS.md)
 //   - move 同父幂等 no-op 分支不写 audit(无实际变更)
 //   - 4 处写点均 inline-in-transaction(tx 传参)——audit 写失败 → 整个 $transaction 回滚
 //

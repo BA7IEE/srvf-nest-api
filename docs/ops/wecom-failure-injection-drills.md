@@ -369,5 +369,5 @@ WHERE "eventType" LIKE 'notification.wecom-%' AND status = 'processing';
 - 消息链上线与回滚:[`wecom-message-channel-rollout.md`](wecom-message-channel-rollout.md)
 - 试点执行与十项留证:[`wecom-pilot-playbook.md`](wecom-pilot-playbook.md)
 - 后台配置与身份链:[`wecom-backend-configuration-sop.md`](wecom-backend-configuration-sop.md)
-- Outbox 不变量:[`src/modules/notifications/CLAUDE.md`](../../src/modules/notifications/CLAUDE.md)
+- Outbox 不变量:[`src/modules/notifications/AGENTS.md`](../../src/modules/notifications/AGENTS.md)
 - DEV_STUB 注入实现:[`dev-stub-wecom.provider.ts`](../../src/modules/wecom/providers/dev-stub-wecom.provider.ts)

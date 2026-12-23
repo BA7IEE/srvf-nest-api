@@ -40,15 +40,8 @@ import {
 //    此后统计、评价资格、入队进度全部读它。它的失败模式不是报错,是**悄悄关掉一场
 //    没算完的活动** —— 因此本文件每一处判定都走拒绝,没有一处走"警告后放行"。
 //
-// ## ⭐ 本刀**不动**旧关账路径(goal 背景红线,不是遗漏)
-//
-// 合同 §1.2 还要求「删除 `declareAttendanceComplete` 的关账权威地位」「
-// `activity-closure-policy.ts` 改为读最新有效 ClosureRevision」——**那是既有行为 +
-// 既有 e2e 断言的变更**,本仓铁律:改既有 e2e 断言 = 改行为契约 ⇒ 停下报告。
-// ⇒ 本刀只**新建**本服务,与旧路径并存;旧路径退场另立一刀并单独拍板
-// (已登记在 `NEXT_TASKS` P1-28「已知行为契约冲突」)。
-// ❌ 本刀不删旧路径、不改 `activity-closure-policy.ts`、不改
-//    `app-managed-activities.service.ts`、不改任何既有 e2e 断言。
+// ActivityClosurePolicy 通过 currentClosureRevision 读取关账结果。
+// ❌ 不以已退役的负责人声明或活动完结状态判断是否关账。
 //
 // ## 锁序(§5.15 ① + §10.1;与前五刀同序,不得倒置)
 //
@@ -102,13 +95,12 @@ import {
 //    ⚠️ 且本刀**刻意不创建**那条 job —— 本刀第 ③ 类检查会把"未完成 job"算作缺口,
 //    而第 ⑧ 刀之前没有 worker 注册它 ⇒ 关账自己造出的 job 会把**更正后重新关账**
 //    永久堵死。这条已作为第 ⑧ 刀的必读约束写进报告。
-// 5. **人工复核计数今天在结构上恒为 0**:真源表 `OfflinePunchReviewItem` 至今没有定义
-//    (AMENDMENTS-v1.1.1 §3 裁定补齐字段表是第 6 批开工硬门)。闸已接上、有判据钉住,
-//    第 6 批建表时只需把计数查询填进去 —— 与第一刀封场同一处置,**不假装已经守住**。
+// 5. 待人工复核数取本活动 statusCode='pending' 的 OfflinePunchReviewItem，
+//    与封场一样，在 Activity 锁内重读。
 //
 // ## 本刀不做的事
 //
-// ❌ 零端点 / 零 DTO / 零权限码(整条结算流程的对外入口统一留到第 ⑧ 刀);判权在调用方。
+// ❌ 判权由调用方负责，HTTP 入口不能绕过活动范围和关账权限检查。
 // ❌ 零 schema;❌ 零 Punch 写路径;❌ 不新增 cron / Redis / queue。
 // ❌ 不写 `ParticipationLedgerEntry` / `MemberContributionDayState` / segment ——
 //    关账**只读账**。账是第五刀记的,关账只是给它盖章。

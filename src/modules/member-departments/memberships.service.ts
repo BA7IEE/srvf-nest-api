@@ -633,7 +633,7 @@ export class MembershipsService {
   // 源 = 目标 → 通用 400(无迁移语义;BizCode +0,沿 goal「优先复用既有码」);
   // 目标撞同维度 ACTIVE 唯一 → P2002 → MEMBERSHIP_ALREADY_EXISTS(17004)。
   // audit:单条 `membership.transfer` 事件(viaPath='membership-transfer' 沿本模块
-  // CLAUDE.md「新写入口取新 viaPath 值」铁律;end+create 两腿不再各写 set/end 事件 —— 一次迁移一条留痕)。
+  // AGENTS.md「新写入口取新 viaPath 值」铁律;end+create 两腿不再各写 set/end 事件 —— 一次迁移一条留痕)。
   async transfer(
     user: CurrentUserPayload,
     dto: TransferMembershipDto,

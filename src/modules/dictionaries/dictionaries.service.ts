@@ -167,7 +167,7 @@ export class DictionariesService {
     }
   }
 
-  // 业务详情查询:findFirst + notDeletedWhere(softDelete.util.ts);找不到 / 已软删
+  // 业务详情查询:findFirst + notDeletedWhere(soft-delete.util.ts);找不到 / 已软删
   // 统一抛 NOT_FOUND。tx 可选,事务内调用方可传入 tx。
   private async findDictTypeOrThrow(id: string, tx?: PrismaTx): Promise<SafeDictType> {
     const client = tx ?? this.prisma;

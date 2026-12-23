@@ -6,3 +6,7 @@ docs/ai-harness/ROUTE_AUTHZ.md
 test/contract/__snapshots__/*.snap
 CHANGELOG.md
 pnpm-lock.yaml
+prisma/migrations/
+changelog.d/
+test/fixtures/
+docs/handoff/clients/

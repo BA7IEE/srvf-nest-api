@@ -84,7 +84,7 @@ export type PunchEventRow = {
  * (第 5/6 批的唯一写入口与 Activity 根事务持有者),本类不自持 `$transaction`。
  *
  * ⚠️ 锁序由调用方负责,本类只提供取锁原语;既有顺序 Activity → Session → Identity → QR/Event
- * 不得反转(见 attendances/CLAUDE.md)。
+ * 不得反转(见 attendances/AGENTS.md)。
  */
 @Injectable()
 export class AttendancePunchAccessService {

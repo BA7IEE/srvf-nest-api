@@ -6,7 +6,7 @@
 > **读完要能做成什么**:按不可颠倒的顺序把消息通道打开、读懂五个运营指标各自的含义、
 > 在出事时按 §7 干净地排空并回滚。
 >
-> **状态:生产未部署,`messageEnabled` 未开启。**
+> **企微通道保持关闭。** 正式环境的版本及开关状态以维护者的现场回执为准。本文不授权启用通道。
 > 需求真相源:[`wecom-integration-t0-terminal-review.md`](../archive/reviews/wecom-integration-t0-terminal-review.md)
 > §10.4 / §10.7 / §10.8 / **§15.2 / §15.4** + D-WC-24 / D-WC-27。
 > **分工**:企业微信后台配置与身份链启用归 [`wecom-backend-configuration-sop.md`](wecom-backend-configuration-sop.md);
@@ -448,5 +448,5 @@ GROUP BY 1, 2 ORDER BY 1, 2;
 - 后台配置与身份链启用 / 回滚:[`wecom-backend-configuration-sop.md`](wecom-backend-configuration-sop.md)
 - 试点执行与十项留证:[`wecom-pilot-playbook.md`](wecom-pilot-playbook.md)
 - 失败注入剧本:[`wecom-failure-injection-drills.md`](wecom-failure-injection-drills.md)
-- 通道配置与凭证:[`src/modules/wecom/CLAUDE.md`](../../src/modules/wecom/CLAUDE.md)
-- Outbox 不变量:[`src/modules/notifications/CLAUDE.md`](../../src/modules/notifications/CLAUDE.md)
+- 通道配置与凭证:[`src/modules/wecom/AGENTS.md`](../../src/modules/wecom/AGENTS.md)
+- Outbox 不变量:[`src/modules/notifications/AGENTS.md`](../../src/modules/notifications/AGENTS.md)

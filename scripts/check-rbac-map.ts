@@ -1,13 +1,9 @@
 #!/usr/bin/env tsx
 /**
- * check-rbac-map.ts — RBAC_MAP 漂移检查
+ * check-rbac-map.ts — RBAC 代码一致性检查
  *
- * 用途:校验 seed 事实闭包权限码与 src/ 实际使用的**代码对代码**不变量。
- * (P4a 起 RBAC_MAP.md 的派生段由 generate-rbac-map.ts 生成,文档计数类检查已移除。)
- * 输出 PASS / WARN / FAIL / INFO。只读检查,不修改任何文件,不接入 CI。
- * 沿 scripts/check-codemap.ts 范式(零依赖;承接 docs/ai-harness/NEXT_TASKS.md P1-1 立项)。
- *
- * 运行:`pnpm docs:rbacmap:check`
+ * `pnpm check:rbac` 核对权限定义、调用点与路由声明，CI 的 Fast checks 也会运行。
+ * 只读，不依赖 RBAC_MAP.md 的文档计数。
  *
  * 退出码:
  *   0 — 无 FAIL(WARN / INFO 不导致非 0)
@@ -50,14 +46,13 @@ interface CheckResult {
 }
 
 const repoRoot = process.cwd();
-// 闭包必须与 docs-counts.ts / generate-rbac-map.ts 逐项**同序**一致；main() 调
-// assertSeedFactsClosure() 逐位比对 ⇒ 三份副本漏改一处即抛错，不会静默。
+// 与 docs-counts.ts 的清单逐项同序，main() 调用 assertSeedFactsClosure() 核对。
 export const SEED_FACTS_CLOSURE = Object.freeze([
   'prisma/seed.ts',
   'src/modules/permissions/permission-catalog.ts',
 ] as const);
 // 2026-08-30 Integration Foundation v1 PR6:integration/v1 成为第 6 canonical 前缀；
-// 与 generate-rbac-map.ts / contract CANONICAL_PREFIXES 同步。
+// 与契约测试中的 CANONICAL_PREFIXES 保持一致。
 const CANONICAL_PREFIXES = [
   'admin/v1',
   'app/v1',
@@ -436,8 +431,7 @@ function printSummary(results: CheckResult[]): void {
 // ---------------------------------------------------------------------------
 
 function main(): void {
-  // P4a 起本检查只做「代码对代码」不变量,不再读 RBAC_MAP.md
-  // (该文档的派生段由 generate-rbac-map.ts 生成并自带新鲜度校验)。
+  // 只比较代码，不读 RBAC_MAP.md。
   assertSeedFactsClosure(SEED_FACTS_CLOSURE);
   const seedFactSources = SEED_FACTS_CLOSURE.map(readRepoFile);
   const missingInputs = SEED_FACTS_CLOSURE.filter(
@@ -458,12 +452,6 @@ function main(): void {
 
   const results: CheckResult[] = [
     checkSeedCodesExtract(seedCodes),
-    // rbacmap-code-count / rbacmap-controller-count 已于 Harness 3.0 P4a 删除:
-    // 那两条检查的存在前提是「RBAC_MAP 由人手维护、可能与代码漂移」。该文档的派生段
-    // 现由 `pnpm docs:rbacmap` 从 seed 与 @Controller 生成,新鲜度由
-    // `generate-rbac-map.ts --check`(重新生成并比对)守护 —— 计数不一致必然表现为
-    // 生成段差异,再单独数一遍是给「不该存在的问题」打补丁。
-    // 保留下方四条**代码对代码**的不变量:它们与文档无关,是真安全网。
     checkCanonicalPrefixes(controllers),
     checkDirectCallCodesSeeded(scan, seedCodes),
     ...checkSeedCodesReferenced(scan, seedCodes),

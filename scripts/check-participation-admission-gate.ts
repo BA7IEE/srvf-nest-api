@@ -28,7 +28,7 @@
  *
  * ── 本闸**不**管什么(边界写在这里,免得「零 finding」被读成「全仓无缺口」)──
  * 1. 只看**参与域永久身份链**(`activityParticipationRevision` / `activityParticipationIdentity`)
- *    上把状态置成字面量 `'pass'` 的写。按 `activity-registrations/CLAUDE.md`,canonical
+ *    上把状态置成字面量 `'pass'` 的写。按 `activity-registrations/AGENTS.md`,canonical
  *    participation 只由 allocation 链推进,`'pass'` 是它唯一的正式录取值。legacy
  *    `ActivityRegistration` 头链是另一条(自动递补只写 `waitlisted → pending`,由后续 approve
  *    另行准入),不在本闸管辖。

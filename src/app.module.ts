@@ -113,13 +113,9 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     // 终态 scoped-authz PR4(2026-07-01;冻结稿 §3.4/§7.3):任职(position-assignments)双轴管理面
     //   (5 路由:组织轴列/建 + 队员轴列 + 撤销 + 历史;R 模式 position-assignment.* 4 码;任命/撤销写 audit)。
     PositionAssignmentsModule,
-    // 终态 scoped-authz PR5(2026-07-01;冻结稿 §3.5/§7.4):分管(supervision-assignments)管理面
-    //   (6 路由:扁平列/建/改/撤销 + 队员轴分管范围 + 组织轴被谁分管;R 模式 supervision-assignment.* 4 码;
-    //    建/撤销写 audit;分管与职务正交、绝不进判权路径,closure 仅展示读非 judge)。
+    // 分管与职务独立。AuthzService 按有效分管记录核对监督范围。
     SupervisionAssignmentsModule,
-    // 终态 scoped-authz PR6(2026-07-01;冻结稿 §3.6/§7.5):带 scope 的角色绑定(role-bindings)管理面(第 32 模块)
-    //   (4 路由:列/建 + 改/软删;R 模式 role-binding.* 4 码;建/软删写 audit)。UserRole→global RoleBinding 无损升级 =
-    //    判权唯一读源(RbacService 只读 GLOBAL);scoped 绑定入库即止、绝不进判权路径(判权是 PR8 AuthzService)。
+    // 全局绑定由 RbacService 读取，按资源和范围判权使用 AuthzService。
     RoleBindingsModule,
     MembersModule,
     MemberDepartmentsModule,
@@ -131,8 +127,7 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     ActivitiesModule,
     ActivityRegistrationsModule,
     AttendancesModule,
-    // 活动评价 F2(2026-07-16):App self PUT/GET；approved 到场资格 + completed/endAt 窗口；
-    // 0 RBAC / 0 audit / 0 cron，不 import participation 兄弟 service。
+    // 活动评价按最新有效关账版本核对到场结果、服务账和评价窗口。
     ActivityFeedbacksModule,
     // 这里维护贡献规则。实际预填由生成结算草稿的事务完成。
     ContributionRulesModule,
@@ -141,11 +136,8 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     //   schema + module + AuditLogsService.log + 2 个查询接口;
     //   emergency-contacts / certificates 写操作已迁移至 AuditLogsService。
     AuditLogsModule,
-    // V2.x C-6 RBAC:permissions / RbacRole / RolePermission / UserRole / RbacService 全套 CRUD
-    //   (沿 D7 v1.1 §4.2 / §5.1;path /api/system/v1/permissions、/roles 等;300xx 段位)。
-    //   判权双轨:入口 Guard @Roles + Service 层 rbac.can()。
-    //   P0-F(v0.15.0)后 rbac.can() 已从 attachments 扩展到管理面(rbac / config / users / audit-logs);
-    //   当前接入边界以 docs/current-state.md 与 src/modules/permissions/CLAUDE.md 为准。
+    // 权限目录、角色与 GLOBAL 绑定判权。业务授权由 Service 核实，Guard 校验声明。
+    // 具体边界见 src/modules/permissions/AGENTS.md。
     PermissionsModule,
     ServicePrincipalsModule,
     IntegrationAuthModule,
@@ -154,10 +146,8 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     // Integration Foundation v1 PR6:第六 surface 的最小身份自检 + PG 事务幂等地基。
     IntegrationApiModule,
     IntegrationIdempotencyModule,
-    // 终态 scoped-authz PR8(2026-07-02;冻结稿 §5.1/§5.2/§5.3):统一判权模块(第 33 模块)。
-    //   AuthzService(三源推导 + covers + ActionConstraint)+ ResourceResolverService(11 类资源归属解析);
-    //   0 controller / 0 端点 / 0 新码 / 0 schema。**本刀零业务消费者**(第一个消费者 = PR9 考勤终审;
-    //   explain 端点 = PR10;逐面迁移 = PR12);无 ref 判权逐字等价 rbac.can(行为锁,等价矩阵 e2e 锁定)。
+    // AuthzService 按资源归属、授权范围和动作约束判定访问。
+    // 活动、报名、队员等模块使用该服务，无资源引用时与 rbac.can 保持等价。
     AuthzModule,
     // 终态 scoped-authz PR11(2026-07-02;冻结稿 §8.4/§11 PR11):公告导入两段式管理面(第 34 模块)。
     //   2 路由(preview 零写入诊断 + execute 幂等落库);R 模式 announcement-import.{preview,execute}.record
@@ -184,13 +174,11 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     //   导出 StorageSettingsService(PostgreSQL live-read)+ StorageCryptoService(AES-256-GCM);
     //   LocalProvider / CosProvider 已实装;storage-settings 后台 CRUD 已落地。
     StorageModule,
-    // SMS 基础设施 T2(2026-06-10):通道层(settings 三端点 + send-logs + 双 Provider + 动态路由)
-    //   (冻结评审稿 docs/archive/reviews/sms-verification-infra-review.md;path /api/system/v1/sms-*;
-    //    R 模式判权;凭证 AES-256-GCM;T3 追加 SmsCodeService 与绑定端点,240xx 段位届时实装)。
+    // 短信配置、发送日志和验证码服务。认证和账号绑定使用 SmsCodeService。
+    // 通道凭证按 AES-256-GCM 加密，业务错误码见 BizCode 的 240xx 段。
     SmsModule,
-    // 微信小程序登录 T2(2026-06-12):微信通道层(settings 三端点 + 双 Provider + code2session)
-    //   (冻结评审稿 docs/archive/reviews/wechat-mini-login-review.md;path /api/system/v1/wechat-settings;
-    //    R 模式判权;appSecret AES-256-GCM;T3 追加认证/绑定端点,25xxx 段位届时实装)。
+    // 微信小程序提供通道配置和 code2session，登录与绑定分别由认证和用户模块接入。
+    // appSecret 按 AES-256-GCM 加密，业务错误码见 BizCode 的 25xxx 段。
     WechatModule,
     // 企业微信接入 T2(2026-08-01):settings 四端点 + 双 Provider + 连接诊断。
     // 与 WechatModule 并列而非合并 —— 二者身份键不同(openid vs corpId+wecomUserId),
@@ -210,7 +198,7 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     TeamJoinModule.register(LedgerQueryService),
     // CMS 内容发布模块(第 28 模块)T2(2026-06-21):content admin surface(评审稿 docs/archive/reviews/content-module-review.md;
     //   path /api/admin/v1/contents;R 模式判权 content.* 5 码;附件经 AttachmentsService 写路径 RBAC +
-    //   content 读取面自签;状态机 draft/published/archived 立即生效无 cron;app/open 面 T3/T4 后续追加)。
+    //   content 读取面自签，状态切换立即生效，无 cron。App 与公开内容各有独立控制器)。
     ContentModule,
     // B 队列 F5-T2(2026-06-11):@nestjs/schedule 全局装配——no-cron 铁律升级路径正式触发
     //   (生日批冻结稿 docs/archive/reviews/queue-b-otp-birthday-infra-review.md 拍板④/R-5;

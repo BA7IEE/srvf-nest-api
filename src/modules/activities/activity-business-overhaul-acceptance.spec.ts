@@ -2450,12 +2450,9 @@ interface AcceptanceWaiver {
  * ⇒ 一条万人用例占掉全实例 78% 的锁表条目,**两场并发即 `out of shared memory`**。
  * 那是**硬 ERROR**,而且会撒到**别的 spec** 上 —— 不是「跑得慢」,是造 flake 机器。
  *
- * ⚠️ 名字里的 `DESTINATIONS` **不是凑字数**:`scripts/check-frozen-drafts-ledger.ts` 的
- *    `activityAcceptanceCoverage()` 按「表名含 DESTINATIONS」判一条编号算不算已落地,
- *    而它自己的判别口径逐字写着「**只有前者算已落地 —— 后者在 jest 里仍是 it.todo**」。
- *    豁免条在 jest 里**不是** `it.todo` ⇒ 按那份判据自己的定义,它就该落在这一侧。
- *    这条耦合**不靠命名巧合维持**:下面「两把尺子」那条判据把台账读数与本套件的真 todo 数
- *    钉在一起,哪天台账不再把豁免算进去,读数当场差 4 条并红。
+ * ⚠️ 保留表名中的 `DESTINATIONS`，scripts/activity-acceptance-coverage.ts 的
+ *    activityAcceptanceCoverage() 据此识别已有去向的编号。永久豁免不属于 it.todo。
+ *    下方「两把尺子」核对台账读数与本套件的真实 todo 数，二者必须一致。
  */
 const PERMANENT_WAIVER_ACCEPTANCE_DESTINATIONS: Readonly<Record<string, AcceptanceWaiver>> = {
   'AC-054': {

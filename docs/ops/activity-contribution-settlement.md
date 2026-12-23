@@ -26,7 +26,7 @@ E5 工程扩展仅让新 run 在原锁内来源链和冻结政策校验下选择
 
 ## 2. 证明如何读取和解释
 
-只沿既有 Human App managed 和 Admin 审核读面读取指定版本，使用原权限和当前资格复核；不会因为有证明、SUPER_ADMIN、前端按钮或测试模式而取得写入权限。调用面见[小程序交接](../handoff/miniapp.md#e4-负责人工作台贡献证明draft-pr1380未合并未部署)和[Admin 交接](../handoff/admin-web.md#e4-原生贡献证明draft-pr1380未合并未部署)，字段以生成的 OpenAPI/client 为准。
+只沿既有 Human App managed 和 Admin 审核读面读取指定版本，使用原权限和当前资格复核；不会因为有证明、SUPER_ADMIN、前端按钮或测试模式而取得写入权限。调用面见[小程序交接](../handoff/miniapp.md#e4-负责人工作台贡献证明)和[Admin 交接](../handoff/admin-web.md#e4-原生贡献证明)，字段以生成的 OpenAPI/client 为准。
 
 - legacy 省略 `contributionProof`，不能把它当作缺失原生证据，更不能重解释旧积分。
 - native 的 `pending=true` 或空认定总分表示未准备／来源陈旧，不得显示为 0、按旧规则兜底或视作正式入账。

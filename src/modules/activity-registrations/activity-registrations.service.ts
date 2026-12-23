@@ -47,10 +47,7 @@ import {
   ListRegistrationsQueryDto,
 } from './activity-registrations.dto';
 
-// V2 第一阶段批次 3A activity-registrations service。
-// 详见 docs:
-//   - 批次3_API前评审决议表.md v1.0 §1.1 / §1.3 / §1.6 / §1.15
-//   - 批次3_schema草案_activities_attendances.md v0.5
+// 报名服务。报名头、修订和容量的写入边界见本目录 AGENTS.md。
 //
 // 关键约定:
 // - 状态机闭集 5 态:pending / pass / reject / cancelled / waitlisted

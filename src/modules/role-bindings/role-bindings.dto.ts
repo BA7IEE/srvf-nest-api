@@ -25,7 +25,7 @@ const parseQueryBoolean = ({ value }: { value: unknown }): unknown =>
 
 // 终态 scoped-authz PR6(2026-07-01;冻结稿 §3.6 / §7.5):带 scope 的角色绑定(role-bindings)CRUD + 查询 DTO 集合。
 // 出参显式列字段(永不含 deletedAt);入参严格白名单(全局 ValidationPipe forbidNonWhitelisted 兜底)。
-// **🔴 scoped 绑定入库即止,RbacService 只读 scopeType=GLOBAL、绝不判 scoped**(判权是 PR8 AuthzService)。
+// **🔴 RbacService 只读 GLOBAL、绝不判 scoped**。scoped 绑定由 AuthzService 按资源核对。
 // principalId 多态无 FK;scopeType↔scope 字段一致性 / principalType↔principalId 一致性由 service 校验。
 
 // ============ F3/C1 expand 展开子对象(路线图 §4 C1;D6 约定沿 F2 首落地形态)============

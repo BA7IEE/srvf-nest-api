@@ -1,9 +1,8 @@
-# 活动责任闭环未来正式上线 SOP
+# 活动责任工作流切换与复核
 
-> **当前尚无正式生产环境，本开发阶段不执行本文任何生产命令。**
-> 性质：未来具备正式环境和上线授权后，由维护者在受控维护窗执行的一次性 SOP，不是自动修数脚本。
-> 未来执行前必须用届时批准的正式 release tag、同一份 release 构建物和不可变 image digest 重新复核全文；当前 SHA、版本号和历史 PR 编号都不是永久发布锚点。维护实例与最终业务实例必须使用相同 image digest，该构建物必须包含活动责任闭环全部已合并修复，并重新通过届时的 CI、Docker Smoke 和人工评审。
-> 权威业务决议：[`activity-responsibility-workflow-v2-review.md`](../archive/reviews/activity-responsibility-workflow-v2-review.md)。  
+> 三仓首发已上线。本文保留首次切换时的认领、授权与整批切换步骤，仅适用于仍有对应历史数据和前置条件的环境。已完成的迁移和认领不要重复执行。
+> 变更生产环境须由维护者另行批准，在受控维护窗内核对目标版本、现场配置和回滚方案。维护实例与最终业务实例须使用同一批准构建物及不可变镜像摘要，重新核对 CI、Docker Smoke 和人工评审结果。
+> 现行考勤与结算见[场次考勤](../reference/attendance-authz-wecom.md)，早期设计见[工作流评审归档](../archive/reviews/activity-responsibility-workflow-v2-review.md)。
 > 机器可执行只读探针：[`activity-responsibility-workflow-preflight.sql`](activity-responsibility-workflow-preflight.sql)。
 
 ## 0. 安全边界
@@ -53,8 +52,8 @@ SQL 首行输出 `summary|{...}`，随后按需输出零到多行 `legacy-gap|{.
 | `legacyPublishedWithoutOwner` | 0 | 未软删 published 均已有 active owner |
 | `activeOwnerProjectionGaps` | 0 | active owner 均有 deterministic `activity-owner@ACTIVITY` RoleBinding |
 | `activityPublishReviewerBindings` | > 0 | 至少一条当前有效的发布审核绑定 |
-| `attendanceFirstReviewerBindings` | > 0 | 至少一条当前有效的考勤一审绑定 |
-| `attendanceFinalReviewerBindings` | > 0 | 至少一条当前有效的考勤终审绑定 |
+| `attendanceFirstReviewerBindings` | > 0 | 至少一条当前有效的结算一审绑定 |
+| `attendanceFinalReviewerBindings` | > 0 | 至少一条当前有效的结算终审绑定 |
 | `dataReadyForContract` | `true` | 上述条件的合取；只证明数据配置可进入 contract，不代表 fleet 已 drain |
 
 探针只把 `draft` / `published` 作为 legacy 阻断项。`completed` / `cancelled` 允许 initiator / owner 为空，继续以 `legacyUnassigned=true` 只读展示。
@@ -169,10 +168,10 @@ curl -X POST "https://<API_HOST>/api/admin/v1/role-bindings" \
 | 角色 code | 用途 | 至少配置 |
 |---|---|---:|
 | `activity-publish-reviewer` | 活动发布 / 变更审核 | 1 条有效绑定 |
-| `attendance-first-reviewer` | 考勤一审 approve / reject / return | 1 条有效绑定 |
-| `attendance-final-reviewer` | 考勤终审 approve / reject / return | 1 条有效绑定；建议 2 人互备 |
+| `attendance-first-reviewer` | 结算版本一审通过或退回 | 1 条有效绑定 |
+| `attendance-final-reviewer` | 结算版本终审通过或退回 | 1 条有效绑定，建议 2 人互备 |
 
-生产建议三个阶段使用不同人员；即使配置重叠，服务端仍会对提交人、最近重提人、一审人执行人员隔离，SUPER_ADMIN 也不能绕过。
+保留原角色代码。提交人、一审人、终审人须为不同人员，SUPER_ADMIN 也不能绕过同一结算版本的隔离检查。
 
 ### 4.2 可选跨组织发起资格
 
@@ -203,7 +202,7 @@ reviewer 探针只计入以下绑定：
 - [ ] 发布审核、一审、终审均至少一条有效绑定；终审建议两人互备。
 - [ ] 三个 reviewer 角色的固定 RolePermission 码集已与 seed 逐码核对。
 - [ ] reviewer 账号能登录，scope 与业务组织树一致。
-- [ ] 已用测试单验证：提交人不能一审 / 终审，一审人不能终审，SUPER_ADMIN 同样受限。
+- [ ] 已用测试结算版本验证：提交人不能一审 / 终审，一审人不能终审，SUPER_ADMIN 同样受限。
 - [ ] 已冻结维护窗、回滚负责人和上一版本镜像 / 配置。
 - [ ] 已确认旧 fleet、worker 和长事务的 drain 方法。
 - [ ] 真实人员对照资料只存于受控工单，不进入仓库。
@@ -245,10 +244,10 @@ reviewer 探针只计入以下绑定：
 - [ ] 发布审核工作台只见授权组织，发起人 / 最近提交人不能自审。
 - [ ] 发布成功存在唯一 owner 与 deterministic RoleBinding。
 - [ ] owner / 对应协办可管理报名、考勤；无责任关系的全局管理员不可借旧通用角色操作。
-- [ ] 一审、终审仅显式 reviewer 可做，人员隔离错误码符合契约。
-- [ ] returned 可编辑并重提回 pending；reject / finalReject 仍软删除 records。
-- [ ] managed closure 在 completed + 已声明 + 所有有效 Sheet approved 时才 closed。
-- [ ] dashboard reviewer 待办按各 action 的授权组织范围统计。
+- [ ] 在 `GET /api/admin/v1/attendance-settlements` 按 `reviewStage=first` 或 `final` 查看待审版本，核对显式授权和人员隔离。
+- [ ] 退回后保留原版本与审核记录，修改草稿后重提新版本，重新一审。
+- [ ] 终审通过后单独核对账本批次为 `committed`。关账成功后核对 `currentClosureRevision` 和管理详情里的 `closure.status='closed'`，完结另核对活动状态。
+- [ ] 发布审核与结算审核按各自权限和组织范围显示。
 - [ ] 重跑 §2，仍为 `dataReadyForContract=true`。
 
 ## 8. 回滚

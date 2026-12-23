@@ -188,7 +188,7 @@ export class RecruitmentCertificateClaimImageUrlsResponseDto {
 
 // ============ 公开面:证书标准选项(§13.3)============
 
-// 申请人侧选择器。**刻意不从 Admin DTO 派生**(recruitment/CLAUDE.md 铁律:
+// 申请人侧选择器。**刻意不从 Admin DTO 派生**(recruitment/AGENTS.md 铁律:
 // 新 open DTO 不得从 Admin DTO 派生)—— 派生会让 Admin 加字段时公开面被动扩面。
 export class PublicCertificateStandardOptionDto {
   @ApiProperty({ description: 'Standard id(提交申报时作为 suggestedStandardId 回传)' })

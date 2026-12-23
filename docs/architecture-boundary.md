@@ -14,8 +14,8 @@ When new logic belongs to one of the boundary types in §3 below, prefer a **nam
 
 **Do not extract merely to reduce LOC.** Extract only when:
 
-- the boundary is **clear**(可命名为单一职责;沿 [`AGENTS.md §1`](../AGENTS.md) + [`reference/naming-dto-validation.md §2`](reference/naming-dto-validation.md) 同模块内职责类抽出铁律), and
-- the behavior has **tests or characterization coverage**(沿根 [`AGENTS.md §1`](../AGENTS.md) 测试纪律 + [`current-state.md §4 P2`](current-state.md))。
+- 职责清楚，能在[所属模块](reference/naming-dto-validation.md)内给它一个准确名称。
+- 已有测试覆盖拟拆分的行为。缺少覆盖时，先按[仓库规则](../AGENTS.md#工具入口)补回归测试。
 
 ---
 
@@ -197,7 +197,7 @@ The service should **not** become a dumping ground for:
 
 ## 6. Trigger rules
 
-**Before** adding a new mobile endpoint, new export endpoint, new approval state, new data scope, or new notification side effect — check this document(沿 [`AGENTS.md §2 D-7`](../AGENTS.md) Refactor Triggers)。
+新增移动端接口、导出接口、审批状态、数据范围或通知副作用前，先按下列条件评估是否需要拆分。
 
 Prefer a named boundary class when **any** of the following is true:
 
@@ -213,7 +213,7 @@ Prefer a named boundary class when **any** of the following is true:
 - the logic is less than a few clear lines
 - the rule is not stable(仍在频繁改动)
 - the behavior is not tested or characterized(沿 §2 末尾 characterization-tests-before-refactor 铁律)
-- extraction would create a **generic grab-bag helper**(沿 [`AGENTS.md §1`](../AGENTS.md) "禁止变成无边界的 common util grab-bag")
+- extraction would create a **generic grab-bag helper**
 - the new class would **hide** rather than clarify the transaction boundary
 
 ---
@@ -224,14 +224,14 @@ Prefer a named boundary class when **any** of the following is true:
 - **Do not** create shared generic helper bags(`common/utils/` / `shared-services/` 之类的目录扩张视作越权)。
 - **Do not** move Prisma write ownership out of the application service unless explicitly reviewed。
 - **Do not** introduce a `*.repository.ts` abstraction layer merely to wrap Prisma;本 active policy 只允许 §3 六类有边界职责,单纯包一层 Prisma 不构成抽离理由。
-- Prefer **characterization tests before** extracting behavior from a large service(沿 [`docs/current-state.md §4 P2`](current-state.md) god-service 拆分前置条件)。
-- For docs / code 冲突,[`AGENTS.md §2 D-7`](../AGENTS.md) is the decision-lock entry;本文档 is the active execution policy。
+- 大型服务拆分前，先用测试固定已有行为，包括事务回滚和权限拒绝场景。
+- 文档与实现冲突时，按[仓库规则](../AGENTS.md#工作方式)核实代码和测试，说明差异。
 
 ---
 
 ## 8. Deferred work(本期不做)
 
-- **Do not** retrofit every existing service into this pattern immediately(沿 [`AGENTS.md §2 D-7`](../AGENTS.md) "本规则不要求立即大规模重构" 段)。
+- 不为套用这套职责划分而批量重构现有服务。
 - **Do not** extract QueryService / Effect until a concrete trigger appears(沿 §6 Trigger rules;Presenter 已于 2026-06-10 P1-4 第一刀按"逐个立项"路径抽出,见 §5)。
 - **Do not** rename existing extracted classes just to match this document(`contribution-calculator.ts` 保留现名,不强行改为 "Service" / "Policy" 等)。
 - **Do not** move participation / attachment / permissions module directories as part of this policy(沿 [`docs/participation-bounded-context.md §8`](participation-bounded-context.md) "禁止大搬目录" 铁律)。
@@ -241,11 +241,11 @@ Prefer a named boundary class when **any** of the following is true:
 
 ## 9. Source references
 
-- [`AGENTS.md §2 D-7`](../AGENTS.md) — decision-lock entry(2026-05-19 立项)
+- [实现边界与既定决策](../AGENTS.md#实现边界与既定决策)
 - [`archive/reviews/code-architecture-boundary-review.md`](archive/reviews/code-architecture-boundary-review.md) — Phase 0.7 评审稿(已归档;**仅作历史证据,不再作为当前执行约束**;沿 [`docs/README.md §2`](README.md) 归档铁律)
 - [`docs/participation-bounded-context.md §7`](participation-bounded-context.md) — participation 上下文内的 `*-policy.ts` / `*-state-machine.ts` / `*-calculator.ts` / `*-audit-recorder.ts` 命名约定(本文档与之兼容,且把范围扩到全仓库 + 增加 Presenter / QueryService / Effect 3 类未来触发条件)
-- [`docs/api-surface-policy.md §7-§8`](api-surface-policy.md) — 2026-05 P1 执行期历史来源;当前规则由本文 §2 / §7 + 根 `AGENTS.md §1` 承接
-- [`docs/current-state.md §4`](current-state.md) — god-service 债务条目与拆分前置条件
+- [API 边界](api-surface-policy.md)记录早期拆分背景，当前按本文 §2、§7 执行。
+- [测试纪律](reference/testing-discipline.md)与[现行待办](current-state.md#其他现场待办与已定边界)
 
 ---
 

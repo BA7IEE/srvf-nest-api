@@ -174,7 +174,7 @@ export class AppMyRegistrationsService {
   //      + 容量判定 + assertNoActiveRegistration + create + audit。
   //      ⚠️ 并发审计 S5 收口(2026-07-31):这里原写「assertCapacityNotExceeded」,
   //      是候补上线前的旧口径。**满员不再报错**,而是落 `waitlisted` 等递补
-  //      (见 activity-registrations/CLAUDE.md「不恢复 create 满员报错」)。
+  //      (见 activity-registrations/AGENTS.md「不恢复 create 满员报错」)。
   //   4. 出参经私有 mapper 转 AppMyRegistrationDto
   //      (沿同评审稿 §8.2.2 字段集 11 项不返 memberId)
   //

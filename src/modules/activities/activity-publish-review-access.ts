@@ -11,7 +11,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
  * 全部以调用方的 `tx` 为入参、自身不持 PrismaService,因此不产生隐式锁序、
  * 也不把事务所有权从 application service 下放。
  *
- * ⚠️ 锁序恒为 Activity → review(见 activities/CLAUDE.md);本文件只提供 Activity 侧的锁原语,
+ * ⚠️ 锁序恒为 Activity → review(见 activities/AGENTS.md);本文件只提供 Activity 侧的锁原语,
  * review 行锁留在主服务,避免调用方误以为两把锁可以任意顺序取。
  */
 export type PrismaTx = Prisma.TransactionClient;

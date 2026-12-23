@@ -6,7 +6,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 // 提交不可变 SettlementVersion(合同 §5.10 ⑨)的 audit 组装。
 //
 // ⚠️ **不新增 AuditLogEvent**:沿本模块既有 `activity.publish` 伞事件 + `extra.operation`
-//    区分的范式(activities/CLAUDE.md「不改 audit event 名」红线;第一/二刀同处置)。
+//    区分的范式(activities/AGENTS.md「不改 audit event 名」红线;第一/二刀同处置)。
 //
 // extra 闭集(只放机器判定的输入与结论,不放人名、不放逐人明细):
 //   operation / 版本前后指针 / seal 与三个 revision / 三个计数 / contentHash /

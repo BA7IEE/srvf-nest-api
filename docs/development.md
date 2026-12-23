@@ -10,7 +10,7 @@
 | 想知道的事 | 权威源 |
 |---|---|
 | **运行环境、已知限制和待办** | [`current-state.md`](current-state.md) |
-| **AI 协作铁律**(命名 / 错误码 / Guard / 鉴权 / 密码 / refresh token / 软删除 / RBAC / App API 边界 / §19 决策) | [`AGENTS.md`](../AGENTS.md) |
+| **AI 协作、分层快测和已定决策** | [根规则](../AGENTS.md)，各模块补充约束见同目录 `AGENTS.md` |
 | **职责划分与模块边界** | [架构边界](architecture-boundary.md) |
 | **完整路由 / endpoint 清单** | Swagger UI `/api/docs` + [`test/contract/openapi.contract-spec.ts`](../test/contract/openapi.contract-spec.ts) `EXPECTED_ROUTES` |
 | **完整环境变量字段** | [`.env.example`](../.env.example) + [`src/config/`](../src/config/) |
@@ -61,7 +61,7 @@
 **完整路由 / endpoint 清单的权威源**:
 
 - 在线浏览:Swagger UI `/api/docs`(开发环境默认开;生产需 `ENABLE_SWAGGER=true`)
-- 在仓代码:[`test/contract/openapi.contract-spec.ts`](../test/contract/openapi.contract-spec.ts) 中的 `EXPECTED_ROUTES` 常量(当前 416 endpoint;计数由 [`current-state.md`](current-state.md) §1 守护)
+- 仓内路由清单以 [契约测试](../test/contract/openapi.contract-spec.ts) 的 `EXPECTED_ROUTES` 为准。
 - OpenAPI snapshot 走 `pnpm test:contract` 回归
 
 本文只保留**典型调用示例**,不再 inline 维护完整表:

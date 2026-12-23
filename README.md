@@ -284,6 +284,8 @@ pnpm start:storage-consistency-worker
 
 ### 测试层
 
+本机先按[分层快测梯子](./AGENTS.md#分层快测梯子)验证。下方列出测试入口，全量 E2E 和会触发它的组合命令交给 GitHub CI。
+
 ```bash
 pnpm test              # Unit
 pnpm test:contract     # OpenAPI contract
@@ -311,10 +313,10 @@ E2E 使用独立测试数据库，并支持 per-worker 数据库隔离。详细�
 ```bash
 pnpm agent:check:quick
 pnpm agent:check:api
-pnpm agent:check:full
+pnpm agent:check:full  # 含全量 E2E，本机禁跑
 ```
 
-长期 AI 协作规则以 [`AGENTS.md`](./AGENTS.md) 为入口；Claude Code 另读 [`CLAUDE.md`](./CLAUDE.md)。
+协作规则统一在各级 [`AGENTS.md`](./AGENTS.md) 维护，Claude Code 通过同目录的 [`CLAUDE.md`](./CLAUDE.md) 读取。
 
 ---
 
@@ -388,7 +390,9 @@ pnpm start:prod
 
 # 代码质量
 pnpm lint
-pnpm typecheck
+pnpm lint:cached
+pnpm typecheck:src     # 只查源码
+pnpm typecheck         # 包含测试和脚本
 pnpm format
 
 # Prisma
@@ -418,7 +422,7 @@ pnpm start:storage-consistency-worker
 # AI / 工程治理
 pnpm agent:check:quick
 pnpm agent:check:api
-pnpm agent:check:full
+pnpm agent:check:full  # 含全量 E2E，本机禁跑
 
 # 文档 / 契约派生检查
 pnpm check:rbac
@@ -436,7 +440,7 @@ README 负责回答“深圳公益救援队数字化平台是什么、怎么开�
 | 我想知道 | 权威入口 |
 |---|---|
 | 当前生产状态、已落地能力、未部署能力、风险 / 债务 | [`docs/current-state.md`](./docs/current-state.md) |
-| 源码模块职责与风险 | `src/modules/` 下相关代码与当地 `CLAUDE.md` |
+| 源码模块职责与风险 | `src/modules/` 下相关代码与所在目录的 `AGENTS.md` |
 | 数据模型 | [`prisma/schema.prisma`](./prisma/schema.prisma) |
 | API / DTO 实时契约 | `/api/docs` / `/api/docs-json` |
 | API Surface 边界 | [`docs/api-surface-policy.md`](./docs/api-surface-policy.md) |

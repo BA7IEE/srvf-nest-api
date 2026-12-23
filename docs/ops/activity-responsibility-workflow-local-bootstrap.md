@@ -132,7 +132,7 @@ setup 后初始数据库必须没有：
 - fixture Member 的 active `OrganizationPositionAssignment` / `OrganizationSupervisionAssignment`；
 - 与 fixture Member 职务 assignment 关联的 active `POSITION_ASSIGNMENT` RoleBinding；
 - `ActivityResponsibilityAssignment`；
-- 活动、发布审核、报名、GPS 打卡、考勤单/记录或反馈；
+- 活动、发布审核、报名、打卡事件、服务段、账本分录或反馈。
 - `test-legacy-activity-actions` 对 `local_fe_unrelated_admin` 的绑定。
 
 因此职务 policy、分管关系和职务 RoleBinding 都不能为 fixture 账号派生 reviewer、owner 或跨组织权限。owner 与
@@ -156,8 +156,8 @@ collaborator 投影只能在 A–I 过程中由真实业务接口产生。
 | `local_fe_final_a`             | 正式队员，组织 A                           | `attendance-final-reviewer@ORGANIZATION(A)`    | 待终审、终审退回                                                  | 一审资格、活动 owner             |
 | `local_fe_final_b`             | 正式队员，组织 A                           | 同上                                           | 重提后的换人终审                                                  | 一审资格、活动 owner             |
 | `local_fe_new_owner`           | 正式队员，组织 A                           | 无活动责任绑定                                 | owner 通过业务接口移交后接管                                      | 初始 owner                       |
-| `local_fe_participant_a`       | 正式队员，组织 A                           | 无业务角色                                     | 报名、GPS 签到签退、查看 approved-only 结果                       | 活动管理或审核                   |
-| `local_fe_participant_b`       | 正式队员，组织 A                           | 无业务角色                                     | 第二名参与者，验证多 record 草稿                                  | 活动管理或审核                   |
+| `local_fe_participant_a`       | 正式队员，组织 A                           | 无业务角色                                     | 报名、场次签到签退、核对入账结果                       | 活动管理或审核                   |
+| `local_fe_participant_b`       | 正式队员，组织 A                           | 无业务角色                                     | 第二名参与者，验证多人结算草稿                                  | 活动管理或审核                   |
 | `local_fe_unrelated_admin`     | `ADMIN` + 正式队员，组织 A                 | 正常 `biz-admin`；明确无 legacy role           | 可见其正常管理面；验证通用管理员不能代替活动责任                  | 别人活动的报名/考勤写、一审/终审 |
 | `local_fe_cross_org`           | 正式队员，组织 A                           | `activity-cross-org-initiator@ORGANIZATION(B)` | organization-options 中 B 来源为 `cross-org-grant`；可为 B 建草稿 | 管理 B 中别人活动                |
 | `local_fe_org_b_owner`         | 正式队员，组织 B                           | `activity-publish-reviewer@ORGANIZATION(B)`    | 建立并直发组织 B 中属于自己的活动                                 | 把 owner 权扩给 cross-org 账号   |
@@ -191,9 +191,9 @@ http://localhost:3000/api/docs
 
 前端按页面分工：
 
-- App：我参与的活动、我发起或负责的活动、组织选择、报名、GPS 签到签退、协办管理；
-- Admin：待发布审核、待考勤一审、待考勤终审、活动完结；
-- 具体按钮必须结合 `myResponsibility`、review/Sheet/closure 状态，不能按 ADMIN、页面可见或
+- App 提供参与和管理活动、组织选择、报名、场次打卡、协办管理、结算与负责人完结入口。
+- Admin 提供发布审核、结算一审和终审、活动完结入口。
+- 具体按钮必须结合 `myResponsibility`、发布审核、结算版本和关账状态，不能按 ADMIN、页面可见或
   `publishedBy` 猜权限。
 
 ## 8. 可选 HTTP verify
@@ -234,10 +234,10 @@ access token，绝不打印 login 响应、密码、access/refresh token。`/api
 按 [`activity-responsibility-workflow-local-acceptance.md §4`](activity-responsibility-workflow-local-acceptance.md#4-从创建到闭环怎么验)
 执行。主流程活动使用真实短时间窗和测试设备实际位置：
 
-1. 先完成发布与两名参与者报名审核；
-2. 到 `startAt` 后由参与者真实签到，至少 36 秒后签退；
-3. 考勤协办从真实 check-ins 生成草稿并提交；
-4. 活动自然到 `endAt` 后再完结、声明和完成审核闭环。
+1. 完成发布与两名参与者的报名和名额分配。
+2. 在场次有效窗口完成签到、签退，核对打卡事件和服务时段。
+3. 满足封场条件后核对草稿，送审结算版本，由独立的一审和终审人员审核。
+4. 核实账本已入账，再分别验证关账与活动完结。
 
 不得使用 SQL、Prisma Studio、`prisma migrate reset`、系统时钟修改或 E2E 内部 fixture 推进时间/状态。时间安排失败时，
 重新建立一场本地活动。
@@ -287,6 +287,4 @@ pnpm local:activity-fixture:verify
 ## 12. 当前不是正式环境
 
 这套环境没有真实人员、真实组织或真实活动，不执行生产 migration/seed、历史认领、真实 reviewer/owner 配置、fleet
-drain、部署、恢复流量、release、tag 或版本变更。活动责任闭环后端进入的是**本地前端联调功能冻结**；未来正式上线仍须按
-届时批准的 release 构建物、不可变 image digest 和
-[`activity-responsibility-workflow-rollout.md`](activity-responsibility-workflow-rollout.md) 重新评审与执行。
+drain、部署、恢复流量、release、tag 或版本变更。三仓首发已上线，联调库独立使用。生产变更须另获授权，按目标版本和[维护说明](activity-responsibility-workflow-rollout.md)核对。

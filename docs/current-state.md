@@ -1,6 +1,6 @@
 # 现实状态与生产边界
 
-日常开发与联调以三仓各自的 `main` 为准。2026-12-24 核对的后端主线含 **173 条迁移**。
+三仓首发已上线。日常开发与联调以三仓各自的 `main` 为准。2026-12-24 核对的后端主线含 **173 条迁移**。
 [三仓主线与首发验收记录](stage1/PROGRESS.md)列出当时的提交和历史联测范围。线上运行版本须以现场回执确认。
 
 本次主线核对中，`pnpm cutover:check` 的 3b、4b 签字与迁移、seed 及登记表读数不一致，
@@ -14,7 +14,7 @@
 - 前端与 API 走同源 HTTPS。H5 续登 Cookie 为 `__Host-srvf_h5_refresh`，启用 Secure、HttpOnly 和 SameSite=Strict。企微浏览器授权的临时 Cookie 单独使用 SameSite=Lax。变更拓扑前须重新评审，不自行打开 credentialed CORS。
 - 2026-08-20 的 PG16、镜像与 readiness 验证仅为 `APP_ENV=smoke` 第一阶段，不是生产验收。
   v0.66.0 pre-release 永久不代表可部署；首次安装先核[空库前提和同版迁移](ops/server-deployment-runbook.md)，按[更正模块安装前提](ops/r5-human-correction-installation.md#迁移与角色)核对预置角色。
-- 活动 v1.1、R5、D8-OPS、保险及真实外部通道的生产启用均需维护者另行执行。
+- E4、短信、企微保持关闭。活动 v1.1、R5、D8-OPS、保险及真实外部通道的启用范围分别核对现场记录，变更由维护者另行批准。
   切换前仍需逐项确认入口、权限、镜像、实际提交、工作器排空、稳定观察和授权记录。
   仓内证据不得代替现场回执。
 

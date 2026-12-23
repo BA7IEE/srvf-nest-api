@@ -12,7 +12,7 @@ import { RoleBindingsService } from './role-bindings.service';
 // (R 模式 rbac.can),AuditLogsModule 供注入 AuditLogsService(建 / 改 / 软删写 audit;沿 supervision-assignments 范式)。
 // **🔴 本模块是叶子(import Permissions + AuditLogs,无被反向 import),故不成模块环**
 //   (区别于 UserRolesService 内 permissions 模块直写 audit 规避环)。
-// **scoped 绑定入库即止,RbacService 只读 GLOBAL、绝不判 scoped**(判权是 PR8 AuthzService)。
+// **RbacService 只读 GLOBAL、绝不判 scoped**。scoped 绑定由 AuthzService 按资源核对。
 @Module({
   imports: [DatabaseModule, PermissionsModule, AuditLogsModule],
   controllers: [RoleBindingsController],

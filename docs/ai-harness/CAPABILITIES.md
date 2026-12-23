@@ -16,7 +16,7 @@
 - **队员/报名真值**:正式=ACTIVE+grade level-1..7；报名 create/approve/递补锁后重验 live+ACTIVE，reopen 只回 pending
 - **Attachment storage Phase1**:ledger接 Attachment；Content根锁、provider外；无key FK/非 repo-wide closure；见 [`runbook`](../ops/attachment-storage-consistency-rollout.md)
 - **保险 v3**:PR1–PR4 gate/约束/evidence 已交付，脏数 fail-fast；Admin 360 overview 已补；切换须 drain 且禁混档
-- **活动责任**　负责人权限见[活动模块](../../src/modules/activities/CLAUDE.md)和[手机端完结说明](../handoff/miniapp.md#手机端完结活动)。切换核对见[操作说明](../ops/activity-responsibility-workflow-rollout.md)。
+- **活动责任**　负责人权限见[活动模块](../../src/modules/activities/AGENTS.md)和[手机端完结说明](../handoff/miniapp.md#手机端完结活动)。切换核对见[操作说明](../ops/activity-responsibility-workflow-rollout.md)。
 - **安全与通知**　见[安全策略](../security.md)和[当前状态](../current-state.md)中的授权边界。
 - **可信代理边界**:`APP_TRUSTED_PROXY_CIDRS` 仅收 `none` 或精确 canonical CIDR；production/smoke 缺失拒启。真实 ingress/edge/backend ACL 尚须现场验证，反代部署不得用 `none`
 - **证书标准库(PR-1→PR-6 + 评审 findings F1–F6)**:类别/等级唯一权威=`CertificateStandard`(实例侧零副本);认定规则由录入时锁定的 `recognitionPolicyId` 记住、换版**不追溯**;招新申报一证一行,发号只搬 APPROVED 且不重判。**需求 = 冻结稿 + [`t0-amendments`](../archive/reviews/certificate-standard-library-t0-amendments.md) 两份合起来**(冲突以后者为准);三份 runbook 见 `../ops/certificate-*`

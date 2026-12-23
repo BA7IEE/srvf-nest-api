@@ -1,62 +1,9 @@
 import { HttpStatus } from '@nestjs/common';
 
-// BizCode 常量表
-//
-// 当前状态(随实施滚动维护;每次新增模块码后校对):
-// - 招新证书闭环刀A(2026-07-13):28xxx +2(28054 已审核通过禁止重传 / 28055 未审核通过禁止标门槛)
-// - 389 个 BizCode(2026-08-05;当前总数以 docs/current-state.md §1 + `pnpm docs:counts:check` 真源为准)
-// - 历史 2026-06-25 快照为 175 个 BizCode(彼时含 CMS content 290xx +5
-//   + 活动闭环硬化 20123 报名截止 +1 + 统一通知 310xx +5;2026-06-13 的「141」系彼时快照,此后 realname 27xxx
-//   + 招新·入队 28xxx(280xx/281xx/282xx)+ #399 review 错误码增量(13014 / 19010 / 30103)+ CMS content 290xx 5 码
-//   + 20123 ACTIVITY_REGISTRATION_DEADLINE_PASSED〔201xx activities 段〕+ 通知 310xx 5 码),覆盖 25 个编号段
-// - CMS 内容发布模块(第 28 模块,2026-06-21,评审稿 §7):290xx 段 5 码(29001 NOT_FOUND / 29010 type /
-//   29011 visibility / 29012 visible-org / 29030 status-transition);291xx 权限边界预留(暂不用,RBAC 统一 30100);
-//   附件类错误(MIME / 大小 / PII / owner)复用既有 13xxx,不新增码(评审稿 §7)
-// - 统一通知模块 S1 站内信渠道(第 28 模块 notifications 扩 controller,2026-06-25,评审稿 §9.3):310xx 段 5 码
-//   (31001 NOT_FOUND / 31010 type / 31011 visibility / 31012 visible-org / 31030 status-transition,镜像 content 290xx);
-//   311xx 权限边界预留(暂不用,RBAC 统一 30100);可见性复用 content.visibility,无第二套
-// - 编号段权威说明以 `docs/archive/srvf-foundation-baseline.md §1.1`
-//   + `docs/reference/response-pagination-errors.md §5` 为准;
-//   ARCHITECTURE 历史 v1 蓝图中的段位示例已随模块命名演进(missions→dictionaries、
-//   files→attachments、devices→audit_logs 等),遇分歧以 baseline §1.1 + 本文件实际常量为准
-// - 本文件是运行时代码唯一导出源(全仓 BizException throw 与 test 引用共 ~1700 处),
-//   无明确迁移计划前不得拆分
-//
-// 治理约束:
-// - 禁止复用已存在 code(新增前先 grep 数字是否撞段)
-// - 禁止为同一语义新开重复码
-//   (优先复用既有码;沿 docs/reference/soft-delete-transactions.md §10 信息泄漏防御)
-// - 新增模块码必须先确认编号段归属(baseline §1.1 表)
-// - 不在本文件记录接口路径(`GET /api/...` 之类语义留在 controller / docs / OpenAPI contract)
-//
-// 编号段索引(只读索引,以下方实际常量为准;每段位 200 个号段:XX0xx 普通业务 / XX1xx 权限边界):
-// - 10xxx + 101xx: users + auth(含 P0-D 改密 / P0-E refresh token)
-// - 11xxx + 111xx: organizations
-// - 12xxx + 121xx: dictionaries(dict_type + dict_item 双子段)
-// - 13xxx + 131xx: attachments + attachment-configs(三表)+ Slow-6 跨表 IN_USE + L-1 system MIME 黑名单
-// - 14xxx + 141xx: audit_logs(写入不可改不可删,故仅 14001 / 14101)
-// - 15xxx + 151xx: members
-// - 16xxx + 161xx: member_profiles
-// - 17xxx + 171xx: member_departments
-// - 18xxx + 181xx: certificates
-// - 19xxx + 191xx: emergency_contacts
-// - 20xxx + 201xx: activities
-// - 21xxx + 211xx: activity_registrations
-// - 22xxx + 221xx: attendances(批次 3B + 4-A APD 终审)
-// - 23xxx + 231xx: contribution_rules
-// - 25xxx + 251xx: wechat(微信小程序登录,2026-06-12)
-// - 26xxx + 261xx: insurances(保险模块,2026-06-13)
-// - 27xxx: realname(实名核验通道,2026-06-18;27030/27031 通道错误)
-// - 28xxx + 281xx + 282xx: recruitment 一/二期 + team-join 入队(招新业务域,2026-06-18/19)
-// - 29xxx + 291xx: content(CMS 内容发布,2026-06-21;290xx 5 码,291xx 预留)
-// - 30xxx + 301xx: permissions(C-6 RBAC)
-// - 31xxx + 311xx: notifications(统一通知模块 S1 站内信渠道,2026-06-25;310xx 5 码,311xx 预留)
-// - 32xxx: organization positions + position rules + position assignments(职务定义 320xx 3 码 + 职务规则 3201x 3 码 + 任职 3202x 8 码;终态 scoped-authz PR3/PR4,2026-07-01)
-// - 33xxx: organization supervision assignments(分管关系 330xx 4 码;终态 scoped-authz PR5,2026-07-01)
-// - 34xxx: role bindings(角色绑定 340xx 5 码;终态 scoped-authz PR6,2026-07-01)
-// - 35xxx: activity feedbacks(活动评价 350xx 4 码;2026-07-16)
-// - 40xxx / 42xxx / 50xxx: 通用 HTTP / infrastructure(BAD_REQUEST / UNAUTHORIZED / FORBIDDEN / NOT_FOUND / TOO_MANY_REQUESTS / INTERNAL_ERROR)
-// - 未规划模块预留(训练 / 装备 / 财务等):35xxx 之后顺延(realname 27xxx / recruitment 28xxx / content 29xxx / notification 31xxx / position 32xxx / supervision 33xxx / role-binding 34xxx / feedback 35xxx 已实装)
+// BizCode 是运行时业务错误码的唯一导出源，未经迁移设计不得拆分。
+// 新增前按 docs/reference/response-pagination-errors.md §5 核对编号段和已有语义。
+// 同一语义复用已有常量，不得给不同语义分配同一码。注意软删除场景的防枚举要求。
+// 接口路径和响应示例在 controller 与 OpenAPI 契约中维护。
 export const BizCode = {
   // 通用 HTTP 级
   BAD_REQUEST: { code: 40000, message: '请求参数错误', httpStatus: HttpStatus.BAD_REQUEST },
@@ -295,8 +242,7 @@ export const BizCode = {
   },
 
   // certificates 模块业务级(180xx + 181xx)。批次 2 引入(2026-05-10)。
-  // 段位选择:baseline §1.1 中 180xx 是 batch 1 评审时为 member_profiles 预留但实际让位
-  // 160xx 后空出的段位;批次 2 接管。详见 docs:批次2_API前评审_certificates.md §9。
+  // 证书业务错误码，调用方见 src/modules/certificates/。
   // 子段(对齐 baseline §1.3;证书标准库 PR-3 起 NOT_FOUND 扩到三条):
   // - 18001 / 18002 / 18004:NOT_FOUND(证书实例 / 证书标准 / 认定规则)
   // - 18003:唯一约束冲突(Standard code)
@@ -707,7 +653,7 @@ export const BizCode = {
   },
 
   // activities 模块业务级(200xx + 201xx)。批次 3A 引入(2026-05-11)。
-  // 详见 docs:批次3_API前评审决议表.md v1.0 §1.7-1.12 + §6.1。
+  // 活动状态转换与发布约束见 src/modules/activities/AGENTS.md。
   // 段位选择:沿 baseline §1.1 预留 200xx 段给 activities。
   // 子段(对齐 baseline §1.3):
   // - 20001-20009:NOT_FOUND / 唯一冲突
@@ -2292,7 +2238,7 @@ export const BizCode = {
   },
 
   // activity_registrations 模块业务级(210xx + 211xx)。批次 3A 引入(2026-05-11)。
-  // 详见 docs:批次3_API前评审决议表.md v1.0 §1.1 / §1.3 + §6.2。
+  // 报名状态与容量约束见 src/modules/activity-registrations/AGENTS.md。
   // 子段(对齐 baseline §1.3):
   // - 21001:NOT_FOUND(含 USER 越权访问他人 → 404;
   //   以 ACTIVITY_REGISTRATION_NOT_FOUND 隐藏资源存在性)
@@ -3231,7 +3177,7 @@ export const BizCode = {
   //   34001 NOT_FOUND / 34002 撞唯一 active(P2002 兜底,全 scope 维度)/ 34003 scope 字段与 scopeType 不匹配 /
   //   34004 principalId 与 principalType 不匹配(非 SYSTEM 缺 principalId 等)/ 34005 任期非法(endedAt≤startedAt)/
   //   34006 系统托管角色禁止通过通用入口人工维护。
-  //   **🔴 scoped 绑定入库即止,RbacService 只读 scopeType=GLOBAL、绝不判 scoped**(判权是 PR8 AuthzService)。
+  //   **🔴 RbacService 只读 GLOBAL、绝不判 scoped**。scoped 绑定由 AuthzService 按资源核对。
   ROLE_BINDING_NOT_FOUND: {
     code: 34001,
     message: '角色绑定不存在',
@@ -3373,12 +3319,6 @@ export const BizCode = {
   // - 30002:code 撞唯一约束(CONFLICT;P2002 兜底,DTO @MaxLength + Service @Matches 已前置拦截大部分)
   // - 30008:code 格式不合法(BAD_REQUEST;Service 层显式 regex 校验,
   //         不依赖 DTO @Matches — 让本码真正可触发并被 e2e 覆盖)
-  //
-  // 不开的码(留后续 PR 实装):
-  // - 30000 RBAC_BAD_REQUEST(通用,留 PR #6 judge 用)
-  // - (30003-30007 / 30009 Role/UserRole 相关已在 RBAC PR #3-#5 实装,详见下方对应段)
-  // - 30010+ 其他(本 PR 不预占)
-  // - (301xx 全段:30100 RBAC_FORBIDDEN / 30101 LAST_OPS_ADMIN_PROTECTED 已实装,详见下方对应段)
   PERMISSION_NOT_FOUND: {
     code: 30001,
     message: '权限点不存在',
@@ -3662,15 +3602,8 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
-  // V2.x C-6 RBAC 实施 PR #6(2026-05-14):RbacService.can() 配套统一拒绝码。
-  //
-  // 沿 D7 v1.1 §F5 / §12.2 锁定:Service 层显式 `rbac.can(actor, action, resource?)` 调用,
-  // 失败由**调用方**抛 `BizException(BizCode.RBAC_FORBIDDEN)`(`30100`);
-  // RbacService 自身只返 boolean / RbacJudgeResult,不抛异常。
-  //
-  // **本 PR 使用范围**:GET /api/system/v1/rbac/me/permissions 入口本身不抛(任何登录用户均可访问);
-  // RBAC_FORBIDDEN 段位预留,供后续 PR 接入业务模块判权时使用(沿 F9 仅新增 V2 接口启用)。
-  // 暴露段位 + message 文案在本 PR 落地,**调用点**留后续 PR。
+  // 业务权限拒绝统一使用 30100。RbacService.can / judge 返回判定结果，
+  // 由调用方抛 BizException(BizCode.RBAC_FORBIDDEN)。
   RBAC_FORBIDDEN: {
     code: 30100,
     message: '无权执行此操作',

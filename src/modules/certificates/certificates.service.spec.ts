@@ -21,8 +21,7 @@ import { CertificatesService } from './certificates.service';
 // 锁定 `certificates.service.ts`(556L,L 体量)内部「编排契约」现状行为,作为后续
 // Presenter / QueryService 抽离前的快速重构护栏。
 //
-// 风格沿 src/modules/activities/activities.service.spec.ts
-//      + src/modules/attendances/attendances.service.spec.ts:
+// 与 src/modules/activities/activities.service.spec.ts 一样，隔离外部依赖。
 // - 纯构造器注入 mock,不使用 NestJS TestingModule、不连库、不起 Nest。
 // - certificates 仅用回调式 `$transaction`(create / update / softDelete / verify / reject);
 //   mock 把 prisma 自身当 tx 传入(service 在 tx 与 this.prisma 上调同名方法)。

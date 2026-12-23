@@ -5,7 +5,7 @@ description: 修改 SRVF Prisma schema、migration、seed、索引、外键或�
 
 # 数据变更
 
-先读 [Prisma 约束](../../../prisma/CLAUDE.md)、相关模型和迁移、调用方及
+先读 [Prisma 约束](../../../prisma/AGENTS.md)、相关模型和迁移、调用方及
 [软删与事务规范](../../../docs/reference/soft-delete-transactions.md)。
 
 - 写代码前确认已有授权涵盖具体数据变化，说明旧数据兼容性、不可逆性及 seed/API/权限影响。

@@ -576,5 +576,5 @@ curl -X PATCH https://<API_HOST>/api/system/v1/wecom-settings -H "Authorization:
 - 消息链上线与回滚:[`wecom-message-channel-rollout.md`](wecom-message-channel-rollout.md)
 - 试点名单与十项留证:[`wecom-pilot-playbook.md`](wecom-pilot-playbook.md)
 - 失败注入剧本:[`wecom-failure-injection-drills.md`](wecom-failure-injection-drills.md)
-- 通道层本地铁律:[`src/modules/wecom/CLAUDE.md`](../../src/modules/wecom/CLAUDE.md)
+- 通道层本地铁律:[`src/modules/wecom/AGENTS.md`](../../src/modules/wecom/AGENTS.md)
 - 前端对接:[`handoff/miniapp.md`](../handoff/miniapp.md) §1.3 · [`handoff/admin-web.md`](../handoff/admin-web.md) §2.4

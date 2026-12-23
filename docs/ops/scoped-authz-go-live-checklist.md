@@ -3,8 +3,8 @@
 > **历史资料，已退出当前上线步骤。** 当时的录入与授权示例仅供追溯。当前按[现行接入说明](../reference/attendance-authz-wecom.md)和[权限说明](../ai-harness/RBAC_MAP.md)核对。
 
 > **性质**:维护者 / 运营侧一次性上线初始化 SOP(沿 [`cos-production-rollout-checklist.md`](cos-production-rollout-checklist.md) 范式),**不是**周期性运维任务——本清单只在项目从 pre-production 首次进入真实运营(录入真实队员 + 落真实组织任命)这一时刻执行一遍。
-> **权威源**:架构与判权语义见冻结评审稿(已归档,全序列实施完成)[`org-position-scoped-authz-terminal-design-review.md`](../archive/reviews/org-position-scoped-authz-terminal-design-review.md);权限地图 + BD-2 绑定参数样例见 [`RBAC_MAP.md` §5](../ai-harness/RBAC_MAP.md);前端对接契约见 [`docs/handoff/admin-web.md`](../handoff/admin-web.md) §2.1 / §2.6。
-> **背景**:终态 scoped-authz 序列(PR1–PR12 + 摘码微刀 #482)已于 v0.34.0 全量落地,但截至编写时项目**尚未进入生产**——本清单描述的组织/任职/分管/终审绑定录入动作至今未在任何环境执行过,这里是从零开始的完整初始化顺序。
+> **权威源**:架构与判权语义见冻结评审稿(已归档,全序列实施完成)[`org-position-scoped-authz-terminal-design-review.md`](../archive/reviews/org-position-scoped-authz-terminal-design-review.md);权限地图 + BD-2 绑定授权说明见[权限边界](../ai-harness/RBAC_MAP.md);前端对接契约见 [`docs/handoff/admin-web.md`](../handoff/admin-web.md) §2.1 / §2.6。
+> **背景**:终态 scoped-authz 序列(PR1–PR12 + 摘码微刀 #482)于 v0.34.0 落地。三仓首发已上线，不要重跑首次初始化。组织、任职、分管与结算审核授权以当前配置和审批记录为准。
 
 ## 0. 用法说明
 
@@ -21,7 +21,7 @@
 
 ## 1. 部署当前批准的 release
 
-- [ ] 以维护者为本次维护窗明确批准的 release tag 为准，用 GitHub tag / Release 与部署记录中的不可变 SHA / image digest 互证；同时按 [`current-state.md §1`](../current-state.md) 核对生产 GO/NO-GO 与开关边界。不得再用“版本 ≥ 某个历史下限”单独作为通过条件。该 release 必须包含摘码微刀([#482](https://github.com/BA7IEE/srvf-nest-api/pull/482))及部门数据范围全面接线 #604–#608
+- [ ] 以维护者为本次维护窗明确批准的 release tag 为准，用 GitHub tag / Release 与部署记录中的不可变 SHA / image digest 互证；同时按 [环境与启用边界](../current-state.md) 核对生产 GO/NO-GO 与开关边界。不得再用“版本 ≥ 某个历史下限”单独作为通过条件。该 release 必须包含摘码微刀([#482](https://github.com/BA7IEE/srvf-nest-api/pull/482))及部门数据范围全面接线 #604–#608
 - [ ] 对同一 release 的已审查 migration 执行 `pnpm prisma:deploy`，随后以 `pnpm prisma migrate status` 确认无 pending；不得用会随版本增长的累计 migration 数替代状态检查
 - [ ] `pnpm prisma:seed` 幂等执行；权限码、内置角色及绑定以同一 tag 的 permission-catalog 和 seed 为准，并运行 `pnpm check:rbac` 对账。确认 `biz-admin` / `ops-admin` / `member` / `org-admin` / `org-readonly` / `group-manager` / `group-readonly` / `org-supervisor` / `attendance-final-reviewer`、六个内置职务（队长 / 副队长 / 部长 / 副部长 / 组长 / 副组长）及默认职务规则均已就位，不抄累计数量作门槛
 
@@ -89,12 +89,12 @@ curl -X POST https://<API_HOST>/api/admin/v1/announcement-import/execute \
 
 > ⚠️ **完成本节前必须至少建 2 条绑定**(正 + 副两人互备,如部长 + 副部长)。仅建 1 条会在该人请假 / 离职 / 换届期间造成终审链单点故障(届时只剩 `SUPER_ADMIN` 可终审)——完整风险说明见 §7「单一终审人风险」。
 
-考勤终审(`final-approve`/`final-reject`)摘码后**不再随 `biz-admin` 天然生效**(见 [`admin-web.md` §2.1](../handoff/admin-web.md)),必须显式建立至少一条 `attendance-final-reviewer` 的 role-binding,否则**没有任何 `ADMIN` 能终审,只能靠 `SUPER_ADMIN` 兜底**。
+结算终审通过与退回使用 `activity.settlement-final-review.record`。不能从 `biz-admin` 身份推断审核资格。按下文建立 `attendance-final-reviewer` 的有效绑定，核对组织范围和同一结算版本的人员隔离。
 
 - [ ] 查 `attendance-final-reviewer` 角色 id:`GET /api/system/v1/roles` → 找 `code === 'attendance-final-reviewer'` 的 `id`
 - [ ] 查 APD 部长任职 id(§4 已导入):`GET /api/admin/v1/organizations/:apdOrgId/position-assignments` → 找该任职人的 `id`
 - [ ] 查总队根组织 id:`GET /api/admin/v1/organizations` → 根节点 `id`
-- [ ] 建绑定(参数样例见 [`RBAC_MAP.md` §5](../ai-harness/RBAC_MAP.md)):
+- [ ] 建绑定(授权说明见[权限边界](../ai-harness/RBAC_MAP.md)):
 
 ```bash
 curl -X POST https://<API_HOST>/api/admin/v1/role-bindings \
@@ -124,7 +124,7 @@ curl -X POST https://<API_HOST>/api/admin/v1/role-bindings \
 - [ ] **正职范围**:仅有 `dept-leader` active 任职、零 GLOBAL 绑定的账号，`members` 列表/options 只含本部门树 active PRIMARY 队员；本部门队员详情/更新可用，跨部门详情/更新/证书/档案均 `30100`
 - [ ] **副职只读**:`vice-captain` / `dept-deputy` / `deputy-group-leader` 的有效权限出口分别含 `org-readonly` / `group-readonly` 投影读码；范围内列表/详情可读，任一 create/update/delete/approve 写动作 `30100`
 - [ ] **分管首次生效**:仅 supervision 派生、零 GLOBAL 绑定的分管人，可读所分管组织内队员/证书/报名/考勤列表；范围外不可见，写动作 `30100`
-- [ ] **扁平列表求交**:`registrations` / `attendance-sheets` 显式传 `organizationId` + `includeDescendants=true` 时，结果必须同时落在用户筛选树和 Authz 可见组织集内；有效范围为空返 200 空列表
+- [ ] **扁平列表求交**:`registrations` / `attendance-settlements` 显式传 `organizationId` + `includeDescendants=true` 时，结果必须同时落在用户筛选树和 Authz 可见组织集内；有效范围为空返 200 空列表
 - [ ] **换届失权**:撤销或结束一条副职/正职任职后，重调 effective-permissions 与上述列表，派生码/范围立即消失（Authz 不缓存）
 
 ### 6.2 上线后运维重配 runbook
@@ -134,7 +134,7 @@ curl -X POST https://<API_HOST>/api/admin/v1/role-bindings \
 1. **补真实任职**:为队长/部长/组长及副职补齐 active `OrganizationPositionAssignment`；组织和职务必须匹配，副队长应落 root，部长/专业队队长落对应部门节点，副组长落对应组节点。
 2. **先验派生结果**:使用目标账号登录，调用 `GET system/v1/authz/me/effective-permissions`；再由持 `authz.explain.decision` 的管理员抽查 `authz/explain`，确认正职为 `org-admin`/`group-manager`，副职为 `org-readonly`/`group-readonly`，组织范围与任职节点一致。
 3. **再收回旧 GLOBAL**:只撤销该人原有的 `biz-admin` GLOBAL RoleBinding，不动真实业务仍需的其他显式绑定；每次只处理一个人。
-4. **行为矩阵抽查**:按 §6.1 验证 members/options/detail、证书/档案/联系人/保险、registrations/attendance-sheets 与写动作；副职和分管必须只读，正职只能写本范围。
+4. **行为矩阵抽查**:按 §6.1 验证 members/options/detail、证书/档案/联系人/保险、registrations/attendance-settlements 与写动作；副职和分管必须只读，正职只能写本范围。
 5. **中央流程例外**:Recruitment/team-join 不随职务派生。确需招新/入队审核的人必须保留或另建明确的 GLOBAL/显式授权；不要因为“该人是部长”而默认给，也不要在收回 biz-admin 时误删其经业务确认仍需的中央流程授权。
 6. **回滚**:若抽查出现非预期拒权且不能立即确认配置原因，恢复该人撤销前的**同一条** `biz-admin` GLOBAL 绑定（相同 user/role/scope/任期），记录 binding id 与时间，再排查任职状态、组织闭包和 effective-permissions；禁止用给更多人批量授 biz-admin 作为兜底。
 

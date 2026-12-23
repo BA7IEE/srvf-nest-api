@@ -1,5 +1,5 @@
 // AI 友好 NestJS API 底座 — Prisma schema
-// 初版模型依据 docs/archive/ARCHITECTURE.md §5 设计。当前变更规则见 prisma/CLAUDE.md。
+// 初版模型依据 docs/archive/ARCHITECTURE.md §5 设计。当前变更规则见 prisma/AGENTS.md。
 // V2 第一阶段(docs/archive/ARCHITECTURE.md §12.8)新增 5 model + User.memberId 兼容性追加,
 // 详见 docs/archive/v2-data-model.md / docs/archive/plans/v2-first-stage-plan.md §2.1。
 
@@ -85,14 +85,13 @@ model User {
   memberId String?
   member   Member? @relation(fields: [memberId], references: [id], onDelete: SetNull)
 
-  // V2 第一阶段批次 3 反向 relation(详见 docs:批次3_schema草案_*.md §12.1)
-  // 沿批次 1 / 批次 2 R2 范式:Prisma 关系映射不算业务字段新增。
+  // 活动发布、取消与报名审核等操作的反向关系，外键在对应业务表。
   activitiesPublished              Activity[]                         @relation("ActivityPublisher")
   activitiesCancelled              Activity[]                         @relation("ActivityCanceller")
   activitySeriesRevisionsCreated   ActivitySeriesRevision[]           @relation("ActivitySeriesRevisionCreator")
   registrationsReviewed            ActivityRegistration[]             @relation("RegistrationReviewer")
   registrationsCancelled           ActivityRegistration[]             @relation("RegistrationCanceller")
-  // 活动考勤申报人。
+  // 保留旧考勤申报人的历史关系，关账以 currentClosureRevision 为准。
   activitiesAttendanceDeclared     Activity[]                         @relation("ActivityAttendanceDeclaration")
   activityPublishReviewsSubmitted  ActivityPublishReview[]            @relation("ActivityPublishReviewSubmitter")
   activityPublishReviewsReviewed   ActivityPublishReview[]            @relation("ActivityPublishReviewReviewer")
@@ -127,8 +126,8 @@ model User {
   // User 软删走 deletedAt 不物理删除,refresh_tokens.userId FK Restrict 仅理论风险。
   refreshTokens RefreshToken[]
 
-  // D-INSURANCE v3 PR1 expand:审核人与 eligibility evidence 快照审核人的反向关系。
-  // 仅增加 schema/FK 骨架；审核与 evidence 生成行为在后续 PR 启用。
+  // 保险审核人与资格证据快照的来源审核人，分别对应审核记录和当时的证据。
+  // 审核与资格核验的适用条件见 src/modules/insurances/AGENTS.md。
   memberInsurancesReviewed         MemberInsurance[]              @relation("MemberInsuranceReviewer")
   insuranceEvidenceSourcesReviewed InsuranceEligibilityEvidence[] @relation("InsuranceEvidenceSourceReviewer")
 
@@ -178,7 +177,7 @@ model User {
   allocationCommandReceiptsActed ActivityAllocationCommandReceipt[] @relation("AllocationCommandReceiptActor")
 
   // Activity OS R2 / B6 D1:专业/紧急创建收据与紧急后续清单的独立 actor 边。
-  // 只铺数据事实,不在本刀接入创建、通知、审计或清单处理运行时。
+  // 通过收据核对创建操作人，紧急创建的后续清单另行跟踪。
   activityCreationCommandReceipts              ActivityCreationCommandReceipt[]                    @relation("ActivityCreationCommandReceiptActor")
   activityMetricCommandReceipts                ActivityMetricCommandReceipt[]
   timePolicyCommandReceipts                    TimePolicyCommandReceipt[]
@@ -336,7 +335,7 @@ model Organization {
   // 终态 scoped-authz PR1(2026-07-01 goal「组织基座」;冻结稿 §3.0.1 R1/R3):两 additive 可空列,
   // 纯加列 / 无 default / 无回填。establishmentStatusCode → 设立状态字典 org_establishment_status
   //(空 / `formal`=正式;`provisional`=筹备组);groupFunctionCode → 组功能留口字典 group_function
-  //(v1 只占列、不写业务逻辑)。本刀 schema-only,不进 Create/Update DTO 与响应(冻结稿「只占列」)。
+  // groupFunctionCode 只做格式校验，字段约束见 organizations.dto.ts。
   establishmentStatusCode String?
   groupFunctionCode       String?
   sortOrder               Int                @default(0)
@@ -350,15 +349,15 @@ model Organization {
 
   // 终态 scoped-authz PR2(2026-07-01;冻结稿 §3.1):组织归属反向 relation(仅关系映射,无列)。
   // MemberDepartment(冻结表 cleanup 已 DROP,第 39 migration)的升级表:主/兼/临时/支援归属 + 任期。
-  // **本刀绝不被任何模块读作授权**(AuthzService 是 PR8)。
+  // ResourceResolverService 仅按有效 PRIMARY 归属定位队员的授权组织。
   memberOrganizationMemberships MemberOrganizationMembership[]
 
   // 终态 scoped-authz PR4(2026-07-01;冻结稿 §3.4):任职反向 relation(仅关系映射,无列)。
-  // **assignment 只是数据 + 任命校验,绝不被任何判权路径读**(AuthzService 是 PR8)。
+  // AuthzService 按当前有效任职解析绑定与职务角色策略。
   positionAssignments OrganizationPositionAssignment[]
 
   // 终态 scoped-authz PR5(2026-07-01;冻结稿 §3.5):被分管反向 relation(仅关系映射,无列)。
-  // **分管只是数据 + 展示,绝不被任何判权路径读**(AuthzService 是 PR8)。
+  // AuthzService 从有效分管记录推导只读监督范围。
   supervisedBy OrganizationSupervisionAssignment[] @relation("OrgSupervised")
 
   // V2 第一阶段批次 3 反向 relation(沿批次 1 / 批次 2 R2 范式)
@@ -375,7 +374,7 @@ model Organization {
   // relation(仅关系映射,无列)。**scoped 绑定入库即止,RbacService 只读 GLOBAL、绝不判 scoped**(判权是 PR8)。
   roleBindingScopes             RoleBinding[]            @relation("RoleBindingScopeOrg")
   servicePrincipalsOwned        ServicePrincipal[]       @relation("ServicePrincipalOwnerOrganization")
-  // Activity OS R1 / A2：模板 Family 的可选归属；仅关系映射，尚无读写路径。
+  // 模板系列的可选归属。全局模板的 ownerOrganizationId 为空。
   activityTemplateFamiliesOwned ActivityTemplateFamily[] @relation("ActivityTemplateFamilyOwnerOrganization")
   activitySeriesRevisions       ActivitySeriesRevision[] @relation("ActivitySeriesRevisionOrganization")
 
@@ -395,7 +394,7 @@ enum OrganizationStatus {
 // 每节点含 depth-0 自身行;(ancestor,descendant,depth) 表达祖先→后代距离(0=自身 / 1=直接子 / …)。
 // 维护:create 事务内继承父全部祖先 +1 / move 事务内删旧祖先→子树边后按新父插入(PK 兜底防重)/
 // migration WITH RECURSIVE 一次性回填现有树 / seed 幂等补齐内置 16 节点。
-// **本刀只建 + 维护,绝不被任何模块读作授权**(AuthzService 是 PR8)。
+// AuthzService 和 ResourceResolverService 通过组织闭包核对授权范围。
 model OrganizationClosure {
   ancestorId   String
   descendantId String
@@ -417,8 +416,7 @@ model OrganizationClosure {
 //   6 领导职务(队长/副队长/部长/副部长/组长/副组长;R4,PositionCategory.STAFF 干事留口不 seed)。
 // - OrganizationPositionRule = 某类组织(node_type)可设哪些职务的规则(R6 一类多领导称谓 +
 //   R8 requireMembership 按 (nodeType, position) 可配:总队级领导免根归属)。
-// **纯配置定义:只建 + seed + CRUD,绝不被任何判权路径读**(消费它的 assignment=PR4 /
-//   policy=PR7 / authz=PR8;`assignments` 反向 relation 由 PR4 补挂,`rolePolicies` 反向 relation 由 PR7 补挂〔见下〕)。
+// 职务定义供任命校验使用。授权须结合有效任职与角色策略核对。
 model OrganizationPosition {
   id              String           @id @default(cuid())
   code            String           @unique // kebab,如 team-leader / dept-deputy / group-leader
@@ -437,10 +435,10 @@ model OrganizationPosition {
 
   rules        OrganizationPositionRule[]
   // 终态 scoped-authz PR4(2026-07-01;冻结稿 §3.4):任职反向 relation(仅关系映射,无列)。
-  // 消费它的 policy=PR7 / authz=PR8;**本刀 assignment 只是数据 + 任命校验,绝不被任何判权路径读**。
+  // 任职与职务角色策略共同决定推导范围，见 AuthzService。
   assignments  OrganizationPositionAssignment[]
   // 终态 scoped-authz PR7(2026-07-01;冻结稿 §3.7):职务→角色映射反向 relation(仅关系映射,无列)。
-  // 消费它的是 PR8 AuthzService;**本表 rolePolicies = 纯配置,绝不被任何判权路径读**。
+  // 映射配置由 AuthzService 在判权时读取。
   rolePolicies OrganizationPositionRolePolicy[]
 
   @@index([categoryCode])
@@ -494,9 +492,9 @@ model OrganizationPositionRule {
 // - 任命校验(service 层):职务适配(org.nodeType × position 须有 active OrganizationPositionRule)/
 //   单人独占(position.allowMultiple=false)/ 兼任(position.allowConcurrent=false)/ requireMembership
 //   (匹配规则要求时,member 须在本组织或其祖先有 active membership —— 读 closure 求祖先集 + memberships
-//   active 判定,**属任命业务合法性,绝非判权;closure 不进任何判权路径**)/ 任期(endedAt>startedAt)。
-// **本表 = 数据 + 任命校验:绝不被任何 rbac.can / AuthzService 判权路径读**(判权是 PR8;RoleBinding 是 PR6,
-//   故此处**不**挂 roleBindings 反向 relation)。三 FK onDelete Restrict;(org,position,member) active
+//   active 判定仅用于任命合法性校验) / 任期(endedAt>startedAt)。
+// AuthzService 在判权时另查有效任职。RoleBinding 主体为多态引用，无通用反向 relation。
+//   三 FK onDelete Restrict;(org,position,member) active
 //   由 migration.sql 末尾手写 partial unique 兜底(P2002 → ASSIGNMENT_ALREADY_EXISTS)。任职历史 = 软删行 +
 //   ENDED/REVOKED 行全保留,可追溯。
 model OrganizationPositionAssignment {
@@ -542,12 +540,12 @@ enum AssignmentStatus {
 // - 分管 = 与职务(§3.4 assignment)**正交**的独立范围监督关系。一条 = 分管人(supervisorMemberId)×
 //   被分管组织(organizationId)× 范围模式(scopeMode:EXACT 仅该节点 / TREE 含全部下级)× 任期 × 状态。
 // - **副队长乙分管 SECT、SSD = 两行;与他的「副队长」职务(assignment)互不为前提** —— create 分管绝不要求
-//   supervisor 持有任何职务/领导头衔,运营自由指派「谁分管哪个组织」(R5:副职头衔零推导,管辖来自分管/显式绑定)。
+//   supervisor 持有任何职务或领导头衔。分管与职务策略分别核对。
 // - status ACTIVE / ENDED / REVOKED;撤销 = 写 REVOKED + revokedByUserId + endedAt(保留行做历史)。
 // - 分管范围展开(supervision-scope 查询)/ 被谁分管(supervisors 查询)**读 organization_closure 仅作展示/报表**
 //   (TREE 展开求后代集 / inherited 求祖先集);**绝非判权**。
-// **本表 = 数据 + 展示:绝不被任何 rbac.can / AuthzService 判权路径读**(判权是 PR8 才把分管推导成只读监督 scope;
-//   RoleBinding 是 PR6)。2 FK onDelete Restrict;(supervisor,org) active 由 migration.sql 末尾手写 partial unique
+// AuthzService 按有效分管记录推导 org-supervisor 的只读范围，RbacService 仍只读 GLOBAL。
+//   2 FK onDelete Restrict;(supervisor,org) active 由 migration.sql 末尾手写 partial unique
 //   兜底(P2002 → SUPERVISION_ALREADY_EXISTS)。分管历史 = 软删行 + ENDED/REVOKED 行全保留,可追溯。
 model OrganizationSupervisionAssignment {
   id                 String               @id @default(cuid())
@@ -777,7 +775,7 @@ enum MemberStatus {
 // - SECONDARY/TEMPORARY/SUPPORT 可并存多条 = 跨部门 / 兼属 / 临时编入 / 支援。
 // - 任期 startedAt/endedAt + status 表达历史;软删行保留留痕。
 // 迁移:每条 active MemberDepartment 回填为 (PRIMARY, ACTIVE, startedAt=createdAt);旧表已 DROP(冻结表 cleanup,第 39 migration)。
-// **本表只建 + 回填 + CRUD,绝不被任何模块读作授权**(AuthzService 是 PR8)。
+// 队员资源判权通过 ResourceResolverService 读取有效 PRIMARY 归属。
 model MemberOrganizationMembership {
   id              String           @id @default(cuid())
   memberId        String
@@ -822,7 +820,7 @@ enum MembershipStatus {
 // ===== V2 第一阶段批次 1:member_profiles =====
 //
 // 1:1 with Member;承载实名 / 联系方式 / 医疗类等敏感资料。
-// 详见 docs:批次1_schema草案_member_profiles_emergency_contacts.md (v1.0 冻结版)。
+// 资格读取边界见 src/modules/member-profiles/AGENTS.md。
 //
 // 设计选择(B 路径,2026-05-10):
 // - 字段长度上限不落 @db.VarChar,由 DTO + class-validator 承担(与 v0.2.0 现有模型一致)。
@@ -956,7 +954,7 @@ model EmergencyContact {
 // **新建一行**,旧行转 SUPERSEDED 保留 —— 正式材料引用的是
 // `MemberOfficialPortrait.id`,不是"当前那张"。
 //
-// **本刀只建表,不接任何读写路径**(T1 = expand)。Admin 上传 / 激活 / 作废在 T4。
+// 标准照的版本和生命周期由 src/modules/members/member-official-portrait.service.ts 管理。
 //
 // ===== 约束在哪儿执行(三处,缺一不可)=====
 // 1. `@@unique([memberId, version])` —— 版本号按队员单调,不重号。Prisma DSL 表达得了。
@@ -1051,17 +1049,13 @@ enum MemberOfficialPortraitSource {
 // ===== V2 第一阶段批次 2:certificates =====
 //
 // N:1 with Member;承载外部资质 + 本会颁发证书(同表承载,CT-11)。
-// 详见 docs:
-//   - 批次2_schema草案_certificates.md (v1.0 冻结版)
-//   - 批次2_schema草案评审决议表.md (Q-S1~Q-S10)
-//   - 批次2_schema草案评审决议表_v0.1.md (Q-D1~Q-D8)
+// 证书标准、认定规则和证据来源见 src/modules/certificates/certificates.service.ts。
 //
 // 设计选择(沿批次 1 B 路径):
 // - 字段长度上限不落 @db.VarChar,由 DTO + class-validator 承担。
 // - 纯日期字段(issuedAt / expiredAt / verifiedAt / expireNotifyDueAt)统一 DateTime,
 //   业务层按 00:00:00.000Z 规范化处理(不落 @db.Date)。
-// - 字典 code 字段(certTypeCode / certSubTypeCode / certStatusCode)schema 不做 FK,
-//   业务层校验字典存在性(沿 v0.2.0 gradeCode / nodeTypeCode 模式)。
+// - 类型和细分类别从 CertificateStandard 读取，证书状态由业务层校验。
 //
 // FK(全部 ON DELETE Restrict,与 v0.2.0 + 批次 1 一致):
 // - memberId           → Member.id            (CT-1)
@@ -1070,13 +1064,7 @@ enum MemberOfficialPortraitSource {
 //
 // 状态机:4 态闭集 (pending / verified / expired / rejected);
 //   schema 不固化,由 service 层映射代码常量与 cert_status 字典 code。
-//
-// 索引:7 个单列;
-//   Q-D6 不加 (expireNotifyDueAt) 单列索引;
-//   Q-D8 不加 (memberId, certTypeCode, certStatusCode, expiredAt) 4 列复合索引;
-//   Q-S6 不加 (memberId, certTypeCode) 联合索引。
-//
-// 业务唯一约束:无(草案 §11.2);仅 id 主键唯一。
+// sourceClaimId 唯一，一条招新申报至多生成一张证书。
 //
 // 软删:走 deletedAt;禁用 hard delete(R12)。
 //
@@ -1097,7 +1085,7 @@ model Certificate {
   //                                   留着就是「按 category 猜 Standard」的现成入口(§21 硬禁区)。
   //   isInternal                      本会颁发与否属标准的性质,已在 CertificateStandard.isInternal;
   //                                   实例侧那一列自建库起恒 false,是纯冗余。
-  //   imageKeys                       证据现在读 sourceClaim.imageKeys(§13.5),
+  //   imageKeys                       招新证据读 sourceClaim.imageKeys(§13.5),
   //                                   blob 单一属主是 Claim;实例侧再存一份 key 就是第二个属主。
   issuingOrg         String // CT-4 机构名称**快照**(§5.6;由认定规则解析后写入,不是客户端自由文本)
   certNumber         String? // CT-5 Q-D5 schema 可空;长度 128(Q-D3)由 DTO 约束
@@ -1110,21 +1098,8 @@ model Certificate {
   supersededByCertId String? // CT-12 自引用 FK 可空(Q-D2)
   expireNotifyDueAt  DateTime? // HK-1 60 天提醒 hook;Q-D6 不加索引
 
-  // ===== 证书标准库 PR-2(冻结稿 §5.6;expand-only,全部 nullable)=====
-  //
-  // 本刀只建列与约束,**零写入路径**:PR-4a 才开始写 standardId / recognitionPolicyId /
-  // sourceCode,PR-4b 收紧为 NOT NULL 并 DROP 上面 4 个重复事实列
-  // (certTypeCode / certSubTypeCode / isInternal / imageKeys)。
-  //
-  // 为什么本刀就必须加 `sourceClaimId`:§5.5 的 Claim 有 `certificate Certificate?`
-  // 反向关系,缺这一侧 `prisma generate` 直接失败,而冻结稿 §26 铁律 11 要求
-  // **每个 PR 都必须可 generate**,不许只写单边 relation。
-  //
-  // 复合 FK 本刀就落(维护者 2026-07-30 拍板,把 goal 原定 PR-4b 的这一项提前):
-  // 列此刻全为 NULL,PostgreSQL 复合 FK 走 MATCH SIMPLE —— 任一列为 NULL 即放行,
-  // 所以提前落不会挡住空表期;而 PR-4a 一开始写入就有 DB 兜底,不会出现
-  // 「写了一轮不合法的 policy/standard 组合、等 PR-4b 才发现」。这是收紧,不是放松。
-  // PR-4b 收紧:三列转 NOT NULL(§20.2「nullable 过渡字段不得进入 release」)。
+  // standardId、recognitionPolicyId 和 sourceCode 必填。复合外键保证标准、规则、机构匹配。
+  // 招新证据来自 sourceClaim.imageKeys，后台录入的证据由证书关联的 Attachment 提供。
   // recognitionIssuerId 仍可空 —— FREE_TEXT 认定规则下本就没有 issuer 实体,
   // 机构名在 issuingOrg 快照里;把它一起收紧会逼出一个假的「自由文本 issuer 行」。
   standardId          String
@@ -1160,8 +1135,7 @@ model Certificate {
 // ===== 证书标准库 / 队内认定规则 / 招新证书申报(PR-2 骨架)=====
 //
 // 冻结稿 [`docs/archive/reviews/certificate-standard-library-t0-review.md`](../docs/archive/reviews/certificate-standard-library-t0-review.md) v1.2 §5。
-// 本刀 **expand-only**:4 张净新空表 + 8 枚举 + Certificate 5 个 nullable 列;
-// 零 controller / 零 service / 零 DTO / 零业务写入口(PR-3 起才有 API)。
+// 证书录入由当前生效的认定规则校验机构、编号和日期，见 certificates.service.ts。
 //
 // 第一性拆分(§2,D-CERT-001):四类事实必须分表,不能由一张模板表同时承担 ——
 //   CertificateStandard          「这是什么证」= 证书身份,稳定不变
@@ -1171,7 +1145,7 @@ model Certificate {
 // 合表的代价见 §0:认可机构或有效期一变,同一种证就被迫复制出 v2/v3,
 // 最后变成 bsafe_l2_final_final —— 那不是版本管理,是证书身份被炸碎。
 //
-// 命名:全部走 Prisma 默认表名(PascalCase),**不加 `@@map`**(prisma/CLAUDE.md 铁律);
+// 命名:全部走 Prisma 默认表名(PascalCase),**不加 `@@map`**(prisma/AGENTS.md 铁律);
 // 冻结稿 §5.3/§5.4 的手写 partial unique SQL 也正是按 `"CertificateRecognitionPolicy"`
 // 这种带引号的 PascalCase 写的,两边一致。
 // FK 全 `onDelete: Restrict`(沿全仓约定,证书是长期档案,不做级联删)。
@@ -1384,11 +1358,7 @@ model RecruitmentCertificateClaim {
 
 // ===== V2 第一阶段批次 3:activities =====
 //
-// 详见 docs:
-//   - 批次3_schema前评审.md v0.2.4 修正版
-//   - 批次3_schema前评审决议表.md v1.0 定稿
-//   - 批次3_schema草案_activities_attendances.md v0.5 草案版
-//   - 批次3_schema草案评审决议表.md v1.4
+// 发布、报名、考勤和结算的职责边界见 src/modules/activities/AGENTS.md。
 //
 // 设计选择(沿批次 1 / 批次 2 B 路径):
 // - 字段长度上限不落 @db.VarChar,由 DTO + class-validator 承担。
@@ -1422,8 +1392,8 @@ model Activity {
 
   title                                        String
   activityTypeCode                             String
-  // Activity OS R1 / A4：新活动未来会记录一次明确的模板版本选择；本刀只占可空指针，
-  // NULL 继续表示历史 activityTypeCode 路径，绝不在这里切换 resolver 或回填旧活动。
+  // 显式选择时锁定模板版本，空值不回填。未选模板时按活动来源解析，
+  // 见 src/modules/activities/activity-simple-origin.ts。
   selectedTemplateVersionId                    String?
   // C1 D2b: NULL/revision 0 is unconfigured; explicit selections start at revision 1.
   metricRequirementCode                        String?
@@ -1469,7 +1439,7 @@ model Activity {
   // 测试零影响,新活动发布时显式开(评审稿 docs/archive/reviews/insurance-module-review.md D-INS-1)。
   requiresInsurance                            Boolean   @default(false)
   // 第 4 批⑫前置 D84:每个 Activity 只保存一个当前分配方式。
-  // default 仅作旧 server / 存量兼容桥；新活动显式选择由紧接的 C 刀 DTO + 发布硬门完成。
+  // 默认值只为存量兼容，新活动显式选择分配方式。
   allocationModeCode                           String    @default("first_come") // first_come / qualification_rank / lottery
   registrationSchema                           Json? // v0.2 D12 报名表自定义字段 schema 字段位预留
   attendanceDeclaredCompleteAt                 DateTime?
@@ -1509,11 +1479,8 @@ model Activity {
   // ===== 活动改造 v1.1 第 1 批第一刀:§3.1 加法部分(2026-08-04)=====
   //
   // 合同:docs/archive/reviews/activity-business-overhaul-v1.1/ §3.1。
-  // 本刀是 expand→migrate→contract 的 **expand 阶段**:只加列,一个 DROP / RENAME 都不做。
-  // 合同 §3.1 另要求删 attendanceDeclaredCompleteAt / attendanceDeclaredCompleteByUserId
-  // 两列、并把 `completed` 移出活动状态闭集 —— 那两项属 **contract 阶段**,等行为迁移
-  // 完成后另立 goal(`completed` 全仓 376 处引用,在建表 PR 里动它会打穿半个仓库)。
-  // 同理 statusCode 的取值闭集本刀**不动**,不加 CHECK。
+  // 旧考勤声明字段保留，不能用来判断是否关账。completed 表示活动已完结，
+  // 当前关账版本由 currentClosureRevision 指向，见 ActivityClosurePolicy。
   //
   // 旧记录允许为空。报名方式缺省时由 isPublicRegistration 解析，定位要求另看实际配置。
   // 新活动默认全队可见；有模板时先继承模板，再应用本次显式选择。地点权限是另一项。
@@ -3537,7 +3504,7 @@ model ActivityPosition {
 // 业务唯一约束(永久报名头;活动改造 v1.1 第 4 批第九刀):
 // - (activityId, memberId) 跨 cancelled / soft-deleted 全历史只能有一个头
 // - 索引名 activity_registrations_activity_member_permanent_unique
-// - 取消/重报的 runtime 复用仍属后续刀;本刀只落 DB 地基
+// - 取消和重报追加修订，保留原报名头及历史记录。
 //
 // extras Json?(D12 字段位预留)。
 //
@@ -3701,7 +3668,7 @@ enum ContributionRuleStatus {
 //
 // 设计选择(D6 v1.1 §4):
 // - 单表 9 个业务字段 + 1 个 User relation;无 updatedAt / 无 deletedAt(R1 红线:写入后不可改不可删)
-// - event / resourceType 用 String 不用 Prisma enum(union 在 audit-logs.types.ts / common/audit/audit-placeholder.ts 维护)
+// - event / resourceType 用 String 不用 Prisma enum，审计类型见 src/modules/audit-logs/audit-logs.types.ts。
 // - actorRoleSnap 用 Prisma Role enum(取自 currentUser.role 快照,D10)
 // - context 用 Json,但运行时强约束为 AuditContext(6 字段:3 必填 + 3 可选,D7)
 // - success 默认 true,BizException 回滚后不写入(D-B fail-fast)
@@ -3806,8 +3773,7 @@ model RbacRole {
   roleBindings RoleBinding[]
 
   // 终态 scoped-authz PR7(2026-07-01;冻结稿 §3.7):职务→角色映射反向 relation(仅关系映射,无列)。
-  // **本表纯配置,绝不被任何判权路径读**(消费方是 PR8 AuthzService);org-admin/group-manager/
-  // org-supervisor 三管理角色本刀零 user 持有,不影响 RbacService.can() 判权语义。
+  // AuthzService 结合有效任职与策略推导角色，不改变 RbacService 的 GLOBAL 语义。
   rolePolicies OrganizationPositionRolePolicy[]
 
   @@index([deletedAt])
@@ -3860,13 +3826,12 @@ model RolePermission {
 // **带 scope 的角色绑定:终态替代 / 兼容旧 UserRole 表。** 每条 UserRole 已由第 37 migration 回填为
 //   RoleBinding(principalType=USER, principalId=userId, scopeType=GLOBAL, status=ACTIVE);
 //   旧 UserRole 表已 DROP(冻结表 cleanup,第 39 migration)。
-// **判权唯一读源(行为锁,PR6 起):** RbacService.getUserPermissionCodes / getEffectiveRoles +
-//   user-roles CRUD + rbac-cache 失效**全部只读 / 只写 scopeType=GLOBAL 的本表**。
-// **🔴 scoped 绑定可存不判(PR8 边界):** ORGANIZATION / ORGANIZATION_TREE / ACTIVITY / RESOURCE / SELF 各型
-//   经 role-bindings CRUD 入库,但 **RbacService 只读 GLOBAL、绝不判 scoped**(scoped 判权是 PR8 AuthzService)。
+// RbacService 与 user-roles 兼容接口只读取 USER + GLOBAL 绑定。
+// **🔴 RbacService 绝不判 scoped**。ORGANIZATION / ORGANIZATION_TREE / ACTIVITY / RESOURCE / SELF
+//   等范围由 AuthzService 结合实际资源核对。
 //
 // **principalId 多态(沿 Attachment.ownerType/ownerId 范式):** 随 principalType 指向
-//   user / member / position_assignment / system(SYSTEM 时可空),**不建通用 Prisma FK**
+//   user / member / position_assignment / service_principal / system(SYSTEM 时可空),**不建通用 Prisma FK**
 //   (会对 USER 主体误断言指向 position_assignment 而失败),由 service 按 principalType 校验存在性。
 //   仅 roleId→RbacRole、scopeOrgId→Organization 是真 FK(非多态,Restrict)。
 // **partial unique(手写,第 37 migration 末尾;PG16 NULLS NOT DISTINCT):**
@@ -4085,12 +4050,10 @@ enum BindingStatus {
 //   team-manager/dept-manager 二分为统一 org-admin(队长/部长合用一套业务面广角色),scope 相对
 //   "任职组织"(TREE)天然区分 root(全组织)vs 非 root(本队/本部),无需 conditionJson 分流。
 // **🔴 R5 安全红线 —— 副职默认不推导管理角色:** `vice-captain` / `dept-deputy` /
-//   `deputy-group-leader` **零**本表行(seed 不写、CI 断言恒为 0)。副职实际管辖权只能来自
-//   `OrganizationSupervisionAssignment`(分管)或显式 `RoleBinding`,绝不由头衔自动推导
-//   (否则总队 6 名副队长各得近全组织管理 = goal 明禁的"部长=管理员")。`org-supervisor`
-//   （分管推导用只读角色)**不是**本表映射目标 —— 它由 PR8 分管推导消费,不经职务 policy。
-// **本表纯配置映射:只建 + seed 3 条(仅正职)+ CRUD 预留,绝不被任何判权路径读**
-//   (职务→角色的动态推导消费方是 PR8 AuthzService;本刀 0 端点 / 0 新权限码 / 0 controller)。
+//   `deputy-group-leader` 分别按组织或组获得只读投影，禁止仅凭头衔获得管理角色。
+//   副队长、副部长另有独立的发布审核策略，不能因此扩大只读角色的权限集。
+//   `org-supervisor` 由分管记录单独推导，不能用职务替代分管或显式授权。
+// AuthzService 结合有效任职读取本表，映射清单见 prisma/seed.ts 中 POSITION_ROLE_POLICY_SEED。
 model OrganizationPositionRolePolicy {
   id            String          @id @default(cuid())
   positionId    String
@@ -4943,7 +4906,7 @@ model RecruitmentApplication {
 // **不进 recruitment_applications,不参与去重/统计/容量**;TTL 过期由留存 SOP 清(expiresAt 索引)。
 // 临时凭证(沿 sms_verification_codes / refresh_tokens 范式):token 入库只存 sha256 hex,
 // consumedAt 标一次性消费(非 deletedAt 软删);明文 token 仅验码响应一次性返客户端,永不入库/日志。
-// ocrAttemptCount/lastOcrOutcome/requiresRetake 为 S4b(OCR 六分流重拍计数)**预建列,本刀不写逻辑**(Q-P4-1)。
+// ocrAttemptCount / lastOcrOutcome / requiresRetake 记录 OCR 尝试次数、最近结果和重拍要求。
 model RecruitmentIdentitySession {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
@@ -4958,7 +4921,7 @@ model RecruitmentIdentitySession {
   consumedAt                 DateTime? // submit 原子消费即作废(一次性;镜像 sms_verification_codes.consumedAt)
   openid                     String? // 可选(小程序链 code2session 得)
 
-  // S4b 预建(OCR 六分流重拍计数;本刀仅建列、不写逻辑;Q-P4-1)
+  // OCR 六分流的尝试次数、最近结果与重拍标记，供招新身份核验读取。
   ocrAttemptCount Int     @default(0)
   lastOcrOutcome  String?
   requiresRetake  Boolean @default(false)
@@ -5138,7 +5101,7 @@ model TeamJoinContributionMilestone {
 // CMS 内容发布模块(第 28 模块,2026-06-21;冻结评审稿 docs/archive/reviews/content-module-review.md)。
 // 公告 / 公示 / 简报 / 推文统一一表;正文 Markdown 原文;5 级可见(每篇选一档);立即发布无 cron。
 // 封面 / 正文图 / 文件附件统一为 Attachment 行(ownerType='content-image'|'content-file' + ownerId=content.id),
-// 不在本表;content 读取面自签下载 URL 并按文章可见级闸控(评审稿 §5 + attachments/CLAUDE.md 范围例外 a)。
+// 不在本表;content 读取面自签下载 URL 并按文章可见级闸控(评审稿 §5 + attachments/AGENTS.md 范围例外 a)。
 model Content {
   id        String    @id @default(cuid())
   createdAt DateTime  @default(now())
@@ -5395,15 +5358,14 @@ model ThrottlerBucket {
 // ===== 企业微信接入 T1(2026-08-01):三张新表 =====
 //
 // 冻结稿:docs/archive/reviews/wecom-integration-t0-terminal-review.md §5(2026-07-29 冻结,
-// D-WC-1..31 按推荐)。本刀 **expand-only**:净新 3 张空表 + User 两条反向 relation +
-// SmsPurpose 一个 enum 值;**零 runtime 读写、零 endpoint、零 permission、零 audit、
-// 零回填、零删数、零默认绑定**。T2 才有 settings 端点,T3 才有 OAuth 与绑定。
+// D-WC-1..31 按推荐)。通道配置、登录和身份绑定见 src/modules/wecom/AGENTS.md。
+// 企微保持关闭，已有表和接口不代表已启用。
 //
 // 命名铁律(冻结稿开头「命名约定」):`WeCom`/`wecom` = 企业微信;现有 `Wechat`/`wechat`
 // 专指微信小程序。二者不得混写、混表、混错误码、混通知渠道 —— 这也是本批不复用
 // wechat_settings / User.openid 的根本原因。
 //
-// `@@map` 物理名:prisma/CLAUDE.md 默认禁 @@map,本批由 goal 显式授权(冻结稿 §5 逐字
+// `@@map` 物理名:prisma/AGENTS.md 默认禁 @@map,本批由 goal 显式授权(冻结稿 §5 逐字
 // 给出三个 @@map),沿 activity_feedbacks / throttler_buckets 等
 // 「goal 指定 @@map」既有先例。
 
@@ -5524,11 +5486,10 @@ model WecomAuthAttempt {
 // (2026-08-04;合同 docs/archive/reviews/activity-business-overhaul-v1.1/
 //  §3.2 / §3.3 / §3.8 / §3.9 / §3.10;§14「第 1 批」建议拆分第 1 项)
 //
-// 本刀是纯 schema expand:**六张新表零调用方**是预期状态,不接线、不写业务代码。
-// 既有 ActivityPosition / ActivityRegistration 一列不动、一行不迁,两表并存期间
-// 不写任何双写／双读(合同 §0.4 明禁长期双读双写);它们的退场归 contract 阶段。
+// 场次、参与身份和容量由活动及报名模块共同使用。
+// 容量分配和报名修订的写入边界见 src/modules/activity-registrations/AGENTS.md。
 //
-// 命名:本批**不使用 @@map**(prisma/CLAUDE.md 默认禁,goal 未授权),物理表名
+// 命名:本批**不使用 @@map**(prisma/AGENTS.md 默认禁,goal 未授权),物理表名
 // 即 PascalCase model 名 —— 沿 CertificateStandard / RecruitmentCertificateClaim
 // 等近批新表的既有做法。
 //
@@ -5536,8 +5497,7 @@ model WecomAuthAttempt {
 // (合同 §3 前言:「避免为了新增状态频繁修改 PostgreSQL enum」)。
 //
 // 万人量级前提(第 0 批 #906 实测):批量写恒走 unnest 数组参数,与人数无关地只占
-// 常数个 bind 参数(Prisma bind 上限 32767)。本刀不写批量逻辑,但建表按此前提设计
-// —— 不引入任何"每行一个参数"才能维护的结构。
+// 常数个 bind 参数(Prisma bind 上限 32767)。避免引入必须按行绑定参数的结构。
 // ============================================================================
 
 // ===== §3.2 ActivitySession:一行 = 一个实际执行场次 =====
@@ -5994,13 +5954,9 @@ model CapacityReservation {
 
 // ============================================================================
 // 活动改造 v1.1 —— 第 1 批第二刀:报名修订 / 报名表 / 资格 / 邀请 / 访客
-// (2026-08-04;合同 docs/archive/reviews/activity-business-overhaul-v1.1/
-//  docs/archive/reviews/activity-business-overhaul-v1.1/SRVF_活动业务全流程改造_详细开发文档_v1.1.md §3.7 / §3.12 / §3.13 / §3.14;
-//  §14「第 1 批」建议拆分第 2 项)
+// 历史设计见 docs/archive/reviews/activity-business-overhaul-v1.1/ §3.7、§3.12–§3.14。
 //
-// 与第一刀同口径:纯 schema expand,**十张新表零调用方**是预期状态 —— 不接线、
-// 不写 service / controller / DTO / policy / presenter,消费方在第 3–5 批。
-// 既有 ActivityPosition / ActivityRegistration 一行不迁、不双写。
+// 报名修订保存每次提交的事实。表单、资格、邀请与访客共用报名模块的身份和容量约束。
 //
 // 命名:不使用 @@map,物理表名即 PascalCase model 名(沿第一刀)。
 // 状态类字段一律 String + migration CHECK 闭集兜底,不建 Prisma enum(§3 前言:
@@ -6009,7 +5965,7 @@ model CapacityReservation {
 // ⚠️ 敏感信息口径(维护者 2026-08-04 拍板):报名表题目由发布人自定义,**可能**出现
 // 身份证号 / 病史 / 紧急联系人等。按合同设计,本刀不额外设限 —— 合同已给每道题
 // `visibilityCode`(谁能看)与 `exportable`(能否导出)两个开关;答案跟随报名记录
-// 存在,**不单独设保存期限**;掩码与读侧权限在后续批次做。本刀一行读侧代码都不写。
+// 存在，**不单独设保存期限**。读侧按权限和可见范围裁剪，导出另核 exportable。
 // ============================================================================
 
 // ===== §3.7 ActivityRegistrationRevision:不可变报名修订 =====
@@ -6118,7 +6074,7 @@ model RegistrationFormVersion {
 //
 // ⚠️ 敏感口径(见文件头):题目由发布人自定义,可能承载身份证号 / 病史 /
 // 紧急联系人。合同给的两个开关就在这张表上 —— `visibilityCode`(谁能看)与
-// `exportable`(能否导出)。**本刀只建列**,读侧过滤与导出裁剪在后续批次。
+// `exportable`(能否导出)。读侧可见性和导出资格须分别核对。
 model RegistrationFormField {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
@@ -6321,7 +6277,7 @@ model ActivityQualificationRule {
 // 若两列 NOT NULL,展示态快照根本写不进来,合同自相矛盾。
 //
 // §3.13 硬约束:「不把证件号、完整保单或其他高敏感原值复制进 details,
-// 只保存规则编号、结果和必要引用」—— 那是**写侧 service 的**职责,本刀只建列。
+// 只保存规则编号、结果和必要引用」。由写入快照的 service 控制字段范围。
 model QualificationEvaluationSnapshot {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
@@ -6351,8 +6307,7 @@ model QualificationEvaluationSnapshot {
 
 // ===== §3.14 ActivityInvitation:定向邀请 =====
 //
-// 「接受时调用同一 registration/qualification/capacity service,不直接改为 pass」
-// —— 那是后续批次的 service 纪律,本刀只建表。
+// 接受邀请时仍须经过报名、资格和容量检查，不直接改为 pass。
 //
 // ⚠️ active partial unique 是 (activityId, memberId, sessionId),而 sessionId **可空**
 // (活动级邀请)。PostgreSQL 默认 NULL 互不相等 ⇒ 同一个人可被重复发出多张活动级
@@ -6432,24 +6387,16 @@ model ActivityVisitor {
 // (2026-08-04;合同 docs/archive/reviews/activity-business-overhaul-v1.1/
 //  §3.15 / §3.16 / §3.17 / §3.18;§14「第 1 批」建议拆分第 3 项)
 //
-// 本刀是纯 schema expand:**五张新表零调用方**是预期状态,消费方在第 5 批。
-// 沿前两刀的四条工程判断:① 只做加法 ② 跨切片外键列不提前占位
-// ③ 既有表原样保留 ④ 合同没给的一律不发明。
-//
-// 本刀按 ② 明确**不建**三个列(不是漏了；其中离线锚已由第 6 批补齐):
-//   - AttendancePunchEvent.importJobItemId   → ActivityBatchJobItem(§3.27,第四刀)
-//   - AttendancePunchEvent.offlinePackageId  → OfflinePackage(当时的合同第三处内部矛盾:
-//     被 §5 列为核心新对象、被 §3.16 当外键列引用、被 §5.7 描述协议字段,
-//     但 §3 数据模型从头到尾**没有定义它**。当时按 ④ 不从散文推导表结构；
-//     第 6 批补充合同 v1 已给出完整字段表，见下方第 6 批模型与 migration 88)
-//   - ParticipantServiceSegmentRevision.effectiveBatchId → 结算批次(§3.19/§3.22,第四刀)
+// 场次打卡由 AttendancePunchCommandService 写入，服务段从有效打卡事件投影。
+// 打卡事件通过 importJobItemId 关联导入任务项，通过 offlinePackageId 关联离线包。
+// 服务段的 effectiveBatchId 指向生效的 LedgerPostingBatch。
 //
 // ⚠️ 时间重叠**刻意不进 DB**:§3.18 明写「时间重叠校验在现有 member lock 内完成」
 // ⇒ 不用 exclusion constraint / btree_gist 表达段重叠,那是 service 层的事(第 5 批)。
 //
 // ⚠️ 坐标按普通业务字段保存(修订说明 §7 拍板):零加密仓、零隔离库、零专用保存期限。
 // ⚠️ tokenDigest 只存服务端签名载荷摘要,signingKeyVersion 只是整数版本号
-// ⇒ 本刀**零密钥材料、零签名实现、零 crypto 代码**(沿第二刀 tokenHash 同一纪律)。
+// ⇒ 凭证表**不存密钥材料**，签发与校验由考勤模块负责。
 //
 // 命名沿前两刀:**不使用 @@map**,物理表名即 PascalCase model 名。
 // 状态类字段一律 String + migration CHECK 闭集兜底,不建 Prisma enum(合同 §3 前言)。
@@ -6626,7 +6573,7 @@ model AttendancePunchEvent {
 // ===== §3.17 ActivityEvidenceState:一活动一行的证据/人口版本指针 =====
 //
 // §3.17:由 PunchEvent、ParticipationRevision、场次取消／终止、人工复核正式化
-// **同事务**递增。本刀只建表与约束,不写任何递增逻辑(第 2 批)。
+// **同事务**递增，供封场和结算检查证据是否仍然有效。
 model ActivityEvidenceState {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
@@ -6705,7 +6652,7 @@ model EvidenceSeal {
 // DB 只落「每个 (identityId, segmentKey) 至多一个非 superseded 当前修订」这条
 // 单点 partial unique —— 它是**点唯一**不是**区间不相交**,两者不是一回事。
 //
-// ⚠️ effectiveBatchId **本刀不建**(结算批次表在第四刀),见文件头。
+// ⚠️ effectiveBatchId 可空，通过外键关联 LedgerPostingBatch，不能将未生效的段视为已入账。
 model ParticipantServiceSegmentRevision {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
@@ -6772,20 +6719,12 @@ model ParticipantServiceSegmentRevision {
 //  §3.19 / §3.20 / §3.21 / §3.22 / §3.23 / §3.24 / §3.25 / §3.26 / §3.27;
 //  §14「第 1 批」建议拆分第 4 项)
 //
-// 本刀是纯 schema expand:**十四张新表零调用方**是预期状态,消费方在第 2 批。
-// 沿前三刀的四条工程判断:① 只做加法 ② 跨切片外键列不提前占位
-// ③ 既有表原样保留 ④ 合同没给的一律不发明。
+// 结算、账本、更正与关账由活动模块编排。活动任务由既有 worker 中的 ActivityBatchWorker 处理。
 //
 // 🔴 本刀语义像钱:`ParticipationLedgerEntry` 一旦随 batch committed 就是队员贡献值真值。
 //
-// 本刀**兑现**前面欠下的两个列(第三刀按 ② 暂缓,目标表正是本刀建的):
-//   - ParticipantServiceSegmentRevision.effectiveBatchId → LedgerPostingBatch(§3.22)
-//   - AttendancePunchEvent.importJobItemId               → ActivityBatchJobItem(§3.27)
-//
-// 本刀按 ② 仍**不建**:AttendancePunchEvent.offlinePackageId(OfflinePackage 当时是合同第三处
-// 内部矛盾,§3 从未定义该表；第 6 批补充合同 v1 已另行补齐);§3.11 分配相关四表与
-// ActivityParticipationRevision.allocationBatchId(**合同第四处内部矛盾**:§14 任何一刀
-// 都没列入,而第 4 批行为实现要用 —— 维护者 2026-08-04 拍板另走第五刀)。
+// 服务段通过 effectiveBatchId 关联账本批次，导入事件通过 importJobItemId 关联任务项。
+// 离线事件和分配结果另有 offlinePackageId、allocationBatchId 锚点。
 //
 // ⚠️ 「日合计 0..3」(§3.24)**刻意不进任何表级 CHECK / trigger**:那是**跨行**不变量
 //    (同一 member 同一 ledgerDate 的多条分录求和),表级 CHECK 只能看单行,trigger 伪造
@@ -6795,7 +6734,7 @@ model ParticipantServiceSegmentRevision {
 // ⚠️ `ledgerDate` **唯一选型 = `DateTime @db.Date`**(§3.21 明写「必须唯一选型」),
 //    三处同型:ParticipantSettlementDay / ParticipationLedgerEntry /
 //    MemberContributionDayState。混型会让 (memberId, ledgerDate) 唯一在跨表 join 时静默错位。
-//    业务侧的北京日换算统一走 BeijingCalendarService(第 2 批),本刀零转换代码。
+//    北京日换算和跨日切分见 src/common/datetime/date-only.util.ts。
 //
 // ⚠️ worker 协议**零新增基础设施**(§3.27):`ActivityBatchJob` 的 lease/fencing 列镜像
 //    既有 outbox / storage-operation 两张表的形状,复用 PostgreSQL `SKIP LOCKED + lease`。
@@ -7040,7 +6979,7 @@ model ParticipantSettlementDay {
 //
 // §3.22:「准备中和 ready 分录必须对所有正常读面不可见,只允许通过
 // `batch.statusCode='committed'` join 后读取」⇒ 可见性由 batch 状态决定,
-// 本刀只建表与约束,读面切换在第 2 批。
+// 不能把准备中或 ready 的分录计入队员已入账贡献。
 model LedgerPostingBatch {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
@@ -7781,7 +7720,7 @@ model ActivitySettlementClosureRevision {
 // ===== §3.27 ActivityBatchJob:后台任务 =====
 //
 // §3.27:「复用现有 PostgreSQL `SKIP LOCKED + lease/fencing` 模式,在现有 worker 进程
-// 注册 ActivityBatchWorker,**不新增 cron 和外部队列**」⇒ 本刀只建表,
+// 注册 ActivityBatchWorker，**不新增 cron 和外部队列**」。
 // lease/fencing 列的形状镜像既有 `notification_outbox_intents` 与
 // `storage_object_operations`(两表并集恰好就是 §3.27 点名的五列:
 // leaseOwner / leaseGeneration / leaseExpiresAt / attempts / availableAt;
@@ -8070,8 +8009,7 @@ model OfflinePunchReviewItem {
 
 // ============================================================================
 // 活动改造 v1.1 —— 第 1 批第五刀:分配 / 志愿 / 候补 / 预留名额
-// (2026-08-04;合同 docs/archive/reviews/activity-business-overhaul-v1.1/
-//  docs/archive/reviews/activity-business-overhaul-v1.1/SRVF_活动业务全流程改造_详细开发文档_v1.1.md §3.11)
+// 历史设计见 docs/archive/reviews/activity-business-overhaul-v1.1/ §3.11。
 //
 // ⚠️ **本刀的存在本身是在补合同的洞**:§3.11 这四张表**没有被 §14「第 1 批」建议拆分
 // 的任何一条列入**(那四条是 Activity/Session/Participation/Capacity、
@@ -8080,9 +8018,8 @@ model OfflinePunchReviewItem {
 // 这是合同的**第四处内部矛盾**;维护者 2026-08-04 拍板**单独第五刀补齐**,
 // 不并进第四刀(账本链语义像钱,不与不相干的分配表混刀)。
 //
-// 与前四刀同口径:纯 schema expand,**四张新表零调用方**是预期状态 —— 不接线、
-// 不写 service / controller / DTO / policy / presenter,消费方在第 4 批。
-// ⚠️ 特别是**抽签**:`randomCommitment` 只是一个列,本刀**不实现任何随机数逻辑**。
+// 分配、候补与名额预留由 src/modules/activity-registrations/activity-allocation.service.ts 编排。
+// ⚠️ 抽签承诺 randomCommitment 只保存承诺值，生成和校验由分配服务负责。
 //
 // 命名:不使用 @@map,物理表名即 PascalCase model 名(沿前四刀)。
 // 状态类字段一律 String + migration CHECK 闭集兜底,不建 Prisma enum(§3 前言)。

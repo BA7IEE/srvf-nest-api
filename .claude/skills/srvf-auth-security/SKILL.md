@@ -5,7 +5,7 @@ description: 修改 SRVF 登录、refresh、密码、JWT、限流、Guard 或安
 
 # 鉴权变更
 
-按改动范围读取 [认证模块](../../../src/modules/auth/CLAUDE.md)、[权限模块](../../../src/modules/permissions/CLAUDE.md)、
+按改动范围读取 [认证模块](../../../src/modules/auth/AGENTS.md)、[权限模块](../../../src/modules/permissions/AGENTS.md)、
 [会话合同](../../../docs/reference/auth-jwt-refresh.md) 和 [安全指引](../../../docs/security.md)。
 
 - 对照现有 payload、验证/撤销顺序、限流分配、审计字段及 E2E；跨模块变更先确认调用链。

@@ -20,14 +20,11 @@
 // ⇒ 两层均已落地，入口层见 `authz/action-constraints.ts` 的两条注册；两层各自有
 // `activity-batch2-10-action-constraints.e2e-spec.ts` 的短路探针，不能互相冒充执行位。
 //
-// ## 判定语义:逐字沿用考勤那一套,不另立一套
-//
-// `attendances.service.ts::assertLockedReviewSeparation` 的三条:
+// ## 同一结算版本的三项人员隔离检查
 //   - 一审:操作人 == 提交人 ⇒ 拒;
 //   - 终审:操作人 == 提交人 ⇒ 拒;
 //   - 终审:操作人 == 一审人 ⇒ 拒。
-// 逐条对应本文件三条,连"某一方为 null 时不否决"的口径都一致
-// (考勤的 `lastSubmittedByUserId` 可空,null 与任何 actor id 都不相等 ⇒ 放行)。
+// 参与比较的用户 ID 为空时，不判为同一人。
 //
 // ⚠️ 本刀里 `submittedByUserId` 取自 `AttendanceSettlementVersion.createdByUserId`。
 //    它在 Prisma 上可空(沿本仓 actor FK 一律可空的既有范式),但 **FK 是
