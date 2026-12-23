@@ -3898,7 +3898,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.create.record': {
       displayName: '新建活动',
       businessDescription:
-        '在授权组织内新建活动草稿，支持后台直接创建常规单场次活动、按模板创建和专业创建。紧急创建还需紧急创建权限。新草稿未经发布不进入队员活动列表。',
+        '在授权组织内新建活动草稿，支持直接创建常规单场次活动、按模板创建和专业创建。本人发起的简单草稿没有待审发布申请时，可在原组织内修改并沿用模板预设。紧急创建还需紧急创建权限。草稿发布前不进入队员活动列表。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20540,
