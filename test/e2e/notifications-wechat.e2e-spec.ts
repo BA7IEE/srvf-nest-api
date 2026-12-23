@@ -149,6 +149,8 @@ describe('统一通知 S2 微信订阅 quota 渠道 e2e', () => {
     worker = app.get(NotificationOutboxWorker);
     secondWorker = new NotificationOutboxWorker(outbox, app.get(NotificationOutboxHandlers));
     await resetDb(app);
+    // 模板表没有外键，resetDb 不会级联清掉同一测试库里上个种子用例留下的模板。
+    await prisma.wechatSubscribeTemplate.deleteMany();
 
     // RBAC:biz-admin + notification.* 6 码
     const { bizAdminRoleId } = await seedBizAdminPermissionsAndRole(app);
