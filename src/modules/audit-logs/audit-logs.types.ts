@@ -79,19 +79,19 @@ export type AuditLogEvent =
   | 'attachment.upload' // V2.x C-7 PR #6c 接入(attachments.service: create 1 处;沿 D7-attachments v1.0 §7.1)
   | 'attachment.delete' // V2.x C-7 PR #6c 接入(attachments.service: delete 1 处;extra.deletedByPath ∈ {owner, admin} 区分;沿 D7-attachments v1.0 §7.1)
   | 'attachment.config.change' // V2.x C-7 PR #6d 接入(配置三表 11 处写共用单事件;沿 D7-attachments v1.0 §7.1 路线 A:extra.configType ∈ {type, mime, sizeLimit} + extra.operation ∈ {create, update, update-status, delete} 区分;updateStatus 沿 Q1 PR #6d 拍板细分独立 operation)
-  | 'password.change.self' // P0-D PR-3(2026-05-17)接入(users.service: changeMyPassword 1 处;沿 docs/first-release-p0d-change-my-password-review.md §5.6 + §9.1 复核 #1:与现有 kebab-case `<res>.<action>.<scope>` 风格对齐 + 与 `profile.update.self` 对称)。resourceType='user' / resourceId=currentUser.id;不写 oldPassword / newPassword / passwordHash 任何明文或 hash
-  // P0-E PR-3(2026-05-18)接入(沿 docs/first-release-p0e-refresh-token-review.md §3.8 D-8 + §5.9 audit 写入表)。
+  | 'password.change.self' // P0-D PR-3(2026-05-17)接入(users.service: changeMyPassword 1 处;沿 docs/archive/reviews/first-release-p0d-change-my-password-review.md §5.6 + §9.1 复核 #1:与现有 kebab-case `<res>.<action>.<scope>` 风格对齐 + 与 `profile.update.self` 对称)。resourceType='user' / resourceId=currentUser.id;不写 oldPassword / newPassword / passwordHash 任何明文或 hash
+  // P0-E PR-3(2026-05-18)接入(沿 docs/archive/reviews/first-release-p0e-refresh-token-review.md §3.8 D-8 + §5.9 audit 写入表)。
   // 5 项命名沿 P0-D `password.change.self` kebab-case `<resource>.<action>` / `<resource>.<action>.<scope>` 范式;
   // `extra` 禁止写:refresh token 明文 / `tokenHash` / `passwordHash` / IP 完整段(IP 已在 AuditContext.ip 字段)。
   // `extra` 允许写:`familyId`(cuid)/ `replayDetected: boolean` / `familyRevoked?: boolean` /
   //   `revokedCount: number` / `found: boolean` / `refreshTokensRevoked: number`。
   | 'auth.login' // P0-E PR-3 接入(auth.service.login 成功路径 1 处;resourceType='user' / resourceId=user.id;extra.familyId)
-  | 'auth.login.sms' // B 队列 F4-T2(2026-06-11)接入(login-sms.service.login 成功路径经 AuthService.createSession 1 处;extra.familyId + phone 掩码 + codeId;评审稿 queue-b-otp-birthday-infra-review.md E-O7;登录失败不写,镜像密码登录)
+  | 'auth.login.sms' // B 队列 F4-T2(2026-06-11)接入(login-sms.service.login 成功路径经 AuthService.createSession 1 处;extra.familyId + phone 掩码 + codeId;评审稿 docs/archive/reviews/queue-b-otp-birthday-infra-review.md E-O7;登录失败不写,镜像密码登录)
   | 'auth.refresh' // P0-E PR-3 接入(auth.service.refresh 成功 + family revoke 路径共 1 处;extra.familyId / replayDetected / familyRevoked?)
   | 'auth.logout' // P0-E PR-3 接入(auth.service.logout 含幂等命中均写;extra.found: boolean)
   | 'auth.logout-all' // P0-E PR-3 接入(auth.service.logoutAll 1 处;extra.revokedCount: number)
   | 'password.reset.by-admin' // P0-E PR-3 隐含范围扩展(users.service.resetPassword 1 处;沿 P0-D `password.change.self` 对称范式;extra.refreshTokensRevoked: number)
-  // SMS 基础设施 T3(2026-06-10)接入(冻结评审稿 sms-verification-infra-review.md §3.5 / D-SMS-9)。
+  // SMS 基础设施 T3(2026-06-10)接入(冻结评审稿 docs/archive/reviews/sms-verification-infra-review.md §3.5 / D-SMS-9)。
   // 3 项命名沿 kebab-case `<resource>.<action>.<scope>` 范式(对称 password.change.self / password.reset.by-admin)。
   // detail(before / after / extra)中手机号**一律掩码** 138****1234(maskPhone,评审稿 E-21/E-24);
   // **禁止**写入:明文验证码 / codeHash / 完整手机号。SmsSettings 控制面写已由第六刀接入专用事件,
@@ -99,11 +99,11 @@ export type AuditLogEvent =
   | 'phone.bind.self' // T3 接入(users.service.bindMyPhone 首绑路径;after.phone 掩码;extra.codeId)
   | 'phone.rebind.self' // T3 接入(users.service.bindMyPhone 换绑路径;before/after.phone 掩码;extra.codeId)
   | 'phone.clear.by-admin' // T3 接入(users.service.clearUserPhone;仅实际清除时写〔幂等空清不写〕;before.phone 掩码)
-  // 找回密码 T2(2026-06-11)接入(冻结评审稿 password-reset-by-sms-review.md §3.4 / D-PR-3)。
+  // 找回密码 T2(2026-06-11)接入(冻结评审稿 docs/archive/reviews/password-reset-by-sms-review.md §3.4 / D-PR-3)。
   // 命名沿 password.change.self / password.reset.by-admin 对称范式;actor = 本人(pre-auth 下
   // actor 即被重置账号本人);手机号一律掩码;禁明文码 / codeHash / 完整号码 / 密码任何形态。
   | 'password.reset.by-sms' // T2 接入(auth/password-reset.service.reset 成功事务内 1 处;extra.refreshTokensRevoked + phone 掩码 + codeId)
-  // 微信小程序登录 T3(2026-06-12)接入(冻结评审稿 wechat-mini-login-review.md §3.5 / E-23)。
+  // 微信小程序登录 T3(2026-06-12)接入(冻结评审稿 docs/archive/reviews/wechat-mini-login-review.md §3.5 / E-23)。
   // 4 项命名沿 kebab-case 既有范式(auth.login.sms / phone.{bind,rebind}.self / phone.clear.by-admin 对称)。
   // detail(before / after / extra)中 openid **一律掩码**(maskOpenid,前 4 后 4;openid 非 L3
   // 但不滥回显);**禁止**写入:wx code / session_key / appSecret / 完整 openid 任何形态。
@@ -114,7 +114,7 @@ export type AuditLogEvent =
   | 'wechat.bind.self' // T3 接入(auth/login-wechat.service.bind 首绑 + users.service.bindMyWechat 首绑;after.openid 掩码;extra.viaPath)
   | 'wechat.rebind.self' // T3 接入(同上双路径换绑;before/after.openid 掩码;extra.viaPath)
   | 'wechat.clear.by-admin' // T3 接入(users.service.clearUserWechat;仅实际清除时写〔幂等空清不写〕;before.openid 掩码)
-  // 保险模块 T2(2026-06-13)接入(冻结评审稿 insurance-module-review.md §3.5 / E-9)。
+  // 保险模块 T2(2026-06-13)接入(冻结评审稿 docs/archive/reviews/insurance-module-review.md §3.5 / E-9)。
   // 10 项命名沿 kebab-case 既有范式(自助三事件 <resource>.<action>.self 对称 phone.bind.self;
   // 队保单三事件 <resource>.<action> 对称 certificate.create)。
   // snapshot 沿 certificates 全量不打码(保单号/保险公司中敏感非 L3,audit_logs 自身 RBAC 保护);
@@ -129,7 +129,7 @@ export type AuditLogEvent =
   | 'team-insurance-policy.delete' // T2 接入(team-insurance-policies.service.softDelete;before;不级联覆盖行 E-4)
   | 'team-insurance-coverage.add' // T2 接入(单加 + 一键加共用;resourceId=policyId;extra.mode ∈ {single, all-active},single 带 memberId / all-active 带 addedCount)
   | 'team-insurance-coverage.remove' // T2 接入(覆盖行软删;resourceId=policyId;extra.memberId)
-  // 招新一期 T3 追加 5 项(2026-06-18;冻结评审稿 recruitment-phase1-review.md §3.5;
+  // 招新一期 T3 追加 5 项(2026-06-18;冻结评审稿 docs/archive/reviews/recruitment-phase1-review.md §3.5;
   // 自助 submit / realname-verify 的 actorUserId 置空——无账号报名者,沿 AuditLogInput actorUserId:null):
   | 'recruitment-cycle.create' // admin 建轮;after
   | 'recruitment-cycle.update' // admin 开关/容量/通知配置;before/after
@@ -138,9 +138,9 @@ export type AuditLogEvent =
   | 'recruitment-application.resolve-manual' // admin 人工 resolve;before/after status;extra tempNo?/eliminationStage?
   | 'recruitment-application.read.other' // admin list/detail/export/certificate-images/promotion-precheck
   | 'recruitment-application.id-card-image.read' // admin 取证件图;必须先审计后签 URL
-  // 招新可用性收口 F2(2026-07-11;评审稿 recruitment-usability-closeout-review.md §3 R1):
+  // 招新可用性收口 F2(2026-07-11;评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §3 R1):
   | 'recruitment-application.update' // admin 改报名资料(R1 白名单);before/after 仅身份字段掩码值;extra {changedFields, identityChanged}
-  // 招新二期(后段)T2/T3(2026-06-19;评审稿 recruitment-phase2-review.md §3.5 / E-R2-12):
+  // 招新二期(后段)T2/T3(2026-06-19;评审稿 docs/archive/reviews/recruitment-phase2-review.md §3.5 / E-R2-12):
   | 'recruitment-application.mark-threshold' // admin 标/清门槛;before/after status;extra {thresholdCode, completed, allComplete}
   // 证书标准库 PR-4a-2(§8.4):证书门槛派生重算。**不是**人工动作 ——
   // 由 Claim 状态变化在同一事务内触发,actor 可能为 null(申请人侧自助路径无账号)。
@@ -149,7 +149,7 @@ export type AuditLogEvent =
   | 'recruitment-application.threshold-recompute'
   | 'recruitment-application.evaluate' // admin 综合评定/淘汰;before/after status;extra {approved, eliminationStage?}
   | 'recruitment-application.promote' // admin 一键发号(逐报名一条);before/after status;extra {memberNo, memberId, tempNo, openid:掩码}
-  // 招新四期 S4a(H5 + 手机身份链)T1(2026-06-24;评审稿 recruitment-phase4-loop-optimization-review.md §3.4):
+  // 招新四期 S4a(H5 + 手机身份链)T1(2026-06-24;评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §3.4):
   // 申请人自助换绑(actor 置空;手机/openid 一律掩码,沿 phone.rebind.self / wechat.rebind.self 范式):
   | 'recruitment-application.rebind-wechat' // 自助换微信换绑;before/after.openid 掩码;extra {phone:掩码}
   | 'recruitment-application.rebind-phone' // 自助换手机换绑;before/after.phone 掩码;extra {method, reason}
@@ -158,7 +158,7 @@ export type AuditLogEvent =
   // 招新可用性收口 F7(2026-07-11;评审稿 §2.9 R6):
   | 'recruitment-application.certificate-upload' // 〔已退役 · 无产出者〕(生产者随 #830 PR-4a-2 删旧 category 端点,2026-07-30;词条刻意保留 —— 库中存在历史行,同批已发布错误码同款「保留不删」拍板)原语义:申请人自助上传证书图(actor 置空);extra {channel, category, imageCount, replacedCount, phone 掩码}
   | 'recruitment-application.certificate-review' // 〔已退役 · 无产出者〕(同上一条,随 #830 退役)原语义:admin 审核申请人证书;extra {category, approved, imageCount},零 PII
-  // 招新三期(入队:志愿者→队员)T2(2026-06-19;评审稿 recruitment-phase3-review.md §3.5 / E-J-8;
+  // 招新三期(入队:志愿者→队员)T2(2026-06-19;评审稿 docs/archive/reviews/recruitment-phase3-review.md §3.5 / E-J-8;
   // 本 PR 仅 admin 4 项,自助 submit〔T3〕/ join〔T4〕后续追加):
   | 'team-join-cycle.create' // admin 建入队轮;after
   | 'team-join-cycle.update' // admin 开/关/改名;before/after
@@ -173,7 +173,7 @@ export type AuditLogEvent =
   // 并发审计 K2 / B-F5(2026-07-31):一键入队同事务终结同一队员名下其它 live 申请。
   // 与 evaluate 刻意分开:没有人评估过被顶掉的那条,它是被「已入队」这个事实收尾的。
   | 'team-join-application.supersede' // before/after status;extra {eliminationStage, supersededByApplicationId, memberId}
-  // CMS 内容发布模块(第 28 模块)T2(2026-06-21;评审稿 content-module-review.md §7):admin 内容写 4 事件。
+  // CMS 内容发布模块(第 28 模块)T2(2026-06-21;评审稿 docs/archive/reviews/content-module-review.md §7):admin 内容写 4 事件。
   // content.publish 为伞事件,覆盖 publish / unpublish / archive(extra.operation 区分 + before/after statusCode,
   // 沿 activity.publish 一事件多 operation 范式)。读取面 / viewCount 自增不写 audit;附件上传/删复用 attachment.{upload,delete}。
   | 'content.create' // admin 建内容草稿(after 快照)
@@ -181,7 +181,7 @@ export type AuditLogEvent =
   | 'content.delete' // admin 软删内容(before)
   | 'content.publish' // admin 状态机;extra.operation ∈ {publish, unpublish, archive} + before/after statusCode
   // 统一通知模块 S1 站内信渠道(第 28 模块 notifications 扩 controller)T1(2026-06-25;评审稿
-  // unified-notification-dispatcher-review.md §13 + member-notification-review.md §2⑩):admin 写 4 事件。
+  // docs/archive/reviews/unified-notification-dispatcher-review.md §13 + docs/archive/reviews/member-notification-review.md §2⑩):admin 写 4 事件。
   // notification.publish 为伞事件,覆盖 publish / unpublish / archive(extra.operation 区分 + before/after statusCode,
   // 沿 content.publish / activity.publish 一事件多 operation 范式)。会员 mark-read / 阅读不写 audit(运营触达阅读侧,
   // 镜像生日批 + content viewCount + App self 读不写;评审稿 §13 / D-P2-7-16)。
@@ -197,18 +197,18 @@ export type AuditLogEvent =
   | 'notification.update' // admin 更新通知(before/after)
   | 'notification.delete' // admin 软删通知(before)
   | 'notification.publish' // admin 状态机 + S5 短信发起 + T6-1 定向 replay;extra.operation ∈ {publish, unpublish, archive, send-sms, replay-wecom}
-  // 终态 scoped-authz PR4「任职」(2026-07-01;冻结评审稿 org-position-scoped-authz-terminal-design-review.md
+  // 终态 scoped-authz PR4「任职」(2026-07-01;冻结评审稿 docs/archive/reviews/org-position-scoped-authz-terminal-design-review.md
   // §1.7〔"任命/撤销...审计...复用本表,resourceType 扩 position_assignment"〕/ §11 PR4 决议):任职写 2 事件。
   // resourceType='position_assignment';create 写 after 快照 / revoke 写 before+after(status ACTIVE→REVOKED)。
   // 命名沿 kebab-case `<resource>.<action>` 既有范式(对称 certificate.create / team-insurance-policy.create)。
   | 'position-assignment.create' // admin 任命(position-assignments.service: create 1 处;extra.operation='create' + organizationId + targetMemberId)
   | 'position-assignment.revoke' // admin 撤销任职(position-assignments.service: revoke 1 处;before/after status;extra.operation='revoke' + targetMemberId)
-  // 终态 scoped-authz PR5「分管」(2026-07-01;冻结评审稿 org-position-scoped-authz-terminal-design-review.md
+  // 终态 scoped-authz PR5「分管」(2026-07-01;冻结评审稿 docs/archive/reviews/org-position-scoped-authz-terminal-design-review.md
   // §3.5 / §7.4 / §4.3 / §11 PR5):分管写 2 事件。resourceType='supervision_assignment';
   // create 写 after 快照 / revoke 写 before+after(status ACTIVE→REVOKED)。命名沿 kebab-case `<resource>.<action>` 既有范式。
   | 'supervision-assignment.create' // admin 建分管(supervision-assignments.service: create 1 处;extra.operation='create' + organizationId + supervisorMemberId)
   | 'supervision-assignment.revoke' // admin 撤销分管(supervision-assignments.service: revoke 1 处;before/after status;extra.operation='revoke' + supervisorMemberId)
-  // 终态 scoped-authz PR6「RoleBinding」(2026-07-01;冻结评审稿 org-position-scoped-authz-terminal-design-review.md
+  // 终态 scoped-authz PR6「RoleBinding」(2026-07-01;冻结评审稿 docs/archive/reviews/org-position-scoped-authz-terminal-design-review.md
   // §3.6 / §7.5 / §10.6 / §11 PR6):角色绑定写 2 事件(伞事件,一事件多来源,沿 registration.create viaPath 范式)。
   // resourceType='role_binding';create 写 after 快照 / revoke 写 before+after(status ACTIVE→ENDED)。
   // extra.viaPath ∈ {'role-binding','user-role'} 区分来源:'role-binding' = role-bindings CRUD 面(scoped 各型);
@@ -342,7 +342,7 @@ export type AuditLogEvent =
 // 必含 `requestId` / `ip` / `ua` 三字段(ip / ua 可为 null,但字段必须存在;requestId 必为非空字符串)。
 //
 // 字段语义(D6 v1.1 §10.3):
-// - requestId:nestjs-pino `req.id`(ARCHITECTURE.md §11.1),用于跨日志关联。
+// - requestId:nestjs-pino `req.id`(docs/archive/ARCHITECTURE.md §11.1),用于跨日志关联。
 //   必为非空字符串
 // - ip:request.ip,可为 null(测试环境无来源 IP)
 // - ua:request.headers['user-agent'],可为 null(curl / 内部调用可能缺)

@@ -72,20 +72,20 @@ import { UsersService } from '../users.service';
 import { LoginScoped } from '../../../common/decorators/route-authz.decorator';
 
 // Phase 2 P2-1 App /api/app/v1/me* Mobile Controller。
-// 沿 docs/app-api-phase-2-review.md §2 + §6.1 + §7.1;migration-plan §5 方案 C;
+// 沿 docs/archive/reviews/app-api-phase-2-review.md §2 + §6.1 + §7.1;migration-plan §5 方案 C;
 // code-architecture §1.1(mobile- / app- 前缀);Phase 1A Swagger Tag 命名。
 // 三 endpoint 全部 capability-aware(canUseApp 通过派生字段表达,**不**走拒绝路径)。
 // 本 Controller 是 App 自助身份/资料的唯一入口(`app/v1/me`),与 UsersController
 // (`admin/v1/users`)前缀独立、职责分离;队员自助流(原 `/api/users/me*`)已于 Route B Phase 4d 收口至本 Controller。
 //
 // Phase 2 P2-2(2026-05-20):追加 GET / PATCH /profile 两 endpoint(沿
-// docs/app-api-p2-2-profile-review.md §7.3)。与 P2-1 三 endpoint 不同的是:
+// docs/archive/reviews/app-api-p2-2-profile-review.md §7.3)。与 P2-1 三 endpoint 不同的是:
 // /profile 是**业务 endpoint**,canUseApp=false 走**显式拒绝路径**抛 FORBIDDEN(沿 §5.4);
 // 不返"空 profile"。**沿 §6.1 不新增 BizCode**(empty body / forbidden field / canUseApp=false
 // 全部复用 BAD_REQUEST=40000 / FORBIDDEN=40300)。
 //
 // Phase 2 P2-3(2026-05-20):追加 PUT /password endpoint(沿
-// docs/app-api-p2-3-password-review.md §9.2 + §15.1)。与 /me/profile 不同:
+// docs/archive/reviews/app-api-p2-3-password-review.md §9.2 + §15.1)。与 /me/profile 不同:
 // **D-P2-3-1 = X 已锁定**:改密是账号级自助操作,不读 / 不写 member 业务字段,
 // admin without member **允许**使用;**不**调 appIdentity.resolve + assertCanUseApp。
 // 该豁免**严格仅本端点**适用,不得复用于 /me/profile / /activities/* / /my/* /
@@ -424,7 +424,7 @@ export class AppMeController {
   }
 
   // SMS 基础设施 T3(2026-06-10):POST /me/phone/send-code + PUT /me/phone(冻结评审稿
-  // sms-verification-infra-review.md §3.2 ⑤⑥ / §4 / §7 / E-5)。
+  // docs/archive/reviews/sms-verification-infra-review.md §3.2 ⑤⑥ / §4 / §7 / E-5)。
   // 准入沿 PUT /me/password 账号级豁免先例(E-5):User.phone 是账号级身份字段,
   // **不**调 appIdentity.resolve + assertCanUseApp,admin without member 允许使用;
   // 豁免仅限本两端点,禁止外溢(沿 P2-3 评审稿 §4.6 例外边界精神)。
@@ -502,7 +502,7 @@ export class AppMeController {
   }
 
   // 微信小程序登录 T3(2026-06-12):GET /me/wechat + PUT /me/wechat(冻结评审稿
-  // wechat-mini-login-review.md §4.4 / E-13/E-18)。
+  // docs/archive/reviews/wechat-mini-login-review.md §4.4 / E-13/E-18)。
   // 准入沿 me/phone 账号级豁免先例(E-18):User.openid 是账号级身份字段,
   // **不**调 appIdentity.resolve + assertCanUseApp;豁免仅限本两端点,禁止外溢。
   // openid 仅掩码回显(非 L3 但不滥回显);响应永不含 wx code / session_key。

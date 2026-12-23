@@ -78,7 +78,7 @@ import {
 } from './wecom-browser-nonce';
 
 @ApiTags('Auth')
-// Route B Phase 4(2026-06-01;沿 docs/api-surface-migration-plan.md §6 Phase 4):
+// Route B Phase 4(2026-06-01;沿 docs/archive/api-surface-migration-plan.md §6 Phase 4):
 // 老 path 'auth' 已删除(无生产消费者,直接收口);canonical 单一前缀 'auth/v1'。
 @Controller('auth/v1')
 export class AuthController {
@@ -399,7 +399,7 @@ export class AuthController {
     return this.identityStepUp.stepUpWithWechat(currentUser, safeDto, this.buildAuditMeta(req));
   }
 
-  // 找回密码 T2(2026-06-11;冻结评审稿 password-reset-by-sms-review.md §3.2 ① / §4):
+  // 找回密码 T2(2026-06-11;冻结评审稿 docs/archive/reviews/password-reset-by-sms-review.md §3.2 ① / §4):
   // pre-auth 公开端点;防枚举 = 四种无效号码场景(不存在 / 未绑定 / 被禁用 / 已软删)
   // 返回与有效号**完全相同**的泛化 200(不发码不留痕);有效号限频 / 通道错误照常抛
   // (仅对有效号可达,评审稿 E-4 残余侧信道已接受并成文 R-1)。
@@ -451,7 +451,7 @@ export class AuthController {
     return this.passwordReset.reset(dto, this.buildAuditMeta(req));
   }
 
-  // OTP 登录 F4-T2(2026-06-11;冻结评审稿 queue-b-otp-birthday-infra-review.md §5.2 ① / E-O4):
+  // OTP 登录 F4-T2(2026-06-11;冻结评审稿 docs/archive/reviews/queue-b-otp-birthday-infra-review.md §5.2 ① / E-O4):
   // pre-auth 公开端点;防枚举完全沿找回密码范式 = 四种无效号码场景(不存在 / 未绑定 /
   // 被禁用 / 已软删)返回与有效号**完全相同**的泛化 200(不发码不留痕);
   // 有效号限频 / 通道错误照常抛(仅对有效号可达,残余侧信道沿评审稿 R-10 接受)。
@@ -499,7 +499,7 @@ export class AuthController {
     return this.loginSms.login(dto, this.buildAuditMeta(req));
   }
 
-  // 微信小程序登录 T3(2026-06-12;冻结评审稿 wechat-mini-login-review.md §4.2 / E-16):
+  // 微信小程序登录 T3(2026-06-12;冻结评审稿 docs/archive/reviews/wechat-mini-login-review.md §4.2 / E-16):
   // 第三个独立认证端点;`{code}`→code2session→已绑 createSession 同构签发 /
   // 未绑返 `{bindingRequired:true, session:null}`(非枚举面:openid 必须经持有微信账号的
   // wx.login code 换取);命中但账号 DISABLED / 软删 → 统一 25010(防侧写,镜像 login-sms 范式)。

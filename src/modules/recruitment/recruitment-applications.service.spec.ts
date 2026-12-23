@@ -518,7 +518,7 @@ describe('RecruitmentApplicationsService.resolveManual · S3 敏感字段分级(
   });
 });
 
-// 招新可用性收口 F1(2026-07-11;评审稿 recruitment-usability-closeout-review.md §2.5/E-U-2):
+// 招新可用性收口 F1(2026-07-11;评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §2.5/E-U-2):
 // ① 同轮活跃报名 openid/phone 去重发生在付费 OCR **之前**(命中 28004/28005,recognize 与落图零调用);
 // ② 付费 OCR 按 IP 北京自然日封顶(upsert increment 后判限;超限 28060,recognize 零调用)。
 describe('RecruitmentApplicationsService.submit · F1 防重前移 + OCR 日封顶', () => {

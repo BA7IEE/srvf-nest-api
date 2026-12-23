@@ -33,7 +33,7 @@ import { ActivityMarkdownImageCopyService } from './activity-markdown-image-copy
 //
 // Route B Phase 4e(2026-06-01):`AttachmentsMeLegacyController`(`GET /api/v2/attachments/me/uploaded`)
 // 已删除(无生产消费者,未建 app/v1 替代;`listMyUploaded` service 保留为未来 app/v1/my/attachments
-// building block)。沿 docs/api-surface-migration-plan.md §3.3 / §6 Phase 4。`AttachmentsController`
+// building block)。沿 docs/archive/api-surface-migration-plan.md §3.3 / §6 Phase 4。`AttachmentsController`
 // 已收为 `@Controller('admin/v1/attachments')`,无前缀共享、无注册顺序约束。
 @Module({
   imports: [DatabaseModule, PermissionsModule, AuditLogsModule, StorageModule],

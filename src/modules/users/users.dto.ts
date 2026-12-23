@@ -213,7 +213,7 @@ export class ResetUserPasswordDto {
   newPassword!: string;
 }
 
-// P0-D 本人自助改密 DTO(沿 docs/first-release-p0d-change-my-password-review.md §5.1)。
+// P0-D 本人自助改密 DTO(沿 docs/archive/reviews/first-release-p0d-change-my-password-review.md §5.1)。
 // 严格白名单只允许 oldPassword + newPassword;额外字段被全局 forbidNonWhitelisted 兜底拒绝。
 // oldPassword 仅做 @IsString + @IsNotEmpty(不暴露强度规则,与 LoginDto.password 对齐;
 // 详见评审稿 §5.1)。newPassword 强度规则与 ResetUserPasswordDto.newPassword 完全一致。

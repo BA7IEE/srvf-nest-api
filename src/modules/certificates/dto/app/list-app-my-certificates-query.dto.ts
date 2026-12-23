@@ -3,7 +3,7 @@ import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validato
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 
 // Phase 2 P2-7 `GET /api/app/v1/my/certificates` query DTO。
-// 沿 docs/app-api-p2-7-my-certificates-review.md §6.1 D-P2-7-7 严格 4 字段
+// 沿 docs/archive/reviews/app-api-p2-7-my-certificates-review.md §6.1 D-P2-7-7 严格 4 字段
 // (`page` / `pageSize` 沿 `PaginationQueryDto` + 可选 `certStatusCode` + 可选 `certTypeCode`)。
 //
 // 沿 §6.2 严禁字段:`memberId` / `userId`(本人查本人,后端从 currentUser.memberId 推导);

@@ -1,11 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 // Phase 2 P2-5a App /api/app/v1/my/registrations/:id 详情出参。
-// 沿 docs/app-api-p2-5-registrations-review.md §8.2.2 v0.1 基线字段集，memberId 仍不返，
+// 沿 docs/archive/reviews/app-api-p2-5-registrations-review.md §8.2.2 v0.1 基线字段集，memberId 仍不返，
 // additive 增加 waitlistPosition；P2-5b POST / PATCH cancel 共用本 DTO 作出参。
 //
 // **严禁**继承 / Pick / Omit / IntersectionType / PartialType / OmitType / Mapped Types
-// admin DTO(沿 docs/code-architecture-boundary-review.md §2.2 + 评审稿 §8.1)。
+// admin DTO(沿 docs/archive/reviews/code-architecture-boundary-review.md §2.2 + 评审稿 §8.1)。
 // 物理隔离于 src/modules/activity-registrations/dto/app/。
 //
 // 允许返:reviewNote(本人 reject 解释,L1 对本人;沿 §8.1 #5)/ cancelReason(取消原因)/

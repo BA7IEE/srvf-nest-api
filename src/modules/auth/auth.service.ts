@@ -65,7 +65,7 @@ export class AuthService {
 
   // 防账号枚举失败场景统一抛 LOGIN_FAILED
   // (详见 docs/reference/auth-jwt-refresh.md §8 + V2-D8 §12.8.2.3 +
-  // docs/v2-api-contract.md §6.6.3 失败场景表):
+  // docs/archive/v2-api-contract.md §6.6.3 失败场景表):
   //   1) 输入值在 username 与 memberNo 两条查找路径下均未命中
   //   2) memberNo 命中 member,但 member 未绑定 user(users.memberId 反查为 null)
   //   3) memberNo 命中 member,但 member 已软删(视作未命中)

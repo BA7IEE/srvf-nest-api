@@ -2,7 +2,7 @@
 //
 // 沿用 docs/reference/soft-delete-transactions.md §10:仅显式调用,不引入 Prisma middleware /
 // client extension / BaseRepository / 装饰器 / 拦截器 / Pipe 等隐式自动过滤。
-// 形态铁律详见 docs/srvf-foundation-baseline.md §10.2.2。
+// 形态铁律详见 docs/archive/srvf-foundation-baseline.md §10.2.2。
 //
 // 用法:
 //   prisma.user.findFirst({ where: notDeletedWhere({ id }) });

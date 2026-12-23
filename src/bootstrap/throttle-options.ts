@@ -15,9 +15,9 @@ import type { AppConfig } from '../config/app.config';
 // docs/reference/auth-jwt-refresh.md §9「限流契约」:
 // 登录接口限流(throttler `default` 实例)。
 // P0-D PR-3(2026-05-17):本人改密接口限流(独立 throttler `password-change` 实例;
-// 沿 docs/first-release-p0d-change-my-password-review.md §5.4 + §6 行 214)。
+// 沿 docs/archive/reviews/first-release-p0d-change-my-password-review.md §5.4 + §6 行 214)。
 // P0-E PR-3(2026-05-18):refresh 接口限流(独立 throttler `refresh` 实例;
-// 沿 docs/first-release-p0e-refresh-token-review.md §3.7 D-7 + §5.8)。
+// 沿 docs/archive/reviews/first-release-p0e-refresh-token-review.md §3.7 D-7 + §5.8)。
 //
 // 设计要点:
 //   - PostgreSQL shared storage,多实例共用一份额度;DB 异常严格 fail-closed,不回退本地 Map

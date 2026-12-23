@@ -7,7 +7,7 @@ import { AppIdentityResolver } from './app-identity.resolver';
 import { AppCapabilityResponseDto } from './dto/app/app-capability-response.dto';
 
 // Phase 2 P2-1 App /me/capabilities 业务 service。
-// 沿 docs/app-api-phase-2-review.md §4 + D-5.3(不暴露 raw RBAC code)+ Phase 0.7 §3.2
+// 沿 docs/archive/reviews/app-api-phase-2-review.md §4 + D-5.3(不暴露 raw RBAC code)+ Phase 0.7 §3.2
 // (capability ≠ 授权证明;后端写端点必须重新做四维校验)。
 // canUseApp=false 时所有业务 capability 强制 false(§4.3 #4);
 // tasks 仍为预留；managed 已由活动责任闭环 PR-6 落地，按当前数据库责任与 authz scope 投影。

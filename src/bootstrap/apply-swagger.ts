@@ -16,7 +16,7 @@ export function applySwagger(app: INestApplication, appCfg: AppConfig): void {
 
   // Phase 1A(2026-05-19):tag 顺序按 Auth / Public / Mobile / Admin / Ops 分组锁定。
   // DocumentBuilder.addTag(...) 仅决定 OpenAPI doc 顶层 tags[] 的顺序与描述,
-  // **不**影响任何 operation 的 path / response / Guard;沿 docs/api-client-boundary-phase-1-review.md §2.2。
+  // **不**影响任何 operation 的 path / response / Guard;沿 docs/archive/reviews/api-client-boundary-phase-1-review.md §2.2。
   const swaggerConfig = new DocumentBuilder()
     .setTitle('深圳公益救援队数字化平台 API(SRVF-DP)')
     .setDescription(

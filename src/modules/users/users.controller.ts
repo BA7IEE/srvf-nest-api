@@ -47,7 +47,7 @@ import { RequiresPermission } from '../../common/decorators/route-authz.decorato
 // 本 Controller 仅承载 Admin 管理端点(`@Controller('admin/v1/users')`),class-level
 // @ApiTags = 'Admin - Users'。队员自助端点(GET / PATCH /me + PUT /me/password)现位于
 // AppMeController(`@Controller('app/v1/me')`,controllers/app-me.controller.ts);
-// 历史过渡 UsersMeLegacyController 已于 Route B Phase 4d 删除(沿 docs/api-surface-migration-plan.md §6 Phase 4)。
+// 历史过渡 UsersMeLegacyController 已于 Route B Phase 4d 删除(沿 docs/archive/api-surface-migration-plan.md §6 Phase 4)。
 @ApiTags('Admin - Users')
 @ApiBearerAuth()
 @Controller('admin/v1/users')
@@ -242,7 +242,7 @@ export class UsersController {
   }
 
   // SMS 基础设施 T3(2026-06-10):管理员清除用户绑定手机号(冻结评审稿
-  // sms-verification-infra-review.md §3.2 ⑦ / §7 / E-19)。解除绑定的唯一路径
+  // docs/archive/reviews/sms-verification-infra-review.md §3.2 ⑦ / §7 / E-19)。解除绑定的唯一路径
   // (App 无自助解绑端点);**幂等**:目标无 phone → 200 不报错且不写 audit;
   // 软删用户统一 USER_NOT_FOUND(沿 docs/reference/soft-delete-transactions.md §10);
   // audit phone.clear.by-admin(号码掩码)。
@@ -269,7 +269,7 @@ export class UsersController {
   }
 
   // 微信小程序登录 T3(2026-06-12):管理员清除用户绑定微信 openid(冻结评审稿
-  // wechat-mini-login-review.md §4.4 / E-20,逐行镜像清号端点)。解除绑定的唯一路径
+  // docs/archive/reviews/wechat-mini-login-review.md §4.4 / E-20,逐行镜像清号端点)。解除绑定的唯一路径
   // (App 无自助解绑端点,D-W3);**幂等**:目标无 openid → 200 不报错且不写 audit;
   // 软删用户统一 USER_NOT_FOUND(沿 docs/reference/soft-delete-transactions.md §10);
   // audit wechat.clear.by-admin(openid 掩码)。

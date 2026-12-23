@@ -10,7 +10,7 @@ import { AppMyCertificateDto } from './dto/app/app-my-certificate.dto';
 import { ListAppMyCertificatesQueryDto } from './dto/app/list-app-my-certificates-query.dto';
 
 // Phase 2 P2-7 App /api/app/v1/my/certificates 独立 App service。
-// 沿 docs/app-api-p2-7-my-certificates-review.md §7.3 + D-P2-7-9:
+// 沿 docs/archive/reviews/app-api-p2-7-my-certificates-review.md §7.3 + D-P2-7-9:
 //   controller → AppMyCertificatesService → PrismaService 直查 Certificate
 //   (**不** thin-wrap CertificatesService.list;**不**新增 CertificatesService.listForMember)
 //

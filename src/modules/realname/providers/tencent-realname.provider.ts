@@ -52,7 +52,7 @@ import {
 // Response.IDCardInfo —— 姓名/证件号在 .Name.Content / .IdNum.Content(**非顶层字符串**),WarnInfos 是标志位
 // 对象(值=1 命中)。passport / hk_macau 的 action 非嵌套,仍按顶层字符串映射。.spec 以真实嵌套结构锁定。
 //
-// OCR 鉴伪版充分利用(2026-06-29,评审稿 recruitment-ocr-anti-forgery-enrichment-review.md §3.6):请求体显式
+// OCR 鉴伪版充分利用(2026-06-29,评审稿 docs/archive/reviews/recruitment-ocr-anti-forgery-enrichment-review.md §3.6):请求体显式
 // 带 Enable* 开关(仅 mainland),取回扩展字段(Sex/Nation/Birth/Address/Authority/ValidDate,每项 ContentInfo)+
 // 字段级反光/不完整标志 + 顶层 CardImage/PortraitImage 裁剪图 base64 + 顶层 Type。字段名以线上文档为准、运维上线校正。
 

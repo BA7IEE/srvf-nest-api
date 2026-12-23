@@ -11,11 +11,11 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { HealthResponseDto } from './health.dto';
 
-// 健康检查分层(详见 ARCHITECTURE.md §11.1 + docs/deployment.md「健康检查分层」)
+// 健康检查分层(详见 docs/archive/ARCHITECTURE.md §11.1 + docs/deployment.md「健康检查分层」)
 //
 // 三个端点全部 @Public(),全部走 ResponseInterceptor 包装,响应外层始终是
 //   { code: 0, message: 'ok', data: { status: 'ok', ... } }
-// 详见 docs/reference/response-pagination-errors.md §4 + ARCHITECTURE.md §11.1。
+// 详见 docs/reference/response-pagination-errors.md §4 + docs/archive/ARCHITECTURE.md §11.1。
 //
 // 设计选择(15.5 与用户决策):
 // 1) /api/system/v1/health 根端点,实现等同 /live(health.e2e-spec.ts 锁定)
@@ -40,7 +40,7 @@ import { HealthResponseDto } from './health.dto';
 //   把成功结果重写成简洁的 HealthResponseDto,把失败统一转成 BizException,
 //   既保住 ResponseInterceptor 包装,也保住统一错误处理。
 @ApiTags('Public')
-// Route B Phase 4(2026-06-01;沿 docs/api-surface-migration-plan.md §6 Phase 4):
+// Route B Phase 4(2026-06-01;沿 docs/archive/api-surface-migration-plan.md §6 Phase 4):
 // 老 path 'health' 已删除(无生产消费者,直接收口);canonical 单一前缀 'system/v1/health'。
 @Controller('system/v1/health')
 export class HealthController {

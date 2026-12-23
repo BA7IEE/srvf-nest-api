@@ -60,7 +60,7 @@ import { RequiresPermission } from '../../common/decorators/route-authz.decorato
 // 本 Controller 为 `@Controller('admin/v1/attachments')`,class-level @ApiTags = 'Admin - Attachments'。
 // 历史 mobile-like `GET /me/uploaded`(原 `Mobile - Attachments` tag 唯一端点)已于 Route B Phase 4e
 // 删除,未建 App 替代;`listMyUploaded` service 保留为未来 `app/v1/my/attachments` building block
-// (沿 docs/api-surface-migration-plan.md §3.3 / §6 Phase 4)。
+// (沿 docs/archive/api-surface-migration-plan.md §3.3 / §6 Phase 4)。
 @ApiTags('Admin - Attachments')
 @ApiBearerAuth()
 @ApiExtraModels(AttachmentResponseDto, UploadUrlResponseDto)

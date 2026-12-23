@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { UserStatus } from '@prisma/client';
 import type { AppAccessReason } from './app-access-reason';
 
-// Phase 2 P2-1 App /me/account 出参。沿 docs/app-api-phase-2-review.md §5.1 表 2 行 2。
+// Phase 2 P2-1 App /me/account 出参。沿 docs/archive/reviews/app-api-phase-2-review.md §5.1 表 2 行 2。
 // **严禁**继承 / Pick / Omit Admin DTO;**不**返 role(account 视角不暴露 role / 沿 D-5.2);
 // **不**返 deletedAt / L3 字段;linkedMemberId 表 memberLinked 标志(null 即未绑)。
 export class AppMeAccountDto {

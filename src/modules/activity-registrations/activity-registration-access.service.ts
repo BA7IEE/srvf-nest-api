@@ -135,7 +135,7 @@ export class ActivityRegistrationAccessService {
 
   // 找 activity 并校验存在(创建报名 / 列表 / 导出 / capacity 复核共用)。
   // 保险 T3:select 扩展 requiresInsurance / startAt / endAt 三字段供报名门槛断言复用
-  // (不另发查询;评审稿 insurance-module-review.md §4 第 3 条),既有调用方语义不变(返回超集)。
+  // (不另发查询;评审稿 docs/archive/reviews/insurance-module-review.md §4 第 3 条),既有调用方语义不变(返回超集)。
   async findActivityOrThrow(
     activityId: string,
     tx?: PrismaTx,

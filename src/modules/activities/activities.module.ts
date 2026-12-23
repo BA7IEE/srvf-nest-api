@@ -225,13 +225,13 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
 // 调 log() 替代 auditPlaceholder。
 //
 // Phase 2 P2-4a(2026-05-20):追加 AppActivitiesController(`/api/app/v1/activities/available`)
-// + AppActivitiesService。沿 docs/app-api-p2-4-activities-review.md §1 接口清单 + §6.1 准入。
+// + AppActivitiesService。沿 docs/archive/reviews/app-api-p2-4-activities-review.md §1 接口清单 + §6.1 准入。
 // 导入 UsersModule 获取已 exports 的 AppIdentityResolver(沿 §8.4 复用既有基础设施);
 // **不**新建 AppActivitiesModule(避免模块爆炸;沿 §1 模块归属决议)。
 // 既有 ActivitiesController / ActivitiesService 行为**逐字不变**(沿 §11.4 + 风险表 13.12)。
 //
 // Phase 2 P2-5a(2026-05-20):追加 AppMyActivitiesService。沿
-// docs/app-api-p2-5-registrations-review.md §6.2 + §6.3.2 + D-P2-5-4:
+// docs/archive/reviews/app-api-p2-5-registrations-review.md §6.2 + §6.3.2 + D-P2-5-4:
 //   - 物理位置归 src/modules/activities/(语义"我的活动";沿 P2-4 AppActivitiesService
 //     同模块隔离范式)
 //   - 用于 `/api/app/v1/my/activities` 汇总查询(沿 §11 + §16.B.1 方案 A 两阶段)

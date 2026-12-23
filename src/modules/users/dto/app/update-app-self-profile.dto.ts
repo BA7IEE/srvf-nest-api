@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
 
 // Phase 2 P2-2 App PATCH /me/profile 入参。
-// 沿 docs/app-api-p2-2-profile-review.md §3 严格 2 字段白名单;
+// 沿 docs/archive/reviews/app-api-p2-2-profile-review.md §3 严格 2 字段白名单;
 // **严禁**继承 / Pick / Omit / Mapped Types Admin DTO;
 // **严禁**夹带 Member 业务 / Emergency contacts / Organization / Department / Role /
 // Permission / Account / 审批字段(沿 §3.3);全局 ValidationPipe `forbidNonWhitelisted: true`

@@ -21,7 +21,7 @@ import * as ts from 'typescript';
 // 实例三(P1-32 PR 3b,2026-08-23):`PermissionsService` 的三条写路径里,
 // `create()` 查 `assertPermissionCodeCreatable`、`delete()` 查 `assertSeedPermissionDeletable`,
 // 两者都锚在同一个谓词 `isSeedPermissionCode` 上;而 `update()` **一个都不查** ——
-// 于是 237 条系统权限码造不出、删不掉,`description` 却人人可改,
+// 于是系统权限码造不出、删不掉,`description` 却人人可改,
 // 且 `prisma/seed.ts` 的 `update: {}` 保证 seed 永不把它拉回来。
 // 第三次同一形状:两条腿挂了闸,第三条腿裸奔。
 //

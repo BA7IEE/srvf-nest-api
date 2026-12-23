@@ -83,7 +83,7 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
       isGlobal: true,
       load: [appConfig, databaseConfig, jwtConfig, integrationAuthConfig],
     }),
-    // ARCHITECTURE.md §11.1:LoggerModule 全局注册,所有 HTTP 请求自动打日志。
+    // docs/archive/ARCHITECTURE.md §11.1:LoggerModule 全局注册,所有 HTTP 请求自动打日志。
     LoggerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -164,7 +164,7 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     //   2 码;导入本身只做锚定解析 + 编排,复用 OrganizationsService/PositionAssignmentsService/
     //   SupervisionAssignmentsService 的 create()(dryRun 沙箱哨兵驱动 preview 零写入)。0 schema。
     AnnouncementImportModule,
-    // F1/A7(admin-api-fe-integration-roadmap.md §4 A7;net-new):跨资源批量 id→label 解析(第 35 模块)。
+    // F1/A7(docs/archive/reviews/admin-api-fe-integration-roadmap.md §4 A7;net-new):跨资源批量 id→label 解析(第 35 模块)。
     //   1 路由 POST admin/v1/meta/resolve-labels;R 模式 meta.resolve.label 1 码(绑 ops-admin);
     //   per-type 读权限过滤(D2 复用各资源既有 .read.* 码)+ 无权/不存在静默省略(D5/R13 防枚举)。0 schema。
     MetaModule,
@@ -208,13 +208,13 @@ function getAppConfigOrThrow(configService: ConfigService, ctx: string): AppConf
     //   综合评估 + 贡献值只读汇总;冻结评审稿 docs/archive/reviews/recruitment-phase3-review.md;
     //   R 模式判权;admin/v1 surface,app 自助 T3 / 一键入队 T4;两层身份:入队才赋部门+级别)。
     TeamJoinModule.register(LedgerQueryService),
-    // CMS 内容发布模块(第 28 模块)T2(2026-06-21):content admin surface(评审稿 content-module-review.md;
+    // CMS 内容发布模块(第 28 模块)T2(2026-06-21):content admin surface(评审稿 docs/archive/reviews/content-module-review.md;
     //   path /api/admin/v1/contents;R 模式判权 content.* 5 码;附件经 AttachmentsService 写路径 RBAC +
     //   content 读取面自签;状态机 draft/published/archived 立即生效无 cron;app/open 面 T3/T4 后续追加)。
     ContentModule,
     // B 队列 F5-T2(2026-06-11):@nestjs/schedule 全局装配——no-cron 铁律升级路径正式触发
     //   (生日批冻结稿 docs/archive/reviews/queue-b-otp-birthday-infra-review.md 拍板④/R-5;
-    //    v0.47.0 冻结稿 expiry-reminder-attendance-reopen-v0.47.0-review.md 再解锁到期扫描;
+    //    v0.47.0 冻结稿 docs/archive/reviews/expiry-reminder-attendance-reopen-v0.47.0-review.md 再解锁到期扫描;
     //    终态恰好 2 个 @Cron〔生日 + 到期提醒〕;新增第三个仍须新 D 档评审;
     //    数据清理不解锁,沿 docs/ops/sms-data-retention-sop.md 手动 SOP)。
     ScheduleModule.forRoot(),

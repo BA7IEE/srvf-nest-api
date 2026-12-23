@@ -112,7 +112,7 @@ export class OrganizationsService {
     return found !== null;
   }
 
-  // nodeTypeCode 校验:6 项 AND 检查(对应 docs/v2-data-model.md §4.5):
+  // nodeTypeCode 校验:6 项 AND 检查(对应 docs/archive/v2-data-model.md §4.5):
   //   dict_type.code = NODE_TYPE_DICT_CODE
   //   dict_type.status = ACTIVE
   //   dict_type.deletedAt = null
@@ -201,7 +201,7 @@ export class OrganizationsService {
   }
 
   // last-root 下限:删/停根节点时,排除目标后剩余 ACTIVE 根 ≥ 1。
-  // 对应 docs/v2-api-contract.md §3.5 LAST_ROOT_ORGANIZATION_PROTECTED。
+  // 对应 docs/archive/v2-api-contract.md §3.5 LAST_ROOT_ORGANIZATION_PROTECTED。
   private async assertNotLastActiveRoot(tx: PrismaTx, idAffected: string): Promise<void> {
     const remaining = await tx.organization.count({
       where: {

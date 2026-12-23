@@ -14,7 +14,7 @@ import {
 } from './notification.constants';
 import { NotificationWechatDispatchService } from './notification-wechat-dispatch.service';
 
-// 统一通知模块 S3:派发器 Effect 正式化(评审稿 unified-notification-dispatcher-review.md §2.2 / §3.6;
+// 统一通知模块 S3:派发器 Effect 正式化(评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §2.2 / §3.6;
 // architecture-boundary.md §3.6 的**首个真实 Effect 类**——「真实副作用路径」= 微信订阅消息外部 API)。
 //
 // **Effect 含**(§3.6 Should contain):通知派发 / 外部 API 调用(微信,委派 S2 渠道臂)/ 渠道 payload 组装 / 投递记录。

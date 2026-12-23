@@ -186,7 +186,7 @@ export class RecruitmentApplicationsAdminController {
     return this.queryService.detailForAdmin(id, user, buildAuditMeta(req));
   }
 
-  // 招新可用性收口 F2(评审稿 recruitment-usability-closeout-review.md §3 R1):admin 改报名资料。
+  // 招新可用性收口 F2(评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §3 R1):admin 改报名资料。
   @Patch(':id')
   @RequiresPermission('recruitment-application.update.record', {
     require: 'all',

@@ -7,7 +7,7 @@ const META: AuditMeta = { requestId: 'req-recruitment-read-1', ip: '127.0.0.1', 
 // god-service 拆分(2026-06-28):admin 读面脱敏 + CSV 导出 characterization 随方法从
 // RecruitmentApplicationsService 迁来(断言不变,仅构造目标类改为 QueryService)。
 
-// 招新闭环优化 S3(评审稿 recruitment-phase4-loop-optimization-review.md §11.1 / Q-P4-10):
+// 招新闭环优化 S3(评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §11.1 / Q-P4-10):
 // RBAC 敏感字段分级判权矩阵(单测;mock rbac.can 按码返值,隔离 masking 随码逻辑)。
 // - 详情:入口闸 read.record;持 read.sensitive → 明文证件号/手机,仅 read.record → 脱敏(响应字段集不变,只 masking 随码)。
 // - 证件照 signed-URL:闸从 read.record 收紧为 read.sensitive。

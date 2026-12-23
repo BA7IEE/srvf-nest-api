@@ -32,7 +32,7 @@ import {
 import { LoginScoped } from '../../../common/decorators/route-authz.decorator';
 
 // Phase 2 P2-4a/P2-4b App /api/app/v1/activities/* Mobile Controller。
-// 沿 docs/app-api-p2-4-activities-review.md §1 + §6.1 + §11.3:
+// 沿 docs/archive/reviews/app-api-p2-4-activities-review.md §1 + §6.1 + §11.3:
 //   - JwtAuthGuard 全局生效;未挂 @Roles(沿 §6.1 + §8.4 复用既有基础设施)
 //   - canUseApp=false 统一 FORBIDDEN(40300;沿 §6.1 P2-4 不新增 BizCode)
 //   - 不沿 P2-3 admin-without-member 例外:Admin 无 member 关联看"可参加活动"无意义(§6.2)

@@ -18,7 +18,7 @@ export function isProductionLike(env: AppEnv): boolean {
   return env === 'production' || env === 'smoke';
 }
 
-// ARCHITECTURE.md §11.3:LOG_LEVEL 允许值固定六个,silent 不在此清单
+// docs/archive/ARCHITECTURE.md §11.3:LOG_LEVEL 允许值固定六个,silent 不在此清单
 // (运行时为 test 环境兜底用)。
 const VALID_LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace'] as const;
 export type LogLevel = (typeof VALID_LOG_LEVELS)[number];
@@ -234,7 +234,7 @@ export function parseTrustedProxyCidrs(raw: string | undefined, env: AppEnv): st
   return cidrs;
 }
 
-// ARCHITECTURE.md §11.3:LOG_LEVEL 留空时默认按 APP_ENV 推断;
+// docs/archive/ARCHITECTURE.md §11.3:LOG_LEVEL 留空时默认按 APP_ENV 推断;
 // production-like(production / smoke)=info,其他=debug。
 // 显式赋值时必须 ∈ VALID_LOG_LEVELS,否则启动 fail-fast(.env.example 应留空,不写默认值)。
 function parseLogLevel(raw: string | undefined, env: AppEnv): LogLevel {
@@ -251,7 +251,7 @@ function parseLogLevel(raw: string | undefined, env: AppEnv): LogLevel {
 }
 
 // docs/reference/auth-jwt-refresh.md §9「限流契约」:登录限流参数解析。
-// 留空 → 用 ARCHITECTURE.md §11.5 表里给出的默认值(limit=5,ttl=60 秒)。
+// 留空 → 用 docs/archive/ARCHITECTURE.md §11.5 表里给出的默认值(limit=5,ttl=60 秒)。
 // 显式赋值必须为正整数且落在推荐区间;越界直接 fail-fast,禁止 fallback。
 // 推荐区间来自 §11.5:LIMIT [1, 100],TTL [1, 3600]。
 function parsePositiveInt(
@@ -285,7 +285,7 @@ export interface LoginThrottleConfig {
 // P0-D PR-3(2026-05-17):本人自助改密 IP 维度限流配置。
 // 与 LoginThrottleConfig 结构相同但物理隔离:throttler.module 注册独立 throttler 实例
 // (name: 'password-change'),计数器与登录限流互不影响。第一版固定 IP 维度,默认 5 次 / 60 秒
-// (沿 docs/first-release-p0d-change-my-password-review.md §5.4)。
+// (沿 docs/archive/reviews/first-release-p0d-change-my-password-review.md §5.4)。
 export interface PasswordChangeThrottleConfig {
   limit: number;
   ttlSeconds: number;
@@ -294,7 +294,7 @@ export interface PasswordChangeThrottleConfig {
 // P0-E PR-3(2026-05-18):POST /api/auth/v1/refresh IP 维度限流配置。
 // 与 LoginThrottleConfig / PasswordChangeThrottleConfig 结构相同但物理隔离:throttler.module
 // 注册独立 throttler 实例(name: 'refresh'),计数器互不影响。第一版固定 IP 维度,
-// 默认 30 次 / 60 秒(沿 docs/first-release-p0e-refresh-token-review.md §3.7 D-7;
+// 默认 30 次 / 60 秒(沿 docs/archive/reviews/first-release-p0e-refresh-token-review.md §3.7 D-7;
 // 比登录 / 改密放宽,允许多 tab 并发 refresh,但仍挡爆破)。
 export interface RefreshThrottleConfig {
   limit: number;
@@ -361,7 +361,7 @@ export interface SmsVerifyThrottleConfig {
 }
 
 // 找回密码 T2(2026-06-11):password-reset 两个 pre-auth 端点 IP 限流配置
-// (评审稿 password-reset-by-sms-review.md D-PR-4 / E-10)。
+// (评审稿 docs/archive/reviews/password-reset-by-sms-review.md D-PR-4 / E-10)。
 // 第 6 个独立 throttler 实例(name: 'password-reset'),计数器与既有五实例互不影响。
 // 默认 3 次 / 60 秒,刻意严于 sms-send 5/60:公开端点,是防枚举侧信道采样与
 // 费用滥用的第一道闸(DB 层同号 60s 间隔 / 日 10 条对无效号不可达,只有 IP 层兜底)。
@@ -371,7 +371,7 @@ export interface PasswordResetThrottleConfig {
 }
 
 // B 队列 F4-T2(2026-06-11):OTP 登录两个 pre-auth 端点 IP 限流配置
-// (评审稿 queue-b-otp-birthday-infra-review.md E-O3)。
+// (评审稿 docs/archive/reviews/queue-b-otp-birthday-infra-review.md E-O3)。
 // 第 7 个独立 throttler 实例(name: 'login-sms'),计数器与既有六实例互不影响。
 // 默认 5 次 / 60 秒(goal 拍板值;登录是高频正常操作,较 password-reset 3/60 放宽一档,
 // 仍配合 DB 层同号 60s 间隔 / 日 10 条与"错 5 次作废"双层防护)。
@@ -381,7 +381,7 @@ export interface LoginSmsThrottleConfig {
 }
 
 // 微信小程序登录 T3(2026-06-12):微信 pre-auth 三端点 IP 限流配置
-// (冻结评审稿 wechat-mini-login-review.md E-17)。
+// (冻结评审稿 docs/archive/reviews/wechat-mini-login-review.md E-17)。
 // 第 8 个独立 throttler 实例(name: 'login-wechat'),计数器与既有七实例互不影响。
 // 默认 5 次 / 60 秒(镜像 login-sms 拍板值;wechat-bind/send-code 对有效号另有
 // DB 层同号 60s 间隔 / 日 10 条兜底)。
@@ -396,7 +396,7 @@ export interface RecruitmentThrottleConfig {
   ttlSeconds: number;
 }
 
-// 招新可用性收口 F1(2026-07-11;评审稿 recruitment-usability-closeout-review.md §2.5/E-U-1):
+// 招新可用性收口 F1(2026-07-11;评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §2.5/E-U-1):
 // 付费 OCR 调用(recognize + submit 共享)按 IP × 北京自然日封顶(持久化计数表,独立于上面的限流器)。
 export interface RecruitmentOcrConfig {
   dailyIpLimit: number;
@@ -857,7 +857,7 @@ export default registerAs('app', (): AppConfig => {
   };
 
   // P0-D PR-3(2026-05-17):本人自助改密限流配置。
-  // 推荐区间沿 LOGIN_THROTTLE_*;默认 5/60(沿 docs/first-release-p0d-change-my-password-review.md §5.4)。
+  // 推荐区间沿 LOGIN_THROTTLE_*;默认 5/60(沿 docs/archive/reviews/first-release-p0d-change-my-password-review.md §5.4)。
   const passwordChangeThrottle: PasswordChangeThrottleConfig = {
     limit: parsePositiveInt(
       process.env.PASSWORD_CHANGE_THROTTLE_LIMIT,
@@ -874,7 +874,7 @@ export default registerAs('app', (): AppConfig => {
   };
 
   // P0-E PR-3(2026-05-18):refresh 接口限流配置。
-  // 推荐区间沿 LOGIN_THROTTLE_*;默认 30/60(沿 docs/first-release-p0e-refresh-token-review.md §3.7 D-7;
+  // 推荐区间沿 LOGIN_THROTTLE_*;默认 30/60(沿 docs/archive/reviews/first-release-p0e-refresh-token-review.md §3.7 D-7;
   // 比登录 / 改密放宽,允许多 tab 并发 refresh)。
   const refreshThrottle: RefreshThrottleConfig = {
     limit: parsePositiveInt(process.env.REFRESH_THROTTLE_LIMIT, 30, 'REFRESH_THROTTLE_LIMIT', {

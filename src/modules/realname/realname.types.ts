@@ -44,7 +44,7 @@ export interface RealnameOcrInput {
   mimeType: string; // image/jpeg | image/png(仅诊断;不影响 base64)
 }
 
-// OCR 鉴伪版充分利用(2026-06-29,评审稿 recruitment-ocr-anti-forgery-enrichment-review.md §4.1):
+// OCR 鉴伪版充分利用(2026-06-29,评审稿 docs/archive/reviews/recruitment-ocr-anti-forgery-enrichment-review.md §4.1):
 // 字段级识别结果 —— content + 字段级反光/不完整标志(顾问式回显,不进判定)。
 // reflect = IsReflect||IsKeyReflect;incomplete = IsInComplete||IsKeyInComplete(线上文档为准,运维校正)。
 export interface RealnameOcrField {

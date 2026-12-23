@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsObject, IsOptional, IsString, Length } from 'class-validator';
 
 // Phase 2 P2-5b App `POST /api/app/v1/my/registrations` 入参 DTO。
-// 沿 docs/app-api-p2-5-registrations-review.md §8.2.4 v0.1 严格 2 字段;
+// 沿 docs/archive/reviews/app-api-p2-5-registrations-review.md §8.2.4 v0.1 严格 2 字段;
 // 类名独立,**严禁** extends / Pick / Omit / IntersectionType / PartialType /
 // OmitType / mapped-types 任一构造方式复用 admin CreateRegistrationDto /
 // CreateMyRegistrationDto(沿 §8.1 #1 + 风险 14.1 + Phase 0.7 §2.2)。

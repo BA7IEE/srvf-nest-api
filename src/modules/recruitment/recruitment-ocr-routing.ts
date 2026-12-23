@@ -18,7 +18,7 @@ import {
   VERIFY_OUTCOME_OCR_UNCLEAR,
 } from './recruitment.constants';
 
-// 招新闭环优化 S4b(OCR 六分流;评审稿 recruitment-phase4-loop-optimization-review.md §2.1;goal「招新闭环优化 S4b」)。
+// 招新闭环优化 S4b(OCR 六分流;评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §2.1;goal「招新闭环优化 S4b」)。
 //
 // 把现「5 分支全塞 manual_review」拆为六分流的**纯函数判定**(srvf-god-service-refactor:OCR 判定抽离,
 // 不堆进 900 行 RecruitmentApplicationsService)。本模块零 I/O、零 Prisma、零副作用 —— 全部入参显式传入,

@@ -27,7 +27,7 @@ import { NotificationSubscriptionService } from './notification-subscription.ser
 import { LoginScoped } from '../../common/decorators/route-authz.decorator';
 
 // 统一通知模块 S1 站内信渠道(第 28 模块 notifications 扩 controller)app/v1 会员读取面
-// (评审稿 unified-notification-dispatcher-review.md §5 / member-notification-review.md §7 端点 9-12)。
+// (评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §5 / docs/archive/reviews/member-notification-review.md §7 端点 9-12)。
 //
 // 入口仅全局 JwtAuthGuard;**不**挂 @Roles / @Public / RBAC / 限流。准入(canUseApp=false → 403)+
 // 4 档可见性(复用 content.visibility,去 public)全前置在 service;读者出参零敏感。详情命中不可见档 → 404 防枚举。

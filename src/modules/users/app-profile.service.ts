@@ -14,7 +14,7 @@ import { UpdateMyProfileDto } from './users.dto';
 import { UsersService } from './users.service';
 
 // Phase 2 P2-2 App /me/profile GET / PATCH 业务 service。
-// 沿 docs/app-api-p2-2-profile-review.md §7;
+// 沿 docs/archive/reviews/app-api-p2-2-profile-review.md §7;
 // 准入沿 P2-1 AppIdentityResolver(沿 Phase 0.7 §13.2 不抽 AppIdentityService);
 // PATCH 复用 P0-D UsersService.updateMyProfile(字段都是 User 表;不动 P0-D 行为)。
 // GET 仅派生 hasMemberProfile(单字段 select);**不**读 MemberProfile 任何业务字段。

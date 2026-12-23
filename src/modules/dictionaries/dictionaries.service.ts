@@ -23,7 +23,7 @@ import {
 } from './dictionaries.dto';
 
 // 集中定义对外 select。
-// 详见 docs/reference/naming-dto-validation.md §11 / docs/v2-data-model.md §2-§3。
+// 详见 docs/reference/naming-dto-validation.md §11 / docs/archive/v2-data-model.md §2-§3。
 // 任何对外返回必须使用以下两个常量,禁止散写不同 select。
 // 永不包含 deletedAt(软删除内部状态;查询接口已通过 notDeletedWhere 过滤)。
 const dictTypeSelect = {

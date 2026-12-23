@@ -492,7 +492,7 @@ describe('SmsCodeService.verifyAndConsume', () => {
   });
 });
 
-// 找回密码 T2(2026-06-11):只验不消费预检(评审稿 password-reset-by-sms-review.md E-5/E-6;
+// 找回密码 T2(2026-06-11):只验不消费预检(评审稿 docs/archive/reviews/password-reset-by-sms-review.md E-5/E-6;
 // 校验链与 verifyAndConsume 共用 loadValidActiveCodeOrThrow,错码 attempts+1 语义一致)。
 describe('SmsCodeService.assertValid(只验不消费;PASSWORD_RESET 接线)', () => {
   const ACTIVE = {

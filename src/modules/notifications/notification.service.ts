@@ -54,7 +54,7 @@ import type {
 } from './notification.dto';
 
 // 统一通知模块 S1 站内信渠道(第 28 模块 notifications 扩 controller)admin 业务逻辑
-// (评审稿 unified-notification-dispatcher-review.md §5 / member-notification-review.md §3/§6;镜像 content.service)。
+// (评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §5 / docs/archive/reviews/member-notification-review.md §3/§6;镜像 content.service)。
 //
 // 判权全在 service rbac.can()(R 模式,镜像 content / attachments / recruitment;入口仅 JwtAuthGuard,无 @Roles / 无 @RequirePermissions)。
 // 写路径(create/update/softDelete/状态机)= prisma.$transaction wrap DB 写 + audit.log。

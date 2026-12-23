@@ -50,7 +50,7 @@ describe('date-only.util', () => {
     });
   });
 
-  // 证书标准库 PR-1(冻结稿 certificate-standard-library-t0-review.md §10):
+  // 证书标准库 PR-1(冻结稿 docs/archive/reviews/certificate-standard-library-t0-review.md §10):
   // `beijingDateOnly` 是 `normalizeDateOnly` 的 Date 入口版本,给「今天」这类
   // 已经是 Date 的瞬间用;两者共用同一 UTC+8 日界,不是第二套日期算法(§19)。
   describe('beijingDateOnly', () => {

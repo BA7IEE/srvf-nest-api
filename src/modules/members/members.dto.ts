@@ -41,7 +41,7 @@ const parseQueryBoolean = ({ value }: { value: unknown }): unknown =>
 
 // V2 第一阶段 members 模块 DTO 集合。
 // 出参显式列字段(永不含 deletedAt 软删内部状态);入参严格白名单 + class-validator,
-// 配合 forbidNonWhitelisted 兜底。详见 docs/v2-api-contract.md §4 / docs/v2-data-model.md §5。
+// 配合 forbidNonWhitelisted 兜底。详见 docs/archive/v2-api-contract.md §4 / docs/archive/v2-data-model.md §5。
 //
 // **绝对禁止任何敏感字段**:身份证 / 紧急联系人 / 医疗 / 出生日期 / 住址 / 性别 /
 // 联系方式 / 第三方账号 / 凭证(全部延后到 V2.x member_profiles)。
