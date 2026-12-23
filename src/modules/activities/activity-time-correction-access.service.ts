@@ -36,12 +36,26 @@ export class ActivityTimeCorrectionAccessService {
     // the legacy branch and silently avoid V3's allocation-recognition grant.
     if (schemaVersion !== 2 && schemaVersion !== 3)
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
-    const granted = await this.settlementAccess.authorize(tx, user, activityId, 'submit');
+    const granted = await this.settlementAccess.authorize(
+      tx,
+      user,
+      activityId,
+      'submit',
+      undefined,
+      'correction',
+    );
     // A V3 request additionally writes a frozen allocation fact.  Keep this
     // explicit instead of treating settlement-submit as an implied allocation
     // privilege.
     if (schemaVersion === 3)
-      await this.settlementAccess.authorize(tx, granted.actor, activityId, 'allocate');
+      await this.settlementAccess.authorize(
+        tx,
+        granted.actor,
+        activityId,
+        'allocate',
+        undefined,
+        'correction',
+      );
     return granted.actor;
   }
 
@@ -86,7 +100,14 @@ export class ActivityTimeCorrectionAccessService {
     baseSettlementVersionId: string,
   ): Promise<CurrentUserPayload> {
     return (
-      await this.settlementAccess.authorize(tx, user, activityId, 'read', baseSettlementVersionId)
+      await this.settlementAccess.authorize(
+        tx,
+        user,
+        activityId,
+        'read',
+        baseSettlementVersionId,
+        'correction',
+      )
     ).actor;
   }
 
@@ -107,6 +128,7 @@ export class ActivityTimeCorrectionAccessService {
       activityId,
       'read',
       baseSettlementVersionId,
+      'correction',
     );
     try {
       await this.responsibility.assertOwner(tx, activityId, context.actor);

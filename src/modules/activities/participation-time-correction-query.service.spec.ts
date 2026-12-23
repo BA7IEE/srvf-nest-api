@@ -55,8 +55,8 @@ describe('D7 correction read boundary', () => {
       }),
     );
     expect(access.authorize.mock.calls).toEqual([
-      [tx, user, 'activity', 'read', 'historical-root-version'],
-      [tx, user, 'activity', 'read', 'historical-root-version'],
+      [tx, user, 'activity', 'read', 'historical-root-version', 'correction'],
+      [tx, user, 'activity', 'read', 'historical-root-version', 'correction'],
     ]);
     expect(tx.participationTimeCorrectionEntry.findMany).toHaveBeenCalledWith(
       expect.objectContaining({

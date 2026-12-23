@@ -98,6 +98,11 @@ const ACTIVITY_RESPONSIBILITY_ROLE_SEEDS = Object.freeze([
   ...RBAC_SEED_CATALOG.roles.activityResponsibility,
   RBAC_SEED_CATALOG.roles.attendanceFinalReviewer,
 ]);
+const OWNER_TIME_CODES = [
+  'activity.time-allocation.recognize',
+  'activity.time-settlement.prepare',
+  'activity.time-settlement.read',
+];
 
 describe('prisma/seed.ts — RBAC bootstrap', () => {
   let app: INestApplication;
@@ -562,7 +567,35 @@ describe('prisma/seed.ts — RBAC bootstrap', () => {
     },
   );
 
-  it('幂等:连续跑两次 seed 数量与 global RoleBinding 任期均不变', async () => {
+  it('幂等补齐旧活动负责人的分类时长权限，重跑不改变映射、数量与 global RoleBinding 任期', async () => {
+    // 旧库已有负责人和提交权限。重跑 seed 应沿用原角色及映射，不需要重新投影。
+    const owner = await prisma.rbacRole.create({
+      data: {
+        code: 'activity-owner',
+        displayName: '活动负责人',
+        rolePermissions: {
+          create: {
+            permission: {
+              create: {
+                code: 'activity.settlement-submit.record',
+                module: 'activity',
+                action: 'settlement-submit',
+                resourceType: 'record',
+              },
+            },
+          },
+        },
+      },
+      include: { rolePermissions: true },
+    });
+    const timeGrants = () =>
+      prisma.rolePermission.findMany({
+        where: { permission: { code: { in: OWNER_TIME_CODES } } },
+        select: { id: true, roleId: true, permission: { select: { code: true } } },
+        orderBy: { permission: { code: 'asc' } },
+      });
+    expect(await timeGrants()).toEqual([]);
+
     // 第一次
     const first = runSeed({
       APP_ENV: 'test',
@@ -572,6 +605,14 @@ describe('prisma/seed.ts — RBAC bootstrap', () => {
       RBAC_INITIAL_OPS_ADMIN_USER_ID: '',
     });
     expect(first.code).toBe(0);
+    const grants = await timeGrants();
+    expect(grants).toEqual(
+      OWNER_TIME_CODES.map((code) => ({
+        id: expect.any(String),
+        roleId: owner.id,
+        permission: { code },
+      })),
+    );
 
     const opsAdminAfter1 = await prisma.rbacRole.findUniqueOrThrow({
       where: { code: OPS_ADMIN_ROLE_SEED.code },
@@ -599,6 +640,10 @@ describe('prisma/seed.ts — RBAC bootstrap', () => {
       RBAC_INITIAL_OPS_ADMIN_USER_ID: '',
     });
     expect(second.code).toBe(0);
+    expect(await timeGrants()).toEqual(grants);
+    expect(
+      await prisma.rolePermission.findUnique({ where: { id: owner.rolePermissions[0].id } }),
+    ).toEqual(owner.rolePermissions[0]);
 
     const opsAdminAfter2 = await prisma.rbacRole.findUniqueOrThrow({
       where: { code: OPS_ADMIN_ROLE_SEED.code },

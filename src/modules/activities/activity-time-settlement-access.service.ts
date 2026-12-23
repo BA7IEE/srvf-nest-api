@@ -41,6 +41,7 @@ export class ActivityTimeSettlementAccessService {
     activityId: string,
     access: TimeSettlementAccess,
     settlementVersionId?: string,
+    purpose: 'settlement' | 'correction' = 'settlement',
   ) {
     const actor = await loadActiveUserIdentityInTx(tx, user.id);
     if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
@@ -48,11 +49,21 @@ export class ActivityTimeSettlementAccessService {
       throw new BizException(BizCode.FORBIDDEN);
     const activity = await tx.activity.findFirst({ where: { id: activityId, deletedAt: null } });
     if (!activity) return unavailable();
+    let requiresOwner = false;
     for (const permission of PERMISSIONS[access]) {
-      const scope = await this.authz.getExplicitVisibleOrganizationScope(actor, permission, tx);
+      const scope = await this.authz.getExplicitActivityOwnerScope(
+        actor,
+        permission,
+        activityId,
+        tx,
+      );
+      if (!scope.global && !scope.organizationIds.includes(activity.organizationId)) {
+        // 单场投影仅用于本活动收尾，不能替代事实更正的组织授权或审核人的读取资格。
+        if (purpose !== 'settlement' || !scope.projectedOwner) return unavailable();
+        requiresOwner = true;
+      }
       if (
         !scope.hasPermission ||
-        (!scope.global && !scope.organizationIds.includes(activity.organizationId)) ||
         !(await this.authz.can(actor, permission, { type: 'activity', id: activityId }, tx))
       )
         return unavailable();
@@ -64,7 +75,7 @@ export class ActivityTimeSettlementAccessService {
       return { actor, activity, isOwner: true };
     } catch (error) {
       if (!(error instanceof BizException)) throw error;
-      if (access !== 'read') return unavailable();
+      if (requiresOwner || access !== 'read') return unavailable();
     }
 
     // A reviewer must qualify for this actual version, including existing separation rules.

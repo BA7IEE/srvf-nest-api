@@ -32,6 +32,12 @@ function fixture() {
   };
   const identities = { resolve: jest.fn().mockResolvedValue({ canUseApp: true }) };
   const authz = {
+    getExplicitActivityOwnerScope: jest.fn().mockResolvedValue({
+      hasPermission: true,
+      global: false,
+      organizationIds: ['org'],
+      projectedOwner: false,
+    }),
     getExplicitVisibleOrganizationScope: jest
       .fn()
       .mockResolvedValue({ hasPermission: true, global: false, organizationIds: ['org'] }),
@@ -61,8 +67,8 @@ describe('D4 current identity, explicit grants and actual responsibility', () =>
         prepare: ['activity.time-settlement.prepare'],
         submit: ['activity.time-settlement.prepare', 'activity.settlement-submit.record'],
       };
-      expect(f.authz.getExplicitVisibleOrganizationScope.mock.calls).toEqual(
-        codes[mode].map((code) => [actor, code, f.tx]),
+      expect(f.authz.getExplicitActivityOwnerScope.mock.calls).toEqual(
+        codes[mode].map((code) => [actor, code, 'activity', f.tx]),
       );
       expect(f.responsibility.assertOwner).toHaveBeenCalledWith(f.tx, 'activity', actor);
     },
@@ -73,7 +79,7 @@ describe('D4 current identity, explicit grants and actual responsibility', () =>
     async (role) => {
       const f = fixture();
       f.db.user.findFirst.mockResolvedValue({ ...actor, role });
-      f.authz.getExplicitVisibleOrganizationScope.mockResolvedValue({
+      f.authz.getExplicitActivityOwnerScope.mockResolvedValue({
         hasPermission: false,
         global: false,
         organizationIds: [],
@@ -101,7 +107,7 @@ describe('D4 current identity, explicit grants and actual responsibility', () =>
   });
   it('rejects an unrelated explicit organization scope', async () => {
     const f = fixture();
-    f.authz.getExplicitVisibleOrganizationScope.mockResolvedValue({
+    f.authz.getExplicitActivityOwnerScope.mockResolvedValue({
       hasPermission: true,
       global: false,
       organizationIds: ['other'],
@@ -112,6 +118,39 @@ describe('D4 current identity, explicit grants and actual responsibility', () =>
     const f = fixture();
     f.authz.can.mockResolvedValue(false);
     await expect(f.authorize()).rejects.toThrow(unavailable);
+  });
+  const projection = {
+    hasPermission: true,
+    global: false,
+    organizationIds: [],
+    projectedOwner: true,
+  };
+  it.each<TimeSettlementAccess>(['read', 'allocate', 'prepare', 'submit'])(
+    'accepts an exact owner projection for %s only while the responsibility is current',
+    async (mode) => {
+      const f = fixture();
+      f.authz.getExplicitActivityOwnerScope.mockResolvedValue(projection);
+      await expect(f.authorize(mode)).resolves.toMatchObject({ actor, isOwner: true });
+      expect(f.authz.can).toHaveBeenCalledWith(
+        actor,
+        expect.any(String),
+        { type: 'activity', id: 'activity' },
+        f.tx,
+      );
+      await expect(
+        f.service.authorize(f.tx, actor, 'activity', mode, undefined, 'correction'),
+      ).rejects.toThrow(unavailable);
+      f.responsibility.assertOwner.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+      await expect(f.authorize(mode)).rejects.toThrow(unavailable);
+      expect(f.db.attendanceSettlementVersion.findFirst).not.toHaveBeenCalled();
+    },
+  );
+  it('still requires the separate settlement submission grant in this activity', async () => {
+    const f = fixture();
+    f.authz.getExplicitActivityOwnerScope
+      .mockResolvedValueOnce(projection)
+      .mockResolvedValueOnce({ ...projection, projectedOwner: false });
+    await expect(f.authorize('submit')).rejects.toThrow(unavailable);
   });
   it('rejects an inactive activity organization', async () => {
     const f = fixture();

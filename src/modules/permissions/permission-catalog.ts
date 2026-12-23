@@ -165,8 +165,7 @@ export const ACTIVITY_CONTRIBUTION_POLICY_PERMISSION_SEED: ReadonlyArray<RbacPer
   },
 ];
 
-// D3: this command is deliberately registered but never attached to a built-in role.
-// A maintainer must grant it to a custom role before any internal caller can recognize time.
+// 分类时长三项权限仅默认授予 activity-owner，按单个活动投影，仍允许显式授予自定义角色。
 export const ACTIVITY_TIME_ALLOCATION_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   {
     code: 'activity.time-allocation.recognize',
@@ -174,11 +173,11 @@ export const ACTIVITY_TIME_ALLOCATION_PERMISSION_SEED: ReadonlyArray<RbacPermiss
     action: 'time-allocation',
     resourceType: 'recognize',
     description:
-      '认定已提交参与段或有当前封印证明的结算草稿段；显式授权、当前责任及组织范围同时满足',
+      '认定已提交参与段或有当前封印证明的结算草稿段。活动负责人默认可认定本人负责活动的封场草稿段。',
   },
 ];
 
-// D4: explicit custom-role grants only; neither permission implies the other.
+// 查看和准备彼此独立。送审还要检查原有的结算提交权限。
 export const ACTIVITY_TIME_SETTLEMENT_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   {
     code: 'activity.time-settlement.read',
@@ -186,14 +185,14 @@ export const ACTIVITY_TIME_SETTLEMENT_PERMISSION_SEED: ReadonlyArray<RbacPermiss
     action: 'time-settlement',
     resourceType: 'read',
     description:
-      '查看有权活动的分类时长结算、冻结证据及已提交分类时长账本和更正账本；显式范围及当前负责人或审核资格同时满足',
+      '活动负责人默认可查看本场分类时长结算、冻结证据及已入账时长。审核人另验授权和版本资格，查看更正账本另需组织授权。',
   },
   {
     code: 'activity.time-settlement.prepare',
     module: 'activity',
     action: 'time-settlement',
     resourceType: 'prepare',
-    description: '准备活动分类时长结算；显式范围及当前负责人资格同时满足，提交另需既有提交权限',
+    description: '活动负责人默认可准备本人负责活动的分类时长结算，送审另需结算提交权限。',
   },
 ];
 
@@ -3048,7 +3047,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.time-allocation.recognize': {
       displayName: '认定活动参与时长',
       businessDescription:
-        '真人基于已提交参与段或有当前封印证明的结算草稿段及冻结政策认定原始区间；不累计、不自动授予内建角色。',
+        '真人依据冻结政策认定已提交参与段或有当前封印证明的结算草稿段的原始区间，不累计。内置角色中仅活动负责人默认获得本活动的草稿认定权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 196,
@@ -3061,7 +3060,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.time-settlement.read': {
       displayName: '查看分类时长结算',
       businessDescription:
-        '真人凭显式范围和当前负责人或实际审核资格读取冻结分类桶、证据、已提交分类时长账本、指定版本更正账本及事实更正申请摘要与可见差异。只有可逐段申请更正或终审的人员能核对已入账时段及当前有效分摊。更正详情的原因与证据仅由申请人或审核资格另行复核后返回，不隐含准备权限，不自动授予内建角色。',
+        '内置角色中仅活动负责人默认可查看本人负责活动的冻结分类桶、证据和已提交分类时长账本。审核人须有对应版本的审核资格。查看指定版本更正账本、事实更正申请摘要与可见差异另需组织授权。只有可逐段申请更正或终审的人员能核对已入账时段及当前有效分摊。更正原因与证据仅向复核通过的申请人或审核人返回。查看权限不包含准备权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 197,
@@ -3074,7 +3073,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.time-settlement.prepare': {
       displayName: '准备分类时长结算',
       businessDescription:
-        '真人凭显式范围和当前负责人资格准备冻结分类桶；与既有结算提交权限共同才可提交或重提事实更正申请，不隐含读取权限，不自动授予内建角色。',
+        '内置角色中仅活动负责人默认可为本人负责的活动准备冻结分类桶。送审还须具备结算提交权限。提交或重提事实更正申请另须核验组织范围与结算提交权限。准备权限不包含读取或审核权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 198,

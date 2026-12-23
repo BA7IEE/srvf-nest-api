@@ -42,6 +42,7 @@ export class ParticipationTimeCorrectionQueryService {
         activityId,
         'read',
         manifest?.rootManifest.settlementVersionId,
+        'correction',
       );
       if (!manifest || manifest.commitReceipt?.contentHash !== manifest.contentHash)
         throw new BizException(BizCode.ACTIVITY_TIME_LEDGER_REFERENCE_UNAVAILABLE);
@@ -56,6 +57,7 @@ export class ParticipationTimeCorrectionQueryService {
         activityId,
         'read',
         manifest.rootManifest.settlementVersionId,
+        'correction',
       );
       if (manifest.expectedEntryCount > 16000)
         throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_SCALE_LIMIT);
