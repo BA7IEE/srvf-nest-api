@@ -121,6 +121,68 @@ function setup() {
 }
 
 describe('C2 explicit organization scope without role bypass', () => {
+  it('matches only a current member owner binding with this code and activity, without widening organization scope', async () => {
+    const { service, tx, client } = setup();
+    const projected = {
+      id: 'owner-binding',
+      roleId: 'direct-role',
+      role: { code: 'activity-owner' },
+      principalType: PrincipalType.MEMBER,
+      principalId: user.memberId,
+      scopeType: BindingScopeType.ACTIVITY,
+      scopeOrgId: null,
+      scopeActivityId: 'owned',
+      status: BindingStatus.ACTIVE,
+      startedAt: start,
+      endedAt: null,
+    };
+    const permission = 'activity.time-settlement.read';
+    tx.roleBinding.findMany.mockResolvedValue([projected]);
+    tx.rolePermission.findMany.mockResolvedValue([{ roleId: projected.roleId }]);
+    const scope = (id: string) =>
+      service.getExplicitActivityOwnerScope(user, permission, id, client);
+    await expect(scope('owned')).resolves.toEqual({
+      hasPermission: true,
+      global: false,
+      organizationIds: [],
+      projectedOwner: true,
+    });
+    await expect(
+      service.getExplicitVisibleOrganizationScope(user, permission, client),
+    ).resolves.toEqual({
+      hasPermission: true,
+      global: false,
+      organizationIds: [],
+    });
+    await expect(scope('other')).resolves.toMatchObject({ projectedOwner: false });
+    tx.roleBinding.findMany.mockResolvedValue([
+      { ...projected, scopeType: BindingScopeType.GLOBAL, scopeActivityId: null },
+    ]);
+    await expect(scope('owned')).resolves.toEqual({
+      hasPermission: false,
+      global: false,
+      organizationIds: [],
+      projectedOwner: false,
+    });
+    for (const change of [
+      { role: { code: 'activity-attendance-collaborator' } },
+      { role: { code: 'custom-role' } },
+      { principalType: PrincipalType.USER, principalId: user.id },
+      { scopeType: BindingScopeType.RESOURCE },
+      { status: BindingStatus.ENDED },
+      { endedAt: start },
+    ]) {
+      tx.roleBinding.findMany.mockResolvedValue([{ ...projected, ...change }]);
+      await expect(scope('owned')).resolves.toMatchObject({ projectedOwner: false });
+    }
+    tx.roleBinding.findMany.mockResolvedValue([projected]);
+    tx.rolePermission.findMany.mockResolvedValue([]);
+    await expect(scope('owned')).resolves.toMatchObject({
+      hasPermission: false,
+      projectedOwner: false,
+    });
+  });
+
   it('keeps the old SUPER_ADMIN entry point unchanged', async () => {
     const { service, tx, client } = setup();
     await expect(

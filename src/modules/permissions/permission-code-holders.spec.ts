@@ -118,16 +118,13 @@ const UNWIRED_RESERVED_PERMISSION_CODES: ReadonlyMap<string, string> = new Map([
   ],
 ]);
 
-// ③ 维护者批准 C1 D2a/D2b、D1-3、D3、D4、E1-2 与 E1-3：精确人工授予自定义角色，seed 不分配。
+// ③ 仅允许人工授予自定义角色的精确清单，seed 不分配。
 // 不按 CUSTOM_ROLE_ALLOWED 或前缀全量豁免。
 const MANUALLY_ASSIGNED_PERMISSION_CODES = new Set([
   'activity-time-policy.read.catalog',
   'activity-time-policy.manage.version',
   'activity.time-policy.read',
   'activity.time-policy.select',
-  'activity.time-allocation.recognize',
-  'activity.time-settlement.read',
-  'activity.time-settlement.prepare',
   'activity.outcome.confirm',
   'activity.outcome.correct',
   'activity.outcome.calculate',
@@ -155,8 +152,22 @@ const isExempt = (code: string): boolean =>
   UNWIRED_RESERVED_PERMISSION_CODES.has(code) ||
   MANUALLY_ASSIGNED_PERMISSION_CODES.has(code);
 
-describe('C1 D2a/D2b、D1-3、D3、D4、E1-2 与 E1-3 人工授码例外边界', () => {
-  it('仅二十六条精确例外；码必须真实存在、允许自定义角色、且确实无内建持有人', () => {
+describe('分类时长默认授码与人工授码例外边界', () => {
+  it.each([
+    'activity.time-allocation.recognize',
+    'activity.time-settlement.read',
+    'activity.time-settlement.prepare',
+  ])('%s 仅由活动负责人默认持有，保留自定义角色授权', (code) => {
+    expect(isExempt(code)).toBe(false);
+    expect(HOLDERS_BY_CODE.get(code)).toEqual(['activity-owner']);
+    expect(PERMISSION_CATALOG_METADATA[code]).toMatchObject({
+      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
+      status: 'ACTIVE',
+    });
+    expect(PERMISSION_CATALOG_METADATA[code].businessDescription).toContain('活动负责人');
+  });
+
+  it('人工授码例外必须真实存在、允许自定义角色且确实无内建持有人', () => {
     expect([...MANUALLY_ASSIGNED_PERMISSION_CODES].sort()).toEqual([
       'activity-metric.manage.definition',
       'activity-metric.manage.rule-binding',
@@ -173,11 +184,8 @@ describe('C1 D2a/D2b、D1-3、D3、D4、E1-2 与 E1-3 人工授码例外边界',
       'activity.outcome.correct',
       'activity.outcome.read',
       'activity.outcome.record',
-      'activity.time-allocation.recognize',
       'activity.time-policy.read',
       'activity.time-policy.select',
-      'activity.time-settlement.prepare',
-      'activity.time-settlement.read',
       'contribution-policy.manage.version',
       'contribution-policy.read.catalog',
       'contribution-shadow-mapping.register.approval',

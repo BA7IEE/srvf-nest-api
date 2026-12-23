@@ -17,6 +17,7 @@ import type { CurrentUserPayload } from '../../common/decorators/current-user.de
 import { PrismaService } from '../../database/prisma.service';
 import { RbacService } from '../permissions/rbac.service';
 import { isWithinTerm } from '../permissions/role-binding-validity';
+import { ACTIVITY_OWNER_ROLE_CODE } from '../permissions/system-managed-role-codes';
 import { getConstraintsForAction } from './action-constraints';
 import type { AuthzDecision, MatchedGrant, ResolvedResource, ResourceRef } from './authz.types';
 import { ResourceResolverService } from './resource-resolver.service';
@@ -64,6 +65,7 @@ type InternalGrantSource = 'role_binding' | 'position' | 'supervision';
 // 归集后的候选 grant(3a 实体绑定 + 3b/3c 虚拟 grant 归一形状;虚拟 grant 不落库,decision 时动态推导)
 interface InternalGrant {
   source: InternalGrantSource;
+  principalType?: PrincipalType;
   roleId: string;
   roleCode: string;
   scopeType: BindingScopeType;
@@ -156,6 +158,33 @@ export class AuthzService {
     return this.collectVisibleOrganizationScope(user, action, tx);
   }
 
+  // 负责人投影只覆盖该活动，不把单场授权折算成整个承办组织。调用者仍须复核当前责任。
+  async getExplicitActivityOwnerScope(
+    user: CurrentUserPayload,
+    action: string,
+    activityId: string,
+    tx: Prisma.TransactionClient,
+  ) {
+    const grants = await this.validGrantsWithCode(user, action, tx);
+    const projectedOwner = grants.some(
+      (grant) =>
+        grant.principalType === PrincipalType.MEMBER &&
+        grant.roleCode === ACTIVITY_OWNER_ROLE_CODE &&
+        grant.scopeType === BindingScopeType.ACTIVITY &&
+        grant.scopeActivityId === activityId,
+    );
+    // 即使历史数据里存在异常宽的负责人绑定，也不能靠它获得组织范围或审核读取资格。
+    const organization = await this.organizationScopeFromGrants(
+      grants.filter((grant) => grant.roleCode !== ACTIVITY_OWNER_ROLE_CODE),
+      tx,
+    );
+    return {
+      ...organization,
+      hasPermission: organization.hasPermission || projectedOwner,
+      projectedOwner,
+    };
+  }
+
   // 活动目录在分页前需要求管理和发布审核范围的并集。任职只读一次，
   // 单活动授权只覆盖对应活动，不能换算成整个承办部门的权限。
   async getActivityManagementScope(
@@ -216,11 +245,18 @@ export class AuthzService {
     action: string,
     tx?: Prisma.TransactionClient,
   ): Promise<VisibleOrganizationScope> {
+    return this.organizationScopeFromGrants(await this.validGrantsWithCode(user, action, tx), tx);
+  }
+
+  private async validGrantsWithCode(
+    user: CurrentUserPayload,
+    action: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<InternalGrant[]> {
     const grants = await this.collectGrants(user, tx);
     const roleIds = [...new Set(grants.map((g) => g.roleId))];
     const rolesWithCode = await this.rbac.getRoleIdsWithPermission(roleIds, action, tx);
-    const validWithCode = grants.filter((g) => g.valid && rolesWithCode.has(g.roleId));
-    return this.organizationScopeFromGrants(validWithCode, tx);
+    return grants.filter((g) => g.valid && rolesWithCode.has(g.roleId));
   }
 
   private async organizationScopeFromGrants(
@@ -478,6 +514,7 @@ export class AuthzService {
       }
       grants.push({
         source: 'role_binding',
+        principalType: b.principalType,
         roleId: b.roleId,
         roleCode: b.role.code,
         scopeType: b.scopeType,

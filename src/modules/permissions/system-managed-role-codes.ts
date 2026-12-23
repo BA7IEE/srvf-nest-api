@@ -4,8 +4,10 @@
  * 通用 RoleBinding / legacy user-role 入口必须拒绝这些角色的人工授予、恢复、
  * 扩任期与撤销；业务事务内由 ActivityResponsibilityGrantProjector 直写绑定。
  */
+export const ACTIVITY_OWNER_ROLE_CODE = 'activity-owner';
+
 export const SYSTEM_MANAGED_ROLE_CODES = [
-  'activity-owner',
+  ACTIVITY_OWNER_ROLE_CODE,
   'activity-registration-collaborator',
   'activity-attendance-collaborator',
 ] as const;

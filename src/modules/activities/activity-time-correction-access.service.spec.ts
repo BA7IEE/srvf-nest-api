@@ -52,13 +52,15 @@ describe('D7-2 Human fact-correction access', () => {
   it('keeps submit/resubmit on existing owner write grants and adds allocation only for V3', async () => {
     const f = fixture();
     await expect(f.service.authorizeSubmission(f.tx, actor, 'activity', 2)).resolves.toEqual(actor);
-    expect(f.settlement.authorize.mock.calls).toEqual([[f.tx, actor, 'activity', 'submit']]);
+    expect(f.settlement.authorize.mock.calls).toEqual([
+      [f.tx, actor, 'activity', 'submit', undefined, 'correction'],
+    ]);
 
     f.settlement.authorize.mockClear();
     await expect(f.service.authorizeSubmission(f.tx, actor, 'activity', 3)).resolves.toEqual(actor);
     expect(f.settlement.authorize.mock.calls).toEqual([
-      [f.tx, actor, 'activity', 'submit'],
-      [f.tx, actor, 'activity', 'allocate'],
+      [f.tx, actor, 'activity', 'submit', undefined, 'correction'],
+      [f.tx, actor, 'activity', 'allocate', undefined, 'correction'],
     ]);
   });
 
@@ -164,6 +166,7 @@ describe('D7-2 Human fact-correction access', () => {
       'activity',
       'read',
       'base-version',
+      'correction',
     );
   });
 

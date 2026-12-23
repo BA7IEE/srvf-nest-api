@@ -2,10 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { BindingScopeType, BindingStatus, PrincipalType, Prisma } from '@prisma/client';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
+import { ACTIVITY_OWNER_ROLE_CODE } from '../permissions/system-managed-role-codes';
 
 type PrismaTx = Prisma.TransactionClient;
 
-const OWNER_ROLE = 'activity-owner';
 const REGISTRATION_COLLABORATOR_ROLE = 'activity-registration-collaborator';
 const ATTENDANCE_COLLABORATOR_ROLE = 'activity-attendance-collaborator';
 
@@ -58,7 +58,7 @@ export class ActivityResponsibilityGrantProjector {
     actorUserId: string;
     now: Date;
   }): Promise<void> {
-    await this.createBindings({ ...args, roleCodes: [OWNER_ROLE] });
+    await this.createBindings({ ...args, roleCodes: [ACTIVITY_OWNER_ROLE_CODE] });
   }
 
   async projectCollaborator(args: {
@@ -88,7 +88,7 @@ export class ActivityResponsibilityGrantProjector {
   }): Promise<number> {
     const roleCodes =
       args.responsibilityType === 'owner'
-        ? [OWNER_ROLE]
+        ? [ACTIVITY_OWNER_ROLE_CODE]
         : [
             ...(args.canManageRegistrations ? [REGISTRATION_COLLABORATOR_ROLE] : []),
             ...(args.canManageAttendance ? [ATTENDANCE_COLLABORATOR_ROLE] : []),

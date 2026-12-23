@@ -1559,7 +1559,7 @@ async function seedIntegrationPermissionEligibility(prisma: PrismaClient): Promi
 // **幂等性**(沿 Q3):全部 upsert(Permission.code / RbacRole.code / RolePermission 复合唯一键),
 // 连续跑两次数量稳定。
 async function seedAttachmentPermissions(prisma: PrismaClient): Promise<void> {
-  // C1 D2a: independent catalogue bucket; no automatic role-permission bindings.
+  // 这里只登记权限。分类时长的默认角色映射由 seedActivityResponsibilityWorkflowRbac 补齐。
   for (const permission of [
     ...ACTIVITY_METRIC_PERMISSION_SEED,
     ...ACTIVITY_OUTCOME_PERMISSION_SEED,
@@ -2374,6 +2374,9 @@ const ACTIVITY_RESPONSIBILITY_WORKFLOW_ROLE_SEED: ReadonlyArray<ActivityResponsi
         'attendance.read.sheet',
         'activity.settlement-generate.record',
         'activity.settlement-update-draft.record',
+        'activity.time-settlement.read',
+        'activity.time-allocation.recognize',
+        'activity.time-settlement.prepare',
         'activity.settlement-submit.record',
         'activity.settlement-close.record',
       ],
