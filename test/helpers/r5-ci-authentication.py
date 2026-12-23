@@ -41,7 +41,10 @@ parser.add_argument('--checkout', required=True)
 parser.add_argument('--evidence', required=True)
 parser.add_argument('--campaign', required=True)
 parser.add_argument('--regressions', action='store_true')
+parser.add_argument('--regression-shard', choices=('d7', 'remaining'))
 args = parser.parse_args()
+if args.regression_shard and not args.regressions:
+    parser.error('--regression-shard requires --regressions')
 repo = Path(args.checkout).resolve()
 root = Path(args.evidence).resolve()
 root.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -351,18 +354,26 @@ try:
     if args.regressions:
         auth_deadline = None
         manifest = json.loads((repo / 'test/r5-authenticated-ci-suites.json').read_text())
-        expected_files = {'activity-os-r4-d7-time-correction.e2e-spec.ts',
+        d7 = 'activity-os-r4-d7-time-correction.e2e-spec.ts'
+        expected_files = {d7,
                           'activity-os-r5-e4-contribution-settlement-correction.e2e-spec.ts',
                           'activity-os-r5-adv010-contribution-progress.e2e-spec.ts',
                           'activity-os-r5-native-admission.e2e-spec.ts'}
         assert len(manifest) == 4 and {r['file'] for r in manifest} == expected_files
         assert all(r['config'] == 'test/jest-r5-ci-authenticated.config.ts' for r in manifest)
+        # Split only across isolated runners. Keep each file intact and the
+        # original manifest order and evidence numbers inside each fixture.
+        selected = expected_files
+        if args.regression_shard:
+            selected = {d7} if args.regression_shard == 'd7' else expected_files - {d7}
         owner_url = 'postgresql://postgres@localhost/' + DB + '?host=' + quote(socket, safe='') + '&connection_limit=1'
         private_input = json.dumps({'identity': identity, 'ownerUrl': owner_url,
                                     'trustedUrl': urls[0], 'untrustedUrl': urls[1],
                                     'installationSha256': install_hash, 'authenticationSha256': auth_hash})
         stages = []
         for index, suite in enumerate(manifest):
+            if suite['file'] not in selected:
+                continue
             now = datetime.now(timezone.utc)
             if (campaign_end - now).total_seconds() <= 35:
                 raise RuntimeError('ORIGINAL_CAMPAIGN_RESERVE_STOP_NO_RESET')
@@ -387,7 +398,11 @@ try:
                                   'exitCode': p.returncode,
                                   'diagnosticTail': regression_failure_tail(p.stderr, p.stdout)}), flush=True)
                 raise RuntimeError('REGRESSION_FAILED_' + suite['file'])
-        receipt['status'] = 'PASS_REAL_AUTHENTICATION_AND_ALL_FOUR_REGRESSION_FILES'
+        assert {stage['file'] for stage in stages} == selected
+        if args.regression_shard:
+            receipt.update(status='PASS_REAL_AUTHENTICATION_AND_REGRESSION_SHARD', shard=args.regression_shard)
+        else:
+            receipt['status'] = 'PASS_REAL_AUTHENTICATION_AND_ALL_FOUR_REGRESSION_FILES'
 except BaseException as error:
     receipt.update(status='FAIL', error={'type': type(error).__name__, 'safeReason': clean(str(error))},
                    elapsedSeconds=time.monotonic() - started)

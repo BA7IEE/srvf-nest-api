@@ -179,12 +179,21 @@ jobs:
             tmp/d6-receipt/plans.json
           retention-days: 14
 
-  r5-human-ci:
-    name: Authenticated Human V3
+  r5-human-shards:
+    name: Human V3 regressions (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 35
     needs: changeset
     if: needs.changeset.outputs.docs_only != 'true'
+    # D7 alone took longer than the other three files combined in 14 CI runs.
+    # Each runner owns one qualified fixture. Never share resetDb across shards.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [d7, remaining]
+    outputs:
+      d7: ${{ steps.regressions.outputs.d7 }}
+      remaining: ${{ steps.regressions.outputs.remaining }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -201,6 +210,9 @@ jobs:
           docker pull postgres@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
           docker pull node@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413
       - name: Real SCRAM qualification and current V3 regressions
+        id: regressions
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           test "$GITHUB_ACTIONS" = true
           mkdir -p tmp/r5-authenticated-ci
@@ -213,14 +225,39 @@ jobs:
           with path.open('x') as out:
               json.dump({'startedAt': started.isoformat(), 'deadline': (started + timedelta(seconds=1800)).isoformat()}, out)
           PYCODE
-          python3 test/helpers/r5-ci-authentication.py --checkout "$GITHUB_WORKSPACE" --evidence "$GITHUB_WORKSPACE/tmp/r5-authenticated-ci/run" --campaign "$GITHUB_WORKSPACE/tmp/r5-authenticated-ci/campaign.json" --regressions
+          python3 test/helpers/r5-ci-authentication.py --checkout "$GITHUB_WORKSPACE" \
+            --evidence "$GITHUB_WORKSPACE/tmp/r5-authenticated-ci/run" \
+            --campaign "$GITHUB_WORKSPACE/tmp/r5-authenticated-ci/campaign.json" \
+            --regressions --regression-shard "$SHARD"
+          files=$(jq -ce 'select(all(.[]; .exitCode == 0)) | map(.file)' tmp/r5-authenticated-ci/run/REGRESSION-STAGES.json)
+          echo "$SHARD=$files" >> "$GITHUB_OUTPUT"
       - name: Preserve bounded fixture evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r5-authenticated-ci-${{ github.run_attempt }}
+          name: r5-authenticated-ci-${{ github.run_attempt }}-${{ matrix.shard }}
           path: tmp/r5-authenticated-ci/
           retention-days: 7
+
+  r5-human-ci:
+    name: Authenticated Human V3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changeset, r5-human-shards]
+    if: always() && needs.changeset.outputs.docs_only != 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require both fixtures and exactly one pass per manifest file
+        env:
+          RESULT: ${{ needs.r5-human-shards.result }}
+          D7: ${{ needs.r5-human-shards.outputs.d7 }}
+          REMAINING: ${{ needs.r5-human-shards.outputs.remaining }}
+        run: |
+          test "$RESULT" = success
+          jq -e --argjson d7 "$D7" --argjson remaining "$REMAINING" '
+            ($d7 | length) == 1 and ($remaining | length) == 3 and
+            (($d7 + $remaining) | sort) == (map(.file) | sort)
+          ' test/r5-authenticated-ci-suites.json
 
   journeys:
     name: Golden journeys
