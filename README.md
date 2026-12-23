@@ -1,6 +1,6 @@
 # 深圳公益救援队数字化平台
 
-> 本分支保存首发候选。见[三仓版本与验收结果](docs/stage1/PROGRESS.md)和[现场边界](docs/current-state.md)。独立分支、主线和现役部署分别核对。
+> 日常开发以 `main` 为准。见[三仓主线与首发验收记录](docs/stage1/PROGRESS.md)和[现场边界](docs/current-state.md)。部署版本请另核现场回执。
 
 > **Shenzhen Rescue Volunteers Federation Digital Platform · SRVF-DP**  
 > **深圳公益救援队的组织数字化业务底座**  
@@ -331,7 +331,7 @@ pnpm agent:check:full
 
 ## 11. 本地快速启动
 
-首次建库须在第 5 步前核对[同版迁移清单](./docs/ops/server-deployment-runbook.md)和[五个预置角色](./docs/ops/r5-human-correction-installation.md#安装前提)。角色缺失时先完成本机隔离库准备，不得跳过迁移。
+首次建库须在第 5 步前核对[同版迁移清单](./docs/ops/server-deployment-runbook.md)和[五个预置角色](./docs/ops/r5-human-correction-installation.md#迁移与角色)。角色缺失时先完成本机隔离库准备，不得跳过迁移。
 
 > 以下步骤用于本地开发。生产部署不要照搬本节；生产迁移、Storage bootstrap、Feature Gate 与 Worker 运行必须按部署文档和 Runbook 执行。
 
@@ -447,8 +447,7 @@ README 负责回答“深圳公益救援队数字化平台是什么、怎么开�
 | Participation 业务上下文 | [`docs/participation-bounded-context.md`](./docs/participation-bounded-context.md) |
 | 全部文档索引 | [`docs/README.md`](./docs/README.md) |
 | AI Coding 长期规则 | [`AGENTS.md`](./AGENTS.md) |
-| 开发流程 / PR 分级 / Release | [`docs/process.md`](./docs/process.md) |
-| 顶层架构背景与历史演进入口 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) |
+| 开发、验证与发布 | [`docs/process.md`](./docs/process.md) |
 
 ### 文档权威原则
 
@@ -484,8 +483,7 @@ README 负责回答“深圳公益救援队数字化平台是什么、怎么开�
 ├── scripts/                    # Harness / 文档生成 / 工程守卫
 ├── Dockerfile                  # 生产多阶段镜像
 ├── docker-compose.yml          # 本地 PostgreSQL
-├── AGENTS.md                   # AI Coding 长期规则入口
-└── ARCHITECTURE.md             # 顶层架构背景入口
+└── AGENTS.md                   # AI Coding 长期规则入口
 ```
 
 业务模块统一位于 `src/modules/` 下。模块数量、Controller 数、Endpoint 数等高频指标由生成脚本维护，不在 README 手工固化。

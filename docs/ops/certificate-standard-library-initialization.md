@@ -76,7 +76,7 @@ POST /api/admin/v1/certificate-standards
 
 新建为 `DRAFT`,**不能用于建证**。
 
-**身份字段在 DRAFT 期可以直接改**(2026-07-30 修正,见 [amendments A-3](../archive/reviews/certificate-standard-library-t0-amendments.md#a-3-draft-标准可改身份字段code-除外)):`PATCH /:id` 接受 `kind` / `categoryCode` / `levelCode` / `parentId` / `isInternal`,条件是该标准仍是 `DRAFT` **且从未启用过**;首次切 `ACTIVE` 之后永久拒绝(`18033`),哪怕后来又切回 `INACTIVE`。
+**身份字段在 DRAFT 期可以直接改**(2026-07-30 修正,见 [amendments A-3](../archive/reviews/certificate-standard-library-t0-amendments.md#a-3--draft-标准可改身份字段code-除外)):`PATCH /:id` 接受 `kind` / `categoryCode` / `levelCode` / `parentId` / `isInternal`,条件是该标准仍是 `DRAFT` **且从未启用过**;首次切 `ACTIVE` 之后永久拒绝(`18033`),哪怕后来又切回 `INACTIVE`。
 
 **`code` 是唯一改不了的那个。** 它是长期稳定标识(岗位要求、活动门槛、外部系统都可能引用),而且它的 unique **含软删行** —— 软删一个标准**不会**释放它的 code。所以:
 
@@ -162,7 +162,7 @@ POST /api/admin/v1/certificate-standards/:standardId/recognition-policies
 
 ## 五、两个容易踩的顺序问题
 
-**先建 FAMILY 还是先建 CREDENTIAL**:两个顺序都行。先建 FAMILY 可以在建 CREDENTIAL 时直接传 `parentId`;先建 CREDENTIAL 也不要紧 —— 它仍是 `DRAFT` 且**从未启用过**时,`PATCH /:id` 可以补设 `parentId`(见上文 [amendments A-3](../archive/reviews/certificate-standard-library-t0-amendments.md#a-3-draft-标准可改身份字段code-除外))。父节点必须是 `FAMILY` 且 `categoryCode` 与子节点一致。
+**先建 FAMILY 还是先建 CREDENTIAL**:两个顺序都行。先建 FAMILY 可以在建 CREDENTIAL 时直接传 `parentId`;先建 CREDENTIAL 也不要紧 —— 它仍是 `DRAFT` 且**从未启用过**时,`PATCH /:id` 可以补设 `parentId`(见上文 [amendments A-3](../archive/reviews/certificate-standard-library-t0-amendments.md#a-3--draft-标准可改身份字段code-除外))。父节点必须是 `FAMILY` 且 `categoryCode` 与子节点一致。
 
 **ALLOWLIST 的 issuer 名单只能在 DRAFT 期整体替换**。Policy 一旦 ACTIVE,加机构要新建版本 —— 这是刻意的:改认可范围是规则变更,应该有版本痕迹,而不是悄悄往名单里塞一行。
 

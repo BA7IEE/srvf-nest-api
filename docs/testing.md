@@ -2,10 +2,9 @@
 
 E2E 跑在独立的 `app_test` 物理库,与开发库 `app` 完全隔离,**不污染开发数据**。配置由 [`.env.test`](../.env.test) 驱动,Jest globalSetup 与 setupFiles 双层加载并强制 `override: true`,防止 shell 中已 export 的 `DATABASE_URL` 误打开发库。
 
-> 测试数量属于高频变化信息。本文不维护固定 spec / case 总数;
-> 当前数量以 `find test/e2e -name '*.ts'`、`pnpm test:e2e` 输出末尾汇总、CI 结果,以及 [`docs/current-state.md`](current-state.md) §2 "测试与契约" 段为准。
+> 普通 E2E 的文件清单用 `pnpm test:e2e --listTests` 核对。实际运行、通过、跳过及待办数看对应 Jest 汇总。契约和 Golden journeys 各有独立配置，分别统计。
 
-E2E **并行执行**(Harness 3.0 P1;默认 `maxWorkers: 50%`,CI 由 `JEST_MAX_WORKERS` 显式指定),并行安全由三层隔离保证:
+E2E 默认并行，worker 数由 [Jest 配置](../test/jest-e2e.config.ts)按可用核数折半并限制在 1 到 8 之间，`JEST_MAX_WORKERS` 可显式指定。并行时使用以下隔离措施。
 
 1. **per-worker 派生测试库**:globalSetup 对模板库(主仓 `app_test`;linked worktree `app_test_<slug>_<hash6>`)migrate deploy 一次,再按 `CREATE DATABASE ... TEMPLATE` 克隆出 `<模板名>_w<N>`,每个 jest worker 连自己的克隆库;globalTeardown 回收克隆库、保留模板。孤儿库用 `pnpm db:test:prune` 按 git worktree 白名单差集回收(默认 dry-run,`--force` 才删)。
 2. **per-worker 本地存储目录**:`tmp/storage-w<N>`(setup-files 派生),attachment/content 类 spec 的文件断言互不干扰。
@@ -15,13 +14,12 @@ E2E **并行执行**(Harness 3.0 P1;默认 `maxWorkers: 50%`,CI 由 `JEST_MAX_WO
 
 | 线                                                           | 何时跑            | 判据                                                              | 性质                    |
 | ------------------------------------------------------------ | ----------------- | ----------------------------------------------------------------- | ----------------------- |
-| 并行主线(`ci.yml` slow job)                                  | 每个 PR           | grep `A worker process has failed to exit gracefully`             | **告警注解**,不阻塞     |
-| 串行线(`nightly-e2e-leaks.yml` / 本地 `pnpm test:e2e:leaks`) | 每日 02:00 + 手动 | grep `Jest has detected the following ... open handle` + 超时兜底 | **硬失败**(权威判据)    |
+| 并行主线([CI](../.github/workflows/ci.yml) E2E 分片)                                  | 适用的代码 PR           | grep `A worker process has failed to exit gracefully`             | **告警注解**,不阻塞     |
+| 串行线([夜间工作流](../.github/workflows/nightly-e2e-leaks.yml) / 本地 `pnpm test:e2e:leaks`) | 北京时间 02:00 + 手动 | grep `Jest has detected the following ... open handle` + 超时兜底 | **硬失败**(权威判据)    |
 | ↑ 同上,**按域 2 分片**(2026-08-19 起)                        | 同上              | 逐片各判各报;另加「实收 suite 数 == 清单预算数」防静默漏跑        | **任一片红 ⇒ 整条线红** |
 
-为什么夜间线要分片(2026-08-19,issue #1080):套件长到 290 个 spec 后,单进程串行跑满 75m 内层上限仍未跑完(08-17 那晚是贴着线过的:4345s / 4500s,余量 3.1%)。历次「放宽 timeout」只是还利息,故改按**域**切两片(`scripts/e2e-shard-plan.mjs`),同域 spec 仍连续跑在同一进程里 —— 这一点是刻意的:`--detectOpenHandles` 的价值就在单进程连续跑时能看见 spec 之间累积出来的句柄,`jest --shard` 那种哈希均分会把同族泄漏的两端拆散。片数取 2 而非 3/4:activity 族单族是不可再分的地板(按 2026-08-19 实测反推约 23 分钟,而 3 片的均分目标才 19 分钟),切更细省不下多少时间却持续削弱检出能力。实测两片 32分41秒 / 25分7秒,墙钟 33 分钟。**保住**:单 spec 泄漏(100%,每个 spec 都在某片进程内被检)与同域跨 spec 泄漏;**放弃**:跨域跨 spec 交互泄漏,以及整套内存累积→OOM 的灵敏度(每片只累积约一半)——怀疑内存累积时,手动跑一次不带 `--testPathPatterns` 的全量串行才是权威判据。
-
-为什么主线只给告警:2026-07-28 实测,本仓并行跑**恒**打出 worker 强杀警告,而同一套件串行 + `detectOpenHandles` 跑完(1641s,195/195 绿)**零个开放句柄报告** —— 该警告的来源是 jest worker 关闭时序(Prisma 引擎子进程等),基线即非零,设成硬失败会让 CI 永久红且毫无鉴别力。真正的泄漏判据因此放在夜间串行线(当前基线干净,任何新增句柄都会让它变红)。
+夜间检查按 [分片计划](../scripts/e2e-shard-plan.mjs)分组，避免单进程串行超时。同域套件在同一进程内连续运行，方便发现累积的句柄泄漏。
+并行 worker 退出告警与串行 `--detectOpenHandles` 的检测结果应分开看。
 
 **新 e2e 并行纪律**(约束收紧,非放宽):不得依赖跨 spec 残留状态;不得写入固定共享路径(用 config 的 `localRoot` 或 `mkdtemp`);查 `pg_locks` / `pg_stat_activity` 必须按当前库或自身 pid 收敛(见 [`testing-discipline §16.1`](reference/testing-discipline.md));不得在 spec 内 inline 破坏性 SQL 打非当前库;不要同时跑两条 jest 命令(`test:e2e` 与 `test:contract` 争抢 `_w1` 克隆库 —— 现在会**明确报错**而非静默互擦)。
 
@@ -73,14 +71,14 @@ pnpm test:e2e:leaks
 # watch 模式
 pnpm test:e2e:watch
 
-# 出现脏数据时重置模板库(护栏:DATABASE_URL 不含 'app_test' 拒绝执行)
+# 仅在确认目标库和重建授权后重置对应模板库
 pnpm db:test:reset
 
 # 回收孤儿派生库(默认 dry-run;--force 执行删除)
 pnpm db:test:prune
 ```
 
-任何破坏性操作(`TRUNCATE`、`prisma migrate deploy`、`prisma migrate reset`)在执行前都会断言 `DATABASE_URL` 包含 `app_test` 子串,不通过立即抛错。详见 [`test/setup/test-db.ts`](../test/setup/test-db.ts)。
+测试准备和清理会核对连接目标、当前工作树派生的库名及授权范围。库名含有 `app_test` 不足以放行。详见 [测试库保护](../test/setup/test-db.ts)。
 
 ---
 

@@ -202,7 +202,7 @@ interface EdgeUsage {
 /**
  * R10 Phase 4-1b —— 状态机治理的**执行位**(登记表 `harness/state-machines.json`)。
  *
- * 4-1a 的实测统计决定了本刀守什么(报告 §3.1,`docs/ai-harness/STATE_MACHINE_INVENTORY.md`):
+ * 4-1a 的实测统计决定了本刀守什么(报告 §3.1,`docs/archive/ai-harness/STATE_MACHINE_INVENTORY.md`):
  * 闭集已有 34/56 被 DB CHECK 兜住,而**边有 20 条根本没有任何机器可读的声明、18 条连具名
  * 状态机模块都没有**。一致性检查若只比「闭集 vs CHECK」,会对那 20 条**恒真通过 —— 那是空绿**。
  * 所以门槛的核心不是闭集,是**边与实现映射**。
@@ -1307,7 +1307,7 @@ function stateGovernanceReport(): JsonRecord {
  *
  * ⚠️ 未被登记的 `src/common` 子目录(如 `decorators` / `guards`)**不在本判据射程内**:
  * 它们整目录都是技术件,由 `harness-guards.selftest.ts` 的子目录集合相等断言 +
- * COMMON_GOVERNANCE §3 的人工定性接住。本判据只收紧「已经有人定性过、
+ * docs/archive/ai-harness/COMMON_GOVERNANCE.md §3 的人工定性接住。本判据只收紧「已经有人定性过、
  * 因而后来者更容易顺手往里塞东西」的那几个目录。
  */
 function kernelOwnershipErrors(map: DomainMap, domains: Set<string>): string[] {
@@ -1367,7 +1367,7 @@ function kernelOwnershipErrors(map: DomainMap, domains: Set<string>): string[] {
           file +
           ' —— 该子目录已有文件登记为业务内核(owner 已定),新文件必须先定性:' +
           '业务内核进 kernel.primitives,技术件进 kernel.commonTechnicalArtifacts,' +
-          '并在 docs/ai-harness/COMMON_GOVERNANCE.md §3 写下依据',
+          '并在 harness/domain-map.json 对应条目的 why 中说明依据',
       );
     }
   }
@@ -1440,6 +1440,7 @@ function runMetadata(): void {
     const expectedPrimitives = [
       'activity-workflow-gate',
       'app-identity.resolver',
+      'attendance-cutoff',
       'member-advisory-lock',
       'member-label',
       'member-lifecycle-lock',

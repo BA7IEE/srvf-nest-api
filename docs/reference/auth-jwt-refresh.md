@@ -56,7 +56,7 @@
 
 ### 不缓存用户身份有效性状态
 
-**禁止**缓存"该 user 当前是否 ACTIVE / 是否被软删 / 是否被禁用"这层身份有效性状态。`JwtStrategy.validate()` 必须每请求查库确认 `deletedAt === null && status === ACTIVE`,确保**禁用 / 删除用户能在下一次请求即时失效**。每请求查库是有意设计:主键索引 sub-millisecond 级,远不是瓶颈;换来"被禁用户即时失效"。升级条件见 `ARCHITECTURE.md` §9(用户校验耗时 >20% 或单表 QPS > 1000 才考虑 Redis 短 TTL 缓存)。
+**禁止**缓存"该 user 当前是否 ACTIVE / 是否被软删 / 是否被禁用"这层身份有效性状态。`JwtStrategy.validate()` 必须每请求查库确认 `deletedAt === null && status === ACTIVE`,确保**禁用 / 删除用户能在下一次请求即时失效**。每请求查库是有意设计:主键索引 sub-millisecond 级,远不是瓶颈;换来"被禁用户即时失效"。历史性能讨论见[架构归档 §9](../archive/ARCHITECTURE.md)。当前仍按[仓库规则](../../AGENTS.md)逐请求核对身份和权限。
 
 ### RBAC permission resolution 每请求直读 PostgreSQL
 
@@ -123,7 +123,7 @@
 
 **access token 行为锁定**:
 - **不主动吊销**;依赖 `JWT_EXPIRES_IN=15m` 自然过期 + `JwtStrategy.validate` 每请求查库阻断 `DISABLED` / 软删用户
-- access token blacklist / JWT revoke list **不做**(沿本文 P0-E 不做清单);未来“改密后所有 access 立即失效”诉求出现时按 [`ARCHITECTURE.md §9`](../../ARCHITECTURE.md) 升级路径对 `tokenVersion` 单独评审
+- access token blacklist / JWT revoke list **不做**(沿本文 P0-E 不做清单);未来“改密后所有 access 立即失效”诉求出现时按 [历史架构说明 §9](../archive/ARCHITECTURE.md) 升级路径对 `tokenVersion` 单独评审
 - e2e `users-change-my-password.e2e-spec.ts §7.5` "改密后旧 access token 仍可调 `/me`" 反向锁定断言**保留不破**
 
 **限流契约**:
@@ -150,7 +150,7 @@
 - ❌ `tokenVersion` 字段 / access token blacklist / JWT revoke list / refresh_tokens 查询接口 / 已登录设备列表 UI / 单设备管理 / device fingerprint
 - ❌ Redis / Queue / Cron(refresh token 撤销靠 DB 主键索引 sub-ms 查询)
 - ❌ 完整 OAuth 2.0 / OIDC / refresh token tree；既有客户端仍统一走 JSON，不接受 Cookie 替代请求体。
-- ❌ 改 `LoginDto` / `JwtPayload` / `JwtStrategy` 查库字段(沿 v2-api-contract §6.5 + 本节铁律)
+- ❌ 改 `LoginDto` / `JwtPayload` / `JwtStrategy` 查库字段(见[历史契约 §6.5](../archive/v2-api-contract.md)和本节约束)
 - ❌ refresh token 失败码细分 / OAuth 第三方登录(微信小程序登录已于 2026-06-12 解锁为第三个独立认证端点,见 §8「登录」;其余第三方登录仍不做)
 
 **P0-E 同源 HTTPS H5 传输例外（维护者明确批准）**：仅

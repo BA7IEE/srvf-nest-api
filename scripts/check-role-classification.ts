@@ -22,14 +22,14 @@
  * (该只读的全只读 / 不该只读的没被标成只读)。单向的「至少一处」型判据在
  * 第二个采纳者之后会失明,本仓已记录过那个形状。
  *
- * 同理目录侧:DoD 是「目录中文可用」。判据不验「今天这 237 条都有说明」,
+ * 同理目录侧:DoD 是「目录中文可用」。判据不验「今天所有条目都有说明」,
  * 而验**响应体本身**(直接跑 `buildPermissionCatalog()`)——
  * 把说明字段从投影里删掉、把扫描面改塌,都当场红并点名。
  *
  * ──────────────────────────────────────────────────────────────────────────
  * 地板不写「恰 N」
  *
- * 内建角色 ≥15、目录条目 ≥200、系统托管角色 ≥3。写死「恰 237」会让每次新增权限码
+ * 内建角色 ≥15、目录条目 ≥200、系统托管角色 ≥3。写死当前总数会让每次新增权限码
  * 都要改判据,而「改判据才能过」正是判据失效的起点;地板只负责回答「扫描面塌没塌」,
  * 同时是一条**删除棘轮**(把清单删空 ⇒ 当场红,而不是「没有违规所以全绿」)。
  */
@@ -259,7 +259,7 @@ export function analyzeRoleClassification(): RoleClassificationReport {
   //    (`rbac.permission.read` → action=`read` / resourceType=`permission`),
   //    `user.phone.clear` 同理(action=`clear` / resourceType=`phone`)。
   //    起草本闸时照 D2 v1.2 的 `<module>.<action>.<resource_type>` 字面推,当场误判 18 条。
-  //    唯一稳的一维是 `module` == 第一段(实测 237/237 成立),下面单独守它。
+  //    唯一稳的一维是 `module` == 第一段(逐条校验),下面单独守它。
   const definitionsByCode = new Map<string, Set<string>>();
   const moduleNotFirstSegment: string[] = [];
   for (const [exportName, exported] of Object.entries(catalogModule)) {

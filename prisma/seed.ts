@@ -3054,20 +3054,10 @@ const POSITION_ROLE_POLICY_CATALOG = Object.freeze(
 );
 
 export const RBAC_SEED_CATALOG = Object.freeze({
-  // ⚠️ `permissions` 的**各桶并集必须等于权限码全集** —— 这不是散文,由
-  // `pnpm docs:catalog:check`(`scripts/check-permission-catalog-closure.ts`)机器执法。
-  //
-  // 立项由来(第七轮评审顺带发现 ①):本对象曾只有下面前四桶,并集 **225 / 全集 237**,
-  // 漏的 12 条**恰好是整个 `ACTIVITY_RESPONSIBILITY_WORKFLOW_PERMISSION_SEED`** ——
-  // 责任闭环那批加了自己的权限数组,却没人把它接进本目录,也没有任何判据会注意到。
-  //
-  // 🔴 为什么这种漏法**零症状**:本对象是四个具名字段,读它的人得自己决定要不要全并起来;
-  // 并起来是错的,但类型对、数量看着合理(225 很像「差不多全部」)、没有断言也没有命名提示。
-  // 唯一的发现方式是有人恰好去数一遍 —— 而漏掉的偏偏是最新、最需要盯的 flag-gated 码。
-  //
-  // ⇒ **新增权限数组时必须在这里加一个桶**,否则判据当场红。
-  //    不要用「加一个 all 桶把全集塞进去」了事:那让分桶失去意义,
-  //    且下次新数组照样可以不进任何桶(闸会红,但人会顺手往 all 里塞)。
+  // 各桶并集必须等于权限码全集，由 scripts/check-permission-catalog-closure.ts 校验。
+  // 责任闭环的权限数组曾漏接进目录，类型检查无法发现这种遗漏。
+  // 新增权限数组时在这里单独登记，避免用一个汇总桶掩盖缺失。
+
   permissions: Object.freeze({
     activityMetric: readonlyPermissionSeeds(ACTIVITY_METRIC_PERMISSION_SEED),
     activityOutcome: readonlyPermissionSeeds(ACTIVITY_OUTCOME_PERMISSION_SEED),

@@ -133,7 +133,7 @@ export class PermissionsService {
   // `PERMISSION_CATALOG_METADATA.businessDescription` —— 后者是另一个字段
   // (面向后台编辑器的长句业务说明),从不写进 DB,两者内容本就不同。
   //
-  // 结果上这让 PATCH /permissions/:id 不再可能成功(237 条码全在闭包内)。
+  // 结果上这让 PATCH /permissions/:id 不再可能成功(所有目录权限码均在闭包内)。
   // 与 `assertPermissionCodeCreatable` 同型且**刻意**:端点保留是为了给出一个明确的
   // 「不能这么干,该去哪」,而不是静默接受一次什么都不会发生的写入。
   private assertSeedPermissionUpdatable(code: string): void {

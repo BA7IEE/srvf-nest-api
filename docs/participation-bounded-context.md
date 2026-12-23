@@ -1,12 +1,8 @@
 # Participation Bounded Context Map
 
-> **本文用途**:命名并描述当前 SRVF 仓库中"参与 / 履约 / 贡献"业务上下文的实际边界、状态链条、跨模块耦合、API surface 与 governance 规则。
+> 当前代码按模块分目录，定位入口见 §2 和 §6。场次考勤从[打卡事件和有效服务时段](reference/attendance-authz-wecom.md)读取事实，结算和完结见[活动模块](../src/modules/activities/CLAUDE.md)。
 >
-> **本文不是**:重构计划、模块合并提案、代码迁移路线图。
->
-> **当前 layout 仍是 model-as-module**([`src/modules/activities/`](../src/modules/activities/) / [`src/modules/activity-registrations/`](../src/modules/activity-registrations/) / [`src/modules/attendances/`](../src/modules/attendances/) / [`src/modules/contribution-rules/`](../src/modules/contribution-rules/) / [`src/modules/activity-feedbacks/`](../src/modules/activity-feedbacks/) / [`src/modules/certificates/`](../src/modules/certificates/) 各自独立目录)— 本文档**不**改变这一布局,只把已经存在的"边界"和"地图"显式化,供后续 PR review 与新会话理解业务链条参考。
-
----
+> §3 至 §5 保留旧模型与迁移背景，其中 `AttendanceSheet`、`AttendanceRecord`、`ActivityCheckIn` 及其审核链已退役。关闭写入开关也不会恢复旧链。
 
 ## 1. Purpose
 
@@ -14,7 +10,7 @@
 - **不发起额外代码 / schema 重构、不合并模块、不改 API path**；本文随各已批准批次登记已经落地的事实。
 - 把现有跨模块耦合(`attendances` → `Activity` / `ActivityRegistration` / `ContributionRule`)从"凭经验知道"提升为显式文档。
 - 让后续 PR review 与新会话能在一页内理解 `Activity → ActivityPosition / ActivityRegistration → AttendanceSheet → AttendanceRecord + ContributionRule` 这一链条的状态语义与事务边界。
-- 让"是否物理合并 5 模块、是否新建 `src/modules/participation/` 子树"的决策有一份明确基线可对照。
+- 标明活动、报名、场次考勤、贡献规则和活动评价各自的职责与目录，便于跨模块核对。
 
 ---
 
@@ -26,7 +22,7 @@
 |---|---|---|
 | [`src/modules/activities/`](../src/modules/activities/) | `Activity` / `ActivityPosition` | 流程发起点与活动内嵌岗位；岗位不新建 NestJS module，与组织职务 `organization_positions` 无关 |
 | [`src/modules/activity-registrations/`](../src/modules/activity-registrations/) | `ActivityRegistration` | 报名 5 态(`pending/pass/reject/cancelled/waitlisted`);活动 ↔ 队员 关联 |
-| [`src/modules/attendances/`](../src/modules/attendances/) | `AttendanceSheet` / `AttendanceRecord` / `ActivityCheckIn` | 考勤、终审、贡献值落地；`ActivityCheckIn` 是 append-only 打卡证据，F2 提供 canonical App self 写/读且首次位置校验 fail-closed，F3 提供 canonical Admin 证据列表与只读考勤草稿，活动岗位 F4 把岗位时段/角色接入打卡、record 与草稿 |
+| [场次考勤](../src/modules/attendances/) | `AttendancePunchEvent` / `ParticipantServiceSegmentRevision` | 追加打卡事实，投影服务时段，结算按有效认定结果汇总。 |
 | [`src/modules/contribution-rules/`](../src/modules/contribution-rules/) | `ContributionRule` | 字典码键 lookup;配置实体而非流程实体 |
 | [`src/modules/activity-feedbacks/`](../src/modules/activity-feedbacks/) | `ActivityFeedback` | 已完结活动评价；App 以最新 active closure 下 committed present 结果与生效服务账判资格并锁本人；Admin 实名 list/summary；单次 aggregate 接入 activity participation-summary |
 
@@ -47,7 +43,7 @@
 
 ---
 
-## 3. Domain relationship map
+## 3. 领域关系图（历史模型）
 
 ```
 Activity (statusCode: draft / published / completed / cancelled)
@@ -131,7 +127,7 @@ Certificate (不在 participation 图内)
 
 ---
 
-## 4. Lifecycle / state chain
+## 4. 生命周期与状态链（历史模型）
 
 | Stage | Module | State / action | Downstream effect |
 |---|---|---|---|
@@ -181,7 +177,7 @@ Certificate (不在 participation 图内)
 
 ---
 
-## 5. Current code boundary
+## 5. 历史模块边界与事务约定
 
 ### 5.1 保留 5 个 module 目录
 
@@ -275,7 +271,7 @@ Certificate (不在 participation 图内)
 
 ## 6. API surface boundary
 
-> 本节只描述 participation 上下文与 [`api-surface-policy.md`](api-surface-policy.md) 三层 surface 的对应关系,不重复 surface policy 本身。
+> 本节只描述 participation 上下文与 [`api-surface-policy.md`](api-surface-policy.md) 各客户端的对应关系,不重复 surface policy 本身。
 
 ### 6.1 Admin / Ops surface
 
@@ -283,8 +279,8 @@ Certificate (不在 participation 图内)
 |---|---|---|
 | Admin Activities | `admin/v1/activities` | [`activities.controller.ts`](../src/modules/activities/activities.controller.ts) |
 | Admin Registrations | `admin/v1/activities/:activityId/registrations` | [`activity-registrations.controller.ts`](../src/modules/activity-registrations/activity-registrations.controller.ts) |
-| Admin Attendances | `admin/v1/activities/:activityId/attendance-sheets` + `admin/v1/attendance-sheets` | [`attendances.controller.ts`](../src/modules/attendances/attendances.controller.ts) |
-| Admin ActivityCheckIns | `GET /api/admin/v1/activities/:activityId/check-ins` + `GET /api/admin/v1/activities/:activityId/attendance-sheet-draft`（`attendance.read.sheet` + activity ref；只读） | [`controllers/admin-activity-check-ins.controller.ts`](../src/modules/attendances/controllers/admin-activity-check-ins.controller.ts) |
+| Admin Member Attendance | `GET /api/admin/v1/members/:memberId/participation-summary` | [队员参与汇总](../src/modules/attendances/controllers/admin-member-attendance.controller.ts) |
+| Admin ActivityCheckIns | `GET /api/admin/v1/activities/:activityId/check-ins` | [活动考勤读取](../src/modules/attendances/controllers/admin-activity-check-ins.controller.ts) |
 | ActivityFeedbacks | App self PUT/GET + Admin `GET /api/admin/v1/activities/:activityId/{feedbacks,feedback-summary}` | [`src/modules/activity-feedbacks/`](../src/modules/activity-feedbacks/) |
 | System ContributionRules | `system/v1/contribution-rules` | [`contribution-rules.controller.ts`](../src/modules/contribution-rules/contribution-rules.controller.ts) |
 
@@ -294,8 +290,8 @@ Certificate (不在 participation 图内)
 |---|---|
 | `app/v1/activities/available` / `app/v1/activities/:id` | [`controllers/app-activities.controller.ts`](../src/modules/activities/controllers/app-activities.controller.ts) |
 | `app/v1/my/activities` / `app/v1/my/registrations` / `app/v1/my/registrations/:id` / `POST app/v1/my/registrations` / `PATCH app/v1/my/registrations/:id/cancel` | [`controllers/app-my-registrations.controller.ts`](../src/modules/activity-registrations/controllers/app-my-registrations.controller.ts) |
-| `app/v1/my/attendance-records` | [`controllers/app-my-attendance-records.controller.ts`](../src/modules/attendances/controllers/app-my-attendance-records.controller.ts) |
-| `POST app/v1/my/activities/:activityId/check-in` / `POST .../check-out` / `GET .../check-in` | [`controllers/app-activity-check-ins.controller.ts`](../src/modules/attendances/controllers/app-activity-check-ins.controller.ts) |
+| `app/v1/my/participation-summary` | [本人参与汇总](../src/modules/attendances/controllers/app-my-participation-summary.controller.ts) |
+| `app/v1/activities/:activityId/sessions/:sessionId` 下的打卡、签退与状态 | [场次打卡](../src/modules/attendances/controllers/app-activity-punches.controller.ts) |
 | `PUT / GET app/v1/my/activities/:activityId/feedback` | [`controllers/app-activity-feedbacks.controller.ts`](../src/modules/activity-feedbacks/controllers/app-activity-feedbacks.controller.ts) |
 
 > 沿 [`api-surface-policy.md`](api-surface-policy.md) Mobile App 段,App API DTO 严格独立于 Admin DTO,以 `currentUser.memberId` 锁定本人;`scope = self`。
@@ -305,11 +301,11 @@ Certificate (不在 participation 图内)
 | 路径 | 文件 |
 |---|---|
 | `POST /api/app/v1/my/registrations` + `GET /api/app/v1/my/registrations*`(报名 / 查询 / 取消) | [`controllers/app-my-registrations.controller.ts`](../src/modules/activity-registrations/controllers/app-my-registrations.controller.ts) |
-| `GET /api/app/v1/my/attendance-records` | [`controllers/app-my-attendance-records.controller.ts`](../src/modules/attendances/controllers/app-my-attendance-records.controller.ts) |
-| `POST /api/app/v1/my/activities/:activityId/check-in` / `POST .../check-out` / `GET .../check-in`（当前 pass 报名打卡） | [`controllers/app-activity-check-ins.controller.ts`](../src/modules/attendances/controllers/app-activity-check-ins.controller.ts) |
+| `GET /api/app/v1/my/participation-summary` | [本人参与汇总](../src/modules/attendances/controllers/app-my-participation-summary.controller.ts) |
+| `POST /api/app/v1/activities/:activityId/sessions/:sessionId/punches/check-in`、`check-out` 与 `GET .../my-punch-state` | [场次打卡](../src/modules/attendances/controllers/app-activity-punches.controller.ts) |
 | `PUT / GET /api/app/v1/my/activities/:activityId/feedback`（approved 到场者本人评价；无评价 GET 仍 200） | [`controllers/app-activity-feedbacks.controller.ts`](../src/modules/activity-feedbacks/controllers/app-activity-feedbacks.controller.ts) |
 
-> 队员自助流统一落 App surface `/api/app/v1/my/*`,where 子句永远以 `currentUser.memberId` 锁本人(`scope = self`)。历史 `/v2/users/me/*` legacy controller 已于 **Route B Phase 4d2 删除**(原 legacy 与 app 双路径边界问题已收口);新移动端能力**只在** `/api/app/v1/*` 落地。
+> 报名及个人汇总使用 `/api/app/v1/my/*`，场次打卡使用 `/api/app/v1/activities/*`,where 子句永远以 `currentUser.memberId` 锁本人(`scope = self`)。历史 `/v2/users/me/*` legacy controller 已于 **Route B Phase 4d2 删除**(原 legacy 与 app 双路径边界问题已收口);新移动端能力**只在** `/api/app/v1/*` 落地。
 
 ---
 
@@ -317,22 +313,22 @@ Certificate (不在 participation 图内)
 
 新增 participation 相关代码或规则时,**必须**逐条对照:
 
-1. **判定归属**:新规则是属于某一个实体(Activity / ActivityPosition / Registration / CheckIn / Sheet / Record / Feedback / Rule),还是属于整体流程?
+1. **判定归属**。先区分活动、岗位、报名、打卡、结算、评价、贡献规则等单个实体与跨实体流程。
    - 如果属于单实体,落在对应模块的 service;
-   - 如果属于流程(跨实体的状态决策 / 校验 / 计算),默认落在 `attendances/` 下并通过 `*-policy.ts` / `*-state-machine.ts` / `*-calculator.ts` 命名(沿现有 4 抽:[`time-overlap-policy.ts`](../src/modules/attendances/time-overlap-policy.ts) / [`attendance-sheet-state-machine.ts`](../src/modules/attendances/attendance-sheet-state-machine.ts) / [`contribution-calculator.ts`](../src/modules/attendances/contribution-calculator.ts) / [`attendance-audit-recorder.ts`](../src/modules/attendances/attendance-audit-recorder.ts))。
+   - 跨实体规则先按业务归属查 [活动结算](../src/modules/activities/settlement-draft.service.ts) 或 [场次考勤](../src/modules/attendances/CLAUDE.md)。职责拆分见[架构边界](architecture-boundary.md)。
 
-2. **禁止大搬目录**:**不**为了"统一上下文"把 5 模块挪到 `src/modules/participation/<sub>/`;**除非**先开 D 档评审并落 ADR,并由用户拍板。
+2. **保留现有目录**。参与业务横跨 §2 的五个模块，重组前须单独评审、记录决策并由维护者确认。
 
 3. **禁止扩 certificates 边界**:**不**把 [`certificates/`](../src/modules/certificates/) 模块纳入 participation;**除非**未来出现明确的"完成活动后系统颁发 Certificate"发证规则,且 `Certificate` 引入 FK 指向 `Activity` / `AttendanceSheet`。届时**必须**先开评审。
 
 4. **新增跨表写**:**必须**在 PR 描述中明确说明 transaction boundary;**必须**说明是否扩散了 §5.2 的写边界。默认**不扩散**；当前 attendances submit 已不再写 Activity.completed。
-   `attendances → ActivityCheckIn` 是模块自有 evidence 表写，不构成跨 aggregate 写；不得以此为由修改 Activity / Registration。
+   场次打卡仅由考勤写入服务创建事实，不得借此修改活动或报名。
 
 5. **新增 ContributionRule 消费方**:**必须**说明是否复用 `attendances` 现有的 `applyContributionRulePrefill` 语义;如果新消费方走自己的 lookup 路径,**必须**说明为什么不复用以及如何保持语义一致(档位 / cap / 默认值兜底)。
 
 6. **新增 App `/my/*` 端点**:只允许落 canonical `/api/app/v1/*`；已删除的 legacy `v2/users/me/*` 不得复活。
 
-7. **状态机扩展**:对 `Activity` / `ActivityRegistration` / `AttendanceSheet` 任意一个 `statusCode` 集合做扩展时,**必须**同步更新本文 §4 表;BizCode 仍按现行段位(沿 [`biz-code.constant.ts`](../src/common/exceptions/biz-code.constant.ts) 与 [`docs/current-state.md`](current-state.md))。
+7. **状态机扩展**时同步核对状态定义、迁移、接口契约及[业务错误码](../src/common/exceptions/biz-code.constant.ts)。
 
 ---
 
@@ -340,15 +336,15 @@ Certificate (不在 participation 图内)
 
 明确**不**在本 PR 范围内,需要时各自单独立项:
 
-- 不立即重组 5 个模块,**不**创建 `src/modules/participation/<sub>/` 目录树。
+- 保留 §2 所列五个模块的独立目录。
 - 不复活已删除的 legacy `v2/users/me/*` / `v2/users/me/attendance-records`。
-- 不抽 `participation/` 共享 module / 共享 service / 共享 DTO 基座。
-- 不移动既有 Prisma model 在 [`prisma/schema.prisma`](../prisma/schema.prisma) 内的位置,不改既有 FK / 字段；`ActivityCheckIn`、`ActivityFeedback` 与本批 `ActivityPosition` / `ActivityRegistration.activityPositionId` 及各自 FK 是已冻结的 additive 例外。
+- 不新增跨模块的共享 service 或 DTO 基座。
+- 调整模块边界不应顺带改动 Prisma 模型、外键和字段。
 - 不改 [`src/modules/permissions/`](../src/modules/permissions/) / RBAC 权限点(沿现行 P0-F 收紧范围)。
 - 不改 BizCode 段位(沿现行 [`biz-code.constant.ts`](../src/common/exceptions/biz-code.constant.ts) 与 BizCode range index)。
 - 不把 [`src/modules/certificates/`](../src/modules/certificates/) 并入 participation，也不改变证书配置/审核资源；资格 runtime 仅通过其窄只读覆盖查询出口消费当前事实。
 - 不新增资格配置 GET/PUT、发布激活或任何资格 cron；本 PR 已接 invitation accept、first_come 与 rank/lottery 分配，不借此扩成新的 UI、跨岗位确认或 legacy writer 改造。
-- 不引入新业务 event 主题;`attendance.recorded` 仍然是唯一对外事件出口。v0.47.0 F2 仅新增内部审计事件 `attendance-sheet.reopen`,与业务 event 分层。
+- 新增业务事件须单独评审。历史考勤单据的审计事件只供追溯。
 - 不新增 canonical `app/v1/*` 之外的第二套移动端路径。
 - 不动 [`src/common/exceptions/biz-code.constant.ts`](../src/common/exceptions/biz-code.constant.ts) 中跨 participation 的共享 BizCode 命名(`ACTIVITY_CANCELLED_ATTENDANCE_FORBIDDEN` / `ATTENDANCE_REGISTRATION_ACTIVITY_MISMATCH` / `CONTRIBUTION_RULE_*` 等)。
 
@@ -360,7 +356,7 @@ Certificate (不在 participation 图内)
 
 - [`src/modules/activities/`](../src/modules/activities/)
 - [`src/modules/activity-registrations/`](../src/modules/activity-registrations/)
-- [`src/modules/attendances/`](../src/modules/attendances/) — 含 4 抽:[`contribution-calculator.ts`](../src/modules/attendances/contribution-calculator.ts) / [`time-overlap-policy.ts`](../src/modules/attendances/time-overlap-policy.ts) / [`attendance-sheet-state-machine.ts`](../src/modules/attendances/attendance-sheet-state-machine.ts) / [`attendance-audit-recorder.ts`](../src/modules/attendances/attendance-audit-recorder.ts)
+- [场次考勤](../src/modules/attendances/)包含[位置策略](../src/modules/attendances/attendance-punch-location-policy.ts)、[二维码状态机](../src/modules/attendances/attendance-qr-state-machine.ts)、[打卡审计](../src/modules/attendances/attendance-punch-audit-recorder.ts)和[贡献计算](../src/modules/attendances/contribution-calculator.ts)。
 - [`src/modules/contribution-rules/`](../src/modules/contribution-rules/)
 - [`src/modules/activity-feedbacks/`](../src/modules/activity-feedbacks/) — App self 评价、Admin 实名列表/聚合与 activity summary 聚合出口
 - [`src/modules/certificates/`](../src/modules/certificates/) — **明确排除**,作为对照引用
@@ -368,21 +364,19 @@ Certificate (不在 participation 图内)
 
 ### Schema
 
-- [`prisma/schema.prisma`](../prisma/schema.prisma)(`Activity` / `ActivityPosition` / `ActivityRegistration` / `ActivityCheckIn` / `AttendanceSheet` / `AttendanceRecord` / `ActivityFeedback` / `ContributionRule` / `Certificate` 段;后者为对照排除)
+- [Prisma 模型](../prisma/schema.prisma)以当前代码为准。历史考勤单据的退役见[迁移记录](../prisma/migrations/20261205030000_retire_legacy_attendance/migration.sql)。
 
 ### 文档
 
 - [`docs/current-state.md`](current-state.md) — 人类决策与现实世界状态、能力指针、当前债务
-- [`docs/ai-harness/CAPABILITIES.md`](ai-harness/CAPABILITIES.md) — 已发能力终态摘要
+- [`docs/ai-harness/CAPABILITIES.md`](ai-harness/CAPABILITIES.md) — 按模块查阅的能力索引
 - [`docs/api-surface-policy.md`](api-surface-policy.md) — Admin / App / Auth / System / Open / Integration 六个 canonical surface 长期边界
-- [`docs/v2-api-contract.md`](v2-api-contract.md) — V2 第一阶段接口契约(完整字段 / 错误码 / 权限矩阵)
-- [`docs/v2-data-model.md`](v2-data-model.md) — V2 第一阶段数据模型说明
+- [历史接口契约](archive/v2-api-contract.md)仅供 V2 第一阶段追溯。
+- [历史数据模型](archive/v2-data-model.md)仅供 V2 第一阶段追溯。
 - [`AGENTS.md`](../AGENTS.md) — 长期 AI 协作铁律主入口(命名 / 目录 / 错误码 / 软删除等)
 
-## R5贡献读源承接与受限首发
+## R5 贡献读源与受限首发
 
-账本聚合由participation公开`LedgerQueryService`的两个固定语义读原语持有，committed筛选不可关闭，使用调用方传入事务；单人aggregate、批量去重后一次groupBy。team-join仅依赖消费端口，AppModule通过`TeamJoinModule.register(LedgerQueryService)`唯一装配；属主不反向导入该端口，既有贡献核/常量不搬目录，原成员锁及事务边界不变。
-
-维护者已批准成员汇总、admin/App入队进度、评估、final join及既有考勤通知快照共用`team-join-progress`核，显式传同一ActivityWorkflowGate。off按原approved记录/checkInAt北京日封顶3；on仅累计postingBatch=committed的creditedPointsDelta（原账+冲回+重记），不使用日状态缓存、recognized或preparing/ready分录，不与旧分相加/取大值/空时回退，也不再次封顶。入队cycle cutoff仍北京4-1 exclusive，生涯无cutoff；readonly不换来源。
-
-上面的AttendanceSheet终审/reopen/通知步骤描述闸关旧链；闸开仍拒旧写。R5不新增账本提交达标通知或自动评估触发，不改变成员锁序、权限或身份边界。旧分须在现有off+readonly转换窗先进入真账本，逐人对账总分及相关cycle cutoff再谈开闸；真实数据/转换/shadow适用性未核验。四项延期AC013/017/020/025保持TODO，显式limited500机器口径不代替完整合同或生产授权；原最大规模未验，保留500所有native维度。详见[完整Goal](plans/activity-os-r5-limited500-release-readiness.md)。
+贡献按已提交账本净额汇总，时长按有效认定结果汇总。旧单据流程仅作追溯。
+限制、延期项和开关状态见[当前环境约束](current-state.md)。
+迁移时的读源、通知和对账约定见[历史版本](https://github.com/BA7IEE/srvf-nest-api/blob/c74bc7c1040446c5d9aa1ca611e6e5c501a82953/docs/participation-bounded-context.md#r5贡献读源承接与受限首发)。

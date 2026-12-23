@@ -1,10 +1,22 @@
-# SRVF 首发验收进度
+# SRVF 主线与首发验收记录
+
+## 三仓主线
+
+2026-12-24（北京时间）核对 GitHub 时，三仓 `main` 的下列提交均已通过主线 CI。后端含 **173 条迁移**。下表记录核对时点，开发前重新同步各仓 `main`，已部署版本另查现场回执。
+
+| 仓库 | 核对的主线提交 |
+|---|---|
+| [后端及工作器](https://github.com/BA7IEE/srvf-nest-api/tree/main) | [c74bc7c104](https://github.com/BA7IEE/srvf-nest-api/commit/c74bc7c1040446c5d9aa1ca611e6e5c501a82953) |
+| [管理后台](https://github.com/BA7IEE/srvf-admin-web/tree/main) | [3aa545e954](https://github.com/BA7IEE/srvf-admin-web/commit/3aa545e954dcec98086731d6c2a0db57bbd5b842) |
+| [队员端](https://github.com/BA7IEE/SRVFApp/tree/main) | [6ca4677e28](https://github.com/BA7IEE/SRVFApp/commit/6ca4677e28bfa3c84de54645af78519a3f1e4b48) |
+
+下文保留阶段一的隔离联测证据。切换签字、延期范围及生产授权见[当前环境约束](../current-state.md)。
 
 ## 2026-12-19 联测收尾
 
 队友已完成本轮主要操作。报名、分岗、候补递补和打卡均有联测记录。原定场次未完成打卡，另场演练完成了签到、签退、退回重提、两级审核和入账。两条反馈缺少当时的操作细节，保留观察。没有把本地复现当成队友复测。
 
-三仓独立分支 `fix/team198-review-and-feedback` 上，以下提交对应本轮程序。后续进度和入口说明提交不改变运行代码。
+以下固定提交用于复现 12 月 19 日联测程序。
 
 | 端 | 程序提交 |
 |---|---|
@@ -14,7 +26,7 @@
 
 - 联测站用独立合成库。后台和队员端按联测参数重建，分别核对了 782 和 517 个文件。队员端含手机输入字号与日期布局修复。联测任务页和辅助权限仅供演练。
 - 本地隔离库已演练 162 到 168 条迁移、空库初始化、恢复及维护开关。两端登录、刷新、退出在本机同源 HTTPS 下验证。正式库、正式配置和正式回退点仍须单独核对。
-- 阶段一范围和计数不变。当前不能发布。切换检查的 3b、4b 需更新签字，6b、10a、10b 仍待复核。三仓未合并，合并申请及主线检查未完成。启用正式环境须另获批准。见[当前环境约束](../current-state.md)。
+- 当时的隔离联测仅覆盖阶段一范围。联测结果不授予正式环境的切换权限。
 
 ## B198 阶段一准入快照
 
@@ -22,7 +34,7 @@
 
 ### 阶段一归档
 
-整理更新于 2026-12-15 23:57（北京时间）。保留已通过的 B198，用例和根因没有增减。三个仓库的 `main` 都还没有这轮完整成果。下表用于复现当日版本。
+整理更新于 2026-12-15 23:57（北京时间）。保留已通过的 B198，用例和根因没有增减。下表用于复现当日版本。
 
 - 本机隔离环境有 B198 API、结算工作器、管理后台、队员 H5 和合成库。B155 只供原手测对照，两个环境的业务数据互相独立。
 - 设备临时入口及原机验收实例已撤。旧验收站已退役，禁止用作验收、备用或回退目标。现役服务未换版。
@@ -31,13 +43,13 @@
 
 ### B198 源码与运行版本
 
-| 端 | 分支 srv1/stage1-local-validation | B198 公开源码提交 |
-|---|---|---|
-| API | [验收分支](https://github.com/BA7IEE/srvf-nest-api/tree/srv1/stage1-local-validation) | [f107efefa2](https://github.com/BA7IEE/srvf-nest-api/commit/f107efefa2b761750c4a3d8178ee41510786bcab) |
-| 管理后台 | [验收分支](https://github.com/BA7IEE/srvf-admin-web/tree/srv1/stage1-local-validation) | [fa3ab93b6c](https://github.com/BA7IEE/srvf-admin-web/commit/fa3ab93b6c62e478f4530fe3859f2b80ea884070) |
-| 队员 H5 | [验收分支](https://github.com/BA7IEE/SRVFApp/tree/srv1/stage1-local-validation) | [cad4270177](https://github.com/BA7IEE/SRVFApp/commit/cad4270177481c11f2ba559730aed7be92d4c4e3) |
+| 端 | B198 公开源码提交 |
+|---|---|
+| API | [f107efefa2](https://github.com/BA7IEE/srvf-nest-api/commit/f107efefa2b761750c4a3d8178ee41510786bcab) |
+| 管理后台 | [fa3ab93b6c](https://github.com/BA7IEE/srvf-admin-web/commit/fa3ab93b6c62e478f4530fe3859f2b80ea884070) |
+| 队员 H5 | [cad4270177](https://github.com/BA7IEE/SRVFApp/commit/cad4270177481c11f2ba559730aed7be92d4c4e3) |
 
-三仓分支上的后续整理仅涉及说明、归档索引和已退役的取证脚本。复现业务版本用上表的固定提交。原始提交及证据留在本地。首次同步保留 149、62、46 笔提交的顺序与各自代码树，公开副本使用 GitHub 隐私邮箱。公开历史里的 Local-Source 指向对应的本地提交。
+当时三仓的后续整理仅涉及说明、归档索引和已退役的取证脚本。复现业务版本用上表的固定提交。原始提交及证据留在本地。首次同步保留 149、62、46 笔提交的顺序与各自代码树，公开副本使用 GitHub 隐私邮箱。公开历史里的 Local-Source 指向对应的本地提交。
 
 - B198 本机隔离复验，沿用 B195 的代码和制品。API 与工作器 1d94afd2291e711dfea7a4f085f4bf2e46f0cd54，后台 33fb2efffc30054f3cba3ade0426aebafedce401，H5 726f7cc5418d995903b446db93311190aa5135a0。三端制品与独立合成库 168 条迁移已核对。H5 备份与本地代码树一致。准入时，API 的公开副本与原件只差进度页和脱敏后的存储样例。原手测入口未替换。 B198 仅在独立演练库补录计分表。再次核对后端、工作器、两端入口和原库摘要。
 - 移除两项不生效的考勤配置、无效判权参数、声明时间响应和四种旧等待状态。同步接口说明、客户端和结算审核提示。同人审核限制、定位半径、评价期保留。AUD-0143 的状态登记说明及来源校验已修复并复验。

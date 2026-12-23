@@ -13,7 +13,7 @@
   结果，以及该 closure 发布批次内正向 `service_credit` 服务账；报名或旧考勤状态本身不构成资格。
 - 评价窗口基线是最新 active closure 的 `closedAt + ATTENDANCE_FEEDBACK_WINDOW_DAYS`，且
   Activity 必须 completed；无 active closure 的 GET/PUT 均复用 35030。
-- 本模块可直接只读 Activity / ClosureRevision / SettlementResult / ParticipationLedgerEntry；禁止 import
+- 本模块可直接只读 Activity / ActivitySettlementClosureRevision / ParticipantSettlementResultRevision / ParticipationLedgerEntry；禁止 import
   `ActivitiesService` / `AttendancesService` / `ActivityRegistrationsService`，避免兄弟 service 环。
 - 评价不写 AuditLog、不改贡献值 / 报名 / 候补 / 打卡 / 考勤 / 结算，不新增权限码、cron 或通知。
 - App DTO 与 Admin DTO 物理分离，不用 extends / Pick / Omit / mapped type 派生。

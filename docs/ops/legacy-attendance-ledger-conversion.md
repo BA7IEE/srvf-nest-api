@@ -4,8 +4,8 @@
 > 退役前维护窗的历史程序。已应用退役迁移的库不得执行下列旧表转换。现行考勤见[当前接入说明](../reference/attendance-authz-wecom.md)。
 
 > **什么时候用**:合同 §16.3 切换顺序里「**停旧写之后、开闸之前**」的只读维护窗。
-> 施工依据与拍板链见 [`docs/ai-harness/LEGACY_LEDGER_CONVERSION_DRAFT.md`](../ai-harness/LEGACY_LEDGER_CONVERSION_DRAFT.md)。
-> 判据 e2e:`test/e2e/legacy-ledger-conversion.e2e-spec.ts`(三态闸 / 转换本体 / 幂等)。
+> 施工依据与决策记录见[原始草案](../archive/ai-harness/LEGACY_LEDGER_CONVERSION_DRAFT.md)。
+> 历史[脚本](https://github.com/BA7IEE/srvf-nest-api/blob/fbba4c9fe058d7ed2b3fd5b3e84258a6e6e3cde9/scripts/legacy-ledger-conversion.ts)与[测试](https://github.com/BA7IEE/srvf-nest-api/blob/fbba4c9fe058d7ed2b3fd5b3e84258a6e6e3cde9/test/e2e/legacy-ledger-conversion.e2e-spec.ts)已从当前版本移除，下文仅供追溯。
 
 ## 0. 前置(缺一即停)
 

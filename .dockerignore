@@ -36,10 +36,9 @@ test
 
 # 项目协作文档(运行时不需要,避免镜像膨胀)
 README.md
-ARCHITECTURE.md
+docs/archive/ARCHITECTURE.md
 AGENTS.md
 CLAUDE.md
-TASKS.md
 .planning
 .claude
 

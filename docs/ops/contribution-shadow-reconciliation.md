@@ -44,7 +44,6 @@
 在仓库目录运行默认校验，仅解析文件及复算清单摘要，不连接数据库、不认证、不登记，也不代表批准：
 
 ```zsh
-cd /Users/dengwang/Documents/coding/srvf-nest-api
 pnpm exec tsx scripts/register-contribution-shadow-reconciliation.ts \
   --manifest /绝对路径/已批准清单.json \
   --expected-manifest-hash 已复核的64位小写十六进制摘要
