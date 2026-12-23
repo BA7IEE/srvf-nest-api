@@ -1908,6 +1908,26 @@ describe('activity batch4 onsite participation', () => {
       .send({ items, operationKey, mode, confirmed, reason: '已核对纸质表和本人到离时间' });
   }
 
+  it('refuses mobile completion without a linked owner, before posting and after early termination', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const complete = (auth: string) =>
+      request(httpServer(app))
+        .post(managed(scenario) + '/complete')
+        .set('Authorization', auth);
+    expectBizError(await complete(unlinkedAuth), BizCode.FORBIDDEN);
+    expectBizError(await complete(unprivilegedAuth), BizCode.RBAC_FORBIDDEN);
+    expectBizError(await complete(superAuth), BizCode.RBAC_FORBIDDEN);
+    expectBizError(await complete(managerAuth), ATTENDANCE_MESSAGES.complete);
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { statusCode: 'terminated', terminatedAt: PAST.endAt },
+    });
+    expectBizError(await complete(managerAuth), BizCode.ACTIVITY_STATUS_INVALID);
+    expect(
+      (await prisma.activity.findUniqueOrThrow({ where: { id: scenario.activityId } })).statusCode,
+    ).toBe('terminated');
+  });
+
   it('unlocks only the confirmed seal before review or after return, accepts a missed paper row, reseals, resubmits and posts', async () => {
     await ensureTrainingPoints();
     const scenario = await createScenario({ ...PAST, withPosition: true });
@@ -2073,6 +2093,42 @@ describe('activity batch4 onsite participation', () => {
     expect(credits.map((c) => c.creditedPointsDelta.toFixed(2)).sort()).toEqual(['0.50', '1.00']);
     expectBizError(await unlock(freshSeal), ATTENDANCE_MESSAGES.frozen);
     expect(await snapshot(id)).toEqual(original);
+    const ledger = () =>
+      prisma.participationLedgerEntry.findMany({
+        where: { postingBatchId },
+        orderBy: { id: 'asc' },
+      });
+    const postedEntries = await ledger();
+    const closed = await request(httpServer(app))
+      .post(base + '/close')
+      .set('Authorization', superAuth)
+      .send({
+        operationKey: 'unlock-close',
+        expectedSettlementVersionId: revised,
+        expectedPostingBatchId: postingBatchId,
+      })
+      .expect(200);
+    expect(closed.body.data).toMatchObject({ outcome: 'closed' });
+    const complete = () =>
+      request(httpServer(app))
+        .post(managed(scenario) + '/complete')
+        .set('Authorization', managerAuth);
+    const finished = await complete().expect(200);
+    expect(finished.body.data).toEqual({
+      activityId: scenario.activityId,
+      statusCode: 'completed',
+    });
+    expect((await read()).body.data.activityStatusCode).toBe('completed');
+    expectBizError(await complete(), BizCode.ACTIVITY_STATUS_INVALID);
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          resourceId: scenario.activityId,
+          context: { path: ['extra', 'operation'], equals: 'complete' },
+        },
+      }),
+    ).toBe(1);
+    expect(await ledger()).toEqual(postedEntries);
     expect(
       await prisma.auditLog.count({
         where: {

@@ -83,6 +83,7 @@ import {
 } from '../dto/app/app-managed-activity-draft.dto';
 import {
   AppActivityArchiveResultDto,
+  AppActivityCompleteResultDto,
   AppActivityLifecycleResultDto,
   AppEvidenceSealResultDto,
   AppUnlockAttendanceDto,
@@ -336,6 +337,36 @@ export class AppManagedActivitiesController {
   ): Promise<AppActivityLifecycleResultDto> {
     await this.resolveMemberId(user);
     return await this.lifecycle.cancel(params.activityId, dto, user, this.auditMeta(req));
+  }
+
+  @Post(':activityId/complete')
+  @RequiresPermission('activity.complete.record', {
+    admission: 'app-member',
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'App 负责人完结已结束的活动，开放队员评价 [rbac: activity.complete.record]',
+  })
+  @ApiWrappedOkResponse(AppActivityCompleteResultDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_STATUS_INVALID,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+  )
+  async complete(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: AppManagedActivityParamsDto,
+    @Req() req: Request,
+  ): Promise<AppActivityCompleteResultDto> {
+    await this.resolveMemberId(user);
+    return this.lifecycle.complete(params.activityId, user, this.auditMeta(req));
   }
 
   @Post(':activityId/terminate')
