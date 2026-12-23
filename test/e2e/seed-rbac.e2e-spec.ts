@@ -359,22 +359,40 @@ describe('prisma/seed.ts — RBAC bootstrap', () => {
         where: { role: { code: { in: [...SYSTEM_MANAGED_ROLE_CODES] } } },
       }),
     ).toBe(0);
-    expect(
-      await prisma.organizationPositionRolePolicy.count({
-        where: {
-          role: {
-            code: {
-              in: [
-                ...ACTIVITY_RESPONSIBILITY_ROLE_SEEDS.filter((role) =>
-                  role.code.endsWith('reviewer'),
-                ).map((role) => role.code),
-                ...SYSTEM_MANAGED_ROLE_CODES,
-              ],
-            },
+    // 只有发布审核员可按职务赋权。结算两审和系统托管角色仍禁止职务映射。
+    const reviewerPolicies = await prisma.organizationPositionRolePolicy.findMany({
+      where: {
+        role: {
+          code: {
+            in: [
+              ...ACTIVITY_RESPONSIBILITY_ROLE_SEEDS.filter((role) =>
+                role.code.endsWith('reviewer'),
+              ).map((role) => role.code),
+              ...SYSTEM_MANAGED_ROLE_CODES,
+            ],
           },
         },
-      }),
-    ).toBe(0);
+      },
+      select: {
+        position: { select: { code: true } },
+        role: { select: { code: true } },
+        scopeMode: true,
+        status: true,
+        conditionJson: true,
+        deletedAt: true,
+      },
+      orderBy: { position: { code: 'asc' } },
+    });
+    expect(reviewerPolicies).toEqual(
+      ['dept-deputy', 'dept-leader', 'team-leader', 'vice-captain'].map((code) => ({
+        position: { code },
+        role: { code: 'activity-publish-reviewer' },
+        scopeMode: 'TREE',
+        status: 'ACTIVE',
+        conditionJson: null,
+        deletedAt: null,
+      })),
+    );
   });
 
   it('fallback 路径:RBAC_INITIAL_OPS_ADMIN_USER_ID 留空 → 绑到 SUPER_ADMIN(本 seed 刚创建的)', async () => {

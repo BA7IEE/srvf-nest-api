@@ -44,6 +44,9 @@ export type SettlementReviewResultRow = Prisma.ParticipantSettlementResultRevisi
 }>;
 
 const versionSourceSelect = {
+  priorVersion: {
+    select: { id: true, statusCode: true, settlementRunId: true, submittedAt: true },
+  },
   evidenceRevision: true,
   submittedAt: true,
   createdAt: true,
@@ -105,6 +108,25 @@ export class SettlementReviewQueryService {
       }),
     ]);
     const identities = items.map((item) => item.participationIdentityId);
+    // A returned/re-submitted or corrected version is not a first-review amendment.
+    const prior = version.priorVersion;
+    const revised =
+      prior?.statusCode === 'voided' &&
+      prior.submittedAt !== null &&
+      prior.settlementRunId === version.settlementRunId &&
+      version.correctionApplied.length === 0;
+    const submitted = revised
+      ? await this.prisma.participantSettlementResultRevision.findMany({
+          where: { settlementVersionId: prior.id, participationIdentityId: { in: identities } },
+          select: {
+            participationIdentityId: true,
+            recognizedContributionPoints: true,
+            adjustmentReason: true,
+          },
+        })
+      : [];
+    if (revised && submitted.length !== items.length)
+      throw new BizException(BizCode.SETTLEMENT_REVIEW_CONTENT_HASH_CHANGED);
     const evidence = await reviewEvidence(this.prisma, identities, version);
     const contribution = version.settlementContributionRevisions[0];
     const time = await this.readFrozenTime(version, identities);
@@ -120,6 +142,7 @@ export class SettlementReviewQueryService {
       : [];
     return {
       items,
+      submitted: new Map(submitted.map((row) => [row.participationIdentityId, row])),
       evidence,
       total,
       page: page.page,

@@ -11,7 +11,7 @@ Authz 解析 direct RoleBinding、职务 policy、分管三源 grant，判 scope
   未传仍用原客户端；本层不新建事务、不隐式取锁，也不代替业务锁后 User/Member 身份复验。
   getExplicitVisibleOrganizationScope 必传 tx，只认实际 grant，SA 不自动取得 GLOBAL；
   旧 getVisibleOrganizationScope 的管理员语义不变，不混用两入口。
-- 副职只经 seed policy 推导 org-readonly/group-readonly；写码、read.sensitive、
+- 副职的 org-readonly/group-readonly 保持只读。副队长、副部长另经 TREE 策略获得独立发布审核角色。只读角色的写码、read.sensitive、
   recruitment/team-join family 为零，不以头衔硬编码兜底。
   终审中枢由 POSITION_ASSIGNMENT RoleBinding 配置，不写 APD/部门字面量；
   分管角色用 SUPERVISOR_ROLE_CODE。

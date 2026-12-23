@@ -87,6 +87,21 @@ describe('activity batch4 onsite participation', () => {
     await resetDb(app);
     prisma = app.get(PrismaService);
     roleIds = await seedActivityResponsibilitySystemRoles(app);
+    // Match the seeded owner grant needed for the real workbench read.
+    const generate = await prisma.permission.upsert({
+      where: { code: 'activity.settlement-generate.record' },
+      update: {},
+      create: {
+        code: 'activity.settlement-generate.record',
+        module: 'activity',
+        action: 'settlement-generate',
+        resourceType: 'record',
+      },
+    });
+    await prisma.rolePermission.createMany({
+      data: [{ permissionId: generate.id, roleId: roleIds['activity-owner'] }],
+      skipDuplicates: true,
+    });
 
     const [manager, unprivileged, superUser, unlinked] = await Promise.all([
       createTestUser(app, { username: 'onsite-participation-manager', role: Role.USER }),
@@ -1893,6 +1908,254 @@ describe('activity batch4 onsite participation', () => {
       .send({ items, operationKey, mode, confirmed, reason: '已核对纸质表和本人到离时间' });
   }
 
+  it('unlocks only the confirmed seal before review or after return, accepts a missed paper row, reseals, resubmits and posts', async () => {
+    await ensureTrainingPoints();
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const base = managed(scenario) + '/settlement';
+    const paper = async (id: string) =>
+      attendanceRecord(
+        scenario,
+        [
+          {
+            participationIdentityId: id,
+            checkInAt: PAST.startAt.toISOString(),
+            checkOutAt: PAST.endAt.toISOString(),
+          },
+        ],
+        'unlock-paper-' + ++sequence,
+      ).expect(201);
+    const unlock = (expectedSealId: string, auth = managerAuth) =>
+      request(httpServer(app))
+        .post(managed(scenario) + '/evidence-seals/unlock')
+        .set('Authorization', auth)
+        .send({ expectedSealId });
+    const read = () =>
+      request(httpServer(app)).get(base).set('Authorization', managerAuth).expect(200);
+    const first = await addOnsite(scenario);
+    await paper(first);
+    const initial = (await sealScenario(scenario).expect(200)).body.data.sealId as string;
+    expect((await read()).body.data.canUnlockAttendance).toBe(true);
+    expectBizError(await unlock(initial, superAuth), BizCode.RBAC_FORBIDDEN);
+    await unlock(initial).expect(200);
+    const send = async (ids: string[], seal: string) => {
+      const generated = await request(httpServer(app))
+        .post(base + '/generate')
+        .set('Authorization', superAuth)
+        .send({ operationKey: 'unlock-generate-' + ++sequence })
+        .expect(200);
+      const expectedDraftVersion = generated.body.data.settlementVersion as number;
+      const items = ids.map((identityId) => ({
+        identityId,
+        resultCode: 'present',
+        recognizedServiceHours: 1,
+        recognizedContributionPoints: 1,
+      }));
+      await request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', superAuth)
+        .send({ expectedDraftVersion, items, reason: '纸质签到簿' })
+        .expect(200);
+      const response = await request(httpServer(app))
+        .post(base + '/submit')
+        .set('Authorization', superAuth)
+        .send({
+          expectedDraftVersion,
+          evidenceSealId: seal,
+          operationKey: 'unlock-submit-' + ++sequence,
+          confirmation: true,
+        })
+        .expect(200);
+      return response.body.data.settlementVersionId as string;
+    };
+    const seal = (await sealScenario(scenario).expect(200)).body.data.sealId as string;
+    expectBizError(await unlock(initial), BizCode.EVIDENCE_SEAL_REVISION_CHANGED);
+    const id = await send([first], seal);
+    expectBizError(await unlock(seal), ATTENDANCE_MESSAGES.frozen);
+    const snapshot = (versionId: string) =>
+      prisma.attendanceSettlementVersion.findUniqueOrThrow({
+        where: { id: versionId },
+        select: {
+          evidenceSealId: true,
+          contentHash: true,
+          evidenceRevision: true,
+          populationRevision: true,
+          workflowRevision: true,
+        },
+      });
+    const reviewer = await makeReviewer('unlock-reviewer');
+    const url = (versionId: string) => '/api/admin/v1/attendance-settlements/' + versionId;
+    const original = await snapshot(id);
+    await request(httpServer(app))
+      .post(url(id) + '/first-return')
+      .set('Authorization', reviewer.authHeader)
+      .send({ ...original, operationKey: 'unlock-return', note: '漏录队员' })
+      .expect(200);
+    expect((await read()).body.data.canUnlockAttendance).toBe(true);
+    await unlock(seal).expect(200);
+    expect((await read()).body.data).toMatchObject({
+      seal: null,
+      canEditDraftItems: false,
+      attendancePreparation: { canReadRoster: true, canAddOnsiteParticipation: true },
+    });
+    const second = await addOnsite(scenario);
+    await paper(second);
+    const freshSeal = (await sealScenario(scenario).expect(200)).body.data.sealId as string;
+    expect((await read()).body.data.gaps).toContainEqual({
+      gapCode: 'draft_version_stale',
+      count: 1,
+    });
+    const current = await send([first, second], freshSeal);
+    expect(current).not.toBe(id);
+    const body = {
+      ...(await snapshot(current)),
+      operationKey: 'legacy-change',
+      contributionChanges: [
+        {
+          participationIdentityId: second,
+          recognizedContributionPoints: 0.5,
+          reason: '复核现场岗位',
+        },
+      ],
+    };
+    const review = (auth: string) =>
+      request(httpServer(app))
+        .post(url(current) + '/first-approve')
+        .set('Authorization', auth)
+        .send(body);
+    expectBizError(await review(superAuth), BizCode.SETTLEMENT_SELF_FIRST_REVIEW_FORBIDDEN);
+    const revised = (await review(reviewer.authHeader).expect(200)).body.data
+      .settlementVersionId as string;
+    expect(revised).not.toBe(current);
+    expectBizError(await unlock(freshSeal), ATTENDANCE_MESSAGES.frozen);
+    const final = await makeReviewer('unlock-final');
+    const finalCommand = { ...(await snapshot(revised)), operationKey: 'unlock-final-approve' };
+    const approve = (auth: string) =>
+      request(httpServer(app))
+        .post(url(revised) + '/final-approve')
+        .set('Authorization', auth)
+        .send(finalCommand);
+    expectBizError(await approve(superAuth), BizCode.SETTLEMENT_SELF_FINAL_REVIEW_FORBIDDEN);
+    expectBizError(await approve(reviewer.authHeader), BizCode.SETTLEMENT_SAME_REVIEWER_FORBIDDEN);
+    const detail = (
+      await request(httpServer(app))
+        .get(url(revised) + '/review-detail')
+        .set('Authorization', final.authHeader)
+        .expect(200)
+    ).body.data;
+    expect(detail.results.items).toContainEqual(
+      expect.objectContaining({
+        participationIdentityId: second,
+        submittedContributionPoints: '1.00',
+        firstReviewContributionPoints: '0.50',
+        adjustmentReason: '纸质签到簿',
+        firstReviewAdjustmentReason: '复核现场岗位',
+      }),
+    );
+    const approved = await approve(final.authHeader).expect(200);
+    const postingBatchId = approved.body.data.ledgerPostingBatchId as string;
+    const preparation = app.get(LedgerPreparationService);
+    const job = await preparation.ensurePrepareJob(postingBatchId);
+    for (const chunk of await prisma.activityBatchJobItem.findMany({ where: { jobId: job.jobId } }))
+      await preparation.prepareChunk(job.jobId, chunk.id);
+    await expect(preparation.finalize(job.jobId)).resolves.toMatchObject({ batchStatus: 'ready' });
+    await expect(
+      app
+        .get(LedgerPostingService)
+        .commitBatch({ postingBatchId, operationKey: 'unlock-commit' }, final, {
+          requestId: 'unlock',
+          ip: null,
+          ua: null,
+        }),
+    ).resolves.toMatchObject({ batchStatus: 'committed' });
+    const credits = await prisma.participationLedgerEntry.findMany({
+      where: { postingBatchId, entryTypeCode: 'contribution_credit' },
+    });
+    expect(credits.map((c) => c.creditedPointsDelta.toFixed(2)).sort()).toEqual(['0.50', '1.00']);
+    expectBizError(await unlock(freshSeal), ATTENDANCE_MESSAGES.frozen);
+    expect(await snapshot(id)).toEqual(original);
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          resourceId: scenario.activityId,
+          context: { path: ['extra', 'operation'], equals: 'attendance-unlock' },
+        },
+      }),
+    ).toBe(2);
+  }, 60000);
+
+  it('permits a terminated walk-in before planned end and requires actual times before sealing', async () => {
+    const now = Date.now();
+    const scenario = await createScenario({
+      startAt: new Date(now - 4 * 3600_000),
+      endAt: new Date(now + 3600_000),
+      withPosition: true,
+    });
+    const terminatedAt = new Date(now - 2 * 3600_000);
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { statusCode: 'terminated', terminatedAt },
+    });
+    await prisma.activitySession.update({
+      where: { id: scenario.sessions[0].id },
+      data: { terminationCheckOutDeadline: new Date(now - 5400_000) },
+    });
+    const read = () =>
+      request(httpServer(app))
+        .get(managed(scenario) + '/settlement')
+        .set('Authorization', managerAuth)
+        .expect(200);
+    expect((await read()).body.data.attendancePreparation.canAddOnsiteParticipation).toBe(true);
+    const participationIdentityId = await addOnsite(scenario);
+    expect((await read()).body.data.gaps).toContainEqual({
+      gapCode: 'onsite_times_missing',
+      count: 1,
+    });
+    expectBizError(await sealScenario(scenario), ATTENDANCE_MESSAGES.missingOnsiteTimes);
+    await attendanceRecord(
+      scenario,
+      [
+        {
+          participationIdentityId,
+          checkInAt: new Date(now - 3 * 3600_000).toISOString(),
+          checkOutAt: terminatedAt.toISOString(),
+        },
+      ],
+      'terminated-walk-in',
+    ).expect(201);
+    const initialSeal = (await sealScenario(scenario).expect(200)).body.data.sealId as string;
+    const close = (await readPunchRules(scenario)).find((p) => p.eventType === 'check_out')!;
+    expect(close.canCorrect).toBe(false);
+    const correction = (action: string) =>
+      request(httpServer(app))
+        .post(managed(scenario) + '/onsite/punch-events/' + close.eventId + '/' + action)
+        .set('Authorization', managerAuth)
+        .send({ operationKey: 'terminated-correct-' + action, reason: '纸质签退时间看错' });
+    expectBizError(await correction('void'), ATTENDANCE_MESSAGES.sealed);
+    await request(httpServer(app))
+      .post(managed(scenario) + '/evidence-seals/unlock')
+      .set('Authorization', managerAuth)
+      .send({ expectedSealId: initialSeal })
+      .expect(200);
+    expect(
+      (await readPunchRules(scenario)).find((p) => p.eventId === close.eventId)?.canCorrect,
+    ).toBe(true);
+    expectBizError(await correction('replace'), BizCode.ACTIVITY_STATUS_INVALID);
+    await correction('void').expect(201);
+    await finalCheckout(
+      scenario,
+      [{ participationIdentityId, checkOutAt: new Date(now - 7500_000).toISOString() }],
+      'terminated-new-checkout',
+    ).expect(201);
+    await sealScenario(scenario).expect(200);
+    expectBizError(
+      await onsite(scenario, {
+        memberId: (await createTarget()).id,
+        operationKey: 'terminated-sealed',
+      }),
+      BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    );
+  });
+
   it('post-end onsite writes respect maintenance and workflow switches, not blocking an exact replay', async () => {
     const scenario = await createScenario({ ...PAST, withPosition: true });
     const original = { memberId: (await createTarget()).id, operationKey: 'onsite-before-pause' };
@@ -2721,6 +2984,78 @@ describe('activity batch4 onsite participation', () => {
     const entries = await prisma.participationLedgerEntry.findMany({ where: { postingBatchId } });
     expect(entries.reduce((sum, r) => sum + Number(r.serviceHoursDelta), 0)).toBe(0.25);
     expect(entries.reduce((sum, r) => sum + Number(r.recognizedPointsDelta), 0)).toBe(0.5);
+  });
+
+  it('rejects adding points in first review when a zero-hour result has no service date', async () => {
+    await ensureTrainingPoints();
+    const {
+      scenario,
+      ids: [identityId],
+    } = await checkedIn(1, undefined, 1, true);
+    const evidenceSealId = (await sealScenario(scenario).expect(200)).body.data.sealId as string;
+    const base = managed(scenario) + '/settlement';
+    const expectedDraftVersion = (
+      await request(httpServer(app))
+        .post(base + '/generate')
+        .set('Authorization', superAuth)
+        .send({ operationKey: 'review-no-day-generate' })
+        .expect(200)
+    ).body.data.settlementVersion as number;
+    await request(httpServer(app))
+      .patch(base + '/items')
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion,
+        items: [
+          {
+            identityId,
+            resultCode: 'present',
+            recognizedServiceHours: 0,
+            recognizedContributionPoints: 0,
+          },
+        ],
+        reason: '到场但未登记时间',
+      })
+      .expect(200);
+    const id = (
+      await request(httpServer(app))
+        .post(base + '/submit')
+        .set('Authorization', superAuth)
+        .send({
+          expectedDraftVersion,
+          evidenceSealId,
+          operationKey: 'review-no-day-submit',
+          confirmation: true,
+        })
+        .expect(200)
+    ).body.data.settlementVersionId as string;
+    const prior = await prisma.attendanceSettlementVersion.findUniqueOrThrow({ where: { id } });
+    const reviewer = await makeReviewer('no-day-first');
+    expectBizError(
+      await request(httpServer(app))
+        .post('/api/admin/v1/attendance-settlements/' + id + '/first-approve')
+        .set('Authorization', reviewer.authHeader)
+        .send({
+          operationKey: 'review-no-day-first',
+          contentHash: prior.contentHash,
+          evidenceSealId,
+          evidenceRevision: prior.evidenceRevision,
+          populationRevision: prior.populationRevision,
+          workflowRevision: prior.workflowRevision,
+          contributionChanges: [
+            {
+              participationIdentityId: identityId,
+              recognizedContributionPoints: 1,
+              reason: '核查分值',
+            },
+          ],
+        }),
+      ATTENDANCE_MESSAGES.noDay,
+      { strictMessage: false },
+    );
+    expect(await prisma.attendanceSettlementVersion.findUniqueOrThrow({ where: { id } })).toEqual(
+      prior,
+    );
   });
 
   it('never invents a day for positive paper awards without times and keeps zero-evidence absence possible', async () => {

@@ -1,3 +1,4 @@
+import { RBAC_SEED_CATALOG } from '../../prisma/seed';
 import { NotificationOutboxWorker } from '../../src/modules/notifications/notification-outbox.worker';
 import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
@@ -1123,4 +1124,104 @@ describe('activity responsibility workflow gate=true publish review', () => {
       .send(createPayload({ organizationId: other.id }));
     expectBizError(crossOrg, BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
   });
+  it('uses seeded TREE policies for four positions, denies a sibling and prevents the submitter from reviewing', async () => {
+    const parent = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId } });
+    const rootId = parent.parentId!;
+    const child = await prisma.organization.create({
+      data: { name: '下级小组', nodeTypeCode: 'activity-review-team', parentId: organizationId },
+    });
+    await prisma.organizationClosure.createMany({
+      data: [
+        { ancestorId: rootId, descendantId: child.id, depth: 2 },
+        { ancestorId: organizationId, descendantId: child.id, depth: 1 },
+        { ancestorId: child.id, descendantId: child.id, depth: 0 },
+      ],
+    });
+    for (const id of [outsideOrganizationId, child.id])
+      await prisma.memberOrganizationMembership.create({
+        data: {
+          organizationId: id,
+          memberId: creatorPayload.memberId!,
+          membershipType: 'SECONDARY',
+        },
+      });
+    const role = await prisma.rbacRole.create({
+      data: { code: 'activity-publish-reviewer', displayName: '职务发布审核' },
+    });
+    const permissions = await prisma.permission.findMany({
+      where: {
+        code: {
+          in: [
+            'activity.publish.record',
+            'activity-review.read.request',
+            'activity-review.return.request',
+          ],
+        },
+      },
+    });
+    await prisma.rolePermission.createMany({
+      data: permissions.map((perm) => ({ permissionId: perm.id, roleId: role.id })),
+    });
+    const approve = (id: string, auth: string) =>
+      request(httpServer(app))
+        .post(`/api/admin/v1/activity-publish-reviews/${id}/approve`)
+        .set('Authorization', auth)
+        .send({ requiresInsuranceConfirmed: true });
+    const pending = async (id: string) =>
+      reviewService.submitInitial(
+        await createActivity({ organizationId: id }),
+        creatorPayload,
+        AUDIT_META,
+      );
+    const sibling = await pending(outsideOrganizationId);
+    for (const code of ['dept-leader', 'dept-deputy', 'team-leader', 'vice-captain']) {
+      const team = ['team-leader', 'vice-captain'].includes(code);
+      const policy = RBAC_SEED_CATALOG.positionRolePolicies.all.find(
+        (p) => p.positionCode === code && p.roleCode === role.code,
+      )!;
+      expect(policy.scopeMode).toBe('TREE');
+      const position = await prisma.organizationPosition.create({
+        data: { code, name: code, categoryCode: code.endsWith('leader') ? 'LEADER' : 'DEPUTY' },
+      });
+      await prisma.organizationPositionRolePolicy.create({
+        data: { positionId: position.id, roleId: role.id, scopeMode: policy.scopeMode },
+      });
+      const user = await createTestUser(app, { username: 'publish-' + code, role: Role.USER });
+      const member = await prisma.member.create({
+        data: {
+          memberNo: 'publish-' + code,
+          ...memberIdentityData('职务审核员'),
+          gradeCode: 'level-3',
+        },
+      });
+      await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+      await prisma.organizationPositionAssignment.create({
+        data: {
+          positionId: position.id,
+          organizationId: team ? rootId : organizationId,
+          memberId: member.id,
+          startedAt: new Date('2020-01-01'),
+        },
+      });
+      const auth = (await loginAs(app, user.username)).authHeader;
+      if (!team) expectBizError(await approve(sibling.id, auth), BizCode.RBAC_FORBIDDEN);
+      else await approve((await pending(outsideOrganizationId)).id, auth).expect(200);
+      for (const id of [organizationId, child.id])
+        await approve((await pending(id)).id, auth).expect(200);
+      if (code === 'vice-captain') {
+        await prisma.organizationPositionAssignment.create({
+          data: {
+            positionId: position.id,
+            organizationId: rootId,
+            memberId: creatorPayload.memberId!,
+            startedAt: new Date('2020-01-01'),
+          },
+        });
+        expectBizError(
+          await approve(sibling.id, creatorAuth),
+          BizCode.ACTIVITY_PUBLISH_REVIEW_SELF_REVIEW_FORBIDDEN,
+        );
+      }
+    }
+  }, 60000);
 });

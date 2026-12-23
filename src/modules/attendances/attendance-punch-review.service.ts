@@ -92,11 +92,6 @@ export class AttendancePunchReviewService {
             sourceCode: true,
             receivedAt: true,
             eventKey: true,
-            serviceSegmentCloses: {
-              where: { ...liveClosedSegment, sourceCheckInEvent: { sourceCode: 'import' } },
-              select: { sourceCheckInEventId: true },
-              take: 1,
-            },
             serviceSegmentCheckIns: {
               where: liveClosedSegment,
               select: {
@@ -112,21 +107,11 @@ export class AttendancePunchReviewService {
         const total = await tx.attendancePunchEvent.count({ where });
         const writable =
           !committed &&
-          session.activity.statusCode === 'published' &&
+          ['published', 'terminated'].includes(session.activity.statusCode) &&
           session.statusCode === 'scheduled' &&
           this.workflow.isV11Enabled() &&
           !this.workflow.isReadonlyMaintenance();
-        const usesImport = (row: (typeof rows)[number]) =>
-          row.sourceCode === 'import' ||
-          row.serviceSegmentCloses.length > 0 ||
-          row.serviceSegmentCheckIns.some(
-            ({ sourceCloseEvent }) => sourceCloseEvent?.sourceCode === 'import',
-          );
-        // The other endpoint may not be in the page being returned.
-        const protectedFactsFrozen =
-          writable &&
-          rows.some((row) => usesImport(row) || isPostEndPunch(row)) &&
-          !!(await attendanceWriteBarrier(tx, activityId));
+        const frozen = writable && !!(await attendanceWriteBarrier(tx, activityId));
         return {
           total,
           page: query.page,
@@ -150,11 +135,7 @@ export class AttendancePunchReviewService {
               eventType: row.eventTypeCode,
               occurredAt: row.occurredAt,
               state,
-              canCorrect:
-                writable &&
-                !correction &&
-                !linked &&
-                !(protectedFactsFrozen && (postEnd || usesImport(row))),
+              canCorrect: writable && !correction && !linked && !frozen,
             };
           }),
         };

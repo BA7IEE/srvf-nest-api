@@ -3,7 +3,10 @@ import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-wo
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
-import { countUnrecordedWalkIns } from '../../common/activity-workflow/attendance-cutoff';
+import {
+  attendanceFinalityBarrier,
+  countUnrecordedWalkIns,
+} from '../../common/activity-workflow/attendance-cutoff';
 import { ATTENDANCE_MESSAGES, BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
@@ -297,6 +300,32 @@ export class EvidenceSealService {
       populationCountBySession: input.populationCountBySession,
     });
     return createHash('sha256').update(canonical, 'utf8').digest('hex');
+  }
+
+  async unlock(
+    activityId: string,
+    expectedSealId: string,
+    actor: CurrentUserPayload,
+    meta: AuditMeta,
+    authorize: EvidenceSealAuthorizer,
+  ) {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    return this.prisma.$transaction(async (tx) => {
+      const activity = await this.lockActivityAndReadNow(tx, activityId);
+      await authorize(tx);
+      if (!['published', 'terminated'].includes(activity.statusCode))
+        throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+      const barrier = await attendanceFinalityBarrier(tx, activityId);
+      if (barrier) throw new BizException(barrier);
+      const seal = await tx.evidenceSeal.findFirst({
+        where: { activityId, id: expectedSealId, statusCode: 'active' },
+        select: { id: true, sealRevision: true },
+      });
+      if (!seal) throw new BizException(BizCode.EVIDENCE_SEAL_REVISION_CHANGED);
+      await tx.evidenceSeal.update({ where: { id: seal.id }, data: { statusCode: 'superseded' } });
+      await this.audit.recordUnlock(tx, activityId, seal.id, seal.sealRevision, actor, meta);
+      return { activityId, supersededSealId: seal.id };
+    });
   }
 
   async seal(

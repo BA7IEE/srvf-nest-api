@@ -1,5 +1,6 @@
 import { closedSpanHours } from './settlement-manual-hours-policy';
 import {
+  attendanceFinalityBarrier,
   countUnrecordedWalkIns,
   offersOnsiteParticipation,
 } from '../../common/activity-workflow/attendance-cutoff';
@@ -76,6 +77,7 @@ export interface SettlementHttpCloseCommand {
 }
 
 export interface SettlementHttpReviewCommand {
+  contributionChanges?: import('./settlement-review-revision').ContributionChange[];
   operationKey: string;
   expectation: SettlementReviewExpectation;
   note?: string;
@@ -166,6 +168,8 @@ export interface SettlementHttpVersionPointer {
 }
 
 export interface SettlementHttpWorkbenchResult {
+  activityStatusCode: string;
+  canUnlockAttendance: boolean;
   attendancePreparation?: { canReadRoster: boolean; canAddOnsiteParticipation: boolean };
   canEditDraftItems?: boolean;
   contributionProof?: ContributionProofSummary;
@@ -426,7 +430,11 @@ export class ActivitySettlementHttpService {
         responsibilityAssignments: {
           where: { memberId: currentUser.memberId ?? '', status: 'active' },
           take: 1,
-          select: { canManageAttendance: true, canManageRegistrations: true },
+          select: {
+            responsibilityType: true,
+            canManageAttendance: true,
+            canManageRegistrations: true,
+          },
         },
         workflowRevision: true,
         evidenceState: { select: { evidenceRevision: true, populationRevision: true } },
@@ -513,6 +521,13 @@ export class ActivitySettlementHttpService {
         seal.populationRevision !== (activity.evidenceState?.populationRevision ?? 0) ||
         seal.workflowRevision !== activity.workflowRevision);
 
+    const mayReopen =
+      !closure &&
+      !posted &&
+      (status === 'not_started' || status === 'drafting') &&
+      (!submitted || (submitted.statusCode === 'returned' && !!submitted.returnFromStage)) &&
+      (activity.statusCode === 'terminated' ||
+        (activity.statusCode === 'published' && activity.endAt < new Date()));
     if (activity.settlementRun === null) {
       gaps.push({ gapCode: 'settlement_run_missing', count: 1 });
     }
@@ -525,13 +540,7 @@ export class ActivitySettlementHttpService {
     }
     if (draft === null) {
       gaps.push({ gapCode: 'draft_missing', count: 1 });
-      if (
-        !seal &&
-        !submitted &&
-        !posted &&
-        !closure &&
-        (activity.statusCode === 'terminated' || activity.endAt < new Date())
-      ) {
+      if (!seal && mayReopen) {
         // Match the seal command. An imported arrival without a departure
         // requires checkout, not a second attendance record.
         const count = await this.prisma.participantServiceSegmentRevision.count({
@@ -623,17 +632,8 @@ export class ActivitySettlementHttpService {
     const can = (action: string) =>
       this.authz.can(currentUser, action, { type: 'activity', id: activityId });
     const mine = activity.responsibilityAssignments[0];
-    const readyToPrepare =
-      mine &&
-      this.draftItems.canEditDraftItems() &&
-      !seal &&
-      !closure &&
-      !submitted &&
-      !posted &&
-      (status === 'not_started' || status === 'drafting') &&
-      (activity.statusCode === 'terminated' ||
-        (activity.statusCode === 'published' && activity.endAt < new Date()));
-    if (!seal && !submitted && !posted && !closure && activity.endAt < new Date()) {
+    const readyToPrepare = mine && this.draftItems.canEditDraftItems() && !seal && mayReopen;
+    if (!seal && mayReopen) {
       const count = await countUnrecordedWalkIns(this.prisma, activityId);
       if (count) gaps.push({ gapCode: 'onsite_times_missing', count });
     }
@@ -642,7 +642,6 @@ export class ActivitySettlementHttpService {
           canReadRoster:
             mine.canManageAttendance && (await can(ACTIVITY_SETTLEMENT_ACTION.attendanceRead)),
           canAddOnsiteParticipation:
-            activity.statusCode === 'published' &&
             mine.canManageRegistrations &&
             (await can('activity-registration.read.record')) &&
             (await can('activity-registration.create.record')) &&
@@ -663,6 +662,13 @@ export class ActivitySettlementHttpService {
         : null;
     return {
       activityId,
+      activityStatusCode: activity.statusCode,
+      canUnlockAttendance:
+        !!seal &&
+        mayReopen &&
+        mine?.responsibilityType === 'owner' &&
+        this.draftItems.canEditDraftItems() &&
+        !(await attendanceFinalityBarrier(this.prisma, activityId)),
       attendancePreparation,
       canEditDraftItems,
       ...(draftGenerationJob ? { draftGenerationJob } : {}),
@@ -1300,9 +1306,19 @@ export class ActivitySettlementHttpService {
         settlementVersionId,
         operationKey: command.operationKey,
         expectation: command.expectation,
+        ...(command.contributionChanges
+          ? {
+              contributionChanges: command.contributionChanges.map((change) => ({
+                ...change,
+                recognizedContributionPoints: change.recognizedContributionPoints.toFixed(2),
+              })),
+              actorUserId: currentUser.id,
+            }
+          : {}),
         note: command.note ?? null,
       }),
       note: command.note,
+      contributionChanges: command.contributionChanges,
       ...(actionCode === 'return' ? { returnReason: command.note } : {}),
       expectation: command.expectation,
       expectedSettlementVersionId: settlementVersionId,

@@ -44,6 +44,7 @@ type LockedActivity = {
   requiresInsurance: boolean;
   startAt: Date;
   endAt: Date;
+  terminatedAt: Date | null;
 };
 
 export type OnsiteLockedHeader = {
@@ -215,7 +216,7 @@ export class OnsiteParticipationCommandService {
     const replay = await this.findExistingReceipt(input.tx, input.operationKey, input.requestHash);
     if (replay !== null) return replay;
 
-    if (activity.statusCode !== 'published') {
+    if (activity.statusCode !== 'published' && activity.statusCode !== 'terminated') {
       throw new BizException(BizCode.ACTIVITY_NOT_PUBLISHED_PARTICIPATION_FORBIDDEN);
     }
 
@@ -425,11 +426,14 @@ export class OnsiteParticipationCommandService {
         positionId: input.positionId,
         // Snapshot the cutoff at admission. A later reschedule must neither erase
         // the need to corroborate a late walk-in nor turn a normal entry into one.
-        ...(now > activity.endAt
+        ...(activity.statusCode === 'terminated' || now > activity.endAt
           ? {
               preferenceSnapshot: {
                 positionIds: input.positionId ? [input.positionId] : [],
-                onsiteTiming: { postEnd: true, endAt: activity.endAt.toISOString() },
+                onsiteTiming: {
+                  postEnd: true,
+                  endAt: (activity.terminatedAt ?? activity.endAt).toISOString(),
+                },
               },
             }
           : {}),
@@ -551,6 +555,7 @@ export class OnsiteParticipationCommandService {
         "genderRequirementCode",
         "requiresInsurance",
         "startAt",
+        "terminatedAt",
         "endAt"
       FROM "Activity"
       WHERE "id" = ${activityId} AND "deletedAt" IS NULL
@@ -566,7 +571,8 @@ export class OnsiteParticipationCommandService {
     activity: LockedActivity,
     now: Date,
   ): Promise<void> {
-    if (now > activity.endAt) this.workflowGate.assertV11WriteAllowed();
+    if (activity.statusCode === 'terminated' || now > activity.endAt)
+      this.workflowGate.assertV11WriteAllowed();
     // Natural end does not close the registration roster. Preserve the onsite
     // command's existing refusal code and exact-replay semantics.
     if (await attendanceWriteBarrier(tx, activity.id)) {

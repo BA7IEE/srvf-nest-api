@@ -9,6 +9,7 @@ import {
   CertificateValidityMode,
   PolicyScopeMode,
   PositionCategory,
+  type Prisma,
   PrismaClient,
   Role,
   UserStatus,
@@ -1857,9 +1858,8 @@ async function seedBizAdminRbac(prisma: PrismaClient): Promise<void> {
 // - `org-supervisor`(分管推导用只读角色,BD-3 定稿 4 码;`activity.read.record` /
 //   `attendance-record.read.record` 2 个候选码本刀不加,沿 §4.3 表末 🟡 维持未 seed)。
 //
-// **R5 v0.49 新不变量(2026-07-14 明文授权取代旧「副职零 policy」):** 三个副职仅映射到
-// 对应正职码集的只读投影角色,scope=TREE;投影恒排除 *.read.sensitive 与所有写码。
-// `seedPositionRolePolicies` 末尾做运行时等值断言,防未来把管理角色或写码误配给副职。
+// 副职的只读投影恒排除 *.read.sensitive 和所有写码。副队长、副部长额外获得
+// 独立发布审核角色，副组长仍只有只读角色。同步时逐项校验 TREE 和权限集合。
 const ORG_ADMIN_ROLE_CODE = 'org-admin';
 const ORG_ADMIN_DISPLAY_NAME = '组织业务管理员(队长/部长)';
 const ORG_ADMIN_DESCRIPTION =
@@ -2002,7 +2002,16 @@ const ORG_SUPERVISOR_PERMISSION_CODES: ReadonlyArray<string> = [
   'certificate.read.record',
 ];
 
-// 默认职务→角色 policy:3 个正职映射管理角色 + 3 个副职映射对应只读投影角色。
+const PUBLISH_REVIEW_ROLE = 'activity-publish-reviewer';
+const PUBLISH_REVIEW_POLICIES = ['team-leader', 'vice-captain', 'dept-leader', 'dept-deputy'].map(
+  (positionCode) => ({
+    positionCode,
+    roleCode: PUBLISH_REVIEW_ROLE,
+    scopeMode: PolicyScopeMode.TREE,
+  }),
+);
+
+// 发布审核独立授权，不扩大只读角色的权限集。
 // scopeMode 全 TREE(相对任职组织;root 任职 = 全组织,非 root = 本队/本部/本组)。
 const POSITION_ROLE_POLICY_SEED: ReadonlyArray<{
   positionCode: string;
@@ -2031,6 +2040,7 @@ const POSITION_ROLE_POLICY_SEED: ReadonlyArray<{
     roleCode: GROUP_READONLY_ROLE_CODE,
     scopeMode: PolicyScopeMode.TREE,
   },
+  ...PUBLISH_REVIEW_POLICIES,
 ];
 
 const R5_VICE_POLICY_EXPECTED: ReadonlyMap<string, string> = new Map([
@@ -2199,20 +2209,45 @@ async function seedPositionRolePolicies(prisma: PrismaClient): Promise<void> {
       `${ORG_SUPERVISOR_PERMISSION_CODES.length})`,
   );
 
-  // 3. upsert 默认 policy(正职管理 + 副职只读投影)。
-  const roleIdByCode = new Map<string, string>([
-    [orgAdminRole.code, orgAdminRole.id],
-    [groupManagerRole.code, groupManagerRole.id],
-    [orgReadonlyRole.code, orgReadonlyRole.id],
-    [groupReadonlyRole.code, groupReadonlyRole.id],
-  ]);
+  await syncPositionPolicies(prisma, false);
+}
+
+// 升级已有安装时只补四条映射，不改手工绑定、角色权限或已停用策略。
+export async function syncPositionPolicies(client: PrismaClient, reviewOnly = true) {
+  await client.$transaction(async (tx) => ensurePositionPolicies(tx, reviewOnly), {
+    isolationLevel: 'Serializable',
+    timeout: 15000,
+  });
+}
+
+async function ensurePositionPolicies(prisma: Prisma.TransactionClient, reviewOnly: boolean) {
+  const policies = reviewOnly ? PUBLISH_REVIEW_POLICIES : POSITION_ROLE_POLICY_SEED;
+  const roles = await prisma.rbacRole.findMany({
+    where: { code: { in: policies.map((p) => p.roleCode) }, deletedAt: null },
+    select: { id: true, code: true },
+  });
+  const roleIdByCode = new Map(roles.map((role) => [role.code, role.id]));
+  const reviewer = ACTIVITY_RESPONSIBILITY_WORKFLOW_ROLE_SEED.find(
+    (role) => role.code === PUBLISH_REVIEW_ROLE,
+  );
+  const grants = await prisma.rolePermission.findMany({
+    where: { role: { code: PUBLISH_REVIEW_ROLE } },
+    select: { permission: { select: { code: true } } },
+  });
+  if (
+    !reviewer ||
+    grants.length !== reviewer.permissionCodes.length ||
+    grants.some((g) => !reviewer.permissionCodes.includes(g.permission.code))
+  ) {
+    throw new Error('[seed] R5 发布审核员权限集合异常');
+  }
   const positions = await prisma.organizationPosition.findMany({
-    where: { code: { in: POSITION_ROLE_POLICY_SEED.map((p) => p.positionCode) } },
+    where: { code: { in: policies.map((p) => p.positionCode) }, deletedAt: null, status: 'ACTIVE' },
     select: { id: true, code: true },
   });
   const positionIdByCode = new Map(positions.map((p) => [p.code, p.id]));
 
-  for (const policy of POSITION_ROLE_POLICY_SEED) {
+  for (const policy of policies) {
     const positionId = positionIdByCode.get(policy.positionCode);
     const roleId = roleIdByCode.get(policy.roleCode);
     if (!positionId) {
@@ -2221,18 +2256,29 @@ async function seedPositionRolePolicies(prisma: PrismaClient): Promise<void> {
     if (!roleId) {
       throw new Error(`[seed] PR7 policy 引用未知角色 code '${policy.roleCode}'`);
     }
-    await prisma.organizationPositionRolePolicy.upsert({
+    const saved = await prisma.organizationPositionRolePolicy.upsert({
       where: { positionId_roleId: { positionId, roleId } },
       update: {},
       create: { positionId, roleId, scopeMode: policy.scopeMode },
     });
+    if (
+      saved.deletedAt ||
+      saved.status !== 'ACTIVE' ||
+      saved.scopeMode !== policy.scopeMode ||
+      saved.conditionJson !== null
+    )
+      throw new Error('[seed] R5 职务策略已停用或范围不匹配，需人工核对');
   }
-  console.log(
-    `[seed] organization position role policies ensured (${POSITION_ROLE_POLICY_SEED.length} 条默认映射;副职只读投影)`,
-  );
 
-  // 4. R5 v0.49 运行时断言:副职 policy 必须与只读角色 1:1 等值,角色码集必须与动态投影
-  //    完全相等且恒零敏感/写码。任何额外管理 policy 或脏 RolePermission 都让 seed fail closed。
+  const expectedVice = new Map(
+    [...R5_VICE_POLICY_EXPECTED].map(
+      ([position, role]) =>
+        [
+          position,
+          position === 'deputy-group-leader' ? [role] : [role, PUBLISH_REVIEW_ROLE],
+        ] as const,
+    ),
+  );
   const vicePolicies = await prisma.organizationPositionRolePolicy.findMany({
     where: { position: { code: { in: [...R5_VICE_POLICY_EXPECTED.keys()] } }, deletedAt: null },
     select: {
@@ -2243,16 +2289,16 @@ async function seedPositionRolePolicies(prisma: PrismaClient): Promise<void> {
     },
   });
   const vicePoliciesValid =
-    vicePolicies.length === R5_VICE_POLICY_EXPECTED.size &&
+    vicePolicies.length === [...expectedVice.values()].flat().length &&
     vicePolicies.every(
       (policy) =>
-        policy.role.code === R5_VICE_POLICY_EXPECTED.get(policy.position.code) &&
+        expectedVice.get(policy.position.code)?.includes(policy.role.code) &&
         policy.scopeMode === PolicyScopeMode.TREE &&
         policy.status === 'ACTIVE',
     );
   if (!vicePoliciesValid) {
     throw new Error(
-      `[seed] R5 安全红线破坏:副职 policy 必须恰好映射只读角色且 scope=TREE;` +
+      `[seed] R5 安全红线破坏:副职只允许既定只读角色及指定的独立发布审核角色且 scope=TREE;` +
         `实际=${vicePolicies.map((p) => `${p.position.code}->${p.role.code}@${p.scopeMode}`).join(',')}`,
     );
   }
@@ -2291,8 +2337,7 @@ const ACTIVITY_RESPONSIBILITY_WORKFLOW_ROLE_SEED: ReadonlyArray<ActivityResponsi
     {
       code: 'activity-publish-reviewer',
       displayName: '活动发布审核员',
-      description:
-        '经显式 RoleBinding 配置的活动发布审核角色；零默认持有人、零 PositionRolePolicy。',
+      description: '队长、副队长、部长、副部长按任职组织及下级审核活动，也可单独指派。',
       permissionCodes: [
         'activity-review.read.request',
         'activity.publish.record',
@@ -2745,7 +2790,7 @@ export async function main(): Promise<void> {
     await seedActivityResponsibilityWorkflowRbac(prisma);
 
     // 终态 scoped-authz PR7「职务→角色 policy」(2026-07-01;冻结稿 §3.7):3 管理/监督角色 +
-    //   绑定 + 6 条默认职务→角色映射(3 正职管理 + 3 副职只读投影)。放在最后一步:依赖 seedPositions
+    //   绑定与默认职务策略（管理、只读、发布审核）。放在最后一步:依赖 seedPositions
     //   (职务 id)+ seedAttachmentPermissions(attachment.* 码)+ seedBizAdminRbac(biz-admin
     //   码集,org-admin 借其过滤而来)均已完成。
     await seedPositionRolePolicies(prisma);

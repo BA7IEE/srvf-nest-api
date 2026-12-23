@@ -17,6 +17,26 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 export class EvidenceSealAuditRecorder {
   constructor(private readonly auditLogs: AuditLogsService) {}
 
+  async recordUnlock(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    sealId: string,
+    sealRevision: number,
+    actor: { id: string; role: Role },
+    meta: AuditMeta,
+  ) {
+    await this.auditLogs.log({
+      event: 'activity.publish',
+      actorUserId: actor.id,
+      actorRoleSnap: actor.role,
+      resourceType: 'activity',
+      resourceId: activityId,
+      meta,
+      tx,
+      extra: { operation: 'attendance-unlock', sealId, sealRevision },
+    });
+  }
+
   async log(args: {
     activityId: string;
     sealId: string;

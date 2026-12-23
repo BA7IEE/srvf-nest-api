@@ -62,7 +62,7 @@ export async function offersOnsiteParticipation(db: Prisma.TransactionClient, ac
     where: {
       id: activityId,
       deletedAt: null,
-      statusCode: 'published',
+      statusCode: { in: ['published', 'terminated'] },
       sessions: { some: { deletedAt: null, statusCode: 'scheduled' } },
       registrationFormVersions: { none: { statusCode: 'active', fields: { some: {} } } },
     },
@@ -107,20 +107,45 @@ export async function countUnrecordedWalkIns(tx: Prisma.TransactionClient, activ
 }
 
 /** Command callers must own the Activity lock. Read projections are hints only. */
-export async function attendanceWriteBarrier(tx: Prisma.TransactionClient, activityId: string) {
+export async function attendanceFinalityBarrier(tx: Prisma.TransactionClient, activityId: string) {
   const run = await tx.attendanceSettlementRun.findUnique({
     where: { activityId },
     select: {
       statusCode: true,
       currentSubmittedVersion: true,
+      postingBatches: {
+        where: { statusCode: { in: ['preparing', 'ready', 'committed'] } },
+        select: { id: true },
+        take: 1,
+      },
+      versions: {
+        where: { statusCode: { in: ['submitted', 'approved', 'returned'] } },
+        orderBy: { version: 'desc' },
+        take: 1,
+        select: {
+          version: true,
+          statusCode: true,
+          returnFromStage: true,
+          reviewActions: { where: { actionCode: 'return' }, select: { stageCode: true } },
+        },
+      },
       currentPostedVersion: true,
       currentClosureRevision: true,
     },
   });
+  // The submitted pointer survives return so losing concurrent reviews can be identified.
+  // Require the actual return decision, not just a drafting projection.
+  const last = run?.versions?.[0];
+  const returned =
+    run?.statusCode === 'drafting' &&
+    last?.statusCode === 'returned' &&
+    last.version === run.currentSubmittedVersion &&
+    last.reviewActions.some((action) => action.stageCode === last.returnFromStage);
   if (
     run &&
     (!['not_started', 'drafting'].includes(run.statusCode) ||
-      run.currentSubmittedVersion !== null ||
+      ((run.currentSubmittedVersion !== null || last) && !returned) ||
+      run.postingBatches?.length ||
       run.currentPostedVersion !== null ||
       run.currentClosureRevision !== null)
   ) {
@@ -130,7 +155,12 @@ export async function attendanceWriteBarrier(tx: Prisma.TransactionClient, activ
     where: { activityId, statusCode: 'active' },
     select: { id: true },
   });
-  if (closure) return ATTENDANCE_MESSAGES.frozen;
+  return closure ? ATTENDANCE_MESSAGES.frozen : null;
+}
+
+export async function attendanceWriteBarrier(tx: Prisma.TransactionClient, activityId: string) {
+  const frozen = await attendanceFinalityBarrier(tx, activityId);
+  if (frozen) return frozen;
   const seal = await tx.evidenceSeal.findFirst({
     where: { activityId, statusCode: 'active' },
     select: { id: true },

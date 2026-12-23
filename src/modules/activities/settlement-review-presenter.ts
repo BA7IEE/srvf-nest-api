@@ -6,6 +6,7 @@ import type { AdminSettlementFrozenResultDto } from './dto/admin/admin-settlemen
 export function presentSettlementReviewResult(
   row: SettlementReviewResultRow,
   evidence?: ReviewEvidence,
+  original?: Pick<SettlementReviewResultRow, 'recognizedContributionPoints' | 'adjustmentReason'>,
 ): Omit<
   AdminSettlementFrozenResultDto,
   | 'timeResultState'
@@ -14,7 +15,12 @@ export function presentSettlementReviewResult(
   | 'nativeCalculatedContributionPoints'
   | 'nativeRecognizedContributionPoints'
 > {
+  const basis = original ?? row;
+  const changed = !basis.recognizedContributionPoints.eq(row.recognizedContributionPoints);
   return {
+    submittedContributionPoints: basis.recognizedContributionPoints.toFixed(2),
+    firstReviewContributionPoints: changed ? row.recognizedContributionPoints.toFixed(2) : null,
+    firstReviewAdjustmentReason: changed ? row.adjustmentReason : null,
     id: row.id,
     participationIdentityId: row.participationIdentityId,
     revision: row.revision,
@@ -25,11 +31,11 @@ export function presentSettlementReviewResult(
     calculatedServiceHours: row.calculatedServiceHours.toFixed(2),
     recognizedContributionPoints: row.recognizedContributionPoints.toFixed(2),
     calculatedContributionPoints: row.calculatedContributionPoints.toFixed(2),
-    hasAdjustment: row.adjustmentReason !== null,
-    adjustmentReason: row.adjustmentReason,
+    hasAdjustment: basis.adjustmentReason !== null,
+    adjustmentReason: basis.adjustmentReason,
     serviceHourSources: evidence?.serviceHourSources.length
       ? evidence.serviceHourSources
-      : row.adjustmentReason !== null
+      : basis.adjustmentReason !== null
         ? ['负责人手工录入']
         : [],
     attendanceReasons: evidence?.attendanceReasons ?? [],

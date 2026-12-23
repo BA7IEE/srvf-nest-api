@@ -646,12 +646,18 @@ describe('第 2 批第 ⑨b 刀 —— 审核与账本读面', () => {
         resultCode: 'present',
         recognizedServiceHours: '2.00',
         recognizedContributionPoints: '1.00',
+        submittedContributionPoints: '1.00',
+        firstReviewContributionPoints: null,
+        firstReviewAdjustmentReason: null,
         member: { id: first.memberId, memberNo: expect.any(String), label: expect.any(String) },
       });
       expect(newer.body.data.results.items[0]).toMatchObject({
         resultCode: 'leave',
         recognizedServiceHours: '0.00',
         calculatedServiceHours: '2.00',
+        submittedContributionPoints: '0.00',
+        firstReviewContributionPoints: null,
+        firstReviewAdjustmentReason: null,
         hasAdjustment: true,
       });
       // Free text is limited to the authorized, version-bound result, never list summaries or audit payloads.
@@ -691,6 +697,9 @@ describe('第 2 批第 ⑨b 刀 —— 审核与账本读面', () => {
           'recognizedServiceHours',
           'calculatedServiceHours',
           'recognizedContributionPoints',
+          'submittedContributionPoints',
+          'firstReviewContributionPoints',
+          'firstReviewAdjustmentReason',
           'calculatedContributionPoints',
           'hasAdjustment',
           'adjustmentReason',

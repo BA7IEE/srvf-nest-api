@@ -417,9 +417,15 @@ export class AdminSettlementFrozenResultDto {
   @ApiProperty({ description: '版本冻结的计算小时文本；不从当前打卡重算' })
   calculatedServiceHours!: string;
   @ApiProperty({
-    description: '版本冻结的遗留认定分值；policy_v1 的正式贡献以 contributionProof 为准',
+    description: '版本冻结的认定贡献值，实际入账以账本为准',
   })
   recognizedContributionPoints!: string;
+  @ApiProperty({ description: '负责人原送审的贡献值' })
+  submittedContributionPoints!: string;
+  @ApiProperty({ type: String, nullable: true, description: '一审调整后的贡献值，未改为 null' })
+  firstReviewContributionPoints!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: '一审逐人调整理由，未改为 null' })
+  firstReviewAdjustmentReason!: string | null;
   @ApiProperty()
   calculatedContributionPoints!: string;
   @ApiProperty({ description: '负责人已填写认定依据' })

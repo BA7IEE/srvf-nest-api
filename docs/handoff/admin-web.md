@@ -2,6 +2,16 @@
 
 > 本交接汇集历次版本。下文旧单据、审核和草稿接口已退役；仍保留的 check-ins 读接口与授权见[当前接入说明](../reference/attendance-authz-wecom.md)。
 
+## 活动结算一审调整贡献值（候选，未部署）
+
+`POST /api/admin/v1/attendance-settlements/:id/first-approve` 沿用原送审版的路径、五个快照字段和操作键。无需改分时省略 `contributionChanges`。有调整时逐项传 `participationIdentityId`、数值型 `recognizedContributionPoints` 和非空 `reason`（最多 500 字）。仅限到场人次，允许 0 到 999.99，最多两位小数，最多 2,000 项。重复、未变化、无有效服务日期的正分均拒绝。仅本接口接受最大 5 MiB 的未压缩 JSON 正文。
+
+一审通过时只要改分，就会生成新送审版。用响应中的 `settlementVersionId` 和 `settlementVersion` 刷新详情。结果不明时，沿用原路径、操作键、理由和分值重试。若其他人已终审，重放会带回当前状态。退回和终审都不接受改分。提交人不能自审，一审人不能终审。
+
+`review-detail.results.items` 的 `submittedContributionPoints` 是送审时的原值。改过的项同时返回 `firstReviewContributionPoints` 和 `firstReviewAdjustmentReason`，未改为 null。原认定依据保留在 `adjustmentReason`，最终采用的分值仍在 `recognizedContributionPoints`。审核改分仅更新认定结果，规则评估和时长凭证沿用原来源并在新版本重新校验。
+
+发布审核的默认权限与手工指定的审核员并存。[既有库策略同步说明](../ops/activity-publish-review-positions.md)。
+
 ## A3/A4 管理员结算搜索与逐人审核（独立 main 分支候选，未部署）
 
 本批扩展已有 Admin GET 接口，定向业务验收与契约已通过；完整 PR CI、前端页面适配和真实联调尚未完成。生成客户端是字段真相，不能据本节启用生产 Gate。与 #1415 的退役实现分开交付，没有引入其旧路由删除或数据库改动。

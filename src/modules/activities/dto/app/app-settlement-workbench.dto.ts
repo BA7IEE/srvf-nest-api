@@ -268,6 +268,11 @@ export class AppSettlementPreparationDto {
 }
 
 export class AppSettlementWorkbenchResponseDto {
+  @ApiProperty({ description: '活动当前状态，用于关账后判断是否仍需完结' })
+  activityStatusCode!: string;
+  @ApiProperty({ description: '当前负责人可明确解锁本次封场，修改后需要重新封场' })
+  canUnlockAttendance!: boolean;
+
   @ApiPropertyOptional({
     type: AppSettlementPreparationDto,
     description: '活动结束或提前终止后、封场前的可用操作；按场次读回实际签退截止时间',

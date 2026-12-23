@@ -1,3 +1,9 @@
+import { ActivityTimeSettlementService } from './activity-time-settlement.service';
+import {
+  reviseContributionInTx,
+  type ContributionChange,
+  type ContributionRevisionAudit,
+} from './settlement-review-revision';
 import { Injectable, Optional } from '@nestjs/common';
 import {
   ActivityContributionSettlementService,
@@ -70,7 +76,7 @@ import {
 //
 // HTTP 端点已由第 ⑧b 刀接线；第 ⑩ 刀又在入口层以 ActionConstraint 先判一次三方
 // 分离。这里仍只负责事务内、行锁之后的 authoritative 复判，入口快照绝不能替代它。
-// ❌ 零 schema 变更;❌ 零 Punch 写路径;❌ 不重算 contentHash(只比对)。
+// ❌ 零 schema 变更;❌ 零 Punch 写路径;一审调整时校验原摘要并为新版本重新计算摘要。
 // ❌ 不 update / 不软删 `SettlementReviewAction`(append-only,表上本就没有 updatedAt)。
 
 type PrismaTx = Prisma.TransactionClient;
@@ -96,6 +102,7 @@ export interface SettlementReviewInput {
    * 的审核语义;比较必须在 Activity → Run → Version 三把既有锁之后。
    */
   expectedSettlementVersionId?: string;
+  contributionChanges?: ContributionChange[];
 }
 
 export interface SettlementReviewResult {
@@ -140,6 +147,7 @@ interface LockedVersion {
   contentHash: string;
   personCount: number;
   contributionRegimeCode?: string;
+  priorVersionId?: string | null;
 }
 
 /** 三条分离判据 → 具名码。**一一对应,没有一条落到兜底码上**(那等于没具名)。 */
@@ -190,6 +198,7 @@ export class SettlementReviewService {
     private readonly timeLedger: ParticipationTimeLedgerService,
     private readonly timeLedgerAccess: ParticipationTimeLedgerAccessService,
     @Optional() private readonly contributions?: ActivityContributionSettlementService,
+    @Optional() private readonly times?: ActivityTimeSettlementService,
   ) {}
 
   /** §5.11 一审。approve ⇒ 推进 `pending_final_review`;return ⇒ 版本转 `returned`。 */
@@ -266,7 +275,7 @@ export class SettlementReviewService {
       SELECT
         id, version, "statusCode", "createdByUserId",
         "evidenceSealId", "evidenceRevision", "populationRevision", "workflowRevision",
-        "contentHash", "personCount", "contributionRegimeCode"
+        "contentHash", "personCount", "contributionRegimeCode", "priorVersionId"
       FROM "AttendanceSettlementVersion"
       WHERE "settlementRunId" = ${run.id} AND version = ${run.currentSubmittedVersion}
       FOR UPDATE
@@ -514,6 +523,11 @@ export class SettlementReviewService {
     reauthorizeInTx?: (tx: PrismaTx) => Promise<CurrentUserPayload>,
   ): Promise<SettlementReviewResult> {
     const { activityId, actionCode, operationKey, requestHash } = input;
+    if (
+      input.contributionChanges !== undefined &&
+      (stageCode !== 'first' || actionCode !== 'approve')
+    )
+      throw new BizException(BizCode.SETTLEMENT_REVIEW_ACTION_INVALID);
 
     // §5.11「只允许 approve 或 return」的**运行期兜底**。类型联合是编译期闸,
     // 但调用方 `as any` 绕过时不得裸奔成未映射 500。
@@ -535,7 +549,7 @@ export class SettlementReviewService {
         // ④ 幂等**排在所有状态闸之前**:重放打过来时 run 早已被第一次审核推走。
         //    这里要先拿到版本 id 才能判"是不是同一条决定",所以版本行必须先锁上 ——
         //    锁序不变(版本本来就是第三把)。
-        const version = await this.lockSubmittedVersion(tx, run);
+        let version = await this.lockSubmittedVersion(tx, run);
         // HTTP authorization observed before a lock wait is stale. Reuse its exact
         // action/resource policy in this transaction before replay or business writes.
         let actor = reauthorizeInTx ? await reauthorizeInTx(tx) : currentUser;
@@ -543,9 +557,14 @@ export class SettlementReviewService {
         // §6.11 路径 `:settlementVersionId` 的 HTTP 锚点。此处已经持有 Activity → Run
         // → Version 三把既有锁；锁外“看过 v1”不能替代对当前指针实际锁到版本的复核。
         // 缺省时不进入分支，既有内部调用的幂等、状态闸与审核语义保持不变。
-        if (
+        const switched =
           input.expectedSettlementVersionId !== undefined &&
-          version.id !== input.expectedSettlementVersionId
+          version.id !== input.expectedSettlementVersionId;
+        // Only an exact replay can cross the old URL → new reviewed version boundary.
+        if (
+          switched &&
+          (!input.contributionChanges ||
+            version.priorVersionId !== input.expectedSettlementVersionId)
         ) {
           throw new BizException(BizCode.SETTLEMENT_REVIEW_EXPECTED_VERSION_MISMATCH);
         }
@@ -557,6 +576,8 @@ export class SettlementReviewService {
           operationKey,
           requestHash,
         });
+        if (switched && replay === null)
+          throw new BizException(BizCode.SETTLEMENT_REVIEW_EXPECTED_VERSION_MISMATCH);
         if (replay !== null) {
           const batch = await tx.ledgerPostingBatch.findFirst({
             where: { settlementVersionId: version.id },
@@ -651,7 +672,7 @@ export class SettlementReviewService {
             workflowRevision: version.workflowRevision,
           };
           const candidate =
-            stageCode === 'first' && actionCode === 'approve'
+            stageCode === 'first' && actionCode === 'approve' && !input.contributionChanges
               ? await this.contributions.readFirstReviewBarrierCandidateInTx(tx, anchor)
               : null;
           if (candidate !== null) {
@@ -662,9 +683,24 @@ export class SettlementReviewService {
             });
             await this.contributions.assertFirstReviewBarrierInTx(tx, anchor, candidate);
             versionUpdatedAtFirstReviewBarrier = true;
-          } else await this.contributions.assertVersionInTx(tx, version.id);
+          } else if (!input.contributionChanges)
+            await this.contributions.assertVersionInTx(tx, version.id);
         }
 
+        let revision: ContributionRevisionAudit | undefined;
+        if (input.contributionChanges !== undefined) {
+          const revised = await reviseContributionInTx(tx, {
+            activityId,
+            versionId: version.id,
+            changes: input.contributionChanges,
+            requestHash,
+            contributions: this.contributions,
+            times: this.times,
+            reauthorize: async () => (reauthorizeInTx ? reauthorizeInTx(tx) : actor),
+          });
+          version = revised.target;
+          revision = revised.audit;
+        }
         if (reauthorizeInTx) actor = await reauthorizeInTx(tx);
         const actedAt = new Date();
 
@@ -742,7 +778,7 @@ export class SettlementReviewService {
         // 版本行:只写审核结论相关的三列。**append-only 的是 ReviewAction,不是 Version**
         // ——版本的 `statusCode / returnFromStage / returnReason` 本就是 §3.19 给版本行
         // 定义的审核结论列(第三刀提交时写 `submitted`,本刀写审核结果)。
-        if (!versionUpdatedAtFirstReviewBarrier) {
+        if (!versionUpdatedAtFirstReviewBarrier && !revision) {
           await tx.attendanceSettlementVersion.update({
             where: { id: version.id },
             data: {
@@ -764,7 +800,11 @@ export class SettlementReviewService {
         //    `returned`)两道闸,而第三刀的下一次提交会把指针整体覆盖。
         await tx.attendanceSettlementRun.update({
           where: { id: run.id },
-          data: { statusCode: runStatusAfter, version: { increment: 1 } },
+          data: {
+            statusCode: runStatusAfter,
+            ...(revision ? { currentSubmittedVersion: version.version } : {}),
+            version: { increment: 1 },
+          },
         });
 
         // ⑪ 通知 intent —— **必须在本事务内**(本仓 Outbox 铁律)。
@@ -804,6 +844,7 @@ export class SettlementReviewService {
 
         await this.audit.log({
           ...result,
+          ...(revision ? { revision } : {}),
           firstReviewerUserId,
           contentHash: version.contentHash,
           operationKey,

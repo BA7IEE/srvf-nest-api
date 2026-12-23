@@ -248,3 +248,33 @@ export function computeContributionCorrectionContentHash(input: {
     )
     .digest('hex');
 }
+
+/** Both original submission and first review bind the same frozen time and evaluation proofs. */
+export function freezeSettlementHash(
+  originalContentHash: string,
+  time?: { bucketContentHash: string; sourceSetHash: string } | null,
+  contribution?: {
+    selectionRevisionHash: string;
+    sourceSetHash: string;
+    evaluationSetHash: string;
+  } | null,
+) {
+  if (!time) {
+    if (contribution) throw new TypeError('缺少贡献评估对应的分类时长凭证');
+    return originalContentHash;
+  }
+  const anchors = {
+    originalContentHash,
+    bucketContentHash: time.bucketContentHash,
+    sourceSetHash: time.sourceSetHash,
+  };
+  return contribution
+    ? computeContributionSettlementContentHash({
+        ...anchors,
+        contributionSelectionHash: contribution.selectionRevisionHash,
+        contributionSourceSetHash: contribution.sourceSetHash,
+        contributionEvaluationSetHash: contribution.evaluationSetHash,
+        contributionRegimeCode: 'policy_v1',
+      })
+    : computeTimeSettlementContentHash(anchors);
+}

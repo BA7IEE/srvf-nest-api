@@ -10,6 +10,9 @@ import { genReqId } from './request-id';
 
 const IPV4_MAPPED_CANONICAL_PATTERN = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
 const CLIENT_IDENTITY_REJECTED_EVENT = 'client_identity_rejected';
+// Up to 2,000 UTF-8 reasons (500 characters each), identity IDs and JSON framing.
+const FIRST_REVIEW_PATH = /^\/api\/admin\/v1\/attendance-settlements\/[^/]+\/first-approve$/u;
+const FIRST_REVIEW_BODY_LIMIT = '5mb';
 const FACT_CORRECTION_BODY_LIMIT = '32mb';
 const FACT_CORRECTION_PATH =
   /^\/api\/app\/v1\/my\/managed-activities\/[^/]+\/time-corrections(?:\/[^/]+\/resubmit)?$/u;
@@ -29,18 +32,23 @@ type TrustProxyFunction = (address: string, index: number) => boolean;
  * replacement.  Compressed payloads deliberately stay disabled (`inflate`
  * false); a signed fact request is accepted only in its bounded raw JSON form.
  */
-function applyFactCorrectionBodyEnvelope(req: Request, res: Response, next: NextFunction): void {
-  if (req.method !== 'POST' || !FACT_CORRECTION_PATH.test(req.path)) {
+function applyScopedBodyEnvelope(req: Request, res: Response, next: NextFunction): void {
+  const limit = FACT_CORRECTION_PATH.test(req.path)
+    ? FACT_CORRECTION_BODY_LIMIT
+    : FIRST_REVIEW_PATH.test(req.path)
+      ? FIRST_REVIEW_BODY_LIMIT
+      : null;
+  if (req.method !== 'POST' || !limit) {
     next();
     return;
   }
-  parseJson({ limit: FACT_CORRECTION_BODY_LIMIT, inflate: false })(req, res, (error?: unknown) => {
+  parseJson({ limit, inflate: false })(req, res, (error?: unknown) => {
     if (error === undefined) {
       next();
       return;
     }
     // body-parser failures happen before Nest reaches its exception filter.
-    // Normalize only this explicitly widened surface so a rejected 32 MiB
+    // Normalize only the explicitly widened surfaces so a rejected JSON
     // envelope remains a client failure (413/415/400), never a misleading 500.
     const status = parserFailureStatus(error);
     if (status !== null) {
@@ -209,7 +217,7 @@ export function applyGlobalSetup(app: INestApplication, appCfg: AppConfig): void
   // Keep this before app.init() registers Nest's default parser.  It is a
   // route discriminator, not a changed global default: every non-target path
   // continues through the existing Nest parser and its existing body limit.
-  app.use(applyFactCorrectionBodyEnvelope);
+  app.use(applyScopedBodyEnvelope);
 
   app.setGlobalPrefix('/api');
 

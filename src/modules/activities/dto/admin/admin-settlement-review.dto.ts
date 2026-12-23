@@ -1,5 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayMinSize,
+  ArrayMaxSize,
+  ValidateNested,
+  IsArray,
+  IsNumber,
+  Matches,
+  Max,
+  IsInt,
+  IsString,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 
@@ -56,6 +70,42 @@ export class AdminSettlementApproveCommandDto {
   @MinLength(1)
   @MaxLength(500)
   note?: string;
+}
+
+export class AdminSettlementContributionChangeDto {
+  @ApiProperty({ minLength: 8, maxLength: 64, description: '本版本对应的场次参与身份' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  participationIdentityId!: string;
+
+  @ApiProperty({ minimum: 0, maximum: 999.99, description: '一审认定贡献值，最多两位小数' })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(999.99)
+  recognizedContributionPoints!: number;
+
+  @ApiProperty({ minLength: 1, maxLength: 500, description: '本人的一审调整理由' })
+  @IsString()
+  @Matches(/\S/u)
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class AdminSettlementFirstApproveCommandDto extends AdminSettlementApproveCommandDto {
+  @ApiPropertyOptional({
+    type: () => [AdminSettlementContributionChangeDto],
+    minItems: 1,
+    maxItems: 2000,
+    description: '仅需提交有变化的到场人员。原送审版保留，调整后另生成待终审版。',
+  })
+  @OmittableOnly()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(2000)
+  @ValidateNested({ each: true })
+  @Type(() => AdminSettlementContributionChangeDto)
+  contributionChanges?: AdminSettlementContributionChangeDto[];
 }
 
 export class AdminSettlementReturnCommandDto {

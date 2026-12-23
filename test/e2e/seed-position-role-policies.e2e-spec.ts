@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { execSync } from 'child_process';
-import { RBAC_SEED_CATALOG } from '../../prisma/seed';
+import { RBAC_SEED_CATALOG, syncPositionPolicies } from '../../prisma/seed';
 import { PrismaService } from '../../src/database/prisma.service';
 import { RBAC_PERMISSION_SEED } from '../../src/modules/permissions/permission-catalog';
 import { RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES } from '../../src/modules/permissions/reserved-super-admin-permission-codes';
@@ -26,8 +26,8 @@ import { assertTestDatabaseUrl } from '../setup/test-db';
 //      当期读数见 `docs/ai-harness/RBAC_MAP.md` 的「角色 → 权限码覆盖」生成表
 //      (`pnpm docs:rbacmap` 生成,禁手改);本 spec 的断言取自 seed 事实闭包,
 //      **不依赖这段散文**。
-//   2. 6 条默认 policy(3 正职管理 + 3 副职只读,scopeMode 全 TREE);org-supervisor 不是 policy 目标
-//   3. R5 v0.49 CI 断言:副职只映射对应只读角色,码集恒零写/零敏感
+//   2. 10 条默认 policy(管理、只读与独立发布审核,scopeMode 全 TREE);org-supervisor 不是 policy 目标
+//   3. R5 v0.49 CI 断言:副职只读投影不变，指定副职另有发布审核角色
 //   4. R5 运行时护栏生效:人为给副职塞管理 policy 后重跑 seed → 非 0 退出
 //   5. 只读角色 RolePermission 精确同步:补缺失、删脏写码
 //   6. 零指派 + 零漂移:5 个职务/分管角色无任何 RoleBinding 持有者(判权零影响);
@@ -252,9 +252,15 @@ describe('prisma/seed.ts — position role policies + v0.61.0 activity workflow(
         roleCode: p.role.code,
         scopeMode: p.scopeMode,
       }))
-      .sort((a, b) => a.positionCode.localeCompare(b.positionCode));
+      .sort(
+        (a, b) =>
+          a.positionCode.localeCompare(b.positionCode) || a.roleCode.localeCompare(b.roleCode),
+      );
     expect(got).toEqual(
-      [...EXPECTED_POLICIES].sort((a, b) => a.positionCode.localeCompare(b.positionCode)),
+      [...EXPECTED_POLICIES].sort(
+        (a, b) =>
+          a.positionCode.localeCompare(b.positionCode) || a.roleCode.localeCompare(b.roleCode),
+      ),
     );
     // conditionJson 不用;status 全 ACTIVE
     expect(policies.every((p) => p.conditionJson === null)).toBe(true);
@@ -263,7 +269,7 @@ describe('prisma/seed.ts — position role policies + v0.61.0 activity workflow(
     expect(policies.some((p) => p.role.code === ORG_SUPERVISOR_ROLE_SEED.code)).toBe(false);
   });
 
-  it('3. R5 v0.49:三个副职恰好映射对应只读角色且 scope=TREE', async () => {
+  it('3. R5 v0.49:副职保留只读投影，仅副队长和副部长另有独立发布审核角色', async () => {
     expect(runSeed({ ...SEED_ENV, SUPER_ADMIN_USERNAME: 'pr7-seed-su-3' }).code).toBe(0);
 
     const policies = await prisma.organizationPositionRolePolicy.findMany({
@@ -286,9 +292,15 @@ describe('prisma/seed.ts — position role policies + v0.61.0 activity workflow(
           roleCode: policy.role.code,
           scopeMode: policy.scopeMode,
         }))
-        .sort((a, b) => a.positionCode.localeCompare(b.positionCode)),
+        .sort(
+          (a, b) =>
+            a.positionCode.localeCompare(b.positionCode) || a.roleCode.localeCompare(b.roleCode),
+        ),
     ).toEqual(
-      [...EXPECTED_VICE_POLICIES].sort((a, b) => a.positionCode.localeCompare(b.positionCode)),
+      [...EXPECTED_VICE_POLICIES].sort(
+        (a, b) =>
+          a.positionCode.localeCompare(b.positionCode) || a.roleCode.localeCompare(b.roleCode),
+      ),
     );
   });
 
@@ -486,7 +498,7 @@ describe('prisma/seed.ts — position role policies + v0.61.0 activity workflow(
     expect(policies.every((p) => p.updatedAt.getTime() === p.createdAt.getTime())).toBe(true);
   });
 
-  it('9. 三类 reviewer 零 PositionRolePolicy；final reviewer 精确 5 码且零持有', async () => {
+  it('9. 仅发布审核员默认绑定四职务，结算一审和终审零职务策略；final reviewer 精确 5 码且零持有', async () => {
     expect(runSeed({ ...SEED_ENV, SUPER_ADMIN_USERNAME: 'pr9-seed-su-8' }).code).toBe(0);
 
     // 码集逐码相等(read + 终审两码 + reopen + final-return)。
@@ -515,11 +527,29 @@ describe('prisma/seed.ts — position role policies + v0.61.0 activity workflow(
     // 零持有(冻结稿 BD-2:生产绑定 = PR11 公告导入建立真实任职后运营经 role-bindings CRUD 挂;
     // seed 绝不发绑定 —— RoleBinding 全类型)
     expect(await prisma.roleBinding.count({ where: { roleId: role.id } })).toBe(0);
-    // 零 policy 行(终审不随职务自动推导,必须显式 RoleBinding;与 org-supervisor 同为非 policy 目标)
-    expect(
-      await prisma.organizationPositionRolePolicy.count({
-        where: { roleId: { in: reviewerRoles.map((reviewerRole) => reviewerRole.id) } },
-      }),
-    ).toBe(0);
+    const query = () =>
+      prisma.organizationPositionRolePolicy.findMany({
+        where: { roleId: { in: reviewerRoles.map((r) => r.id) } },
+        select: {
+          role: { select: { code: true } },
+          position: { select: { code: true } },
+          scopeMode: true,
+          status: true,
+          updatedAt: true,
+        },
+        orderBy: { position: { code: 'asc' } },
+      });
+    const policies = await query();
+    expect(policies.map((p) => [p.position.code, p.role.code, p.scopeMode, p.status])).toEqual(
+      ['dept-deputy', 'dept-leader', 'team-leader', 'vice-captain'].map((position) => [
+        position,
+        'activity-publish-reviewer',
+        'TREE',
+        'ACTIVE',
+      ]),
+    );
+    await syncPositionPolicies(prisma);
+    await syncPositionPolicies(prisma);
+    expect(await query()).toEqual(policies);
   });
 });
