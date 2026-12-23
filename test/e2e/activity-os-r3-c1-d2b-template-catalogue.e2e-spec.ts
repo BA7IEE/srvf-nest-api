@@ -245,11 +245,11 @@ describe('C1 D2b App options HTTP eligibility and exact pagination', () => {
     '%s validates required organization and standard page/pageSize only',
     async (name) => {
       for (const [query, field] of [
-        [{}, 'organizationId'],
-        [{ organizationId: 'x' }, 'organizationId'],
-        [{ organizationId, page: 0 }, 'page'],
-        [{ organizationId, pageSize: 101 }, 'pageSize'],
-        [{ organizationId, limit: 20 }, 'limit'],
+        [{}, '所属组织'],
+        [{ organizationId: 'x' }, '所属组织'],
+        [{ organizationId, page: 0 }, '页码'],
+        [{ organizationId, pageSize: 101 }, '每页条数'],
+        [{ organizationId, limit: 20 }, '此处不允许提交查询条数'],
       ] as const) {
         const response = await get(name, query);
         expectBizError(response, BizCode.BAD_REQUEST, { strictMessage: false });

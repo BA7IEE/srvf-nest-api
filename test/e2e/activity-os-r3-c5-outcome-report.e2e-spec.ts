@@ -169,11 +169,11 @@ describe('C5 outcome report HTTP', () => {
     ]) {
       const failure = await batch(body);
       expectBizError(failure, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(failure.body.message).toMatch(/activityIds|unexpected/);
+      expect(failure.body.message).toContain('unexpected' in body ? '多余信息' : '活动列表');
     }
     const unknownQuery = await get(a.id).query({ asOf: '2099-01-01' });
     expectBizError(unknownQuery, BizCode.BAD_REQUEST, { strictMessage: false });
-    expect(unknownQuery.body.message).toContain('asOf');
+    expect(unknownQuery.body.message).toContain('统计时间');
     expectBizError(
       await batch({ activityIds: [a.id, key()] }),
       BizCode.ACTIVITY_OUTCOME_REFERENCE_UNAVAILABLE,

@@ -247,28 +247,28 @@ describe('App 视角本人自助改密 PUT /api/app/v1/me/password (P2-3)', () =
       ({ authHeader } = await loginAs(app, 'appcmpdtouser1'));
     });
 
-    it('缺 oldPassword → BAD_REQUEST,message 含 oldPassword', async () => {
+    it('缺 oldPassword → BAD_REQUEST,message 含原密码', async () => {
       const res = await request(httpServer(app))
         .put(APP_PATH)
         .set('Authorization', authHeader)
         .send({ newPassword: NEW_PASSWORD });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('oldPassword');
+      expect(res.body.message).toContain('原密码');
     });
 
-    it('缺 newPassword → BAD_REQUEST,message 含 newPassword', async () => {
+    it('缺 newPassword → BAD_REQUEST,message 含新密码', async () => {
       const res = await request(httpServer(app))
         .put(APP_PATH)
         .set('Authorization', authHeader)
         .send({ oldPassword: TEST_PASSWORD });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('newPassword');
+      expect(res.body.message).toContain('新密码');
     });
 
     it.each(WEAK_PASSWORDS)(
-      'newPassword %s → BAD_REQUEST,message 含 password 关键词',
+      'newPassword %s → BAD_REQUEST,中文提示指明新密码的具体要求',
       async (_label, weak) => {
         const res = await request(httpServer(app))
           .put(APP_PATH)
@@ -276,7 +276,11 @@ describe('App 视角本人自助改密 PUT /api/app/v1/me/password (P2-3)', () =
           .send({ oldPassword: TEST_PASSWORD, newPassword: weak });
 
         expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-        expect(res.body.message.toLowerCase()).toContain('password');
+        expect(res.body.message).toBe(
+          weak.length < 8
+            ? '新密码至少需要 8 个字符'
+            : '新密码至少需要 8 位，且要同时包含字母和数字',
+        );
       },
     );
 
@@ -290,7 +294,7 @@ describe('App 视角本人自助改密 PUT /api/app/v1/me/password (P2-3)', () =
       ['userId', 'cl0000000000000000000usr'],
       ['appAccessReason', 'MEMBER_NOT_LINKED'],
     ])(
-      '额外字段 %s → BAD_REQUEST,message 含字段名(forbidNonWhitelisted 兜底)',
+      '额外字段 %s → BAD_REQUEST,提示包含对应中文名称(forbidNonWhitelisted 兜底)',
       async (field, value) => {
         const res = await request(httpServer(app))
           .put(APP_PATH)
@@ -298,7 +302,16 @@ describe('App 视角本人自助改密 PUT /api/app/v1/me/password (P2-3)', () =
           .send({ oldPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD, [field]: value });
 
         expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-        expect(res.body.message).toContain(field);
+        const names: Record<string, string> = {
+          passwordHash: '密码记录',
+          role: '角色',
+          status: '状态',
+          id: '所选记录',
+          memberId: '队员',
+          userId: '账号',
+          appAccessReason: '登录限制原因',
+        };
+        expect(res.body.message).toBe('此处不允许提交' + names[field]);
       },
     );
   });

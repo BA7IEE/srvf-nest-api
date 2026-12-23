@@ -423,7 +423,7 @@ describe('review-referenced policy real HTTP and database boundary', () => {
       .set('Authorization', readOnly.auth);
     expectBizError(response, BizCode.BAD_REQUEST, { strictMessage: false });
     expect(record(response.body).message).toBe(
-      `property ${Object.keys(query)[0]} should not exist`,
+      'policyId' in query ? '此处不允许提交规则' : '此处不允许提交规则版本',
     );
   }
 

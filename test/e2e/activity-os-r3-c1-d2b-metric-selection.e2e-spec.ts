@@ -470,17 +470,11 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
   it.each([
     [
       { metricRequirementCode: 'unconfigured', metricSetPointer: null },
-      'metricSelection.metricRequirementCode must be one of the following values: not_required, required',
+      '成果填报要求选项无效，请重新选择',
     ],
-    [
-      { metricRequirementCode: 'not_required' },
-      'metricSelection.metricSetPointer should not be null or undefined; metricSelection.metricSetPointer must be an object',
-    ],
-    [{ ...selection, resultValues: [] }, 'metricSelection.property resultValues should not exist'],
-    [
-      null,
-      'metricSelection should not be null or undefined; metricSelection must be an object; nested property metricSelection must be either object or array',
-    ],
+    [{ metricRequirementCode: 'not_required' }, '成果统计项目不能为空'],
+    [{ ...selection, resultValues: [] }, '此处不允许提交成果数据'],
+    [null, '成果统计设置不能为空'],
   ] as const)('strict HTTP input rejects illegal selection %#', async (invalid, message) => {
     const row = await activity();
     const response = await write(ADMIN, row.id, { ...command(), metricSelection: invalid });

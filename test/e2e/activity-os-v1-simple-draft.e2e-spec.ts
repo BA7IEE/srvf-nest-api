@@ -962,7 +962,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     expectBizError(await post({ ...body, isOnline: true }), BizCode.ACTIVITY_MAP_LOCATION_INVALID);
     const mixed = await post({ ...body, templateVersionId: templateId });
     expectBizError(mixed, BizCode.BAD_REQUEST, { strictMessage: false });
-    expect(mixed.body.message).toContain('templateVersionId');
+    expect(mixed.body.message).toContain('模板版本');
     expectBizError(
       await post({ ...body, instance: { ...body.instance, registrationDeadline: facts.endAt } }),
       BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID,

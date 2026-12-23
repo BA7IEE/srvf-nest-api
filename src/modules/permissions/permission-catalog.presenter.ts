@@ -24,7 +24,7 @@
  * ⚠️ **不要改用 `ALL_PERMISSION_SEED` 当 ② 的全集** —— 它是**具名子集不是闭包**
  * (实测只装 rbac/PR-2A/PR-2B/user/audit/sms/wechat/wecom/realname/authz/announcement-import/
  * meta/member-account/notification-replay,不含 attachment / member / activity / 招新 / 保险……)。
- * 这里按导出名后缀 `_PERMISSION_SEED` 反射取并集,实测 237 = 元数据条目数,两向零差集。
+ * 这里按导出名后缀 `_PERMISSION_SEED` 反射取并集,与元数据逐项核对,两向零差集。
  * 反射会不会漏掉「将来某个不叫这个后缀的新数组」?会 —— 所以判据对这条做**双向集合相等**
  * 并带地板锚点:漏一条就当场红并点名,不会静默缩水。
  */

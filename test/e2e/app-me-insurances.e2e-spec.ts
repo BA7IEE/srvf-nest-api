@@ -224,7 +224,7 @@ describe('App /api/app/v1/me/insurances(保险 T2 自助 CRUD)', () => {
     });
     // BAD_REQUEST 透传 ValidationPipe 字段细节,跳过严格 message 断言(helper 既有口径)
     expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-    expect(String(res.body.message)).toContain('memberId');
+    expect(String(res.body.message)).toContain('队员');
   });
 
   // ============== list ==============

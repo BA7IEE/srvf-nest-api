@@ -516,6 +516,8 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 
 #### 2.6.1 权限目录 + 角色分类三字段(P1-32 PR 2,**纯 additive**)— ✅ 已发 main
 
+权限名称与业务说明用于展示，授权和提交仍使用原权限码。各端表单校验失败时，仍返回 HTTP 400、业务码 40000 和原有响应结构，消息改为中文。请按业务码处理错误，不要解析消息中的字段名或校验器原文。
+
 > 冻结稿 [`rbac-permission-catalog-t0-review.md`](../archive/reviews/rbac-permission-catalog-t0-review.md) §6 / §9.1。
 > **本刀只加不改**:既有接口 wire 一条没删没改,`PermissionResponseDto` / 分页列表响应逐字不动 ——
 > 旧前端不适配也照常工作,适配了才多出下面这些能力。

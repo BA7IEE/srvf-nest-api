@@ -77,7 +77,7 @@ describe('GET /api/admin/v1/users(管理列表)', () => {
 
       expect(res.status).toBe(BizCode.BAD_REQUEST.httpStatus);
       expect(res.body.code).toBe(BizCode.BAD_REQUEST.code);
-      expect(res.body.message).toContain('pageSize');
+      expect(res.body.message).toContain('每页条数');
     });
 
     it('page=0(违反 @Min(1)) → BAD_REQUEST', async () => {
@@ -89,7 +89,7 @@ describe('GET /api/admin/v1/users(管理列表)', () => {
         .set('Authorization', authHeader);
 
       expect(res.status).toBe(BizCode.BAD_REQUEST.httpStatus);
-      expect(res.body.message).toContain('page');
+      expect(res.body.message).toContain('页码');
     });
 
     it('pageSize=-1(违反 @Min(1)) → BAD_REQUEST', async () => {
@@ -101,7 +101,7 @@ describe('GET /api/admin/v1/users(管理列表)', () => {
         .set('Authorization', authHeader);
 
       expect(res.status).toBe(BizCode.BAD_REQUEST.httpStatus);
-      expect(res.body.message).toContain('pageSize');
+      expect(res.body.message).toContain('每页条数');
     });
   });
 

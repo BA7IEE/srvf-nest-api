@@ -44,7 +44,7 @@ const EXPECTED_USER_DETAIL_RESPONSE_KEYS = [
 ].sort();
 
 // PATCH /api/admin/v1/users/:id 禁字段(UpdateUserDto 仅允许 email/nickname/avatarKey)
-// 7 字段 it.each:三件断言 HTTP 400 + BizCode.BAD_REQUEST + message 含字段名
+// 7 字段 it.each:三件断言 HTTP 400 + BizCode.BAD_REQUEST + 提示包含对应中文名称
 const FORBIDDEN_PATCH_FIELDS: Array<[string, unknown]> = [
   ['username', 'newname'],
   ['role', 'USER'],
@@ -182,14 +182,14 @@ describe('users 管理接口 CRUD 基础路径', () => {
       ({ authHeader } = await loginAs(app, 'fieldsuper1'));
     });
 
-    it('缺 password → BAD_REQUEST,message 含 password', async () => {
+    it('缺 password → BAD_REQUEST,message 含密码', async () => {
       const res = await request(httpServer(app))
         .post('/api/admin/v1/users')
         .set('Authorization', authHeader)
         .send({ username: 'crmissp1' });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('password');
+      expect(res.body.message).toContain('密码');
     });
 
     it('password 7 字符(< MinLength(8)) → BAD_REQUEST', async () => {
@@ -199,7 +199,7 @@ describe('users 管理接口 CRUD 基础路径', () => {
         .send({ username: 'crshort1', password: 'Passw1!' });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('password');
+      expect(res.body.message).toContain('密码');
     });
 
     it('password 纯字母无数字 → BAD_REQUEST', async () => {
@@ -209,7 +209,7 @@ describe('users 管理接口 CRUD 基础路径', () => {
         .send({ username: 'crpureletter1', password: 'PasswordOnly' });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('password');
+      expect(res.body.message).toContain('密码');
     });
 
     it('password 纯数字无字母 → BAD_REQUEST', async () => {
@@ -219,17 +219,17 @@ describe('users 管理接口 CRUD 基础路径', () => {
         .send({ username: 'crpurenum1', password: '12345678' });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('password');
+      expect(res.body.message).toContain('密码');
     });
 
-    it('username 含非法字符 → BAD_REQUEST,message 含 username', async () => {
+    it('username 含非法字符 → BAD_REQUEST,message 含用户名', async () => {
       const res = await request(httpServer(app))
         .post('/api/admin/v1/users')
         .set('Authorization', authHeader)
         .send({ username: 'bad!@#name', password: TEST_PASSWORD });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('username');
+      expect(res.body.message).toContain('用户名');
     });
   });
 
@@ -380,7 +380,7 @@ describe('users 管理接口 CRUD 基础路径', () => {
         .set('Authorization', authHeader);
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('id');
+      expect(res.body.message).toContain('所选记录');
     });
   });
 
@@ -402,7 +402,7 @@ describe('users 管理接口 CRUD 基础路径', () => {
       expect(dbUser?.nickname).toBe('NewNickname');
     });
 
-    // it.each 7 个禁用字段:三件断言(HTTP 400 + BizCode + message 含字段名)
+    // it.each 7 个禁用字段:三件断言(HTTP 400 + BizCode + 提示包含对应中文名称)
     describe('字段白名单(7 字段 it.each)', () => {
       let authHeader: string;
       let targetId: string;
@@ -414,7 +414,7 @@ describe('users 管理接口 CRUD 基础路径', () => {
       });
 
       it.each(FORBIDDEN_PATCH_FIELDS)(
-        'PATCH /:id 传禁用字段 %s → 400 / BAD_REQUEST / message 含字段名',
+        'PATCH /:id 传禁用字段 %s → 400 / BAD_REQUEST / 提示包含对应中文名称',
         async (field, value) => {
           const res = await request(httpServer(app))
             .patch(`/api/admin/v1/users/${targetId}`)
@@ -424,7 +424,16 @@ describe('users 管理接口 CRUD 基础路径', () => {
           expect(res.status).toBe(BizCode.BAD_REQUEST.httpStatus);
           expect(res.body.code).toBe(BizCode.BAD_REQUEST.code);
           expect(res.body.data).toBeNull();
-          expect(res.body.message).toContain(field);
+          const names: Record<string, string> = {
+            username: '用户名',
+            role: '角色',
+            password: '密码',
+            passwordHash: '密码记录',
+            status: '状态',
+            deletedAt: '删除时间',
+            id: '所选记录',
+          };
+          expect(res.body.message).toBe('此处不允许提交' + names[field]);
         },
       );
     });
@@ -559,7 +568,7 @@ describe('users 管理接口 CRUD 基础路径', () => {
         .send({ role: 'INVALID_ROLE' });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('role');
+      expect(res.body.message).toContain('角色');
     });
 
     it('PATCH /:id/status { status: "WEIRD" } → BAD_REQUEST(@IsEnum 拒)', async () => {
@@ -569,7 +578,7 @@ describe('users 管理接口 CRUD 基础路径', () => {
         .send({ status: 'WEIRD' });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('status');
+      expect(res.body.message).toContain('状态');
     });
 
     it('PUT /:id/password { newPassword: "short" } → BAD_REQUEST(MinLength(8) 拒)', async () => {
@@ -579,7 +588,7 @@ describe('users 管理接口 CRUD 基础路径', () => {
         .send({ newPassword: 'short' });
 
       expectBizError(res, BizCode.BAD_REQUEST, { strictMessage: false });
-      expect(res.body.message).toContain('newPassword');
+      expect(res.body.message).toContain('新密码');
     });
   });
 });
