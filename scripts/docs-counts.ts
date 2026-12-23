@@ -1,13 +1,6 @@
 /**
- * docs-counts.ts — current-state §1 计数块生成 / 校验(Harness 2.0 T0 §1.4 / d2)
- *
- * 把"事实计数"从人工维护改为脚本从真源数出,消灭计数漂移(历史在案三次:
- * migration 恒 49 实为 50、RBAC_MAP 76→191、模块 CLAUDE.md 9→11)。
- *
- * 提取方式(第五轮 review R5-02 起):词法 regex 改 TypeScript AST 真源计数——
- * 注释 / 字符串 / 模板字面量中的形似代码不再误计,`@Controller (` / 同行 union /
- * 双引号字面量等合法书写不再漏计;绕过样例回归测试:scripts/harness-guards.selftest.ts
- * (`pnpm tsx scripts/harness-guards.selftest.ts`)。
+ * 提供权限闭包和源码统计工具。现行 current-state.md 不再维护计数块。
+ * 注释和字符串里的示例不计入 TypeScript AST 统计。
  *
  * 真源(与既有守卫同口径,不另造第二套):
  *   模块          = src/modules 一级目录数
@@ -22,7 +15,7 @@
  *                   `src/modules/permissions/permission-catalog.ts`)权限码集合大小
  *                   (AST:`code: '…'` 属性 + `*_CODE` 常量;同时保留
  *                   scripts/check-rbac-map.ts 镜像正则做第二口径交叉校验,
- *                   双口径分歧 → exit 2 —— 守住闭包书写契约并强制三解析器同步)
+ *                   双口径分歧 → exit 2，核对权限码写法及提取器)
  *   AuditLogEvent = audit-logs.types.ts `AuditLogEvent` 联合类型字符串成员数(同行 / 多行书写均可)
  *   内建角色      = prisma/seed.ts `*.rbacRole.upsert(…)` 调用数
  *   Cron          = src/**\/*.ts 中 @Cron(...) 装饰器数
@@ -45,10 +38,9 @@ const BEGIN = '<!-- counts:begin -->';
 const END = '<!-- counts:end -->';
 
 // 权限事实只允许来自这两个具名文件；禁止改成目录扫描，避免把业务字符串误算成权限码。
-// generate-rbac-map.ts / check-rbac-map.ts 各自保留同款清单，三处都调 assertSeedFactsClosure()
-// 交叉核验 ⇒ 改这里而漏改另外两处会当场抛错，不会静默。
+// check-rbac-map.ts 的同一清单通过 assertSeedFactsClosure() 与此处交叉核对。
 //
-// ⚠️ **顺序也是判据的一部分**:assertSeedFactsClosure 逐位比对,三份副本必须逐字同序。
+// ⚠️ **顺序也是判据的一部分**：assertSeedFactsClosure 逐位比对，文件必须逐字同序。
 // ⚠️ 从这个数组里摘掉一个文件 ⇒ 权限码全集**静默缩水**,而缩水后的全集恒是
 //    RBAC_SEED_CATALOG 各桶并集的子集 ⇒ check-permission-catalog-closure 的方向 (a) 反而全绿。
 //    抓住这种缩水的是它的方向 (b)(桶里有、全集没有)。
@@ -94,7 +86,7 @@ function walkTsFiles(rel: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// AST 提取器(导出供 scripts/harness-guards.selftest.ts 喂合成样例回归)
+// AST 提取器也供权限目录等静态检查复用。
 // ---------------------------------------------------------------------------
 
 function parseSource(source: string): ts.SourceFile {
@@ -435,5 +427,5 @@ function main(): void {
   process.stdout.write('✓ counts 块已更新\n');
 }
 
-// 供 selftest 以 import 方式复用提取器;直跑(pnpm docs:counts[:check])才执行 main
+// 被其他检查导入时只提供提取器，直接运行时才执行 main。
 if (require.main === module) main();

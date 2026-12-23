@@ -45,9 +45,9 @@ import { roleBindingSafeSelect } from './role-bindings.select';
 //   带 scope 的角色绑定管理面 service。判权单轨 service 层 rbac.can(0 @Roles;沿 supervision-assignments 范式)。
 //   建 / 改 / 软删写 audit(inline;resourceType='role_binding';event role-binding.{create,update,revoke} + extra.viaPath='role-binding')。
 //
-// **🔴 scoped 绑定可存不判(PR8 边界):** 本 service 建的 GLOBAL / ORGANIZATION / ORGANIZATION_TREE / ACTIVITY /
-//   RESOURCE / SELF 各型绑定**入库即止**;RbacService 只读 scopeType=GLOBAL(全局判权),**绝不判 scoped 行**
-//   (scoped 判权是 PR8 AuthzService)。本 service 绝不进任何 rbac.can / 判权路径,纯数据 + 一致性校验。
+// **🔴 RbacService 只读 scopeType=GLOBAL，绝不判 scoped 行**。
+//   ORGANIZATION / ORGANIZATION_TREE / ACTIVITY / RESOURCE / SELF 由 AuthzService 按资源核对。
+//   本服务负责维护绑定及一致性校验，不替代业务动作判权。
 // **principalId 多态无 FK(沿 Attachment.ownerType/ownerId 范式):** 随 principalType 按存在性校验,不建通用 Prisma FK;
 //   仅 roleId→RbacRole、scopeOrgId→Organization 是真 FK(Restrict)。
 

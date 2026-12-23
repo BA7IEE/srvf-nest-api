@@ -42,7 +42,7 @@ import { RequiresPermission } from '../../common/decorators/route-authz.decorato
 // 终态 scoped-authz PR6「RoleBinding」(2026-07-01;冻结稿 §7.5):带 scope 的角色绑定管理面 controller(4 路由)。
 // @Controller('admin/v1') + 完整子路径 role-bindings[/:id];判权单轨 service 层 rbac.can(role-binding.*);
 // 入口仅全局 JwtAuthGuard,**不**挂 @Roles。
-// **🔴 scoped 绑定入库即止,RbacService 只读 GLOBAL、绝不判 scoped**(判权是 PR8 AuthzService)。
+// **🔴 RbacService 只读 GLOBAL、绝不判 scoped**。scoped 绑定由 AuthzService 按资源核对。
 
 // 从 @Req() 构造 AuditMeta(沿 supervision-assignments / content 范式;D8 拍板不引入 ALS)。
 function buildAuditMeta(req: Request): AuditMeta {

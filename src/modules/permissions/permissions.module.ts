@@ -41,7 +41,7 @@ import { UserRolesService } from './user-roles.service';
 // - 14 条 rbac.* permission seed + `ops-admin` 角色 + bootstrap:**已于 PR #8 完成**
 // 仍未做(留后续 PR):
 // - ADMIN 内置角色配 USER 级权限(Slow-3;等业务方拍板)
-// 当前事实以 docs/current-state.md 与本目录 CLAUDE.md 为准。
+// 当前事实以 docs/current-state.md 与本目录 AGENTS.md 为准。
 //
 // 本模块归口设计(沿 dictionaries 单模块多 controller 范式):
 // - 同一 PermissionsModule 同时管理 Permission + RbacRole + RolePermission + RbacService,

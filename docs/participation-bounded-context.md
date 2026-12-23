@@ -1,6 +1,6 @@
 # Participation Bounded Context Map
 
-> 当前代码按模块分目录，定位入口见 §2 和 §6。场次考勤从[打卡事件和有效服务时段](reference/attendance-authz-wecom.md)读取事实，结算和完结见[活动模块](../src/modules/activities/CLAUDE.md)。
+> 当前代码按模块分目录，定位入口见 §2 和 §6。场次考勤从[打卡事件和有效服务时段](reference/attendance-authz-wecom.md)读取事实，结算和完结见[活动模块](../src/modules/activities/AGENTS.md)。
 >
 > §3 至 §5 保留旧模型与迁移背景，其中 `AttendanceSheet`、`AttendanceRecord`、`ActivityCheckIn` 及其审核链已退役。关闭写入开关也不会恢复旧链。
 
@@ -8,8 +8,7 @@
 
 - 命名并描述当前 participation 业务上下文的边界范围。
 - **不发起额外代码 / schema 重构、不合并模块、不改 API path**；本文随各已批准批次登记已经落地的事实。
-- 把现有跨模块耦合(`attendances` → `Activity` / `ActivityRegistration` / `ContributionRule`)从"凭经验知道"提升为显式文档。
-- 让后续 PR review 与新会话能在一页内理解 `Activity → ActivityPosition / ActivityRegistration → AttendanceSheet → AttendanceRecord + ContributionRule` 这一链条的状态语义与事务边界。
+- 从活动、场次和报名定位到打卡事件与有效服务时段，再按结算版本、入账批次和有效关账版本核对结果。
 - 标明活动、报名、场次考勤、贡献规则和活动评价各自的职责与目录，便于跨模块核对。
 
 ---
@@ -39,7 +38,7 @@
 |---|---|---|
 | [`src/modules/certificates/`](../src/modules/certificates/) | `Certificate` | (1) FK 只到 `Member` + 自引用(`supersededByCertId`)+ `verifiedBy` Member 自校验链;**没有任何 FK** 指向 `Activity` / `ActivityRegistration` / `AttendanceSheet` / `AttendanceRecord` / `ContributionRule`。(2) `certificates.service.ts` 与 `app-my-certificates.service.ts` 完全**不读**上述任何表(grep 验证 0 命中)。(3) Certificate 的语义是**队员资格证书 / 外部资质**(潜水证 / 急救证),由管理员针对 Member 录入并 `verify`,**不是**参与活动后的产物。更接近一个独立的 `member-qualifications` / member credentials 上下文,本期保持独立。 |
 
-> **例外触发条件(本文不开启,只列出)**:未来若新增"完成 X 次某类活动后系统颁发 Certificate"的发证规则,并且 `Certificate` 引入 FK 指向 `Activity` / `AttendanceSheet`,则需要重新评审是否纳入 participation。届时**必须**先开评审,**不**由 AI 自行扩边界。
+> **例外触发条件(本文不开启,只列出)**:未来若新增"完成 X 次某类活动后系统颁发 Certificate"的发证规则,并且 `Certificate` 引入 FK 指向 `Activity` 或其结算版本,则需要重新评审是否纳入 participation。届时**必须**先开评审,**不**由 AI 自行扩边界。
 
 ---
 
@@ -87,7 +86,7 @@ Activity (statusCode: draft / published / completed / cancelled)
                           │   tx.contributionRule.findMany
 AttendanceRecord.roleCode ┘
 
-InsuranceEligibilityEvidence (D-INSURANCE v3 + 第 82 migration；未 deploy)
+InsuranceEligibilityEvidence (D-INSURANCE v3 + 第 82 migration)
   ├─ source: memberInsuranceId? / teamInsuranceCoverageId? [均 Restrict]
   └─ owner: activityRegistrationId? / teamJoinApplicationId? [均 Restrict]
        └─ activityRegistrationRevisionId? [与 registrationId 复合 Restrict FK]
@@ -149,7 +148,7 @@ Certificate (不在 participation 图内)
 
 > **D-INSURANCE v3 + D82 当前事实**：旧 header-only evidence 永久保留且不回填；新报名/重报在创建 RegistrationRevision 后写同头 revision-bound evidence。approval 对 currentRevision>0 只认该 revision 恰一份 evidence，不回落旧头证据；currentRevision=0 仅兼容恰一份 revisionId=NULL legacy evidence。结构/FK/member/immutable 约束仍分别以 23514/23503/55000 fail-closed；gate=false 仍 0 evidence。上线须 drain→独立 deploy D81/D82→保持 drain 切整批 runtime，禁新旧混跑或旧版回滚。
 
-> **F2/F3 当前事实**:`ActivityCheckIn` 已提供 App 本人签到/签退/当前状态 3 个 canonical 端点，
+> **F2/F3 历史实现（已退役）**:`ActivityCheckIn` 已提供 App 本人签到/签退/当前状态 3 个 canonical 端点，
 > 以及 Admin 证据列表/只读考勤草稿 2 个 canonical 端点。首次 App create / checkout CAS 统一先过
 > `ActivityCheckInLocationPolicy`：活动坐标与通过 DTO 的请求坐标完整合法且原始 Haversine 距离不超过配置半径才写。
 > 活动定位异常/策略层非法坐标/超范围返回 22080，请求 DTO 缺失或非法沿 40000，均零派生写；已有合法 winner 的幂等重试仍 200。Admin 两端点不写
@@ -185,7 +184,7 @@ Certificate (不在 participation 图内)
 
 ### 5.2 允许 / 禁止的跨模块访问形式
 
-> **2026-07-15 当前规则**:本节取代本文件仍可能引用 D11/D-S10 的旧历史措辞；考勤提交不再推动 Activity.completed，活动完结唯一通路是 activities 模块 `complete` action。
+> **2026-07-15 历史规则**:本节取代本文件仍可能引用 D11/D-S10 的旧历史措辞；考勤提交不再推动 Activity.completed，活动完结唯一通路是 activities 模块 `complete` action。
 
 | 行为 | 是否允许 | 说明 |
 |---|---|---|
@@ -280,6 +279,7 @@ Certificate (不在 participation 图内)
 | Admin Activities | `admin/v1/activities` | [`activities.controller.ts`](../src/modules/activities/activities.controller.ts) |
 | Admin Registrations | `admin/v1/activities/:activityId/registrations` | [`activity-registrations.controller.ts`](../src/modules/activity-registrations/activity-registrations.controller.ts) |
 | Admin Member Attendance | `GET /api/admin/v1/members/:memberId/participation-summary` | [队员参与汇总](../src/modules/attendances/controllers/admin-member-attendance.controller.ts) |
+| Admin 结算审核 | `/api/admin/v1/attendance-settlements` | [结算版本审核](../src/modules/activities/controllers/admin-attendance-settlements.controller.ts) |
 | Admin ActivityCheckIns | `GET /api/admin/v1/activities/:activityId/check-ins` | [活动考勤读取](../src/modules/attendances/controllers/admin-activity-check-ins.controller.ts) |
 | ActivityFeedbacks | App self PUT/GET + Admin `GET /api/admin/v1/activities/:activityId/{feedbacks,feedback-summary}` | [`src/modules/activity-feedbacks/`](../src/modules/activity-feedbacks/) |
 | System ContributionRules | `system/v1/contribution-rules` | [`contribution-rules.controller.ts`](../src/modules/contribution-rules/contribution-rules.controller.ts) |
@@ -303,7 +303,7 @@ Certificate (不在 participation 图内)
 | `POST /api/app/v1/my/registrations` + `GET /api/app/v1/my/registrations*`(报名 / 查询 / 取消) | [`controllers/app-my-registrations.controller.ts`](../src/modules/activity-registrations/controllers/app-my-registrations.controller.ts) |
 | `GET /api/app/v1/my/participation-summary` | [本人参与汇总](../src/modules/attendances/controllers/app-my-participation-summary.controller.ts) |
 | `POST /api/app/v1/activities/:activityId/sessions/:sessionId/punches/check-in`、`check-out` 与 `GET .../my-punch-state` | [场次打卡](../src/modules/attendances/controllers/app-activity-punches.controller.ts) |
-| `PUT / GET /api/app/v1/my/activities/:activityId/feedback`（approved 到场者本人评价；无评价 GET 仍 200） | [`controllers/app-activity-feedbacks.controller.ts`](../src/modules/activity-feedbacks/controllers/app-activity-feedbacks.controller.ts) |
+| `PUT / GET /api/app/v1/my/activities/:activityId/feedback`（以最新有效关账版本的到场结果和正向服务账核验本人资格；无评价 GET 仍 200） | [`controllers/app-activity-feedbacks.controller.ts`](../src/modules/activity-feedbacks/controllers/app-activity-feedbacks.controller.ts) |
 
 > 报名及个人汇总使用 `/api/app/v1/my/*`，场次打卡使用 `/api/app/v1/activities/*`,where 子句永远以 `currentUser.memberId` 锁本人(`scope = self`)。历史 `/v2/users/me/*` legacy controller 已于 **Route B Phase 4d2 删除**(原 legacy 与 app 双路径边界问题已收口);新移动端能力**只在** `/api/app/v1/*` 落地。
 
@@ -315,13 +315,13 @@ Certificate (不在 participation 图内)
 
 1. **判定归属**。先区分活动、岗位、报名、打卡、结算、评价、贡献规则等单个实体与跨实体流程。
    - 如果属于单实体,落在对应模块的 service;
-   - 跨实体规则先按业务归属查 [活动结算](../src/modules/activities/settlement-draft.service.ts) 或 [场次考勤](../src/modules/attendances/CLAUDE.md)。职责拆分见[架构边界](architecture-boundary.md)。
+   - 跨实体规则先按业务归属查 [活动结算](../src/modules/activities/settlement-draft.service.ts) 或 [场次考勤](../src/modules/attendances/AGENTS.md)。职责拆分见[架构边界](architecture-boundary.md)。
 
 2. **保留现有目录**。参与业务横跨 §2 的五个模块，重组前须单独评审、记录决策并由维护者确认。
 
-3. **禁止扩 certificates 边界**:**不**把 [`certificates/`](../src/modules/certificates/) 模块纳入 participation;**除非**未来出现明确的"完成活动后系统颁发 Certificate"发证规则,且 `Certificate` 引入 FK 指向 `Activity` / `AttendanceSheet`。届时**必须**先开评审。
+3. **禁止扩 certificates 边界**:**不**把 [`certificates/`](../src/modules/certificates/) 模块纳入 participation;**除非**未来出现明确的"完成活动后系统颁发 Certificate"发证规则,且 `Certificate` 引入 FK 指向 `Activity` 或其结算版本。届时**必须**先开评审。
 
-4. **新增跨表写**:**必须**在 PR 描述中明确说明 transaction boundary;**必须**说明是否扩散了 §5.2 的写边界。默认**不扩散**；当前 attendances submit 已不再写 Activity.completed。
+4. **新增跨表写**必须在 PR 中说明事务边界与影响范围。默认不扩大写入范围，打卡与提交结算都不直接推进活动完结。
    场次打卡仅由考勤写入服务创建事实，不得借此修改活动或报名。
 
 5. **新增 ContributionRule 消费方**:**必须**说明是否复用 `attendances` 现有的 `applyContributionRulePrefill` 语义;如果新消费方走自己的 lookup 路径,**必须**说明为什么不复用以及如何保持语义一致(档位 / cap / 默认值兜底)。

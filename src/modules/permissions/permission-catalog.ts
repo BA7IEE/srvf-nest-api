@@ -4,13 +4,7 @@
  * ──────────────────────────────────────────────────────────────────────────
  * 这个文件是什么
  *
- * 系统拥有的每一条权限码,连同它的 module / action / resourceType / description,
- * 都定义在这里。本刀(P1-32 PR 1)把它们从两处旧位置**原样搬来**,一个字面量都没改:
- *   · `prisma/seed.ts` 里的 58 个 `*_PERMISSION_SEED` 数组与权限码常量;
- *   · `src/modules/permissions/rbac-seed-facts.ts`(该文件已删除,内容并入本文件)。
- *
- * 搬家前后的四条等式已实测成立(比集合不比计数):权限码全集 / Permission 表行 /
- * 内建角色集合 / RolePermission (role, permission) 对,全部逐元素一致。
+ * 在这里定义权限码的 module / action / resourceType / description。
  *
  * ──────────────────────────────────────────────────────────────────────────
  * 这个文件**不是**什么:它不装角色映射
@@ -19,23 +13,20 @@
  * `OPS_ADMIN_PERMISSION_SEED` / `BIZ_ADMIN_PERMISSION_SEED` / `ORG_ADMIN_PERMISSION_SEED`
  * 与各 `*_PERMISSION_CODES` 清单、各排除集,以及 `RBAC_SEED_CATALOG` 本身。
  * 分界线是「定义一条码」与「把码发给谁」——后者是策略,会随组织调整而变;
- * 前者是系统能力的清单,PR 2 起要往上挂中文名 / 分类 / 风险 / 授予策略等元数据。
+ * 前者是系统能力的清单，元数据另有中文名、分类、风险和授予策略。
  *
  * ──────────────────────────────────────────────────────────────────────────
  * 🔴 权限码书写契约:只能是 `code: '<literal>'` 或 `*_CODE = '<literal>'`
  *
- * 禁止模板串、拼接、变量或任何计算构造。三个解析器按这个形态读本文件:
- * `docs-counts` 的 typed-AST 提取器(权限码全集真源)、`check-rbac-map` 的镜像正则
- * (第二口径交叉校验)、`generate-rbac-map` 的生成器正则。写成别的形态,
- * 全集会**静默缩水**——而缩水后的全集恒是各桶并集的子集,
- * `check-permission-catalog-closure` 的方向 (a) 反而全绿。改形态必须同步三处解析器并重新拍板。
+ * 禁止模板串、拼接、变量或任何计算构造。scripts/docs-counts.ts 按 AST 提取，
+ * scripts/check-rbac-map.ts 用正则核对。改写字面量可能让两处都漏掉权限码，
+ * 即使各桶并集检查通过也无法证明齐全。改形态必须同步解析器并重新拍板。
  *
  * ──────────────────────────────────────────────────────────────────────────
  * 本文件在 seed 事实闭包内(`SEED_FACTS_CLOSURE`)
  *
- * 闭包 = `prisma/seed.ts` + 本文件,三份逐字副本分居
- * `scripts/docs-counts.ts` / `scripts/generate-rbac-map.ts` / `scripts/check-rbac-map.ts`,
- * 三处都调 `assertSeedFactsClosure()` 交叉核验 ⇒ 漏改一处即抛错,不会静默。
+ * 闭包 = `prisma/seed.ts` + 本文件。scripts/check-rbac-map.ts 调用
+ * scripts/docs-counts.ts 的 assertSeedFactsClosure() 核对文件清单和顺序。
  * **新增权限数组时**:在本文件加数组,并在 `prisma/seed.ts` 的
  * `RBAC_SEED_CATALOG.permissions` 里加一个桶(不要往 `bootstrap` 之类的现有桶里塞),
  * 否则「各桶并集 == 权限码全集」当场红并点名。
@@ -759,8 +750,7 @@ export const SUPERVISION_ASSIGNMENT_PERMISSION_SEED: ReadonlyArray<RbacPermissio
   },
 ];
 
-// role-binding.* 4(终态 scoped-authz PR6「RoleBinding」;冻结稿 §4.3 / §7.5;带 scope 的角色绑定管理面;
-// 沿组织归属域配置/管理码现绑 ops-admin)。**scoped 绑定入库即止,RbacService 只读 GLOBAL、绝不判 scoped**(判权是 PR8)。
+// 角色绑定管理。RbacService 只读 GLOBAL，scoped 绑定由 AuthzService 按资源核对。
 export const ROLE_BINDING_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   {
     code: 'role-binding.read.record',
@@ -935,12 +925,7 @@ export const CERTIFICATE_RECOGNITION_POLICY_PERMISSION_SEED: ReadonlyArray<RbacP
   },
 ];
 
-// membership 4〔终态 scoped-authz PR2〕+ contribution 4 + position 4 + position-rule 4〔终态 scoped-authz PR3〕
-// + position-assignment 4〔终态 scoped-authz PR4〕+ supervision-assignment 4〔终态 scoped-authz PR5〕
-// + role-binding 4〔终态 scoped-authz PR6〕)。
-// position / position-rule 为职务定义配置面;position-assignment 为任职管理面;supervision-assignment 为分管管理面;
-// role-binding 为带 scope 的角色绑定管理面(scoped 入库即止,RbacService 只读 GLOBAL,判权是 PR8)
-//(冻结稿 §4.3;全绑 ops-admin,沿配置/管理码现绑)。
+// 组织归属、职务、任职、分管、角色绑定及贡献规则等管理权限。
 export const PR_2A_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   ...DICT_PERMISSION_SEED,
   ...ORG_PERMISSION_SEED,
@@ -2486,13 +2471,8 @@ export const MEMBER_DELETE_RECORD_CODE = 'member.delete.record';
 // Activity OS R2 / B6 D1:紧急创建同样只留 SUPER_ADMIN 直通,绝不随默认业务角色下放。
 export const ACTIVITY_CREATE_EMERGENCY_RECORD_CODE = 'activity.create.emergency.record';
 
-// 业务面权限码全集(各子数组求和,当前 89 条;运行期日志用 `.length` 输出为准,本注释不逐项维护数字,
-// 组成明细见下方 BIZ_ADMIN_DESCRIPTION。第三轮 review〔v0.38.0〕§F&A-3 使 member-profile 3→4、总 76→77;
-// v0.40.0 参与域收口 +3〔已并入各子数组〕;招新可用性收口 F2/F3 使 recruitment-application 6→8、总 80→82;
-// 十项收口刀D〔2026-07-11〕使 emergency-contact 4→5、总 82→83;十三项收口刀G 证书审核 +1 →84;
-// v0.47.0 F2 attendance.reopen.sheet +1 →85;D-INSURANCE PR2 review.record +1 →86;
-// 〔实测口径〕本注释的历史累加与运行期 `.length` 早已对不上(累加到 86 时实际是 87)——
-// 以运行期日志为准,别照这串加减推算。issue #1055 T1 member-portrait +2 ⇒ 实测 89)
+// 业务权限由下列子集汇总，数量取 BIZ_PERMISSION_SEED.length。
+// 角色实际获授的权限另见 prisma/seed.ts，不能从这里推断。
 export const BIZ_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   ...MEMBER_PERMISSION_SEED,
   ...MEMBER_PORTRAIT_PERMISSION_SEED,

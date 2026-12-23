@@ -1,10 +1,10 @@
 # 交接:后端 ↔ 小程序前端 / 招新 H5
 
-> 下方各阶段的候选、合并和部署说明仅记录当时进度。当前版本见[主干状态](../current-state.md)，调用签名以同版生成客户端为准。
+> 三仓首发已上线。历史记录只说明当时进度。环境与开关见[运行边界](../current-state.md)，接口以同版 OpenAPI 和生成客户端为准。E4、短信和企微保持关闭。
 >
 > 历史客户端接入表含旧考勤方案。复用接口前请查[当前接入说明](../reference/attendance-authz-wecom.md)。
 
-## 封场后补录与重封（候选，未部署）
+## 封场后补录与重封
 
 结算工作台新增 `activityStatusCode` 及 `canUnlockAttendance`。仅当后一项为 true 且有当前封场凭证时才展示解锁，确认后调用 `POST /api/app/v1/my/managed-activities/:activityId/evidence-seals/unlock`，正文传 `expectedSealId`。成功回执包含 `activityId` 和 `supersededSealId`。重读工作台与人员名单，响应丢失不要自动重发。凭证已更换则刷新并重新确认。
 
@@ -16,7 +16,7 @@
 
 沿用后台完结命令及 `activity.complete.record`，手机端还要求当前有效队员为该活动负责人。服务端复核已过结束时间、活动仍为 published、结算已入账或已关账等原有条件，保留历史无结算活动的原判定。状态不符返回 20030，有待审变更时按原规则先处理变更。完结不会代替审核、入账或关账。
 
-## A6 手工结算小时（候选，未合并、未部署）
+## A6 手工结算小时
 
 完整现场证据下，既有结算项编辑与送审会校验有效服务段的合计小时上限。
 允许有明确原因的零认定，机器计算值与人工认定值分开；不能用零消除异常或送审阻塞。
@@ -29,15 +29,15 @@
 - Human 更正后台任务的受理、详情和重试在可信数据库连接不可用时返回 HTTP 503 / `50300`。显示服务暂不可用并保留原任务及操作意图，不切回同步 commit、不重新 prepare 或自动重发。原 `20153`／`20158` 工作流闸位和已有权限校验不变；能够查询但任务不存在时仍沿原 `40400`。
 - 全端 JSON 请求体超限的处理见 [README 的通用约定](README.md#通用请求体错误处理)。本批次不新增路由、权限或请求体上限，也不代表前端页面及生产回归已完成。
 
-## Human 更正后台提交（2026-10-30 云端候选，未安装、未部署）
+## Human 更正后台提交
 
 原准备人完成既有准备后，可受理后台提交、查询进度，并在服务端已独立确认未生效时人工重试原任务。新增 controller 为 `AppManagedActivityTimeCorrectionJobsController`，调用签名和字段见本候选生成的 OpenAPI 与 App client。受理及轮询均重新判当前资格；受理成功、排队、执行、核对都不表示业务已经生效。
 
 整次更正统一生效；只有权威已提交结果才显示完成。增量段数不能当作逐段已发布进度。结果未知时继续显示核对中，不自动重发提交或准备请求。当前不提供新任务取消入口。
 
-六个指定源码／生成文件的修改范围已获批准；仍待维护者本人在对应 worktree 发放逐文件 grant，迁移和 contract 草稿尚未落入正式路径。真实数据库联调与大样本性能尚未验证，不得上线启用或把后台化当作容量通过。实现和恢复边界见[后台提交候选](../plans/activity-os-r5-human-correction-background.md)。
+2026-10-30 的草案和授权范围见[后台提交候选](../plans/activity-os-r5-human-correction-background.md)。真实数据操作须单独授权。
 
-**实际客户端状态（2026-10-30）**：本候选已有三个生成 App client 方法，但没有接通的 Human App 页面。现有 `srvf-admin-web/main@e9da19ec…` 可复用登录、Bearer HTTP 和活动详情容器 `src/views/srvf/activities-domain/activities/cockpit.vue`；该仓也确有本人改密的 App 调用，不能仅按仓名排除。当前[活动调用](https://github.com/BA7IEE/srvf-admin-web/blob/e9da19ec0a937708d535f2d58677101affc4d0e9/src/api/srvf-activity.ts)仍使用 `/api/admin/v1/activities`，旧审批工作台也不是 Human 更正。新增页面须按 App 资格接本节接口，不造 Admin 镜像或用旧考勤终审替代。[H5 路由](https://github.com/BA7IEE/srvf-h5/blob/1d38dae2450af129eccc18976816c5e3f0cc6ef3/src/router/index.ts)仅提供公开招新页面。SDK 生成成功不代表界面完成。
+**客户端历史记录（2026-10-30）**：本候选已有三个生成 App client 方法，但没有接通的 Human App 页面。现有 `srvf-admin-web/main@e9da19ec…` 可复用登录、Bearer HTTP 和活动详情容器 `src/views/srvf/activities-domain/activities/cockpit.vue`；该仓也确有本人改密的 App 调用，不能仅按仓名排除。当前[活动调用](https://github.com/BA7IEE/srvf-admin-web/blob/e9da19ec0a937708d535f2d58677101affc4d0e9/src/api/srvf-activity.ts)仍使用 `/api/admin/v1/activities`，旧审批工作台也不是 Human 更正。新增页面须按 App 资格接本节接口，不造 Admin 镜像或用旧考勤终审替代。[H5 路由](https://github.com/BA7IEE/srvf-h5/blob/1d38dae2450af129eccc18976816c5e3f0cc6ef3/src/router/index.ts)仅提供公开招新页面。SDK 生成成功不代表界面完成。
 
 具备真实 App 登录和原准备人资格的调用方，使用 `createAppClient(fetcher)` 的 `AppManagedActivityTimeCorrectionJobsControllerEnqueue(activityId, requestId, body)` 受理。`body` 复用原 Human commit 的四个字段：`operationKey`、`correctionApplicationId`、`postingBatchId`、`expectedBaseSettlementVersionId`；不得提交 actor、来源 hash、租约或内部 payload。响应在统一 `ApiEnvelope.data` 中，HTTP 201 只代表持久受理。
 
@@ -45,7 +45,7 @@
 
 读取失败或 `verifying` 时保留原任务并重新查询，不切回同步 commit、不重新 prepare、不换操作键重发。受理响应丢失时只允许以原四字段核对同一意图。仅当服务端 `retryAllowed=true` 且操作者明确重试时，调用 `AppManagedActivityTimeCorrectionJobsControllerRetry(activityId, requestId, jobId)`；不实现自动重试或取消。客户端离开页面或进入终态后停止轮询；原 actor 失效或权限撤销按服务端拒绝处理，不用管理员账号接替。
 
-## E4 负责人工作台贡献证明（Draft PR1380，未合并、未部署）
+## E4 负责人工作台贡献证明
 
 三个既有Human App managed GET增加可选 `contributionProof`，不新增路由或写入参数：
 
@@ -53,7 +53,7 @@
 - `/api/app/v1/my/managed-activities/{activityId}/settlement`：沿用 `activity.settlement-generate.record` 及既有负责人资格。
 - `/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}`：同上，读取指定不可变版本自己的证明，不借当前版本覆盖历史。
 
-字段与调用签名以本分支生成的 OpenAPI/App client 为准。legacy省略证明字段；native
+字段与调用签名以对应版本生成的 OpenAPI/App client 为准。legacy省略证明字段；native
 `pending=true` 或空总分表示未准备／来源陈旧，不得默认为零或在客户端调用旧规则兜底。
 明确零分也必须保留政策版本及解释证据。贡献积分和志愿服务时长独立展示，不能相互换算。
 最多100项 `evaluations` 是解释预览；`hasMore=true` 时不可把预览当全量或自行求和替代根总分。
@@ -62,7 +62,7 @@
 2026-10-15：候选已提交至[Draft PR1380](https://github.com/BA7IEE/srvf-nest-api/pull/1380)，145 small／500全链及冻结oracle通过；旧C满额失败；145专用满额未运行，常规CI最大例prepare29.271秒后整例600秒超时、全链未过。当前仍默认off、fixture仅测试可写，E5正式准入与完整发布验收未完成；前端发布／回执、生产、Gate和D8-OPS未完成。最新边界见[来源复用评审记录](../plans/activity-os-r5-e4-assert-source-reuse-review.md)。
 下方既有阶段说明保留其历史时点。
 
-## E1-3 活动贡献政策选择（后端 Draft 候选，前端未发布）
+## E1-3 活动贡献政策选择
 
 Human App managed 面新增三项：
 
@@ -77,10 +77,9 @@ Human App managed 面新增三项：
 
 quick／professional 可在创建时附带活动根及岗位覆盖，紧急创建只接受活动根；V5 模板创建和 series 生成会物化同样的第一版选择。
 发布审核会冻结 Proposal V9，审批前引用退役、时段覆盖不足、岗位拓扑或 revision 漂移都 fail-closed。`20247–20254` 不得降级为空配置，
-幂等重试复用原 operationKey 和完整载荷，修改意图才换新键。本候选尚未合入或部署；前端页面、正式贡献结算、Gate、D8-OPS、
-历史 `ContributionRule` 转换和生产验收均未完成。
+幂等重试复用原 operationKey 和完整载荷，修改意图才换新键。正式贡献以已提交的账本分录为准。
 
-## D8 我的正式参与时长证明与累计（D8-2 已合入 main，未部署）
+## D8 我的正式参与时长证明与累计
 
 新增 `GET /api/app/v1/my/participation-time-proof`，不接收 `memberId`，后端只从当前登录用户解析 active App member。
 查询必须传 `dateFrom`、`dateTo`，区间最多366天；`page` 从1开始，`pageSize` 为1..100。这个入口与
@@ -98,7 +97,7 @@ eligible 秒数一次换算；`activityCount`、`recordCount`、`contributionPoi
 receipt 不存在时保持旧口径；链不完整时 fail-closed，客户端不得降级回旧小时数。D8-1／D8-2 已合入 main，
 生成的 App client 是当前仓库合同；前端页面、部署、Gate 和 D8-OPS 生产切换仍未完成。
 
-## D7-1 分类认定更正（分支验收中，未上线）
+## D7-1 分类认定更正
 
 新增 `GET /api/app/v1/my/managed-activities/{activityId}/time-settlement/versions/{settlementVersionId}/correction-ledger`，
 使用既有 `activity.time-settlement.read`。必须明确版本，只有 committed 批次且提交收据同链时可见；
@@ -109,17 +108,17 @@ receipt 不存在时保持旧口径；链不完整时 fail-closed，客户端不
 V1 不变；已分类版本的 V1 更正及自动提交旁路仍返回20229。更正原因永久留在原申请中，旧分录不修改或删除。
 完整容量和最终 CI 尚未验收，不代表可上线。见[分类账本说明](../ops/activity-time-ledger.md)。
 
-## D6 正式分类时长账本（实施验收中，未上线）
+## D6 正式分类时长账本
 
 新增明确分类修订的 `ledger` GET，使用既有 `activity.time-settlement.read`，仅返回 committed 批次；ready 不代表正式入账。客户端使用生成的 App client，字段以 OpenAPI 为准，汇总十进制字符串不得转成32位整数；四类分别展示，全部分类总秒数不能当作志愿服务时长或贡献积分。
 
 历史版本也检查当前身份、组织范围和该版本审核资格；404不能展示为零或触发自动补账。同批重试不创建新分录，20227内容冲突不能通过覆盖处理，20229表示D7前分类更正未开放。沿旧任务恢复，不提供复制批次或删除分录按钮。操作边界见[分类账本说明](../ops/activity-time-ledger.md)。本轮不交付前端页面、不代表生产已可用。
 
-## D5 只读时长对账（本轮新增，未上线）
+## D5 只读时长对账
 
 `GET /api/app/v1/my/managed-activities/{activityId}/time-settlement/revisions/{timeRevisionId}/shadow` 使用明确 submitted 修订和既有 `activity.time-settlement.read`。响应 `data.resultPage` 是标准分页，`data.summary` 是完整分母；两项差额按新减旧、秒为单位，null 不得显示为零。`matched` 不等于审批或入账。翻页/导出须核验每页 inputFingerprint 一致；历史版本也实时检查撤权。其余分类单独展示，无自动调整按钮。安全导出和永久保留见 [影子对账 SOP](../ops/activity-time-shadow-reconciliation.md)。本轮只交付接口及客户端类型，未实现或发布前端页面。
 
-## D4 分类时长结算工作台（本轮实施分支，未合并、未部署）
+## D4 分类时长结算工作台
 
 ### 大规模草稿任务接线（不新增接口字段）
 
@@ -133,7 +132,7 @@ V1 不变；已分类版本的 V1 更正及自动提交旁路仍返回20229。�
 
 ### 分类工作台接线
 
-本段是 D4 分支的对接增量，不表示下方历史阶段已上线。字段与调用签名以本分支生成的 `openapi.json` 和 App client 为准；前端页面、完整验收、生产部署和 Gate 启用均未完成。
+字段与调用签名以同一版本的 `openapi.json` 和 App client 为准。对接前核对目标版本和实际开关。
 
 在活动详情内嵌结算任务，沿 `/api/app/v1/my/managed-activities/{activityId}/time-settlement` 操作：
 
@@ -156,7 +155,7 @@ V1 不变；已分类版本的 V1 更正及自动提交旁路仍返回20229。�
 
 正式提交创建新版本并保留分类草稿，历史桶只读；分类版本使用新的内容指纹域，旧提交的 V1 指纹及小时／贡献结果保持原义。D4 不生成分类账本、证明或旧小时投影，不自动切换结算入口。认定、桶、理由与收据持续保留，无删除入口。
 
-> **D1-3 已合入 main、未部署（2026-09-11）**：[#1316](https://github.com/BA7IEE/srvf-nest-api/pull/1316) 已合入 `60414050b99fe661afbf0c87669597ad081a3b43`，合并后 [main CI 34575684751](https://github.com/BA7IEE/srvf-nest-api/actions/runs/34575684751) 通过。managed activity 的 `GET/PATCH /api/app/v1/my/managed-activities/:activityId/time-policy-selection` 与 `GET /api/app/v1/my/managed-activities/time-policy-options` 现为 main 的后端合同；读写仍需当前有效成员、显式时间政策权限、组织范围和发起人或责任资格，PATCH 使用 `expectedRevision` 生成完整不可变选择修订。前端本地联调以 main 的 OpenAPI / App client 为准；生产部署、Gate、整体跨模型复审及 D2–D8 尚未完成。
+> **D1-3 历史记录（2026-09-11）**：[#1316](https://github.com/BA7IEE/srvf-nest-api/pull/1316) 已合入 `60414050b99fe661afbf0c87669597ad081a3b43`，合并后 [main CI 34575684751](https://github.com/BA7IEE/srvf-nest-api/actions/runs/34575684751) 通过。managed activity 的 `GET/PATCH /api/app/v1/my/managed-activities/:activityId/time-policy-selection` 与 `GET /api/app/v1/my/managed-activities/time-policy-options` 现为 main 的后端合同；读写仍需当前有效成员、显式时间政策权限、组织范围和发起人或责任资格，PATCH 使用 `expectedRevision` 生成完整不可变选择修订。前端本地联调以 main 的 OpenAPI / App client 为准；生产部署、Gate、整体跨模型复审及 D2–D8 尚未完成。
 
 > **D1 文档追加授权（2026-09-10）**：维护者已确认方案 A 方向，允许补充 changelog、提交、推送并创建文档评审 PR；不合并、不实施。本条覆盖下方起草时“方案待确认/不提交推送”的状态，不授权数据库、Gate 或后续实施。
 
@@ -164,7 +163,7 @@ V1 不变；已分类版本的 V1 更正及自动提交旁路仍返回20229。�
 
 下一步见 [D1 时长政策评审](../plans/activity-os-r4-d1-time-policy-review.md)：建议先完成可追溯政策版本、受控选择与发布冻结，不改历史时长或现有结算；文档中的候选接口不是现有可调用能力。
 
-## C5 正式成果报告（2026-09-10 已合并、未部署）
+## C5 正式成果报告
 
 新增 `GET /api/app/v1/my/managed-activities/{activityId}/outcome-report` 与 `POST /api/app/v1/my/managed-activities/outcome-reports/query`（200）；POST仅接收 `{ activityIds }`，1–20个不同ID，每项1–64字符，额外字段/查询参数拒绝。两者沿当前显式 `activity.outcome.read`、有效成员和组织、草稿发起人/非草稿owner资格；管理员角色不直接放行。批量按ID排序，任一活动无权或无效则整批失败，不返部分数据或失败ID。
 
@@ -176,12 +175,12 @@ V1 不变；已分类版本的 V1 更正及自动提交旁路仍返回20229。�
 
 > **2026-09-10 C4 交付状态订正**：下方结束工作台接口已随 #1304 合入 main `bab5110e`，不再只是分支实现；18项PR检查通过，合并后main CI 34438228787仍在运行。前端实际页面与生产部署未交付，Gate未启用。C5报表查询只在评审起草，尚无新接口可调用；下方“未合并”均为对应历史时点，不借本条变更旧客户端契约。
 
-## C4 结束工作台（当前分支，未部署）
+## C4 结束工作台
 
 负责人页面读取 managed activity 的 `ending-workbench` 获取安全汇总；字段真相见 OpenAPI。指标未配置、不需要成果、尚无正式成果分别显示，不能互相当作零值。正式成果来自现行 confirmed 选择器，更正待处理和取消都不应隐藏旧正式成果。
 提示 target 只是功能入口，不代表有写权限；录入、计算、确认、更正、结算与归档继续调用各自既有接口并独立判权。当前接口不返回 canSettle/canArchive，不返回成员名单、指标实际值或附件链接，不引入结束硬门。无权读成果的结算协作者仍沿原结算入口，不因本工作台缩减原权限。C4 前端页面尚未发布，Gate 未启用。
 
-## C3-2 分支交接（未合并、未部署）
+## C3-2 分支交接
 
 四个新入口均在 `/api/app/v1/my/managed-activities/{activityId}`：
 `POST outcome-confirmations` 确认、`POST outcome-corrections` 准备完整更正草稿、
@@ -199,15 +198,15 @@ confirm 的人工值引用已保存草稿值，系统值引用可复算候选，
 
 > **本文件服务两类前端**:小程序(前端仓尚未建,能力图按占位骨架先就位,建仓直接填)与**招新 H5(已建仓 `srvf-h5`:报名 / 身份证上传 / OCR 确认 / 进度查询)**——H5 无账号,只消费 §2 中 `open/v1` 招新链各行。
 > canonical 在后端仓;字段真相 = live `/api/docs-json`;见 [`README.md`](README.md)。
-> 活动责任闭环已随 **v0.62.0 release**，但 production 尚未部署；当前仍只做本地前后端联调，不执行迁移、真实人员配置、部署或切换。
+> 活动责任按当前用户与资源核对。迁移、真实人员配置、部署或开关切换均需单独授权。
 
 ---
 
 ## 1. App surface 模型(和 admin 完全不同,先读铁律)
 
-> **Activity OS R3 / C1 D2b（已合入 #1282，生产未部署）**：已有 App 选用与可选目录入口，见[选择与模板交付说明](../ops/activity-metric-selection-template-rollout.md)。专业/紧急创建省略新选择字段仍沿旧 hash，旧 V1/V2 模板不补造指标事实。成果录入未实施；v2–v6 历史合同不改。
+> **Activity OS R3 / C1 D2b（#1282）**：已有 App 选用与可选目录入口，见[选择与模板交付说明](../ops/activity-metric-selection-template-rollout.md)。专业/紧急创建省略新选择字段仍沿旧 hash，旧 V1/V2 模板不补造指标事实。成果录入未实施；v2–v6 历史合同不改。
 
-> **C1 D2c（已随 #1284 合入；生产未部署、整体复审待）**：新的初发/变更审核由服务端冻结 V7，Readiness 仍完全内部、只读、gate-off。初发前先用既有 `metric-selection` 为草稿显式选择 required/not_required；已发布活动的 `change-reviews` 可选成对传 `metricSelection` 与 `expectedMetricSelectionRevision`，省略两者就是保留。不要传内部 snapshot/hash/`metricSelectionExplicit`，不要用 legacy/直发/PATCH 侧写。详见[交付说明](../ops/activity-metric-proposal-v7-rollout.md)。PR CI、可信审批与合并后 main CI 已通过。
+> **C1 D2c（#1284）**：新的初发/变更审核由服务端冻结 V7，Readiness 仍完全内部、只读、gate-off。初发前先用既有 `metric-selection` 为草稿显式选择 required/not_required；已发布活动的 `change-reviews` 可选成对传 `metricSelection` 与 `expectedMetricSelectionRevision`，省略两者就是保留。不要传内部 snapshot/hash/`metricSelectionExplicit`，不要用 legacy/直发/PATCH 侧写。详见[交付说明](../ops/activity-metric-proposal-v7-rollout.md)。PR CI、可信审批与合并后 main CI 已通过。
 
 小程序消费 **`/api/app/v1/*`**(队员**本人视角**),不是 admin 面。后端语义锁(`api-surface-policy.md §9`):
 
@@ -217,7 +216,7 @@ confirm 的人工值引用已保存草稿值，系统值引用可复算候选，
 - **capability ≠ raw RBAC**:`GET /api/app/v1/me/capabilities` 返**产品级**能力，不返 raw 权限码。活动新增入口提示为 `activities.canInitiateActivity` / `canDirectPublishOwnActivity`，管理提示为 `managed.canViewManagedActivities` / `canManageManagedRegistrations` / `canSubmitManagedAttendance` / `canReviewActivityPublication` / `canFirstReviewAttendance` / `canFinalReviewAttendance`；它们都不能证明某一活动或组织最终可操作。
 - **L3 永不回**:App 永不返 `passwordHash` / `refreshToken` / `secretKey*` / 完整 signed URL。
 
-### C2 D2 人工成果（已合入 #1293，尚未部署）
+### C2 D2 人工成果
 
 #1293 已合入 `7f4fdbd7`，18 项 PR 检查、可信审批及 main CI 34118403784 通过。下述为已交付接口合同，不代表前端页面、生产部署或 Gate 已启用；C3 自动指标与人工确认仅获评审起草授权，客户端不得提前发送确认或 system 来源。
 
@@ -235,7 +234,7 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 20187/409 为回执无效，不自动重试；20188/404 统一表达不存在或当前不可访问。
 成果仍为草稿，不代表正式完成，不改变 Readiness、发布、考勤、时长或贡献；C3 确认另行实施。
 
-### C3-1 系统指标候选（当前分支，未合并、未部署）
+### C3-1 系统指标候选
 
 负责人在 managed 活动下调用 `POST /api/app/v1/my/managed-activities/:activityId/metric-candidates` 计算，
 再用 `GET /api/app/v1/my/managed-activities/:activityId/metric-candidates/:candidateId` 读取候选。
@@ -244,7 +243,7 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 响应只含安全值快照、完整性摘要和 fresh/stale/unavailable；绝不包含成员、身份、服务段、原始来源或操作键。
 候选永久留存且不提供删除入口；它不是人工确认，不改变发布、Readiness、考勤、时长或贡献。
 
-### C1 D2b 指标选择与模板 options（已合入 #1282/未部署）
+### C1 D2b 指标选择与模板 options
 
 先确定要发起的组织，再读 managed 前缀下的 `metric-set-options` / `template-version-options`。
 它们按当前 App 队员的组织发起资格过滤，不依赖全局目录读权；不能用 Admin 目录替代。
@@ -275,7 +274,7 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 
 紧急 `followUpItems` 固定七项，状态为 pending / verified / unrepresentable。现有场次、岗位和地点事实才可证明对应事项，删除后会恢复 pending；设备、结果、事故关联没有权威模型，当前如实为 unrepresentable，考勤仍 pending。**没有任意“完成”按钮；补齐全部可验证事项也不能正式发布**。App 提审/直发和 Admin 发布/审批均拒绝紧急起源（`20030`）；不要用旧入口重试绕过。B4 readiness 不因本刀启用。
 
-### Activity OS R2 / B7：控制面灰度（生产未部署）
+### Activity OS R2 / B7：控制面灰度
 
 登录后读取 `GET /api/app/v1/my/managed-activities/control-plane/status`。它只要求有效 App member，返回标准信封，`data` 严格为 `{mode,creationAvailability}`。不要求创建权限，不返回组织、角色、权限码或 v1.1 状态；`enabled` 不承诺当前用户能创建。
 
@@ -303,12 +302,12 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 | 我的身份/资料/能力                                            | `GET /api/app/v1/me` · `me/account` · `PATCH me/profile` · `PUT me/password` · `GET me/capabilities`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 账号头像                                                      | `GET /api/app/v1/me/avatar` · `POST me/avatar`(**multipart**,字段名 `file`)· `DELETE me/avatar`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 活动池 / 我的活动                                             | `GET /api/app/v1/activities/available`(**仅 `public` 且未结束活动;详情 `GET /api/app/v1/activities/:id` 含 `phase` / `genderRequirementCode` / `requiresInsurance` / `passCount` / `allocationMode`；列表刻意不增加该字段**) · `GET /api/app/v1/activities/:activityId/positions`（live 岗位，`remainingCapacity` / `canRegister`；余量 0 仍可进候补）· `GET /api/app/v1/my/activities`。活动 `capacity` 有岗位时为岗位总和，任一岗位不限则 null                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **我发起或负责的活动（v0.62.0 本地联调；production 未部署）** | 新 base `GET/POST /api/app/v1/my/managed-activities`，**不得复用**上行 `/my/activities`（后者仍只表示本人报名历史）。创建 body 必填 `allocationModeCode∈{first_come,qualification_rank,lottery}`，managed detail/projection 同字段原样回显；draft 可 PATCH 该字段，published 的改变必须在 change review `activityPatch` 里提交。`GET organization-options` 返回 active membership / cross-org grant 可发起组织及 `pathLabel`；detail 返回 activity、initiator/owner/`myResponsibility`、publishReview、counts、closure。draft 可 PATCH/DELETE，并在独立 `/positions` 子资源 CRUD；初发用 `submit-publish-review` 或详情 `publishReview.canDirectPublish=true` 时的 `direct-publish`，pending 可 `withdraw-publish-review`。published 直改返 `20037`，owner 改走 `submit-change-review` 完整 proposal。职责面为 `responsibilities`、`collaborator-options`、`collaborators` add/end、`transfer-owner`；`collaborator-options` 支持 `q`(模糊命中 realName+memberNo,已 trim,≤100 字符)与 `page`/`pageSize`(默认 1/200,pageSize 上限 200),响应为 `items`+`total`+`page`+`pageSize`,**不传参时与既有行为完全一致(仍是前 200 条)**,超过 200 人时靠翻页或搜索取全；报名管理位于 `/:activityId/registrations`；考勤管理位于 `/:activityId/check-ins`（只读）。owner 与 active 对应能力协办可用，无关用户即使持全局业务角色也统一 30100，协办结束后下一请求立即失权。考勤 GPS 视图不返回原始经纬度/精度；退回单先 PATCH 编辑，再 POST `:sheetId/resubmit`，回 `pending` 后必须重新一审。活动结束后仅当前 owner 可 `POST /:activityId/declare-attendance-complete`；详情 `closure.status` 实时区分待声明/一审/退回整改/终审/closed。Activity=`cancelled` 时详情固定 `activity.statusCode='cancelled'`、`closure.status='cancelled'`、`closure.nextAction=null`，取消优先于全部考勤闭环状态；前端显示“已取消”，不显示考勤声明、一审、终审或完结按钮，不得映射为 published。只有 Activity=`completed`、已声明且无未解决有效 Sheet 时才 closed。列表保持扁平契约，直接读取顶层 `statusCode + nextAction`，取消项为 `cancelled + null`，**不要期待列表存在 `closure` 对象**；closure 是责任闭环展示状态，Activity 主状态仍是业务事实，cancelled 场景两者语义必须一致。 |
+| **我发起或负责的活动** | 入口 `GET/POST /api/app/v1/my/managed-activities`，**不得复用**上行 `/my/activities`（后者仍只表示本人报名历史）。创建 body 必填 `allocationModeCode∈{first_come,qualification_rank,lottery}`，managed detail/projection 同字段原样回显；draft 可 PATCH 该字段，published 的改变必须在 change review `activityPatch` 里提交。`GET organization-options` 返回 active membership / cross-org grant 可发起组织及 `pathLabel`；detail 返回 activity、initiator/owner/`myResponsibility`、publishReview、counts、closure。draft 可 PATCH/DELETE，并在独立 `/positions` 子资源 CRUD；初发用 `submit-publish-review` 或详情 `publishReview.canDirectPublish=true` 时的 `direct-publish`，pending 可 `withdraw-publish-review`。published 直改返 `20037`，owner 改走 `submit-change-review` 完整 proposal。职责面为 `responsibilities`、`collaborator-options`、`collaborators` add/end、`transfer-owner`；`collaborator-options` 支持 `q`(模糊命中 realName+memberNo,已 trim,≤100 字符)与 `page`/`pageSize`(默认 1/200,pageSize 上限 200),响应为 `items`+`total`+`page`+`pageSize`,**不传参时与既有行为完全一致(仍是前 200 条)**,超过 200 人时靠翻页或搜索取全；报名管理位于 `/:activityId/registrations`；考勤管理位于 `/:activityId/check-ins`（只读）。owner 与 active 对应能力协办可用，无关用户即使持全局业务角色也统一 30100，协办结束后下一请求立即失权。考勤视图不返回原始经纬度或精度。详情按 `closure.status` 和 `closure.nextAction` 展示，已取消活动的状态为 `cancelled`，下一步为 `null`。`closed` 由服务端按有效关账版本判定。列表直接读顶层 `statusCode` 和 `nextAction`，不用详情的 `closure` 对象。 |
 
 > **整单取消（第 4 批第三刀）**：负责人继续使用既有 managed activity cancel command，wire 不变。成功后刷新 managed detail 与报名列表：canonical pending/waitlisted 会关闭为 cancelled，已 pass 的历史审批和 active capacity 保留；混合头仍按 pass 展示。若服务端返回既有 `20147`，表示本次没有部分结果，应刷新后交给运营核对，不能用 legacy 候补入口或新 operationKey 静默补偿。
 > | 我的报名(报名/查/取消) | v1.1 活动固定走 `POST /api/app/v1/activities/:activityId/registrations`，body 只可为 `{operationKey,formVersion,answers,preferences}`；`preferences[].positionIds` 的数组顺序由后端派生为从 1 开始的志愿顺序。活动存在任一 live 岗位时 `preferences` 不可为空；已选场次存在 live 岗位时该场次 `positionIds` 也不可为空，二者均返 `21035`。活动性别不符或缺 profile 返 `21034`；启用保险且活动要求保险但无有效来源返 `26030`。成功/同 key 同 canonical 请求仅返 `{registrationId,registrationRevisionId,revision,submittedAt}`；不同 canonical 请求复用 key 返 `21003`。无 active Form 时仅可 `formVersion:null + answers:[]`；file 答案仅可给 `uploadSessionId`，提交后会被消费且不可重用。`POST /api/app/v1/my/registrations` 仅保留给没有 live session、也没有 active Form 的 legacy 活动；v1.1 活动统一返 `21038`，不可绕过答案、身份和附件链。`GET /api/app/v1/my/registrations` 与 `PATCH` 取消语义不变。 |
 | 我的参与汇总 / 证书 | GET /api/app/v1/my/participation-summary 和 GET /api/app/v1/my/certificates。时长采用 totalServiceHours，按本人身份读取。 |
-> | **活动 GPS 自助签到 / 签退(F2)** | `POST /api/app/v1/my/activities/:activityId/check-in` · `POST .../check-out` · `GET .../check-in`。只认本人当前 `pass` 报名；⚠️ **首次写已收紧为 fail-closed**：活动/请求坐标完整合法且原始 Haversine 距离不超过配置半径才 200。已有合法 winner 的网络重试仍返回同一证据且不覆盖。App 仅收到时间、距离与历史兼容字段 `geoVerified/outOfRange`，**不返回原始经纬度、accuracy 或 memberId**。**审计口径**:签到/签退**成功本身不落 AuditLog** —— 事实记录就是那行 `ActivityCheckIn`(坐标、精度、距离、时间戳齐全且不可变),再写一条审计只是同一事实的副本;前端不要期待打卡会出现在任何审计/操作日志视图里。反过来,**管理端对签到记录的任何修改或删除必须留痕**(当前后端不存在这类写路径,新增时才会有对应审计事件) |
+> | **本人按场次签到 / 签退** | `GET /api/app/v1/activities/:activityId/sessions/:sessionId/my-punch-state` 读取可用动作，扫码后 `POST` 同场次下的 `punches/check-in` 或 `punches/check-out`。请求和定位策略见 §1.1.2。 |
 > | **活动评价(F2–F4)** | `GET /api/app/v1/my/activities/:activityId/feedback` 初始化本人评价与 `canSubmit/windowClosesAt`；`PUT` 同路径提交 `{rating,comment?}`。只认 completed + 窗口内 + approved 到场，本人 scope；不返回他人评价/人数/均分 |
 > | 公开(无账号) | `POST /api/open/v1/recruitment/applications/*`(招新报名) · `GET /api/open/v1/contents`(内容;`expireAt <= now` 的附件行不返回、过期封面 URL 为 null,未来时间/null 不变) |
 > | 招新本人进度(无账号) | `POST /api/open/v1/recruitment/applications/query`(凭 wx.login code 换 openid;**返进度模型**:业务态 `stage` + 字典 `stageText` + `nextAction` + 门槛 `todoList` 真投影 + 临时编号;`memberNo` 恒 null——发号后经登录态 app 侧查,见 §3 GAP-006)。**F4(v0.41.0)**:发号后(报名行 openid 已清)不再「查无 28002」——经账号 openid 锚 fall-through 返 **stage=volunteer 引导态**(「已转志愿者 / 待入队」+ `nextAction=apply-teamjoin`),前端见此态引导用户登录小程序/申请入队;已离队(INACTIVE)或非招新出身仍 28002 |
@@ -355,16 +354,16 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 1. **我参与的活动**：App `/api/app/v1/my/activities`，只表示本人报名/参与历史。
 2. **我发起或负责的活动**：App `/api/app/v1/my/managed-activities`，表示 initiator、owner 或 active collaborator 关系。
 3. **待发布审核**：Admin `/api/admin/v1/activity-publish-reviews?status=pending`。
-4. **待初审结算**：Admin 结算列表按初审阶段筛选。
-5. **待终审结算**：同一列表按终审阶段及本人权限筛选。当前入口为 GET /api/admin/v1/attendance-settlements，操作对象为结算版本。
+4. **待一审结算**用 Admin `GET /api/admin/v1/attendance-settlements?reviewStage=first`。
+5. **待终审结算**用 Admin `GET /api/admin/v1/attendance-settlements?reviewStage=final`，操作对象为结算版本。
 
-后三类是 Admin 审批面，不要混入 `/my/activities`。正式队员才显示“发起活动”，可选组织只读 `organization-options`；普通发起人显示“提交发布审核”，只有详情 `publishReview.canDirectPublish=true` 才显示“直接发布”。owner 与报名协办、考勤协办的按钮按 `myResponsibility` 分开；考勤提交与考勤审核按钮也必须分开。`returned` 时展示退回原因、修改和重新提交。最终闭环判断是 `closure.status === 'closed'`，不是 `closure.closed`。
+后三类是 Admin 审批面，不要混入 `/my/activities`。正式队员才显示“发起活动”，可选组织只读 `organization-options`；普通发起人显示“提交发布审核”，只有详情 `publishReview.canDirectPublish=true` 才显示“直接发布”。owner 与报名协办、考勤协办的按钮按 `myResponsibility` 分开；结算提交与审核按钮分开。退回后展示原因，整改重提按新版本处理。关账看详情 `closure.status`，不能从活动完结或终审通过推断。
 
-页面级 capability 只负责入口提示。每个按钮还要结合 `myResponsibility`、Activity/review/Sheet/closure 状态；服务端 resource + scope 判定才是最终结果。不得按 ADMIN、队长、`publishedBy` 或“能看到页面”猜权限。
+页面级 capability 只提示入口。按钮按 `myResponsibility`、活动、发布审核、结算版本与关账状态显示，实际权限由服务端结合资源和作用域复核。不能按账号身份、职务、`publishedBy` 或页面可见性猜权限。
 
-本地正常验收中的发布审核员、考勤一审员和终审员必须使用显式 scoped RoleBinding，不能使用 SUPER_ADMIN 掩盖角色配置问题。实际系统中 SUPER_ADMIN 保留紧急兜底权限，但仍受考勤提交人不能审核自己、最近重提人不能审核自己、一审人不能终审同一张单等人员隔离规则约束，不应作为日常审核人员配置使用。
+本地正常验收中的发布审核员、结算一审员和终审员使用显式 scoped RoleBinding，不能使用 SUPER_ADMIN 掩盖配置问题。同一结算版本的提交人不能参与审核，一审人不能兼任终审，退回也适用。
 
-> **v0.62.0 · PR-12 边界收口（production 未部署）**：draft 只有在目标组织 ACTIVE、未软删、非根，且持久化 initiator 仍为有 ACTIVE 账号的正式队员并具备目标组织 membership / scoped cross-org grant 时才可真实改组织；`initiatorMemberId=null` 不会回退为当前操作者。已发布活动的 `submit-change-review.activity.organizationId` 只能省略或等于当前组织，不同值统一返 `20022`，客户端不要提供普通 proposal 的“迁移组织”入口。
+> **v0.62.0 · PR-12 边界收口**：draft 只有在目标组织 ACTIVE、未软删、非根，且持久化 initiator 仍为有 ACTIVE 账号的正式队员并具备目标组织 membership / scoped cross-org grant 时才可真实改组织；`initiatorMemberId=null` 不会回退为当前操作者。已发布活动的 `submit-change-review.activity.organizationId` 只能省略或等于当前组织，不同值统一返 `20022`，客户端不要提供普通 proposal 的“迁移组织”入口。
 > | **H5 报名前手机身份链(无账号;S4a)** | `POST /api/open/v1/recruitment/identity/send-code`(`{phone}`→发验证码) → `POST .../identity/verify-code`(`{phone,code}`→返一次性 `phoneVerificationToken`〔30min,明文仅返一次〕) → 提交报名(见下行 H5 链)。**F4(v0.41.0)**:闭轮期两端点对「手机命中未清除报名记录」者放行(自助查询/换绑链闭轮不再断);闭轮陌生手机 send-code 返防枚举泛化 200(不真发码),verify-code 统一 24010——前端不必对闭轮做特殊分支 |
 > | **公开报名提交(无账号;H5 + 小程序)** | `POST /api/open/v1/recruitment/applications`(multipart)。**⚠️ 契约收紧(已发 v0.42.0;consent 必填自 v0.41.0)**:`payload.phoneVerificationToken` 对 H5/小程序现均为**必填**——两端都先调上一行 send-code/verify-code 完成短信验码,`payload.phone` 须与验证手机一致;小程序可另附 `wechatCode` 绑定 openid,但**仅 wechatCode、无 token 一律 40000**。`payload` 另须含 `privacyConsentAccepted: true`,multipart 须含 `signatureImage`(jpeg/png ≤5MB,申请人手写签名图;任一缺省/false → 40000,旧版本前端会全量 400——发版前必须同步升级);可选 `privacyConsentVersion`;签名图发号后随队员档案长期留存。**前端必须先完成短信验码 + 签名采集再允许提交**。证件照/签名图的实际字节必须匹配声明 MIME,仅改扩展名或伪装内容统一返 `13016`,且不会进入 OCR/落库 |
 > | **OCR 六分流提交结果(S4b)** | 同上 submit 端点出参由 `RecruitmentSubmitResultDto.outcome` 区分:`submitted`(已落记录,`statusCode`=verified/manual_review + `tempNo`)/ `retake`(证件照模糊或需重拍,**不落记录**,`stage`/`stageText`/`hint` 中性引导,重拍后用**同 token** 重提)/ `confirm`(识别与填写不一致**三选一**,回带 `recognized`{realName,idCardNumber}:① 用 OCR 回填〔改 `payload.realName/idCardNumber` 重提〕② 改填写重提 ③ `payload.applicantConfirmedOcrWrong=true` 确认 OCR 错→落普通人工)/ `retry`(核验繁忙,稍后用同 token 重提)。**①②不落人工、仅③落**;`retake/confirm/retry` 均不消费 token。⚠️ 出参**绝不含风险分级**(高风险疑似造假不对申请人提示;申请人侧文案恒中性「待人工核验」) |
@@ -378,7 +377,7 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 > | **会员站内信 feed(统一通知 S1)** | `GET /api/app/v1/notifications`(分页 feed,每项带 `read` 已读标志)· `GET .../notifications/unread-count`(未读红点 badge:`{unreadCount}`)· `GET .../notifications/{id}`(详情含 body;**不自动已读**)· `POST .../notifications/{id}/read`(标记已读;**幂等**,二次 no-op 不重复计数)。准入 canUseApp(否则 403);**4 档可见性**(member/formal_member/department/management,**去 public**,复用 content.visibility)。`formal_member` 只认 ACTIVE 且 `gradeCode∈level-1..level-7`；`department` 独立按当前 activeOrgIds，二者不互相推导。不可见/未发布通知 → 404 防枚举。出参零敏感(无 authorUserId/visibleOrganizationIds/statusCode/readCount) |
 > | **微信订阅授权上报 / 查配额(统一通知 S2)** | `POST /api/app/v1/notifications/subscriptions/ack`(`{templateIds:[...]}` → 各模板 `availableCount`;**前端在 `wx.requestSubscribeMessage` 用户接受后调本端点上报授权**)· `GET .../subscriptions/status?templateIds=a,b`(逗号分隔 → 各模板剩余配额)。准入 canUseApp(否则 403)。**补授权交互**:小程序高频按钮点击后调 `wx.requestSubscribeMessage` 拿一次授权 → 接受则 ack 上报(后端 quota **+1 封顶 5**);**ack 本质 additive 非去重幂等**(微信无授权回执 ID,可累积,靠封顶 + 前端只在真授权后上报缓解);后端真正发送时扣 1,配额耗尽即停发 → 前端据 `status` 的 `availableCount` 判断**何时再次引导用户补授权**。**前端只拿授权 + 上报,绝不直接发消息**(发送权全在后端 publish 派发);**templateId = 小程序后台订阅消息模板 ID,须与后端模板配置一致**(后端 admin 配置 `notification-wechat-templates`) |
 > | **系统定向通知(统一通知 S3;发号/入队)** | **无新端点** —— 复用上面 S1 feed 4 端点。招新**发号**(转志愿者发永久编号)和**入队**(志愿者→队员)完成后,后端自动向当事队员发一条 `notificationTypeCode='recruitment'` 的**定向**站内信(发号那条 `channels` 含 wechat,若该会员订阅了 recruitment 模板则也推一条订阅消息;入队那条仅站内)。**定向通知仅本人 feed 可见**(他人列表不含、详情/标已读 → 404 防枚举);展示与广播通知同形(title/body/read/pinned/publishedAt)。**前端无需特殊处理**:发号/入队后引导用户回站内信即可看到;发号成功**正是引导用户 `wx.requestSubscribeMessage` 订阅 recruitment 模板的好时机**(后续节点订阅消息触达)。报名**前**阶段(报名受理/转人工/门槛/评定/公示)**无定向通知**——申请人那时还没账号/队员身份,仍走 `query`/`query-by-phone` **查询进度**(见上「招新本人进度」)|
-> | **活动域系统通知(已发 v0.50.0)** | **无新端点** —— 继续复用 S1 feed 4 端点、仅站内 `channels=['in-app']`:公开活动发布 → `activity-published` 会员广播;时间/地点变更、活动取消、队员取消已通过报名 → `activity-changed`;报名审批通过/驳回及候补自动递补进入待审 → `registration-result`;考勤终审 → `attendance-result`;开场前 24 小时仅向仍为 `pass` 的报名者发一次 `activity-reminder`。定向通知仅本人 feed 可见;广播按既有会员可见性展示。前端按 `notificationTypeCode` 选图标/文案即可,红点与已读复用 S1。|
+> | **活动域系统通知(已发 v0.50.0)** | **无新端点** —— 继续复用 S1 feed 4 端点、仅站内 `channels=['in-app']`:公开活动发布 → `activity-published` 会员广播;时间/地点变更、活动取消、队员取消已通过报名 → `activity-changed`;报名审批通过/驳回及候补自动递补进入待审 → `registration-result`;结算提交、审核结果与关账通知复用 `attendance-result`，按各自收件人规则投递;开场前 24 小时仅向仍为 `pass` 的报名者发一次 `activity-reminder`。定向通知仅本人 feed 可见;广播按既有会员可见性展示。前端按 `notificationTypeCode` 选图标/文案即可,红点与已读复用 S1。|
 
 > 任务→端点的细化(注册流、入队流等)等建仓时按真实页面补,别提前臆造。
 > **登录态身份换绑**:step-up proof 固定 5 分钟且绑定 user + action + 当前 credential snapshot；换绑前 credentials 已变化、proof 过期/签名错/user 或 action 不匹配都统一 `10008`，前端应丢弃 proof 并重新 step-up。当前账号没有所选 phone/openid 因子返 `10009`，可切换 password 等可用因子。真实换绑会撤销该账号所有 refresh，当前旧 access 不主动吊销；成功后应重新登录建立新 refresh family。同目标 no-op 不撤 session。
@@ -490,16 +489,14 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 - `PATCH /api/app/v1/me/insurances/:id` 在 body 回传 `expectedVersion`;`DELETE` 同路径在 query 回传 `expectedVersion`。OpenAPI/客户端契约自 PR3 起均为**必填**；single gate=true 时缺失、`null`、空串或纯空白统一 `40000`，并保证 0 mutation/0 audit。显式旧版本仍返 `26011`：先刷新该保险、保留用户输入并让用户确认后再重试，禁止拿旧版本盲重放。
 - 实质 PATCH 会 `version + 1` 并把审核态重置为 `pending`、清空审核责任时间；空 body、仅 `expectedVersion`、trim 后相同字符串或北京 date-only 相同都是真 no-op，`version/status/updatedAt` 不变。DELETE 会 `version + 1`，但保留删除前审核态与审核责任时间。
 - single gate=true 后，`requiresInsurance=true` 的活动只接受覆盖完整北京日区间的 **verified 自购保险**，否则再尝试 live 团队保单覆盖；pending/rejected/软删/日期不覆盖都返既有 `26030`。报名成功会在同一事务生成恰一条最小 evidence，前端无新字段可消费；evidence 不保存保险公司、保单号、note/reason、图片/key/URL。
-- PR4 + 第 82 migration/约束与 revision-bound runtime 已交付但未 production deploy；新报名/重报 evidence 绑定当次 RegistrationRevision，旧 header-only evidence 不回填。上线须 drain 后由维护者独立 deploy D81/D82+探针，并保持 drain 整批切 runtime exact SHA，禁新旧混跑/旧版回滚。**没有新增 route、DTO 或前端字段，客户端契约 0 diff**。
+- PR4 + 第 82 migration/新报名/重报 evidence 绑定当次 RegistrationRevision，旧 header-only evidence 不回填。上线须 drain 后由维护者独立 deploy D81/D82+探针，并保持 drain 整批切 runtime exact SHA，禁新旧混跑/旧版回滚。**没有新增 route、DTO 或前端字段，客户端契约 0 diff**。
 - gate=false 保留 PR2 运行时兼容（缺版本仍可接受、活动 consumer 旧语义、0 evidence）；这只是 rollout 档位，不改变客户端“expectedVersion 必填”的终态契约。维护者于 2026-07-19 仅确认“旧客户端都没上线，放心操作执行”，**没有验证旧 server=0**；本 PR 不部署/启用。production 切 true 前必须 drain 全部旧 server/旧事务，并确保 fleet 不出现 true/false 混跑。Admin final join 与配置细节见 [`admin-web.md §2.2`](admin-web.md)。
 
-### 2.1 活动 GPS 自助打卡(F2)
+### 2.1 本人按场次扫码打卡
 
-- **定位权限**：点击签到/签退后先请求定位权限；用户拒绝或客户端没有完整经纬度时，不发后端请求，展示重新授权指引。`accuracy` 可选且只作证据，不参与半径放大/缩小；精度很差也不能让超范围请求通过。
-- **按钮初始化**：进入活动页先调 `GET .../check-in`。`22002` = 尚无当前报名打卡，显示“签到”；200 且 `checkOutAt=null` = 已签到，显示“签退”；200 且 `checkOutAt!=null` = 已完成。GET 不受活动四态额外阻断，但只读取当前 `pass` 报名。
-- **⚠️ 成功态收紧**：新合法签到证据固定 `geoVerified=true/outOfRange=false`；`geoVerified=false` / `outOfRange=true` 只可能来自历史行，GET/Admin 展示仍保留。首次位置未通过不再返回 200，也不写异常证据。
-- **安全重试**：网络超时可重发同一动作；状态与当前 `pass` 闸仍合法时，重复/并发请求返回同一个合法 winner，首次位置不会被后续重试覆盖。winner 已存在后，即使重试位置本身超范围也会返回旧 winner 200；这代表幂等命中，不是接受了新位置。
-- **错误提示**：`22080` 活动定位缺失/非法或当前位置超出范围，统一提示“定位未通过，请确认已到活动范围内；持续失败请联系管理员核对活动定位”；`22076` 当前报名未通过/已取消；`22077` 超出有效打卡窗（有独立岗位时段则是岗位窗，否则是活动窗）；`22078` 尚未签到不可签退；`22070` 签到后不足 36 秒不可首次签退；`20030` completed 不可新签到；`20122` 活动已取消；`20126` 活动尚未发布。请求定位字段缺失、越界、小数位或夹带未知字段仍统一按 40000 表单错误处理。
+- 进入场次先读 `GET /api/app/v1/activities/:activityId/sessions/:sessionId/my-punch-state`，按 `actionAvailability`、`serverTime` 和 `nextAllowedAction` 展示可用动作、开放时间与原因。`isPresent` 表示是否有开放服务段。提前离场时用 `lastEndedAt` 核对结束时间。
+- 扫码后提交 `qrToken` 和客户端生成的 `eventKey`。同一动作重试复用防重键，按 `locationRequired` 获取定位，成功后刷新该场次状态。字段见 §1.1.2。
+- ⚠️ 凭证、定位和写入时的资格由服务端复核。不要把读到的可用动作当成已签到，也不要用打卡记录自行认定时长或贡献。
 
 ### 2.2 活动报名候补与排位（审计刀 6 · 第二件）
 
@@ -507,13 +504,13 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 - **排位字段**：`GET /api/app/v1/my/registrations` 的列表项与详情、报名成功响应均有 `waitlistPosition:number|null`。仅 waitlisted 时从 1 开始；pending/pass/reject/cancelled 均为 null。
 - **自动递补**：已有通过者取消或管理员扩容时，后端按报名时间、同时间按 id 自动扫描候补；Member inactive 或已软删的报名保持 waitlisted 且不发 audit/通知，继续递补下一名 live+ACTIVE 队员为 pending，并发送标题「候补已递补」的 `registration-result` 站内信。前端收到后刷新报名详情，展示“待审核”，**不是直接通过**。
 - **退出候补**：候补沿既有取消端点退出；取消 pending 或 waitlisted 不影响其他候补排位，取消 pass 才会腾出名额并触发一人递补。
-- **签到边界**：waitlisted/pending 都不能签到；只有当前 pass 报名可走 GPS 签到。`21031` 不再用于满员报名提示，但可保留旧版本兼容文案。
+- **签到边界**：候补和待审状态不授予签到资格。按场次读取本人打卡状态与可用动作。
 
 ### 2.3 活动评价（审计刀 6 · 第三件 F2–F4）
 
 - **入口初始化**：活动详情/我的活动进入评价区先调 GET；无评价仍是 200，`feedback=null`。按钮只看后端 `canSubmit`，倒计时以 `windowClosesAt` 为准，不在客户端自行推算。
 - **提交**：PUT `{rating:1..5,comment?}`；窗口内可反复修改同一条，缺省/null comment 会清空文字。App 永远只拿本人评价，不展示人数、均分、直方图或他人内容。
-- **资格**：只有 approved 考勤表内有未软删到场记录才可评；pass 报名、waitlisted 或仅 GPS 打卡都不等于评价资格。
+- **资格**：活动完结后，按最新有效关账版本核对本人已提交的 `present` 结果，以及相应入账批次中的正向 `service_credit` 分录。仅有报名或打卡记录不足以取得评价资格。
 - **提示码**：`35030` 活动未完结；`35031` 窗口已关闭；`35032` 无 approved 到场记录；`35002` 首次并发冲突时刷新 GET 后重试 PUT。rating 0/6、comment 超 500 或未知字段统一 40000。
 
 ### 2.4 活动岗位与时段（审计刀 6 · 第四件 / 收官）
@@ -529,7 +526,7 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 - **公示落点补齐**:进度 `nextAction='view-publicity'` 终于有得跳——`GET /api/open/v1/recruitment/publicity`(无账号、throttler recruitment):`{ cycleYear, items:[{ realName, proposedMemberNo }] }`,与后台公示预览/实发同源;`proposedMemberNo` 为 null = 待人工建档;无公示中名单返 `cycleYear=null + items=[]`(渲染空态,不是错误)。
 - **⚠️ stage 值域收窄**:进度接口 `stage` 不再出现 `manual_high`(公开出口折叠为 `manual`,文案本就同「待人工核验」);若曾按 `manual_high` 分支渲染,删掉该分支。
 - **⚠️ submit `documentTypeCode` 白名单**:仅 `mainland_id / passport / hk_macau_permit / taiwan_permit / foreigner_permit / other` 六值,名单外 400——证件类型用选择器,别放自由输入。
-- **新站内通知(additive)**:入队贡献值达标提醒(type=`recruitment`,title「入队贡献值已达标」)随考勤终审自动触达本人,复用既有 notifications 拉取端点,无新契约。
+- **入队贡献值达标提醒**：账本批次提交时核对达标条件，符合条件的队员通过既有站内通知查看提醒。终审通过时不能直接显示已达标。
 
 ## 2.9 证书标准库(2026-07-30;PR-1 → PR-5,⚠️ 三处契约破坏)
 
@@ -582,7 +579,7 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 
 | #       | 诉求                                                                                                                                                                 | 期望端点                                                                              | 状态                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GAP-005 | 会员站内信(向队员推送通知/公告;站内 feed + 未读红点 + 标记已读)+ 微信订阅推送                                                                                        | `app/v1/notifications`(list/unread-count/detail/mark-read + subscriptions/ack·status) | ✅ **已发 v0.32.0**(S1–S5;#449–#453 → bump #454 → tag `v0.32.0` / Release Latest;2026-06-27;以下逐切片 `本 PR` / Unreleased 为交付时态历史标注)。**S1 站内信 + S2 微信订阅 quota 渠道已交付**(本 PR,Unreleased;统一通知模块前两切片,冻结评审稿 `docs/archive/reviews/unified-notification-dispatcher-review.md`)。会员侧 = 站内信 feed(**4 档可见性复用 content.visibility 去 public**)+ 未读数 badge + mark-read 幂等(见 §2);**S2 微信订阅消息 quota** = `wx.requestSubscribeMessage` 接受后 **ack 上报 → 后端 quota +1 封顶 5**,后端 publish 勾微信时按配额扣减发送(只推已订阅会员),前端据 `status` 剩余配额判补授权(见 §2「微信订阅授权上报」行)。**S3 producer 接入已交付**(本 PR,Unreleased):招新**发号 / 入队**完成后,后端自动向当事队员发**定向**站内信(`recruitment` 类型;发号另带微信),复用 S1 feed 4 端点**无新端点**,定向通知**仅本人可见**(他人 404 防枚举);**报名前 5 触发不做**(申请人非队员,仍走 `query`/`query-by-phone` 查询进度),见 §2「系统定向通知」行。**S4 活动·考勤 producer 定向触发已交付**(本 PR,Unreleased):报名审批结果 / 活动取消(遍历已报名者)/ 考勤终审结果·贡献值三处队员事件后端自动发**定向**站内信(`activity-reminder` 类型,**仅站内**,微信 opt-in 延后),复用 S1 feed **无新端点 / 0 schema / 0 新 RBAC 码 / 0 BizCode**,仅本人可见(见 §2「系统定向通知(S4)」行)。**S5 短信兜底已交付**(本 PR,Unreleased;admin 显式发起紧急召集兜底,**无 miniapp 新面**——会员仅收到「请打开 App 查看」短信)。**报名前 openid 非会员推送路 / 真·全员短信批处理异步**待后续切片另出 goal |
+| GAP-005（历史） | 会员站内信(向队员推送通知/公告;站内 feed + 未读红点 + 标记已读)+ 微信订阅推送                                                                                        | `app/v1/notifications`(list/unread-count/detail/mark-read + subscriptions/ack·status) | ✅ **已发 v0.32.0**(S1–S5;#449–#453 → bump #454 → tag `v0.32.0` / Release Latest;2026-06-27;以下逐切片 `本 PR` / Unreleased 为交付时态历史标注)。**S1 站内信 + S2 微信订阅 quota 渠道已交付**(本 PR,Unreleased;统一通知模块前两切片,冻结评审稿 `docs/archive/reviews/unified-notification-dispatcher-review.md`)。会员侧 = 站内信 feed(**4 档可见性复用 content.visibility 去 public**)+ 未读数 badge + mark-read 幂等(见 §2);**S2 微信订阅消息 quota** = `wx.requestSubscribeMessage` 接受后 **ack 上报 → 后端 quota +1 封顶 5**,后端 publish 勾微信时按配额扣减发送(只推已订阅会员),前端据 `status` 剩余配额判补授权(见 §2「微信订阅授权上报」行)。**S3 producer 接入已交付**(本 PR,Unreleased):招新**发号 / 入队**完成后,后端自动向当事队员发**定向**站内信(`recruitment` 类型;发号另带微信),复用 S1 feed 4 端点**无新端点**,定向通知**仅本人可见**(他人 404 防枚举);**报名前 5 触发不做**(申请人非队员,仍走 `query`/`query-by-phone` 查询进度),见 §2「系统定向通知」行。**S4 活动·考勤 producer 定向触发已交付**(本 PR,Unreleased):报名审批结果 / 活动取消(遍历已报名者)/ 考勤终审结果·贡献值三处队员事件后端自动发**定向**站内信(`activity-reminder` 类型,**仅站内**,微信 opt-in 延后),复用 S1 feed **无新端点 / 0 schema / 0 新 RBAC 码 / 0 BizCode**,仅本人可见(见 §2「系统定向通知(S4)」行)。**S5 短信兜底已交付**(本 PR,Unreleased;admin 显式发起紧急召集兜底,**无 miniapp 新面**——会员仅收到「请打开 App 查看」短信)。**报名前 openid 非会员推送路 / 真·全员短信批处理异步**待后续切片另出 goal |
 | GAP-006 | 招新→入队闭环「可见」(12 域:进度模型/工作台/批量/通知/H5+手机/promote 志愿者化…;T0 冻结评审稿 `docs/archive/reviews/recruitment-phase4-loop-optimization-review.md`) | 见评审稿 §12 切片表(S1–S7)                                                            | ✅ **已发 v0.31.0**(S1–S6;#439–#445 → bump #446 → tag `v0.31.0` / Release Latest;以下逐切片 Unreleased 为交付时态历史标注)。**S1–S4b**:S1 进度模型 + S2 工作台 stats + S3 RBAC 敏感分级;**S4a = H5 + 手机身份链**;**S4b = OCR 六分流 + 重拍计数**(submit 改六分流:matched→verified / 模糊·防伪首次→retake 不落 / 不一致→三选一 / 上游首次→retry;forgery·ocr_error **H5 会话连续 2 次**才落 manual_review〔high/system〕,计数落 `recruitment_identity_sessions` 预建列;application +4 列 additive 无 enum;进度模型 +retake/confirm/manual_high 三态;S2 待人工三栏升真 `riskLevel`)。**S5 = promote 志愿者化**已交付(Unreleased):发号后志愿者 `Member.gradeCode` 由 `null` 改 `'volunteer'` + 挂 VOL 归口部门 → **`GET /api/app/v1/me` 的 `gradeCode` 对志愿者现返 `'volunteer'`(此前 null;详见 §2 ⚠️ 语义变)**。**S6 = 批量操作**已发(批量标门槛 / 导出 CSV / 发号预检,纯加端点零 schema / 零新 RBAC 码);**S7 通知闭环 = 部分交付**(本 PR,Unreleased,经 GAP-005 S3):**发号 / 入队**2 触发(申请人已是队员)接入统一通知 → 当事队员收系统定向站内信(发号另带微信);**报名前 5 触发**(报名受理/转人工/门槛/评定/公示)非队员够不着 → 维持 `query`/`query-by-phone` **查询进度 pull**(openid 非会员推送路另立项)。                                                                                                                                                                                                                                                                                                |
 
 > **GAP-005 活动域扩展关账（2026-07-15;已随 v0.50.0 发版）**:上方历史行中的“三处事件共用 `activity-reminder`”仅代表 v0.32.0 发布时口径；现由 `activity-published` / `activity-changed` / `registration-result` / `attendance-result` 分型，`activity-reminder` 仅保留开场前 24 小时一次性提醒，并补齐发布广播、时间/地点变更与队员退出事件。无新 App 端点。

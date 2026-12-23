@@ -66,8 +66,7 @@ export class RbacRoleResponseDto {
   // ===== P1-32 PR 2(2026-08-24):角色分类三字段(冻结稿 §6.1 / §6.3)=====
   //
   // 🔴 **additive** —— 上面的字段一个没删、没改类型、没改可空性;本段只往后**加**三个必填字段。
-  //    契约语义门对「新增响应字段」判 ADD(见 scripts/contract-semantic-diff.ts 的 breaking 判定表:
-  //    必填性只在**请求**侧算 breaking,响应侧新增恒 additive)⇒ 旧前端零影响。
+  //    这三个字段由响应映射补充，不改变请求体的必填项。
   //
   // 🔴 **派生,不是 DB 列** —— 冻结稿 §6.3 标题逐字「不必立即给 Role 表增加 kind 字段」。
   //    值由 `classifyRole(code)` 从正在执法的谓词算出,`RbacRole` 表没有对应列,

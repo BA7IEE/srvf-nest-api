@@ -34,11 +34,7 @@ import { ACTIVITY_PHASE_VALUES, type ActivityPhase } from './activity-phase';
 const parseQueryBoolean = ({ value }: { value: unknown }): unknown =>
   value === true || value === 'true' ? true : value === false || value === 'false' ? false : value;
 
-// V2 第一阶段批次 3A activities 模块 DTO 集合。
-// 详见 docs:
-//   - 批次3_API前评审.md v0.2 §5.1
-//   - 批次3_API前评审决议表.md v1.0 §1.7 / §1.11 / §1.12 / §1.13
-//   - 批次3_schema草案_activities_attendances.md v0.5
+// 活动接口 DTO，状态转换见 activity-state-machine.ts。
 //
 // **绝对禁止**入参字段(全部由全局 ValidationPipe + forbidNonWhitelisted 兜底):
 // - id / createdAt / updatedAt / deletedAt(系统字段)
@@ -48,7 +44,7 @@ const parseQueryBoolean = ({ value }: { value: unknown }): unknown =>
 //
 // Q-A13 决议:registrationSchema 仅 @IsObject(),不做动态表单引擎(R19)。
 // Q-A12 决议:cancelled Activity 拒绝修改,由 service 层抛 ACTIVITY_STATUS_INVALID。
-// Q-A11 决议:complete 接口不实装,statusCode='completed' 由字典占位。
+// 活动完结由 complete 动作处理，不允许通过编辑接口指定 completed。
 
 // ============ 出参 ============
 

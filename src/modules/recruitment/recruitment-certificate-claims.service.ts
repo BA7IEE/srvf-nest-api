@@ -686,7 +686,7 @@ export class RecruitmentCertificateClaimsService {
   /**
    * 文件闸(§8.1):数量 1~3 · 单文件 ≤5MB · MIME 白名单 · 魔数与内容一致。
    * 内容校验**必须**复用 attachments 的 `AttachmentContentValidator`
-   * (recruitment/CLAUDE.md 铁律:模块内不得复制 MIME 黑名单 / 签名表)。
+   * (recruitment/AGENTS.md 铁律:模块内不得复制 MIME 黑名单 / 签名表)。
    * 校验在**落对象之前**全部跑完 —— 任何一张不合格就一张都不落。
    */
   private assertClaimImages(files: UploadedImageFile[]): void {

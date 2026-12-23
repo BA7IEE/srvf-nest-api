@@ -1,6 +1,6 @@
 # SRVF API — 腾讯云 COS 生产上线 SOP
 
-> **性质**：新系统首次生产接入的可执行运维清单。当前事实以代码、运行时 `/api/docs-json`、[`storage/CLAUDE.md`](../../src/modules/storage/CLAUDE.md) 为准。
+> **性质**：新系统首次生产接入的可执行运维清单。当前事实以代码、运行时 `/api/docs-json`、[`storage/AGENTS.md`](../../src/modules/storage/AGENTS.md) 为准。
 > **安全边界**：真实 bucket、域名、数据库 URL、SecretId、SecretKey 和 encryption key 永不写入仓库、PR、Issue、日志或截图。
 > **验收边界**：仓库内自动化只能证明 DTO、权限、空库 bootstrap 和 test-app 行为；真实 COS PUT/HEAD/下载/删除必须在最终冻结镜像和真实私有桶上留现场证据，不能用 mock 或 LocalProvider 冒充。
 

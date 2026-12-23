@@ -228,7 +228,7 @@ export async function freezeEmergencyCall(
  * 受众标签 → 冻结收件人(B7 语义,合同 AC-066)。
  *
  * ⚠️ **口径不重造**:`null` / `[]` / 非空三分支逐字沿用 B7 既有语义
- * (见 `src/modules/activities/CLAUDE.md`)。本刀之前这段解析在
+ * (见 `src/modules/activities/AGENTS.md`)。本刀之前这段解析在
  * `activity-publish-review.service.ts` 与 `activity-status-command.service.ts`
  * 里**各有一份拷贝** —— 那正是「一个 producer 一套算法」的实例,现已收敛到这里。
  *
@@ -465,7 +465,7 @@ async function readFrozenCohort(
 }
 
 /**
- * B7 受众标签语义(`src/modules/activities/CLAUDE.md`):
+ * B7 受众标签语义(`src/modules/activities/AGENTS.md`):
  * `[]` = 全部 ACTIVE 且未软删的 Member;非空 = 按 ACTIVE、未软删的
  * `member_audience_tag` 标签 OR 并集去重。
  *

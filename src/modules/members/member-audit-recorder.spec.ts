@@ -96,7 +96,7 @@ describe('MemberAuditRecorder — 事件 payload 逐字不变', () => {
     });
   });
 
-  // T4 / module CLAUDE.md 第 4 条:计数恒写,0 也必须出现在 extra 里
+  // T4 / 成员审计约束:计数恒写,0 也必须出现在 extra 里
   // (缺字段 = 「这次没撤销」与「这条腿没跑」不可区分)。
   it('member.account-reopened:wecomIdentitiesRevoked=0 也必须落盘(不得省略)', async () => {
     const { recorder, log } = makeRecorder();
@@ -110,7 +110,7 @@ describe('MemberAuditRecorder — 事件 payload 逐字不变', () => {
     expect(extra).toHaveProperty('wecomIdentitiesRevoked', 0);
   });
 
-  // module CLAUDE.md 第 6 条:before/after 只含 status;extra 只含
+  // 成员审计约束:before/after 只含 status;extra 只含
   // linkedUserId / refreshTokensRevoked —— 禁 phone / openid / secret。
   it('member.account.status-change:before/after 只含 status,extra 只含两个字段', async () => {
     const { recorder, log } = makeRecorder();

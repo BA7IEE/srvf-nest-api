@@ -24,10 +24,7 @@ import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 const parseQueryBoolean = ({ value }: { value: unknown }): unknown =>
   value === true || value === 'true' ? true : value === false || value === 'false' ? false : value;
 
-// V2 第一阶段批次 3A activity-registrations 模块 DTO 集合。
-// 详见 docs:
-//   - 批次3_API前评审决议表.md v1.0 §1.1 / §1.2 / §1.3 / §1.6 / §1.13 / §1.15
-//   - 批次3_schema草案_activities_attendances.md v0.5(ActivityRegistration 15 字段位)
+// 报名接口 DTO，状态与身份约束见本目录 AGENTS.md。
 //
 // **绝对禁止**入参字段:
 // - id / createdAt / updatedAt / deletedAt(系统字段)

@@ -83,7 +83,7 @@ function envelope(ctx: MemberAuditContext) {
 // - ❌ 不改 event 名、`resourceType`、`actorUserId` / `actorRoleSnap` / `meta`,
 //      也不增删 `before` / `after` / `extra` 的任何字段名与取值
 //
-// ⚠️ 两条**不可弱化**的既有语义(module CLAUDE.md 第 4、6 条),抽出后逐字仍成立:
+// ⚠️ 两条**不可弱化**的既有语义(见本目录 AGENTS.md),抽出后逐字仍成立:
 // - `member.account-reopened` 的 `extra.wecomIdentitiesRevoked` **恒写含 0**
 //   (计数由调用方在同事务内从 `revokeActiveWecomIdentityInTx` 取得)
 // - `member.account.status-change` 的 `before`/`after` **只含 status**,

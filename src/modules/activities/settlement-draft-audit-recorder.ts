@@ -6,7 +6,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 // 结算草稿生成(合同 §5.9)的 audit 组装。
 //
 // ⚠️ **不新增 AuditLogEvent**:沿本模块既有 `activity.publish` 伞事件 + `extra.operation`
-//    区分的范式(activities/CLAUDE.md「不改 audit event 名」红线;第一刀封场同处置)。
+//    区分的范式(activities/AGENTS.md「不改 audit event 名」红线;第一刀封场同处置)。
 //
 // extra 闭集(只放机器判定的输入与结论,不放人名、不放逐人明细):
 //   operation / settlementVersionId / settlementVersion / evidenceSealId / sealRevision /

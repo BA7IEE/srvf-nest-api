@@ -5,7 +5,7 @@
 //   2. AuditContext   — Prisma AuditLog.context Json 字段的运行时锁形(6 字段:3 必填 + 3 可选)
 //   3. AuditMeta      — controller 层从 @Req() 构造,显式传给 service
 //
-// 历史 `src/common/audit/audit-placeholder.ts` 已在敏感读取统一落库批次退役:
+// 旧审计占位实现已退役，敏感读取统一写入审计日志。
 // - 所有活跃 placeholder 调用均迁入 AuditLogsService,审计失败 fail-closed
 // - 流式导出在返回 generator 前审计,签名 URL 在 provider 调用前审计
 // - 第一波(PR #2)6 项落库:emergency-contact.write × 3 service 上下文 + certificate.{create,update,delete,verify,reject}
@@ -225,7 +225,7 @@ export type AuditLogEvent =
   // create() 推到单请求最多 200 行的批量规模,放大"谁在何时批量建了哪些组"缺失审计轨迹的暴露面。
   // 审计范围收窄至「建 / 树结构变更 / 授权相关状态变更 / 终」四类,沿 role-binding.*/supervision-assignment.*
   // 均不审计纯 cosmetic update 的既有先例:update(name/sortOrder/nodeTypeCode)**不写 audit**——非建/终
-  // 字段变更,不构成审计事件(详见 src/modules/organizations/CLAUDE.md)。
+  // 字段变更,不构成审计事件(详见 src/modules/organizations/AGENTS.md)。
   | 'organization.create' // admin 建组织节点(organizations.service: create 1 处;含 announcement-import 批量复用同一方法;after 快照,无 before)
   | 'organization.move' // admin 重挂父级/reparent(organizations.service: move 1 处;before/after.parentId;树结构 + scoped 判权范围变更;同父幂等 no-op 分支不写)
   | 'organization.status-change' // admin 启停(organizations.service: updateStatus 1 处;before/after.status;INACTIVE 会使 covers() 拒绝 scoped grant)

@@ -28,8 +28,8 @@ SRVF 派生项目已解锁以下例外。**执行细节以 [`docs/api-surface-po
 
 - ❌ **禁止** `*.entity.ts`(本项目不是 TypeORM 项目)
 - ❌ **禁止**跨模块公共目录(`common/utils/` / `shared-services/` / 任何 "common util grab-bag")
-- ❌ **禁止**用 `extends` / `Pick` / `Omit` / `IntersectionType` / `PartialType` / `OmitType` 从 Admin DTO 派生 App DTO(沿根 [`AGENTS.md §2 D-6`](../../AGENTS.md))
-- ❌ **禁止**在未补 characterization tests 前拆 god-service(沿根 [`AGENTS.md §1`](../../AGENTS.md) 测试纪律 + [`current-state.md §4 P2`](../current-state.md))
+- ❌ **禁止**用 `extends` / `Pick` / `Omit` / `IntersectionType` / `PartialType` / `OmitType` 从 Admin DTO 派生 App DTO(沿根 [`AGENTS.md D-6`](../../AGENTS.md))
+- ❌ 大型服务拆分前必须先用回归测试固定现有行为，见[架构边界](../architecture-boundary.md)和[测试纪律](testing-discipline.md)。
 - ❌ **不再新增 Mixed Controller**(class-level + 方法级跨 surface 双 `@ApiTags`);当前仅 `permissions/rbac.controller.ts` 1 个 surface Mixed 存量,详 [`api-surface-policy.md §5`](../api-surface-policy.md)
 - ✅ 新业务模块**平铺**加在 `src/modules/` 下,**禁止**嵌套 `system/` / `business/` / `core/` 子目录
 

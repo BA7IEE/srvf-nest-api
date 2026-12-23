@@ -140,7 +140,7 @@ export class OrganizationsService {
 
   // code 唯一性预检查(含软删历史占用)。`code String? @unique` 是**全局**约束(含 deletedAt
   // 非空行),预检查必须用 findUnique 含全部记录,否则软删占用会通过预检查后撞 P2002
-  //(沿 attachment-type-configs 范式 + prisma/CLAUDE.md 软删 unique 铁律)。update 传 excludeId
+  //(沿 attachment-type-configs 范式 + prisma/AGENTS.md 软删 unique 铁律)。update 传 excludeId
   // 排除自身(把 code 设回当前值不算冲突)。
   private async assertCodeAvailableOrThrow(
     code: string,

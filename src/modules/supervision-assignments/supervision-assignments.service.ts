@@ -45,7 +45,7 @@ import {
 // **本表自身 CRUD/校验逻辑不读角色/权限表(单向)**;但 **PR8 起 AuthzService 会读本表**把分管推导成只读监督
 //   scope 的输入之一(review #484 G6 true-up:此前"绝不被判权路径读"措辞已过时)——分管建立/撤销直接联动
 //   授权结果,不是"与判权无关"。分管范围展开(supervision-scope)/ 被谁分管(supervisors)读 organization_closure
-//   **仅作展示/报表**(TREE 求后代集 / inherited 求祖先集),**绝非判权** —— closure 本身不进 rbac.can/AuthzService。
+//   **仅作展示/报表**(TREE 求后代集 / inherited 求祖先集)。判权另由 AuthzService 核对实际范围。
 
 const AUDIT_RESOURCE_TYPE = 'supervision_assignment';
 
@@ -236,7 +236,7 @@ export class SupervisionAssignmentsService {
   // ============ GET /api/admin/v1/members/:memberId/supervision-scope ============
 
   // 某分管人的分管范围:每条 active 分管 → 一条 scope 项;TREE 经 organization_closure 展开为「该组织 + 全部后代」,
-  // EXACT 仅该节点。**展示/报表读 closure,绝非判权**(closure 不进 rbac.can/AuthzService)。
+  // EXACT 仅该节点。此处读取 closure 用于展示，不能替代资源判权。
   async getSupervisionScope(
     user: CurrentUserPayload,
     memberId: string,

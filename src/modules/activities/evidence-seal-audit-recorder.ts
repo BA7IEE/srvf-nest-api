@@ -6,7 +6,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 // 证据封场(合同 §5.8 ⑧「写 immutable EvidenceSeal 和 audit」)的 audit 组装。
 //
 // ⚠️ **不新增 AuditLogEvent**:沿本模块既有 `activity.publish` 伞事件 + `extra.operation`
-//    区分的范式(见 activities/CLAUDE.md「不改 audit event 名」红线)。
+//    区分的范式(见 activities/AGENTS.md「不改 audit event 名」红线)。
 //    封场是活动生命周期上的一次写,归属与 publish / cancel / complete 同一资源同一伞。
 //
 // extra 闭集(只放机器判定的输入与结论,不放人名、不放明细行):

@@ -10,13 +10,12 @@ import {
 } from 'class-validator';
 import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 
-// V2 第一阶段批次 2 certificates 模块 DTO 集合。
-// 详见 docs:批次2_API前评审_certificates.md §3 + 草案 v1.0 §4 / §5.1 / §13。
+// 证书接口 DTO。标准、认定规则和证据来源见 certificates.service.ts。
 //
 // **绝对禁止**入参字段(全部由全局 ValidationPipe + forbidNonWhitelisted 兜底):
 // - id / memberId / createdAt / updatedAt / deletedAt(系统字段)
 // - certStatusCode / verifiedBy / verifiedAt / verifyNote(状态机内部;通过 verify/reject 动作接口写)
-// - isInternal(Q-S7 + Q-A3:本批次 service 始终写 false,DTO 不接受)
+// - isInternal（内部属性由证书标准决定，DTO 不接受）
 // - supersededByCertId(本批次零 API 暴露;假数据走 prisma.create)
 // - expireNotifyDueAt(后台任务字段,本批次不实装)
 //
@@ -95,8 +94,7 @@ export class CertificateResponseDto {
 
   // §15.3 普通读返 evidenceAvailable 布尔,让前端知道「有没有证据可看」而不泄露任何
   // key / URL;真正取证据走 §13.5 的 evidence-urls 端点(PR-5)。
-  // 当前证据事实源是 `Certificate.imageKeys`;PR-4a 起改读 sourceClaim.imageKeys,
-  // PR-4b 删该列 —— 届时本字段只换取值来源,对外契约不变。
+  // 招新证据来自 sourceClaim.imageKeys，后台录入的证据由证书关联的 Attachment 提供。
   @ApiProperty({ description: '是否存在证据图(布尔;不返 key / URL;取证据走 evidence-urls 端点)' })
   evidenceAvailable!: boolean;
 
@@ -267,7 +265,7 @@ const DATE_ONLY_SCHEMA = {
 
 // ============ 入参:Create ============
 
-// 必填:certTypeCode / issuingOrg / issuedAt;其余可选(schema 可空,Q-D4 / Q-D5)。
+// 必填 standardId 和 issuedAt，机构入参随认定规则变化。
 // 证书标准库 PR-4a-3(冻结稿 §9.1):**契约破坏性变化**。
 // 入参从「两个字典 code + 自由文本机构」改为「一个 Standard id + 按认定规则的机构入参」:
 //   certTypeCode / certSubTypeCode  →  standardId

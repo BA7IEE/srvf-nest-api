@@ -115,7 +115,7 @@ export function beijingDayBoundsUtc(ledgerDate: Date): { startAt: Date; endAt: D
 // - 入参必须是有效 Date,非法值直接抛 —— 沿 `parseDateOnlyStrict` 的同一立场:
 //   宁可炸,也不返回一个「看起来合法但不是调用方本意」的结果。
 //
-// ⚠️ 消费方在第 2 批后续刀(结算草稿 / 账本准备),本刀零调用方是预期状态。
+// ⚠️ 贡献结算、账本按日分摊与服务时长查询共用此函数，须保持北京日界和半开区间一致。
 export function splitSpanByBeijingDay(startAt: Date, endAt: Date): BeijingDaySlice[] {
   if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) {
     throw new RangeError('splitSpanByBeijingDay 收到无效 Date');

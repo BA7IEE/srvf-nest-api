@@ -7,9 +7,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 // Attachment audit assembly 单一职责类(沿 PR #202 14 audit-shape + rollback
 // characterization cases 锁定的现状逐字抽出)。
 //
-// 与 attendances/attendance-audit-recorder.ts (PR #185) +
-// activity-registrations/activity-registration-audit-recorder.ts (PR #198) +
-// activities/activity-audit-recorder.ts (PR #201) 范式一致:
+// 与报名和活动的审计记录器遵守相同的事务边界。
 // - `@Injectable()` 仅注入 `AuditLogsService`;**不**持有 `PrismaService`
 // - `tx: PrismaTx` 由调用方($transaction 内)透传给 `auditLogs.log({ ..., tx })`;
 //   事务边界仍由 `AttachmentsService` 持有,audit 写失败仍由 Prisma `$transaction`

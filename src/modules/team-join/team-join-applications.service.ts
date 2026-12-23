@@ -97,7 +97,7 @@ export class TeamJoinApplicationsService {
    * `joining`,而 finalApprove 的里程碑快照恰好扫不到它 —— 两边都没插,通知永久丢失。
    *
    * 为什么顺序必须是 member 在前:final join 的锁图是 `member 键 → Application FOR UPDATE`
-   * (见 team-join-enrollment.service 步骤 0 与本目录 CLAUDE.md)。反过来写 —— 先锁 Application
+   * (见 team-join-enrollment.service 步骤 0 与本目录 AGENTS.md)。反过来写 —— 先锁 Application
    * 行、再取 member 键 —— 就与 final join 恰好反向:终审持键等行锁、本事务持行锁等键,
    * 稳定 40P01。**这不是风格问题,是死锁**。
    *

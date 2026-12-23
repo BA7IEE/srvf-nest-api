@@ -6,7 +6,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 // ActivityRegistration audit assembly 单一职责类(沿 PR #196 7 audit-shape + 1 rollback
 // characterization cases 锁定的现状逐字抽出)。
 //
-// 与 attendances/attendance-audit-recorder.ts (PR #185) 范式一致:
+// 报名审计与业务写入共用事务。
 // - `@Injectable()` 仅注入 `AuditLogsService`;**不**持有 `PrismaService`
 // - `tx: PrismaTx` 由调用方($transaction 内)透传给 `auditLogs.log({ ..., tx })`;
 //   事务边界仍由 `ActivityRegistrationsService` 持有,audit 写失败仍由 Prisma `$transaction`

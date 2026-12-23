@@ -31,7 +31,7 @@ import { effectiveGlobalUserRoleBindingWhere } from './role-binding-validity';
 // - `GET /api/system/v1/users/:userId/permissions`(管理员查他人;非 D7 §5.1 端点;未实现 —
 //   终态前缀沿 Route B system/v1,与现有 system/v1/users/:userId/roles 并列)
 // - dept-chief / dept-deputy 层级真实名 seed(PR #8 仅种 ops-admin)
-// 当前事实以 docs/current-state.md 与本目录 CLAUDE.md 为准。
+// 当前事实以 docs/current-state.md 与本目录 AGENTS.md 为准。
 //
 // **判权优先级**(沿 D7 v1.1 §7.1):
 //   1. SUPER_ADMIN 短路(`user.role === SUPER_ADMIN` → 自动通过)
@@ -71,7 +71,7 @@ export class RbacService {
   //   (principalType=USER, scopeType=GLOBAL, status=ACTIVE, startedAt<=now<=endedAt〔null=不限〕,未软删)
   //   聚合权限点。2026-07-13 finding 5 起,未来/过期绑定不再进入 legacy RBAC；在期绑定语义不变。
   // **🔴 只读 scopeType=GLOBAL,绝不判 scoped**:经 role-bindings CRUD 建的 ORGANIZATION/TREE/ACTIVITY/
-  //   RESOURCE/SELF 绑定入库即止,本函数忽略非 GLOBAL 行(scoped 判权是 PR8 AuthzService)。旧 UserRole 表已 DROP。
+  //   RESOURCE/SELF 绑定均由本函数忽略。需要按范围判权时使用 AuthzService。旧 UserRole 表已 DROP。
   // **行为**:
   // - SUPER_ADMIN 不在此处特判:本函数总是返回 global RoleBinding 聚合后的实际权限点集
   //   (SUPER_ADMIN 的短路在 `can()` / `getMyPermissions()` 中各自实现,语义不同)

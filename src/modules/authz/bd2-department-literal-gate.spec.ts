@@ -7,7 +7,7 @@ import * as path from 'node:path';
 // 'APD' / 具体部门字面量的判权门控**(如 `if (dept === 'APD')`)。本 spec 把该纪律变成机器闸:
 // 对 src/modules/authz/** + src/modules/attendances/** 的 .ts 生产源码,剥离注释后断言不含 'APD'。
 //
-// 口径(goal 前提校正,亲核 2026-07-02):goal 原文假设 src 内 'APD' 仅存在于 authz/CLAUDE.md
+// 历史口径（2026-07-02）：原先假设 src 内 'APD' 仅存在于授权模块的协作规则与
 // 禁令文本,实测 attendances 模块另有两类合法存量 —— 据此收敛检查面而不是改历史文本:
 // 1. **注释**(业务史称谓「APD 一级审」等):非代码,剥离后不参与断言;
 // 2. **OpenAPI 文档文案层**(下方 allowlist):'APD' 只出现在 @ApiOperation summary /

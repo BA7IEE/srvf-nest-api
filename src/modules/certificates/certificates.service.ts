@@ -31,12 +31,7 @@ import {
   VerifyCertificateDto,
 } from './certificates.dto';
 
-// V2 第一阶段批次 2 certificates service。
-// 详见 docs:
-//   - 批次2_schema草案_certificates.md (v1.0 冻结版)
-//   - 批次2_schema草案评审决议表.md (Q-S1~Q-S10)
-//   - 批次2_schema草案评审决议表_v0.1.md (Q-D1~Q-D8)
-//   - 批次2_API前评审_certificates.md (Q-A1~Q-A5 + Q-I1 / Q-I2)
+// 队员证书服务。标准与认定规则见 prisma/schema.prisma 中 Certificate 的复合外键。
 //
 // 关键约定:
 // - N:1 with Member;list 无分页(演示规模 ≤ 10 / 人,Plan §4.3)
@@ -44,14 +39,14 @@ import {
 // - 列表精简:不返 certNumber / verifyNote / verifiedBy / verifiedAt /
 //   supersededByCertId(草案 §13.1)
 // - 软删走 deletedAt(草案 §9.2);列表自动过滤已软删
-// - 字典校验:cert_type 必填,cert_sub_type 提供时校验;cert_status 由 service 内部写常量,不接外部
+// - 类别和等级取自证书标准，证书状态由 service 写入，不接受外部指定。
 // - 状态机 4 态闭集:create→pending、verify(pending→verified)、reject(pending→rejected);
 //   非闭集状态转移抛 CERTIFICATE_INVALID_STATE_TRANSITION
 // - 跨 member 校验:cert.memberId !== :memberId 抛 CERTIFICATE_NOT_BELONGS_TO_MEMBER
 // - audit:list / findOne / isQualified 查询完成后 fail-closed 落真实 audit_logs;
 //   create / update / softDelete / verify / reject 继续保持事务内写审计
 // - verifiedBy:取 currentUser.user.memberId(可空,Q-I2);user 无 memberId 时 verifiedBy=null
-// - isInternal:DTO 不接收;service 始终写 false(本批次零本会证书 API 路径,Q-A3)
+// - isInternal 取自证书标准，证书实例不再保存该字段。
 // - supersededByCertId / expireNotifyDueAt:本批次 zero API 写入
 
 const DICT_TYPE_CERT_TYPE = 'cert_type';
@@ -432,7 +427,7 @@ export class CertificatesService {
 
   // ============ create ============
 
-  // service 写 certStatusCode='pending' / isInternal=false(Q-A3 决议)。
+  // 新建证书写 certStatusCode='pending'，按生效的认定规则解析机构、编号和日期。
   // hook B4:含拒绝→重新提交的"新建"路径(用户视角是重新提交,业务实际是 POST 新记录;
   // 旧拒绝记录由调用方软删,本方法不处理)。
   async create(

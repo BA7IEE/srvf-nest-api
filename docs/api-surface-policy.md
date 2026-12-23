@@ -102,7 +102,7 @@
 
 > ✅ **Route B 终态注记(2026-06-01)**:下表 6 项中,P1-C 拆出的 4 个 `controllers/*-legacy.controller.ts`(users / attachments / activity-registrations / attendances)已于 **Phase 4 删除**,队员自助流统一在 App surface(`controllers/app-me.controller.ts` / `controllers/app-my-*.controller.ts`);仅 `permissions/rbac.controller.ts` `me/permissions`(现 `@Controller('system/v1/rbac')`)仍 method-level Mixed,**按 §9.4 / D-5.3 保留**;`dictionaries.controller.ts`(现 `system/v1/dict-*`)为非 surface Mixed。下表为**迁移前 P1-A 存量快照**,路径前缀与"未来 deprecate 候选 / 本阶段不删"等处置均为当时口径,仅留作历史。
 >
-> **2026-07-28 当前拓扑复核**:跨 surface Mixed=1(`permissions/rbac.controller.ts`);同文件同 surface 多 Controller=3(`activity-registrations/controllers/admin-registrations.controller.ts` / `attendances/attendances.controller.ts` / `dictionaries/dictionaries.controller.ts`),后者不计 Mixed。
+> 跨端职责见 `permissions/rbac.controller.ts` 的 `me/permissions`。同一文件中可以有多个同端控制器，例如[场次打卡](../src/modules/attendances/controllers/app-activity-punches.controller.ts)中的两个 App 控制器。这种结构不计为 Mixed。
 
 ### 5.1 Mixed Controller 存量(6 项;迁移前 P1-A 快照)
 
@@ -118,9 +118,9 @@
 ### 5.2 与 PR #165 初版登记的差异
 
 - PR #165 初版 §5 登记 3 项:`users.controller.ts` / `activity-registrations.controller.ts` / `dictionaries.controller.ts`
-- 2026-05-21 P1 只读评审发现实际存量为 6 项;P1-A 决策锁补登 3 项:`attendances.controller.ts` / `attachments.controller.ts` / `rbac.controller.ts`
+- 2026-05-21 P1 只读评审发现实际存量为 6 项;P1-A 决策锁补登 3 项:当时的旧考勤控制器（已退役） / `attachments.controller.ts` / `rbac.controller.ts`
 - 同时修正 `dictionaries.controller.ts` 的分类:**不是 surface Mixed**,只是同 surface 同文件双 class
-- **截至 2026-05-26**:6 项中 `users.controller.ts` / `attachments.controller.ts` / `activity-registrations.controller.ts` / `attendances.controller.ts` 四项已完成 P1-C step 1/2/3/4 物理拆分(legacy controller 迁出至独立文件,主 controller 不再 surface Mixed,endpoint 全部 zero drift;`attendances` 拆分见 PR #236,merge commit `bfb93b9`);实际仍为 surface Mixed 的存量降至 **rbac.controller.ts**(P1-A 决策暂不拆);**dictionaries.controller.ts** 仍按非 surface Mixed 保留
+- **截至 2026-05-26**:6 项中 `users.controller.ts` / `attachments.controller.ts` / `activity-registrations.controller.ts` / 当时的旧考勤控制器（已退役） 四项已完成 P1-C step 1/2/3/4 物理拆分(legacy controller 迁出至独立文件,主 controller 不再 surface Mixed,endpoint 全部 zero drift;`attendances` 拆分见 PR #236,merge commit `bfb93b9`);实际仍为 surface Mixed 的存量降至 **rbac.controller.ts**(P1-A 决策暂不拆);**dictionaries.controller.ts** 仍按非 surface Mixed 保留
 
 ---
 
@@ -174,7 +174,7 @@
 检测点:HTTP status / response shape / role guard / throttler / audit log 字段
 **不改任何 controller / service / DTO 行为**;仅添加 spec。
 
-**当前状态(2026-05-26 回填)**:characterization tests 已经覆盖 attendances / activities / activity-registrations / attachments 4 个 god-service(沿 #196 / #199 / #202 / #203 系列 PR 合入;详 [`docs/current-state.md §1`](current-state.md) 与 [`architecture-boundary.md §5`](architecture-boundary.md));attendances controller 物理拆分硬前置已满足且 P1-C step 4 已落地(PR #236,merge commit `bfb93b9`);attendances service 拆分硬前置同样已满足,但 service 行为本身仍需单独立项。剩余 §5 项 1 / 4 / 5 端点的额外 characterization spec 可按需补,**不作为本节策略变更**。
+**历史拆分记录**：#196、#199、#202、#203 为当时的服务补充了行为回归测试，#236 拆分了考勤控制器。当前改动须按[架构边界](architecture-boundary.md)核对实际调用方和测试覆盖。
 
 ### P1-C:Mixed Controller physical split(逐 PR 串行)
 
@@ -228,8 +228,8 @@
 - Current implementation is under `/api/system/v1/contribution-rules` with an Ops-oriented Swagger tag (`Ops - Contribution Rules`)(Route B 已落 System surface).
 - The surface stays System / Ops (`/api/system/v1/contribution-rules/*`,承接 D-1);**不得**改归 Admin / App / Open。
 - Normal ADMIN users may be authorized through `contribution-rule.*` permission codes, but that does not change the surface classification.
-- 常规 PR **不得**把 `contribution-rules` 重新归 Admin / App / Open 任一其他 surface;若需重开,必须单独立项并先回到根 `AGENTS.md §2 D-1`。
-- This section executes root `AGENTS.md §2 D-1`.
+- 常规 PR **不得**把 `contribution-rules` 重新归 Admin / App / Open 任一其他 surface;若需重开,必须单独立项并先回到根 `AGENTS.md D-1`。
+- This section executes root `AGENTS.md D-1`.
 
 ### 9.2 App access requires a linked active member
 
@@ -285,4 +285,4 @@
 - App 默认不返回完整 signed URL;**唯一例外**是 owner 为 `content-image` / `content-file` 的短 TTL URL,可在 `/api/open/v1/contents/*` 与 `/api/app/v1/contents/*` 读取面返回。
 - 返回前必须先通过对应文章可见级(public / member / formal_member / department / management);不可见详情仍 404,不得先签 URL 再判可见性。
 - 例外仅覆盖 content 读面。member / certificate / activity 等其余 owner、content 写路径、日志、audit 与 snapshot 仍不得暴露完整 URL 或凭证。
-- 实现锚点:`content-read.service.ts` + `attachments/CLAUDE.md`;扩大 owner、surface 或生命周期必须单独立项。
+- 实现锚点:`content-read.service.ts` + `attachments/AGENTS.md`;扩大 owner、surface 或生命周期必须单独立项。

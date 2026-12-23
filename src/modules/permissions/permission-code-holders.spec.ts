@@ -25,7 +25,7 @@ import { PERMISSION_CATALOG_METADATA } from './permission-catalog';
 // ─── 为什么此前零执法 ──────────────────────────────────────────────────────
 // check-rbac-map.ts 的 A/D/E/F/G 五条判据没有一条断言「码必须挂到角色」;判据 F
 // (seed 码在 src 有字面量引用)只把这类码记成「孤码候选」并 WARN,退出码仍是 0。
-// RBAC_MAP.md 生成了权限码全集与 controller×surface 对照,也没有「角色→权限码」这一维。
+// RBAC_MAP.md 只记录判权边界。内建角色到权限码的映射在 prisma/seed.ts。
 //
 // ─── 扫描面:为什么是 seed 事实闭包,不是 src 字面量 ────────────────────────
 // 这 6 条码在 src 里 **grep 字面量为 0** —— 它们是动态拼的:
@@ -33,7 +33,7 @@ import { PERMISSION_CATALOG_METADATA } from './permission-catalog';
 //   attachment-write.service.ts:313  `attachment.delete.${row.ownerType}${scope ? '.' + scope : ''}`
 // 判据若从 src 字面量出发,这一整类都在盲区。因此全集恒取**权限目录(seed 事实闭包)**:
 // docs-counts 的 typed-AST 提取器逐条读 `code: '<literal>'` / `*_CODE = '<literal>'`,
-// 与 RBAC_MAP.md 发布的权限码全集同一口径,不新造第四份正则。
+// 与权限目录闭包检查共用同一个提取器。
 //
 // ⚠️ **不要改用 `RBAC_SEED_CATALOG.permissions.*` 当全集** —— 那四个桶
 // (rbac / bootstrap / attachment / business)是**具名子集不是闭包**:实测并集 224,
@@ -42,7 +42,7 @@ import { PERMISSION_CATALOG_METADATA } from './permission-catalog';
 // 下方「自证」把这层关系钉死:目录里的每条码都必须落在闭包内。
 const REPO_ROOT = resolve(__dirname, '..', '..', '..');
 
-/** 权限码全集 = seed 事实闭包的 typed-AST 提取(与 docs:rbacmap 生成的全集同源)。 */
+/** 权限码全集 = seed 事实闭包的 typed-AST 提取(与目录闭包检查同源)。 */
 const PERMISSION_UNIVERSE: ReadonlySet<string> = extractSeedFactsPermissionCodesAst(
   readSeedFactsClosure(SEED_FACTS_CLOSURE),
 );
@@ -77,7 +77,7 @@ const isHeld = (code: string): boolean => (HOLDERS_BY_CODE.get(code) ?? []).leng
 // ─── 豁免口 ①:SA-only 保留码(复用,不复制)─────────────────────────────────
 //
 // 这 7 条**刻意**不绑任何内建角色,语义是「仅 SUPER_ADMIN 短路通过」。它们已经有一份
-// 正在执法的权威清单(rbac-seed-facts.ts 的 reservedSuperAdminOnlyPermissionCodes,
+// 正在执法的权威清单(permission-catalog.ts 的 reservedSuperAdminOnlyPermissionCodes,
 // 经 reserved-super-admin-permission-codes.ts 投影),控制面的 `isControlPlanePermissionCode()`
 // 用同一份清单拦截 ops-admin 自授。
 //
@@ -256,7 +256,7 @@ describe('判据自证:仪器没瞎(先证明扫到了东西,再报数)', () => 
     expect(PERMISSION_UNIVERSE.has('attachment.update.member.other')).toBe(true);
     // 锚点 2:feature flag 关着的码必须在扫描面内 —— 这正是「按当前可达性隐式排除」会漏掉的那条。
     expect(PERMISSION_UNIVERSE.has('activity-responsibility.override.record')).toBe(true);
-    // 锚点 3:证明闭包里第二个文件(rbac-seed-facts.ts)也被读到了,不是只读了 seed.ts。
+    // 锚点 3:证明闭包里第二个文件(permission-catalog.ts)也被读到了,不是只读了 seed.ts。
     expect(PERMISSION_UNIVERSE.has('rbac.config.reload')).toBe(true);
   });
 

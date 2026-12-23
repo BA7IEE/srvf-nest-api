@@ -199,8 +199,8 @@ export class ActivityAccessService {
   // 冻结稿 §11 + 决断①②)升级:判权走 authz.explain,ref 矩阵——
   //   - create 无 ref(no-ref = GLOBAL-only,行为锁天然成立;scoped create 留后续批)
   //   - update/delete/publish/cancel 传 {type:'activity', id}(点动作,scoped 持有者树内可用)
-  // NOT_FOUND 回退沿 PR9 范式(attendances.service.ts assertFinalReviewAuthzOrThrow):resource_not_found
-  // 时退回 rbac.can 全局码判定——持码者 return(交回调用方后续 findActivityOrThrow 抛既有 ACTIVITY_NOT_FOUND,
+  // 判权返回 resource_not_found 时，回退到 rbac.can 全局码判定。
+  // 持码者 return(交回调用方后续 findActivityOrThrow 抛既有 ACTIVITY_NOT_FOUND,
   // 「先判权后查资源」行为锁不变),无码者 30100 防枚举。5 个写方法第一条语句调用;list / findOne 无码化
   // (仅登录)不变,Q-A7 USER 过滤逻辑原样保留。
   creationOrganizationScope(user: CurrentUserPayload, tx: Prisma.TransactionClient) {

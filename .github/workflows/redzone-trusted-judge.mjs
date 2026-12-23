@@ -20,8 +20,8 @@ export function protectedPaths(files, registry) {
     // Local guidance is covered by documentation/consumer checks. Keep both
     // rename paths: renaming auth code to a guidance filename still hits the
     // original protected source path.
-    if (file === 'prisma/CLAUDE.md' ||
-        path.matchesGlob(file, 'src/modules/*/CLAUDE.md')) return false;
+    if (['AGENTS.md', 'CLAUDE.md'].some((name) =>
+      file === `prisma/${name}` || path.matchesGlob(file, `src/modules/*/${name}`))) return false;
     return globs.some((glob) => path.matchesGlob(file, glob));
   });
 }

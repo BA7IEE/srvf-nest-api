@@ -17,16 +17,14 @@ import { EvidenceSealAuditRecorder } from './evidence-seal-audit-recorder';
 //
 // 合同 §5.8 末句是本文件存在的全部理由:
 //   「seal 不是"负责人承诺",没有所有条件不能写。」
-// 旧世界里 `app-managed-activities.service#declareAttendanceComplete` 由负责人
-// **声明**考勤完成、不逐人核验(合同 §2 明确要删它的关账权威地位)。这里把那句
-// 声明换成八步机器判定:每一条不满足都以**具名 BizCode** 拒绝,而不是记一笔"已声明"。
+// 封场逐项核验现场证据，不满足条件就以具名 BizCode 拒绝。
+// 关账另由 ActivityClosureService 核对结算与账本。
 //
 // 锁序(§5.3 / goal DoD 5):`Activity` 行锁在最前,且**本刀只取这一把**。
 // ❌ 不取 member advisory lock —— 封场不写任何队员维度事实(不写 segment、不写账本),
 //    取了只会凭空多一条死锁边(见 concurrency-review-m1-m6「audit 外键是看不见的死锁边」)。
 //
-// 本刀**零端点**:消费方是第 2 批第二刀(结算草稿 / 提交)。判权在调用方,本服务不判 ——
-// 新权限码归第二刀,这里不预留。
+// 封场只处理证据，权限检查由调用方负责。
 //
 // ⚠️ 与合同的偏离,逐条:
 // 1. §5.8 ⑤ 说「读取 ActivityEvidenceState 的 evidence/population/**workflow** revision」,

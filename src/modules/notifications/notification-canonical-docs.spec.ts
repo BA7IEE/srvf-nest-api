@@ -8,7 +8,7 @@ function readRepoFile(relativePath: string): string {
 describe('notification canonical documentation', () => {
   const currentState = readRepoFile('docs/current-state.md');
   const nextTasks = readRepoFile('docs/ai-harness/NEXT_TASKS.md');
-  const notificationsRules = readRepoFile('src/modules/notifications/CLAUDE.md');
+  const notificationsRules = readRepoFile('src/modules/notifications/AGENTS.md');
   const adminHandoff = readRepoFile('docs/handoff/admin-web.md');
   const miniappHandoff = readRepoFile('docs/handoff/miniapp.md');
 

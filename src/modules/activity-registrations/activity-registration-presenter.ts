@@ -31,7 +31,7 @@ export const REGISTRATION_CSV_HEADERS = [
   'cancel_reason',
 ] as const;
 
-// 入参类型采用最小结构性约束(沿 `attendances/attendance-presenter.ts` 范式):
+// 入参类型采用最小结构性约束。
 // 只声明映射真正读取的字段,不反向依赖 service 内的 Prisma GetPayload 派生类型 ——
 // 否则 service → presenter → service 会绕成 import 环。
 // service / query service 侧的 GetPayload 行按**结构子类型**直接传入;

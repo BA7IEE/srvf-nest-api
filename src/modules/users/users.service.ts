@@ -326,7 +326,7 @@ export class UsersService {
       // (沿评审稿 §7.1 + docs/reference/auth-jwt-refresh.md §9 P0-E 子节)。
       // access token 仍不主动吊销(沿 D-4),
       // 由 JWT_EXPIRES_IN=15m 自然过期 + JwtStrategy 每请求查库阻断 DISABLED / 软删用户。
-      // e2e users-change-my-password.e2e-spec.ts §7.5 反向锁定断言(改密后旧 access 仍可调 /me)
+      // e2e app-me-password.e2e-spec.ts 反向锁定断言(改密后旧 access 仍可调 /me)
       // 继续保留。
       const refreshRevoke = await tx.refreshToken.updateMany({
         where: { userId: current.id, revokedAt: null, expiresAt: { gt: new Date() } },
