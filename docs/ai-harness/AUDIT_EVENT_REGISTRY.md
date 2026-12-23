@@ -80,7 +80,7 @@
 
 | event | 仓内出现次数 | 备注 |
 |---|---|---|
-| `activity.publish` | 25 | 含考勤解锁 `attendance-unlock`、场次改期 `activity-session-reschedule`、生成活动 `generate_series_instance`、账本基线更新后重备 `settlement-ledger-reprepare` |
+| `activity.publish` | 26 | 含考勤解锁 `attendance-unlock`、场次改期 `activity-session-reschedule`、生成活动 `generate_series_instance`、账本基线更新后重备 `settlement-ledger-reprepare`。简单草稿还会查询 `create_quick` 或 `create_from_template` 核对模板创建人。 |
 | `activity.contribution-rule.conversion` | 1 | E2 第一层：仅隔离测试夹具成功提交 draft 候选时同事务记录；只记政策／版本锚、批次摘要与来源数量，不记旧规则值、身份明细或原始映射；相同收据重放不重复审计 |
 | `activity.contribution-policy.command` | 1 | E1-2：创建稳定政策；仅记录命令、政策 ID 及闭合结果锚，和事实、收据同事务；不记录 code、name、description、definition、幂等键或请求哈希 |
 | `activity.contribution-policy-version.command` | 1 | E1-2：创建、激活或退役不可变政策版本；仅记录政策／版本 ID、definition hash、evaluator 与前后状态，和事实、收据同事务；不记录 definition、幂等键或请求哈希 |

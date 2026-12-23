@@ -4,7 +4,11 @@
 
 ## 身份和授权
 
-六入口均使用真实当前登录人、有效正式成员本人和现有组织资格，不接受代造 memberId/CurrentUser 或 SUPER_ADMIN 代发。模板摘要不要求 GLOBAL 模板管理权。创建使用现有 `activity.create.record` 的目标组织授权；保存使用 `activity.update.record`、本人草稿资格及目标组织授权。配置了时长／贡献政策时，读取须具备对应 `activity.time-policy.read`／`activity.contribution-policy.read`，保存还须对应 `.select`，均遵循现有明确 scope；创建采用原模板政策初始化的授权。权限码之间不互相代替。
+六个入口均核验当前登录人、正式成员身份和组织资格。模板摘要不要求 GLOBAL 模板管理权。创建需要目标组织的 `activity.create.record`。
+
+保存要求当前发起人本人操作，活动处于 `draft` 且没有待审发布单。创建者仍担任发起人时，可以凭当前组织的 `activity.create.record` 在原组织内保存。直接创建以命令回执核对创建者，模板创建以同一事务写入的创建审计核对。草稿移交后，接手人仍需 `activity.update.record`。无法核实创建者、变更组织时也要校验原活动和目标组织的更新权。
+
+V4、V5 简单模板允许创建者沿用本人创建时继承的时长、贡献政策。简单保存不能切换政策。独立读取和选取仍分别要求对应的 `activity.time-policy.read`、`activity.contribution-policy.read` 及相应的 `.select` 授权。
 
 审核继续使用既有 Admin 发布审核 API 的 read/publish/return 授权、组织 RoleBinding 和独立审核限制。接口权限登记不创建角色、授予 grant 或改变 SQL ACL。
 

@@ -155,6 +155,8 @@ function fixture(explicitPosition = false) {
       return Promise.resolve({ ...target });
     });
   const tx = {
+    auditLog: { findFirst: jest.fn().mockResolvedValue({ id: 'creation-audit' }) },
+    activityCreationCommandReceipt: { findUnique: jest.fn() },
     activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn(() =>
       Promise.resolve([{ id: activity.id, organizationId: activity.organizationId }]),
@@ -310,9 +312,53 @@ describe('simple draft root transaction and authorization boundaries (no databas
       h.tx,
     );
     expect(h.access.canCreateInOrganization.mock.calls.length).toBeGreaterThan(1);
+    expect(h.tx.auditLog.findFirst).toHaveBeenCalledWith({
+      where: {
+        event: 'activity.publish',
+        resourceType: 'activity',
+        resourceId: h.activity.id,
+        success: true,
+        actorUserId: actor.id,
+        OR: [
+          { context: { path: ['extra', 'operation'], equals: 'create_quick' } },
+          { context: { path: ['extra', 'operation'], equals: 'create_from_template' } },
+        ],
+      },
+      select: { id: true },
+    });
     expect(h.access.assertCanOrThrow).not.toHaveBeenCalled();
     expect(h.audit.log).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['缺少本人模板创建记录', '直接创建人已移交', '缺少直接创建回执'] as const)(
+    '%s时，当前发起人仍须具备更新权',
+    async (reason) => {
+      const h = fixture();
+      const input = await h.input();
+      h.access.canCreateInOrganization.mockResolvedValue(true);
+      h.access.assertCanOrThrow.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+      if (reason === '缺少本人模板创建记录') {
+        h.tx.auditLog.findFirst.mockResolvedValue(null);
+      } else {
+        Object.assign(h.activity, { selectedTemplateVersionId: null });
+        h.tx.activityCreationCommandReceipt.findUnique.mockResolvedValue(
+          reason === '直接创建人已移交'
+            ? { commandCode: 'create_simple_direct', actorUserId: 'someone-else' }
+            : null,
+        );
+      }
+      await expect(h.service.save(h.activity.id, input, actor, meta)).rejects.toMatchObject({
+        biz: BizCode.RBAC_FORBIDDEN,
+      });
+      expect(h.access.assertCanOrThrow).toHaveBeenCalledWith(
+        actor,
+        'activity.update.record',
+        { type: 'activity', id: h.activity.id },
+        h.tx,
+      );
+      expect(h.tx.activity.update).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(['他人草稿', '已发布', '待审核', '更换组织', '锁后撤权'] as const)(
     '只有创建权不能保存%s',

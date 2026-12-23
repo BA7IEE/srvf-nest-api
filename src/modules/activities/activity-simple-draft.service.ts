@@ -468,6 +468,33 @@ export class ActivitySimpleDraftService {
     });
   }
 
+  // 草稿发起人可以移交。直接创建有唯一命令回执，模板创建则在同一事务写入创建审计。
+  // 只检查本人是否创建，不读取审计内容。无法确认来源时仍须使用更新权。
+  private async isOriginalCreator(tx: Tx, activity: ActivityRow, userId: string): Promise<boolean> {
+    if (activity.selectedTemplateVersionId === null) {
+      const receipt = await tx.activityCreationCommandReceipt.findUnique({
+        where: { activityId: activity.id },
+        select: { commandCode: true, actorUserId: true },
+      });
+      return receipt?.commandCode === DIRECT_CREATION && receipt.actorUserId === userId;
+    }
+    const creation = await tx.auditLog.findFirst({
+      where: {
+        resourceType: 'activity',
+        resourceId: activity.id,
+        event: 'activity.publish',
+        success: true,
+        actorUserId: userId,
+        OR: [
+          { context: { path: ['extra', 'operation'], equals: 'create_quick' } },
+          { context: { path: ['extra', 'operation'], equals: 'create_from_template' } },
+        ],
+      },
+      select: { id: true },
+    });
+    return creation !== null;
+  }
+
   private async authorize(
     tx: Tx,
     activityId: string,
@@ -501,13 +528,14 @@ export class ActivitySimpleDraftService {
         where: { activityId, status: 'pending' },
         select: { id: true },
       }));
-    // 发起人是简单草稿的属主。读请求只在需要展示模板政策时才查询创建权。
+    // 仅当前发起人仍是创建者时，才可沿用创建权。读请求只在展示模板政策时需要判断。
     const canUseCreationGrant =
       intent !== 'transfer' &&
       (write || time != null || contribution != null) &&
       activity.statusCode === 'draft' &&
       !pending &&
-      (await this.access.canCreateInOrganization(actor, activity.organizationId, tx));
+      (await this.access.canCreateInOrganization(actor, activity.organizationId, tx)) &&
+      (await this.isOriginalCreator(tx, activity, actor.id));
     if (write && !canUseCreationGrant) {
       await this.access.assertCanOrThrow(
         actor,
