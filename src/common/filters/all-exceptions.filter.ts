@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { BizCode, type BizCodeEntry } from '../exceptions/biz-code.constant';
-import { BizException } from '../exceptions/biz.exception';
+import { BatchItemException, BizException } from '../exceptions/biz.exception';
 
 const HTTP_STATUS_TO_BIZ: Record<number, BizCodeEntry> = {
   [HttpStatus.BAD_REQUEST]: BizCode.BAD_REQUEST,
@@ -33,7 +33,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (exception instanceof BizException) {
       response.status(exception.biz.httpStatus).json({
         code: exception.biz.code,
-        message: exception.biz.message,
+        message:
+          exception instanceof BatchItemException ? exception.summary : exception.biz.message,
         data: null,
       });
       return;

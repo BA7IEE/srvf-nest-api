@@ -654,7 +654,15 @@ describe('第 2 批第 ⑨b 刀 —— 审核与账本读面', () => {
         calculatedServiceHours: '2.00',
         hasAdjustment: true,
       });
-      expect(JSON.stringify(newer.body.data)).not.toContain('review-test-private-free-text');
+      // Free text is limited to the authorized, version-bound result, never list summaries or audit payloads.
+      expect(newer.body.data.results.items[0].attendanceReasons).toEqual([]);
+      expect(newer.body.data.results.items[0].adjustmentReason).toBe(
+        'review-test-private-free-text',
+      );
+      expect(newer.body.data.results.items[0]).toMatchObject({ isOnsite: false, reviewNote: null });
+      expect(JSON.stringify({ ...newer.body.data, results: null })).not.toContain(
+        'review-test-private-free-text',
+      );
       const item: unknown = old.body.data.results.items[0];
       if (
         typeof item !== 'object' ||
@@ -685,6 +693,11 @@ describe('第 2 批第 ⑨b 刀 —— 审核与账本读面', () => {
           'recognizedContributionPoints',
           'calculatedContributionPoints',
           'hasAdjustment',
+          'adjustmentReason',
+          'attendanceReasons',
+          'serviceHourSources',
+          'isOnsite',
+          'reviewNote',
           'member',
           'session',
           'timeResultState',

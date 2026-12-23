@@ -1,3 +1,5 @@
+import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
+import { attendanceWriteBarrier } from '../../common/activity-workflow/attendance-cutoff';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma, UserStatus } from '@prisma/client';
 
@@ -126,6 +128,7 @@ export class OnsiteParticipationCommandService {
     private readonly registrationLifecycle: ActivityRegistrationLifecycleService,
     private readonly registrationAudit: ActivityRegistrationAuditRecorder,
     private readonly qualificationEvaluator: ActivityQualificationEvaluatorService,
+    private readonly workflowGate: ActivityWorkflowGate,
   ) {}
 
   async create(
@@ -420,6 +423,16 @@ export class OnsiteParticipationCommandService {
         revision: identity.currentRevision + 1,
         statusCode: 'pass',
         positionId: input.positionId,
+        // Snapshot the cutoff at admission. A later reschedule must neither erase
+        // the need to corroborate a late walk-in nor turn a normal entry into one.
+        ...(now > activity.endAt
+          ? {
+              preferenceSnapshot: {
+                positionIds: input.positionId ? [input.positionId] : [],
+                onsiteTiming: { postEnd: true, endAt: activity.endAt.toISOString() },
+              },
+            }
+          : {}),
         reviewedByUserId: input.currentUser.id,
         reviewedAt: now,
         reviewNote: input.reason,
@@ -553,31 +566,10 @@ export class OnsiteParticipationCommandService {
     activity: LockedActivity,
     now: Date,
   ): Promise<void> {
-    if (now.getTime() > activity.endAt.getTime()) {
-      throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
-    }
-
-    // The root Activity lock serializes all formal posting/closure writers.  These are reads,
-    // not new locks: the onsite caller never writes settlement or closure facts, so taking their
-    // rows would widen the caller's fixed lock sequence without strengthening the root protocol.
-    const postedRun = await tx.attendanceSettlementRun.findUnique({
-      where: { activityId: activity.id },
-      select: { statusCode: true, currentPostedVersion: true },
-    });
-    if (
-      postedRun !== null &&
-      (postedRun.statusCode === 'posting' ||
-        postedRun.statusCode === 'posted' ||
-        postedRun.currentPostedVersion !== null)
-    ) {
-      throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
-    }
-
-    const activeClosure = await tx.activitySettlementClosureRevision.findFirst({
-      where: { activityId: activity.id, statusCode: 'active' },
-      select: { id: true },
-    });
-    if (activeClosure !== null) {
+    if (now > activity.endAt) this.workflowGate.assertV11WriteAllowed();
+    // Natural end does not close the registration roster. Preserve the onsite
+    // command's existing refusal code and exact-replay semantics.
+    if (await attendanceWriteBarrier(tx, activity.id)) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
     }
   }

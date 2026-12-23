@@ -3,7 +3,8 @@ import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-wo
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { countUnrecordedWalkIns } from '../../common/activity-workflow/attendance-cutoff';
+import { ATTENDANCE_MESSAGES, BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
@@ -125,7 +126,10 @@ export class EvidenceSealService {
     return rows.map(
       (row) =>
         row.terminationCheckOutDeadline ??
-        (activity.statusCode === 'terminated' || row.statusCode === 'terminated'
+        // No explicit cutoff: do not seal while the live checkout window is still
+        // open, or shorten an existing obligation on termination.
+        ((activity.statusCode === 'terminated' || row.statusCode === 'terminated') &&
+        row.checkOutCloseAt > activity.endAt
           ? row.checkOutCloseAt
           : activity.endAt),
     );
@@ -333,6 +337,9 @@ export class EvidenceSealService {
         throw new BizException(BizCode.EVIDENCE_SEAL_OPEN_SEGMENT_EXISTS);
       }
 
+      if (await countUnrecordedWalkIns(tx, activityId)) {
+        throw new BizException(ATTENDANCE_MESSAGES.missingOnsiteTimes);
+      }
       const manualReviewPendingCount = await this.countPendingManualReviewItems(tx, activityId);
       if (manualReviewPendingCount > 0) {
         throw new BizException(BizCode.EVIDENCE_SEAL_MANUAL_REVIEW_PENDING);

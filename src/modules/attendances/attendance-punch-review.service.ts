@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import {
+  attendanceWriteBarrier,
+  isPostEndPunch,
+} from '../../common/activity-workflow/attendance-cutoff';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import type { PageResultDto } from '../../common/dto/pagination.dto';
@@ -70,6 +74,11 @@ export class AttendancePunchReviewService {
           sessionId,
           eventTypeCode: { in: ['check_in', 'check_out', 'early_departure_close'] },
         } satisfies Prisma.AttendancePunchEventWhereInput;
+        const liveClosedSegment = {
+          statusCode: { not: 'superseded' },
+          sourceCloseEventId: { not: null },
+          resultCode: { notIn: ['voided', 'replaced'] },
+        } satisfies Prisma.ParticipantServiceSegmentRevisionWhereInput;
         const rows = await tx.attendancePunchEvent.findMany({
           where,
           orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
@@ -80,6 +89,22 @@ export class AttendancePunchReviewService {
             participationIdentityId: true,
             eventTypeCode: true,
             occurredAt: true,
+            sourceCode: true,
+            receivedAt: true,
+            eventKey: true,
+            serviceSegmentCloses: {
+              where: { ...liveClosedSegment, sourceCheckInEvent: { sourceCode: 'import' } },
+              select: { sourceCheckInEventId: true },
+              take: 1,
+            },
+            serviceSegmentCheckIns: {
+              where: liveClosedSegment,
+              select: {
+                sourceCloseEvent: {
+                  select: { sourceCode: true, occurredAt: true, receivedAt: true, eventKey: true },
+                },
+              },
+            },
             member: { select: { memberNo: true, realName: true, nickname: true } },
             supersededBy: { select: { eventTypeCode: true }, take: 1, orderBy: { id: 'asc' } },
           },
@@ -91,12 +116,28 @@ export class AttendancePunchReviewService {
           session.statusCode === 'scheduled' &&
           this.workflow.isV11Enabled() &&
           !this.workflow.isReadonlyMaintenance();
+        const usesImport = (row: (typeof rows)[number]) =>
+          row.sourceCode === 'import' ||
+          row.serviceSegmentCloses.length > 0 ||
+          row.serviceSegmentCheckIns.some(
+            ({ sourceCloseEvent }) => sourceCloseEvent?.sourceCode === 'import',
+          );
+        // The other endpoint may not be in the page being returned.
+        const protectedFactsFrozen =
+          writable &&
+          rows.some((row) => usesImport(row) || isPostEndPunch(row)) &&
+          !!(await attendanceWriteBarrier(tx, activityId));
         return {
           total,
           page: query.page,
           pageSize: query.pageSize,
           items: rows.map((row) => {
             const correction = row.supersededBy[0];
+            const postEnd = isPostEndPunch(row);
+            const linked = row.serviceSegmentCheckIns.some(
+              ({ sourceCloseEvent }) =>
+                sourceCloseEvent && (postEnd || isPostEndPunch(sourceCloseEvent)),
+            );
             const state = correction
               ? correction.eventTypeCode === 'void'
                 ? 'voided'
@@ -109,7 +150,11 @@ export class AttendancePunchReviewService {
               eventType: row.eventTypeCode,
               occurredAt: row.occurredAt,
               state,
-              canCorrect: writable && !correction,
+              canCorrect:
+                writable &&
+                !correction &&
+                !linked &&
+                !(protectedFactsFrozen && (postEnd || usesImport(row))),
             };
           }),
         };

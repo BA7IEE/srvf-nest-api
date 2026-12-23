@@ -422,8 +422,27 @@ export class AdminSettlementFrozenResultDto {
   recognizedContributionPoints!: string;
   @ApiProperty()
   calculatedContributionPoints!: string;
-  @ApiProperty({ description: '认定与计算存在调整；不返回自由文本说明' })
+  @ApiProperty({ description: '负责人已填写认定依据' })
   hasAdjustment!: boolean;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '本版本逐人认定依据，仅供结算审核详情',
+  })
+  adjustmentReason!: string | null;
+  @ApiProperty({ type: [String], description: '封场时有效服务段的时长来源，按发生顺序去重' })
+  serviceHourSources!: string[];
+  @ApiProperty({
+    type: [String],
+    description: '补签退、短时转手工认定或纸质表录入时的依据，与结算认定依据分列。',
+  })
+  attendanceReasons!: string[];
+
+  @ApiProperty({ description: '本次参与是否由负责人现场补录' })
+  isOnsite!: boolean;
+  @ApiProperty({ type: String, nullable: true, description: '仅现场补录时提供补录原因' })
+  reviewNote!: string | null;
+
   @ApiProperty({
     type: () => AdminSettlementResultMemberDto,
     description: '当前人员最小展示资料；数值结果仍绑定历史版本，不宣称人员姓名为冻结快照',

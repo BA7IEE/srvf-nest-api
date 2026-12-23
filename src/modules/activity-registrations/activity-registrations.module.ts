@@ -1,3 +1,4 @@
+import { ActivityWorkflowModule } from '../../common/activity-workflow/activity-workflow.module';
 import { RegistrationAttachmentService } from './registration-attachment.service';
 import {
   MyRegistrationAttachmentsController,
@@ -71,6 +72,7 @@ import { AppManagedActivityAllocationBatchesController } from './controllers/app
 @Module({
   // InsurancesModule:保险 T3 报名门槛(单向依赖,仅注入 InsuranceRequirementService;评审稿 E-13)
   imports: [
+    ActivityWorkflowModule,
     DatabaseModule,
     AuditLogsModule,
     PermissionsModule,

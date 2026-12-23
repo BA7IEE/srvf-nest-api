@@ -1,9 +1,22 @@
 import type { INestApplication } from '@nestjs/common';
-import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } from '@prisma/client';
+import {
+  BindingScopeType,
+  BindingStatus,
+  MemberStatus,
+  PrincipalType,
+  Role,
+  UserStatus,
+} from '@prisma/client';
 import request from 'supertest';
 
-import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import { countUnrecordedWalkIns } from '../../src/common/activity-workflow/attendance-cutoff';
+import { ActivityWorkflowGate } from '../../src/common/activity-workflow/activity-workflow.gate';
+import { ATTENDANCE_MESSAGES, BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
+import { AttendancePunchCommandService } from '../../src/modules/attendances/attendance-punch-command.service';
+import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
+import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
+import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
 import { expectBizError } from '../helpers/biz-code.assert';
 import { loginAs } from '../fixtures/auth.fixture';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
@@ -61,11 +74,15 @@ describe('activity batch4 onsite participation', () => {
   let unprivilegedMemberId: string;
   let sequence = 0;
   let previousInsuranceGate: string | undefined;
+  const previousWorkflow = process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+  const previousResponsibilities = process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED;
 
   beforeAll(async () => {
     jest.setTimeout(90_000);
     previousInsuranceGate = process.env.INSURANCE_ENFORCEMENT_ENABLED;
     process.env.INSURANCE_ENFORCEMENT_ENABLED = 'true';
+    process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
+    process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED = 'true';
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
@@ -125,6 +142,11 @@ describe('activity batch4 onsite participation', () => {
 
   afterAll(async () => {
     await app.close();
+    if (previousWorkflow === undefined) delete process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+    else process.env.ACTIVITY_V11_WORKFLOW_ENABLED = previousWorkflow;
+    if (previousResponsibilities === undefined)
+      delete process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED;
+    else process.env.ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED = previousResponsibilities;
     if (previousInsuranceGate === undefined) delete process.env.INSURANCE_ENFORCEMENT_ENABLED;
     else process.env.INSURANCE_ENFORCEMENT_ENABLED = previousInsuranceGate;
   });
@@ -729,9 +751,11 @@ describe('activity batch4 onsite participation', () => {
     });
   }
 
-  async function seedRejectedIdentity(
+  async function seedSelfIdentity(
     scenario: Scenario,
     memberId: string,
+    status: 'pass' | 'rejected' = 'rejected',
+    effectiveAt = new Date('2099-01-01T00:00:00.000Z'),
   ): Promise<{ registrationId: string; identityId: string }> {
     const header = await prisma.activityRegistration.create({
       data: {
@@ -753,7 +777,7 @@ describe('activity batch4 onsite participation', () => {
         answersHash: null,
         sourceCode: 'self',
         submittedByUserId: managerUserId,
-        submittedAt: new Date('2099-01-01T00:00:00.000Z'),
+        submittedAt: effectiveAt,
         reason: null,
       },
     });
@@ -764,9 +788,9 @@ describe('activity batch4 onsite participation', () => {
         registrationId: header.id,
         memberId,
         currentRevision: 1,
-        currentStatusCode: 'rejected',
-        currentPositionId: null,
-        populationIncluded: false,
+        currentStatusCode: status,
+        currentPositionId: status === 'pass' ? scenario.sessions[0].positionId : null,
+        populationIncluded: status === 'pass',
         version: 7,
       },
       select: { id: true },
@@ -775,8 +799,9 @@ describe('activity batch4 onsite participation', () => {
       data: {
         identityId: identity.id,
         revision: 1,
-        statusCode: 'rejected',
-        effectiveAt: new Date('2099-01-01T00:00:00.000Z'),
+        statusCode: status,
+        effectiveAt,
+        positionId: status === 'pass' ? scenario.sessions[0].positionId : null,
         createdByUserId: managerUserId,
         sourceCode: 'self',
       },
@@ -1073,7 +1098,7 @@ describe('activity batch4 onsite participation', () => {
   it('reuses a safe permanent identity, advances its immutable revision once, and never recreates it', async () => {
     const scenario = await createScenario();
     const target = await createTarget();
-    const seeded = await seedRejectedIdentity(scenario, target.id);
+    const seeded = await seedSelfIdentity(scenario, target.id);
 
     const response = await onsite(scenario, {
       memberId: target.id,
@@ -1121,18 +1146,1820 @@ describe('activity batch4 onsite participation', () => {
     await expectNoOnsiteWrites(scenario, target.id, before);
   });
 
-  it('rejects a new operation key after the activity naturally ends with every fact unchanged', async () => {
-    const scenario = await createScenario(PAST);
-    const target = await createTarget();
-    const before = await onsiteAllFacts(scenario, target.id);
+  function managed(scenario: Scenario) {
+    return `/api/app/v1/my/managed-activities/${scenario.activityId}`;
+  }
 
+  async function readPunchRules(scenario: Scenario) {
+    const reply = await request(httpServer(app))
+      .get(`${managed(scenario)}/onsite/sessions/${scenario.sessions[0].id}/punch-events`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    return reply.body.data.items as Array<{
+      eventType: string;
+      eventId: string;
+      canCorrect: boolean;
+    }>;
+  }
+
+  function finalCheckout(
+    scenario: Scenario,
+    items: { participationIdentityId: string; checkOutAt?: string }[],
+    operationKey: string,
+    auth = managerAuth,
+    reason = '按纸质签退表核实',
+  ) {
+    return request(httpServer(app))
+      .post(`${managed(scenario)}/sessions/${scenario.sessions[0].id}/post-end-checkouts`)
+      .set('Authorization', auth)
+      .send({ items, operationKey, reason });
+  }
+
+  async function addOnsite(scenario: Scenario, reason = '纸质签到表核实到场') {
+    const target = await createTarget();
+    const response = await onsite(scenario, {
+      memberId: target.id,
+      operationKey: `post-end-add-${++sequence}`,
+      reason,
+    });
+    expect(response.status).toBe(201);
+    return response.body.data.participationIdentityId as string;
+  }
+
+  function sealScenario(scenario: Scenario) {
+    return request(httpServer(app))
+      .post(`${managed(scenario)}/evidence-seals`)
+      .set('Authorization', managerAuth)
+      .send({});
+  }
+
+  async function checkedIn(
+    count: number,
+    startAt = new Date(Date.now() - 4 * 3600_000),
+    sessionCount = 1,
+    withoutPunch = false,
+  ) {
+    const endAt = new Date(startAt.getTime() + 3 * 3600_000);
+    const scenario = await createScenario({ startAt, endAt, withPosition: true, sessionCount });
+    // This manager was already assigned at the simulated check-in time.
+    await prisma.roleBinding.updateMany({
+      where: { scopeActivityId: scenario.activityId, principalId: managerMemberId },
+      data: { startedAt: new Date(startAt.getTime() - 1) },
+    });
+    const ids: string[] = [];
+    freezeSystemTime(startAt);
+    try {
+      const auth = (await loginAs(app, 'onsite-participation-manager')).authHeader;
+      for (let n = 0; n < count; n++) {
+        const participationIdentityId = await addOnsite(scenario);
+        ids.push(participationIdentityId);
+        if (withoutPunch) continue;
+        await request(httpServer(app))
+          .post(`${managed(scenario)}/onsite/sessions/${scenario.sessions[0].id}/proxy-punch`)
+          .set('Authorization', auth)
+          .send({
+            actionCode: 'check_in',
+            eventKey: `onsite-in-${++sequence}`,
+            participationIdentityId,
+            reason: '负责人现场签到',
+          })
+          .expect(201);
+      }
+      expectBizError(
+        await finalCheckout(
+          scenario,
+          [{ participationIdentityId: ids[0] }],
+          'too-soon-checkout',
+          auth,
+        ),
+        ATTENDANCE_MESSAGES.notYet,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+    return { scenario, ids, startAt, endAt };
+  }
+
+  it('post-end: only responsible staff can close selected open segments, exactly once and without GPS', async () => {
+    const { scenario, ids, startAt, endAt } = await checkedIn(2);
+    // If a late addition already has an effective check-in (e.g. reconciled
+    // from a separate roster), only its checkout is missing, not a paper pair.
+    await expect(countUnrecordedWalkIns(prisma, scenario.activityId)).resolves.toBe(0);
+    const activityId = scenario.activityId;
+    await prisma.activitySession.update({
+      where: { id: scenario.sessions[0].id },
+      data: { locationRequired: true, longitude: 114, latitude: 22, radiusMeters: 150 },
+    });
+    const items = [
+      { participationIdentityId: ids[0] },
+      {
+        participationIdentityId: ids[1],
+        checkOutAt: new Date(startAt.getTime() + 30 * 60_000).toISOString(),
+      },
+    ];
+    const key = 'post-end-valid-batch';
+    expectBizError(await sealScenario(scenario), BizCode.EVIDENCE_SEAL_OPEN_SEGMENT_EXISTS);
+    expectBizError(
+      await finalCheckout(scenario, items, key, unprivilegedAuth),
+      BizCode.RBAC_FORBIDDEN,
+    );
+    await finalCheckout(scenario, items, key, managerAuth, '  ').expect(400);
+    await finalCheckout(scenario, items, key, managerAuth, '长'.repeat(501)).expect(400);
+    const before = await prisma.activityEvidenceState.findUniqueOrThrow({ where: { activityId } });
+    const [one, two] = await Promise.all([
+      finalCheckout(scenario, items, key),
+      finalCheckout(scenario, items, key),
+    ]);
+    expect(one.status).toBe(201);
+    expect(two.body.data).toEqual(one.body.data);
+    const rows = await prisma.attendancePunchEvent.findMany({
+      where: { activityId, eventTypeCode: 'check_out' },
+    });
+    expect(rows).toHaveLength(2);
+    expect(one.body.data.items).toHaveLength(2);
+    for (const [index, id] of ids.entries()) {
+      const occurredAt = index === 0 ? endAt : new Date(items[1].checkOutAt!);
+      const row = rows.find((entry) => entry.participationIdentityId === id)!;
+      expect(row).toMatchObject({
+        sourceCode: 'proxy',
+        operatorUserId: managerUserId,
+        operatorMemberId: managerMemberId,
+        positionId: scenario.sessions[0].positionId,
+        occurredAt,
+        longitude: null,
+        latitude: null,
+        geoVerified: false,
+        reason: '【结束后补签退】按纸质签退表核实',
+      });
+      expect(row.receivedAt.getTime()).toBeGreaterThan(endAt.getTime());
+      expect(one.body.data.items[index]).toEqual({
+        participationIdentityId: id,
+        eventId: row.id,
+        occurredAt: occurredAt.toISOString(),
+        receivedAt: row.receivedAt.toISOString(),
+      });
+      expect(
+        await prisma.participantServiceSegmentRevision.findFirst({
+          where: { participationIdentityId: id, statusCode: 'draft', sourceCloseEventId: row.id },
+        }),
+      ).toMatchObject({ resultCode: 'valid', checkOutAt: occurredAt });
+    }
+    expect(
+      (await prisma.activityEvidenceState.findUniqueOrThrow({ where: { activityId } }))
+        .evidenceRevision,
+    ).toBe(before.evidenceRevision + 2);
+    expectBizError(
+      await finalCheckout(scenario, items.slice(0, 1), key),
+      BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT,
+    );
+    expectBizError(
+      await finalCheckout(scenario, items, key, managerAuth, '不同原因'),
+      BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT,
+    );
+    expectBizError(
+      await finalCheckout(scenario, items, 'post-end-already-done'),
+      ATTENDANCE_MESSAGES.noOpen,
+      { strictMessage: false },
+    );
+    await sealScenario(scenario).expect(200);
+    expectBizError(
+      await finalCheckout(scenario, items, 'post-end-sealed'),
+      ATTENDANCE_MESSAGES.sealed,
+    );
+    expect((await finalCheckout(scenario, items, key)).body.data).toEqual(one.body.data);
+    expect(
+      await prisma.attendancePunchEvent.count({
+        where: { activityId, eventTypeCode: 'check_out' },
+      }),
+    ).toBe(2);
+  });
+
+  it('an attendance-only collaborator can finish a missing checkout without gaining settlement or registration rights', async () => {
+    const { scenario, ids, endAt } = await checkedIn(1);
+    const { activityId } = scenario;
+    const staff = unprivilegedAuth;
+    const assignment = await prisma.activityResponsibilityAssignment.create({
+      data: {
+        activityId,
+        memberId: unprivilegedMemberId,
+        responsibilityType: 'collaborator',
+        canManageRegistrations: false,
+        canManageAttendance: true,
+        status: 'active',
+        assignedByUserId: managerUserId,
+        source: 'delegation',
+      },
+    });
+    await prisma.roleBinding.create({
+      data: {
+        principalType: PrincipalType.MEMBER,
+        principalId: unprivilegedMemberId,
+        roleId: roleIds['activity-attendance-collaborator'],
+        scopeType: BindingScopeType.ACTIVITY,
+        scopeActivityId: activityId,
+        status: BindingStatus.ACTIVE,
+        note: 'only attendance',
+      },
+    });
+    const get = (path: string) =>
+      request(httpServer(app))
+        .get(managed(scenario) + path)
+        .set('Authorization', staff);
+    const roster = await get(`/sessions/${scenario.sessions[0].id}/attendance-roster`).expect(200);
+    expect(roster.body.data).toMatchObject({
+      canPostEndCheckout: true,
+      items: [{ state: 'present', participationIdentityId: ids[0] }],
+    });
+    const denied = await get('/settlement');
+    expect([403, 404]).toContain(denied.status);
+    const add = await onsite(scenario, {
+      memberId: (await createTarget()).id,
+      operationKey: 'no-registration-access',
+      auth: staff,
+    });
+    expect([403, 404]).toContain(add.status);
+    const items = [{ participationIdentityId: ids[0] }];
+    const key = 'post-end-attendance-only';
+    const saved = await finalCheckout(scenario, items, key, staff).expect(201);
+    expect(saved.body.data.items[0].occurredAt).toBe(endAt.toISOString());
+    await prisma.activityResponsibilityAssignment.update({
+      where: { id: assignment.id },
+      data: { canManageAttendance: false, canManageRegistrations: true },
+    });
+    expectBizError(await finalCheckout(scenario, items, key, staff), BizCode.RBAC_FORBIDDEN);
+  });
+
+  it('post-end: invalid rows report their original index and roll back the whole batch, never write early departure', async () => {
+    const { scenario, ids, startAt, endAt } = await checkedIn(4);
+    const activityId = scenario.activityId;
+    const snapshot = async () => ({
+      evidence: await prisma.activityEvidenceState.findUniqueOrThrow({ where: { activityId } }),
+      events: await prisma.attendancePunchEvent.count({ where: { activityId } }),
+      revisions: await prisma.participantServiceSegmentRevision.count({
+        where: { identity: { activityId } },
+      }),
+    });
+    const before = await snapshot();
+    const res = await finalCheckout(
+      scenario,
+      [
+        { participationIdentityId: ids[0] },
+        {
+          participationIdentityId: ids[1],
+          checkOutAt: new Date(startAt.getTime() + 30 * 60_000 - 1).toISOString(),
+        },
+        {
+          participationIdentityId: ids[2],
+          checkOutAt: new Date(endAt.getTime() + 1).toISOString(),
+        },
+        { participationIdentityId: ids[3], checkOutAt: startAt.toISOString() },
+        { participationIdentityId: ids[0] },
+        { participationIdentityId: 'not-in-this-roster' },
+      ],
+      'post-end-errors',
+    );
+    expectBizError(res, ATTENDANCE_MESSAGES.short, { strictMessage: false });
+    expect(res.body.message).toContain('第2项：距签到不足 30 分钟');
+    expect(res.body.message).toContain('手工认定');
+    expect(res.body.message).toContain('第3项：离开时间');
+    expect(res.body.message).toContain('第4项：离开时间');
+    expect(res.body.message).toContain('第5项：同一场次');
+    expect(res.body.message).toContain('第6项：不在');
+    expect(await snapshot()).toEqual(before);
+    const roster = await request(httpServer(app))
+      .get(`${managed(scenario)}/sessions/${scenario.sessions[0].id}/attendance-roster`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(roster.body.data).toMatchObject({
+      canPostEndCheckout: true,
+      checkOutDeadline: endAt.toISOString(),
+      total: 4,
+    });
+    expect(roster.body.data.items[0]).toMatchObject({
+      state: 'present',
+      openCheckInAt: startAt.toISOString(),
+      allowedAction: null,
+    });
+    await prisma.activity.update({ where: { id: activityId }, data: { statusCode: 'completed' } });
+    expectBizError(
+      await finalCheckout(scenario, [{ participationIdentityId: ids[0] }], 'post-end-completed'),
+      BizCode.ACTIVITY_STATUS_INVALID,
+    );
+  });
+
+  it('post-end: a terminated session uses the termination cutoff, not the original planned end', async () => {
+    const { scenario, ids, startAt } = await checkedIn(1);
+    const deadline = new Date(startAt.getTime() + 65 * 60_000);
+    await prisma.activitySession.update({
+      where: { id: scenario.sessions[0].id },
+      data: { terminationCheckOutDeadline: deadline },
+    });
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { statusCode: 'terminated', terminatedAt: startAt },
+    });
+    const late = await finalCheckout(
+      scenario,
+      [
+        {
+          participationIdentityId: ids[0],
+          checkOutAt: new Date(deadline.getTime() + 1).toISOString(),
+        },
+      ],
+      'term-overrun',
+    );
+    expectBizError(late, ATTENDANCE_MESSAGES.outOfRange, { strictMessage: false });
+    const done = await finalCheckout(
+      scenario,
+      [{ participationIdentityId: ids[0] }],
+      'term-cutoff',
+    ).expect(201);
+    expect(done.body.data.items[0].occurredAt).toBe(deadline.toISOString());
+  });
+
+  it('uses the live checkout cutoff on earlier sessions and caps a late termination at the activity end', async () => {
+    const { scenario, ids, startAt, endAt } = await checkedIn(1);
+    const sessionId = scenario.sessions[0].id;
+    const { activityId } = scenario;
+    const items = [{ participationIdentityId: ids[0] }];
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { statusCode: 'terminated', terminatedAt: new Date(startAt.getTime() + 3600_000) },
+    });
+    await prisma.activitySession.update({
+      where: { id: sessionId },
+      data: {
+        checkOutOpenAt: startAt,
+        checkOutCloseAt: new Date(startAt.getTime() + 1800_000),
+        terminationCheckOutDeadline: null,
+      },
+    });
+    const read = (auth = managerAuth) =>
+      request(httpServer(app))
+        .get(`${managed(scenario)}/sessions/${sessionId}/attendance-roster`)
+        .set('Authorization', auth)
+        .expect(200);
+    freezeSystemTime(new Date(startAt.getTime() + 2 * 3600_000));
+    try {
+      const auth = (await loginAs(app, 'onsite-participation-manager')).authHeader;
+      const roster = await read(auth);
+      expect(roster.body.data).toMatchObject({
+        canPostEndCheckout: false,
+        checkOutDeadline: endAt.toISOString(),
+        items: [{ allowedAction: 'check_out' }],
+      });
+      expectBizError(
+        await finalCheckout(scenario, items, 'before-cutoff', auth),
+        ATTENDANCE_MESSAGES.notYet,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+    await prisma.activitySession.update({
+      where: { id: sessionId },
+      data: {
+        terminationCheckOutDeadline: new Date(endAt.getTime() + 1200_000),
+      },
+    });
+    const roster = await read();
+    expect(roster.body.data).toMatchObject({
+      canPostEndCheckout: true,
+      checkOutDeadline: endAt.toISOString(),
+      items: [{ allowedAction: null }],
+    });
+    const saved = await finalCheckout(scenario, items, 'after-cutoff').expect(201);
+    expect(saved.body.data.items[0].occurredAt).toEqual(endAt.toISOString());
+  });
+
+  it('resolves a concurrent operation key shared by two activities as one commit and one conflict', async () => {
+    const first = await checkedIn(1);
+    const second = await checkedIn(1);
+    const key = 'two-different-activities';
+    const answers = await Promise.all(
+      [first, second].map(({ scenario, ids }) =>
+        finalCheckout(scenario, [{ participationIdentityId: ids[0] }], key),
+      ),
+    );
+    expect(answers.map((x) => x.status).sort()).toEqual([201, 409]);
+    expect(answers.find((x) => x.status === 409)?.body.code).toEqual(
+      BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT.code,
+    );
+    expect(
+      await prisma.attendancePunchEvent.count({
+        where: {
+          participationIdentityId: { in: [...first.ids, ...second.ids] },
+          eventTypeCode: 'check_out',
+        },
+      }),
+    ).toBe(1);
+  });
+
+  async function makeReviewer(username: string) {
+    const user = await createTestUser(app, { username, role: Role.SUPER_ADMIN });
+    const member = await prisma.member.create({
+      data: {
+        memberNo: `${username}-member`,
+        ...memberIdentityData(`${username} 队员`),
+        gradeCode: 'level-2',
+        status: MemberStatus.ACTIVE,
+      },
+      select: { id: true },
+    });
+    await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+    return {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      status: UserStatus.ACTIVE,
+      memberId: member.id,
+      authHeader: (await loginAs(app, username)).authHeader,
+    };
+  }
+
+  async function verifyApprovalAndPosting(versionId: string) {
+    const expectation = await prisma.attendanceSettlementVersion.findUniqueOrThrow({
+      where: { id: versionId },
+      select: {
+        evidenceSealId: true,
+        contentHash: true,
+        evidenceRevision: true,
+        populationRevision: true,
+        workflowRevision: true,
+      },
+    });
+    const first = await makeReviewer('first-after-' + ++sequence);
+    const final = await makeReviewer('final-after-' + ++sequence);
+    const approve = (stage: 'first' | 'final', auth: string) =>
+      request(httpServer(app))
+        .post(`/api/admin/v1/attendance-settlements/${versionId}/${stage}-approve`)
+        .set('Authorization', auth)
+        .send({ operationKey: 'post-end-review-' + ++sequence, ...expectation });
+    expectBizError(
+      await approve('first', superAuth),
+      BizCode.SETTLEMENT_SELF_FIRST_REVIEW_FORBIDDEN,
+    );
+    await approve('first', first.authHeader).expect(200);
+    expectBizError(
+      await approve('final', first.authHeader),
+      BizCode.SETTLEMENT_SAME_REVIEWER_FORBIDDEN,
+    );
+    expectBizError(
+      await approve('final', superAuth),
+      BizCode.SETTLEMENT_SELF_FINAL_REVIEW_FORBIDDEN,
+    );
+    const approved = await approve('final', final.authHeader).expect(200);
+    const postingBatchId = approved.body.data.ledgerPostingBatchId as string;
+    const preparation = app.get(LedgerPreparationService);
+    const job = await preparation.ensurePrepareJob(postingBatchId);
+    const chunks = await prisma.activityBatchJobItem.findMany({ where: { jobId: job.jobId } });
+    expect(chunks).toHaveLength(1);
+    for (const chunk of chunks) await preparation.prepareChunk(job.jobId, chunk.id);
+    await expect(preparation.finalize(job.jobId)).resolves.toMatchObject({ batchStatus: 'ready' });
+    await expect(
+      app
+        .get(LedgerPostingService)
+        .commitBatch({ postingBatchId, operationKey: 'post-end-commit-' + ++sequence }, final, {
+          requestId: 'after-end',
+          ip: null,
+          ua: null,
+        }),
+    ).resolves.toMatchObject({ batchStatus: 'committed', replayed: false });
+    return postingBatchId;
+  }
+
+  async function ensureTrainingPoints() {
+    if (
+      !(await prisma.contributionRule.count({
+        where: { activityTypeCode: 'training', attendanceRoleCode: 'volunteer' },
+      }))
+    ) {
+      await prisma.contributionRule.create({
+        data: {
+          activityTypeCode: 'training',
+          attendanceRoleCode: 'volunteer',
+          pointsBelow: 1,
+          status: 'ACTIVE',
+        },
+      });
+    }
+  }
+
+  it('imports signed arrival and departure after end without scanning, preserves sources through approval and posting', async () => {
+    await ensureTrainingPoints();
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const publishReview = await prisma.activityPublishReview.create({
+      data: {
+        activityId: scenario.activityId,
+        requestType: 'initial',
+        requestVersion: 1,
+        baseRevision: 0,
+        status: 'approved',
+        snapshot: {},
+        directPublish: true,
+        submittedByUserId: managerUserId,
+        reviewedByUserId: managerUserId,
+        reviewedAt: PAST.startAt,
+      },
+      select: { id: true },
+    });
+    await prisma.activityRuleSnapshot.create({
+      data: {
+        activityId: scenario.activityId,
+        workflowRevision: 0,
+        resolvedConfig: {},
+        snapshotHash: 'a'.repeat(64),
+        createdByReviewId: publishReview.id,
+      },
+    });
+    const identityId = await addOnsite(scenario, '纸质表签到第 5 行');
+    const root = managed(scenario);
+    const csv = [
+      'participationIdentityId,actionCode,occurredAt,longitude,latitude,accuracy',
+      `${identityId},check_in,${PAST.startAt.toISOString()},,,`,
+      `${identityId},check_out,${PAST.endAt.toISOString()},,,`,
+    ].join('\n');
+    const preview = await request(httpServer(app))
+      .post(`${root}/onsite/sessions/${scenario.sessions[0].id}/import-previews`)
+      .set('Authorization', managerAuth)
+      .field('operationKey', 'postend-paper-import-preview')
+      .field('reason', '按纸质签到表逐人复核到离时间')
+      .attach('file', Buffer.from(csv), { filename: 'postend.csv', contentType: 'text/csv' })
+      .expect(({ status, body }) =>
+        expect({ status, code: body.code, message: body.message }).toEqual({
+          status: 201,
+          code: 0,
+          message: expect.any(String),
+        }),
+      );
+    const previewUrl = root + '/onsite/import-previews/' + String(preview.body.data.jobId);
+    const summary = await request(httpServer(app))
+      .get(previewUrl + '?page=1&pageSize=20')
+      .set('Authorization', managerAuth)
+      .expect(200);
+    const { fileDigest, parserVersion, previewHash } = summary.body.data;
+    const execute = await request(httpServer(app))
+      .post(previewUrl + '/execute')
+      .set('Authorization', managerAuth)
+      .send({
+        operationKey: 'postend-paper-import-execute',
+        fileDigest,
+        parserVersion,
+        previewHash,
+      })
+      .expect(201);
+    await expect(app.get(ActivityBatchWorker).drainOnce()).resolves.toMatchObject({
+      jobClaimed: true,
+      jobId: execute.body.data.jobId,
+      itemsProcessed: 2,
+      itemsSkipped: 0,
+      itemsFailed: 0,
+    });
+    const seal = await sealScenario(scenario).expect(200);
+    const base = root + '/settlement';
+    const generated = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'generate-through-paper' })
+      .expect(200);
+    const expectedDraftVersion = generated.body.data.settlementVersion as number;
+    await request(httpServer(app))
+      .patch(base + '/items')
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion,
+        reason: '本人确认实际服务 3.5 小时',
+        items: [
+          {
+            identityId,
+            resultCode: 'present',
+            recognizedServiceHours: 3.5,
+            recognizedContributionPoints: 1,
+          },
+        ],
+      })
+      .expect(200);
+    const submitted = await request(httpServer(app))
+      .post(base + '/submit')
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion,
+        operationKey: 'submit-through-paper',
+        evidenceSealId: seal.body.data.sealId,
+        confirmation: true,
+      })
+      .expect(200);
+    const versionId = submitted.body.data.settlementVersionId as string;
+    const detail = await request(httpServer(app))
+      .get(`/api/admin/v1/attendance-settlements/${versionId}/review-detail`)
+      .set('Authorization', superAuth)
+      .expect(200);
+    expect(detail.body.data.results.items).toMatchObject([
+      {
+        participationIdentityId: identityId,
+        isOnsite: true,
+        reviewNote: '纸质表签到第 5 行',
+        serviceHourSources: ['导入'],
+        adjustmentReason: '本人确认实际服务 3.5 小时',
+      },
+    ]);
+    const postingBatchId = await verifyApprovalAndPosting(versionId);
+    const rows = await prisma.participationLedgerEntry.findMany({ where: { postingBatchId } });
+    expect(rows.reduce((sum, entry) => sum + Number(entry.serviceHoursDelta), 0)).toBe(3.5);
+    expect(rows.reduce((sum, entry) => sum + Number(entry.recognizedPointsDelta), 0)).toBe(1);
+  });
+
+  it('posts a confirmed checkout only after two independent approvals and then permits completion', async () => {
+    const { scenario, ids } = await checkedIn(1);
+    const items = [{ participationIdentityId: ids[0] }];
+    await ensureTrainingPoints();
+    await finalCheckout(scenario, items, 'post-through-ledger').expect(201);
+    const seal = await sealScenario(scenario).expect(200);
+    const base = managed(scenario) + '/settlement';
+    const generated = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'generate-through-ledger' })
+      .expect(200);
+    const expectedDraftVersion = generated.body.data.settlementVersion as number;
+    await request(httpServer(app))
+      .patch(base + '/items')
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion,
+        reason: '本人确认实际服务 3 小时',
+        items: [
+          {
+            identityId: ids[0],
+            resultCode: 'present',
+            recognizedServiceHours: 3,
+            recognizedContributionPoints: 1,
+          },
+        ],
+      })
+      .expect(200);
+    const submitted = await request(httpServer(app))
+      .post(base + '/submit')
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion,
+        operationKey: 'submit-through-ledger',
+        evidenceSealId: seal.body.data.sealId,
+        confirmation: true,
+      })
+      .expect(({ status, body }) =>
+        expect({ status, code: body.code, message: body.message }).toMatchObject({ status: 200 }),
+      );
+    const postingBatchId = await verifyApprovalAndPosting(
+      submitted.body.data.settlementVersionId as string,
+    );
+    const where = { postingBatchId };
+    const before = await prisma.participationLedgerEntry.findMany({
+      where,
+      orderBy: { id: 'asc' },
+    });
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.reduce((sum, entry) => sum + Number(entry.serviceHoursDelta), 0)).toBe(3);
+    expect(before.reduce((sum, entry) => sum + Number(entry.recognizedPointsDelta), 0)).toBe(1);
+    await request(httpServer(app))
+      .post(`/api/admin/v1/activities/${scenario.activityId}/complete`)
+      .set('Authorization', superAuth)
+      .send({})
+      .expect(200);
+    expect(
+      await prisma.participationLedgerEntry.findMany({ where, orderBy: { id: 'asc' } }),
+    ).toEqual(before);
+    expect(
+      (await prisma.activity.findUniqueOrThrow({ where: { id: scenario.activityId } })).statusCode,
+    ).toBe('completed');
+  });
+
+  it('requires a regenerated draft after resealing instead of accepting stale manual decisions', async () => {
+    const {
+      scenario,
+      ids: [identityId],
+    } = await checkedIn(1, undefined, 1, true);
+    const { activityId } = scenario;
+    await sealScenario(scenario).expect(200);
+    const base = managed(scenario) + '/settlement';
+    const generated = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'paper-reseal-draft' })
+      .expect(200);
+    const expectedDraftVersion = generated.body.data.settlementVersion as number;
+    const read = () =>
+      request(httpServer(app)).get(base).set('Authorization', superAuth).expect(200);
+    expect((await read()).body.data.canEditDraftItems).toBe(true);
+    await prisma.activityEvidenceState.update({
+      where: { activityId },
+      data: { evidenceRevision: { increment: 1 } },
+    });
+    expect((await read()).body.data.canEditDraftItems).toBe(false);
+    await sealScenario(scenario).expect(200);
+    const current = (await read()).body.data;
+    expect(current.canEditDraftItems).toBe(false);
+    expect(current.gaps).toContainEqual(
+      expect.objectContaining({ gapCode: 'draft_version_stale' }),
+    );
+    const item = {
+      resultCode: 'present',
+      recognizedServiceHours: 1,
+      recognizedContributionPoints: 1,
+    };
+    const change = { expectedDraftVersion, reason: '旧草稿不得保存认定' };
+    for (const batch of [true, false]) {
+      expectBizError(
+        await request(httpServer(app))
+          .patch(batch ? base + '/items' : base + '/items/' + identityId)
+          .set('Authorization', superAuth)
+          .send(batch ? { ...change, items: [{ identityId, ...item }] } : { ...change, ...item }),
+        BizCode.SETTLEMENT_DRAFT_EVIDENCE_SEAL_STALE,
+      );
+    }
+    expect((await read()).body.data.draft).toEqual(current.draft);
+  });
+
+  function attendanceRecord(
+    scenario: Scenario,
+    items: object[],
+    operationKey: string,
+    mode = 'paper',
+    confirmed = true,
+    auth = managerAuth,
+  ) {
+    return request(httpServer(app))
+      .post(`${managed(scenario)}/sessions/${scenario.sessions[0].id}/manual-attendance`)
+      .set('Authorization', auth)
+      .send({ items, operationKey, mode, confirmed, reason: '已核对纸质表和本人到离时间' });
+  }
+
+  it('post-end onsite writes respect maintenance and workflow switches, not blocking an exact replay', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const original = { memberId: (await createTarget()).id, operationKey: 'onsite-before-pause' };
+    const receipt = await onsite(scenario, original).expect(201);
+    const gate = app.get(ActivityWorkflowGate);
+    const enabled = jest.spyOn(gate, 'isV11Enabled').mockReturnValue(false);
+    const readonly = jest.spyOn(gate, 'isReadonlyMaintenance').mockReturnValue(false);
+    try {
+      const add = { memberId: (await createTarget()).id, operationKey: 'onsite-while-paused' };
+      expect((await onsite(scenario, original).expect(201)).body.data).toEqual(receipt.body.data);
+      expectBizError(await onsite(scenario, add), BizCode.ACTIVITY_V11_WORKFLOW_NOT_ENABLED);
+      enabled.mockReturnValue(true);
+      readonly.mockReturnValue(true);
+      expectBizError(await onsite(scenario, add), BizCode.ACTIVITY_WORKFLOW_READONLY_MAINTENANCE);
+      expect(
+        await prisma.activityParticipationIdentity.count({
+          where: { activityId: scenario.activityId },
+        }),
+      ).toBe(1);
+    } finally {
+      enabled.mockRestore();
+      readonly.mockRestore();
+    }
+  });
+
+  it('requires a separate confirmation for each short paper interval, keeping a mixed batch atomic', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const row = async (minutes: number) => ({
+      participationIdentityId: await addOnsite(scenario),
+      checkInAt: PAST.startAt.toISOString(),
+      checkOutAt: new Date(PAST.startAt.getTime() + minutes * 60_000).toISOString(),
+    });
+    const normal = await row(30);
+    const short = await row(29);
+    const result = await attendanceRecord(scenario, [normal, short], 'paper-duration-mixed');
+    expectBizError(result, BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED, {
+      strictMessage: false,
+    });
+    expect(result.body.message).toContain('单独');
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(0);
+    await attendanceRecord(scenario, [short], 'paper-short-alone').expect(201);
+    await attendanceRecord(scenario, [normal], 'paper-normal-alone').expect(201);
+  });
+
+  function imported(
+    scenario: Scenario,
+    participationIdentityId: string,
+    actionCode: 'check_in' | 'check_out',
+    occurredAt: Date,
+  ) {
+    return app.get(AttendancePunchCommandService).managedPunch({
+      activityId: scenario.activityId,
+      sessionId: scenario.sessions[0].id,
+      participationIdentityId,
+      memberCredential: null,
+      actionCode,
+      sourceCode: 'import',
+      eventKey: 'test-import-' + ++sequence,
+      reason: '核对导入',
+      occurredAt,
+      longitude: null,
+      latitude: null,
+      accuracy: null,
+      deviceId: null,
+      currentUser: {
+        id: managerUserId,
+        memberId: managerMemberId,
+        username: 'onsite-participation-manager',
+        role: Role.USER,
+        status: UserStatus.ACTIVE,
+      },
+      auditMeta: { requestId: 'onsite-import-' + sequence, ip: null, ua: null },
+    });
+  }
+
+  it('two open arrivals cannot be stranded by the first default checkout; adjacent times work', async () => {
+    const { scenario, ids, startAt } = await checkedIn(1, new Date(Date.now() - 4 * 3600_000), 2);
+    const { memberId } = await prisma.activityParticipationIdentity.findUniqueOrThrow({
+      where: { id: ids[0] },
+    });
+    const other = { ...scenario, sessions: scenario.sessions.slice(1) };
+    const second = await onsite(scenario, {
+      memberId,
+      sessionIndex: 1,
+      operationKey: 'overlap-open-afternoon',
+    }).expect(201);
+    const secondId = second.body.data.participationIdentityId as string;
+    const middle = new Date(startAt.getTime() + 2 * 3600_000);
+    await imported(other, secondId, 'check_in', middle);
+    // This late addition has an open arrival, not a missing paper pair.
+    await expect(countUnrecordedWalkIns(prisma, scenario.activityId)).resolves.toBe(0);
+    const row = { participationIdentityId: ids[0] };
+    expectBizError(
+      await finalCheckout(scenario, [row], 'open-am-default'),
+      BizCode.ACTIVITY_TIME_SETTLEMENT_OVERLAP,
+      { strictMessage: false },
+    );
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(2);
+    await finalCheckout(
+      scenario,
+      [{ ...row, checkOutAt: middle.toISOString() }],
+      'open-am-actual',
+    ).expect(201);
+    await finalCheckout(other, [{ participationIdentityId: secondId }], 'open-pm-actual').expect(
+      201,
+    );
+    await sealScenario(scenario).expect(200);
+  });
+
+  it('rechecks CSV arrival and departure after a paper pair and seals only adjacent time', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true, sessionCount: 2 });
+    const memberId = (await createTarget()).id;
+    const first = await onsite(scenario, { memberId, operationKey: 'paper-then-csv-am' }).expect(
+      201,
+    );
+    const second = await onsite(scenario, {
+      memberId,
+      sessionIndex: 1,
+      operationKey: 'paper-then-csv-pm',
+    }).expect(201);
+    const id = first.body.data.participationIdentityId as string;
+    const at = (h: number) => new Date(PAST.startAt.getTime() + h * 3600_000);
+    await attendanceRecord(
+      { ...scenario, sessions: scenario.sessions.slice(1) },
+      [
+        {
+          participationIdentityId: second.body.data.participationIdentityId,
+          checkInAt: at(2).toISOString(),
+          checkOutAt: at(4).toISOString(),
+        },
+      ],
+      'pm-then-import',
+    ).expect(201);
+    const refused = { biz: ATTENDANCE_MESSAGES.overlap };
+    await expect(imported(scenario, id, 'check_in', at(3))).rejects.toMatchObject(refused);
+    await imported(scenario, id, 'check_in', at(0));
+    await expect(imported(scenario, id, 'check_out', at(3))).rejects.toMatchObject(refused);
+    const pending = await request(httpServer(app))
+      .get(managed(scenario) + '/settlement')
+      .set('Authorization', superAuth)
+      .expect(200);
+    expect(pending.body.data.gaps).toContainEqual({ gapCode: 'open_segment', count: 1 });
+    expect(pending.body.data.gaps).not.toContainEqual(
+      expect.objectContaining({ gapCode: 'onsite_times_missing' }),
+    );
+    await imported(scenario, id, 'check_out', at(2));
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(4);
+    await sealScenario(scenario).expect(200);
+    await expect(imported(scenario, id, 'check_in', at(1))).rejects.toMatchObject({
+      biz: ATTENDANCE_MESSAGES.sealed,
+    });
+    const sealed = await readPunchRules(scenario);
+    expect(sealed).toHaveLength(2);
+    for (const punch of sealed) {
+      expect(punch.canCorrect).toBe(false);
+      for (const action of ['void', 'replace']) {
+        expectBizError(
+          await request(httpServer(app))
+            .post(`${managed(scenario)}/onsite/punch-events/${punch.eventId}/${action}`)
+            .set('Authorization', managerAuth)
+            .send({ operationKey: 'sealed-import-' + ++sequence, reason: '检查已封场凭证' }),
+          ATTENDANCE_MESSAGES.sealed,
+        );
+      }
+    }
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(4);
+  });
+
+  it.each(['check_in', 'check_out'] as const)(
+    'freezes both directions of a mixed segment when %s came from CSV',
+    async (csv) => {
+      const { scenario, ids, startAt, endAt } = await checkedIn(
+        1,
+        undefined,
+        1,
+        csv === 'check_in',
+      );
+      if (csv === 'check_in') {
+        await imported(scenario, ids[0], 'check_in', startAt);
+        freezeSystemTime(endAt);
+        try {
+          const auth = (await loginAs(app, 'onsite-participation-manager')).authHeader;
+          await request(httpServer(app))
+            .post(`${managed(scenario)}/onsite/sessions/${scenario.sessions[0].id}/proxy-punch`)
+            .set('Authorization', auth)
+            .send({
+              actionCode: 'check_out',
+              eventKey: 'mix-out-' + ++sequence,
+              participationIdentityId: ids[0],
+              reason: '现场核对离开',
+            })
+            .expect(201);
+        } finally {
+          jest.useRealTimers();
+        }
+      } else {
+        await imported(scenario, ids[0], 'check_out', endAt);
+      }
+      const before = await readPunchRules(scenario);
+      expect(before.map((r) => r.canCorrect)).toEqual([true, true]);
+      await sealScenario(scenario).expect(200);
+      const after = await readPunchRules(scenario);
+      expect(after).toHaveLength(2);
+      const other = after.find((r) => r.eventType !== csv)!;
+      for (const action of ['void', 'replace']) {
+        expectBizError(
+          await request(httpServer(app))
+            .post(`${managed(scenario)}/onsite/punch-events/${other.eventId}/${action}`)
+            .set('Authorization', managerAuth)
+            .send({ operationKey: 'mixed-freeze-' + ++sequence, reason: '检查混合凭证' }),
+          ATTENDANCE_MESSAGES.sealed,
+        );
+      }
+      expect(after.map((r) => r.canCorrect)).toEqual([false, false]);
+      expect(
+        await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+      ).toBe(2);
+    },
+  );
+
+  it('does not mistake an earlier cancelled walk-in for the current ordinary admission', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const identityId = await addOnsite(scenario);
+    expect(await countUnrecordedWalkIns(prisma, scenario.activityId)).toBe(1);
+    // Re-registration reuses the identity. The old immutable receipt remains.
+    await prisma.activityParticipationRevision.createMany({
+      data: [
+        {
+          identityId,
+          revision: 2,
+          statusCode: 'cancelled',
+          sourceCode: 'self',
+          effectiveAt: new Date(),
+          createdByUserId: managerUserId,
+        },
+        {
+          identityId,
+          revision: 3,
+          statusCode: 'pass',
+          sourceCode: 'self',
+          effectiveAt: new Date(),
+          createdByUserId: managerUserId,
+          positionId: scenario.sessions[0].positionId,
+        },
+      ],
+    });
+    await prisma.activityParticipationIdentity.update({
+      where: { id: identityId },
+      data: { currentRevision: 3, version: { increment: 2 } },
+    });
+    expect(await countUnrecordedWalkIns(prisma, scenario.activityId)).toBe(0);
+    await sealScenario(scenario).expect(200);
+  });
+
+  it('keeps the walk-in time requirement if the end changes after admission', async () => {
+    // The seal uses the database clock. Move the *admission* clock only,
+    // leaving both the original and the rescheduled cutoff in the real past.
+    const { scenario, endAt: original } = await checkedIn(1, undefined, 1, true);
+    freezeSystemTime(new Date(original.getTime() + 60_000));
+    try {
+      await addOnsite(scenario);
+    } finally {
+      jest.useRealTimers();
+    }
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { endAt: new Date(original.getTime() + 120_000) },
+    });
+    await expect(countUnrecordedWalkIns(prisma, scenario.activityId)).resolves.toBe(1);
+    expectBizError(await sealScenario(scenario), ATTENDANCE_MESSAGES.missingOnsiteTimes);
+  });
+
+  it('rejects a default checkout that overlaps another session and allows the actual departure', async () => {
+    const { scenario, ids, startAt, endAt } = await checkedIn(
+      1,
+      new Date(Date.now() - 4 * 3600_000),
+      2,
+    );
+    const { memberId } = await prisma.activityParticipationIdentity.findUniqueOrThrow({
+      where: { id: ids[0] },
+    });
+    const second = await onsite(scenario, {
+      memberId,
+      sessionIndex: 1,
+      operationKey: 'overlap-afternoon-pass',
+    }).expect(201);
+    const next = new Date(startAt.getTime() + 2 * 3600_000).toISOString();
+    await attendanceRecord(
+      { ...scenario, sessions: scenario.sessions.slice(1) },
+      [
+        {
+          participationIdentityId: second.body.data.participationIdentityId,
+          checkInAt: next,
+          checkOutAt: endAt.toISOString(),
+        },
+      ],
+      'pm-arrival',
+    ).expect(201);
+    const row = { participationIdentityId: ids[0] };
+    expectBizError(
+      await finalCheckout(scenario, [row], 'am-default'),
+      BizCode.ACTIVITY_TIME_SETTLEMENT_OVERLAP,
+      { strictMessage: false },
+    );
+    await finalCheckout(scenario, [{ ...row, checkOutAt: next }], 'am-checked').expect(201);
+    await sealScenario(scenario).expect(200);
+  });
+
+  it('the same member cannot be recorded on two overlapping paper intervals, back-to-back is valid', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true, sessionCount: 2 });
+    const memberId = (await createTarget()).id;
+    const add = async (sessionIndex: number) =>
+      (
+        await onsite(scenario, {
+          memberId,
+          sessionIndex,
+          operationKey: 'overlap-' + sessionIndex,
+        }).expect(201)
+      ).body.data.participationIdentityId as string;
+    const morning = await add(0);
+    const afternoon = await add(1);
+    const middle = new Date(PAST.startAt.getTime() + 2 * 3600_000).toISOString();
+    await attendanceRecord(
+      { ...scenario, sessions: scenario.sessions.slice(1) },
+      [
+        {
+          participationIdentityId: afternoon,
+          checkInAt: middle,
+          checkOutAt: PAST.endAt.toISOString(),
+        },
+      ],
+      'afternoon-first',
+    ).expect(201);
+    const before = { participationIdentityId: morning, checkInAt: PAST.startAt.toISOString() };
+    const conflict = await attendanceRecord(
+      scenario,
+      [{ ...before, checkOutAt: PAST.endAt.toISOString() }],
+      'morning-overlap',
+    );
+    expectBizError(conflict, BizCode.ACTIVITY_TIME_SETTLEMENT_OVERLAP, { strictMessage: false });
+    expect(conflict.body.message).toContain('重叠');
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { participationIdentityId: morning } }),
+    ).toBe(0);
+    await attendanceRecord(
+      scenario,
+      [{ ...before, checkOutAt: middle }],
+      'morning-corrected',
+    ).expect(201);
+  });
+
+  it.each([
+    { name: 'one day', hour: 9, minute: 0, credited: [1] },
+    { name: 'two days', hour: 22, minute: 30, credited: [1, 1] },
+  ])(
+    'after repairing a missing contribution rule, reviewed 2 points respect the daily trainee cap over $name',
+    async ({ hour, minute, credited }) => {
+      // Two local dates ago. Even the overnight case has finished at 00:00 in Shenzhen.
+      const startAt = new Date(Date.now() + (8 - 48) * 3600_000);
+      startAt.setUTCHours(hour - 8, minute, 0, 0);
+      const { scenario, ids } = await checkedIn(1, startAt);
+      const identityId = ids[0];
+      const role = 'member';
+      await prisma.activitySessionPosition.update({
+        where: { id: scenario.sessions[0].positionId! },
+        data: { attendanceRoleCode: role },
+      });
+      await finalCheckout(
+        scenario,
+        [{ participationIdentityId: identityId }],
+        'training-end-checkout-' + hour,
+      ).expect(201);
+      const sealed = await sealScenario(scenario).expect(200);
+      const base = managed(scenario) + '/settlement';
+      const gen = await request(httpServer(app))
+        .post(base + '/generate')
+        .set('Authorization', superAuth)
+        .send({ operationKey: 'training-rule-draft-' + hour })
+        .expect(200);
+      const expectedDraftVersion = gen.body.data.settlementVersion;
+      const submit = (operationKey: string) =>
+        request(httpServer(app))
+          .post(base + '/submit')
+          .set('Authorization', superAuth)
+          .send({
+            operationKey,
+            expectedDraftVersion,
+            evidenceSealId: sealed.body.data.sealId,
+            confirmation: true,
+          });
+      expectBizError(
+        await submit('training-missing-blocks-' + hour),
+        BizCode.SETTLEMENT_SUBMIT_MISSING_RULE,
+      );
+      const rule = await prisma.contributionRule.create({
+        data: {
+          activityTypeCode: 'training',
+          attendanceRoleCode: role,
+          pointsBelow: 1,
+          status: 'ACTIVE',
+        },
+      });
+      try {
+        await request(httpServer(app))
+          .patch(base + '/items')
+          .set('Authorization', superAuth)
+          .send({
+            expectedDraftVersion,
+            reason: '核对培训学员实际表现',
+            items: [
+              {
+                identityId,
+                resultCode: 'present',
+                recognizedServiceHours: 3,
+                recognizedContributionPoints: 2,
+              },
+            ],
+          })
+          .expect(200);
+        const sent = await submit('training-repaired-' + hour).expect(200);
+        const postingBatchId = await verifyApprovalAndPosting(
+          sent.body.data.settlementVersionId as string,
+        );
+        const entries = await prisma.participationLedgerEntry.findMany({
+          where: { postingBatchId },
+        });
+        expect(entries.reduce((n, r) => n + Number(r.recognizedPointsDelta), 0)).toBe(2);
+        // The ledger has separate service and contribution entries for each date.
+        const days = entries.filter((row) => row.entryTypeCode === 'contribution_credit');
+        expect(new Set(days.map((row) => row.ledgerDate.getTime())).size).toBe(credited.length);
+        expect(days.map((row) => Number(row.creditedPointsDelta))).toEqual(credited);
+        expect(entries.reduce((n, r) => n + Number(r.cappedOutPointsDelta), 0)).toBe(
+          2 - credited.length,
+        );
+        expect(entries.reduce((n, r) => n + Number(r.serviceHoursDelta), 0)).toBe(3);
+        const item = await prisma.participantSettlementResultRevision.findFirstOrThrow({
+          where: {
+            participationIdentityId: identityId,
+            settlementVersionId: sent.body.data.settlementVersionId,
+          },
+        });
+        expect(item.exceptionFlagsJson).toMatchObject({
+          contributionV6: { role, limit: 'trainee' },
+        });
+      } finally {
+        await prisma.contributionRule.update({
+          where: { id: rule.id },
+          data: { deletedAt: new Date() },
+        });
+      }
+    },
+  );
+
+  it('paper arrivals stop at termination, while people already there may leave in the grace period', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const id = await addOnsite(scenario);
+    const terminatedAt = new Date(PAST.startAt.getTime() + 3_600_000);
+    const deadline = new Date(terminatedAt.getTime() + 1_800_000);
+    await prisma.activitySession.update({
+      where: { id: scenario.sessions[0].id },
+      data: { terminationCheckOutDeadline: deadline },
+    });
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: { statusCode: 'terminated', terminatedAt },
+    });
+    const row = {
+      participationIdentityId: id,
+      checkInAt: new Date(terminatedAt.getTime() + 1).toISOString(),
+      checkOutAt: deadline.toISOString(),
+    };
+    expectBizError(
+      await attendanceRecord(scenario, [row], 'grace-invalid'),
+      ATTENDANCE_MESSAGES.paperBounds,
+      { strictMessage: false },
+    );
+    const roster = await request(httpServer(app))
+      .get(`${managed(scenario)}/sessions/${scenario.sessions[0].id}/attendance-roster`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(roster.body.data).toMatchObject({
+      paperCheckInDeadline: terminatedAt.toISOString(),
+      checkOutDeadline: deadline.toISOString(),
+    });
+    await attendanceRecord(
+      scenario,
+      [{ ...row, checkInAt: PAST.startAt.toISOString() }],
+      'grace-valid',
+    ).expect(201);
+  });
+
+  it('an effective replaced check-in can be transferred without reviving the superseded arrival', async () => {
+    const { scenario, ids, endAt } = await checkedIn(1);
+    const where = { participationIdentityId: ids[0] };
+    const original = await prisma.attendancePunchEvent.findFirstOrThrow({ where });
+    const correctedAt = new Date(endAt.getTime() - 900_000);
+    freezeSystemTime(correctedAt);
+    try {
+      const auth = (await loginAs(app, 'onsite-participation-manager')).authHeader;
+      await request(httpServer(app))
+        .post(`${managed(scenario)}/onsite/punch-events/${original.id}/replace`)
+        .set('Authorization', auth)
+        .send({ operationKey: 'correct-arrival-1', reason: '本人确认实际到场' })
+        .expect(201);
+    } finally {
+      jest.useRealTimers();
+    }
+    const effective = await prisma.attendancePunchEvent.findFirstOrThrow({
+      where: { supersedesEventId: original.id },
+    });
+    const row = {
+      ...where,
+      sourceCheckInEventId: effective.id,
+      checkInAt: correctedAt.toISOString(),
+      checkOutAt: endAt.toISOString(),
+    };
+    await attendanceRecord(
+      scenario,
+      [{ ...row, sourceCheckInEventId: original.id }],
+      'incorrect-source',
+      'short',
+    ).expect(400);
+    const record = () => attendanceRecord(scenario, [row], 'corrected-short', 'short');
+    const saved = await record().expect(201);
+    expect((await record().expect(201)).body.data).toEqual(saved.body.data);
+    const segments = await prisma.participantServiceSegmentRevision.findMany({
+      where: { ...where, statusCode: { not: 'superseded' } },
+    });
+    expect(segments).toHaveLength(1);
+    expect(segments[0]).toMatchObject({
+      checkInAt: correctedAt,
+      checkOutAt: endAt,
+      sourceCheckInEventId: effective.id,
+    });
+    const roster = await request(httpServer(app))
+      .get(`${managed(scenario)}/sessions/${scenario.sessions[0].id}/attendance-roster`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(roster.body.data.items[0]).toMatchObject({
+      manualAttendance: 'short',
+      state: 'checked_out',
+    });
+    const change = (verb: 'replace' | 'void') =>
+      request(httpServer(app))
+        .post(`${managed(scenario)}/onsite/punch-events/${segments[0].sourceCloseEventId}/${verb}`)
+        .set('Authorization', managerAuth)
+        .send({ operationKey: 'short-transfer-' + verb, reason: '核对结束后凭证' });
+    expectBizError(await change('replace'), ATTENDANCE_MESSAGES.protectedPunch);
+    await sealScenario(scenario).expect(200);
+    expectBizError(await change('void'), ATTENDANCE_MESSAGES.sealed);
+    expect((await record().expect(201)).body.data).toEqual(saved.body.data);
+    const base = managed(scenario) + '/settlement';
+    const gen = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'corrected-short-draft' })
+      .expect(200);
+    const page = await request(httpServer(app))
+      .get(base + '/items')
+      .set('Authorization', superAuth)
+      .expect(200);
+    expect(page.body.data.items[0]).toMatchObject({
+      decisionCode: 'pending',
+      evidenceHoursLimit: 0.25,
+    });
+    await ensureTrainingPoints();
+    await request(httpServer(app))
+      .patch(base + '/items')
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion: gen.body.data.settlementVersion,
+        reason: '按更正后签到认定',
+        items: [
+          {
+            identityId: ids[0],
+            resultCode: 'present',
+            recognizedServiceHours: 0.25,
+            recognizedContributionPoints: 0.5,
+          },
+        ],
+      })
+      .expect(200);
+  });
+
+  it.each([
+    { activityTypeCode: 'training', limit: 'staff' },
+    { activityTypeCode: 'event_support', limit: null },
+  ])(
+    'manual presence for $activityTypeCode checks the role rule and uses the exact closed interval and late/early facts',
+    async ({ activityTypeCode, limit }) => {
+      const scenario = await createScenario({ ...PAST, withPosition: true });
+      await prisma.activity.update({
+        where: { id: scenario.activityId },
+        data: { activityTypeCode },
+      });
+      const id = await addOnsite(scenario);
+      const role = 'organizer';
+      await prisma.activitySessionPosition.update({
+        where: { id: scenario.sessions[0].positionId! },
+        data: { attendanceRoleCode: role },
+      });
+      const checkInAt = new Date(PAST.startAt.getTime() + 3_600_000);
+      const checkOutAt = new Date(checkInAt.getTime() + 3_618_000);
+      await attendanceRecord(
+        scenario,
+        [
+          {
+            participationIdentityId: id,
+            checkInAt: checkInAt.toISOString(),
+            checkOutAt: checkOutAt.toISOString(),
+          },
+        ],
+        'exact-hours-' + activityTypeCode,
+      ).expect(201);
+      const sealed = await sealScenario(scenario).expect(200);
+      const base = managed(scenario) + '/settlement';
+      const gen = await request(httpServer(app))
+        .post(base + '/generate')
+        .set('Authorization', superAuth)
+        .send({ operationKey: 'manual-rule-draft-' + activityTypeCode })
+        .expect(200);
+      const expectedDraftVersion = gen.body.data.settlementVersion;
+      const page = await request(httpServer(app))
+        .get(base + '/items')
+        .set('Authorization', superAuth)
+        .expect(200);
+      const edit = () =>
+        request(httpServer(app))
+          .patch(base + '/items')
+          .set('Authorization', superAuth)
+          .send({
+            expectedDraftVersion,
+            reason: '纸质签到表核对',
+            items: [
+              {
+                identityId: id,
+                resultCode: 'present',
+                recognizedServiceHours: 1.01,
+                recognizedContributionPoints: 0.5,
+              },
+            ],
+          });
+      const submit = (operationKey: string) =>
+        request(httpServer(app))
+          .post(base + '/submit')
+          .set('Authorization', superAuth)
+          .send({
+            operationKey,
+            expectedDraftVersion,
+            evidenceSealId: sealed.body.data.sealId,
+            confirmation: true,
+          });
+      await edit().expect(200);
+      expectBizError(
+        await submit('manual-rule-missing-' + activityTypeCode),
+        BizCode.SETTLEMENT_SUBMIT_MISSING_RULE,
+      );
+      expect(page.body.data.items[0].evidenceHoursLimit).toBe(1.01);
+      const rule = await prisma.contributionRule.create({
+        data: {
+          activityTypeCode,
+          attendanceRoleCode: role,
+          pointsBelow: 0,
+          status: 'ACTIVE',
+        },
+      });
+      try {
+        await edit().expect(200);
+        const submitted = await submit('manual-rule-explicit-zero-' + activityTypeCode).expect(200);
+        const fixed = await prisma.participantSettlementResultRevision.findFirstOrThrow({
+          where: {
+            participationIdentityId: id,
+            settlementVersionId: submitted.body.data.settlementVersionId,
+          },
+        });
+        expect(fixed).toMatchObject({ lateFlag: true, earlyLeaveFlag: true });
+        expect(fixed.recognizedContributionPoints.toString()).toBe('0.5');
+        expect(fixed.exceptionFlagsJson).toMatchObject({
+          contributionV6: {
+            role,
+            limit,
+            days: [expect.objectContaining({ milliseconds: 3_618_000 })],
+          },
+        });
+      } finally {
+        await prisma.contributionRule.update({
+          where: { id: rule.id },
+          data: { deletedAt: new Date() },
+        });
+      }
+    },
+  );
+
+  it('requires a reasoned, explicit single-person transfer for a short attendance and posts only reviewed values', async () => {
+    await ensureTrainingPoints();
+    const { scenario, ids, startAt, endAt } = await checkedIn(1);
+    const identityId = ids[0];
+    const where = { participationIdentityId: identityId };
+    const original = await prisma.attendancePunchEvent.findFirstOrThrow({ where });
+    const roster = await request(httpServer(app))
+      .get(`${managed(scenario)}/sessions/${scenario.sessions[0].id}/attendance-roster`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(roster.body.data.items[0]).toMatchObject({
+      openCheckInEventId: original.id,
+      openCheckInAt: startAt.toISOString(),
+    });
+    const checkOutAt = new Date(startAt.getTime() + 900000).toISOString();
+    const row = {
+      ...where,
+      checkInAt: original.occurredAt.toISOString(),
+      checkOutAt,
+      sourceCheckInEventId: original.id,
+    };
+    const key = 'approval-short-confirm';
+    const record = (data: object) => attendanceRecord(scenario, [data], key, 'short');
+    expectBizError(
+      await finalCheckout(scenario, [{ ...where, checkOutAt }], 'short-block'),
+      ATTENDANCE_MESSAGES.short,
+      { strictMessage: false },
+    );
+    expectBizError(await sealScenario(scenario), BizCode.EVIDENCE_SEAL_OPEN_SEGMENT_EXISTS, {
+      strictMessage: false,
+    });
+    await attendanceRecord(scenario, [row], key, 'short', false).expect(400);
+    await attendanceRecord(scenario, [row, row], key, 'short').expect(400);
+    await record({ ...row, sourceCheckInEventId: 'stale-event' }).expect(400);
+    await record({ ...row, checkInAt: checkOutAt }).expect(400);
+    await record({ ...row, checkOutAt: endAt.toISOString() }).expect(400);
+    expect(
+      (await attendanceRecord(scenario, [row], key, 'short', true, unprivilegedAuth)).status,
+    ).toBeGreaterThanOrEqual(403);
+    expect(await prisma.attendancePunchEvent.findMany({ where })).toEqual([original]);
+    const saved = await record(row).expect(201);
+    expect((await record(row).expect(201)).body.data).toEqual(saved.body.data);
+    const events = await prisma.attendancePunchEvent.findMany({
+      where,
+      orderBy: { evidenceRevision: 'asc' },
+    });
+    expect(events).toHaveLength(4);
+    expect(events[0]).toEqual(original);
+    expect(events[1]).toMatchObject({
+      eventTypeCode: 'void',
+      sourceCode: 'correction',
+      supersedesEventId: original.id,
+      operatorMemberId: managerMemberId,
+      reason: '【短时转手工认定】已核对纸质表和本人到离时间',
+    });
+    expect(events[2]).toMatchObject({
+      eventTypeCode: 'check_in',
+      sourceCode: 'proxy',
+      occurredAt: original.occurredAt,
+    });
+    expect(events[3]).toMatchObject({
+      eventTypeCode: 'check_out',
+      sourceCode: 'proxy',
+      occurredAt: new Date(checkOutAt),
+    });
+    const sealed = await sealScenario(scenario).expect(200);
+    const base = managed(scenario) + '/settlement';
+    const gen = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'generate-short-transfer' })
+      .expect(200);
+    const expectedDraftVersion = gen.body.data.settlementVersion as number;
+    const page = await request(httpServer(app))
+      .get(base + '/items')
+      .set('Authorization', superAuth)
+      .expect(200);
+    expect(page.body.data.items[0]).toMatchObject({
+      decisionCode: 'pending',
+      recognizedServiceHours: null,
+      recognizedContributionPoints: null,
+      evidenceHoursLimit: 0.25,
+    });
+    const edit = (hours: number) =>
+      request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', superAuth)
+        .send({
+          expectedDraftVersion,
+          items: [
+            {
+              identityId,
+              resultCode: 'present',
+              recognizedServiceHours: hours,
+              recognizedContributionPoints: 0.5,
+            },
+          ],
+          reason: '当班负责人签字确认',
+        });
+    expectBizError(await edit(0.26), BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN, {
+      strictMessage: false,
+    });
+    await edit(0.25).expect(200);
+    const submission = await request(httpServer(app))
+      .post(base + '/submit')
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion,
+        operationKey: 'submit-short-transfer',
+        evidenceSealId: sealed.body.data.sealId,
+        confirmation: true,
+      })
+      .expect(200);
+    const versionId = submission.body.data.settlementVersionId as string;
+    const review = await request(httpServer(app))
+      .get(`/api/admin/v1/attendance-settlements/${versionId}/review-detail`)
+      .set('Authorization', superAuth)
+      .expect(200);
+    expect(review.body.data.results.items[0]).toMatchObject({
+      serviceHourSources: ['不足 30 分钟转手工认定'],
+      attendanceReasons: ['【短时转手工认定】已核对纸质表和本人到离时间'],
+      adjustmentReason: '当班负责人签字确认',
+    });
+    const postingBatchId = await verifyApprovalAndPosting(versionId);
+    const entries = await prisma.participationLedgerEntry.findMany({ where: { postingBatchId } });
+    expect(entries.reduce((sum, r) => sum + Number(r.serviceHoursDelta), 0)).toBe(0.25);
+    expect(entries.reduce((sum, r) => sum + Number(r.recognizedPointsDelta), 0)).toBe(0.5);
+  });
+
+  it('never invents a day for positive paper awards without times and keeps zero-evidence absence possible', async () => {
+    // On the roster before the end, with no record of actual attendance.
+    const {
+      scenario,
+      ids: [identityId],
+    } = await checkedIn(1, undefined, 1, true);
+    await sealScenario(scenario).expect(200);
+    const base = managed(scenario) + '/settlement';
+    const gen = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'generate-missing-dates' })
+      .expect(200);
+    const expectedDraftVersion = gen.body.data.settlementVersion as number;
+    const item = {
+      identityId,
+      resultCode: 'present',
+      recognizedServiceHours: 1,
+      recognizedContributionPoints: 0,
+    };
+    const patch = (data: object) =>
+      request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', superAuth)
+        .send({ expectedDraftVersion, items: [data], reason: '未登记到离时间' });
+    expectBizError(await patch(item), ATTENDANCE_MESSAGES.noDay, { strictMessage: false });
+    expectBizError(
+      await patch({ ...item, recognizedServiceHours: 0, recognizedContributionPoints: 1 }),
+      ATTENDANCE_MESSAGES.noDay,
+      { strictMessage: false },
+    );
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { activityId: scenario.activityId } }),
+    ).toBe(0);
+    await patch({ ...item, resultCode: 'absent', recognizedServiceHours: 0 }).expect(200);
+  });
+
+  it('accepts an attested paper roster after end, blocks changes at seal, requires manual review and posts with no scans', async () => {
+    await ensureTrainingPoints();
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const activityId = scenario.activityId;
+    const target = await createTarget();
     const response = await onsite(scenario, {
       memberId: target.id,
       operationKey: 'onsite-after-natural-end-0001',
+      reason: '纸质签到表第1行',
     });
+    expect(response.status).toBe(201);
+    const first = response.body.data.participationIdentityId as string;
+    const second = await addOnsite(scenario);
+    // This registered member never showed up. Only actual walk-ins must supply times.
+    const { identityId: absent } = await seedSelfIdentity(
+      scenario,
+      (await createTarget()).id,
+      'pass',
+      PAST.startAt,
+    );
+    expectBizError(
+      await onsite(scenario, { memberId: target.id, operationKey: 'onsite-repeat-pass-new-key' }),
+      BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    );
+    expectBizError(
+      await request(httpServer(app))
+        .post(`/api/admin/v1/activities/${activityId}/complete`)
+        .set('Authorization', superAuth)
+        .send({}),
+      ATTENDANCE_MESSAGES.complete,
+    );
+    const row = {
+      participationIdentityId: first,
+      checkInAt: PAST.startAt.toISOString(),
+      checkOutAt: PAST.endAt.toISOString(),
+    };
+    // A second operator or a refreshed browser must see the same missing evidence.
+    const readPending = async () =>
+      (
+        await request(httpServer(app))
+          .get(managed(scenario) + '/settlement')
+          .set('Authorization', superAuth)
+          .expect(200)
+      ).body.data.gaps;
+    expect(await readPending()).toContainEqual({ gapCode: 'onsite_times_missing', count: 2 });
+    expectBizError(await sealScenario(scenario), ATTENDANCE_MESSAGES.missingOnsiteTimes);
+    const receiptKey = 'zero-scan-paper';
+    await attendanceRecord(
+      scenario,
+      [row, { ...row, participationIdentityId: second, checkOutAt: row.checkInAt }],
+      receiptKey,
+    ).expect(409);
+    expect(await prisma.attendancePunchEvent.count({ where: { activityId } })).toBe(0);
+    await attendanceRecord(scenario, [row], receiptKey, 'paper', false).expect(400);
+    const saved = await attendanceRecord(scenario, [row], receiptKey).expect(201);
+    expect((await attendanceRecord(scenario, [row], receiptKey).expect(201)).body.data).toEqual(
+      saved.body.data,
+    );
+    await attendanceRecord(scenario, [row], 'another-paper-claim').expect(400);
+    expectBizError(
+      await attendanceRecord(scenario, [{ ...row, checkOutAt: row.checkInAt }], receiptKey),
+      BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT,
+    );
+    expect(await readPending()).toContainEqual({ gapCode: 'onsite_times_missing', count: 1 });
+    expectBizError(await sealScenario(scenario), ATTENDANCE_MESSAGES.missingOnsiteTimes);
+    await attendanceRecord(
+      scenario,
+      [
+        {
+          ...row,
+          participationIdentityId: second,
+          checkOutAt: new Date(PAST.startAt.getTime() + 1800000).toISOString(),
+        },
+      ],
+      'zero-scan-second',
+    ).expect(201);
+    expect(await readPending()).not.toContainEqual(
+      expect.objectContaining({ gapCode: 'onsite_times_missing' }),
+    );
+    const unsealed = await readPunchRules(scenario);
+    expect(unsealed).toHaveLength(4);
+    for (const row of unsealed) expect(row.canCorrect).toBe(row.eventType === 'check_out');
+    const seal = await sealScenario(scenario).expect(200);
+    const extra = await createTarget();
+    expect((await readPunchRules(scenario)).map((row) => row.canCorrect)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expectBizError(
+      await attendanceRecord(
+        scenario,
+        [{ ...row, participationIdentityId: second }],
+        'post-seal-paper',
+      ),
+      ATTENDANCE_MESSAGES.sealed,
+    );
 
-    expectBizError(response, BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
-    await expect(onsiteAllFacts(scenario, target.id)).resolves.toEqual(before);
+    const before = await onsiteAllFacts(scenario, extra.id);
+    expectBizError(
+      await onsite(scenario, { memberId: extra.id, operationKey: 'onsite-after-active-seal' }),
+      BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    );
+    await expect(onsiteAllFacts(scenario, extra.id)).resolves.toEqual(before);
+    const base = managed(scenario) + '/settlement';
+    const gen = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'paper-draft' })
+      .expect(200);
+    const expectedDraftVersion = gen.body.data.settlementVersion as number;
+    const items = [
+      {
+        identityId: first,
+        resultCode: 'present',
+        recognizedServiceHours: 3.5,
+        recognizedContributionPoints: 1,
+      },
+      {
+        identityId: second,
+        resultCode: 'present',
+        recognizedServiceHours: 0.5,
+        recognizedContributionPoints: 0,
+      },
+      {
+        identityId: absent,
+        resultCode: 'absent',
+        recognizedServiceHours: 0,
+        recognizedContributionPoints: 0,
+      },
+    ];
+    const edit = () =>
+      request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', superAuth)
+        .send({ expectedDraftVersion, items, reason: '核对纸质签退表' });
+    const updated = await edit().expect(200);
+    expect(updated.body.data.items).toMatchObject(items);
+    const submitted = await request(httpServer(app))
+      .post(base + '/submit')
+      .set('Authorization', superAuth)
+      .send({
+        operationKey: 'paper-submit',
+        expectedDraftVersion,
+        evidenceSealId: seal.body.data.sealId,
+        confirmation: true,
+      })
+      .expect(200);
+    const paperEvents = await prisma.attendancePunchEvent.findMany({
+      where: { activityId },
+      orderBy: { evidenceRevision: 'asc' },
+    });
+    expect(paperEvents.map((e) => [e.eventTypeCode, e.sourceCode, e.operatorMemberId])).toEqual([
+      ['check_in', 'proxy', managerMemberId],
+      ['check_out', 'proxy', managerMemberId],
+      ['check_in', 'proxy', managerMemberId],
+      ['check_out', 'proxy', managerMemberId],
+    ]);
+    expectBizError(await edit(), BizCode.SETTLEMENT_DRAFT_UPDATE_RUN_STATUS_INVALID);
+    expectBizError(
+      await finalCheckout(scenario, [{ participationIdentityId: first }], 'post-end-submitted'),
+      ATTENDANCE_MESSAGES.frozen,
+    );
+    const versionId = submitted.body.data.settlementVersionId as string;
+    const reviewUrl = `/api/admin/v1/attendance-settlements/${versionId}/review-detail`;
+    const detail = await request(httpServer(app))
+      .get(reviewUrl)
+      .set('Authorization', superAuth)
+      .expect(200);
+    expect(detail.body.data.results.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          participationIdentityId: first,
+          adjustmentReason: '核对纸质签退表',
+          serviceHourSources: ['负责人手工录入（纸质表）'],
+          attendanceReasons: ['【纸质表录入】已核对纸质表和本人到离时间'],
+          isOnsite: true,
+          reviewNote: '纸质签到表第1行',
+        }),
+        expect.objectContaining({
+          participationIdentityId: second,
+          serviceHourSources: ['负责人手工录入（纸质表）'],
+        }),
+        expect.objectContaining({
+          participationIdentityId: absent,
+          isOnsite: false,
+          serviceHourSources: ['负责人手工录入'],
+        }),
+      ]),
+    );
+    const other = await request(httpServer(app))
+      .get(reviewUrl)
+      .set('Authorization', unprivilegedAuth);
+    expect(other.status).toBe(403);
+    expect(JSON.stringify(other.body)).not.toContain('纸质签到表第1行');
+    const postingBatchId = await verifyApprovalAndPosting(versionId);
+    const entries = await prisma.participationLedgerEntry.findMany({ where: { postingBatchId } });
+    expect(entries.reduce((sum, r) => sum + Number(r.serviceHoursDelta), 0)).toBe(4);
+    expect(entries.reduce((sum, r) => sum + Number(r.recognizedPointsDelta), 0)).toBe(1);
   });
 
   it('rejects a new operation key when a formal posted version exists with every fact unchanged', async () => {

@@ -96,6 +96,10 @@ describe('Admin frozen time sources', () => {
     const versions = new Map<string, ReturnType<typeof source>>([[initial.id, initial]]);
     const db = {
       $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+      activityParticipationIdentity: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+      },
       participantSettlementResultRevision: {
         findMany: jest.fn().mockResolvedValue([{ participationIdentityId: 'person' }]),
         count: jest.fn().mockResolvedValue(1),
@@ -324,6 +328,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
     const db = {
       activity: {
         findFirst: jest.fn().mockResolvedValue({
+          responsibilityAssignments: [],
           workflowRevision: 0,
           evidenceState: { evidenceRevision: 0, populationRevision: 0 },
           settlementRun: run,
@@ -354,11 +359,17 @@ describe('E4 settlement HTTP read proof wiring', () => {
       settlementReviewAction: { findFirst: jest.fn().mockResolvedValue(null) },
       activitySettlementClosureRevision: { findFirst: jest.fn().mockResolvedValue(null) },
       ledgerPostingBatch: { findFirst: jest.fn().mockResolvedValue({ id: 'committed-batch' }) },
-      activityParticipationIdentity: { count: jest.fn().mockResolvedValue(0) },
+      activityParticipationIdentity: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       participantServiceSegmentRevision: { count: jest.fn().mockResolvedValue(0) },
       participantSettlementResultRevision: { findMany: jest.fn().mockResolvedValue([]) },
     };
-    const authz = { explain: jest.fn().mockResolvedValue({ allow: true }) };
+    const authz = {
+      explain: jest.fn().mockResolvedValue({ allow: true }),
+      can: jest.fn().mockResolvedValue(true),
+    };
     const rbac = { can: jest.fn().mockResolvedValue(false) };
     const contributions = {
       readSummaryInTx: jest
@@ -378,12 +389,13 @@ describe('E4 settlement HTTP read proof wiring', () => {
     type Dependencies = ConstructorParameters<typeof ActivitySettlementHttpService>;
     const reviews = { firstReview: jest.fn(), finalReview: jest.fn() };
     const config = { get: jest.fn() };
+    const canEditDraftItems = jest.fn().mockReturnValue(true);
     const service = new ActivitySettlementHttpService(
       db as unknown as Dependencies[0],
       authz as unknown as Dependencies[1],
       rbac as unknown as Dependencies[2],
       { currentGenerationJob: jest.fn().mockResolvedValue(null) } as unknown as Dependencies[3],
-      {} as Dependencies[4],
+      { canEditDraftItems } as unknown as Dependencies[4],
       {} as Dependencies[5],
       reviews as unknown as Dependencies[6],
       {} as Dependencies[7],
@@ -393,7 +405,18 @@ describe('E4 settlement HTTP read proof wiring', () => {
       timeQueries as unknown as Dependencies[11],
       config as unknown as Dependencies[12],
     );
-    return { db, authz, rbac, config, contributions, service, version, run, reviews };
+    return {
+      db,
+      authz,
+      rbac,
+      config,
+      contributions,
+      service,
+      version,
+      run,
+      reviews,
+      canEditDraftItems,
+    };
   }
 
   it('does not add native evidence to legacy workbench or version detail', async () => {
@@ -414,10 +437,68 @@ describe('E4 settlement HTTP read proof wiring', () => {
     expect(f.contributions.readSummaryInTx).not.toHaveBeenCalled();
   });
 
+  it('keeps the roster and draft read-only when their actual write path is disabled', async () => {
+    const f = setup();
+    const read = () => f.service.workbench('activity', actor);
+    f.canEditDraftItems.mockImplementation((regime?: string) => regime !== 'policy_v1');
+    await expect(read()).resolves.toMatchObject({ canEditDraftItems: false });
+    expect(f.canEditDraftItems).toHaveBeenCalledWith('policy_v1');
+    f.canEditDraftItems.mockReturnValue(true);
+    await expect(read()).resolves.toMatchObject({ canEditDraftItems: true });
+    f.version.workflowRevision += 1;
+    await expect(read()).resolves.toMatchObject({ canEditDraftItems: false });
+    f.db.activity.findFirst.mockResolvedValue({
+      workflowRevision: 0,
+      evidenceState: null,
+      settlementRun: null,
+      endAt: new Date(0),
+      statusCode: 'published',
+      responsibilityAssignments: [{ canManageAttendance: true, canManageRegistrations: true }],
+    });
+    f.db.evidenceSeal.findFirst.mockResolvedValue(null);
+    f.canEditDraftItems.mockReturnValue(false);
+    expect((await read()).attendancePreparation).toBeUndefined();
+  });
+
+  it('offers attendance lookup and onsite addition only to their respective assigned staff before sealing', async () => {
+    const f = setup();
+    f.db.activity.findFirst.mockResolvedValue({
+      workflowRevision: 0,
+      evidenceState: null,
+      settlementRun: null,
+      endAt: new Date(0),
+      statusCode: 'published',
+      responsibilityAssignments: [{ canManageAttendance: true, canManageRegistrations: true }],
+    });
+    f.db.evidenceSeal.findFirst.mockResolvedValue(null);
+    f.authz.can.mockImplementation((_user: unknown, action: string) =>
+      Promise.resolve(action !== 'activity-registration.create.record'),
+    );
+    const read = () => f.service.workbench('activity', actor);
+    await expect(read()).resolves.toMatchObject({
+      attendancePreparation: { canReadRoster: true, canAddOnsiteParticipation: false },
+      canEditDraftItems: false,
+    });
+    f.authz.can.mockImplementation((_user: unknown, action: string) =>
+      Promise.resolve(action !== 'attendance.read.sheet'),
+    );
+    await expect(read()).resolves.toMatchObject({
+      attendancePreparation: { canReadRoster: false, canAddOnsiteParticipation: true },
+    });
+    f.db.evidenceSeal.findFirst.mockResolvedValue({
+      id: 'active',
+      evidenceRevision: 0,
+      populationRevision: 0,
+      workflowRevision: 0,
+    });
+    expect((await read()).attendancePreparation).toBeUndefined();
+  });
+
   it('distinguishes resealing from regenerating a draft after approved evidence changes', async () => {
     const f = setup();
     f.version.contributionRegimeCode = 'legacy';
     f.db.activity.findFirst.mockResolvedValue({
+      responsibilityAssignments: [],
       workflowRevision: 0,
       evidenceState: { evidenceRevision: 1, populationRevision: 0 },
       settlementRun: f.run,
@@ -446,6 +527,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
     const f = setup();
     f.version.contributionRegimeCode = 'legacy';
     f.db.activity.findFirst.mockResolvedValue({
+      responsibilityAssignments: [],
       workflowRevision: 0,
       evidenceState: { evidenceRevision: 0, populationRevision: 0 },
       settlementRun: { ...f.run, currentSubmittedVersion: 2 },
@@ -472,6 +554,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
       expect(draft.gaps).toEqual([]);
 
       f.db.activity.findFirst.mockResolvedValue({
+        responsibilityAssignments: [],
         workflowRevision: 0,
         evidenceState: { evidenceRevision: 0, populationRevision: 0 },
         settlementRun: { ...f.run, statusCode: 'posted', currentPostedVersion: 1 },
@@ -490,6 +573,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
       expect((await f.service.workbench('activity', actor)).posted?.postingBatchId).toBeNull();
 
       f.db.activity.findFirst.mockResolvedValue({
+        responsibilityAssignments: [],
         workflowRevision: 0,
         evidenceState: { evidenceRevision: 0, populationRevision: 0 },
         settlementRun: { ...f.run, statusCode: 'posting', currentPostedVersion: 1 },
@@ -499,6 +583,7 @@ describe('E4 settlement HTTP read proof wiring', () => {
       expect(correcting.gaps).toEqual(expected);
 
       f.db.activity.findFirst.mockResolvedValue({
+        responsibilityAssignments: [],
         workflowRevision: 0,
         evidenceState: { evidenceRevision: 0, populationRevision: 0 },
         settlementRun: { ...f.run, statusCode: 'posting', currentPostedVersion: null },

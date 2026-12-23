@@ -1,7 +1,15 @@
-import { Controller, Get, Header, Param, Query } from '@nestjs/common';
+import { AttendancePunchCommandService } from '../attendance-punch-command.service';
+import {
+  ManualAttendanceDto,
+  PostEndCheckoutsDto,
+  PostEndCheckoutsReceiptDto,
+} from '../dto/app/post-end-checkouts.dto';
+import type { Request } from 'express';
+import { Body, Controller, Get, Header, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ApiBizErrorResponse,
+  ApiWrappedCreatedResponse,
   ApiWrappedOkResponse,
   ApiWrappedPageResponse,
 } from '../../../common/decorators/api-response.decorator';
@@ -31,6 +39,7 @@ export class AppManagedActivityAttendancesController {
   constructor(
     private readonly identity: AppIdentityResolver,
     private readonly service: AppManagedActivityAttendancesService,
+    private readonly command: AttendancePunchCommandService,
   ) {}
 
   @Get('check-ins')
@@ -106,6 +115,85 @@ export class AppManagedActivityAttendancesController {
   ): Promise<AppManagedSessionRosterPageDto> {
     await this.assertAppAccess(user);
     return this.service.listSessionRoster(params.activityId, params.sessionId, query, user);
+  }
+
+  @Post('sessions/:sessionId/post-end-checkouts')
+  @Header('Cache-Control', 'no-store')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({
+    summary: '考勤责任人在签退截止后、封场前按实际离开时间为一人或多人补签退 [auth]',
+  })
+  @ApiWrappedCreatedResponse(PostEndCheckoutsReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_STATUS_INVALID,
+    BizCode.EVIDENCE_SEAL_ALREADY_ACTIVE,
+    BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT,
+    BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT,
+    BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED,
+  )
+  async postEndCheckouts(
+    @Param() params: AppManagedOnsiteSessionParamsDto,
+    @Body() dto: PostEndCheckoutsDto,
+    @CurrentUser() user: CurrentUserPayload,
+    @Req() req: Request,
+  ): Promise<PostEndCheckoutsReceiptDto> {
+    await this.assertAppAccess(user);
+    return this.command.postEndCheckouts(params.activityId, params.sessionId, dto, user, {
+      requestId: req.id as string,
+      ip: req.ip ?? null,
+      ua: req.headers['user-agent'] ?? null,
+    });
+  }
+
+  @Post('sessions/:sessionId/manual-attendance')
+  @Header('Cache-Control', 'no-store')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({
+    summary:
+      '签退截止后、封场前按纸质表录入实际到离时间，或将单人不足半小时的签到转手工认定 [auth]',
+  })
+  @ApiWrappedCreatedResponse(PostEndCheckoutsReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_STATUS_INVALID,
+    BizCode.EVIDENCE_SEAL_ALREADY_ACTIVE,
+    BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT,
+    BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT,
+    BizCode.ATTENDANCE_PUNCH_MIN_DURATION_NOT_REACHED,
+  )
+  async recordManualAttendance(
+    @Param() params: AppManagedOnsiteSessionParamsDto,
+    @Body() dto: ManualAttendanceDto,
+    @CurrentUser() user: CurrentUserPayload,
+    @Req() req: Request,
+  ): Promise<PostEndCheckoutsReceiptDto> {
+    await this.assertAppAccess(user);
+    return this.command.recordManualAttendance(params.activityId, params.sessionId, dto, user, {
+      requestId: req.id as string,
+      ip: req.ip ?? null,
+      ua: req.headers['user-agent'] ?? null,
+    });
   }
 
   private async assertAppAccess(user: CurrentUserPayload): Promise<void> {

@@ -76925,6 +76925,251 @@
         "tags": [
           "Mobile - Managed Activities"
         ]
+      },
+      "patch": {
+        "operationId": "AppManagedActivitiesController_updateSettlementDraftItems",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "Activity.id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppSettlementBatchUpdateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppSettlementBatchResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000) / 服务时长不可超过签到签退跨度(code=22071)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000,
+                        22071
+                      ],
+                      "description": "40000: 请求参数错误; 22071: 服务时长不可超过签到签退跨度",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001
+                      ],
+                      "description": "20001: 活动不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前结算状态不允许编辑草稿(code=20128) / 结算草稿版本已变化,请刷新后重新编辑(code=20119) / 尚无结算草稿可提交,请先生成草稿(code=20053) / 活动尚未封场,不可生成结算草稿(code=20047) / 封场凭证已失效,请重新封场后再生成结算草稿(code=20048) / 封场凭证与当前证据/人口版本不一致,请重新封场(code=20049) / 仍有未闭合的服务段,请先处理签退后再提交(code=20059) / 仍有队员的结算结果未认定,请先逐一认定后再提交(code=20056)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20128,
+                        20119,
+                        20053,
+                        20047,
+                        20048,
+                        20049,
+                        20059,
+                        20056
+                      ],
+                      "description": "20128: 当前结算状态不允许编辑草稿; 20119: 结算草稿版本已变化,请刷新后重新编辑; 20053: 尚无结算草稿可提交,请先生成草稿; 20047: 活动尚未封场,不可生成结算草稿; 20048: 封场凭证已失效,请重新封场后再生成结算草稿; 20049: 封场凭证与当前证据/人口版本不一致,请重新封场; 20059: 仍有未闭合的服务段,请先处理签退后再提交; 20056: 仍有队员的结算结果未认定,请先逐一认定后再提交",
+                      "example": 20128
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "当前结算状态不允许编辑草稿"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "App 负责人批量认定本次结算草稿，任一人填写有误则整批不保存 [rbac: activity.settlement-update-draft.record]",
+        "tags": [
+          "Mobile - Managed Activities"
+        ]
       }
     },
     "/api/app/v1/my/managed-activities/{activityId}/settlement/items/{identityId}": {
@@ -77133,7 +77378,7 @@
             }
           },
           "409": {
-            "description": "当前结算状态不允许编辑草稿(code=20128) / 结算草稿版本已变化,请刷新后重新编辑(code=20119) / 尚无结算草稿可提交,请先生成草稿(code=20053) / 仍有未闭合的服务段,请先处理签退后再提交(code=20059) / 仍有队员的结算结果未认定,请先逐一认定后再提交(code=20056)",
+            "description": "当前结算状态不允许编辑草稿(code=20128) / 结算草稿版本已变化,请刷新后重新编辑(code=20119) / 尚无结算草稿可提交,请先生成草稿(code=20053) / 活动尚未封场,不可生成结算草稿(code=20047) / 封场凭证已失效,请重新封场后再生成结算草稿(code=20048) / 封场凭证与当前证据/人口版本不一致,请重新封场(code=20049) / 仍有未闭合的服务段,请先处理签退后再提交(code=20059) / 仍有队员的结算结果未认定,请先逐一认定后再提交(code=20056)",
             "content": {
               "application/json": {
                 "schema": {
@@ -77150,10 +77395,13 @@
                         20128,
                         20119,
                         20053,
+                        20047,
+                        20048,
+                        20049,
                         20059,
                         20056
                       ],
-                      "description": "20128: 当前结算状态不允许编辑草稿; 20119: 结算草稿版本已变化,请刷新后重新编辑; 20053: 尚无结算草稿可提交,请先生成草稿; 20059: 仍有未闭合的服务段,请先处理签退后再提交; 20056: 仍有队员的结算结果未认定,请先逐一认定后再提交",
+                      "description": "20128: 当前结算状态不允许编辑草稿; 20119: 结算草稿版本已变化,请刷新后重新编辑; 20053: 尚无结算草稿可提交,请先生成草稿; 20047: 活动尚未封场,不可生成结算草稿; 20048: 封场凭证已失效,请重新封场后再生成结算草稿; 20049: 封场凭证与当前证据/人口版本不一致,请重新封场; 20059: 仍有未闭合的服务段,请先处理签退后再提交; 20056: 仍有队员的结算结果未认定,请先逐一认定后再提交",
                       "example": 20128
                     },
                     "message": {
@@ -103381,6 +103629,516 @@
           }
         ],
         "summary": "考勤责任人分页查看本场次名单与代签可选动作 [auth]",
+        "tags": [
+          "Mobile - Managed Activity Attendances"
+        ]
+      }
+    },
+    "/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}/post-end-checkouts": {
+      "post": {
+        "operationId": "AppManagedActivityAttendancesController_postEndCheckouts",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "负责人管理的活动 ID",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "场次 ID",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostEndCheckoutsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PostEndCheckoutsReceiptDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001
+                      ],
+                      "description": "20001: 活动不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "活动当前状态不允许此操作(code=20030) / 当前版本已有生效的封场凭证,无需重复封场(code=20046) / 打卡防重键已用于不同请求(code=22088) / 当前不在可打卡时段或打卡凭证无效(code=22089) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20030,
+                        20046,
+                        22088,
+                        22089,
+                        22093,
+                        22094
+                      ],
+                      "description": "20030: 活动当前状态不允许此操作; 20046: 当前版本已有生效的封场凭证,无需重复封场; 22088: 打卡防重键已用于不同请求; 22089: 当前不在可打卡时段或打卡凭证无效; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟",
+                      "example": 20030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "考勤责任人在签退截止后、封场前按实际离开时间为一人或多人补签退 [auth]",
+        "tags": [
+          "Mobile - Managed Activity Attendances"
+        ]
+      }
+    },
+    "/api/app/v1/my/managed-activities/{activityId}/sessions/{sessionId}/manual-attendance": {
+      "post": {
+        "operationId": "AppManagedActivityAttendancesController_recordManualAttendance",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "负责人管理的活动 ID",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "场次 ID",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualAttendanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PostEndCheckoutsReceiptDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001
+                      ],
+                      "description": "20001: 活动不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "活动当前状态不允许此操作(code=20030) / 当前版本已有生效的封场凭证,无需重复封场(code=20046) / 打卡防重键已用于不同请求(code=22088) / 当前不在可打卡时段或打卡凭证无效(code=22089) / 请先完成签到再签退或特殊闭合(code=22093) / 普通签退距签到不足30分钟(code=22094)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20030,
+                        20046,
+                        22088,
+                        22089,
+                        22093,
+                        22094
+                      ],
+                      "description": "20030: 活动当前状态不允许此操作; 20046: 当前版本已有生效的封场凭证,无需重复封场; 22088: 打卡防重键已用于不同请求; 22089: 当前不在可打卡时段或打卡凭证无效; 22093: 请先完成签到再签退或特殊闭合; 22094: 普通签退距签到不足30分钟",
+                      "example": 20030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "签退截止后、封场前按纸质表录入实际到离时间，或将单人不足半小时的签到转手工认定 [auth]",
         "tags": [
           "Mobile - Managed Activity Attendances"
         ]
@@ -167732,6 +168490,10 @@
             "type": "boolean",
             "description": "当前用户能否读取该活动的报名列表，仅供页面决定是否请求"
           },
+          "canAddOnsiteParticipation": {
+            "type": "boolean",
+            "description": "可选择队员并现场补录。结束后仍可补录，封场和送审后关闭。"
+          },
           "canReadEndingWorkbench": {
             "type": "boolean",
             "description": "当前用户能否读取该活动的收尾工作台，仅供页面决定是否请求"
@@ -169206,6 +169968,23 @@
           "expectedPostingBatchId"
         ]
       },
+      "AppSettlementPreparationDto": {
+        "type": "object",
+        "properties": {
+          "canReadRoster": {
+            "type": "boolean",
+            "description": "本人的现场考勤职责和考勤名单读取权限均有效"
+          },
+          "canAddOnsiteParticipation": {
+            "type": "boolean",
+            "description": "本人的报名管理职责、队员选择和补录权限均有效"
+          }
+        },
+        "required": [
+          "canReadRoster",
+          "canAddOnsiteParticipation"
+        ]
+      },
       "AppSettlementDraftGenerationJobDto": {
         "type": "object",
         "properties": {
@@ -169418,6 +170197,18 @@
       "AppSettlementWorkbenchResponseDto": {
         "type": "object",
         "properties": {
+          "attendancePreparation": {
+            "description": "活动结束或提前终止后、封场前的可用操作；按场次读回实际签退截止时间",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppSettlementPreparationDto"
+              }
+            ]
+          },
+          "canEditDraftItems": {
+            "type": "boolean",
+            "description": "本人是否可认定这份草稿的结算项"
+          },
           "draftGenerationJob": {
             "$ref": "#/components/schemas/AppSettlementDraftGenerationJobDto"
           },
@@ -169501,6 +170292,16 @@
       "AppSettlementItemSessionDto": {
         "type": "object",
         "properties": {
+          "startAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "本场次计划开始时间"
+          },
+          "endAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "本场次计划结束时间"
+          },
           "id": {
             "type": "string"
           },
@@ -169597,6 +170398,11 @@
             "type": "number",
             "nullable": true
           },
+          "evidenceHoursLimit": {
+            "type": "number",
+            "nullable": true,
+            "description": "已闭合有效段可认定的最大小时数；没有有效段时为 null。"
+          },
           "calculatedContributionPoints": {
             "type": "number",
             "nullable": true
@@ -169685,14 +170491,23 @@
           "earlyLeaveFlag"
         ]
       },
-      "AppSettlementUpdateDraftItemDto": {
+      "AppSettlementBatchResponseDto": {
         "type": "object",
         "properties": {
-          "expectedDraftVersion": {
-            "type": "number",
-            "minimum": 1,
-            "description": "客户端读取到的 currentDraftVersion"
-          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppSettlementUpdatedDraftItemResponseDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "AppSettlementBatchItemDto": {
+        "type": "object",
+        "properties": {
           "resultCode": {
             "type": "string",
             "enum": [
@@ -169712,13 +170527,42 @@
             "type": "number",
             "minimum": 0,
             "maximum": 999.99,
-            "description": "负责人认定的手工结算小时；按非分类时长结算且现场证据完整时，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。"
+            "description": "负责人认定的手工结算小时；现场证据完整时，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。"
           },
           "recognizedContributionPoints": {
             "type": "number",
             "minimum": 0,
             "maximum": 999.99,
             "description": "负责人认定的贡献值"
+          },
+          "identityId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64,
+            "description": "该场次的参与身份 ID"
+          }
+        },
+        "required": [
+          "resultCode",
+          "recognizedServiceHours",
+          "recognizedContributionPoints",
+          "identityId"
+        ]
+      },
+      "AppSettlementBatchUpdateDto": {
+        "type": "object",
+        "properties": {
+          "expectedDraftVersion": {
+            "type": "number",
+            "minimum": 1
+          },
+          "items": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppSettlementBatchItemDto"
+            }
           },
           "reason": {
             "type": "string",
@@ -169729,9 +170573,57 @@
         },
         "required": [
           "expectedDraftVersion",
+          "items",
+          "reason"
+        ]
+      },
+      "AppSettlementUpdateDraftItemDto": {
+        "type": "object",
+        "properties": {
+          "resultCode": {
+            "type": "string",
+            "enum": [
+              "present",
+              "leave",
+              "absent",
+              "cancelled",
+              "not_selected",
+              "waitlist_expired",
+              "review_expired",
+              "invitation_expired",
+              "exempt"
+            ],
+            "description": "负责人认定的结算结果；early_departure_zero 仅由现场事实投影产生"
+          },
+          "recognizedServiceHours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999.99,
+            "description": "负责人认定的手工结算小时；现场证据完整时，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。"
+          },
+          "recognizedContributionPoints": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999.99,
+            "description": "负责人认定的贡献值"
+          },
+          "expectedDraftVersion": {
+            "type": "number",
+            "minimum": 1,
+            "description": "客户端读取到的 currentDraftVersion"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "本次负责人调整原因"
+          }
+        },
+        "required": [
           "resultCode",
           "recognizedServiceHours",
           "recognizedContributionPoints",
+          "expectedDraftVersion",
           "reason"
         ]
       },
@@ -171583,7 +172475,35 @@
           },
           "hasAdjustment": {
             "type": "boolean",
-            "description": "认定与计算存在调整；不返回自由文本说明"
+            "description": "负责人已填写认定依据"
+          },
+          "adjustmentReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "本版本逐人认定依据，仅供结算审核详情"
+          },
+          "serviceHourSources": {
+            "description": "封场时有效服务段的时长来源，按发生顺序去重",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attendanceReasons": {
+            "description": "补签退、短时转手工认定或纸质表录入时的依据，与结算认定依据分列。",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isOnsite": {
+            "type": "boolean",
+            "description": "本次参与是否由负责人现场补录"
+          },
+          "reviewNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "仅现场补录时提供补录原因"
           },
           "member": {
             "description": "当前人员最小展示资料；数值结果仍绑定历史版本，不宣称人员姓名为冻结快照",
@@ -171614,6 +172534,11 @@
           "recognizedContributionPoints",
           "calculatedContributionPoints",
           "hasAdjustment",
+          "adjustmentReason",
+          "serviceHourSources",
+          "attendanceReasons",
+          "isOnsite",
+          "reviewNote",
           "member",
           "session"
         ]
@@ -177894,6 +178819,26 @@
             ],
             "nullable": true
           },
+          "openCheckInAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "未签退的服务段签到时间"
+          },
+          "openCheckInEventId": {
+            "type": "string",
+            "nullable": true,
+            "description": "未签退的签到记录，转手工认定时核对"
+          },
+          "manualAttendance": {
+            "type": "string",
+            "enum": [
+              "paper",
+              "short"
+            ],
+            "nullable": true,
+            "description": "最近一次纸质表录入或转手工认定"
+          },
           "locationRequired": {
             "type": "boolean"
           }
@@ -177910,6 +178855,25 @@
       "AppManagedSessionRosterPageDto": {
         "type": "object",
         "properties": {
+          "checkOutDeadline": {
+            "format": "date-time",
+            "type": "string",
+            "description": "正常结束时间或提前终止的签退截止时间"
+          },
+          "attendanceStartAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "允许登记的最早到场时间"
+          },
+          "paperCheckInDeadline": {
+            "format": "date-time",
+            "type": "string",
+            "description": "纸质表最晚实际到场时间。提前终止后的宽限期只能签退。"
+          },
+          "canPostEndCheckout": {
+            "type": "boolean",
+            "description": "当前允许在此场次补签退，提交时会重新核对"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -177931,6 +178895,168 @@
           "total",
           "page",
           "pageSize"
+        ]
+      },
+      "PostEndCheckoutReceiptItemDto": {
+        "type": "object",
+        "properties": {
+          "participationIdentityId": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "participationIdentityId",
+          "eventId",
+          "occurredAt",
+          "receivedAt"
+        ]
+      },
+      "PostEndCheckoutsReceiptDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostEndCheckoutReceiptItemDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "PostEndCheckoutItemDto": {
+        "type": "object",
+        "properties": {
+          "participationIdentityId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "checkOutAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "实际离开时间，带时区。省略时使用该场次的签退截止时间。"
+          },
+          "sourceCheckInEventId": {
+            "type": "string",
+            "description": "名单中的原签到记录。指定时必须仍是该人的有效签到。"
+          }
+        },
+        "required": [
+          "participationIdentityId"
+        ]
+      },
+      "PostEndCheckoutsDto": {
+        "type": "object",
+        "properties": {
+          "operationKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "核对实际离开时间的依据"
+          },
+          "items": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostEndCheckoutItemDto"
+            }
+          }
+        },
+        "required": [
+          "operationKey",
+          "reason",
+          "items"
+        ]
+      },
+      "ManualAttendanceItemDto": {
+        "type": "object",
+        "properties": {
+          "participationIdentityId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "checkInAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "纸质表上的到场时间。转手工认定时必须与原签到时间完全相同。"
+          },
+          "checkOutAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "本人核实的实际离开时间，必须带时区。"
+          },
+          "sourceCheckInEventId": {
+            "type": "string",
+            "description": "仅转手工认定时必填，来自当前场次名单。"
+          }
+        },
+        "required": [
+          "participationIdentityId",
+          "checkInAt",
+          "checkOutAt"
+        ]
+      },
+      "ManualAttendanceDto": {
+        "type": "object",
+        "properties": {
+          "operationKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "核对实际离开时间的依据"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "paper",
+              "short"
+            ],
+            "description": "纸质表录入，或单人不足 30 分钟独立确认转手工认定。"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "已核实真实到离时间并确认依据。转手工认定保留原签到及其更正轨迹，以确认后的实际时间进行人工认定。"
+          },
+          "items": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManualAttendanceItemDto"
+            }
+          }
+        },
+        "required": [
+          "operationKey",
+          "reason",
+          "mode",
+          "confirmed",
+          "items"
         ]
       },
       "AppActivityPunchReceiptDto": {

@@ -700,6 +700,8 @@ export class AppManagedActivityDetailDto {
 
   @ApiProperty({ description: '当前用户能否读取该活动的报名列表，仅供页面决定是否请求' })
   canReadRegistrations!: boolean;
+  @ApiPropertyOptional({ description: '可选择队员并现场补录。结束后仍可补录，封场和送审后关闭。' })
+  canAddOnsiteParticipation?: boolean;
 
   @ApiProperty({ description: '当前用户能否读取该活动的收尾工作台，仅供页面决定是否请求' })
   canReadEndingWorkbench!: boolean;

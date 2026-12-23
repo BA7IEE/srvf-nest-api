@@ -2,6 +2,7 @@ import { Prisma, Role, UserStatus } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
+import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -241,6 +242,7 @@ function makePrismaMock() {
       locationLongitude: 114,
       locationLatitude: 22.5,
       sessions: [],
+      settlementRun: null as { statusCode: string; currentPostedVersion: number | null } | null,
     }),
     findFirst: jest.fn<Promise<ActivityRow | null>, [unknown]>(),
     findMany: jest.fn<Promise<ActivityRow[]>, [unknown]>(),
@@ -427,6 +429,7 @@ function makeService(
     insuranceRequirement?: InsuranceRequirementMock;
     initiationPolicy?: InitiationPolicyMock;
     workflowEnabled?: boolean;
+    settlementEnabled?: boolean;
     activityTypeLabels?: jest.Mock<Promise<Map<string, string>>, [string[]]>;
   } = {},
 ): ActivitiesService {
@@ -457,6 +460,7 @@ function makeService(
   } as unknown as ActivityAllocationModeService;
   const configMock = {
     activityResponsibilityWorkflow: { enabled: opts.workflowEnabled ?? false },
+    activityV11Workflow: { enabled: opts.settlementEnabled ?? true },
     activityAudienceTags: { httpEnabled: true },
   } as ConfigType<typeof appConfig>;
   // P2-14 刀 A:封面 / 图集对外是现签 URL。单测里签名层是 stub —— 但它**不能返回定值**,
@@ -520,6 +524,7 @@ function makeService(
       notificationProducer as unknown as ActivityNotificationProducer,
       publishReviewMock,
       configMock,
+      new ActivityWorkflowGate(configMock),
     ),
     prisma as unknown as PrismaService,
     stateMachine,
@@ -1620,6 +1625,42 @@ describe('ActivitiesService (characterization)', () => {
       expect(prisma.activity.update).not.toHaveBeenCalled();
     });
 
+    it.each([
+      { enabled: false, hasParticipant: false, allow: true },
+      { enabled: false, hasParticipant: true, allow: false },
+      { enabled: true, hasParticipant: false, allow: false },
+    ])(
+      '只允许没有结算记录且写链未启用的场次直接完结 %j',
+      async ({ enabled, hasParticipant, allow }) => {
+        const prisma = makePrismaMock();
+        const stateMachine = makeStateMachineMock({ allowed: true, nextStatusCode: 'completed' });
+        prisma.activity.findFirst.mockResolvedValue(
+          makeActivityRow({
+            statusCode: 'published',
+            startAt: new Date(0),
+            endAt: new Date(60_000),
+          }),
+        );
+        prisma.activity.update.mockResolvedValue(makeActivityRow({ statusCode: 'completed' }));
+        prisma.activity.findUniqueOrThrow.mockResolvedValueOnce({
+          sessions: [{ id: 'session' }],
+          settlementRun: null,
+          participationIdentities: hasParticipant ? [{ id: 'identity' }] : [],
+          evidenceSeals: [],
+          punchEvents: [],
+        });
+        const service = makeService(prisma, { stateMachine, settlementEnabled: enabled });
+        const finish = service.complete('act-1', makeCurrentUser({ id: 'admin-1' }), META);
+        if (allow) {
+          await expect(finish).resolves.toBeDefined();
+          expect(prisma.activity.update).toHaveBeenCalledTimes(1);
+        } else {
+          await expect(finish).rejects.toThrow('结算尚未入账');
+          expect(prisma.activity.update).not.toHaveBeenCalled();
+        }
+      },
+    );
+
     it('published → update statusCode=completed;logComplete(prior/next);无通知派发', async () => {
       const prisma = makePrismaMock();
       const recorder = makeRecorderMock();
@@ -1635,6 +1676,31 @@ describe('ActivitiesService (characterization)', () => {
       prisma.activity.update.mockResolvedValue(makeActivityRow({ statusCode: 'completed' }));
       const service = makeService(prisma, { stateMachine, recorder, notificationProducer });
 
+      prisma.activity.findUniqueOrThrow.mockResolvedValueOnce({
+        location: 'HQ',
+        locationLongitude: 114,
+        locationLatitude: 22.5,
+        sessions: [],
+        settlementRun: { statusCode: 'pending_final_review', currentPostedVersion: null },
+      });
+      await expect(
+        service.complete('act-1', makeCurrentUser({ id: 'admin-1' }), META),
+      ).rejects.toThrow('结算尚未入账');
+      expect(prisma.activity.update).not.toHaveBeenCalled();
+      prisma.activity.findFirst.mockResolvedValue(
+        makeActivityRow({
+          statusCode: 'published',
+          startAt: new Date('2020-01-01T00:00:00.000Z'),
+          endAt: new Date('2020-01-02T00:00:00.000Z'),
+        }),
+      );
+      prisma.activity.findUniqueOrThrow.mockResolvedValueOnce({
+        location: 'HQ',
+        locationLongitude: 114,
+        locationLatitude: 22.5,
+        sessions: [],
+        settlementRun: { statusCode: 'posted', currentPostedVersion: 1 },
+      });
       const res = await service.complete('act-1', makeCurrentUser({ id: 'admin-1' }), META);
 
       const updateArg = prisma.activity.update.mock.calls[0][0] as {

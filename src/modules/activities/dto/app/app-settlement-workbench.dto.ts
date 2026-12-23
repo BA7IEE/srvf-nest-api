@@ -1,6 +1,20 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsNumber, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsObject,
+  ValidateNested,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 import { AppManagedActivityParamsDto } from './app-managed-activity.dto';
@@ -60,13 +74,7 @@ export class AppSettlementItemsQueryDto extends PaginationQueryDto {
   q?: string;
 }
 
-export class AppSettlementUpdateDraftItemDto {
-  @ApiProperty({ minimum: 1, description: '客户端读取到的 currentDraftVersion' })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  expectedDraftVersion!: number;
-
+class SettlementDecisionDto {
   @ApiProperty({
     enum: APP_SETTLEMENT_EDITABLE_RESULT_CODES,
     description: '负责人认定的结算结果；early_departure_zero 仅由现场事实投影产生',
@@ -78,20 +86,63 @@ export class AppSettlementUpdateDraftItemDto {
     minimum: 0,
     maximum: 999.99,
     description:
-      '负责人认定的手工结算小时；按非分类时长结算且现场证据完整时，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。',
+      '负责人认定的手工结算小时；现场证据完整时，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。',
   })
-  @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(999.99)
   recognizedServiceHours!: number;
 
   @ApiProperty({ minimum: 0, maximum: 999.99, description: '负责人认定的贡献值' })
-  @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(999.99)
   recognizedContributionPoints!: number;
+}
+
+export class AppSettlementUpdateDraftItemDto extends SettlementDecisionDto {
+  @ApiProperty({ minimum: 1, description: '客户端读取到的 currentDraftVersion' })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedDraftVersion!: number;
+
+  @Type(() => Number)
+  declare recognizedServiceHours: number;
+
+  @Type(() => Number)
+  declare recognizedContributionPoints: number;
+
+  @ApiProperty({ minLength: 1, maxLength: 500, description: '本次负责人调整原因' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class AppSettlementBatchItemDto extends SettlementDecisionDto {
+  @ApiProperty({ minLength: 8, maxLength: 64, description: '该场次的参与身份 ID' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  identityId!: string;
+}
+
+export class AppSettlementBatchUpdateDto {
+  @ApiProperty({ minimum: 1 })
+  @IsInt()
+  @Min(1)
+  expectedDraftVersion!: number;
+
+  @ApiProperty({ type: [AppSettlementBatchItemDto], minItems: 1, maxItems: 200 })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => AppSettlementBatchItemDto)
+  items!: AppSettlementBatchItemDto[];
 
   @ApiProperty({ minLength: 1, maxLength: 500, description: '本次负责人调整原因' })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
@@ -209,7 +260,21 @@ export class AppSettlementPostedVersionPointerDto extends AppSettlementVersionPo
   postingBatchId!: string | null;
 }
 
+export class AppSettlementPreparationDto {
+  @ApiProperty({ description: '本人的现场考勤职责和考勤名单读取权限均有效' })
+  canReadRoster!: boolean;
+  @ApiProperty({ description: '本人的报名管理职责、队员选择和补录权限均有效' })
+  canAddOnsiteParticipation!: boolean;
+}
+
 export class AppSettlementWorkbenchResponseDto {
+  @ApiPropertyOptional({
+    type: AppSettlementPreparationDto,
+    description: '活动结束或提前终止后、封场前的可用操作；按场次读回实际签退截止时间',
+  })
+  attendancePreparation?: AppSettlementPreparationDto;
+  @ApiPropertyOptional({ description: '本人是否可认定这份草稿的结算项' })
+  canEditDraftItems?: boolean;
   @ApiPropertyOptional({ type: () => AppSettlementDraftGenerationJobDto })
   draftGenerationJob?: AppSettlementDraftGenerationJobDto;
 
@@ -244,6 +309,12 @@ export class AppSettlementWorkbenchResponseDto {
 }
 
 export class AppSettlementItemSessionDto {
+  @ApiPropertyOptional({ type: Date, description: '本场次计划开始时间' })
+  startAt?: Date;
+
+  @ApiPropertyOptional({ type: Date, description: '本场次计划结束时间' })
+  endAt?: Date;
+
   @ApiProperty()
   id!: string;
 
@@ -298,6 +369,12 @@ export class AppSettlementItemDto {
 
   @ApiPropertyOptional({ nullable: true, type: Number })
   calculatedServiceHours!: number | null;
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: '已闭合有效段可认定的最大小时数；没有有效段时为 null。',
+  })
+  evidenceHoursLimit?: number | null;
 
   @ApiPropertyOptional({ nullable: true, type: Number })
   calculatedContributionPoints!: number | null;
@@ -345,6 +422,11 @@ export class AppSettlementUpdatedDraftItemResponseDto {
 
   @ApiProperty()
   earlyLeaveFlag!: boolean;
+}
+
+export class AppSettlementBatchResponseDto {
+  @ApiProperty({ type: [AppSettlementUpdatedDraftItemResponseDto] })
+  items!: AppSettlementUpdatedDraftItemResponseDto[];
 }
 
 export class AppSettlementVersionDetailHeaderDto extends AppSettlementVersionPointerDto {

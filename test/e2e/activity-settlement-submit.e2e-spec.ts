@@ -507,6 +507,22 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
           populationSize: 1,
           withBlocker: missing === 'rule',
         });
+        // 手工认定会复核实际规则。单测失效封场时只让封场失效，
+        // 不能把同时缺规则的测试数据当成有效草稿。
+        if (missing === 'seal') {
+          const { activityTypeCode } = await prisma.activity.findUniqueOrThrow({
+            where: { id: fixture.activityId },
+            select: { activityTypeCode: true },
+          });
+          await prisma.contributionRule.create({
+            data: {
+              activityTypeCode,
+              attendanceRoleCode: 'member',
+              pointsBelow: 1.5,
+              status: 'ACTIVE',
+            },
+          });
+        }
         const before = await prisma.participantSettlementResultRevision.findFirstOrThrow({
           where: { settlementVersionId: fixture.draftVersionId },
         });
@@ -523,6 +539,9 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
           where: { id: before.id },
         });
         expect(after.exceptionFlagsJson).toEqual(before.exceptionFlagsJson);
+        expect(after.exceptionFlagsJson).toEqual(
+          missing === 'rule' ? { blockers: ['contribution_points_zero_no_effective_rule'] } : null,
+        );
         expect(after.calculatedServiceHours).toEqual(before.calculatedServiceHours);
         if (missing === 'seal') {
           await prisma.evidenceSeal.update({

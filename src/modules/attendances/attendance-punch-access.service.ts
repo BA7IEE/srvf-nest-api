@@ -19,7 +19,7 @@ export type LockedSession = {
   activityId: string;
   startAt: Date;
   endAt: Date;
-  activity: { startAt: Date; endAt: Date };
+  activity: { startAt: Date; endAt: Date; terminatedAt?: Date | null };
   longitude: Prisma.Decimal | null;
   latitude: Prisma.Decimal | null;
   checkInOpenAt: Date;
@@ -125,7 +125,7 @@ export class AttendancePunchAccessService {
         activityId: true,
         startAt: true,
         endAt: true,
-        activity: { select: { startAt: true, endAt: true } },
+        activity: { select: { startAt: true, endAt: true, terminatedAt: true } },
         longitude: true,
         latitude: true,
         checkInOpenAt: true,

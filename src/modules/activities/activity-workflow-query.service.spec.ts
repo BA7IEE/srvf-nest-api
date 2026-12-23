@@ -1,3 +1,4 @@
+import type { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import type { PrismaService } from '../../database/prisma.service';
 import { Role } from '@prisma/client';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -102,6 +103,10 @@ describe('ActivityWorkflowQueryService', () => {
       imagesStub,
       {} as ActivityArchiveService,
       {} as ActivityOutcomeAccessService,
+      {
+        isV11Enabled: () => true,
+        isReadonlyMaintenance: () => false,
+      } as unknown as ActivityWorkflowGate,
     );
 
     const result = await service.list('member-1', { page: 1, pageSize: 25 });
@@ -143,6 +148,10 @@ describe('ActivityWorkflowQueryService', () => {
         imagesStub,
         {} as ActivityArchiveService,
         {} as ActivityOutcomeAccessService,
+        {
+          isV11Enabled: () => true,
+          isReadonlyMaintenance: () => false,
+        } as unknown as ActivityWorkflowGate,
       );
       return { service, activityFindMany, activityCount };
     }
@@ -214,6 +223,10 @@ describe('ActivityWorkflowQueryService', () => {
         imagesStub,
         {} as ActivityArchiveService,
         {} as ActivityOutcomeAccessService,
+        {
+          isV11Enabled: () => true,
+          isReadonlyMaintenance: () => false,
+        } as unknown as ActivityWorkflowGate,
       ).list('member-1', { page: 1, pageSize: 20 });
     }
 
@@ -286,6 +299,10 @@ describe('ActivityWorkflowQueryService', () => {
       imagesStub,
       { readSettledReadiness } as unknown as ActivityArchiveService,
       { authorize: jest.fn().mockResolvedValue({}) } as unknown as ActivityOutcomeAccessService,
+      {
+        isV11Enabled: () => true,
+        isReadonlyMaintenance: () => false,
+      } as unknown as ActivityWorkflowGate,
     );
     const row = {
       id: 'activity-1',
@@ -404,6 +421,10 @@ describe('ActivityWorkflowQueryService', () => {
         imagesStub,
         {} as ActivityArchiveService,
         { authorize } as unknown as ActivityOutcomeAccessService,
+        {
+          isV11Enabled: () => true,
+          isReadonlyMaintenance: () => false,
+        } as unknown as ActivityWorkflowGate,
       );
       const activity = {
         id: 'a1',
@@ -452,13 +473,18 @@ describe('ActivityWorkflowQueryService', () => {
       await expect(f.read()).resolves.toMatchObject({
         canReadRegistrations: true,
         canReadEndingWorkbench: false,
+        canAddOnsiteParticipation: false,
       });
       expect(f.can).toHaveBeenCalledWith(user, 'activity-registration.read.record', ref);
       await expect(f.read()).resolves.toMatchObject({
         canReadRegistrations: false,
         canReadEndingWorkbench: true,
       });
-      expect(f.can).toHaveBeenCalledTimes(2);
+      expect(f.can.mock.calls).toEqual([
+        [user, 'activity-registration.read.record', ref],
+        [user, 'activity-registration.create.record', ref],
+        [user, 'activity-registration.read.record', ref],
+      ]);
       expect(f.authorize).toHaveBeenCalledTimes(2);
     });
 

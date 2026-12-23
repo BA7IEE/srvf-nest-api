@@ -1,5 +1,6 @@
+import { manualAttendanceKind } from '../../common/activity-workflow/attendance-cutoff';
 import { Prisma } from '@prisma/client';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { ATTENDANCE_MESSAGES, BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { assertManualHoursWithinEvidence } from './settlement-manual-hours-policy';
 import { rebuildServiceSegments } from './settlement-segment-projector';
@@ -11,9 +12,12 @@ export async function validateManualHoursEvidence(
   items: readonly {
     participationIdentityId: string;
     recognizedServiceHours: Prisma.Decimal | number;
+    recognizedContributionPoints?: Prisma.Decimal | number;
   }[],
-): Promise<void> {
-  if (items.length === 0) return;
+  options?: { requireServiceDay: boolean },
+) {
+  const verified = new Map<string, ReturnType<typeof rebuildServiceSegments>>();
+  if (items.length === 0) return verified;
   const identities = await tx.activityParticipationIdentity.findMany({
     where: {
       activityId,
@@ -34,6 +38,10 @@ export async function validateManualHoursEvidence(
         select: {
           id: true,
           eventTypeCode: true,
+          sourceCode: true,
+          receivedAt: true,
+          eventKey: true,
+          reason: true,
           occurredAt: true,
           supersedesEventId: true,
         },
@@ -46,14 +54,33 @@ export async function validateManualHoursEvidence(
     const identity = byId.get(item.participationIdentityId);
     if (!identity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     const session = identity.session;
-    assertManualHoursWithinEvidence(
-      new Prisma.Decimal(item.recognizedServiceHours),
-      rebuildServiceSegments(identity.punchEvents, {
-        sessionStartAt: session.startAt,
-        sessionEndAt: session.endAt,
-        lateGraceMinutes: session.lateGraceMinutes,
-        earlyLeaveThresholdMinutes: session.earlyLeaveThresholdMinutes,
-      }),
+    const projection = rebuildServiceSegments(identity.punchEvents, {
+      sessionStartAt: session.startAt,
+      sessionEndAt: session.endAt,
+      lateGraceMinutes: session.lateGraceMinutes,
+      earlyLeaveThresholdMinutes: session.earlyLeaveThresholdMinutes,
+    });
+    const hours = new Prisma.Decimal(item.recognizedServiceHours);
+    if (
+      options?.requireServiceDay &&
+      !projection.segments.some(
+        (s) => s.resultCode === 'valid' && s.checkOutAt !== null && s.checkOutAt > s.checkInAt,
+      ) &&
+      (!hours.isZero() || !new Prisma.Decimal(item.recognizedContributionPoints ?? 0).isZero())
+    )
+      throw new BizException(ATTENDANCE_MESSAGES.noDay);
+    const confirmed = new Set(
+      identity.punchEvents
+        .filter((event) => manualAttendanceKind(event) !== null)
+        .map((event) => event.id),
     );
+    for (const segment of projection.segments) {
+      if (segment.sourceCloseEventId && confirmed.has(segment.sourceCloseEventId)) {
+        confirmed.add(segment.sourceCheckInEventId);
+      }
+    }
+    assertManualHoursWithinEvidence(hours, projection, confirmed);
+    verified.set(item.participationIdentityId, projection);
   }
+  return verified;
 }
