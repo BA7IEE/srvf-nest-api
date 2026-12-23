@@ -146598,7 +146598,7 @@
           "totalItems": {
             "type": "number",
             "description": "目录条目总数(= 全部业务区/分组下 items 数之和)。前端可用它自证「拿全了没有」,不必自己遍历求和。",
-            "example": 237
+            "example": 260
           },
           "sections": {
             "description": "按一级业务区分组的完整目录(按 sortOrder 升序;一次返回全量,不分页)",

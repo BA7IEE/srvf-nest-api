@@ -68,9 +68,11 @@ append-only事实/证明/收据按各表既有UPDATE/DELETE/TRUNCATE保护处理
 
 权限码不因通用角色摘权而删除；仅定点移除活动责任旧动作，不清无关自定义映射。
 reviewer不自动建PositionRolePolicy。
-结算generate/submit/close只owner，generate/submit可考勤协办，first/final-review各属对应reviewer；
-五码仅在责任workflow seed upsert，不并入BIZ_PERMISSION_SEED，
-同时位于biz-admin定点摘权集，seed不得凭重跑重新给通用角色结算权或自动建binding/policy。
+`activity-owner` 可生成和更新结算草稿、送审、关账，也可查看、认定和准备分类时长。
+考勤协办可生成和更新结算草稿、送审。提交、一审、终审须由不同人员完成。
+负责人具备 `activity.complete.record`，满足原完结条件时可在手机端直接完结本人负责的活动。
+`activity.settlement-*.record` 在活动责任工作流中写入，不并入 `BIZ_PERMISSION_SEED`，并从 biz-admin 定点摘权。
+重跑 seed 不得给通用角色补授结算权或自动创建 binding/policy。
 Human目录新码沿明确的零默认授予清单，不扩大为整族豁免。
 
 验证按变更选择schema/seed/约束与真实并发E2E，迁移需冷回放及非空升级证据；

@@ -9,15 +9,16 @@
 
 | 想知道的事 | 权威源 |
 |---|---|
-| **当前版本 / 已落地能力 / open PR / surface 状态 / 当前债务** | [`current-state.md`](current-state.md) |
+| **运行环境、已知限制和待办** | [`current-state.md`](current-state.md) |
 | **AI 协作铁律**(命名 / 错误码 / Guard / 鉴权 / 密码 / refresh token / 软删除 / RBAC / App API 边界 / §19 决策) | [`AGENTS.md`](../AGENTS.md) |
-| **架构入口与阶段说明** | [`ARCHITECTURE.md`](../ARCHITECTURE.md) |
+| **职责划分与模块边界** | [架构边界](architecture-boundary.md) |
 | **完整路由 / endpoint 清单** | Swagger UI `/api/docs` + [`test/contract/openapi.contract-spec.ts`](../test/contract/openapi.contract-spec.ts) `EXPECTED_ROUTES` |
 | **完整环境变量字段** | [`.env.example`](../.env.example) + [`src/config/`](../src/config/) |
 | **安全策略 / 升级路径** | [`security.md`](security.md) |
-| **PR 五档分级 / D 档降速 / release SOP** | [`process.md`](process.md) |
+| **开发、验证与发布流程** | [`process.md`](process.md) |
 | **Claude Code 工具授权白名单**(deny / ask / allow;永不收录清单) | [`.claude/settings.json`](../.claude/settings.json)(语义:deny>ask>allow 先匹配先赢,复合命令逐段命中;#333) |
 
+原根目录 `ARCHITECTURE.md` 见[历史架构说明](archive/ARCHITECTURE.md)，早期工具记录见 [archive/ai-harness/](archive/ai-harness/)。
 历史 v1 / V1.1 / V2 设计期蓝图与过程档案已归档至 [`archive/legacy/`](archive/legacy/) / [`archive/plans/`](archive/plans/) / [`archive/reviews/`](archive/reviews/) / [`archive/batches/`](archive/batches/),**不再作为当前执行约束**。
 
 ---
@@ -30,7 +31,6 @@
 .
 ├── .claude/settings.json     # Claude Code 工具授权白名单(deny>ask>allow;永不收录清单见文件内注释键,#333)
 ├── AGENTS.md / CLAUDE.md     # AI 协作铁律入口(CLAUDE.md 已收口为入口转发)
-├── ARCHITECTURE.md           # 架构入口
 ├── README.md                 # 项目快速概览
 ├── docker-compose.yml        # 本地 PostgreSQL
 ├── Dockerfile                # 多阶段生产镜像

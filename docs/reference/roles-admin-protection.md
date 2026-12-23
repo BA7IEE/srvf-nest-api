@@ -43,6 +43,6 @@ Controller 入口仅由全局 `JwtAuthGuard` 确认登录,**不新增 `@Roles(..
 
 v1 允许 `SUPER_ADMIN` **互相管理**(重置密码 / 禁用 / 改角色 / 软删除),仅受 §13 **自我保护** + **最后一个 SUPER_ADMIN 保护** 两层约束。即:`SUPER_ADMIN A` 操作 `SUPER_ADMIN B` 全部允许(剩余活跃 super admin ≥ 1 时);`SUPER_ADMIN A` 对自己执行任一上述操作命中自我保护拒绝。
 
-这是**明确选择,不是疏漏**:v1 默认只有一个 SUPER_ADMIN(`prisma/seed.ts` 创建),互操作是低频运维场景;禁止互操作会导致"前任 SUPER_ADMIN 离职后无法被接任者接管"的死锁。真出现"SUPER_ADMIN 互不可操作"诉求按 `ARCHITECTURE.md §9` 升级路径处理(**作为权限模型升级**,不是渐进改造)。
+这是**明确选择,不是疏漏**:v1 默认只有一个 SUPER_ADMIN(`prisma/seed.ts` 创建),互操作是低频运维场景;禁止互操作会导致"前任 SUPER_ADMIN 离职后无法被接任者接管"的死锁。真出现"SUPER_ADMIN 互不可操作"诉求按 [历史架构说明 §9](../archive/ARCHITECTURE.md) 升级路径处理(**作为权限模型升级**,不是渐进改造)。
 
 AI **禁止**凭直觉额外加"SUPER_ADMIN 互不可操作"校验,**禁止**在 `assertCanManageUser` 里把 `targetUser.role === Role.SUPER_ADMIN` 列为禁止条件。

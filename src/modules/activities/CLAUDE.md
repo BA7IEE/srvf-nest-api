@@ -102,6 +102,9 @@ workbench/report只读，活动稳定锁序、等待后与返回前复核，整�
 commit核精确base，先superseded再物化draft，复用ledger commit。
 prepare/commit含replay复用GLOBAL settlement-final-review，
 等待后由Users原语重读当前身份；清理仅独立批准的维护者CLI，默认只读，正式历史不删。
+`activity-owner` 可查看、认定、准备并送审本人负责活动的分类时长，提交、一审和终审须由不同人员完成。
+当前有效队员是该活动负责人且具备 `activity.complete.record` 时，可在手机端直接完结本人负责的活动。
+仍须满足已过结束时间、活动为 published、结算与待审变更等既有条件，见[手机端完结活动](../../../docs/handoff/miniapp.md#手机端完结活动)。
 生成草稿时由 ActivityContributionSettlementService.draftRegime 固定制度。
 首发隔离配置关闭 E4，新活动按 ContributionRule 预填。选择贡献政策本身不会切换计分制度。
 基础 seed 不创建实际计分规则。启用新版制度的前置见[贡献结算](../../../docs/ops/activity-contribution-settlement.md)。

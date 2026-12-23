@@ -28,7 +28,7 @@
 
 | 端点 | 规模 | 立项出处与理由 |
 |---|---|---|
-| `GET /api/system/v1/permissions/catalog` | 237 条(9 业务区 / 46 分组) | P1-32 PR 2;冻结稿 [`rbac-permission-catalog-t0-review.md`](../archive/reviews/rbac-permission-catalog-t0-review.md) §9.1 逐字:「**返回完整目录,不分页**。236 条规模适合一次加载」。① 目录是**固定参考集合**(权限码定义),不是会增长的业务流水 —— 条数随版本发布变,不随用户操作变;② 响应是**两级分组树**(业务区 → 分组 → 条目),后台权限编辑器要整棵树才能渲染,按页切会让树在客户端拼不齐;③ 端点**新增、零存量调用方**,不存在「老调用方从 N 条掉到 20 条」那类破坏。**只偏离「分不分页」这一件事**:统一返回外层 `{ code, message, data }` 照守,禁用 `limit`/`offset`/`cursor` 照守。执行位见 `scripts/check-role-classification.ts`(条目数地板 `CATALOG_ITEM_FLOOR`,扫描面塌到地板以下当场红)。 |
+| `GET /api/system/v1/permissions/catalog` | 260 条（9 个业务区、48 个分组，以 [权限目录](../../src/modules/permissions/permission-catalog.ts) 和 `totalItems` 为准） | 后台权限编辑器须一次取得完整的业务区、分组和条目。目录由代码维护，随版本变化。保留统一响应包装，禁用 `limit`、`offset`、`cursor`。覆盖检查见 [check-role-classification.ts](../../scripts/check-role-classification.ts)。 |
 
 新增整取型端点同样必须进本表。⚠️ **「不分页」不等于「无上界」** —— 上界由**代码事实**兜住(目录条数只能靠改 `permission-catalog.ts` 增长,而它在红区);靠运行时数据决定条数的读面**没有资格**进本表,只能分页。
 

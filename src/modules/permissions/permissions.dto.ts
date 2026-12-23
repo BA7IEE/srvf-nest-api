@@ -175,7 +175,7 @@ export class PermissionCatalogResponseDto {
   @ApiProperty({
     description:
       '目录条目总数(= 全部业务区/分组下 items 数之和)。前端可用它自证「拿全了没有」,不必自己遍历求和。',
-    example: 237,
+    example: 260,
   })
   totalItems!: number;
 

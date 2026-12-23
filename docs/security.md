@@ -1,6 +1,6 @@
 # 安全说明
 
-> 本文记录当前版本已落地的安全策略,以及刻意未实现、留待 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §9 升级条件触发后再做的能力的**升级路径**。
+> 本文记录当前版本已落地的安全策略,以及刻意未实现、留待 [架构归档](archive/ARCHITECTURE.md) §9 升级条件触发后再做的能力的**升级路径**。
 >
 > AI 二开时务必读完本文,不得擅自把"升级路径"段落里的能力直接落到代码里。
 
@@ -39,7 +39,7 @@
 
 ### 日志 redact 清单
 
-> 与 [`src/bootstrap/logger-options.ts`](../src/bootstrap/logger-options.ts) 的 `LOG_REDACT_PATHS` 逐条一致(2026-07-04 pre-go-live readiness review v0.35.0 §4 F-1 true-up);新增字段时两处同步追加,不能只在某条日志手工裁剪。分类背景见 [`srvf-foundation-baseline.md` §8.2](srvf-foundation-baseline.md)。
+> 与 [`src/bootstrap/logger-options.ts`](../src/bootstrap/logger-options.ts) 的 `LOG_REDACT_PATHS` 逐条一致(2026-07-04 pre-go-live readiness review v0.35.0 §4 F-1 true-up);新增字段时两处同步追加,不能只在某条日志手工裁剪。分类背景见 [`srvf-foundation-baseline.md` §8.2](archive/srvf-foundation-baseline.md)。
 
 URL query 不依赖字段 redact：pino request serializer 在序列化边界直接丢弃 `?` 后内容，并且不输出 `query` / `originalUrl` / headers。边缘 ingress/access log 必须同样只记 pathname；应用层修复不能清除已经由代理记录的 query。
 
@@ -199,7 +199,7 @@ req.body.stepUpToken
 3. **JwtStrategy.validate()**:除现有 `deletedAt === null && status === ACTIVE` 校验外,追加 `payload.tv === user.tokenVersion`,不一致抛 `UNAUTHORIZED`
 4. **吊销触发点**:重置密码 / 禁用用户 / 显式"踢下线"等场景,在写库事务内 `tokenVersion: { increment: 1 }`(与 P0-E 联动撤销 refresh 形成"refresh 撤销 + access 失效"双重保险)
 5. **不引入 Redis**:每请求多读一个字段,与现有 `JwtStrategy` 单次查库合并,无新增 IO
-6. **升级条件**:见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §9。**AI 不得在 P0-E 范围内实现**,需用户明确确认升级后单独立项(沿 P0-E v1 D-4 + [`docs/current-state.md §3` 评审解锁清单](current-state.md) "默认不做,可评审解锁")
+6. **升级条件**:见 [架构归档](archive/ARCHITECTURE.md) §9。**AI 不得在 P0-E 范围内实现**,需用户明确确认升级后单独立项(见[当前授权边界](current-state.md))
 
 **为什么 P0-E 没做**:`status=DISABLED` 即时阻断 + access TTL 15m 自然过期 + refresh 撤销联动已覆盖绝大多数场景;`tokenVersion` 增加 schema 维护与 JWT payload 字段(破坏 zero drift),投入 / 回报不匹配。仅在出现"5s 内必须失效"硬性诉求时再立项。
 
@@ -236,7 +236,7 @@ req.body.stepUpToken
 |---|---|
 | **dictionaries(字典类型 / 字典项)** | 分类字典,变更不改授权事实;属 v2 早期「4 模型写不接 audit」的原始范围,保持不写 |
 
-> 变更本表任一归属(把某 config 面从「不写」挪到「写」或反之)= 判权 / 审计事实变更,按 D 档降速,先与维护者对齐。
+> 变更本表任一归属(把某 config 面从「不写」挪到「写」或反之)= 判权 / 审计事实变更，须先与维护者确认。
 
 ## 敏感读取审计
 

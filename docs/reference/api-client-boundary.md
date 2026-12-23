@@ -19,16 +19,13 @@ V2 早期调研 / 设计阶段过程性约束(原 §18.1 / §18.2 / §18.3 / §1
 - **字典 seed 真实内容**:由用户**私下提供**,不进公共仓库历史。
 - **冲突暂停铁律**:发现 v1 / V1.1 铁律 / baseline / V2 红线与新诉求冲突 → **必须暂停说明**,不擅自调和。
 
-### 18.4.1 baseline 规范的强制读取与遵守
+### 18.4.1 规范与历史基线
 
-任何 Agent 在 V2 草案 / 开发场景下动手之前,**必须**读取并遵守 [`docs/srvf-foundation-baseline.md`](../srvf-foundation-baseline.md)(自 commit `16876fe` 起锁定)承载的 13 项 A 档基线规范(BizCode 段位 / 命名 / 响应包装 / DTO 白名单 / 模块结构 / 错误码命名 / 配置归属 / 日志屏蔽 / Guard / 软删除 / v1 兼容性 / 时区 / 验收门槛)。
-
-冲突优先级见 baseline §14.4。**违反 baseline 任一项视作越权**,必须暂停并向用户说明,**禁止**自行调和。
-
+按[现行协作规则](../../AGENTS.md)核对命名、响应包装、权限与兼容性。需要追溯 V2 设计时，可查[历史基线](../archive/srvf-foundation-baseline.md) §14.4。既定业务决定发生冲突时先说明，不自行变更。
 
 ## 19. API Client Boundary 决策锁
 
-API Client Boundary 设计期(Phase 0)过程性约束(原 §19.1 ~ §19.6)已随 Phase 0 设计期 + Phase 1A Swagger Tag 重命名(v0.15.0)+ Phase 2 完整 15 endpoint(P2-0 ~ P2-8)落地完成其阶段使命,原文已归档至 [`docs/archive/legacy/agents-historical-design-period.md`](../archive/legacy/agents-historical-design-period.md)。当前 API surface 长期边界以 [`docs/api-surface-policy.md`](../api-surface-policy.md) 为准(归档的设计期顶层规范 `docs/api-client-boundary.md` 已迁至 [`docs/archive/plans/api-client-boundary-design-period.md`](../archive/plans/api-client-boundary-design-period.md));冲突优先级见 §18.4.1 / [`docs/srvf-foundation-baseline.md §14.4`](../srvf-foundation-baseline.md)。
+当前路径及各端归属见 [API 边界策略](../api-surface-policy.md)。追溯设计决策时再查[设计期规范](../archive/plans/api-client-boundary-design-period.md)和[原 §19.1 至 §19.6](../archive/legacy/agents-historical-design-period.md)。
 
 §19.7 D-1 ~ D-8 是用户已拍板的**长期决策锁**,**未归档**,仍以本节为权威源。后续若需新增"客户端边界执行铁律",应**新增** §20+,**不**修订本节(§19)。
 
@@ -36,14 +33,14 @@ API Client Boundary 设计期(Phase 0)过程性约束(原 §19.1 ~ §19.6)已随
 
 > 本子节记录 2026-05-19 设计期 v0 + Phase 1 评审稿轮中**用户已拍板**的决策。
 > AI 在未来会话中**禁止**重新质疑、重新评估、或建议变更以下决策;若用户主动要求重开,**必须**先暂停说明本节存在再讨论。
-> `CLAUDE.md` 自 v0.15.0 起已收口为入口 / 路由文件,不再镜像本节;长期决策以本文件 §19.7 + 根 [`AGENTS.md §2`](../../AGENTS.md) 为权威入口。
+> `CLAUDE.md` 自 v0.15.0 起已收口为入口 / 路由文件,不再镜像本节;长期决策以本文件 §19.7 + 根 [`AGENTS.md`](../../AGENTS.md) 为权威入口。
 
 **D-1**:`contribution-rules` 客户端边界归 **System**(2026-05-19 拍板;详 [`api-client-boundary-inventory.md §2.25`](../archive/reviews/api-client-boundary-inventory.md))。目标路径 `/api/system/v1/contribution-rules/*`;普通 ADMIN 如需使用通过 `contribution-rule.*` 权限点明确授权,**不**归 Admin API。
 
 **D-2**:Phase 3 路径策略 = **方案 C**(`/api/v2/*` 长期保留为 Admin Legacy;2026-05-19 拍板;详 [`api-client-boundary-migration-plan.md §5`](../archive/plans/api-client-boundary-migration-plan.md))。旧 `/api/v2/*` **不**主动 deprecated / **不**强制迁移 / **不**做大面积老接口双写;新 App API 默认 `/api/app/v1/*` / 新 System API 默认 `/api/system/v1/*` / 新 Admin API 默认 `/api/admin/v1/*`;PC 管理后台联调口径**不**因 Phase 3 破坏。
-> ⚠️ **2026-06-01 已重开并被 D-9 取代**:用户主动要求重开本条(已按本节 preamble"暂停说明后再讨论"履行),拍板放弃"方案 C",改为 **Route B 全量物理迁移**。**本条"不强制迁移 / 不做大面积双写"自 2026-06-01 起不再作为执行约束**;新 App / System / Admin 默认前缀的部分仍有效。当前执行权威源:根 [`AGENTS.md §2 D-9`](../../AGENTS.md) + [`api-surface-policy.md §0`](../api-surface-policy.md)；[`api-surface-migration-plan.md`](../api-surface-migration-plan.md) 仅保留签字映射与实施记录。D-1 / D-3 ~ D-8 不受影响。
+> D-2 已于 2026-06-01 由下文 §21 的 D-9 取代。新增端点按 [API 边界策略](../api-surface-policy.md)选择路径，迁移过程见[归档记录](../archive/api-surface-migration-plan.md)。
 
-**D-3**:Phase 1 拆分 = **1A(Tag 改名)+ 1B(Public/Auth path alias)两个独立 PR**(2026-05-19 评审稿;详 [`api-client-boundary-phase-1-review.md`](../archive/reviews/api-client-boundary-phase-1-review.md))。Phase 1 整体为 **C 档**(非 A 档 docs-only),1A 与 1B 各自单独走 C 档验收;AI **禁止**自行启动 Phase 1A / 1B 代码改造,必须用户在 [`docs/process.md`](../process.md) 流程内单独立项。
+**D-3** 当时将 Swagger Tag 改名和路径别名分成两个独立 PR，详见[设计评审稿](../archive/reviews/api-client-boundary-phase-1-review.md)。后续变更按[现行流程](../process.md)执行。
 
 **D-4**:Phase 0.5 App 身份 / 权限 / 数据可见性专项评审是 **Phase 2 启动的硬前置**(2026-05-19 立项;详 [`app-permission-boundary-review.md`](../archive/reviews/app-permission-boundary-review.md))。Phase 2 立项评审稿启动前,业务方**必须**先决议该专项 §10.1 标记 ✅ 阻塞的事项(候选 / 临时编号 App 登录策略、Admin 兼队员 `/me` 行为、`/me/permissions` 返 capability vs permission code、`me/*` 与 `my/*` 是否拆等);AI **禁止**在没有该专项决议结果的情况下启动 Phase 2 任何 P0 接口代码实施;该专项**不**改 schema / migration / Role enum / Permission seed / 任何 endpoint / 任何 DTO,严格沿 §19.1 设计期硬禁止。
 
@@ -78,10 +75,10 @@ API Client Boundary 设计期(Phase 0)过程性约束(原 §19.1 ~ §19.6)已随
 | Open | `/api/open/v1/*` | **首用(2026-06-18 招新一期 T3)**:无账号公开 surface(`@Public`;首落地 = 招新报名提交/查询);**2026-06-21 CMS 第二用** = 内容公开列表/详情(`open/v1/contents`);第 5 canonical 前缀,执行细节以 [`docs/api-surface-policy.md §0`](../api-surface-policy.md) 为准 |
 | Integration | `/api/integration/v1/*` | **首用(2026-08-30 Integration Foundation v1 PR6)**:外部系统机器调用面,只接受显式 Service / Delegated principal;第 6 canonical 前缀,执行细节以 [`docs/api-surface-policy.md §0`](../api-surface-policy.md) 为准 |
 
-存量 `/api/v2/*` / `/api/auth/*` / `/api/users/*` / `/api/health/*` **已按 alias → 灰度 → deprecate → 删除完成全量迁移**(取代 D-2 的"不强制迁移 / 不做大面积老接口双写")。当前归属以 [`api-surface-policy.md §0`](../api-surface-policy.md) 为准；逐 endpoint 签字映射、阶段顺序与回退记录保留在 [`api-surface-migration-plan.md`](../api-surface-migration-plan.md)。
+存量 `/api/v2/*` / `/api/auth/*` / `/api/users/*` / `/api/health/*` **已按 alias → 灰度 → deprecate → 删除完成全量迁移**(取代 D-2 的"不强制迁移 / 不做大面积老接口双写")。当前归属以 [`api-surface-policy.md §0`](../api-surface-policy.md) 为准；逐 endpoint 签字映射、阶段顺序与回退记录保留在 [`api-surface-migration-plan.md`](../archive/api-surface-migration-plan.md)。
 
 约束:
-- Route B 迁移已按 **D 档**分阶段完成;未来若重开既有 endpoint 的 surface 重归类、path 迁移 / alias / deprecate / removal,仍须 D 档单独立项(沿 [`api-surface-policy.md §2.4`](../api-surface-policy.md))。
+- Route B 迁移已完成。既有端点如需重新划分客户端、迁移路径、设置别名、弃用或移除，须单独评审并逐项复核契约快照，见 [API 边界规则 §2.4](../api-surface-policy.md)。
 - **alias 只加不删 + deprecation 窗口 ≥ 2 release**是本轮迁移实施期已履行的历史约束,不是恢复 legacy alias 的授权;当前禁止恢复已删除老 path。
 - **D-1**(`contribution-rules` → System)、**D-3** Phase 1A(Tag 改名,已完成)、**D-4 ~ D-8**(App 身份/权限/DTO/数据访问/架构边界)**继续完全有效**,本节不触碰;raw permission code ≠ app capability(D-5.3)在迁移中继续保持。
 - 灰区归属已由迁移计划 Phase 0 映射表经用户签字冻结:audit-logs / storage / RBAC 系 / dictionaries / attachment-configs 均归 System;当前执行见 [`api-surface-policy.md §0`](../api-surface-policy.md),常规 PR 不得重归类。

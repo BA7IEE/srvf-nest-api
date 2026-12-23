@@ -1,6 +1,6 @@
-# 常规单场次活动 API（L2 候选）
+# 常规单场次活动 API
 
-后端基点 `e37aadb7b094cc770578de4ba52b22587da7bfd8`，隔离分支 `codex/activityos-v1-single-session-20261102`。新增 API 已做普通业务身份的真实隔离验证；受保护契约登记及完整 CI 尚未完成，未合并、部署或开启生产。字段完整定义以同候选的 `openapi.json`、`clients/admin/client.ts` / `types.ts` 为准。
+常规单场次活动已合入 `main`。字段以同版 [OpenAPI](openapi.json)、[管理端客户端](clients/admin/client.ts)和[类型定义](clients/admin/types.ts)为准。实际部署版本另核回执。
 
 ## 身份和授权
 
@@ -49,15 +49,15 @@
 - 保存成功 → 读取最终事实 → 确认预览 → 单独提交审核。pending 时活动仍可能是 draft；审核批准后才以实际 published 状态为准。
 - 更新没有新增持久化更新回执。响应丢失时先读当前事实核对完整目标，不能盲重试或宣称已回滚；创建/提审沿各自既有幂等键。
 
-## 本轮真实证据和边界
+## 早期隔离验证记录（历史范围）
 
 q6 是全新 socket-only PG16.15 隔离集群，155 迁移正常安装；三个业务账号均 USER、组织范围授权、GLOBAL binding=0。六入口及独立审核发布通过；父子／两地点／审计同 XID1415，注入审计失败的 XID1423 独立 aborted；实际根锁等待后撤权返回403。普通发布人经现有专业 PATCH 缩短岗位、改变签到窗口后，简单 GET/PUT 均拒绝且配置不变；显式恢复后继续发布成功。该阶段正常销毁，其他客户端/prepared transaction 和容器/卷均为零。
 
 这不是生产数据库最小权限身份验收：SQL 连接是隔离 fixture owner。结束／正式结算／更正本轮未重跑，按先前真实证据原范围复用；组合到本次新根的后半链 NOT_RUN。UI/L3/A16 按用户最新优先级延期，不作为 API 编码阻断，也不计通过。生产目标、155 前置、运行身份/开关与备份恢复另核；本轮不含生产操作。
 
-## 提审确认指纹（本地候选）
+## 提审确认指纹
 
-Admin 提审新增可选 `expectedDraftHash`（64 位小写十六进制）。客户端确认后提交同一次 GET simple-draft 的 `draftHash`，不再先读后自行比较；服务端在 Activity 行锁事务内比较，过期返回既有 `ACTIVITY_SIMPLE_DRAFT_STALE`，不创建 review 或提交审计。刷新并重新确认后使用新幂等键；失败请求未写回执时也可用原键携带刷新后的指纹。
+Admin 提审支持可选 `expectedDraftHash`（64 位小写十六进制）。客户端确认后提交同一次 GET simple-draft 的 `draftHash`，不再先读后自行比较；服务端在 Activity 行锁事务内比较，过期返回既有 `ACTIVITY_SIMPLE_DRAFT_STALE`，不创建 review 或提交审计。刷新并重新确认后使用新幂等键；失败请求未写回执时也可用原键携带刷新后的指纹。
 
 授权和身份复核仍先于重放。同一 operationKey 的完整请求（含提供的 expectedDraftHash）先匹配既有回执，再检查新提交的版本，因此新增 review 导致 draftHash 变化不会破坏成功请求重试。已成功的键改指纹或去掉指纹返回 operationKey 冲突。省略该字段保持旧版“提交锁内最新草稿”语义和原哈希字节，**旧客户端没有确认版本保护**。App DTO 不变。
 

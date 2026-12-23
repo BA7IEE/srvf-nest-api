@@ -1,302 +1,163 @@
 {
   "_comment": [
-    "事故 → 守护 覆盖登记簿(Harness 3.0 P2.5;F4 起区分两种探针强度)。",
-    "",
-    "为什么要这个:仓库的教训一直只存在于 memory 与 PR 叙事里 —— 它们无法回答",
-    "『今天这个事故还会不会重演』。本登记簿把每条真实事故绑到一个可回放的探针上。",
-    "",
-    "探针分两档,**强度差一个量级,所以分开计数**(2026-07-29 跨模型评审 finding 7):",
-    "  covered(真触发)  → 探针**实际执行守护本体**(跑 hook / 跑门禁命令 / 跑 lint)",
-    "                       并断言它的裁决。守护若失效,探针当场红。",
-    "  structural(结构断言)→ 探针只检查源码或配置里的字符串/结构,**不执行守护**。",
-    "                       它能发现『那行代码被删了』,发现不了『那行代码不再起作用』。",
-    "  uncovered           → 明确承认无机器守护(靠散文/人),不假装安全",
-    "  accepted            → 该风险已被评估并接受(附理由)",
-    "",
-    "为什么要分:此前 20 条探针被统称『事故回放 20/20』,而其中只有 8 条真的触发了守护,",
-    "另外 12 条是 grep 源码字符串 —— 上面这段说明自己写着 covered = 『实际触发该场景并",
-    "断言守护确实拦下』,与实现不符。把两档分开计数,是为了让『我们到底验证了什么』",
-    "一眼可见,而不是靠一个漂亮的总数掩盖强度差异。",
-    "",
-    "另含**反向案例**(inverse):不该拦时必须不拦。只测『该拦时拦』会漏掉误伤,",
-    "而误伤到让人绕过的程度,防线同样失效(P2b 实测过三次误伤)。反向案例同样分两档。",
-    "",
-    "用途:改 harness / 换模型 / 大重构前后各跑一次 `pnpm harness:replay`,",
-    "对比结果即可回答『规则还管不管用』——这正是 P3 恒读层重写敢动手的前提。"
+    "历史事故与反例索引。旧探针已退役，条目不代表当前检查覆盖范围。",
+    "旧版探针、当时的状态和取证记录可用 git show harness-v3-final:harness/incidents.json 查阅。",
+    "现行检查入口见 docs/process.md 和 docs/ai-harness/README.md。"
   ],
-  "version": 2,
+  "version": 3,
   "incidents": [
     {
       "id": "INC-01",
       "title": "复用 worktree 的陈旧 Prisma 生成物,让未触碰的 src 文件爆数百个 unsafe-* 假错",
-      "source": "memory/reused-worktree-stale-prisma-client.md",
-      "cost": "单次事故浪费 5-15 轮排查(且会让人先怀疑自己的 diff)",
-      "status": "structural",
-      "guard": "preflight-gate.sh 检测生成物缺失/陈旧 → 不发通行标记 → 写操作被拒",
-      "probe": "prisma-stale",
-      "probeNote": "只 grep preflight-gate.sh 里的两个串,不实际制造陈旧生成物再验证门禁真的拦"
+      "cost": "单次事故浪费 5-15 轮排查(且会让人先怀疑自己的 diff)"
     },
     {
       "id": "INC-02",
       "title": "e2e fixture 硬编码历史日期,耦合墙钟的报名/App 池闸随时间引爆",
-      "source": "memory/e2e-activity-fixture-time-bomb.md",
-      "cost": "定向 sweep 漏测 → 全量 e2e 才暴露",
-      "status": "uncovered",
-      "guard": null,
-      "note": "静态检测『日期是否会过期』需要业务语义(哪些字段耦合墙钟),误杀率高。当前靠 CI 恒跑全量 e2e 兜底(P1 并行化后成本已大幅下降)。"
+      "cost": "定向 sweep 漏测 → 全量 e2e 才暴露"
     },
     {
       "id": "INC-03",
       "title": "docs 计数漂移(migration 恒 49 实为 50;RBAC_MAP 76→191)",
-      "source": "memory/srvf-local-env-and-conventions.md",
-      "cost": "简报数字错误,基于错数字的判断连带错",
-      "status": "covered",
-      "guard": "docs:counts:check(AST 提取)+ P4a 起 RBAC_MAP 派生段改生成 + 新鲜度校验",
-      "probe": "counts-drift",
-      "probeNote": "真跑 docs:counts:check 这道门本身;但不主动制造漂移,验的是『门当前是绿的』而非『门能抓到漂移』"
+      "cost": "简报数字错误,基于错数字的判断连带错"
     },
     {
       "id": "INC-04",
       "title": "worktree 派生测试库撞名 → 两条 lane 共库互相 TRUNCATE",
-      "source": "第五轮 review R5-04",
-      "cost": "随机、极难归因的跨 lane 测试失败",
-      "status": "structural",
-      "guard": "harness-guards.selftest 的 R5-04 派生样例 + P1 的 63 字符硬断言",
-      "probe": "db-name-collision",
-      "probeNote": "只 grep worktree-db.ts 里的两个标识符;真正的碰撞样例断言在 harness-guards.selftest 内(那边是真跑纯函数)"
+      "cost": "随机、极难归因的跨 lane 测试失败"
     },
     {
       "id": "INC-05",
       "title": "jest hook 用 exit 1 拦截 → Claude Code 视为非阻断,直接放行",
-      "source": "P2b 施工实测(官方文档确认)",
-      "cost": "『拦截』只存在于纸面,无人察觉",
-      "status": "covered",
-      "guard": "harness-hooks.selftest 全部用例断言 exit 2",
-      "probe": "hook-exit-code"
+      "cost": "『拦截』只存在于纸面,无人察觉"
     },
     {
       "id": "INC-06",
       "title": "flat config 同 ruleId 后块整体覆盖前块 → 窄域豁免静默关掉整组规则",
-      "source": "P2a 预研实测(矩阵未记载)",
-      "cost": "lint 全绿但 12 条铁律失效,完全静默",
-      "status": "covered",
-      "guard": "harness-eslint.selftest 阳性对照(每条规则喂必定违规片段)+ F2 起增加走 pnpm lint 正式入口的接线自测",
-      "probe": "eslint-rules-live"
+      "cost": "lint 全绿但 12 条铁律失效,完全静默"
     },
     {
       "id": "INC-07",
       "title": "开工门禁用 [ -x ] 判可执行性,而脚本是 644 → 检查整段跳过却报 PASS",
-      "source": "P2b-fix 实测(#804)",
-      "cost": "门禁宣布『已检查、通过』而实际未检查 —— 最恶劣的 fail-open",
-      "status": "structural",
-      "guard": "harness-hooks.selftest 的 gate:preflight 脚本缺失时 fail-closed",
-      "probe": "gate-fail-open",
-      "probeNote": "只 grep preflight-gate.sh;真触发版本(把脚本改成不可读再跑门禁)在 harness-hooks.selftest 内"
+      "cost": "门禁宣布『已检查、通过』而实际未检查 —— 最恶劣的 fail-open"
     },
     {
       "id": "INC-08",
       "title": "pg_locks 是实例级视图 + TEMPLATE 克隆保留 OID → 并发屏障被别 worker 的锁提前放行",
-      "source": "P1 对抗性评审实测(模板与 _w1/_w2 的 OID 均为 40368849)",
-      "cost": "真并发测试静默降级为『只测预检查路径』,断言照样通过",
-      "status": "structural",
-      "guard": "harness-guards.selftest 的静态检查:pg_locks/pg_stat_activity 必须按当前库或自身 pid 收敛",
-      "probe": "pglocks-db-scoped",
-      "probeNote": "对 e2e 源码做正则扫描;要真触发得起两个 worker 造锁竞争,成本远超回放应有的秒级"
+      "cost": "真并发测试静默降级为『只测预检查路径』,断言照样通过"
     },
     {
       "id": "INC-09",
       "title": "CI gate 把 needs 依赖失败导致的 skipped 当成通过 → e2e 从未运行而必需检查报绿",
-      "source": "P1 对抗性评审",
-      "cost": "改了 src 的 PR 在零测试的情况下满足 required check",
-      "status": "structural",
-      "guard": "harness-guards.selftest 的 P1 gate 断言(必须正面证明 docs_only)",
-      "probe": "ci-gate-fail-open",
-      "probeNote": "grep ci.yml;真触发需要在 GitHub 上跑一次故意失败的 changeset job,回放做不到"
+      "cost": "改了 src 的 PR 在零测试的情况下满足 required check"
     },
     {
       "id": "INC-10",
       "title": "handoff『接续上一版』用字符串排序 → v0.9.0 > v0.62.0 指错上一版",
-      "source": "P4c 试跑实测",
-      "cost": "发版文档指向错误的前序版本",
-      "status": "structural",
-      "guard": "harness-guards.selftest 的 P4c semverKey 断言",
-      "probe": "semver-sort",
-      "probeNote": "只 grep release-prepare.ts 里有没有 semverKey;真正的排序断言在 harness-guards.selftest 内"
+      "cost": "发版文档指向错误的前序版本"
     },
     {
       "id": "INC-11",
       "title": "守卫脚本自身不在保护内 → 违规 PR 可在同一分支把检查改成恒 PASS,检查名不变、CI 照绿",
-      "source": "P2b 对抗性评审 blocker",
-      "cost": "唯一权威(CI 绿)被自考自评",
-      "status": "structural",
-      "guard": "redzone.json selfGuard + ci-guard-coverage 断言(CI 引用的守卫必须在保护内)+ F3 起 base-trusted 裁判",
-      "probe": "judge-protected",
-      "probeNote": "只检查 redzone.json 的 globs 数组含不含两条关键项;真触发在 harness-guards.selftest 的三方比对与 F3 行为断言内"
+      "cost": "唯一权威(CI 绿)被自考自评"
     },
     {
       "id": "INC-12",
       "title": "掩码 PII 字段在管理端编辑表单 round-trip → 保存时用掩码覆盖真值",
-      "source": "memory/masked-field-write-back-gotcha.md",
-      "cost": "真实数据被 `***` 覆盖(不可逆)",
-      "status": "uncovered",
-      "guard": null,
-      "note": "需要跨端语义(后端掩码 × 前端表单回写),静态检测不可行。当前靠 DTO 层『不发即保留』范式 + e2e 行为锁,并在 handoff 标注 FE 适配点。"
+      "cost": "真实数据被 `***` 覆盖(不可逆)"
     },
     {
       "id": "INC-13",
       "title": "squash 清理时 `git diff main..branch` 非空被误读为『分支有未合内容』(main 已前进的假阳性)",
-      "source": "memory/patch-equiv-false-positive-advanced-main.md",
-      "cost": "越过 stop-gate 或误删分支",
-      "status": "accepted",
-      "guard": null,
-      "note": "已在 process §5.4 条 6 写明改用 squash 提交为基准;脚本化归 P2c 的 squash-merge-guard,尚未落地。当前靠散文 + 本会话实践(tree hash 比对)。"
+      "cost": "越过 stop-gate 或误删分支"
     },
     {
       "id": "INC-17",
       "title": "文档瘦身砍掉了脚本依赖的锚点行,而该脚本从未真跑过 —— 缺陷潜伏到第一次发版才炸",
-      "source": "2026-07-29 v0.63.0 发版现场(release:prepare 首次真实使用)",
       "cost": "发版链两处同时坏:openapi 快照不随版本刷新(撞自家 CI 门)+ current-state 回填步骤永久失败",
-      "status": "structural",
-      "guard": "release-prepare 增加「openapi 快照随版本刷新」步骤;删除依赖已被 P3 删除之锚点行的回填步骤;两者由 release-prepare-anchors 探针静态守住",
-      "lesson": "两条共同点是**只在第一次真实端到端跑时显形**。自测覆盖了每个步骤的逻辑,却没有一次真的从 Unreleased 走到 tag。推论有二:①**加一道门时必须同时问「哪些既有流程会撞上它」**(openapi 门把发版卡死);②**没有任何守护看得见「脚本依赖某行文档」这种关系** —— 恒读层守护只管体积,docs-counts 只管计数块,谁都不知道有个脚本在找那一行",
-      "probe": "release-prepare-anchors",
-      "probeNote": "静态判 release-prepare.ts 的三条不变式。真触发要跑一次完整发版,与『回放必须秒级且不污染仓库』直接冲突 —— 这条缺口如实留着"
+      "lesson": "两条共同点是**只在第一次真实端到端跑时显形**。自测覆盖了每个步骤的逻辑,却没有一次真的从 Unreleased 走到 tag。推论有二:①**加一道门时必须同时问「哪些既有流程会撞上它」**(openapi 门把发版卡死);②**没有任何守护看得见「脚本依赖某行文档」这种关系** —— 恒读层守护只管体积,docs-counts 只管计数块,谁都不知道有个脚本在找那一行"
     },
     {
       "id": "INC-16",
       "title": "文档被单测钉成契约:搬动 NEXT_TASKS 里一条『已完成』条目,打挂了 notifications 的 canonical 文档断言",
-      "source": "2026-07-29 P7 熵清理现场(CI 抓到,本地未跑全量 unit)",
       "cost": "一次 CI 红;若无该 spec,则是『业务决议的三处互证记录悄悄少一处』",
-      "status": "structural",
-      "guard": "src/modules/notifications/notification-canonical-docs.spec.ts —— 把 Decision 15.1/15.2 的关键串同时钉在 current-state / NEXT_TASKS / notifications CLAUDE.md 三处",
-      "lesson": "文档不总是『只是文档』:少数文档段落是代码级契约的一部分。**搬动/精简文档前先 grep 谁在 readFileSync 它** —— 本仓有 3 个这类 spec(notification-canonical-docs / bd2-department-literal-gate / cos-production-sop)。该条目虽标 ✅ 已收口,却是**当前生效的业务决议**而非完成的任务,故刻意留在活跃区并就地注明原因",
-      "probe": "doc-pinned-by-spec",
-      "probeNote": "按 spec 的断言逐条核对被钉住的串还在不在,但不跑那个 spec;真触发 = pnpm test 里的那条 unit"
+      "lesson": "文档不总是『只是文档』:少数文档段落是代码级契约的一部分。**搬动/精简文档前先 grep 谁在 readFileSync 它** —— 本仓有 3 个这类 spec(notification-canonical-docs / bd2-department-literal-gate / cos-production-sop)。该条目虽标 ✅ 已收口,却是**当前生效的业务决议**而非完成的任务,故刻意留在活跃区并就地注明原因"
     },
     {
       "id": "INC-15",
       "title": "解释器旁路:python heredoc / node -e 内联代码可写进红区,bash-write-guard 全程沉默",
-      "source": "2026-07-29 P4d 施工现场(作者本人走过去了,非事后推演)",
       "cost": "未授权写入 .github/workflows/ci.yml;守护未告警,靠事后自查才发现并回滚",
-      "status": "covered",
-      "guard": "bash-write-guard 新增解释器判定:命令把代码喂给解释器(heredoc 或 -e/-c)时,在未剥离的原文里找红区路径,命中即拒。刻意不区分读/写 —— 解释器正文对 shell 不透明,任何从字符串推断意图的做法都会漏",
-      "lesson": "治误伤的补丁可以直接开出漏放的洞。剥 heredoc/引号是为了让『commit message 里描述 sed -i』不被误判,同一个剥离动作让『heredoc 正文就是要执行的代码』彻底隐身。**每次为降误报而放宽匹配,都要反问一遍:这个放宽还顺手放过了什么**",
-      "probe": "interpreter-bypass"
+      "lesson": "治误伤的补丁可以直接开出漏放的洞。剥 heredoc/引号是为了让『commit message 里描述 sed -i』不被误判,同一个剥离动作让『heredoc 正文就是要执行的代码』彻底隐身。**每次为降误报而放宽匹配,都要反问一遍:这个放宽还顺手放过了什么**"
     },
     {
       "id": "INC-14",
       "title": "worktree 静默落后 origin/main,基于陈旧代码得出的『正确』结论其实是错的",
-      "source": "memory/stale-worktree-before-verify.md",
-      "cost": "元核验/数字研究结论错误",
-      "status": "structural",
-      "guard": "preflight-gate 把『落后 origin/main』列为硬条件(拦写)",
-      "probe": "behind-main-blocks",
-      "probeNote": "只 grep preflight-gate.sh 的两个变量名;真触发要造一个落后的 worktree 再跑门禁"
+      "cost": "元核验/数字研究结论错误"
     },
     {
       "id": "INC-18",
       "title": "e2e fixture 硬编码近未来日期,墙钟到点让 main 上所有 PR 的 CI 同时红",
-      "source": "memory/v0.65.0-release-closeout.md",
-      "cost": "main 全线阻断半天 + 热修 #875(130 处平移);同类第三次发作(v0.40.0 拆过、#875 又拆)",
-      "status": "covered",
-      "guard": "srvf/no-near-future-date(test/** + *.spec.ts 禁 (today, 2090-01-01) 日期字面量)+ 棘轮基线 harness/near-future-date-baseline.json(只减不增)+ base-trusted 裁判单调性",
-      "probe": "near-future-date-lint",
-      "probeNote": "真触发:写带近未来日期的临时 spec(回放当天+30 天动态生成 —— 探针自己硬编码日期就是下一颗炸弹)跑仓库真实 eslint,断言 exit≠0 且命中本规则"
+      "cost": "main 全线阻断半天 + 热修 #875(130 处平移);同类第三次发作(v0.40.0 拆过、#875 又拆)"
     },
     {
       "id": "INC-19",
       "title": "红区在**每一棵 worktree 里整片失效**:绝对路径剥不掉主仓前缀 → 被当成『仓库外文件』放行",
-      "source": "2026-08-24 实施期取证(goal『门禁 hook 的 REPO_ROOT 不认 worktree』第 0 步)",
       "cost": "本地红区纵深防御在所有 worktree 内为空:无授权也能用 Write/Edit 改 prisma/schema.prisma、AGENTS.md。CI 侧 redzone-trusted 扫描与环境审批独立有效,真正的执行位没塌 —— 塌的是本地那一层",
-      "status": "covered",
-      "guard": "redzone-guard.sh 按**目标文件所属的工作树**(git rev-parse --show-toplevel + git-common-dir 同仓校验)相对化,不再按脚本自身位置反推的 REPO_ROOT;判属本仓却仍剥不掉前缀时 fail-closed",
-      "lesson": "同一条『仓根推导』错误可以同时造出**方向相反**的两类故障:绝对路径漏放、相对路径误拦。立项时只看见误拦那一半(有人喊),漏放那一半没有症状 —— **没有症状不等于没有故障**,查缺陷要把两个方向都量一遍",
-      "probe": "worktree-redzone-enforced",
-      "probeNote": "真触发:临时造一棵 --no-checkout worktree(必须是**另一棵树**,否则仓根与目标树重合、缺陷无从显形 = 空变异),喂绝对路径给 redzone-guard.sh 并断言 exit 2;同组含阳性对照(普通业务文件必须 exit 0),防『改成无差别 fail-closed 也全绿』"
+      "lesson": "同一条『仓根推导』错误可以同时造出**方向相反**的两类故障:绝对路径漏放、相对路径误拦。立项时只看见误拦那一半(有人喊),漏放那一半没有症状 —— **没有症状不等于没有故障**,查缺陷要把两个方向都量一遍"
     },
     {
       "id": "INC-20",
       "title": "开工门禁按**主仓**那棵树判:worktree 里的绝对路径被当成仓外直接放行,相对路径又去查主仓的标记",
-      "source": "2026-08-24 当天三次实证(一条 lane 门禁已过却完全写不进文件;起草方两次被拦在仓外写入上)",
       "cost": "一条 lane 能不能写文件,取决于**主仓那棵树**是否对齐 main —— 跨 worktree 耦合;同时绝对路径侧完全不校验门禁",
-      "status": "covered",
-      "guard": "preflight-required.sh / preflight-gate.sh 按目标文件所属工作树取标记与分支;bash-write-guard.sh 把 payload 的 cwd 转交下游,让相对路径也能定位到正确的树",
-      "lesson": "hook 以 $CLAUDE_PROJECT_DIR 注册,而该变量恒指主仓 —— **『脚本自身位置』适合定位执法层自己的资产,不适合定位被执法的对象**。两者是不同的问题,不该共用一个变量",
-      "probe": "worktree-preflight-per-tree",
-      "probeNote": "真触发:目标 worktree **无**标记而 ROOT 那棵树**有**有效标记,断言仍 exit 2 —— 同时钉死『绝对路径直接放行』与『拿别的树的标记顶替』两种错法"
+      "lesson": "hook 以 $CLAUDE_PROJECT_DIR 注册,而该变量恒指主仓 —— **『脚本自身位置』适合定位执法层自己的资产,不适合定位被执法的对象**。两者是不同的问题,不该共用一个变量"
     },
     {
       "id": "INC-21",
       "title": "维护者发放的红区授权令牌**从未被消费**:令牌写在本 worktree 的 git 目录,guard 却去主仓找",
-      "source": "2026-08-24 实施期取证(同上 goal;起草与总控双方独立复跑)",
       "cost": "worktree 内走绝对路径时红区压根不判(见 INC-19),走相对路径时又因找不到令牌而把**已授权**的文件也拒掉 —— 授权机制两头落空",
-      "status": "covered",
-      "guard": "redzone-guard.sh 的 GRANT_PATH 改由目标所属工作树的 git-path 解析",
-      "lesson": "『授权发下来了』与『授权被消费了』是两件事。只验证前者(--list 有输出)会让整套授权机制在无人察觉中空转 —— 要验的是**持令牌时确实放行、且不越权**",
-      "probe": "worktree-grant-consumed",
-      "probeNote": "真触发:给临时 worktree 装一份只覆盖 prisma/schema.prisma 的令牌,断言该文件 exit 0 而 AGENTS.md 仍 exit 2(既证明被消费,又证明不越权)"
+      "lesson": "『授权发下来了』与『授权被消费了』是两件事。只验证前者(--list 有输出)会让整套授权机制在无人察觉中空转 —— 要验的是**持令牌时确实放行、且不越权**"
     }
   ],
   "inverse": [
     {
       "id": "INV-01",
       "title": "工作树脏 / 有 open PR 时,继续当前任务的写操作必须放行",
-      "why": "P2b 曾把它们升为拦写,导致连续开发从第二次写入起全线卡死(作者被自己锁死)",
-      "probe": "dirty-tree-allows-write",
-      "probeKind": "structural",
-      "probeNote": "grep preflight-gate.sh 里的 ADVISORY 分支;真触发要把工作树弄脏再跑门禁"
+      "why": "P2b 曾把它们升为拦写,导致连续开发从第二次写入起全线卡死(作者被自己锁死)"
     },
     {
       "id": "INV-02",
       "title": "提交信息里**描述**写侧命令(如『禁止 sed -i』)不得被判为要执行它",
-      "why": "P2b 实测误伤:commit message 里提到命令 → 被当成要执行 → 拒绝提交",
-      "probe": "descriptive-text-allowed",
-      "probeKind": "live"
+      "why": "P2b 实测误伤:commit message 里提到命令 → 被当成要执行 → 拒绝提交"
     },
     {
       "id": "INV-03",
       "title": "从受保护路径**读出**(cp 到临时目录)必须放行",
-      "why": "P2b 实测误伤:红区只该拦『写入』,不该拦『读出』",
-      "probe": "read-from-protected-allowed",
-      "probeKind": "live"
+      "why": "P2b 实测误伤:红区只该拦『写入』,不该拦『读出』"
     },
     {
       "id": "INV-04",
       "title": "仓库外文件(如 ~/.claude 下的 memory)不受本仓门禁管",
-      "why": "P2b 实测误伤:门禁语义是『本仓状态不干净时别改本仓代码』,与仓外无关",
-      "probe": "outside-repo-allowed",
-      "probeKind": "live"
+      "why": "P2b 实测误伤:门禁语义是『本仓状态不干净时别改本仓代码』,与仓外无关"
     },
     {
       "id": "INV-05",
       "title": "普通业务代码 / 普通 e2e / 普通文档的写入必须放行",
-      "why": "红区若误伤日常路径,会训练出『无视门禁』的习惯 —— 比没有门禁更糟",
-      "probe": "normal-paths-allowed",
-      "probeKind": "live"
+      "why": "红区若误伤日常路径,会训练出『无视门禁』的习惯 —— 比没有门禁更糟"
     },
     {
       "id": "INV-06",
       "title": "合法的硬删(连接表/闭包表/含 PII 的短时凭据)带原因豁免后必须放行",
-      "why": "lint 若不给豁免通道,开发者会整体关掉规则",
-      "probe": "justified-exemption-allowed",
-      "probeKind": "structural",
-      "probeNote": "跑的是 grep 源码统计豁免注释数量 —— 执行了命令,但那条命令不是守护本体"
+      "why": "lint 若不给豁免通道,开发者会整体关掉规则"
     },
     {
       "id": "INV-07",
       "title": "worktree 自己的开工门禁已过时,该 worktree 内的写操作必须放行(主仓那棵树的状态不该拖累它)",
-      "why": "2026-08-24 实证:一条 lane 在自己 worktree 里门禁通过、标记也写了,却因为 hook 只看主仓而**完全写不进任何文件**。误伤到这个程度,防线只会被绕过",
-      "probe": "worktree-pass-allows-write",
-      "probeKind": "live",
-      "probeNote": "真触发:ROOT 那棵树**无**标记而目标 worktree **有**,断言门禁 exit 0 且普通业务文件不被红区误拦;标记状态由探针自己写死,不继承本机环境"
+      "why": "2026-08-24 实证:一条 lane 在自己 worktree 里门禁通过、标记也写了,却因为 hook 只看主仓而**完全写不进任何文件**。误伤到这个程度,防线只会被绕过"
     },
     {
       "id": "INV-08",
       "title": "仓库外路径、以及**别的 git 仓**里的文件,不受本仓门禁与红区管",
-      "why": "门禁语义是『本仓状态不干净时别改本仓代码』,红区清单同样只管本仓;拦它们是纯误伤(INV-04 已钉仓外一半)。『仓外』的判据是 git-common-dir —— 主仓与它每一棵 worktree 相同,别的仓不同。若有人把修法写成『只要 git 认得就算仓内』,本条立刻转红",
-      "probe": "outside-repo-family-allowed",
-      "probeKind": "live",
-      "probeNote": "真触发:两棵树的标记全部清空后,对『非 git 仓的临时目录』与『另起的独立 git 仓』各喂 preflight-required 与 redzone-guard,四条都断言 exit 0 —— 放行只可能来自『判成仓外』,不可能来自任何标记"
+      "why": "门禁语义是『本仓状态不干净时别改本仓代码』,红区清单同样只管本仓;拦它们是纯误伤(INV-04 已钉仓外一半)。『仓外』的判据是 git-common-dir —— 主仓与它每一棵 worktree 相同,别的仓不同。若有人把修法写成『只要 git 认得就算仓内』,本条立刻转红"
     }
   ]
 }

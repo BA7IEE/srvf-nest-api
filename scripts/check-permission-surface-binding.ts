@@ -43,7 +43,7 @@
  * 三个口径各自的来源(刻意不同源)
  *
  *   · **码全集** = `docs-counts` 的 typed-AST 提取器扫 seed 事实闭包源文本。
- *     ⚠️ **不是** `RBAC_SEED_CATALOG` 各桶并集 —— 那只有 225/237,具名子集不自称闭包。
+ *     使用独立提取结果，避免 `RBAC_SEED_CATALOG` 若漏登记分桶时一并漏检。
  *   · **管辖面** = `docs/ai-harness/ROUTE_AUTHZ.md` 的 `## Permission code surface` 节。
  *     该节由 `generate-authz-manifest.ts` 从控制器 typed-AST 生成,自身由 CI 的
  *     `docs:authz:check` 钉住新鲜度(`.github/workflows/ci.yml`)⇒ 链条闭合:
@@ -99,9 +99,9 @@ const CATALOG_FILE = 'src/modules/permissions/permission-catalog.ts';
 const SURFACE_HEADING = '## Permission code surface';
 
 /**
- * 地板锚点。起草时实测(`ce5fc66a`):码全集 237、管辖面 218 行、说明 237 条、
- * 基线 242 条(= 码全集 ∪ 管辖面,后者含 5 条通配码)。
+ * 下限仅用于发现扫描范围缩小。基线取权限码与管辖面的并集，包含通配码。
  */
+
 export const MIN_PERMISSION_CODES = 200;
 
 export interface SurfaceBaselineEntry {

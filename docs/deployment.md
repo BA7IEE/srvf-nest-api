@@ -20,7 +20,7 @@
 
 ## V1.1 已落地的工程能力
 
-V1.1 在 v1 业务接口与数据模型不变的前提下补齐基础工程能力。历史摘要见 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §11;当前执行铁律见 [`AGENTS.md §1/§3`](../AGENTS.md) + [`reference/config-env.md`](reference/config-env.md) + 本文件,任务清单与验收标准见 [`TASKS.md`](../TASKS.md)。
+V1.1 在 v1 接口和数据模型的基础上补齐工程能力。历史摘要见[架构归档](archive/ARCHITECTURE.md) §11。操作边界以[协作规则](../AGENTS.md)、[环境配置](reference/config-env.md)和本文件为准。验收范围见[三仓验收记录](stage1/PROGRESS.md)。
 
 | 能力 | 说明 |
 |---|---|
@@ -33,7 +33,7 @@ V1.1 在 v1 业务接口与数据模型不变的前提下补齐基础工程能�
 | 登录接口限流 | `POST /api/auth/v1/login` 走 `@nestjs/throttler` PostgreSQL shared storage,默认 IP 维度 5 次 / 60 秒，多实例共用一份额度。命中后返回 HTTP 429 + `{ code: 42900, message: "请求过于频繁，请稍后再试", data: null }`,**不在响应体或响应头中暴露阈值、剩余配额、重置时间**(包括 `Retry-After`)；DB/storage 异常 fail-closed 为 50000 |
 | Dockerfile 多阶段构建 | `deps` → `builder` → `runner` 三阶段,基于 `node:22-alpine`,以非 root 用户(`uid=1000 node`)运行;镜像内不包含 `.env*` / `.git` / `test/` / `.planning/` / 项目协作文档(由 [`.dockerignore`](../.dockerignore) 保证) |
 
-V1.1 / V1.2 **没有**做的事(沿用 [`ARCHITECTURE.md`](../ARCHITECTURE.md) §9 升级条件):未引入 Redis / BullMQ / 队列;未接入 OpenTelemetry / Sentry / APM / Prometheus;未实现 RBAC / refresh token / 多租户 / 文件上传 Provider / LLM;未持久化审计日志;未交付 `docker-compose.prod.yml` / K8s manifests / 镜像推送脚本。
+V1.1 / V1.2 **没有**做的事(沿用 [架构归档](archive/ARCHITECTURE.md) §9 升级条件):未引入 Redis / BullMQ / 队列;未接入 OpenTelemetry / Sentry / APM / Prometheus;未实现 RBAC / refresh token / 多租户 / 文件上传 Provider / LLM;未持久化审计日志;未交付 `docker-compose.prod.yml` / K8s manifests / 镜像推送脚本。
 
 ---
 
@@ -190,4 +190,4 @@ docker run --rm -p 3000:3000 \
 - 即将进入正式生产部署前的最后一轮加固(把容器层契约也并入合并门槛)
 - 引入了会显著放大容器启动差异的变更(切换 base image、调整 entrypoint、引入新启动期依赖等)
 
-提升时同步更新本节描述,并在 [`docker-smoke-test.md`](./docker-smoke-test.md) 的"自动化 workflow"指引中标注。
+提升时同步更新本节，并核对[当前 Docker Smoke 工作流](../.github/workflows/docker-smoke.yml)。历史演练步骤见[归档记录](archive/docker-smoke-test.md)。

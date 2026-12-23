@@ -1,5 +1,5 @@
 /**
- * check-permission-catalog-closure.ts —— 「四桶并集必须等于权限码全集」类闸。
+ * check-permission-catalog-closure.ts —— 「各桶并集必须等于权限码全集」类闸。
  *
  * ⚠️ 本文件在 `harness/redzone.json` 的 selfGuard 内(`scripts/check-*.ts`)。
  *    判据逻辑刻意放在这里而不是 spec 里:spec(`src/**\/*.spec.ts`)不在 selfGuard,
@@ -9,19 +9,10 @@
  * ──────────────────────────────────────────────────────────────────────────
  * 立项理由(第七轮评审顺带发现 ①)
  *
- * `RBAC_SEED_CATALOG.permissions` 是**四个具名桶**,不是闭包。实测(`e04efa12`):
- *
- *     rbac 14 · bootstrap 115 · attachment 20 · business 90  ⇒ 并集 225
- *     权限码全集                                              ⇒ 237
- *
- * 漏的 12 条**恰好是整个 `ACTIVITY_RESPONSIBILITY_WORKFLOW_PERMISSION_SEED`** ——
- * 责任闭环那批加了自己的权限数组,却没人把它接进目录。
- *
- * 🔴 为什么这种漏法**零症状**:类型对(都是 `RbacPermissionSeed[]`)、
- * 数量看着合理(225 很像「差不多全部」)、没有断言也没有命名提示。
- * 而漏掉的偏偏是**最新、最需要盯的 flag-gated 码**(结算真相链 6 条、
- * 责任 override、跨组织发起、考勤退回)—— 想数它们的判据恰好数不到。
- *
+ * `RBAC_SEED_CATALOG.permissions` 的分桶曾漏掉当时整组 12 条责任闭环权限码
+ * （`ACTIVITY_RESPONSIBILITY_WORKFLOW_PERMISSION_SEED`，见 `e04efa12`）。
+ * 类型正确且条目数接近全集，只有独立提取全部权限码后逐个比较才能发现。
+
  * 已知的真实后果:R7-D-01 建「权限码必须有持有人」闸时,实施方**差点**把
  * `RBAC_SEED_CATALOG.permissions` 当全集用 —— 那样它就会对这 12 条完全失明。
  * 那次是靠个人警觉绕开的,不是靠机制。本闸把它变成机制。
@@ -64,7 +55,7 @@ import {
 
 const ROOT = resolve(__dirname, '..');
 
-/** 地板锚点。起草时实测:桶 5 个、并集与全集各 237 条。 */
+/** 下限只用于防止扫描范围意外缩小，完整性由集合相等校验。 */
 export const MIN_BUCKETS = 4;
 export const MIN_PERMISSION_CODES = 200;
 

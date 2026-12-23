@@ -830,7 +830,7 @@ export function e4SelectionExemptionExpiryControl(schemaText: string = readSchem
 //
 // ⚠️ 调用方**必须把每一维放进各自的 `it`** —— jest 在一个 `it` 内首个失败即停,
 //    塞在一起时后面几条从未被执行,而这在基线全绿时完全看不出来
-//    (`docs/ai-harness/TOOL_TRAPS.md` §6.1)。
+//    (`docs/archive/ai-harness/TOOL_TRAPS.md` §6.1)。
 // ============================================================================
 
 /** 被测的那一条改号锁 —— 变异对拍的靶子。 */
@@ -849,7 +849,7 @@ export function lockedRelationIsPresent(schemaText: string = readSchemaText()): 
  * 正对照:摘掉一条 `onUpdate: Restrict` ⇒ 判据必须当场红,并点名到表 + 关系。
  *
  * ⚠️ 只否定被测的那一维:`fields` / `references` / `onDelete` 一律不动 ⇒
- *    规则 ① 的闭合断言不受影响,红的只可能是规则 ②(TOOL_TRAPS §7.2)。
+ *    规则 ① 的闭合断言不受影响,红的只可能是规则 ②(docs/archive/ai-harness/TOOL_TRAPS.md §7.2)。
  */
 export function droppedUpdateLockControl(schemaText: string = readSchemaText()): {
   changed: boolean;

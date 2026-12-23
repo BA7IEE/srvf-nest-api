@@ -1,14 +1,14 @@
 # API Surface Policy
 
 > **目的**:锁定 SRVF API 当前对外提供的 surface(客户端面)分类与新增规则。
-> **配套文档**:[`current-state.md`](./current-state.md)(当前事实)。设计期顶层规范 `api-client-boundary.md` 已归档至 [`docs/archive/plans/api-client-boundary-design-period.md`](./archive/plans/api-client-boundary-design-period.md);本文件已承接为 surface 边界的 active 单一权威源。
-> ⚠️ **2026-06-01 方向变更(Route B)**:用户拍板重开 [`api-client-boundary §19.7 D-2`](reference/api-client-boundary.md) 的"方案 C(`/api/v2/*` 长期保留)",改为**按客户端/场景四分的全量物理迁移**,并已于 **2026-06-01 全部完成**(见本文件 §0 + [`api-surface-migration-plan.md`](api-surface-migration-plan.md) + 根 [`AGENTS.md §2 D-9`](../AGENTS.md))。本文件 §1 与 §5 / §6 的旧路径表均仅保留迁移前历史快照;当前新增规则与禁止顺手改范围已在 §2 / §3 true-up。§7 P1-D / §8 中"冻结 v2 / Phase 1B 暂缓"等文字同样仅作历史记录;§4 / §9 继续有效。
+> 配套文档包括[客户端边界决策](reference/api-client-boundary.md)与[当前环境约束](current-state.md)。
+> 旧路径已于 2026-06-01 完成迁移。§1 和 §5 至 §8 仅保留历史决策，当前规则见 §0、§2 至 §4 和 §9。
 
 ---
 
 ## 0. API Surface 终态形态(Route B;2026-06-01 完成)
 
-> 本节是 surface 长期边界的 **canonical 权威源**,取代原"方案 C 冻结"口径。执行细节见 [`api-surface-migration-plan.md`](api-surface-migration-plan.md);决策入口见根 [`AGENTS.md §2 D-9`](../AGENTS.md)(取代设计期 D-2)。
+> 本节规定现行路径归属。迁移背景见[历史迁移计划](archive/api-surface-migration-plan.md)，依据见[客户端边界 D-9](reference/api-client-boundary.md)。
 
 | Surface | 目标前缀 | 用途 |
 |---|---|---|
@@ -16,15 +16,15 @@
 | **App** | `/api/app/v1/*` | App / 小程序 / 队员端(现有数量以 contract snapshot / live OpenAPI 为准) |
 | **Auth** | `/api/auth/v1/*` | 登录 / 刷新 / 登出 / 认证会话(由原 `/api/auth/*` 迁入) |
 | **System** | `/api/system/v1/*` | 健康检查 / 运行状态 / 系统元信息 / ops 配置(由原 `/api/health/*` + `/api/v2/*` 中 ops/配置/可观测类迁入;承接 D-1 `contribution-rules` → System) |
-| **Open** | `/api/open/v1/*` | **首用(2026-06-18 招新一期 T3)**:无账号公开 surface(`@Public` 跳过 JwtAuthGuard;首落地 = 招新报名提交/查询,小程序自助直连);**2026-06-21 CMS 第二用** = 内容公开列表/详情(`open/v1/contents`,published+public,第 10 throttler `content-public`);未来开放平台扩展仍按需 D 档立项 |
+| **Open** | `/api/open/v1/*` | **首用(2026-06-18 招新一期 T3)**:无账号公开 surface(`@Public` 跳过 JwtAuthGuard;首落地 = 招新报名提交/查询,小程序自助直连);**2026-06-21 CMS 第二用** = 内容公开列表/详情(`open/v1/contents`,published+public,第 10 throttler `content-public`);扩展公开接口时另行评审 |
 | **Integration** | `/api/integration/v1/*` | **首用(2026-08-30 Integration Foundation v1 PR6)**:外部系统机器调用面;只接受显式声明的 Service / Delegated Token,独立于 Human JWT 与 Open 匿名面 |
 
 **新增规则(自 2026-06-01 生效,覆盖 §2.1 / §2.2 的"新接口落 v2"口径)**:
 
 - ✅ **新接口一律落 canonical 前缀**:新管理面 → `/api/admin/v1/*`;新 App → `/api/app/v1/*`;新认证 → `/api/auth/v1/*`;新 ops/系统 → `/api/system/v1/*`;新公开面 → `/api/open/v1/*`;新外部系统面 → `/api/integration/v1/*`。**不再向 `/api/v2/*` 新增任何 endpoint**。
-- ✅ 存量 `/api/v2/*` / `/api/auth/*` / `/api/users/*` / `/api/health/*` 已按 [`api-surface-migration-plan.md §6`](api-surface-migration-plan.md) 全部迁移并删除(**2026-06-01 完成**,终态由 contract 前缀断言锁定:**2026-06-01 = 4 canonical 前缀**;**2026-06-18 招新一期 T3 首用 `open/v1` → 5 canonical 前缀**;**2026-08-30 Integration Foundation v1 PR6 首用 `integration/v1` → 6 canonical 前缀**,见 [`test/contract/openapi.contract-spec.ts`](../test/contract/openapi.contract-spec.ts) + [`scripts/check-rbac-map.ts`](../scripts/check-rbac-map.ts) 的 `CANONICAL_PREFIXES`);此后既有 endpoint 的 surface 重归类、path 迁移 / alias / deprecate / removal 仍需 **D 档、单独立项**;新增 endpoint 按 §2.4 至少 C 档。
+- 旧路径迁移已完成，过程见[历史迁移计划 §6](archive/api-surface-migration-plan.md)。前缀清单由[契约测试](../test/contract/openapi.contract-spec.ts)和[权限映射检查](../scripts/check-rbac-map.ts)核对。新增或调整端点见 §2.4。
 - ✅ App 顶层入参 / 出参 DTO **不得从 Admin DTO 派生**,也不得把 Admin 专属字段带入 App(沿 §2.1 / D-6);跨 surface 复用须是经评审登记的 surface-neutral 值对象或完全同语义读模型。当前唯一登记项:content 的 Open + App 共用 `ListContentReadQueryDto` / `ContentRead*Dto`,`ContentAttachmentDto` 作为嵌套附件值对象由 Admin / Open / App 共用;这些类型不含 Admin 专属字段。
-- ✅ audit-logs / storage / RBAC 系 / dictionaries / attachment-configs 的 admin↔system 灰区归属**已由迁移计划 Phase 0 映射表(经用户签字)冻结**(见 [`api-surface-migration-plan.md §3`](api-surface-migration-plan.md);均落 System surface `/api/system/v1/*`);**不**在常规 PR 内擅自重归类。
+- ✅ audit-logs / storage / RBAC 系 / dictionaries / attachment-configs 的 admin↔system 灰区归属**已由迁移计划 Phase 0 映射表(经用户签字)冻结**(见 [`api-surface-migration-plan.md §3`](archive/api-surface-migration-plan.md);均落 System surface `/api/system/v1/*`);**不**在常规 PR 内擅自重归类。
 
 ---
 
@@ -68,7 +68,7 @@
 
 ### 2.4 Surface / path 变更
 
-- ✅ 新 endpoint / DTO 契约至少按 C 档立项;surface 重归类、path 迁移 / alias / deprecate / removal 按 D 档单独立项;两者都须逐行复核 snapshot
+- 新端点或 DTO 契约需逐项复核快照。端点重新归类、路径迁移、别名、弃用和删除须单独评审。
 - ❌ 不在普通功能、重构或 docs-only PR 中顺手改 controller path、Swagger tag、DTO 归属或客户端联调口径
 
 ---
@@ -87,7 +87,7 @@
 ## 4. 与设计期归档文档的关系
 
 - `api-surface-policy.md`(本文件):**surface 边界的 active 单一权威源** — 长期生效的新增 / 扩展铁律,无须依赖任何具体 Phase 评审稿即可独立适用
-- 原设计期顶层规范 `docs/api-client-boundary.md` 已于 PR-3 归档至 [`docs/archive/plans/api-client-boundary-design-period.md`](./archive/plans/api-client-boundary-design-period.md)("Surface × Module × Resource" 三元组分类原则、Phase 0/1 设计意图、Phase 1A Swagger Tag 改名结论的历史快照)
+- 当前决策见 [docs/reference/api-client-boundary.md](reference/api-client-boundary.md)，早期分类和迁移设计见[归档规范](archive/plans/api-client-boundary-design-period.md)。
 - 配套设计期评审稿(`api-client-boundary-inventory.md` / `-migration-plan.md` / `-phase-1-review.md`)同期归档于 [`archive/reviews/`](./archive/reviews/) 与 [`archive/plans/`](./archive/plans/),作为历史证据保留
 
 冲突时:**本文件 > 归档设计期文档 / 评审稿**;**当前事实(`current-state.md`) > 本文件**(若现状已超出本文件锁定的边界,先以 current-state 描述为准并升级本文件)。
@@ -109,7 +109,7 @@
 | # | 文件 | 类型 | 现状 | 涉及端点 | 处置 |
 |---|---|---|---|---|---|
 | 1 | [`src/modules/users/users.controller.ts`](../src/modules/users/users.controller.ts) | ~~method-level Mixed~~ → **P1-C step 1 已拆**(2026-05;详 §7) | 主 controller 当前仅 class-level `@ApiTags('Admin - Users')` + `@Controller('users')`(8 个 `/:id*` 管理端点);原 3 个 `/me*` 端点已迁出至独立 `users-me-legacy.controller.ts`(同 `@Controller('users')` 前缀 + Tag `Mobile - Me`) | `GET /api/users/me` / `PATCH /api/users/me` / `PUT /api/users/me/password` | endpoint zero drift;主 controller 不再 surface Mixed;legacy 只兼容、不扩展 |
-| 2 | [`src/modules/attendances/attendances.controller.ts`](../src/modules/attendances/attendances.controller.ts) | ~~same-file Mixed~~ → **P1-C step 4 已拆**(2026-05;详 §7) | 主 controller 仅剩 2 个 Admin class(`v2/activities/:activityId/attendance-sheets` + `v2/attendance-sheets`,Tag `Admin - Attendances`);原同文件 Mobile class `AttendanceRecordsMeController`(`v2/users/me/attendance-records`,1 路由,Tag `Mobile - Attendance`)已迁出至 `attendances-me-records-legacy.controller.ts` | `GET /api/v2/users/me/attendance-records` | endpoint zero drift;主 controller 不再 surface Mixed;已有 `/api/app/v1/my/attendance-records` 对等(P2-6);legacy 未来 deprecate 候选,本阶段不删;`attendances.service.ts` 1157 LOC 拆 service 仍需单独立项 |
+| 2 | [考勤控制器](../src/modules/attendances/controllers/) | P1-C step 4 已拆 | 历史移动端与管理端已分离，旧单据已退役 | 原 `GET /api/v2/users/me/attendance-records` | [现行场次考勤](reference/attendance-authz-wecom.md) |
 | 3 | [`src/modules/activity-registrations/activity-registrations.controller.ts`](../src/modules/activity-registrations/activity-registrations.controller.ts) | ~~same-file Mixed~~ → **P1-C step 3 已拆**(2026-05;详 §7) | 主 controller 仅剩 Admin class(`v2/activities/:activityId/registrations`,Tag `Admin - Registrations`);原同文件 Mobile class(`v2/users/me`,4 路由)已迁出至 `activity-registrations-me-legacy.controller.ts`(Tag `Mobile - Registrations`) | `POST /api/v2/users/me/activities/:activityId/registration` / `GET /api/v2/users/me/registrations` | endpoint zero drift;主 controller 不再 surface Mixed;已有 `/api/app/v1/my/registrations` 对等(P2-5);legacy 未来 deprecate 候选,本阶段不删 |
 | 4 | [`src/modules/attachments/attachments.controller.ts`](../src/modules/attachments/attachments.controller.ts) | ~~method-level Mixed~~ → **P1-C step 2 已拆**(2026-05;详 §7) | 主 controller 当前仅 class-level `@ApiTags('Admin - Attachments')` + `@Controller('v2/attachments')`(8 个 admin 端点);原 `me/uploaded` 单方法已迁出至 `attachments-me-legacy.controller.ts`(同 `@Controller('v2/attachments')` 前缀 + Tag `Mobile - Attachments`) | `GET /api/v2/attachments/me/uploaded` | endpoint zero drift;主 controller 不再 surface Mixed;**仍无 `/api/app/v1/my/attachments` 对等端点**,legacy 只兼容、不扩展 |
 | 5 | [`src/modules/permissions/rbac.controller.ts`](../src/modules/permissions/rbac.controller.ts) | **method-level Mixed**(P1-A 补登) | class-level `@ApiTags('Ops - RBAC')` + `@Controller('v2/rbac')`,内含 1 个方法 `me/permissions` 追加 `@ApiTags('Mobile - Capabilities')` | `GET /api/v2/rbac/me/permissions` | **必须保留**;与 `/api/app/v1/me/capabilities` **语义不等价**(`me/permissions` 返 raw RBAC permission code,`me/capabilities` 返 product-level capability;沿 D-5.3);**不作为近期拆分目标** |
@@ -183,7 +183,7 @@
 1. ✅ **P1-C step 1 已完成**:[`src/modules/users/users.controller.ts`](../src/modules/users/users.controller.ts) — 3 个 `/me*` 方法物理迁出至 `users-me-legacy.controller.ts`;`users.service.ts` 544 LOC,风险可控;endpoint zero drift
 2. ✅ **P1-C step 2 已完成**:[`src/modules/attachments/attachments.controller.ts`](../src/modules/attachments/attachments.controller.ts) — `me/uploaded` 单方法迁出至 `attachments-me-legacy.controller.ts`;endpoint zero drift
 3. ✅ **P1-C step 3 已完成**:[`src/modules/activity-registrations/activity-registrations.controller.ts`](../src/modules/activity-registrations/activity-registrations.controller.ts) — 同文件 Mobile class 迁出至 `activity-registrations-me-legacy.controller.ts`;endpoint zero drift
-4. ✅ **P1-C step 4 已完成**(PR #236,merge commit `bfb93b9`):[`src/modules/attendances/attendances.controller.ts`](../src/modules/attendances/attendances.controller.ts) — 原同文件 Mobile class `AttendanceRecordsMeController` 已迁出至 `attendances-me-records-legacy.controller.ts`;主 controller 仅剩 2 个 Admin class;path / method / tag / roles / DTO / service call / operationId 全部 zero drift,OpenAPI snapshot zero drift;[`attendances.service.ts`](../src/modules/attendances/attendances.service.ts) 1157 LOC 拆 service 行为本身仍需单独立项
+4. **P1-C step 4 已完成**（[PR #236](https://github.com/BA7IEE/srvf-nest-api/pull/236)）。当时拆开后台和移动端的考勤控制器，保留原契约。当前入口以[模块注册](../src/modules/attendances/attendances.module.ts)为准。
 5. **暂不拆**:[`src/modules/permissions/rbac.controller.ts`](../src/modules/permissions/rbac.controller.ts) — `me/permissions` 语义独特(双端共用),拆分性价比低
 6. **暂不拆**:[`src/modules/dictionaries/dictionaries.controller.ts`](../src/modules/dictionaries/dictionaries.controller.ts) — 同 surface 双 class,风险低,拆分性价比低
 
@@ -209,8 +209,8 @@
 - ❌ **不重排 Swagger Tag 体系**(沿 v0.15.0 Phase 1A 命名)
 - ❌ **不启动 Phase 1B path alias**(沿 §7 P1-D)
 - ❌ **不引入 repository 抽象层**
-- ❌ **不拆 god-service 业务逻辑**([`attendances.service.ts`](../src/modules/attendances/attendances.service.ts) 1157 LOC / [`attachments.service.ts`](../src/modules/attachments/attachments.service.ts) 826 LOC / [`activity-registrations.service.ts`](../src/modules/activity-registrations/activity-registrations.service.ts) 750 LOC / [`activities.service.ts`](../src/modules/activities/activities.service.ts) 607 LOC 行为零变更;LOC 数为 2026-05-23 实测,已计入 state-machine + audit-recorder 抽离后的余量)
-- ❌ **P1-C step 4 已完成(PR #236)后不得顺手 deprecate `/api/v2/users/me/attendance-records` / 改 [`attendances.service.ts`](../src/modules/attendances/attendances.service.ts) / 改 DTO / 改 OpenAPI snapshot / 启动 Phase 1B alias**(沿 §7 P1-C 项 4 / §7 P1-D / §6 项 6;若需推进必须单独立项)
+- 逻辑重构不在当时的控制器拆分范围内。
+- P1-C 拆分当时仅做文件拆分。旧考勤单据和读取入口均已退役，现行规则见[场次考勤](reference/attendance-authz-wecom.md)。
 - ❌ **不改 OpenAPI snapshot / contract 测试期望值**(P1-C 拆分必须保证 snapshot zero drift)
 - ❌ **不改任何 audit log 事件命名 / 字段**
 
@@ -218,9 +218,9 @@
 
 ## 9. App / System surface semantic locks
 
-> 本节把 [`api-client-boundary §19.7`](reference/api-client-boundary.md) 中与 API surface 相关的 D-series 决策承接到 active policy;根 [`AGENTS.md §2`](../AGENTS.md) 是恒读入口。
+> 本节把 [`api-client-boundary §19.7`](reference/api-client-boundary.md) 中与 API surface 相关的 D-series 决策承接到 active policy;根 [`AGENTS.md`](../AGENTS.md) 是恒读入口。
 > `api-client-boundary §19.7` 保留 decision-lock 全文;本节是 execution policy(常规 PR 直接引用)。
-> 冲突时:沿根 AGENTS §0 权威顺序处理;本节 > 归档评审稿。
+> 冲突时:按根 AGENTS.md 核对代码和实际证据;本节 > 归档评审稿。
 
 ### 9.1 contribution-rules belongs to the System / Ops surface
 
@@ -266,7 +266,7 @@
 - `/me/*` is for **identity / account / profile / capability** resources(身份与账号本体)。
 - `/my/*` is for **business records owned by the current linked member**(本人持有的业务记录)。
 - New App endpoints must choose `/me` or `/my` before implementation; **do not mix** identity resources and owned business records under one path family。
-- Current examples(沿 v0.15.0 Phase 2 P2-0 ~ P2-7 落地):
+- 现行示例
   - `/api/app/v1/me`
   - `/api/app/v1/me/account`
   - `/api/app/v1/me/profile`
@@ -275,7 +275,7 @@
   - `/api/admin/v1/me`(**Admin surface** 本人身份只读 bootstrap,2026-06-14;`/me = 身份` 原则跨 surface 适用——管理后台登录后取本人昵称/头像/角色。**只读**,不内联角色/权限——权限走 `/api/system/v1/rbac/me/permissions`〔§9.4〕;与 App `/me` **物理隔离、DTO 不派生**〔§2.1〕)
   - `/api/app/v1/my/activities`
   - `/api/app/v1/my/registrations`
-  - `/api/app/v1/my/attendance-records`
+  - `/api/app/v1/my/participation-summary`
   - `/api/app/v1/my/certificates`
 - 新增 `/api/app/v1/me/<owned-business-record>` 或 `/api/app/v1/my/<identity-or-capability>` 这种语义错配的路径视作越权,**必须**回退并回到 [`api-client-boundary §19.7 D-5.4`](reference/api-client-boundary.md)。
 - This section executes `api-client-boundary §19.7 D-5.4`.

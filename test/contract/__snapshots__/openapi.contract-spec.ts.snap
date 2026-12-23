@@ -33220,7 +33220,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "totalItems": {
         "description": "目录条目总数(= 全部业务区/分组下 items 数之和)。前端可用它自证「拿全了没有」,不必自己遍历求和。",
-        "example": 237,
+        "example": 260,
         "type": "number",
       },
     },

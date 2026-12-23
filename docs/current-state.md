@@ -1,15 +1,19 @@
 # 现实状态与生产边界
 
-[首发验收进度](stage1/PROGRESS.md)列出本轮联测的三仓程序提交、阶段一验收范围和延期项。队友已完成主要操作。完整候选还在独立分支，未获正式发布批准。
+日常开发与联调以三仓各自的 `main` 为准。2026-12-24 核对的后端主线含 **173 条迁移**。
+[三仓主线与首发验收记录](stage1/PROGRESS.md)列出当时的提交和历史联测范围。线上运行版本须以现场回执确认。
+
+本次主线核对中，`pnpm cutover:check` 的 3b、4b 签字与迁移、seed 及登记表读数不一致，
+完整范围的 9a 仍有延期项，6b、10a、10b 待人工复核。切换前须逐项复核并取得授权。
 
 ## 环境与启用边界
 
-- 早期验收域名已退役，阶段一临时入口已撤。队友联测站使用独立的程序和合成库。新环境不得带入联测任务页、辅助账号或演练数据。部署与切换需另获批准。
-- B198 对应独立的 168 条迁移合成库。正式安装核对目标库自己的迁移名称与校验值、角色和恢复点。正式环境不得使用演练备份、计分样本或测试身份。
+- 早期验收域名已退役，阶段一临时入口已撤。队友联测时使用独立的程序和合成库。新环境不得带入联测任务页、辅助账号或演练数据。部署与切换需另获批准。
+- 历史 B198 演练时的合成库有 168 条迁移。正式安装核对目标库自己的迁移名称与校验值、角色和恢复点。正式环境不得使用演练备份、计分样本或测试身份。
 - 隔离联测已取得企微登录、绑定及通知卡片回接的手机回执。正式环境须独立核对可信域、回调和出口，并分别验证身份与消息通道；启用由维护者批准。实现见[当前接入说明](reference/attendance-authz-wecom.md)。
 - 前端与 API 走同源 HTTPS。H5 续登 Cookie 为 `__Host-srvf_h5_refresh`，启用 Secure、HttpOnly 和 SameSite=Strict。企微浏览器授权的临时 Cookie 单独使用 SameSite=Lax。变更拓扑前须重新评审，不自行打开 credentialed CORS。
 - 2026-08-20 的 PG16、镜像与 readiness 验证仅为 `APP_ENV=smoke` 第一阶段，不是生产验收。
-  v0.66.0 pre-release 永久不代表可部署；首次安装先核[空库前提和同版迁移](ops/server-deployment-runbook.md)，按[更正模块安装前提](ops/r5-human-correction-installation.md#安装前提)核对预置角色。
+  v0.66.0 pre-release 永久不代表可部署；首次安装先核[空库前提和同版迁移](ops/server-deployment-runbook.md)，按[更正模块安装前提](ops/r5-human-correction-installation.md#迁移与角色)核对预置角色。
 - 活动 v1.1、R5、D8-OPS、保险及真实外部通道的生产启用均需维护者另行执行。
   切换前仍需逐项确认入口、权限、镜像、实际提交、工作器排空、稳定观察和授权记录。
   仓内证据不得代替现场回执。
@@ -21,7 +25,7 @@
 - E3 来源/映射证明与影子复核能力已仓内交付，31 类真实映射继续 hold；
   shadow/Gate 关闭，真实业务未验收。详见 [影子对账](ops/contribution-shadow-reconciliation.md)。
 - E4 关闭时，新活动按活动类型和考勤角色匹配 ContributionRule。选择政策不等于启用 policy_v1。启用新版须单独批准并核对规则、目录及写入前置，见[贡献结算](ops/activity-contribution-settlement.md)。已冻结版本不随开关重算。
-  首发无历史业务数据。新环境按同版迁移初始化，已存在的库禁止清空重建。历史失败、验收与预算见
+  首次空库演练无历史业务数据。新环境按同版迁移初始化，已存在的库禁止清空重建。历史失败、验收与预算见
   [R5 发布准备](plans/activity-os-r5-limited500-release-readiness.md) 和
   [账本预算](plans/activity-os-r5-e4-ledger-commit-budget.md)；active500 边界不变。
 - `ACTIVITY_V11_WORKFLOW_ENABLED` 不由 AI 开启。开闸前执行 `pnpm cutover:check` 并按业务合同顺序：

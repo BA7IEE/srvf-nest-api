@@ -1,22 +1,10 @@
 # Architecture Boundary Policy
 
-> **Status**:active policy
-> **Scope**:SRVF V2 derived project (`srvf-nest-api`)
-> **Source decision**:[`AGENTS.md §2 D-7`](../AGENTS.md)(decision-lock entry;不再重开讨论)
-> **Purpose**:define when new logic should stay in an application service and when it should be extracted into a named boundary class.
-
----
+> 现行职责划分见 [AGENTS.md](../AGENTS.md) 中的「实现边界与既定决策」。
 
 ## 1. Purpose
 
-本文档把 [`AGENTS.md §2 D-7`](../AGENTS.md) 的"架构边界 6 类"决策正式承接到 active execution policy。
-
-- [`AGENTS.md §2 D-7`](../AGENTS.md) remains the **decision-lock entry**(出处 / 不再重开讨论;全文在 reference)。
-- 本文档 is the **execution policy** for future code changes(常规 PR 直接引用)。
-
-The goal is **not** to force large rewrites. The goal is to prevent new service-level god objects by **naming the boundary before code grows**(沿 [`docs/current-state.md §4 P2`](current-state.md) god-service 债务条目)。
-
----
+应用服务负责事务与流程编排。下文列出六类职责、现有实现和拆分时机，便于新增逻辑时找到对应位置。
 
 ## 2. Core rule
 
@@ -56,7 +44,7 @@ Use a Presenter when the logic is mainly about converting internal models / Pris
 - mobile / admin / public views diverge across the same entity
 
 **Current example**:
-- [`src/modules/attendances/attendance-presenter.ts`](../src/modules/attendances/attendance-presenter.ts)(P1-4 第一刀;序列化方法在 service 内被 15 处调用,命中第一条 trigger)
+- [`src/modules/attendances/attendance-punch-presenter.ts`](../src/modules/attendances/attendance-punch-presenter.ts) 组装场次打卡响应。
 
 ### 3.2 QueryService
 
@@ -98,7 +86,7 @@ Use a Policy when the logic decides **whether an action is allowed** or **how a 
 - controller-level request parsing
 
 **Current examples**:
-- [`src/modules/attendances/time-overlap-policy.ts`](../src/modules/attendances/time-overlap-policy.ts)
+- [`src/modules/attendances/attendance-punch-location-policy.ts`](../src/modules/attendances/attendance-punch-location-policy.ts)
 - [`src/modules/users/users.policy.ts`](../src/modules/users/users.policy.ts)
 
 ### 3.4 StateMachine
@@ -119,7 +107,7 @@ Use a StateMachine when an entity has a **finite set of states** and actions mov
 - cross-aggregate side effects
 
 **Current example**:
-- [`src/modules/attendances/attendance-sheet-state-machine.ts`](../src/modules/attendances/attendance-sheet-state-machine.ts)
+- [`src/modules/attendances/attendance-qr-state-machine.ts`](../src/modules/attendances/attendance-qr-state-machine.ts)
 
 ### 3.5 AuditRecorder
 
@@ -140,7 +128,7 @@ Use an AuditRecorder when **repeated audit log payload assembly** starts to domi
 - unrelated side effects
 
 **Current example**:
-- [`src/modules/attendances/attendance-audit-recorder.ts`](../src/modules/attendances/attendance-audit-recorder.ts)
+- [`src/modules/attendances/attendance-punch-audit-recorder.ts`](../src/modules/attendances/attendance-punch-audit-recorder.ts)
 
 ### 3.6 Effect
 
@@ -160,7 +148,7 @@ Use an Effect when a business action triggers an **external or deferred side eff
 
 **Current status**:
 - **First real Effect path is now active**: [`src/modules/notifications/notification-outbox.handlers.ts`](../src/modules/notifications/notification-outbox.handlers.ts) + [`notification-dispatcher.ts`](../src/modules/notifications/notification-dispatcher.ts)(兼容实现)—— 真实副作用路径 = 微信订阅消息外部 API。招新发号/入队与 participation L1-L4 只在主业务 transaction 内写既有 outbox intent，独立 outbox worker 提交后执行 Effect；外部 HTTP 始终在主业务事务之外(§6.2)，Effect 不持有主事务、不做核心状态跃迁、不做 DTO 呈现。
-- `eventPlaceholder('attendance.recorded')` remains a domain marker inside the attendance flow；考勤退回/终审通知已由 `AttendanceNotificationProducer` 在同一业务事务内写 durable intent。
+- 现行考勤由 [AttendancePunchCommandService](../src/modules/attendances/attendance-punch-command.service.ts) 写入打卡事实。旧单据终审流程已退役，见[场次考勤](reference/attendance-authz-wecom.md)。
 - **Do not** introduce *additional* Effect classes until a real side-effect path exists(短信 / 跨系统集成等);新通知类型先回评审,不在模块内自由生长。
 
 ---
@@ -191,17 +179,17 @@ The service should **not** become a dumping ground for:
 
 | Boundary | Current file | Status |
 |---|---|---|
-| StateMachine | [`src/modules/attendances/attendance-sheet-state-machine.ts`](../src/modules/attendances/attendance-sheet-state-machine.ts) | **active**(PR #183 抽出) |
+| StateMachine | [`src/modules/attendances/attendance-qr-state-machine.ts`](../src/modules/attendances/attendance-qr-state-machine.ts) | 二维码凭证状态和可用性 |
 | StateMachine | [`src/modules/activities/activity-state-machine.ts`](../src/modules/activities/activity-state-machine.ts) | **active**(PR #200 抽出) |
 | StateMachine | [`src/modules/activity-registrations/activity-registration-state-machine.ts`](../src/modules/activity-registrations/activity-registration-state-machine.ts) | **active**(PR #197 抽出) |
-| AuditRecorder | [`src/modules/attendances/attendance-audit-recorder.ts`](../src/modules/attendances/attendance-audit-recorder.ts) | **active**(PR #185 抽出) |
+| AuditRecorder | [`src/modules/attendances/attendance-punch-audit-recorder.ts`](../src/modules/attendances/attendance-punch-audit-recorder.ts) | 打卡审计 |
 | AuditRecorder | [`src/modules/activities/activity-audit-recorder.ts`](../src/modules/activities/activity-audit-recorder.ts) | **active**(PR #201 抽出) |
 | AuditRecorder | [`src/modules/activity-registrations/activity-registration-audit-recorder.ts`](../src/modules/activity-registrations/activity-registration-audit-recorder.ts) | **active**(PR #198 抽出) |
 | AuditRecorder | [`src/modules/attachments/attachment-audit-recorder.ts`](../src/modules/attachments/attachment-audit-recorder.ts) | **active**(PR #203 抽出) |
-| Policy | [`src/modules/attendances/time-overlap-policy.ts`](../src/modules/attendances/time-overlap-policy.ts) | **active** |
+| Policy | [`src/modules/attendances/attendance-punch-location-policy.ts`](../src/modules/attendances/attendance-punch-location-policy.ts) | 打卡位置判定 |
 | Policy | [`src/modules/users/users.policy.ts`](../src/modules/users/users.policy.ts) | **active** |
 | Calculator | [`src/modules/attendances/contribution-calculator.ts`](../src/modules/attendances/contribution-calculator.ts) | **active**:accepted adjacent pattern;not one of the six D-7 names but follows the same extraction discipline(纯计算、无 Prisma 写、无 audit) |
-| Presenter | [`src/modules/attendances/attendance-presenter.ts`](../src/modules/attendances/attendance-presenter.ts) | **active**(P1-4 第一刀,2026-06-10 方案 A 拍板抽出;select 查询策略不随迁,留 service) |
+| Presenter | [`src/modules/attendances/attendance-punch-presenter.ts`](../src/modules/attendances/attendance-punch-presenter.ts) | 打卡响应组装 |
 | QueryService | none required yet | **deferred** |
 | Effect | [`src/modules/notifications/notification-outbox.handlers.ts`](../src/modules/notifications/notification-outbox.handlers.ts) | **active**(GAP-005 S3/D-Outbox;首个真实 Effect = 微信外部 API;业务 targeted intent 由 outbox worker 驱动) |
 
