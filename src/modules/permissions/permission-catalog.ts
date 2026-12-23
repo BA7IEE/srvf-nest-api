@@ -453,7 +453,7 @@ export const RBAC_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
 ];
 
 // P0-F PR-2A(2026-05-18):配置类接口 RBAC 接入第一批(19 条)。
-// 沿评审稿 [`docs/first-release-p0f-pr2-config-rbac-review.md`](../docs/first-release-p0f-pr2-config-rbac-review.md)
+// 沿评审稿 [`docs/archive/reviews/first-release-p0f-pr2-config-rbac-review.md`](../../../docs/archive/reviews/first-release-p0f-pr2-config-rbac-review.md)
 // §4.2 + 用户拍板 D1=A / D3=A / D4=A。
 //
 // **code 命名规则**:3 段 kebab-case `module.action.resource_type`;沿 D7-RBAC v1.2 正则
@@ -796,7 +796,7 @@ export const ROLE_BINDING_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
 // 终态 scoped-authz PR10「authz/explain 端点」(2026-07-02;冻结稿 §7.6):权限解释诊断码(1 条)。
 // POST admin/v1/authz/explain 的调用者判权码(goal 决断①:R 模式 rbac.can 单轨;绑 ops-admin,非 reserved);
 // deny 是数据不是错误 —— 入参合法即 200 返 decision(goal 决断②),端点无 audit(决断④)。
-// F3「C 组」(2026-07-04;冻结路线图 admin-api-fe-integration-roadmap.md §4 C2/C3 + §6.2 D8):
+// F3「C 组」(2026-07-04;冻结路线图 docs/archive/reviews/admin-api-fe-integration-roadmap.md §4 C2/C3 + §6.2 D8):
 // +2 诊断码(explain-batch 批量壳 / action-state 批量业务态闸;均绑 ops-admin,镜像单条 explain;1→3 条)。
 export const AUTHZ_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   {
@@ -847,7 +847,7 @@ export const ANNOUNCEMENT_IMPORT_PERMISSION_SEED: ReadonlyArray<RbacPermissionSe
 ];
 
 // F1「A 组:搜索 & 选择器 + resolve-labels」(2026-07-04;冻结路线图
-// admin-api-fe-integration-roadmap.md §4 A7 / §6.2 D5):批量 id→label 诊断读码(1 条,
+// docs/archive/reviews/admin-api-fe-integration-roadmap.md §4 A7 / §6.2 D5):批量 id→label 诊断读码(1 条,
 // 绑 ops-admin,非 reserved)。入口码门控"能否调用本工具",各 type 实际可解析范围仍由
 // 各资源自身既有 .read.* 码 per-type 过滤(D2),两层权限互不替代。
 export const META_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
@@ -956,7 +956,7 @@ export const PR_2A_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
 ];
 
 // P0-F PR-2B(2026-05-18):配置类接口 RBAC 接入第二批(15 条)。
-// 沿评审稿 [`docs/first-release-p0f-pr2-config-rbac-review.md`](../docs/first-release-p0f-pr2-config-rbac-review.md)
+// 沿评审稿 [`docs/archive/reviews/first-release-p0f-pr2-config-rbac-review.md`](../../../docs/archive/reviews/first-release-p0f-pr2-config-rbac-review.md)
 // §4.3 + 用户拍板 D1=A / D2=A。
 //
 // **code 命名规则**:3 段 kebab-case `module.action.resource_type`;沿 D7-RBAC v1.2 正则
@@ -1092,7 +1092,7 @@ export const PR_2B_RESET_CREDENTIALS_CODE = 'storage-setting.reset.credentials';
 
 // =========================================================================
 // P0-F PR-3B(2026-05-18):users 模块 RBAC 接入新增 7 条 user.* permission。
-// 沿评审稿 docs/first-release-p0f-pr3-users-rbac-review.md §4.2 + §6.2 + D1=A / D2=B / D3=A。
+// 沿评审稿 docs/archive/reviews/first-release-p0f-pr3-users-rbac-review.md §4.2 + §6.2 + D1=A / D2=B / D3=A。
 //
 // 端点 → permission 映射(沿评审稿 §4 / §6 / §8):
 //   GET    /api/users              → user.read.account
@@ -1171,7 +1171,7 @@ export const USER_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
 
 // =========================================================================
 // P0-F PR-4B(2026-05-18):audit-logs 模块 RBAC 接入新增 1 条 audit-log.* permission。
-// 沿评审稿 docs/first-release-p0f-pr4-audit-logs-rbac-review.md §4.2 + §6.2 + D1=A / D2=B / D3=A / D4=A / D5=A。
+// 沿评审稿 docs/archive/reviews/first-release-p0f-pr4-audit-logs-rbac-review.md §4.2 + §6.2 + D1=A / D2=B / D3=A / D4=A / D5=A。
 //
 // 端点 → permission 映射(沿评审稿 §4 / §7):
 //   GET /api/v2/audit-logs        → audit-log.read.entry(list)
@@ -2160,10 +2160,10 @@ export const MEMBER_INSURANCE_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed>
 // recruitment-cycle 3 码 + recruitment-application 2 码,全部绑 biz-admin(E-R-19,无例外);
 // 公开报名/查询走 open/v1 无账号 pre-auth,**无 RBAC 码**(分叉①/②);取证件照 signed-URL 复用
 // recruitment-application.read.record(不另加码,配套②)。5 码端点 T3 实装,T1 期间孤码(WARN 预期)。
-// 招新二期 T1(2026-06-19;冻结评审稿 recruitment-phase2-review.md §3.4 / E-R2-11):recruitment-application
+// 招新二期 T1(2026-06-19;冻结评审稿 docs/archive/reviews/recruitment-phase2-review.md §3.4 / E-R2-11):recruitment-application
 // +3 码(mark.threshold / evaluate.assessment / promote.member),全绑 biz-admin;公示名单复用 read.record;
 // 端点 T2/T3 实装,T1 期间孤码(WARN 预期)。
-// 招新闭环优化 S3(2026-06-24;评审稿 recruitment-phase4-loop-optimization-review.md §11 / Q-P4-10):
+// 招新闭环优化 S3(2026-06-24;评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §11 / Q-P4-10):
 // recruitment-application +1 码 read.sensitive(敏感查看),全绑 biz-admin 无例外;read.record 语义收窄为脱敏。
 // 实装即用(详情明文闸 + 证件照 signed-URL),无孤码;上文「signed-URL 复用 read.record」自本切片起改判 read.sensitive。
 export const RECRUITMENT_CYCLE_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
@@ -2199,7 +2199,7 @@ export const RECRUITMENT_APPLICATION_PERMISSION_SEED: ReadonlyArray<RbacPermissi
     description:
       '普通查看:脱敏列表 + 脱敏详情 + 公示名单 + 工作台 stats(明文证件号/手机 + 证件照 signed-URL 走 read.sensitive;读记 placeholder 审计)',
   },
-  // 招新闭环优化 S3(2026-06-24;评审稿 recruitment-phase4-loop-optimization-review.md §11.1 / Q-P4-10):
+  // 招新闭环优化 S3(2026-06-24;评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §11.1 / Q-P4-10):
   // 敏感查看从 read.record 切出。read.record 语义收窄为脱敏;明文证件号/手机(详情)+ 证件照 signed-URL 改判此码。
   // 默认绑 biz-admin(沿 BIZ_ADMIN_PERMISSION_SEED 过滤;§11.2 迁移:现持 read.record 的 biz-admin 补挂本码 → 明文行为不回退)。
   {
@@ -2217,7 +2217,7 @@ export const RECRUITMENT_APPLICATION_PERMISSION_SEED: ReadonlyArray<RbacPermissi
     resourceType: 'manual',
     description: '人工待核 resolve(外籍等;通过→发临时编号 / 不通过→未通过;评审稿分叉④)',
   },
-  // 招新二期 +3(2026-06-19;评审稿 recruitment-phase2-review.md §3.4 / E-R2-11,全绑 biz-admin 无例外)
+  // 招新二期 +3(2026-06-19;评审稿 docs/archive/reviews/recruitment-phase2-review.md §3.4 / E-R2-11,全绑 biz-admin 无例外)
   {
     code: 'recruitment-application.mark.threshold',
     module: 'recruitment-application',
@@ -2242,7 +2242,7 @@ export const RECRUITMENT_APPLICATION_PERMISSION_SEED: ReadonlyArray<RbacPermissi
     description:
       '一键发号:公示报名按拼音序批量发永久编号 + 建 User+Member+档案+紧急联系人(评审稿 D-R2-5)',
   },
-  // 招新可用性收口 F2(2026-07-11;评审稿 recruitment-usability-closeout-review.md §3 R1,绑 biz-admin):
+  // 招新可用性收口 F2(2026-07-11;评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §3 R1,绑 biz-admin):
   {
     code: 'recruitment-application.update.record',
     module: 'recruitment-application',
@@ -2269,7 +2269,7 @@ export const RECRUITMENT_APPLICATION_PERMISSION_SEED: ReadonlyArray<RbacPermissi
   },
 ];
 
-// 招新三期(入队:志愿者→队员)T2(2026-06-19;冻结评审稿 recruitment-phase3-review.md §3.4 / E-J-8):
+// 招新三期(入队:志愿者→队员)T2(2026-06-19;冻结评审稿 docs/archive/reviews/recruitment-phase3-review.md §3.4 / E-J-8):
 // team-join-cycle 3 码 + team-join-application 3 码(read / mark.gate / evaluate.assessment),全绑 biz-admin。
 // app/v1 自助面 self-scope **无 RBAC 码**(镜像 insurances me)。join.member(一键入队)随 T4 controller 落
 // (避免 rbacmap 孤码:本 PR 码全有 admin controller call-site)。
@@ -2409,7 +2409,7 @@ export const CONTENT_ATTACHMENT_PERMISSION_SEED: ReadonlyArray<RbacPermissionSee
 ];
 
 // 统一通知模块 S1 站内信渠道(2026-06-25;冻结评审稿
-// docs/archive/reviews/unified-notification-dispatcher-review.md §9.2 + member-notification-review.md §4):
+// docs/archive/reviews/unified-notification-dispatcher-review.md §9.2 + docs/archive/reviews/member-notification-review.md §4):
 // notification.* 5 码,全绑 biz-admin(镜像 content;app 会员读取面零码 = canUseApp 闸 + 可见级)。
 // 不开 read.other / publish.emergency(通知是广播无 owner-scope;紧急召集仍是 publish 一种;沿原 T0 §4)。
 export const NOTIFICATION_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
@@ -2468,7 +2468,7 @@ export const NOTIFICATION_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   },
 ];
 
-// F4「D 组」memberships(2026-07-04;冻结路线图 admin-api-fe-integration-roadmap.md §4 / §6.2):
+// F4「D 组」memberships(2026-07-04;冻结路线图 docs/archive/reviews/admin-api-fe-integration-roadmap.md §4 / §6.2):
 // 归属迁移(transfer)业务写码(1 条,绑 biz-admin —— 组织变更业务写,区别于 membership.{list,read,set,end}
 // 4 条 ops-admin 管理面码;POST admin/v1/memberships/transfer 单事务 end 旧 + create 新)。
 export const MEMBERSHIP_TRANSFER_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [

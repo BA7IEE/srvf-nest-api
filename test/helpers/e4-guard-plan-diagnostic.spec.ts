@@ -86,7 +86,7 @@ describe('E4 guard planning diagnostic offline', () => {
   });
   it('uses the established dedicated D5 entry and exact cloud scope', () => {
     const workflow = fs.readFileSync(
-      resolve(__dirname, '../../.github/workflows/activity-os-r5-e4-validation.yml'),
+      resolve(__dirname, '../fixtures/archived-e4-validation.yml.txt'),
       'utf8',
     );
     const job = workflow.split('\n  guard-plan:\n')[1];

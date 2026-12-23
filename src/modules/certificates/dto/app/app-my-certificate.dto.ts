@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 // Phase 2 P2-7 App /api/app/v1/my/certificates 列表项出参。
-// 沿 docs/app-api-p2-7-my-certificates-review.md §5.1 v0.1 字段集**恰好 12 项**;
+// 沿 docs/archive/reviews/app-api-p2-7-my-certificates-review.md §5.1 v0.1 字段集**恰好 12 项**;
 // §5.2 默认锁定**不返回** memberId / verifiedBy / verifier / supersededByCertId /
 // supersededBy / replacedCertificates / updatedAt / deletedAt / expireNotifyDueAt。
 //

@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import type { AppAccessReason } from './app-access-reason';
 
-// Phase 2 P2-1 App /me/capabilities 出参。沿 docs/app-api-phase-2-review.md §4.2 冻结结构。
+// Phase 2 P2-1 App /me/capabilities 出参。沿 docs/archive/reviews/app-api-phase-2-review.md §4.2 冻结结构。
 // 铁律(§4.3):
 // 1) 字段集是 product-level capability map,**不是** RBAC permission code 列表
 // 2) capability **不是授权证明**;后端写端点必须重新做四维校验(沿 D-5.3 + Phase 0.7 §3.2)

@@ -263,7 +263,7 @@ export class UsersService {
   }
 
   // ============ /me/password(P0-D PR-3 本人自助改密)============
-  // 沿 docs/first-release-p0d-change-my-password-review.md §5.2 流程顺序:
+  // 沿 docs/archive/reviews/first-release-p0d-change-my-password-review.md §5.2 流程顺序:
   //   1. findFirst(notDeletedWhere) 拿当前 passwordHash;找不到 → USER_NOT_FOUND
   //   2. bcrypt.compare(dto.oldPassword, user.passwordHash);失败 → OLD_PASSWORD_INVALID
   //   3. 严格 === 比较 oldPassword / newPassword(密码大小写敏感、空白显著,不 trim / toLowerCase);

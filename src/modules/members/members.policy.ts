@@ -30,7 +30,7 @@ export function normalizeMemberNo(raw: string): string {
   return raw.trim();
 }
 
-// gradeCode 6 项 AND 校验(对应 docs/v2-api-contract.md §4.3,与 organizations 同模式):
+// gradeCode 6 项 AND 校验(对应 docs/archive/v2-api-contract.md §4.3,与 organizations 同模式):
 //   dict_type.code = MEMBER_GRADE_DICT_CODE
 //   dict_type.status = ACTIVE
 //   dict_type.deletedAt = null

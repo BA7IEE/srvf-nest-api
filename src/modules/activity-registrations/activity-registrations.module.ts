@@ -63,7 +63,7 @@ import { AppManagedActivityAllocationBatchesController } from './controllers/app
 //
 // Route B Phase 4d2(2026-06-01):`ActivityRegistrationsMeController`(`/api/v2/users/me/*` 4 端点)
 // 已删除(app/v1/my/registrations* 对等存在,队员流由 app-my-registrations-*.e2e 覆盖;
-// 沿 docs/api-surface-migration-plan.md §6 Phase 4)。
+// 沿 docs/archive/api-surface-migration-plan.md §6 Phase 4)。
 // 终态 scoped-authz PR12(2026-07-02;冻结稿 §11 PR12+ 逐面迁移第一批):导入 AuthzModule 注入
 // AuthzService —— list/approve/reject/cancelAdmin/exportCsv 判权从 rbac.can 切 authz.can/explain
 // (list/exportCsv 带 {type:'activity', id} 父 ref;approve/reject/cancelAdmin 带
@@ -83,7 +83,7 @@ import { AppManagedActivityAllocationBatchesController } from './controllers/app
     // 报名通知 L1 durable outbox:producer 在报名事务内 enqueue，独立 worker commit 后执行 Effect；
     // producer → notifications **单向**，通知绝不回调报名。
     NotificationsModule,
-    // F2/B1(admin-api-fe-integration-roadmap.md §4 B1;D7 拍板):供 listAllForAdmin 注入
+    // F2/B1(docs/archive/reviews/admin-api-fe-integration-roadmap.md §4 B1;D7 拍板):供 listAllForAdmin 注入
     // OrganizationsService.queryDescendantOrgIds()(closure 只读展开,非判权)。
     OrganizationsModule,
     AttachmentsModule,

@@ -4,7 +4,7 @@ import {
   toMemberProfileDocumentTypeCode,
 } from './recruitment.constants';
 
-// 招新可用性收口 F1(2026-07-11;评审稿 recruitment-usability-closeout-review.md §2.5/E-U-1):
+// 招新可用性收口 F1(2026-07-11;评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §2.5/E-U-1):
 // OCR 日封顶计数键的北京自然日(固定 UTC+8)派生 —— 锁定跨日边界(UTC 16:00 = 北京次日 00:00)。
 describe('beijingDateKey · 北京自然日 key(UTC+8 固定日界)', () => {
   it('UTC 当日 15:59:59.999(北京 23:59:59)→ 仍是当日', () => {

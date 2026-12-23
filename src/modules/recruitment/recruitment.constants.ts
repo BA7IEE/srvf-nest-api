@@ -259,7 +259,7 @@ export const RECRUITMENT_MAX_AGE = 60;
 const BEIJING_UTC_OFFSET_HOURS = 8;
 
 // =============================================================================
-// 招新可用性收口 F1(2026-07-11;评审稿 recruitment-usability-closeout-review.md §2.5/§6.1)
+// 招新可用性收口 F1(2026-07-11;评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §2.5/§6.1)
 // =============================================================================
 
 // 「同轮活跃报名」排除态集合(openid/phone/idCardNumber 三键去重共用;与 partial unique 的
@@ -420,7 +420,7 @@ export const ID_CARD_IMAGE_MAX_BYTES = 5 * 1024 * 1024; // 5MB 上限(证件照�
 export const ID_CARD_IMAGE_ALLOWED_MIME: ReadonlyArray<string> = ['image/jpeg', 'image/png'];
 // admin 取图 signed-URL TTL(配套②;短 TTL)
 export const ID_CARD_IMAGE_SIGNED_URL_TTL_SECONDS = 300;
-// OCR 鉴伪版充分利用(2026-06-29;评审稿 recruitment-ocr-anti-forgery-enrichment-review.md §3.1/E4):
+// OCR 鉴伪版充分利用(2026-06-29;评审稿 docs/archive/reviews/recruitment-ocr-anti-forgery-enrichment-review.md §3.1/E4):
 // 主体框 / 头像裁剪图 storage key 前缀(镜像 idCardImageKey 形态:prefix + cycleId + uuid + ext;
 // 裁剪图为腾讯返 base64 JPEG,ext 恒 jpg)。仅 mainland_id 鉴伪版 submit 路径写入。
 export const ID_CARD_CROP_IMAGE_KEY_PREFIX = 'recruitment/id-card-crop';
@@ -500,7 +500,7 @@ export const EMERGENCY_CONTACTS_MIN = 2;
 export { maskIdCard };
 
 // =============================================================================
-// 招新四期 S4a:H5 + 手机身份链(2026-06-24;评审稿 recruitment-phase4-loop-optimization-review.md §3)
+// 招新四期 S4a:H5 + 手机身份链(2026-06-24;评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §3)
 // =============================================================================
 
 // 报名前身份会话 TTL(§3.3「如 30min」):验码 → 发 token,token 30min 内一次性消费

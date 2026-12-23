@@ -16,7 +16,7 @@ import { ListAppMyCertificatesQueryDto } from '../dto/app/list-app-my-certificat
 import { LoginScoped } from '../../../common/decorators/route-authz.decorator';
 
 // Phase 2 P2-7 App /api/app/v1/my/certificates Mobile Controller(1 endpoint)。
-// 沿 docs/app-api-p2-7-my-certificates-review.md §7.2 + D-P2-7-10:
+// 沿 docs/archive/reviews/app-api-p2-7-my-certificates-review.md §7.2 + D-P2-7-10:
 //   - **新建** @Controller('app/v1/my');物理路径 src/modules/certificates/controllers/
 //   - 与本人报名、本人活动共用 app/v1/my 前缀，按各自资源路径区分。
 //   - **不**挂 @Roles(沿 P2-2 ~ P2-6 范式;App 不用 Role 短路);ADMIN 兼队员可用走

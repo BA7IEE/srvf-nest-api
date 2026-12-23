@@ -6,7 +6,7 @@ import { buildLoggerModuleParams } from './logger-options';
 
 // V2 A4-1:logger redact 清单单元测试。
 // 黑盒断言 buildLoggerModuleParams 返回的 pinoHttp.redact.paths 包含
-// docs/srvf-foundation-baseline.md §8.2 各类敏感字段。
+// docs/archive/srvf-foundation-baseline.md §8.2 各类敏感字段。
 //
 // 不启动 NestJS、不连数据库、不调用 pino 实例,仅静态断言常量集合。
 

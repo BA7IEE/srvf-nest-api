@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { MemberStatus, Role, UserStatus } from '@prisma/client';
 import type { AppAccessReason } from './app-access-reason';
 
-// Phase 2 P2-1 App /me 出参。沿 docs/app-api-phase-2-review.md §5.1 + §6.1;
+// Phase 2 P2-1 App /me 出参。沿 docs/archive/reviews/app-api-phase-2-review.md §5.1 + §6.1;
 // 字段集上限 L0 + L1(本人);**严禁**继承 / Pick / Omit / Mapped Types Admin DTO。
 // L3 字段(passwordHash / refreshToken / tokenHash / secret*)永不出现。
 // role 仅作前端 UI hint(L1 本人;沿 Phase 0.6 §2.2 #2.18),**非授权依据**;

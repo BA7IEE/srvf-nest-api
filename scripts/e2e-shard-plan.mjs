@@ -1,22 +1,8 @@
 #!/usr/bin/env node
 /**
- * 夜间串行 e2e 线(.github/workflows/nightly-e2e-leaks.yml)的**分片清单唯一真相源**。
- *
- * 为什么不用 `jest --shard N/M`(白天 CI 用的那种):
- *   `--shard` 按文件哈希均分,同域 spec 会被打散到不同进程。夜间线的价值不是"跑得快",
- *   是 `--detectOpenHandles` 在**单进程连续跑**时能观察到 spec 之间累积出来的句柄泄漏。
- *   哈希均分会把"同族共享的单例 / 缓存"这类泄漏的两端拆到不同片里,片内看不见。
- *   故本文件按**域**切:同域 spec 仍连续跑在同一个 node 进程里。
- *
- * 分片数为什么是 2(不是 3、4):
- *   activity 族单族就约 29 分钟,是**不可再分的地板** —— 切到 4 片一秒都省不下来,
- *   3 片相对 2 片也只买到约 10 分钟墙钟。片数是与检出能力的直接权衡(片越多,
- *   每个进程能观察到的累积状态越少),所以取"够用就好"的最小值:2。
- *
- * ⚠️ 本文件与 workflow 的分工:
- *   本文件只**算**清单(纯函数,无副作用),workflow 负责**核**清单 ——
- *   每片断言 jest 实际收到的 suite 数等于这里的预算数,两片之和等于磁盘上的文件数。
- *   少了这一核,新增 spec 落不进任何一片时会**每片都绿 = 静默漏跑**,与漏跑等价。
+ * 夜间 E2E 以业务模块分片，每片由一个 Jest 进程串行执行 detectOpenHandles。
+ * 保持同模块用例在一起，以便发现跨文件累积的句柄。不同片之间不共享进程。
+ * --verify 检查清单互斥且完整，workflow 再核对每片实际执行的 suite 数。
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -34,36 +20,42 @@ const AUTHENTICATED_SUITES = JSON.parse(
 );
 const AUTHENTICATED_PATHS = new Set(AUTHENTICATED_SUITES.map(({ file }) => `test/e2e/${file}`));
 
-/**
- * 片 1 的**文件名前缀**清单(按域归族)。片 2 是 catch-all:凡不匹配这里的一律归它,
- * 所以**新增 spec 不可能落空** —— 最坏是落进片 2,而不是谁都不跑。
- *
- * 前缀取"词干"以覆盖单复数:`activit` 同时覆盖 activity* 与 activities*,
- * `member` 覆盖 member* / members* / memberships*,`attendance` 覆盖 attendance(s)*。
- * `app-` 面只把活动/出勤/报名那几支划进来,其余 app-me-* / app-my-certificates 等留在片 2。
- */
-const SHARD_1_PREFIXES = [
-  'activit',
-  'app-activit',
-  'app-managed-activit',
-  'participation',
-  'assignments',
-  'supervision',
-  'contribution',
-  'attendance',
-  'app-my-attendance',
-  'app-my-registrations',
-  'registration',
-  'member',
-  'team',
-  'recruitment',
-  'realname',
-  'emergency',
-];
-
+// #1332：原活动片按模块拆成三组，原平台片保持不变。按顺序匹配，
+// 具体前缀优先于通用前缀（如 activity-os-r5- → activity-os- → activit）。
+// 最后一片接收所有未匹配的文件，包括新模块。
 const SHARDS = [
-  { id: 1, name: '活动 · 出勤 · 队员', prefixes: SHARD_1_PREFIXES },
-  { id: 2, name: '权限 · 通知 · 资产 · 平台', catchAll: true },
+  {
+    id: 1,
+    name: '活动 R5 · 活动批次 · 报名',
+    prefixes: ['activity-os-r5-', 'activity-batch', 'activity-registration', 'registration'],
+  },
+  {
+    id: 2,
+    name: '其余活动 OS · 服务时段 · 结算与台账',
+    prefixes: ['activity-os-', 'activity-service', 'activity-settlement', 'activity-ledger'],
+  },
+  {
+    id: 3,
+    name: '活动与出勤 · 队员 · 招新',
+    prefixes: [
+      'activit',
+      'app-activit',
+      'app-managed-activit',
+      'participation',
+      'assignments',
+      'supervision',
+      'contribution',
+      'attendance',
+      'app-my-attendance',
+      'app-my-registrations',
+      'member',
+      'team',
+      'recruitment',
+      'realname',
+      'emergency',
+    ],
+  },
+  { id: 4, name: '权限 · 通知 · 资产 · 平台', catchAll: true },
 ];
 
 export const SHARD_COUNT = SHARDS.length;
@@ -78,11 +70,11 @@ const alternation = (prefixes) =>
 export function patternFor(shardId) {
   const shard = SHARDS.find((s) => s.id === shardId);
   if (!shard) throw new Error(`未知分片 ${shardId}(合法值 1..${SHARD_COUNT})`);
-  const alt = alternation(SHARD_1_PREFIXES);
-  // catch-all 用否定前瞻表达"不属于其它任何片",与片 1 的正则**同源** ——
-  // 两边各写一份清单迟早分叉,那就会出现"两片都不要"或"两片都跑"的文件。
-  const body = shard.catchAll ? `(?!(?:${alt}))` : `(?=(?:${alt}))`;
-  return `/test/e2e/${body}[^/]*\\.e2e-spec\\.ts$`;
+  // 排除前面已分配的前缀，再匹配本片。兜底片只做排除。
+  const prior = SHARDS.slice(0, SHARDS.indexOf(shard)).flatMap((s) => s.prefixes);
+  const exclude = prior.length ? `(?!(?:${alternation(prior)}))` : '';
+  const include = shard.catchAll ? '' : `(?=(?:${alternation(shard.prefixes)}))`;
+  return `/test/e2e/${exclude}${include}[^/]*\\.e2e-spec\\.ts$`;
 }
 
 function diskSpecs() {

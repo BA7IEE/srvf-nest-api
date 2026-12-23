@@ -9,7 +9,7 @@ import type {
   AdminRegistrationListItemDto,
 } from './activity-registrations.dto';
 
-// F2/B1(admin-api-fe-integration-roadmap.md §4 B1;D6 拍板):expand 白名单,仅
+// F2/B1(docs/archive/reviews/admin-api-fe-integration-roadmap.md §4 B1;D6 拍板):expand 白名单,仅
 // listAllForAdmin(admin/v1/registrations 全局横扫)消费。白名单是**响应形状**的一部分,
 // 故随 Presenter 走。
 export const REGISTRATION_EXPAND_WHITELIST = ['member', 'activity'] as const;

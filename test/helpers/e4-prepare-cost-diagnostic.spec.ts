@@ -330,7 +330,7 @@ describe('E4 prepare cost closed driver (offline; no lifecycle registered)', () 
         };
         writeFileSync(resolve(destination, 'result.json'), JSON.stringify(result));
         const workflow = readFileSync(
-          resolve(__dirname, '../../.github/workflows/activity-os-r5-e4-validation.yml'),
+          resolve(__dirname, '../fixtures/archived-e4-validation.yml.txt'),
           'utf8',
         );
         const script = workflow.match(
@@ -655,7 +655,7 @@ describe('E4 prepare cost closed driver (offline; no lifecycle registered)', () 
     expect(diagnosticTransactionMs({})).toBe(90000);
     expect(source).toContain('statisticsControl.complete()');
     const workflow = readFileSync(
-      resolve(__dirname, '../../.github/workflows/activity-os-r5-e4-validation.yml'),
+      resolve(__dirname, '../fixtures/archived-e4-validation.yml.txt'),
       'utf8',
     );
     expect(workflow).toContain('inputs.real_statistics_maximum && \'["maximum"]\'');
@@ -1068,7 +1068,7 @@ describe('E4 prepare cost closed driver (offline; no lifecycle registered)', () 
   });
   it('selects exactly ordinary-one for explicit small dispatch while preserving existing maximum selection', () => {
     const workflow = readFileSync(
-      resolve(__dirname, '../../.github/workflows/activity-os-r5-e4-validation.yml'),
+      resolve(__dirname, '../fixtures/archived-e4-validation.yml.txt'),
       'utf8',
     );
     const expression = workflow.match(/scenario: \$\{\{ (fromJSON\([^\n]+) \}\}/u)?.[1];
@@ -1515,7 +1515,7 @@ describe('E4 prepare cost closed driver (offline; no lifecycle registered)', () 
   });
   it('retains the full native artifact as numbered log chunks and never mistakes capability success for prepare success', () => {
     const workflow = readFileSync(
-      resolve(__dirname, '../../.github/workflows/activity-os-r5-e4-validation.yml'),
+      resolve(__dirname, '../fixtures/archived-e4-validation.yml.txt'),
       'utf8',
     );
     const script = workflow.match(
@@ -3109,7 +3109,7 @@ describe('real candidate migration gate independent cleanup (offline)', () => {
     { suite: 0, facts: null, expected: 1, status: 'UNKNOWN' },
   ])('keeps suite=$suite cleanup=$status fail-closed', ({ suite, facts, expected, status }) => {
     const workflow = readFileSync(
-      resolve(__dirname, '../../.github/workflows/activity-os-r5-e4-validation.yml'),
+      resolve(__dirname, '../fixtures/archived-e4-validation.yml.txt'),
       'utf8',
     );
     const script = workflow.match(

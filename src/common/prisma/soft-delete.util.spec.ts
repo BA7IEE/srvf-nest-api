@@ -2,7 +2,7 @@ import { notDeletedWhere } from './soft-delete.util';
 
 // V2 A1:soft-delete.util 纯函数单测。
 // 不启动 NestJS、不连数据库,仅断言函数输入 → 输出。
-// 形态铁律详见 docs/srvf-foundation-baseline.md §10.2。
+// 形态铁律详见 docs/archive/srvf-foundation-baseline.md §10.2。
 
 describe('notDeletedWhere', () => {
   it('未传参时返回仅含 deletedAt: null 的对象', () => {

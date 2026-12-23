@@ -42,7 +42,7 @@ import { InsuranceRequirementService } from '../insurances/insurance-requirement
 import { ActivityImageSigningService } from './activity-image-signing.service';
 
 // Phase 2 P2-4a/P2-4b App /api/app/v1/activities/* service。
-// 沿 docs/app-api-p2-4-activities-review.md §8.2 决议 D-P2-4-4 = 方案 B:
+// 沿 docs/archive/reviews/app-api-p2-4-activities-review.md §8.2 决议 D-P2-4-4 = 方案 B:
 // **新建** AppActivitiesService(不复用 ActivitiesService.list / findOne);
 // 私有 mapper toListItemDto / toDetailDto(不新建独立 AppActivityPresenter class;
 // 沿 Phase 0.7 §13.3 P0/P1 过渡)。

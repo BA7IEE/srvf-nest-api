@@ -7,7 +7,7 @@ import type { Request } from 'express';
 // 字段必须与本接口一致。第 7 阶段接入 auth 时落地具体填充逻辑。
 //
 // V2.x C-6 RBAC 实施 PR #6(2026-05-14):新增 memberId 字段(沿 D7 v1.1 §8.2 / §8.3
-// owner 判定)。User.memberId 是 V2 第一阶段批次 5 引入的可空外键(沿 ARCHITECTURE.md §12.8);
+// owner 判定)。User.memberId 是 V2 第一阶段批次 5 引入的可空外键(沿 docs/archive/ARCHITECTURE.md §12.8);
 // 取值规则:用户未绑定 member 时为 null。
 //
 // **v1 14 接口契约不变**:本字段仅扩展服务端 CurrentUserPayload 形状,**不**进入任何

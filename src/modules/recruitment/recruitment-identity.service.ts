@@ -44,7 +44,7 @@ import type {
   RecruitmentWithdrawDto,
 } from './recruitment.dto';
 
-// 招新四期 S4a(H5 + 手机身份链;2026-06-24;评审稿 recruitment-phase4-loop-optimization-review.md §3)。
+// 招新四期 S4a(H5 + 手机身份链;2026-06-24;评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §3)。
 //
 // 报名前手机身份链 + 自助换绑的 service(无账号 pre-auth)。复用 src/modules/sms 基建
 // (SmsPurpose.RECRUITMENT_BIND;userId 形参放宽 null,E-P4-4)+ wechat code2session。

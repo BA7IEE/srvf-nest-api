@@ -74,7 +74,7 @@ function buildAuditMeta(req: Request): AuditMeta {
 //
 // 队员自助报名流(原 `/v2/users/me/*` 4 路由:POST 报名 / GET list / GET detail / PATCH cancel)
 // 现位于 `controllers/app-my-registrations.controller.ts`(`@Controller('app/v1/my')`);
-// 历史 legacy controller 已于 Route B Phase 4d2 删除(沿 docs/api-surface-migration-plan.md §6 Phase 4)。
+// 历史 legacy controller 已于 Route B Phase 4d2 删除(沿 docs/archive/api-surface-migration-plan.md §6 Phase 4)。
 //
 // 路由声明顺序(NestJS 字面段优先于 :id 占位段):
 //   list / create / export(字面) / bulk-approve / bulk-reject(字面) /

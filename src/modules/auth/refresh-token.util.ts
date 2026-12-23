@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 // P0-E PR-3:refresh token 生成与哈希纯函数(沿
-// docs/first-release-p0e-refresh-token-review.md §5.1)。
+// docs/archive/reviews/first-release-p0e-refresh-token-review.md §5.1)。
 //
 // 设计取舍:
 //   - **生成**用 `crypto.randomBytes(32).toString('base64url')`:256 bit 熵;

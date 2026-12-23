@@ -23,7 +23,7 @@ import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 
 // V2 第一阶段 organizations 模块 DTO 集合。
 // 出参显式列字段;入参严格白名单 + class-validator,配合 forbidNonWhitelisted 兜底。
-// 详见 docs/v2-api-contract.md §3 / docs/v2-data-model.md §4。
+// 详见 docs/archive/v2-api-contract.md §3 / docs/archive/v2-data-model.md §4。
 //
 // **绝对禁止改 parentId**:UpdateOrganizationDto 不含 parentId 字段(对应 D7-min O-1)。
 // PATCH 请求传 parentId 由全局 ValidationPipe forbidNonWhitelisted 兜底拒绝。

@@ -8,7 +8,7 @@ export interface JwtConfig {
   expiresIn: string;
   expiresInSeconds: number;
   // P0-E PR-3(2026-05-18):refresh token TTL(absolute expiration,90d 不滑动续期;
-  // 沿 docs/first-release-p0e-refresh-token-review.md §3.5 D-5)。
+  // 沿 docs/archive/reviews/first-release-p0e-refresh-token-review.md §3.5 D-5)。
   // 字段名沿 v1 `expiresIn` 范式(TTL 配置;非响应字段);
   // 响应字段叫 `refreshExpiresAt`(ISO 8601 UTC 绝对时刻字符串),由 auth.service 内
   // `new Date(now + ttlMs).toISOString()` 计算后返给客户端;两者职责分离。

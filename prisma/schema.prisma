@@ -1,7 +1,7 @@
 // AI 友好 NestJS API 底座 — Prisma schema
-// 本文件按 ARCHITECTURE.md §5 1:1 落地,任何字段调整必须先回到 ARCHITECTURE.md 评审。
-// V2 第一阶段(ARCHITECTURE.md §12.8)新增 5 model + User.memberId 兼容性追加,
-// 详见 docs/v2-data-model.md / docs/v2-plan.md §2.1。
+// 初版模型依据 docs/archive/ARCHITECTURE.md §5 设计。当前变更规则见 prisma/CLAUDE.md。
+// V2 第一阶段(docs/archive/ARCHITECTURE.md §12.8)新增 5 model + User.memberId 兼容性追加,
+// 详见 docs/archive/v2-data-model.md / docs/archive/plans/v2-first-stage-plan.md §2.1。
 
 generator client {
   provider = "prisma-client-js"
@@ -121,7 +121,7 @@ model User {
   // uploadedBy FK 在 Attachment 侧用 onDelete: Restrict(沿 D7 v1.0 §4.1 Q4)。
   attachmentsUploaded Attachment[] @relation("AttachmentUploader")
 
-  // V2.x P0-E PR-3 反向 relation(沿 docs/first-release-p0e-refresh-token-review.md §5.2)。
+  // V2.x P0-E PR-3 反向 relation(沿 docs/archive/reviews/first-release-p0e-refresh-token-review.md §5.2)。
   // 仅 Prisma 关系映射,不算业务字段新增(沿 batch 1 / 2 / 3 / 6 / 7 / 8 R2 范式;A-2 zero drift)。
   // 撤销路径:logout / logout-all / 改密 / 重置 / 禁用 / 软删 → updateMany;
   // User 软删走 deletedAt 不物理删除,refresh_tokens.userId FK Restrict 仅理论风险。
@@ -652,7 +652,7 @@ model Member {
   teamJoinApplications TeamJoinApplication[]
 
   // 统一通知模块 S1 站内信渠道(2026-06-25;沿 R2 范式,仅关系映射不算业务字段;
-  // 冻结评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §5 / member-notification-review.md §3)
+  // 冻结评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §5 / docs/archive/reviews/member-notification-review.md §3)
   notificationReads     NotificationRead[]
   // 统一通知模块 S3 producer 定向(2026-06-25;Notification.recipientMemberId 反向 relation,仅关系映射)
   directedNotifications Notification[]
@@ -890,7 +890,7 @@ model MemberProfile {
   // ===== 外部记录字段 =====
   volunteerNo String? // MP-31 义工号,不参与登录/权限/身份识别(草案 §3)
 
-  // 招新二期 promote 搬入(2026-06-19,wrinkle① / E-R2-3;评审稿 recruitment-phase2-review.md):
+  // 招新二期 promote 搬入(2026-06-19,wrinkle① / E-R2-3;评审稿 docs/archive/reviews/recruitment-phase2-review.md):
   // 证件照裸 storage key,镜像 User.avatarKey;不进 Attachment 多态表 / 不接 RBAC(不触 E-20 整包);
   // promote 从 recruitment_applications.idCardImageKey 搬入(同一 storage 对象),application 侧清空,blob 单一属主=member。
   idCardImageKey String? // MP-32 证件照 storage key
@@ -1466,7 +1466,7 @@ model Activity {
   cancelReason                                 String?
   isPublicRegistration                         Boolean   @default(true)
   // 保险模块(2026-06-13):报名保险门槛开关;default false = 迁移安全,既有活动 /
-  // 测试零影响,新活动发布时显式开(评审稿 insurance-module-review.md D-INS-1)。
+  // 测试零影响,新活动发布时显式开(评审稿 docs/archive/reviews/insurance-module-review.md D-INS-1)。
   requiresInsurance                            Boolean   @default(false)
   // 第 4 批⑫前置 D84:每个 Activity 只保存一个当前分配方式。
   // default 仅作旧 server / 存量兼容桥；新活动显式选择由紧接的 C 刀 DTO + 发布硬门完成。
@@ -3696,8 +3696,8 @@ enum ContributionRuleStatus {
 // ===== V2 第一阶段批次 6:audit_logs =====
 //
 // 详见 docs:
-// - 批次6_audit_logs_业务确认稿.md(B1-B5)
-// - 批次6_audit_logs_API前评审.md(D6 v1.1 §4 / §9 / §10)
+// - docs/archive/batches/批次6_audit_logs_业务确认稿.md(B1-B5)
+// - docs/archive/batches/批次6_audit_logs_API前评审.md(D6 v1.1 §4 / §9 / §10)
 //
 // 设计选择(D6 v1.1 §4):
 // - 单表 9 个业务字段 + 1 个 User relation;无 updatedAt / 无 deletedAt(R1 红线:写入后不可改不可删)
@@ -3774,8 +3774,8 @@ model AuditLog {
 // 实施仅本 PR(C-6 实施 PR #1)落地 schema + migration;
 // service / controller / DTO / seed / 判权已在 C-6 后续 PR(#2-#8)全部实装。
 // 详见:
-//   - docs/批次8_RBAC_API前评审.md §4(schema 草案;v1.1 修订稿)
-//   - docs/批次8_RBAC_V2x立项记录.md §二(立项内容)
+//   - docs/archive/batches/批次8_RBAC_API前评审.md §4(schema 草案;v1.1 修订稿)
+//   - docs/archive/batches/批次8_RBAC_V2x立项记录.md §二(立项内容)
 
 model RbacRole {
   id          String    @id @default(cuid())
@@ -4128,8 +4128,8 @@ enum PolicyScopeMode {
 // 实施仅本 PR 落地 schema + migration + Certificate.attachmentKey drop column;
 // service / controller / DTO / RBAC 集成 / audit 集成 / 配置三表 CRUD 已在 C-7 后续 PR 全部实装。
 // 详见:
-//   - docs/批次7_attachments_API前评审.md §4(schema 草案;v1.0 冻结稿)
-//   - docs/批次7_attachments_V2x立项记录.md §二(立项内容)
+//   - docs/archive/batches/批次7_attachments_API前评审.md §4(schema 草案;v1.0 冻结稿)
+//   - docs/archive/batches/批次7_attachments_V2x立项记录.md §二(立项内容)
 //
 // 设计选择(沿批次 1/2/3 B 路径):
 // - 字段长度上限不落 @db.VarChar,由 DTO + class-validator 承担
@@ -4441,7 +4441,7 @@ enum StorageMimePolicyMode {
 
 // ===== V2.x P0-E PR-3 refresh_tokens 表 =====
 //
-// 沿 docs/first-release-p0e-refresh-token-review.md §5.2 schema 草案。
+// 沿 docs/archive/reviews/first-release-p0e-refresh-token-review.md §5.2 schema 草案。
 // rotation always + family revoke + absolute expiration(90d 不滑动);
 // refresh token 明文绝不入库,只存 sha256 hash(沿 §5.1)。
 //
@@ -4788,7 +4788,7 @@ model RecruitmentCycle {
   statusCode  String // open / closed(后台开关;String 沿 activity_registrations.statusCode 范式)
   capacity    Int? // 容量上限(可临时增容;null=不限)
   tempNoSeq   Int       @default(0) // 临时编号原子计数器(发号时 update +1,E-R-9)
-  // 招新二期(2026-06-19,评审稿 recruitment-phase2-review.md E-R2-6):永久编号当年流水原子计数器
+  // 招新二期(2026-06-19,评审稿 docs/archive/reviews/recruitment-phase2-review.md E-R2-6):永久编号当年流水原子计数器
   // (批量 promote 单事务内 +N,镜像 tempNoSeq 行级自增);{YY}{NNN} 的 NNN。
   memberNoSeq Int       @default(0)
   openedAt    DateTime?
@@ -4873,7 +4873,7 @@ model RecruitmentApplication {
   privacyConsentAcceptedAt DateTime? // 勾选知情同意的时刻(submit 落 now;存量历史行 null)
   privacyConsentVersion    String? // 同意文本版本号(前端传,如 '2026-07';后端只存不校验内容)
 
-  // ===== 招新二期(后段;2026-06-19,评审稿 recruitment-phase2-review.md)=====
+  // ===== 招新二期(后段;2026-06-19,评审稿 docs/archive/reviews/recruitment-phase2-review.md)=====
   // 状态机扩展为 +3 String 态(pending_evaluation / publicity / promoted),沿 statusCode String 范式无 migration;
   // eliminationStage +2 值(evaluation / threshold-timeout)。以下为新增列(全可空,纯加列无破坏):
   thresholdMarks    Json? // 门槛标记(M-3 / E-R2-2):{ patrol1:{at,by}, patrol2, training, redCross, bsafe };仅 verified/pending_evaluation 态可标
@@ -4882,7 +4882,7 @@ model RecruitmentApplication {
   evaluationNote    String? // 综合评定备注(D-R2-3)
   promotedMemberId  String? // 报名→Member 链(E-R2-8;不建外键,保 phase-1 D-R-1「报名行无 Member FK」字面)
 
-  // ===== 招新四期 S4a(H5 + 手机身份链;2026-06-24,评审稿 recruitment-phase4-loop-optimization-review.md §3.4)=====
+  // ===== 招新四期 S4a(H5 + 手机身份链;2026-06-24,评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §3.4)=====
   // 手机号上调为身份链锚(原仅通知用途);以下全可空、纯加列无破坏。phone 明文仍存 phone 列(留存清),
   // 本组为身份链元数据:验证方式 / 换绑轨迹 / 风险标记。掩码三不:audit/日志/snapshot 不出明文手机。
   phoneVerifiedAt         DateTime? // H5 验码成功时刻(小程序链恒 null);submit/rebind-phone 落
@@ -4892,7 +4892,7 @@ model RecruitmentApplication {
   phoneBindingHistory     Json? // 换绑历史追加 [{from,to,at,reason,method}](rebind-phone;DB 内可存明文,沿 phone 列同敏感级;留存/promote 清——十项收口刀C)
   phoneRiskFlag           String? // 风险标记(后台解绑纠错切片用;本刀仅建列不写)
 
-  // ===== 招新四期 S4b(OCR 六分流 + 重拍计数;2026-06-24,评审稿 recruitment-phase4-loop-optimization-review.md §2)=====
+  // ===== 招新四期 S4b(OCR 六分流 + 重拍计数;2026-06-24,评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §2)=====
   // 把现「5 分支全塞 manual_review」拆为六分流;以下 4 列全 additive(可空/有默认,纯加列无破坏,无 enum)。
   // verifyOutcome(机器判定原因,既有)保留并复用;manualReviewReason(后台人工队列分类)+ riskLevel(三栏分流)并存(§2.2 E-P4-2)。
   // 重拍计数落 §3 报名前身份会话行(recruitment_identity_sessions,Q-P4-1);submit 落库时把会话行最近 OCR 结论快照进 lastOcrOutcome。
@@ -4901,7 +4901,7 @@ model RecruitmentApplication {
   applicantConfirmedOcrWrong Boolean @default(false) // mismatch 三选一之③:申请人确认 OCR 错、坚持填写为准 → 落普通人工(§2.1)
   lastOcrOutcome             String? // 最近一次 OCR 结论快照(= 某 verifyOutcome 值;submit 落库时从会话行结转,§2.2/§2.3)
 
-  // ===== OCR 鉴伪版充分利用(2026-06-29,评审稿 recruitment-ocr-anti-forgery-enrichment-review.md §3.1/§4)=====
+  // ===== OCR 鉴伪版充分利用(2026-06-29,评审稿 docs/archive/reviews/recruitment-ocr-anti-forgery-enrichment-review.md §3.1/§4)=====
   // 仅 mainland_id RecognizeValidIDCardOCR 充分利用:扩展字段入库 + 主体/头像裁剪图入库。以下 6 列全 additive
   // (可空,纯加列无破坏,无 enum、无默认、无回填)。OCR 读取值 = **顾问式存档,非权威**;gender/birth 仍由身份证号
   // 推导(genderCode/birthDate),本组**不参与**派生、OCR 的 Sex/Birth 仅 recognize 回显不持久。住址为高敏感 PII,
@@ -4938,7 +4938,7 @@ model RecruitmentApplication {
   @@map("recruitment_applications")
 }
 
-// 招新四期 S4a(H5 + 手机身份链;2026-06-24,评审稿 recruitment-phase4-loop-optimization-review.md §3.3 / E-P4-5)。
+// 招新四期 S4a(H5 + 手机身份链;2026-06-24,评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §3.3 / E-P4-5)。
 // 报名前身份会话行(净新建):承载「H5 验码 → 短时一次性 token → 提交」的有时间差身份链。
 // **不进 recruitment_applications,不参与去重/统计/容量**;TTL 过期由留存 SOP 清(expiresAt 索引)。
 // 临时凭证(沿 sms_verification_codes / refresh_tokens 范式):token 入库只存 sha256 hex,
@@ -4971,7 +4971,7 @@ model RecruitmentIdentitySession {
   @@map("recruitment_identity_sessions")
 }
 
-// 招新可用性收口 F1(2026-07-11;评审稿 recruitment-usability-closeout-review.md §2.5/E-U-1)。
+// 招新可用性收口 F1(2026-07-11;评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §2.5/E-U-1)。
 // 付费 OCR 调用(recognize + submit 共享)按 IP × 北京自然日(UTC+8)封顶的持久化计数表:
 // 独立于内存态限流器(重启不清零),env `RECRUITMENT_OCR_DAILY_IP_LIMIT`(默认 30)判限。
 // 纯基建计数行(非业务行):无 deletedAt / 无 FK;原子 upsert increment 后判限(先加后判,
@@ -5995,7 +5995,7 @@ model CapacityReservation {
 // ============================================================================
 // 活动改造 v1.1 —— 第 1 批第二刀:报名修订 / 报名表 / 资格 / 邀请 / 访客
 // (2026-08-04;合同 docs/archive/reviews/activity-business-overhaul-v1.1/
-//  SRVF_活动业务全流程改造_详细开发文档_v1.1.md §3.7 / §3.12 / §3.13 / §3.14;
+//  docs/archive/reviews/activity-business-overhaul-v1.1/SRVF_活动业务全流程改造_详细开发文档_v1.1.md §3.7 / §3.12 / §3.13 / §3.14;
 //  §14「第 1 批」建议拆分第 2 项)
 //
 // 与第一刀同口径:纯 schema expand,**十张新表零调用方**是预期状态 —— 不接线、
@@ -8071,7 +8071,7 @@ model OfflinePunchReviewItem {
 // ============================================================================
 // 活动改造 v1.1 —— 第 1 批第五刀:分配 / 志愿 / 候补 / 预留名额
 // (2026-08-04;合同 docs/archive/reviews/activity-business-overhaul-v1.1/
-//  SRVF_活动业务全流程改造_详细开发文档_v1.1.md §3.11)
+//  docs/archive/reviews/activity-business-overhaul-v1.1/SRVF_活动业务全流程改造_详细开发文档_v1.1.md §3.11)
 //
 // ⚠️ **本刀的存在本身是在补合同的洞**:§3.11 这四张表**没有被 §14「第 1 批」建议拆分
 // 的任何一条列入**(那四条是 Activity/Session/Participation/Capacity、

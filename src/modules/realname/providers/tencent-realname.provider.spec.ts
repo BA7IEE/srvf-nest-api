@@ -183,7 +183,7 @@ describe('TencentRealnameProvider (OCR)', () => {
     expect(headers.Host).toBe('ocr.tencentcloudapi.com');
   });
 
-  // OCR 鉴伪版充分利用(2026-06-29,评审稿 recruitment-ocr-anti-forgery-enrichment-review.md §3.6/§8 D5):
+  // OCR 鉴伪版充分利用(2026-06-29,评审稿 docs/archive/reviews/recruitment-ocr-anti-forgery-enrichment-review.md §3.6/§8 D5):
   // 请求体显式带 7 Enable* 开关(仅 mainland)+ 扩展字段嵌套映射(Sex/Nation/Birth/Address/Authority/ValidDate
   // 每项 ContentInfo + 字段级 IsReflect/IsInComplete/IsKey* 标志)+ 顶层 CardImage/PortraitImage/Type 透传 +
   // 卡片级 cardWarnings 全集投影。以线上文档真实嵌套结构 mock 锁定;运维上线校正字段名。

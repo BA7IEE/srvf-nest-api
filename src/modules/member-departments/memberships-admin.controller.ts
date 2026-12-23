@@ -35,7 +35,7 @@ import { MembershipsService } from './memberships.service';
 import { RequiresPermission } from '../../common/decorators/route-authz.decorator';
 
 // F4「D 组」memberships 扁平/组织轴增强面(2026-07-04;冻结路线图
-// admin-api-fe-integration-roadmap.md §4 D 组):分页总表 / detail / 冲突诊断 / 组织轴列表 /
+// docs/archive/reviews/admin-api-fe-integration-roadmap.md §4 D 组):分页总表 / detail / 冲突诊断 / 组织轴列表 /
 // 组织轴队员下拉 / transfer 迁移(唯一写端点)。`@Controller('admin/v1')` + 完整子路径跨
 // memberships / organizations 两根(沿 PositionAssignmentsController 单 controller 跨根范式);
 // 判权单轨 service 层 rbac.can,入口仅全局 JwtAuthGuard,不挂 @Roles。

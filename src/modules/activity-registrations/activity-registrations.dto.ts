@@ -426,7 +426,7 @@ export class CancelRegistrationDto {
 // ============ 列表 query ============
 
 // 管理端列表:按 statusCode 过滤。
-// F2/B1(admin-api-fe-integration-roadmap.md §4 B1;D1/D6/D7 拍板):+可选 q(全局跨轴横扫
+// F2/B1(docs/archive/reviews/admin-api-fe-integration-roadmap.md §4 B1;D1/D6/D7 拍板):+可选 q(全局跨轴横扫
 // admin/v1/registrations 命中 memberNo+memberRealName+activityTitle)/ memberQ(仅命中队员
 // 字段)/ activityQ(仅命中活动标题)/ memberId / activityId(精确过滤)/ organizationId(经
 // activity→org)/ includeDescendants(配合 organizationId 展开后代)/ dateFrom+dateTo(按

@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
-// 保险模块 T2 App 出参 DTO(2026-06-13;评审稿 insurance-module-review.md §3.2 端点 1-4)。
+// 保险模块 T2 App 出参 DTO(2026-06-13;评审稿 docs/archive/reviews/insurance-module-review.md §3.2 端点 1-4)。
 // 独立 App DTO,**禁止**从 insurances.dto.ts(admin)派生(extends / Pick / Omit /
 // IntersectionType / PartialType / OmitType 均越权;沿 AGENTS §2 D-6)。
 // 字段集刻意不含 memberId(本人查本人,沿 app-my-registrations 字段集纪律 §16.B.2)。

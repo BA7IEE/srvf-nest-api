@@ -230,7 +230,7 @@ export class SmsCodeService {
   }
 
   /**
-   * 只验不消费(找回密码 T2;评审稿 password-reset-by-sms-review.md E-5/E-6)。
+   * 只验不消费(找回密码 T2;评审稿 docs/archive/reviews/password-reset-by-sms-review.md E-5/E-6)。
    *
    * 供"码有效性必须先于业务检查、业务失败不得烧码"的调用方做预检
    * (password-reset:10006 新旧密码相同时不消费,可换密码用同码重试);

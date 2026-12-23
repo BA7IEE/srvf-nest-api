@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 // Phase 2 P2-4a App /api/app/v1/activities/available 列表出参。
-// 沿 docs/app-api-p2-4-activities-review.md §4.1 v0.1 字段集**恰好 11 个**;
+// 沿 docs/archive/reviews/app-api-p2-4-activities-review.md §4.1 v0.1 字段集**恰好 11 个**;
 // **严禁**继承 / Pick / Omit / Mapped Types Admin DTO(沿 Phase 0.7 §2.2 +
 // 评审稿 §4.3)。物理隔离于 src/modules/activities/dto/app/。
 //

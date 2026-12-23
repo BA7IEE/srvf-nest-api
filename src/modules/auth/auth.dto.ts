@@ -22,7 +22,7 @@ import {
   type WecomCallbackClient,
 } from '../wecom/wecom.constants';
 
-// 登录入参严格按 ARCHITECTURE.md §6 / §7.6:仅 username + password,
+// 登录入参严格按 docs/archive/ARCHITECTURE.md §6 / §7.6:仅 username + password,
 // 不支持 email / 手机号 / 验证码登录。
 //
 // username 校验策略:
@@ -62,7 +62,7 @@ export class LoginDto {
 
 // P0-E PR-3(2026-05-18):LoginResponseDto 扩展 refreshToken + refreshExpiresAt 2 字段
 // (向后兼容;旧前端忽略未知字段;字段集恰好 5 项;扩展后禁止再增字段)。
-// 沿 docs/first-release-p0e-refresh-token-review.md §3.1 D-1。
+// 沿 docs/archive/reviews/first-release-p0e-refresh-token-review.md §3.1 D-1。
 export class LoginResponseDto {
   @ApiProperty({ description: 'JWT access token,前端拼 Authorization: Bearer <token>' })
   accessToken!: string;
@@ -295,7 +295,7 @@ export class StepUpResponseDto {
   expiresAt!: string;
 }
 
-// ===== 找回密码 T2(2026-06-11;冻结评审稿 password-reset-by-sms-review.md §3.2 / E-8/E-9)=====
+// ===== 找回密码 T2(2026-06-11;冻结评审稿 docs/archive/reviews/password-reset-by-sms-review.md §3.2 / E-8/E-9)=====
 //
 // pre-auth DTO 纪律:严格字段白名单(forbidNonWhitelisted 兜底);
 // phone 沿 MAINLAND_PHONE_PATTERN(SMS 评审稿 E-17),code 沿 6 位数字,
@@ -317,7 +317,7 @@ export class SendPasswordResetCodeResponseDto {
   expiresInSeconds!: number;
 }
 
-// ===== OTP 登录 F4-T2(2026-06-11;冻结评审稿 queue-b-otp-birthday-infra-review.md §5.2 / E-O8)=====
+// ===== OTP 登录 F4-T2(2026-06-11;冻结评审稿 docs/archive/reviews/queue-b-otp-birthday-infra-review.md §5.2 / E-O8)=====
 //
 // pre-auth DTO 纪律同找回密码:严格字段白名单;phone 沿 MAINLAND_PHONE_PATTERN,
 // code 沿 6 位数字;登录成功响应**复用 LoginResponseDto**(与密码登录同 DTO,goal 拍板);
@@ -349,7 +349,7 @@ export class LoginSmsDto {
   code!: string;
 }
 
-// ===== 微信小程序登录 T3(2026-06-12;冻结评审稿 wechat-mini-login-review.md §3.2 / §4 / E-16/E-25)=====
+// ===== 微信小程序登录 T3(2026-06-12;冻结评审稿 docs/archive/reviews/wechat-mini-login-review.md §3.2 / §4 / E-16/E-25)=====
 //
 // pre-auth DTO 纪律同上:严格字段白名单;wx code 为不透明短串(@MaxLength 128,微信 code
 // 实际 ~32 字符,留余量不锁死);phone 沿 MAINLAND_PHONE_PATTERN,smsCode 沿 6 位数字;

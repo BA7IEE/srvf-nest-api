@@ -1,6 +1,6 @@
 name: Docker Smoke
 
-# 第二轮自动化(对应 docs/docker-smoke-test.md §7),非 required check。
+# 第二轮自动化(对应 docs/archive/docker-smoke-test.md §7),非 required check。
 # 目标:容器层面回归保护——验证镜像不仅能 build,还能按 production 真实启动、
 # 连库、跑 migration/seed/storage bootstrap、通过基础 API smoke check、graceful shutdown。
 # 与 ci.yml 的 docker-build job 互补:那个只验证 build 链路,本 workflow 验证运行时行为。

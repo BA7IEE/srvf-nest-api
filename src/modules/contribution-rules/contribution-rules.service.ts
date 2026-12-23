@@ -19,7 +19,7 @@ import {
 import { contributionRuleSafeSelect, type SafeContributionRule } from './contribution-rules.select';
 
 // V2 第一阶段批次 5-A contribution_rules service。
-// 详见 docs/批次5-A_贡献值规则CRUD_API前评审.md v1.1 §4。
+// 详见 docs/archive/batches/批次5-A_贡献值规则CRUD_API前评审.md v1.1 §4。
 //
 // 关键约定:
 // - 字典常量内部 const 化(沿 batch 3 activities / attendances 范式;不抽公共工具)

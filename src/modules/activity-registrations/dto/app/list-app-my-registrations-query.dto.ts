@@ -3,7 +3,7 @@ import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 
 // Phase 2 P2-5a `GET /api/app/v1/my/registrations` query DTO。
-// 沿 docs/app-api-p2-5-registrations-review.md §8.2.4 v0.1 严格 3 字段
+// 沿 docs/archive/reviews/app-api-p2-5-registrations-review.md §8.2.4 v0.1 严格 3 字段
 // (`page` / `pageSize` 沿 `PaginationQueryDto` + 可选 `statusCode`)。
 //
 // 沿 §16.B.4 默认锁定:**不支持** `activityId` filter(产品需要 P2.x 单独立项);

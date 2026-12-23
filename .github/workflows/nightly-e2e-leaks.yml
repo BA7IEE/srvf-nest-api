@@ -1,50 +1,10 @@
 name: Nightly E2E leaks
 
-# Harness 3.0 P1:句柄泄漏检测串行线。
-#
-# 背景:jest 30 的 detectOpenHandles 强制 runInBand,与 e2e 并行化互斥,已从
-# jest-e2e.config.ts 移除。它承担的「倒逼 afterAll app.close()」纪律由**两条线**承接:
-#   ① 每 PR:ci.yml 的并行 e2e 步骤 grep 'failed to exit gracefully'
-#      (并行模式泄漏时 jest 强杀 worker 并打这条,**退出码仍为 0**)
-#   ② 每夜:本 workflow 串行 + detectOpenHandles,拿到**逐句柄的堆栈定位**
-#
-# ⚠️ 两种模式的文案完全不同(已实测确认,勿混用):
-#   - 串行 + detectOpenHandles → 'Jest has detected the following N open handle...' + 堆栈,
-#     且进程**挂住不退出**(没有 worker 可强杀)→ 必须用 timeout 兜底,否则只会以
-#     job 超时的形式变红,看不出是泄漏。
-#   - 并行 worker 模式     → 'A worker process has failed to exit gracefully...',退出码 0。
-# 两条 grep 字符串由 scripts/harness-guards.selftest.ts 断言守护,防止再次写成对方的文案。
-#
-# 不加入 branch protection required checks:夜间跑,不阻塞 PR;失败通过 workflow
-# 失败通知维护者,修复走常规 B/C 档 PR。
-#
-# ──────────────────────────────────────────────────────────────────────────
-# 2026-08-19:按域 2 分片(issue #1080)
-#
-# 为什么分片:套件长到 290 个 spec,单进程跑满 75m 内层上限仍未跑完(判定 too-slow)。
-# 08-17 那晚是**贴着线过的**(4345s / 4500s,余量 3.1%),所以撞线不是意外。
-# 历次「放宽 timeout」都只是还利息:45m → 75m 撑了 8 天。本次改还本金。
-#
-# 为什么**不用** `jest --shard N/M`(白天 CI 用的那种):
-#   `--shard` 按文件哈希均分,同域 spec 会被打散。夜间线的价值不是跑得快,是
-#   detectOpenHandles 在**单进程连续跑**时能看见 spec 之间累积出来的句柄泄漏 ——
-#   哈希均分会把「同族共享的单例 / 缓存」这类泄漏的两端拆到不同片里,片内看不见。
-#   故按**域**切(scripts/e2e-shard-plan.mjs),同域 spec 仍连续跑在同一个 node 进程里。
-#
-# 为什么是 2 片(不是 3、4):片数是与检出能力的**直接权衡** —— 片越多,每个进程
-#   能观察到的累积状态越少。实测:activity 族单族就约 29 分钟,是不可再分的地板,
-#   **切到 4 片一秒都省不下来**,3 片相对 2 片也只买到约 10 分钟墙钟。故取「够用
-#   就好」的最小值 2:每个进程仍连续跑 ~145 个 spec。
-#
-# 本次切法**保住了什么**:
-#   - 单 spec 泄漏:100% 保留 —— 每个 spec 都在某一片的进程里,它漏的句柄会在那一片
-#     结束时被 detectOpenHandles 抓到。分片不改变这一点。
-#   - 同域跨 spec 泄漏:保留 —— 同域 spec 仍在同一进程连续跑(这正是按域切的理由)。
-# 本次切法**放弃了什么**(有意为之,记下来以免下次误判):
-#   - 跨域跨 spec 交互泄漏:片 1 的 spec 埋下、片 2 的 spec 才暴露的那类,看不见了。
-#   - 整套内存累积 → OOM 的灵敏度:每片只累积约一半,OOM 分支更难触发。
-#     ⇒ 若哪天怀疑内存累积,手动跑一次不带 --testPathPatterns 的全量串行才是权威判据。
-# ──────────────────────────────────────────────────────────────────────────
+# PR 的并行测试会报告未正常退出的 worker。夜间线在每片内串行运行
+# --detectOpenHandles，保留句柄堆栈，并用超时区分未跑完与汇总后未退出。
+# #1332：原活动片在 70 分钟内未跑完。按业务模块拆成三片，原平台片作为第四片。
+# scripts/e2e-shard-plan.mjs 统一生成过滤条件和预算，片间并行，片内共享进程。
+# 能发现同片跨文件累积的句柄，跨片相互影响不在检测范围内。
 
 on:
   schedule:
@@ -76,15 +36,13 @@ jobs:
     name: E2E serial + detectOpenHandles (片 ${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
-      # 一片红**不许**掐掉另一片:两片的判定各自独立,掐掉就丢了另一半的读数,
-      # 而「另一半是什么颜色」恰恰是分片后判断「这是局部问题还是全局问题」的依据。
+      # 即使某片失败，其他片也要跑完并各自上传诊断结果。
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     # 串行基线随 spec 数增长,须与内层 timeout 一起复核(见下方 Run E2E 步骤的注释)。
     # 恒保持 job timeout > 内层 timeout,否则内层的「超时/泄漏」判别拿不到执行机会。
     # 差值 15m 覆盖装依赖 / 起 PostgreSQL / 迁移 / 上传结论(实测约 4–5 分钟)。
-    # 该不等式由 scripts/harness-guards.selftest.ts 机核,不只是这行注释。
     timeout-minutes: 85
     steps:
       - name: Checkout
@@ -153,33 +111,13 @@ jobs:
           pnpm prisma:deploy
           docker exec -i u-nest-api-postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d app_test < test/fixtures/r5-ci-default-closed.sql
 
-      # 分片清单完整性 —— **在跑之前先证明没有 spec 会落空**。
-      # 新增 spec 落不进任何一片时,两片都会正常绿,覆盖面却悄悄缩水:这是本仓最怕的
-      # 静默失效形状(与漏跑等价,且没有任何信号)。故它必须是**跑之前**的硬闸。
-      # 注:本步骤只核「清单自洽」;「jest 实收 == 清单预算」由下面的 shard-plan-drift 分支核。
       - name: 核验分片清单完整性(每个 spec 恰好落进一片)
-        run: node scripts/e2e-shard-plan.mjs --verify
+        env:
+          MATRIX_SIZE: ${{ strategy.job-total }}
+        run: |
+          test "$(node scripts/e2e-shard-plan.mjs --shards)" = "$MATRIX_SIZE"
+          node scripts/e2e-shard-plan.mjs --verify
 
-      # 串行分片 e2e + 句柄泄漏检测(**权威泄漏判据**)。
-      #
-      # 时长基线(随 spec 数增长,**改 timeout 前先看实测**):
-      #   2026-07-28  195 spec  本机 1641s ≈ 27.4 分钟,195/195 绿、零句柄报告
-      #   2026-08-08  264 spec  CI 首次撞 45m 上限
-      #   2026-08-16  279 spec  内层放宽到 75m(job 90m)
-      #   2026-08-17  284 spec  4345s ≈ 72分25秒 绿 —— **余量仅 3.1%**,已贴线
-      #   2026-08-18  290 spec  撞 75m 内层上限,判定 too-slow(issue #1080)
-      #   2026-08-19  290 spec  **改为按域 2 分片**(片1 144 / 片2 146),内层 70m、job 85m
-      #                         实测(run 32220359693,两片全绿、零句柄):
-      #                           片1 1961s ≈ 32分41秒,**余量 54%**
-      #                           片2 1507s ≈ 25分7秒, **余量 65%**
-      #                           墙钟 33 分钟(两片并行);两片合计 3468s
-      #                         ⚠️ 合计 3468s **少于**分片前单进程的 4345s —— 同一批 spec,
-      #                         拆成两个进程反而总耗时降了 20%。即单进程时堆越涨越慢
-      #                         (与 2026-08-16 那次 OOM 同源:内存累积不只是会撞上限,
-      #                         它一路都在拖慢速度)。故「再分片」除了买余量,还自带提速。
-      #                         ⚠️ 两片相差 30%(建模时预期 6%,即本文件的族耗时模型偏差不小)。
-      #                         当前余量充足故不动;将来要再平衡,按上面这组实测挪族,别再信模型。
-      #
       # Keep the original execution budget. Record observed FAIL, summary, handle, OOM
       # and termination facts independently; an unfinished run does not establish its cause.
       # The complete original log is retained separately from the verdict artifact.
@@ -187,7 +125,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          set +e
+          set -euo pipefail
           mkdir -p tmp
           # 分片清单是唯一真相源:pattern 与预算数都由它给,workflow 不自己列文件名
           # (两处各列一份迟早分叉,那时「跑了什么」和「以为跑了什么」不是一回事)。
@@ -199,8 +137,8 @@ jobs:
           # --runInBand 把本片全部 spec 跑在**一个** node 进程里,堆占用只增不减地累积。
           # 2026-08-16 实测(当时单进程 279 spec):3.9GB 撞上 node 默认 ~4GB 上限,
           # FATAL ERROR: JavaScript heap out of memory(exit 134)。runner 有 16GB,故给 8GB。
-          # 分片后每片只累积约一半,更不易撞 —— 但这**不等于问题解决了**:
           # 若哪天又撞满,不要继续加码,去查累积源(见下方 oom 分支的处置文案)。
+          set +e
           NODE_OPTIONS='--max-old-space-size=8192' \
             timeout --signal=TERM --kill-after=60s 70m pnpm test:e2e:leaks --testPathPatterns "$pattern" > tmp/leaks.log 2>&1
           rc=$?
@@ -299,7 +237,7 @@ jobs:
           # NIGHTLY_RESULT_CLASSIFIER_END
 
       # 本片结论落盘成 artifact,交给下方聚合 job 渲染。
-      # 为什么要跨 job 传:通知**必须**聚合两片后再发 —— 否则片 1 绿会去关掉片 2 刚开的
+      # 为什么要跨 job 传:通知**必须**聚合所有分片后再发 —— 否则片 1 绿会去关掉片 2 刚开的
       # Issue(矩阵 job 各自独立跑,谁先跑完不确定)。而聚合 job 拿不到别的 job 的
       # $GITHUB_ENV,故经 artifact 落盘。判定本身仍只在上一步产生一次。
       - name: 渲染本片结论
@@ -372,7 +310,7 @@ jobs:
   #
   # ⚠️ 分片后为什么必须是**聚合** job 而不是每片各发一份:
   #   `needs: e2e-leaks` + `if: failure()` 的语义是「任一片红」,
-  #   `needs: e2e-leaks` + `if: success()` 的语义是「两片全绿」。
+  #   `needs: e2e-leaks` + `if: success()` 的语义是「四片全绿」。
   #   若把关闭逻辑留在片内,片 1 绿就会去关掉片 2 刚开的 Issue —— 红着的线看起来是绿的。
   # 另:e2e 步骤之前就失败(装依赖/迁移/DB 起不来)时 $LEAK_VERDICT 为空,
   # 走 infra-failed 分支照样投递 —— 静默是这套机制唯一不可接受的失败模式。
@@ -406,16 +344,13 @@ jobs:
           if [ -z "$rows" ]; then
             rows='| ? | `artifact-missing` | 取不到分片结论(看 run 日志) | — | — |'
           fi
-          # 处置文案按「本轮出现过的判定」给 —— 分片后一轮可能同时有两种判定,
-          # 全给出来,别只挑第一条(挑一条就是又把两种失败合并成一条消息)。
-          # 处置文案按「本轮出现过的判定」给 —— 分片后一轮可能同时有两种判定,全给出来,
-          # 别只挑第一条(挑一条就是又把两种失败合并成一条消息,正是 2026-08-16 那轮的病根)。
+          # 汇总所有分片出现的失败类型，保留各自的处置建议。
           : > tmp-actions.md
           case "$rows" in *'`leak-with-stack`'*) echo '- **leak-with-stack**:看 run 日志里的句柄堆栈,定位对应 spec 的 `afterAll`(通常是缺 `app.close()`)。' >> tmp-actions.md ;; esac
           case "$rows" in *'`leak-no-stack`'*) echo '- **leak-no-stack**:汇总后超时未退出；查完整日志及终止证据，不据此断定句柄泄漏。' >> tmp-actions.md ;; esac
           case "$rows" in *'`too-slow`'*) echo '- **too-slow**:超时前无汇总；按完整日志查首个失败和所停阶段。根因未定，不自动扩时或拆片。' >> tmp-actions.md ;; esac
           case "$rows" in *'`oom`'*) echo '- **oom**:单进程串行跑本片 spec 时内存只增不减。查 spec 之间的内存累积:模块级单例/全局缓存/未销毁的 Nest 应用实例。**别只顾加大 `--max-old-space-size`** —— 那是缓解,累积源不除迟早再撞。' >> tmp-actions.md ;; esac
-          case "$rows" in *'`shard-plan-drift`'*) echo '- **shard-plan-drift**:jest 实收 suite 数与分片清单预算对不上 ⇒ **可能有 spec 没被任何一片跑到,而两片都绿**。本地跑 `node scripts/e2e-shard-plan.mjs --verify`,核对 `test/e2e/` 新增文件落进了哪一片。' >> tmp-actions.md ;; esac
+          case "$rows" in *'`shard-plan-drift`'*) echo '- **shard-plan-drift**:jest 实收 suite 数与分片清单预算对不上 ⇒ **可能有 spec 没被任何一片跑到,但各片仍可能显示通过**。本地跑 `node scripts/e2e-shard-plan.mjs --verify`,核对 `test/e2e/` 新增文件落进了哪一片。' >> tmp-actions.md ;; esac
           case "$rows" in *'`suite-failed`'*) echo '- **suite-failed**:先查完整日志首个 FAIL；timeout、句柄及 OOM 证据独立保留。' >> tmp-actions.md ;; esac
           case "$rows" in *'`infra-failed`'*|*'`artifact-missing`'*) echo '- **infra-failed**:e2e 开跑之前就失败了,看 run 日志中 `Run E2E` 之前的步骤。' >> tmp-actions.md ;; esac
           case "$rows" in *'`killed-unknown`'*) echo '- **killed-unknown**:进程被杀；退出码不能独自证明超时、OOM或句柄泄漏。' >> tmp-actions.md ;; esac
@@ -440,7 +375,7 @@ jobs:
             "| run | ${RUN_URL} |" \
             "" \
             "---" \
-            "本 Issue 由夜间线自动维护:同一轮故障只开一个,后续失败在此追加评论;**两片全绿后自动关闭**。")
+            "本 Issue 由夜间线自动维护:同一轮故障只开一个,后续失败在此追加评论;**四片全绿后自动关闭**。")
 
           existing=$(gh issue list --label nightly-e2e-leaks --state open --limit 1 --json number --jq '.[0].number // empty' 2>/dev/null || true)
           if [ -n "$existing" ]; then
@@ -454,7 +389,7 @@ jobs:
     name: 恢复绿后关闭 Issue
     runs-on: ubuntu-latest
     needs: e2e-leaks
-    # `needs` + `success()` = **两片都绿**才成立。这正是关闭 Issue 的正确前提:
+    # `needs` + `success()` = **四片都绿**才成立。这正是关闭 Issue 的正确前提:
     # 单片绿不足以说明这条线是好的。
     if: success()
     steps:
@@ -478,7 +413,7 @@ jobs:
           existing=$(gh issue list --label nightly-e2e-leaks --state open --limit 1 --json number --jq '.[0].number // empty' 2>/dev/null || true)
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$(printf '%s\n' \
-              "✅ 夜间线已恢复:两片均零句柄泄漏。" \
+              "✅ 夜间线已恢复:四片均未报告句柄泄漏。" \
               "" \
               "| 分片 | 判定 | 结论 | 用时 | 预算 |" \
               "|---|---|---|---|---|" \

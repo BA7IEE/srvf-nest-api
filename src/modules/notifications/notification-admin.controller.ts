@@ -44,7 +44,7 @@ import { NotificationService } from './notification.service';
 import { RequiresPermission } from '../../common/decorators/route-authz.decorator';
 
 // 统一通知模块 S1 站内信渠道(第 28 模块 notifications 扩 controller)admin surface
-// (评审稿 unified-notification-dispatcher-review.md §5 / member-notification-review.md §6 端点 1-8)。
+// (评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §5 / docs/archive/reviews/member-notification-review.md §6 端点 1-8)。
 // 入口仅 JwtAuthGuard(全局),**不**挂 @Roles / @RequirePermissions;判权全在 service rbac.can()(R 模式,镜像 content)。
 
 function buildAuditMeta(req: Request): AuditMeta {

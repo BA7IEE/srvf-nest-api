@@ -176,7 +176,7 @@ export class RecruitmentSubmitPayloadDto {
 // multipart:`documentTypeCode`(表单字段)+ `idCardImage`(文件)→ OCR 识别结果供前端回填。
 // **无状态**(不落图、不发 token,分叉①A);申请人确认/修正后再走提交端点(权威判定)。
 
-// ============ OCR 鉴伪版充分利用(2026-06-29;评审稿 recruitment-ocr-anti-forgery-enrichment-review.md §4.2)============
+// ============ OCR 鉴伪版充分利用(2026-06-29;评审稿 docs/archive/reviews/recruitment-ocr-anti-forgery-enrichment-review.md §4.2)============
 // 仅身份证鉴伪版有意义的顾问式回显:字段级(每栏 reflect/incomplete)+ 卡片级告警 + 证件类型。
 // **不改判定**(recognized/clarityOk/antiForgeryWarnings 既有语义不动);供前端精准提示「哪个字段反光/不完整」。
 
@@ -756,7 +756,7 @@ export class MarkThresholdDto {
   completed!: boolean;
 }
 
-// ============ 招新可用性收口 F2:admin 改资料(评审稿 recruitment-usability-closeout-review.md §3 R1)============
+// ============ 招新可用性收口 F2:admin 改资料(评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §3 R1)============
 // 白名单字段集(全可选,至少一项):
 // - 非身份字段(恒可改,promoted/已脱敏行除外):detailedAddress / cityDistrict / sourceChannel /
 //   emergencyContacts(逐项 relation 字典校验,镜像 submit)/ profileExtra;

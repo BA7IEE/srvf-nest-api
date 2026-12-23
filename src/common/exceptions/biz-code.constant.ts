@@ -15,7 +15,7 @@ import { HttpStatus } from '@nestjs/common';
 // - 统一通知模块 S1 站内信渠道(第 28 模块 notifications 扩 controller,2026-06-25,评审稿 §9.3):310xx 段 5 码
 //   (31001 NOT_FOUND / 31010 type / 31011 visibility / 31012 visible-org / 31030 status-transition,镜像 content 290xx);
 //   311xx 权限边界预留(暂不用,RBAC 统一 30100);可见性复用 content.visibility,无第二套
-// - 编号段权威说明以 `docs/srvf-foundation-baseline.md §1.1`
+// - 编号段权威说明以 `docs/archive/srvf-foundation-baseline.md §1.1`
 //   + `docs/reference/response-pagination-errors.md §5` 为准;
 //   ARCHITECTURE 历史 v1 蓝图中的段位示例已随模块命名演进(missions→dictionaries、
 //   files→attachments、devices→audit_logs 等),遇分歧以 baseline §1.1 + 本文件实际常量为准
@@ -138,7 +138,7 @@ export const BizCode = {
     httpStatus: HttpStatus.UNAUTHORIZED,
   },
 
-  // P0-D 本人自助改密(2026-05-17 引入;详见 docs/first-release-p0d-change-my-password-review.md §5.3)。
+  // P0-D 本人自助改密(2026-05-17 引入;详见 docs/archive/reviews/first-release-p0d-change-my-password-review.md §5.3)。
   // 段位归属:沿 100xx users 模块业务级;10005 / 10006 为 LOGIN_FAILED(10004)之后下两个可用号位。
   // - 10005 OLD_PASSWORD_INVALID:本人改密 oldPassword 错(本人接口,无账号枚举攻击面,
   //   不复用 LOGIN_FAILED;前端可精确提示"当前密码不正确")
@@ -155,7 +155,7 @@ export const BizCode = {
   },
 
   // P0-E PR-3(2026-05-18):refresh token 接口失败统一码(沿
-  // docs/first-release-p0e-refresh-token-review.md §5.7 + §6.5)。
+  // docs/archive/reviews/first-release-p0e-refresh-token-review.md §5.7 + §6.5)。
   // 段位归属:沿 docs/reference/response-pagination-errors.md §5 BizCode 编码段:
   // 100xx 为 users 模块业务级(含 auth);
   // 已用 10001-10006(LOGIN_FAILED=10004 / OLD_PASSWORD_INVALID=10005 /
@@ -461,7 +461,7 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
-  // members 模块业务级(150xx + 151xx)。详见 docs/v2-api-contract.md §4.7。
+  // members 模块业务级(150xx + 151xx)。详见 docs/archive/v2-api-contract.md §4.7。
   // 子段(对齐 baseline §1.3):
   // - 15001:NOT_FOUND
   // - 15002-15009:唯一约束冲突(memberNo)
@@ -579,7 +579,7 @@ export const BizCode = {
     httpStatus: HttpStatus.CONFLICT,
   },
 
-  // organizations 模块业务级(110xx + 111xx)。详见 docs/v2-api-contract.md §3.5。
+  // organizations 模块业务级(110xx + 111xx)。详见 docs/archive/v2-api-contract.md §3.5。
   // 子段(对齐 baseline §1.3):
   // - 11001:NOT_FOUND
   // - 11010-11029:业务级输入校验(parent_not_found / node_type_invalid /
@@ -640,7 +640,7 @@ export const BizCode = {
   },
 
   // dictionaries 模块业务级(120xx + 121xx;dict_type 用 12001-12009 / 12030-12039,
-  // dict_item 用 12010-12019 / 12031-12049)。详见 docs/v2-api-contract.md §2.5。
+  // dict_item 用 12010-12019 / 12031-12049)。详见 docs/archive/v2-api-contract.md §2.5。
   DICT_TYPE_NOT_FOUND: {
     code: 12001,
     message: '字典类型不存在',
@@ -2501,7 +2501,7 @@ export const BizCode = {
   },
 
   // contribution_rules 模块业务级(230xx + 231xx)。批次 5-A 引入(2026-05-12)。
-  // 详见 docs:批次5-A_贡献值规则CRUD_API前评审.md v1.1 §5(BizCode 锁定 紧凑版)+ §2.2 E3。
+  // 详见 docs/archive/batches/批次5-A_贡献值规则CRUD_API前评审.md v1.1 §5(BizCode 锁定 紧凑版)+ §2.2 E3。
   // 段位选择:baseline §1.1 v0.4 "未规划模块从 230xx 起" → v0.5 收口段位归属为 contribution_rules。
   // 与 attendances 段(220xx)解耦:contribution_rules 是配置表 / 独立 module,不与 attendance 业务码混淆。
   //
@@ -2748,7 +2748,7 @@ export const BizCode = {
     message: '本轮招新你已提交报名,请勿重复报名',
     httpStatus: HttpStatus.CONFLICT,
   },
-  // 招新可用性收口 F1(2026-07-11;评审稿 recruitment-usability-closeout-review.md §2.5):
+  // 招新可用性收口 F1(2026-07-11;评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §2.5):
   // - 28004/28005:同轮活跃报名(非 rejected/withdrawn)openid / phone 去重,付费 OCR **之前**命中即拒
   //   (换证件号也无法用同一微信/手机重复触发付费 OCR;温和文案引导查进度)。共用手机的罕见正常
   //   场景(如家人同机报名)由 admin 单人手动建档路径兜底 —— 评审稿已记为已知取舍。
@@ -2794,7 +2794,7 @@ export const BizCode = {
     message: '该报名不处于人工待核状态,无法人工核验',
     httpStatus: HttpStatus.CONFLICT,
   },
-  // 招新二期(后段)T2/T3(2026-06-19;评审稿 recruitment-phase2-review.md §3.3 / E-R2-10):
+  // 招新二期(后段)T2/T3(2026-06-19;评审稿 docs/archive/reviews/recruitment-phase2-review.md §3.3 / E-R2-10):
   // - 28041:状态机闸——标门槛/综合评定/发号目标态不符(T2)
   // - 28042:一键发号时编号/账号唯一冲突(撞既有 memberNo / openid / username;整批事务回滚不跳号,
   //   admin 排查后重试)。**不可发号项不走此码**——它们在事务前分区 skip + report、不 block(E-R2-6)。
@@ -2814,7 +2814,7 @@ export const BizCode = {
     message: '本年度永久编号流水已达上限(999)',
     httpStatus: HttpStatus.CONFLICT,
   },
-  // 招新闭环优化 S5(promote 志愿者化;2026-06-24;评审稿 recruitment-phase4-loop-optimization-review.md §5.2a):
+  // 招新闭环优化 S5(promote 志愿者化;2026-06-24;评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §5.2a):
   // promote 现写 gradeCode='volunteer' + 建 VOL 归口部门(Organization.code='VOL',≠ VOD 志愿者组织部);
   // 该归口部门缺失或非 ACTIVE → 在建任何 member 之前清晰失败(不留半成品),供运维校正 seed/组织状态。
   RECRUITMENT_VOLUNTEER_ORG_UNAVAILABLE: {
@@ -2822,7 +2822,7 @@ export const BizCode = {
     message: '志愿者归口部门(VOL)缺失或未启用,无法发号转志愿者',
     httpStatus: HttpStatus.CONFLICT,
   },
-  // 招新可用性收口 F2(2026-07-11;评审稿 recruitment-usability-closeout-review.md §3 R1):
+  // 招新可用性收口 F2(2026-07-11;评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §3 R1):
   // - 28045:admin 改资料的身份字段条件闸——身份字段(realName/idCardNumber/birthDate/genderCode)
   //   仅 manual_review 态或非大陆证件记录可改;已 verified 的大陆记录(OCR 已核验)不开。
   RECRUITMENT_IDENTITY_FIELDS_LOCKED: {
@@ -2846,7 +2846,7 @@ export const BizCode = {
     message: '建档资料不全(缺姓名/出生日期/性别),请先在报名资料编辑中补录后再建档',
     httpStatus: HttpStatus.CONFLICT,
   },
-  // 招新四期 S4a(H5 + 手机身份链;2026-06-24;评审稿 recruitment-phase4-loop-optimization-review.md §3.3/§3.4):
+  // 招新四期 S4a(H5 + 手机身份链;2026-06-24;评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §3.3/§3.4):
   // - 28050:报名前身份会话凭证(phoneVerificationToken)无效 / 过期 / 已消费(H5 提交端;前端据此引导重新验码)
   // - 28051:换微信换绑时新 openid 已被本轮另一活跃报名占用(防绑到他人报名 → 查询串号)
   // 「手机验证码错/过期」沿 SMS 域 24010(SMS_CODE_INVALID,防枚举);权限拒绝走通用(自助公开无 RBAC 码)。
@@ -3071,7 +3071,7 @@ export const BizCode = {
   },
 
   // notification 模块业务级(310xx)。统一通知模块 S1 站内信渠道(第 28 模块 notifications 扩 controller)引入
-  // (2026-06-25;冻结评审稿 unified-notification-dispatcher-review.md §9.3 + member-notification-review.md §5)。
+  // (2026-06-25;冻结评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §9.3 + docs/archive/reviews/member-notification-review.md §5)。
   // 段位选择:permissions 30xxx 之后顺延,baseline §1.1「未规划预留」收口首段;镜像 content 290xx。
   // app 详情 / mark-read 对不存在 / 不可见统一 31001 防枚举;DTO 白名单非法走通用 400 无码;
   // 311xx 权限边界预留(暂不用,RBAC 拒绝统一走 30100)。
@@ -3095,7 +3095,7 @@ export const BizCode = {
     message: '指定可见部门无效(为空 / 不存在 / 非活跃)',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
-  // 统一通知 S5 短信兜底渠道(2026-06-27;评审稿 unified-notification-dispatcher-review.md §4):
+  // 统一通知 S5 短信兜底渠道(2026-06-27;评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §4):
   // admin 显式发起短信的前置校验码——通知须为 published 且 channels 声明含 'sms'(紧急召集兜底意图);
   // 否则不可发短信(31013)。通道未配置走既有 SMS_CHANNEL_NOT_CONFIGURED(24030);confirmed 缺失走通用 400。
   NOTIFICATION_SMS_NOT_SENDABLE: {
@@ -3339,7 +3339,7 @@ export const BizCode = {
   },
 
   // audit_logs 模块业务级(140xx + 141xx)。批次 6 PR #1 引入(2026-05-12)。
-  // 详见 docs:批次6_audit_logs_API前评审.md(D6 v1.1)§9。
+  // 详见 docs/archive/batches/批次6_audit_logs_API前评审.md(D6 v1.1)§9。
   // 段位选择:baseline §1.1 v0.5 "audit_logs 140xx + 141xx" 基线预留,本批次实装收口。
   //
   // 子段(对齐 baseline §1.3 紧凑使用):
@@ -3519,7 +3519,7 @@ export const BizCode = {
   // 权限目录护栏(P1-32 PR1;2026-08-22):seed 事实闭包内的权限码是**系统拥有**的 ——
   // 由 seed 定义、被端点硬编码引用,管理员删它没有任何合法用途,只有自伤。
   //
-  // 🔴 实测(clean 探针库,237 码 / 337 条 role_permissions):
+  // 🔴 历史实测(clean 探针库,337 条 role_permissions):
   //     DELETE FROM permissions WHERE code='member.read.record'  → DELETE 1
   //     ⇒ role_permissions 337 → 333,biz-admin / org-admin / org-readonly / org-supervisor
   //       四个角色同时失去「查看队员」。`RolePermission.permission` 是 onDelete: Cascade。
@@ -3556,7 +3556,7 @@ export const BizCode = {
   //    (面向后台编辑器的长句业务说明),从不写进 DB。`Permission.description` 的权威源
   //    只有 `RbacPermissionSeed.description` 这一处。
   //
-  // ⚠️ 拒绝面是**全部** 237 条闭包内的码 ⇒ 与 30106 同型,PATCH 实际不再有成功路径。
+  // ⚠️ 拒绝面是闭包内的**全部**权限码 ⇒ 与 30106 同型,PATCH 实际不再有成功路径。
   //    端点保留是为了给出明确的「不能这么干、该去哪」,而不是静默接受一次无效写入。
   // ⚠️ 取 30110 而不是 30109 —— 30109 已被 `RESERVED_PERMISSION_NOT_ROLE_GRANTABLE` 占用
   //    (本段位不连续,别按「上一条 +1」推)。

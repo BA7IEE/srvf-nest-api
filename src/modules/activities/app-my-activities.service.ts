@@ -15,7 +15,7 @@ import {
 } from './activity-image-signing.service';
 
 // Phase 2 P2-5a App /api/app/v1/my/activities 汇总 service。
-// 沿 docs/app-api-p2-5-registrations-review.md §11 + §16.B.1 默认锁定方案 A(两阶段查询)。
+// 沿 docs/archive/reviews/app-api-p2-5-registrations-review.md §11 + §16.B.1 默认锁定方案 A(两阶段查询)。
 //
 // 语义(沿 §11.1):
 //   "我已建立 registration 关系的活动汇总"。每个活动一行,含本人在该活动的**最新有效**

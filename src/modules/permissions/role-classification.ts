@@ -5,7 +5,7 @@
  * ──────────────────────────────────────────────────────────────────────────
  * 🔴 为什么是**派生**而不是 DB 列
  *
- * 冻结稿 [`rbac-permission-catalog-t0-review.md`](../../../docs/archive/reviews/rbac-permission-catalog-t0-review.md)
+ * 冻结稿 [`docs/archive/reviews/rbac-permission-catalog-t0-review.md`](../../../docs/archive/reviews/rbac-permission-catalog-t0-review.md)
  * §6.3 的标题逐字就是「**不必立即给 Role 表增加 kind 字段**」,并给了派生示例
  * (`kind = roleDefinition ? 'SYSTEM' : 'CUSTOM'`),理由三条:
  *   · 不需要为分类多开一次 migration;

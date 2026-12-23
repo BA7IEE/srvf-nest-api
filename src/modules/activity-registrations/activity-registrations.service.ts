@@ -218,7 +218,7 @@ export class ActivityRegistrationsService {
   // 2026-06-23 跨轴只读(GET admin/v1/registrations):脱离 :activityId 路径段,按 statusCode
   // 跨所有活动横扫报名(审批工作台「待我审批的」)。判权复用 read 码;item 自带 activity 上下文。
   // 既有 `list(activityId, ...)` 行为零变更——此为新增只读方法,不动旧路径。
-  // F2/B1(admin-api-fe-integration-roadmap.md §4 B1;D1/D6/D7 拍板,2026-07-04):+可选
+  // F2/B1(docs/archive/reviews/admin-api-fe-integration-roadmap.md §4 B1;D1/D6/D7 拍板,2026-07-04):+可选
   // q/memberQ/activityQ/memberId/activityId/organizationId/includeDescendants/dateFrom/dateTo/
   // expand。全部省略时行为逐字不变(additive)。
   async listAllForAdmin(

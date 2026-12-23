@@ -1,12 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 // Phase 2 P2-5a App /api/app/v1/my/activities 汇总列表项出参。
-// 沿 docs/app-api-p2-5-registrations-review.md §8.2.3 v0.1 字段集**恰好 11 个**;
+// 沿 docs/archive/reviews/app-api-p2-5-registrations-review.md §8.2.3 v0.1 字段集**恰好 11 个**;
 // 语义:"我已建立 registration 关系的活动汇总",每个活动一行,含本人在该活动的
 // **最新有效** registration 摘要(派生取值优先级 active > reject > cancelled;沿 §11.2)。
 //
 // **严禁**继承 / Pick / Omit / IntersectionType / PartialType / OmitType / Mapped Types
-// admin DTO(沿 docs/code-architecture-boundary-review.md §2.2 + 评审稿 §8.1)。
+// admin DTO(沿 docs/archive/reviews/code-architecture-boundary-review.md §2.2 + 评审稿 §8.1)。
 // 物理隔离于 src/modules/activities/dto/app/。
 //
 // 不返(沿 §8.2.3 + 评审稿 §14.14 风险表):

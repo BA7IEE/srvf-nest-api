@@ -41,7 +41,7 @@ import type {
 } from './notification.dto';
 
 // 统一通知模块 S1 站内信渠道(第 28 模块 notifications 扩 controller)app 会员读取面业务逻辑
-// (评审稿 unified-notification-dispatcher-review.md §5 / member-notification-review.md §7;镜像 content-read.service)。
+// (评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §5 / docs/archive/reviews/member-notification-review.md §7;镜像 content-read.service)。
 //
 // 入口仅全局 JwtAuthGuard;**不**挂 @Roles / @Public / RBAC;准入 = canUseApp(否则 403)+ 4 档可见性
 // (复用 content.visibility 纯函数,去 public)全前置在 service;读者出参零敏感(无 authorUserId / visibleOrganizationIds /

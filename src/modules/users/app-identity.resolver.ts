@@ -6,9 +6,9 @@ import { PrismaService } from '../../database/prisma.service';
 import { maskPhone } from '../sms/sms.constants';
 import type { AppAccessReason } from './dto/app/app-access-reason';
 
-// Phase 2 P2-1 App API 准入闭包。沿 docs/app-api-phase-2-review.md §6.1 + §6.4;
-// docs/app-permission-boundary-review.md §10.2 D-5.1 / D-5.2;
-// docs/data-access-lifecycle-boundary-review.md §5.4 L1-L8。
+// Phase 2 P2-1 App API 准入闭包。沿 docs/archive/reviews/app-api-phase-2-review.md §6.1 + §6.4;
+// docs/archive/reviews/app-permission-boundary-review.md §10.2 D-5.1 / D-5.2;
+// docs/archive/reviews/data-access-lifecycle-boundary-review.md §5.4 L1-L8。
 //
 // 顺序(**禁止** role 短路 / 沿 Phase 0.7 §3.3):
 //   - JwtStrategy 已挡 User.status!=ACTIVE / deletedAt!=null,本 resolver 不重复

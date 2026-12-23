@@ -13,7 +13,7 @@ import {
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 
 // V2 第一阶段批次 5-A contribution_rules 模块 DTO 集合。
-// 详见 docs/批次5-A_贡献值规则CRUD_API前评审.md v1.1 §3.2 / §3.3。
+// 详见 docs/archive/batches/批次5-A_贡献值规则CRUD_API前评审.md v1.1 §3.2 / §3.3。
 //
 // 三态语义(沿 PR #22 attendance contributionPoints 范式):
 //   omit / undefined → 入库 null(可选字段)

@@ -368,7 +368,7 @@ export class RecruitmentApplicationReviewService {
     });
   }
 
-  // ============ 招新可用性收口 F2:admin 改资料(评审稿 recruitment-usability-closeout-review.md §3 R1)============
+  // ============ 招新可用性收口 F2:admin 改资料(评审稿 docs/archive/reviews/recruitment-usability-closeout-review.md §3 R1)============
   // 白名单 + 身份字段条件闸:
   // - 非身份字段(detailedAddress/cityDistrict/sourceChannel/emergencyContacts/profileExtra)恒可改;
   // - 身份字段(realName/idCardNumber/birthDate/genderCode)仅 statusCode='manual_review' **或** 非大陆证件记录

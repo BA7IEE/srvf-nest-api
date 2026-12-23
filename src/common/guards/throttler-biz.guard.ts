@@ -55,11 +55,11 @@ import { BizException } from '../exceptions/biz.exception';
 // SMS T3(2026-06-10):发码 / 验码限流入口(metadata = SMS_SEND/VERIFY_THROTTLE_KEY,
 // 走 throttler `sms-send` / `sms-verify`;评审稿 D-SMS-6 / E-23,沿既有三实例同型扩展)。
 // 找回密码 T2(2026-06-11):pre-auth 两端点限流入口(metadata = PASSWORD_RESET_THROTTLE_KEY,
-// 走 throttler `password-reset`;评审稿 password-reset-by-sms-review.md D-PR-4 / E-10,同型扩展)。
+// 走 throttler `password-reset`;评审稿 docs/archive/reviews/password-reset-by-sms-review.md D-PR-4 / E-10,同型扩展)。
 // B 队列 F4-T2(2026-06-11):OTP 登录两端点限流入口(metadata = LOGIN_SMS_THROTTLE_KEY,
-// 走 throttler `login-sms`;评审稿 queue-b-otp-birthday-infra-review.md E-O3,同型扩展)。
+// 走 throttler `login-sms`;评审稿 docs/archive/reviews/queue-b-otp-birthday-infra-review.md E-O3,同型扩展)。
 // 微信小程序登录 T3(2026-06-12):微信 pre-auth 三端点限流入口(metadata =
-// LOGIN_WECHAT_THROTTLE_KEY,走 throttler `login-wechat`;wechat-mini-login-review.md E-17,同型扩展)。
+// LOGIN_WECHAT_THROTTLE_KEY,走 throttler `login-wechat`;docs/archive/reviews/wechat-mini-login-review.md E-17,同型扩展)。
 //
 // 企业微信接入 T3(2026-08-02):企业微信 OAuth / 绑定五端点限流入口(metadata =
 // LOGIN_WECOM_THROTTLE_KEY,走 throttler `login-wecom`;冻结稿 D-WC-16,同型扩展)。

@@ -30,7 +30,7 @@ import {
 } from './notification.constants';
 
 // 统一通知模块 S1 站内信渠道(2026-06-25):admin 写面 + app 会员读取面 DTO 集合
-// (评审稿 unified-notification-dispatcher-review.md §5 / member-notification-review.md §3/§6/§7)。
+// (评审稿 docs/archive/reviews/unified-notification-dispatcher-review.md §5 / docs/archive/reviews/member-notification-review.md §3/§6/§7)。
 //
 // 物理隔离铁律(api-surface-policy §2.1):各 surface DTO 独立 class,**禁止**继承 / Pick / Omit
 // 其它 surface DTO。admin 面含 authorUserId / readCount / 统一形状列(管理视角);

@@ -28,10 +28,10 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     // 沿 P0-D UsersModule.imports: AuditLogsModule 范式。
     AuditLogsModule,
     // 找回密码 T2(2026-06-11):PasswordResetService 消费 SmsCodeService
-    // (assertValid / verifyAndConsume / issue;评审稿 password-reset-by-sms-review.md E-1/E-6)。
+    // (assertValid / verifyAndConsume / issue;评审稿 docs/archive/reviews/password-reset-by-sms-review.md E-1/E-6)。
     SmsModule,
     // 微信小程序登录 T3(2026-06-12):LoginWechatService 消费 WechatService.code2session
-    // (wechat-mini-login-review.md E-14;绑定锚点仍走上面 SmsModule 的 SmsCodeService)。
+    // (docs/archive/reviews/wechat-mini-login-review.md E-14;绑定锚点仍走上面 SmsModule 的 SmsCodeService)。
     WechatModule,
     // 企业微信接入 T3(2026-08-02):LoginWecomService 消费 WecomService(闸门链 + code 换身份)
     // 与 WecomAuthAttemptService(state / ticket 台账);冻结稿 §4.2 依赖方向 `auth → wecom`,

@@ -16,7 +16,7 @@ import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 
 // V2 第一阶段 dictionaries 模块 DTO 集合。
 // 出参显式列字段;入参严格白名单 + class-validator,配合 forbidNonWhitelisted 兜底。
-// 详见 docs/v2-api-contract.md §2 / docs/v2-data-model.md §2-§3。
+// 详见 docs/archive/v2-api-contract.md §2 / docs/archive/v2-data-model.md §2-§3。
 
 // ============ dict_types 出参 ============
 

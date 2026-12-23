@@ -2,7 +2,7 @@ import type { StorageProviderType } from '@prisma/client';
 
 // v1 极简版定义"写入 / 删除"两组动作所需类型;
 // C-7.5 实施 PR #5 沿 F5 + Q5 新增"upload / download signed URL + head"类型
-// (详见 docs/批次7_provider选型_API前评审.md §7.4)。
+// (详见 docs/archive/batches/批次7_provider选型_API前评审.md §7.4)。
 //
 // 命名铁律:文件标识必须叫 `key`,不叫 path / filename / url
 // (详见 docs/reference/naming-dto-validation.md §3)。

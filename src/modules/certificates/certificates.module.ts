@@ -28,7 +28,7 @@ import { AppMyCertificatesController } from './controllers/app-my-certificates.c
 //
 // Phase 2 P2-7(2026-05-20):追加 AppMyCertificatesController
 // (/api/app/v1/my/certificates 1 endpoint)+ AppMyCertificatesService(独立 App service)。
-// 沿 docs/app-api-p2-7-my-certificates-review.md §7.1 + D-P2-7-9 / D-P2-7-10:
+// 沿 docs/archive/reviews/app-api-p2-7-my-certificates-review.md §7.1 + D-P2-7-9 / D-P2-7-10:
 //   - 导入 UsersModule 注入 AppIdentityResolver(P2-1 已 exports;P2-7 准入沿同)
 //   - 独立 App service 直查 PrismaService(**不** thin-wrap CertificatesService.list;
 //     **不**新增 listForMember,沿 D-P2-7-9 + Phase 0.7 §6 不立即重构)
@@ -36,7 +36,7 @@ import { AppMyCertificatesController } from './controllers/app-my-certificates.c
 //     **逐字不变**(沿 D-P2-7-15 + §11.1 path stability)
 //
 // Slow-4 T2(2026-06-11):imports PermissionsModule 供 CertificatesService 注入 RbacService
-// (评审稿 slow4-rbac-business-face-review.md §3.4;App surface 不走 RBAC,AppMyCertificatesService 不动)。
+// (评审稿 docs/archive/reviews/slow4-rbac-business-face-review.md §3.4;App surface 不走 RBAC,AppMyCertificatesService 不动)。
 // 证书标准库 PR-3(2026-07-30;冻结稿 §13.1 / §13.2 / §19):追加通用证书标准与
 // 队内认定规则两个**全局主数据配置面** controller(7 + 6 = 13 路由)。
 // 判权走 `RbacService.can()`(§16.4:配置面不是 Certificate 实例的 scoped Authz),
