@@ -131,8 +131,13 @@ export default class CiE2eSequencer {
     return shards[shardIndex - 1].tests;
   }
 
-  // Jest sorts after sharding. Keep the longest specs first within each runner.
+  // Seeded templates survive resetDb. Run the exact-list assertion on a fresh
+  // worker before any other suite can populate wechat_subscribe_templates.
   sort(tests) {
+    const fresh = tests.findIndex(
+      ({ path }) => basename(path) === 'notifications-wechat.e2e-spec.ts',
+    );
+    if (fresh > 0) tests.unshift(...tests.splice(fresh, 1));
     return tests;
   }
 
