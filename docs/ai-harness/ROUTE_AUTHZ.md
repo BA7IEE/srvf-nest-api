@@ -16,7 +16,7 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:044b6548961f783cc465dd5dacbc31ee6455e4ddad7208cfd7b74ed93a6ff867 |
+| inputDigest | sha256:e337ff6ea110a74aaedbf978b8a3e452358e37eaa1d43b3b6b4560da7c14b471 |
 | endpoint count | 700 |
 | legacy [auth] count | 208 |
 | source of truth | normalized controller declarations |
@@ -126,7 +126,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:044b6548961f783cc465dd5dacbc31ee6455e4ddad7208cfd7b74ed93a6ff867",
+  "inputDigest": "sha256:e337ff6ea110a74aaedbf978b8a3e452358e37eaa1d43b3b6b4560da7c14b471",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -1146,13 +1146,17 @@
         "mode": "RBAC",
         "codes": [
           {
+            "code": "activity-registration.export.record",
+            "scope": null
+          },
+          {
             "code": "activity-registration.read.record",
             "scope": null
           }
         ],
         "require": "all",
         "scopes": [],
-        "engine": "rbac-global"
+        "engine": "authz-scoped"
       }
     },
     {
@@ -12935,7 +12939,7 @@
 
 ## Permission code surface
 
-> 每条权限码守着哪些端点。**240 条码有端点;其中 101 条守多于一个端点。**
+> 每条权限码守着哪些端点。**241 条码有端点;其中 101 条守多于一个端点。**
 >
 > ⚠️ **本节只做归因,不做检测。** 权限码总数不变**不能**证明权限说明没过期 —— 已有的码会
 > 长出新的消费入口而总数不动(B7 受众标签即实例:3 个新端点、0 个新码)。但「码长出新端点」
@@ -13050,6 +13054,7 @@
 | `user.update.status` | 2 | PATCH /api/admin/v1/members/:id/account/status · PATCH /api/admin/v1/users/:id/status |
 | `activity-metric.manage.rule-binding` | 1 | POST /api/admin/v1/activity-metric-rule-bindings |
 | `activity-registration.cancel.record` | 1 | PATCH /api/admin/v1/activities/:activityId/registrations/:id/cancel |
+| `activity-registration.export.record` | 1 | GET /api/admin/v1/activities/:activityId/registrations/export |
 | `activity-registration.reopen.record` | 1 | POST /api/admin/v1/activities/:activityId/registrations/:id/reopen |
 | `activity-review.return.request` | 1 | POST /api/admin/v1/activity-publish-reviews/:id/return |
 | `activity.cancel.record` | 1 | PATCH /api/admin/v1/activities/:id/cancel |
@@ -13243,10 +13248,10 @@
 | GET | /api/admin/v1/activities/:activityId/positions | Admin - Activity Positions | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:58; src/modules/activities/controllers/admin-activity-positions.controller.ts:67 |
 | GET | /api/admin/v1/activities/:activityId/positions/:activityPositionId | Admin - Activity Positions | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:70; src/modules/activities/controllers/admin-activity-positions.controller.ts:84 |
 | GET | /api/admin/v1/activities/:activityId/reconciliation | Admin - Activities | auth | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-participation.controller.ts:55; src/modules/activities/controllers/admin-activity-participation.controller.ts:76 |
-| GET | /api/admin/v1/activities/:activityId/registrations | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:99; src/modules/activity-registrations/activity-registrations.controller.ts:119 |
+| GET | /api/admin/v1/activities/:activityId/registrations | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:97; src/modules/activity-registrations/activity-registrations.controller.ts:117 |
 | GET | /api/admin/v1/activities/:activityId/registrations/:id/attachments | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/activity-registrations/controllers/registration-attachments.controller.ts:82; src/modules/activity-registrations/controllers/registration-attachments.controller.ts:94 |
 | GET | /api/admin/v1/activities/:activityId/registrations/:id/attachments/:answerId/download | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/activity-registrations/controllers/registration-attachments.controller.ts:100; src/modules/activity-registrations/controllers/registration-attachments.controller.ts:122 |
-| GET | /api/admin/v1/activities/:activityId/registrations/export | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:161; src/modules/activity-registrations/activity-registrations.controller.ts:185 |
+| GET | /api/admin/v1/activities/:activityId/registrations/export | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.export.record,activity-registration.read.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/activity-registrations/activity-registrations.controller.ts:159; src/modules/activity-registrations/activity-registrations.controller.ts:183 |
 | GET | /api/admin/v1/activities/:activityId/responsibilities | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:52; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:71 |
 | GET | /api/admin/v1/activities/:id | Admin - Activities | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/activities.controller.ts:142; src/modules/activities/activities.controller.ts:153 |
 | GET | /api/admin/v1/activities/:id/contribution-policy-selection | Admin - Activity Contribution Policy Selection | rbac | RBAC; admission=-; codes=activity.contribution-policy.read; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-contribution-policy-selection.controller.ts:33; src/modules/activities/controllers/admin-activity-contribution-policy-selection.controller.ts:53 |
@@ -13524,11 +13529,11 @@
 | GET | /api/system/v1/wechat-settings | Ops - WeChat Settings | rbac | RBAC; admission=-; codes=wechat-setting.read.singleton; require=all; scopes=-; engine=rbac-global | code | src/modules/wechat/wechat-settings.controller.ts:45; src/modules/wechat/wechat-settings.controller.ts:54 |
 | GET | /api/system/v1/wecom-settings | Ops - WeCom Settings | rbac | RBAC; admission=-; codes=wecom-setting.read.singleton; require=all; scopes=-; engine=rbac-global | code | src/modules/wecom/wecom-settings.controller.ts:53; src/modules/wecom/wecom-settings.controller.ts:62 |
 | PATCH | /api/admin/v1/activities/:activityId/positions/:activityPositionId | Admin - Activity Positions | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:87; src/modules/activities/controllers/admin-activity-positions.controller.ts:111 |
-| PATCH | /api/admin/v1/activities/:activityId/registrations/:id/approve | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:247; src/modules/activity-registrations/activity-registrations.controller.ts:280 |
-| PATCH | /api/admin/v1/activities/:activityId/registrations/:id/cancel | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.cancel.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:318; src/modules/activity-registrations/activity-registrations.controller.ts:343 |
-| PATCH | /api/admin/v1/activities/:activityId/registrations/:id/reject | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.reject.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:291; src/modules/activity-registrations/activity-registrations.controller.ts:315 |
-| PATCH | /api/admin/v1/activities/:activityId/registrations/bulk-approve | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:200; src/modules/activity-registrations/activity-registrations.controller.ts:217 |
-| PATCH | /api/admin/v1/activities/:activityId/registrations/bulk-reject | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.reject.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:227; src/modules/activity-registrations/activity-registrations.controller.ts:244 |
+| PATCH | /api/admin/v1/activities/:activityId/registrations/:id/approve | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:246; src/modules/activity-registrations/activity-registrations.controller.ts:279 |
+| PATCH | /api/admin/v1/activities/:activityId/registrations/:id/cancel | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.cancel.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:317; src/modules/activity-registrations/activity-registrations.controller.ts:342 |
+| PATCH | /api/admin/v1/activities/:activityId/registrations/:id/reject | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.reject.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:290; src/modules/activity-registrations/activity-registrations.controller.ts:314 |
+| PATCH | /api/admin/v1/activities/:activityId/registrations/bulk-approve | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.approve.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:199; src/modules/activity-registrations/activity-registrations.controller.ts:216 |
+| PATCH | /api/admin/v1/activities/:activityId/registrations/bulk-reject | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.reject.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:226; src/modules/activity-registrations/activity-registrations.controller.ts:243 |
 | PATCH | /api/admin/v1/activities/:id | Admin - Activities | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/activities.controller.ts:156; src/modules/activities/activities.controller.ts:190 |
 | PATCH | /api/admin/v1/activities/:id/cancel | Admin - Activities | rbac | RBAC; admission=-; codes=activity.cancel.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/activities.controller.ts:343; src/modules/activities/activities.controller.ts:363 |
 | PATCH | /api/admin/v1/activities/:id/contribution-policy-selection | Admin - Activity Contribution Policy Selection | rbac | RBAC; admission=-; codes=activity.contribution-policy.select; require=all; scopes=-; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-contribution-policy-selection.controller.ts:56; src/modules/activities/controllers/admin-activity-contribution-policy-selection.controller.ts:84 |
@@ -13604,8 +13609,8 @@
 | PATCH | /api/system/v1/wecom-settings | Ops - WeCom Settings | rbac | RBAC; admission=-; codes=wecom-setting.update.singleton; require=all; scopes=-; engine=rbac-global | code | src/modules/wecom/wecom-settings.controller.ts:65; src/modules/wecom/wecom-settings.controller.ts:83 |
 | POST | /api/admin/v1/activities | Admin - Activities | rbac | RBAC; admission=-; codes=activity.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/activities.controller.ts:113; src/modules/activities/activities.controller.ts:139 |
 | POST | /api/admin/v1/activities/:activityId/positions | Admin - Activity Positions | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-positions.controller.ts:32; src/modules/activities/controllers/admin-activity-positions.controller.ts:55 |
-| POST | /api/admin/v1/activities/:activityId/registrations | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:122; src/modules/activity-registrations/activity-registrations.controller.ts:157 |
-| POST | /api/admin/v1/activities/:activityId/registrations/:id/reopen | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.reopen.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:354; src/modules/activity-registrations/activity-registrations.controller.ts:378 |
+| POST | /api/admin/v1/activities/:activityId/registrations | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:120; src/modules/activity-registrations/activity-registrations.controller.ts:155 |
+| POST | /api/admin/v1/activities/:activityId/registrations/:id/reopen | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.reopen.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/activity-registrations.controller.ts:353; src/modules/activity-registrations/activity-registrations.controller.ts:377 |
 | POST | /api/admin/v1/activities/:activityId/responsibilities/assign-initiator | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:190; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:215 |
 | POST | /api/admin/v1/activities/:activityId/responsibilities/claim | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:161; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:187 |
 | POST | /api/admin/v1/activities/:activityId/responsibilities/collaborators | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:74; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:98 |

@@ -117789,28 +117789,7 @@
                       "example": "ok"
                     },
                     "data": {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/PageResultDto"
-                        },
-                        {
-                          "type": "object",
-                          "required": [
-                            "items",
-                            "total",
-                            "page",
-                            "pageSize"
-                          ],
-                          "properties": {
-                            "items": {
-                              "type": "array",
-                              "items": {
-                                "$ref": "#/components/schemas/ActivityRegistrationListItemDto"
-                              }
-                            }
-                          }
-                        }
-                      ]
+                      "$ref": "#/components/schemas/AdminActivityRegistrationsPageDto"
                     }
                   }
                 }
@@ -118412,7 +118391,7 @@
             "bearer": []
           }
         ],
-        "summary": "名单导出 CSV(Q-A6:第一版仅 CSV;默认 scope=pass,可选 scope=all;XLSX 不支持 → 400) [rbac: activity-registration.read.record]",
+        "summary": "报名名单 CSV，另需同一活动的查看权，默认 pass，可选 all [rbac: activity-registration.export.record]",
         "tags": [
           "Admin - Registrations"
         ]
@@ -184424,6 +184403,44 @@
           "waitlistPosition",
           "registeredAt",
           "createdAt"
+        ]
+      },
+      "AdminActivityRegistrationsPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "当前页数据列表;实际元素类型由具体接口指定",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityRegistrationListItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "总记录数",
+            "example": 0
+          },
+          "page": {
+            "type": "number",
+            "description": "当前页码",
+            "example": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "description": "每页数量",
+            "example": 20
+          },
+          "canExport": {
+            "type": "boolean",
+            "description": "当前活动的下载按钮提示，下载时仍按当时的查看权和导出权核验"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "canExport"
         ]
       },
       "ActivityRegistrationResponseDto": {
