@@ -729,6 +729,38 @@ describe('NotificationSmsDispatchService · dispatch(短信兜底派发)', () =>
     ).resolves.toEqual({ outcome: 'sent' });
   });
 
+  it('worker 只重验当前收件人，不为每个 child 重扫全队成员、手机号和任职', async () => {
+    const { service, notification, prisma, router } = build({
+      members: [
+        { memberId: 'm1', phone: '13900000001', organizationIds: ['org-a'] },
+        { memberId: 'm2', phone: '13900000002', organizationIds: ['org-b'] },
+      ],
+    });
+    const department = {
+      ...notification,
+      visibilityCode: 'department',
+      visibleOrganizationIds: ['org-a'],
+    };
+    await expect(service.dispatchRecipient(department, 'm2', ALLOW_EFFECT)).resolves.toEqual({
+      outcome: 'skipped',
+    });
+    expect(prisma.member.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.member.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['m2'] }, status: 'ACTIVE', deletedAt: null },
+      }),
+    );
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { memberId: { in: ['m2'] }, status: 'ACTIVE', deletedAt: null },
+      }),
+    );
+    expect(prisma.memberOrganizationMembership.findMany.mock.calls).toMatchObject([
+      [{ where: { memberId: { in: ['m2'] } } }],
+    ]);
+    expect(router.prepareNotification).not.toHaveBeenCalled();
+  });
+
   it('outbox 单收件人 provider 失败必须外抛，FAILED 流水保留供该 child 重试', async () => {
     const { service, notification, sendLogs, deliveries } = build({
       members: [{ memberId: 'm1', phone: '13900000001' }],

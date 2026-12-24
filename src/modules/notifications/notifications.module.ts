@@ -53,8 +53,7 @@ import { WechatSubscribeTemplateService } from './wechat-subscribe-template.serv
 // (NotificationAdminController +1 端点 send-sms,计费确认必需;新码 notification.send.sms)。复用 SmsModule
 // SmsProviderRouter.sendNotification(additive)+ NotificationDelivery + sms_send_logs,逐可见有手机者单发,
 // 防滥发继承同号封顶/间隔/同日同模板幂等,FAILED 逐人不阻断,maskPhone;**短信永不随 publish 自动发**;
-// confirmed=true 同事务写 audit + 逐 member reserved intent，提交后仅执行 request-owned fence；失败 child 独立重试，
-// HTTP 结果不是最终投递态。
+// confirmed=true 同事务写审计和逐人任务，提交后独立 worker 负责发送与重试。
 //
 // onModuleInit 锚行:docker-smoke 以 grep 本行确证 ScheduleModule.forRoot() 在
 // 生产镜像内装配成功且生日 job 完成注册(评审稿 E-B10;改动本文案需同步

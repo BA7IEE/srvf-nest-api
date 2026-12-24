@@ -22,7 +22,7 @@ import * as ts from 'typescript';
 //   ② 判定点仍在:每条登记项声明自己的判定点(文件 + 判定表达式原文 + 时钟来源)。判定点
 //      被删/被改写 ⇒ 红。防的是「把判定悄悄换成库时钟、登记表还写着应用时钟」。
 //
-//   ③ 写侧显式:登记列所在的每一个 `create / createMany / update / updateMany / upsert`
+//   ③ 写侧显式:登记列所在的每一个 `create / createMany / createManyAndReturn / update / updateMany / upsert`
 //      写点,其**每一个行对象**都必须显式写出该列,且值表达式与登记表逐字一致。
 //      - INSERT 漏写 ⇒ 吃 DB 的 `@default(now())`(库时钟)⇒ 红,失败信息给出 file:line。
 //        UPDATE 漏写**不算**缺陷(该列原样不动,`@default(now())` 只在 INSERT 生效)。
@@ -252,13 +252,8 @@ const CLOCK_CRITICAL_COLUMNS: readonly ClockCriticalColumn[] = [
       },
       {
         file: 'src/modules/notifications/notification-outbox.service.ts',
-        valueExpr: 'new Date()',
-        clockSource: '应用时钟(active-slot 重试)',
-      },
-      {
-        file: 'src/modules/notifications/notification-outbox.service.ts',
-        valueExpr: 'new Date()',
-        clockSource: '应用时钟(admin SMS 槽位)',
+        valueExpr: 'availableAt',
+        clockSource: '短信、微信和企微共用 insertActiveSlotBatch，每批以 new Date() 取应用时钟',
       },
       // ↓ UPDATE 腿
       {
@@ -506,7 +501,11 @@ export function parseDatabaseClockDefaultColumns(
 // 但 UPDATE **写了**该列时,它同样是一个时钟来源,必须和判定侧同源 —— 早期版本的
 // WRITE_METHODS 只有 create 家族,于是 `updateMany` 里的显式写入是闸的**盲区**,
 // 真有一个实例躺在里面(见 ActivityRegistration.registeredAt 的登记注释)。
-const CREATE_METHODS: ReadonlySet<string> = new Set(['create', 'createMany']);
+const CREATE_METHODS: ReadonlySet<string> = new Set([
+  'create',
+  'createMany',
+  'createManyAndReturn',
+]);
 const UPDATE_METHODS: ReadonlySet<string> = new Set(['update', 'updateMany']);
 
 export interface DiscoveredWrite {
@@ -863,6 +862,20 @@ describe('统一时间权威 —— 「写用库时钟、判用应用时钟」�
       `;
       const found = scanWrites('fixture.ts', mutated, 'activityBatchJob', 'availableAt');
       expect(found.map((w) => w.valueExpr)).toEqual(['now', null, 'new Date()']);
+    });
+
+    it('通知批量写入 createManyAndReturn 时，能识别漏写 availableAt 的行', () => {
+      const source = `
+        await tx.notificationOutboxIntent.createManyAndReturn({
+          data: [{ eventKey: 'a', availableAt }, { eventKey: 'b' }],
+          skipDuplicates: true,
+        });
+      `;
+      const writes = scanWrites('fixture.ts', source, 'notificationOutboxIntent', 'availableAt');
+      expect(writes.map(({ kind, valueExpr }) => [kind, valueExpr])).toEqual([
+        ['create', 'availableAt'],
+        ['create', null],
+      ]);
     });
 
     it('正对照 D:嵌套在 payload 里的同名键不算数(不能靠内层对象蒙混)', () => {

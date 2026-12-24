@@ -95,6 +95,7 @@ function row(overrides: Partial<NotificationOutboxIntent> = {}): NotificationOut
 describe('NotificationOutboxService', () => {
   function build() {
     const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const createManyAndReturn = jest.fn().mockResolvedValue([row()]);
     const findUnique = jest.fn().mockResolvedValue(row());
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
     const findFirst = jest.fn().mockResolvedValue({ preparedAt: null, preparedTemplateId: null });
@@ -103,11 +104,25 @@ describe('NotificationOutboxService', () => {
       .fn<Promise<Array<Record<string, unknown>>>, [Prisma.Sql]>()
       .mockResolvedValue([]);
     const tx = {
-      notificationOutboxIntent: { createMany, findUnique, updateMany, findFirst, findMany },
+      notificationOutboxIntent: {
+        createMany,
+        createManyAndReturn,
+        findUnique,
+        updateMany,
+        findFirst,
+        findMany,
+      },
       $queryRaw: queryRaw,
     };
     const prisma = {
-      notificationOutboxIntent: { createMany, findUnique, updateMany, findFirst },
+      notificationOutboxIntent: {
+        createMany,
+        createManyAndReturn,
+        findUnique,
+        updateMany,
+        findFirst,
+        findMany,
+      },
       $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
     };
     return {
@@ -115,6 +130,7 @@ describe('NotificationOutboxService', () => {
       prisma,
       tx,
       createMany,
+      createManyAndReturn,
       findUnique,
       updateMany,
       findFirst,
@@ -177,21 +193,224 @@ describe('NotificationOutboxService', () => {
       lockedAt: NOW,
       leaseExpiresAt: new Date(NOW.getTime() + 30_000),
     });
-    f.createMany.mockResolvedValue({ count: 0 });
-    f.findUnique.mockResolvedValue(null);
-    f.findFirst.mockResolvedValue(active);
+    f.createManyAndReturn.mockResolvedValue([]);
+    f.findMany.mockResolvedValueOnce([active]);
 
     await expect(
       f.service.enqueueWechatDeliveryAttempt(wechatInput('cm00000000000000000000008', 2)),
     ).rejects.toEqual(new NotificationOutboxGenerationConflictError(active));
-    expect(f.createMany).toHaveBeenCalledTimes(1);
-    const [findFirstInput] = f.findFirst.mock.calls.at(-1) as unknown as [
+    expect(f.createManyAndReturn).toHaveBeenCalledTimes(1);
+    const [activeQuery] = f.findMany.mock.calls.at(-1) as unknown as [
       { where: Record<string, unknown> },
     ];
-    expect(findFirstInput.where).toMatchObject({
-      aggregateId: NOTIFICATION_1,
-      destinationRef: MEMBER_1,
-      status: { in: ['pending', 'processing'] },
+    expect(activeQuery.where).toEqual({
+      OR: [
+        { eventKey: { in: [wechatInput('cm00000000000000000000008', 2).eventKey] } },
+        {
+          eventType: 'notification.wechat-delivery',
+          aggregateId: NOTIFICATION_1,
+          destinationRef: { in: [MEMBER_1] },
+          status: { in: ['pending', 'processing'] },
+        },
+      ],
+    });
+  });
+
+  describe('全队通知分批写入', () => {
+    const payload = { notificationId: NOTIFICATION_1, publishGeneration: 1 };
+    const rootId = 'cm00000000000000000000007';
+    const members = Array.from({ length: 2003 }, (_, i) => `cm${String(i).padStart(23, '0')}`);
+    const root = (channel: string) =>
+      row({
+        id: rootId,
+        eventType: `notification.${channel}-broadcast`,
+        eventKey: `${channel}-broadcast:${NOTIFICATION_1}:1`,
+        destinationType: 'broadcast',
+        destinationRef: NOTIFICATION_1,
+        payload,
+        status: 'processing',
+        leaseOwner: 'worker-1',
+        lockedAt: NOW,
+        leaseExpiresAt: new Date(NOW.getTime() + 30_000),
+      }) as ClaimedNotificationOutboxIntent;
+
+    it.each(['wechat', 'wecom', 'sms'])(
+      '%s 2,003 人只需 5 次批量写，空集和重复成员不多写',
+      async (channel) => {
+        const f = build();
+        const written: NotificationOutboxIntent[] = [];
+        f.createManyAndReturn.mockImplementation(
+          ({ data }: { data: NotificationOutboxIntent[] }) => {
+            written.push(...data);
+            return Promise.resolve([...data].reverse());
+          },
+        );
+        const audience = [...members, members[0]];
+        if (channel === 'sms') {
+          const reserve = (ids: string[]) =>
+            f.service.reserveAdminSmsAttempts(payload, GENERATION_1, ids, f.tx as never);
+          await expect(reserve([])).resolves.toMatchObject({ recipientCount: 0, reserved: 0 });
+          await expect(reserve(audience)).resolves.toEqual({
+            recipientCount: 2003,
+            reserved: 2003,
+            busy: 0,
+            completed: 0,
+            dead: 0,
+          });
+          expect(f.prisma.$transaction).not.toHaveBeenCalled();
+        } else {
+          await expect(
+            f.service.enqueueBroadcastDeliveries(root(channel), payload, []),
+          ).resolves.toBe(0);
+          await expect(
+            f.service.enqueueBroadcastDeliveries(root(channel), payload, audience),
+          ).resolves.toBe(2003);
+          expect(f.prisma.$transaction).toHaveBeenCalledTimes(1);
+        }
+        const calls = f.createManyAndReturn.mock.calls as Array<
+          [{ data: unknown[]; skipDuplicates: boolean }]
+        >;
+        expect(calls.map(([args]) => args.data.length)).toEqual([500, 500, 500, 500, 3]);
+        expect(calls.every(([args]) => args.skipDuplicates)).toBe(true);
+        expect(f.findMany).not.toHaveBeenCalled();
+        expect(f.findFirst).not.toHaveBeenCalled();
+        expect(f.findUnique).not.toHaveBeenCalled();
+        expect(written.map((item) => item.destinationRef)).toEqual(members);
+        const prefix = channel === 'sms' ? 'admin-sms' : `${channel}-delivery`;
+        expect(written.at(-1)).toMatchObject({
+          eventType: `notification.${prefix}`,
+          eventKey: `${prefix}:${NOTIFICATION_1}:${channel === 'sms' ? GENERATION_1 : rootId}:${members.at(-1)}`,
+          payloadVersion: 2,
+          payload: { ...payload, memberId: members.at(-1) },
+          status: 'pending',
+          attempts: 0,
+          leaseOwner: null,
+          lockedAt: null,
+          leaseExpiresAt: null,
+        });
+      },
+    );
+
+    it.each(['wechat', 'wecom'])(
+      '%s 冲突只查本渠道缺失的收件人，整笔交 worker 延期',
+      async (channel) => {
+        const f = build();
+        const eventType = `notification.${channel}-delivery`;
+        const first = row({
+          eventKey: `${channel}-delivery:${NOTIFICATION_1}:${rootId}:${MEMBER_1}`,
+          eventType,
+          payload: { ...payload, memberId: MEMBER_1 },
+        });
+        const active = row({
+          eventKey: `${channel}-delivery:${NOTIFICATION_1}:cm00000000000000000000008:${MEMBER_2}`,
+          eventType,
+          destinationRef: MEMBER_2,
+          payload: { ...payload, memberId: MEMBER_2, publishGeneration: 0 },
+        });
+        f.createManyAndReturn.mockResolvedValue([first]);
+        f.findMany.mockResolvedValueOnce([active]);
+        await expect(
+          f.service.enqueueBroadcastDeliveries(root(channel), payload, [MEMBER_1, MEMBER_2]),
+        ).rejects.toEqual(new NotificationOutboxGenerationConflictError(active));
+        expect(f.findMany).toHaveBeenCalledTimes(1);
+        expect(f.findMany).toHaveBeenLastCalledWith({
+          where: {
+            OR: [
+              { eventKey: { in: [`${channel}-delivery:${NOTIFICATION_1}:${rootId}:${MEMBER_2}`] } },
+              {
+                eventType,
+                aggregateId: NOTIFICATION_1,
+                destinationRef: { in: [MEMBER_2] },
+                status: { in: ['pending', 'processing'] },
+              },
+            ],
+          },
+        });
+      },
+    );
+
+    it('短信同键重放批量区分 pending、已完成、处理中和死信，与其他确认占用的任务分开', async () => {
+      const f = build();
+      const ids = members.slice(0, 6);
+      const sms = (index: number, status: string) =>
+        row({
+          status,
+          eventKey: `admin-sms:${NOTIFICATION_1}:${GENERATION_1}:${ids[index]}`,
+          destinationRef: ids[index],
+          payload: { ...payload, memberId: ids[index] },
+        });
+      f.createManyAndReturn.mockResolvedValue([sms(0, 'pending')]);
+      f.findMany.mockResolvedValueOnce([
+        sms(4, 'dead'),
+        sms(3, 'processing'),
+        sms(2, 'succeeded'),
+        sms(1, 'pending'),
+        row({ eventKey: 'another-generation', destinationRef: ids[5] }),
+        row({ eventKey: 'active-after-success', destinationRef: ids[2] }),
+      ]);
+      await expect(
+        f.service.reserveAdminSmsAttempts(payload, GENERATION_1, ids, f.tx as never),
+      ).resolves.toEqual({ recipientCount: 6, reserved: 2, completed: 1, busy: 2, dead: 1 });
+      expect(f.createManyAndReturn).toHaveBeenCalledTimes(1);
+      expect(f.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('同一 eventKey 不得换内容，也不得用不合法成员生成任务', async () => {
+      const f = build();
+      f.createManyAndReturn.mockResolvedValue([]);
+      f.findMany.mockResolvedValue([
+        row({ payload: { ...payload, memberId: MEMBER_1, publishGeneration: 2 } }),
+      ]);
+      await expect(
+        f.service.reserveAdminSmsAttempts(payload, GENERATION_1, [MEMBER_1], f.tx as never),
+      ).rejects.toThrow('reused with different content');
+      await expect(
+        f.service.enqueueBroadcastDeliveries(root('wechat'), payload, ['not-a-member-id']),
+      ).rejects.toBeInstanceOf(NotificationOutboxInvariantError);
+      expect(f.createManyAndReturn).toHaveBeenCalledTimes(1);
+    });
+
+    it('在途任务恰好结束时，仅补写刚释放的收件人', async () => {
+      const f = build();
+      f.createManyAndReturn
+        .mockResolvedValueOnce([row()])
+        .mockImplementationOnce(({ data }: { data: NotificationOutboxIntent[] }) =>
+          Promise.resolve(data),
+        );
+      await expect(
+        f.service.reserveAdminSmsAttempts(
+          payload,
+          GENERATION_1,
+          [MEMBER_1, MEMBER_2],
+          f.tx as never,
+        ),
+      ).resolves.toMatchObject({ recipientCount: 2, reserved: 2, busy: 0 });
+      expect(f.createManyAndReturn).toHaveBeenCalledTimes(2);
+      expect(f.findMany).toHaveBeenCalledTimes(1);
+      expect(f.createManyAndReturn).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: [expect.objectContaining({ destinationRef: MEMBER_2 })],
+        }),
+      );
+    });
+
+    it('反复少写且查不到冲突时有界重试，不能静默漏人', async () => {
+      const f = build();
+      f.createManyAndReturn.mockResolvedValueOnce([row()]).mockResolvedValue([]);
+      await expect(
+        f.service.reserveAdminSmsAttempts(
+          payload,
+          GENERATION_1,
+          [MEMBER_1, MEMBER_2],
+          f.tx as never,
+        ),
+      ).rejects.toBeInstanceOf(NotificationOutboxInvariantError);
+      expect(f.createManyAndReturn).toHaveBeenCalledTimes(3);
+      expect(f.createManyAndReturn).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: [expect.objectContaining({ destinationRef: MEMBER_2 })],
+        }),
+      );
     });
   });
 
@@ -1012,7 +1231,7 @@ describe('NotificationOutboxService', () => {
         leaseExpiresAt: null,
       },
     });
-    expect(f.createMany).toHaveBeenCalledWith(
+    expect(f.createManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [
           expect.objectContaining({

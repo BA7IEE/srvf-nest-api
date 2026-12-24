@@ -389,9 +389,26 @@ describe('T5B —— 企业微信通知渠道(Outbox 全链)', () => {
   // ==========================================================================
 
   describe('广播受众', () => {
-    it('只为 active WecomIdentity 建 child;未绑定者不进 fan-out', async () => {
+    it('仅为活跃账号在当前企业的有效绑定建任务', async () => {
       const bound = await createPerson('bound', 'zhangsan');
       await createPerson('unbound', null);
+      const revoked = await createPerson('revoked', 'revoked-id');
+      const otherCorp = await createPerson('othercorp', 'other-corp-id');
+      const disabled = await createPerson('disabled', 'disabled-id');
+      const deleted = await createPerson('deleted', 'deleted-id');
+      await prisma.wecomIdentity.updateMany({
+        where: { userId: revoked.userId },
+        data: { status: 'revoked', revokedAt: new Date() },
+      });
+      await prisma.wecomIdentity.updateMany({
+        where: { userId: otherCorp.userId },
+        data: { corpId: 'ww-other-corp' },
+      });
+      await prisma.user.update({
+        where: { id: disabled.userId },
+        data: { status: UserStatus.DISABLED },
+      });
+      await prisma.user.update({ where: { id: deleted.userId }, data: { deletedAt: new Date() } });
       await setChannel();
       const notification = await publishBroadcast();
       await expandRootOnly(notification);

@@ -148,8 +148,7 @@ export class NotificationOutboxWorker implements OnApplicationShutdown, OnModule
     return { state: 'succeeded', value: handlerResult!.value };
   }
 
-  // admin SMS commit 后逐 eventKey JIT claim。若另一 worker 已抢领，显式返回 not-claimed；
-  // 该结果只描述 HTTP 首轮归属，不覆盖 intent 的 durable final state。
+  // 指定 eventKey 消费时，not-claimed 仅表示本次未领到，不覆盖任务最终状态。
   drainEventKeyOrThrow(eventKey: string): Promise<NotificationOutboxEventDrainResult> {
     return this.track(this.activeDrains, this.drainEventKeyOrThrowInternal(eventKey));
   }

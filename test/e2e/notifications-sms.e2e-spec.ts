@@ -300,59 +300,51 @@ describe('统一通知模块 S5 短信兜底渠道 e2e', () => {
 
   // ============ 确认发送 ============
   describe('确认发送(confirmed=true)', () => {
-    it('逐人发送:sent + send_log(templateKey=notification)+ delivery(maskPhone)+ audit 收件人计数', async () => {
+    it('确认仅入队并审计，worker 逐人发送后写 send_log 和掩码 delivery', async () => {
       const org = await createOrg();
       await createMemberInOrg(org, '13912340001');
       await createMemberInOrg(org, '13912340002');
       const id = await createDeptNotification(org);
 
-      const preClaimRows: Array<{
-        status: string;
-        attempts: number;
-        leaseOwner: string | null;
-        lockedAt: Date | null;
-        leaseExpiresAt: Date | null;
-      }> = [];
-      const originalDrain = worker.drainEventKeyOrThrow.bind(worker);
-      const drainSpy = jest
-        .spyOn(worker, 'drainEventKeyOrThrow')
-        .mockImplementation(async (eventKey) => {
-          const row = await prisma.notificationOutboxIntent.findUniqueOrThrow({
-            where: { eventKey },
-          });
-          preClaimRows.push(row);
-          return originalDrain(eventKey);
-        });
+      const drainSpy = jest.spyOn(worker, 'drainEventKeyOrThrow');
       const providerSpy = jest.spyOn(devStub, 'sendNotification');
-      const res = await (async () => {
-        try {
-          const response = await sendSms(adminAuth, id, { confirmed: true });
-          expect(providerSpy).toHaveBeenCalledTimes(2);
-          return response;
-        } finally {
-          drainSpy.mockRestore();
-          providerSpy.mockRestore();
+      try {
+        const res = await sendSms(adminAuth, id, { confirmed: true });
+        expect(res.status).toBe(200);
+        expect(res.body.data).toEqual({
+          confirmed: true,
+          recipientCount: 2,
+          sent: 0,
+          failed: 0,
+          skipped: 0,
+        });
+        expect(drainSpy).not.toHaveBeenCalled();
+        expect(providerSpy).not.toHaveBeenCalled();
+        expect(await prisma.notificationDelivery.count({ where: { notificationId: id } })).toBe(0);
+        expect(
+          await prisma.smsSendLog.count({
+            where: { phone: { in: ['13912340001', '13912340002'] } },
+          }),
+        ).toBe(0);
+        const preClaimRows = await prisma.notificationOutboxIntent.findMany({
+          where: { aggregateId: id, eventType: 'notification.admin-sms' },
+        });
+        expect(preClaimRows).toHaveLength(2);
+        for (const row of preClaimRows) {
+          expect(row).toMatchObject({
+            status: 'pending',
+            attempts: 0,
+            leaseOwner: null,
+            lockedAt: null,
+            leaseExpiresAt: null,
+          });
         }
-      })();
-      expect(res.status).toBe(200);
-      expect(res.body.data).toEqual({
-        confirmed: true,
-        recipientCount: 2,
-        sent: 2,
-        failed: 0,
-        skipped: 0,
-      });
-      expect(preClaimRows).toHaveLength(2);
-      expect(
-        preClaimRows.every(
-          (row) =>
-            row.status === 'pending' &&
-            row.attempts === 0 &&
-            row.leaseOwner === null &&
-            row.lockedAt === null &&
-            row.leaseExpiresAt === null,
-        ),
-      ).toBe(true);
+        expect(await drainAll()).toBe(2);
+        expect(providerSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        drainSpy.mockRestore();
+        providerSpy.mockRestore();
+      }
 
       // send_logs:templateKey=notification / status SENT / providerType DEV_STUB
       const logs = await prisma.smsSendLog.findMany({
@@ -369,21 +361,16 @@ describe('统一通知模块 S5 短信兜底渠道 e2e', () => {
       expect(deliveries.every((d) => d.status === 'sent')).toBe(true);
       expect(deliveries.map((d) => d.recipientRef).sort()).toEqual(['139****0001', '139****0002']);
 
-      // audit:reserved 与 durable intents 同事务；first-attempt 记录同步首轮真实计数，且不冒充最终态。
+      // 只记录与任务同事务提交的确认审计，无同步发送记录。
       const audits = await prisma.auditLog.findMany({
         where: { event: 'notification.publish', resourceId: id },
       });
       const sendAudits = audits.filter(
         (a) => (a.context as { extra?: { operation?: string } })?.extra?.operation === 'send-sms',
       );
-      expect(sendAudits).toHaveLength(2);
-      const extraByState = Object.fromEntries(
-        sendAudits.map((row) => {
-          const extra = (row.context as { extra: Record<string, unknown> }).extra;
-          return [extra.deliveryState, extra];
-        }),
-      );
-      expect(extraByState.reserved).toMatchObject({
+      expect(sendAudits).toHaveLength(1);
+      const { extra } = sendAudits[0].context as { extra: Record<string, unknown> };
+      expect(extra).toMatchObject({
         operation: 'send-sms',
         deliveryState: 'reserved',
         recipientCount: 2,
@@ -393,17 +380,7 @@ describe('统一通知模块 S5 短信兜底渠道 e2e', () => {
         dead: 0,
         firstAttemptIsFinal: false,
       });
-      expect(extraByState['first-attempt']).toMatchObject({
-        operation: 'send-sms',
-        deliveryState: 'first-attempt',
-        recipientCount: 2,
-        sent: 2,
-        failed: 0,
-        skipped: 0,
-        firstAttemptIsFinal: false,
-      });
-      expect(extraByState.reserved.generationId).toMatch(/^[0-9a-f]{8}-[0-9a-f-]{27}$/);
-      expect(extraByState['first-attempt'].generationId).toBe(extraByState.reserved.generationId);
+      expect(extra.generationId).toMatch(/^[0-9a-f]{8}-[0-9a-f-]{27}$/);
       // 审计 context 不含明文手机号
       expect(JSON.stringify(sendAudits)).not.toContain('13912340001');
     });
@@ -432,15 +409,17 @@ describe('统一通知模块 S5 短信兜底渠道 e2e', () => {
         status: 200,
         body: {
           code: 0,
-          data: { confirmed: true, recipientCount: 1, sent: 1, failed: 0, skipped: 0 },
+          data: { confirmed: true, recipientCount: 1, sent: 0, failed: 0, skipped: 0 },
         },
       });
 
+      expect(await drainAll()).toBe(1);
       const second = await sendSms(adminAuth, id, { confirmed: true });
       expect({ status: second.status, body: second.body }).toMatchObject({
         status: 200,
-        body: { code: 0, data: { recipientCount: 1, sent: 0, skipped: 1 } },
+        body: { code: 0, data: { recipientCount: 1, sent: 0, failed: 0, skipped: 0 } },
       });
+      expect(await drainAll()).toBe(1);
       // 仍只一条 send_log(未重复发)
       expect(await prisma.smsSendLog.count({ where: { phone: '13912350001' } })).toBe(1);
       const skipDelivery = await prisma.notificationDelivery.findFirst({
@@ -510,7 +489,13 @@ describe('统一通知模块 S5 短信兜底渠道 e2e', () => {
             console.info('SMS_FIRST_RESPONSE_FIXED_FACTS', { read: 'UNKNOWN' });
           }
         }
-        expect(first.body.data).toMatchObject({ recipientCount: 1, sent: 0, skipped: 1 });
+        expect(first.body.data).toMatchObject({
+          recipientCount: 1,
+          sent: 0,
+          failed: 0,
+          skipped: 0,
+        });
+        expect(await drainAll()).toBe(1);
         const delivery = await prisma.notificationDelivery.findFirst({
           where: { notificationId: id, status: 'skipped' },
         });
@@ -521,7 +506,23 @@ describe('统一通知模块 S5 短信兜底渠道 e2e', () => {
           data: { createdAt: new Date(Date.now() - 2 * 86_400_000) },
         });
         const second = await sendSms(adminAuth, id, { confirmed: true });
-        expect(second.body.data).toMatchObject({ recipientCount: 1, sent: 1, skipped: 0 });
+        expect(second.body.data).toMatchObject({
+          recipientCount: 1,
+          sent: 0,
+          failed: 0,
+          skipped: 0,
+        });
+        expect(await drainAll()).toBe(1);
+        expect(
+          await prisma.notificationDelivery.count({
+            where: { notificationId: id, channel: 'sms', status: 'sent' },
+          }),
+        ).toBe(1);
+        expect(
+          await prisma.smsSendLog.count({
+            where: { phone, templateKey: 'notification', status: 'SENT' },
+          }),
+        ).toBe(templateKey === 'notification' ? logCount + 1 : 1);
         expect(
           await prisma.notificationOutboxIntent.count({
             where: { eventType: 'notification.admin-sms', aggregateId: id },

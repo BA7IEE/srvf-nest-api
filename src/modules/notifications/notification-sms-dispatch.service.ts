@@ -48,7 +48,7 @@ export interface SmsRecipientDispatchResult {
   outcome: 'sent' | 'skipped';
 }
 
-// 派发摘要(admin 端点回显:可计费受众 N = sent + failed + skipped 不变式)。
+// 兼容批量 dispatch 的结果。admin 确认端点只返回入队回执。
 export interface SmsDispatchSummary {
   recipientCount: number; // 可见且有手机的可计费受众数(= 预览「将向 N 人发短信 = N 条计费」)
   sent: number;
@@ -59,8 +59,8 @@ export interface SmsDispatchSummary {
 // 统一通知 S5:短信兜底渠道派发(紧急召集兜底;admin 经显式计费确认端点触发,评审稿 §4)。
 //
 // **本服务不自动触发**(无第三 cron / Redis / 外部 queue / 事件总线;短信永不随 publish 自动发):
-// NotificationService.sendSms 在 admin confirmed=true 时预留逐 member intent；独立 worker 与 HTTP 首轮
-// 共用 dispatchRecipient。dispatch 保留既有兼容批语义与测试锁，但不再是 durable admin 入口。
+// NotificationService.sendSms 在 admin confirmed=true 时分批预留逐人任务，独立 worker 通过
+// dispatchRecipient 发送。dispatch 仅保留兼容批量调用。
 //
 // **复用 sms 基建不 fork**(评审稿 §4):SmsProviderRouter.sendNotification(additive,不改 verifyCode/birthday)
 // + sms_send_logs(流水 + 防滥发查询)+ NotificationDelivery(投递态 + re-trigger 去重)+ maskPhone。
@@ -147,7 +147,8 @@ export class NotificationSmsDispatchService {
       return { outcome: 'skipped' };
     }
     await this.assertChannelReady();
-    const recipient = (await this.resolveSmsAudience(notification)).find(
+    // 逐人消费只重验当前收件人，避免每条短信都加载全队的账号、手机号和任职。
+    const recipient = (await this.resolveSmsAudience(notification, this.prisma, memberId)).find(
       (candidate) => candidate.memberId === memberId,
     );
     if (!recipient) return { outcome: 'skipped' };
@@ -163,7 +164,7 @@ export class NotificationSmsDispatchService {
     return this.router.resolveProviderType();
   }
 
-  // 派发短信(admin confirmed=true 路径):逐可计费受众单发。
+  // 兼容批量派发:逐可计费受众单发。
   // **通道未就绪**(settings 缺失 / 未启用 / templateIdNotification 空 / production-like DEV_STUB)→ 发送前抛
   // SmsChannelUnavailableError(调用方映射 24030,**零计费零 delivery**);进入逐人循环后**永不抛**(FAILED 落 delivery)。
   async dispatch(notification: Notification): Promise<SmsDispatchSummary> {
@@ -344,6 +345,7 @@ export class NotificationSmsDispatchService {
   private async resolveSmsAudience(
     notification: Notification,
     client: SmsDispatchClient = this.prisma,
+    onlyMemberId?: string,
   ): Promise<SmsRecipient[]> {
     // directed 不是「受众判定」问题:收件人已由 producer 显式指定,不过可见档。
     if (notification.audienceType === NOTIFICATION_AUDIENCE_DIRECTED) {
@@ -352,12 +354,15 @@ export class NotificationSmsDispatchService {
         : [];
     }
 
-    const candidateMemberIds = (
-      await client.member.findMany({
-        where: notDeletedWhere({ status: MemberStatus.ACTIVE }),
-        select: { id: true },
-      })
-    ).map((m) => m.id);
+    const candidateMemberIds =
+      onlyMemberId !== undefined
+        ? [onlyMemberId]
+        : (
+            await client.member.findMany({
+              where: notDeletedWhere({ status: MemberStatus.ACTIVE }),
+              select: { id: true },
+            })
+          ).map((m) => m.id);
     if (candidateMemberIds.length === 0) return [];
 
     // 受众资格判定已归 `notification-recipient-authorization.service`(T5A);
