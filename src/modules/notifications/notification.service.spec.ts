@@ -11,7 +11,6 @@ const MEMBER_ID = 'cm00000000000000000000003';
 const NOW = new Date('2026-07-20T00:00:00.000Z');
 const USER = { id: 'cm00000000000000000000002', role: 'ADMIN' } as never;
 const META = {} as never;
-type AuditEntry = { extra?: Record<string, unknown> };
 const NOTIFICATION = {
   id: NOTIFICATION_ID,
   statusCode: NOTIFICATION_STATUS_PUBLISHED,
@@ -22,7 +21,7 @@ const NOTIFICATION = {
   deletedAt: null,
 } as Notification;
 
-function build(readinessError: Error) {
+function build(readinessError?: Error) {
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: NOTIFICATION_ID }]),
     notification: { findFirst: jest.fn().mockResolvedValue(NOTIFICATION) },
@@ -34,22 +33,20 @@ function build(readinessError: Error) {
   const rbac = { can: jest.fn().mockResolvedValue(true) };
   const auditLogs = { log: jest.fn() };
   const smsDispatch = {
-    assertChannelReady: jest.fn().mockRejectedValue(readinessError),
+    assertChannelReady: readinessError ? jest.fn().mockRejectedValue(readinessError) : jest.fn(),
     countRecipients: jest.fn(),
     resolveRecipientMemberIds: jest.fn(),
   };
-  const outbox = { reserveAdminSmsAttempt: jest.fn() };
-  const outboxWorker = { executeReserved: jest.fn() };
+  const outbox = { reserveAdminSmsAttempts: jest.fn() };
   const service = new NotificationService(
     prisma as never,
     rbac as never,
     auditLogs as never,
     smsDispatch as never,
     outbox as never,
-    outboxWorker as never,
     {} as never,
   );
-  return { service, prisma, auditLogs, smsDispatch, outbox };
+  return { service, prisma, tx, auditLogs, smsDispatch, outbox };
 }
 
 describe('NotificationService.sendSms readiness mapping', () => {
@@ -62,7 +59,7 @@ describe('NotificationService.sendSms readiness mapping', () => {
 
     expect(f.smsDispatch.assertChannelReady).toHaveBeenCalledTimes(1);
     expect(f.prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(f.outbox.reserveAdminSmsAttempt).not.toHaveBeenCalled();
+    expect(f.outbox.reserveAdminSmsAttempts).not.toHaveBeenCalled();
     expect(f.auditLogs.log).not.toHaveBeenCalled();
   });
 
@@ -75,73 +72,53 @@ describe('NotificationService.sendSms readiness mapping', () => {
     );
 
     expect(f.prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(f.outbox.reserveAdminSmsAttempt).not.toHaveBeenCalled();
+    expect(f.outbox.reserveAdminSmsAttempts).not.toHaveBeenCalled();
     expect(f.auditLogs.log).not.toHaveBeenCalled();
   });
 
-  it('其它 worker 抢走 pending intent 时首轮显式计 failed，不得误算 skipped', async () => {
-    const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ id: NOTIFICATION_ID }]),
-      notification: { findFirst: jest.fn().mockResolvedValue(NOTIFICATION) },
-    };
-    const prisma = {
-      notification: { findFirst: jest.fn().mockResolvedValue(NOTIFICATION) },
-      $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
-    };
-    const rbac = { can: jest.fn().mockResolvedValue(true) };
-    const auditLogs = { log: jest.fn().mockResolvedValue(undefined) };
-    const smsDispatch = {
-      assertChannelReady: jest.fn().mockResolvedValue(undefined),
-      countRecipients: jest.fn(),
-      resolveRecipientMemberIds: jest.fn().mockResolvedValue([MEMBER_ID]),
-    };
-    const eventKey = `admin-sms:${NOTIFICATION_ID}:generation:${MEMBER_ID}`;
-    const outbox = {
-      reserveAdminSmsAttempt: jest.fn().mockResolvedValue({
-        state: 'reserved',
-        intent: { eventKey },
-      }),
-    };
-    const outboxWorker = {
-      drainEventKeyOrThrow: jest.fn().mockResolvedValue({ state: 'not-claimed' }),
-    };
-    const service = new NotificationService(
-      prisma as never,
-      rbac as never,
-      auditLogs as never,
-      smsDispatch as never,
-      outbox as never,
-      outboxWorker as never,
-      {} as never,
-    );
+  it('批量预留和审计共用事务，pending 不算发送，已占用和死信计 failed', async () => {
+    const f = build();
+    const members = [MEMBER_ID, 'm2', 'm3', 'm4'];
+    f.smsDispatch.resolveRecipientMemberIds.mockResolvedValue(members);
+    const reservation = { recipientCount: 4, reserved: 1, busy: 1, completed: 1, dead: 1 };
+    f.outbox.reserveAdminSmsAttempts.mockResolvedValue(reservation);
 
     await expect(
-      service.sendSms(NOTIFICATION_ID, { confirmed: true }, USER, META),
-    ).resolves.toEqual({
-      confirmed: true,
-      recipientCount: 1,
-      sent: 0,
-      failed: 1,
-      skipped: 0,
-    });
-    expect(outboxWorker.drainEventKeyOrThrow).toHaveBeenCalledWith(eventKey);
-    const [reserved] = outbox.reserveAdminSmsAttempt.mock.calls[0] as [
-      { payloadVersion: number; payload: Record<string, unknown> },
-    ];
-    expect(reserved).toMatchObject({
-      payloadVersion: 2,
-      payload: { notificationId: NOTIFICATION_ID, memberId: MEMBER_ID, publishGeneration: 1 },
-    });
-    const auditCalls = auditLogs.log.mock.calls as Array<[AuditEntry]>;
-    const firstAttempt = auditCalls.find(
-      ([entry]) => entry.extra?.deliveryState === 'first-attempt',
-    )?.[0];
-    expect(firstAttempt?.extra).toMatchObject({
-      deliveryState: 'first-attempt',
-      sent: 0,
-      failed: 1,
-      skipped: 0,
-    });
+      f.service.sendSms(NOTIFICATION_ID, { confirmed: true }, USER, META),
+    ).resolves.toEqual({ confirmed: true, recipientCount: 4, sent: 0, failed: 2, skipped: 1 });
+    expect(f.smsDispatch.resolveRecipientMemberIds).toHaveBeenCalledWith(NOTIFICATION, f.tx);
+    expect(f.outbox.reserveAdminSmsAttempts).toHaveBeenCalledTimes(1);
+    expect(f.outbox.reserveAdminSmsAttempts).toHaveBeenCalledWith(
+      { notificationId: NOTIFICATION_ID, publishGeneration: 1 },
+      expect.any(String),
+      members,
+      f.tx,
+    );
+    const [, generationId] = f.outbox.reserveAdminSmsAttempts.mock.calls[0] as [unknown, string];
+    expect(f.auditLogs.log).toHaveBeenCalledTimes(1);
+    expect(f.auditLogs.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tx: f.tx,
+        extra: {
+          operation: 'send-sms',
+          deliveryState: 'reserved',
+          firstAttemptIsFinal: false,
+          generationId,
+          ...reservation,
+        },
+      }),
+    );
+  });
+
+  it('后续批次写入失败时不确认、不记录成功审计', async () => {
+    const f = build();
+    const failure = new Error('insert failed');
+    f.smsDispatch.resolveRecipientMemberIds.mockResolvedValue([MEMBER_ID]);
+    f.outbox.reserveAdminSmsAttempts.mockRejectedValue(failure);
+    await expect(f.service.sendSms(NOTIFICATION_ID, { confirmed: true }, USER, META)).rejects.toBe(
+      failure,
+    );
+    expect(f.auditLogs.log).not.toHaveBeenCalled();
   });
 });
 
@@ -176,7 +153,6 @@ describe('NotificationService publish generation 与 admin ownership gate', () =
       auditLogs as never,
       {} as never,
       outbox as never,
-      {} as never,
       wecomDispatch as never,
     );
     return { service, tx, outbox };

@@ -3893,6 +3893,11 @@ export const BizCode = {
   },
 } as const;
 
+export const NOTIFICATION_SMS_PREVIOUS_PUBLISH_PENDING = {
+  ...BizCode.NOTIFICATION_SMS_NOT_SENDABLE,
+  message: '上次发布的短信仍在处理中，本次未提交，请稍后重新预览并确认',
+} as const;
+
 // Keep the existing 21040 qualification contract. Only this fixed alternate message
 // may be returned for a grade mismatch, never rule text or member facts.
 export const GRADE_QUALIFICATION_NOT_MET = {
@@ -4025,6 +4030,7 @@ export const ATTENDANCE_MESSAGES = {
 } as const;
 
 export type BizCodeEntry =
+  | typeof NOTIFICATION_SMS_PREVIOUS_PUBLISH_PENDING
   | (typeof BizCode)[keyof typeof BizCode]
   | typeof GRADE_QUALIFICATION_NOT_MET
   | (typeof REGISTRATION_MESSAGES)[keyof typeof REGISTRATION_MESSAGES]

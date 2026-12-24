@@ -302,30 +302,8 @@ export class NotificationOutboxHandlers {
     );
     if (!notification) return { effectPerformed: false, value: { expanded: 0 } };
     const memberIds = await this.wechatDispatch.resolveDurableBroadcastMemberIds(notification);
-    await this.prisma.$transaction(async (tx) => {
-      for (const memberId of memberIds) {
-        await this.outbox.enqueueWechatDeliveryAttempt(
-          {
-            // root id 区分 publish generation；active-slot partial unique 让并发 roots 收敛到
-            // 同一 child，terminal 后新 generation 才获得新 attempt。SENT guard 继续跨 generation 去重。
-            eventKey: `wechat-delivery:${notification.id}:${intent.id}:${memberId}`,
-            eventType: OUTBOX_EVENT_WECHAT_DELIVERY,
-            payloadVersion: OUTBOX_ADMIN_PAYLOAD_VERSION,
-            payload: {
-              notificationId: notification.id,
-              memberId,
-              publishGeneration: payload.publishGeneration,
-            },
-            aggregateType: 'notification',
-            aggregateId: notification.id,
-            destinationType: 'member',
-            destinationRef: memberId,
-          },
-          tx,
-        );
-      }
-    });
-    return { effectPerformed: false, value: { expanded: memberIds.length } };
+    const expanded = await this.outbox.enqueueBroadcastDeliveries(intent, payload, memberIds);
+    return { effectPerformed: false, value: { expanded } };
   }
 
   private async deliverWechat(
@@ -576,7 +554,7 @@ export class NotificationOutboxHandlers {
   // ==========================================================================
 
   /**
-   * 广播 root:算候选 → 逐人建 child intent。**自己不发任何消息**(effectPerformed 恒 false)。
+   * 广播 root:算候选 → 分批建逐人 child intent。**自己不发任何消息**(effectPerformed 恒 false)。
    *
    * 返回值里的三个计数是运营五指标的前两项 + 去重项(§10.4 末条要求分开记录)。
    * 它们进 worker 的 drain 结果与日志,**不进 payload、不进 Audit** —— 计数不是敏感信息,
@@ -598,37 +576,18 @@ export class NotificationOutboxHandlers {
     }
 
     const audience = await this.wecomDispatch.resolveDurableBroadcastAudience(notification);
-    await this.prisma.$transaction(async (tx) => {
-      for (const memberId of audience.memberIds) {
-        await this.outbox.enqueueWecomDeliveryAttempt(
-          {
-            // root id 进 eventKey 区分 publish generation;active-slot partial unique 让并发
-            // root 收敛到同一条 child,terminal 后新 generation 才拿得到新 attempt。
-            // NotificationDelivery SENT guard 继续跨 generation 去重。
-            eventKey: `wecom-delivery:${notification.id}:${intent.id}:${memberId}`,
-            eventType: OUTBOX_EVENT_WECOM_DELIVERY,
-            payloadVersion: OUTBOX_ADMIN_PAYLOAD_VERSION,
-            payload: {
-              notificationId: notification.id,
-              memberId,
-              publishGeneration: payload.publishGeneration,
-            },
-            aggregateType: 'notification',
-            aggregateId: notification.id,
-            destinationType: 'member',
-            destinationRef: memberId,
-          },
-          tx,
-        );
-      }
-    });
+    const expanded = await this.outbox.enqueueBroadcastDeliveries(
+      intent,
+      payload,
+      audience.memberIds,
+    );
     return {
       effectPerformed: false,
       value: {
         visibleAudience: audience.visibleAudience,
         identityCandidates: audience.identityCandidates,
         alreadySent: audience.alreadySent,
-        expanded: audience.memberIds.length,
+        expanded,
       },
     };
   }

@@ -74,7 +74,7 @@ describe('NotificationOutboxWorker', () => {
     };
   }
 
-  it('effect 完成后才 ack，并把同 handler 的首轮结果返给 admin SMS', async () => {
+  it('指定 eventKey 执行完毕后才 ack，并返回 handler 结果', async () => {
     const f = build();
     await expect(f.worker.drainEventKeyOrThrow('event-1')).resolves.toEqual({
       state: 'executed',
@@ -99,7 +99,7 @@ describe('NotificationOutboxWorker', () => {
     expect(f.outbox.ack).not.toHaveBeenCalled();
   });
 
-  it('transient 失败先 nack 留待重试，且原错误继续抛给 HTTP 映射', async () => {
+  it('暂时失败先 nack 留待重试，再向调用方抛出原错误', async () => {
     const f = build();
     const error = new Error('provider unavailable');
     f.handlers.execute.mockRejectedValue(error);

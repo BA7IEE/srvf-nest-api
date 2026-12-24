@@ -12,6 +12,7 @@ import {
   NOTIFICATION_SOURCE_ADMIN,
   NOTIFICATION_SOURCE_SYSTEM,
   NOTIFICATION_STATUS_PUBLISHED,
+  OUTBOX_ADMIN_PAYLOAD_VERSION,
   OUTBOX_BACKOFF_BASE_MS,
   OUTBOX_BACKOFF_MAX_MS,
   OUTBOX_CLAIM_BATCH,
@@ -75,6 +76,40 @@ const WECOM_REPLAYABLE_DELIVERY_REASONS: ReadonlySet<string> = new Set<string>([
   DELIVERY_REASON_RATE_LIMITED,
   DELIVERY_REASON_PROVIDER_CONTRACT_ERROR,
 ]);
+
+// 每批最多 500 人。按 memberId 固定写入顺序，减少并发广播交叉等待。
+const RECIPIENT_BATCH_SIZE = 500;
+
+type NotificationGeneration = { notificationId: string; publishGeneration: number };
+
+function recipientInputs(
+  { notificationId, publishGeneration }: NotificationGeneration,
+  memberIds: readonly string[],
+  eventType: string,
+  eventKeyPrefix: string,
+): NotificationOutboxEnqueueInput[] {
+  return [...new Set(memberIds)].sort().map((memberId) =>
+    normalizeNotificationOutboxInput({
+      eventKey: `${eventKeyPrefix}:${memberId}`,
+      eventType,
+      payloadVersion: OUTBOX_ADMIN_PAYLOAD_VERSION,
+      payload: { notificationId, memberId, publishGeneration },
+      aggregateType: 'notification',
+      aggregateId: notificationId,
+      destinationType: 'member',
+      destinationRef: memberId,
+    }),
+  );
+}
+
+function smsReservation(row: NotificationOutboxIntent | null): NotificationOutboxReservation {
+  if (row?.status === OUTBOX_STATUS_PENDING) return { intent: row, state: 'reserved' };
+  if (row?.status === OUTBOX_STATUS_SUCCEEDED) return { intent: null, state: 'completed' };
+  if (row && (row.status === OUTBOX_STATUS_DEAD || row.attempts >= OUTBOX_MAX_ATTEMPTS)) {
+    return { intent: null, state: 'dead' };
+  }
+  return { intent: null, state: 'busy' };
+}
 
 type OutboxClient = PrismaService | Prisma.TransactionClient;
 export type NotificationOutboxRecipientPermission = (
@@ -233,9 +268,8 @@ export class NotificationOutboxService {
     });
   }
 
-  // 广播微信 child 每个 publish generation 保留独立 eventKey/history，但同 notification/member
-  // 任一时刻只允许一条 active attempt（migration partial unique）。并发 root 撞 active slot 时
-  // 复用既有 pending/processing intent；terminal 后槽位释放，下一次真实 re-publish 可新建。
+  // 不同发布代次各自保留历史，同渠道、同通知、同成员最多一条在途任务。
+  // 撞到其他代次时抛出冲突，由 worker 延期后重试。
   async enqueueWechatDeliveryAttempt(
     input: NotificationOutboxEnqueueInput,
     client: OutboxClient = this.prisma,
@@ -415,6 +449,75 @@ export class NotificationOutboxService {
     }
   }
 
+  // 微信、企微的广播和短信确认共用分批写入。每个批次只有一个通知、一个渠道，
+  // 因而可直接按 destinationRef 核对被同渠道的在途任务占用的收件人。
+  async enqueueBroadcastDeliveries(
+    root: ClaimedNotificationOutboxIntent,
+    payload: NotificationGeneration,
+    memberIds: readonly string[],
+  ): Promise<number> {
+    if (
+      root.eventType !== OUTBOX_EVENT_WECHAT_BROADCAST &&
+      root.eventType !== OUTBOX_EVENT_WECOM_BROADCAST
+    ) {
+      throw new NotificationOutboxInvariantError('expected a broadcast root');
+    }
+    const wechat = root.eventType === OUTBOX_EVENT_WECHAT_BROADCAST;
+    const eventType = wechat ? OUTBOX_EVENT_WECHAT_DELIVERY : OUTBOX_EVENT_WECOM_DELIVERY;
+    const inputs = recipientInputs(
+      payload,
+      memberIds,
+      eventType,
+      `${wechat ? 'wechat' : 'wecom'}-delivery:${payload.notificationId}:${root.id}`,
+    );
+    if (inputs.length === 0) return 0;
+
+    // 同一个 root 的所有批次原子提交。任一批跨代冲突都要回滚，交原有 worker 无损 defer。
+    await this.prisma.$transaction(async (tx) => {
+      for (let offset = 0; offset < inputs.length; offset += RECIPIENT_BATCH_SIZE) {
+        await this.insertActiveSlotBatch(inputs.slice(offset, offset + RECIPIENT_BATCH_SIZE), tx);
+      }
+    });
+    return inputs.length;
+  }
+
+  async reserveAdminSmsAttempts(
+    payload: NotificationGeneration,
+    generationId: string,
+    memberIds: readonly string[],
+    tx: Prisma.TransactionClient,
+  ) {
+    const inputs = recipientInputs(
+      payload,
+      memberIds,
+      OUTBOX_EVENT_ADMIN_SMS,
+      `admin-sms:${payload.notificationId}:${generationId}`,
+    );
+    const counts = { reserved: 0, busy: 0, completed: 0, dead: 0 };
+    for (let offset = 0; offset < inputs.length; offset += RECIPIENT_BATCH_SIZE) {
+      const rows = await this.insertActiveSlotBatch(
+        inputs.slice(offset, offset + RECIPIENT_BATCH_SIZE),
+        tx,
+      );
+      for (const row of rows) counts[smsReservation(row).state] += 1;
+    }
+    return { recipientCount: inputs.length, ...counts };
+  }
+
+  async reserveAdminSmsAttempt(
+    input: NotificationOutboxEnqueueInput,
+    client: Prisma.TransactionClient,
+  ): Promise<NotificationOutboxReservation> {
+    const normalized = normalizeNotificationOutboxInput(input);
+    if (normalized.eventType !== OUTBOX_EVENT_ADMIN_SMS) {
+      throw new NotificationOutboxInvariantError(
+        `eventType=${normalized.eventType} cannot use admin SMS active slot`,
+      );
+    }
+    const [row] = await this.insertActiveSlotBatch([normalized], client);
+    return smsReservation(row);
+  }
+
   private async enqueueActiveSlotDeliveryAttempt(
     input: NotificationOutboxEnqueueInput,
     expectedEventType: string,
@@ -426,138 +529,110 @@ export class NotificationOutboxService {
         `eventType=${normalized.eventType} cannot use ${expectedEventType} active slot`,
       );
     }
-
-    // active row 可能恰在 unique conflict 后转 terminal；有限重试允许本 generation 接手刚释放的槽位。
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      await client.notificationOutboxIntent.createMany({
-        data: [
-          {
-            eventKey: normalized.eventKey,
-            eventType: normalized.eventType,
-            payloadVersion: normalized.payloadVersion,
-            payload: normalized.payload,
-            aggregateType: normalized.aggregateType,
-            aggregateId: normalized.aggregateId,
-            destinationType: normalized.destinationType,
-            destinationRef: normalized.destinationRef,
-            status: OUTBOX_STATUS_PENDING,
-            // 写与判同源:同 `enqueue()`,领取判据用应用时钟。
-            availableAt: new Date(),
-          },
-        ],
-        skipDuplicates: true,
-      });
-      const sameKey = await client.notificationOutboxIntent.findUnique({
-        where: { eventKey: normalized.eventKey },
-      });
-      if (sameKey) {
-        if (!sameIntent(sameKey, normalized)) {
-          throw new NotificationOutboxInvariantError(
-            `eventKey=${normalized.eventKey} was reused with different content`,
-          );
-        }
-        return sameKey;
-      }
-      const active = await client.notificationOutboxIntent.findFirst({
-        where: {
-          // ⚠️ 必须用 `expectedEventType` 而不是写死某一个渠道:两个渠道的 partial unique
-          // 各自分域,查错了 eventType 会把**另一个渠道**的 active child 当成本渠道的冲突,
-          // 于是 root 无限 defer 而消息永远发不出去。
-          eventType: expectedEventType,
-          aggregateId: normalized.aggregateId,
-          destinationRef: normalized.destinationRef,
-          status: { in: [OUTBOX_STATUS_PENDING, OUTBOX_STATUS_PROCESSING] },
-        },
-      });
-      if (active) throw new NotificationOutboxGenerationConflictError(active);
-    }
-    throw new NotificationOutboxInvariantError(
-      `${expectedEventType} active slot churned for aggregate=${normalized.aggregateId}`,
-    );
+    const [row] = await this.insertActiveSlotBatch([normalized], client);
+    if (!row) throw new NotificationOutboxInvariantError('missing delivery intent');
+    return row;
   }
 
-  // admin SMS 每次 confirmation 使用新 generation eventKey；request transaction 只落
-  // pending/attempts=0 的 durable command，不提前持有 lease。commit 后 HTTP 与后台 worker
-  // 通过同一 JIT claim 路径竞争；partial unique 仍保证同 notification/member 单 active slot。
-  async reserveAdminSmsAttempt(
-    input: NotificationOutboxEnqueueInput,
-    client: Prisma.TransactionClient,
-  ): Promise<NotificationOutboxReservation> {
-    const normalized = normalizeNotificationOutboxInput(input);
-    if (normalized.eventType !== OUTBOX_EVENT_ADMIN_SMS) {
-      throw new NotificationOutboxInvariantError(
-        `eventType=${normalized.eventType} cannot use admin SMS active slot`,
-      );
-    }
-    const created = await client.notificationOutboxIntent.createMany({
-      data: [
-        {
-          eventKey: normalized.eventKey,
-          eventType: normalized.eventType,
-          payloadVersion: normalized.payloadVersion,
-          payload: normalized.payload,
-          aggregateType: normalized.aggregateType,
-          aggregateId: normalized.aggregateId,
-          destinationType: normalized.destinationType,
-          destinationRef: normalized.destinationRef,
+  // INSERT ... ON CONFLICT DO NOTHING RETURNING 只返回新增行，顺序不定。
+  // 冲突时只批量核对未返回的键。null 仅表示已核实的短信 busy，不能把少写当成成功。
+  private async insertActiveSlotBatch(
+    batch: NotificationOutboxEnqueueInput[],
+    client: OutboxClient,
+  ): Promise<Array<NotificationOutboxIntent | null>> {
+    const { eventType, aggregateId } = batch[0];
+    const pending = new Map(batch.map((input) => [input.eventKey, input]));
+    const resolved: Array<NotificationOutboxIntent | null> = [];
+    for (let attempt = 0; attempt < 3 && pending.size > 0; attempt += 1) {
+      const availableAt = new Date();
+      const inserted = await client.notificationOutboxIntent.createManyAndReturn({
+        data: [...pending.values()].map((input) => ({
+          eventKey: input.eventKey,
+          eventType: input.eventType,
+          payloadVersion: input.payloadVersion,
+          payload: input.payload,
+          aggregateType: input.aggregateType,
+          aggregateId: input.aggregateId,
+          destinationType: input.destinationType,
+          destinationRef: input.destinationRef,
           status: OUTBOX_STATUS_PENDING,
           attempts: 0,
           leaseOwner: null,
           lockedAt: null,
           leaseExpiresAt: null,
-          // 写与判同源:同 `enqueue()`,领取判据用应用时钟。
-          availableAt: new Date(),
+          availableAt,
+        })),
+        skipDuplicates: true,
+      });
+      for (const row of inserted) {
+        const input = pending.get(row.eventKey);
+        if (
+          !input ||
+          !sameIntent(row, input) ||
+          row.status !== OUTBOX_STATUS_PENDING ||
+          row.attempts !== 0 ||
+          row.leaseOwner !== null ||
+          row.lockedAt !== null ||
+          row.leaseExpiresAt !== null
+        ) {
+          throw new NotificationOutboxInvariantError(
+            `eventKey=${row.eventKey} lost pending reservation`,
+          );
+        }
+        pending.delete(row.eventKey);
+        resolved.push(row);
+      }
+      if (!pending.size) break;
+
+      // 在同一快照里查同键历史和本渠道在途任务，避免两次读之间换代。
+      const conflicts = await client.notificationOutboxIntent.findMany({
+        where: {
+          OR: [
+            { eventKey: { in: [...pending.keys()] } },
+            {
+              eventType,
+              aggregateId,
+              destinationRef: { in: [...pending.values()].map((input) => input.destinationRef) },
+              status: { in: [OUTBOX_STATUS_PENDING, OUTBOX_STATUS_PROCESSING] },
+            },
+          ],
         },
-      ],
-      skipDuplicates: true,
-    });
-    const sameKey = await client.notificationOutboxIntent.findUnique({
-      where: { eventKey: normalized.eventKey },
-    });
-    if (sameKey && !sameIntent(sameKey, normalized)) {
+      });
+      const active = new Map<string, NotificationOutboxIntent>();
+      for (const row of conflicts) {
+        const input = pending.get(row.eventKey);
+        if (!input) {
+          active.set(row.destinationRef, row);
+          continue;
+        }
+        if (!sameIntent(row, input)) {
+          throw new NotificationOutboxInvariantError(
+            `eventKey=${row.eventKey} was reused with different content`,
+          );
+        }
+        pending.delete(row.eventKey);
+        resolved.push(row);
+      }
+      // 优先认同键历史。只有没有本代记录的收件人，才检查其他代次占用。
+      for (const [key, input] of pending) {
+        const occupied = active.get(input.destinationRef);
+        if (!occupied) continue;
+        // 只有同一次发布、同一收件人的另一次短信确认能共用在途任务。
+        // 撤回重发后，旧任务会被发送前的版本校验跳过，不能代替本次确认。
+        if (eventType !== OUTBOX_EVENT_ADMIN_SMS || !sameIntent(occupied, input)) {
+          throw new NotificationOutboxGenerationConflictError(occupied);
+        }
+        pending.delete(key);
+        resolved.push(null);
+      }
+      // 若冲突任务刚转为终态，只重试已释放的槽位。
+    }
+    if (pending.size) {
       throw new NotificationOutboxInvariantError(
-        `eventKey=${normalized.eventKey} was reused with different content`,
+        `${eventType} active slot churned for aggregate=${aggregateId}`,
       );
     }
-    if (created.count === 1) {
-      if (
-        !sameKey ||
-        sameKey.status !== OUTBOX_STATUS_PENDING ||
-        sameKey.attempts !== 0 ||
-        sameKey.leaseOwner !== null ||
-        sameKey.lockedAt !== null ||
-        sameKey.leaseExpiresAt !== null
-      ) {
-        throw new NotificationOutboxInvariantError(
-          `eventKey=${normalized.eventKey} lost pending reservation`,
-        );
-      }
-      return { intent: sameKey, state: 'reserved' };
-    }
-    if (sameKey) {
-      if (sameKey.status === OUTBOX_STATUS_PENDING) {
-        return { intent: sameKey, state: 'reserved' };
-      }
-      if (sameKey.status === OUTBOX_STATUS_SUCCEEDED) {
-        return { intent: null, state: 'completed' };
-      }
-      if (sameKey.status === OUTBOX_STATUS_DEAD || sameKey.attempts >= OUTBOX_MAX_ATTEMPTS) {
-        return { intent: null, state: 'dead' };
-      }
-      return { intent: null, state: 'busy' };
-    }
-    const active = await client.notificationOutboxIntent.findFirst({
-      where: {
-        eventType: OUTBOX_EVENT_ADMIN_SMS,
-        aggregateId: normalized.aggregateId,
-        destinationRef: normalized.destinationRef,
-        status: { in: [OUTBOX_STATUS_PENDING, OUTBOX_STATUS_PROCESSING] },
-      },
-    });
-    if (active) return { intent: null, state: 'busy' };
-    throw new NotificationOutboxInvariantError(
-      `admin SMS active slot disappeared for aggregate=${normalized.aggregateId}`,
-    );
+    return resolved;
   }
 
   async claim(

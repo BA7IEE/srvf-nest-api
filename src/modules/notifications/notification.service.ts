@@ -6,12 +6,14 @@ import {
   OrganizationStatus,
   Prisma,
   type Notification,
-  type NotificationOutboxIntent,
 } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PageResultDto } from '../../common/dto/pagination.dto';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import {
+  BizCode,
+  NOTIFICATION_SMS_PREVIOUS_PUBLISH_PENDING,
+} from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
@@ -32,14 +34,15 @@ import {
   NOTIFICATION_TYPE_DICT_CODE,
   NOTIFICATION_VISIBILITY_DEPARTMENT,
   OUTBOX_ADMIN_PAYLOAD_VERSION,
-  OUTBOX_EVENT_ADMIN_SMS,
   OUTBOX_EVENT_WECHAT_BROADCAST,
   OUTBOX_EVENT_WECOM_BROADCAST,
 } from './notification.constants';
 import { NotificationSmsDispatchService } from './notification-sms-dispatch.service';
 import { NotificationWecomDispatchService } from './notification-wecom-dispatch.service';
-import { NotificationOutboxService } from './notification-outbox.service';
-import { NotificationOutboxWorker } from './notification-outbox.worker';
+import {
+  NotificationOutboxGenerationConflictError,
+  NotificationOutboxService,
+} from './notification-outbox.service';
 import type {
   CreateNotificationDto,
   ListNotificationAdminQueryDto,
@@ -71,7 +74,6 @@ export class NotificationService {
     private readonly auditLogs: AuditLogsService,
     private readonly smsDispatch: NotificationSmsDispatchService,
     private readonly outbox: NotificationOutboxService,
-    private readonly outboxWorker: NotificationOutboxWorker,
     // T5B:只用它的 `resolveChannelReadiness`(通道三个开关)。publish 不认识 wecomUserId、
     // 不认识凭证,也不发送任何消息 —— 外发恒由 worker 在事务外执行。
     private readonly wecomDispatch: NotificationWecomDispatchService,
@@ -399,12 +401,8 @@ export class NotificationService {
   }
 
   // ============ 端点:admin 显式发起短信兜底(紧急召集;统一通知 S5,评审稿 §4 / D-N4)============
-  // **计费确认必需**:confirmed=true 才真发(每收件人 1 条计费);confirmed=false = 预览受众计数零发送零计费。
-  // **前置闸**:通知须 published 且 channels 声明含 'sms'(否则 31013);通道未配置 → 24030(发送前抛,零计费)。
-  // **provider 外发在 DB 事务之外**；accepted 后 sms_send_logs SENT + NotificationDelivery SENT
-  // 同一短事务提交。provider accepted→本地 commit 与本地 commit→outbox ack 窗口均为 at-least-once。
-  // **审计**:仅 confirmed 真发记 audit(admin 显式管理动作 + 收件人计数;复用 notification.publish 伞事件
-  // operation='send-sms',§13.2 admin 入 audit / 逐条投递不入 audit;手机号经 delivery/send_log 掩码,audit 仅计数无明文)。
+  // 仅已发布且声明短信渠道的通知可用。预览只统计可计费受众，管理员确认后才入队。
+  // 确认时写 notification.publish 审计，记录任务计数，不含手机号。独立 worker 在事务外发送。
   async sendSms(
     id: string,
     dto: SendNotificationSmsDto,
@@ -434,39 +432,24 @@ export class NotificationService {
       throw error;
     }
     const generationId = randomUUID();
-    const reservation = await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const notification = await this.lockNotification(id, tx);
       this.assertSmsSendable(notification);
       const memberIds = await this.smsDispatch.resolveRecipientMemberIds(notification, tx);
-      const intents: NotificationOutboxIntent[] = [];
-      let busy = 0;
-      let completed = 0;
-      let dead = 0;
-      for (const memberId of memberIds) {
-        const result = await this.outbox.reserveAdminSmsAttempt(
-          {
-            eventKey: `admin-sms:${notification.id}:${generationId}:${memberId}`,
-            eventType: OUTBOX_EVENT_ADMIN_SMS,
-            payloadVersion: OUTBOX_ADMIN_PAYLOAD_VERSION,
-            payload: {
-              notificationId: notification.id,
-              memberId,
-              publishGeneration: notification.publishGeneration,
-            },
-            aggregateType: 'notification',
-            aggregateId: notification.id,
-            destinationType: 'member',
-            destinationRef: memberId,
-          },
+      const reservation = await this.outbox
+        .reserveAdminSmsAttempts(
+          { notificationId: notification.id, publishGeneration: notification.publishGeneration },
+          generationId,
+          memberIds,
           tx,
-        );
-        if (result.intent) intents.push(result.intent);
-        else if (result.state === 'busy') busy += 1;
-        else if (result.state === 'completed') completed += 1;
-        else dead += 1;
-      }
-      // pending/attempts=0 durable command 与 reserved 审计同事务：commit 后即使进程在
-      // 首个 JIT claim/provider 前崩溃，仍能证明谁发起了命令；首轮结果由事务外 audit 补记。
+        )
+        .catch((error: unknown) => {
+          if (error instanceof NotificationOutboxGenerationConflictError) {
+            throw new BizException(NOTIFICATION_SMS_PREVIOUS_PUBLISH_PENDING);
+          }
+          throw error;
+        });
+      // 审计与所有批次同事务，任一失败都不留下可发送的部分任务。
       await this.auditLogs.log({
         event: 'notification.publish',
         actorUserId: user.id,
@@ -479,69 +462,19 @@ export class NotificationService {
           deliveryState: 'reserved',
           firstAttemptIsFinal: false,
           generationId,
-          recipientCount: memberIds.length,
-          reserved: intents.length,
-          busy,
-          completed,
-          dead,
+          ...reservation,
         },
         tx,
       });
-      return { recipientCount: memberIds.length, intents, busy, completed, dead };
+      // 保留同步可知的冲突和终态计数。pending 尚无投递结果，不计入任何一项。
+      return {
+        confirmed: true,
+        recipientCount: reservation.recipientCount,
+        sent: 0,
+        failed: reservation.busy + reservation.dead,
+        skipped: reservation.completed,
+      };
     });
-
-    const summary = {
-      recipientCount: reservation.recipientCount,
-      sent: 0,
-      failed: reservation.busy + reservation.dead,
-      skipped: reservation.completed,
-    };
-    let channelUnavailable = false;
-    for (const intent of reservation.intents) {
-      try {
-        const attempt = await this.outboxWorker.drainEventKeyOrThrow(intent.eventKey);
-        if (attempt.state === 'not-claimed') {
-          summary.failed += 1;
-          continue;
-        }
-        const result = attempt.value as { outcome: 'sent' | 'skipped' } | undefined;
-        if (result?.outcome === 'sent') summary.sent += 1;
-        else summary.skipped += 1;
-      } catch (error) {
-        summary.failed += 1;
-        if (error instanceof SmsChannelUnavailableError) channelUnavailable = true;
-      }
-    }
-
-    // 该 audit 是同步 HTTP 首轮结果，不冒充最终投递态；not-claimed 表示其它 worker
-    // 已抢领，首轮计 failed 而非 skipped，durable final state 仍由持有 lease 的 worker 推进。
-    await this.auditLogs.log({
-      event: 'notification.publish',
-      actorUserId: user.id,
-      actorRoleSnap: user.role,
-      resourceType: AUDIT_RESOURCE_TYPE,
-      resourceId: id,
-      meta,
-      extra: {
-        operation: 'send-sms',
-        deliveryState: 'first-attempt',
-        firstAttemptIsFinal: false,
-        generationId,
-        reserved: reservation.intents.length,
-        busy: reservation.busy,
-        completed: reservation.completed,
-        dead: reservation.dead,
-        ...summary,
-      },
-    });
-    if (channelUnavailable && summary.sent === 0 && summary.skipped === 0) {
-      throw new BizException(BizCode.SMS_CHANNEL_NOT_CONFIGURED);
-    }
-
-    return {
-      confirmed: true,
-      ...summary,
-    };
   }
 
   // ============ 端点:系统定向通知的企业微信 replay(T6-1 运维入口)============

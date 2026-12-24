@@ -280,7 +280,7 @@
 | `notification.create` | 1 |  |
 | `notification.update` | 1 |  |
 | `notification.delete` | 1 |  |
-| `notification.publish` | 4 |  |
+| `notification.publish` | 3 |  |
 
 ## position-assignment
 

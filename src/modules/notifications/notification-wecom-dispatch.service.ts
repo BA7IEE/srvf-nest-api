@@ -145,28 +145,28 @@ export class NotificationWecomDispatchService {
           select: { id: true, memberId: true, role: true },
         }),
     });
-    const visibleMemberIds = authorized.map(({ memberId }) => memberId);
-    if (visibleMemberIds.length === 0) return empty;
+    const visibleAudience = authorized.length;
+    if (visibleAudience === 0) return empty;
 
     // ② ∩ 当前 CorpID 下 active WecomIdentity(关联 live ACTIVE User 且 memberId 非空)—— 运营指标②。
     // 未绑定的人**不进入 fan-out**,也不按姓名/部门/标签补发(§10.4 业务结果第 1 条);
     // 他们的站内信可见性完全不受影响(§10.4 业务结果第 2 条)。
-    const identityRows = await this.prisma.wecomIdentity.findMany({
+    // 复用上一步筛好的活跃账号，只查绑定的内部 userId。实际发送前仍在锁内复核账号和绑定。
+    const userIds = authorized.flatMap(({ user }) => (user ? [user.id] : []));
+    if (userIds.length === 0) return { ...empty, visibleAudience };
+    const identities = await this.prisma.wecomIdentity.findMany({
       where: {
         corpId: readiness.corpId,
         status: WECOM_IDENTITY_STATUS.ACTIVE,
-        user: notDeletedWhere({ status: UserStatus.ACTIVE, memberId: { in: visibleMemberIds } }),
+        userId: { in: userIds },
       },
-      select: { user: { select: { memberId: true } } },
+      select: { userId: true },
     });
-    const identityMemberIds = [
-      ...new Set(
-        identityRows.flatMap(({ user }) => (user.memberId === null ? [] : [user.memberId])),
-      ),
-    ];
-    if (identityMemberIds.length === 0) {
-      return { ...empty, visibleAudience: visibleMemberIds.length };
-    }
+    const bound = new Set(identities.map(({ userId }) => userId));
+    const identityMemberIds = authorized.flatMap(({ memberId, user }) =>
+      user && bound.has(user.id) ? [memberId] : [],
+    );
+    if (identityMemberIds.length === 0) return { ...empty, visibleAudience };
 
     // ③ 减去本通知本渠道已 SENT 者。NotificationDelivery SENT 是**跨 generation 的永久去重事实**
     // (与微信侧同一条不变量):re-publish 不重复推同一个人。
@@ -182,7 +182,7 @@ export class NotificationWecomDispatchService {
     const sent = new Set(sentRows.map((row) => row.memberId));
 
     return {
-      visibleAudience: visibleMemberIds.length,
+      visibleAudience,
       identityCandidates: identityMemberIds.length,
       alreadySent: sent.size,
       memberIds: identityMemberIds.filter((memberId) => !sent.has(memberId)),
