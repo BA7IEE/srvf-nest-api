@@ -7,7 +7,7 @@ import {
   UserStatus,
 } from '@prisma/client';
 
-import { beijingDateOnly } from '../../common/datetime/date-only.util';
+import { birthdayDateKey, birthdaySmsSkipReason } from './birthday-sms-policy';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import { SmsProviderRouter } from '../sms/sms-provider.router';
@@ -995,6 +995,8 @@ export class NotificationOutboxHandlers {
     guard: NotificationOutboxEffectGuard,
   ): Promise<OutboxExecutionResult> {
     const payload = parsePayload<BirthdaySmsOutboxPayload>(intent);
+    // 包括积压重试及人工重放。只终结任务，不标送达，不改既有发送记录。
+    if (payload.dateKey !== birthdayDateKey()) return { effectPerformed: false };
     const user = await this.prisma.user.findFirst({
       where: notDeletedWhere({
         memberId: payload.memberId,
@@ -1013,7 +1015,7 @@ export class NotificationOutboxHandlers {
     if (
       !profile?.birthDate ||
       profile.deletedAt ||
-      beijingDateOnly(profile.birthDate).toISOString().slice(5, 10) !== payload.dateKey.slice(5)
+      birthdayDateKey(profile.birthDate).slice(5) !== payload.dateKey.slice(5)
     ) {
       return { effectPerformed: false };
     }
@@ -1029,11 +1031,10 @@ export class NotificationOutboxHandlers {
     if (alreadySent > 0) return { effectPerformed: false };
 
     const settings = await this.smsSettings.getActiveSettings();
-    if (!settings || !settings.enabled || !settings.templateIdBirthday) {
-      throw new SmsChannelUnavailableError('birthday 短信渠道未配置 / 未启用');
-    }
+    if (birthdaySmsSkipReason(settings)) return { effectPerformed: false };
     const prepared = await this.smsRouter.prepareBirthdayGreeting({ phone: user.phone });
     await guard.beforeEffect();
+    if (payload.dateKey !== birthdayDateKey()) return { effectPerformed: false };
     let providerMsgId: string | null;
     try {
       const pending = prepared.invoke();

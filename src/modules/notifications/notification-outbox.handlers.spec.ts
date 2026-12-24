@@ -1170,7 +1170,15 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       expect(templates.getEnabledTemplateId).not.toHaveBeenCalled();
     },
   );
+});
 
+describe('北京当日的生日投递', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
   it('生日短信 provider 紧邻 guard 失败时零外发且不伪造 FAILED 流水', async () => {
     const leaseLost = new Error('lease lost before birthday provider');
     const beforeEffect = jest.fn().mockRejectedValue(leaseLost);
@@ -1420,7 +1428,58 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
     });
     expect(smsSendLog.create.mock.calls.map(([input]) => input.data.status)).toEqual(['SENT']);
   });
+  it('发送前的续租跨过北京零点，不发送前一天的生日短信', async () => {
+    const invoke = jest.fn();
+    const prepareBirthdayGreeting = jest
+      .fn()
+      .mockResolvedValue({ providerType: 'DEV_STUB', invoke });
+    const smsSendLog = { count: jest.fn().mockResolvedValue(0), create: jest.fn() };
+    const user = {
+      findFirst: jest.fn().mockResolvedValue({
+        phone: '13900000001',
+        member: { memberProfile: { birthDate: NOW, deletedAt: null } },
+      }),
+    };
+    const handler = new NotificationOutboxHandlers(
+      { user, smsSendLog } as never,
+      {} as never,
+      { prepareBirthdayGreeting } as never,
+      {
+        getActiveSettings: () => Promise.resolve({ enabled: true, templateIdBirthday: 'stub' }),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const memberId = 'cm00000000000000000000002';
+    const beforeEffect = jest.fn(() => {
+      jest.setSystemTime(new Date('2026-07-18T16:00:00Z'));
+      return Promise.resolve();
+    });
+    jest.setSystemTime(new Date('2026-07-18T15:59:59.999Z'));
+    await expect(
+      handler.execute(
+        {
+          ...intent({ memberId, dateKey: '2026-07-18' }),
+          eventKey: 'birthday-sms:2026-07-18:' + memberId,
+          eventType: 'notification.birthday-sms',
+          aggregateType: 'member',
+          aggregateId: memberId,
+        },
+        { beforeEffect },
+      ),
+    ).resolves.toEqual({ effectPerformed: false });
+    expect(beforeEffect).toHaveBeenCalledTimes(1);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(smsSendLog.create).not.toHaveBeenCalled();
+  });
+});
 
+describe('NotificationOutboxHandlers 广播渠道复核', () => {
   it.each([
     ['已撤回', { statusCode: 'draft', channels: ['in-app', 'sms'] }],
     ['已移除 sms', { statusCode: 'published', channels: ['in-app'] }],
