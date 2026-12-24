@@ -708,19 +708,19 @@
       "description": "sha256:25311e5d03d2732bacb1f195caa2bce43b59ae23f227e8fd50afa9003aabbef8"
     },
     "member-profile.read.record": {
-      "endpoints": 1,
-      "surface": "sha256:b4e42121a489ba3af8a6a8326fa15df702bc69c129d297aabe6b706d55b38285",
-      "description": "sha256:035c64262673f39d2260441113ed0582b710cfd48434a91429313f651baa1aaf"
+      "endpoints": 2,
+      "surface": "sha256:c97c00b977218e114fdc6e7ca225511b20eb9f1016511831bef4571db2cb484a",
+      "description": "sha256:fef01df3e00974ad40fcf0817367e0a8362667db9b0d119018f7c2bcb8493cb9"
     },
     "member-profile.read.sensitive": {
       "endpoints": 0,
       "surface": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "description": "sha256:b64f474f2d67f128ef32d14f8c088eba1fb907758f501f3c216be2ba6f55022f"
+      "description": "sha256:016ce6c17d013000eb3897e6c72a1c0623f777647653fd391918d96e1a52551f"
     },
     "member-profile.update.record": {
       "endpoints": 1,
       "surface": "sha256:e119e34ca146704289ef84bc080f71abc15271c53dbd7b7aed9aa19b06d81643",
-      "description": "sha256:9b206d0e595d9e094eaa3ec30b0639fcac3ac608b4d1cb79014c61e066868608"
+      "description": "sha256:e01c1e65b8fd14a8d0c82d8d2b226ed2974b4105f4693a503a76c59c916676b4"
     },
     "member.bind.account": {
       "endpoints": 2,

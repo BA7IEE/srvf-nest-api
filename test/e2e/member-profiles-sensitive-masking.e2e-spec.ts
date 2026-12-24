@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
+import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
 import type { AuditMeta } from '../../src/modules/audit-logs/audit-logs.types';
 import { MemberProfilesService } from '../../src/modules/member-profiles/member-profiles.service';
@@ -22,7 +23,7 @@ const PLAIN_ID = '110101199001011234'; // 18 位合成证件号
 const PLAIN_MOBILE = '13800000001';
 const MASKED_ID = '110101********1234'; // maskIdCard(18 位):前 6 + 8*'*' + 后 4
 const MASKED_MOBILE = '138****0001'; // maskPhone(11 位)
-const READ_AUDIT_META: AuditMeta = {
+const AUDIT_META: AuditMeta = {
   requestId: 'e2e-member-profile-read',
   ip: null,
   ua: 'jest',
@@ -164,7 +165,7 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
     it('A1. 无 read.sensitive → documentNumber / mobile 掩码;其余字段明文', async () => {
       const memberId = await newMember();
       await seedProfile(memberId);
-      const dto = await service.findOne(memberId, recordOnlyPayload, READ_AUDIT_META);
+      const dto = await service.findOne(memberId, recordOnlyPayload, AUDIT_META);
       expect(dto).not.toBeNull();
       expect(dto!.documentNumber).toBe(MASKED_ID);
       expect(dto!.mobile).toBe(MASKED_MOBILE);
@@ -181,7 +182,7 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
     it('A2. 持 read.sensitive → documentNumber / mobile 明文', async () => {
       const memberId = await newMember();
       await seedProfile(memberId);
-      const dto = await service.findOne(memberId, sensitivePayload, READ_AUDIT_META);
+      const dto = await service.findOne(memberId, sensitivePayload, AUDIT_META);
       expect(dto!.documentNumber).toBe(PLAIN_ID);
       expect(dto!.mobile).toBe(PLAIN_MOBILE);
       // 刀D:持 sensitive 者生日/邮箱等全明文
@@ -192,14 +193,14 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
     it('A3. SUPER_ADMIN → 明文(rbac.can 短路)', async () => {
       const memberId = await newMember();
       await seedProfile(memberId);
-      const dto = await service.findOne(memberId, saPayload, READ_AUDIT_META);
+      const dto = await service.findOne(memberId, saPayload, AUDIT_META);
       expect(dto!.documentNumber).toBe(PLAIN_ID);
       expect(dto!.mobile).toBe(PLAIN_MOBILE);
     });
 
     it('A4. member 有但无 profile → null(不因掩码报错)', async () => {
       const memberId = await newMember();
-      const dto = await service.findOne(memberId, recordOnlyPayload, READ_AUDIT_META);
+      const dto = await service.findOne(memberId, recordOnlyPayload, AUDIT_META);
       expect(dto).toBeNull();
     });
   });
@@ -223,7 +224,7 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
 
     it('B1. 无 read.sensitive create → 回显掩码;库内仍明文', async () => {
       const memberId = await newMember();
-      const dto = await service.create(memberId, payload(), recordOnlyPayload);
+      const dto = await service.create(memberId, payload(), recordOnlyPayload, AUDIT_META);
       expect(dto.documentNumber).toBe(MASKED_ID);
       expect(dto.mobile).toBe(MASKED_MOBILE);
       expect(dto.email).toBeNull(); // 刀D:回显同 findOne 分级
@@ -236,7 +237,7 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
 
     it('B2. SUPER_ADMIN create → 回显明文', async () => {
       const memberId = await newMember();
-      const dto = await service.create(memberId, payload(), saPayload);
+      const dto = await service.create(memberId, payload(), saPayload, AUDIT_META);
       expect(dto.documentNumber).toBe(PLAIN_ID);
       expect(dto.mobile).toBe(PLAIN_MOBILE);
     });
@@ -247,16 +248,81 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
     it('C1. 无 read.sensitive update → 回显掩码', async () => {
       const memberId = await newMember();
       await seedProfile(memberId);
-      const dto = await service.update(memberId, { major: '测绘' }, recordOnlyPayload);
+      const dto = await service.update(memberId, { major: '测绘' }, recordOnlyPayload, AUDIT_META);
       expect(dto.major).toBe('测绘');
+      expect(dto.sensitiveMasked).toBe(true);
+      expect(await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } })).toMatchObject({
+        major: '测绘',
+        documentNumber: PLAIN_ID,
+        mobile: PLAIN_MOBILE,
+        email: 'mask@test.local',
+      });
       expect(dto.documentNumber).toBe(MASKED_ID);
       expect(dto.mobile).toBe(MASKED_MOBILE);
+    });
+
+    it.each([
+      { birthDate: null },
+      { email: null },
+      { documentTypeCode: null },
+      { documentNumber: MASKED_ID },
+      { documentNumber: null },
+      { mobile: '13800009990' },
+      { medicalNotes: null },
+    ])('无敏感权限不能覆盖、解绑或清空脱敏资料 %#', async (data) => {
+      const memberId = await newMember();
+      await seedProfile(memberId);
+      const before = await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } });
+      await expect(
+        service.update(memberId, { ...data, major: '一同回滚' }, recordOnlyPayload, AUDIT_META),
+      ).rejects.toMatchObject({ biz: BizCode.RBAC_FORBIDDEN });
+      expect(await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } })).toEqual(before);
+    });
+
+    it('仅补空值先验明文权限，真实空与隐藏有值均拒绝敏感字段，不泄露是否存在', async () => {
+      for (const known of [false, true]) {
+        const memberId = await newMember();
+        if (known) await seedProfile(memberId);
+        else await prisma.memberProfile.create({ data: { memberId, volunteerNo: 'SYN-V' } });
+        const before = await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } });
+        const masked = await service.findOne(memberId, recordOnlyPayload, AUDIT_META);
+        expect(masked).toMatchObject({ sensitiveMasked: true, birthDate: null });
+        await expect(
+          service.update(
+            memberId,
+            { writeMode: 'fill_empty', birthDate: '1999-01-01', major: '不写入' },
+            recordOnlyPayload,
+            AUDIT_META,
+          ),
+        ).rejects.toMatchObject({ biz: BizCode.RBAC_FORBIDDEN });
+        expect(await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } })).toEqual(
+          before,
+        );
+      }
+    });
+
+    it('只有修改码不能借 PATCH 读取档案，空提交仍按读取审计', async () => {
+      const memberId = await newMember();
+      await seedProfile(memberId);
+      const writer = await seedActor('update-only', ['member-profile.update.record']);
+      await expect(service.update(memberId, {}, writer, AUDIT_META)).rejects.toMatchObject({
+        biz: BizCode.RBAC_FORBIDDEN,
+      });
+      const before = await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } });
+      await service.update(memberId, {}, recordOnlyPayload, AUDIT_META);
+      expect(await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } })).toEqual(before);
+      expect(await prisma.auditLog.findMany({ where: { resourceId: before.id } })).toMatchObject([
+        {
+          event: 'profile.read.other',
+          context: { extra: { operation: 'unchanged', maskLevel: 'masked' } },
+        },
+      ]);
     });
 
     it('C2. 持 read.sensitive update → 回显明文', async () => {
       const memberId = await newMember();
       await seedProfile(memberId);
-      const dto = await service.update(memberId, { major: '测绘2' }, sensitivePayload);
+      const dto = await service.update(memberId, { major: '测绘2' }, sensitivePayload, AUDIT_META);
       expect(dto.documentNumber).toBe(PLAIN_ID);
       expect(dto.mobile).toBe(PLAIN_MOBILE);
     });

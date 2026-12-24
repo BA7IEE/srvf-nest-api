@@ -135,35 +135,36 @@ export function comparePromotionOrder(a: PromotionOrderItem, b: PromotionOrderIt
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/**
- * 是否可一键发号:资料齐备(realName/birthDate/genderCode + openid|phone 锚)即可。
- * v0.40.0 H5 手机通道发号:登录通道条件由「有 openid」放宽为「有 openid **或** 有已验证手机(phone)」——
- * 无 openid 但有已验证手机的 H5 申请人亦可一键发号(建 SMS 登录通道 User);微信路径(有 openid)逐字不变。
- */
-export function isPromotable(app: {
-  birthDate: Date | null;
-  genderCode: string | null;
-  openid: string | null;
-  phone: string | null;
-  realName: string | null;
-}): boolean {
+// 招新发号仍需证件号与联系电话。原先由 MemberProfile 的非空列兜底。
+// 统计只查询有证件的申请 ID，不读取原始证件号。
+type PromotionMaterials = { phone: string | null } & (
+  | { idCardNumber: string | null }
+  | { hasDocumentNumber: boolean }
+);
+
+export function hasPromotionMaterials(app: PromotionMaterials): boolean {
   return (
-    app.birthDate != null &&
-    app.genderCode != null &&
-    (app.openid != null || app.phone != null) &&
-    app.realName != null
+    app.phone != null &&
+    ('hasDocumentNumber' in app ? app.hasDocumentNumber : app.idCardNumber != null)
   );
 }
 
-/** promote / 公示预览共享的发号判定项(isPromotable 字段集 + id;RecruitmentApplication 天然满足) */
-export interface PromotionIssuanceItem {
+export function isPromotable(app: PromotionIssuanceItem): boolean {
+  return (
+    app.birthDate != null &&
+    app.genderCode != null &&
+    app.realName != null &&
+    hasPromotionMaterials(app)
+  );
+}
+
+export type PromotionIssuanceItem = PromotionMaterials & {
   id: string;
   birthDate: Date | null;
   genderCode: string | null;
   openid: string | null;
-  phone: string | null;
   realName: string | null;
-}
+};
 
 /** 单项发号判定:willIssue=false 时 reason 给出跳过原因(promote skipped[].reason 同源) */
 export interface PromotionIssuanceDecision<T> {
@@ -193,7 +194,7 @@ export function promotionSkipReason(
   if (duplicateOpenidInBatch) return 'duplicate-openid-in-batch';
   if (duplicatePhoneInBatch) return 'duplicate-phone-in-batch';
   if (app.birthDate == null || app.genderCode == null) return 'missing-derived-field';
-  if (app.realName == null) return 'incomplete-data';
+  if (app.realName == null || !hasPromotionMaterials(app)) return 'incomplete-data';
   return 'not-promotable';
 }
 

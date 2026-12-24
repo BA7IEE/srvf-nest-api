@@ -42,6 +42,7 @@ import {
   MEMBER_NO_MAX_SEQ,
   comparePromotionOrder,
   decidePromotionIssuance,
+  hasPromotionMaterials,
   formatMemberNo,
   isRecruitmentAgeEligible,
   toMemberProfileDocumentTypeCode,
@@ -426,6 +427,10 @@ export class RecruitmentPromotionService {
       throw new BizException(BizCode.RECRUITMENT_LOGIN_ANCHOR_UNAVAILABLE);
     }
 
+    if (!hasPromotionMaterials(app)) {
+      throw new BizException(BizCode.RECRUITMENT_PROFILE_INCOMPLETE_FOR_PROMOTE);
+    }
+
     // bcrypt 预算在事务外(镜像批量超时硬化);VOL 归口部门守 ACTIVE(缺失 → 28044 清晰失败)
     const passwordHash = await bcrypt.hash(randomBytes(48).toString('base64'), BCRYPT_SALT_ROUNDS);
     const volOrgId = await this.resolveVolOrgIdOrThrow();
@@ -533,7 +538,12 @@ export class RecruitmentPromotionService {
 
     // 建档必需字段同理:事务外判过一次,管理员可能在等锁期间把它改空。
     // 下面整段建档对这三列做了 `as string` 断言,复核不做就等于把断言交给运气。
-    if (row.realName === null || row.birthDate === null || row.genderCode === null) {
+    if (
+      row.realName === null ||
+      row.birthDate === null ||
+      row.genderCode === null ||
+      !hasPromotionMaterials(row)
+    ) {
       throw new BizException(BizCode.RECRUITMENT_PROFILE_INCOMPLETE_FOR_PROMOTE);
     }
     if (!isRecruitmentAgeEligible(row.birthDate, now)) {
@@ -611,15 +621,11 @@ export class RecruitmentPromotionService {
         genderCode: a.genderCode as string,
         birthDate: a.birthDate as Date, // 已在提交期归一 UTC 午夜
         documentTypeCode: toMemberProfileDocumentTypeCode(a.documentTypeCode),
-        documentNumber: a.idCardNumber as string,
-        mobile: a.phone as string,
-        // F5(评审稿 §2.8;⚠️ 行为变更):privacyConsentSigned 由硬编码 true 改搬申请真值——
-        // 报名期已确认知情同意(acceptedAt 置)才 true;存量历史行(F5 前无 consent 字段)→ false。
-        // signedAt 一并搬真实确认时刻;签名图 key 搬入档案长期留存(R5,镜像 idCardImageKey)。
-        privacyConsentSigned: a.privacyConsentAcceptedAt != null,
-        ...(a.privacyConsentAcceptedAt
-          ? { privacyConsentSignedAt: a.privacyConsentAcceptedAt }
-          : {}),
+        documentNumber: a.idCardNumber,
+        mobile: a.phone,
+        // 未留同意凭据的历史申请保持未确认，不推断拒绝，不补当前时间。
+        privacyConsentSigned: a.privacyConsentAcceptedAt != null ? true : null,
+        privacyConsentSignedAt: a.privacyConsentAcceptedAt,
         ...(a.idCardImageKey ? { idCardImageKey: a.idCardImageKey } : {}),
         ...(a.signatureImageKey ? { signatureImageKey: a.signatureImageKey } : {}),
         // 十项收口刀E:建档搬运补齐——此前 detailedAddress/profileExtra 在下方清理中被置空且无

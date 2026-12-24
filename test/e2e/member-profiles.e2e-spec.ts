@@ -111,10 +111,10 @@ describe('member-profiles 模块', () => {
     await app.close();
   });
 
-  // 最小创建 payload(NOT NULL 业务字段)。
+  // 旧版要求的完整资料。
   // issue #1048 T1:realName / joinedDate / joinSourceCode 已搬到 Member 主档,
   // 不再属于档案 DTO —— 继续传会被 forbidNonWhitelisted 打成 400。
-  const minimalCreatePayload = (): Record<string, unknown> => ({
+  const completePayload = (): Record<string, unknown> => ({
     genderCode,
     birthDate: '1990-01-15T00:00:00.000Z',
     documentTypeCode,
@@ -143,7 +143,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${memberId}/profile`)
         .set('Authorization', userAuth)
-        .send(minimalCreatePayload());
+        .send(completePayload());
       expectBizError(res, BizCode.RBAC_FORBIDDEN);
     });
 
@@ -163,15 +163,15 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post('/api/admin/v1/members/cl0000000000000000000000/profile')
         .set('Authorization', adminAuth)
-        .send(minimalCreatePayload());
+        .send(completePayload());
       expectBizError(res, BizCode.MEMBER_NOT_FOUND);
     });
 
-    it('ADMIN 创建(最小 NOT NULL 字段) → 201,响应不含 deletedAt', async () => {
+    it('ADMIN 创建(完整资料) → 201,响应不含 deletedAt', async () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${memberId}/profile`)
         .set('Authorization', adminAuth)
-        .send(minimalCreatePayload());
+        .send(completePayload());
       expect(res.status).toBe(201);
       expect(res.body.code).toBe(0);
       expect(res.body.data.memberId).toBe(memberId);
@@ -182,7 +182,7 @@ describe('member-profiles 模块', () => {
       expect(res.body.data.birthDate).toMatch(/^1990-01-15T00:00:00\.000Z$/);
     });
 
-    it('AUD-0019 创建档案拒绝显式空授权时间，省略仍可创建', async () => {
+    it('拒绝未授权却有授权日期，已授权但日期未知可建档', async () => {
       const member = await prisma.member.create({
         data: { memberNo: 'mp-aud0019-create', ...memberIdentityData('AUD-0019 Create') },
       });
@@ -191,7 +191,7 @@ describe('member-profiles 模块', () => {
       const rejected = await request(httpServer(app))
         .post(path)
         .set('Authorization', adminAuth)
-        .send({ ...minimalCreatePayload(), privacyConsentSignedAt: null });
+        .send({ privacyConsentSigned: false, privacyConsentSignedAt: '2020-05-04' });
       expect({
         status: rejected.status,
         code: rejected.body.code,
@@ -202,7 +202,7 @@ describe('member-profiles 模块', () => {
       const created = await request(httpServer(app))
         .post(path)
         .set('Authorization', adminAuth)
-        .send(minimalCreatePayload());
+        .send({ ...completePayload(), privacyConsentSignedAt: null });
       expect(created.status).toBe(201);
       expect(created.body.data.privacyConsentSignedAt).toBeNull();
     });
@@ -240,7 +240,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${memberId}/profile`)
         .set('Authorization', adminAuth)
-        .send(minimalCreatePayload());
+        .send(completePayload());
       expectBizError(res, BizCode.MEMBER_PROFILE_ALREADY_EXISTS);
     });
 
@@ -249,7 +249,7 @@ describe('member-profiles 模块', () => {
         .post(`/api/admin/v1/members/${memberWithoutProfileId}/profile`)
         .set('Authorization', adminAuth)
         .send({
-          ...minimalCreatePayload(),
+          ...completePayload(),
           medicalNotes: [
             { categoryCode: 'demo-medical-cat-1', note: '过敏史' },
             { categoryCode: 'demo-medical-cat-2' },
@@ -281,21 +281,40 @@ describe('member-profiles 模块', () => {
       m3Id = m.id;
     });
 
-    it('缺 genderCode → 400', async () => {
-      const payload = minimalCreatePayload();
-      delete payload.genderCode;
-      const res = await request(httpServer(app))
-        .post(`/api/admin/v1/members/${m3Id}/profile`)
-        .set('Authorization', adminAuth)
-        .send(payload);
-      expect(res.status).toBe(400);
+    it.each([
+      {},
+      { volunteerNo: null },
+      { firstAidSkills: [] },
+      { genderCode: ' ' },
+      { birthDate: '2023-02-29' },
+      { birthDate: '2024-02-30T00:00:00+08:00' },
+      { privacyConsentSigned: 'false' },
+      { privacyConsentSignedAt: '2024-01-01' },
+      { mobile: '------' },
+      { email: 'a@' },
+      { volunteerNo: '  ' },
+      { documentNumber: 'only-number' },
+      { documentNumber: 'A***B', documentTypeCode: 'demo-doc-id' },
+      { volunteerNo: 'test\u0000' },
+      { firstAidSkills: ['\ud800'] },
+      { medicalNotes: [{ categoryCode: 't', note: '\u0000' }] },
+      { medicalNotes: [null] },
+      { medicalNotes: [[]] },
+      { medicalNotes: [{ categoryCode: ' ' }] },
+    ])('空档案或格式非法的请求不落库 %#', async (payload) => {
+      await request(httpServer(app))
+        .post('/api/admin/v1/members/' + m3Id + '/profile')
+        .set('Authorization', superAdminAuth)
+        .send(payload)
+        .expect(400);
+      expect(await prisma.memberProfile.count({ where: { memberId: m3Id } })).toBe(0);
     });
 
     it('non-whitelisted 字段(deletedAt) → 400', async () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...minimalCreatePayload(), deletedAt: new Date().toISOString() });
+        .send({ ...completePayload(), deletedAt: new Date().toISOString() });
       expect(res.status).toBe(400);
     });
 
@@ -303,7 +322,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...minimalCreatePayload(), memberId: 'cl0000000000000000000000' });
+        .send({ ...completePayload(), memberId: 'cl0000000000000000000000' });
       expect(res.status).toBe(400);
     });
 
@@ -311,7 +330,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...minimalCreatePayload(), genderCode: 'no-such-gender' });
+        .send({ ...completePayload(), genderCode: 'no-such-gender' });
       expectBizError(res, BizCode.MEMBER_PROFILE_GENDER_CODE_INVALID);
     });
 
@@ -319,7 +338,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...minimalCreatePayload(), genderCode: inactiveGenderCode });
+        .send({ ...completePayload(), genderCode: inactiveGenderCode });
       expectBizError(res, BizCode.MEMBER_PROFILE_GENDER_CODE_INVALID);
     });
 
@@ -327,7 +346,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...minimalCreatePayload(), documentTypeCode: 'no-such-doc' });
+        .send({ ...completePayload(), documentTypeCode: 'no-such-doc' });
       expectBizError(res, BizCode.MEMBER_PROFILE_DOCUMENT_TYPE_CODE_INVALID);
     });
 
@@ -335,7 +354,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...minimalCreatePayload(), email: 'not-an-email' });
+        .send({ ...completePayload(), email: 'not-an-email' });
       expect(res.status).toBe(400);
     });
 
@@ -343,7 +362,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...minimalCreatePayload(), mobile: 'abc不是手机号' });
+        .send({ ...completePayload(), mobile: 'abc不是手机号' });
       expect(res.status).toBe(400);
     });
 
@@ -351,7 +370,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...minimalCreatePayload(), birthDate: '1990/01/15' });
+        .send({ ...completePayload(), birthDate: '1990/01/15' });
       expect(res.status).toBe(400);
     });
   });
@@ -372,7 +391,7 @@ describe('member-profiles 模块', () => {
       await request(httpServer(app))
         .post(`/api/admin/v1/members/${mPatchId}/profile`)
         .set('Authorization', adminAuth)
-        .send(minimalCreatePayload());
+        .send(completePayload());
 
       const b = await prisma.member.create({
         data: { memberNo: 'mp-m-patch-empty', ...memberIdentityData('Patch Empty') },
@@ -391,70 +410,37 @@ describe('member-profiles 模块', () => {
       expect(res.body.data.volunteerNo).toBe('V123');
     });
 
-    it('显式清空必填出生日期 → 400，保留原出生日期', async () => {
-      const before = await prisma.memberProfile.findUniqueOrThrow({
-        where: { memberId: mPatchId },
-      });
-      const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
-        .set('Authorization', adminAuth)
-        .send({ birthDate: null });
-      expect(res.status).toBe(400);
-      const after = await prisma.memberProfile.findUniqueOrThrow({ where: { memberId: mPatchId } });
-      expect(after.birthDate).toEqual(before.birthDate);
-    });
-
-    it.each(['privacyConsentSignedAt', 'privacyConsentSigned'])(
-      'AUD-0019 更新档案拒绝显式空 %s，保留现有值和审计',
-      async (field) => {
-        const path = `/api/admin/v1/members/${mPatchId}/profile`;
-        const valid = await request(httpServer(app))
-          .patch(path)
-          .set('Authorization', adminAuth)
-          .send({
-            privacyConsentSigned: true,
-            privacyConsentSignedAt: '2024-08-09T00:00:00+08:00',
-          });
-        expect(valid.status).toBe(200);
-        expect(valid.body.data.privacyConsentSignedAt).toBe('2024-08-09T00:00:00.000Z');
-
-        const before = await prisma.memberProfile.findUniqueOrThrow({
-          where: { memberId: mPatchId },
-        });
-        const auditBefore = await prisma.auditLog.count();
-        const rejected = await request(httpServer(app))
-          .patch(path)
-          .set('Authorization', adminAuth)
-          .send({ [field]: null, otherSkills: 'should not be written' });
-        const after = await prisma.memberProfile.findUniqueOrThrow({
-          where: { memberId: mPatchId },
-        });
-        expect({
-          status: rejected.status,
-          code: rejected.body.code,
-          profileUnchanged: JSON.stringify(after) === JSON.stringify(before),
-          auditAdded: (await prisma.auditLog.count()) - auditBefore,
-        }).toEqual({ status: 400, code: 40000, profileUnchanged: true, auditAdded: 0 });
-      },
-    );
-
-    it('AUD-0019 省略授权时间保留原值，仍可清除本来允许空的字段', async () => {
-      const path = `/api/admin/v1/members/${mPatchId}/profile`;
-      await request(httpServer(app))
-        .patch(path)
-        .set('Authorization', adminAuth)
-        .send({ privacyConsentSignedAt: '2024-08-09', noCriminalRecordSigned: true })
-        .expect(200);
-      const response = await request(httpServer(app))
-        .patch(path)
-        .set('Authorization', adminAuth)
-        .send({ privacyConsentSigned: false, noCriminalRecordSigned: null })
-        .expect(200);
-      expect(response.body.data).toMatchObject({
-        privacyConsentSigned: false,
+    it('日期可明确清空，未授权和未确认不保留授权时间', async () => {
+      const patch = (data: Record<string, unknown>) =>
+        request(httpServer(app))
+          .patch('/api/admin/v1/members/' + mPatchId + '/profile')
+          .set('Authorization', superAdminAuth)
+          .send(data);
+      const known = {
+        privacyConsentSigned: true,
+        privacyConsentSignedAt: '2024-08-09T00:00:00+08:00',
+      };
+      await patch(known).expect(200);
+      expect((await patch({ birthDate: null }).expect(200)).body.data).toMatchObject({
+        birthDate: null,
+        privacyConsentSigned: true,
         privacyConsentSignedAt: '2024-08-09T00:00:00.000Z',
-        noCriminalRecordSigned: null,
       });
+      expect((await patch({ privacyConsentSignedAt: null }).expect(200)).body.data).toMatchObject({
+        privacyConsentSigned: true,
+        privacyConsentSignedAt: null,
+      });
+      for (const status of [false, null]) {
+        await patch(known).expect(200);
+        expect((await patch({ privacyConsentSigned: status }).expect(200)).body.data).toMatchObject(
+          { privacyConsentSigned: status, privacyConsentSignedAt: null },
+        );
+        await patch({ privacyConsentSignedAt: '2024-08-10' }).expect(400);
+        expect(
+          (await patch({ privacyConsentSigned: true }).expect(200)).body.data
+            .privacyConsentSignedAt,
+        ).toBeNull();
+      }
     });
 
     it('medicalNotes 整体替换 → 200', async () => {
@@ -525,6 +511,332 @@ describe('member-profiles 模块', () => {
         .set('Authorization', adminAuth)
         .send({ major: 'X' });
       expectBizError(res, BizCode.MEMBER_NOT_FOUND);
+    });
+  });
+
+  describe('按真实掌握的资料建档及补录', () => {
+    let seq = 0;
+    async function setup() {
+      const { id } = await prisma.member.create({
+        data: { memberNo: 'mp-optional-' + ++seq, ...memberIdentityData('测试队员' + seq) },
+      });
+      const path = '/api/admin/v1/members/' + id + '/profile';
+      return {
+        id,
+        create: (data: Record<string, unknown>) =>
+          request(httpServer(app)).post(path).set('Authorization', superAdminAuth).send(data),
+        change: (data: Record<string, unknown>) =>
+          request(httpServer(app)).patch(path).set('Authorization', superAdminAuth).send(data),
+        read: async () =>
+          (
+            await request(httpServer(app))
+              .get(path)
+              .set('Authorization', superAdminAuth)
+              .expect(200)
+          ).body.data as Record<string, unknown> | null,
+      };
+    }
+    const empty = {
+      genderCode: null,
+      birthDate: null,
+      documentTypeCode: null,
+      documentNumber: null,
+      mobile: null,
+      email: null,
+      privacyConsentSigned: null,
+      privacyConsentSignedAt: null,
+      volunteerNo: null,
+      hasVehicle: null,
+      isVeteran: null,
+      noCriminalRecordSigned: null,
+    };
+    const birthDate = '1991-01-02T00:00:00.000Z';
+    const mobile = '13800000091';
+    const volunteerNo = '000019';
+    it.each([
+      { volunteerNo },
+      { birthDate },
+      { mobile },
+      { birthDate, volunteerNo },
+      { mobile, volunteerNo },
+      { birthDate, mobile },
+      { birthDate, mobile, volunteerNo },
+      { email: 'a@example.org' },
+      { privacyConsentSigned: false },
+      { isVeteran: false },
+      { noCriminalRecordSigned: false },
+    ])('主档无档案到按实建档，回读无虚假默认值 %#', async (data) => {
+      const { read, create } = await setup();
+      expect(await read()).toBeNull();
+      const expected = { ...empty, ...data, sensitiveMasked: false };
+      expect((await create(data).expect(201)).body.data).toMatchObject(expected);
+      expect(await read()).toMatchObject(expected);
+    });
+
+    it('旧表单回传停用字典和同日授权，保留精确凭据时间；无偏移日期时间按北京解释', async () => {
+      const { id, change, read } = await setup();
+      const precision = new Date('2026-01-03T18:21:05.749Z');
+      await prisma.memberProfile.create({
+        data: {
+          memberId: id,
+          genderCode: inactiveGenderCode,
+          privacyConsentSigned: true,
+          privacyConsentSignedAt: precision,
+        },
+      });
+      await change({
+        volunteerNo,
+        genderCode: inactiveGenderCode,
+        privacyConsentSignedAt: '2026-01-04',
+        birthDate: '1991-01-02T18:30:00',
+      }).expect(200);
+      expect(await read()).toMatchObject({
+        volunteerNo,
+        birthDate,
+        genderCode: inactiveGenderCode,
+        privacyConsentSignedAt: precision.toISOString(),
+      });
+    });
+
+    it('完整档案只改义工号、手机号和清邮箱，登录手机号及验证时间不变', async () => {
+      const { id, create, change, read } = await setup();
+      const user = await createTestUser(app, { username: 'mp-independent' });
+      const login = {
+        memberId: id,
+        phone: '13800009991',
+        phoneVerifiedAt: new Date('2021-04-21T12:10:00Z'),
+      };
+      await prisma.user.update({ where: { id: user.id }, data: login });
+      const source = completePayload();
+      const saved = await create(source).expect(201);
+      for (const values of [{ volunteerNo }, { mobile }, { email: null }]) {
+        await change(values).expect(200);
+        Object.assign(source, values);
+        expect(await read()).toMatchObject(source);
+      }
+      await change({ mobile }).expect(200);
+      await change({}).expect(200);
+      const writes = await prisma.auditLog.findMany({
+        where: { resourceId: saved.body.data.id, event: 'profile.write' },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(writes).toHaveLength(4);
+      expect(writes.slice(1).map((w) => w.context)).toMatchObject(
+        ['volunteerNo', 'mobile', 'email'].map((field) => ({
+          extra: { operation: 'update', targetMemberId: id, changedFields: [field] },
+        })),
+      );
+      expect(writes[0]).toMatchObject({
+        actorUserId: expect.any(String),
+        createdAt: expect.any(Date),
+      });
+      for (const value of [mobile, '13800000001', 'DEMO000000', '1990-01-15', 'demo@example.com'])
+        expect(JSON.stringify(writes)).not.toContain(value);
+      await change({ mobile: null }).expect(200);
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject(login);
+    });
+
+    it('读取到空值后另一管理员已补录，整笔条件写拒绝覆盖且不泄漏现值', async () => {
+      const { id, create, read, change } = await setup();
+      const saved = await create({ volunteerNo }).expect(201);
+      expect(await read()).toMatchObject({
+        mobile: null,
+        birthDate: null,
+        privacyConsentSigned: null,
+        sensitiveMasked: false,
+      });
+      const winner = '13800008002';
+      await request(httpServer(app))
+        .patch('/api/admin/v1/members/' + id + '/profile')
+        .set('Authorization', adminAuth)
+        .send({ mobile: winner })
+        .expect(200);
+      const prior = await read();
+      const result = await change({ writeMode: 'fill_empty', mobile, birthDate }).expect(409);
+      expectBizError(result, BizCode.MEMBER_PROFILE_FILL_CONFLICT);
+      for (const secret of [winner, mobile, birthDate])
+        expect(JSON.stringify(result.body)).not.toContain(secret);
+      expect(await read()).toEqual(prior);
+      expect(await read()).toMatchObject({ mobile: winner, birthDate: null, volunteerNo });
+      expect(
+        await prisma.auditLog.count({
+          where: { event: 'profile.write', resourceId: saved.body.data.id },
+        }),
+      ).toBe(2);
+      // 未提供模式时仍为普通编辑，支持有意更正及清空。
+      await change({ mobile }).expect(200);
+      await change({ mobile: null }).expect(200);
+      expect(await read()).toMatchObject({ mobile: null, volunteerNo });
+    });
+
+    it('并发条件补不同字段不会互相覆盖；同字段只有一笔成功，重复提交可回读核对', async () => {
+      const { id, create, read, change } = await setup();
+      const saved = await create({ major: '模拟专业' }).expect(201);
+      const fill = (data: Record<string, unknown>) => change({ writeMode: 'fill_empty', ...data });
+      await Promise.all([fill({ volunteerNo }).expect(200), fill({ birthDate }).expect(200)]);
+      const contenders = [mobile, '13800008003'];
+      const results = await Promise.all(contenders.map((value) => fill({ mobile: value })));
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const winner = contenders[results.findIndex((r) => r.status === 200)];
+      const expected = await read();
+      expect(expected).toMatchObject({
+        mobile: winner,
+        volunteerNo,
+        birthDate,
+        privacyConsentSigned: null,
+      });
+      expectBizError(await fill({ mobile: winner }), BizCode.MEMBER_PROFILE_FILL_CONFLICT);
+      expect(await read()).toEqual(expected);
+      expect(await prisma.memberProfile.count({ where: { memberId: id } })).toBe(1);
+      const writes = await prisma.auditLog.findMany({
+        where: { resourceId: saved.body.data.id, event: 'profile.write' },
+      });
+      expect(writes).toHaveLength(4);
+      expect(writes.map((w) => w.context)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            extra: expect.objectContaining({ changedFields: ['mobile'] }),
+          }),
+        ]),
+      );
+    });
+
+    it('条件补录不把空白、空数组或 null 当成清空许可，拒绝拼错、缺值和用于 POST 的模式', async () => {
+      const { create, change, read } = await setup();
+      await create({ volunteerNo, writeMode: 'fill_empty' }).expect(400);
+      await create({
+        volunteerNo,
+        isVeteran: false,
+        heightCm: 0,
+        privacyConsentSigned: false,
+      }).expect(201);
+      const original = await read();
+      for (const data of [
+        {},
+        { volunteerNo: null },
+        { volunteerNo: '' },
+        { volunteerNo: '  ' },
+        { mobile: null, birthDate },
+        { exerciseMethods: [] },
+        { writeMode: 'overwrite', volunteerNo: 'new' },
+        { writeMode: null, volunteerNo: 'new' },
+        { writeMode: false, volunteerNo: 'new' },
+      ])
+        await change({ writeMode: 'fill_empty', ...data }).expect(400);
+      for (const data of [
+        { isVeteran: true },
+        { heightCm: 180 },
+        { privacyConsentSigned: true },
+        { volunteerNo },
+      ]) {
+        expectBizError(
+          await change({ writeMode: 'fill_empty', ...data }),
+          BizCode.MEMBER_PROFILE_FILL_CONFLICT,
+        );
+      }
+      expect(await read()).toEqual(original);
+      await change({ writeMode: 'fill_empty', exerciseMethods: ['walking'], major: '演练' }).expect(
+        200,
+      );
+      expect(await read()).toMatchObject({
+        volunteerNo,
+        isVeteran: false,
+        heightCm: 0,
+        privacyConsentSigned: false,
+        exerciseMethods: ['walking'],
+        major: '演练',
+      });
+    });
+
+    it('旧表单回传相同状态不抹掉未提交的历史日期；仅补空值也不能连带删除历史凭据', async () => {
+      const { id, change, read } = await setup();
+      const historical = new Date('2020-04-01T06:23:09.001Z');
+      await prisma.memberProfile.create({
+        data: { memberId: id, privacyConsentSigned: false, privacyConsentSignedAt: historical },
+      });
+      await change({ privacyConsentSigned: false, volunteerNo }).expect(200);
+      expect(await read()).toMatchObject({
+        volunteerNo,
+        privacyConsentSigned: false,
+        privacyConsentSignedAt: historical.toISOString(),
+      });
+      await prisma.memberProfile.update({
+        where: { memberId: id },
+        data: { privacyConsentSigned: null },
+      });
+      expectBizError(
+        await change({ writeMode: 'fill_empty', privacyConsentSigned: true }),
+        BizCode.MEMBER_PROFILE_FILL_CONFLICT,
+      );
+      expect(await read()).toMatchObject({
+        privacyConsentSigned: null,
+        privacyConsentSignedAt: historical.toISOString(),
+      });
+      await change({ privacyConsentSignedAt: null }).expect(200);
+      expect(await read()).toMatchObject({
+        privacyConsentSigned: null,
+        privacyConsentSignedAt: null,
+      });
+    });
+
+    it('按数据库最终组合检查证件，类型可先单填，号码可单改或与类型一起清空', async () => {
+      const { create, change, read } = await setup();
+      await create({ documentTypeCode }).expect(201);
+      await change({ documentNumber: 'TEST-001' }).expect(200);
+      await change({ documentTypeCode: null, volunteerNo }).expect(400);
+      expect(await read()).toMatchObject({
+        documentTypeCode,
+        documentNumber: 'TEST-001',
+        volunteerNo: null,
+      });
+      await change({ documentNumber: null, documentTypeCode: null }).expect(200);
+      await change({ documentNumber: 'TEST-002' }).expect(400);
+      expect(await read()).toMatchObject({ documentTypeCode: null, documentNumber: null });
+    });
+
+    it('同时操作不丢失其他字段，重复 POST 只创建一条，并发清类型和写号码不能拆散证件组合', async () => {
+      const { create, change, read } = await setup();
+      const creates = await Promise.all([
+        create({ documentTypeCode }),
+        create({ documentTypeCode }),
+      ]);
+      expect(creates.map((r) => r.status).sort()).toEqual([201, 409]);
+      await Promise.all([
+        change({ volunteerNo }).expect(200),
+        change({ birthDate: '1991-01-01T16:01:00Z' }).expect(200),
+      ]);
+      expect(await read()).toMatchObject({ volunteerNo, birthDate });
+      const writes = await Promise.all([
+        change({ documentTypeCode: null }),
+        change({ documentNumber: 'TEST-003' }),
+      ]);
+      expect(writes.map((r) => r.status).sort()).toEqual([200, 400]);
+      expect(await read()).toMatchObject(
+        writes[0].status === 200
+          ? { documentTypeCode: null, documentNumber: null }
+          : { documentTypeCode, documentNumber: 'TEST-003' },
+      );
+    });
+
+    it('补充后可清空其他选填字段，不自动联动清除车辆类型', async () => {
+      const { create, change, read } = await setup();
+      const values = {
+        major: '救援',
+        isVeteran: false,
+        hasVehicle: true,
+        vehicleType: '轿车',
+        medicalNotes: [{ categoryCode: 'demo', note: '测试' }],
+        exerciseMethods: ['a'],
+        firstAidSkills: ['b'],
+        noCriminalRecordSigned: true,
+      };
+      await create(values).expect(201);
+      expect(await read()).toMatchObject(values);
+      await change({ hasVehicle: null }).expect(200);
+      expect(await read()).toMatchObject({ vehicleType: '轿车', hasVehicle: null });
+      const cleared = Object.fromEntries(Object.keys(values).map((key) => [key, null]));
+      await change(cleared).expect(200);
+      expect(await read()).toMatchObject({ ...cleared, exerciseMethods: [], firstAidSkills: [] });
     });
   });
 });

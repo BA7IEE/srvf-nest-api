@@ -6,6 +6,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { RbacService } from '../permissions/rbac.service';
 import {
+  APP_STATUS_PUBLICITY,
   ELIM_STAGE_EVALUATION,
   RISK_LEVEL_HIGH,
   RISK_LEVEL_SYSTEM,
@@ -43,8 +44,7 @@ import {
 // 公示发号「可一键发号/需手动建档」复用 `decidePromotionIssuance`(与 publicityList / 实际 promote 同序同判,
 // 结构性保证三处计数一致;不改其逻辑,仅计数)。
 //
-// **聚合成本**:每轮 1 次 applications.findMany(限定该轮 + 未软删,有界)+ 1 次 user.findMany
-// (仅公示子集的 openid 占用判定;空集免查)。禁 N+1、禁跨轮全表扫描。
+// 本轮有界查询，公示子集批量核对证件是否存在及登录锚点占用情况。空集免查。
 
 // 该轮聚合所需最小字段集(stage 派生 + 今日时间戳 + 待人工三栏真 riskLevel + 评定淘汰 + 发号预判)。
 const STATS_SELECT = {
@@ -218,7 +218,21 @@ export class RecruitmentStatsService {
     const boundPhones = new Set(
       boundPhoneRows.map((r) => r.phone).filter((p): p is string => p != null),
     );
-    const sortedPublicity = [...publicityApps].sort(comparePromotionOrder);
+    const withDocument = publicityApps.length
+      ? await this.prisma.recruitmentApplication.findMany({
+          where: {
+            cycleId,
+            deletedAt: null,
+            statusCode: APP_STATUS_PUBLICITY,
+            idCardNumber: { not: null },
+          },
+          select: { id: true },
+        })
+      : [];
+    const documentIds = new Set(withDocument.map(({ id }) => id));
+    const sortedPublicity = publicityApps
+      .map((a) => ({ ...a, hasDocumentNumber: documentIds.has(a.id) }))
+      .sort(comparePromotionOrder);
     const decisions = decidePromotionIssuance(sortedPublicity, boundOpenids, boundPhones, now);
     const oneClickIssuable = decisions.filter((d) => d.willIssue).length;
     const needManualBuild = decisions.length - oneClickIssuable;

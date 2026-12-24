@@ -82,6 +82,7 @@ type QualificationModeCode = AllocationModeCode | 'first_come';
 const ALLOCATION_ALGORITHM_VERSION = 'allocation-v1';
 
 type LockedActivity = {
+  genderRequirementCode: string | null;
   id: string;
   title: string;
   statusCode: string;
@@ -573,6 +574,15 @@ export class ActivityAllocationService {
       // 真相,否则已离队的人会被自动录取、占掉名额并被投影进 populationIncluded。
       // 锁序沿本模块既有次序 Activity → 报名头 / permanent identity → **Member** → capacity。
       if (!(await this.promotionCandidateStillLive(tx, candidate.memberId))) continue;
+      if (
+        !(await this.qualificationEvaluator.meetsProfileRestrictions({
+          tx,
+          activity,
+          memberId: candidate.memberId,
+          targets: [{ sessionId: slot.sessionId, positionId: candidate.positionId }],
+        }))
+      )
+        continue;
       if (hasActivityStarted(activity)) break;
       const reservation = await this.capacityReservations.reserveInTransactionTrusted(tx, {
         activityId: input.activityId,
@@ -1053,7 +1063,7 @@ export class ActivityAllocationService {
 
   private async lockActivity(tx: PrismaTx, activityId: string): Promise<LockedActivity> {
     const rows = await tx.$queryRaw<LockedActivity[]>(Prisma.sql`
-      SELECT "id", "title", "statusCode", "registrationDeadline", "allocationModeCode", "startAt", "endAt"
+      SELECT "id", "title", "statusCode", "registrationDeadline", "allocationModeCode", "startAt", "endAt", "genderRequirementCode"
       FROM "Activity"
       WHERE "id" = ${activityId} AND "deletedAt" IS NULL
       FOR UPDATE

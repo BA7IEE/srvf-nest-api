@@ -3,7 +3,7 @@ import { BirthdayGreetingService } from './birthday-greeting.service';
 import type { NotificationOutboxService } from './notification-outbox.service';
 
 type CandidateRow = {
-  birthDate: Date;
+  birthDate: Date | null;
   member: {
     id: string;
     users: Array<{ phone: string | null; status: 'ACTIVE' | 'DISABLED' }>;
@@ -57,6 +57,7 @@ describe('BirthdayGreetingService.runOnce · durable enqueue', () => {
       candidate('member-hit', 6, 11, '13900000001'),
       candidate('member-wrong-day', 6, 12, '13900000002'),
       candidate('member-no-phone', 6, 11, null),
+      { ...candidate('no-date', 6, 11, '13900000005'), birthDate: null },
       candidate('member-disabled', 6, 11, '13900000003', 'DISABLED'),
     ];
 
@@ -79,7 +80,11 @@ describe('BirthdayGreetingService.runOnce · durable enqueue', () => {
     expect(JSON.stringify(enqueue.mock.calls)).not.toContain('13900000001');
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { deletedAt: null, member: { status: 'ACTIVE', deletedAt: null } },
+        where: {
+          deletedAt: null,
+          birthDate: { not: null },
+          member: { status: 'ACTIVE', deletedAt: null },
+        },
       }),
     );
   });

@@ -1,3 +1,4 @@
+import { assertRegistrationGender } from './registration-gender';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -116,21 +117,6 @@ export class ActivityRegistrationCreateService {
     ]);
     if (liveSession || activeForm || activeScopedRuleSet) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
-    }
-  }
-
-  private async assertGenderRequirement(
-    memberId: string,
-    genderRequirementCode: string | null,
-    tx: PrismaTx,
-  ): Promise<void> {
-    if (genderRequirementCode === null || genderRequirementCode === 'any') return;
-    const profile = await tx.memberProfile.findFirst({
-      where: notDeletedWhere({ memberId }),
-      select: { genderCode: true },
-    });
-    if (!profile || profile.genderCode !== genderRequirementCode) {
-      throw new BizException(BizCode.ACTIVITY_REGISTRATION_GENDER_MISMATCH);
     }
   }
 
@@ -372,16 +358,16 @@ export class ActivityRegistrationCreateService {
       await this.assertLegacyRegistrationFlowAllowed(activityId, tx);
       const act = await this.assertActivityRegistrable(activityId, 'admin', tx);
       await this.access.assertMemberActiveSnapshot(dto.memberId, tx);
-      await this.assertGenderRequirement(dto.memberId, act.genderRequirementCode, tx);
+      await assertRegistrationGender(tx, dto.memberId, act.genderRequirementCode);
       const activityPosition = await this.resolveActivityPositionForCreate(
         activityId,
         dto.activityPositionId,
         tx,
       );
-      await this.assertGenderRequirement(
+      await assertRegistrationGender(
+        tx,
         dto.memberId,
         activityPosition?.genderRequirementCode ?? null,
-        tx,
       );
       const reusableHead = await this.lockLegacyRegistrationHeadForCreate(
         activityId,
@@ -390,6 +376,7 @@ export class ActivityRegistrationCreateService {
       );
       const qualification = await this.qualificationEvaluator.evaluate({
         activity: act,
+        legacyPositionGender: activityPosition?.genderRequirementCode,
         memberId: dto.memberId,
         tx,
       });
@@ -459,20 +446,17 @@ export class ActivityRegistrationCreateService {
       await this.assertLegacyRegistrationFlowAllowed(activityId, tx);
       const act = await this.assertActivityRegistrable(activityId, 'self', tx);
       await this.access.assertMemberActiveSnapshot(memberId, tx);
-      await this.assertGenderRequirement(memberId, act.genderRequirementCode, tx);
+      await assertRegistrationGender(tx, memberId, act.genderRequirementCode);
       const activityPosition = await this.resolveActivityPositionForCreate(
         activityId,
         dto.activityPositionId,
         tx,
       );
-      await this.assertGenderRequirement(
-        memberId,
-        activityPosition?.genderRequirementCode ?? null,
-        tx,
-      );
+      await assertRegistrationGender(tx, memberId, activityPosition?.genderRequirementCode ?? null);
       const reusableHead = await this.lockLegacyRegistrationHeadForCreate(activityId, memberId, tx);
       const qualification = await this.qualificationEvaluator.evaluate({
         activity: act,
+        legacyPositionGender: activityPosition?.genderRequirementCode,
         memberId,
         tx,
       });

@@ -1367,7 +1367,7 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
     expect(member.users[0]?.openid).toBe('f3-fr-openid');
     expect(member.users[0]?.username).toBe('26002');
     expect(member.memberProfile?.documentNumber).toBe('E33445566');
-    expect(member.memberProfile?.birthDate.toISOString()).toBe('1993-08-15T00:00:00.000Z');
+    expect(member.memberProfile?.birthDate?.toISOString()).toBe('1993-08-15T00:00:00.000Z');
     expect(member.emergencyContacts.length).toBe(2);
 
     // 报名行:promoted + 敏感即时清(镜像批量)
@@ -1645,7 +1645,27 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
     expect(after.privacyConsentAcceptedAt).not.toBeNull(); // 同意留痕为脱敏留存字段,不清
   });
 
-  it('F5-④ 存量无 consent 行 promote → privacyConsentSigned=false(⚠️ 行为变更:不再硬编码 true)', async () => {
+  it.each(['phone', 'idCardNumber'])('档案选填后，招新发号仍拒绝缺 %s 的公示行', async (key) => {
+    const cycle = await openCycle();
+    const row = await prisma.recruitmentApplication.create({
+      data: publicityRow({
+        cycleId: cycle.id,
+        realName: '测试发号',
+        openid: 'profile-promotion-guard',
+        idCardNumber: 'T-ONLY-1',
+        [key]: null,
+      }) as never,
+    });
+    expectBizError(await promoteSingle(row.id), BizCode.RECRUITMENT_PROFILE_INCOMPLETE_FOR_PROMOTE);
+    const result = await promote(cycle.id);
+    expect(result.body.data).toMatchObject({
+      promotedCount: 0,
+      skipped: [{ reason: 'incomplete-data' }],
+    });
+    expect(await prisma.memberProfile.count()).toBe(0);
+  });
+
+  it('F5-④ 历史申请无同意凭据时发号，档案保留未确认', async () => {
     const cycle = await openCycle();
     await prisma.recruitmentApplication.create({
       data: publicityRow({
@@ -1660,7 +1680,7 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
     expect(pr.body.data.promotedCount).toBe(1);
     const memberId = pr.body.data.promoted[0].memberId as string;
     const profile = await prisma.memberProfile.findFirstOrThrow({ where: { memberId } });
-    expect(profile.privacyConsentSigned).toBe(false); // 存量 null → false(当事人从未签署)
+    expect(profile.privacyConsentSigned).toBeNull();
     expect(profile.privacyConsentSignedAt).toBeNull();
     expect(profile.signatureImageKey).toBeNull();
   });
@@ -4279,6 +4299,8 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
           birthDate: new Date('1995-03-07T00:00:00.000Z'),
           genderCode: 'male',
           openid: 'stat-oa',
+          idCardNumber: 'TEST-STATS-a',
+          phone: '13800009980',
           realName: '公示甲',
           createdAt: OLD,
         },
@@ -4290,6 +4312,8 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
           birthDate: new Date('1995-03-07T00:00:00.000Z'),
           genderCode: 'female',
           openid: 'stat-ob',
+          idCardNumber: 'TEST-STATS-b',
+          phone: '13800009981',
           realName: '公示乙',
           createdAt: OLD,
         },
