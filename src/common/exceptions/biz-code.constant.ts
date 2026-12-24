@@ -3090,6 +3090,16 @@ export const BizCode = {
     message: '职务已被职务规则引用,无法删除',
     httpStatus: HttpStatus.CONFLICT,
   },
+  POSITION_SCOPE_INVALID: {
+    code: 32004,
+    message: '请核对职务名称、职类和适用组织，限定组织必须有效',
+    httpStatus: HttpStatus.BAD_REQUEST,
+  },
+  POSITION_SCOPE_CONFLICT: {
+    code: 32005,
+    message: '适用范围已变化或仍有在任记录，请核实后再调整',
+    httpStatus: HttpStatus.CONFLICT,
+  },
   POSITION_RULE_NOT_FOUND: {
     code: 32010,
     message: '职务规则不存在',
@@ -3140,12 +3150,17 @@ export const BizCode = {
   },
   POSITION_ASSIGNMENT_MEMBERSHIP_REQUIRED: {
     code: 32025,
-    message: '任此职务须先在本组织或其上级有在任归属',
+    message: '任此职务须有有效归属，秘书处专属职务须有本处主归属或兼属',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
   POSITION_ASSIGNMENT_TENURE_INVALID: {
     code: 32026,
     message: '任期止必须晚于任期起',
+    httpStatus: HttpStatus.BAD_REQUEST,
+  },
+  POSITION_ASSIGNMENT_SCOPE_MISMATCH: {
+    code: 32028,
+    message: '该职务不适用于此组织，请重新核对适用范围及组织状态',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
   POSITION_ASSIGNMENT_ALREADY_ENDED: {

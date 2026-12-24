@@ -13,6 +13,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { lockMemberLifecycle } from '../members/member-lifecycle-lock';
 import { RbacService } from '../permissions/rbac.service';
 import { effectivePositionAssignmentWhere } from '../permissions/role-binding-validity';
+import { requirePositionWriter } from '../positions/position-write-checks';
 import { PositionAssignmentPolicy } from './position-assignment-policy';
 import {
   CreatePositionAssignmentDto,
@@ -198,6 +199,12 @@ export class PositionAssignmentsService {
           },
           { lock: true },
         );
+        const actor = await requirePositionWriter(
+          tx,
+          this.rbac,
+          user,
+          'position-assignment.create.record',
+        );
         const firstViolation = policyResult.violations[0];
         if (firstViolation) throw new BizException(firstViolation);
         const positionId = policyResult.positionId;
@@ -224,7 +231,7 @@ export class PositionAssignmentsService {
         await this.auditLogs.log({
           event: 'position-assignment.create',
           actorUserId: user.id,
-          actorRoleSnap: user.role,
+          actorRoleSnap: actor.role,
           resourceType: AUDIT_RESOURCE_TYPE,
           resourceId: created.id,
           meta,
@@ -269,6 +276,12 @@ export class PositionAssignmentsService {
       if (!anchor) throw new BizException(BizCode.POSITION_ASSIGNMENT_NOT_FOUND);
 
       await lockMemberLifecycle(tx, anchor.memberId);
+      const actor = await requirePositionWriter(
+        tx,
+        this.rbac,
+        user,
+        'position-assignment.revoke.record',
+      );
       const current = await tx.organizationPositionAssignment.findFirst({
         where: notDeletedWhere({ id }),
         select: { id: true, status: true, memberId: true },
@@ -291,7 +304,7 @@ export class PositionAssignmentsService {
       await this.auditLogs.log({
         event: 'position-assignment.revoke',
         actorUserId: user.id,
-        actorRoleSnap: user.role,
+        actorRoleSnap: actor.role,
         resourceType: AUDIT_RESOURCE_TYPE,
         resourceId: updated.id,
         meta,
