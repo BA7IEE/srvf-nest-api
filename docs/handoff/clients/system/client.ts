@@ -2,7 +2,7 @@
 // surface: System 系统面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:0572f8453a6d356f14d318245ccda4a58aea00e94f27ea561b67499ca6aa2567
+// inputDigest: sha256:4a6708a19afbf7280d49340a590bc43c480d02247f1a4bca848e0a81d0175548
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -430,7 +430,7 @@ export function createSystemClient(fetcher: Fetcher) {
     RolePermissionsControllerFindPermissionSet(id: string): Promise<ApiEnvelope<RolePermissionSetResponseDto>> {
       return fetcher<RolePermissionSetResponseDto>({ method: "GET", path: `/api/system/v1/roles/${id}/permissions` });
     },
-    /** 整集替换角色的权限点(提交后恰好是 permissionCodes[];传 [] 清空;必带 expectedRevision 做乐观并发,版本不符返 30111;目标集合与现状相同时空转不写不留痕;控制面码非 SUPER_ADMIN 不可分配返 30103;7 条 SA-only 保留码任何身份都不可授予角色返 30109;系统内置角色只读返 30108;**高风险差集**(CRITICAL / 控制面码 / CONTROL_PLANE·CREDENTIAL·FINAL_APPROVAL·LEDGER 标签 / SUPER_ADMIN_ONLY)需带 stepUpToken,缺它返 30112、proof 与 (角色,版本号,权限码集合) 对不上返 10008;**同时**需要 rbac.role-permission.create 与 rbac.role-permission.delete 两条码,少一条即 30100) [rbac: rbac.role-permission.*] */
+    /** 整集替换角色的权限点(提交后恰好是 permissionCodes[];传 [] 清空;必带 expectedRevision 做乐观并发,版本不符返 30111;目标集合与现状相同时空转不写不留痕;控制面码非 SUPER_ADMIN 不可分配返 30103;SA-only 保留码禁止授予角色返 30109;本组名册权限仅由内置小组职务承载，禁止手工增授返 30100;系统内置角色只读返 30108;**高风险差集**(CRITICAL / 控制面码 / CONTROL_PLANE·CREDENTIAL·FINAL_APPROVAL·LEDGER 标签 / SUPER_ADMIN_ONLY)需带 stepUpToken,缺它返 30112、proof 与 (角色,版本号,权限码集合) 对不上返 10008;**同时**需要 rbac.role-permission.create 与 rbac.role-permission.delete 两条码,少一条即 30100) [rbac: rbac.role-permission.*] */
     RolePermissionsControllerReplace(id: string, body: ReplaceRolePermissionsDto): Promise<ApiEnvelope<RbacRoleDetailResponseDto>> {
       return fetcher<RbacRoleDetailResponseDto>({ method: "PUT", path: `/api/system/v1/roles/${id}/permissions`, body });
     },

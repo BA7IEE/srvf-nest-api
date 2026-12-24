@@ -251,7 +251,7 @@ export class UsersController {
   @RequiresPermission('user.phone.clear', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({
     summary:
-      '清除用户绑定手机号(幂等;同时置空 phoneVerifiedAt;审计号码掩码) [rbac: user.phone.clear]',
+      '清除已绑定的登录号及验证时间，同时撤销旧会话和相关验证码（幂等，掩码审计。队员换号请走独立核验流程） [rbac: user.phone.clear]',
   })
   @ApiWrappedOkResponse(UserResponseDto)
   @ApiBizErrorResponse(

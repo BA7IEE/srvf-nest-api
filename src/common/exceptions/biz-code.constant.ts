@@ -3450,7 +3450,7 @@ export const BizCode = {
   //
   // 本码的口径是**「非 SUPER_ADMIN 不得改动控制面权限映射」**,授、撤两侧同口径,
   // 语义自 E-B2(#1122)收口后一字未变。SUPER_ADMIN 走短路。
-  // ⚠️ 那 7 条保留码对 SUPER_ADMIN 的**授码**限制是**另一条规则**,用 30109,别混进本码 ——
+  // ⚠️ 超级管理员保留码对 SUPER_ADMIN 的**授码**限制是**另一条规则**,用 30109,别混进本码 ——
   //    本码的前缀族里有 `rbac.permission.read` 这类纯只读码,SA 建只读观察员角色是合法用途。
   PERMISSION_RESERVED_SUPER_ADMIN_ONLY: {
     code: 30103,
@@ -3533,7 +3533,7 @@ export const BizCode = {
   //
   // 🔴 这条堵的是一条**真实可利用路径**(不是理论):在它之前,持 rbac.role-permission.create
   //    的 ops-admin 可以把 member-profile.read.sensitive(明文证件号 / 手机)加到 member
-  //    角色上 —— 控制面闸拦不住它(它不是那 7 条保留码),于是全体队员当场能看彼此明文 PII。
+  //    角色上 —— 控制面闸拦不住它(它不是超级管理员保留码),于是全体队员当场能看彼此明文 PII。
   PROTECTED_ROLE_PERMISSION_CHANGE_FORBIDDEN: {
     code: 30108,
     message:
@@ -3542,7 +3542,7 @@ export const BizCode = {
   },
 
   // 维护者 2026-08-22 拍板②的执行位(P1-32 PR 3a,2026-08-23):
-  // **那 7 条 SA-only 保留码「一条都不该进任何角色」** —— 授码侧对**任何身份都拒,含 SUPER_ADMIN**。
+  // **SA-only 保留码「一条都不该进任何角色」** —— 授码侧对**任何身份都拒,含 SUPER_ADMIN**。
   //
   // 为什么连 SA 也拒:把保留码写进某角色的 role_permissions,就是让**持有该角色的非 SA**
   // 永久拥有 SA-only 能力(改用户角色 / 重置各家 provider 凭证 / 软删队员),
@@ -3551,7 +3551,7 @@ export const BizCode = {
   //
   // ⚠️ **与 30103 是两条规则,别合并**:
   //    - 30103 管「非 SA 不得改动控制面映射」,覆盖面含 `rbac.*` / `role-binding.*` 前缀族;
-  //    - 本码只管那 7 条保留码,但连 SA 也拦,且**只在授码侧**
+  //    - 本码只管超级管理员保留码,但连 SA 也拦,且**只在授码侧**
   //      (撤码侧保留 SA 通道 —— 历史脏数据的唯一清理路)。
   //    合并会顺手把「SA 建一个 RBAC 只读观察员角色」也禁掉,那没有任何拍板支持。
   // 保留码单一来源:src/modules/permissions/reserved-super-admin-permission-codes.ts。

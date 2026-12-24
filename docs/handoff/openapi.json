@@ -7930,7 +7930,7 @@
             "bearer": []
           }
         ],
-        "summary": "整集替换角色的权限点(提交后恰好是 permissionCodes[];传 [] 清空;必带 expectedRevision 做乐观并发,版本不符返 30111;目标集合与现状相同时空转不写不留痕;控制面码非 SUPER_ADMIN 不可分配返 30103;7 条 SA-only 保留码任何身份都不可授予角色返 30109;系统内置角色只读返 30108;**高风险差集**(CRITICAL / 控制面码 / CONTROL_PLANE·CREDENTIAL·FINAL_APPROVAL·LEDGER 标签 / SUPER_ADMIN_ONLY)需带 stepUpToken,缺它返 30112、proof 与 (角色,版本号,权限码集合) 对不上返 10008;**同时**需要 rbac.role-permission.create 与 rbac.role-permission.delete 两条码,少一条即 30100) [rbac: rbac.role-permission.*]",
+        "summary": "整集替换角色的权限点(提交后恰好是 permissionCodes[];传 [] 清空;必带 expectedRevision 做乐观并发,版本不符返 30111;目标集合与现状相同时空转不写不留痕;控制面码非 SUPER_ADMIN 不可分配返 30103;SA-only 保留码禁止授予角色返 30109;本组名册权限仅由内置小组职务承载，禁止手工增授返 30100;系统内置角色只读返 30108;**高风险差集**(CRITICAL / 控制面码 / CONTROL_PLANE·CREDENTIAL·FINAL_APPROVAL·LEDGER 标签 / SUPER_ADMIN_ONLY)需带 stepUpToken,缺它返 30112、proof 与 (角色,版本号,权限码集合) 对不上返 10008;**同时**需要 rbac.role-permission.create 与 rbac.role-permission.delete 两条码,少一条即 30100) [rbac: rbac.role-permission.*]",
         "tags": [
           "Ops - Role Permissions"
         ]
@@ -12947,7 +12947,7 @@
             "bearer": []
           }
         ],
-        "summary": "清除用户绑定手机号(幂等;同时置空 phoneVerifiedAt;审计号码掩码) [rbac: user.phone.clear]",
+        "summary": "清除已绑定的登录号及验证时间，同时撤销旧会话和相关验证码（幂等，掩码审计。队员换号请走独立核验流程） [rbac: user.phone.clear]",
         "tags": [
           "Admin - Users"
         ]
@@ -35344,7 +35344,7 @@
             "bearer": []
           }
         ],
-        "summary": "退号重开:软删旧号 + 开新号(新手机号),单事务原子(\"账号打错了\"一步修复) [rbac: member.grant.account]",
+        "summary": "退号重开（同一事务软删旧账号并以新号开户，原账号直接授权不转移，原号仍可能被占用。只更换登录号请走队员换号核验流程） [rbac: member.grant.account]",
         "tags": [
           "Admin - Members"
         ]

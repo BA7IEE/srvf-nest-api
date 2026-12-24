@@ -1402,7 +1402,7 @@ export const REALNAME_INFRA_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> =
 //
 // 归属代决(goal §工程代决):账号铸造 = 系统/账号面,绑 **ops-admin**(与 user.*.account
 // 族一致),**不**绑 biz-admin(维护者可后续单独把该码也授予 biz-admin,仅一行绑定、不改代码)。
-// 整条绑 ops-admin,无过滤;实装即用 0 孤码。
+// member.grant.account 仍由 ops-admin 持有。后来新增的 member.change.login-phone 是超管保留码，单独排除。
 //
 // 队员账号闭环 v2(2026-07-07;冻结评审稿 docs/archive/reviews/member-account-loop-v2-review.md
 // §3.2 / D-9):+1 条权限码(95→96)。端点映射:
@@ -2569,11 +2569,11 @@ export const RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES: readonly string[] = Obj
 //      账本(LEDGER,关账只能冲正)· 硬删(DESTRUCTIVE,附件真删无回收站)。
 //    ⚠️ `CONTROL_PLANE` **只贴给写侧**:`role-binding.read.record` 之类纯查看码贴上去
 //    会变成最高危,与「能把权力给出去」这条定义对不上。
-// ② 7 条保留码:**收紧口径 —— 一条都不该进任何角色**,只走 SUPER_ADMIN 身份短路
+// ② 超级管理员保留码:**收紧口径 —— 一条都不该进任何角色**,只走 SUPER_ADMIN 身份短路
 //    (记为 `grantPolicy: 'SUPER_ADMIN_ONLY'` + `uiVisibility: 'HIDDEN'`)。
-//    ✅ **执行位已补齐(P1-32 PR 3a,2026-08-23)**:授码侧对这 7 条码任何身份都拒,
+//    ✅ **执行位已补齐(P1-32 PR 3a,2026-08-23)**:授码侧对这些保留码任何身份都拒,
 //    含 SUPER_ADMIN(返 `30109`)。判据仍守住「内建角色一条都不持有」。
-//    ⚠️ 收紧**只覆盖本条这 7 条**,不覆盖 `rbac.*` / `role-binding.*` 前缀族 ——
+//    ⚠️ 收紧**只覆盖保留码集合**,不覆盖 `rbac.*` / `role-binding.*` 前缀族 ——
 //    与上面①末尾那条「纯查看码不该按最高危对待」是同一个道理:前缀族里有
 //    `rbac.permission.read` 这类只读码,拦住 SA 会取消「SA 建 RBAC 只读观察员角色」
 //    这个合法能力。非 SA 碰整个控制面族仍返 `30103`,语义一字未变。
@@ -3395,7 +3395,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'member.grant.account': {
       displayName: '给队员开登录账号',
       businessDescription:
-        '给已建档的队员开一个手机验证码登录的账号(不设密码)。同一条权限还能一次给一批人开号(一次最多 200,某个人失败不影响其他人),以及「退号重开」—— 把原来那个账号作废掉,换新手机号重开一个。',
+        '为已有队员开通短信验证码登录，开户时不设密码。批量一次最多 200 人，分别处理。此权限还允许退号重开，原账号将作废，直接授权不转移，旧号仍可能被占用。仅需换号时请联系超级管理员在原账号核验办理。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11050,
@@ -5496,7 +5496,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'user.phone.clear': {
       displayName: '解绑他人手机号',
       businessDescription:
-        '把某人账号上绑的手机号清掉(验证状态一起清空),之后他不能再用这个手机号登录,要重新绑。清完对方在线会话会失效,得重新登录;本来就没绑手机号时点了不报错。',
+        '清除登录号及验证状态后，原会话和相关验证码失效，须通过其他可用方式登录。未绑定时重复操作不报错。只更换队员登录号请联系超级管理员在队员详情核验办理。',
       sectionCode: 'system-security',
       groupCode: 'user-account',
       sortOrder: 80530,

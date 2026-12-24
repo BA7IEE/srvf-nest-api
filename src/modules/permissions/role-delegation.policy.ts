@@ -34,7 +34,7 @@ export function isControlPlanePermissionCode(code: string): boolean {
 }
 
 /**
- * 「这条码是不是那 7 条 SA-only 保留码之一」。
+ * 「这条码是不是SA-only 保留码之一」。
  *
  * ⚠️ **与 `isControlPlanePermissionCode` 是真子集关系,不是同义词** —— 后者还并进了
  * `rbac.*` / `role-binding.*` 两个前缀族(含 `rbac.permission.read`、

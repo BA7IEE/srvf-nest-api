@@ -134,6 +134,27 @@ describe('管理员协助换登录手机号', () => {
     await app.close();
   });
 
+  it('运营管理员和超管都不能把协助换号授权给角色，预览和提交一致', async () => {
+    const url = '/api/system/v1/roles/' + standardRole + '/permissions';
+    const input = { permissionCodes: ['member.change.login-phone'], expectedRevision: 0 };
+    for (const [actor, expected] of [
+      [ops, BizCode.PERMISSION_RESERVED_SUPER_ADMIN_ONLY],
+      [sa, BizCode.RESERVED_PERMISSION_NOT_ROLE_GRANTABLE],
+    ] as const) {
+      const preview = await http()
+        .post(url + '/preview')
+        .set('Authorization', actor)
+        .send(input)
+        .expect(200);
+      expect(preview.body.data).toMatchObject({
+        valid: false,
+        blockingIssues: [{ bizCode: expected.code }],
+      });
+      expectBizError(await http().put(url).set('Authorization', actor).send(input), expected);
+    }
+    expect(await db.rolePermission.count({ where: { roleId: standardRole } })).toBe(0);
+  });
+
   it('受限身份读者只能查撤销条件，不能读签发时间、写入或转授', async () => {
     const rows = await db.$queryRaw<Array<{ name: string; identity: boolean; excess: boolean }>>`
       SELECT rolname::text AS name,

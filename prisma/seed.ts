@@ -1931,7 +1931,7 @@ const ORG_ADMIN_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> =
 
 // group-manager 码集。一审两码由显式 reviewer 角色承载，小组名册单独按任职与归属交集查询。
 const GROUP_MANAGER_PERMISSION_CODES: ReadonlyArray<string> = [
-  // 副组长沿用下方只读投影。不是 member.read.record，不放宽队员主归属判权。
+  // 副组长沿用下方只读投影。通用 member.read.record 仍遵循原有主归属范围。
   'member.read.group-roster',
   // attachment.upload.*/view.*(现有 20 码族中 member/certificate 的 self+other + activity;10 条;
   // 不含 content-image/content-file——那是 CMS 独立 "content-attachment" 码族,不在此通配范围)
@@ -1961,7 +1961,7 @@ const GROUP_MANAGER_PERMISSION_CODES: ReadonlyArray<string> = [
   //
   // ⚠️ 这 6 条不会下放到 group-readonly —— GROUP_READONLY_PERMISSION_CODES 由
   // isReadonlyProjectionCode 从本表投影,update/delete 既不含 `.read.` 也不以
-  // `attachment.view.` 开头,结构上取不到(只读角色恒 11 条不变)。
+  // `attachment.view.` 开头,副组长不获得这 6 项写权限。
   'attachment.update.member.other',
   'attachment.update.certificate.other',
   'attachment.update.activity',

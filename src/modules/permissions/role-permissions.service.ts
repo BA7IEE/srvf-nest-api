@@ -106,7 +106,7 @@ export class RolePermissionsService {
   }
 
   // 第一档安全收口 D2:role-permission 分级闸 —— 控制面权限码
-  // (7 条 SA-only 保留码 + rbac.* + role-binding.*)的角色映射不得被随意改动。
+  // (SA-only 保留码 + rbac.* + role-binding.*)的角色映射不得被随意改动。
   //
   // 这组保留码在 seed 中有意不绑 biz-admin / ops-admin;
   // 〔历史〕已退役的 assign() 原先只判 `rbac.role-permission.create`,未阻止持 ops-admin 者把保留码
@@ -126,7 +126,7 @@ export class RolePermissionsService {
   //   第 1 层 · 非 SUPER_ADMIN → 控制面码一律拒(`30103`)。授、撤两侧同口径,
   //     语义**一字未变**(E-B2 收口后就是这样)。
   //
-  //   第 2 层 · 那 7 条 SA-only 保留码,**授码侧连 SUPER_ADMIN 也拒**(`30109`)。
+  //   第 2 层 · SA-only 保留码,**授码侧连 SUPER_ADMIN 也拒**(`30109`)。
   //     沿维护者 2026-08-22 拍板②「一条都不该进任何角色」:把保留码写进某角色的
   //     role_permissions,就是让**持有该角色的非 SA** 永久拥有 SA-only 能力 ——
   //     由谁按下按钮不改变结果。SA 依然能用 SA 身份直接做那些操作(走身份短路,
@@ -135,7 +135,7 @@ export class RolePermissionsService {
   //
   //   ⚠️ **第 2 层只覆盖保留码,不覆盖 `rbac.*` / `role-binding.*` 前缀族。**
   //      前缀族里有 `rbac.permission.read`、`role-binding.read.record` 这类纯只读码,
-  //      拍板②说的是「7 条保留码」,没说过要禁掉它们;把 SA 也拦住会当场取消
+  //      拍板②限于保留码,没说过要禁掉它们;把 SA 也拦住会当场取消
   //      「SUPER_ADMIN 建一个 RBAC 只读观察员角色」这个能力,并打掉
   //      rbac-multi-instance-consistency e2e 赖以证明「权限解析直读 DB」的那条授权。
   //      (起草本刀时我把两者当成一回事,CI 上那条 e2e 是发现它的唯一信号。)

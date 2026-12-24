@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:0572f8453a6d356f14d318245ccda4a58aea00e94f27ea561b67499ca6aa2567
+// inputDigest: sha256:4a6708a19afbf7280d49340a590bc43c480d02247f1a4bca848e0a81d0175548
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -1088,7 +1088,7 @@ export function createAdminClient(fetcher: Fetcher) {
     MemberLoginPhoneControllerRequestCode(id: string, body: MemberPhoneChangeDto): Promise<ApiEnvelope<MemberPhoneChallengeResponseDto>> {
       return fetcher<MemberPhoneChallengeResponseDto>({ method: "POST", path: `/api/admin/v1/members/${id}/account/phone-change/send-code`, body });
     },
-    /** 退号重开:软删旧号 + 开新号(新手机号),单事务原子("账号打错了"一步修复) [rbac: member.grant.account] */
+    /** 退号重开（同一事务软删旧账号并以新号开户，原账号直接授权不转移，原号仍可能被占用。只更换登录号请走队员换号核验流程） [rbac: member.grant.account] */
     MembersControllerReopenAccount(id: string, body: GrantMemberAccountDto): Promise<ApiEnvelope<GrantMemberAccountResponseDto>> {
       return fetcher<GrantMemberAccountResponseDto>({ method: "POST", path: `/api/admin/v1/members/${id}/account/reopen`, body });
     },
@@ -1732,7 +1732,7 @@ export function createAdminClient(fetcher: Fetcher) {
     UsersControllerResetPassword(id: string, body: ResetUserPasswordDto): Promise<ApiEnvelope<UserResponseDto>> {
       return fetcher<UserResponseDto>({ method: "PUT", path: `/api/admin/v1/users/${id}/password`, body });
     },
-    /** 清除用户绑定手机号(幂等;同时置空 phoneVerifiedAt;审计号码掩码) [rbac: user.phone.clear] */
+    /** 清除已绑定的登录号及验证时间，同时撤销旧会话和相关验证码（幂等，掩码审计。队员换号请走独立核验流程） [rbac: user.phone.clear] */
     UsersControllerClearUserPhone(id: string): Promise<ApiEnvelope<UserResponseDto>> {
       return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/phone` });
     },
