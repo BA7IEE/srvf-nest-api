@@ -2,23 +2,23 @@
   "schemaVersion": 1,
   "source": {
     "repository": "BA7IEE/srvf-nest-api",
-    "commit": "e9ba1f6ac2c222869a7adbbeba59fd62732822ed",
+    "commit": "3547308f6bf208953361662aab9e855f2e1f0ac0",
     "path": "docs/handoff/clients"
   },
-  "inputDigest": "sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b",
+  "inputDigest": "sha256:aa67fa5c3fd77a656ab1c7cb4906c805322f3d6b864c9359cefdaf7974620e79",
   "files": {
-    "admin/client.ts": "sha256:4461c27b342d6c946741563169026dc196cb486e9a0c5d76112aa9864ba84c5f",
-    "admin/types.ts": "sha256:2f22d1f4058d376c6ed23fa9b43187fde02790784c9b4e558e052d5ed728cbe6",
-    "app/client.ts": "sha256:89e70327baa7ba7dd502cc5390c21f374f9a2abe6b982bf2d764300a4ebc906e",
-    "app/types.ts": "sha256:ab5d1999d6b28100e88e10fa5ec770a3b7c7c556346e4a06eb9f636cb9019d31",
-    "auth/client.ts": "sha256:e0bd1a2835575b17b4800e071e4e5a1b7324df393a1246600370468267aee8ae",
-    "auth/types.ts": "sha256:9ad35ce690741bf6c51e6565aad5ff15b898c0b3dbb9dea4e02f3bcf34d923d1",
-    "integration/client.ts": "sha256:6c4ad78b8c7ec406a4cd9e64494766ea91776b04e232a0990c001a07961667b8",
-    "integration/types.ts": "sha256:d5a0b84bf82eb8ec16199021fac832e62c22ab0a12ca7e5253831933adde9d60",
-    "open/client.ts": "sha256:e7917f4e8135a33e85ab1f4c6ba15dfe078f71cf5ecf749a007a6221cd9fdc3b",
-    "open/types.ts": "sha256:6c413edc4dc3147eb1b83b934bf091cd7fd9202d20cf060f206ea41009356ed7",
-    "shared/types.ts": "sha256:1089406afdb82eeb16d7f884e09742f11e14a174889c30b2ce70dced108402cb",
-    "system/client.ts": "sha256:0a7b2753839c1a5a543ba0336ef84de2cf262b4999f0e67a81fcb24a81ecaf06",
-    "system/types.ts": "sha256:ebd1e5e2cc3e33f7efc1a81da344eb664d009f5ec87de7957cf3f38b5c3dc34f"
+    "admin/client.ts": "sha256:0291cb58cdd1bb8ff28ad78d94a67c510439c76e376db0324224537b576e2bc9",
+    "admin/types.ts": "sha256:467d493ca099f8fbc09e0a706ca7fb46ef354c49f6017ba42c14aa0268b86014",
+    "app/client.ts": "sha256:4693bb4907f9c3fa1cbbc7e23e759ddebe5b5f8114eb4bf1a7635c16b67403e0",
+    "app/types.ts": "sha256:2da5980c7d123fe1439452764cc2734ffbd35da9afa80e452f6316e65d30a874",
+    "auth/client.ts": "sha256:73231e5f07084744e0bdcfd6d9608bdc68802df8c805cb53226245f624fa8323",
+    "auth/types.ts": "sha256:22cf7f5688d80039676948d8c741d5698e2b504d1de7500ac536d8e6ddcdc39a",
+    "integration/client.ts": "sha256:070f53e35bb17a074f11d64b7d15ce9b3a4f845387d099a1e53cbdd20e043ca8",
+    "integration/types.ts": "sha256:e40bae99b6b9978d3cb6b05d67e314769d8311094ad4a1c2927f8f91efde27a1",
+    "open/client.ts": "sha256:33c851c9979e7ab1d4c11852b2e8be1fbb498bf95d7d3a3224fa2bdda182a2b3",
+    "open/types.ts": "sha256:1dc0f774d02310f2697063a4e38b477f3e1e3a1756ff9537cc6a1a166126a535",
+    "shared/types.ts": "sha256:63ba7e5e9e20f30693083da7521eb69f82b37f6af8c87dffc2b748e2227d40d6",
+    "system/client.ts": "sha256:fcc775e45378e49b8b6dc0bf693c287d075c5e0e9bdbada74f1872ccdd97fcfa",
+    "system/types.ts": "sha256:73128b4652639f86f1feb5008df16f29c184915b63c091d83a7fed3e0acb1283"
   }
 }
