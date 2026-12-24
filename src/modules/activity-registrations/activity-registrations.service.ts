@@ -40,6 +40,7 @@ import { ActivityRegistrationStateMachine } from './activity-registration-state-
 import { ActivityRegistrationWaitlistQueryService } from './activity-registration-waitlist-query.service';
 import {
   ActivityRegistrationListItemDto,
+  AdminActivityRegistrationsPageDto,
   ActivityRegistrationResponseDto,
   AdminRegistrationListItemDto,
   CancelRegistrationDto,
@@ -181,6 +182,16 @@ export class ActivityRegistrationsService {
 
   async reopen(...args: Parameters<ActivityRegistrationReviewService['reopen']>) {
     return this.reviews.reopen(...args);
+  }
+
+  async listForAdminActivity(
+    activityId: string,
+    query: ListRegistrationsQueryDto,
+    currentUser: CurrentUserPayload,
+  ): Promise<AdminActivityRegistrationsPageDto> {
+    const page = await this.list(activityId, query, currentUser);
+    const canExport = await this.access.canExportAfterList(activityId, currentUser);
+    return { ...page, canExport };
   }
 
   async list(
@@ -500,11 +511,7 @@ export class ActivityRegistrationsService {
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<AsyncGenerator<string, void, undefined>> {
-    await this.access.assertCanOrThrow(currentUser, 'activity-registration.read.record', {
-      type: 'activity',
-      id: activityId,
-    });
-    await this.access.findActivityOrThrow(activityId);
+    await this.access.assertCanExport(activityId, currentUser);
 
     const where = this.registrationQuery.buildCsvWhere(query.scope, activityId);
 

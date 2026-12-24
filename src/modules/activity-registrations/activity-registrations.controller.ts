@@ -20,19 +20,17 @@ import {
   ApiBizErrorResponse,
   ApiCsvResponse,
   ApiWrappedOkResponse,
-  ApiWrappedPageResponse,
 } from '../../common/decorators/api-response.decorator';
 import {
   CurrentUser,
   type CurrentUserPayload,
 } from '../../common/decorators/current-user.decorator';
-import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import {
   ActivityIdParamDto,
   ActivityRegistrationIdParamDto,
-  ActivityRegistrationListItemDto,
+  AdminActivityRegistrationsPageDto,
   ActivityRegistrationResponseDto,
   ApproveRegistrationDto,
   BulkReviewRegistrationsDto,
@@ -70,7 +68,7 @@ function buildAuditMeta(req: Request): AuditMeta {
 //
 // 权限(Slow-4 T3,2026-06-11,评审稿 §3.6;取代批次 3A @Roles 策略):
 // 入口仅 JwtAuthGuard,判权下沉 service 层 `rbac.can('activity-registration.*')`
-// (SUPER_ADMIN 短路;biz-admin 绑全部 6 码;list / export 共用 read,D4=A 判例)。
+// (SUPER_ADMIN 短路，报名列表仅需 read，导出同时需要 read 和 export)。
 //
 // 队员自助报名流(原 `/v2/users/me/*` 4 路由:POST 报名 / GET list / GET detail / PATCH cancel)
 // 现位于 `controllers/app-my-registrations.controller.ts`(`@Controller('app/v1/my')`);
@@ -104,7 +102,7 @@ export class ActivityRegistrationsAdminController {
   @ApiOperation({
     summary: '列出该活动所有报名(分页;含已取消 / 已拒绝) [rbac: activity-registration.read.record]',
   })
-  @ApiWrappedPageResponse(ActivityRegistrationListItemDto)
+  @ApiWrappedOkResponse(AdminActivityRegistrationsPageDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
     BizCode.UNAUTHORIZED,
@@ -115,8 +113,8 @@ export class ActivityRegistrationsAdminController {
     @Param() params: ActivityIdParamDto,
     @Query() query: ListRegistrationsQueryDto,
     @CurrentUser() currentUser: CurrentUserPayload,
-  ): Promise<PageResultDto<ActivityRegistrationListItemDto>> {
-    return this.service.list(params.activityId, query, currentUser);
+  ): Promise<AdminActivityRegistrationsPageDto> {
+    return this.service.listForAdminActivity(params.activityId, query, currentUser);
   }
 
   @Post()
@@ -159,13 +157,13 @@ export class ActivityRegistrationsAdminController {
 
   // 必须先于 :id/<action> 声明:export 是字面段。
   @Get('export')
-  @RequiresPermission('activity-registration.read.record', {
+  @RequiresPermission('activity-registration.read.record', 'activity-registration.export.record', {
     require: 'all',
-    engine: 'rbac-global',
+    engine: 'authz-scoped',
   })
   @ApiOperation({
     summary:
-      '名单导出 CSV(Q-A6:第一版仅 CSV;默认 scope=pass,可选 scope=all;XLSX 不支持 → 400) [rbac: activity-registration.read.record]',
+      '报名名单 CSV，另需同一活动的查看权，默认 pass，可选 all [rbac: activity-registration.export.record]',
   })
   @ApiProduces('text/csv')
   @ApiCsvResponse()
@@ -190,6 +188,7 @@ export class ActivityRegistrationsAdminController {
     );
     const fileName = `registrations-${params.activityId}.csv`;
     res.set({
+      'Cache-Control': 'private, no-store',
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${fileName}"`,
     });

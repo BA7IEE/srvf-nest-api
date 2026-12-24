@@ -91,19 +91,45 @@ export class ActivityRegistrationAccessService {
   //   - listForMemberAdmin 传 {type:'member', id: memberId}(成员主归属点授权)
   // NOT_FOUND 回退沿 PR9 范式:resource_not_found 时退回 rbac.can 全局码判定——持码者 return
   // (交回调用方后续 findActivityOrThrow / findRegistrationOrThrow 抛既有 NOT_FOUND,「先判权后查
-  // 资源」行为锁不变),无码者 30100 防枚举。管理端 8 端点第一条语句调用;list / exportCsv 共用 read
-  // (D4=A 判例)。App 自助端点(createMy/listMy/findMy/cancelMy)不走本 helper,self-scope 不变。
+  // 资源」行为锁不变),无码者 30100 防枚举。导出另核同一活动的 export 权限。
+  // App 自助端点不走本 helper，self-scope 不变。
   async assertCanOrThrow(
     user: CurrentUserPayload,
     action: string,
     ref?: ResourceRef,
+    tx?: PrismaTx,
   ): Promise<void> {
-    const decision = await this.authz.explain(user, action, ref);
+    const decision = await this.authz.explain(user, action, ref, tx);
     if (decision.allow) return;
-    if (ref && decision.reason === 'resource_not_found' && (await this.rbac.can(user, action))) {
+    if (
+      ref &&
+      decision.reason === 'resource_not_found' &&
+      (await this.rbac.can(user, action, undefined, tx))
+    ) {
       return;
     }
     throw new BizException(BizCode.RBAC_FORBIDDEN);
+  }
+
+  async canExportAfterList(activityId: string, user: CurrentUserPayload): Promise<boolean> {
+    const decision = await this.authz.explain(user, 'activity-registration.export.record', {
+      type: 'activity',
+      id: activityId,
+    });
+    return decision.allow;
+  }
+
+  async assertCanExport(activityId: string, user: CurrentUserPayload): Promise<void> {
+    // 两个码都必须覆盖同一场活动。用相同数据库快照，防止角色变动或活动换组时拼接权限。
+    const ref = { type: 'activity', id: activityId } as const;
+    await this.prisma.$transaction(
+      async (tx) => {
+        await this.assertCanOrThrow(user, 'activity-registration.read.record', ref, tx);
+        await this.assertCanOrThrow(user, 'activity-registration.export.record', ref, tx);
+        await this.findActivityOrThrow(activityId, tx);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async assertManagedRegistrationAccess(
