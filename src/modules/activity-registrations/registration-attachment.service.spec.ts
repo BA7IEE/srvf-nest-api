@@ -11,6 +11,7 @@ describe('RegistrationAttachmentService', () => {
   const self = { type: 'self' } as const;
   const reviewer = { type: 'reviewer', activityId: 'activity-a' } as const;
   const findFirst = jest.fn();
+  const findRevision = jest.fn();
   const findMany = jest.fn<Promise<unknown[]>, [Prisma.RegistrationFormAnswerFindManyArgs]>();
   const owner = jest.fn();
   const can = jest.fn();
@@ -19,6 +20,7 @@ describe('RegistrationAttachmentService', () => {
   const service = new RegistrationAttachmentService(
     {
       activityRegistration: { findFirst },
+      activityRegistrationRevision: { findFirst: findRevision },
       registrationFormAnswer: { findMany },
       activityResponsibilityAssignment: { findFirst: owner },
     } as unknown as PrismaService,
@@ -56,6 +58,63 @@ describe('RegistrationAttachmentService', () => {
         field: { formVersionId: 'form-a', typeCode: 'file' },
       },
     });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('跨场补录只读最近一次有效报名并复核报名头，不能扩大附件可见范围', async () => {
+    findFirst.mockResolvedValue({
+      currentRevision: 4,
+      currentFormVersionId: 'form-a',
+      sourceCode: 'onsite',
+    });
+    findRevision.mockResolvedValue({
+      revision: 2,
+      formVersionId: 'form-a',
+      sourceCode: 'invitation',
+      answersHash: 'filled',
+    });
+    await service.list('registration-a', user, reviewer);
+    expect(findRevision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          registrationId: 'registration-a',
+          revision: { lte: 4 },
+          sourceCode: { not: 'onsite' },
+        },
+        orderBy: { revision: 'desc' },
+      }),
+    );
+    expect(findMany.mock.lastCall?.[0]).toMatchObject({
+      where: {
+        registrationRevision: {
+          revision: 2,
+          formVersionId: 'form-a',
+          registration: {
+            id: 'registration-a',
+            activityId: 'activity-a',
+            currentRevision: 4,
+            currentFormVersionId: 'form-a',
+          },
+        },
+        field: { visibilityCode: { in: ['self_and_registration_staff'] } },
+      },
+    });
+  });
+
+  it.each([
+    null,
+    { sourceCode: 'self', formVersionId: 'old-form', answersHash: 'filled' },
+    { sourceCode: 'self', formVersionId: 'form-a', answersHash: null },
+    { sourceCode: 'cancel', formVersionId: 'form-a', answersHash: 'filled' },
+  ])('补录不回溯换表、取消或缺失的答卷 %#', async (latest) => {
+    findFirst.mockResolvedValue({
+      currentRevision: 4,
+      currentFormVersionId: 'form-a',
+      sourceCode: 'onsite',
+    });
+    findRevision.mockResolvedValue(latest);
+    await expect(service.download('registration-a', 'answer-a', user, self)).rejects.toThrow();
+    expect(findMany).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
   });
 

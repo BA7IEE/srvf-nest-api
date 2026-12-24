@@ -11,12 +11,17 @@ import request from 'supertest';
 
 import { countUnrecordedWalkIns } from '../../src/common/activity-workflow/attendance-cutoff';
 import { ActivityWorkflowGate } from '../../src/common/activity-workflow/activity-workflow.gate';
-import { ATTENDANCE_MESSAGES, BizCode } from '../../src/common/exceptions/biz-code.constant';
+import {
+  ATTENDANCE_MESSAGES,
+  BizCode,
+  REGISTRATION_MESSAGES,
+} from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
 import { AttendancePunchCommandService } from '../../src/modules/attendances/attendance-punch-command.service';
 import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
 import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
+import { VALID_PNG_IMAGE } from '../helpers/file-fixtures';
 import { expectBizError } from '../helpers/biz-code.assert';
 import { loginAs } from '../fixtures/auth.fixture';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
@@ -1157,7 +1162,7 @@ describe('activity batch4 onsite participation', () => {
       memberId: target.id,
       operationKey: 'onsite-final-state-second-0002',
     });
-    expectBizError(second, BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
+    expectBizError(second, REGISTRATION_MESSAGES.onsiteDuplicate);
     await expectNoOnsiteWrites(scenario, target.id, before);
   });
 
@@ -1460,6 +1465,47 @@ describe('activity batch4 onsite participation', () => {
       await finalCheckout(scenario, [{ participationIdentityId: ids[0] }], 'post-end-completed'),
       BizCode.ACTIVITY_STATUS_INVALID,
     );
+  });
+
+  it('allows post-end checkout for a finished session while the activity continues', async () => {
+    const { scenario, ids, startAt, endAt } = await checkedIn(1);
+    const sessionId = scenario.sessions[0].id;
+    await prisma.activity.update({
+      where: { id: scenario.activityId },
+      data: {
+        startAt: new Date(startAt.getTime() - 3600_000),
+        endAt: new Date(Date.now() + 3600_000),
+      },
+    });
+    const roster = await request(httpServer(app))
+      .get(`${managed(scenario)}/sessions/${sessionId}/attendance-roster`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(roster.body.data).toMatchObject({
+      attendanceStartAt: startAt.toISOString(),
+      checkOutDeadline: endAt.toISOString(),
+      canPostEndCheckout: true,
+      items: [{ state: 'present', allowedAction: null }],
+    });
+    const item = { participationIdentityId: ids[0] };
+    const live = await request(httpServer(app))
+      .post(`${managed(scenario)}/onsite/sessions/${sessionId}/proxy-punch`)
+      .set('Authorization', managerAuth)
+      .send({
+        ...item,
+        actionCode: 'check_out',
+        eventKey: 'after-session-end',
+        reason: '现场签退',
+      });
+    expectBizError(live, BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW);
+    const late = await finalCheckout(
+      scenario,
+      [{ ...item, checkOutAt: new Date(endAt.getTime() + 1).toISOString() }],
+      'outside-session',
+    );
+    expectBizError(late, ATTENDANCE_MESSAGES.outOfRange, { strictMessage: false });
+    const done = await finalCheckout(scenario, [item], 'at-session-end').expect(201);
+    expect(done.body.data.items[0].occurredAt).toBe(endAt.toISOString());
   });
 
   it('post-end: a terminated session uses the termination cutoff, not the original planned end', async () => {
@@ -2208,7 +2254,7 @@ describe('activity batch4 onsite participation', () => {
         memberId: (await createTarget()).id,
         operationKey: 'terminated-sealed',
       }),
-      BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+      REGISTRATION_MESSAGES.onsiteSealed,
     );
   });
 
@@ -3173,7 +3219,7 @@ describe('activity batch4 onsite participation', () => {
     );
     expectBizError(
       await onsite(scenario, { memberId: target.id, operationKey: 'onsite-repeat-pass-new-key' }),
-      BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+      REGISTRATION_MESSAGES.onsiteDuplicate,
     );
     expectBizError(
       await request(httpServer(app))
@@ -3253,7 +3299,7 @@ describe('activity batch4 onsite participation', () => {
     const before = await onsiteAllFacts(scenario, extra.id);
     expectBizError(
       await onsite(scenario, { memberId: extra.id, operationKey: 'onsite-after-active-seal' }),
-      BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+      REGISTRATION_MESSAGES.onsiteSealed,
     );
     await expect(onsiteAllFacts(scenario, extra.id)).resolves.toEqual(before);
     const base = managed(scenario) + '/settlement';
@@ -3364,7 +3410,7 @@ describe('activity batch4 onsite participation', () => {
       operationKey: 'onsite-after-posted-version-0001',
     });
 
-    expectBizError(response, BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
+    expectBizError(response, REGISTRATION_MESSAGES.onsiteFrozen);
     await expect(onsiteAllFacts(scenario, target.id)).resolves.toEqual(before);
   });
 
@@ -3382,7 +3428,7 @@ describe('activity batch4 onsite participation', () => {
       operationKey: 'onsite-during-posting-null-pointer-0001',
     });
 
-    expectBizError(response, BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
+    expectBizError(response, REGISTRATION_MESSAGES.onsiteFrozen);
     await expect(onsiteAllFacts(scenario, target.id)).resolves.toEqual(before);
   });
 
@@ -3436,7 +3482,7 @@ describe('activity batch4 onsite participation', () => {
       operationKey: 'onsite-after-active-closure-0001',
     });
 
-    expectBizError(response, BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
+    expectBizError(response, REGISTRATION_MESSAGES.onsiteFrozen);
     await expect(onsiteAllFacts(scenario, target.id)).resolves.toEqual(before);
   });
 
@@ -3671,7 +3717,7 @@ describe('activity batch4 onsite participation', () => {
       memberId: inactiveTarget.id,
       operationKey: 'onsite-inactive-target-0001',
     });
-    expectBizError(inactive, BizCode.MEMBER_INACTIVE);
+    expectBizError(inactive, REGISTRATION_MESSAGES.onsiteInactive);
     await expectNoOnsiteWrites(inactiveScenario, inactiveTarget.id, inactiveBefore);
 
     const genderScenario = await createScenario({ activityGenderRequirementCode: 'female' });
@@ -3703,7 +3749,7 @@ describe('activity batch4 onsite participation', () => {
       memberId: unpublishedTarget.id,
       operationKey: 'onsite-unpublished-0001',
     });
-    expectBizError(unpublished, BizCode.ACTIVITY_NOT_PUBLISHED_PARTICIPATION_FORBIDDEN);
+    expectBizError(unpublished, REGISTRATION_MESSAGES.onsiteUnpublished);
     await expectNoOnsiteWrites(unpublishedScenario, unpublishedTarget.id, unpublishedBefore);
 
     const scheduledScenario = await createScenario();
@@ -3717,7 +3763,7 @@ describe('activity batch4 onsite participation', () => {
       memberId: scheduledTarget.id,
       operationKey: 'onsite-unscheduled-0001',
     });
-    expectBizError(notScheduled, BizCode.BAD_REQUEST);
+    expectBizError(notScheduled, REGISTRATION_MESSAGES.onsiteSession);
     await expectNoOnsiteWrites(scheduledScenario, scheduledTarget.id, scheduledBefore);
 
     const positionScenario = await createScenario({ withPosition: true, sessionCount: 2 });
@@ -3735,7 +3781,7 @@ describe('activity batch4 onsite participation', () => {
       operationKey: 'onsite-position-foreign-0002',
       positionId: positionScenario.sessions[1].positionId,
     });
-    expectBizError(foreign, BizCode.BAD_REQUEST);
+    expectBizError(foreign, REGISTRATION_MESSAGES.onsitePosition);
     await expectNoOnsiteWrites(positionScenario, positionTarget.id, omittedBefore);
   });
 
@@ -3787,12 +3833,10 @@ describe('activity batch4 onsite participation', () => {
     ]);
   });
 
-  it('fails closed before all writes for Form fields and qualification configuration drift', async () => {
-    const formScenario = await createScenario();
-    const formTarget = await createTarget();
+  async function addRequiredQuestion(scenario: Scenario) {
     await prisma.registrationFormVersion.create({
       data: {
-        activityId: formScenario.activityId,
+        activityId: scenario.activityId,
         version: 1,
         statusCode: 'active',
         workflowRevision: 1,
@@ -3809,12 +3853,240 @@ describe('activity batch4 onsite participation', () => {
         },
       },
     });
+  }
+
+  it('事后补录有必答题的场次，不代填答案、不代打卡，仍然占名额并要求核实时间', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true, activityCapacity: 1 });
+    await addRequiredQuestion(scenario);
+    const { activityId } = scenario;
+    const read = async (path: string) =>
+      (
+        await request(httpServer(app))
+          .get(managed(scenario) + path)
+          .set('Authorization', managerAuth)
+          .expect(200)
+      ).body.data;
+    expect((await read('')).canAddOnsiteParticipation).toBe(true);
+    expect((await read('/settlement')).attendancePreparation.canAddOnsiteParticipation).toBe(true);
+    const inactive = await createTarget(MemberStatus.INACTIVE);
+    expectBizError(
+      await onsite(scenario, { memberId: inactive.id, operationKey: 'onsite-question-inactive' }),
+      REGISTRATION_MESSAGES.onsiteInactive,
+    );
+    const body = { memberId: (await createTarget()).id, operationKey: 'onsite-question-after-end' };
+    const response = await onsite(scenario, body).expect(201);
+    const { registrationRevisionId, participationIdentityId } = response.body.data;
+    expect((await onsite(scenario, body).expect(201)).body.data).toEqual(response.body.data);
+    expectBizError(
+      await onsite(scenario, { ...body, operationKey: 'onsite-question-duplicate' }),
+      REGISTRATION_MESSAGES.onsiteDuplicate,
+    );
+    expect(
+      await prisma.activityRegistrationRevision.findUniqueOrThrow({
+        where: { id: registrationRevisionId },
+        select: { sourceCode: true, formVersionId: true, answersHash: true, answers: true },
+      }),
+    ).toEqual({ sourceCode: 'onsite', formVersionId: null, answersHash: null, answers: [] });
+    expect(await prisma.attendancePunchEvent.count({ where: { activityId } })).toBe(0);
+    expect(await countUnrecordedWalkIns(prisma, activityId)).toBe(1);
+    expectBizError(await sealScenario(scenario), ATTENDANCE_MESSAGES.missingOnsiteTimes);
+    expectBizError(
+      await onsite(scenario, {
+        memberId: (await createTarget()).id,
+        operationKey: 'onsite-question-full',
+      }),
+      BizCode.ACTIVITY_CAPACITY_EXCEEDED,
+    );
+    await attendanceRecord(
+      scenario,
+      [
+        {
+          participationIdentityId,
+          checkInAt: PAST.startAt.toISOString(),
+          checkOutAt: PAST.endAt.toISOString(),
+        },
+      ],
+      'paper-question-after-end',
+    ).expect(201);
+    expect(await countUnrecordedWalkIns(prisma, activityId)).toBe(0);
+  });
+
+  it('跨场补录保留当前报名的普通回答和本人附件，取消后再补录不恢复旧资料', async () => {
+    const scenario = await createScenario({ sessionCount: 4 });
+    const { activityId, sessions } = scenario;
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { isPublicRegistration: true, allocationModeCode: 'first_come' },
+    });
+    await prisma.registrationFormVersion.create({
+      data: {
+        activityId,
+        version: 1,
+        statusCode: 'active',
+        workflowRevision: 1,
+        schemaHash: 'e'.repeat(64),
+        activatedAt: new Date(),
+        fields: {
+          create: [
+            {
+              fieldCode: 'arrival',
+              label: '到场方式',
+              typeCode: 'short_text',
+              required: true,
+              visibilityCode: 'self_and_owner',
+            },
+            {
+              fieldCode: 'proof',
+              label: '凭证',
+              typeCode: 'file',
+              required: true,
+              visibilityCode: 'self_only',
+            },
+          ],
+        },
+      },
+    });
+    const base = '/api/app/v1/activities/' + activityId;
+    await prisma.attachmentTypeConfig.create({
+      data: {
+        code: 'registration-upload-session',
+        displayName: '报名会话附件',
+        ownerTable: 'registration_upload_sessions',
+        defaultMaxSizeBytes: 10 * 1024 * 1024,
+        defaultMimeWhitelist: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+      },
+    });
+    const uploadPath = base + '/registration-upload-sessions';
+    const user = (path: string) =>
+      request(httpServer(app)).post(path).set('Authorization', unprivilegedAuth);
+    const upload = (await user(uploadPath).expect(201)).body.data as { id: string; token: string };
+    await user(uploadPath + '/' + upload.id + '/files')
+      .field('token', upload.token)
+      .attach('file', VALID_PNG_IMAGE, { filename: 'walk.png', contentType: 'image/png' })
+      .expect(200);
+    const registered = await user(base + '/registrations')
+      .send({
+        operationKey: 'self-later-session-form-test',
+        formVersion: 1,
+        answers: [
+          { fieldCode: 'arrival', value: '步行' },
+          { fieldCode: 'proof', uploadSessionId: upload.id },
+        ],
+        preferences: [{ sessionId: sessions[3].id, positionIds: [] }],
+      })
+      .expect(201);
+    const id = registered.body.data.registrationId as string;
+    const managePath = managed(scenario) + '/registrations/' + id;
+    const filesPath = '/api/app/v1/my/registrations/' + id + '/attachments';
+    const get = (path: string, auth: string) =>
+      request(httpServer(app)).get(path).set('Authorization', auth);
+    const read = async () => ({
+      answers: (await get(managePath + '/answers', managerAuth).expect(200)).body.data,
+      files: (await get(filesPath, unprivilegedAuth).expect(200)).body.data,
+    });
+    expect(
+      await prisma.activityParticipationIdentity.findFirst({
+        where: { registrationId: id, sessionId: sessions[3].id },
+      }),
+    ).toMatchObject({ currentStatusCode: 'pass' });
+    await prisma.activity.update({ where: { id: activityId }, data: { startAt: PAST.startAt } });
+    await prisma.activitySession.updateMany({
+      where: { id: { in: sessions.slice(0, 3).map((s) => s.id) } },
+      data: PAST,
+    });
+    const before = await read();
+    expect(before.answers).toEqual([{ label: '到场方式', displayValue: '步行' }]);
+    expect(before.files).toHaveLength(1);
+    const add = async (sessionIndex: number) => {
+      const res = await onsite(scenario, {
+        memberId: unprivilegedMemberId,
+        sessionIndex,
+        operationKey: 'onsite-keep-form-' + sessionIndex,
+      }).expect(201);
+      expect(
+        await prisma.registrationFormAnswer.count({
+          where: { registrationRevisionId: res.body.data.registrationRevisionId },
+        }),
+      ).toBe(0);
+    };
+    for (const index of [0, 1]) {
+      await add(index);
+      expect(await read()).toEqual(before);
+    }
+    const download = filesPath + '/' + before.files[0].id + '/download';
+    await get(download, unprivilegedAuth).expect(200);
+    await get(download, managerAuth).expect(404);
+    await get(managePath + '/answers', unprivilegedAuth).expect(404);
+    await request(httpServer(app))
+      .patch(managePath + '/cancel')
+      .set('Authorization', managerAuth)
+      .send({})
+      .expect(200);
+    await add(2);
+    expect(await read()).toEqual({ answers: [], files: [] });
+    await get(download, unprivilegedAuth).expect(404);
+  });
+
+  it('多场次有题目时只允许事后补录已结束的场次，不能借此绕过未开始场次的报名表', async () => {
+    const now = Date.now();
+    const first = { startAt: new Date(now - 4 * 3600_000), endAt: new Date(now - 3600_000) };
+    const second = { startAt: new Date(now + 3600_000), endAt: new Date(now + 4 * 3600_000) };
+    const scenario = await createScenario({
+      startAt: new Date(first.startAt.getTime() - 3600_000),
+      endAt: second.endAt,
+      sessionCount: 2,
+    });
+    await prisma.activitySession.update({ where: { id: scenario.sessions[0].id }, data: first });
+    await prisma.activitySession.update({ where: { id: scenario.sessions[1].id }, data: second });
+    await addRequiredQuestion(scenario);
+    const memberId = (await createTarget()).id;
+    const late = await onsite(scenario, {
+      memberId,
+      operationKey: 'onsite-earlier-session',
+    }).expect(201);
+    expect(await countUnrecordedWalkIns(prisma, scenario.activityId)).toBe(1);
+    const future = await onsite(scenario, {
+      memberId,
+      sessionIndex: 1,
+      operationKey: 'onsite-later-session',
+    });
+    expect(future.body.code).toBe(21039);
+    expect(future.body.message).toMatch(/报名表.*场次结束/);
+    const row = {
+      participationIdentityId: late.body.data.participationIdentityId,
+      checkOutAt: first.endAt.toISOString(),
+    };
+    expectBizError(
+      await attendanceRecord(
+        scenario,
+        [
+          {
+            ...row,
+            checkInAt: new Date(first.startAt.getTime() - 1).toISOString(),
+          },
+        ],
+        'paper-before-session',
+      ),
+      ATTENDANCE_MESSAGES.paperBounds,
+      { strictMessage: false },
+    );
+    await attendanceRecord(
+      scenario,
+      [{ ...row, checkInAt: first.startAt.toISOString() }],
+      'paper-within-session',
+    ).expect(201);
+  });
+
+  it('开场前不能用现场补录跳过报名表，资格规则配置异常时也不写入', async () => {
+    const formScenario = await createScenario();
+    const formTarget = await createTarget();
+    await addRequiredQuestion(formScenario);
     const formBefore = await onsiteFacts(formScenario, formTarget.id);
     const formBlocked = await onsite(formScenario, {
       memberId: formTarget.id,
       operationKey: 'onsite-form-blocked-0001',
     });
-    expectBizError(formBlocked, BizCode.ACTIVITY_ONSITE_REQUIREMENTS_UNAVAILABLE);
+    expectBizError(formBlocked, REGISTRATION_MESSAGES.onsiteForm);
     await expectNoOnsiteWrites(formScenario, formTarget.id, formBefore);
 
     const rulesScenario = await createScenario();

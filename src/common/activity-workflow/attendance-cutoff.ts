@@ -55,20 +55,63 @@ export function manualAttendanceKind(event: {
   return null;
 }
 
-// Read-side hints only. Commands still lock the form and recheck per-person
-// requirements; a registration with required answers cannot be added by hand.
-export async function offersOnsiteParticipation(db: Prisma.TransactionClient, activityId: string) {
+/** 本场结束后才能补录未答题的到场人员。结束时刻本身仍可现场打卡。 */
+export function onsiteParticipationTiming(
+  activity: { statusCode: string; startAt: Date; endAt: Date; terminatedAt: Date | null },
+  session: { startAt: Date; endAt: Date },
+  now: Date,
+) {
+  const startAt = session.startAt > activity.startAt ? session.startAt : activity.startAt;
+  const endAt = session.endAt < activity.endAt ? session.endAt : activity.endAt;
+  if (endAt <= startAt) return { kind: 'invalid_period' } as const;
+  if (activity.statusCode === 'terminated') {
+    if (!activity.terminatedAt || activity.terminatedAt < startAt)
+      return { kind: 'not_held' } as const;
+    return {
+      kind: 'post_end',
+      endAt: activity.terminatedAt < endAt ? activity.terminatedAt : endAt,
+    } as const;
+  }
+  if (now > endAt) return { kind: 'post_end', endAt } as const;
+  return { kind: 'live' } as const;
+}
+
+// 活动只要有一个可补录场次就提供入口。提交时锁定所选场次，重新核对时间和个人资格。
+export async function offersOnsiteParticipation(
+  db: Prisma.TransactionClient,
+  activityId: string,
+  postEndAllowed: boolean,
+) {
   const available = await db.activity.findFirst({
     where: {
       id: activityId,
       deletedAt: null,
       statusCode: { in: ['published', 'terminated'] },
-      sessions: { some: { deletedAt: null, statusCode: 'scheduled' } },
-      registrationFormVersions: { none: { statusCode: 'active', fields: { some: {} } } },
     },
-    select: { id: true },
+    select: {
+      statusCode: true,
+      startAt: true,
+      endAt: true,
+      terminatedAt: true,
+      sessions: {
+        where: { deletedAt: null, statusCode: 'scheduled' },
+        select: { startAt: true, endAt: true },
+      },
+      registrationFormVersions: {
+        where: { statusCode: 'active', fields: { some: {} } },
+        select: { id: true },
+        take: 1,
+      },
+    },
   });
-  return !!available;
+  if (!available) return false;
+  const now = new Date();
+  return available.sessions.some((session) => {
+    const { kind } = onsiteParticipationTiming(available, session, now);
+    return kind === 'post_end'
+      ? postEndAllowed
+      : kind === 'live' && !available.registrationFormVersions.length;
+  });
 }
 
 // A post-end walk-in explicitly declares actual attendance, unlike an ordinary

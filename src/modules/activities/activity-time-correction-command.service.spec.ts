@@ -168,6 +168,27 @@ describe('D7-2 Human fact-correction command boundary', () => {
     },
   );
 
+  it.each(['submit', 'resubmit'] as const)(
+    '%s rejects a whitespace-only correction reason before any write',
+    async (action) => {
+      const f = fixture();
+      for (const reason of [' ', '\t\n', '\u3000']) {
+        const dto: AppSubmitActivityTimeCorrectionDto = {
+          ...submitWithResult,
+          participationIdentityId: resultChange.participationIdentityId,
+          requestTypeCode: 'points',
+          reason,
+        };
+        const request =
+          action === 'submit'
+            ? f.service.submit('activity', dto, actor, meta)
+            : f.service.resubmit('activity', 'original-request', dto, actor, meta);
+        await expect(request).rejects.toMatchObject({ biz: { code: 20102 } });
+      }
+      expect(f.corrections[action]).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects three-digit precision in a V2 result before reaching the application', async () => {
     const f = fixture();
     await expect(

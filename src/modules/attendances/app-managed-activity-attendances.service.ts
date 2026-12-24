@@ -68,12 +68,8 @@ export class AppManagedActivityAttendancesService {
             name: true,
             startAt: true,
             endAt: true,
-            checkInOpenAt: true,
-            checkInCloseAt: true,
-            checkOutOpenAt: true,
-            checkOutCloseAt: true,
             terminationCheckOutDeadline: true,
-            activity: { select: { statusCode: true } },
+            activity: { select: { statusCode: true, startAt: true, endAt: true } },
             locationRequired: true,
             radiusMeters: true,
             lateGraceMinutes: true,
@@ -84,11 +80,20 @@ export class AppManagedActivityAttendancesService {
           take: pageSize,
         });
         return {
-          items: rows.map(({ id, activity, ...session }) => ({
-            sessionId: id,
-            activityStatusCode: activity.statusCode,
-            ...session,
-          })),
+          items: rows.map((row) => {
+            const { id, activity, ...session } = row;
+            const checkIn = activityPunchPeriod(row, 'check_in');
+            const checkOut = activityPunchPeriod(row, 'check_out');
+            return {
+              sessionId: id,
+              activityStatusCode: activity.statusCode,
+              ...session,
+              checkInOpenAt: checkIn.opensAt,
+              checkInCloseAt: checkIn.closesAt,
+              checkOutOpenAt: checkOut.opensAt,
+              checkOutCloseAt: checkOut.closesAt,
+            };
+          }),
           total: await tx.activitySession.count({ where }),
           page,
           pageSize,
@@ -114,7 +119,8 @@ export class AppManagedActivityAttendancesService {
             activity: {
               select: { statusCode: true, startAt: true, endAt: true, terminatedAt: true },
             },
-            checkOutCloseAt: true,
+            startAt: true,
+            endAt: true,
             terminationCheckOutDeadline: true,
             locationRequired: true,
           },
@@ -179,20 +185,18 @@ export class AppManagedActivityAttendancesService {
           session.statusCode === 'scheduled' &&
           this.workflow.isV11Enabled() &&
           !this.workflow.isReadonlyMaintenance();
+        const checkIn = activityPunchPeriod(session, 'check_in');
+        const checkOut = activityPunchPeriod(session, 'check_out');
+        const checkOutDeadline = checkOut.closesAt;
         const inWindow =
           writable &&
           activityStatus === 'published' &&
-          now >= session.activity.startAt &&
-          now <= session.activity.endAt;
-        const checkOutDeadline = activityPunchPeriod(
-          session.activity,
-          'check_out',
-          session.terminationCheckOutDeadline,
-        ).closesAt;
+          now >= checkIn.opensAt &&
+          now <= checkIn.closesAt;
         const outWindow =
           writable &&
           (activityStatus === 'published' || activityStatus === 'terminated') &&
-          now >= session.activity.startAt &&
+          now >= checkOut.opensAt &&
           now <= checkOutDeadline;
         const canPostEndCheckout =
           writable &&
@@ -206,7 +210,7 @@ export class AppManagedActivityAttendancesService {
           total,
           checkOutDeadline,
           canPostEndCheckout,
-          attendanceStartAt: session.activity.startAt,
+          attendanceStartAt: checkIn.opensAt,
           paperCheckInDeadline:
             session.activity.terminatedAt && session.activity.terminatedAt < checkOutDeadline
               ? session.activity.terminatedAt

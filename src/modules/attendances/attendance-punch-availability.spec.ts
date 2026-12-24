@@ -9,8 +9,12 @@ const base = {
   activityStatus: 'published',
   activityDeleted: false,
   sessionStatus: 'scheduled',
-  activity: { startAt: time(10), endAt: time(80) },
-  terminationCheckOutDeadline: null,
+  session: {
+    startAt: time(10),
+    endAt: time(80),
+    activity: { startAt: time(0), endAt: time(120) },
+    terminationCheckOutDeadline: null,
+  },
 };
 
 describe('punchAvailability', () => {
@@ -20,11 +24,11 @@ describe('punchAvailability', () => {
     expect(punchAvailability({ ...base, now: time(80) }).status).toBe('open');
     expect(punchAvailability({ ...base, now: time(81) }).status).toBe('closed');
     expect(
-      punchAvailability({ ...base, now: time(81), activity: { ...base.activity, endAt: time(90) } })
+      punchAvailability({ ...base, now: time(81), session: { ...base.session, endAt: time(90) } })
         .status,
     ).toBe('open');
   });
-  it('uses the activity end and minimum duration for sign-out', () => {
+  it('uses the session end and minimum duration for sign-out', () => {
     const present = { ...base, checkedInAt: time(20) };
     expect(punchAvailability({ ...present, now: time(49) })).toMatchObject({
       action: 'check_out',
@@ -35,10 +39,10 @@ describe('punchAvailability', () => {
     expect(punchAvailability({ ...present, now: time(50) }).status).toBe('open');
     expect(punchAvailability({ ...present, now: time(81) }).status).toBe('closed');
     expect(
-      punchAvailability({ ...present, activity: { ...base.activity, endAt: time(49) } }).reason,
+      punchAvailability({ ...present, session: { ...base.session, endAt: time(49) } }).reason,
     ).toBe('no_valid_window');
   });
-  it('honours an earlier termination deadline without extending the activity', () => {
+  it('honours an earlier termination deadline without extending the session', () => {
     expect(punchAvailability({ ...base, activityStatus: 'terminated' }).reason).toBe(
       'activity_unavailable',
     );
@@ -47,18 +51,24 @@ describe('punchAvailability', () => {
       now: time(51),
       checkedInAt: time(20),
       activityStatus: 'terminated',
-      terminationCheckOutDeadline: time(55),
+      session: { ...base.session, terminationCheckOutDeadline: time(55) },
     };
     expect(punchAvailability(present).status).toBe('open');
     expect(punchAvailability({ ...present, now: time(56) }).status).toBe('closed');
     expect(punchAvailability({ ...present, now: time(80) }).status).toBe('closed');
     expect(
-      punchAvailability({ ...present, terminationCheckOutDeadline: time(100), now: time(80) })
-        .status,
+      punchAvailability({
+        ...present,
+        session: { ...base.session, terminationCheckOutDeadline: time(100) },
+        now: time(80),
+      }).status,
     ).toBe('open');
     expect(
-      punchAvailability({ ...present, terminationCheckOutDeadline: time(100), now: time(81) })
-        .status,
+      punchAvailability({
+        ...present,
+        session: { ...base.session, terminationCheckOutDeadline: time(100) },
+        now: time(81),
+      }).status,
     ).toBe('closed');
   });
   it('does not offer unavailable writes or unqualified check-in', () => {

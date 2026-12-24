@@ -2301,7 +2301,7 @@ export const BizCode = {
     message: '该活动必须使用报名主链提交',
     httpStatus: HttpStatus.CONFLICT,
   },
-  // 现场 Form 尚未接通时保持 fail-closed；合法资格 RuleSet 由统一 evaluator 处理。
+  // 现场不代填报名表，场次结束前拒绝带题目的现场加入。
   ACTIVITY_ONSITE_REQUIREMENTS_UNAVAILABLE: {
     code: 21039,
     message: '活动现场临时参加条件暂无法安全判定',
@@ -3905,6 +3905,62 @@ export const GRADE_QUALIFICATION_NOT_MET = {
   message: '报名者的队员等级不符合要求，请查看活动详情中的等级限制。',
 } as const;
 
+// 沿用报名接口的错误码，按实际失败原因给出固定提示，不包含队员资料或表单内容。
+export const REGISTRATION_MESSAGES = {
+  selfCancelClosed: {
+    ...BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    message: '活动已开始，不能自行取消报名。如需请假或安排替补，请联系活动负责人。',
+  },
+  onsiteForm: {
+    ...BizCode.ACTIVITY_ONSITE_REQUIREMENTS_UNAVAILABLE,
+    message: '这场活动有报名表，请让队员本人填写。已到场但未报名的队员，可在本场次结束后补录。',
+  },
+  onsiteNotHeld: {
+    ...BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    message: '无法确认本场次在活动中止前已开始，不能补录。请核对场次和中止时间。',
+  },
+  onsiteInvalidPeriod: {
+    ...BizCode.BAD_REQUEST,
+    message: '本场次时间与活动时间不重叠，请先核对活动和场次的起止时间。',
+  },
+  onsiteSealed: {
+    ...BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    message: '考勤已锁定，不能再补录到场队员。请联系活动负责人核对。',
+  },
+  onsiteFrozen: {
+    ...BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    message: '结算已送审、入账或关账，不能再补录到场队员。',
+  },
+  onsiteDuplicate: {
+    ...BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    message: '这位队员已在本场次的参加名单中，无需重复补录。',
+  },
+  onsiteInactive: {
+    ...BizCode.MEMBER_INACTIVE,
+    message: '这位队员已停用，不能补录。请先核对队员状态。',
+  },
+  onsiteUnpublished: {
+    ...BizCode.ACTIVITY_NOT_PUBLISHED_PARTICIPATION_FORBIDDEN,
+    message: '活动尚未发布，不能补录到场队员。',
+  },
+  onsiteCancelled: {
+    ...BizCode.ACTIVITY_NOT_PUBLISHED_PARTICIPATION_FORBIDDEN,
+    message: '活动已取消，不能再补录到场队员。',
+  },
+  onsiteCompleted: {
+    ...BizCode.ACTIVITY_NOT_PUBLISHED_PARTICIPATION_FORBIDDEN,
+    message: '活动已完结，不能再补录到场队员。',
+  },
+  onsiteSession: {
+    ...BizCode.BAD_REQUEST,
+    message: '所选场次不存在或已取消，请刷新后重新选择。',
+  },
+  onsitePosition: {
+    ...BizCode.BAD_REQUEST,
+    message: '所选岗位不属于本场次或已删除，请重新选择。',
+  },
+} as const;
+
 // Same public codes as the corresponding single-item operations. Only fixed,
 // non-identifying messages may be included in indexed batch feedback.
 export const ATTENDANCE_MESSAGES = {
@@ -3956,7 +4012,7 @@ export const ATTENDANCE_MESSAGES = {
   paperBounds: {
     ...BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
     message:
-      '请按纸质表填写实际到离时间。到场须在活动开始至结束或提前终止之间。离开须晚于到场且不超过签退截止。',
+      '请按纸质表填写实际到离时间。到场须在本场次开始至结束或提前终止之间。离开须晚于到场且不超过本场次签退截止时间。',
   },
   staleCheckIn: { ...BizCode.BAD_REQUEST, message: '原签到已变化，请刷新名单后核对。' },
   notShort: { ...BizCode.BAD_REQUEST, message: '已满 30 分钟，请用补签退。' },
@@ -3977,4 +4033,5 @@ export type BizCodeEntry =
   | typeof NOTIFICATION_SMS_PREVIOUS_PUBLISH_PENDING
   | (typeof BizCode)[keyof typeof BizCode]
   | typeof GRADE_QUALIFICATION_NOT_MET
+  | (typeof REGISTRATION_MESSAGES)[keyof typeof REGISTRATION_MESSAGES]
   | (typeof ATTENDANCE_MESSAGES)[keyof typeof ATTENDANCE_MESSAGES];

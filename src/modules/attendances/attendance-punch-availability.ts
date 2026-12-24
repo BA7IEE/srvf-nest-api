@@ -1,4 +1,4 @@
-import { activityPunchPeriod } from './activity-punch-period';
+import { activityPunchPeriod, type PunchSession } from './activity-punch-period';
 import { MIN_ATTENDANCE_DURATION_MS } from './official-attendance-segment';
 import type { AppActivityPunchActionAvailabilityDto } from './dto/app/app-activity-punch.dto';
 
@@ -11,14 +11,13 @@ export function punchAvailability(input: {
   activityStatus: string;
   activityDeleted: boolean;
   sessionStatus: string;
-  activity: { startAt: Date; endAt: Date };
-  terminationCheckOutDeadline: Date | null;
+  session: PunchSession;
 }): AppActivityPunchActionAvailabilityDto {
   const action = input.checkedInAt ? 'check_out' : 'check_in';
   const minimum = input.checkedInAt
     ? new Date(input.checkedInAt.getTime() + MIN_ATTENDANCE_DURATION_MS)
     : null;
-  const period = activityPunchPeriod(input.activity, action, input.terminationCheckOutDeadline);
+  const period = activityPunchPeriod(input.session, action);
   const opensAt = minimum && minimum > period.opensAt ? minimum : period.opensAt;
   const closesAt = period.closesAt;
   let reason: AppActivityPunchActionAvailabilityDto['reason'] = null;

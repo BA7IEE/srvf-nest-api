@@ -52,6 +52,8 @@ function setup(
     ]),
     activitySession: {
       findFirst: jest.fn().mockResolvedValue({
+        startAt: new Date(now - 60_000),
+        endAt: new Date(now + 60_000),
         activity: { startAt: new Date(now - 60_000), endAt: new Date(now + 60_000) },
         terminationCheckOutDeadline: new Date(now + (options.elapsed ? -1 : 60_000)),
       }),

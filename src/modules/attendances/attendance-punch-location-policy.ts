@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.constant';
+import type { AttendancePunchSourceCode } from './attendance-punch-request-hash';
 
 export interface AttendancePunchLocationInput {
   longitude: number | null | undefined;
@@ -9,6 +10,7 @@ export interface AttendancePunchLocationInput {
 }
 
 export interface AttendancePunchLocationPolicyInput {
+  sourceCode?: AttendancePunchSourceCode;
   required: boolean;
   radiusMeters: number | null;
   activityLongitude: number | null;
@@ -60,7 +62,9 @@ export class AttendancePunchLocationPolicy {
     if (hasLongitude !== hasLatitude)
       return { allowed: false, bizCode: BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED };
     if (!hasLongitude && !hasLatitude) {
-      if (input.required)
+      // 仅允许工作人员单人代签缺省定位。收到坐标时仍按原场次或岗位核验范围。
+      const proxyWithoutLocation = input.sourceCode === 'proxy' && accuracy == null;
+      if (input.required && !proxyWithoutLocation)
         return { allowed: false, bizCode: BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED };
       return {
         allowed: true,

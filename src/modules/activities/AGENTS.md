@@ -122,7 +122,8 @@ prepare/commit含replay复用GLOBAL settlement-final-review，
   live非cancelled报名。有此类报名时requiresInsurance真值变化拒ACTIVITY_STATUS_INVALID，
   当前需保险时startAt/endAt真变化也拒；false仍false的改期沿旧行为。
   不把查询搬到根锁前，不据此宣称首签到/考勤的资格链已闭环。
-- 有live岗位改父capacity不递补，只岗位扩容放人；无岗位才沿父delta/改无限/缩容规则。
+- 仅已发布且未到活动 startAt 时允许自动递补。活动开始后，取消报名和扩容都不再自动递补。
+  有live岗位改父capacity不递补，只岗位扩容放人；无岗位才沿父delta/改无限/缩容规则。
   多岗位同时扩容必须promoteActivityWaitlistsWithinSharedCapacity，
   稳定sortOrder→createdAt→id，按实际promoted扣父预算；不能逐岗重复领同一父余量。
   容量只intersectHeadroom一份；legacy递补waitlisted→pending，不是pass。

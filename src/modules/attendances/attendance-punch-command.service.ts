@@ -925,10 +925,8 @@ export class AttendancePunchCommandService {
           where: { id: args.sessionId, activityId: args.activityId, deletedAt: null },
           select: {
             statusCode: true,
-            checkInOpenAt: true,
-            checkInCloseAt: true,
-            checkOutOpenAt: true,
-            checkOutCloseAt: true,
+            startAt: true,
+            endAt: true,
             terminationCheckOutDeadline: true,
             activity: { select: { statusCode: true, deletedAt: true, startAt: true, endAt: true } },
           },
@@ -956,8 +954,7 @@ export class AttendancePunchCommandService {
             activityStatus: session.activity.statusCode,
             activityDeleted: session.activity.deletedAt !== null,
             sessionStatus: session.statusCode,
-            activity: session.activity,
-            terminationCheckOutDeadline: session.terminationCheckOutDeadline,
+            session,
           }),
           lastCheckInAt: open?.checkInAt ?? closed?.checkInAt ?? null,
           lastCheckOutAt: open || closed?.resultCode !== 'valid' ? null : closed.checkOutAt,
@@ -1003,6 +1000,8 @@ export class AttendancePunchCommandService {
         session: {
           deletedAt: null,
           statusCode: 'scheduled',
+          startAt: { lte: now },
+          endAt: { gte: now },
           OR: [
             { terminationCheckOutDeadline: { gte: now } },
             { terminationCheckOutDeadline: null },
@@ -1025,8 +1024,6 @@ export class AttendancePunchCommandService {
             endAt: true,
             locationText: true,
             locationRequired: true,
-            checkOutOpenAt: true,
-            checkOutCloseAt: true,
             terminationCheckOutDeadline: true,
           },
         },
@@ -1036,20 +1033,19 @@ export class AttendancePunchCommandService {
     if (rows.length === 0) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     return {
       title: rows[0].activity.title,
-      sessions: rows.map(({ session, activity }) => ({
-        id: session.id,
-        name: session.name,
-        startAt: session.startAt,
-        endAt: session.endAt,
-        locationText: session.locationText,
-        locationRequired: session.locationRequired,
-        checkOutOpenAt: activity.startAt,
-        checkOutCloseAt: activityPunchPeriod(
-          activity,
-          'check_out',
-          session.terminationCheckOutDeadline,
-        ).closesAt,
-      })),
+      sessions: rows.map(({ session, activity }) => {
+        const period = activityPunchPeriod({ ...session, activity }, 'check_out');
+        return {
+          id: session.id,
+          name: session.name,
+          startAt: session.startAt,
+          endAt: session.endAt,
+          locationText: session.locationText,
+          locationRequired: session.locationRequired,
+          checkOutOpenAt: period.opensAt,
+          checkOutCloseAt: period.closesAt,
+        };
+      }),
     };
   }
 
@@ -1181,11 +1177,7 @@ export class AttendancePunchCommandService {
           const receivedAt = new Date();
           // Same bound as live checkout, even if a termination deadline was
           // issued less than thirty minutes before the planned end.
-          const deadline = activityPunchPeriod(
-            session.activity,
-            'check_out',
-            session.terminationCheckOutDeadline,
-          ).closesAt;
+          const { opensAt, closesAt: deadline } = activityPunchPeriod(session, 'check_out');
           if (receivedAt <= deadline) throw new BizException(ATTENDANCE_MESSAGES.notYet);
           const barrier = await attendanceWriteBarrier(tx, activityId);
           if (barrier) throw new BizException(barrier);
@@ -1214,7 +1206,7 @@ export class AttendancePunchCommandService {
                 if (
                   !Number.isFinite(arrival.getTime()) ||
                   !Number.isFinite(occurredAt.getTime()) ||
-                  arrival < session.activity.startAt ||
+                  arrival < opensAt ||
                   (session.activity.terminatedAt && arrival > session.activity.terminatedAt) ||
                   arrival >= occurredAt ||
                   occurredAt > deadline
@@ -1241,6 +1233,7 @@ export class AttendancePunchCommandService {
                 throw new BizException(ATTENDANCE_MESSAGES.staleCheckIn);
               if (
                 !Number.isFinite(occurredAt.getTime()) ||
+                occurredAt < opensAt ||
                 occurredAt <= open.checkInAt ||
                 occurredAt > deadline
               )
@@ -1519,6 +1512,7 @@ export class AttendancePunchCommandService {
       positionId,
     );
     const location = this.locationPolicy.evaluate({
+      sourceCode: input.sourceCode,
       required: locationRule.required,
       radiusMeters: locationRule.radiusMeters,
       activityLongitude: this.numberOrNull(session.longitude),
@@ -1840,11 +1834,12 @@ export class AttendancePunchCommandService {
         // retrospective fact would move it outside the window and could also
         // erase a short/manual decision. Replays have already returned above.
         const retrospective = new Set(priorEvents.filter(isPostEndPunch).map((event) => event.id));
-        if (
-          input.actionCode === 'replace' &&
-          (now > session.activity.endAt || retrospective.has(target.id))
-        ) {
-          throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
+        if (input.actionCode === 'replace') {
+          const action = target.eventTypeCode === 'check_in' ? 'check_in' : 'check_out';
+          const { opensAt, closesAt } = activityPunchPeriod(session, action);
+          if (now < opensAt || now > closesAt || retrospective.has(target.id)) {
+            throw new BizException(ATTENDANCE_MESSAGES.protectedPunch);
+          }
         }
         if (retrospective.size) {
           const pair = this.project(priorEvents, session).segments.find(
@@ -2228,11 +2223,7 @@ export class AttendancePunchCommandService {
     now: Date,
     options: { ignoreUpperBound?: boolean } = {},
   ): void {
-    const { opensAt, closesAt } = activityPunchPeriod(
-      session.activity,
-      action,
-      session.terminationCheckOutDeadline,
-    );
+    const { opensAt, closesAt } = activityPunchPeriod(session, action);
     // Staff can close a terminated activity's open segment after its punch period.
     if (now < opensAt || (!options.ignoreUpperBound && now > closesAt)) {
       throw new BizException(BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW);

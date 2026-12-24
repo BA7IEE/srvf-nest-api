@@ -1064,13 +1064,14 @@ describe('activity batch5 punch multi-instance concurrency', () => {
   });
 
   it('red-first: activity cancellation waits behind the first punch and must not cancel once the punch commits', async () => {
-    const scenario = await createScenario({ startOffsetMinutes: 10 });
-    // The activity allows a check-in while the future first session still allows cancellation.
-    await prismaA.activity.update({
-      where: { id: scenario.activityId },
-      data: { startAt: new Date(Date.now() - 60_000) },
-    });
+    // 签到按应用时钟到达场次开始，取消按数据库时钟仍在开场前。
+    // 只有锁后读到已提交的签到才能拦住取消，不能靠超时碰巧拒绝。
+    const scenario = await createScenario({ startOffsetMinutes: 1 });
     const token = await registerAndIssue(scenario);
+    const session = await prismaA.activitySession.findUniqueOrThrow({
+      where: { id: scenario.sessionId },
+      select: { startAt: true },
+    });
     const audit = appA.get(AttendancePunchAuditRecorder);
     const originalLogPunch = audit.logPunch.bind(audit);
     let releasePunch!: () => void;
@@ -1088,6 +1089,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     });
 
     try {
+      freezeSystemTime(session.startAt);
       const punch = request(httpServer(appA))
         .post(punchPath(scenario))
         .set('Authorization', applicantAuthA)
@@ -1101,6 +1103,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
           );
         }),
       ]);
+      jest.useRealTimers();
       const cancel = request(httpServer(appB))
         .post(`/api/app/v1/my/managed-activities/${scenario.activityId}/cancel`)
         .set('Authorization', managerAuthB)
@@ -1122,6 +1125,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         }),
       ).resolves.toEqual({ statusCode: 'published' });
     } finally {
+      jest.useRealTimers();
       logSpy.mockRestore();
       releasePunch();
     }

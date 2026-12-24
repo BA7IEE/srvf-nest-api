@@ -6,6 +6,7 @@ import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.con
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
+import { activityPunchPeriod } from './activity-punch-period';
 import { AttendanceMemberCredentialService } from './attendance-member-credential.service';
 import {
   AttendanceOfflinePackageTokenService,
@@ -133,7 +134,9 @@ export class AttendanceOfflinePackageService {
             input.sessionId,
           );
           const now = new Date();
-          if (now >= session.activity.endAt) throw new BizException(BizCode.BAD_REQUEST);
+          const { opensAt, closesAt: validUntil } = activityPunchPeriod(session, 'check_out');
+          const validFrom = now > opensAt ? now : opensAt;
+          if (validFrom >= validUntil) throw new BizException(BizCode.BAD_REQUEST);
           const liveDevicePackage = await tx.offlinePackage.findFirst({
             where: {
               activityId: input.activityId,
@@ -174,8 +177,8 @@ export class AttendanceOfflinePackageService {
           const packageVersion = (maximumVersion._max.packageVersion ?? 0) + 1;
           const packageId = randomUUID();
           const chainAnchorHash = randomBytes(32).toString('hex');
-          const validUntil = session.activity.endAt;
-          const uploadUntil = new Date(validUntil.getTime() + DAY_MS);
+          // 只收窄打卡时刻，保留原有的整场活动结束后一天内补传期限。
+          const uploadUntil = new Date(session.activity.endAt.getTime() + DAY_MS);
           const payload: AttendanceOfflinePackageTokenPayload = {
             v: 1,
             purpose: 'attendance-offline-package',
@@ -187,7 +190,7 @@ export class AttendanceOfflinePackageService {
             deviceId: input.deviceId,
             packageVersion,
             packageKeyVersion: 0,
-            validFrom: now.toISOString(),
+            validFrom: validFrom.toISOString(),
             validUntil: validUntil.toISOString(),
             uploadUntil: uploadUntil.toISOString(),
             sequenceStart: 1,
@@ -213,7 +216,7 @@ export class AttendanceOfflinePackageService {
               ruleSnapshotHash: ruleSnapshot.snapshotHash,
               workflowRevision: session.workflowRevision,
               participantSnapshotHash,
-              validFrom: now,
+              validFrom,
               validUntil,
               uploadUntil,
               sequenceStart: 1,

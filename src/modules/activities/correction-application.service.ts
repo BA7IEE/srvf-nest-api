@@ -380,6 +380,8 @@ interface LockedRequest {
   resubmittedFromRequestId: string | null;
 }
 
+type LockedRequestForUpdate = LockedRequest & { requestTypeCode: string };
+
 interface VersionRow {
   id: string;
   version: number;
@@ -561,17 +563,11 @@ export class CorrectionApplicationService {
       // 否则更正会给一个不在这场账里的人凭空造一条结果。
       await this.assertChangeSetResolvable(tx, baseVersion.id, input.activityId, changeSet);
       if (changeSet.timeCorrection) {
-        const contents = await this.timeCorrection.source(
+        const contents = await this.previewTimeChange(
           tx,
-          {
-            correctionRequestId: 'validation',
-            postingBatchId: 'validation',
-            activityId: input.activityId,
-            settlementRunId: run.id,
-            baseSettlementVersionId: baseVersion.id,
-            settlementVersionId: `${baseVersion.id}:next`,
-            requestHash: input.requestHash,
-          },
+          input,
+          run.id,
+          baseVersion.id,
           changeSet.timeCorrection,
         );
         const baseResults = await this.readBaseResults(tx, baseVersion.id);
@@ -735,17 +731,11 @@ export class CorrectionApplicationService {
       const activeClosure = await this.readActiveClosure(tx, input.activityId);
       await this.assertChangeSetResolvable(tx, baseVersion.id, input.activityId, changeSet);
       if (changeSet.timeCorrection) {
-        const contents = await this.timeCorrection.source(
+        const contents = await this.previewTimeChange(
           tx,
-          {
-            correctionRequestId: 'validation',
-            postingBatchId: 'validation',
-            activityId: input.activityId,
-            settlementRunId: run.id,
-            baseSettlementVersionId: baseVersion.id,
-            settlementVersionId: `${baseVersion.id}:next`,
-            requestHash: resubmitInput.requestHash,
-          },
+          resubmitInput,
+          run.id,
+          baseVersion.id,
           changeSet.timeCorrection,
         );
         const baseResults = await this.readBaseResults(tx, baseVersion.id);
@@ -1072,7 +1062,17 @@ export class CorrectionApplicationService {
           }
 
           // ===== §5.14 ③ 新的 SettlementVersion + Result / Segment revisions =====
-          const resolved = resolveNewResults(baseResults, changeSet, native);
+          const postingChangeSet =
+            options?.human && !native && request.requestTypeCode === 'points'
+              ? await this.preservePointsOnlyHours(
+                  tx,
+                  request,
+                  changeSet,
+                  baseResults,
+                  frozenRequestHash,
+                )
+              : changeSet;
+          const resolved = resolveNewResults(baseResults, postingChangeSet, native);
           const newVersion = await this.createNewVersion(tx, {
             activityId: anchor.activityId,
             run,
@@ -1829,11 +1829,14 @@ export class CorrectionApplicationService {
     throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_REFERENCE_UNAVAILABLE);
   }
 
-  private async lockRequest(tx: PrismaTx, correctionRequestId: string): Promise<LockedRequest> {
-    const rows = await tx.$queryRaw<LockedRequest[]>`
+  private async lockRequest(
+    tx: PrismaTx,
+    correctionRequestId: string,
+  ): Promise<LockedRequestForUpdate> {
+    const rows = await tx.$queryRaw<LockedRequestForUpdate[]>`
       SELECT id, version, "activityId", "settlementRunId", "participationIdentityId",
              "baseSettlementVersionId", "baseResultRevisionId", "baseClosureRevision",
-             "requestedChangeJson", "attachmentIds", "statusCode", "submittedByUserId",
+             "requestTypeCode", "requestedChangeJson", "attachmentIds", "statusCode", "submittedByUserId",
              "reviewedByUserId", "reviewNote", "operationKey", "requestHash",
              "resubmittedFromRequestId"
       FROM "AttendanceCorrectionRequest"
@@ -1928,6 +1931,88 @@ export class CorrectionApplicationService {
       })
     )
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
+  }
+
+  private previewTimeChange(
+    tx: PrismaTx,
+    input: { activityId: string; requestHash: string },
+    settlementRunId: string,
+    baseSettlementVersionId: string,
+    change: NonNullable<CorrectionChangeSet['timeCorrection']>,
+  ) {
+    return this.timeCorrection.source(
+      tx,
+      {
+        correctionRequestId: 'validation',
+        postingBatchId: 'validation',
+        activityId: input.activityId,
+        settlementRunId,
+        baseSettlementVersionId,
+        settlementVersionId: `${baseSettlementVersionId}:next`,
+        requestHash: input.requestHash,
+      },
+      change,
+    );
+  }
+
+  // 入账明细按当前志愿服务秒数显示小时。先改时长再单独改分时，这个显示值可能
+  // 与原结果行不同。只在整份分类账未变、申请原样带回显示值时继承原始小时数。
+  private async preservePointsOnlyHours(
+    tx: PrismaTx,
+    request: LockedRequestForUpdate,
+    changeSet: CorrectionChangeSet,
+    baseResults: BaseResultRow[],
+    requestHash: string,
+  ): Promise<CorrectionChangeSet> {
+    if (
+      changeSet.schemaVersion !== 2 ||
+      !changeSet.timeCorrection ||
+      changeSet.results.length !== 1 ||
+      changeSet.segments.length !== 0
+    )
+      return changeSet;
+    const row = changeSet.results[0];
+    if (
+      row.participationIdentityId !== request.participationIdentityId ||
+      row.resultCode !== 'present'
+    )
+      return changeSet;
+    const prior = baseResults.find(
+      (base) => base.participationIdentityId === row.participationIdentityId,
+    );
+    if (
+      !prior ||
+      prior.resultCode !== row.resultCode ||
+      prior.lateFlag !== row.lateFlag ||
+      prior.earlyLeaveFlag !== row.earlyLeaveFlag ||
+      prior.recognizedServiceHours.toFixed(2) === row.recognizedServiceHours.toFixed(2) ||
+      prior.recognizedContributionPoints.toFixed(2) === row.recognizedContributionPoints.toFixed(2)
+    )
+      return changeSet;
+
+    const preview = await this.previewTimeChange(
+      tx,
+      { activityId: request.activityId, requestHash },
+      request.settlementRunId,
+      request.baseSettlementVersionId,
+      changeSet.timeCorrection,
+    );
+    const credit = preview.entries.find(
+      (entry) =>
+        entry.participationIdentityId === row.participationIdentityId &&
+        entry.categoryCode === 'volunteer_service' &&
+        entry.entryTypeCode === 'credit',
+    );
+    if (
+      preview.changed ||
+      !credit ||
+      (credit.secondsDelta / 3600).toFixed(2) !== row.recognizedServiceHours.toFixed(2)
+    )
+      return changeSet;
+    return {
+      ...changeSet,
+      results: [{ ...row, recognizedServiceHours: prior.recognizedServiceHours.toNumber() }],
+    };
   }
 
   private assertContributionCorrectionWrite(

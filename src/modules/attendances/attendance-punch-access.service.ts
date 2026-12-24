@@ -22,10 +22,6 @@ export type LockedSession = {
   activity: { startAt: Date; endAt: Date; terminatedAt?: Date | null };
   longitude: Prisma.Decimal | null;
   latitude: Prisma.Decimal | null;
-  checkInOpenAt: Date;
-  checkInCloseAt: Date;
-  checkOutOpenAt: Date;
-  checkOutCloseAt: Date;
   terminationCheckOutDeadline: Date | null;
   locationRequired: boolean;
   radiusMeters: number | null;
@@ -128,10 +124,6 @@ export class AttendancePunchAccessService {
         activity: { select: { startAt: true, endAt: true, terminatedAt: true } },
         longitude: true,
         latitude: true,
-        checkInOpenAt: true,
-        checkInCloseAt: true,
-        checkOutOpenAt: true,
-        checkOutCloseAt: true,
         terminationCheckOutDeadline: true,
         locationRequired: true,
         radiusMeters: true,
