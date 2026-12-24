@@ -33,6 +33,7 @@ type StatsApp = {
   birthDate: Date | null;
   genderCode: string | null;
   openid: string | null;
+  phone: string | null;
   realName: string | null;
 };
 
@@ -50,6 +51,7 @@ function app(over: Partial<StatsApp> & Pick<StatsApp, 'id' | 'statusCode'>): Sta
     birthDate: new Date('1995-03-07T00:00:00.000Z'),
     genderCode: 'male',
     openid: null,
+    phone: over.openid ? '13800009991' : null,
     realName: '张三',
     ...over,
   };

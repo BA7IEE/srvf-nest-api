@@ -1,3 +1,7 @@
+import {
+  assertRegistrationGender,
+  assertNoUnselectedRestrictedPosition,
+} from './registration-gender';
 import { AuthzService } from '../authz/authz.service';
 import { assertRegistrationAudience } from '../activities/app-activity-visibility';
 import { Injectable } from '@nestjs/common';
@@ -304,9 +308,8 @@ export class RegistrationCommandService {
         : this.participationPolicy.canRegisterSelf(activity, now);
     if (!participationDecision.allowed) throw new BizException(participationDecision.biz);
 
-    // The canonical v1.1 chain retains the legacy activity-level gender hard gate.  A missing
-    // live profile and a mismatched value intentionally collapse to the same 21034 response.
-    await this.assertGenderRequirement(input.tx, input.memberId, activity.genderRequirementCode);
+    // 保留表单前的 21034 预检，缺资料与已填写但不符分开提示。
+    await assertRegistrationGender(input.tx, input.memberId, activity.genderRequirementCode);
 
     // 4. Form recheck and the one answer validator for all eight types.
     const activeForm = await input.tx.registrationFormVersion.findFirst({
@@ -654,21 +657,6 @@ export class RegistrationCommandService {
     }
   }
 
-  private async assertGenderRequirement(
-    tx: PrismaTx,
-    memberId: string,
-    genderRequirementCode: string | null,
-  ): Promise<void> {
-    if (genderRequirementCode === null || genderRequirementCode === 'any') return;
-    const profile = await tx.memberProfile.findFirst({
-      where: { memberId, deletedAt: null },
-      select: { genderCode: true },
-    });
-    if (!profile || profile.genderCode !== genderRequirementCode) {
-      throw new BizException(BizCode.ACTIVITY_REGISTRATION_GENDER_MISMATCH);
-    }
-  }
-
   private normalizePreferences(
     rawPreferences: readonly AppActivityRegistrationPreferenceCommandDto[],
   ): NormalizedPreferences {
@@ -720,6 +708,7 @@ export class RegistrationCommandService {
         select: { id: true },
       });
       if (liveSession) invalidPreference();
+      await assertNoUnselectedRestrictedPosition(tx, activityId);
       return;
     }
     const sessions = await tx.$queryRaw<

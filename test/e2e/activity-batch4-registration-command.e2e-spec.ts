@@ -1455,11 +1455,47 @@ describe('activity batch4 canonical registration command', () => {
       },
       select: { id: true },
     });
+    const limited = await prisma.activityPosition.create({
+      data: {
+        activityId: legacy.id,
+        name: '受限岗位',
+        attendanceRoleCode: 'participant',
+        genderRequirementCode: 'female',
+      },
+    });
+    const noPosition = await request(httpServer(app))
+      .post(commandPath(legacy.id))
+      .set('Authorization', applicantAuth)
+      .send({
+        operationKey: 'profile-no-legacy-position-001',
+        formVersion: null,
+        answers: [],
+        preferences: [],
+      });
+    expectBizError(noPosition, BizCode.ACTIVITY_POSITION_REQUIRED);
+    expect(await prisma.activityRegistration.count({ where: { activityId: legacy.id } })).toBe(0);
+    await prisma.activityPosition.update({
+      where: { id: limited.id },
+      data: { deletedAt: new Date() },
+    });
     const legacyCreate = await request(httpServer(app))
       .post('/api/app/v1/my/registrations')
       .set('Authorization', applicantAuth)
       .send({ activityId: legacy.id });
     expect(legacyCreate.status).toBe(201);
+    // 历史无场次、无岗位报名提交后才有受限旧岗，也不能直接审核通过。
+    await prisma.activityPosition.update({ where: { id: limited.id }, data: { deletedAt: null } });
+    const noSelectionReview = await request(httpServer(app))
+      .patch(
+        '/api/admin/v1/activities/' +
+          legacy.id +
+          '/registrations/' +
+          legacyCreate.body.data.id +
+          '/approve',
+      )
+      .set('Authorization', superAuth)
+      .send({});
+    expectBizError(noSelectionReview, BizCode.ACTIVITY_POSITION_REQUIRED);
   });
 
   it('rejects a canonical submit before any write when an active block qualification RuleSet is not met', async () => {
@@ -1572,5 +1608,92 @@ describe('activity batch4 canonical registration command', () => {
     expect(JSON.stringify(snapshot.detailsJson)).not.toMatch(
       /grade|gender|birth|organization|certificate|insurance|valueJson/i,
     );
+  });
+
+  it('新旧岗位并存时只校验已选场次岗位，独立性别要求在审核时重验', async () => {
+    const activity = await createNoFormCommandActivity({ title: 'Mixed position review' });
+    const session = await createScheduledCommandSession(activity.id, 'mixed-position');
+    const position = await prisma.activitySessionPosition.create({
+      data: {
+        activityId: activity.id,
+        sessionId: session.id,
+        code: 'selected',
+        name: '场次岗位',
+        attendanceRoleCode: 'volunteer',
+        genderRequirementCode: 'female',
+      },
+    });
+    await prisma.activityPosition.create({
+      data: {
+        activityId: activity.id,
+        name: '旧岗位',
+        attendanceRoleCode: 'participant',
+        genderRequirementCode: 'male',
+      },
+    });
+    const where = { memberId: applicantMemberId };
+    await prisma.memberProfile.upsert({
+      where,
+      create: { ...where, genderCode: 'female' },
+      update: { genderCode: 'female' },
+    });
+    const submitted = await request(httpServer(app))
+      .post(commandPath(activity.id))
+      .set('Authorization', applicantAuth)
+      .send({
+        operationKey: 'mixed-profile-command-0001',
+        formVersion: null,
+        answers: [],
+        preferences: [{ sessionId: session.id, positionIds: [position.id] }],
+      })
+      .expect(201);
+    const registrationId = submitted.body.data.registrationId;
+    // 模拟旧的待审报名。提交时尚未初始化自动分配，审核前补齐现行的三层名额和证据状态。
+    await prisma.activityCapacityBucket.createMany({
+      data: [
+        {
+          activityId: activity.id,
+          scopeTypeCode: 'activity_person',
+          scopeId: activity.id,
+          capacity: 1,
+        },
+        {
+          activityId: activity.id,
+          scopeTypeCode: 'session_participation',
+          scopeId: session.id,
+          capacity: 1,
+        },
+        {
+          activityId: activity.id,
+          scopeTypeCode: 'position_participation',
+          scopeId: position.id,
+          capacity: 1,
+        },
+      ],
+    });
+    await prisma.activityEvidenceState.create({ data: { activityId: activity.id } });
+    const approve = () =>
+      request(httpServer(app))
+        .patch(
+          '/api/admin/v1/activities/' +
+            activity.id +
+            '/registrations/' +
+            registrationId +
+            '/approve',
+        )
+        .set('Authorization', superAuth)
+        .send({});
+    await prisma.memberProfile.update({ where, data: { genderCode: null } });
+    expect((await approve().expect(409)).body).toMatchObject({
+      code: 21034,
+      message: '本活动有性别要求，请先补充性别资料。',
+    });
+    await prisma.memberProfile.update({ where, data: { genderCode: 'female' } });
+    const approved = await approve();
+    expect(approved.body.code).toBe(0);
+    expect(approved.status).toBe(200);
+    expect(
+      await prisma.activityRegistration.findUniqueOrThrow({ where: { id: registrationId } }),
+    ).toMatchObject({ statusCode: 'pass', activityPositionId: null });
   });
 });

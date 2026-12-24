@@ -77,10 +77,11 @@ function compileHistorical(input: Parameters<typeof compileCorrectionUpgrade>[0]
 const upgrade = compileHistorical({ identity, previous });
 
 describe('qualified correction installations, 169 to 173 only', () => {
-  it('refuses the actual current inventory including the login phone migration', () => {
-    expect(inventory.currentMigrationInventory().names).toContain(
+  it('refuses the live inventory with profile and login phone migrations', () => {
+    expect(inventory.currentMigrationInventory().names.slice(173)).toEqual([
+      '20261224120000_member_profile_optional',
       '20261224160000_member_login_protection',
-    );
+    ]);
     expect(() => compileCorrectionUpgrade({ identity, previous })).toThrow(
       'R5_UNREVIEWED_UPGRADE_PATH',
     );

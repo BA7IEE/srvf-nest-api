@@ -1,7 +1,7 @@
 import { Prisma, Role, UserStatus } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizCode, REGISTRATION_MESSAGES } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { PrismaService } from '../../database/prisma.service';
 import { ActivityParticipationPolicy } from '../activities/activity-participation-policy';
@@ -85,6 +85,7 @@ function makeTx(
     },
     registrationFormVersion: { findFirst: jest.fn().mockResolvedValue(null) },
     activitySession: { findFirst: jest.fn().mockResolvedValue(null) },
+    activityPosition: { findFirst: jest.fn().mockResolvedValue(null) },
     activityRegistration: {
       create: jest.fn().mockResolvedValue({ id: 'registration-1', currentRevision: 0 }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -358,7 +359,7 @@ describe('RegistrationCommandService', () => {
         ip: null,
         ua: null,
       }),
-    ).rejects.toEqual(new BizException(BizCode.ACTIVITY_REGISTRATION_GENDER_MISMATCH));
+    ).rejects.toEqual(new BizException(REGISTRATION_MESSAGES.missingGender));
     expect(tx.registrationFormVersion.findFirst).not.toHaveBeenCalled();
     expect(tx.activityRegistration.create).not.toHaveBeenCalled();
     expect(insuranceRequirement.requireForActivityRegistration).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 // V2 第一阶段批次 1 member_profiles 模块 DTO 集合。
 // 出参显式列字段(永不含 deletedAt 软删内部状态);入参严格白名单 + class-validator,
@@ -15,12 +15,12 @@ import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 // - vehicleType 64 / eyesight 32 / otherSkills 2000 / volunteerNo 32
 // - 字典 code 上限 64(与 dict_items.code 一致)
 //
-// 手机 / 座机弱校验 /^[0-9+\-() ]{6,32}$/ — 兼容 +86 / 港澳台 / 历史档案。
+// 手机 / 座机仅收数字及常见分隔符，至少六位数字 — 兼容 +86 / 港澳台 / 历史档案。
 // 身份证号弱校验:仅长度 + 字符集,不写死 18 位身份证正则(兼容护照 / 港澳台通行证)。
 // 日期字段(birthDate / privacyConsentSignedAt)用 @IsDateString,
 // service 层按 00:00:00.000Z 规范化(B 路径,详见草案 §6)。
 
-export const PHONE_PATTERN = /^[0-9+\-() ]{6,32}$/;
+export const PHONE_PATTERN = /^(?=(?:\D*\d){6})[0-9+\-() ]{6,32}$/;
 
 // MP-21 medicalNotes 嵌套元素 DTO。Q-S01 决议:JSON 数组,元素 { categoryCode, note }。
 export class MedicalNoteItemDto {
@@ -30,6 +30,7 @@ export class MedicalNoteItemDto {
     example: 'demo-medical-cat-1',
   })
   @IsString()
+  @Matches(/\S/u)
   @MinLength(1)
   @MaxLength(64)
   categoryCode!: string;

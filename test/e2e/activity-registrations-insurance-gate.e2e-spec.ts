@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Prisma, Role } from '@prisma/client';
 import request from 'supertest';
-import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import { BizCode, REGISTRATION_MESSAGES } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
 import { AuditLogsService } from '../../src/modules/audit-logs/audit-logs.service';
 import { ActivityRegistrationAuditRecorder } from '../../src/modules/activity-registrations/activity-registration-audit-recorder';
@@ -1452,7 +1452,19 @@ describe('报名保险门槛(保险 T3;requiresInsurance gate)', () => {
       const me = await setupLinkedUser('gender-no-profile');
       const act = await createPublishedActivity(false, 'male');
       const res = await registerAdmin(act.id, me.memberId);
-      expectBizError(res, BizCode.ACTIVITY_REGISTRATION_GENDER_MISMATCH);
+      expectBizError(res, REGISTRATION_MESSAGES.missingGender);
+    });
+
+    it('仅义工号的档案可报普通活动，缺性别不能报有性别要求的活动', async () => {
+      const me = await setupLinkedUser('gender-partial');
+      await prisma.memberProfile.create({ data: { memberId: me.memberId, volunteerNo: 'V-T1' } });
+      const open = await createPublishedActivity(false);
+      expect((await registerAdmin(open.id, me.memberId)).status).toBe(201);
+      const limited = await createPublishedActivity(false, 'female');
+      expectBizError(
+        await registerSelf(me.authHeader, limited.id),
+        REGISTRATION_MESSAGES.missingGender,
+      );
     });
 
     it('MemberProfile 性别不匹配 → App 自助报名拒 21034', async () => {

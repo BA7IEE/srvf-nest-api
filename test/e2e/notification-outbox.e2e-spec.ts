@@ -1383,6 +1383,10 @@ describe('notification durable outbox PostgreSQL concurrency and crash recovery'
         username: `outbox_sms_guard_${kind}_${Date.now()}`,
       });
       await prisma.user.update({ where: { id: user.id }, data: { memberId, phone } });
+      if (kind === 'birthday')
+        await prisma.memberProfile.create({
+          data: { memberId, birthDate: new Date('1996-07-19T00:00:00Z') },
+        });
       await configureDevSms();
 
       const created = await outbox.enqueue(
@@ -1453,6 +1457,9 @@ describe('notification durable outbox PostgreSQL concurrency and crash recovery'
   it('birthday provider accepted 后 SENT evidence DB 写失败只 nack，绝不伪造 FAILED', async () => {
     const refs = await createRefs();
     const memberId = refs.memberIds[0];
+    await prisma.memberProfile.create({
+      data: { memberId, birthDate: new Date('1996-07-20T00:00:00Z') },
+    });
     const phone = '13988000004';
     const user = await createTestUser(app, {
       username: `outbox_birthday_evidence_${Date.now()}`,

@@ -1,4 +1,4 @@
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizCode, REGISTRATION_MESSAGES } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { CertificateQualificationFacts } from '../certificates/certificate-qualification.service';
 import type { MemberQualificationFacts } from '../member-profiles/member-qualification-facts.service';
@@ -100,7 +100,12 @@ function makeHarness(input: {
   facts?: MemberQualificationFacts;
   certificates?: CertificateQualificationFacts;
   insured?: boolean;
-  positionRows?: Array<{ id: string; sessionId: string; qualificationRuleSetId: string | null }>;
+  positionRows?: Array<{
+    genderRequirementCode?: string | null;
+    id: string;
+    sessionId: string;
+    qualificationRuleSetId: string | null;
+  }>;
 }) {
   const facts = input.facts ?? defaultFacts();
   const certificates = input.certificates ?? defaultCertificates();
@@ -180,6 +185,98 @@ async function evaluate(
 }
 
 describe('ActivityQualificationEvaluatorService', () => {
+  it('配置错误只阻止自动递补，正式报名仍报错，数据库错误继续上抛', async () => {
+    const { service, tx } = makeHarness({
+      ruleSets: [ruleSet('broken', {}, [rule({ ruleTypeCode: 'unknown' })])],
+    });
+    const input = { activity: ACTIVITY, memberId: 'member-1', tx: tx as never };
+    expect(await service.meetsProfileRestrictions(input)).toBe(false);
+    await expect(service.evaluate(input)).rejects.toMatchObject({
+      biz: BizCode.ACTIVITY_QUALIFICATION_CONFIGURATION_INVALID,
+    });
+    tx.activityQualificationRuleSet.findMany.mockRejectedValue(new Error('db query failed'));
+    await expect(service.meetsProfileRestrictions(input)).rejects.toThrow('db query failed');
+  });
+
+  describe.each([null, { genderCode: null, birthDate: null }])(
+    '无档案或档案未补齐 %#',
+    (profile) => {
+      const facts = defaultFacts({ profile });
+      it('普通活动与无关的等级条件不要求补资料', async () => {
+        for (const ruleSets of [[], [ruleSet('grade')]]) {
+          const { service, tx } = makeHarness({ facts, ruleSets });
+          expect((await evaluate(service, tx)).resultCode).toBe('pass');
+        }
+      });
+      it.each([
+        [
+          rule({ ruleTypeCode: 'age', operator: 'between', valueJson: { minYears: 18 } }),
+          REGISTRATION_MESSAGES.missingBirthDate,
+        ],
+        [
+          rule({ ruleTypeCode: 'gender', valueJson: { codes: ['female'] } }),
+          REGISTRATION_MESSAGES.missingGenderRule,
+        ],
+      ] as const)('硬性要求返回缺项并阻止递补，提醒项仍为提醒 %#', async (limit, error) => {
+        const { service, tx } = makeHarness({ facts, ruleSets: [ruleSet('root', {}, [limit])] });
+        const result = await evaluate(service, tx);
+        expect(result.activity.unmetRules).toMatchObject([
+          { message: error.message, resultCode: 'fail' },
+        ]);
+        expect(() => service.assertNoBlock(result)).toThrow(error.message);
+        expect(
+          await service.meetsProfileRestrictions({
+            activity: ACTIVITY,
+            memberId: facts.memberId,
+            tx: tx as never,
+          }),
+        ).toBe(false);
+        const advisory = makeHarness({
+          facts,
+          ruleSets: [ruleSet('root', {}, [{ ...limit, enforcementCode: 'warn', warnScore: 3 }])],
+        });
+        const warning = await evaluate(advisory.service, advisory.tx);
+        expect(warning.resultCode).toBe('warn');
+        expect(() => advisory.service.assertNoBlock(warning)).not.toThrow();
+      });
+      it('独立的岗位性别要求只阻断对应岗位，不伪造资格规则', async () => {
+        const { service, tx } = makeHarness({
+          facts,
+          ruleSets: [ruleSet('session', { sessionId: 's' })],
+          positionRows: [
+            {
+              id: 'p',
+              sessionId: 's',
+              qualificationRuleSetId: null,
+              genderRequirementCode: 'female',
+            },
+            {
+              id: 'open',
+              sessionId: 's',
+              qualificationRuleSetId: null,
+              genderRequirementCode: 'any',
+            },
+          ],
+        });
+        const result = await evaluate(
+          service,
+          tx,
+          ['p', 'open'].map((positionId) => ({ sessionId: 's', positionId })),
+        );
+        expect(result.activity.resultCode).toBe('pass');
+        expect(result.positions.get('p')).toEqual({
+          resultCode: 'fail',
+          unmetRules: [],
+          profileRequirementMessage: REGISTRATION_MESSAGES.missingGender.message,
+        });
+        expect(result.positions.get('open')?.resultCode).toBe('pass');
+        expect(() => service.assertNoBlock(result)).toThrow(
+          REGISTRATION_MESSAGES.missingGender.message,
+        );
+      });
+    },
+  );
+
   it.each([
     { gradeCode: null, codes: ['volunteer'], result: 'pass' },
     { gradeCode: null, codes: ['level-1'], result: 'fail' },

@@ -3708,7 +3708,7 @@ describe('activity batch4 onsite participation', () => {
       memberId: genderTarget.id,
       operationKey: 'onsite-gender-missing-profile-0001',
     });
-    expectBizError(gender, BizCode.ACTIVITY_REGISTRATION_GENDER_MISMATCH);
+    expectBizError(gender, REGISTRATION_MESSAGES.missingGender);
     await expectNoOnsiteWrites(genderScenario, genderTarget.id, genderBefore);
 
     const insuranceScenario = await createScenario({ requiresInsurance: true });
@@ -4056,6 +4056,51 @@ describe('activity batch4 onsite participation', () => {
       [{ ...row, checkInAt: first.startAt.toISOString() }],
       'paper-within-session',
     ).expect(201);
+  });
+
+  it('仅有义工号不能通过有年龄要求的现场补录，补齐生日后可提交', async () => {
+    const scenario = await createScenario();
+    const target = await createTarget();
+    await prisma.memberProfile.create({ data: { memberId: target.id, volunteerNo: 'SYN-ONSITE' } });
+    const rule = await prisma.activityQualificationRuleSet.create({
+      data: {
+        activityId: scenario.activityId,
+        version: 1,
+        statusCode: 'draft',
+        rules: {
+          create: {
+            ruleTypeCode: 'age',
+            enforcementCode: 'block',
+            operator: 'between',
+            valueJson: { minYears: 18 },
+            sortOrder: 1,
+          },
+        },
+      },
+      select: { id: true },
+    });
+    await prisma.activityQualificationRuleSet.update({
+      where: { id: rule.id },
+      data: { statusCode: 'active' },
+    });
+    const before = await onsiteFacts(scenario, target.id);
+    expectBizError(
+      await onsite(scenario, {
+        memberId: target.id,
+        operationKey: 'onsite-profile-no-birthdate-0001',
+      }),
+      REGISTRATION_MESSAGES.missingBirthDate,
+    );
+    await expectNoOnsiteWrites(scenario, target.id, before);
+    await prisma.memberProfile.update({
+      where: { memberId: target.id },
+      data: { birthDate: new Date('2000-04-12T00:00:00.000Z') },
+    });
+    const accepted = await onsite(scenario, {
+      memberId: target.id,
+      operationKey: 'onsite-profile-birthdate-added-0002',
+    });
+    expect(accepted.status).toBe(201);
   });
 
   it('开场前不能用现场补录跳过报名表，资格规则配置异常时也不写入', async () => {

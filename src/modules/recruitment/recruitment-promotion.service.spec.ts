@@ -594,6 +594,7 @@ describe('RecruitmentPromotionService.promotePrecheck · 预检(同源 decidePro
     isForeigner: boolean;
     documentTypeCode: string;
     phone: string | null;
+    idCardNumber: string | null;
   };
   function papp(over: Partial<PrecheckApp> & Pick<PrecheckApp, 'id'>): PrecheckApp {
     return {
@@ -604,6 +605,7 @@ describe('RecruitmentPromotionService.promotePrecheck · 预检(同源 decidePro
       isForeigner: false,
       documentTypeCode: 'mainland_id',
       phone: '13900000000',
+      idCardNumber: 'TEST-DOC-' + over.id,
       ...over,
     };
   }
@@ -676,14 +678,15 @@ describe('RecruitmentPromotionService.promotePrecheck · 预检(同源 decidePro
       papp({ id: 'bound', openid: 'op-bound' }), // openid-already-bound(boundOpenids 注入)
       papp({ id: 'nochannel', openid: null, phone: null }), // missing-login-channel(openid+phone 皆无)
       papp({ id: 'nobirth', birthDate: null, genderCode: null }), // missing-derived-field
+      papp({ id: 'nodoc', idCardNumber: null }),
       papp({ id: 'noname', realName: null, phone: null }), // incomplete-data(有 openid,realName 缺)
     ];
     const { service, auditLogs } = buildPrecheck(apps, { boundOpenids: ['op-bound'] });
     const res = await service.promotePrecheck('cyc1', user, auditMeta);
 
-    expect(res.total).toBe(7);
+    expect(res.total).toBe(8);
     expect(res.promotableCount).toBe(3); // ok1 + phoneok + 非大陆证件资料齐备
-    expect(res.skipCount).toBe(4);
+    expect(res.skipCount).toBe(5);
 
     const m = byId(res.rows);
     expect(m.ok1).toMatchObject({ willIssue: true, skipReason: null });
@@ -692,6 +695,7 @@ describe('RecruitmentPromotionService.promotePrecheck · 预检(同源 decidePro
     expect(m.bound).toMatchObject({ willIssue: false, skipReason: 'openid-already-bound' });
     expect(m.nochannel).toMatchObject({ willIssue: false, skipReason: 'missing-login-channel' });
     expect(m.nobirth).toMatchObject({ willIssue: false, skipReason: 'missing-derived-field' });
+    expect(m.nodoc).toMatchObject({ willIssue: false, skipReason: 'incomplete-data' });
     expect(m.noname).toMatchObject({ willIssue: false, skipReason: 'incomplete-data' });
 
     // 展示 flag(独立观察,不改判定)。
@@ -710,7 +714,7 @@ describe('RecruitmentPromotionService.promotePrecheck · 预检(同源 decidePro
       resourceType: 'recruitment_cycle',
       resourceId: 'cyc1',
       meta: auditMeta,
-      extra: { operation: 'promotion-precheck', count: 7 },
+      extra: { operation: 'promotion-precheck', count: 8 },
     });
   });
 

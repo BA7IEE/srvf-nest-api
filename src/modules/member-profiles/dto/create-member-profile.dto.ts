@@ -1,5 +1,5 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -8,6 +8,7 @@ import {
   IsEmail,
   IsInt,
   IsOptional,
+  IsObject,
   IsString,
   Matches,
   Max,
@@ -16,140 +17,242 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { OmittableOnly } from '../../../common/decorators/omittable-only.decorator';
 import { MedicalNoteItemDto, PHONE_PATTERN } from './member-profile.shared.dto';
 
-// ============ 入参:Create ============
+// 两个入口共用字段白名单。省略表示不写，清空必须明确传 null，避免空白文本误删原值。
+// 姓名、发号日和来源由队员主档维护。招新申请的必填项仍由招新模块独立校验。
+function TrimText() {
+  return Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  );
+}
 
-// NOT NULL 业务字段(对齐草案 §7 第一档):genderCode / birthDate /
-// documentTypeCode / documentNumber / mobile / email / privacyConsentSigned。
-// 其余字段可空(schema 兼容 3000+ 历史档案缺字段)。
-// ⚠️ issue #1048 T1:realName / joinedDate / joinSourceCode 三项已搬到 `Member` 主档
-//(分别对应 realName / memberSinceDate / memberOriginCode),**不在本档案的读写面**。
-// 要拿姓名/发号日/来源,读队员主档端点;这里刻意不做转发投影 —— 转发就是第二份真相。
 export class CreateMemberProfileDto {
-  // ===== 报名表必填基础信息(NOT NULL) =====
+  // ===== 基础信息 =====
 
-  @ApiProperty({ description: '性别字典 code(字典 gender)', maxLength: 64 })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '性别字典 code(字典 gender)',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @TrimText()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  genderCode!: string;
+  genderCode?: string | null;
 
-  @ApiProperty({ description: '出生日期(ISO 8601;业务层规范化为 00:00:00.000Z)' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '出生日期(ISO 8601;业务层规范化为 00:00:00.000Z)',
+  })
+  @IsOptional()
+  @TrimText()
   @IsDateString({ strict: true })
-  birthDate!: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}(?:T.+)?$/u)
+  birthDate?: string | null;
 
-  @ApiProperty({ description: '证件类型字典 code(字典 document_type)', maxLength: 64 })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '证件类型字典 code(字典 document_type)',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @TrimText()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  documentTypeCode!: string;
+  documentTypeCode?: string | null;
 
-  @ApiProperty({ description: '证件号(高敏感;弱校验,不锁 18 位身份证正则)', maxLength: 64 })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '证件号，填写时须有证件类型，禁止提交掩码',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @TrimText()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  documentNumber!: string;
+  @Matches(/^[^*＊]+$/u, { message: '请填写真实证件号码，不能提交掩码' })
+  documentNumber?: string | null;
 
-  @ApiProperty({ description: '本人手机(高敏感;弱校验)', maxLength: 32 })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '联系手机号，与登录账号独立',
+    maxLength: 32,
+  })
+  @IsOptional()
+  @TrimText()
   @IsString()
   @Matches(PHONE_PATTERN, { message: 'mobile 格式非法(仅允许数字 / + / - / () / 空格,长度 6-32)' })
-  mobile!: string;
+  mobile?: string | null;
 
-  @ApiProperty({ description: '邮箱', maxLength: 256 })
+  @ApiPropertyOptional({ nullable: true, type: String, description: '邮箱', maxLength: 256 })
+  @IsOptional()
+  @TrimText()
   @IsEmail()
   @MaxLength(256)
-  email!: string;
+  email?: string | null;
 
-  @ApiProperty({ description: '是否授权个人信息使用' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Boolean,
+    description: '隐私授权。null 未确认，true 已授权，false 未授权',
+  })
+  @IsOptional()
   @IsBoolean()
-  privacyConsentSigned!: boolean;
+  privacyConsentSigned?: boolean | null;
 
   // ===== 报名表选填 / 内部档案补充(可空) =====
 
-  @ApiPropertyOptional({ description: '民族字典 code(候选字典 ethnicity)', maxLength: 64 })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '民族字典 code(候选字典 ethnicity)',
+    maxLength: 64,
+  })
   @IsOptional()
+  @TrimText()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  ethnicityCode?: string;
-
-  @ApiPropertyOptional({ description: '政治面貌字典 code(字典 political_status)', maxLength: 64 })
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(64)
-  politicalStatusCode?: string;
-
-  @ApiPropertyOptional({ description: '是否退伍军人' })
-  @IsOptional()
-  @IsBoolean()
-  isVeteran?: boolean;
-
-  @ApiPropertyOptional({ description: '婚姻状况字典 code(候选字典 marital_status)', maxLength: 64 })
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(64)
-  maritalStatusCode?: string;
-
-  @ApiPropertyOptional({ description: '学历字典 code(候选字典 education)', maxLength: 64 })
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(64)
-  educationCode?: string;
-
-  @ApiPropertyOptional({ description: '所学专业(自由文本)', maxLength: 128 })
-  @IsOptional()
-  @IsString()
-  @MaxLength(128)
-  major?: string;
+  ethnicityCode?: string | null;
 
   @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '政治面貌字典 code(字典 political_status)',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  politicalStatusCode?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, type: Boolean, description: '是否退伍军人' })
+  @IsOptional()
+  @IsBoolean()
+  isVeteran?: boolean | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '婚姻状况字典 code(候选字典 marital_status)',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  maritalStatusCode?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '学历字典 code(候选字典 education)',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  educationCode?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '所学专业(自由文本)',
+    maxLength: 128,
+  })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  major?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
     description: '工作性质字典 code(字典 work_nature;只存性质,不存单位)',
     maxLength: 64,
   })
   @IsOptional()
+  @TrimText()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  workNatureCode?: string;
-
-  @ApiPropertyOptional({ description: '居住区行政区粒度', maxLength: 64 })
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  residenceArea?: string;
-
-  @ApiPropertyOptional({ description: '工作区行政区粒度', maxLength: 64 })
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  workArea?: string;
-
-  @ApiPropertyOptional({ description: '座机(选填;弱校验)', maxLength: 32 })
-  @IsOptional()
-  @IsString()
-  @Matches(PHONE_PATTERN, { message: 'landline 格式非法' })
-  landline?: string;
-
-  @ApiPropertyOptional({ description: 'QQ', maxLength: 32 })
-  @IsOptional()
-  @IsString()
-  @MaxLength(32)
-  qq?: string;
-
-  @ApiPropertyOptional({ description: '微信', maxLength: 64 })
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  wechat?: string;
-
-  // ===== 报名表必填医疗类(可空 schema,业务必填由后续 USER 自助校验) =====
+  workNatureCode?: string | null;
 
   @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '居住区行政区粒度',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  residenceArea?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '工作区行政区粒度',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  workArea?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '座机(选填;弱校验)',
+    maxLength: 32,
+  })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @Matches(PHONE_PATTERN, { message: 'landline 格式非法' })
+  landline?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, type: String, description: 'QQ', maxLength: 32 })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  qq?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, type: String, description: '微信', maxLength: 64 })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  wechat?: string | null;
+
+  // ===== 医疗类 =====
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: Number,
     description: '身高 cm(高敏感医疗;弱合理性兜底)',
     minimum: 0,
     maximum: 999,
@@ -158,9 +261,11 @@ export class CreateMemberProfileDto {
   @IsInt()
   @Min(0)
   @Max(999)
-  heightCm?: number;
+  heightCm?: number | null;
 
   @ApiPropertyOptional({
+    nullable: true,
+    type: Number,
     description: '体重 kg(高敏感医疗;弱合理性兜底)',
     minimum: 0,
     maximum: 500,
@@ -169,67 +274,96 @@ export class CreateMemberProfileDto {
   @IsInt()
   @Min(0)
   @Max(500)
-  weightKg?: number;
+  weightKg?: number | null;
 
-  @ApiPropertyOptional({ description: '血型字典 code(字典 blood_type)', maxLength: 64 })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '血型字典 code(字典 blood_type)',
+    maxLength: 64,
+  })
   @IsOptional()
+  @TrimText()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  bloodTypeCode?: string;
-
-  @ApiPropertyOptional({ description: '视力(自由文本)', maxLength: 32 })
-  @IsOptional()
-  @IsString()
-  @MaxLength(32)
-  eyesight?: string;
+  bloodTypeCode?: string | null;
 
   @ApiPropertyOptional({
-    description: '过往病史 JSON 数组(高敏感医疗;元素 { categoryCode, note })',
+    nullable: true,
+    type: String,
+    description: '视力(自由文本)',
+    maxLength: 32,
+  })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  eyesight?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: '过往病史，整体替换，null 清空',
     type: [MedicalNoteItemDto],
   })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(20)
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => MedicalNoteItemDto)
-  medicalNotes?: MedicalNoteItemDto[];
+  medicalNotes?: MedicalNoteItemDto[] | null;
 
   // ===== 能力特长(可空 schema) =====
 
-  @ApiPropertyOptional({ description: '是否拥有车辆' })
+  @ApiPropertyOptional({ nullable: true, type: Boolean, description: '是否拥有车辆' })
   @IsOptional()
   @IsBoolean()
-  hasVehicle?: boolean;
-
-  @ApiPropertyOptional({ description: '车辆类型(hasVehicle=true 时填)', maxLength: 64 })
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  vehicleType?: string;
+  hasVehicle?: boolean | null;
 
   @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '车辆类型(hasVehicle=true 时填)',
+    maxLength: 64,
+  })
+  @IsOptional()
+  @TrimText()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  vehicleType?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
     description: '运动频率字典 code(候选字典 exercise_frequency)',
     maxLength: 64,
   })
   @IsOptional()
+  @TrimText()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  exerciseFrequencyCode?: string;
+  exerciseFrequencyCode?: string | null;
 
   @ApiPropertyOptional({
+    nullable: true,
+    type: String,
     description: '主运动项目字典 code(候选字典 exercise_sport)',
     maxLength: 64,
   })
   @IsOptional()
+  @TrimText()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  exerciseSportCode?: string;
+  exerciseSportCode?: string | null;
 
   @ApiPropertyOptional({
-    description: '运动方式 codes(字典 exercise_method;每元素 1-64 字符;数组上限 20)',
+    nullable: true,
+    description: '运动方式 codes(字典 exercise_method;每元素 1-64 字符;数组上限 20，null 清空)',
     type: [String],
     maxLength: 64,
   })
@@ -237,22 +371,27 @@ export class CreateMemberProfileDto {
   @IsArray()
   @ArrayMaxSize(20)
   @IsString({ each: true })
+  @Matches(/\S/u, { each: true })
   @MinLength(1, { each: true })
   @MaxLength(64, { each: true })
-  exerciseMethods?: string[];
+  exerciseMethods?: string[] | null;
 
   @ApiPropertyOptional({
+    nullable: true,
+    type: String,
     description: '急救知识等级字典 code(候选字典 first_aid_knowledge)',
     maxLength: 64,
   })
   @IsOptional()
+  @TrimText()
   @IsString()
   @MinLength(1)
   @MaxLength(64)
-  firstAidKnowledgeCode?: string;
+  firstAidKnowledgeCode?: string | null;
 
   @ApiPropertyOptional({
-    description: '急救技能 codes(字典 first_aid_skill)',
+    nullable: true,
+    description: '急救技能 codes(字典 first_aid_skill，null 清空)',
     type: [String],
     maxLength: 64,
   })
@@ -260,33 +399,54 @@ export class CreateMemberProfileDto {
   @IsArray()
   @ArrayMaxSize(20)
   @IsString({ each: true })
+  @Matches(/\S/u, { each: true })
   @MinLength(1, { each: true })
   @MaxLength(64, { each: true })
-  firstAidSkills?: string[];
+  firstAidSkills?: string[] | null;
 
-  @ApiPropertyOptional({ description: '其他特长(长文本)', maxLength: 2000 })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '其他特长(长文本)',
+    maxLength: 2000,
+  })
   @IsOptional()
+  @TrimText()
   @IsString()
+  @MinLength(1)
   @MaxLength(2000)
-  otherSkills?: string;
+  otherSkills?: string | null;
 
   // ===== 内部档案补充(可空) =====
 
-  @ApiPropertyOptional({ description: '是否签署无违法犯罪声明' })
+  @ApiPropertyOptional({ nullable: true, type: Boolean, description: '是否签署无违法犯罪声明' })
   @IsOptional()
   @IsBoolean()
-  noCriminalRecordSigned?: boolean;
+  noCriminalRecordSigned?: boolean | null;
 
-  @ApiPropertyOptional({ description: '隐私授权时间(ISO 8601)' })
-  @OmittableOnly()
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '授权日（按北京日期），仅已授权时可填，不自动填写',
+  })
+  @IsOptional()
+  @TrimText()
   @IsDateString({ strict: true })
-  privacyConsentSignedAt?: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}(?:T.+)?$/u)
+  privacyConsentSignedAt?: string | null;
 
   // ===== 外部记录字段 =====
 
-  @ApiPropertyOptional({ description: '义工号(不参与登录 / 权限 / 身份识别)', maxLength: 32 })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: '义工号(不参与登录 / 权限 / 身份识别)',
+    maxLength: 32,
+  })
   @IsOptional()
+  @TrimText()
   @IsString()
+  @MinLength(1)
   @MaxLength(32)
-  volunteerNo?: string;
+  volunteerNo?: string | null;
 }

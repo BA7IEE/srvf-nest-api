@@ -4,6 +4,12 @@
 >
 > 历史客户端接入表含旧考勤方案。复用接口前请查[当前接入说明](../reference/attendance-authz-wecom.md)。
 
+## 个人档案与报名资格
+
+`GET /api/app/v1/me/profile` 的 `hasMemberProfile` 只表示是否已有扩展档案。本人资料页仍只展示既有摘要，昵称修改不写队员档案，登录和账号绑定没有新增条件。没有档案也可参加不依赖这些资料的活动，档案缺项由有权限的管理员按实补录。
+
+活动、场次和岗位均按服务端资格结果展示。硬性年龄或性别要求缺项时读取 `unmetRules[].message`，独立性别要求还可通过 `profileRequirementMessage` 返回固定提示。继承同一提示时只展示一次。仅提示的规则不阻止报名。报名、接受邀请、补录和审核若收到 21034 或 21040，仅按已知提示区分缺少资料和不满足条件，不向客户端暴露其他队员的原始事实。参见[档案对接说明](member-profile-optional.md)。
+
 ## 封场后补录与重封
 
 结算工作台新增 `activityStatusCode` 及 `canUnlockAttendance`。仅当后一项为 true 且有当前封场凭证时才展示解锁，确认后调用 `POST /api/app/v1/my/managed-activities/:activityId/evidence-seals/unlock`，正文传 `expectedSealId`。成功回执包含 `activityId` 和 `supersededSealId`。重读工作台与人员名单，响应丢失不要自动重发。凭证已更换则刷新并重新确认。

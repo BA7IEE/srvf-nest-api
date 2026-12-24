@@ -1179,7 +1179,14 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       create: jest.fn(),
     };
     const prisma = {
-      user: { findFirst: jest.fn().mockResolvedValue({ phone: '13900000001' }) },
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          phone: '13900000001',
+          member: {
+            memberProfile: { birthDate: new Date('1990-07-18T00:00:00Z'), deletedAt: null },
+          },
+        }),
+      },
       smsSendLog,
     };
     const invoke = jest.fn();
@@ -1233,7 +1240,14 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       create: jest.fn(),
     };
     const prisma = {
-      user: { findFirst: jest.fn().mockResolvedValue({ phone: '13900000001' }) },
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          phone: '13900000001',
+          member: {
+            memberProfile: { birthDate: new Date('1990-07-18T00:00:00Z'), deletedAt: null },
+          },
+        }),
+      },
       smsSendLog,
     };
     const router = {
@@ -1285,7 +1299,14 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
         .mockResolvedValue({ id: 'failed-log' }),
     };
     const prisma = {
-      user: { findFirst: jest.fn().mockResolvedValue({ phone: '13900000001' }) },
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          phone: '13900000001',
+          member: {
+            memberProfile: { birthDate: new Date('1990-07-18T00:00:00Z'), deletedAt: null },
+          },
+        }),
+      },
       smsSendLog,
     };
     const router = {
@@ -1343,7 +1364,14 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
         .mockRejectedValueOnce(dbError),
     };
     const prisma = {
-      user: { findFirst: jest.fn().mockResolvedValue({ phone: '13900000001' }) },
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          phone: '13900000001',
+          member: {
+            memberProfile: { birthDate: new Date('1990-07-18T00:00:00Z'), deletedAt: null },
+          },
+        }),
+      },
       smsSendLog,
     };
     const router = {

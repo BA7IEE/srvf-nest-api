@@ -1,3 +1,7 @@
+import {
+  assertRegistrationGender,
+  assertNoUnselectedRestrictedPosition,
+} from './registration-gender';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -73,6 +77,7 @@ export class ActivityRegistrationReviewService {
 
   private async resolveApproveCapacity(
     activityId: string,
+    memberId: string,
     activityPositionId: string | null,
     activityCapacity: number | null,
     tx: PrismaTx,
@@ -80,11 +85,12 @@ export class ActivityRegistrationReviewService {
     if (activityPositionId !== null) {
       const activityPosition = await tx.activityPosition.findFirst({
         where: { id: activityPositionId, activityId, deletedAt: null },
-        select: { capacity: true },
+        select: { capacity: true, genderRequirementCode: true },
       });
       if (activityPosition === null) {
         throw new BizException(BizCode.ACTIVITY_POSITION_NOT_FOUND);
       }
+      await assertRegistrationGender(tx, memberId, activityPosition.genderRequirementCode);
       return activityPosition.capacity;
     }
 
@@ -304,28 +310,38 @@ export class ActivityRegistrationReviewService {
       // insurance service then locks/rereads the Member and exact source/evidence before capacity
       // or any registration/audit/outbox write.
       await this.access.assertMemberActiveSnapshot(lockedReg.memberId, tx);
-      const [activeQualificationRuleSet, activeScopedQualificationRuleSet] = await Promise.all([
-        tx.activityQualificationRuleSet.findFirst({
-          where: { activityId, statusCode: 'active' },
-          select: { id: true },
-        }),
-        tx.activityQualificationRuleSet.findFirst({
-          where: {
-            activityId,
-            statusCode: 'active',
-            OR: [{ sessionId: { not: null } }, { positionId: { not: null } }],
-          },
-          select: { id: true },
-        }),
-      ]);
-      const reviewQualification =
+      const [activeQualificationRuleSet, activeScopedQualificationRuleSet, restrictedPosition] =
+        await Promise.all([
+          tx.activityQualificationRuleSet.findFirst({
+            where: { activityId, statusCode: 'active' },
+            select: { id: true },
+          }),
+          tx.activityQualificationRuleSet.findFirst({
+            where: {
+              activityId,
+              statusCode: 'active',
+              OR: [{ sessionId: { not: null } }, { positionId: { not: null } }],
+            },
+            select: { id: true },
+          }),
+          tx.activitySessionPosition.findFirst({
+            where: {
+              activityId,
+              deletedAt: null,
+              genderRequirementCode: { not: 'any' },
+              session: { deletedAt: null, statusCode: 'scheduled' },
+            },
+            select: { id: true },
+          }),
+        ]);
+      let reviewQualification =
         activeQualificationRuleSet === null
           ? null
           : await this.evaluateQualificationForApproval(
               tx,
               act,
               lockedReg,
-              activeScopedQualificationRuleSet !== null,
+              activeScopedQualificationRuleSet !== null || !!restrictedPosition,
             );
       await this.insuranceRequirement.revalidateActivityRegistrationApproval(
         {
@@ -336,6 +352,17 @@ export class ActivityRegistrationReviewService {
         act,
         tx,
       );
+      // 无规则集的独立性别条件放在保险路径锁定队员后复核，避免先取共享锁再跨活动升级。
+      if (!reviewQualification && restrictedPosition) {
+        reviewQualification = await this.evaluateQualificationForApproval(tx, act, lockedReg, true);
+      }
+      // 有真实场次身份的报名不使用旧岗位字段，不能误判为漏选。
+      if (identities.length === 0 && lockedReg.activityPositionId === null) {
+        await assertNoUnselectedRestrictedPosition(tx, activityId);
+      }
+      if (!reviewQualification) {
+        await assertRegistrationGender(tx, lockedReg.memberId, act.genderRequirementCode);
+      }
       const reviewedAt = new Date();
       await this.registrationLifecycle.approveInTransactionTrusted(
         tx,
@@ -354,6 +381,7 @@ export class ActivityRegistrationReviewService {
         async () => {
           const effectiveCapacity = await this.resolveApproveCapacity(
             activityId,
+            lockedReg.memberId,
             lockedReg.activityPositionId,
             act.capacity,
             tx,

@@ -1,3 +1,4 @@
+import { assertRegistrationGender } from './registration-gender';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import {
   attendanceWriteBarrier,
@@ -272,12 +273,8 @@ export class OnsiteParticipationCommandService {
       await this.assertNoOnsiteFormQuestions(input.tx, input.activityId);
     }
     await this.assertActiveTargetMember(input.tx, input.targetMemberId);
-    await this.assertGenderRequirement(
-      input.tx,
-      input.targetMemberId,
-      activity.genderRequirementCode,
-    );
-    await this.assertGenderRequirement(
+    await assertRegistrationGender(input.tx, input.targetMemberId, activity.genderRequirementCode);
+    await assertRegistrationGender(
       input.tx,
       input.targetMemberId,
       selectedPosition?.genderRequirementCode ?? null,
@@ -766,21 +763,6 @@ export class OnsiteParticipationCommandService {
     if (member === null) throw new BizException(BizCode.MEMBER_NOT_FOUND);
     if (member.status !== MemberStatus.ACTIVE) {
       throw new BizException(REGISTRATION_MESSAGES.onsiteInactive);
-    }
-  }
-
-  private async assertGenderRequirement(
-    tx: PrismaTx,
-    memberId: string,
-    genderRequirementCode: string | null,
-  ): Promise<void> {
-    if (genderRequirementCode === null || genderRequirementCode === 'any') return;
-    const profile = await tx.memberProfile.findFirst({
-      where: { memberId, deletedAt: null },
-      select: { genderCode: true },
-    });
-    if (profile === null || profile.genderCode !== genderRequirementCode) {
-      throw new BizException(BizCode.ACTIVITY_REGISTRATION_GENDER_MISMATCH);
     }
   }
 

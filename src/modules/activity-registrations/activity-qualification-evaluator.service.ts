@@ -4,7 +4,13 @@ import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 import { beijingDateOnly } from '../../common/datetime/date-only.util';
-import { BizCode, GRADE_QUALIFICATION_NOT_MET } from '../../common/exceptions/biz-code.constant';
+import { genderRestrictionError } from './registration-gender';
+import {
+  BizCode,
+  GRADE_QUALIFICATION_NOT_MET,
+  REGISTRATION_MESSAGES,
+  type BizCodeEntry,
+} from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { CertificateQualificationService } from '../certificates/certificate-qualification.service';
 import { InsuranceRequirementService } from '../insurances/insurance-requirement.service';
@@ -32,6 +38,7 @@ export interface QualificationUnmetRule {
 }
 
 export interface QualificationProjection {
+  profileRequirementMessage?: string;
   resultCode: QualificationResultCode;
   unmetRules: QualificationUnmetRule[];
 }
@@ -71,6 +78,7 @@ type ParsedRuleSet = {
 };
 
 type EvaluatedRule = ParsedRule & {
+  missingProfile?: BizCodeEntry;
   resultCode: QualificationResultCode;
   scopeLevel: QualificationScope['level'];
 };
@@ -93,6 +101,7 @@ export interface QualificationSnapshotCandidate {
 
 export interface ActivityQualificationEvaluation {
   readonly gradeBlocked?: boolean;
+  readonly profileError?: BizCodeEntry;
   resultCode: QualificationResultCode;
   activity: QualificationProjection;
   sessions: Map<string, QualificationProjection>;
@@ -115,6 +124,14 @@ type ActiveRuleSetRecord = {
     message: string | null;
     sortOrder: number;
   }>;
+};
+
+type EvaluationInput = {
+  activity: { id: string; startAt: Date; endAt: Date; genderRequirementCode?: string | null };
+  memberId: string;
+  targets?: readonly ActivityQualificationTarget[];
+  legacyPositionGender?: string | null;
+  tx: PrismaTx;
 };
 
 function scopeKey(sessionId: string | null, positionId: string | null): string {
@@ -198,16 +215,41 @@ export class ActivityQualificationEvaluatorService {
     private readonly insuranceRequirement: InsuranceRequirementService,
   ) {}
 
-  async evaluate(input: {
-    activity: { id: string; startAt: Date; endAt: Date };
-    memberId: string;
-    targets?: readonly ActivityQualificationTarget[];
-    tx: PrismaTx;
-  }): Promise<ActivityQualificationEvaluation> {
+  evaluate(input: EvaluationInput): Promise<ActivityQualificationEvaluation> {
+    return this.evaluateTargets(input, false);
+  }
+
+  // 递补时已经持有队员锁。只重验档案相关限制，不重选资格来源或倒序获取团险锁。
+  async meetsProfileRestrictions(input: EvaluationInput): Promise<boolean> {
+    try {
+      return (await this.evaluateTargets(input, true)).resultCode !== 'fail';
+    } catch (error) {
+      // 取消或驳回已成立。资格配置失效仅停止本次递补，不能放行，也不能撤销原操作。
+      if (
+        error instanceof BizException &&
+        error.biz.code === BizCode.ACTIVITY_QUALIFICATION_CONFIGURATION_INVALID.code
+      )
+        return false;
+      throw error;
+    }
+  }
+
+  private async evaluateTargets(
+    input: EvaluationInput,
+    profileOnly: boolean,
+  ): Promise<ActivityQualificationEvaluation> {
     const parsedRuleSets = await this.loadAndValidateActiveRuleSets(input.activity.id, input.tx);
     const targets = this.normalizeTargets(input.targets ?? []);
-    await this.validateTargets(input.activity.id, targets, input.tx);
-    const applicable = this.applicableRuleSets(parsedRuleSets, targets);
+    const positionGenders = await this.validateTargets(input.activity.id, targets, input.tx);
+    const scoped = this.applicableRuleSets(parsedRuleSets, targets);
+    const applicable = profileOnly
+      ? scoped.map((set) => ({
+          ...set,
+          rules: set.rules.filter(
+            (rule) => rule.ruleTypeCode === 'gender' || rule.ruleTypeCode === 'age',
+          ),
+        }))
+      : scoped;
     const facts = await this.memberFacts.readForQualification(input.memberId, input.tx);
     const needsCertificates = applicable.some((ruleSet) =>
       ruleSet.rules.some(
@@ -243,20 +285,32 @@ export class ActivityQualificationEvaluatorService {
     }
 
     const activityRules = byScope.get(scopeKey(null, null))?.rules ?? [];
-    const activity = this.toProjection(activityRules);
+    // 旧活动/岗位可以仅有独立性别条件。只投影固定说明，不伪造冻结规则 ID 或资格快照。
+    const gender = facts.profile?.genderCode;
+    const activityError =
+      genderRestrictionError(input.activity.genderRequirementCode, gender) ??
+      genderRestrictionError(input.legacyPositionGender, gender);
+    let profileError: BizCodeEntry | undefined = activityError ?? undefined;
+    const activity = this.toProjection(activityRules, activityError);
     const sessions = new Map<string, QualificationProjection>();
     const positions = new Map<string, QualificationProjection>();
     const sessionIds = [...new Set(targets.map((target) => target.sessionId))].sort();
     for (const sessionId of sessionIds) {
       const sessionRules = byScope.get(scopeKey(sessionId, null))?.rules ?? [];
-      sessions.set(sessionId, this.toProjection([...activityRules, ...sessionRules]));
+      sessions.set(
+        sessionId,
+        this.toProjection([...activityRules, ...sessionRules], activityError),
+      );
     }
     for (const target of targets.filter((candidate) => candidate.positionId !== null)) {
       const sessionRules = byScope.get(scopeKey(target.sessionId, null))?.rules ?? [];
       const positionRules = byScope.get(scopeKey(target.sessionId, target.positionId))?.rules ?? [];
+      const error =
+        activityError ?? genderRestrictionError(positionGenders.get(target.positionId!), gender);
+      profileError ??= error ?? undefined;
       positions.set(
         target.positionId!,
-        this.toProjection([...activityRules, ...sessionRules, ...positionRules]),
+        this.toProjection([...activityRules, ...sessionRules, ...positionRules], error),
       );
     }
     const resultCode = worstResult([
@@ -265,8 +319,12 @@ export class ActivityQualificationEvaluatorService {
       ...[...positions.values()].map((result) => result.resultCode),
     ]);
 
+    profileError ??= evaluatedRuleSets
+      .flatMap((set) => set.rules)
+      .find((rule) => rule.missingProfile)?.missingProfile;
     return {
       resultCode,
+      ...(profileError ? { profileError } : {}),
       activity,
       sessions,
       positions,
@@ -289,6 +347,7 @@ export class ActivityQualificationEvaluatorService {
 
   assertNoBlock(evaluation: ActivityQualificationEvaluation): void {
     if (evaluation.resultCode === 'fail') {
+      if (evaluation.profileError) throw new BizException(evaluation.profileError);
       throw new BizException(
         evaluation.gradeBlocked
           ? GRADE_QUALIFICATION_NOT_MET
@@ -442,8 +501,8 @@ export class ActivityQualificationEvaluatorService {
     activityId: string,
     targets: readonly ActivityQualificationTarget[],
     tx: PrismaTx,
-  ): Promise<void> {
-    if (targets.length === 0) return;
+  ): Promise<Map<string, string | null>> {
+    if (targets.length === 0) return new Map();
     const sessionIds = [...new Set(targets.map((target) => target.sessionId))];
     const positionTargets = targets.filter(
       (target): target is { sessionId: string; positionId: string } => target.positionId !== null,
@@ -461,7 +520,7 @@ export class ActivityQualificationEvaluatorService {
               id: { in: positionTargets.map((target) => target.positionId) },
               deletedAt: null,
             },
-            select: { id: true, sessionId: true },
+            select: { id: true, sessionId: true, genderRequirementCode: true },
           }),
     ]);
     if (sessions.length !== sessionIds.length || positions.length !== positionTargets.length) {
@@ -475,6 +534,7 @@ export class ActivityQualificationEvaluatorService {
     ) {
       this.configurationInvalid();
     }
+    return new Map(positions.map((position) => [position.id, position.genderRequirementCode]));
   }
 
   private parseRuleSet(ruleSet: ActiveRuleSetRecord): ParsedRuleSet {
@@ -635,7 +695,7 @@ export class ActivityQualificationEvaluatorService {
             profile: input.facts.profile
               ? {
                   genderCode: input.facts.profile.genderCode,
-                  birthDate: input.facts.profile.birthDate.toISOString(),
+                  birthDate: dateFact(input.facts.profile.birthDate),
                 }
               : null,
             activeOrganizationIds: input.facts.activeOrganizationIds,
@@ -677,7 +737,8 @@ export class ActivityQualificationEvaluatorService {
       // Keep the actual stored grade in facts and in the audit hash.
       passed = !facts.inactiveMember && rule.value.codes.includes(facts.gradeCode ?? 'volunteer');
     } else if (rule.ruleTypeCode === 'gender' && rule.value.kind === 'codes') {
-      passed = facts.profile !== null && rule.value.codes.includes(facts.profile.genderCode);
+      passed =
+        facts.profile?.genderCode != null && rule.value.codes.includes(facts.profile.genderCode);
     } else if (rule.ruleTypeCode === 'organization' && rule.value.kind === 'organizationIds') {
       passed = this.memberFacts.hasActiveMembershipInRequiredSubtree(
         facts,
@@ -692,7 +753,7 @@ export class ActivityQualificationEvaluatorService {
         this.certificateFacts.hasAnyCoveringStandard(certificateFacts, rule.value.standardIds);
     } else if (rule.ruleTypeCode === 'age' && rule.value.kind === 'age') {
       const age =
-        facts.profile === null
+        facts.profile?.birthDate == null
           ? null
           : this.ageAtActivityStart(facts.profile.birthDate, activity.startAt);
       passed =
@@ -704,8 +765,17 @@ export class ActivityQualificationEvaluatorService {
     } else {
       this.configurationInvalid();
     }
+    const missingProfile =
+      rule.enforcementCode === 'block'
+        ? rule.ruleTypeCode === 'age' && !facts.profile?.birthDate
+          ? REGISTRATION_MESSAGES.missingBirthDate
+          : rule.ruleTypeCode === 'gender' && !facts.profile?.genderCode
+            ? REGISTRATION_MESSAGES.missingGenderRule
+            : undefined
+        : undefined;
     return {
       ...rule,
+      ...(missingProfile ? { missingProfile } : {}),
       scopeLevel,
       resultCode: passed ? 'pass' : rule.enforcementCode === 'block' ? 'fail' : 'warn',
     };
@@ -726,9 +796,13 @@ export class ActivityQualificationEvaluatorService {
     return years;
   }
 
-  private toProjection(rules: readonly EvaluatedRule[]): QualificationProjection {
+  private toProjection(
+    rules: readonly EvaluatedRule[],
+    error: BizCodeEntry | null,
+  ): QualificationProjection {
     return {
-      resultCode: worstResult(rules.map((rule) => rule.resultCode)),
+      ...(error ? { profileRequirementMessage: error.message } : {}),
+      resultCode: error ? 'fail' : worstResult(rules.map((rule) => rule.resultCode)),
       unmetRules: rules
         .filter((rule) => rule.resultCode !== 'pass')
         .map((rule) => ({
@@ -736,6 +810,7 @@ export class ActivityQualificationEvaluatorService {
           enforcementCode: rule.enforcementCode,
           resultCode: rule.resultCode as 'warn' | 'fail',
           message:
+            rule.missingProfile?.message ??
             rule.message ??
             (rule.ruleTypeCode === 'grade' && rule.value.kind === 'codes'
               ? gradeRequirementMessage(

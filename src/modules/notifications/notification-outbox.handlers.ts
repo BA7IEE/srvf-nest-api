@@ -7,6 +7,7 @@ import {
   UserStatus,
 } from '@prisma/client';
 
+import { beijingDateOnly } from '../../common/datetime/date-only.util';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import { SmsProviderRouter } from '../sms/sms-provider.router';
@@ -1000,10 +1001,22 @@ export class NotificationOutboxHandlers {
         status: UserStatus.ACTIVE,
         member: { status: MemberStatus.ACTIVE, deletedAt: null },
       }),
-      select: { phone: true },
+      select: {
+        phone: true,
+        member: { select: { memberProfile: { select: { birthDate: true, deletedAt: true } } } },
+      },
     });
     if (!user?.phone) return { effectPerformed: false };
 
+    // 入队后可能改生日、清空或删除档案。只比较当前北京月日，不把生日写入任务或日志。
+    const profile = user.member?.memberProfile;
+    if (
+      !profile?.birthDate ||
+      profile.deletedAt ||
+      beijingDateOnly(profile.birthDate).toISOString().slice(5, 10) !== payload.dateKey.slice(5)
+    ) {
+      return { effectPerformed: false };
+    }
     const dayStart = dateKeyStart(payload.dateKey);
     const alreadySent = await this.prisma.smsSendLog.count({
       where: {

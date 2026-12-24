@@ -13,7 +13,7 @@ import { NotificationOutboxService } from './notification-outbox.service';
 // 追加唯一第二个 expiry-reminder cron。第三个仍须新 D 档评审；retention 永走手动 SOP(D-QB-3)。
 //
 // 选取口径(评审稿 E-B5,拍板⑤「仅 User.phone」),全条件同时满足:
-//   MemberProfile.birthDate 月日 = 今天(固定 UTC+8 日界;birthDate 为必填列)
+//   MemberProfile.birthDate 月日 = 今天(固定 UTC+8 日界;没有出生日期时跳过)
 //   && profile 未软删 && Member ACTIVE 未软删
 //   && User 存在 && User.phone 非空 && User ACTIVE 未软删(MemberProfile.mobile 永不使用)
 //   2/29 仅闰年当天发(非闰年不发,不顺延;KISS 成文 §6.4)。
@@ -72,6 +72,7 @@ export class BirthdayGreetingService {
     const candidates = await this.prisma.memberProfile.findMany({
       where: {
         deletedAt: null,
+        birthDate: { not: null },
         member: { status: MemberStatus.ACTIVE, deletedAt: null },
       },
       select: {
@@ -91,6 +92,7 @@ export class BirthdayGreetingService {
 
     const targets: string[] = [];
     for (const row of candidates) {
+      if (row.birthDate === null) continue;
       const bd = utc8MonthDay(row.birthDate);
       if (bd.month !== month || bd.day !== day) continue;
       const user = row.member.users[0];

@@ -10,7 +10,7 @@ import {
 } from '@prisma/client';
 import request from 'supertest';
 
-import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import { BizCode, REGISTRATION_MESSAGES } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
 import { createCandidateSnapshotHash } from '../../src/modules/activity-registrations/activity-allocation-request-hash';
 import { loginAs } from '../fixtures/auth.fixture';
@@ -912,6 +912,32 @@ describe('activity batch4 allocation runtime', () => {
     expect(afterByMember.get(third.memberId)).toEqual(
       expect.objectContaining({ currentStatusCode: 'waitlisted', currentPositionId: null }),
     );
+  });
+
+  it('释放名额时重验独立性别要求，队首缺资料仍候补且不影响取消', async () => {
+    const queue = await buildFirstComeQueue('fc-gender-recheck');
+    await prisma.activity.update({
+      where: { id: queue.activityId },
+      data: { genderRequirementCode: 'female' },
+    });
+    await prisma.memberProfile.upsert({
+      where: { memberId: queue.head.memberId },
+      create: { memberId: queue.head.memberId, volunteerNo: 'TEST-V' },
+      update: { genderCode: null },
+    });
+    await request(httpServer(app))
+      .patch('/api/app/v1/my/registrations/' + queue.holderRegistrationId + '/cancel')
+      .set('Authorization', applicantAuth)
+      .send({ cancelReason: '释放名额' })
+      .expect(200);
+    expect(await identityOf(queue.activityId, queue.head.memberId)).toMatchObject({
+      currentStatusCode: 'waitlisted',
+      populationIncluded: false,
+      capacityReservationId: null,
+    });
+    expect(await identityOf(queue.activityId, queue.runnerUp.memberId)).toMatchObject({
+      currentStatusCode: 'waitlisted',
+    });
   });
 
   it('候补队首在被锁定选出之后才离队 ⇒ 递补跳过他,取消本身仍成功(锁后重验,不是锁前过滤)', async () => {
@@ -2969,6 +2995,45 @@ describe('activity batch4 allocation runtime', () => {
           where: { activityId: context.activityId, memberId: applicantMemberId },
         }),
       ).resolves.toBe(0);
+    }
+
+    // 接受邀请时使用队员当前资料，不能把被邀请当作已满足资格。
+    await prisma.memberProfile.upsert({
+      where: { memberId: applicantMemberId },
+      create: { memberId: applicantMemberId, volunteerNo: 'SYN-INVT' },
+      update: { genderCode: null, birthDate: null },
+    });
+    const gender = await invitedScenario('gender', { genderRequirementCode: 'female' });
+    const age = await invitedScenario('age');
+    const rule = await prisma.activityQualificationRuleSet.create({
+      data: {
+        activityId: age.activityId,
+        version: 1,
+        statusCode: 'draft',
+        rules: {
+          create: {
+            ruleTypeCode: 'age',
+            enforcementCode: 'block',
+            operator: 'between',
+            valueJson: { minYears: 18 },
+            sortOrder: 1,
+          },
+        },
+      },
+      select: { id: true },
+    });
+    await prisma.activityQualificationRuleSet.update({
+      where: { id: rule.id },
+      data: { statusCode: 'active' },
+    });
+    for (const [context, error, suffix] of [
+      [gender, REGISTRATION_MESSAGES.missingGender, 'missing-gender'],
+      [age, REGISTRATION_MESSAGES.missingBirthDate, 'missing-birth'],
+    ] as const) {
+      const response = await acceptWith(context, { formVersion: null, answers: [] }, suffix);
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({ code: error.code, message: error.message });
+      await expectRefusedWithoutWrite(context);
     }
 
     // ① 硬资格:申请人 gradeCode = 'level-1',规则只放行 'level-2' ⇒ block。

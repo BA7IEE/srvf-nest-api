@@ -40,7 +40,7 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
 
   async function createMemberWithProfile(input: {
     username: string;
-    birthDate: Date;
+    birthDate: Date | null;
     memberStatus?: 'ACTIVE' | 'INACTIVE';
     profileDeletedAt?: Date | null;
     userPhone?: string | null;
@@ -116,10 +116,15 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
     expect(await prisma.smsSendLog.count()).toBe(0);
   });
 
-  it('六类造数:仅全链命中者发送;send_logs 行字段正确(templateKey/providerType/codeId=null);summary 与 DB 一致', async () => {
+  it('七类造数:仅全链命中者发送;send_logs 行字段正确(templateKey/providerType/codeId=null);summary 与 DB 一致', async () => {
     await prisma.smsSettings.updateMany({ data: { templateIdBirthday: 'tpl-bd-001' } });
 
     const today = birthDateTodayUtc8();
+    await createMemberWithProfile({
+      username: 'bd_unknown',
+      birthDate: null,
+      userPhone: '13920000009',
+    });
     await createMemberWithProfile({ username: 'bd_hit', birthDate: today, userPhone: PHONE_HIT }); // ① 应发
     await createMemberWithProfile({
       username: 'bd_not_today',
@@ -207,5 +212,24 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
         where: { phone: PHONE_HIT2, templateKey: 'birthday-greeting', status: 'SENT' },
       }),
     ).toBe(1);
+  });
+  it('入队后清空或更正生日，执行时跳过且不写发送流水', async () => {
+    for (const [i, date] of [null, birthDateNotTodayUtc8()].entries()) {
+      const username = 'bd_cancel_' + i;
+      const phone = '1392000001' + i;
+      await createMemberWithProfile({
+        username,
+        birthDate: birthDateTodayUtc8(),
+        userPhone: phone,
+      });
+      expect((await job.runOnce()).enqueued).toBe(1);
+      const account = await prisma.user.findUniqueOrThrow({ where: { username } });
+      await prisma.memberProfile.update({
+        where: { memberId: account.memberId! },
+        data: { birthDate: date },
+      });
+      expect(await drainAll()).toBe(1);
+      expect(await prisma.smsSendLog.count({ where: { phone } })).toBe(0);
+    }
   });
 });

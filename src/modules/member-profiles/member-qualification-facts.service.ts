@@ -5,12 +5,21 @@ import { PrismaService } from '../../database/prisma.service';
 
 type PrismaTx = Prisma.TransactionClient;
 
+// 报名表校验前的性别预检。最终判断复用下方事务内带锁的资格事实。
+export async function readRegistrationGender(tx: PrismaTx, memberId: string) {
+  const profile = await tx.memberProfile.findFirst({
+    where: { memberId, deletedAt: null },
+    select: { genderCode: true },
+  });
+  return profile?.genderCode ?? null;
+}
+
 export interface MemberQualificationFacts {
   /** A missing or inactive member must never receive a volunteer fallback. */
   inactiveMember?: true;
   memberId: string;
   gradeCode: string | null;
-  profile: { genderCode: string; birthDate: Date } | null;
+  profile: LockedProfileRow | null;
   activeOrganizationIds: string[];
   activeOrganizationAncestorIds: string[];
 }
@@ -20,8 +29,8 @@ type LockedMemberRow = {
 };
 
 type LockedProfileRow = {
-  genderCode: string;
-  birthDate: Date;
+  genderCode: string | null;
+  birthDate: Date | null;
 };
 
 type LockedMembershipRow = {
