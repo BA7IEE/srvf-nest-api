@@ -10,6 +10,7 @@ import {
 import type { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { lockAndReadLiveMemberLifecycle } from '../members/member-lifecycle-lock';
+import { hasActivityStarted } from './activity-phase';
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -80,6 +81,21 @@ function toAuditSnapshot(row: WaitlistAuditRow): Record<string, unknown> {
   };
 }
 
+async function lockWaitlistActivity(tx: PrismaTx, activityId: string) {
+  const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "Activity"
+    WHERE id = ${activityId} AND "deletedAt" IS NULL
+    FOR UPDATE
+  `;
+  if (!locked.length) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+  const activity = await tx.activity.findFirst({
+    where: notDeletedWhere({ id: activityId }),
+    select: { title: true, statusCode: true, startAt: true, capacity: true },
+  });
+  if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+  return activity;
+}
+
 // 活动聚合内的候补递补引擎：调用方持有事务，本函数只在同一事务内锁 Activity、按 FIFO
 // claim 候补行、写 waitlisted→pending 与 registration.review audit。保持纯函数入口，避免
 // participation 兄弟模块之间引入 Service-to-Service 依赖；通知由调用方在同一 transaction 内 enqueue。
@@ -96,26 +112,15 @@ export async function promoteActivityWaitlist(args: {
   tx: PrismaTx;
   auditLogs: Pick<AuditLogsService, 'log'>;
 }): Promise<ActivityWaitlistPromotionResult> {
-  const locked = await args.tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM "Activity"
-    WHERE id = ${args.activityId} AND "deletedAt" IS NULL
-    FOR UPDATE
-  `;
-  if (locked.length === 0) {
-    throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-  }
-
-  const activity = await args.tx.activity.findFirst({
-    where: notDeletedWhere({ id: args.activityId }),
-    select: { title: true, statusCode: true, capacity: true },
-  });
-  if (!activity) {
-    throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-  }
+  const activity = await lockWaitlistActivity(args.tx, args.activityId);
 
   const promoted: ActivityWaitlistPromotionResult['promoted'] = [];
   const skippedRegistrationIds = new Set<string>();
-  if (activity.statusCode !== 'published' || args.maxPromotions === 0) {
+  if (
+    activity.statusCode !== 'published' ||
+    hasActivityStarted(activity) ||
+    args.maxPromotions === 0
+  ) {
     return { activityTitle: activity.title, promoted };
   }
 
@@ -173,6 +178,8 @@ export async function promoteActivityWaitlist(args: {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
     }
 
+    // 等待队员或报名行锁时可能刚好开场。
+    if (hasActivityStarted(activity)) break;
     const updated = await args.tx.activityRegistration.update({
       where: { id: lockedCandidate.id },
       data: { statusCode: transition.nextStatusCode },
@@ -219,23 +226,12 @@ export async function promoteActivityWaitlistWithinCapacity(
     activityPositionId: string | null;
   },
 ): Promise<ActivityWaitlistPromotionResult> {
-  const locked = await args.tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM "Activity"
-    WHERE id = ${args.activityId} AND "deletedAt" IS NULL
-    FOR UPDATE
-  `;
-  if (locked.length === 0) {
-    throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-  }
-
-  const activity = await args.tx.activity.findFirst({
-    where: notDeletedWhere({ id: args.activityId }),
-    select: { title: true, statusCode: true, capacity: true },
-  });
-  if (!activity) {
-    throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-  }
-  if (activity.statusCode !== 'published' || args.maxPromotions === 0) {
+  const activity = await lockWaitlistActivity(args.tx, args.activityId);
+  if (
+    activity.statusCode !== 'published' ||
+    hasActivityStarted(activity) ||
+    args.maxPromotions === 0
+  ) {
     return { activityTitle: activity.title, promoted: [] };
   }
 
@@ -316,27 +312,12 @@ export async function promoteActivityWaitlistsWithinSharedCapacity(args: {
   tx: PrismaTx;
   auditLogs: Pick<AuditLogsService, 'log'>;
 }): Promise<ActivityWaitlistPromotionResult> {
-  const locked = await args.tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM "Activity"
-    WHERE id = ${args.activityId} AND "deletedAt" IS NULL
-    FOR UPDATE
-  `;
-  if (locked.length === 0) {
-    throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-  }
-
-  const activity = await args.tx.activity.findFirst({
-    where: notDeletedWhere({ id: args.activityId }),
-    select: { title: true, statusCode: true, capacity: true },
-  });
-  if (!activity) {
-    throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-  }
+  const activity = await lockWaitlistActivity(args.tx, args.activityId);
 
   const promoted: ActivityWaitlistPromotionResult['promoted'] = [];
   // 去重但保序:同一条队列在一次调用里只该分到一份预算,重复列出不等于多领一次。
   const queues = [...new Set(args.orderedPositionIds)];
-  if (activity.statusCode !== 'published' || queues.length === 0) {
+  if (activity.statusCode !== 'published' || hasActivityStarted(activity) || queues.length === 0) {
     return { activityTitle: activity.title, promoted };
   }
 

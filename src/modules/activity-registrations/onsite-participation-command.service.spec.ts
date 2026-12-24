@@ -1,4 +1,5 @@
 import type { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
+import { onsiteParticipationTiming } from '../../common/activity-workflow/attendance-cutoff';
 import { Role, UserStatus } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -31,6 +32,48 @@ const identity = (registrationId: string): OnsiteLockedIdentity => ({
   capacityReservationId: null,
   populationIncluded: false,
   version: 1,
+});
+
+describe('到场补录的时点', () => {
+  const startAt = new Date('2099-01-01T01:00:00Z');
+  const endAt = new Date('2099-01-01T03:00:00Z');
+  const session = { startAt, endAt };
+  const activity = {
+    statusCode: 'published',
+    startAt,
+    endAt: new Date('2099-01-02T03:00:00Z'),
+    terminatedAt: null,
+  };
+
+  it('严格晚于本场结束才是事后补录，无需等到最后一场', () => {
+    expect(onsiteParticipationTiming(activity, session, endAt)).toEqual({ kind: 'live' });
+    expect(onsiteParticipationTiming(activity, session, new Date(endAt.getTime() + 1))).toEqual({
+      kind: 'post_end',
+      endAt,
+    });
+  });
+
+  it('活动改期后与场次不再重叠，不能把未来场次当成已结束的场次', () => {
+    const future = {
+      startAt: activity.endAt,
+      endAt: new Date(activity.endAt.getTime() + 3600_000),
+    };
+    expect(
+      onsiteParticipationTiming(activity, future, new Date(activity.endAt.getTime() + 1)),
+    ).toEqual({ kind: 'invalid_period' });
+  });
+
+  it('活动中止后只允许补录已开过的场次，按实际中止时刻截止', () => {
+    const terminatedAt = new Date('2099-01-01T02:00:00Z');
+    const stopped = { ...activity, statusCode: 'terminated', terminatedAt };
+    expect(onsiteParticipationTiming(stopped, session, endAt)).toEqual({
+      kind: 'post_end',
+      endAt: terminatedAt,
+    });
+    expect(
+      onsiteParticipationTiming(stopped, { startAt: endAt, endAt: activity.endAt }, activity.endAt),
+    ).toEqual({ kind: 'not_held' });
+  });
 });
 
 describe('OnsiteParticipationCommandService canonical-header boundary', () => {

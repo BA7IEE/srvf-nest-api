@@ -1,4 +1,4 @@
-import { activityPunchPeriod } from './activity-punch-period';
+import { activityPunchPeriod, punchSessionTimeSelect } from './activity-punch-period';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
@@ -28,7 +28,7 @@ export interface ReissuedSessionQrCredential {
  * 语义 = 维护者 2026-08-28 拍板的「作废旧码重签」:
  *   1. 该场次仍 active 的凭证全部作废(revokeReason = 场次改期),行形态与 `issue()`
  *      顶掉旧凭证的写法逐字一致;
- *   2. 按改期后的**当前**场次时间窗(checkIn 与 checkOut 四列)为 check_in / check_out
+ *   2. 按改期后的**当前**场次起止时间为 check_in / check_out
  *      各重签一条新凭证 —— 版本在该 (session, action) 内单调 +1,有效期从新窗口冻结,
  *      与 `issue()` 同一把尺子;**必须在 applySessions 落库之后调用**,否则冻结的还是旧窗口。
  *
@@ -56,8 +56,7 @@ export async function reissueSessionQrCredentialsInTransactionTrusted(
     where: { activityId: input.activityId, id: { in: sessionIds } },
     select: {
       id: true,
-      activity: { select: { startAt: true, endAt: true } },
-      terminationCheckOutDeadline: true,
+      ...punchSessionTimeSelect,
     },
     orderBy: { id: 'asc' },
   });
@@ -96,11 +95,7 @@ export async function reissueSessionQrCredentialsInTransactionTrusted(
       const credentialVersion = nextAttendanceQrCredentialVersion(
         latest?._max.credentialVersion ?? null,
       );
-      const { opensAt: validFrom, closesAt: validUntil } = activityPunchPeriod(
-        session.activity,
-        actionCode,
-        session.terminationCheckOutDeadline,
-      );
+      const { opensAt: validFrom, closesAt: validUntil } = activityPunchPeriod(session, actionCode);
       const id = randomUUID();
       const token = signAttendanceQrToken(
         {

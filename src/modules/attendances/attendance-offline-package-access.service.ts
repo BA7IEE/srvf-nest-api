@@ -1,4 +1,8 @@
-import { activityPunchPeriod } from './activity-punch-period';
+import {
+  activityPunchPeriod,
+  punchSessionTimeSelect,
+  type PunchSession,
+} from './activity-punch-period';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -158,7 +162,7 @@ export class AttendanceOfflinePackageAccessService {
     tx: PrismaTx,
     activityId: string,
     sessionId: string,
-  ): Promise<{ activity: { startAt: Date; endAt: Date }; workflowRevision: number }> {
+  ): Promise<PunchSession & { workflowRevision: number }> {
     const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "ActivitySession"
       WHERE "id" = ${sessionId}
@@ -170,7 +174,10 @@ export class AttendanceOfflinePackageAccessService {
     if (locked.length !== 1) throw new BizException(BizCode.BAD_REQUEST);
     const session = await tx.activitySession.findFirst({
       where: { id: sessionId, activityId, deletedAt: null, statusCode: 'scheduled' },
-      select: { activity: { select: { startAt: true, endAt: true } }, workflowRevision: true },
+      select: {
+        ...punchSessionTimeSelect,
+        workflowRevision: true,
+      },
     });
     if (!session) throw new BizException(BizCode.BAD_REQUEST);
     return session;
@@ -308,17 +315,10 @@ export class AttendanceOfflinePackageAccessService {
   ): Promise<boolean> {
     const session = await tx.activitySession.findFirst({
       where: { id: sessionId, activityId, deletedAt: null, statusCode: 'scheduled' },
-      select: {
-        activity: { select: { startAt: true, endAt: true } },
-        terminationCheckOutDeadline: true,
-      },
+      select: punchSessionTimeSelect,
     });
     if (!session) return false;
-    const { opensAt, closesAt } = activityPunchPeriod(
-      session.activity,
-      action,
-      session.terminationCheckOutDeadline,
-    );
+    const { opensAt, closesAt } = activityPunchPeriod(session, action);
     return at >= opensAt && at <= closesAt;
   }
 

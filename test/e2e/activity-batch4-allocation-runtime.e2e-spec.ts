@@ -784,6 +784,53 @@ describe('activity batch4 allocation runtime', () => {
     });
   });
 
+  it('开场后不能自助退报，负责人释放场次名额也不再自动递补', async () => {
+    const { activityId, holderRegistrationId, head, runnerUp } =
+      await buildFirstComeQueue('started');
+    const startAt = new Date(Date.now() - 60_000);
+    await prisma.activity.update({ where: { id: activityId }, data: { startAt } });
+    await prisma.activitySession.updateMany({ where: { activityId }, data: { startAt } });
+    const snapshot = () =>
+      prisma.activityParticipationIdentity.findMany({
+        where: { activityId },
+        select: {
+          currentStatusCode: true,
+          currentRevision: true,
+          capacityReservationId: true,
+          populationIncluded: true,
+        },
+        orderBy: { id: 'asc' },
+      });
+    const before = await snapshot();
+    const res = await request(httpServer(app))
+      .patch(`/api/app/v1/my/registrations/${holderRegistrationId}/cancel`)
+      .set('Authorization', applicantAuth)
+      .send({});
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/活动已开始.*取消报名.*负责人/);
+    expect(await snapshot()).toEqual(before);
+    await request(httpServer(app))
+      .patch(
+        `/api/app/v1/my/managed-activities/${activityId}/registrations/${holderRegistrationId}/cancel`,
+      )
+      .set('Authorization', managerAuth)
+      .send({ cancelReason: '负责人核实缺席' })
+      .expect(200);
+    expect(await identityOf(activityId, applicantMemberId)).toMatchObject({
+      currentStatusCode: 'cancelled',
+      populationIncluded: false,
+    });
+    for (const member of [head, runnerUp]) {
+      expect(await identityOf(activityId, member.memberId)).toMatchObject({
+        currentStatusCode: 'waitlisted',
+        populationIncluded: false,
+      });
+    }
+    expect(
+      await prisma.activityCapacityBucket.findMany({ where: { activityId, occupied: { gt: 0 } } }),
+    ).toEqual([]);
+  });
+
   it('uses first_come server acceptance facts rather than review timestamps for promotion order', async () => {
     const scenario = await createCandidateScenario({
       allocationModeCode: 'first_come',

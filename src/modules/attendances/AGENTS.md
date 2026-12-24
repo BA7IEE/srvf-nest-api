@@ -4,6 +4,8 @@
 
 ## QR、代签与离线
 
+- 签到、签退均按本场次起止时间（含两端）判断，活动边界和中止签退截止只能缩短打卡窗口。
+  本场签退截止后可按权限补签退，默认取本场截止时间。离线补传期限与允许打卡的时间分开判断。
 - AttendancePunchCommandService唯一PunchEvent writer/Activity根事务，
   access层仅消费调用方tx；锁序Activity→Session→Identity→QR/Event。
   QR服务只签发/作废/受保护render并同锁复核职责。

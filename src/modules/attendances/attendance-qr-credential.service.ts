@@ -1,4 +1,8 @@
-import { activityPunchPeriod } from './activity-punch-period';
+import {
+  activityPunchPeriod,
+  punchSessionTimeSelect,
+  type PunchSession,
+} from './activity-punch-period';
 import { randomUUID, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
@@ -164,10 +168,11 @@ export class AttendanceQrCredentialService {
         }
         const actionCode = args.actionCode as AttendanceQrActionCode;
         const { opensAt: validFrom, closesAt: validUntil } = activityPunchPeriod(
-          session.activity,
+          session,
           actionCode,
-          session.terminationCheckOutDeadline,
         );
+        if (validFrom >= validUntil)
+          throw new BizException(BizCode.ACTIVITY_SESSION_WINDOW_INVALID);
         const credentialVersion = nextAttendanceQrCredentialVersion(
           latest?.credentialVersion ?? null,
         );
@@ -298,11 +303,7 @@ export class AttendanceQrCredentialService {
           }
           const session = await this.lockSession(tx, args.activityId, credential.sessionId);
           const now = Date.now();
-          const period = activityPunchPeriod(
-            session.activity,
-            'check_out',
-            session.terminationCheckOutDeadline,
-          );
+          const period = activityPunchPeriod(session, 'check_out');
           if (
             now < Math.max(period.opensAt.getTime(), credential.validFrom.getTime()) ||
             now > Math.min(period.closesAt.getTime(), credential.validUntil.getTime())
@@ -457,10 +458,7 @@ export class AttendanceQrCredentialService {
     tx: PrismaTx,
     activityId: string,
     sessionId: string,
-  ): Promise<{
-    activity: { startAt: Date; endAt: Date };
-    terminationCheckOutDeadline: Date | null;
-  }> {
+  ): Promise<PunchSession> {
     const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "ActivitySession"
       WHERE "id" = ${sessionId}
@@ -472,10 +470,7 @@ export class AttendanceQrCredentialService {
     if (rows.length !== 1) throw new BizException(BizCode.BAD_REQUEST);
     const session = await tx.activitySession.findFirst({
       where: { id: sessionId, activityId, deletedAt: null, statusCode: 'scheduled' },
-      select: {
-        activity: { select: { startAt: true, endAt: true } },
-        terminationCheckOutDeadline: true,
-      },
+      select: punchSessionTimeSelect,
     });
     if (!session) throw new BizException(BizCode.BAD_REQUEST);
     return session;

@@ -213,7 +213,10 @@ describe('activity registration cancel participation evidence', () => {
     };
   }
 
-  async function seedPassRegistration(label: string): Promise<{
+  async function seedPassRegistration(
+    label: string,
+    startsInMinutes = -60,
+  ): Promise<{
     activityId: string;
     registrationId: string;
     sessionId: string;
@@ -221,13 +224,15 @@ describe('activity registration cancel participation evidence', () => {
   }> {
     user = await createMemberUser(label);
     const now = Date.now();
+    const startAt = new Date(now + startsInMinutes * 60_000);
+    const sessionStart = new Date(Math.max(now, startAt.getTime()));
     const activity = await prismaA.activity.create({
       data: {
         title: `Cancel Evidence ${label} ${++sequence}`,
         activityTypeCode: 'cancel-evidence',
         organizationId,
-        startAt: new Date(now - 60 * 60_000),
-        endAt: new Date(now + 60 * 60_000),
+        startAt,
+        endAt: new Date(sessionStart.getTime() + 60 * 60_000),
         location: 'Cancel Evidence E2E',
         locationLongitude: '114.0000000',
         locationLatitude: '22.0000000',
@@ -247,7 +252,7 @@ describe('activity registration cancel participation evidence', () => {
       select: { id: true },
     });
     const identity = await prismaA.$transaction(async (tx) => {
-      const identity = await seedParticipationIdentity(tx, registration.id, new Date(now));
+      const identity = await seedParticipationIdentity(tx, registration.id, sessionStart);
       await tx.activityEvidenceState.create({ data: { activityId: activity.id } });
       await tx.activityParticipationRevision.create({
         data: {
@@ -436,8 +441,11 @@ describe('activity registration cancel participation evidence', () => {
     }
   });
 
-  it('无打卡事实的场次身份不阻断取消，正常递补 waitlisted', async () => {
-    const fixture = await seedPassRegistration('no-check-in');
+  it.each([
+    { phase: '开场前', startsInMinutes: 60, expected: 'pending' },
+    { phase: '开场后', startsInMinutes: -60, expected: 'waitlisted' },
+  ])('$phase 无打卡时管理员可取消，候补状态为 $expected', async ({ startsInMinutes, expected }) => {
+    const fixture = await seedPassRegistration('no-check-in', startsInMinutes);
     const waitlistedUser = await createMemberUser('no-check-in-waitlisted');
     const waitlisted = await prismaA.activityRegistration.create({
       data: {
@@ -476,7 +484,7 @@ describe('activity registration cancel participation evidence', () => {
         where: { id: waitlisted.id },
         select: { statusCode: true },
       }),
-    ).toEqual({ statusCode: 'pending' });
+    ).toEqual({ statusCode: expected });
   });
 
   it('cancel-first:check-in 真实等待后以 22076 失败，零 AttendancePunchEvent', async () => {

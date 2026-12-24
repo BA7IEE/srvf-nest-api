@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PageResultDto } from '../../common/dto/pagination.dto';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizCode, REGISTRATION_MESSAGES } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { claimAtStatus } from '../../common/prisma/claim-at-status.util';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
@@ -10,6 +10,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { ActivityParticipationPolicy } from '../activities/activity-participation-policy';
+import { hasActivityStarted } from '../activities/activity-phase';
 import { promoteActivityWaitlistWithinCapacity } from '../activities/activity-waitlist-promotion';
 import { InsuranceRequirementService } from '../insurances/insurance-requirement.service';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -380,16 +381,22 @@ export class ActivityRegistrationsService {
       const activity = await tx.activity.findFirst({
         where: notDeletedWhere({ id: lockedReg.activityId }),
         select: {
+          startAt: true,
+          statusCode: true,
           title: true,
           publisher: { select: { memberId: true } },
         },
       });
+      if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      const cancelledAt = new Date();
+      if (hasActivityStarted(activity, cancelledAt)) {
+        throw new BizException(REGISTRATION_MESSAGES.selfCancelClosed);
+      }
       const cancellingMember = await tx.member.findUnique({
         where: { id: lockedReg.memberId },
         select: { memberNo: true, realName: true, nickname: true },
       });
 
-      const cancelledAt = new Date();
       await this.registrationLifecycle.cancelInTransactionTrusted(tx, {
         activityId: lockedReg.activityId,
         registrationId: lockedReg.id,

@@ -1258,6 +1258,27 @@ describe('activity batch6 offline package exact HTTP wire and writer', () => {
     ).resolves.toBe(0);
   });
 
+  it('limits offline punches to the selected session even when the activity is already running', async () => {
+    const scenario = await createScenario();
+    await submitApplicant(scenario);
+    const startAt = new Date(Date.now() + 60 * 60_000);
+    const endAt = new Date(startAt.getTime() + 30 * 60_000);
+    await prisma.activitySession.update({
+      where: { id: scenario.sessionId },
+      data: { startAt, endAt },
+    });
+    const { data: issued } = await issuePackage(app, managerAuth, scenario);
+    expect(decodePackageToken(issued.packageToken)).toMatchObject({
+      validFrom: startAt.toISOString(),
+      validUntil: endAt.toISOString(),
+    });
+    const staged = await upload(app, managerAuth, scenario, issued, signedUpload(issued, {}));
+    expect(staged.body.code).toBe(22099);
+    await expect(
+      prisma.attendancePunchEvent.count({ where: { offlinePackageId: issued.package.id } }),
+    ).resolves.toBe(0);
+  });
+
   it('AUD-0075 lists an event before the immutable package window as reject-only', async () => {
     const scenario = await createScenario();
     await submitApplicant(scenario);

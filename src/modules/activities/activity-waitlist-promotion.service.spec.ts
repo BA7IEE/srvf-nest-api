@@ -6,6 +6,7 @@ import {
   promoteActivityWaitlistsWithinSharedCapacity,
 } from './activity-waitlist-promotion';
 
+const startAt = new Date('2099-07-15T00:00:00Z');
 const registeredAt = new Date('2026-07-15T00:00:00.000Z');
 
 function row(
@@ -32,6 +33,32 @@ function row(
 }
 
 describe('promoteActivityWaitlist', () => {
+  it('开场后即使扩容也不再取候补队首', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'activity-1' }]),
+      activity: {
+        findFirst: jest.fn().mockResolvedValue({
+          title: '演练',
+          statusCode: 'published',
+          startAt: new Date(0),
+          capacity: 2,
+        }),
+      },
+      activityRegistration: { findFirst: jest.fn() },
+    };
+    const result = await promoteActivityWaitlist({
+      activityId: 'activity-1',
+      maxPromotions: 1,
+      actorUserId: 'user-1',
+      actorRoleSnap: Role.ADMIN,
+      auditMeta: { requestId: 'req-1', ip: null, ua: null },
+      tx: tx as never,
+      auditLogs: { log: jest.fn() },
+    });
+    expect(result.promoted).toEqual([]);
+    expect(tx.activityRegistration.findFirst).not.toHaveBeenCalled();
+  });
+
   it('锁 Activity 后按 FIFO 逐行 CAS，waitlisted→pending 并逐条写 promote audit', async () => {
     const r1 = row('r1', 'm1');
     const r2 = row('r2', 'm2');
@@ -40,7 +67,7 @@ describe('promoteActivityWaitlist', () => {
       activity: {
         findFirst: jest
           .fn()
-          .mockResolvedValue({ title: '演练', statusCode: 'published', capacity: 2 }),
+          .mockResolvedValue({ title: '演练', statusCode: 'published', startAt, capacity: 2 }),
       },
       member: {
         findFirst: jest
@@ -121,7 +148,7 @@ describe('promoteActivityWaitlist', () => {
       activity: {
         findFirst: jest
           .fn()
-          .mockResolvedValue({ title: '演练', statusCode: 'published', capacity: 1 }),
+          .mockResolvedValue({ title: '演练', statusCode: 'published', startAt, capacity: 1 }),
       },
       activityRegistration: { findFirst, update: jest.fn() },
     };
@@ -188,7 +215,7 @@ describe('promoteActivityWaitlist', () => {
       activity: {
         findFirst: jest
           .fn()
-          .mockResolvedValue({ title: '演练', statusCode: 'published', capacity: 1 }),
+          .mockResolvedValue({ title: '演练', statusCode: 'published', startAt, capacity: 1 }),
       },
       member: {
         findFirst: jest
@@ -239,7 +266,7 @@ describe('promoteActivityWaitlist', () => {
       activity: {
         findFirst: jest
           .fn()
-          .mockResolvedValue({ title: '演练', statusCode: 'published', capacity: 2 }),
+          .mockResolvedValue({ title: '演练', statusCode: 'published', startAt, capacity: 2 }),
       },
       activityPosition: {
         findFirst: jest.fn().mockResolvedValue({ capacity: 1 }),
@@ -284,7 +311,7 @@ describe('promoteActivityWaitlist', () => {
       activity: {
         findFirst: jest
           .fn()
-          .mockResolvedValue({ title: '演练', statusCode: 'published', capacity: 99 }),
+          .mockResolvedValue({ title: '演练', statusCode: 'published', startAt, capacity: 99 }),
       },
       activityPosition: {
         findFirst: jest.fn().mockResolvedValue({ capacity: 1 }),
@@ -323,7 +350,7 @@ describe('promoteActivityWaitlist', () => {
       activity: {
         findFirst: jest
           .fn()
-          .mockResolvedValue({ title: '演练', statusCode: 'published', capacity: null }),
+          .mockResolvedValue({ title: '演练', statusCode: 'published', startAt, capacity: null }),
       },
       activityPosition: { findFirst: jest.fn().mockResolvedValue(null) },
       member: { findFirst: jest.fn() },
@@ -369,7 +396,7 @@ describe('promoteActivityWaitlist', () => {
       activity: {
         findFirst: jest
           .fn()
-          .mockResolvedValue({ title: '演练', statusCode: 'published', capacity: 3 }),
+          .mockResolvedValue({ title: '演练', statusCode: 'published', startAt, capacity: 3 }),
       },
       activityPosition: { findFirst: jest.fn() },
       member: {
@@ -471,6 +498,7 @@ describe('promoteActivityWaitlistsWithinSharedCapacity', () => {
         findFirst: jest.fn().mockResolvedValue({
           title: '演练',
           statusCode: 'published',
+          startAt,
           capacity: options.activityCapacity,
         }),
       },

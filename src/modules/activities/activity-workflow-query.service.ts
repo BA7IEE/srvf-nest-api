@@ -247,14 +247,16 @@ export class ActivityWorkflowQueryService {
 
     const canAddOnsiteParticipation =
       ['published', 'terminated'].includes(row.statusCode) &&
-      ((row.statusCode === 'published' && row.endAt >= new Date()) ||
-        (this.workflowGate.isV11Enabled() && !this.workflowGate.isReadonlyMaintenance())) &&
       canReadRegistrations &&
       (await this.authz.can(user, 'activity-registration.create.record', {
         type: 'activity',
         id: activityId,
       })) &&
-      (await offersOnsiteParticipation(this.prisma, activityId)) &&
+      (await offersOnsiteParticipation(
+        this.prisma,
+        activityId,
+        this.workflowGate.isV11Enabled() && !this.workflowGate.isReadonlyMaintenance(),
+      )) &&
       !(await attendanceWriteBarrier(this.prisma, activityId));
 
     return {

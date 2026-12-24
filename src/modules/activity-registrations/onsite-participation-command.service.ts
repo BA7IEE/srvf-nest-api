@@ -1,10 +1,17 @@
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
-import { attendanceWriteBarrier } from '../../common/activity-workflow/attendance-cutoff';
+import {
+  attendanceWriteBarrier,
+  onsiteParticipationTiming,
+} from '../../common/activity-workflow/attendance-cutoff';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma, UserStatus } from '@prisma/client';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import {
+  ATTENDANCE_MESSAGES,
+  BizCode,
+  REGISTRATION_MESSAGES,
+} from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
@@ -216,14 +223,24 @@ export class OnsiteParticipationCommandService {
     const replay = await this.findExistingReceipt(input.tx, input.operationKey, input.requestHash);
     if (replay !== null) return replay;
 
+    if (activity.statusCode === 'cancelled')
+      throw new BizException(REGISTRATION_MESSAGES.onsiteCancelled);
+    if (activity.statusCode === 'completed')
+      throw new BizException(REGISTRATION_MESSAGES.onsiteCompleted);
     if (activity.statusCode !== 'published' && activity.statusCode !== 'terminated') {
-      throw new BizException(BizCode.ACTIVITY_NOT_PUBLISHED_PARTICIPATION_FORBIDDEN);
+      throw new BizException(REGISTRATION_MESSAGES.onsiteUnpublished);
     }
 
     // Activity is still FOR UPDATE here; formal posting and closure writers take that same root
     // lock before changing their facts. A new key therefore observes a serialized finality state.
-    const now = new Date();
-    await this.assertNewOnsiteParticipationIsStillOpen(input.tx, activity, now);
+    const barrier = await attendanceWriteBarrier(input.tx, activity.id);
+    if (barrier) {
+      throw new BizException(
+        barrier.code === ATTENDANCE_MESSAGES.sealed.code
+          ? REGISTRATION_MESSAGES.onsiteSealed
+          : REGISTRATION_MESSAGES.onsiteFrozen,
+      );
+    }
 
     const headers = await this.lockRegistrationHeaders(
       input.tx,
@@ -236,13 +253,23 @@ export class OnsiteParticipationCommandService {
       input.targetMemberId,
     );
 
-    const selectedPosition = await this.lockSessionAndPosition(
+    const { session, selectedPosition } = await this.lockSessionAndPosition(
       input.tx,
       input.activityId,
       input.sessionId,
       input.positionId,
     );
-    await this.assertOnsiteRequirementsAvailable(input.tx, input.activityId);
+    const now = new Date();
+    const timing = onsiteParticipationTiming(activity, session, now);
+    if (timing.kind === 'invalid_period')
+      throw new BizException(REGISTRATION_MESSAGES.onsiteInvalidPeriod);
+    if (timing.kind === 'not_held') throw new BizException(REGISTRATION_MESSAGES.onsiteNotHeld);
+    if (timing.kind === 'post_end') {
+      // 仅免除事前答题，不替队员填表，也不跳过资格、保险或容量检查。
+      this.workflowGate.assertV11WriteAllowed();
+    } else {
+      await this.assertNoOnsiteFormQuestions(input.tx, input.activityId);
+    }
     await this.assertActiveTargetMember(input.tx, input.targetMemberId);
     await this.assertGenderRequirement(
       input.tx,
@@ -299,6 +326,9 @@ export class OnsiteParticipationCommandService {
       targetIdentity !== null &&
       !decideOnsiteParticipationPass(targetIdentity.currentStatusCode).allowed
     ) {
+      if (['pass', 'attended', 'settled'].includes(targetIdentity.currentStatusCode)) {
+        throw new BizException(REGISTRATION_MESSAGES.onsiteDuplicate);
+      }
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
     }
     if (targetIdentity !== null && targetIdentity.capacityReservationId !== null) {
@@ -426,13 +456,13 @@ export class OnsiteParticipationCommandService {
         positionId: input.positionId,
         // Snapshot the cutoff at admission. A later reschedule must neither erase
         // the need to corroborate a late walk-in nor turn a normal entry into one.
-        ...(activity.statusCode === 'terminated' || now > activity.endAt
+        ...(timing.kind === 'post_end'
           ? {
               preferenceSnapshot: {
                 positionIds: input.positionId ? [input.positionId] : [],
                 onsiteTiming: {
                   postEnd: true,
-                  endAt: (activity.terminatedAt ?? activity.endAt).toISOString(),
+                  endAt: timing.endAt.toISOString(),
                 },
               },
             }
@@ -566,20 +596,6 @@ export class OnsiteParticipationCommandService {
     return activity;
   }
 
-  private async assertNewOnsiteParticipationIsStillOpen(
-    tx: PrismaTx,
-    activity: LockedActivity,
-    now: Date,
-  ): Promise<void> {
-    if (activity.statusCode === 'terminated' || now > activity.endAt)
-      this.workflowGate.assertV11WriteAllowed();
-    // Natural end does not close the registration roster. Preserve the onsite
-    // command's existing refusal code and exact-replay semantics.
-    if (await attendanceWriteBarrier(tx, activity.id)) {
-      throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
-    }
-  }
-
   private async lockRegistrationHeaders(
     tx: PrismaTx,
     activityId: string,
@@ -678,9 +694,9 @@ export class OnsiteParticipationCommandService {
     activityId: string,
     sessionId: string,
     positionId: string | null,
-  ): Promise<LockedPosition | null> {
-    const sessions = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id"
+  ) {
+    const sessions = await tx.$queryRaw<Array<{ startAt: Date; endAt: Date }>>(Prisma.sql`
+      SELECT "startAt", "endAt"
       FROM "ActivitySession"
       WHERE "id" = ${sessionId}
         AND "activityId" = ${activityId}
@@ -688,7 +704,8 @@ export class OnsiteParticipationCommandService {
         AND "statusCode" = 'scheduled'
       FOR UPDATE
     `);
-    if (sessions.length !== 1) throw new BizException(BizCode.BAD_REQUEST);
+    if (sessions.length !== 1) throw new BizException(REGISTRATION_MESSAGES.onsiteSession);
+    const session = sessions[0];
 
     const positions = await tx.$queryRaw<LockedPosition[]>(Prisma.sql`
       SELECT "id", "genderRequirementCode", "qualificationRuleSetId"
@@ -701,14 +718,14 @@ export class OnsiteParticipationCommandService {
     `);
     if (positionId === null) {
       if (positions.length > 0) throw new BizException(BizCode.ACTIVITY_POSITION_REQUIRED);
-      return null;
+      return { session, selectedPosition: null };
     }
     const selectedPosition = positions.find((position) => position.id === positionId) ?? null;
-    if (selectedPosition === null) throw new BizException(BizCode.BAD_REQUEST);
-    return selectedPosition;
+    if (selectedPosition === null) throw new BizException(REGISTRATION_MESSAGES.onsitePosition);
+    return { session, selectedPosition };
   }
 
-  private async assertOnsiteRequirementsAvailable(tx: PrismaTx, activityId: string): Promise<void> {
+  private async assertNoOnsiteFormQuestions(tx: PrismaTx, activityId: string): Promise<void> {
     const forms = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id"
       FROM "RegistrationFormVersion"
@@ -725,7 +742,7 @@ export class OnsiteParticipationCommandService {
         FOR SHARE
       `);
       if (fields.length > 0) {
-        throw new BizException(BizCode.ACTIVITY_ONSITE_REQUIREMENTS_UNAVAILABLE);
+        throw new BizException(REGISTRATION_MESSAGES.onsiteForm);
       }
     }
   }
@@ -737,7 +754,7 @@ export class OnsiteParticipationCommandService {
     });
     if (member === null) throw new BizException(BizCode.MEMBER_NOT_FOUND);
     if (member.status !== MemberStatus.ACTIVE) {
-      throw new BizException(BizCode.MEMBER_INACTIVE);
+      throw new BizException(REGISTRATION_MESSAGES.onsiteInactive);
     }
   }
 

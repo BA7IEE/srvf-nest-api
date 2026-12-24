@@ -1163,6 +1163,40 @@ describe('ActivityRegistrationsService (characterization)', () => {
   });
 
   describe('audit recorder wiring', () => {
+    it.each(['pending', 'waitlisted', 'pass'])(
+      'cancelMy(%s) 在开场这一刻起拒绝，未打卡也不释放名额或写审计',
+      async (statusCode) => {
+        const startAt = new Date('2099-03-10T01:00:00Z');
+        const prisma = makePrismaMock();
+        const recorder = makeAuditRecorderMock();
+        prisma.user.findFirst.mockResolvedValue({ memberId: 'mem-1' });
+        prisma.activityRegistration.findFirst.mockResolvedValue(
+          makeRegRow({ statusCode, activityId: 'act-1', memberId: 'mem-1' }),
+        );
+        prisma.activity.findFirst.mockResolvedValue(
+          makeActivityRow({ startAt, endAt: new Date(startAt.getTime() + 3600_000) }),
+        );
+        prisma.activityRegistration.update.mockResolvedValue(
+          makeRegRow({ statusCode: 'cancelled', activityId: 'act-1', memberId: 'mem-1' }),
+        );
+        const service = makeService(
+          prisma,
+          recorder,
+          makeStateMachineMock({ allowed: true, nextStatusCode: 'cancelled' }),
+        );
+        jest.useFakeTimers({ now: startAt });
+        try {
+          await expect(
+            service.cancelMy('reg-1', {}, makeCurrentUser({ id: 'user-1', role: Role.USER }), META),
+          ).rejects.toThrow(/活动已开始.*取消报名.*负责人/);
+          expect(prisma.activityRegistration.update).not.toHaveBeenCalled();
+          expect(recorder.logCancel).not.toHaveBeenCalled();
+        } finally {
+          jest.useRealTimers();
+        }
+      },
+    );
+
     it('cancelAdmin:已有新版参与证据 → 21033,不取消 / 不审计', async () => {
       const prisma = makePrismaMock();
       const recorder = makeAuditRecorderMock();

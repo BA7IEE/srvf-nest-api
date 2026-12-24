@@ -399,6 +399,96 @@ describe('activity batch5 punch runtime', () => {
     expect(otherEventCount).toBe(0);
   });
 
+  it('跨天活动按场次签发二维码和显示时间，旧码也不能在其他场次打卡', async () => {
+    const scenario = await createScenario();
+    const { activityId, sessionId } = scenario;
+    const startAt = new Date('2099-12-15T15:30:00Z'); // 北京 23:30 到次日 00:30
+    const endAt = new Date('2099-12-15T16:30:00Z');
+    const nextDay = new Date('2099-12-16T02:00:00Z');
+    await prisma.activity.update({ where: { id: activityId }, data: { endAt: nextDay } });
+    await prisma.activitySession.update({ where: { id: sessionId }, data: { endAt: nextDay } });
+    await submitApplicant(scenario);
+    // 模拟历史上已签出的整场宽窗口码。调整场次后即使旧码仍有效，也要按本场重新判定。
+    const issued = await issueCredential(scenario, 'check-in', 'batch5-wide-check-in');
+    const oldToken = await tokenForCredential(issued.body.data.credentialId as string);
+    await prisma.activitySession.update({ where: { id: sessionId }, data: { startAt, endAt } });
+    await prisma.activitySession.create({
+      data: {
+        activityId,
+        code: 'earlier',
+        name: '第一场',
+        locationText: '场地',
+        startAt: FUTURE_START,
+        endAt: FUTURE_END,
+        checkInOpenAt: FUTURE_START,
+        checkInCloseAt: FUTURE_END,
+        checkOutOpenAt: FUTURE_START,
+        checkOutCloseAt: FUTURE_END,
+        locationRequired: false,
+        locationPolicySourceCode: 'session',
+        statusCode: 'scheduled',
+      },
+    });
+    const exit = await issueCredential(scenario, 'check-out', 'batch5-session-out');
+    const exitToken = await tokenForCredential(exit.body.data.credentialId as string);
+    const list = await request(httpServer(app))
+      .get(`${onsitePath(scenario)}/sessions`)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(list.body.data.items).toContainEqual(
+      expect.objectContaining({
+        sessionId,
+        checkInOpenAt: startAt.toISOString(),
+        checkInCloseAt: endAt.toISOString(),
+        checkOutOpenAt: startAt.toISOString(),
+        checkOutCloseAt: endAt.toISOString(),
+      }),
+    );
+    const punch = (action: 'check-in' | 'check-out', qrToken: string, auth: string) =>
+      request(httpServer(app))
+        .post(selfPunchPath(scenario, action))
+        .set('Authorization', auth)
+        .send({ qrToken, eventKey: `batch5-session-${++sequence}` });
+    freezeSystemTime(FUTURE_START);
+    const early = (await loginAs(app, applicantUsername)).authHeader;
+    expectBizError(
+      await punch('check-in', oldToken, early),
+      BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    );
+    expect(await prisma.attendancePunchEvent.count({ where: { activityId } })).toBe(0);
+    const state = await request(httpServer(app))
+      .get(`/api/app/v1/activities/${activityId}/sessions/${sessionId}/my-punch-state`)
+      .set('Authorization', early)
+      .expect(200);
+    expect(state.body.data.actionAvailability).toMatchObject({
+      status: 'not_started',
+      opensAt: startAt.toISOString(),
+      closesAt: endAt.toISOString(),
+    });
+    expect(exit.body.data).toMatchObject({
+      validFrom: startAt.toISOString(),
+      validUntil: endAt.toISOString(),
+    });
+    freezeSystemTime(startAt);
+    const atStart = (await loginAs(app, applicantUsername)).authHeader;
+    await punch('check-in', oldToken, atStart).expect(201);
+    freezeSystemTime(endAt);
+    const atEnd = (await loginAs(app, applicantUsername)).authHeader;
+    freezeSystemTime(new Date(endAt.getTime() + 1));
+    expectBizError(
+      await punch('check-out', exitToken, atEnd),
+      BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW,
+    );
+    freezeSystemTime(endAt);
+    await punch('check-out', exitToken, atEnd).expect(201);
+    const id = await participationIdentityIdFor(scenario);
+    const closed = await prisma.participantServiceSegmentRevision.findFirstOrThrow({
+      where: { participationIdentityId: id, statusCode: { not: 'superseded' } },
+      select: { checkInAt: true, checkOutAt: true },
+    });
+    expect(closed).toEqual({ checkInAt: startAt, checkOutAt: endAt });
+  });
+
   it('rejects checkout after the activity end even inside the old checkout period', async () => {
     const scenario = await createScenario();
     await submitApplicant(scenario);
@@ -1132,6 +1222,7 @@ describe('activity batch5 punch runtime', () => {
     });
 
     freezeSystemTime(new Date('2099-12-15T08:10:00.000Z'));
+    const closeAuth = (await loginAs(app, managerUsername)).authHeader;
     const earlyClosePayload = {
       participationIdentityId: identityId,
       reason: '需立即离场',
@@ -1139,7 +1230,7 @@ describe('activity batch5 punch runtime', () => {
     };
     const earlyClose = await request(httpServer(app))
       .post(`${onsitePath(scenario)}/sessions/${scenario.sessionId}/early-departure-close`)
-      .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+      .set('Authorization', closeAuth)
       .send(earlyClosePayload);
     expect(earlyClose.status).toBe(201);
     expect(earlyClose.body.data).toMatchObject({
@@ -1149,18 +1240,19 @@ describe('activity batch5 punch runtime', () => {
 
     const earlyCloseReplay = await request(httpServer(app))
       .post(`${onsitePath(scenario)}/sessions/${scenario.sessionId}/early-departure-close`)
-      .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+      .set('Authorization', closeAuth)
       .send(earlyClosePayload);
     expect(earlyCloseReplay.status).toBe(201);
     expect(earlyCloseReplay.body).toEqual(earlyClose.body);
 
     const earlyCloseConflict = await request(httpServer(app))
       .post(`${onsitePath(scenario)}/sessions/${scenario.sessionId}/early-departure-close`)
-      .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+      .set('Authorization', closeAuth)
       .send({ ...earlyClosePayload, reason: '改成另一条原因' });
     expectBizError(earlyCloseConflict, BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
 
     freezeSystemTime(new Date('2099-12-15T08:06:00.000Z'));
+    const voidAuth = (await loginAs(app, managerUsername)).authHeader;
     const correctionPath = `${onsitePath(scenario)}/punch-events/${earlyClose.body.data.eventId as string}/void`;
     const correctionPayload = {
       operationKey: `batch5-correction-void-${++sequence}`,
@@ -1168,14 +1260,14 @@ describe('activity batch5 punch runtime', () => {
     };
     const voided = await request(httpServer(app))
       .post(correctionPath)
-      .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+      .set('Authorization', voidAuth)
       .send(correctionPayload);
     expect(voided.status).toBe(201);
     expect(voided.body.data).toMatchObject({ eventTypeCode: 'void', segmentStatusCode: 'open' });
 
     const voidAgain = await request(httpServer(app))
       .post(`${onsitePath(scenario)}/punch-events/${earlyClose.body.data.eventId as string}/void`)
-      .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+      .set('Authorization', voidAuth)
       .send({ operationKey: `batch5-correction-void-again-${++sequence}`, reason: '不得重复作废' });
     expectBizError(voidAgain, BizCode.ATTENDANCE_PUNCH_EVENT_ALREADY_VOIDED);
 
@@ -1191,6 +1283,7 @@ describe('activity batch5 punch runtime', () => {
     });
 
     freezeSystemTime(new Date('2099-12-15T08:35:00.000Z'));
+    const replaceAuth = (await loginAs(app, managerUsername)).authHeader;
     const replacementPath = `${onsitePath(scenario)}/punch-events/${checkOut.body.data.eventId as string}/replace`;
     const replacementPayload = {
       operationKey: `batch5-correction-replace-${++sequence}`,
@@ -1198,7 +1291,7 @@ describe('activity batch5 punch runtime', () => {
     };
     const replaced = await request(httpServer(app))
       .post(replacementPath)
-      .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+      .set('Authorization', replaceAuth)
       .send(replacementPayload);
     expect(replaced.status).toBe(201);
     expect(replaced.body.data).toMatchObject({
@@ -1214,14 +1307,14 @@ describe('activity batch5 punch runtime', () => {
     ] as const) {
       const replay = await request(httpServer(app))
         .post(path)
-        .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+        .set('Authorization', replaceAuth)
         .send(payload);
       expect(replay.status).toBe(201);
       expect(replay.body.data).toEqual(first.body.data);
     }
     const conflictingReplay = await request(httpServer(app))
       .post(correctionPath)
-      .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
+      .set('Authorization', replaceAuth)
       .send({ ...correctionPayload, reason: '与原更正原因不符' });
     expectBizError(conflictingReplay, BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
 
