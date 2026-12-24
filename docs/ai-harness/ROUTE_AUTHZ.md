@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:044b6548961f783cc465dd5dacbc31ee6455e4ddad7208cfd7b74ed93a6ff867 |
-| endpoint count | 700 |
-| legacy [auth] count | 208 |
+| inputDigest | sha256:933d80e5207af3fcc41f51df095a09294398d31dfb6f2a2d6dec3706244ad3b2 |
+| endpoint count | 708 |
+| legacy [auth] count | 210 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -29,8 +29,8 @@
 
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
-| admin | 320 | 320 | 0 |
-| app | 231 | 231 | 0 |
+| admin | 324 | 324 | 0 |
+| app | 235 | 235 | 0 |
 | system | 103 | 103 | 0 |
 | auth | 28 | 28 | 0 |
 | open | 16 | 16 | 0 |
@@ -41,8 +41,8 @@
 | marker | count |
 |---|---:|
 | public | 39 |
-| rbac | 453 |
-| auth | 208 |
+| rbac | 459 |
+| auth | 210 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -64,11 +64,12 @@
 | admin individual | GET /api/admin/v1/activities/options | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/activities.controller.ts:99; src/modules/activities/activities.controller.ts:110 |
 | admin individual | GET /api/admin/v1/activities/organization-options | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:70; src/modules/activities/controllers/admin-simple-activities.controller.ts:85 |
 | admin individual | GET /api/admin/v1/activities/template-version-options | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:88; src/modules/activities/controllers/admin-simple-activities.controller.ts:112 |
-| admin individual | GET /api/admin/v1/group-rosters | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:32; src/modules/members/group-roster.controller.ts:39 |
+| admin individual | GET /api/admin/v1/group-rosters | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:42; src/modules/members/group-roster.controller.ts:49 |
 | admin individual | GET /api/admin/v1/me | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/users/controllers/admin-me.controller.ts:34; src/modules/users/controllers/admin-me.controller.ts:43 |
 | admin individual | GET /api/admin/v1/meta/dashboard-summary | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:59; src/modules/meta/meta.controller.ts:68 |
 | admin individual | GET /api/admin/v1/meta/participation-overview | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:71; src/modules/meta/meta.controller.ts:86 |
 | admin individual | GET /api/admin/v1/my/activity-place-presets | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:60; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:66 |
+| admin individual | GET /api/admin/v1/supervised-rosters | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:193; src/modules/members/group-roster.controller.ts:200 |
 | admin individual | POST /api/admin/v1/activities/:id/publish-reviews | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:261; src/modules/activities/controllers/admin-simple-activities.controller.ts:293 |
 | admin individual | POST /api/admin/v1/contents/:id/attachments/confirm | RBAC; admission=-; codes=attachment.upload.content-file,attachment.upload.content-image; require=any; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:248; src/modules/content/content-admin.controller.ts:274 |
 | admin individual | POST /api/admin/v1/my/activity-place-presets | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:69; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:81 |
@@ -79,7 +80,7 @@
 | app tag family | Mobile - Activity Registration Upload Sessions (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:78 |
 | app tag family | Mobile - Activity Registrations (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-activity-registrations.controller.ts:29 |
 | app tag family | Mobile - Content (2) | LOGIN_SCOPED; admission=app-member; codes=content.read.record; require=all; scopes=visibility:content-visibility; engine=authz-scoped | code | src/modules/content/content-app.controller.ts:36 |
-| app tag family | Mobile - Group Rosters (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:72 |
+| app tag family | Mobile - Group Rosters (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:114 |
 | app tag family | Mobile - Managed Activities (40) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1465 |
 | app tag family | Mobile - Managed Activity Allocation Batches (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135 |
 | app tag family | Mobile - Managed Activity Attendance QR (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:52 |
@@ -105,6 +106,7 @@
 | app tag family | Mobile - My Registrations (7) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:113 |
 | app tag family | Mobile - My Team Join (3) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/team-join/team-join-applications.app.controller.ts:76 |
 | app tag family | Mobile - Notifications (6) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:52 |
+| app tag family | Mobile - Supervised Rosters (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:265 |
 | auth/system/integration individual | GET /api/integration/v1/me | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=-; principals=SERVICE,DELEGATED | code | src/modules/integration-api/integration-api.controller.ts:22; src/modules/integration-api/integration-api.controller.ts:33 |
 | auth/system/integration individual | GET /api/system/v1/authz/me/effective-permissions | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/authz/effective-permissions.controller.ts:22; src/modules/authz/effective-permissions.controller.ts:33 |
 | auth/system/integration individual | GET /api/system/v1/dict-options/:typeCode | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/dictionaries/dictionaries.controller.ts:41; src/modules/dictionaries/dictionaries.controller.ts:47 |
@@ -126,7 +128,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:044b6548961f783cc465dd5dacbc31ee6455e4ddad7208cfd7b74ed93a6ff867",
+  "inputDigest": "sha256:933d80e5207af3fcc41f51df095a09294398d31dfb6f2a2d6dec3706244ad3b2",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -3231,6 +3233,43 @@
       }
     },
     {
+      "routeKey": "GET /api/admin/v1/supervised-rosters",
+      "controller": "SupervisedRosterController",
+      "handler": "options",
+      "legacy": "auth",
+      "policy": {
+        "admission": null,
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "org-scope"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/admin/v1/supervised-rosters/:id/members",
+      "controller": "SupervisedRosterController",
+      "handler": "list",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.read.record",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "org-scope"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "GET /api/admin/v1/supervision-assignments",
       "controller": "SupervisionAssignmentsController",
       "handler": "list",
@@ -5156,6 +5195,43 @@
         "require": "all",
         "scopes": [
           "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/supervised-rosters",
+      "controller": "AppSupervisedRosterController",
+      "handler": "options",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "org-scope"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/supervised-rosters/:id/members",
+      "controller": "AppSupervisedRosterController",
+      "handler": "list",
+      "legacy": "rbac",
+      "policy": {
+        "admission": "app-member",
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.read.record",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "org-scope"
         ],
         "engine": "authz-scoped"
       }
@@ -8600,6 +8676,31 @@
       }
     },
     {
+      "routeKey": "POST /api/admin/v1/group-rosters/:id/contact",
+      "controller": "GroupRosterController",
+      "handler": "contact",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.read.group-roster",
+            "scope": null
+          },
+          {
+            "code": "member.read.roster-contact",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "org-scope"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "POST /api/admin/v1/members",
       "controller": "MembersController",
       "handler": "create",
@@ -9452,6 +9553,31 @@
       }
     },
     {
+      "routeKey": "POST /api/admin/v1/supervised-rosters/:id/contact",
+      "controller": "SupervisedRosterController",
+      "handler": "contact",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.read.record",
+            "scope": null
+          },
+          {
+            "code": "member.read.roster-contact",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "org-scope"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "POST /api/admin/v1/supervision-assignments",
       "controller": "SupervisionAssignmentsController",
       "handler": "create",
@@ -9912,6 +10038,31 @@
         "require": "all",
         "scopes": [
           "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "POST /api/app/v1/my/group-rosters/:id/contact",
+      "controller": "AppGroupRosterController",
+      "handler": "contact",
+      "legacy": "rbac",
+      "policy": {
+        "admission": "app-member",
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.read.group-roster",
+            "scope": null
+          },
+          {
+            "code": "member.read.roster-contact",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "org-scope"
         ],
         "engine": "authz-scoped"
       }
@@ -11403,6 +11554,31 @@
         "require": "all",
         "scopes": [
           "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "POST /api/app/v1/my/supervised-rosters/:id/contact",
+      "controller": "AppSupervisedRosterController",
+      "handler": "contact",
+      "legacy": "rbac",
+      "policy": {
+        "admission": "app-member",
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.read.record",
+            "scope": null
+          },
+          {
+            "code": "member.read.roster-contact",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "org-scope"
         ],
         "engine": "authz-scoped"
       }
@@ -12935,7 +13111,7 @@
 
 ## Permission code surface
 
-> 每条权限码守着哪些端点。**240 条码有端点;其中 101 条守多于一个端点。**
+> 每条权限码守着哪些端点。**241 条码有端点;其中 102 条守多于一个端点。**
 >
 > ⚠️ **本节只做归因,不做检测。** 权限码总数不变**不能**证明权限说明没过期 —— 已有的码会
 > 长出新的消费入口而总数不动(B7 受众标签即实例:3 个新端点、0 个新码)。但「码长出新端点」
@@ -12951,13 +13127,13 @@
 | `attendance.read.sheet` | 14 | GET /api/admin/v1/activities/:activityId/check-ins · GET /api/admin/v1/activities/:activityId/feedback-summary · GET /api/admin/v1/activities/:activityId/feedbacks · GET /api/admin/v1/activities/:activityId/participation-ledger · GET /api/admin/v1/activities/:activityId/participation-summary · GET /api/admin/v1/activities/:activityId/reconciliation · GET /api/admin/v1/attendance-settlements · GET /api/admin/v1/attendance-settlements/:id/posting-batch · GET /api/admin/v1/attendance-settlements/:settlementVersionId/review-detail · GET /api/admin/v1/members/:memberId/contribution-summary · GET /api/admin/v1/members/:memberId/participation-ledger · GET /api/admin/v1/members/:memberId/participation-summary · GET /api/admin/v1/members/:memberId/participation-time-proof · GET /api/admin/v1/meta/participation-overview |
 | `activity.time-settlement.read` | 11 | GET /api/app/v1/my/managed-activities/:activityId/time-corrections · GET /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId · GET /api/app/v1/my/managed-activities/:activityId/time-corrections/segment-sources · GET /api/app/v1/my/managed-activities/:activityId/time-settlement · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/allocations/:allocationRevisionId · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/buckets · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/ledger · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/shadow · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/revisions/:timeRevisionId/sources · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/sources · GET /api/app/v1/my/managed-activities/:activityId/time-settlement/versions/:settlementVersionId/correction-ledger |
 | `activity.update.record` | 11 | DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId · GET /api/admin/v1/activities/:id/registration-form · PATCH /api/admin/v1/activities/:activityId/positions/:activityPositionId · PATCH /api/admin/v1/activities/:id · POST /api/admin/v1/activities/:activityId/positions · PUT /api/admin/v1/activities/:id/cover · PUT /api/admin/v1/activities/:id/gallery · PUT /api/admin/v1/activities/:id/metric-selection · PUT /api/admin/v1/activities/:id/registration-form · PUT /api/admin/v1/activities/:id/simple-draft · PUT /api/app/v1/my/managed-activities/:activityId/metric-selection |
+| `member.read.record` | 10 | GET /api/admin/v1/members · GET /api/admin/v1/members/:id · GET /api/admin/v1/members/:id/audience-tags · GET /api/admin/v1/members/:id/official-portrait · GET /api/admin/v1/members/options · GET /api/admin/v1/organizations/:orgId/members/options · GET /api/admin/v1/supervised-rosters/:id/members · GET /api/app/v1/my/supervised-rosters/:id/members · POST /api/admin/v1/supervised-rosters/:id/contact · POST /api/app/v1/my/supervised-rosters/:id/contact |
 | `activity.settlement-final-review.record` | 9 | GET /api/app/v1/my/managed-activities/:activityId/time-correction-jobs · GET /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId · POST /api/admin/v1/attendance-settlements/:id/final-approve · POST /api/admin/v1/attendance-settlements/:id/final-return · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/commit-jobs/:jobId/retry · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/prepare · POST /api/app/v1/my/managed-activities/:activityId/time-corrections/:requestId/review |
 | `activity.outcome.read` | 8 | GET /api/app/v1/my/managed-activities/:activityId/ending-workbench · GET /api/app/v1/my/managed-activities/:activityId/metric-candidates · GET /api/app/v1/my/managed-activities/:activityId/metric-candidates/:candidateId · GET /api/app/v1/my/managed-activities/:activityId/outcome-confirmed · GET /api/app/v1/my/managed-activities/:activityId/outcome-report · GET /api/app/v1/my/managed-activities/:activityId/outcomes · GET /api/app/v1/my/managed-activities/:activityId/outcomes/:outcomeRevisionId · POST /api/app/v1/my/managed-activities/outcome-reports/query |
 | `activity-registration.read.record` | 7 | GET /api/admin/v1/activities/:activityId/participation-summary · GET /api/admin/v1/activities/:activityId/reconciliation · GET /api/admin/v1/activities/:activityId/registrations · GET /api/admin/v1/activities/:activityId/registrations/export · GET /api/admin/v1/members/:memberId/registrations · GET /api/admin/v1/meta/participation-overview · GET /api/admin/v1/registrations |
 | `activity.create.cross-org` | 7 | PATCH /api/app/v1/my/managed-activities/:activityId · POST /api/app/v1/my/managed-activities · POST /api/app/v1/my/managed-activities/:activityId/clone · POST /api/app/v1/my/managed-activities/:activityId/transfer-initiator · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional |
 | `activity.create.record` | 7 | POST /api/admin/v1/activities · POST /api/admin/v1/activities/from-template · POST /api/admin/v1/activities/simple-direct · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional · PUT /api/admin/v1/activities/:id/simple-draft |
 | `recruitment-application.read.record` | 7 | GET /api/admin/v1/recruitment/applications · GET /api/admin/v1/recruitment/applications/:applicationId/certificate-claims · GET /api/admin/v1/recruitment/applications/:id · GET /api/admin/v1/recruitment/certificate-claims/:id · GET /api/admin/v1/recruitment/cycles/:id/publicity-list · GET /api/admin/v1/recruitment/cycles/:id/stats · POST /api/admin/v1/recruitment/applications/export |
-| `member.read.record` | 6 | GET /api/admin/v1/members · GET /api/admin/v1/members/:id · GET /api/admin/v1/members/:id/audience-tags · GET /api/admin/v1/members/:id/official-portrait · GET /api/admin/v1/members/options · GET /api/admin/v1/organizations/:orgId/members/options |
 | `org.read.node` | 6 | GET /api/admin/v1/organizations · GET /api/admin/v1/organizations/:id · GET /api/admin/v1/organizations/options · GET /api/admin/v1/organizations/tree · GET /api/admin/v1/organizations/tree-options · GET /api/admin/v1/organizations/tree-with-summary |
 | `supervision-assignment.read.record` | 6 | GET /api/admin/v1/members/:memberId/supervision-scope · GET /api/admin/v1/organizations/:orgId/supervisors · GET /api/admin/v1/supervision-assignments · GET /api/admin/v1/supervision-assignments/:id · GET /api/admin/v1/supervision-assignments/page · POST /api/admin/v1/supervision-assignments/coverage-preview |
 | `activity-metric.read.catalog` | 5 | GET /api/admin/v1/activity-metric-definitions · GET /api/admin/v1/activity-metric-definitions/:id · GET /api/admin/v1/activity-metric-rule-bindings · GET /api/admin/v1/activity-metric-sets · GET /api/admin/v1/activity-metric-sets/:id |
@@ -12980,6 +13156,8 @@
 | `contribution-policy.read.catalog` | 4 | GET /api/system/v1/contribution-policies · GET /api/system/v1/contribution-policies/:id · GET /api/system/v1/contribution-policies/:id/versions · GET /api/system/v1/contribution-policies/:id/versions/:versionId |
 | `dict.read.item` | 4 | GET /api/integration/v1/reference/activity-types · GET /api/system/v1/dict-items · GET /api/system/v1/dict-items/:id · GET /api/system/v1/dict-items/tree |
 | `member.change.login-phone` | 4 | POST /api/admin/v1/members/:id/account/phone-change/confirm · POST /api/admin/v1/members/:id/account/phone-change/isolate · POST /api/admin/v1/members/:id/account/phone-change/review · POST /api/admin/v1/members/:id/account/phone-change/send-code |
+| `member.read.group-roster` | 4 | GET /api/admin/v1/group-rosters/:id/members · GET /api/app/v1/my/group-rosters/:id/members · POST /api/admin/v1/group-rosters/:id/contact · POST /api/app/v1/my/group-rosters/:id/contact |
+| `member.read.roster-contact` | 4 | POST /api/admin/v1/group-rosters/:id/contact · POST /api/admin/v1/supervised-rosters/:id/contact · POST /api/app/v1/my/group-rosters/:id/contact · POST /api/app/v1/my/supervised-rosters/:id/contact |
 | `membership.list.record` | 4 | GET /api/admin/v1/members/:memberId/memberships · GET /api/admin/v1/memberships · GET /api/admin/v1/memberships/conflicts · GET /api/admin/v1/organizations/:orgId/memberships |
 | `rbac.role.read` | 4 | GET /api/system/v1/roles · GET /api/system/v1/roles/:id · GET /api/system/v1/roles/:id/permissions · GET /api/system/v1/roles/options |
 | `role-binding.read.record` | 4 | GET /api/admin/v1/role-bindings · GET /api/admin/v1/role-bindings/:id · GET /api/admin/v1/role-bindings/page · GET /api/admin/v1/role-bindings/preview |
@@ -13030,7 +13208,6 @@
 | `member-profile.read.record` | 2 | GET /api/admin/v1/members/:memberId/profile · PATCH /api/admin/v1/members/:memberId/profile |
 | `member.bind.account` | 2 | POST /api/admin/v1/members/:id/account/bind · POST /api/admin/v1/members/:id/account/unbind |
 | `member.offboard.record` | 2 | GET /api/admin/v1/members/:id/offboard-impact · POST /api/admin/v1/members/:id/offboard |
-| `member.read.group-roster` | 2 | GET /api/admin/v1/group-rosters/:id/members · GET /api/app/v1/my/group-rosters/:id/members |
 | `member.update.record` | 2 | PATCH /api/admin/v1/members/:id · PUT /api/admin/v1/members/:id/audience-tags |
 | `membership.set.record` | 2 | PATCH /api/admin/v1/members/:memberId/memberships/:id · POST /api/admin/v1/members/:memberId/memberships |
 | `org.update.node` | 2 | PATCH /api/admin/v1/organizations/:id · PATCH /api/admin/v1/organizations/:id/status |
@@ -13288,8 +13465,8 @@
 | GET | /api/admin/v1/certificates/stats | Admin - Certificates Workbench | rbac | RBAC; admission=-; codes=certificate.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates-workbench.controller.ts:66; src/modules/certificates/certificates-workbench.controller.ts:79 |
 | GET | /api/admin/v1/contents | Admin - Content | rbac | RBAC; admission=-; codes=content.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:91; src/modules/content/content-admin.controller.ts:100 |
 | GET | /api/admin/v1/contents/:id | Admin - Content | rbac | RBAC; admission=-; codes=content.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:103; src/modules/content/content-admin.controller.ts:115 |
-| GET | /api/admin/v1/group-rosters | Admin - Group Rosters | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:32; src/modules/members/group-roster.controller.ts:39 |
-| GET | /api/admin/v1/group-rosters/:id/members | Admin - Group Rosters | rbac | RBAC; admission=-; codes=member.read.group-roster; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:42; src/modules/members/group-roster.controller.ts:62 |
+| GET | /api/admin/v1/group-rosters | Admin - Group Rosters | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:42; src/modules/members/group-roster.controller.ts:49 |
+| GET | /api/admin/v1/group-rosters/:id/members | Admin - Group Rosters | rbac | RBAC; admission=-; codes=member.read.group-roster; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:52; src/modules/members/group-roster.controller.ts:72 |
 | GET | /api/admin/v1/me | Admin - Me | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/users/controllers/admin-me.controller.ts:34; src/modules/users/controllers/admin-me.controller.ts:43 |
 | GET | /api/admin/v1/member-insurances | Admin - Member Insurances Workbench | rbac | RBAC; admission=-; codes=member-insurance.read.other; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/member-insurances-workbench.controller.ts:47; src/modules/insurances/member-insurances-workbench.controller.ts:60 |
 | GET | /api/admin/v1/members | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:123; src/modules/members/members.controller.ts:135 |
@@ -13357,6 +13534,8 @@
 | GET | /api/admin/v1/role-bindings/:id | Admin - Role Bindings | rbac | RBAC; admission=-; codes=role-binding.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/role-bindings/role-bindings.controller.ts:109; src/modules/role-bindings/role-bindings.controller.ts:125 |
 | GET | /api/admin/v1/role-bindings/page | Admin - Role Bindings | rbac | RBAC; admission=-; codes=role-binding.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/role-bindings/role-bindings.controller.ts:79; src/modules/role-bindings/role-bindings.controller.ts:91 |
 | GET | /api/admin/v1/role-bindings/preview | Admin - Role Bindings | rbac | RBAC; admission=-; codes=role-binding.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/role-bindings/role-bindings.controller.ts:94; src/modules/role-bindings/role-bindings.controller.ts:106 |
+| GET | /api/admin/v1/supervised-rosters | Admin - Supervised Rosters | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:193; src/modules/members/group-roster.controller.ts:200 |
+| GET | /api/admin/v1/supervised-rosters/:id/members | Admin - Supervised Rosters | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:203; src/modules/members/group-roster.controller.ts:223 |
 | GET | /api/admin/v1/supervision-assignments | Admin - Supervision Assignments | rbac | RBAC; admission=-; codes=supervision-assignment.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/supervision-assignments/supervision-assignments.controller.ts:63; src/modules/supervision-assignments/supervision-assignments.controller.ts:74 |
 | GET | /api/admin/v1/supervision-assignments/:id | Admin - Supervision Assignments | rbac | RBAC; admission=-; codes=supervision-assignment.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/supervision-assignments/supervision-assignments.controller.ts:122; src/modules/supervision-assignments/supervision-assignments.controller.ts:142 |
 | GET | /api/admin/v1/supervision-assignments/page | Admin - Supervision Assignments | rbac | RBAC; admission=-; codes=supervision-assignment.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/supervision-assignments/supervision-assignments.controller.ts:79; src/modules/supervision-assignments/supervision-assignments.controller.ts:94 |
@@ -13396,8 +13575,8 @@
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId/items | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:86; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:106 |
 | GET | /api/app/v1/my/activity-place-presets | App - My Activity Places | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:60; src/modules/activities/controllers/app-activity-place-presets.controller.ts:71 |
 | GET | /api/app/v1/my/certificates | Mobile - My Certificates | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:42; src/modules/certificates/controllers/app-my-certificates.controller.ts:64 |
-| GET | /api/app/v1/my/group-rosters | Mobile - Group Rosters | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:72; src/modules/members/group-roster.controller.ts:84 |
-| GET | /api/app/v1/my/group-rosters/:id/members | Mobile - Group Rosters | rbac | RBAC; admission=app-member; codes=member.read.group-roster; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:87; src/modules/members/group-roster.controller.ts:108 |
+| GET | /api/app/v1/my/group-rosters | Mobile - Group Rosters | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:114; src/modules/members/group-roster.controller.ts:126 |
+| GET | /api/app/v1/my/group-rosters/:id/members | Mobile - Group Rosters | rbac | RBAC; admission=app-member; codes=member.read.group-roster; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:129; src/modules/members/group-roster.controller.ts:150 |
 | GET | /api/app/v1/my/managed-activities | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:241; src/modules/activities/controllers/app-managed-activities.controller.ts:255 |
 | GET | /api/app/v1/my/managed-activities/:activityId | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1399; src/modules/activities/controllers/app-managed-activities.controller.ts:1418 |
 | GET | /api/app/v1/my/managed-activities/:activityId/allocation-batches/:batchId | Mobile - Managed Activity Allocation Batches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135; src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:156 |
@@ -13465,6 +13644,8 @@
 | GET | /api/app/v1/my/registrations/:id | Mobile - My Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:86; src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:108 |
 | GET | /api/app/v1/my/registrations/:id/attachments | Mobile - My Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/registration-attachments.controller.ts:35; src/modules/activity-registrations/controllers/registration-attachments.controller.ts:47 |
 | GET | /api/app/v1/my/registrations/:id/attachments/:answerId/download | Mobile - My Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/registration-attachments.controller.ts:50; src/modules/activity-registrations/controllers/registration-attachments.controller.ts:72 |
+| GET | /api/app/v1/my/supervised-rosters | Mobile - Supervised Rosters | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:265; src/modules/members/group-roster.controller.ts:277 |
+| GET | /api/app/v1/my/supervised-rosters/:id/members | Mobile - Supervised Rosters | rbac | RBAC; admission=app-member; codes=member.read.record; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:280; src/modules/members/group-roster.controller.ts:301 |
 | GET | /api/app/v1/notifications | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:52; src/modules/notifications/notification-app.controller.ts:68 |
 | GET | /api/app/v1/notifications/:id | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:128; src/modules/notifications/notification-app.controller.ts:144 |
 | GET | /api/app/v1/notifications/subscriptions/status | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:94; src/modules/notifications/notification-app.controller.ts:110 |
@@ -13650,6 +13831,7 @@
 | POST | /api/admin/v1/contents/:id/attachments/upload-url | Admin - Content | rbac | RBAC; admission=-; codes=attachment.upload.*; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:221; src/modules/content/content-admin.controller.ts:245 |
 | POST | /api/admin/v1/contents/:id/publish | Admin - Content | rbac | RBAC; admission=-; codes=content.publish.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:158; src/modules/content/content-admin.controller.ts:176 |
 | POST | /api/admin/v1/contents/:id/unpublish | Admin - Content | rbac | RBAC; admission=-; codes=content.publish.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:179; src/modules/content/content-admin.controller.ts:197 |
+| POST | /api/admin/v1/group-rosters/:id/contact | Admin - Group Rosters | rbac | RBAC; admission=-; codes=member.read.group-roster,member.read.roster-contact; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:75; src/modules/members/group-roster.controller.ts:100 |
 | POST | /api/admin/v1/members | Admin - Members | rbac | RBAC; admission=-; codes=member.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:175; src/modules/members/members.controller.ts:193 |
 | POST | /api/admin/v1/members/:id/account | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:485; src/modules/members/members.controller.ts:508 |
 | POST | /api/admin/v1/members/:id/account/bind | Admin - Members | rbac | RBAC; admission=-; codes=member.bind.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:514; src/modules/members/members.controller.ts:539 |
@@ -13695,6 +13877,7 @@
 | POST | /api/admin/v1/recruitment/cycles/:id/promote | Admin - Recruitment Cycles | rbac | RBAC; admission=-; codes=recruitment-application.promote.member; require=all; scopes=-; engine=rbac-global | code | src/modules/recruitment/recruitment-cycles.controller.ts:223; src/modules/recruitment/recruitment-cycles.controller.ts:250 |
 | POST | /api/admin/v1/role-bindings | Admin - Role Bindings | rbac | RBAC; admission=-; codes=role-binding.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/role-bindings/role-bindings.controller.ts:147; src/modules/role-bindings/role-bindings.controller.ts:178 |
 | POST | /api/admin/v1/role-bindings/batch | Admin - Role Bindings | rbac | RBAC; admission=-; codes=role-binding.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/role-bindings/role-bindings.controller.ts:130; src/modules/role-bindings/role-bindings.controller.ts:144 |
+| POST | /api/admin/v1/supervised-rosters/:id/contact | Admin - Supervised Rosters | rbac | RBAC; admission=-; codes=member.read.record,member.read.roster-contact; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:226; src/modules/members/group-roster.controller.ts:251 |
 | POST | /api/admin/v1/supervision-assignments | Admin - Supervision Assignments | rbac | RBAC; admission=-; codes=supervision-assignment.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/supervision-assignments/supervision-assignments.controller.ts:145; src/modules/supervision-assignments/supervision-assignments.controller.ts:171 |
 | POST | /api/admin/v1/supervision-assignments/:id/revoke | Admin - Supervision Assignments | rbac | RBAC; admission=-; codes=supervision-assignment.revoke.record; require=all; scopes=-; engine=rbac-global | code | src/modules/supervision-assignments/supervision-assignments.controller.ts:251; src/modules/supervision-assignments/supervision-assignments.controller.ts:274 |
 | POST | /api/admin/v1/supervision-assignments/coverage-preview | Admin - Supervision Assignments | rbac | RBAC; admission=-; codes=supervision-assignment.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/supervision-assignments/supervision-assignments.controller.ts:98; src/modules/supervision-assignments/supervision-assignments.controller.ts:119 |
@@ -13722,6 +13905,7 @@
 | POST | /api/app/v1/my/activity-place-presets | App - My Activity Places | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:74; src/modules/activities/controllers/app-activity-place-presets.controller.ts:91 |
 | POST | /api/app/v1/my/attendance-member-credential/render | Mobile - My Attendance Member Credential | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:25; src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:44 |
 | POST | /api/app/v1/my/attendance/qr-reference/resolve | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-attendance-qr-reference.controller.ts:44; src/modules/attendances/controllers/app-attendance-qr-reference.controller.ts:65 |
+| POST | /api/app/v1/my/group-rosters/:id/contact | Mobile - Group Rosters | rbac | RBAC; admission=app-member; codes=member.read.group-roster,member.read.roster-contact; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:153; src/modules/members/group-roster.controller.ts:179 |
 | POST | /api/app/v1/my/managed-activities | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record,activity.create.cross-org; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:258; src/modules/activities/controllers/app-managed-activities.controller.ts:286 |
 | POST | /api/app/v1/my/managed-activities/:activityId/allocation-batches | Mobile - Managed Activity Allocation Batches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:39; src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:67 |
 | POST | /api/app/v1/my/managed-activities/:activityId/allocation-batches/:batchId/commit | Mobile - Managed Activity Allocation Batches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:70; src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:97 |
@@ -13801,6 +13985,7 @@
 | POST | /api/app/v1/my/managed-activities/outcome-reports/query | Mobile - Managed Activities | rbac | RBAC; admission=app-member; codes=activity.outcome.read; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:149; src/modules/activities/controllers/app-managed-activities.controller.ts:172 |
 | POST | /api/app/v1/my/managed-activities/professional | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=activity-responsibility.override.record,activity.create.cross-org,activity.create.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activity-creation.controller.ts:73; src/modules/activities/controllers/app-managed-activity-creation.controller.ts:106 |
 | POST | /api/app/v1/my/registrations | Mobile - My Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:136; src/modules/activity-registrations/controllers/app-my-registrations.controller.ts:172 |
+| POST | /api/app/v1/my/supervised-rosters/:id/contact | Mobile - Supervised Rosters | rbac | RBAC; admission=app-member; codes=member.read.record,member.read.roster-contact; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:304; src/modules/members/group-roster.controller.ts:330 |
 | POST | /api/app/v1/notifications/:id/read | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:147; src/modules/notifications/notification-app.controller.ts:165 |
 | POST | /api/app/v1/notifications/subscriptions/ack | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:73; src/modules/notifications/notification-app.controller.ts:91 |
 | POST | /api/auth/v1/delegated-token | auth/delegated-token | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=-; principals=SERVICE | code | src/modules/integration-auth/delegated-token.controller.ts:29; src/modules/integration-auth/delegated-token.controller.ts:46 |

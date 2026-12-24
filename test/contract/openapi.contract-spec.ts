@@ -354,6 +354,10 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // (PR review 强查 controller.ts 无 diff)。
   ['get', '/api/app/v1/my/group-rosters'],
   ['get', '/api/app/v1/my/group-rosters/{id}/members'],
+  ['post', '/api/app/v1/my/group-rosters/{id}/contact'],
+  ['get', '/api/app/v1/my/supervised-rosters'],
+  ['get', '/api/app/v1/my/supervised-rosters/{id}/members'],
+  ['post', '/api/app/v1/my/supervised-rosters/{id}/contact'],
   ['get', '/api/app/v1/my/registrations'],
   ['get', '/api/app/v1/my/registrations/{id}'],
   ['get', '/api/app/v1/my/registrations/{id}/attachments'],
@@ -758,6 +762,10 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['delete', '/api/admin/v1/organizations/{id}'],
   ['get', '/api/admin/v1/group-rosters'],
   ['get', '/api/admin/v1/group-rosters/{id}/members'],
+  ['post', '/api/admin/v1/group-rosters/{id}/contact'],
+  ['get', '/api/admin/v1/supervised-rosters'],
+  ['get', '/api/admin/v1/supervised-rosters/{id}/members'],
+  ['post', '/api/admin/v1/supervised-rosters/{id}/contact'],
   ['get', '/api/admin/v1/members'],
   // F1/A1(admin-api-fe-integration-roadmap.md §4 A1)。
   ['get', '/api/admin/v1/members/options'],
@@ -1267,7 +1275,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 700;
+const EXPECTED_ROUTE_COUNT = 708;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -1342,6 +1350,15 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   'UpdateOrganizationStatusDto',
   'OrganizationResponseDto',
   'OrganizationTreeNodeDto',
+
+  'RosterContactRequestDto',
+  'RosterContactResponseDto',
+  'SupervisedRosterMemberDto',
+  'SupervisedRosterOptionDto',
+  'AppRosterContactRequestDto',
+  'AppRosterContactResponseDto',
+  'AppSupervisedRosterMemberDto',
+  'AppSupervisedRosterOptionDto',
 
   // V2 members (Step 5)
   'CreateMemberDto',
@@ -2278,6 +2295,27 @@ describe('OpenAPI 契约快照', () => {
   // (同一形状在 `activity-v11-batch4-*-migration` 那批 spec 上刚治过一次。)
   it(`路由足迹精确为 ${EXPECTED_ROUTE_COUNT}`, () => {
     expect(EXPECTED_ROUTES).toHaveLength(EXPECTED_ROUTE_COUNT);
+  });
+
+  it('两端组员与分管目录仍为五字段，主动查看只接受单人编号并仅返回档案电话', () => {
+    const schemas = doc.components?.schemas ?? {};
+    for (const prefix of ['', 'App']) {
+      for (const name of ['GroupRosterMemberDto', 'SupervisedRosterMemberDto']) {
+        expect(Object.keys(schemas[prefix + name]?.properties ?? {}).sort()).toEqual([
+          'departmentName',
+          'gradeLabel',
+          'groupName',
+          'memberNo',
+          'realName',
+        ]);
+      }
+      expect(Object.keys(schemas[prefix + 'RosterContactRequestDto']?.properties ?? {})).toEqual([
+        'memberNo',
+      ]);
+      expect(Object.keys(schemas[prefix + 'RosterContactResponseDto']?.properties ?? {})).toEqual([
+        'mobile',
+      ]);
+    }
   });
 
   it('未出现意料之外的路由(全量路由集合与白名单一致)', () => {

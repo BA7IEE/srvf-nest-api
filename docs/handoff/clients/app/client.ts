@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
+// inputDigest: sha256:a8d917036cfc4f8736b853457c2d3798a825641a6f098e2c46c13a2c8b6ffb78
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -271,6 +271,8 @@ import type {
   AppRegistrationUploadAttachmentDto,
   AppRegistrationUploadSessionCreatedDto,
   AppReviewActivityTimeCorrectionDto,
+  AppRosterContactRequestDto,
+  AppRosterContactResponseDto,
   AppSaveActivityPlaceDto,
   AppSavedActivityPlaceDto,
   AppSelectActivityMetricSetDto,
@@ -308,6 +310,8 @@ import type {
   AppSubmitActivityChangeReviewDto,
   AppSubmitActivityTimeCorrectionDto,
   AppSubmitTimeSettlementDto,
+  AppSupervisedRosterMemberDto,
+  AppSupervisedRosterOptionDto,
   AppTeamJoinApplicationDto,
   AppTeamJoinCurrentApplicationDto,
   AppTeamJoinOrganizationLabelDto,
@@ -673,6 +677,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** 手机端读取本人可看的小组名册选项 [auth] */
     AppGroupRosterControllerOptions(): Promise<ApiEnvelope<AppGroupRosterOptionDto[]>> {
       return fetcher<AppGroupRosterOptionDto[]>({ method: "GET", path: "/api/app/v1/my/group-rosters" });
+    },
+    /** 手机端主动查看本组一名队员的档案联系电话 [rbac: member.read.roster-contact] */
+    AppGroupRosterControllerContact(id: string, body: AppRosterContactRequestDto): Promise<ApiEnvelope<AppRosterContactResponseDto>> {
+      return fetcher<AppRosterContactResponseDto>({ method: "POST", path: `/api/app/v1/my/group-rosters/${id}/contact`, body });
     },
     /** 手机端分页查本人有效任职的小组成员 [rbac: member.read.group-roster] */
     AppGroupRosterControllerList(id: string, query?: { "page"?: number; "pageSize"?: number; "keyword"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppGroupRosterMemberDto[] }>> {
@@ -1357,6 +1365,18 @@ export function createAppClient(fetcher: Fetcher) {
     /** 取消本人报名(pending|pass → cancelled;reject / cancelled / 他人 / 软删 / 不存在统一返 404 防侧信道或 21030) [auth] */
     AppMyRegistrationsControllerCancelMy(id: string, body: CancelAppMyRegistrationDto): Promise<ApiEnvelope<AppMyRegistrationDto>> {
       return fetcher<AppMyRegistrationDto>({ method: "PATCH", path: `/api/app/v1/my/registrations/${id}/cancel`, body });
+    },
+    /** 手机端读取本人有效的分管选项 [auth] */
+    AppSupervisedRosterControllerOptions(): Promise<ApiEnvelope<AppSupervisedRosterOptionDto[]>> {
+      return fetcher<AppSupervisedRosterOptionDto[]>({ method: "GET", path: "/api/app/v1/my/supervised-rosters" });
+    },
+    /** 手机端主动查看分管范围内一名队员的档案联系电话 [rbac: member.read.roster-contact] */
+    AppSupervisedRosterControllerContact(id: string, body: AppRosterContactRequestDto): Promise<ApiEnvelope<AppRosterContactResponseDto>> {
+      return fetcher<AppRosterContactResponseDto>({ method: "POST", path: `/api/app/v1/my/supervised-rosters/${id}/contact`, body });
+    },
+    /** 手机端只读分管范围内的主归属成员 [rbac: member.read.record] */
+    AppSupervisedRosterControllerList(id: string, query?: { "page"?: number; "pageSize"?: number; "keyword"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppSupervisedRosterMemberDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppSupervisedRosterMemberDto[] }>({ method: "GET", path: `/api/app/v1/my/supervised-rosters/${id}/members`, query });
     },
     /** 会员通知列表(准入 canUseApp;按 4 档可见性过滤;每项带 read 已读标志) [auth] */
     NotificationAppControllerList(query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": NotificationReadListItemDto[] }>> {

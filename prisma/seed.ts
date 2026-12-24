@@ -1876,7 +1876,7 @@ const GROUP_MANAGER_DESCRIPTION =
   '职务→角色 policy 默认映射目标(冻结稿 §3.7):组长 group-leader 正职经 PositionRolePolicy 映射本角色,' +
   'scope=TREE(本组〔含子级〕)。码集 = 本组资料/内容写与考勤只读(attachment.upload.*/view.* 10 条 + ' +
   'member-profile/certificate/emergency-contact 只读 3 条 + content.* 5 条 + attendance.read.sheet + ' +
-  'activity-registration.read.record);不含 member 增删改/状态、attendance.final-*、*.read.sensitive、' +
+  'activity-registration.read.record，另含本组名册与单人档案电话);不含 member 增删改/状态、attendance.final-*、*.read.sensitive、' +
   'attendance 一审、activity 增删改/发布/取消、招新/入队/保险管理、content-image/content-file 附件写。本刀零 user 持有,' +
   'PR8 起由职务任职动态推导。';
 
@@ -1897,9 +1897,9 @@ const GROUP_READONLY_DESCRIPTION =
 const ORG_SUPERVISOR_ROLE_CODE = 'org-supervisor';
 const ORG_SUPERVISOR_DISPLAY_NAME = '分管监督员(只读)';
 const ORG_SUPERVISOR_DESCRIPTION =
-  '分管(OrganizationSupervisionAssignment)推导用只读角色(冻结稿 §2.4 BD-3 定稿 4 码):' +
+  '分管(OrganizationSupervisionAssignment)推导用只读角色(含按分管范围逐人核验的档案联系电话):' +
   'member.read.record / activity-registration.read.record / attendance.read.sheet / ' +
-  'certificate.read.record。不含写 / 终审 / 敏感;分管人如需审批/终审须另加显式 RoleBinding。' +
+  'certificate.read.record / member.read.roster-contact。不含写、终审、其他敏感字段；分管人如需审批/终审须另加显式 RoleBinding。' +
   '`activity.read.record` / `attendance-record.read.record` 2 个候选码(§4.3 表末 🟡)本刀不加。' +
   '本刀零 user 持有,PR8 起由分管关系动态推导(不经本刀的 PositionRolePolicy——分管与职务正交)。';
 
@@ -1933,6 +1933,7 @@ const ORG_ADMIN_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> =
 const GROUP_MANAGER_PERMISSION_CODES: ReadonlyArray<string> = [
   // 副组长沿用下方只读投影。通用 member.read.record 仍遵循原有主归属范围。
   'member.read.group-roster',
+  'member.read.roster-contact',
   // attachment.upload.*/view.*(现有 20 码族中 member/certificate 的 self+other + activity;10 条;
   // 不含 content-image/content-file——那是 CMS 独立 "content-attachment" 码族,不在此通配范围)
   'attachment.upload.member.self',
@@ -1996,9 +1997,10 @@ const ORG_READONLY_PERMISSION_CODES: ReadonlyArray<string> = ORG_ADMIN_PERMISSIO
 const GROUP_READONLY_PERMISSION_CODES: ReadonlyArray<string> =
   GROUP_MANAGER_PERMISSION_CODES.filter(isReadonlyProjectionCode);
 
-// org-supervisor 码集(冻结稿 §2.4 BD-3 定稿;4 条,不含 2 个候选码)。
+// 分管监督员仅增加单人电话，不获得通用敏感资料读取权。
 const ORG_SUPERVISOR_PERMISSION_CODES: ReadonlyArray<string> = [
   'member.read.record',
+  'member.read.roster-contact',
   'activity-registration.read.record',
   'attendance.read.sheet',
   'certificate.read.record',

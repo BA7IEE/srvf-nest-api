@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
+// inputDigest: sha256:a8d917036cfc4f8736b853457c2d3798a825641a6f098e2c46c13a2c8b6ffb78
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -401,10 +401,14 @@ import type {
   RoleBindingPreviewResponseDto,
   RoleBindingResolvedScopeDto,
   RoleBindingResponseDto,
+  RosterContactRequestDto,
+  RosterContactResponseDto,
   SendNotificationSmsDto,
   SetActivityCoverDto,
   SetActivityGalleryDto,
   SetContentCoverDto,
+  SupervisedRosterMemberDto,
+  SupervisedRosterOptionDto,
   SupervisionAssignmentResponseDto,
   SupervisionCoveragePreviewDto,
   SupervisionCoveragePreviewResponseDto,
@@ -1024,6 +1028,10 @@ export function createAdminClient(fetcher: Fetcher) {
     GroupRosterControllerOptions(): Promise<ApiEnvelope<GroupRosterOptionDto[]>> {
       return fetcher<GroupRosterOptionDto[]>({ method: "GET", path: "/api/admin/v1/group-rosters" });
     },
+    /** 后台主动查看本组一名队员的档案联系电话 [rbac: member.read.roster-contact] */
+    GroupRosterControllerContact(id: string, body: RosterContactRequestDto): Promise<ApiEnvelope<RosterContactResponseDto>> {
+      return fetcher<RosterContactResponseDto>({ method: "POST", path: `/api/admin/v1/group-rosters/${id}/contact`, body });
+    },
     /** 后台分页查本人有效任职的小组成员 [rbac: member.read.group-roster] */
     GroupRosterControllerList(id: string, query?: { "page"?: number; "pageSize"?: number; "keyword"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": GroupRosterMemberDto[] }>> {
       return fetcher<PageResultDto & { "items": GroupRosterMemberDto[] }>({ method: "GET", path: `/api/admin/v1/group-rosters/${id}/members`, query });
@@ -1599,6 +1607,18 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 软删角色绑定(status=ENDED + endedAt + deletedAt;保历史) [rbac: role-binding.delete.record] */
     RoleBindingsControllerRemove(id: string): Promise<ApiEnvelope<RoleBindingResponseDto>> {
       return fetcher<RoleBindingResponseDto>({ method: "DELETE", path: `/api/admin/v1/role-bindings/${id}` });
+    },
+    /** 后台读取本人有效的分管选项 [auth] */
+    SupervisedRosterControllerOptions(): Promise<ApiEnvelope<SupervisedRosterOptionDto[]>> {
+      return fetcher<SupervisedRosterOptionDto[]>({ method: "GET", path: "/api/admin/v1/supervised-rosters" });
+    },
+    /** 后台主动查看分管范围内一名队员的档案联系电话 [rbac: member.read.roster-contact] */
+    SupervisedRosterControllerContact(id: string, body: RosterContactRequestDto): Promise<ApiEnvelope<RosterContactResponseDto>> {
+      return fetcher<RosterContactResponseDto>({ method: "POST", path: `/api/admin/v1/supervised-rosters/${id}/contact`, body });
+    },
+    /** 后台只读分管范围内的主归属成员 [rbac: member.read.record] */
+    SupervisedRosterControllerList(id: string, query?: { "page"?: number; "pageSize"?: number; "keyword"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": SupervisedRosterMemberDto[] }>> {
+      return fetcher<PageResultDto & { "items": SupervisedRosterMemberDto[] }>({ method: "GET", path: `/api/admin/v1/supervised-rosters/${id}/members`, query });
     },
     /** 列出当前在任分管(status=ACTIVE) [rbac: supervision-assignment.read.record] */
     SupervisionAssignmentsControllerList(): Promise<ApiEnvelope<SupervisionAssignmentResponseDto[]>> {
