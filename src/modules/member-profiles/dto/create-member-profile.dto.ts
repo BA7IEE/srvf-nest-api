@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEmail,
+  IsIn,
   IsInt,
   IsOptional,
   IsObject,
@@ -27,7 +28,17 @@ function TrimText() {
   );
 }
 
+export const PROFILE_WRITE_PROTOCOL = 'profile-v2';
+
 export class CreateMemberProfileDto {
+  @ApiProperty({
+    type: String,
+    enum: [PROFILE_WRITE_PROTOCOL],
+    description: '建档、编辑与条件补空均须声明。省略或不支持的写入方式拒绝保存（409 / 16004）。',
+  })
+  @IsIn([PROFILE_WRITE_PROTOCOL])
+  writeProtocol!: typeof PROFILE_WRITE_PROTOCOL;
+
   // ===== 基础信息 =====
 
   @ApiPropertyOptional({

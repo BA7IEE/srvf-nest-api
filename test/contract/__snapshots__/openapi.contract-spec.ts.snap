@@ -28046,7 +28046,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "string",
       },
+      "writeProtocol": {
+        "description": "建档、编辑与条件补空均须声明。省略或不支持的写入方式拒绝保存（409 / 16004）。",
+        "enum": [
+          "profile-v2",
+        ],
+        "type": "string",
+      },
     },
+    "required": [
+      "writeProtocol",
+    ],
     "type": "object",
   },
   "CreateMembershipDto": {
@@ -32106,6 +32116,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "string",
       },
+      "revision": {
+        "description": "当前档案版本，普通编辑时按原值提交 expectedRevision",
+        "minimum": 0,
+        "type": "integer",
+      },
       "sensitiveMasked": {
         "description": "当前队员的敏感字段已脱敏，编辑时不得提交这些字段",
         "type": "boolean",
@@ -32149,6 +32164,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "id",
       "memberId",
+      "revision",
       "sensitiveMasked",
       "genderCode",
       "birthDate",
@@ -41528,6 +41544,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "string",
       },
+      "expectedRevision": {
+        "description": "普通编辑必传原档案 revision，已变更时整笔拒绝（409 / 16005）。fill_empty 不传。",
+        "maximum": 2147483647,
+        "minimum": 0,
+        "type": "integer",
+      },
       "eyesight": {
         "description": "视力(自由文本)",
         "maxLength": 32,
@@ -41687,7 +41709,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         ],
         "type": "string",
       },
+      "writeProtocol": {
+        "description": "建档、编辑与条件补空均须声明。省略或不支持的写入方式拒绝保存（409 / 16004）。",
+        "enum": [
+          "profile-v2",
+        ],
+        "type": "string",
+      },
     },
+    "required": [
+      "writeProtocol",
+    ],
     "type": "object",
   },
   "UpdateMemberStatusDto": {
@@ -86134,9 +86166,11 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "16003: 待补录的档案资料已有值，未保存本次修改。请重新读取并核对。; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
+                    "description": "16003: 待补录的档案资料已有值，未保存本次修改。请重新读取并核对。; 16004: 档案填写方式已更新，本次未保存。请先核对未提交的内容，再刷新页面后重新填写。; 16005: 档案已被修改，本次未保存。请保留当前页面，另开页面核对最新资料。; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
                     "enum": [
                       16003,
+                      16004,
+                      16005,
                       40901,
                       40902,
                     ],
@@ -86162,7 +86196,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "待补录的档案资料已有值，未保存本次修改。请重新读取并核对。(code=16003) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
+          "description": "待补录的档案资料已有值，未保存本次修改。请重新读取并核对。(code=16003) / 档案填写方式已更新，本次未保存。请先核对未提交的内容，再刷新页面后重新填写。(code=16004) / 档案已被修改，本次未保存。请保留当前页面，另开页面核对最新资料。(code=16005) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
         },
       },
       "security": [
@@ -86170,7 +86204,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "修改个人档案，需同时具有该队员的档案读取权限。省略保留，null 清空。writeMode=fill_empty 仅补空值。不能提交掩码或无权查看的敏感字段。 [rbac: member-profile.update.record]",
+      "summary": "修改个人档案，需同时具有该队员的档案读取权限。必传 writeProtocol。普通编辑还需原版本 expectedRevision。省略保留，null 清空。writeMode=fill_empty 仅补空值。不能提交掩码或无权查看的敏感字段。 [rbac: member-profile.update.record]",
       "tags": [
         "Admin - Member Profiles",
       ],
@@ -86374,9 +86408,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "16002: 队员档案已存在; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
+                    "description": "16002: 队员档案已存在; 16004: 档案填写方式已更新，本次未保存。请先核对未提交的内容，再刷新页面后重新填写。; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
                     "enum": [
                       16002,
+                      16004,
                       40901,
                       40902,
                     ],
@@ -86402,7 +86437,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "队员档案已存在(code=16002) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
+          "description": "队员档案已存在(code=16002) / 档案填写方式已更新，本次未保存。请先核对未提交的内容，再刷新页面后重新填写。(code=16004) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
         },
       },
       "security": [
@@ -86410,7 +86445,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "按已知资料创建个人档案，至少一项，重复创建返回 16002。 [rbac: member-profile.create.record]",
+      "summary": "声明 writeProtocol 后按已知资料创建个人档案，至少一项，重复创建返回 16002。 [rbac: member-profile.create.record]",
       "tags": [
         "Admin - Member Profiles",
       ],

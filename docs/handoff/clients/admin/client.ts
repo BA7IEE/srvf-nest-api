@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
+// inputDigest: sha256:509dacff6aeed737b2344480b56613b40c090978e37907923fb5647b0754073e
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -1244,11 +1244,11 @@ export function createAdminClient(fetcher: Fetcher) {
     MemberProfilesControllerFindOne(memberId: string): Promise<ApiEnvelope<(MemberProfileResponseDto | null)>> {
       return fetcher<(MemberProfileResponseDto | null)>({ method: "GET", path: `/api/admin/v1/members/${memberId}/profile` });
     },
-    /** 按已知资料创建个人档案，至少一项，重复创建返回 16002。 [rbac: member-profile.create.record] */
+    /** 声明 writeProtocol 后按已知资料创建个人档案，至少一项，重复创建返回 16002。 [rbac: member-profile.create.record] */
     MemberProfilesControllerCreate(memberId: string, body: CreateMemberProfileDto): Promise<ApiEnvelope<MemberProfileResponseDto>> {
       return fetcher<MemberProfileResponseDto>({ method: "POST", path: `/api/admin/v1/members/${memberId}/profile`, body });
     },
-    /** 修改个人档案，需同时具有该队员的档案读取权限。省略保留，null 清空。writeMode=fill_empty 仅补空值。不能提交掩码或无权查看的敏感字段。 [rbac: member-profile.update.record] */
+    /** 修改个人档案，需同时具有该队员的档案读取权限。必传 writeProtocol。普通编辑还需原版本 expectedRevision。省略保留，null 清空。writeMode=fill_empty 仅补空值。不能提交掩码或无权查看的敏感字段。 [rbac: member-profile.update.record] */
     MemberProfilesControllerUpdate(memberId: string, body: UpdateMemberProfileDto): Promise<ApiEnvelope<MemberProfileResponseDto>> {
       return fetcher<MemberProfileResponseDto>({ method: "PATCH", path: `/api/admin/v1/members/${memberId}/profile`, body });
     },

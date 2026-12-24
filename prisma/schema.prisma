@@ -837,6 +837,8 @@ enum MembershipStatus {
 // 字符串长度由 DTO 校验。生日及管理员登记的授权日取北京自然日，招新保留确认的原始时刻。
 // 数据库 CHECK 保证有证件号时必有证件类型。联系方式不与登录账号同步。
 model MemberProfile {
+  // 任意来源的 UPDATE 由数据库触发器递增，业务请求只提交读取时的版本。
+  revision  Int       @default(0)
   id        String    @id @default(cuid())
   memberId  String    @unique
   createdAt DateTime  @default(now())

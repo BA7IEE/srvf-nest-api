@@ -111,6 +111,8 @@ describe('member-profiles 模块', () => {
     await app.close();
   });
 
+  const protocol = { writeProtocol: 'profile-v2' };
+
   // 旧版要求的完整资料。
   // issue #1048 T1:realName / joinedDate / joinSourceCode 已搬到 Member 主档,
   // 不再属于档案 DTO —— 继续传会被 forbidNonWhitelisted 打成 400。
@@ -143,7 +145,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${memberId}/profile`)
         .set('Authorization', userAuth)
-        .send(completePayload());
+        .send({ ...protocol, ...completePayload() });
       expectBizError(res, BizCode.RBAC_FORBIDDEN);
     });
 
@@ -151,7 +153,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .patch(`/api/admin/v1/members/${memberId}/profile`)
         .set('Authorization', userAuth)
-        .send({ genderCode });
+        .send({ ...protocol, expectedRevision: 0, genderCode });
       expectBizError(res, BizCode.RBAC_FORBIDDEN);
     });
   });
@@ -163,7 +165,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post('/api/admin/v1/members/cl0000000000000000000000/profile')
         .set('Authorization', adminAuth)
-        .send(completePayload());
+        .send({ ...protocol, ...completePayload() });
       expectBizError(res, BizCode.MEMBER_NOT_FOUND);
     });
 
@@ -171,7 +173,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${memberId}/profile`)
         .set('Authorization', adminAuth)
-        .send(completePayload());
+        .send({ ...protocol, ...completePayload() });
       expect(res.status).toBe(201);
       expect(res.body.code).toBe(0);
       expect(res.body.data.memberId).toBe(memberId);
@@ -191,7 +193,7 @@ describe('member-profiles 模块', () => {
       const rejected = await request(httpServer(app))
         .post(path)
         .set('Authorization', adminAuth)
-        .send({ privacyConsentSigned: false, privacyConsentSignedAt: '2020-05-04' });
+        .send({ ...protocol, privacyConsentSigned: false, privacyConsentSignedAt: '2020-05-04' });
       expect({
         status: rejected.status,
         code: rejected.body.code,
@@ -202,7 +204,7 @@ describe('member-profiles 模块', () => {
       const created = await request(httpServer(app))
         .post(path)
         .set('Authorization', adminAuth)
-        .send({ ...completePayload(), privacyConsentSignedAt: null });
+        .send({ ...protocol, ...completePayload(), privacyConsentSignedAt: null });
       expect(created.status).toBe(201);
       expect(created.body.data.privacyConsentSignedAt).toBeNull();
     });
@@ -240,7 +242,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${memberId}/profile`)
         .set('Authorization', adminAuth)
-        .send(completePayload());
+        .send({ ...protocol, ...completePayload() });
       expectBizError(res, BizCode.MEMBER_PROFILE_ALREADY_EXISTS);
     });
 
@@ -249,6 +251,7 @@ describe('member-profiles 模块', () => {
         .post(`/api/admin/v1/members/${memberWithoutProfileId}/profile`)
         .set('Authorization', adminAuth)
         .send({
+          ...protocol,
           ...completePayload(),
           medicalNotes: [
             { categoryCode: 'demo-medical-cat-1', note: '过敏史' },
@@ -305,7 +308,7 @@ describe('member-profiles 模块', () => {
       await request(httpServer(app))
         .post('/api/admin/v1/members/' + m3Id + '/profile')
         .set('Authorization', superAdminAuth)
-        .send(payload)
+        .send({ ...protocol, ...payload })
         .expect(400);
       expect(await prisma.memberProfile.count({ where: { memberId: m3Id } })).toBe(0);
     });
@@ -314,7 +317,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...completePayload(), deletedAt: new Date().toISOString() });
+        .send({ ...protocol, ...completePayload(), deletedAt: new Date().toISOString() });
       expect(res.status).toBe(400);
     });
 
@@ -322,7 +325,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...completePayload(), memberId: 'cl0000000000000000000000' });
+        .send({ ...protocol, ...completePayload(), memberId: 'cl0000000000000000000000' });
       expect(res.status).toBe(400);
     });
 
@@ -330,7 +333,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...completePayload(), genderCode: 'no-such-gender' });
+        .send({ ...protocol, ...completePayload(), genderCode: 'no-such-gender' });
       expectBizError(res, BizCode.MEMBER_PROFILE_GENDER_CODE_INVALID);
     });
 
@@ -338,7 +341,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...completePayload(), genderCode: inactiveGenderCode });
+        .send({ ...protocol, ...completePayload(), genderCode: inactiveGenderCode });
       expectBizError(res, BizCode.MEMBER_PROFILE_GENDER_CODE_INVALID);
     });
 
@@ -346,7 +349,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...completePayload(), documentTypeCode: 'no-such-doc' });
+        .send({ ...protocol, ...completePayload(), documentTypeCode: 'no-such-doc' });
       expectBizError(res, BizCode.MEMBER_PROFILE_DOCUMENT_TYPE_CODE_INVALID);
     });
 
@@ -354,7 +357,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...completePayload(), email: 'not-an-email' });
+        .send({ ...protocol, ...completePayload(), email: 'not-an-email' });
       expect(res.status).toBe(400);
     });
 
@@ -362,7 +365,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...completePayload(), mobile: 'abc不是手机号' });
+        .send({ ...protocol, ...completePayload(), mobile: 'abc不是手机号' });
       expect(res.status).toBe(400);
     });
 
@@ -370,7 +373,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .post(`/api/admin/v1/members/${m3Id}/profile`)
         .set('Authorization', adminAuth)
-        .send({ ...completePayload(), birthDate: '1990/01/15' });
+        .send({ ...protocol, ...completePayload(), birthDate: '1990/01/15' });
       expect(res.status).toBe(400);
     });
   });
@@ -380,6 +383,15 @@ describe('member-profiles 模块', () => {
   describe('PATCH', () => {
     let mPatchId: string;
     let mPatchNoProfileId: string;
+    let revision = 0;
+    const patch = (data: Record<string, unknown>, auth = adminAuth) =>
+      request(httpServer(app))
+        .patch('/api/admin/v1/members/' + mPatchId + '/profile')
+        .set('Authorization', auth)
+        .send({ ...protocol, expectedRevision: revision, ...data })
+        .expect((res) => {
+          if (res.status === 200) revision = res.body.data.revision;
+        });
 
     beforeAll(async () => {
       const a = await prisma.member.create({
@@ -391,7 +403,7 @@ describe('member-profiles 模块', () => {
       await request(httpServer(app))
         .post(`/api/admin/v1/members/${mPatchId}/profile`)
         .set('Authorization', adminAuth)
-        .send(completePayload());
+        .send({ ...protocol, ...completePayload() });
 
       const b = await prisma.member.create({
         data: { memberNo: 'mp-m-patch-empty', ...memberIdentityData('Patch Empty') },
@@ -401,21 +413,13 @@ describe('member-profiles 模块', () => {
     });
 
     it('部分字段更新 → 200', async () => {
-      const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
-        .set('Authorization', superAdminAuth)
-        .send({ major: '测绘', volunteerNo: 'V123' });
+      const res = await patch({ major: '测绘', volunteerNo: 'V123' }, superAdminAuth);
       expect(res.status).toBe(200);
       expect(res.body.data.major).toBe('测绘');
       expect(res.body.data.volunteerNo).toBe('V123');
     });
 
     it('日期可明确清空，未授权和未确认不保留授权时间', async () => {
-      const patch = (data: Record<string, unknown>) =>
-        request(httpServer(app))
-          .patch('/api/admin/v1/members/' + mPatchId + '/profile')
-          .set('Authorization', superAdminAuth)
-          .send(data);
       const known = {
         privacyConsentSigned: true,
         privacyConsentSignedAt: '2024-08-09T00:00:00+08:00',
@@ -444,29 +448,20 @@ describe('member-profiles 模块', () => {
     });
 
     it('medicalNotes 整体替换 → 200', async () => {
-      const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
-        .set('Authorization', adminAuth)
-        .send({
-          medicalNotes: [{ categoryCode: 'demo-medical-cat-x' }],
-        });
+      const res = await patch({
+        medicalNotes: [{ categoryCode: 'demo-medical-cat-x' }],
+      });
       expect(res.status).toBe(200);
       expect(res.body.data.medicalNotes).toEqual([{ categoryCode: 'demo-medical-cat-x' }]);
     });
 
     it('non-whitelisted 字段(id) → 400', async () => {
-      const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
-        .set('Authorization', adminAuth)
-        .send({ id: 'cl0000000000000000000000' });
+      const res = await patch({ id: 'cl0000000000000000000000' });
       expect(res.status).toBe(400);
     });
 
     it('non-whitelisted 字段(createdAt) → 400', async () => {
-      const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
-        .set('Authorization', adminAuth)
-        .send({ createdAt: new Date().toISOString() });
+      const res = await patch({ createdAt: new Date().toISOString() });
       expect(res.status).toBe(400);
     });
 
@@ -474,32 +469,23 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .patch(`/api/admin/v1/members/${mPatchNoProfileId}/profile`)
         .set('Authorization', adminAuth)
-        .send({ major: 'X' });
+        .send({ ...protocol, expectedRevision: 0, major: 'X' });
       expectBizError(res, BizCode.MEMBER_PROFILE_NOT_FOUND);
     });
 
     it('PATCH bloodTypeCode 字典 invalid → MEMBER_PROFILE_BLOOD_TYPE_CODE_INVALID', async () => {
-      const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
-        .set('Authorization', adminAuth)
-        .send({ bloodTypeCode: 'no-such-blood' });
+      const res = await patch({ bloodTypeCode: 'no-such-blood' });
       expectBizError(res, BizCode.MEMBER_PROFILE_BLOOD_TYPE_CODE_INVALID);
     });
 
     it('PATCH workNatureCode 有效 → 200', async () => {
-      const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
-        .set('Authorization', adminAuth)
-        .send({ workNatureCode });
+      const res = await patch({ workNatureCode });
       expect(res.status).toBe(200);
       expect(res.body.data.workNatureCode).toBe(workNatureCode);
     });
 
     it('PATCH politicalStatusCode 有效 + bloodTypeCode 有效 → 200', async () => {
-      const res = await request(httpServer(app))
-        .patch(`/api/admin/v1/members/${mPatchId}/profile`)
-        .set('Authorization', adminAuth)
-        .send({ politicalStatusCode, bloodTypeCode });
+      const res = await patch({ politicalStatusCode, bloodTypeCode });
       expect(res.status).toBe(200);
       expect(res.body.data.politicalStatusCode).toBe(politicalStatusCode);
       expect(res.body.data.bloodTypeCode).toBe(bloodTypeCode);
@@ -509,7 +495,7 @@ describe('member-profiles 模块', () => {
       const res = await request(httpServer(app))
         .patch('/api/admin/v1/members/cl0000000000000000000000/profile')
         .set('Authorization', adminAuth)
-        .send({ major: 'X' });
+        .send({ ...protocol, expectedRevision: 0, major: 'X' });
       expectBizError(res, BizCode.MEMBER_NOT_FOUND);
     });
   });
@@ -521,19 +507,35 @@ describe('member-profiles 模块', () => {
         data: { memberNo: 'mp-optional-' + ++seq, ...memberIdentityData('测试队员' + seq) },
       });
       const path = '/api/admin/v1/members/' + id + '/profile';
+      // 普通编辑用上次成功读取或写入的版本。并发请求发出时各自锁定原版本，不自动重试。
+      let revision = 0;
       return {
         id,
         create: (data: Record<string, unknown>) =>
-          request(httpServer(app)).post(path).set('Authorization', superAdminAuth).send(data),
+          request(httpServer(app))
+            .post(path)
+            .set('Authorization', superAdminAuth)
+            .send({ ...protocol, ...data }),
         change: (data: Record<string, unknown>) =>
-          request(httpServer(app)).patch(path).set('Authorization', superAdminAuth).send(data),
-        read: async () =>
-          (
-            await request(httpServer(app))
-              .get(path)
-              .set('Authorization', superAdminAuth)
-              .expect(200)
-          ).body.data as Record<string, unknown> | null,
+          request(httpServer(app))
+            .patch(path)
+            .set('Authorization', superAdminAuth)
+            .send({
+              ...protocol,
+              ...(data.writeMode === undefined ? { expectedRevision: revision } : {}),
+              ...data,
+            })
+            .expect((res) => {
+              if (res.status === 200) revision = res.body.data.revision;
+            }),
+        read: async () => {
+          const { body } = await request(httpServer(app))
+            .get(path)
+            .set('Authorization', superAdminAuth)
+            .expect(200);
+          if (body.data) revision = body.data.revision;
+          return body.data as Record<string, unknown> | null;
+        },
       };
     }
     const empty = {
@@ -573,7 +575,7 @@ describe('member-profiles 模块', () => {
       expect(await read()).toMatchObject(expected);
     });
 
-    it('旧表单回传停用字典和同日授权，保留精确凭据时间；无偏移日期时间按北京解释', async () => {
+    it('新协议回传停用字典和同日授权，保留精确凭据时间；无偏移日期时间按北京解释', async () => {
       const { id, change, read } = await setup();
       const precision = new Date('2026-01-03T18:21:05.749Z');
       await prisma.memberProfile.create({
@@ -649,7 +651,7 @@ describe('member-profiles 模块', () => {
       await request(httpServer(app))
         .patch('/api/admin/v1/members/' + id + '/profile')
         .set('Authorization', adminAuth)
-        .send({ mobile: winner })
+        .send({ ...protocol, expectedRevision: 0, mobile: winner })
         .expect(200);
       const prior = await read();
       const result = await change({ writeMode: 'fill_empty', mobile, birthDate }).expect(409);
@@ -721,6 +723,7 @@ describe('member-profiles 模块', () => {
         { writeMode: 'overwrite', volunteerNo: 'new' },
         { writeMode: null, volunteerNo: 'new' },
         { writeMode: false, volunteerNo: 'new' },
+        { expectedRevision: 0, major: '不接受混合模式' },
       ])
         await change({ writeMode: 'fill_empty', ...data }).expect(400);
       for (const data of [
@@ -748,7 +751,7 @@ describe('member-profiles 模块', () => {
       });
     });
 
-    it('旧表单回传相同状态不抹掉未提交的历史日期；仅补空值也不能连带删除历史凭据', async () => {
+    it('新协议回传相同状态不抹掉未提交的历史日期；仅补空值也不能连带删除历史凭据', async () => {
       const { id, change, read } = await setup();
       const historical = new Date('2020-04-01T06:23:09.001Z');
       await prisma.memberProfile.create({
@@ -802,20 +805,28 @@ describe('member-profiles 模块', () => {
       ]);
       expect(creates.map((r) => r.status).sort()).toEqual([201, 409]);
       await Promise.all([
-        change({ volunteerNo }).expect(200),
-        change({ birthDate: '1991-01-01T16:01:00Z' }).expect(200),
+        change({ writeMode: 'fill_empty', volunteerNo }).expect(200),
+        change({ writeMode: 'fill_empty', birthDate: '1991-01-01T16:01:00Z' }).expect(200),
       ]);
       expect(await read()).toMatchObject({ volunteerNo, birthDate });
       const writes = await Promise.all([
         change({ documentTypeCode: null }),
         change({ documentNumber: 'TEST-003' }),
       ]);
-      expect(writes.map((r) => r.status).sort()).toEqual([200, 400]);
+      expect(writes.map((r) => r.status).sort()).toEqual([200, 409]);
+      expectBizError(
+        writes.find((r) => r.status === 409)!,
+        BizCode.MEMBER_PROFILE_REVISION_CONFLICT,
+      );
       expect(await read()).toMatchObject(
         writes[0].status === 200
           ? { documentTypeCode: null, documentNumber: null }
           : { documentTypeCode, documentNumber: 'TEST-003' },
       );
+      // 人工核对后，用最新版本执行另一笔意图，仍必须被证件组合校验拒绝。
+      await change(
+        writes[0].status === 200 ? { documentNumber: 'TEST-003' } : { documentTypeCode: null },
+      ).expect(400);
     });
 
     it('补充后可清空其他选填字段，不自动联动清除车辆类型', async () => {
