@@ -153787,7 +153787,13 @@
           },
           "categoryCode": {
             "type": "string",
-            "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事)"
+            "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事 / TECHNICAL 专业技术)",
+            "enum": [
+              "LEADER",
+              "DEPUTY",
+              "STAFF",
+              "TECHNICAL"
+            ]
           }
         },
         "required": [
