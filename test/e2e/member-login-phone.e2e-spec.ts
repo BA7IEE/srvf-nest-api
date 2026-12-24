@@ -134,6 +134,29 @@ describe('管理员协助换登录手机号', () => {
     await app.close();
   });
 
+  it('受限身份读者只能查撤销条件，不能读签发时间、写入或转授', async () => {
+    const rows = await db.$queryRaw<Array<{ name: string; identity: boolean; excess: boolean }>>`
+      SELECT rolname::text AS name,
+        (has_column_privilege(oid,'public."UserLoginSecurity"','userId','SELECT') AND
+         has_column_privilege(oid,'public."UserLoginSecurity"','phoneChangeHold','SELECT') AND
+         has_column_privilege(oid,'public."UserLoginSecurity"','loginValidFrom','SELECT')) AS identity,
+        (has_table_privilege(oid,'public."UserLoginSecurity"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR
+         has_any_column_privilege(oid,'public."UserLoginSecurity"','INSERT,UPDATE,REFERENCES,SELECT WITH GRANT OPTION') OR
+         has_column_privilege(oid,'public."UserLoginSecurity"','lastIssuedAt','SELECT')) AS excess
+      FROM pg_roles WHERE rolname IN (
+        'r5_boundary_caller_h7c6','r5_human_queue_login_20261030_q1',
+        'r5_untrusted_caller_login_20261030_q1','r5_mat_writer_20261029_q1','r5_boundary_owner_h7c6'
+      )`;
+    expect(rows).toHaveLength(5);
+    expect(rows.filter((row) => row.excess)).toEqual([]);
+    expect(
+      rows
+        .filter((row) => row.identity)
+        .map((row) => row.name)
+        .sort(),
+    ).toEqual(['r5_boundary_caller_h7c6', 'r5_human_queue_login_20261030_q1']);
+  });
+
   it('管理员、本人不得操作，不能用其它动作的二次核验或绕过停用锁', async () => {
     const { id, user } = await make(1);
     const self = (await loginAs(app, user.username)).authHeader;

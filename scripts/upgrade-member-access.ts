@@ -113,7 +113,7 @@ export async function upgradeMemberAccess(client: PrismaClient, database: string
       SELECT current_database() AS name,
         EXISTS(SELECT 1 FROM "_prisma_migrations"
           WHERE migration_name='20261224160000_member_login_protection'
-          AND checksum='f4d4bd3e07c59155b025f912b3164bdefda1fe839656289c0f58fab9e7cc09d6'
+          AND checksum='469126e7cf0b7eb71f7d937c432a7b82f440a16429d0b4015ecba1e19f82a87c'
           AND finished_at IS NOT NULL AND rolled_back_at IS NULL) AS migrated`;
       if (state?.name !== database || !state.migrated) throw new Error('数据库名或迁移状态不符');
       if (apply) {

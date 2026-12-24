@@ -80,6 +80,7 @@ BEGIN
       public."ContributionShadowComparisonReceipt",public."ContributionShadowTerminalReceipt" TO %I',runtime_role);
     -- Current-user / GLOBAL RBAC reads only. No password hash or contact fields.
     EXECUTE format('GRANT SELECT(id,username,role,status,"memberId","deletedAt") ON public."User" TO %I',registrar_role);
+    EXECUTE format('GRANT SELECT("userId","loginValidFrom","phoneChangeHold") ON public."UserLoginSecurity" TO %I',registrar_role);
     EXECUTE format('GRANT SELECT(id,"roleId","principalType","principalId","scopeType",status,
       "startedAt","endedAt","deletedAt") ON public.role_bindings TO %I',registrar_role);
     EXECUTE format('GRANT SELECT(id,"deletedAt") ON public.roles TO %I',registrar_role);

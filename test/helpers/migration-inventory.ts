@@ -101,7 +101,7 @@ const successors: readonly MigrationSource[] = Object.freeze([
   },
   {
     name: '20261224160000_member_login_protection',
-    sha256: 'f4d4bd3e07c59155b025f912b3164bdefda1fe839656289c0f58fab9e7cc09d6',
+    sha256: '469126e7cf0b7eb71f7d937c432a7b82f440a16429d0b4015ecba1e19f82a87c',
   },
 ]);
 

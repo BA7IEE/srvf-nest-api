@@ -244,7 +244,11 @@ export async function nativeLaunchBusinessFingerprint(
   );
   assert.deepEqual(
     tables.map(({ name }) => name),
-    r5CurrentBusinessTableNames(profile),
+    // The leased pre155 HTTP fixture also has the current authentication projection.
+    // Pin and fingerprint every projected row alongside all historical business tables.
+    profile === 'pre155'
+      ? [...r5CurrentBusinessTableNames(profile), 'UserLoginSecurity'].sort()
+      : r5CurrentBusinessTableNames(profile),
   );
   const rows: { name: string; hash: string }[] = [];
   for (const { name } of tables) {

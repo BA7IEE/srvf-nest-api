@@ -59,6 +59,7 @@ BEGIN
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.csd3_authorize_read_fn(text) TO %I',reader_role);
     -- Registrar can authenticate and recheck explicit current GLOBAL codes only.
     EXECUTE format('GRANT SELECT(id,username,role,status,"memberId","deletedAt") ON public."User" TO %I',registrar_role);
+    EXECUTE format('GRANT SELECT("userId","loginValidFrom","phoneChangeHold") ON public."UserLoginSecurity" TO %I',registrar_role);
     EXECUTE format('GRANT SELECT(id,"roleId","principalType","principalId","scopeType",status,"startedAt","endedAt","deletedAt") ON public.role_bindings TO %I',registrar_role);
     EXECUTE format('GRANT SELECT(id,"deletedAt") ON public.roles TO %I',registrar_role);
     EXECUTE format('GRANT SELECT(id,"roleId","permissionId") ON public.role_permissions TO %I',registrar_role);

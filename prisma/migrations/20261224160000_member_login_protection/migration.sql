@@ -12,6 +12,23 @@ CREATE TABLE "UserLoginSecurity" (
   CONSTRAINT "UserLoginSecurity_userId_fkey" FOREIGN KEY ("userId")
     REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE RESTRICT
 );
+-- 现有受限 HTTP 身份读者须能同次核对撤销及隔离。只对新表授权，
+-- 不授予最大签发时间、写权限或转授权，不改既有更正表及角色成员关系。
+REVOKE ALL ON TABLE public."UserLoginSecurity" FROM PUBLIC,
+  r5_boundary_owner_h7c6, r5_boundary_caller_h7c6, r5_mat_writer_20261029_q1,
+  r5_human_queue_login_20261030_q1, r5_untrusted_caller_login_20261030_q1;
+DO $identity_reader$
+BEGIN
+  IF NOT has_table_privilege('r5_boundary_caller_h7c6', 'public."User"', 'SELECT')
+    OR NOT EXISTS (SELECT FROM pg_roles WHERE rolname='r5_boundary_caller_h7c6'
+      AND NOT (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)) THEN
+    RAISE EXCEPTION 'unexpected identity reader';
+  END IF;
+END
+$identity_reader$;
+GRANT SELECT ("userId","loginValidFrom","phoneChangeHold")
+  ON TABLE public."UserLoginSecurity" TO r5_boundary_caller_h7c6;
+
 ALTER TABLE "sms_verification_codes"
   ADD COLUMN "changeKey" TEXT,
   ADD COLUMN "changeContextHash" TEXT,
