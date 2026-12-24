@@ -53,6 +53,50 @@ describe('dictionaries 模块', () => {
     await app.close();
   });
 
+  describe('业务字典选项', () => {
+    const path = '/api/system/v1/dict-options/';
+    it('未登录先返回 401，不暴露类型是否存在', async () => {
+      expectBizError(await request(httpServer(app)).get(path + 'missing'), BizCode.UNAUTHORIZED);
+    });
+
+    it('不存在与软删类型均返回 404 / 12001', async () => {
+      await prisma.dictType.create({
+        data: { code: 'deleted_type', label: '已删除', deletedAt: new Date() },
+      });
+      for (const code of ['missing', 'deleted_type']) {
+        const result = await request(httpServer(app))
+          .get(path + code)
+          .set('Authorization', userAuth);
+        expectBizError(result, BizCode.DICT_TYPE_NOT_FOUND);
+      }
+    });
+
+    it('普通登录账号按顺序取得精简选项，含停用项且无软删项', async () => {
+      const items = [
+        { code: 'old', label: '旧选项', status: DictItemStatus.INACTIVE, sortOrder: 1 },
+        { code: 'a', label: '甲', status: DictItemStatus.ACTIVE, sortOrder: 2 },
+        { code: 'b', label: '乙', status: DictItemStatus.ACTIVE, sortOrder: 2 },
+      ];
+      await prisma.dictType.create({
+        data: {
+          code: 'demo_options',
+          label: '选项',
+          items: {
+            create: [
+              ...[...items].reverse(),
+              { code: 'removed', label: '已删除', deletedAt: new Date() },
+            ],
+          },
+        },
+      });
+      const result = await request(httpServer(app))
+        .get(path + 'demo_options')
+        .set('Authorization', userAuth)
+        .expect(200);
+      expect(result.body.data).toEqual(items);
+    });
+  });
+
   // ============ 权限边界 ============
 
   describe('权限边界', () => {

@@ -118,9 +118,9 @@
       "description": "sha256:86cf2cf3eec2b524ea4d40e4d875902eb77bf4fd25fa2d4ad5cde5621dd84dd9"
     },
     "activity.create.record": {
-      "endpoints": 6,
-      "surface": "sha256:5dc3d6f89d9930d959d2acb2667f73da12e410e54b315e2801274b66bb2007e2",
-      "description": "sha256:215d5a6665826165361502fa8e356687971b4b12953d9202b0f95cb758dd6286"
+      "endpoints": 7,
+      "surface": "sha256:2a6dd4609b7de4790181a2c93c143b39ec9cca57d34572dc1365e2e1bf78aa53",
+      "description": "sha256:86e4d0f399e15e6f2247573772068b75a32280b57b6d2562bca99165277c0dc7"
     },
     "activity.delete.record": {
       "endpoints": 1,

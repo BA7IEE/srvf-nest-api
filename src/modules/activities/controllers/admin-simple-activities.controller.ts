@@ -216,13 +216,18 @@ export class AdminSimpleActivitiesController {
   }
 
   @Put(':id/simple-draft')
-  @RequiresPermission('activity.update.record', {
+  @RequiresPermission('activity.update.record', 'activity.create.record', {
     admission: 'app-member',
-    require: 'all',
+    require: 'any',
     engine: 'authz-scoped',
     scopes: ['responsibility'],
   })
-  @ApiOperation({ summary: '根锁和指纹保护的一次完整草稿保存 [rbac: activity.update.record]' })
+  @ApiOperation({
+    summary:
+      '保存本人简单草稿，原组织内无待审发布单时也可凭 activity.create.record [rbac: activity.update.record]',
+    description:
+      '保存时复核发起人、组织范围、审核状态和草稿指纹。创建权限只允许保留模板预设，不授予政策选择权或跨部门改派权。',
+  })
   @ApiWrappedOkResponse(AdminSimpleDraftResponseDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,

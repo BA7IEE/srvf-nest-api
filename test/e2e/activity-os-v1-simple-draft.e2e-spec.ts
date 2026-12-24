@@ -130,7 +130,11 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     const user = await createTestUser(app, { username: key(label), role: Role.USER });
     await db.user.update({ where: { id: user.id }, data: { memberId: member.id } });
     await db.memberOrganizationMembership.create({ data: { memberId: member.id, organizationId } });
-    return { id: user.id, auth: (await loginAs(app, user.username)).authHeader };
+    return {
+      id: user.id,
+      memberId: member.id,
+      auth: (await loginAs(app, user.username)).authHeader,
+    };
   }
 
   beforeAll(async () => {
@@ -908,10 +912,10 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     });
   });
 
-  it('creates a direct draft with organization rights only, resubmits after return and never inherits an active same-type template', async () => {
+  it('creates and saves a direct draft with only the organization create grant, resubmits after return and never inherits an active same-type template', async () => {
     const server = httpServer(app);
     const owner = await user('direct');
-    const binding = await grant(owner.id, ['activity.create.record', 'activity.update.record']);
+    const binding = await grant(owner.id, ['activity.create.record']);
     const types = await request(server)
       .get(ROOT + '/activity-type-options')
       .set('Authorization', owner.auth)
@@ -1165,6 +1169,181 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     const draft = (await read()).body.data as AdminSimpleDraftResponseDto;
     return { id, draft, read };
   }
+
+  async function simpleTemplateVersion(schemaVersion: 3 | 4 | 5) {
+    if (schemaVersion === 5) return templateId;
+    const source = await db.activityTemplate.findUniqueOrThrow({ where: { id: templateId } });
+    const definition = JSON.parse(JSON.stringify(source.definitionJson));
+    delete definition.contributionPolicySelection;
+    if (schemaVersion === 3) delete definition.timePolicySelection;
+    const version = await db.activityTemplate.create({
+      data: {
+        code: key(`simpleV${schemaVersion}`),
+        name: `单场次 V${schemaVersion}`,
+        activityTypeCode: 'training',
+        version: source.version + schemaVersion * 10,
+        familyId: source.familyId,
+        statusCode: 'draft',
+        schemaVersion,
+        definitionJson: definition,
+        definitionHash: computeActivityTemplateDefinitionHash({ schemaVersion, definition }),
+        effectiveFrom: source.effectiveFrom,
+      },
+    });
+    await db.activityTemplate.update({ where: { id: version.id }, data: { statusCode: 'active' } });
+    return version.id;
+  }
+
+  it.each(['直接创建', 'V3 模板'] as const)(
+    '%s的草稿移交后，接手人不能用创建权替代更新权',
+    async (source) => {
+      const server = httpServer(app);
+      const creator = await user('creator');
+      const next = await user('next');
+      for (const account of [creator, next]) await grant(account.id, ['activity.create.record']);
+      const fields = {
+        organizationId,
+        startAt: '2099-09-01T00:00:00.000Z',
+        endAt: '2099-09-01T02:00:00.000Z',
+        location: '合成会场',
+        places: selectedAddress('合成会场'),
+        instance: {
+          capacity: 2,
+          registrationDeadline: null,
+          description: null,
+          registrationNotes: null,
+        },
+      };
+      let id: string;
+      if (source === '直接创建') {
+        const created = await request(server)
+          .post(`${ROOT}/simple-direct`)
+          .set('Authorization', creator.auth)
+          .send({
+            ...fields,
+            title: '移交前',
+            operationKey: key('transfer'),
+            activityTypeCode: 'training',
+            defaultPlaceVisibilityCode: 'staff',
+          })
+          .expect(201);
+        id = created.body.data.activityId as string;
+      } else {
+        id = (await confirmationDraft(creator.auth, await simpleTemplateVersion(3))).id;
+      }
+      const path = `${ROOT}/${id}/simple-draft`;
+      const read = async (auth: string) =>
+        (await request(server).get(path).set('Authorization', auth).expect(200)).body
+          .data as AdminSimpleDraftResponseDto;
+      const save = (auth: string, hash: string, title: string) =>
+        request(server)
+          .put(path)
+          .set('Authorization', auth)
+          .send({ ...fields, title, expectedDraftHash: hash });
+      await save(creator.auth, (await read(creator.auth)).draftHash, '创建人已确认').expect(200);
+      await request(server)
+        .post(`/api/app/v1/my/managed-activities/${id}/transfer-initiator`)
+        .set('Authorization', creator.auth)
+        .send({ newInitiatorMemberId: next.memberId, reason: '移交活动发起职责' })
+        .expect(200);
+      const draft = await read(next.auth);
+      expectBizError(
+        await save(creator.auth, draft.draftHash, '原发起人'),
+        BizCode.ACTIVITY_NOT_FOUND,
+      );
+      expectBizError(await save(next.auth, draft.draftHash, '仅有创建权'), BizCode.RBAC_FORBIDDEN);
+      expect(await read(next.auth)).toMatchObject({
+        draftHash: draft.draftHash,
+        title: '创建人已确认',
+      });
+      await grant(next.id, ['activity.update.record']);
+      await save(next.auth, draft.draftHash, '有更新权').expect(200);
+    },
+  );
+
+  it.each([4, 5] as const)(
+    '仅有本组织创建权即可从 V%i 模板创建、重放和保存本人草稿，政策仍由模板决定',
+    async (schemaVersion) => {
+      const owner = await user('creator');
+      const binding = await grant(owner.id, ['activity.create.record']);
+      const templateVersionId = await simpleTemplateVersion(schemaVersion);
+      const server = httpServer(app);
+      const fields = {
+        title: '部门活动',
+        organizationId,
+        startAt: '2099-09-01T00:00:00.000Z',
+        endAt: '2099-09-01T02:00:00.000Z',
+        location: '合成会场',
+        places: selectedAddress('合成会场'),
+        instance: {
+          capacity: 2,
+          registrationDeadline: null,
+          description: null,
+          registrationNotes: null,
+        },
+      };
+      const operationKey = key('creator');
+      const create = () =>
+        request(server)
+          .post(`${ROOT}/from-template`)
+          .set('Authorization', owner.auth)
+          .send({
+            ...fields,
+            operationKey,
+            templateVersionId,
+            defaultPlaceVisibilityCode: 'staff',
+            confirmedCapacity: 2,
+          });
+      const id = (await create().expect(201)).body.data.activityId as string;
+      expect((await create().expect(201)).body.data).toMatchObject({
+        activityId: id,
+        replayed: true,
+      });
+      const path = `${ROOT}/${id}`;
+      const get = (suffix: string) =>
+        request(server).get(`${path}/${suffix}`).set('Authorization', owner.auth);
+      const draft = (await get('simple-draft').expect(200)).body
+        .data as AdminSimpleDraftResponseDto;
+      expect(draft.policies.map((item) => item.kind)).toContain('time');
+      if (schemaVersion === 5)
+        expect(draft.policies.map((item) => item.kind)).toContain('contribution');
+      for (const kind of ['time', 'contribution']) {
+        expectBizError(await get(`${kind}-policy-selection`), BizCode.FORBIDDEN);
+      }
+      const save = (hash: string, overrides = {}, auth = owner.auth) =>
+        request(server)
+          .put(`${path}/simple-draft`)
+          .set('Authorization', auth)
+          .send({ ...fields, title: '核对后的活动', expectedDraftHash: hash, ...overrides });
+      expectBizError(await save(draft.draftHash, {}, publisher.auth), BizCode.ACTIVITY_NOT_FOUND);
+      expectBizError(
+        await save(draft.draftHash, { organizationId: 'other-organization' }),
+        BizCode.RBAC_FORBIDDEN,
+      );
+      const saved = (await save(draft.draftHash).expect(200)).body
+        .data as AdminSimpleDraftResponseDto;
+      expect(saved.title).toBe('核对后的活动');
+      expect(saved.policies).toEqual(draft.policies);
+      expect(saved.draftHash).not.toBe(draft.draftHash);
+      expectBizError(await save(draft.draftHash), BizCode.ACTIVITY_SIMPLE_DRAFT_STALE);
+      await request(server)
+        .post(`${path}/publish-reviews`)
+        .set('Authorization', owner.auth)
+        .send({
+          operationKey: key('submit_creator'),
+          confirmation: true,
+          expectedDraftHash: saved.draftHash,
+        })
+        .expect(200);
+      const frozen = (await get('simple-draft').expect(200)).body
+        .data as AdminSimpleDraftResponseDto;
+      expect(frozen.editable).toBe(false);
+      expectBizError(await save(frozen.draftHash), BizCode.RBAC_FORBIDDEN);
+      await db.roleBinding.update({ where: { id: binding.id }, data: { deletedAt: new Date() } });
+      expectBizError(await create(), BizCode.RBAC_FORBIDDEN);
+      expectBizError(await get('simple-draft'), BizCode.FORBIDDEN);
+    },
+  );
 
   it('template grade: saves the visible grade in the hash, rejects stale edits and submits exactly what was read', async () => {
     const { id, draft, read } = await confirmationDraft(publisher.auth, templateId, ['reserve']);

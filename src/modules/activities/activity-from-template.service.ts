@@ -654,7 +654,8 @@ export class ActivityFromTemplateService {
           actor = current.actor;
           v3Initiator = current.initiatorMemberId;
         }
-        if (isTemplateDefinitionV4(definition)) {
+        // 后台简单创建只能继承模板预设。上面已在目标组织复核创建权，下面仍锁定并校验政策引用。
+        if (!args.simple && isTemplateDefinitionV4(definition)) {
           actor = await this.timePolicyAccess.authorizeCreation(
             args.tx,
             args.user,
@@ -664,7 +665,7 @@ export class ActivityFromTemplateService {
             requireInitiator,
           );
         }
-        if (isTemplateDefinitionV5(definition)) {
+        if (!args.simple && isTemplateDefinitionV5(definition)) {
           actor = await this.contributionPolicyAccess.authorizeCreation(
             args.tx,
             args.user,
@@ -1031,25 +1032,22 @@ export class ActivityFromTemplateService {
       if (!user) throw new BizException(BizCode.UNAUTHORIZED);
       await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${existing.id} FOR UPDATE`;
       await this.metricAccess.authorizeSimpleCreation(tx, user, input.organizationId);
-    }
-    if (
+    } else if (
       existing.selectedTemplateVersion?.schemaVersion === 3 ||
       existing.selectedTemplateVersion?.schemaVersion === 4 ||
       existing.selectedTemplateVersion?.schemaVersion === 5
     ) {
       if (!user) throw new BizException(BizCode.UNAUTHORIZED);
       await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${existing.id} FOR UPDATE`;
-      const surface = simple ? 'admin' : creationContextHash === undefined ? 'admin' : 'app';
-      if (simple) await this.metricAccess.authorizeSimpleCreation(tx, user, input.organizationId);
-      else
-        await this.metricAccess.authorizeCreation(
-          tx,
-          user,
-          surface,
-          input.organizationId,
-          input.initiatorMemberId,
-          this.config.activityResponsibilityWorkflow.enabled,
-        );
+      const surface = creationContextHash === undefined ? 'admin' : 'app';
+      await this.metricAccess.authorizeCreation(
+        tx,
+        user,
+        surface,
+        input.organizationId,
+        input.initiatorMemberId,
+        this.config.activityResponsibilityWorkflow.enabled,
+      );
       if (
         existing.selectedTemplateVersion.schemaVersion === 4 ||
         existing.selectedTemplateVersion.schemaVersion === 5

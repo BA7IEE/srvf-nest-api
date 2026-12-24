@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { PassportModule, PassportStrategy } from '@nestjs/passport';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { Role, UserStatus, type Prisma } from '@prisma/client';
@@ -320,6 +321,16 @@ describe('ServicePrincipals control-plane HTTP permission contracts without cred
     expect(generateSecret).not.toHaveBeenCalled();
     expect(forbidden).not.toHaveBeenCalled();
   }
+
+  it('撤销凭证的 OpenAPI 声明两个必填字符串路径参数', () => {
+    const doc = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const operation = doc.paths[`${prefix}/{id}/credentials/{credentialId}/revoke`]?.post;
+    const pathParam = { in: 'path', required: true, schema: { type: 'string' } };
+    expect(operation?.parameters).toMatchObject([
+      { ...pathParam, name: 'id' },
+      { ...pathParam, name: 'credentialId' },
+    ]);
+  });
 
   it('first proves secret generation is intercepted before the real function', () => {
     expect(() => ServicePrincipalsService.generateClientSecret()).toThrow(STOP);

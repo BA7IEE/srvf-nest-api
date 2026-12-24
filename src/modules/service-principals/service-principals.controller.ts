@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import {
@@ -155,6 +155,9 @@ export class ServicePrincipalsController {
   }
 
   @Post(':id/credentials/:credentialId/revoke')
+  // 装饰器从下往上追加参数，使生成客户端的签名与路径顺序一致。
+  @ApiParam({ name: 'credentialId', type: String, required: true, description: '凭证 ID' })
+  @ApiParam({ name: 'id', type: String, required: true, description: '服务主体 ID' })
   @ApiOperation({
     summary:
       '撤销凭证(撤销后以其换的 Token 下一请求即失效) [rbac: service-principal.revoke.credential]',

@@ -182,6 +182,37 @@ describe('activity positions HTTP surface', () => {
     );
   });
 
+  it('internal 后台岗位只向承办部门的在期成员开放，归属结束后列表和详情都不可读', async () => {
+    const activity = await prisma.activity.create({
+      data: {
+        title: '内部活动',
+        activityTypeCode: 'pos-http-type',
+        organizationId,
+        startAt: activityStartAt,
+        endAt: activityEndAt,
+        location: '训练场',
+        statusCode: 'published',
+        visibilityCode: 'internal',
+        activityPositions: { create: { name: '内部岗位', attendanceRoleCode: 'member' } },
+      },
+      select: { id: true, activityPositions: { select: { id: true } } },
+    });
+    const list = adminPositionsPath(activity.id);
+    const detail = `${list}/${activity.activityPositions[0].id}`;
+    const get = (path: string) => request(httpServer(app)).get(path).set('Authorization', userAuth);
+    for (const path of [list, detail]) expectBizError(await get(path), BizCode.ACTIVITY_NOT_FOUND);
+    const membership = await prisma.memberOrganizationMembership.create({
+      data: { organizationId, memberId: userMemberId },
+    });
+    for (const path of [list, detail]) await get(path).expect(200);
+    await prisma.memberOrganizationMembership.update({
+      where: { id: membership.id },
+      data: { status: 'ENDED', endedAt: new Date() },
+    });
+    for (const path of [list, detail]) expectBizError(await get(path), BizCode.ACTIVITY_NOT_FOUND);
+    await get(appPositionsPath(activity.id)).expect(200);
+  });
+
   it('时段越出活动窗与同活动重名均被 HTTP 拒绝', async () => {
     const outOfWindow = await request(httpServer(app))
       .post(adminPositionsPath(publishedActivityId))

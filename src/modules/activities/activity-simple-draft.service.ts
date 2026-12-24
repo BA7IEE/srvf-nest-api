@@ -96,6 +96,11 @@ const ACTIVITY = {
 type ActivityRow = Prisma.ActivityGetPayload<{ select: typeof ACTIVITY }>;
 type Tx = Prisma.TransactionClient;
 
+// 仅用于判权，不把创建账号或政策来源加入已有的草稿指纹和响应。
+const POLICY_SOURCE = {
+  select: { originCode: true, templateId: true, createdByUserId: true },
+} as const;
+
 @Injectable()
 export class ActivitySimpleDraftService {
   constructor(
@@ -161,14 +166,14 @@ export class ActivitySimpleDraftService {
       user,
       meta,
       async (tx) => {
-        await this.authorize(tx, activityId, user, false);
+        await this.authorize(tx, activityId, user, 'read');
       },
       input.expectedDraftHash === undefined
         ? undefined
         : {
             expectedDraftHash: input.expectedDraftHash,
             assertCurrent: async (tx) => {
-              const { activity } = await this.authorize(tx, activityId, user, false);
+              const { activity } = await this.authorize(tx, activityId, user, 'read');
               // Called after exact replay under the Activity lock, also held by rule writers.
               const bundle = await this.readBundle(tx, activity);
               if (!bundle.grades.simple)
@@ -231,7 +236,7 @@ export class ActivitySimpleDraftService {
   get(activityId: string, user: CurrentUserPayload) {
     return this.prisma.$transaction(
       async (tx) => {
-        const { activity } = await this.authorize(tx, activityId, user, false);
+        const { activity } = await this.authorize(tx, activityId, user, 'read');
         const bundle = await this.readBundle(tx, activity);
         this.assertSimple(bundle);
         return this.present(bundle);
@@ -251,12 +256,14 @@ export class ActivitySimpleDraftService {
       throw new BizException(BizCode.BAD_REQUEST);
     return this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<
-        { id: string }[]
-      >`SELECT "id" FROM "Activity" WHERE "id" = ${activityId} AND "deletedAt" IS NULL FOR UPDATE`;
+        { id: string; organizationId: string }[]
+      >`SELECT "id", "organizationId" FROM "Activity" WHERE "id" = ${activityId} AND "deletedAt" IS NULL FOR UPDATE`;
       if (locked.length !== 1) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-      let current = await this.authorize(tx, activityId, user, true);
+      // 以根锁下的原组织为准，避免改派写入后，锁后复核把这次操作当作原组织内保存。
+      const intent = locked[0].organizationId === input.organizationId ? 'save' : 'transfer';
+      let current = await this.authorize(tx, activityId, user, intent);
       const revalidate = async () => {
-        current = await this.authorize(tx, activityId, user, true);
+        current = await this.authorize(tx, activityId, user, intent);
       };
       await tx.$queryRaw`SELECT "id" FROM "ActivitySession" WHERE "activityId" = ${activityId} AND "deletedAt" IS NULL ORDER BY "id" FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "ActivitySessionPosition" WHERE "activityId" = ${activityId} AND "deletedAt" IS NULL ORDER BY "id" FOR UPDATE`;
@@ -289,13 +296,15 @@ export class ActivitySimpleDraftService {
         instance.capacity,
         input.location,
       );
-      await this.initiation.resolveInitiator(current.actor, input.organizationId, undefined, tx);
-      await this.access.assertCanOrThrow(
-        current.actor,
-        'activity.update.record',
-        { type: 'organization', id: input.organizationId },
-        tx,
-      );
+      if (!current.canUseCreationGrant) {
+        await this.initiation.resolveInitiator(current.actor, input.organizationId, undefined, tx);
+        await this.access.assertCanOrThrow(
+          current.actor,
+          'activity.update.record',
+          { type: 'organization', id: input.organizationId },
+          tx,
+        );
+      }
       const session = before.sessions[0],
         position = before.positions[0];
       if (instance.genderRequirementCode != null) {
@@ -459,18 +468,75 @@ export class ActivitySimpleDraftService {
     });
   }
 
-  private async authorize(tx: Tx, activityId: string, user: CurrentUserPayload, write: boolean) {
+  // 草稿发起人可以移交。直接创建有唯一命令回执，模板创建则在同一事务写入创建审计。
+  // 只检查本人是否创建，不读取审计内容。无法确认来源时仍须使用更新权。
+  private async isOriginalCreator(tx: Tx, activity: ActivityRow, userId: string): Promise<boolean> {
+    if (activity.selectedTemplateVersionId === null) {
+      const receipt = await tx.activityCreationCommandReceipt.findUnique({
+        where: { activityId: activity.id },
+        select: { commandCode: true, actorUserId: true },
+      });
+      return receipt?.commandCode === DIRECT_CREATION && receipt.actorUserId === userId;
+    }
+    const creation = await tx.auditLog.findFirst({
+      where: {
+        resourceType: 'activity',
+        resourceId: activity.id,
+        event: 'activity.publish',
+        success: true,
+        actorUserId: userId,
+        OR: [
+          { context: { path: ['extra', 'operation'], equals: 'create_quick' } },
+          { context: { path: ['extra', 'operation'], equals: 'create_from_template' } },
+        ],
+      },
+      select: { id: true },
+    });
+    return creation !== null;
+  }
+
+  private async authorize(
+    tx: Tx,
+    activityId: string,
+    user: CurrentUserPayload,
+    intent: 'read' | 'save' | 'transfer',
+  ) {
     if (!this.config.activityResponsibilityWorkflow.enabled)
       throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
     const actor = await this.identities.current(tx, user, 'app');
-    const activity = await tx.activity.findFirst({
+    const row = await tx.activity.findFirst({
       where: notDeletedWhere({ id: activityId }),
-      select: ACTIVITY,
+      select: {
+        ...ACTIVITY,
+        currentTimePolicySelectionRevision: POLICY_SOURCE,
+        currentContributionPolicySelectionRevision: POLICY_SOURCE,
+      },
     });
-    if (!activity || !actor.memberId || actor.memberId !== activity.initiatorMemberId)
+    if (!row || !actor.memberId || actor.memberId !== row.initiatorMemberId)
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    const {
+      currentTimePolicySelectionRevision: time,
+      currentContributionPolicySelectionRevision: contribution,
+      ...activity
+    } = row;
     await this.initiation.resolveInitiator(actor, activity.organizationId, undefined, tx);
-    if (write) {
+    const write = intent !== 'read';
+    const pending =
+      write &&
+      activity.statusCode === 'draft' &&
+      (await tx.activityPublishReview.findFirst({
+        where: { activityId, status: 'pending' },
+        select: { id: true },
+      }));
+    // 仅当前发起人仍是创建者时，才可沿用创建权。读请求只在展示模板政策时需要判断。
+    const canUseCreationGrant =
+      intent !== 'transfer' &&
+      (write || time != null || contribution != null) &&
+      activity.statusCode === 'draft' &&
+      !pending &&
+      (await this.access.canCreateInOrganization(actor, activity.organizationId, tx)) &&
+      (await this.isOriginalCreator(tx, activity, actor.id));
+    if (write && !canUseCreationGrant) {
       await this.access.assertCanOrThrow(
         actor,
         'activity.update.record',
@@ -483,15 +549,16 @@ export class ActivitySimpleDraftService {
             ? BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED
             : BizCode.ACTIVITY_STATUS_INVALID,
         );
-      if (
-        await tx.activityPublishReview.findFirst({
-          where: { activityId, status: 'pending' },
-          select: { id: true },
-        })
-      )
-        throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
+      if (pending) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
     }
-    if (activity.timePolicySelectionRevision > 0) {
+    // 简单草稿不接受政策修改，仅允许回显和保留本人从所选模板继承的版本。
+    const inherited = (source: typeof time) =>
+      canUseCreationGrant &&
+      activity.selectedTemplateVersionId !== null &&
+      source?.originCode === 'template_creation' &&
+      source.templateId === activity.selectedTemplateVersionId &&
+      source.createdByUserId === actor.id;
+    if (activity.timePolicySelectionRevision > 0 && !inherited(time)) {
       await this.timeAccess.authorize(tx, actor, 'admin', activityId, 'activity.time-policy.read');
       if (write)
         await this.timeAccess.authorize(
@@ -502,7 +569,7 @@ export class ActivitySimpleDraftService {
           'activity.time-policy.select',
         );
     }
-    if (activity.contributionPolicySelectionRevision > 0) {
+    if (activity.contributionPolicySelectionRevision > 0 && !inherited(contribution)) {
       await this.contributionAccess.authorize(
         tx,
         actor,
@@ -519,7 +586,7 @@ export class ActivitySimpleDraftService {
           'activity.contribution-policy.select',
         );
     }
-    return { actor, activity };
+    return { actor, activity, canUseCreationGrant };
   }
 
   private async readBundle(tx: Tx, activity: ActivityRow) {

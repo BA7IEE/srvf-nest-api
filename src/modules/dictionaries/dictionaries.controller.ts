@@ -9,7 +9,7 @@ import {
 } from '../../common/decorators/api-response.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
-import { RequiresPermission } from '../../common/decorators/route-authz.decorator';
+import { LoginOnly, RequiresPermission } from '../../common/decorators/route-authz.decorator';
 import { IdParamDto } from '../../common/dto/id-param.dto';
 import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -19,6 +19,8 @@ import {
   DictItemResponseDto,
   DictItemTreeNodeDto,
   DictItemTreeQueryDto,
+  DictOptionDto,
+  DictOptionsParamDto,
   DictTypeResponseDto,
   ListDictItemsQueryDto,
   ListDictTypesQueryDto,
@@ -29,9 +31,24 @@ import {
 } from './dictionaries.dto';
 import { DictionariesService } from './dictionaries.service';
 
-// 单文件双 @Controller 类,严格遵守 baseline §5.1
-// / docs/reference/naming-dto-validation.md §2 模块结构铁律。
-// 路径前缀:全局 /api(main.ts) + 'system/v1/dict-types' / 'system/v1/dict-items'。
+// 业务选项与下方两个运维管理入口分开，登录用户只拿到回显和选择需要的字段。
+@ApiTags('Ops - Dictionaries')
+@ApiBearerAuth()
+@Controller('system/v1/dict-options')
+export class DictOptionsController {
+  constructor(private readonly service: DictionariesService) {}
+
+  @Get(':typeCode')
+  @LoginOnly()
+  @ApiOperation({ summary: '按类型编码读取业务字典选项，含停用项 [auth]' })
+  @ApiWrappedArrayResponse(DictOptionDto)
+  @ApiBizErrorResponse(BizCode.BAD_REQUEST, BizCode.UNAUTHORIZED, BizCode.DICT_TYPE_NOT_FOUND)
+  list(@Param() params: DictOptionsParamDto): Promise<DictOptionDto[]> {
+    return this.service.listOptions(params.typeCode);
+  }
+}
+
+// 字典类型和条目管理
 //
 // **权限标注**(P0-F PR-2A,2026-05-18):入口仅 JwtAuthGuard,**不**挂 `@Roles(...)`;
 // 全部判权迁移到 DictionariesService 内 `rbac.can()`,失败抛

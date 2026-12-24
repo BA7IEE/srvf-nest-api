@@ -155,8 +155,12 @@ function fixture(explicitPosition = false) {
       return Promise.resolve({ ...target });
     });
   const tx = {
+    auditLog: { findFirst: jest.fn().mockResolvedValue({ id: 'creation-audit' }) },
+    activityCreationCommandReceipt: { findUnique: jest.fn() },
     activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
-    $queryRaw: jest.fn(() => Promise.resolve([{ id: activity.id }])),
+    $queryRaw: jest.fn(() =>
+      Promise.resolve([{ id: activity.id, organizationId: activity.organizationId }]),
+    ),
     activity: {
       findFirst: jest.fn(() => Promise.resolve({ ...activity })),
       findUniqueOrThrow: jest.fn(() =>
@@ -200,6 +204,7 @@ function fixture(explicitPosition = false) {
   };
   const identities = { current: jest.fn(() => Promise.resolve(actor)) };
   const access = {
+    canCreateInOrganization: jest.fn().mockResolvedValue(false),
     assertCanOrThrow: jest.fn(() => Promise.resolve(undefined)),
     assertStartEndValid: jest.fn(),
     assertRegistrationDeadlineValid: jest.fn(),
@@ -224,6 +229,8 @@ function fixture(explicitPosition = false) {
     ),
   };
   const audit = { log: jest.fn(() => Promise.resolve(undefined)) };
+  const timeAccess = { authorize: jest.fn() };
+  const contributionAccess = { authorize: jest.fn() };
   const service = new ActivitySimpleDraftService(
     prisma as unknown as PrismaService,
     {} as ActivityCreationService,
@@ -231,9 +238,9 @@ function fixture(explicitPosition = false) {
     identities as unknown as ActivityMetricSelectionAccess,
     initiation as unknown as ActivityInitiationPolicy,
     templates as unknown as ActivityFromTemplateService,
-    {} as ActivityTimePolicySelectionAccess,
+    timeAccess as unknown as ActivityTimePolicySelectionAccess,
     time as unknown as ActivityTimePolicySelectionService,
-    {} as ActivityContributionPolicySelectionAccess,
+    contributionAccess as unknown as ActivityContributionPolicySelectionAccess,
     contribution as unknown as ActivityContributionPolicySelectionService,
     audit as unknown as ActivityDraftAuditRecorder,
     {} as AppManagedActivitiesService,
@@ -279,6 +286,8 @@ function fixture(explicitPosition = false) {
     identities,
     audit,
     access,
+    timeAccess,
+    contributionAccess,
     time,
     templates,
     setReview: (value: typeof review) => {
@@ -288,6 +297,148 @@ function fixture(explicitPosition = false) {
 }
 
 describe('simple draft root transaction and authorization boundaries (no database)', () => {
+  it('本人在原组织持创建权即可保存，等锁后复核组织授权', async () => {
+    const h = fixture();
+    h.access.canCreateInOrganization.mockResolvedValue(true);
+    h.access.assertCanOrThrow.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+    const input = await h.input();
+    h.access.canCreateInOrganization.mockClear();
+    await expect(h.service.save(h.activity.id, input, actor, meta)).resolves.toMatchObject({
+      title: input.title,
+    });
+    expect(h.access.canCreateInOrganization).toHaveBeenCalledWith(
+      actor,
+      h.activity.organizationId,
+      h.tx,
+    );
+    expect(h.access.canCreateInOrganization.mock.calls.length).toBeGreaterThan(1);
+    expect(h.tx.auditLog.findFirst).toHaveBeenCalledWith({
+      where: {
+        event: 'activity.publish',
+        resourceType: 'activity',
+        resourceId: h.activity.id,
+        success: true,
+        actorUserId: actor.id,
+        OR: [
+          { context: { path: ['extra', 'operation'], equals: 'create_quick' } },
+          { context: { path: ['extra', 'operation'], equals: 'create_from_template' } },
+        ],
+      },
+      select: { id: true },
+    });
+    expect(h.access.assertCanOrThrow).not.toHaveBeenCalled();
+    expect(h.audit.log).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['缺少本人模板创建记录', '直接创建人已移交', '缺少直接创建回执'] as const)(
+    '%s时，当前发起人仍须具备更新权',
+    async (reason) => {
+      const h = fixture();
+      const input = await h.input();
+      h.access.canCreateInOrganization.mockResolvedValue(true);
+      h.access.assertCanOrThrow.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+      if (reason === '缺少本人模板创建记录') {
+        h.tx.auditLog.findFirst.mockResolvedValue(null);
+      } else {
+        Object.assign(h.activity, { selectedTemplateVersionId: null });
+        h.tx.activityCreationCommandReceipt.findUnique.mockResolvedValue(
+          reason === '直接创建人已移交'
+            ? { commandCode: 'create_simple_direct', actorUserId: 'someone-else' }
+            : null,
+        );
+      }
+      await expect(h.service.save(h.activity.id, input, actor, meta)).rejects.toMatchObject({
+        biz: BizCode.RBAC_FORBIDDEN,
+      });
+      expect(h.access.assertCanOrThrow).toHaveBeenCalledWith(
+        actor,
+        'activity.update.record',
+        { type: 'activity', id: h.activity.id },
+        h.tx,
+      );
+      expect(h.tx.activity.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['他人草稿', '已发布', '待审核', '更换组织', '锁后撤权'] as const)(
+    '只有创建权不能保存%s',
+    async (reason) => {
+      const h = fixture();
+      const input = await h.input();
+      h.access.canCreateInOrganization.mockResolvedValue(true);
+      h.access.assertCanOrThrow.mockRejectedValue(new BizException(BizCode.RBAC_FORBIDDEN));
+      if (reason === '他人草稿') h.activity.initiatorMemberId = 'another-member';
+      if (reason === '已发布') h.activity.statusCode = 'published';
+      if (reason === '待审核')
+        h.setReview({ id: 'review-1', status: 'pending', requestType: 'initial' });
+      if (reason === '更换组织') input.organizationId = 'organization-other';
+      if (reason === '锁后撤权')
+        h.access.canCreateInOrganization.mockResolvedValueOnce(true).mockResolvedValue(false);
+      await expect(h.service.save(h.activity.id, input, actor, meta)).rejects.toMatchObject({
+        biz: reason === '他人草稿' ? BizCode.ACTIVITY_NOT_FOUND : BizCode.RBAC_FORBIDDEN,
+      });
+      if (reason !== '他人草稿') {
+        expect(h.access.assertCanOrThrow).toHaveBeenCalledWith(
+          actor,
+          'activity.update.record',
+          { type: 'activity', id: h.activity.id },
+          h.tx,
+        );
+      }
+      expect(h.tx.activity.update).not.toHaveBeenCalled();
+      expect(h.audit.log).not.toHaveBeenCalled();
+    },
+  );
+
+  it('改派组织写入后仍按更新权复核，目标组织的创建权不能替代更新权', async () => {
+    const h = fixture();
+    const input = { ...(await h.input()), organizationId: 'organization-other' };
+    h.access.canCreateInOrganization.mockResolvedValue(true);
+    h.access.assertCanOrThrow.mockImplementation(() => {
+      if (h.activity.organizationId === input.organizationId)
+        return Promise.reject(new BizException(BizCode.RBAC_FORBIDDEN));
+      return Promise.resolve(undefined);
+    });
+    await expect(h.service.save(h.activity.id, input, actor, meta)).rejects.toMatchObject({
+      biz: BizCode.RBAC_FORBIDDEN,
+    });
+    expect(h.tx.activity.update.mock.calls.map(([{ data }]) => data.organizationId)).toContain(
+      input.organizationId,
+    );
+    expect(h.access.canCreateInOrganization).not.toHaveBeenCalled();
+    expect(h.audit.log).not.toHaveBeenCalled();
+  });
+
+  it.each(['time', 'contribution'] as const)('独立改选过的 %s 政策仍需专门授权', async (kind) => {
+    const h = fixture();
+    const input = await h.input();
+    h.access.canCreateInOrganization.mockResolvedValue(true);
+    const gate = kind === 'time' ? h.timeAccess : h.contributionAccess;
+    const prefix = kind === 'time' ? 'Time' : 'Contribution';
+    Object.assign(h.activity, {
+      [`${kind}PolicySelectionRevision`]: 2,
+      [`current${prefix}PolicySelectionRevision`]: {
+        originCode: 'select',
+        templateId: h.activity.selectedTemplateVersionId,
+        createdByUserId: actor.id,
+      },
+    });
+    gate.authorize
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new BizException(BizCode.FORBIDDEN));
+    await expect(h.service.save(h.activity.id, input, actor, meta)).rejects.toMatchObject({
+      biz: BizCode.FORBIDDEN,
+    });
+    expect(gate.authorize).toHaveBeenLastCalledWith(
+      h.tx,
+      actor,
+      'admin',
+      h.activity.id,
+      `activity.${kind}-policy.select`,
+    );
+    expect(h.tx.activity.update).not.toHaveBeenCalled();
+  });
+
   it('keeps an approved explicit full-session duty explicit when the whole simple schedule moves', async () => {
     const h = fixture(true),
       input = await h.input();

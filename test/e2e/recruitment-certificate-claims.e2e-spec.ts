@@ -743,6 +743,37 @@ describe('recruitment certificate claims + public standard options(PR-4a-1)', ()
 
   // ===== §8.2 末段 撤回审核 =====
 
+  it('待补材料不能撤回审核，保留原版本、审核人和补件说明', async () => {
+    const claim = await createClaim(await createAppRow());
+    const path = `${ADMIN}/certificate-claims/${claim.id}`;
+    await request(httpServer(app))
+      .post(`${path}/review`)
+      .set('Authorization', reviewerAuth)
+      .send({ decision: 'NEEDS_INFO', version: claim.version, note: '请补正面照' })
+      .expect(200);
+    const read = () =>
+      prisma.recruitmentCertificateClaim.findUniqueOrThrow({
+        where: { id: claim.id },
+        select: {
+          status: true,
+          version: true,
+          reviewedByUserId: true,
+          reviewedAt: true,
+          reviewNote: true,
+        },
+      });
+    const before = await read();
+    expect(before.status).toBe(CLAIM_STATUS.NEEDS_INFO);
+    expectBizError(
+      await request(httpServer(app))
+        .post(`${path}/revoke-review`)
+        .set('Authorization', reviewerAuth)
+        .send({ version: before.version, note: '误点撤回' }),
+      BizCode.RECRUITMENT_CERTIFICATE_CLAIM_STATE_INVALID,
+    );
+    expect(await read()).toEqual(before);
+  });
+
   it('§8.2 撤回审核:APPROVED → SUBMITTED 并清空锁定字段;非 APPROVED 撤回 → 28057', async () => {
     const applicationId = await createAppRow();
     const claim = await createClaim(applicationId);

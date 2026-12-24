@@ -1,8 +1,16 @@
 # 交接:后端 ↔ admin 前端(srvf-admin-web)
 
-> 三仓首发已上线。历史记录只说明当时进度。环境与开关见[运行边界](../current-state.md)，接口以同版 OpenAPI 和生成客户端为准。E4、短信和企微保持关闭。
+> 三仓首发已上线。历史记录只说明当时进度。环境与开关见[运行边界](../current-state.md)，接口以同版 OpenAPI 和生成客户端为准。E4 保持关闭；短信与企微已在生产开启可用。
 >
 > 本交接汇集历次版本。下文旧单据、审核和草稿接口已退役；仍保留的 check-ins 读接口与授权见[当前接入说明](../reference/attendance-authz-wecom.md)。
+
+## 部门试运行接入
+
+- 业务下拉改用 `GET /api/system/v1/dict-options/:typeCode`，登录后即可读取。返回数组只含 `code`、`label`、`status`、`sortOrder`。新选项只显示启用项，历史值可用停用项回显。类型不存在返回 HTTP 404（`12001`），已有类型没有条目时返回空数组。字典管理仍走原权限。
+- 简单活动保存用 `PUT /api/admin/v1/activities/:id/simple-draft`。页面要结合服务端的 `editable` 判断。创建者仍担任发起人时，可凭当前组织的 `activity.create.record` 在原组织保存自己的草稿。草稿移交后，接手人仍需更新权。发布单待审期间禁止保存，退回后可继续修改。变更组织仍需原活动和目标组织的更新权。V4、V5 模板可保留本人创建时继承的时长、贡献政策，独立读写政策仍需相应权限。
+- 后台岗位列表和详情先校验活动状态及可见范围。对 internal 活动，无管理权限且不属于承办部门的用户收到与活动不存在相同的 HTTP 404。
+- 更新队员时省略 `gradeCode` 保持原值，显式传 `null` 清空。无效等级仍返回 `15010`，进行中的正式入队申请仍受身份保护（`28211`）。
+- 只有 APPROVED 的招新证书申报可撤回批准。待补材料时撤回返回 HTTP 409（`28057`）。撤销服务主体凭证时，路径参数 `id` 和 `credentialId` 均必填。
 
 ## 活动结算一审调整贡献值
 
@@ -585,7 +593,7 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
     有进行中的入队申请时，应先处理申请，再改动资格或归属。
     已批准但不再满足条件时，有权人员可撤回评定，补齐后重新审批。
     以下写入受同一入队身份约束，冲突返回 `28211`。具体范围见 `assertEnrollmentIdentityChangeAllowed` 的调用方。
-    `PATCH admin/v1/members/:id`(改 `gradeCode`)· `PATCH admin/v1/members/:id/status`(→ INACTIVE / 离队)·
+    `PATCH admin/v1/members/:id`(设置或清空 `gradeCode`)· `PATCH admin/v1/members/:id/status`(→ INACTIVE / 离队)·
     `POST admin/v1/members/:memberId/memberships`（主归属）·
     `PATCH …/memberships/:id`(仅带 `membershipType` 时)· `DELETE …/memberships/:id` ·
     `POST admin/v1/memberships/transfer`(仅 `PRIMARY`)。

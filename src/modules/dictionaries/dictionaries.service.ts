@@ -13,6 +13,7 @@ import {
   CreateDictTypeDto,
   DictItemResponseDto,
   DictItemTreeNodeDto,
+  DictOptionDto,
   DictTypeResponseDto,
   ListDictItemsQueryDto,
   ListDictTypesQueryDto,
@@ -24,7 +25,7 @@ import {
 
 // 集中定义对外 select。
 // 详见 docs/reference/naming-dto-validation.md §11 / docs/archive/v2-data-model.md §2-§3。
-// 任何对外返回必须使用以下两个常量,禁止散写不同 select。
+// 业务选项单独投影，避免返回管理字段。
 // 永不包含 deletedAt(软删除内部状态;查询接口已通过 notDeletedWhere 过滤)。
 const dictTypeSelect = {
   id: true,
@@ -46,6 +47,13 @@ const dictItemSelect = {
   status: true,
   createdAt: true,
   updatedAt: true,
+} as const satisfies Prisma.DictItemSelect;
+
+const dictOptionSelect = {
+  code: true,
+  label: true,
+  status: true,
+  sortOrder: true,
 } as const satisfies Prisma.DictItemSelect;
 
 type SafeDictType = Prisma.DictTypeGetPayload<{ select: typeof dictTypeSelect }>;
@@ -342,6 +350,21 @@ export class DictionariesService {
   }
 
   // ============ dict_items ============
+
+  async listOptions(typeCode: string): Promise<DictOptionDto[]> {
+    const type = await this.prisma.dictType.findFirst({
+      where: notDeletedWhere({ code: typeCode }),
+      select: {
+        items: {
+          where: notDeletedWhere(),
+          select: dictOptionSelect,
+          orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+        },
+      },
+    });
+    if (!type) throw new BizException(BizCode.DICT_TYPE_NOT_FOUND);
+    return type.items;
+  }
 
   async listDictItems(
     user: CurrentUserPayload,

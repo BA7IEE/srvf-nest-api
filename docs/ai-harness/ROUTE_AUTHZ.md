@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:a9bec7d57160a37ae2b04cbf9edef66ab827f0cf7cf52813268a5893f7ded127 |
-| endpoint count | 690 |
-| legacy [auth] count | 205 |
+| inputDigest | sha256:784baf05647b280a8cbb9b6b918c805f07d5f7012b4aabfb15e60283129f0cb2 |
+| endpoint count | 691 |
+| legacy [auth] count | 206 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -31,7 +31,7 @@
 |---|---:|---:|---:|
 | admin | 314 | 314 | 0 |
 | app | 229 | 229 | 0 |
-| system | 102 | 102 | 0 |
+| system | 103 | 103 | 0 |
 | auth | 27 | 27 | 0 |
 | open | 16 | 16 | 0 |
 | integration | 2 | 2 | 0 |
@@ -42,7 +42,7 @@
 |---|---:|
 | public | 38 |
 | rbac | 447 |
-| auth | 205 |
+| auth | 206 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -68,7 +68,7 @@
 | admin individual | GET /api/admin/v1/meta/dashboard-summary | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:59; src/modules/meta/meta.controller.ts:68 |
 | admin individual | GET /api/admin/v1/meta/participation-overview | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:71; src/modules/meta/meta.controller.ts:86 |
 | admin individual | GET /api/admin/v1/my/activity-place-presets | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:60; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:66 |
-| admin individual | POST /api/admin/v1/activities/:id/publish-reviews | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:256; src/modules/activities/controllers/admin-simple-activities.controller.ts:288 |
+| admin individual | POST /api/admin/v1/activities/:id/publish-reviews | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:261; src/modules/activities/controllers/admin-simple-activities.controller.ts:293 |
 | admin individual | POST /api/admin/v1/contents/:id/attachments/confirm | RBAC; admission=-; codes=attachment.upload.content-file,attachment.upload.content-image; require=any; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:248; src/modules/content/content-admin.controller.ts:274 |
 | admin individual | POST /api/admin/v1/my/activity-place-presets | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:69; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:81 |
 | app tag family | App - Activity Authoring Options (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/activity-authoring-resources.controller.ts:205 |
@@ -105,6 +105,7 @@
 | app tag family | Mobile - Notifications (6) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:52 |
 | auth/system/integration individual | GET /api/integration/v1/me | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=-; principals=SERVICE,DELEGATED | code | src/modules/integration-api/integration-api.controller.ts:22; src/modules/integration-api/integration-api.controller.ts:33 |
 | auth/system/integration individual | GET /api/system/v1/authz/me/effective-permissions | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/authz/effective-permissions.controller.ts:22; src/modules/authz/effective-permissions.controller.ts:33 |
+| auth/system/integration individual | GET /api/system/v1/dict-options/:typeCode | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/dictionaries/dictionaries.controller.ts:41; src/modules/dictionaries/dictionaries.controller.ts:47 |
 | auth/system/integration individual | GET /api/system/v1/rbac/me/permissions | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/permissions/rbac.controller.ts:44; src/modules/permissions/rbac.controller.ts:54 |
 | auth/system/integration individual | POST /api/auth/v1/delegated-token | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=-; principals=SERVICE | code | src/modules/integration-auth/delegated-token.controller.ts:29; src/modules/integration-auth/delegated-token.controller.ts:46 |
 | auth/system/integration individual | POST /api/auth/v1/logout-all | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:273; src/modules/auth/auth.controller.ts:287 |
@@ -123,7 +124,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:a9bec7d57160a37ae2b04cbf9edef66ab827f0cf7cf52813268a5893f7ded127",
+  "inputDigest": "sha256:784baf05647b280a8cbb9b6b918c805f07d5f7012b4aabfb15e60283129f0cb2",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -5711,6 +5712,20 @@
         "require": "all",
         "scopes": [],
         "engine": "rbac-global"
+      }
+    },
+    {
+      "routeKey": "GET /api/system/v1/dict-options/:typeCode",
+      "controller": "DictOptionsController",
+      "handler": "list",
+      "legacy": "auth",
+      "policy": {
+        "admission": null,
+        "mode": "LOGIN_ONLY",
+        "codes": [],
+        "require": "all",
+        "scopes": [],
+        "engine": null
       }
     },
     {
@@ -12408,11 +12423,15 @@
         "mode": "RBAC",
         "codes": [
           {
+            "code": "activity.create.record",
+            "scope": null
+          },
+          {
             "code": "activity.update.record",
             "scope": null
           }
         ],
-        "require": "all",
+        "require": "any",
         "scopes": [
           "responsibility"
         ],
@@ -12766,8 +12785,8 @@
 | `activity.outcome.read` | 8 | GET /api/app/v1/my/managed-activities/:activityId/ending-workbench · GET /api/app/v1/my/managed-activities/:activityId/metric-candidates · GET /api/app/v1/my/managed-activities/:activityId/metric-candidates/:candidateId · GET /api/app/v1/my/managed-activities/:activityId/outcome-confirmed · GET /api/app/v1/my/managed-activities/:activityId/outcome-report · GET /api/app/v1/my/managed-activities/:activityId/outcomes · GET /api/app/v1/my/managed-activities/:activityId/outcomes/:outcomeRevisionId · POST /api/app/v1/my/managed-activities/outcome-reports/query |
 | `activity-registration.read.record` | 7 | GET /api/admin/v1/activities/:activityId/participation-summary · GET /api/admin/v1/activities/:activityId/reconciliation · GET /api/admin/v1/activities/:activityId/registrations · GET /api/admin/v1/activities/:activityId/registrations/export · GET /api/admin/v1/members/:memberId/registrations · GET /api/admin/v1/meta/participation-overview · GET /api/admin/v1/registrations |
 | `activity.create.cross-org` | 7 | PATCH /api/app/v1/my/managed-activities/:activityId · POST /api/app/v1/my/managed-activities · POST /api/app/v1/my/managed-activities/:activityId/clone · POST /api/app/v1/my/managed-activities/:activityId/transfer-initiator · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional |
+| `activity.create.record` | 7 | POST /api/admin/v1/activities · POST /api/admin/v1/activities/from-template · POST /api/admin/v1/activities/simple-direct · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional · PUT /api/admin/v1/activities/:id/simple-draft |
 | `recruitment-application.read.record` | 7 | GET /api/admin/v1/recruitment/applications · GET /api/admin/v1/recruitment/applications/:applicationId/certificate-claims · GET /api/admin/v1/recruitment/applications/:id · GET /api/admin/v1/recruitment/certificate-claims/:id · GET /api/admin/v1/recruitment/cycles/:id/publicity-list · GET /api/admin/v1/recruitment/cycles/:id/stats · POST /api/admin/v1/recruitment/applications/export |
-| `activity.create.record` | 6 | POST /api/admin/v1/activities · POST /api/admin/v1/activities/from-template · POST /api/admin/v1/activities/simple-direct · POST /api/app/v1/my/managed-activities/emergency · POST /api/app/v1/my/managed-activities/from-template · POST /api/app/v1/my/managed-activities/professional |
 | `member.read.record` | 6 | GET /api/admin/v1/members · GET /api/admin/v1/members/:id · GET /api/admin/v1/members/:id/audience-tags · GET /api/admin/v1/members/:id/official-portrait · GET /api/admin/v1/members/options · GET /api/admin/v1/organizations/:orgId/members/options |
 | `org.read.node` | 6 | GET /api/admin/v1/organizations · GET /api/admin/v1/organizations/:id · GET /api/admin/v1/organizations/options · GET /api/admin/v1/organizations/tree · GET /api/admin/v1/organizations/tree-options · GET /api/admin/v1/organizations/tree-with-summary |
 | `supervision-assignment.read.record` | 6 | GET /api/admin/v1/members/:memberId/supervision-scope · GET /api/admin/v1/organizations/:orgId/supervisors · GET /api/admin/v1/supervision-assignments · GET /api/admin/v1/supervision-assignments/:id · GET /api/admin/v1/supervision-assignments/page · POST /api/admin/v1/supervision-assignments/coverage-preview |
@@ -13038,8 +13057,8 @@
 | DELETE | /api/system/v1/attachment-size-limit-configs/:id | Ops - Attachment Configs | rbac | RBAC; admission=-; codes=attachment-config.delete.size-limit; require=all; scopes=-; engine=rbac-global | code | src/modules/attachment-configs/attachment-size-limit-configs.controller.ts:138; src/modules/attachment-configs/attachment-size-limit-configs.controller.ts:157 |
 | DELETE | /api/system/v1/attachment-type-configs/:id | Ops - Attachment Configs | rbac | RBAC; admission=-; codes=attachment-config.delete.type; require=all; scopes=-; engine=rbac-global | code | src/modules/attachment-configs/attachment-type-configs.controller.ts:161; src/modules/attachment-configs/attachment-type-configs.controller.ts:180 |
 | DELETE | /api/system/v1/contribution-rules/:id | Ops - Contribution Rules | rbac | RBAC; admission=-; codes=contribution.delete.rule; require=all; scopes=-; engine=rbac-global | code | src/modules/contribution-rules/contribution-rules.controller.ts:147; src/modules/contribution-rules/contribution-rules.controller.ts:167 |
-| DELETE | /api/system/v1/dict-items/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.delete.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:277; src/modules/dictionaries/dictionaries.controller.ts:296 |
-| DELETE | /api/system/v1/dict-types/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.delete.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:133; src/modules/dictionaries/dictionaries.controller.ts:152 |
+| DELETE | /api/system/v1/dict-items/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.delete.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:294; src/modules/dictionaries/dictionaries.controller.ts:313 |
+| DELETE | /api/system/v1/dict-types/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.delete.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:150; src/modules/dictionaries/dictionaries.controller.ts:169 |
 | DELETE | /api/system/v1/permissions/:id | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.delete; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:149; src/modules/permissions/permissions.controller.ts:168 |
 | DELETE | /api/system/v1/roles/:id | Ops - Roles | rbac | RBAC; admission=-; codes=rbac.role.delete; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/rbac-roles.controller.ts:156; src/modules/permissions/rbac-roles.controller.ts:176 |
 | DELETE | /api/system/v1/users/:userId/roles/:roleId | Ops - User Roles | rbac | RBAC; admission=-; codes=rbac.user-role.delete; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/user-roles.controller.ts:100; src/modules/permissions/user-roles.controller.ts:124 |
@@ -13302,11 +13321,12 @@
 | GET | /api/system/v1/contribution-shadow/windows/:windowId/summary | System - Contribution Shadow Evidence | rbac | RBAC; admission=-; codes=contribution-shadow.read.evidence; require=all; scopes=-; engine=rbac-global | code | src/modules/attendances/controllers/system-contribution-shadow-evidence.controller.ts:61; src/modules/attendances/controllers/system-contribution-shadow-evidence.controller.ts:80 |
 | GET | /api/system/v1/delegation-grants | system/delegation-grants | rbac | RBAC; admission=-; codes=delegation-grant.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/delegation-grants/delegation-grants.controller.ts:66; src/modules/delegation-grants/delegation-grants.controller.ts:75 |
 | GET | /api/system/v1/delegation-grants/:id | system/delegation-grants | rbac | RBAC; admission=-; codes=delegation-grant.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/delegation-grants/delegation-grants.controller.ts:78; src/modules/delegation-grants/delegation-grants.controller.ts:91 |
-| GET | /api/system/v1/dict-items | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:164; src/modules/dictionaries/dictionaries.controller.ts:178 |
-| GET | /api/system/v1/dict-items/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:221; src/modules/dictionaries/dictionaries.controller.ts:235 |
-| GET | /api/system/v1/dict-items/tree | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:204; src/modules/dictionaries/dictionaries.controller.ts:218 |
-| GET | /api/system/v1/dict-types | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:51; src/modules/dictionaries/dictionaries.controller.ts:60 |
-| GET | /api/system/v1/dict-types/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:80; src/modules/dictionaries/dictionaries.controller.ts:94 |
+| GET | /api/system/v1/dict-items | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:181; src/modules/dictionaries/dictionaries.controller.ts:195 |
+| GET | /api/system/v1/dict-items/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:238; src/modules/dictionaries/dictionaries.controller.ts:252 |
+| GET | /api/system/v1/dict-items/tree | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:221; src/modules/dictionaries/dictionaries.controller.ts:235 |
+| GET | /api/system/v1/dict-options/:typeCode | Ops - Dictionaries | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/dictionaries/dictionaries.controller.ts:41; src/modules/dictionaries/dictionaries.controller.ts:47 |
+| GET | /api/system/v1/dict-types | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:68; src/modules/dictionaries/dictionaries.controller.ts:77 |
+| GET | /api/system/v1/dict-types/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.read.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:97; src/modules/dictionaries/dictionaries.controller.ts:111 |
 | GET | /api/system/v1/health | Public | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/health/health.controller.ts:53 |
 | GET | /api/system/v1/health/live | Public | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/health/health.controller.ts:63 |
 | GET | /api/system/v1/health/ready | Public | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/health/health.controller.ts:73; src/modules/health/health.controller.ts:86 |
@@ -13393,10 +13413,10 @@
 | PATCH | /api/system/v1/attachment-type-configs/:id | Ops - Attachment Configs | rbac | RBAC; admission=-; codes=attachment-config.update.type; require=all; scopes=-; engine=rbac-global | code | src/modules/attachment-configs/attachment-type-configs.controller.ts:116; src/modules/attachment-configs/attachment-type-configs.controller.ts:135 |
 | PATCH | /api/system/v1/attachment-type-configs/:id/status | Ops - Attachment Configs | rbac | RBAC; admission=-; codes=attachment-config.update.type; require=all; scopes=-; engine=rbac-global | code | src/modules/attachment-configs/attachment-type-configs.controller.ts:138; src/modules/attachment-configs/attachment-type-configs.controller.ts:158 |
 | PATCH | /api/system/v1/contribution-rules/:id | Ops - Contribution Rules | rbac | RBAC; admission=-; codes=contribution.update.rule; require=all; scopes=-; engine=rbac-global | code | src/modules/contribution-rules/contribution-rules.controller.ts:122; src/modules/contribution-rules/contribution-rules.controller.ts:144 |
-| PATCH | /api/system/v1/dict-items/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:238; src/modules/dictionaries/dictionaries.controller.ts:256 |
-| PATCH | /api/system/v1/dict-items/:id/status | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:259; src/modules/dictionaries/dictionaries.controller.ts:274 |
-| PATCH | /api/system/v1/dict-types/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:97; src/modules/dictionaries/dictionaries.controller.ts:112 |
-| PATCH | /api/system/v1/dict-types/:id/status | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:115; src/modules/dictionaries/dictionaries.controller.ts:130 |
+| PATCH | /api/system/v1/dict-items/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:255; src/modules/dictionaries/dictionaries.controller.ts:273 |
+| PATCH | /api/system/v1/dict-items/:id/status | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:276; src/modules/dictionaries/dictionaries.controller.ts:291 |
+| PATCH | /api/system/v1/dict-types/:id | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:114; src/modules/dictionaries/dictionaries.controller.ts:129 |
+| PATCH | /api/system/v1/dict-types/:id/status | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.update.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:132; src/modules/dictionaries/dictionaries.controller.ts:147 |
 | PATCH | /api/system/v1/permissions/:id | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.update; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:126; src/modules/permissions/permissions.controller.ts:146 |
 | PATCH | /api/system/v1/realname-settings | Ops - Realname Settings | rbac | RBAC; admission=-; codes=realname-setting.update.singleton; require=all; scopes=-; engine=rbac-global | code | src/modules/realname/realname-settings.controller.ts:57; src/modules/realname/realname-settings.controller.ts:70 |
 | PATCH | /api/system/v1/roles/:id | Ops - Roles | rbac | RBAC; admission=-; codes=rbac.role.update; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/rbac-roles.controller.ts:133; src/modules/permissions/rbac-roles.controller.ts:153 |
@@ -13415,7 +13435,7 @@
 | POST | /api/admin/v1/activities/:activityId/responsibilities/collaborators | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:74; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:98 |
 | POST | /api/admin/v1/activities/:activityId/responsibilities/transfer | Admin - Activity Responsibilities | rbac | RBAC; admission=-; codes=activity-responsibility.override.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:132; src/modules/activities/controllers/admin-activity-responsibilities.controller.ts:158 |
 | POST | /api/admin/v1/activities/:id/complete | Admin - Activities | rbac | RBAC; admission=-; codes=activity.complete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/activities.controller.ts:367; src/modules/activities/activities.controller.ts:387 |
-| POST | /api/admin/v1/activities/:id/publish-reviews | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:256; src/modules/activities/controllers/admin-simple-activities.controller.ts:288 |
+| POST | /api/admin/v1/activities/:id/publish-reviews | Admin - Simple Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:261; src/modules/activities/controllers/admin-simple-activities.controller.ts:293 |
 | POST | /api/admin/v1/activities/from-template | Admin - Simple Activities | rbac | RBAC; admission=app-member; codes=activity.create.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:115; src/modules/activities/controllers/admin-simple-activities.controller.ts:149 |
 | POST | /api/admin/v1/activities/simple-direct | Admin - Simple Activities | rbac | RBAC; admission=app-member; codes=activity.create.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:152; src/modules/activities/controllers/admin-simple-activities.controller.ts:188 |
 | POST | /api/admin/v1/activity-metric-definitions | Admin - Activity Metric Definitions | rbac | RBAC; admission=-; codes=activity-metric.manage.definition; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:64; src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:89 |
@@ -13652,8 +13672,8 @@
 | POST | /api/system/v1/contribution-rules | Ops - Contribution Rules | rbac | RBAC; admission=-; codes=contribution.create.rule; require=all; scopes=-; engine=rbac-global | code | src/modules/contribution-rules/contribution-rules.controller.ts:80; src/modules/contribution-rules/contribution-rules.controller.ts:102 |
 | POST | /api/system/v1/delegation-grants | system/delegation-grants | rbac | RBAC; admission=-; codes=delegation-grant.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/delegation-grants/delegation-grants.controller.ts:44; src/modules/delegation-grants/delegation-grants.controller.ts:63 |
 | POST | /api/system/v1/delegation-grants/:id/revoke | system/delegation-grants | rbac | RBAC; admission=-; codes=delegation-grant.revoke.record; require=all; scopes=-; engine=rbac-global | code | src/modules/delegation-grants/delegation-grants.controller.ts:94; src/modules/delegation-grants/delegation-grants.controller.ts:110 |
-| POST | /api/system/v1/dict-items | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.create.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:181; src/modules/dictionaries/dictionaries.controller.ts:199 |
-| POST | /api/system/v1/dict-types | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.create.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:63; src/modules/dictionaries/dictionaries.controller.ts:77 |
+| POST | /api/system/v1/dict-items | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.create.item; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:198; src/modules/dictionaries/dictionaries.controller.ts:216 |
+| POST | /api/system/v1/dict-types | Ops - Dictionaries | rbac | RBAC; admission=-; codes=dict.create.type; require=all; scopes=-; engine=rbac-global | code | src/modules/dictionaries/dictionaries.controller.ts:80; src/modules/dictionaries/dictionaries.controller.ts:94 |
 | POST | /api/system/v1/permissions | Ops - Permissions | rbac | RBAC; admission=-; codes=rbac.permission.create; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/permissions.controller.ts:103; src/modules/permissions/permissions.controller.ts:123 |
 | POST | /api/system/v1/rbac/reload | Ops - RBAC | rbac | RBAC; admission=-; codes=rbac.config.reload; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/rbac.controller.ts:57; src/modules/permissions/rbac.controller.ts:72 |
 | POST | /api/system/v1/realname-settings/reset-credentials | Ops - Realname Settings | rbac | RBAC; admission=-; codes=realname-setting.reset.credentials; require=all; scopes=-; engine=rbac-global | code | src/modules/realname/realname-settings.controller.ts:73; src/modules/realname/realname-settings.controller.ts:87 |
@@ -13661,7 +13681,7 @@
 | POST | /api/system/v1/roles/:id/permissions/preview | Ops - Role Permissions | rbac | RBAC; admission=-; codes=rbac.role-permission.create,rbac.role-permission.delete; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/role-permissions.controller.ts:242; src/modules/permissions/role-permissions.controller.ts:258 |
 | POST | /api/system/v1/service-principals | system/service-principals | rbac | RBAC; admission=-; codes=service-principal.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/service-principals/service-principals.controller.ts:41; src/modules/service-principals/service-principals.controller.ts:53 |
 | POST | /api/system/v1/service-principals/:id/credentials | system/service-principals | rbac | RBAC; admission=-; codes=service-principal.create.credential; require=all; scopes=-; engine=rbac-global | code | src/modules/service-principals/service-principals.controller.ts:121; src/modules/service-principals/service-principals.controller.ts:136 |
-| POST | /api/system/v1/service-principals/:id/credentials/:credentialId/revoke | system/service-principals | rbac | RBAC; admission=-; codes=service-principal.revoke.credential; require=all; scopes=-; engine=rbac-global | code | src/modules/service-principals/service-principals.controller.ts:157; src/modules/service-principals/service-principals.controller.ts:175 |
+| POST | /api/system/v1/service-principals/:id/credentials/:credentialId/revoke | system/service-principals | rbac | RBAC; admission=-; codes=service-principal.revoke.credential; require=all; scopes=-; engine=rbac-global | code | src/modules/service-principals/service-principals.controller.ts:157; src/modules/service-principals/service-principals.controller.ts:178 |
 | POST | /api/system/v1/sms-settings/reset-credentials | Ops - SMS Settings | rbac | RBAC; admission=-; codes=sms-setting.reset.credentials; require=all; scopes=-; engine=rbac-global | code | src/modules/sms/sms-settings.controller.ts:69; src/modules/sms/sms-settings.controller.ts:83 |
 | POST | /api/system/v1/storage-settings/reset-credentials | Ops - Storage Settings | rbac | RBAC; admission=-; codes=storage-setting.reset.credentials; require=all; scopes=-; engine=rbac-global | code | src/modules/storage/storage-settings.controller.ts:77; src/modules/storage/storage-settings.controller.ts:91 |
 | POST | /api/system/v1/users/:userId/roles | Ops - User Roles | rbac | RBAC; admission=-; codes=rbac.user-role.create; require=all; scopes=-; engine=rbac-global | code | src/modules/permissions/user-roles.controller.ts:74; src/modules/permissions/user-roles.controller.ts:97 |
@@ -13672,7 +13692,7 @@
 | PUT | /api/admin/v1/activities/:id/gallery | Admin - Activities | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/activities.controller.ts:238; src/modules/activities/activities.controller.ts:258 |
 | PUT | /api/admin/v1/activities/:id/metric-selection | Admin - Activity Metric Selection | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-metric-selection.controller.ts:44; src/modules/activities/controllers/admin-activity-metric-selection.controller.ts:72 |
 | PUT | /api/admin/v1/activities/:id/registration-form | Admin - Activity Registration Form | rbac | RBAC; admission=-; codes=activity.update.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/activity-authoring-resources.controller.ts:164; src/modules/activities/controllers/activity-authoring-resources.controller.ts:187 |
-| PUT | /api/admin/v1/activities/:id/simple-draft | Admin - Simple Activities | rbac | RBAC; admission=app-member; codes=activity.update.record; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:218; src/modules/activities/controllers/admin-simple-activities.controller.ts:253 |
+| PUT | /api/admin/v1/activities/:id/simple-draft | Admin - Simple Activities | rbac | RBAC; admission=app-member; codes=activity.create.record,activity.update.record; require=any; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:218; src/modules/activities/controllers/admin-simple-activities.controller.ts:258 |
 | PUT | /api/admin/v1/activity-metric-definitions/:id/draft | Admin - Activity Metric Definitions | rbac | RBAC; admission=-; codes=activity-metric.manage.definition; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:96; src/modules/activities/controllers/admin-activity-metric-definitions.controller.ts:123 |
 | PUT | /api/admin/v1/activity-metric-sets/:id/draft | Admin - Activity Metric Sets | rbac | RBAC; admission=-; codes=activity-metric.manage.set; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-sets.controller.ts:93; src/modules/activities/controllers/admin-activity-metric-sets.controller.ts:117 |
 | PUT | /api/admin/v1/activity-template-versions/:id/draft | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:102; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:129 |

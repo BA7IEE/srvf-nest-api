@@ -354,6 +354,23 @@ describe('v0.49 department data scope — member axis', () => {
     await app.close();
   });
 
+  it('org-admin 可读队员等级选项，依旧无字典管理权限', async () => {
+    const get = (path: string) =>
+      request(httpServer(app))
+        .get(`/api/system/v1/${path}`)
+        .set('Authorization', leader.authHeader);
+    const options = await get('dict-options/member_grade').expect(200);
+    expect(options.body.data).toContainEqual({
+      code: 'level-1',
+      label: expect.any(String),
+      status: 'ACTIVE',
+      sortOrder: expect.any(Number),
+    });
+    expectBizError(await get('dict-types'), BizCode.RBAC_FORBIDDEN);
+    const type = await prisma.dictType.findUniqueOrThrow({ where: { code: 'member_grade' } });
+    expectBizError(await get(`dict-items?typeId=${type.id}`), BizCode.RBAC_FORBIDDEN);
+  });
+
   it('正职列表/下拉只见组织树内 active PRIMARY；用户组织过滤与授权范围取交集', async () => {
     const list = await request(httpServer(app))
       .get('/api/admin/v1/members?page=1&pageSize=100')
