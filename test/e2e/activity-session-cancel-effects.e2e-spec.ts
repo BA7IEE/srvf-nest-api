@@ -879,7 +879,7 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
       });
     });
 
-    it('旧二维码作废，重签仍使用活动起止时间', async () => {
+    it('旧二维码作废，签到和签退二维码按改期后的场次起止时间重签', async () => {
       const oldA = await prisma.attendanceQrCredential.findUniqueOrThrow({
         where: { id: credentialA },
         select: { statusCode: true, revokeReason: true },
@@ -894,8 +894,10 @@ describe('activity single-session cancellation effects (ADV-018 / AC-010)', () =
       expect(activeA).toHaveLength(2); // check_in / check_out 各一条
       const checkIn = activeA.find((row) => row.actionCode === 'check_in');
       expect(checkIn?.credentialVersion).toBe(2);
-      expect(checkIn?.validFrom.toISOString()).toBe('2099-08-01T01:00:00.000Z');
-      expect(checkIn?.validUntil.toISOString()).toBe('2099-08-01T05:00:00.000Z');
+      for (const credential of activeA) {
+        expect(credential.validFrom.toISOString()).toBe('2099-08-01T01:30:00.000Z');
+        expect(credential.validUntil.toISOString()).toBe('2099-08-01T04:30:00.000Z');
+      }
     });
 
     it('「只影响该场次」:B 的二维码/时间窗/报名修订/结算人口全部纹丝不动(反向)', async () => {

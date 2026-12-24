@@ -645,7 +645,7 @@ export class ActivitySettlementHttpService {
             mine.canManageRegistrations &&
             (await can('activity-registration.read.record')) &&
             (await can('activity-registration.create.record')) &&
-            (await offersOnsiteParticipation(this.prisma, activityId)),
+            (await offersOnsiteParticipation(this.prisma, activityId, readyToPrepare)),
         }
       : undefined;
     const canEditDraftItems =

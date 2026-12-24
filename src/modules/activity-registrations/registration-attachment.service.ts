@@ -65,6 +65,43 @@ export class RegistrationAttachmentService {
     });
   }
 
+  // 仅当补录沿用了当前报名表时，跳过连续的无答案补录修订。
+  // 先找最近一次非补录操作，再核对表单，不越过取消、换表或重新报名查找历史答案。
+  private async currentAnswerScope(scope: Prisma.ActivityRegistrationWhereInput, id: string) {
+    const reg = await this.prisma.activityRegistration.findFirst({
+      where: { ...scope, id },
+      select: { currentRevision: true, currentFormVersionId: true, sourceCode: true },
+    });
+    if (!reg) throw notFound();
+    const { currentRevision, currentFormVersionId: formVersionId } = reg;
+    if (!formVersionId || currentRevision < 1) return null;
+    let revision = currentRevision;
+    if (reg.sourceCode === 'onsite') {
+      const original = await this.prisma.activityRegistrationRevision.findFirst({
+        where: {
+          registrationId: id,
+          revision: { lte: currentRevision },
+          sourceCode: { not: 'onsite' },
+        },
+        orderBy: { revision: 'desc' },
+        select: { revision: true, formVersionId: true, sourceCode: true, answersHash: true },
+      });
+      if (
+        !original ||
+        original.formVersionId !== formVersionId ||
+        !['self', 'invitation'].includes(original.sourceCode) ||
+        !original.answersHash
+      )
+        return null;
+      revision = original.revision;
+    }
+    return {
+      revision,
+      formVersionId,
+      registration: { ...scope, id, currentRevision, currentFormVersionId: formVersionId },
+    };
+  }
+
   async managedAnswers(activityId: string, id: string, user: CurrentUserPayload) {
     const memberId = user.memberId;
     if (
@@ -93,26 +130,14 @@ export class RegistrationAttachmentService {
       deletedAt: null,
       activity: { deletedAt: null, responsibilityAssignments: { some: { ...active, ...role } } },
     };
-    const reg = await this.prisma.activityRegistration.findFirst({
-      where: scope,
-      select: { currentRevision: true, currentFormVersionId: true },
-    });
-    if (!reg) throw notFound();
-    const { currentRevision: revision, currentFormVersionId: formVersionId } = reg;
-    if (!formVersionId || revision < 1) return [];
+    const registrationRevision = await this.currentAnswerScope(scope, id);
+    if (!registrationRevision) return [];
+    const { formVersionId } = registrationRevision;
     const visibility = ['self_and_registration_staff'];
     if (role.responsibilityType === 'owner') visibility.push('self_and_owner');
     const rows = await this.prisma.registrationFormAnswer.findMany({
       where: {
-        registrationRevision: {
-          revision,
-          formVersionId,
-          registration: {
-            ...scope,
-            currentRevision: revision,
-            currentFormVersionId: formVersionId,
-          },
-        },
+        registrationRevision,
         attachmentId: null,
         field: {
           formVersionId,
@@ -238,29 +263,20 @@ export class RegistrationAttachmentService {
       };
     }
 
-    const reg = await this.prisma.activityRegistration.findFirst({
-      where: { id, deletedAt: null, activity: { deletedAt: null }, ...scope },
-      select: { currentRevision: true, currentFormVersionId: true },
-    });
-    if (!reg) throw notFound();
-    if (!reg.currentFormVersionId || reg.currentRevision < 1) return [];
-
+    const registrationRevision = await this.currentAnswerScope(
+      { deletedAt: null, activity: { deletedAt: null }, ...scope },
+      id,
+    );
+    if (!registrationRevision) return [];
     const rows = await this.prisma.registrationFormAnswer.findMany({
       where: {
         ...(answerId === undefined ? {} : { id: answerId }),
-        registrationRevision: {
-          registration: {
-            id,
-            deletedAt: null,
-            activity: { deletedAt: null },
-            currentRevision: reg.currentRevision,
-            currentFormVersionId: reg.currentFormVersionId,
-            ...scope,
-          },
-          revision: reg.currentRevision,
-          formVersionId: reg.currentFormVersionId,
+        registrationRevision,
+        field: {
+          formVersionId: registrationRevision.formVersionId,
+          typeCode: 'file',
+          ...visibility,
         },
-        field: { formVersionId: reg.currentFormVersionId, typeCode: 'file', ...visibility },
         attachment: {
           ownerType: 'registration-form-answer',
           OR: [{ expireAt: null }, { expireAt: { gt: new Date() } }],

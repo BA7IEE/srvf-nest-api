@@ -468,6 +468,9 @@ describe('E4 settlement HTTP read proof wiring', () => {
       settlementRun: null,
       endAt: new Date(0),
       statusCode: 'published',
+      startAt: new Date(-3600_000),
+      sessions: [{ startAt: new Date(-3600_000), endAt: new Date(0) }],
+      registrationFormVersions: [{ id: 'required-question' }],
       responsibilityAssignments: [{ canManageAttendance: true, canManageRegistrations: true }],
     });
     f.db.evidenceSeal.findFirst.mockResolvedValue(null);

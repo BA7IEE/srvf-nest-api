@@ -909,6 +909,36 @@ describe('activity registration waitlist', () => {
     );
   });
 
+  it('无场次活动结束后本人不能退报，管理取消和扩容都不再把候补转为待审', async () => {
+    const activityId = await createActivity(1, 'ended-waitlist');
+    const self = await createMemberUser('ended-holder');
+    const pass = await seedRegistration(activityId, self.memberId, 'pass');
+    const wait = await seedRegistration(activityId, await createMember('ended-head'), 'waitlisted');
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { startAt: new Date(Date.now() - 7200_000), endAt: new Date(Date.now() - 3600_000) },
+    });
+    await expect(registrations.cancelMy(pass.id, {}, self.user, AUDIT_META)).rejects.toThrow(
+      /活动已开始.*取消报名.*负责人/,
+    );
+    await registrations.cancelAdmin(activityId, pass.id, {}, admin, AUDIT_META);
+    await activities.update(activityId, { capacity: 2 }, admin, AUDIT_META);
+    expect(
+      await prisma.activityRegistration.findUniqueOrThrow({ where: { id: wait.id } }),
+    ).toMatchObject({
+      statusCode: 'waitlisted',
+    });
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          resourceId: wait.id,
+          event: 'registration.review',
+          context: { path: ['extra', 'action'], equals: 'promote' },
+        },
+      }),
+    ).toBe(0);
+  });
+
   it('取消 pass 同事务只递补 FIFO 队首，写 promote audit，commit 后通知本人', async () => {
     const activityId = await createActivity(1, 'cancel-promote');
     const pass = await seedRegistration(activityId, await createMember('cancel-pass'), 'pass');

@@ -44,6 +44,7 @@ capacity_unavailable是确定性结果，caller在同一外层事务决定waitli
 扩容delta受父余量裁剪，null历史队列隔离，不跨岗位fallback。
 promoteActivityWaitlist只处理无永久identity的legacy head，caller tx锁Activity→Member→Registration。
 
+cancelMy在活动开始时即关闭。管理端仍走原有权限和证据校验，开场后取消不自动递补。
 cancelAdmin/cancelMy固定Activity→永久head→全identities，先核current revision/pointer/reservation；
 pending/waitlisted/pass才释放position/session/最后activity-person，再追加cancel revisions并CAS清投影。
 cancelled/rejected/not_selected仅空pointer/position/population时noop，
@@ -76,7 +77,9 @@ reopen清reviewedBy/At/Note、不发通知、不要求Member ACTIVE，后续appr
 - onsite只managed，Activity锁后复核责任；历史head→全identities→session/position/Form/RuleSet/保险→
   三层容量→revisions/evidence/pointer→population→audit。
   不复活软删、不造第二identity，精确replay在D-5/责任后、mutable finality前；
-  有Form字段仍21039，不接答案/上传、邀请accept、allocation/waitlist，但合法RuleSet须评价。
+  有表单题目时，本场次结束前及结束时刻拒绝现场加入（21039）。场次结束后允许有权限的负责人补录，
+  不代填答案或上传文件，仍校验资格、保险、容量和考勤锁定状态，不触发邀请、分配或候补。
+  跨场补录保留其他有效场次的当前表单指针。仅跳过连续补录修订，不能越过取消或重新报名读历史答案。
   成功pointer必须等于本identity active session reservation，全部锚/投影先对账，漂移20147。
 
 ## 邀请、分配与到点任务

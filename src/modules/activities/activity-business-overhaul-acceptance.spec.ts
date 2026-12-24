@@ -729,8 +729,11 @@ const BATCH4_ONSITE_PARTICIPATION_ACCEPTANCE_DESTINATIONS: Readonly<
     },
     {
       file: 'test/e2e/activity-batch4-onsite-participation.e2e-spec.ts',
-      needle:
-        'fails closed before all writes for Form fields and qualification configuration drift',
+      needle: '开场前不能用现场补录跳过报名表，资格规则配置异常时也不写入',
+    },
+    {
+      file: 'test/e2e/activity-batch4-onsite-participation.e2e-spec.ts',
+      needle: '事后补录有必答题的场次，不代填答案、不代打卡，仍然占名额并要求核实时间',
     },
   ],
 };
@@ -2288,7 +2291,7 @@ const TEST_GAP_2026_08_28_ACCEPTANCE_DESTINATIONS: Readonly<
   // (提交侧 20160,判定用应用时钟;封场侧刻意不加:零场次早封无害,提交侧闭住真空)。
   // red-first 证据:卸闸(判定改恒 false)⇒ 本组两条负例当场红(2 failed),装回全绿。
   // AC-010 改期格(维护者 2026-08-28 拍板「作废旧二维码重签」):改期路径本身此前
-  // 全仓零测试;联动 = 旧码作废(revokeReason=场次改期)，重签使用活动起止时间，
+  // 全仓零测试。旧码作废(revokeReason=场次改期)，重签使用改期后的场次起止时间，
   // B 场次/名单/人口纹丝不动;通知格由既有 enqueueScheduleChange 承载(AC-066 已锚)。
   'AC-010': [
     {
@@ -2297,7 +2300,7 @@ const TEST_GAP_2026_08_28_ACCEPTANCE_DESTINATIONS: Readonly<
     },
     {
       file: 'test/e2e/activity-session-cancel-effects.e2e-spec.ts',
-      needle: '旧二维码作废，重签仍使用活动起止时间',
+      needle: '旧二维码作废，签到和签退二维码按改期后的场次起止时间重签',
     },
     {
       file: 'test/e2e/activity-session-cancel-effects.e2e-spec.ts',

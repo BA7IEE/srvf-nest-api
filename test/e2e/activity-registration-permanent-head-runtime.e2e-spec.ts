@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } from '@prisma/client';
 import request from 'supertest';
 
-import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import { BizCode, REGISTRATION_MESSAGES } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
 import { loginAs } from '../fixtures/auth.fixture';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
@@ -1289,7 +1289,7 @@ describe('permanent ActivityRegistration runtime', () => {
     ]);
     expect([left.status, right.status].sort()).toEqual([201, 409]);
     const loser = left.status === 409 ? left : right;
-    expectBizError(loser, BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
+    expectBizError(loser, REGISTRATION_MESSAGES.onsiteDuplicate);
     expect(await prisma.activityRegistrationRevision.count({ where: { registrationId } })).toBe(3);
     expect(await prisma.activityRegistration.count({ where: { id: registrationId } })).toBe(1);
   });
@@ -1430,7 +1430,7 @@ describe('permanent ActivityRegistration runtime', () => {
     expect(cancelled.status).toBe(200);
     expect([201, 409]).toContain(reapplied.status);
     if (reapplied.status === 409) {
-      expectBizError(reapplied, BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
+      expectBizError(reapplied, REGISTRATION_MESSAGES.onsiteDuplicate);
     }
     expect([cancelled, reapplied].every((response) => response.status < 500)).toBe(true);
 
