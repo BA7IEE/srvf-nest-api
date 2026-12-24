@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:2e49b9012a08b51ed4b2a7f92a750282e43071bc347d5061df82143d63248b6a
+// inputDigest: sha256:d0d620144ab41e6151a5c1d335151e0ddbe4ba31e1e0c30a1845a9aa19488944
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1225,6 +1225,20 @@ export interface AppGateStatusDto {
   "satisfied": boolean;
   "completionDate"?: Record<string, unknown> | null;
   "extendedUntil"?: Record<string, unknown> | null;
+}
+
+export interface AppGroupRosterMemberDto {
+  "memberNo": string;
+  "realName": string;
+  "gradeLabel": string | null;
+  "departmentName": string | null;
+  "groupName": string;
+}
+
+export interface AppGroupRosterOptionDto {
+  "groupId": string;
+  "groupName": string;
+  "departmentName": string;
 }
 
 export interface AppInitialActivityPublishReviewResponseDto {

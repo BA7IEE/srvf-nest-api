@@ -152,6 +152,10 @@ export class RolePermissionsService {
     uniqueCodes: string[],
     direction: 'grant' | 'revoke',
   ): void {
+    // 名册只来自内置小组职务。手工授码（含超管）一律拒绝，允许移除历史误配。
+    if (direction === 'grant' && uniqueCodes.includes('member.read.group-roster')) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
     // 第 1 层:非 SA 碰控制面码即拒(两侧同口径,行为未变)。
     if (user.role !== Role.SUPER_ADMIN) {
       if (uniqueCodes.some(isControlPlanePermissionCode)) {

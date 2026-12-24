@@ -7,6 +7,10 @@ import { OrganizationsModule } from '../organizations/organizations.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { MemberAuditRecorder } from './member-audit-recorder';
 import { MemberReferenceResolver } from './member-reference-resolver';
+import { UsersModule } from '../users/users.module';
+import { GroupRosterController, AppGroupRosterController } from './group-roster.controller';
+import { GroupRosterService } from './group-roster.service';
+import { GroupRosterQueryService } from './group-roster-query.service';
 import { AuthModule } from '../auth/auth.module';
 import { SmsModule } from '../sms/sms.module';
 import { MemberLoginPhoneController } from './member-login-phone.controller';
@@ -34,6 +38,7 @@ import { MembersService } from './members.service';
     AttachmentsModule,
     DatabaseModule,
     AuthModule,
+    UsersModule,
     SmsModule,
     PermissionsModule,
     AuthzModule,
@@ -41,7 +46,12 @@ import { MembersService } from './members.service';
     AuditLogsModule,
     ActivitiesModule,
   ],
-  controllers: [MembersController, MemberLoginPhoneController],
+  controllers: [
+    MembersController,
+    MemberLoginPhoneController,
+    GroupRosterController,
+    AppGroupRosterController,
+  ],
   // Phase 6-B 第一刀(2026-08-15):MembersQueryService = 读侧查询构造边界(§3.2)。
   // 只在本模块内被 MembersService 注入,不 exports —— 跨模块复用仍走 MembersService.options()
   // 那一个入口(F4/D 组既有约定),避免第二条绕过判权腿的读路径。
@@ -56,6 +66,8 @@ import { MembersService } from './members.service';
     MemberAccessService,
     MemberAccountService,
     MemberLoginPhoneService,
+    GroupRosterService,
+    GroupRosterQueryService,
     MembersService,
     MembersQueryService,
     MemberAuditRecorder,

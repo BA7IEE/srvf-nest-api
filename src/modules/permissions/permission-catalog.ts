@@ -1453,6 +1453,17 @@ export const NOTIFICATION_REPLAY_PERMISSION_SEED: ReadonlyArray<RbacPermissionSe
   },
 ];
 
+// 仅两个内置小组职务角色使用。不要并入组织、业务管理员或账号管理的权限桶。
+export const GROUP_ROSTER_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
+  {
+    code: 'member.read.group-roster',
+    module: 'member',
+    action: 'read',
+    resourceType: 'group-roster',
+    description: '有效正副组长只读本组在册成员的编号、姓名、等级、主属部门和当前组',
+  },
+];
+
 // Permission 全集(用于 step 1 upsert;14 rbac.* + 32 PR-2A + 15 PR-2B + 7 PR-3B + 1 PR-4B + 5 SMS + 4 WECHAT + 3 REALNAME = 81 条
 // + F1「A 组」1 META + 队员账号闭环 v1+v2 2 MEMBER-ACCOUNT + 企业微信 T6-1 1 NOTIFICATION-REPLAY
 // = 见 ALL_PERMISSION_SEED.length 运行时校验为准)
@@ -1470,6 +1481,7 @@ export const ALL_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   ...ANNOUNCEMENT_IMPORT_PERMISSION_SEED,
   ...META_PERMISSION_SEED,
   ...MEMBER_ACCOUNT_PERMISSION_SEED,
+  ...GROUP_ROSTER_PERMISSION_SEED,
   ...NOTIFICATION_REPLAY_PERMISSION_SEED,
   ...SERVICE_PRINCIPAL_PERMISSION_SEED,
   ...DELEGATION_GRANT_PERMISSION_SEED,
@@ -3405,6 +3417,19 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       grantPolicy: 'CUSTOM_ROLE_ALLOWED',
       status: 'ACTIVE',
       uiVisibility: 'DEFAULT',
+    },
+    'member.read.group-roster': {
+      displayName: '查看本组成员名册',
+      businessDescription:
+        '正副组长仅可查看本人在组并有效任职小组的正式归属成员，含跨部门兼属。限编号、姓名、等级、所属部门和当前小组，不含档案、详情或导出。',
+      sectionCode: 'organization-people',
+      groupCode: 'member',
+      sortOrder: 11071,
+      riskLevel: 'LOW',
+      riskTags: ['READ'],
+      grantPolicy: 'SYSTEM_ROLE_ONLY',
+      status: 'ACTIVE',
+      uiVisibility: 'HIDDEN',
     },
     'member.read.record': {
       displayName: '查看队员',

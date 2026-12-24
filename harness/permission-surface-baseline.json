@@ -757,6 +757,11 @@
       "surface": "sha256:9dfdd9cd6b38f88d8e83b7f3d66013c03f4610bef357bbd2cbbad1764b4821bf",
       "description": "sha256:e30d3802f795700642a73af621a7bff8dcdfc56bcf8fb4636f1a047b0971a037"
     },
+    "member.read.group-roster": {
+      "endpoints": 2,
+      "surface": "sha256:88e84c074b449a0edba25c6d9dfafa091259cd95e1d8468d51c52fd2a6c7e6b5",
+      "description": "sha256:398d6a68946dd20029ca77261179b82470bc3e52fd89c0f020bb5313c4b096a2"
+    },
     "member.read.record": {
       "endpoints": 6,
       "surface": "sha256:b33d721a999d160cc72cad39914b3fb4b730e57dcdc6b0c19eccf06379630db4",

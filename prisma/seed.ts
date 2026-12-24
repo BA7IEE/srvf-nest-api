@@ -1929,8 +1929,10 @@ const ORG_ADMIN_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> =
       !ORG_ADMIN_EXCLUDED_PREFIXES.some((prefix) => p.code.startsWith(prefix)),
   );
 
-// group-manager 码集(v0.61.0 PR-11 contract 后 20 条；一审两码改由显式 reviewer 角色承载)。
+// group-manager 码集。一审两码由显式 reviewer 角色承载，小组名册单独按任职与归属交集查询。
 const GROUP_MANAGER_PERMISSION_CODES: ReadonlyArray<string> = [
+  // 副组长沿用下方只读投影。不是 member.read.record，不放宽队员主归属判权。
+  'member.read.group-roster',
   // attachment.upload.*/view.*(现有 20 码族中 member/certificate 的 self+other + activity;10 条;
   // 不含 content-image/content-file——那是 CMS 独立 "content-attachment" 码族,不在此通配范围)
   'attachment.upload.member.self',

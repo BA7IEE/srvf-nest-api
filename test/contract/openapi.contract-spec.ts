@@ -352,6 +352,8 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // canUseApp;**不**沿 D-P2-3-1 admin-without-member 例外。
   // 0 新 BizCode(D-P2-5-10);0 schema 变更;行为契约沿 §5.3 + §15.2 + 风险 14.13 锁定
   // (PR review 强查 controller.ts 无 diff)。
+  ['get', '/api/app/v1/my/group-rosters'],
+  ['get', '/api/app/v1/my/group-rosters/{id}/members'],
   ['get', '/api/app/v1/my/registrations'],
   ['get', '/api/app/v1/my/registrations/{id}'],
   ['get', '/api/app/v1/my/registrations/{id}/attachments'],
@@ -754,6 +756,8 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // 终态 scoped-authz PR1(2026-07-01 goal「组织基座」;冻结稿 §8.3/§11 PR1):reparent 重挂父级。
   ['post', '/api/admin/v1/organizations/{id}/move'],
   ['delete', '/api/admin/v1/organizations/{id}'],
+  ['get', '/api/admin/v1/group-rosters'],
+  ['get', '/api/admin/v1/group-rosters/{id}/members'],
   ['get', '/api/admin/v1/members'],
   // F1/A1(admin-api-fe-integration-roadmap.md §4 A1)。
   ['get', '/api/admin/v1/members/options'],
@@ -1263,7 +1267,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 696;
+const EXPECTED_ROUTE_COUNT = 700;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

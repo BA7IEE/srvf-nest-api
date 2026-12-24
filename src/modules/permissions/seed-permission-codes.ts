@@ -192,6 +192,7 @@ export const SEED_PERMISSION_CODES: readonly string[] = Object.freeze([
   'member.delete.record',
   'member.grant.account',
   'member.offboard.record',
+  'member.read.group-roster',
   'member.read.record',
   'member.update.record',
   'member.update.status',

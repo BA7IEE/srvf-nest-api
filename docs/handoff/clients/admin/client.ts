@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:2e49b9012a08b51ed4b2a7f92a750282e43071bc347d5061df82143d63248b6a
+// inputDigest: sha256:d0d620144ab41e6151a5c1d335151e0ddbe4ba31e1e0c30a1845a9aa19488944
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -272,6 +272,8 @@ import type {
   GenerateUploadUrlDto,
   GrantMemberAccountDto,
   GrantMemberAccountResponseDto,
+  GroupRosterMemberDto,
+  GroupRosterOptionDto,
   IdCardImageUrlResponseDto,
   IdParamDto,
   ImportOrganizationRowDto,
@@ -1017,6 +1019,14 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 撤回内容(published → draft,保留 publishedAt) [rbac: content.publish.record] */
     ContentAdminControllerUnpublish(id: string): Promise<ApiEnvelope<ContentAdminDetailDto>> {
       return fetcher<ContentAdminDetailDto>({ method: "POST", path: `/api/admin/v1/contents/${id}/unpublish` });
+    },
+    /** 后台读取本人可看的小组名册选项 [auth] */
+    GroupRosterControllerOptions(): Promise<ApiEnvelope<GroupRosterOptionDto[]>> {
+      return fetcher<GroupRosterOptionDto[]>({ method: "GET", path: "/api/admin/v1/group-rosters" });
+    },
+    /** 后台分页查本人有效任职的小组成员 [rbac: member.read.group-roster] */
+    GroupRosterControllerList(id: string, query?: { "page"?: number; "pageSize"?: number; "keyword"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": GroupRosterMemberDto[] }>> {
+      return fetcher<PageResultDto & { "items": GroupRosterMemberDto[] }>({ method: "GET", path: `/api/admin/v1/group-rosters/${id}/members`, query });
     },
     /** Admin 视角本人身份摘要(只读 bootstrap;不内联角色/权限——权限走 rbac/me/permissions) [auth] */
     AdminMeControllerGetMe(): Promise<ApiEnvelope<AdminMeResponseDto>> {

@@ -266,6 +266,20 @@ export class AuthzService {
       }));
   }
 
+  // 名册需要的是确切任职，不是任职能覆盖的整棵树。直接绑定、分管和超管短路
+  // 都不能替代职务授权。业务层在同一快照内复核岗位、组织和在组关系。
+  async groupRosterPositions(user: CurrentUserPayload, tx: Prisma.TransactionClient) {
+    const grants = await this.validGrantsWithCode(user, 'member.read.group-roster', tx);
+    const leaders: string[] = [];
+    const deputies: string[] = [];
+    for (const grant of grants) {
+      if (grant.source !== 'position' || !grant.positionAssignmentId || !grant.scopeOrgId) continue;
+      if (grant.roleCode === 'group-manager') leaders.push(grant.positionAssignmentId);
+      if (grant.roleCode === 'group-readonly') deputies.push(grant.positionAssignmentId);
+    }
+    return { leaders, deputies };
+  }
+
   private async validGrantsWithCode(
     user: CurrentUserPayload,
     action: string,

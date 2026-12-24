@@ -8,6 +8,9 @@
 
 - list/options取member.read.record的visible scope，与organizationId/includeDescendants求交；
   只active PRIMARY扩大范围，其他归属类型不算。持码但scope空返空列表，无码30100。
+- 独立名册 member.read.group-roster 只认有效正副组长职务授权和本人在组。
+  名单用同组有效 PRIMARY/SECONDARY 去重分页，仅编号、姓名、等级、主属部门和所选组。
+  不改普通 member scope、详情/写入、站内信或结算。两端选项与数据在各自事务重新核对。
   除create无ref/GLOBAL-only外，详情/单项写用member ref，bulk每项独立判。
   certificate用certificate ref，档案/联系人/保险用member ref。
   resource_not_found仅旧GLOBAL持码者回既有NOT_FOUND，scoped统一30100。

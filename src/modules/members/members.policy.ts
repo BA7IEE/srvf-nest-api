@@ -20,7 +20,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 
 // 队员等级 dict_type code(seed 内置真实值 member_grade,R13 收窄后队内分类可内置;
 // 详见 prisma/seed.ts V2_DICT_SEED)。
-const MEMBER_GRADE_DICT_CODE = 'member_grade';
+export const MEMBER_GRADE_DICT_CODE = 'member_grade';
 
 /** 只读 client:调用方传入 `tx`(事务内)或 `PrismaService`(事务外)。 */
 type DictReader = Pick<Prisma.TransactionClient, 'dictItem'>;
