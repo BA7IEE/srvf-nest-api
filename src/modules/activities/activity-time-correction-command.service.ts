@@ -198,6 +198,8 @@ export class ActivityTimeCorrectionCommandService {
     dto: AppSubmitActivityTimeCorrectionDto,
     user: CurrentUserPayload,
   ): CorrectionSubmitInput {
+    // 申请理由独立于变更说明。拒绝纯空白，不改写有效理由或既有幂等摘要。
+    if (!dto.reason.trim()) throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);
     const changeSet = parseCorrectionChangeSet(dto.requestedChangeJson);
     if (changeSet.schemaVersion !== 2 && changeSet.schemaVersion !== 3) {
       throw new BizException(BizCode.CORRECTION_CHANGE_SET_INVALID);

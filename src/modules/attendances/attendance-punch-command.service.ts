@@ -1512,6 +1512,7 @@ export class AttendancePunchCommandService {
       positionId,
     );
     const location = this.locationPolicy.evaluate({
+      sourceCode: input.sourceCode,
       required: locationRule.required,
       radiusMeters: locationRule.radiusMeters,
       activityLongitude: this.numberOrNull(session.longitude),

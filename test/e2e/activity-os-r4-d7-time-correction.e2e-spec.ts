@@ -4242,6 +4242,117 @@ describe('D7-1 recognition correction real transaction', () => {
     ).toMatchObject({ attachmentIds: [attachment.id] });
   });
 
+  it('preserves the original service credit and current classified seconds when only points change after a time correction', async () => {
+    const first = await prepareHumanBudgetCorrection(2);
+    await first.send().expect(200);
+    const credits = (postingBatchId: string) =>
+      f.db.participationTimeCorrectionEntry.findMany({
+        where: { postingBatchId, entryTypeCode: 'credit' },
+        select: {
+          rootEntryId: true,
+          secondsDelta: true,
+          categoryCode: true,
+          participationIdentityId: true,
+        },
+        orderBy: { rootEntryId: 'asc' },
+      });
+    const before = await credits(first.postingBatchId);
+    const volunteer = before.find((entry) => entry.categoryCode === 'volunteer_service');
+    if (!volunteer) throw new Error('volunteer credit required');
+    expect(volunteer.secondsDelta).toBe(3540);
+    const { participationIdentityId } = volunteer;
+    const manifest = await f.db.participationTimeCorrectionManifest.findUniqueOrThrow({
+      where: { postingBatchId: first.postingBatchId },
+    });
+    const original = await f.db.participantSettlementResultRevision.findFirstOrThrow({
+      where: { settlementVersionId: manifest.settlementVersionId, participationIdentityId },
+    });
+    const displayedHours = (volunteer.secondsDelta / 3600).toFixed(2);
+    expect(displayedHours).toBe('0.98');
+    expect(original.recognizedServiceHours.toFixed(2)).toBe('1.00');
+    const points = original.recognizedContributionPoints.plus(1).toFixed(2);
+    const reason = '复核该队员的贡献分，保留上次更正的时长';
+    const url = `${D13_APP}/${first.activityId}/time-corrections`;
+    const server = httpServer(humanCorrectionTestApp(f));
+    const submitted = await request(server)
+      .post(url)
+      .set('Authorization', f.creator.auth)
+      .send({
+        participationIdentityId,
+        requestTypeCode: 'points',
+        reason,
+        operationKey: f.key('points_submit'),
+        requestedChangeJson: {
+          schemaVersion: 2,
+          results: [
+            {
+              participationIdentityId,
+              resultCode: 'present',
+              lateFlag: original.lateFlag,
+              earlyLeaveFlag: original.earlyLeaveFlag,
+              recognizedServiceHours: displayedHours,
+              recognizedContributionPoints: points,
+              adjustmentReason: reason,
+            },
+          ],
+          segments: [],
+          timeCorrection: {
+            baseSettlementVersionId: manifest.settlementVersionId,
+            baseTimeLedgerHash: manifest.contentHash,
+            reason,
+            items: before.map((entry) => ({
+              rootEntryId: entry.rootEntryId,
+              recognizedSeconds: entry.secondsDelta,
+            })),
+          },
+        },
+      })
+      .expect(201);
+    const { requestId, requestVersion } = submitted.body.data as {
+      requestId: string;
+      requestVersion: number;
+    };
+    const act = (action: string) =>
+      request(server).post(`${url}/${requestId}/${action}`).set('Authorization', f.reviewer.auth);
+    await act('review')
+      .send({ actionCode: 'approve', expectedRequestVersion: requestVersion })
+      .expect(200);
+    const expectedBaseSettlementVersionId = manifest.settlementVersionId;
+    const prepared = await act('prepare')
+      .send({ expectedBaseSettlementVersionId, operationKey: f.key('points_prepare') })
+      .expect(200);
+    const { applicationId, postingBatchId } = prepared.body.data as {
+      applicationId: string;
+      postingBatchId: string;
+    };
+    await act('commit')
+      .send({
+        expectedBaseSettlementVersionId,
+        correctionApplicationId: applicationId,
+        postingBatchId,
+        operationKey: f.key('points_commit'),
+      })
+      .expect(200);
+
+    expect(await credits(postingBatchId)).toEqual(before);
+    const posted = await f.db.participantSettlementResultRevision.findFirstOrThrow({
+      where: { correctionRequestId: requestId, participationIdentityId, statusCode: 'committed' },
+    });
+    expect(posted.recognizedContributionPoints.toFixed(2)).toBe(points);
+    expect(posted.recognizedServiceHours.toFixed(2)).toBe(
+      original.recognizedServiceHours.toFixed(2),
+    );
+    expect(posted).toMatchObject({
+      resultCode: original.resultCode,
+      lateFlag: original.lateFlag,
+      earlyLeaveFlag: original.earlyLeaveFlag,
+    });
+    const serviceCredit = await f.db.participationLedgerEntry.findFirstOrThrow({
+      where: { postingBatchId, participationIdentityId, entryTypeCode: 'service_credit' },
+    });
+    expect(serviceCredit.serviceHoursDelta.toFixed(2)).toBe('1.00');
+  });
+
   it('ST1-127 traces the ordinary correction credit to the frozen attendance without changing service or points', async () => {
     const target = await prepareHumanBudgetCorrection(2);
     expect(target.memberId).toBe(actor.memberId);
