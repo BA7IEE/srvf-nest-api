@@ -15,7 +15,18 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
+
+export class ClearBindingQueryDto {
+  @ApiPropertyOptional({
+    description: '仅协助换号时传入本轮隔离版本。隔离解除或原绑定发生变化时拒绝清除。',
+  })
+  @OmittableOnly()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  isolationVersion?: string;
+}
 
 // 队员账号闭环 v1(2026-07-07):关联队员摘要投影(仅身份三件套 + 统一 label,不含任何
 // 敏感字段)。**仅** admin list / findOne 两处填充(userAdminSelect);其余 UserResponseDto

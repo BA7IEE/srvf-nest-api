@@ -346,6 +346,47 @@ describe('管理员协助换登录手机号', () => {
     expectBizError(await post(id, 'confirm', sameRole), BizCode.MEMBER_PHONE_CHANGE_STALE);
   });
 
+  it('单独解绑须仍是原隔离版本，换号后迟到的请求不能删除已确认保留的身份', async () => {
+    const { id, user } = await make(12);
+    await db.user.update({ where: { id: user.id }, data: { openid: 'qa-original-openid' } });
+    await db.wecomIdentity.create({
+      data: { userId: user.id, corpId: 'qa-corp', wecomUserId: 'qa-identity', bindingSource: 'me' },
+    });
+    const clear = (channel: string, isolationVersion?: string) =>
+      http()
+        .delete('/api/admin/v1/users/' + user.id + '/' + channel)
+        .set('Authorization', sa)
+        .query({ isolationVersion });
+    expect((await review(id)).isolationVersion).toBeNull();
+    const { memberNo, stepUpToken, expectedVersion } = await prepare(id, 112);
+    await post(id, 'isolate', { memberNo, stepUpToken, expectedVersion }).expect(200);
+    const first = (await review(id)).isolationVersion!;
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    await clear('wechat', 'bad').expect(400);
+    expectBizError(await clear('wechat', 'a'.repeat(64)), BizCode.MEMBER_PHONE_CHANGE_STALE);
+    await clear('wechat', first).expect(200);
+    expectBizError(await clear('wecom', first), BizCode.MEMBER_PHONE_CHANGE_STALE);
+    const second = (await review(id)).isolationVersion!;
+    expect(second).not.toEqual(first);
+    const change = await prepare(id, 112);
+    await prove(id, change);
+    await post(id, 'confirm', change).expect(200);
+    expectBizError(await clear('wecom', second), BizCode.MEMBER_PHONE_CHANGE_STALE);
+    expect(await review(id)).toMatchObject({
+      disabled: true,
+      isolated: false,
+      isolationVersion: null,
+      wechatBound: false,
+      wecomBound: true,
+    });
+    // 普通用户管理入口仍可独立按原权限显式清除，空转不多记审计。
+    const url = '/api/admin/v1/users/' + user.id + '/wecom';
+    for (let i = 0; i < 2; i++) await http().delete(url).set('Authorization', sa).expect(200);
+    expect(
+      await db.auditLog.count({ where: { event: 'wecom.clear.by-admin', resourceId: user.id } }),
+    ).toBe(1);
+  });
+
   it('另一账号本人换入再释放该号码时，早先通过的协助请求不能接走号码', async () => {
     const { id } = await make(9);
     const dto = await prepare(id, 110);

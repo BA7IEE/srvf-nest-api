@@ -1,3 +1,4 @@
+import { lockPhoneIsolation } from './phone-isolation-precondition';
 import {
   invalidatePhoneCodes,
   lockLoginPhones,
@@ -1104,6 +1105,7 @@ export class UsersService {
     currentUser: CurrentUserPayload,
     id: string,
     auditMeta: AuditMeta,
+    isolationVersion?: string,
   ): Promise<UserResponseDto> {
     await this.assertCanOrThrow(currentUser, 'user.wechat.clear');
 
@@ -1115,7 +1117,9 @@ export class UsersService {
     this.assertCanManageUser(currentUser, target);
 
     return this.prisma.$transaction(async (tx) => {
-      if (!(await lockAuthSessionUser(tx, id))) {
+      if (isolationVersion !== undefined) {
+        await lockPhoneIsolation(tx, currentUser.id, id, isolationVersion, this.identityStepUp);
+      } else if (!(await lockAuthSessionUser(tx, id))) {
         throw new BizException(BizCode.USER_NOT_FOUND);
       }
       const lockedTarget = await tx.user.findFirst({

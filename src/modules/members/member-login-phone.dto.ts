@@ -79,6 +79,12 @@ export class MemberPhoneReviewResponseDto {
   @ApiProperty() maskedPhone!: string;
   @ApiProperty() disabled!: boolean;
   @ApiProperty() isolated!: boolean;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '本轮隔离版本，仅用于单独解除已核实错绑的第三方身份',
+  })
+  isolationVersion!: string | null;
   @ApiProperty() wechatBound!: boolean;
   @ApiProperty() wecomBound!: boolean;
   @ApiProperty({ type: String, nullable: true }) wechatMasked!: string | null;

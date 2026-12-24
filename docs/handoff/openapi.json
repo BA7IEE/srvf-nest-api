@@ -12968,200 +12968,13 @@
               "example": "cl9z3a8b00000abcd1234efgh",
               "type": "string"
             }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "example": 0,
-                      "description": "业务码,0 表示成功"
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "ok"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/UserResponseDto"
-                    }
-                  }
-                }
-              }
-            }
           },
-          "400": {
-            "description": "请求参数错误(code=40000)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        40000
-                      ],
-                      "description": "40000: 请求参数错误",
-                      "example": 40000
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "请求参数错误"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录或登录已失效(code=40100)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        40100
-                      ],
-                      "description": "40100: 未登录或登录已失效",
-                      "example": 40100
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "未登录或登录已失效"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "无权执行此操作(code=30100) / 无权对该用户执行此操作(code=10101)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        30100,
-                        10101
-                      ],
-                      "description": "30100: 无权执行此操作; 10101: 无权对该用户执行此操作",
-                      "example": 30100
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "无权执行此操作"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "用户不存在(code=10001)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer",
-                      "enum": [
-                        10001
-                      ],
-                      "description": "10001: 用户不存在",
-                      "example": 10001
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "用户不存在"
-                    },
-                    "data": {
-                      "type": "object",
-                      "nullable": true,
-                      "example": null
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
           {
-            "bearer": []
-          }
-        ],
-        "summary": "清除用户绑定微信 openid(幂等;审计 openid 掩码) [rbac: user.wechat.clear]",
-        "tags": [
-          "Admin - Users"
-        ]
-      }
-    },
-    "/api/admin/v1/users/{id}/wecom": {
-      "delete": {
-        "operationId": "UsersController_clearUserWecom",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "description": "资源主键(cuid 字符串)",
+            "name": "isolationVersion",
+            "required": false,
+            "in": "query",
+            "description": "仅协助换号时传入本轮隔离版本。隔离解除或原绑定发生变化时拒绝清除。",
             "schema": {
-              "minLength": 8,
-              "maxLength": 64,
-              "example": "cl9z3a8b00000abcd1234efgh",
               "type": "string"
             }
           }
@@ -13322,6 +13135,279 @@
                     "message": {
                       "type": "string",
                       "example": "用户不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "换号信息已变化、已处理或核验失效，请重新读取账号并核对结果(code=15041)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        15041
+                      ],
+                      "description": "15041: 换号信息已变化、已处理或核验失效，请重新读取账号并核对结果",
+                      "example": 15041
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "换号信息已变化、已处理或核验失效，请重新读取账号并核对结果"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "清除用户绑定微信 openid(幂等;审计 openid 掩码) [rbac: user.wechat.clear]",
+        "tags": [
+          "Admin - Users"
+        ]
+      }
+    },
+    "/api/admin/v1/users/{id}/wecom": {
+      "delete": {
+        "operationId": "UsersController_clearUserWecom",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "资源主键(cuid 字符串)",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "example": "cl9z3a8b00000abcd1234efgh",
+              "type": "string"
+            }
+          },
+          {
+            "name": "isolationVersion",
+            "required": false,
+            "in": "query",
+            "description": "仅协助换号时传入本轮隔离版本。隔离解除或原绑定发生变化时拒绝清除。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UserResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100) / 无权对该用户执行此操作(code=10101)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100,
+                        10101
+                      ],
+                      "description": "30100: 无权执行此操作; 10101: 无权对该用户执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "用户不存在(code=10001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        10001
+                      ],
+                      "description": "10001: 用户不存在",
+                      "example": 10001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "用户不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "换号信息已变化、已处理或核验失效，请重新读取账号并核对结果(code=15041)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        15041
+                      ],
+                      "description": "15041: 换号信息已变化、已处理或核验失效，请重新读取账号并核对结果",
+                      "example": 15041
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "换号信息已变化、已处理或核验失效，请重新读取账号并核对结果"
                     },
                     "data": {
                       "type": "object",
@@ -155500,6 +155586,11 @@
           "isolated": {
             "type": "boolean"
           },
+          "isolationVersion": {
+            "type": "string",
+            "nullable": true,
+            "description": "本轮隔离版本，仅用于单独解除已核实错绑的第三方身份"
+          },
           "wechatBound": {
             "type": "boolean"
           },
@@ -155546,6 +155637,7 @@
           "maskedPhone",
           "disabled",
           "isolated",
+          "isolationVersion",
           "wechatBound",
           "wecomBound",
           "wechatMasked",

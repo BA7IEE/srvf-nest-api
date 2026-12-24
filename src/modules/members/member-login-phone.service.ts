@@ -18,6 +18,7 @@ import { LastAdminProtectionPolicy } from '../permissions/last-admin-protection.
 import { isPrivilegedRole } from '../permissions/role-delegation.policy';
 import { SmsCodeService } from '../sms/sms-code.service';
 import { maskPhone, SMS_CODE_MAX_ATTEMPTS } from '../sms/sms.constants';
+import { phoneIsolationVersion } from '../users/phone-isolation-precondition';
 import { maskOpenid } from '../wechat/wechat.constants';
 import { maskWecomUserId } from '../wecom/wecom.constants';
 import { WECOM_IDENTITY_STATUS } from '../wecom/wecom.types';
@@ -361,6 +362,7 @@ export class MemberLoginPhoneService {
       maskedPhone: maskPhone(target.phone),
       disabled: target.status === 'DISABLED',
       isolated: target.phoneChangeHold,
+      isolationVersion: phoneIsolationVersion(actor.id, target, this.steps),
       wechatBound: !!target.openid,
       wecomBound: !!wecom,
       wechatMasked: target.openid ? maskOpenid(target.openid) : null,

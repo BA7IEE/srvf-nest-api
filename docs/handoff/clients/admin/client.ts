@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:d0d620144ab41e6151a5c1d335151e0ddbe4ba31e1e0c30a1845a9aa19488944
+// inputDigest: sha256:0572f8453a6d356f14d318245ccda4a58aea00e94f27ea561b67499ca6aa2567
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -1745,12 +1745,12 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<UserResponseDto>({ method: "PATCH", path: `/api/admin/v1/users/${id}/status`, body });
     },
     /** 清除用户绑定微信 openid(幂等;审计 openid 掩码) [rbac: user.wechat.clear] */
-    UsersControllerClearUserWechat(id: string): Promise<ApiEnvelope<UserResponseDto>> {
-      return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/wechat` });
+    UsersControllerClearUserWechat(id: string, query?: { "isolationVersion"?: string }): Promise<ApiEnvelope<UserResponseDto>> {
+      return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/wechat`, query });
     },
     /** 清除用户企业微信身份(幂等;审计仅掩码) [rbac: user.wecom.clear] */
-    UsersControllerClearUserWecom(id: string): Promise<ApiEnvelope<UserResponseDto>> {
-      return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/wecom` });
+    UsersControllerClearUserWecom(id: string, query?: { "isolationVersion"?: string }): Promise<ApiEnvelope<UserResponseDto>> {
+      return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/wecom`, query });
     },
   };
 }

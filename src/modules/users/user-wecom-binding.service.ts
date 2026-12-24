@@ -1,3 +1,4 @@
+import { lockPhoneIsolation } from './phone-isolation-precondition';
 import { Injectable } from '@nestjs/common';
 import { Prisma, UserStatus } from '@prisma/client';
 
@@ -175,6 +176,7 @@ export class UserWecomBindingService {
     currentUser: CurrentUserPayload,
     id: string,
     auditMeta: AuditMeta,
+    isolationVersion?: string,
   ): Promise<UserResponseDto> {
     if (!(await this.rbac.can(currentUser, 'user.wecom.clear'))) {
       throw new BizException(BizCode.RBAC_FORBIDDEN);
@@ -190,7 +192,9 @@ export class UserWecomBindingService {
     return this.prisma.$transaction(async (tx) => {
       // 锁序 §9.4:**先锁 User 再看 identity**,与登录路径同向。
       // 反过来(先锁 identity 再锁 User)就是死锁环 —— 冻结稿点名禁止。
-      if (!(await lockAuthSessionUser(tx, id))) {
+      if (isolationVersion !== undefined) {
+        await lockPhoneIsolation(tx, currentUser.id, id, isolationVersion, this.identityStepUp);
+      } else if (!(await lockAuthSessionUser(tx, id))) {
         throw new BizException(BizCode.USER_NOT_FOUND);
       }
       const lockedTarget = await tx.user.findFirst({
