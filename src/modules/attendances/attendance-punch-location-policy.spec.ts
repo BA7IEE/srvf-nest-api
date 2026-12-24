@@ -11,10 +11,11 @@ describe('attendance punch location policy', () => {
     accuracyWarningMeters: 100,
   };
 
-  it('enforces the frozen location rule by default', () => {
+  it('self QR allows absent coordinates only when the frozen session policy is optional', () => {
     expect(
       policy.evaluate({
         ...required,
+        sourceCode: 'self_qr',
         required: false,
         radiusMeters: null,
         request: { longitude: null, latitude: null, accuracy: null },
@@ -23,6 +24,7 @@ describe('attendance punch location policy', () => {
     expect(
       policy.evaluate({
         ...required,
+        sourceCode: 'self_qr',
         request: { longitude: null, latitude: null, accuracy: null },
       }),
     ).toEqual({
@@ -31,7 +33,7 @@ describe('attendance punch location policy', () => {
     });
   });
 
-  it.each(['self_qr', 'staff_scan', 'bulk', 'import', 'offline'] as const)(
+  it.each([undefined, 'staff_scan', 'bulk', 'import', 'offline'] as const)(
     'requires a location for %s even when the operator can also proxy-punch',
     (sourceCode) => {
       expect(
