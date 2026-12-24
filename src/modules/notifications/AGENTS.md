@@ -61,7 +61,8 @@
 
 - SMS 只允许 admin 显式 confirmed=true；预览零发送零计费、缺字段400，publish 不自动发送 SMS。
   每 recipient 独立 pending child；provider accepted 后 sms_send_logs SENT 与 delivery sent 同短事务，
-  任一失败外抛给 worker nack。已被别的 worker claim 的首轮计 failed，不算 skipped；通道关闭不 ack。
+  任一失败外抛给 worker nack。确认与审计同事务，确认响应只表示提交，首轮由独立 worker 消费。
+  同发布代的在途任务不重复入队。撤回重发遇旧发布代占用时整次回滚并返回 31013。通道关闭不 ack。
   空通知模板 confirmed 发送返24030，真实模板须零变量且过审；
   沿 sms.constants 的同号每日10次/间隔60s和同日同模板幂等，不另设阈值。
 - 微信只向 quota∩可见候选 fan-out；扣 quota 用条件原子 updateMany/decrement，count=1 才发。

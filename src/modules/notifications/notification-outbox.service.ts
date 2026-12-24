@@ -617,7 +617,9 @@ export class NotificationOutboxService {
       for (const [key, input] of pending) {
         const occupied = active.get(input.destinationRef);
         if (!occupied) continue;
-        if (eventType !== OUTBOX_EVENT_ADMIN_SMS) {
+        // 只有同一次发布、同一收件人的另一次短信确认能共用在途任务。
+        // 撤回重发后，旧任务会被发送前的版本校验跳过，不能代替本次确认。
+        if (eventType !== OUTBOX_EVENT_ADMIN_SMS || !sameIntent(occupied, input)) {
           throw new NotificationOutboxGenerationConflictError(occupied);
         }
         pending.delete(key);

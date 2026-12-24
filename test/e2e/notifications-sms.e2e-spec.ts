@@ -385,6 +385,75 @@ describe('统一通知模块 S5 短信兜底渠道 e2e', () => {
       expect(JSON.stringify(sendAudits)).not.toContain('13912340001');
     });
 
+    it('撤回重发时旧发布代仍在途，整次确认回滚，旧代跳过后再确认只投递新代', async () => {
+      const org = await createOrg();
+      const first = await createMemberInOrg(org, '13912351001');
+      const id = await createDeptNotification(org);
+      const sms = () => sendSms(adminAuth, id, { confirmed: true });
+      const tasks = () =>
+        prisma.notificationOutboxIntent.findMany({
+          where: { aggregateId: id, eventType: 'notification.admin-sms' },
+          select: { status: true, destinationRef: true, payload: true },
+        });
+      const audits = async () =>
+        (await prisma.auditLog.findMany({ where: { resourceId: id } })).filter(
+          (row) =>
+            (row.context as { extra?: { operation?: string } })?.extra?.operation === 'send-sms',
+        );
+      await sms().expect(200);
+      const pending = await tasks();
+      expect(pending).toEqual([
+        expect.objectContaining({
+          status: 'pending',
+          destinationRef: first,
+          payload: expect.objectContaining({ publishGeneration: 1 }),
+        }),
+      ]);
+      await adminPost('/' + id + '/unpublish', {}).expect(200);
+      await createMemberInOrg(org, '13912351002');
+      await adminPost('/' + id + '/publish', {}).expect(200);
+      const refused = await sms();
+      const after = await tasks();
+      const auditCount = (await audits()).length;
+      await drainAll();
+      const oldDelivered = await prisma.notificationDelivery.count({
+        where: { notificationId: id, channel: 'sms', status: 'sent' },
+      });
+      expect({
+        status: refused.status,
+        code: refused.body.code,
+        message: refused.body.message,
+        pending: after.length,
+        auditCount,
+        oldDelivered,
+      }).toEqual({
+        status: 400,
+        code: 31013,
+        message: '上次发布的短信仍在处理中，本次未提交，请稍后重新预览并确认',
+        pending: 1,
+        auditCount: 1,
+        oldDelivered: 0,
+      });
+      expect(after).toEqual(pending);
+      expect((await sms().expect(200)).body.data).toMatchObject({
+        confirmed: true,
+        recipientCount: 2,
+      });
+      await drainAll();
+      expect(await tasks()).toHaveLength(3);
+      expect(await audits()).toHaveLength(2);
+      expect(
+        await prisma.notificationDelivery.count({
+          where: { notificationId: id, channel: 'sms', status: 'sent' },
+        }),
+      ).toBe(2);
+      expect(
+        await prisma.smsSendLog.count({
+          where: { phone: { in: ['13912351001', '13912351002'] }, status: 'SENT' },
+        }),
+      ).toBe(2);
+    });
+
     it('re-trigger 去重:同通知二次确认发送 → 全 skipped already-sent(不重复计费)', async () => {
       const org = await createOrg();
       await createMemberInOrg(org, '13912350001');

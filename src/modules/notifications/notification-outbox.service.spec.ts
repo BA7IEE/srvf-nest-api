@@ -345,7 +345,7 @@ describe('NotificationOutboxService', () => {
         sms(3, 'processing'),
         sms(2, 'succeeded'),
         sms(1, 'pending'),
-        row({ eventKey: 'another-generation', destinationRef: ids[5] }),
+        { ...sms(5, 'pending'), eventKey: 'another-confirmation' },
         row({ eventKey: 'active-after-success', destinationRef: ids[2] }),
       ]);
       await expect(

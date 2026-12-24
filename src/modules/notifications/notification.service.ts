@@ -10,7 +10,10 @@ import {
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PageResultDto } from '../../common/dto/pagination.dto';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import {
+  BizCode,
+  NOTIFICATION_SMS_PREVIOUS_PUBLISH_PENDING,
+} from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
@@ -36,7 +39,10 @@ import {
 } from './notification.constants';
 import { NotificationSmsDispatchService } from './notification-sms-dispatch.service';
 import { NotificationWecomDispatchService } from './notification-wecom-dispatch.service';
-import { NotificationOutboxService } from './notification-outbox.service';
+import {
+  NotificationOutboxGenerationConflictError,
+  NotificationOutboxService,
+} from './notification-outbox.service';
 import type {
   CreateNotificationDto,
   ListNotificationAdminQueryDto,
@@ -430,12 +436,19 @@ export class NotificationService {
       const notification = await this.lockNotification(id, tx);
       this.assertSmsSendable(notification);
       const memberIds = await this.smsDispatch.resolveRecipientMemberIds(notification, tx);
-      const reservation = await this.outbox.reserveAdminSmsAttempts(
-        { notificationId: notification.id, publishGeneration: notification.publishGeneration },
-        generationId,
-        memberIds,
-        tx,
-      );
+      const reservation = await this.outbox
+        .reserveAdminSmsAttempts(
+          { notificationId: notification.id, publishGeneration: notification.publishGeneration },
+          generationId,
+          memberIds,
+          tx,
+        )
+        .catch((error: unknown) => {
+          if (error instanceof NotificationOutboxGenerationConflictError) {
+            throw new BizException(NOTIFICATION_SMS_PREVIOUS_PUBLISH_PENDING);
+          }
+          throw error;
+        });
       // 审计与所有批次同事务，任一失败都不留下可发送的部分任务。
       await this.auditLogs.log({
         event: 'notification.publish',
