@@ -27,7 +27,9 @@
   extra 恰 familyId/revokedCount；不接 reuse detection，不扩大 user-wide，不加限流。
   logout-all 撤本用户活跃未过期 refresh，沿 PasswordChangeThrottle。
 - 本人改密、本人换绑与登出沿用 access 自然到期，不能全员下线。管理员协助换号、隔离、
-  清除手机号、账号启停和离队在 User 锁下推进 loginValidFrom。JwtStrategy 原查询核对
+  清除手机号、账号启停和离队在 User 锁下推进 UserLoginSecurity.loginValidFrom。
+  上述管理撤销不能因单节点已判过期而遗漏未撤销的 refresh 和旧验证码。
+  登录和续登保留最大签发秒 lastIssuedAt，撤销下限须越过该值。JwtStrategy 原查询核对
   标准 iat，旧 access 下一次请求失效，不加 blacklist/tokenVersion。本人改密同事务撤
   refresh（self-password-change）。
 

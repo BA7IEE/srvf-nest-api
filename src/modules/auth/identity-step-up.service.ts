@@ -49,7 +49,7 @@ export interface StepUpCredentialSnapshotInput {
   passwordHash: string;
   phone: string | null;
   phoneVerifiedAt: Date | null;
-  loginValidFrom?: Date | null;
+  loginSecurity?: { loginValidFrom: Date | null } | null;
   openid: string | null;
   status: UserStatus;
   deletedAt: Date | null;
@@ -263,7 +263,9 @@ export class IdentityStepUpService {
       user.status,
       user.deletedAt?.toISOString() ?? null,
       // 未被撤销的历史账号保持原字节，发生撤销后旧核验凭据不能因再次启用而恢复。
-      ...(user.loginValidFrom ? [user.loginValidFrom.toISOString()] : []),
+      ...(user.loginSecurity?.loginValidFrom
+        ? [user.loginSecurity.loginValidFrom.toISOString()]
+        : []),
     ]);
     return createHmac('sha256', this.snapshotKey).update(canonical).digest('base64url');
   }
@@ -340,7 +342,7 @@ export class IdentityStepUpService {
         passwordHash: true,
         phone: true,
         phoneVerifiedAt: true,
-        loginValidFrom: true,
+        loginSecurity: { select: { loginValidFrom: true } },
         openid: true,
         status: true,
         deletedAt: true,

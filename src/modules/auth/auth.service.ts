@@ -13,7 +13,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { WECOM_IDENTITY_STATUS } from '../wecom/wecom.types';
 import type { LoginDto, LoginResponseDto, LogoutDto, RefreshTokenDto } from './auth.dto';
-import { lockAuthSessionUser, lockSessionForIssuance } from './auth-session-lock';
+import { lockAuthSessionUser, recordAccessIssuance } from './auth-session-lock';
 import { generateFamilyId, generateRefreshTokenRaw, hashRefreshToken } from './refresh-token.util';
 import type { JwtPayload } from './strategies/jwt.strategy';
 
@@ -164,7 +164,7 @@ export class AuthService {
     const rawRefreshToken = generateRefreshTokenRaw();
     const tokenHash = hashRefreshToken(rawRefreshToken);
     const result = await this.prisma.$transaction(async (tx) => {
-      const locked = await lockSessionForIssuance(tx, userId);
+      const locked = await lockAuthSessionUser(tx, userId);
       const current = locked
         ? await tx.user.findUnique({
             where: { id: userId },
@@ -198,8 +198,10 @@ export class AuthService {
         await requireConsumedCode(tx, expectation.smsCodeId, current.id);
       }
 
+      const iat = await recordAccessIssuance(tx, current.id);
+      if (iat === null) throw new BizException(this.sessionIssuanceFailureCode(expectation));
       const payload: JwtPayload = { sub: current.id, username: current.username };
-      const accessToken = await this.jwtService.signAsync({ ...payload, iat: locked.iat });
+      const accessToken = await this.jwtService.signAsync({ ...payload, iat });
 
       await tx.refreshToken.create({
         data: {
@@ -365,7 +367,7 @@ export class AuthService {
     const newHash = hashRefreshToken(newRaw);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const locked = await lockSessionForIssuance(tx, observed.userId);
+      const locked = await lockAuthSessionUser(tx, observed.userId);
       if (!locked) return null;
 
       const row = await tx.refreshToken.findUnique({
@@ -404,7 +406,13 @@ export class AuthService {
 
       const user = await tx.user.findUnique({
         where: { id: row.userId },
-        select: { id: true, username: true, role: true, status: true, deletedAt: true },
+        select: {
+          id: true,
+          username: true,
+          role: true,
+          status: true,
+          deletedAt: true,
+        },
       });
       if (!user || user.deletedAt !== null || user.status !== UserStatus.ACTIVE) {
         await this.revokeFamily(tx, row.familyId);
@@ -452,8 +460,10 @@ export class AuthService {
       });
 
       // 签新 access token(payload zero drift)
+      const iat = await recordAccessIssuance(tx, user.id);
+      if (iat === null) throw new BizException(BizCode.REFRESH_TOKEN_INVALID);
       const payload: JwtPayload = { sub: user.id, username: user.username };
-      const accessToken = await this.jwtService.signAsync({ ...payload, iat: locked.iat });
+      const accessToken = await this.jwtService.signAsync({ ...payload, iat });
 
       await this.auditLogs.log({
         event: 'auth.refresh',

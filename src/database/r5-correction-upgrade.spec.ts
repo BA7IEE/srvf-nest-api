@@ -79,7 +79,7 @@ const upgrade = compileHistorical({ identity, previous });
 describe('qualified correction installations, 169 to 173 only', () => {
   it('refuses the actual current inventory including the login phone migration', () => {
     expect(inventory.currentMigrationInventory().names).toContain(
-      '20261224140000_member_login_phone_change',
+      '20261224160000_member_login_protection',
     );
     expect(() => compileCorrectionUpgrade({ identity, previous })).toThrow(
       'R5_UNREVIEWED_UPGRADE_PATH',

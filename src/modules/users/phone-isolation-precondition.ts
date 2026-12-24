@@ -14,12 +14,17 @@ export function phoneIsolationVersion(
   actorId: string,
   target: StepUpCredentialSnapshotInput & {
     memberId: string | null;
-    phoneChangeHold: boolean;
+    loginSecurity: { loginValidFrom: Date | null; phoneChangeHold: boolean } | null;
     wecomIdentityVersion: number;
   },
   steps: IdentityStepUpService,
 ) {
-  if (!target.phoneChangeHold || !target.loginValidFrom || !target.memberId) return null;
+  if (
+    !target.loginSecurity?.phoneChangeHold ||
+    !target.loginSecurity.loginValidFrom ||
+    !target.memberId
+  )
+    return null;
   return createHash('sha256')
     .update(
       JSON.stringify([
@@ -69,12 +74,11 @@ export async function lockPhoneIsolation(
     select: {
       id: true,
       memberId: true,
-      phoneChangeHold: true,
       wecomIdentityVersion: true,
       passwordHash: true,
       phone: true,
       phoneVerifiedAt: true,
-      loginValidFrom: true,
+      loginSecurity: { select: { loginValidFrom: true, phoneChangeHold: true } },
       openid: true,
       status: true,
       deletedAt: true,

@@ -32,9 +32,8 @@ model User {
   // 预检查必须 findUnique 含软删,评审稿 E-7);admin 清除后两字段同置 null。
   phone           String?   @unique
   phoneVerifiedAt DateTime?
-  // 仅发生管理换号、清号、停用或恢复时推进。空值兼容历史 access 与核验凭据。
-  loginValidFrom  DateTime?
-  phoneChangeHold Boolean   @default(false)
+  // 历史用户迁移时不建安全记录。仅签发、不撤销时不影响之前的会话。
+  loginSecurity   UserLoginSecurity?
 
   // 微信小程序登录 T1(2026-06-12;评审稿 docs/archive/reviews/wechat-mini-login-review.md §3.1):
   // 微信小程序 openid,账号级身份字段(D-W2 最小字段集:不存 unionid / session_key / 绑定时间戳)。
@@ -241,6 +240,15 @@ model User {
   @@index([deletedAt])
   @@index([status])
   @@index([memberId])
+}
+
+// 与 User 共用账号行锁。仅在签发或撤销时写入，不改变 User 表或原身份数据。
+model UserLoginSecurity {
+  userId          String   @id
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  loginValidFrom  DateTime?
+  lastIssuedAt    DateTime?
+  phoneChangeHold Boolean  @default(false)
 }
 
 enum Role {

@@ -28,7 +28,7 @@ phone/wechat/wecom PUT 必填 action-bound stepUpToken，User 锁后完整 crede
 真实变更同事务写身份、撤全部活跃未过期 refresh、写 masked bind/rebind audit；
 原因分别 self-phone-identity-change、self-wechat-identity-change、self-wecom-identity-change。
 同目标 no-op 不撤 refresh、不写变更 audit。本人自助换绑仍不主动吊销 access。
-本人真实换手机号时作废两号码的旧验证。管理员协助换号、隔离与清号推进 loginValidFrom。
+本人真实换手机号时作废两号码的旧验证。管理员协助换号、隔离与清号推进 UserLoginSecurity.loginValidFrom。
 换号页的微信及企微 DELETE 显式携带 isolationVersion，事务锁内核实本轮隔离与原绑定。
 普通用户管理页未附该条件的显式清除仍按原权限处理。
 proof/snapshot/因子/完整 phone/openid 不进 audit、日志或 App 响应。

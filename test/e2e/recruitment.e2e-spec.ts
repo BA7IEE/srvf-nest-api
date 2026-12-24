@@ -1,3 +1,4 @@
+import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import { Logger, type INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
@@ -3838,29 +3839,15 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
         .expect(200);
     }
 
-    jest.useFakeTimers({
-      doNotFake: [
-        'hrtime',
-        'nextTick',
-        'performance',
-        'queueMicrotask',
-        'setImmediate',
-        'clearImmediate',
-        'setInterval',
-        'clearInterval',
-        'setTimeout',
-        'clearTimeout',
-      ],
-    });
     try {
-      jest.setSystemTime(new Date('2160-12-12T15:59:59.000Z'));
+      freezeSystemTime(new Date('2160-12-12T15:59:59.000Z'));
       const auth = (await loginAs(app, 'recruit_admin')).authHeader;
       const before = (await precheck(auth)).body as {
         data: { rows: Array<{ applicationId: string; willIssue: boolean }> };
       };
       expectBizError(await promoteSingle(adult.id, auth), BizCode.RECRUITMENT_AGE_OUT_OF_RANGE);
 
-      jest.setSystemTime(new Date('2160-12-12T16:00:01.000Z'));
+      freezeSystemTime(new Date('2160-12-12T16:00:01.000Z'));
       const after = (await precheck(auth)).body as {
         data: {
           rows: Array<{
@@ -3990,7 +3977,7 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
         await prisma.member.findUniqueOrThrow({ where: { id: single.data.memberId } }),
       ).toMatchObject({ status: 'ACTIVE', memberSinceDate: new Date('2160-12-13T00:00:00.000Z') });
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
     }
   });
 

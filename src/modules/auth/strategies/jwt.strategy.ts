@@ -42,18 +42,30 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     // V2.x C-6 RBAC 实施 PR #6:select 追加 memberId(沿 D7 v1.1 §8.2 / §8.3 owner 判定)。
     // 用户未绑定 member 时返 null。其它 v1 字段(id/username/role/status)不变,
     // v1 14 接口 response 契约 zero drift。
+    const issuedAt =
+      typeof payload.iat === 'number' &&
+      Number.isSafeInteger(payload.iat) &&
+      payload.iat > 0 &&
+      payload.iat <= 8_640_000_000_000
+        ? new Date(payload.iat * 1000)
+        : null;
     const user = await this.prisma.user.findFirst({
       where: {
         id: payload.sub,
         deletedAt: null,
         OR: [
-          { loginValidFrom: null },
-          ...(typeof payload.iat === 'number' &&
-          Number.isSafeInteger(payload.iat) &&
-          payload.iat > 0 &&
-          payload.iat <= 8_640_000_000_000
-            ? [{ loginValidFrom: { lte: new Date(payload.iat * 1000) } }]
-            : []),
+          { loginSecurity: null },
+          {
+            loginSecurity: {
+              is: {
+                phoneChangeHold: false,
+                OR: [
+                  { loginValidFrom: null },
+                  ...(issuedAt ? [{ loginValidFrom: { lte: issuedAt } }] : []),
+                ],
+              },
+            },
+          },
         ],
       },
       select: { id: true, username: true, role: true, status: true, memberId: true },

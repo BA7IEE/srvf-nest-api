@@ -21,6 +21,7 @@ import { loginAs } from '../fixtures/auth.fixture';
 import { grantOpsAdminToUser, seedRbacPermissionsAndOpsAdmin } from '../fixtures/rbac.fixture';
 import { createTestUser, TEST_PASSWORD, TEST_PASSWORD_HASH } from '../fixtures/users.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
+import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import { httpServer } from '../helpers/http-server';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 import { resetDb } from '../setup/reset-db';
@@ -190,6 +191,12 @@ describe('管理员协助换登录手机号', () => {
     expect((await review(id, dto.operationKey)).verification).toBe('PENDING');
     // 队员发码后再登录进入「我的账号」，lastLoginAt 不使核验失效。
     const secondSession = await loginAs(app, user.username);
+    expect(await db.userLoginSecurity.findUnique({ where: { userId: user.id } })).toMatchObject({
+      loginValidFrom: null,
+      lastIssuedAt: expect.any(Date),
+      phoneChangeHold: false,
+    });
+    await http().get(account).set('Authorization', h).expect(200);
     const owner = { phone: dto.phone, memberNo: dto.memberNo, code: otp };
     expectBizError(
       await http()
@@ -213,6 +220,10 @@ describe('管理员协助换登录手机号', () => {
     const won = await Promise.all([post(id, 'confirm', dto), post(id, 'confirm', dto)]);
     expect(won.map((r) => r.status).sort()).toEqual([200, 409]);
     expect((await review(id, dto.operationKey)).verification).toBe('APPLIED');
+    expect(await db.userLoginSecurity.findUnique({ where: { userId: user.id } })).toMatchObject({
+      loginValidFrom: expect.any(Date),
+      phoneChangeHold: false,
+    });
     await http().get(account).set('Authorization', h).expect(401);
     await http().get(account).set('Authorization', secondSession.authHeader).expect(401);
     const refreshed = await http()
@@ -265,10 +276,28 @@ describe('管理员协助换登录手机号', () => {
     await post(id, 'isolate', { memberNo, stepUpToken, expectedVersion }).expect(200);
     expectBizError(await changeStatus(id, 'ACTIVE'), BizCode.MEMBER_PHONE_HOLD);
     await http().get(account).set('Authorization', entry.authHeader).expect(401);
+    const security = await db.userLoginSecurity.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(security.phoneChangeHold).toBe(true);
+    // 模拟旧程序写坏状态。独立隔离标记也要阻断签发与访问，不能只依赖 status。
+    await db.user.update({ where: { id: user.id }, data: { status: 'ACTIVE' } });
+    expectBizError(
+      await http()
+        .post(auth + 'login')
+        .send({ username: user.username, password: TEST_PASSWORD }),
+      BizCode.LOGIN_FAILED,
+    );
+    await http().get(account).set('Authorization', entry.authHeader).expect(401);
+    await db.user.update({ where: { id: user.id }, data: { status: 'DISABLED' } });
     const risk = await prepare(id, 105);
     await prove(id, risk);
     await post(id, 'confirm', risk).expect(200);
     expect(await review(id)).toMatchObject({ disabled: true, isolated: false });
+    const rotated = await db.userLoginSecurity.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(rotated.phoneChangeHold).toBe(false);
+    if (!security.loginValidFrom || !rotated.loginValidFrom) {
+      throw new Error('隔离与换号均应记录有效的撤销下限');
+    }
+    expect(rotated.loginValidFrom.getTime()).toBeGreaterThan(security.loginValidFrom.getTime());
     await changeStatus(id, 'ACTIVE').expect(200);
     await http().get(account).set('Authorization', entry.authHeader).expect(401);
     expectBizError(
@@ -300,6 +329,92 @@ describe('管理员协助换登录手机号', () => {
     expectBizError(await post(id, 'confirm', dto), BizCode.MEMBER_PHONE_CHANGE_STALE);
     const fresh = await loginAs(app, user.username);
     await http().get(account).set('Authorization', fresh.authHeader).expect(200);
+  });
+
+  it('签发后时钟回拨，后续登录不降低记录，停用再启用后两次旧访问都失效', async () => {
+    const { id, user } = await make(13);
+    const ahead = new Date(Date.now() + 90_000);
+    freezeSystemTime(ahead);
+    let futureHeader: string;
+    try {
+      futureHeader = (await loginAs(app, user.username)).authHeader;
+    } finally {
+      restoreSystemTime();
+    }
+    const earlier = await loginAs(app, user.username);
+    const marker = () => db.userLoginSecurity.findUniqueOrThrow({ where: { userId: user.id } });
+    const high = Math.floor(ahead.getTime() / 1000) * 1000;
+    expect(await marker()).toMatchObject({ loginValidFrom: null, lastIssuedAt: new Date(high) });
+    await http().get(account).set('Authorization', futureHeader).expect(200);
+    await changeStatus(id, 'DISABLED').expect(200);
+    await changeStatus(id, 'ACTIVE').expect(200);
+    expect((await marker()).loginValidFrom?.getTime()).toBeGreaterThan(high);
+    for (const header of [futureHeader, earlier.authHeader]) {
+      await http().get(account).set('Authorization', header).expect(401);
+    }
+    const fresh = await loginAs(app, user.username);
+    await http().get(account).set('Authorization', fresh.authHeader).expect(200);
+  });
+
+  it('续登也记录最大签发时间，快钟节点启停不能漏撤临界到期的续登凭据和短信', async () => {
+    const { id, user } = await make(14);
+    const first = await http()
+      .post(auth + 'login')
+      .send({ username: user.username, password: TEST_PASSWORD })
+      .expect(200);
+    const ahead = new Date(Date.now() + 90_000);
+    freezeSystemTime(ahead);
+    let rotated: { accessToken: string; refreshToken: string };
+    try {
+      const response = await http()
+        .post(auth + 'refresh')
+        .send({ refreshToken: first.body.data.refreshToken })
+        .expect(200);
+      rotated = response.body.data as typeof rotated;
+    } finally {
+      restoreSystemTime();
+    }
+    const marker = await db.userLoginSecurity.findUniqueOrThrow({ where: { userId: user.id } });
+    expect(marker.lastIssuedAt?.getTime()).toBe(Math.floor(ahead.getTime() / 1000) * 1000);
+    await http()
+      .post(auth + 'login-sms/send-code')
+      .send({ phone: user.phone })
+      .expect(200);
+    const expiresAt = new Date(Date.now() + 45_000);
+    const active = { userId: user.id, revokedAt: null };
+    const code = { phone: phone(14), supersededAt: null };
+    expect(await db.refreshToken.updateMany({ where: active, data: { expiresAt } })).toEqual({
+      count: 1,
+    });
+    expect(await db.smsVerificationCode.updateMany({ where: code, data: { expiresAt } })).toEqual({
+      count: 1,
+    });
+    freezeSystemTime(ahead);
+    try {
+      await changeStatus(id, 'DISABLED').expect(200);
+      await changeStatus(id, 'ACTIVE').expect(200);
+    } finally {
+      restoreSystemTime();
+    }
+    expect(expiresAt.getTime()).toBeGreaterThan(Date.now());
+    expect(await db.refreshToken.count({ where: active })).toBe(0);
+    expect(await db.smsVerificationCode.count({ where: code })).toBe(0);
+    await http()
+      .get(account)
+      .set('Authorization', 'Bearer ' + rotated.accessToken)
+      .expect(401);
+    expectBizError(
+      await http()
+        .post(auth + 'refresh')
+        .send({ refreshToken: rotated.refreshToken }),
+      BizCode.REFRESH_TOKEN_INVALID,
+    );
+    expectBizError(
+      await http()
+        .post(auth + 'login-sms')
+        .send({ phone: user.phone, code: otp }),
+      BizCode.SMS_CODE_INVALID,
+    );
   });
 
   it('错码达到上限时可回读失效，后续正确码也不能确认', async () => {

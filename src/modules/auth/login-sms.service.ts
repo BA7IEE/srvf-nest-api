@@ -110,7 +110,10 @@ export class LoginSmsService {
         member: { is: { memberNo: dto.memberNo, status: 'ACTIVE', deletedAt: null } },
         deletedAt: null,
         role: 'USER',
-        OR: [{ status: 'ACTIVE' }, { status: 'DISABLED', phoneChangeHold: true }],
+        OR: [
+          { status: 'ACTIVE' },
+          { status: 'DISABLED', loginSecurity: { is: { phoneChangeHold: true } } },
+        ],
       },
       select: { id: true },
     });

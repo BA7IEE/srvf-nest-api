@@ -918,7 +918,13 @@ describe('AuthService (characterization, scoped)', () => {
       // User 锁后复读包含 deletedAt，软删与不存在统一失效。
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'u-1' },
-        select: { id: true, username: true, role: true, status: true, deletedAt: true },
+        select: {
+          id: true,
+          username: true,
+          role: true,
+          status: true,
+          deletedAt: true,
+        },
       });
       const revokeArg = prisma.refreshToken.updateMany.mock.calls[0][0] as {
         where: { familyId: string; revokedAt: null };

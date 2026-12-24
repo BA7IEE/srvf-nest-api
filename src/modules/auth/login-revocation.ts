@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { sessionClock } from './auth-session-clock';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { acquireSmsIssueLocks } from '../sms/sms-issue-lock';
@@ -24,16 +25,24 @@ export async function revokeLoginCredentials(
   replacement?: { phone: string; codeId: string },
 ) {
   const [user] = await tx.$queryRaw<Array<{ phone: string | null }>>(Prisma.sql`
-    UPDATE "User" SET "loginValidFrom" = GREATEST(
-      date_trunc('second', clock_timestamp() AT TIME ZONE 'UTC') + interval '1 second',
-      "loginValidFrom" + interval '1 second')
-    WHERE "id" = ${userId} RETURNING "phone"`);
+    WITH advanced AS (
+      INSERT INTO "UserLoginSecurity" ("userId", "loginValidFrom")
+      SELECT "id", date_trunc('second', ${sessionClock()} AT TIME ZONE 'UTC') + interval '1 second'
+        FROM "User" WHERE "id" = ${userId}
+      ON CONFLICT ("userId") DO UPDATE SET "loginValidFrom" = GREATEST(
+        EXCLUDED."loginValidFrom",
+        "UserLoginSecurity"."loginValidFrom" + interval '1 second',
+        "UserLoginSecurity"."lastIssuedAt" + interval '1 second')
+      RETURNING "userId"
+    )
+    SELECT "phone" FROM "User" JOIN advanced ON advanced."userId" = "User"."id"`);
   if (!user) throw new BizException(BizCode.USER_NOT_FOUND);
   const phones = await lockLoginPhones(tx, [user.phone, replacement?.phone ?? null]);
   await invalidatePhoneCodes(tx, phones, userId, replacement?.codeId);
 }
 
-// 仅撤销与本次身份交接有关的在途验证。调用方已经按序锁住号码。
+// 按序锁住号码后作废旧验证，不按应用时钟排除刚过期的记录。
+// 防止慢钟节点继续接受。已完成的换号回执保留。
 export async function invalidatePhoneCodes(
   tx: Prisma.TransactionClient,
   phones: string[],
@@ -44,7 +53,7 @@ export async function invalidatePhoneCodes(
     where: {
       OR: [{ userId }, { phone: { in: phones } }],
       supersededAt: null,
-      expiresAt: { gt: new Date() },
+      changeAppliedAt: null,
       ...(exceptId && { id: { not: exceptId } }),
     },
     data: { supersededAt: new Date() },

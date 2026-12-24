@@ -95,7 +95,7 @@ export class MemberLoginPhoneService {
       await revokeLoginCredentials(tx, target.id);
       await tx.user.update({
         where: { id: target.id },
-        data: { status: 'DISABLED', phoneChangeHold: true },
+        data: { status: 'DISABLED', loginSecurity: { update: { phoneChangeHold: true } } },
         select: { id: true },
       });
       const revoked = await this.revokeRefresh(tx, target.id);
@@ -177,7 +177,12 @@ export class MemberLoginPhoneService {
         const now = new Date();
         await tx.user.update({
           where: { id: target.id },
-          data: { phone: dto.phone, phoneVerifiedAt: now, phoneChangeHold: false, passwordHash },
+          data: {
+            phone: dto.phone,
+            phoneVerifiedAt: now,
+            loginSecurity: { update: { phoneChangeHold: false } },
+            passwordHash,
+          },
           select: { id: true },
         });
         const revoked = await this.revokeRefresh(tx, target.id);
@@ -239,7 +244,7 @@ export class MemberLoginPhoneService {
         passwordHash: true,
         phone: true,
         phoneVerifiedAt: true,
-        loginValidFrom: true,
+        loginSecurity: { select: { loginValidFrom: true } },
         openid: true,
         deletedAt: true,
       },
@@ -276,8 +281,7 @@ export class MemberLoginPhoneService {
         openid: true,
         deletedAt: true,
         wecomIdentityVersion: true,
-        loginValidFrom: true,
-        phoneChangeHold: true,
+        loginSecurity: { select: { loginValidFrom: true, phoneChangeHold: true } },
       },
     });
     if (!target) throw new BizException(BizCode.MEMBER_HAS_NO_LINKED_USER);
@@ -346,7 +350,7 @@ export class MemberLoginPhoneService {
       member,
       target.username,
       this.steps.computeCredentialSnapshot(target),
-      target.phoneChangeHold,
+      target.loginSecurity?.phoneChangeHold ?? false,
       target.wecomIdentityVersion,
       wecom,
       grants.map((g) => JSON.stringify(g)).sort(),
@@ -361,7 +365,7 @@ export class MemberLoginPhoneService {
       realName: member.realName,
       maskedPhone: maskPhone(target.phone),
       disabled: target.status === 'DISABLED',
-      isolated: target.phoneChangeHold,
+      isolated: target.loginSecurity?.phoneChangeHold ?? false,
       isolationVersion: phoneIsolationVersion(actor.id, target, this.steps),
       wechatBound: !!target.openid,
       wecomBound: !!wecom,
@@ -439,7 +443,7 @@ export class MemberLoginPhoneService {
   private async revokeRefresh(tx: PrismaTx, userId: string) {
     return (
       await tx.refreshToken.updateMany({
-        where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+        where: { userId, revokedAt: null },
         data: { revokedAt: new Date(), revokedReason: 'admin-phone-identity-change' },
       })
     ).count;

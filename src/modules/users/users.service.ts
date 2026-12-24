@@ -615,10 +615,10 @@ export class UsersService {
       await lockAuthSessionUser(tx, id);
       const locked = await tx.user.findFirst({
         where: { id, deletedAt: null },
-        select: { phoneChangeHold: true },
+        select: { loginSecurity: { select: { phoneChangeHold: true } } },
       });
       if (!locked) throw new BizException(BizCode.USER_NOT_FOUND);
-      if (locked.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
+      if (locked.loginSecurity?.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
       const updated = await tx.user.update({
         where: { id },
         data: { role: dto.role },
@@ -675,11 +675,17 @@ export class UsersService {
       await lockAuthSessionUser(tx, id);
       const lockedTarget = await tx.user.findFirst({
         where: this.notDeletedWhere({ id }),
-        select: { id: true, phoneChangeHold: true, role: true, status: true, memberId: true },
+        select: {
+          id: true,
+          loginSecurity: { select: { phoneChangeHold: true } },
+          role: true,
+          status: true,
+          memberId: true,
+        },
       });
       if (!lockedTarget) throw new BizException(BizCode.USER_NOT_FOUND);
       this.assertCanManageUser(currentUser, lockedTarget);
-      if (lockedTarget.phoneChangeHold && dto.status === UserStatus.ACTIVE)
+      if (lockedTarget.loginSecurity?.phoneChangeHold && dto.status === UserStatus.ACTIVE)
         throw new BizException(BizCode.MEMBER_PHONE_HOLD);
 
       if (dto.status === UserStatus.ACTIVE && lockedTarget.memberId) {
@@ -713,7 +719,7 @@ export class UsersService {
       // 恢复旧版停用账号也要清理可能遗留的续登凭据。
       if (dto.status === UserStatus.DISABLED || lockedTarget.status === UserStatus.DISABLED) {
         await tx.refreshToken.updateMany({
-          where: { userId: id, revokedAt: null, expiresAt: { gt: new Date() } },
+          where: { userId: id, revokedAt: null },
           data: { revokedAt: new Date(), revokedReason: 'admin-disable' },
         });
       }
@@ -762,11 +768,18 @@ export class UsersService {
       }
       const lockedTarget = await tx.user.findFirst({
         where: this.notDeletedWhere({ id }),
-        select: { id: true, phoneChangeHold: true, role: true, status: true, memberId: true },
+        select: {
+          id: true,
+          loginSecurity: { select: { phoneChangeHold: true } },
+          role: true,
+          status: true,
+          memberId: true,
+        },
       });
       if (!lockedTarget) throw new BizException(BizCode.USER_NOT_FOUND);
       this.assertCanManageUser(currentUser, lockedTarget);
-      if (lockedTarget.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
+      if (lockedTarget.loginSecurity?.phoneChangeHold)
+        throw new BizException(BizCode.MEMBER_PHONE_HOLD);
       if (lockedTarget.role === Role.SUPER_ADMIN) {
         await this.lastAdminProtection.assertCanRemoveSuperAdmin(tx, id);
       }
@@ -871,7 +884,7 @@ export class UsersService {
         passwordHash: true,
         phone: true,
         phoneVerifiedAt: true,
-        loginValidFrom: true,
+        loginSecurity: { select: { loginValidFrom: true } },
         openid: true,
         status: true,
         deletedAt: true,
@@ -916,7 +929,7 @@ export class UsersService {
             passwordHash: true,
             phone: true,
             phoneVerifiedAt: true,
-            loginValidFrom: true,
+            loginSecurity: { select: { loginValidFrom: true } },
             openid: true,
             status: true,
             deletedAt: true,
@@ -1033,7 +1046,7 @@ export class UsersService {
             passwordHash: true,
             phone: true,
             phoneVerifiedAt: true,
-            loginValidFrom: true,
+            loginSecurity: { select: { loginValidFrom: true } },
             openid: true,
             status: true,
             deletedAt: true,
@@ -1184,11 +1197,18 @@ export class UsersService {
       }
       const lockedTarget = await tx.user.findFirst({
         where: this.notDeletedWhere({ id }),
-        select: { id: true, phoneChangeHold: true, role: true, status: true, phone: true },
+        select: {
+          id: true,
+          loginSecurity: { select: { phoneChangeHold: true } },
+          role: true,
+          status: true,
+          phone: true,
+        },
       });
       if (!lockedTarget) throw new BizException(BizCode.USER_NOT_FOUND);
       this.assertCanManageUser(currentUser, lockedTarget);
-      if (lockedTarget.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
+      if (lockedTarget.loginSecurity?.phoneChangeHold)
+        throw new BizException(BizCode.MEMBER_PHONE_HOLD);
       if (lockedTarget.phone === null) {
         return tx.user.findUniqueOrThrow({ where: { id }, select: userSafeSelect });
       }
@@ -1202,7 +1222,7 @@ export class UsersService {
       });
 
       await tx.refreshToken.updateMany({
-        where: { userId: id, revokedAt: null, expiresAt: { gt: now } },
+        where: { userId: id, revokedAt: null },
         data: { revokedAt: now, revokedReason: 'admin-phone-identity-change' },
       });
 

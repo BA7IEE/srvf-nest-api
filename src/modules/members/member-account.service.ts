@@ -280,10 +280,10 @@ export class MemberAccountService {
       await lockLinkedUserLifecycle(tx, id);
       const linked = await tx.user.findFirst({
         where: { memberId: id, deletedAt: null },
-        select: { id: true, phoneChangeHold: true, role: true },
+        select: { id: true, loginSecurity: { select: { phoneChangeHold: true } }, role: true },
       });
       if (!linked) throw new BizException(BizCode.MEMBER_HAS_NO_LINKED_USER);
-      if (linked.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
+      if (linked.loginSecurity?.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
       if (linked.role === Role.SUPER_ADMIN && currentUser.role !== Role.SUPER_ADMIN) {
         throw new BizException(BizCode.RBAC_FORBIDDEN);
       }
@@ -348,10 +348,11 @@ export class MemberAccountService {
       }
       const lockedOldLink = await tx.user.findFirst({
         where: { id: oldLink.id, memberId: id, deletedAt: null },
-        select: { id: true, phoneChangeHold: true, role: true },
+        select: { id: true, loginSecurity: { select: { phoneChangeHold: true } }, role: true },
       });
       if (!lockedOldLink) throw new BizException(BizCode.MEMBER_HAS_NO_LINKED_USER);
-      if (lockedOldLink.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
+      if (lockedOldLink.loginSecurity?.phoneChangeHold)
+        throw new BizException(BizCode.MEMBER_PHONE_HOLD);
       // 第三轮 review 护栏收口(§F&A-1):必须基于 User 锁后快照判断角色，避免并发
       // updateRole 后仍按旧 USER 快照软删特权账号。
       if (lockedOldLink.role !== Role.USER) {
@@ -476,10 +477,15 @@ export class MemberAccountService {
       }
       const lockedLinked = await tx.user.findFirst({
         where: { id: linked.id, memberId: id, deletedAt: null },
-        select: { id: true, phoneChangeHold: true, status: true, role: true },
+        select: {
+          id: true,
+          loginSecurity: { select: { phoneChangeHold: true } },
+          status: true,
+          role: true,
+        },
       });
       if (!lockedLinked) throw new BizException(BizCode.MEMBER_HAS_NO_LINKED_USER);
-      if (lockedLinked.phoneChangeHold && dto.status === UserStatus.ACTIVE)
+      if (lockedLinked.loginSecurity?.phoneChangeHold && dto.status === UserStatus.ACTIVE)
         throw new BizException(BizCode.MEMBER_PHONE_HOLD);
 
       // 第三轮 review 护栏收口(§F&A-1):队员轴只启停 role=USER 的关联账号。若该账号经用户轴
@@ -512,7 +518,7 @@ export class MemberAccountService {
       // 恢复旧版停用账号也要清理可能遗留的续登凭据。
       if (dto.status === UserStatus.DISABLED || lockedLinked.status === UserStatus.DISABLED) {
         const revoked = await tx.refreshToken.updateMany({
-          where: { userId: lockedLinked.id, revokedAt: null, expiresAt: { gt: new Date() } },
+          where: { userId: lockedLinked.id, revokedAt: null },
           data: { revokedAt: new Date(), revokedReason: 'admin-disable' },
         });
         refreshTokensRevoked = revoked.count;
