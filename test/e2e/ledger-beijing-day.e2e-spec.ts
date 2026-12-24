@@ -1,11 +1,8 @@
+import { readInLedgerTimezones } from '../helpers/ledger-timezones';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import request from 'supertest';
 import { PrismaService } from '../../src/database/prisma.service';
-import { LedgerQueryService } from '../../src/modules/activities/ledger-query.service';
-import { AuthzService } from '../../src/modules/authz/authz.service';
-import { RbacService } from '../../src/modules/permissions/rbac.service';
-import { AppIdentityResolver } from '../../src/modules/users/app-identity.resolver';
 import { createTestUser } from '../fixtures/users.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
 import { seedParticipationLedger } from '../fixtures/participation-ledger.fixture';
@@ -109,36 +106,20 @@ describe('本人账本的北京自然日与数据库会话时区', () => {
         return { ...p, service, points, segment };
       }),
     );
-    const counts: number[] = [];
-    const allIntervals = [];
-    for (const zone of ['Asia/Shanghai', 'UTC', 'Asia/Shanghai']) {
-      const url = new URL(process.env.DATABASE_URL ?? '');
-      url.searchParams.set('options', '-c TimeZone=' + zone);
-      const db = new PrismaService({ datasourceUrl: url.toString() });
-      try {
-        expect(await db.$queryRaw`SELECT current_setting('TimeZone') AS tz`).toEqual([
-          { tz: zone },
-        ]);
-        const ledger = new LedgerQueryService(
-          db,
-          app.get(AuthzService),
-          app.get(RbacService),
-          new AppIdentityResolver(db),
-        );
-        const segments = [];
-        for (const f of fixtures) {
-          const read = async (entryKey: string) =>
-            (await ledger.listForCurrentMember({ page: 1, pageSize: 1, entryKey }, f.actor))
-              .items[0].attendanceSegments;
-          segments.push(await read(f.service.entryKey));
-          expect(await read(f.points.entryKey)).toEqual([]);
-        }
-        counts.push(segments.slice(0, 3).filter((v) => v?.length === 1).length);
-        allIntervals.push(segments);
-      } finally {
-        await db.$disconnect();
+    const allIntervals = await readInLedgerTimezones(app, async (ledger) => {
+      const segments = [];
+      for (const f of fixtures) {
+        const read = async (entryKey: string) =>
+          (await ledger.listForCurrentMember({ page: 1, pageSize: 1, entryKey }, f.actor)).items[0]
+            .attendanceSegments;
+        segments.push(await read(f.service.entryKey));
+        expect(await read(f.points.entryKey)).toEqual([]);
       }
-    }
+      return segments;
+    });
+    const counts = allIntervals.map(
+      (segments) => segments.slice(0, 3).filter((v) => v?.length === 1).length,
+    );
     expect(counts).toEqual([3, 3, 3]);
     for (const segments of allIntervals)
       expect(segments).toEqual(
