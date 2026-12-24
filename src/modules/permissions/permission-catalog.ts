@@ -3440,7 +3440,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'member-profile.read.record': {
       displayName: '查看队员详细档案',
       businessDescription:
-        '看队员的详细档案,但只看得到不敏感的那半:证件号和手机是打码的;生日、座机、邮箱、QQ、微信、身高、体重、血型、视力、医疗备注直接看不到(显示为空)。要看这些得另配「看档案敏感信息」。',
+        '查看队员详细档案，修改已有档案时也需要这项权限。证件号和手机号默认打码，生日、座机、邮箱、QQ、微信、身高、体重、血型、视力和医疗备注默认隐藏。查看这些内容还需「看档案敏感信息」。',
       sectionCode: 'organization-people',
       groupCode: 'member-profile',
       sortOrder: 11520,
@@ -3453,7 +3453,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'member-profile.read.sensitive': {
       displayName: '看档案敏感信息',
       businessDescription:
-        '把队员详细档案里遮住的部分全部打开:完整证件号、完整手机号,以及生日、座机、邮箱、QQ、微信、身高、体重、血型、视力和医疗备注。这是全队最私密的一批信息,只给确实要用的人。',
+        '查看完整证件号、手机号、生日、座机、邮箱、QQ、微信、身高、体重、血型、视力和医疗备注。在已有档案中修改或清空这些内容，或为已有号码改证件类型，也需要此权限和相应的查看、修改权限。',
       sectionCode: 'organization-people',
       groupCode: 'member-profile',
       sortOrder: 11530,
@@ -3465,7 +3465,8 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     'member-profile.update.record': {
       displayName: '修改队员详细档案',
-      businessDescription: '改队员详细档案里的内容,可以只改其中几项。改不了这份档案属于谁。',
+      businessDescription:
+        '补充、修改或清空已有档案中的单项资料，需要同时能查看该队员的详细档案。涉及受保护资料时还需「看档案敏感信息」。不能改变档案归属。',
       sectionCode: 'organization-people',
       groupCode: 'member-profile',
       sortOrder: 11540,

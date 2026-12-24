@@ -11478,6 +11478,10 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "AppActivityQualificationDto": {
     "properties": {
+      "profileRequirementMessage": {
+        "description": "活动或岗位的独立性别限制提示，不含个人资料原文",
+        "type": "string",
+      },
       "resultCode": {
         "description": "当前调用者的资格结论",
         "enum": [
@@ -27779,193 +27783,219 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "properties": {
       "birthDate": {
         "description": "出生日期(ISO 8601;业务层规范化为 00:00:00.000Z)",
+        "nullable": true,
         "type": "string",
       },
       "bloodTypeCode": {
         "description": "血型字典 code(字典 blood_type)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "documentNumber": {
-        "description": "证件号(高敏感;弱校验,不锁 18 位身份证正则)",
+        "description": "证件号，填写时须有证件类型，禁止提交掩码",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "documentTypeCode": {
         "description": "证件类型字典 code(字典 document_type)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "educationCode": {
         "description": "学历字典 code(候选字典 education)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "email": {
         "description": "邮箱",
         "maxLength": 256,
+        "nullable": true,
         "type": "string",
       },
       "ethnicityCode": {
         "description": "民族字典 code(候选字典 ethnicity)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "exerciseFrequencyCode": {
         "description": "运动频率字典 code(候选字典 exercise_frequency)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "exerciseMethods": {
-        "description": "运动方式 codes(字典 exercise_method;每元素 1-64 字符;数组上限 20)",
+        "description": "运动方式 codes(字典 exercise_method;每元素 1-64 字符;数组上限 20，null 清空)",
         "items": {
           "maxLength": 64,
           "type": "string",
         },
+        "nullable": true,
         "type": "array",
       },
       "exerciseSportCode": {
         "description": "主运动项目字典 code(候选字典 exercise_sport)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "eyesight": {
         "description": "视力(自由文本)",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "firstAidKnowledgeCode": {
         "description": "急救知识等级字典 code(候选字典 first_aid_knowledge)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "firstAidSkills": {
-        "description": "急救技能 codes(字典 first_aid_skill)",
+        "description": "急救技能 codes(字典 first_aid_skill，null 清空)",
         "items": {
           "maxLength": 64,
           "type": "string",
         },
+        "nullable": true,
         "type": "array",
       },
       "genderCode": {
         "description": "性别字典 code(字典 gender)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "hasVehicle": {
         "description": "是否拥有车辆",
+        "nullable": true,
         "type": "boolean",
       },
       "heightCm": {
         "description": "身高 cm(高敏感医疗;弱合理性兜底)",
         "maximum": 999,
         "minimum": 0,
+        "nullable": true,
         "type": "number",
       },
       "isVeteran": {
         "description": "是否退伍军人",
+        "nullable": true,
         "type": "boolean",
       },
       "landline": {
         "description": "座机(选填;弱校验)",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "major": {
         "description": "所学专业(自由文本)",
         "maxLength": 128,
+        "nullable": true,
         "type": "string",
       },
       "maritalStatusCode": {
         "description": "婚姻状况字典 code(候选字典 marital_status)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "medicalNotes": {
-        "description": "过往病史 JSON 数组(高敏感医疗;元素 { categoryCode, note })",
+        "description": "过往病史，整体替换，null 清空",
         "items": {
           "$ref": "#/components/schemas/MedicalNoteItemDto",
         },
+        "nullable": true,
         "type": "array",
       },
       "mobile": {
-        "description": "本人手机(高敏感;弱校验)",
+        "description": "联系手机号，与登录账号独立",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "noCriminalRecordSigned": {
         "description": "是否签署无违法犯罪声明",
+        "nullable": true,
         "type": "boolean",
       },
       "otherSkills": {
         "description": "其他特长(长文本)",
         "maxLength": 2000,
+        "nullable": true,
         "type": "string",
       },
       "politicalStatusCode": {
         "description": "政治面貌字典 code(字典 political_status)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "privacyConsentSigned": {
-        "description": "是否授权个人信息使用",
+        "description": "隐私授权。null 未确认，true 已授权，false 未授权",
+        "nullable": true,
         "type": "boolean",
       },
       "privacyConsentSignedAt": {
-        "description": "隐私授权时间(ISO 8601)",
+        "description": "授权日（按北京日期），仅已授权时可填，不自动填写",
+        "nullable": true,
         "type": "string",
       },
       "qq": {
         "description": "QQ",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "residenceArea": {
         "description": "居住区行政区粒度",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "vehicleType": {
         "description": "车辆类型(hasVehicle=true 时填)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "volunteerNo": {
         "description": "义工号(不参与登录 / 权限 / 身份识别)",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "wechat": {
         "description": "微信",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "weightKg": {
         "description": "体重 kg(高敏感医疗;弱合理性兜底)",
         "maximum": 500,
         "minimum": 0,
+        "nullable": true,
         "type": "number",
       },
       "workArea": {
         "description": "工作区行政区粒度",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "workNatureCode": {
         "description": "工作性质字典 code(字典 work_nature;只存性质,不存单位)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
     },
-    "required": [
-      "genderCode",
-      "birthDate",
-      "documentTypeCode",
-      "documentNumber",
-      "mobile",
-      "email",
-      "privacyConsentSigned",
-    ],
     "type": "object",
   },
   "CreateMembershipDto": {
@@ -31622,14 +31652,15 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "MemberProfileResponseDto": {
     "properties": {
       "birthDate": {
-        "description": "出生日期(MP-3;ISO 8601;高敏感——无 member-profile.read.sensitive 时为 null,十项收口刀D;⚠️ 编辑表单回写须先剔除 null)",
+        "description": "出生日期(MP-3;ISO 8601;高敏感——无敏感查看权时隐藏，需根据 sensitiveMasked 区分隐藏和未填)",
+        "format": "date-time",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "bloodTypeCode": {
         "description": "血型字典 code(MP-19c;字典 blood_type;高敏感医疗;无 sensitive 码时为 null,刀D)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "createdAt": {
         "description": "创建时间",
@@ -31638,31 +31669,33 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "documentNumber": {
         "description": "证件号(MP-5;高敏感;默认掩码〔保前 6 后 4〕,持 member-profile.read.sensitive 见明文,§F&A-3)",
+        "nullable": true,
         "type": "string",
       },
       "documentTypeCode": {
         "description": "证件类型字典 code(MP-4;字典 document_type)",
+        "nullable": true,
         "type": "string",
       },
       "educationCode": {
         "description": "学历字典 code(MP-10;候选字典 education)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "email": {
         "description": "邮箱(MP-17;promote 建档可为 null;无 sensitive 码时为 null,十项收口刀D——类型随之修正为可空,与 DB 一致)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "ethnicityCode": {
         "description": "民族字典 code(MP-6;候选字典 ethnicity)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "exerciseFrequencyCode": {
         "description": "运动频率字典 code(MP-23a;候选字典 exercise_frequency)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "exerciseMethods": {
         "description": "运动方式 codes(MP-23c;字典 exercise_method;PG String[])",
@@ -31674,17 +31707,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "exerciseSportCode": {
         "description": "主运动项目字典 code(MP-23b;候选字典 exercise_sport)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "eyesight": {
         "description": "视力(MP-20;选填;医疗类,无 sensitive 码时为 null,刀D)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "firstAidKnowledgeCode": {
         "description": "急救知识等级字典 code(MP-24;候选字典 first_aid_knowledge)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "firstAidSkills": {
         "description": "急救技能 codes(MP-25;字典 first_aid_skill;PG String[])",
@@ -31695,17 +31728,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "genderCode": {
         "description": "性别字典 code(MP-2;字典 gender)",
+        "nullable": true,
         "type": "string",
       },
       "hasVehicle": {
         "description": "是否拥有车辆(MP-22a)",
         "nullable": true,
-        "type": "object",
+        "type": "boolean",
       },
       "heightCm": {
         "description": "身高 cm(MP-19a;高敏感医疗;无 sensitive 码时为 null,刀D)",
         "nullable": true,
-        "type": "object",
+        "type": "number",
       },
       "id": {
         "description": "主键(cuid)",
@@ -31715,22 +31749,22 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "isVeteran": {
         "description": "是否退伍军人(MP-8)",
         "nullable": true,
-        "type": "object",
+        "type": "boolean",
       },
       "landline": {
         "description": "座机(MP-16;选填;无 sensitive 码时为 null,十项收口刀D)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "major": {
         "description": "所学专业(MP-11;自由文本)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "maritalStatusCode": {
         "description": "婚姻状况字典 code(MP-9;候选字典 marital_status)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "medicalNotes": {
         "description": "过往病史 JSON 数组(MP-21;高敏感医疗;元素 { categoryCode, note };无 sensitive 码时为 null,刀D)",
@@ -31746,41 +31780,48 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "mobile": {
         "description": "本人手机(MP-15;高敏感;默认掩码〔138****1234〕,持 member-profile.read.sensitive 见明文,§F&A-3)",
+        "nullable": true,
         "type": "string",
       },
       "noCriminalRecordSigned": {
         "description": "是否签署无违法犯罪声明(MP-29)",
         "nullable": true,
-        "type": "object",
+        "type": "boolean",
       },
       "otherSkills": {
         "description": "其他特长(MP-26;长文本)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "politicalStatusCode": {
         "description": "政治面貌字典 code(MP-7;字典 political_status)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "privacyConsentSigned": {
-        "description": "是否授权个人信息使用(MP-30a)",
+        "description": "隐私授权。null 未确认，true 已授权，false 未授权",
+        "nullable": true,
         "type": "boolean",
       },
       "privacyConsentSignedAt": {
         "description": "隐私授权时间(MP-30b)",
+        "format": "date-time",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "qq": {
         "description": "QQ(MP-18a;无 sensitive 码时为 null,刀D)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "residenceArea": {
         "description": "居住区行政区粒度(MP-13)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
+      },
+      "sensitiveMasked": {
+        "description": "当前队员的敏感字段已脱敏，编辑时不得提交这些字段",
+        "type": "boolean",
       },
       "updatedAt": {
         "description": "更新时间",
@@ -31790,37 +31831,38 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "vehicleType": {
         "description": "车辆类型(MP-22b;hasVehicle=true 时填)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "volunteerNo": {
         "description": "义工号(MP-31;外部记录;不参与登录 / 权限 / 身份识别)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "wechat": {
         "description": "微信(MP-18b;无 sensitive 码时为 null,刀D)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "weightKg": {
         "description": "体重 kg(MP-19b;高敏感医疗;无 sensitive 码时为 null,刀D)",
         "nullable": true,
-        "type": "object",
+        "type": "number",
       },
       "workArea": {
         "description": "工作区行政区粒度(MP-14)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "workNatureCode": {
         "description": "工作性质字典 code(MP-12;字典 work_nature;只存性质,不存单位)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
     },
     "required": [
       "id",
       "memberId",
+      "sensitiveMasked",
       "genderCode",
       "birthDate",
       "documentTypeCode",
@@ -41137,182 +41179,224 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "UpdateMemberProfileDto": {
     "properties": {
       "birthDate": {
-        "description": "出生日期(ISO 8601)",
+        "description": "出生日期(ISO 8601;业务层规范化为 00:00:00.000Z)",
+        "nullable": true,
         "type": "string",
       },
       "bloodTypeCode": {
-        "description": "血型字典 code",
+        "description": "血型字典 code(字典 blood_type)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "documentNumber": {
-        "description": "证件号(高敏感)",
+        "description": "证件号，填写时须有证件类型，禁止提交掩码",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "documentTypeCode": {
-        "description": "证件类型字典 code",
+        "description": "证件类型字典 code(字典 document_type)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "educationCode": {
-        "description": "学历字典 code",
+        "description": "学历字典 code(候选字典 education)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "email": {
         "description": "邮箱",
         "maxLength": 256,
+        "nullable": true,
         "type": "string",
       },
       "ethnicityCode": {
-        "description": "民族字典 code",
+        "description": "民族字典 code(候选字典 ethnicity)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "exerciseFrequencyCode": {
-        "description": "运动频率字典 code",
+        "description": "运动频率字典 code(候选字典 exercise_frequency)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "exerciseMethods": {
-        "description": "运动方式 codes(整体替换)",
+        "description": "运动方式 codes(字典 exercise_method;每元素 1-64 字符;数组上限 20，null 清空)",
         "items": {
           "maxLength": 64,
           "type": "string",
         },
+        "nullable": true,
         "type": "array",
       },
       "exerciseSportCode": {
-        "description": "主运动项目字典 code",
+        "description": "主运动项目字典 code(候选字典 exercise_sport)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "eyesight": {
-        "description": "视力",
+        "description": "视力(自由文本)",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "firstAidKnowledgeCode": {
-        "description": "急救知识等级字典 code",
+        "description": "急救知识等级字典 code(候选字典 first_aid_knowledge)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "firstAidSkills": {
-        "description": "急救技能 codes(整体替换)",
+        "description": "急救技能 codes(字典 first_aid_skill，null 清空)",
         "items": {
           "maxLength": 64,
           "type": "string",
         },
+        "nullable": true,
         "type": "array",
       },
       "genderCode": {
-        "description": "性别字典 code",
+        "description": "性别字典 code(字典 gender)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "hasVehicle": {
         "description": "是否拥有车辆",
+        "nullable": true,
         "type": "boolean",
       },
       "heightCm": {
-        "description": "身高 cm",
+        "description": "身高 cm(高敏感医疗;弱合理性兜底)",
         "maximum": 999,
         "minimum": 0,
+        "nullable": true,
         "type": "number",
       },
       "isVeteran": {
         "description": "是否退伍军人",
+        "nullable": true,
         "type": "boolean",
       },
       "landline": {
-        "description": "座机",
+        "description": "座机(选填;弱校验)",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "major": {
-        "description": "所学专业",
+        "description": "所学专业(自由文本)",
         "maxLength": 128,
+        "nullable": true,
         "type": "string",
       },
       "maritalStatusCode": {
-        "description": "婚姻状况字典 code",
+        "description": "婚姻状况字典 code(候选字典 marital_status)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "medicalNotes": {
-        "description": "过往病史 JSON 数组(整体替换式更新)",
+        "description": "过往病史，整体替换，null 清空",
         "items": {
           "$ref": "#/components/schemas/MedicalNoteItemDto",
         },
+        "nullable": true,
         "type": "array",
       },
       "mobile": {
-        "description": "本人手机(高敏感)",
+        "description": "联系手机号，与登录账号独立",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "noCriminalRecordSigned": {
         "description": "是否签署无违法犯罪声明",
+        "nullable": true,
         "type": "boolean",
       },
       "otherSkills": {
-        "description": "其他特长",
+        "description": "其他特长(长文本)",
         "maxLength": 2000,
+        "nullable": true,
         "type": "string",
       },
       "politicalStatusCode": {
-        "description": "政治面貌字典 code",
+        "description": "政治面貌字典 code(字典 political_status)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "privacyConsentSigned": {
-        "description": "是否授权个人信息使用",
+        "description": "隐私授权。null 未确认，true 已授权，false 未授权",
+        "nullable": true,
         "type": "boolean",
       },
       "privacyConsentSignedAt": {
-        "description": "隐私授权时间(ISO 8601)",
+        "description": "授权日（按北京日期），仅已授权时可填，不自动填写",
+        "nullable": true,
         "type": "string",
       },
       "qq": {
         "description": "QQ",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "residenceArea": {
         "description": "居住区行政区粒度",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "vehicleType": {
-        "description": "车辆类型",
+        "description": "车辆类型(hasVehicle=true 时填)",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "volunteerNo": {
-        "description": "义工号",
+        "description": "义工号(不参与登录 / 权限 / 身份识别)",
         "maxLength": 32,
+        "nullable": true,
         "type": "string",
       },
       "wechat": {
         "description": "微信",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "weightKg": {
-        "description": "体重 kg",
+        "description": "体重 kg(高敏感医疗;弱合理性兜底)",
         "maximum": 500,
         "minimum": 0,
+        "nullable": true,
         "type": "number",
       },
       "workArea": {
         "description": "工作区行政区粒度",
         "maxLength": 64,
+        "nullable": true,
         "type": "string",
       },
       "workNatureCode": {
-        "description": "工作性质字典 code",
+        "description": "工作性质字典 code(字典 work_nature;只存性质,不存单位)",
         "maxLength": 64,
+        "nullable": true,
+        "type": "string",
+      },
+      "writeMode": {
+        "description": "省略为普通编辑。fill_empty 仅补空值，任一目标已有值整笔拒绝（409 / 16003），不接受清空。",
+        "enum": [
+          "fill_empty",
+        ],
         "type": "string",
       },
     },
@@ -48513,7 +48597,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "21030: 报名记录当前状态不允许此操作; 20124: 活动已取消或已完结,报名不可审批通过; 21032: 活动名额已满; 17030: 队员状态非活跃,不能挂部门; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名; 21038: 该活动必须使用报名主链提交; 21040: 报名者未满足活动资格条件; 21041: 资格规则配置无法安全判定",
+                    "description": "21030: 报名记录当前状态不允许此操作; 20124: 活动已取消或已完结,报名不可审批通过; 21032: 活动名额已满; 17030: 队员状态非活跃,不能挂部门; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名; 21038: 该活动必须使用报名主链提交; 21035: 该活动报名必须选择活动岗位; 21034: 报名者性别不符合活动要求; 21040: 报名者未满足活动资格条件; 21041: 资格规则配置无法安全判定",
                     "enum": [
                       21030,
                       20124,
@@ -48521,6 +48605,8 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                       17030,
                       26030,
                       21038,
+                      21035,
+                      21034,
                       21040,
                       21041,
                     ],
@@ -48546,7 +48632,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "报名记录当前状态不允许此操作(code=21030) / 活动已取消或已完结,报名不可审批通过(code=20124) / 活动名额已满(code=21032) / 队员状态非活跃,不能挂部门(code=17030) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030) / 该活动必须使用报名主链提交(code=21038) / 报名者未满足活动资格条件(code=21040) / 资格规则配置无法安全判定(code=21041)",
+          "description": "报名记录当前状态不允许此操作(code=21030) / 活动已取消或已完结,报名不可审批通过(code=20124) / 活动名额已满(code=21032) / 队员状态非活跃,不能挂部门(code=17030) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030) / 该活动必须使用报名主链提交(code=21038) / 该活动报名必须选择活动岗位(code=21035) / 报名者性别不符合活动要求(code=21034) / 报名者未满足活动资格条件(code=21040) / 资格规则配置无法安全判定(code=21041)",
         },
       },
       "security": [
@@ -83947,7 +84033,14 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/MemberProfileResponseDto",
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/MemberProfileResponseDto",
+                      },
+                    ],
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
                   },
                   "message": {
                     "example": "ok",
@@ -84107,7 +84200,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "查队员扩展档案(无则返 data: null;documentNumber / mobile 默认掩码,持 member-profile.read.sensitive 见明文) [rbac: member-profile.read.record]",
+      "summary": "查询个人档案，无档案返回 null。sensitiveMasked 表示本次按队员范围脱敏。 [rbac: member-profile.read.record]",
       "tags": [
         "Admin - Member Profiles",
       ],
@@ -84306,13 +84399,49 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           },
           "description": "队员不存在(code=15001) / 队员档案不存在(code=16001)",
         },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "16003: 待补录的档案资料已有值，未保存本次修改。请重新读取并核对。; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
+                    "enum": [
+                      16003,
+                      40901,
+                      40902,
+                    ],
+                    "example": 16003,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "待补录的档案资料已有值，未保存本次修改。请重新读取并核对。",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "待补录的档案资料已有值，未保存本次修改。请重新读取并核对。(code=16003) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
+        },
       },
       "security": [
         {
           "bearer": [],
         },
       ],
-      "summary": "部分更新队员扩展档案(全字段 optional;**禁止** id / memberId / 系统字段;回显 documentNumber / mobile 默认掩码,持 member-profile.read.sensitive 见明文) [rbac: member-profile.update.record]",
+      "summary": "修改个人档案，需同时具有该队员的档案读取权限。省略保留，null 清空。writeMode=fill_empty 仅补空值。不能提交掩码或无权查看的敏感字段。 [rbac: member-profile.update.record]",
       "tags": [
         "Admin - Member Profiles",
       ],
@@ -84516,9 +84645,11 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "16002: 队员档案已存在",
+                    "description": "16002: 队员档案已存在; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
                     "enum": [
                       16002,
+                      40901,
+                      40902,
                     ],
                     "example": 16002,
                     "type": "integer",
@@ -84542,7 +84673,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "队员档案已存在(code=16002)",
+          "description": "队员档案已存在(code=16002) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
         },
       },
       "security": [
@@ -84550,7 +84681,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "创建队员扩展档案(1:1;重复创建 → MEMBER_PROFILE_ALREADY_EXISTS;回显 documentNumber / mobile 默认掩码,持 member-profile.read.sensitive 见明文) [rbac: member-profile.create.record]",
+      "summary": "按已知资料创建个人档案，至少一项，重复创建返回 16002。 [rbac: member-profile.create.record]",
       "tags": [
         "Admin - Member Profiles",
       ],
@@ -97231,7 +97362,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "28041: 该报名当前状态不允许此操作; 28047: 建档资料不全(缺姓名/出生日期/性别),请先在报名资料编辑中补录后再建档; 28046: 该报名无可用登录锚点(微信与手机均缺失或已被既有账号占用),请先引导申请人自助换绑后再建档; 28042: 发号时编号或账号唯一冲突,本批未发号,请排查后重试; 28043: 本年度永久编号流水已达上限(999); 28044: 志愿者归口部门(VOL)缺失或未启用,无法发号转志愿者",
+                    "description": "28041: 该报名当前状态不允许此操作; 28047: 建档资料不全，请先核对姓名、出生日期、性别、证件号和联系电话; 28046: 该报名无可用登录锚点(微信与手机均缺失或已被既有账号占用),请先引导申请人自助换绑后再建档; 28042: 发号时编号或账号唯一冲突,本批未发号,请排查后重试; 28043: 本年度永久编号流水已达上限(999); 28044: 志愿者归口部门(VOL)缺失或未启用,无法发号转志愿者",
                     "enum": [
                       28041,
                       28047,
@@ -97262,7 +97393,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "该报名当前状态不允许此操作(code=28041) / 建档资料不全(缺姓名/出生日期/性别),请先在报名资料编辑中补录后再建档(code=28047) / 该报名无可用登录锚点(微信与手机均缺失或已被既有账号占用),请先引导申请人自助换绑后再建档(code=28046) / 发号时编号或账号唯一冲突,本批未发号,请排查后重试(code=28042) / 本年度永久编号流水已达上限(999)(code=28043) / 志愿者归口部门(VOL)缺失或未启用,无法发号转志愿者(code=28044)",
+          "description": "该报名当前状态不允许此操作(code=28041) / 建档资料不全，请先核对姓名、出生日期、性别、证件号和联系电话(code=28047) / 该报名无可用登录锚点(微信与手机均缺失或已被既有账号占用),请先引导申请人自助换绑后再建档(code=28046) / 发号时编号或账号唯一冲突,本批未发号,请排查后重试(code=28042) / 本年度永久编号流水已达上限(999)(code=28043) / 志愿者归口部门(VOL)缺失或未启用,无法发号转志愿者(code=28044)",
         },
       },
       "security": [
@@ -118979,11 +119110,13 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20149: 活动邀请当前状态不允许此操作; 20151: 相同操作标识已用于不同的邀请拒绝内容,请更换操作标识; 21003: 报名操作键与首次请求不一致; 21040: 报名者未满足活动资格条件; 21041: 资格规则配置无法安全判定; 20147: 活动容量与当前占用不一致",
+                    "description": "20149: 活动邀请当前状态不允许此操作; 20151: 相同操作标识已用于不同的邀请拒绝内容,请更换操作标识; 21003: 报名操作键与首次请求不一致; 21035: 该活动报名必须选择活动岗位; 21034: 报名者性别不符合活动要求; 21040: 报名者未满足活动资格条件; 21041: 资格规则配置无法安全判定; 20147: 活动容量与当前占用不一致",
                     "enum": [
                       20149,
                       20151,
                       21003,
+                      21035,
+                      21034,
                       21040,
                       21041,
                       20147,
@@ -119010,7 +119143,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动邀请当前状态不允许此操作(code=20149) / 相同操作标识已用于不同的邀请拒绝内容,请更换操作标识(code=20151) / 报名操作键与首次请求不一致(code=21003) / 报名者未满足活动资格条件(code=21040) / 资格规则配置无法安全判定(code=21041) / 活动容量与当前占用不一致(code=20147)",
+          "description": "活动邀请当前状态不允许此操作(code=20149) / 相同操作标识已用于不同的邀请拒绝内容,请更换操作标识(code=20151) / 报名操作键与首次请求不一致(code=21003) / 该活动报名必须选择活动岗位(code=21035) / 报名者性别不符合活动要求(code=21034) / 报名者未满足活动资格条件(code=21040) / 资格规则配置无法安全判定(code=21041) / 活动容量与当前占用不一致(code=20147)",
         },
       },
       "security": [
@@ -142457,7 +142590,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "21030: 报名记录当前状态不允许此操作; 20124: 活动已取消或已完结,报名不可审批通过; 21032: 活动名额已满; 17030: 队员状态非活跃,不能挂部门; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名; 21038: 该活动必须使用报名主链提交; 21040: 报名者未满足活动资格条件; 21041: 资格规则配置无法安全判定",
+                    "description": "21030: 报名记录当前状态不允许此操作; 20124: 活动已取消或已完结,报名不可审批通过; 21032: 活动名额已满; 17030: 队员状态非活跃,不能挂部门; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名; 21038: 该活动必须使用报名主链提交; 21035: 该活动报名必须选择活动岗位; 21034: 报名者性别不符合活动要求; 21040: 报名者未满足活动资格条件; 21041: 资格规则配置无法安全判定",
                     "enum": [
                       21030,
                       20124,
@@ -142465,6 +142598,8 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                       17030,
                       26030,
                       21038,
+                      21035,
+                      21034,
                       21040,
                       21041,
                     ],
@@ -142490,7 +142625,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "报名记录当前状态不允许此操作(code=21030) / 活动已取消或已完结,报名不可审批通过(code=20124) / 活动名额已满(code=21032) / 队员状态非活跃,不能挂部门(code=17030) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030) / 该活动必须使用报名主链提交(code=21038) / 报名者未满足活动资格条件(code=21040) / 资格规则配置无法安全判定(code=21041)",
+          "description": "报名记录当前状态不允许此操作(code=21030) / 活动已取消或已完结,报名不可审批通过(code=20124) / 活动名额已满(code=21032) / 队员状态非活跃,不能挂部门(code=17030) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030) / 该活动必须使用报名主链提交(code=21038) / 该活动报名必须选择活动岗位(code=21035) / 报名者性别不符合活动要求(code=21034) / 报名者未满足活动资格条件(code=21040) / 资格规则配置无法安全判定(code=21041)",
         },
       },
       "security": [
@@ -159418,13 +159553,15 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20120: 活动未开放报名; 20123: 活动报名已截止; 21002: 同一活动同一队员已有有效报名; 21035: 该活动报名必须选择活动岗位; 21034: 报名者性别不符合活动要求; 21032: 活动名额已满; 21038: 该活动必须使用报名主链提交; 17030: 队员状态非活跃,不能挂部门; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名",
+                    "description": "20120: 活动未开放报名; 20123: 活动报名已截止; 21002: 同一活动同一队员已有有效报名; 21035: 该活动报名必须选择活动岗位; 21034: 报名者性别不符合活动要求; 21040: 报名者未满足活动资格条件; 21041: 资格规则配置无法安全判定; 21032: 活动名额已满; 21038: 该活动必须使用报名主链提交; 17030: 队员状态非活跃,不能挂部门; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名",
                     "enum": [
                       20120,
                       20123,
                       21002,
                       21035,
                       21034,
+                      21040,
+                      21041,
                       21032,
                       21038,
                       17030,
@@ -159452,7 +159589,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动未开放报名(code=20120) / 活动报名已截止(code=20123) / 同一活动同一队员已有有效报名(code=21002) / 该活动报名必须选择活动岗位(code=21035) / 报名者性别不符合活动要求(code=21034) / 活动名额已满(code=21032) / 该活动必须使用报名主链提交(code=21038) / 队员状态非活跃,不能挂部门(code=17030) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030)",
+          "description": "活动未开放报名(code=20120) / 活动报名已截止(code=20123) / 同一活动同一队员已有有效报名(code=21002) / 该活动报名必须选择活动岗位(code=21035) / 报名者性别不符合活动要求(code=21034) / 报名者未满足活动资格条件(code=21040) / 资格规则配置无法安全判定(code=21041) / 活动名额已满(code=21032) / 该活动必须使用报名主链提交(code=21038) / 队员状态非活跃,不能挂部门(code=17030) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030)",
         },
       },
       "security": [

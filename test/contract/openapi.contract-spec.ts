@@ -1977,6 +1977,43 @@ describe('OpenAPI 契约快照', () => {
     expect(hasBearer).toBe(true);
   });
 
+  it('档案读写明确区分无档案、隐藏和已清空，只有 PATCH 可以要求条件补录', () => {
+    const schemas = doc.components?.schemas ?? {};
+    const create = schemas.CreateMemberProfileDto as OpenApiSchema;
+    const update = schemas.UpdateMemberProfileDto as OpenApiSchema;
+    const response = schemas.MemberProfileResponseDto as OpenApiSchema;
+    expect(create.required ?? []).toEqual([]);
+    expect(update.required ?? []).toEqual([]);
+    for (const key of [
+      'genderCode',
+      'birthDate',
+      'documentTypeCode',
+      'documentNumber',
+      'mobile',
+      'email',
+      'volunteerNo',
+      'privacyConsentSigned',
+      'privacyConsentSignedAt',
+    ]) {
+      for (const schema of [create, update, response])
+        expect(schema.properties?.[key]?.nullable).toBe(true);
+    }
+    expect(response.required).toContain('sensitiveMasked');
+    expect(response.properties?.sensitiveMasked).toMatchObject({ type: 'boolean' });
+    expect(create.properties).not.toHaveProperty('writeMode');
+    expect(response.properties).not.toHaveProperty('writeMode');
+    expect(update.properties?.writeMode).toMatchObject({ type: 'string', enum: ['fill_empty'] });
+    const endpoint = doc.paths['/api/admin/v1/members/{memberId}/profile'];
+    expect(
+      endpoint?.get?.responses?.['200']?.content?.['application/json']?.schema?.properties?.data
+        ?.nullable,
+    ).toBe(true);
+    expect(
+      endpoint?.patch?.responses?.['409']?.content?.['application/json']?.schema?.properties?.code
+        ?.enum,
+    ).toContain(BizCode.MEMBER_PROFILE_FILL_CONFLICT.code);
+  });
+
   it('Admin 结算审核明细提供有界分页冻结结果和安全人员摘要，不混入 App DTO 或原始证据', () => {
     const schemas = doc.components?.schemas ?? {};
     const detail = schemas.AdminSettlementReviewDetailDto as OpenApiSchema;

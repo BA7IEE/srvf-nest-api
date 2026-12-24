@@ -177,7 +177,7 @@ export const BizCode = {
   // member_profiles 模块业务级(160xx + 161xx)。批次 1 引入。
   // 子段(对齐 baseline §1.3):
   // - 16001:NOT_FOUND
-  // - 16002-16009:唯一约束冲突(memberId 1:1)
+  // - 16002:档案已存在；16003:条件补录发现已有值
   // - 16010-16029:业务级输入校验(各字典字段 invalid)
   //
   // 字典字段无效不收敛为单一码:沿用 members 模块每字典字段一码模式(详见 batch-1
@@ -190,6 +190,11 @@ export const BizCode = {
   MEMBER_PROFILE_ALREADY_EXISTS: {
     code: 16002,
     message: '队员档案已存在',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+  MEMBER_PROFILE_FILL_CONFLICT: {
+    code: 16003,
+    message: '待补录的档案资料已有值，未保存本次修改。请重新读取并核对。',
     httpStatus: HttpStatus.CONFLICT,
   },
   MEMBER_PROFILE_GENDER_CODE_INVALID: {
@@ -2779,8 +2784,7 @@ export const BizCode = {
   // 招新可用性收口 F3(2026-07-11;评审稿 §3 R3 / §6.1 E-U-4):单人手动建档 promote-single。
   // - 28046:登录锚点不可用——openid 与 phone 双缺或双被既有账号占用(R3「不建无登录锚点的号」;
   //   引导先走自助换绑 rebind-wechat / rebind-phone 释放或换新锚,再手动发号)。
-  // - 28047:建档资料不全——缺 realName / birthDate / genderCode(非大陆证件未补录;提示先走 F2 admin
-  //   改资料 PATCH 补录派生字段,再单人建档)。
+  // - 28047:招新发号前仍须核对姓名、生日、性别、证件号和联系电话。
   RECRUITMENT_LOGIN_ANCHOR_UNAVAILABLE: {
     code: 28046,
     message:
@@ -2789,7 +2793,7 @@ export const BizCode = {
   },
   RECRUITMENT_PROFILE_INCOMPLETE_FOR_PROMOTE: {
     code: 28047,
-    message: '建档资料不全(缺姓名/出生日期/性别),请先在报名资料编辑中补录后再建档',
+    message: '建档资料不全，请先核对姓名、出生日期、性别、证件号和联系电话',
     httpStatus: HttpStatus.CONFLICT,
   },
   // 招新四期 S4a(H5 + 手机身份链;2026-06-24;评审稿 docs/archive/reviews/recruitment-phase4-loop-optimization-review.md §3.3/§3.4):
@@ -3898,15 +3902,37 @@ export const NOTIFICATION_SMS_PREVIOUS_PUBLISH_PENDING = {
   message: '上次发布的短信仍在处理中，本次未提交，请稍后重新预览并确认',
 } as const;
 
-// Keep the existing 21040 qualification contract. Only this fixed alternate message
-// may be returned for a grade mismatch, never rule text or member facts.
+// 沿用 21040。等级或档案缺项使用固定提示，不输出规则内容和队员事实。
 export const GRADE_QUALIFICATION_NOT_MET = {
   ...BizCode.ACTIVITY_QUALIFICATION_NOT_MET,
   message: '报名者的队员等级不符合要求，请查看活动详情中的等级限制。',
 } as const;
 
+// 组合校验继续使用 40000，仅固定说明，不拼接提交内容。
+export const PROFILE_MESSAGES = {
+  fillRequiresValues: {
+    ...BizCode.BAD_REQUEST,
+    message: '仅补空值时请提交至少一项有效资料，不能清空。',
+  },
+  empty: { ...BizCode.BAD_REQUEST, message: '请至少填写一项已知资料。' },
+  documentTypeRequired: { ...BizCode.BAD_REQUEST, message: '填写证件号码时，请同时提供证件类型。' },
+  unsignedDate: { ...BizCode.BAD_REQUEST, message: '只有已授权时才能登记授权日期。' },
+} as const;
+
 // 沿用报名接口的错误码，按实际失败原因给出固定提示，不包含队员资料或表单内容。
 export const REGISTRATION_MESSAGES = {
+  missingGender: {
+    ...BizCode.ACTIVITY_REGISTRATION_GENDER_MISMATCH,
+    message: '本活动有性别要求，请先补充性别资料。',
+  },
+  missingGenderRule: {
+    ...BizCode.ACTIVITY_QUALIFICATION_NOT_MET,
+    message: '本活动有性别要求，请先补充性别资料。',
+  },
+  missingBirthDate: {
+    ...BizCode.ACTIVITY_QUALIFICATION_NOT_MET,
+    message: '本活动有年龄要求，请先补充出生日期。',
+  },
   selfCancelClosed: {
     ...BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
     message: '活动已开始，不能自行取消报名。如需请假或安排替补，请联系活动负责人。',
@@ -4032,6 +4058,7 @@ export const ATTENDANCE_MESSAGES = {
 export type BizCodeEntry =
   | typeof NOTIFICATION_SMS_PREVIOUS_PUBLISH_PENDING
   | (typeof BizCode)[keyof typeof BizCode]
+  | (typeof PROFILE_MESSAGES)[keyof typeof PROFILE_MESSAGES]
   | typeof GRADE_QUALIFICATION_NOT_MET
   | (typeof REGISTRATION_MESSAGES)[keyof typeof REGISTRATION_MESSAGES]
   | (typeof ATTENDANCE_MESSAGES)[keyof typeof ATTENDANCE_MESSAGES];

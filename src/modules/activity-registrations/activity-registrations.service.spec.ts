@@ -236,6 +236,7 @@ function makePrismaMock() {
     activity,
     activityPosition,
     activitySession,
+    activitySessionPosition: { findFirst: jest.fn().mockResolvedValue(null) },
     activityQualificationRuleSet,
     registrationFormVersion,
     member,

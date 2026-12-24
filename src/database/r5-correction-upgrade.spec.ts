@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { compileCorrectionInstallation } from '../../scripts/r5-correction-installation';
+import * as migrationSources from '../../test/helpers/r5-ci-source-binding';
 import { compileCorrectionUpgrade } from '../../scripts/r5-correction-upgrade';
 import {
   correctionPredecessor169,
@@ -53,9 +54,31 @@ const previous = {
   recordSha256: '1874a7f1d946e33d8389d0e4e237eed3033de2c923b0ee3be41f9b20aa370711',
   targetSha256: 'b58cc105a7939fa8153c0d31a1315141326c005702c430eab3e414fe801ed397',
 };
-const upgrade = compileCorrectionUpgrade({ identity, previous });
+// The offline compiler is intentionally pinned to 169 -> 173. Its historical
+// success cases must use the exact original bytes (both digests are checked
+// by the compiler). Verify the complete live inventory *before* taking the
+// prefix. Do not make the tool accept newer launches.
+const current = migrationSources.r5CiMigrationSources();
+function compileFor173(input: Parameters<typeof compileCorrectionUpgrade>[0]) {
+  const sources = jest
+    .spyOn(migrationSources, 'r5CiMigrationSources')
+    .mockReturnValue(current.slice(0, 173));
+  try {
+    return compileCorrectionUpgrade(input);
+  } finally {
+    sources.mockRestore();
+  }
+}
+const upgrade = compileFor173({ identity, previous });
 
 describe('qualified correction installations, 169 to 173 only', () => {
+  it('rejects the live inventory containing the profile migration beyond the approved path', () => {
+    expect(current.map(({ name }) => name)).toContain('20261224120000_member_profile_optional');
+    expect(() => compileCorrectionUpgrade({ identity, previous })).toThrow(
+      'R5_UNREVIEWED_UPGRADE_PATH',
+    );
+  });
+
   it('reproduces the old record exactly and checks the old catalog before any migration', () => {
     expect(sha(previous.recordJson)).toBe(previous.recordSha256);
     expect(humanCorrectionTargetSha256(old)).toBe(previous.targetSha256);
@@ -120,9 +143,7 @@ describe('qualified correction installations, 169 to 173 only', () => {
     { ordinaryRole: { name: 'ordinary_api', oid: 90 } },
     { approvalReference },
   ])('rejects rebinding to a different identity or the same approval %#', (delta) => {
-    expect(() =>
-      compileCorrectionUpgrade({ identity: { ...identity, ...delta }, previous }),
-    ).toThrow();
+    expect(() => compileFor173({ identity: { ...identity, ...delta }, previous })).toThrow();
   });
   it('rejects modified bytes, a different approved pin and a re-hashed catalog supplied as evidence', () => {
     for (const delta of [
@@ -130,16 +151,14 @@ describe('qualified correction installations, 169 to 173 only', () => {
       { targetSha256: fresh.targetSha256 },
       { approvalReference: 'test/wrong' },
     ])
-      expect(() =>
-        compileCorrectionUpgrade({ identity, previous: { ...previous, ...delta } }),
-      ).toThrow();
+      expect(() => compileFor173({ identity, previous: { ...previous, ...delta } })).toThrow();
     for (const source of [
       fresh.installedRecord(receipts).source,
       { ...old.source, supplementalCatalog: after.supplemental },
     ]) {
       const recordJson = JSON.stringify({ ...old, source });
       expect(() =>
-        compileCorrectionUpgrade({
+        compileFor173({
           identity,
           previous: { ...previous, recordJson, recordSha256: sha(recordJson) },
         }),

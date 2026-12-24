@@ -2,7 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { DictItemStatus, DictTypeStatus, Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { maskIdCard, maskPhone } from '../../common/audit/mask-pii.util';
-import { normalizeDateOnly } from '../../common/datetime/date-only.util';
+import {
+  lockMembersForWrite,
+  runMemberLinearizedTransaction,
+} from '../../common/prisma/member-advisory-lock.util';
+import { lockMemberLifecycle } from '../members/member-lifecycle-lock';
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
+import { buildProfileChanges } from './member-profile-write';
 import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
@@ -14,16 +20,6 @@ import { RbacService } from '../permissions/rbac.service';
 import { CreateMemberProfileDto } from './dto/create-member-profile.dto';
 import { MemberProfileResponseDto } from './dto/member-profile-response.dto';
 import { UpdateMemberProfileDto } from './dto/update-member-profile.dto';
-
-// V2 第一阶段批次 1 member_profiles service。
-// 详见 docs:批次1_API前评审... §3 / §6 / §9 + 草案 §4 / §10。
-//
-// 关键约定:
-// - 1:1 with Member;memberId 唯一(schema @unique)
-// - findOne member 存在但无 profile → 返 null(沿用 member-departments.findCurrent 风格)
-// - 字典 code 校验:5 个 NOT NULL + 5 个可空字典字段提供时校验(对应 BizCode 16010-16014)
-// - 日期字段 birthDate / privacyConsentSignedAt 入库前规范化为 UTC 00:00:00.000
-// - audit:findOne 查询完成后 fail-closed 落 profile.read.other;create/update 不扩本批次审计面
 
 // 集中定义对外 select。永不包含 deletedAt(软删除内部状态)。
 // 必须与 MemberProfileResponseDto 同步维护。
@@ -71,28 +67,20 @@ const memberProfileSafeSelect = {
 
 type PrismaTx = Prisma.TransactionClient;
 
-// 第三轮全仓 review(v0.38.0)§F&A-3 收口:管理档案面敏感字段分级。入口码 member-profile.read.record
-// 仍是门闸;无更严的 member-profile.read.sensitive 者,在全部 3 个响应出口(findOne / create 回显 /
-// update 回显)看到掩码后的 documentNumber(证件号)与 mobile(本人手机)。掩码格式复用 mask-pii.util
-// (documentNumber → maskIdCard〔15/18 位保前 6 后 4,余长度 → '****'〕/ mobile → maskPhone〔138****1234〕,
-// 该 helper 注释即预留「member_profiles 复活时使用」)。maskX 对 null/空串短路返回 null,`?? 原值` 兜底。
-//
-// 十项收口刀D(2026-07-11「全收紧」拍板;⚠️ 行为变更):掩码集由 2 字段扩为全量敏感面——精确生日、
-// 座机、email/QQ/微信、医疗五项(身高/体重/血型/视力/病史)无 sensitive 码时一律置 null(生日等无
-// 在型掩码格式,统一 null 化;birthDate/email 响应类型随之放宽为 nullable)。背景:组长(group-manager)
-// 持 read.record 可见全队明文生日/病史,与招新面「连持 sensitive 的 admin 都只见年龄段」口径倒挂。
-// 带队应急需要明文者按人绑 member-profile.read.sensitive(role-binding)。App 自助面(本人)零碰。
-// ⚠️ FE 回写陷阱:编辑表单 round-trip 会把 null/掩码值写回覆盖真值——admin-web 须沿 hasPerms 镜像
-// + 无权字段 delete 的既有范式适配(首例 member-profile v0.39.0)。
-function presentMemberProfile(
-  profile: MemberProfileResponseDto,
-  masked: boolean,
-): MemberProfileResponseDto {
+type ProfileRow = Prisma.MemberProfileGetPayload<{ select: typeof memberProfileSafeSelect }>;
+
+// 所有读写出口采用同一口径。sensitiveMasked 来自当前队员的授权，不能由全局权限并集推断。
+function presentMemberProfile(row: ProfileRow, masked: boolean): MemberProfileResponseDto {
+  const profile = {
+    ...row,
+    sensitiveMasked: masked,
+    medicalNotes: row.medicalNotes as MemberProfileResponseDto['medicalNotes'],
+  };
   if (!masked) return profile;
   return {
     ...profile,
-    documentNumber: maskIdCard(profile.documentNumber) ?? profile.documentNumber,
-    mobile: maskPhone(profile.mobile) ?? profile.mobile,
+    documentNumber: maskIdCard(row.documentNumber),
+    mobile: maskPhone(row.mobile),
     birthDate: null,
     landline: null,
     email: null,
@@ -130,10 +118,15 @@ export class MemberProfilesService {
     user: CurrentUserPayload,
     action: string,
     memberId: string,
+    tx?: PrismaTx,
   ): Promise<void> {
-    const decision = await this.authz.explain(user, action, { type: 'member', id: memberId });
+    const decision = await this.authz.explain(user, action, { type: 'member', id: memberId }, tx);
     if (decision.allow) return;
-    if (decision.reason === 'resource_not_found' && (await this.rbac.can(user, action))) return;
+    if (
+      decision.reason === 'resource_not_found' &&
+      (await this.rbac.can(user, action, undefined, tx))
+    )
+      return;
     throw new BizException(BizCode.RBAC_FORBIDDEN);
   }
 
@@ -188,18 +181,14 @@ export class MemberProfilesService {
   }
 
   // 校验所有提供了的字典 code(create / update 共用)。
-  // genderCode / documentTypeCode 在 create 时必填(DTO 层已保证非空);其余可选。
   private async assertAllDictCodes(
-    dto: {
-      genderCode?: string;
-      documentTypeCode?: string;
-      politicalStatusCode?: string;
-      bloodTypeCode?: string;
-      workNatureCode?: string;
-    },
-    tx?: PrismaTx,
+    dto: Pick<
+      CreateMemberProfileDto,
+      'genderCode' | 'documentTypeCode' | 'politicalStatusCode' | 'bloodTypeCode' | 'workNatureCode'
+    >,
+    tx: PrismaTx,
   ): Promise<void> {
-    if (dto.genderCode !== undefined) {
+    if (dto.genderCode != null) {
       await this.assertDictItemValid(
         DICT_TYPE_GENDER,
         dto.genderCode,
@@ -207,7 +196,7 @@ export class MemberProfilesService {
         tx,
       );
     }
-    if (dto.documentTypeCode !== undefined) {
+    if (dto.documentTypeCode != null) {
       await this.assertDictItemValid(
         DICT_TYPE_DOCUMENT_TYPE,
         dto.documentTypeCode,
@@ -215,7 +204,7 @@ export class MemberProfilesService {
         tx,
       );
     }
-    if (dto.politicalStatusCode !== undefined) {
+    if (dto.politicalStatusCode != null) {
       await this.assertDictItemValid(
         DICT_TYPE_POLITICAL_STATUS,
         dto.politicalStatusCode,
@@ -223,7 +212,7 @@ export class MemberProfilesService {
         tx,
       );
     }
-    if (dto.bloodTypeCode !== undefined) {
+    if (dto.bloodTypeCode != null) {
       await this.assertDictItemValid(
         DICT_TYPE_BLOOD_TYPE,
         dto.bloodTypeCode,
@@ -231,7 +220,7 @@ export class MemberProfilesService {
         tx,
       );
     }
-    if (dto.workNatureCode !== undefined) {
+    if (dto.workNatureCode != null) {
       await this.assertDictItemValid(
         DICT_TYPE_WORK_NATURE,
         dto.workNatureCode,
@@ -266,7 +255,22 @@ export class MemberProfilesService {
       select: memberProfileSafeSelect,
     });
 
+    await this.logProfileRead(profile, memberId, masked, currentUser, auditMeta, 'detail');
+    if (!profile) return null;
+    return presentMemberProfile(profile, masked);
+  }
+
+  private async logProfileRead(
+    profile: ProfileRow | null,
+    memberId: string,
+    masked: boolean,
+    currentUser: CurrentUserPayload,
+    auditMeta: AuditMeta,
+    operation: 'detail' | 'unchanged',
+    tx?: PrismaTx,
+  ): Promise<void> {
     await this.auditLogs.log({
+      tx,
       event: 'profile.read.other',
       actorUserId: currentUser.id,
       actorRoleSnap: currentUser.role,
@@ -274,182 +278,113 @@ export class MemberProfilesService {
       resourceId: profile?.id ?? null,
       meta: auditMeta,
       extra: {
-        operation: 'detail',
+        operation,
         targetMemberId: memberId,
         maskLevel: masked ? 'masked' : 'plain',
       },
     });
-
-    if (!profile) return null;
-    return presentMemberProfile(profile as MemberProfileResponseDto, masked);
   }
 
-  // ============ create ============
-
-  // 批次 1 不打 A3 update.self / A4 update.review hook(无 USER 自助接口、不实现审批流)。
-  // Slow-4 T2:currentUser 仅用于 rbac 判权,不改 audit 行为。
-  async create(
+  create(
     memberId: string,
     dto: CreateMemberProfileDto,
     currentUser: CurrentUserPayload,
+    meta: AuditMeta,
   ): Promise<MemberProfileResponseDto> {
-    await this.assertCanOrThrow(currentUser, 'member-profile.create.record', memberId);
-    // §F&A-3:create 回显同 findOne 分级(无 read.sensitive 见掩码 documentNumber / mobile)。
-    const masked = !(await this.authz.can(currentUser, 'member-profile.read.sensitive', {
-      type: 'member',
-      id: memberId,
-    }));
-    return this.prisma.$transaction(async (tx) => {
-      // 1. 校验 member 存在
-      await this.findMemberOrThrow(memberId, tx);
-
-      // 2. 校验所有提供的字典 code
-      await this.assertAllDictCodes(dto, tx);
-
-      // 3. 1:1 唯一性预检查(包含软删 — 草案 Q-S07 保留 deletedAt 字段位但不开放业务删除,
-      //    本批次软删记录视为占用,与 members memberNo 同模式)
-      const existing = await tx.memberProfile.findUnique({
-        where: { memberId },
-        select: { id: true },
-      });
-      if (existing) throw new BizException(BizCode.MEMBER_PROFILE_ALREADY_EXISTS);
-
-      // 4. 创建 + P2002 兜底防并发
-      const data: Prisma.MemberProfileUncheckedCreateInput = {
-        memberId,
-        genderCode: dto.genderCode,
-        birthDate: normalizeDateOnly(dto.birthDate),
-        documentTypeCode: dto.documentTypeCode,
-        documentNumber: dto.documentNumber,
-        mobile: dto.mobile,
-        email: dto.email,
-        privacyConsentSigned: dto.privacyConsentSigned,
-        ethnicityCode: dto.ethnicityCode,
-        politicalStatusCode: dto.politicalStatusCode,
-        isVeteran: dto.isVeteran,
-        maritalStatusCode: dto.maritalStatusCode,
-        educationCode: dto.educationCode,
-        major: dto.major,
-        workNatureCode: dto.workNatureCode,
-        residenceArea: dto.residenceArea,
-        workArea: dto.workArea,
-        landline: dto.landline,
-        qq: dto.qq,
-        wechat: dto.wechat,
-        heightCm: dto.heightCm,
-        weightKg: dto.weightKg,
-        bloodTypeCode: dto.bloodTypeCode,
-        eyesight: dto.eyesight,
-        hasVehicle: dto.hasVehicle,
-        vehicleType: dto.vehicleType,
-        exerciseFrequencyCode: dto.exerciseFrequencyCode,
-        exerciseSportCode: dto.exerciseSportCode,
-        firstAidKnowledgeCode: dto.firstAidKnowledgeCode,
-        otherSkills: dto.otherSkills,
-        noCriminalRecordSigned: dto.noCriminalRecordSigned,
-        volunteerNo: dto.volunteerNo,
-      };
-      // medicalNotes JSON:class-transformer 实例可序列化,直接 cast(运行时正确)。
-      if (dto.medicalNotes !== undefined) {
-        data.medicalNotes = dto.medicalNotes as unknown as Prisma.InputJsonValue;
-      }
-      // String[] 字段:undefined 时 Prisma 写入空数组(PG 默认行为)
-      if (dto.exerciseMethods !== undefined) data.exerciseMethods = dto.exerciseMethods;
-      if (dto.firstAidSkills !== undefined) data.firstAidSkills = dto.firstAidSkills;
-      // 日期可选字段
-      if (dto.privacyConsentSignedAt !== undefined) {
-        data.privacyConsentSignedAt = normalizeDateOnly(dto.privacyConsentSignedAt);
-      }
-
-      const created = await this.runWithUniqueConstraintGuard(() =>
-        tx.memberProfile.create({
-          data,
-          select: memberProfileSafeSelect,
-        }),
-      );
-      return presentMemberProfile(created as MemberProfileResponseDto, masked);
-    });
+    return this.write('create', memberId, dto, currentUser, meta);
   }
 
-  // ============ update ============
-
-  async update(
+  update(
     memberId: string,
     dto: UpdateMemberProfileDto,
     currentUser: CurrentUserPayload,
+    meta: AuditMeta,
   ): Promise<MemberProfileResponseDto> {
-    await this.assertCanOrThrow(currentUser, 'member-profile.update.record', memberId);
-    // §F&A-3:update 回显同 findOne 分级(无 read.sensitive 见掩码 documentNumber / mobile)。
-    const masked = !(await this.authz.can(currentUser, 'member-profile.read.sensitive', {
-      type: 'member',
-      id: memberId,
-    }));
-    return this.prisma.$transaction(async (tx) => {
-      // 1. 校验 member 存在
+    return this.write('update', memberId, dto, currentUser, meta);
+  }
+
+  private async write(
+    operation: 'create' | 'update',
+    memberId: string,
+    dto: UpdateMemberProfileDto,
+    currentUser: CurrentUserPayload,
+    meta: AuditMeta,
+  ): Promise<MemberProfileResponseDto> {
+    const action =
+      operation === 'create' ? 'member-profile.create.record' : 'member-profile.update.record';
+    await this.assertCanOrThrow(currentUser, action, memberId);
+    return runMemberLinearizedTransaction(this.prisma, async (tx) => {
+      // 同一队员的建档与补录串行。锁后重读身份、组织范围和档案，避免两笔单字段修改拆散证件组合。
+      await lockMembersForWrite(tx, [memberId]);
+      await lockMemberLifecycle(tx, memberId);
+      const actor = await loadActiveUserIdentityInTx(tx, currentUser.id);
+      if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
+      await this.assertCanOrThrow(actor, action, memberId, tx);
+      if (operation === 'update') {
+        // PATCH 会回显整份档案，不能只靠写权限取得既有内容。
+        await this.assertCanOrThrow(actor, 'member-profile.read.record', memberId, tx);
+      }
       await this.findMemberOrThrow(memberId, tx);
+      const masked = !(await this.authz.can(
+        actor,
+        'member-profile.read.sensitive',
+        {
+          type: 'member',
+          id: memberId,
+        },
+        tx,
+      ));
 
-      // 2. 找 profile(notDeleted)
-      const profile = await tx.memberProfile.findFirst({
-        where: notDeletedWhere({ memberId }),
-        select: { id: true },
-      });
-      if (!profile) throw new BizException(BizCode.MEMBER_PROFILE_NOT_FOUND);
-
-      // 3. 校验提供了的字典字段
-      await this.assertAllDictCodes(dto, tx);
-
-      // 4. 构造 update data — 只写入提供的字段(Prisma 跳过 undefined)
-      const data: Prisma.MemberProfileUpdateInput = {};
-      if (dto.genderCode !== undefined) data.genderCode = dto.genderCode;
-      if (dto.birthDate !== undefined) data.birthDate = normalizeDateOnly(dto.birthDate);
-      if (dto.documentTypeCode !== undefined) data.documentTypeCode = dto.documentTypeCode;
-      if (dto.documentNumber !== undefined) data.documentNumber = dto.documentNumber;
-      if (dto.ethnicityCode !== undefined) data.ethnicityCode = dto.ethnicityCode;
-      if (dto.politicalStatusCode !== undefined) data.politicalStatusCode = dto.politicalStatusCode;
-      if (dto.isVeteran !== undefined) data.isVeteran = dto.isVeteran;
-      if (dto.maritalStatusCode !== undefined) data.maritalStatusCode = dto.maritalStatusCode;
-      if (dto.educationCode !== undefined) data.educationCode = dto.educationCode;
-      if (dto.major !== undefined) data.major = dto.major;
-      if (dto.workNatureCode !== undefined) data.workNatureCode = dto.workNatureCode;
-      if (dto.residenceArea !== undefined) data.residenceArea = dto.residenceArea;
-      if (dto.workArea !== undefined) data.workArea = dto.workArea;
-      if (dto.mobile !== undefined) data.mobile = dto.mobile;
-      if (dto.landline !== undefined) data.landline = dto.landline;
-      if (dto.email !== undefined) data.email = dto.email;
-      if (dto.qq !== undefined) data.qq = dto.qq;
-      if (dto.wechat !== undefined) data.wechat = dto.wechat;
-      if (dto.heightCm !== undefined) data.heightCm = dto.heightCm;
-      if (dto.weightKg !== undefined) data.weightKg = dto.weightKg;
-      if (dto.bloodTypeCode !== undefined) data.bloodTypeCode = dto.bloodTypeCode;
-      if (dto.eyesight !== undefined) data.eyesight = dto.eyesight;
-      if (dto.medicalNotes !== undefined) {
-        data.medicalNotes = dto.medicalNotes as unknown as Prisma.InputJsonValue;
+      let current: ProfileRow | null = null;
+      if (operation === 'create') {
+        // 软删档案仍占用唯一键，不能重建或覆盖。
+        const existing = await tx.memberProfile.findUnique({
+          where: { memberId },
+          select: { id: true },
+        });
+        if (existing) throw new BizException(BizCode.MEMBER_PROFILE_ALREADY_EXISTS);
+      } else {
+        if (dto.writeMode === 'fill_empty') {
+          // 在同一个事务内锁定原行再读。除同队员写串行外，也防止读空到写入之间有其他写源抢先补录。
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "MemberProfile"
+            WHERE "memberId" = ${memberId} AND "deletedAt" IS NULL FOR UPDATE`);
+        }
+        current = await tx.memberProfile.findFirst({
+          where: notDeletedWhere({ memberId }),
+          select: memberProfileSafeSelect,
+        });
+        if (!current) throw new BizException(BizCode.MEMBER_PROFILE_NOT_FOUND);
       }
-      if (dto.hasVehicle !== undefined) data.hasVehicle = dto.hasVehicle;
-      if (dto.vehicleType !== undefined) data.vehicleType = dto.vehicleType;
-      if (dto.exerciseFrequencyCode !== undefined)
-        data.exerciseFrequencyCode = dto.exerciseFrequencyCode;
-      if (dto.exerciseSportCode !== undefined) data.exerciseSportCode = dto.exerciseSportCode;
-      if (dto.exerciseMethods !== undefined) data.exerciseMethods = dto.exerciseMethods;
-      if (dto.firstAidKnowledgeCode !== undefined)
-        data.firstAidKnowledgeCode = dto.firstAidKnowledgeCode;
-      if (dto.firstAidSkills !== undefined) data.firstAidSkills = dto.firstAidSkills;
-      if (dto.otherSkills !== undefined) data.otherSkills = dto.otherSkills;
-      if (dto.noCriminalRecordSigned !== undefined)
-        data.noCriminalRecordSigned = dto.noCriminalRecordSigned;
-      if (dto.privacyConsentSigned !== undefined)
-        data.privacyConsentSigned = dto.privacyConsentSigned;
-      if (dto.privacyConsentSignedAt !== undefined) {
-        data.privacyConsentSignedAt = normalizeDateOnly(dto.privacyConsentSignedAt);
-      }
-      if (dto.volunteerNo !== undefined) data.volunteerNo = dto.volunteerNo;
 
-      const updated = await tx.memberProfile.update({
-        where: { id: profile.id },
-        data,
-        select: memberProfileSafeSelect,
+      const { data, changedFields } = buildProfileChanges(dto, current, masked);
+      if (current && !changedFields.length) {
+        await this.logProfileRead(current, memberId, masked, actor, meta, 'unchanged', tx);
+        return presentMemberProfile(current, masked);
+      }
+      await this.assertAllDictCodes(data, tx);
+      const saved = current
+        ? await tx.memberProfile.update({
+            where: { id: current.id },
+            data,
+            select: memberProfileSafeSelect,
+          })
+        : await this.runWithUniqueConstraintGuard(() =>
+            tx.memberProfile.create({
+              data: { memberId, ...data },
+              select: memberProfileSafeSelect,
+            }),
+          );
+      await this.auditLogs.log({
+        event: 'profile.write',
+        actorUserId: actor.id,
+        actorRoleSnap: actor.role,
+        resourceType: 'member_profile',
+        resourceId: saved.id,
+        meta,
+        extra: { operation, targetMemberId: memberId, changedFields },
+        tx,
       });
-      return presentMemberProfile(updated as MemberProfileResponseDto, masked);
+      return presentMemberProfile(saved, masked);
     });
   }
 }

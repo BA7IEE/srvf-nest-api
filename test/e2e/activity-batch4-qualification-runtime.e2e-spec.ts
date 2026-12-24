@@ -10,7 +10,7 @@ import {
 } from '@prisma/client';
 import request from 'supertest';
 
-import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import { BizCode, REGISTRATION_MESSAGES } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
@@ -875,5 +875,49 @@ describe('activity batch4 qualification runtime', () => {
         orderBy: { ruleSetVersionId: 'asc' },
       }),
     ).resolves.toEqual(snapshotFactsBeforeFailedDisplays);
+  });
+  it.each([
+    ['birthDate', REGISTRATION_MESSAGES.missingBirthDate],
+    ['genderCode', REGISTRATION_MESSAGES.missingGenderRule],
+  ] as const)('硬性要求缺 %s 时展示、提交与审核同判，补齐后可报名', async (field, error) => {
+    const f = await createQualifiedActivity();
+    const where = { memberId: f.memberId };
+    const original = await prisma.memberProfile.findUniqueOrThrow({ where });
+    const registrations = '/api/app/v1/activities/' + f.activityId + '/registrations';
+    const submit = (suffix: string) =>
+      request(httpServer(app))
+        .post(registrations)
+        .set('Authorization', f.auth)
+        .send({
+          operationKey: 'qualification-profile-' + field + '-' + suffix,
+          formVersion: null,
+          answers: [],
+          preferences: [{ sessionId: f.sessionId, positionIds: [f.positionId] }],
+        });
+    await prisma.memberProfile.update({ where, data: { [field]: null } });
+    expect(readQualification(await detail(f.activityId, f.auth))).toMatchObject({
+      resultCode: 'fail',
+      unmetRules: [{ message: error.message }],
+    });
+    expect((await submit('missing')).body).toMatchObject({
+      code: error.code,
+      message: error.message,
+    });
+    expect(await prisma.activityRegistration.count({ where: { activityId: f.activityId } })).toBe(
+      0,
+    );
+    await prisma.memberProfile.update({ where, data: { [field]: original[field] } });
+    const accepted = await submit('known').expect(201);
+    const id = accepted.body.data.registrationId;
+    await prisma.memberProfile.update({ where, data: { [field]: null } });
+    const review = await request(httpServer(app))
+      .patch('/api/admin/v1/activities/' + f.activityId + '/registrations/' + id + '/approve')
+      .set('Authorization', reviewerAuth)
+      .send({ reviewNote: '重新检查' })
+      .expect(409);
+    expect(review.body).toMatchObject({ code: error.code, message: error.message });
+    expect(
+      (await prisma.activityRegistration.findUniqueOrThrow({ where: { id } })).reviewedAt,
+    ).toBeNull();
   });
 });

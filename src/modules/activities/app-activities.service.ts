@@ -28,6 +28,7 @@ import {
 import { AppActivityPositionDto } from './dto/app/app-activity-position.dto';
 import { deriveEffectiveActivityCapacity } from './activity-capacity';
 import { deriveActivityPhase } from './activity-phase';
+import { readRegistrationGender } from '../member-profiles/member-qualification-facts.service';
 import { ActivityParticipationPolicy } from './activity-participation-policy';
 import {
   ActivityQualificationEvaluatorService,
@@ -424,7 +425,7 @@ export class AppActivitiesService {
   ): Promise<AppActivityPositionDto[]> {
     const scope = user ? await this.authz.getActivityManagementScope(user) : undefined;
     return this.prisma.$transaction(async (tx) => {
-      const [activity, memberProfile, activeRegistration] = await Promise.all([
+      const [activity, genderCode, activeRegistration] = await Promise.all([
         tx.activity.findFirst({
           where: notDeletedWhere({
             id: activityId,
@@ -463,10 +464,7 @@ export class AppActivitiesService {
             },
           },
         }),
-        tx.memberProfile.findFirst({
-          where: notDeletedWhere({ memberId }),
-          select: { genderCode: true },
-        }),
+        readRegistrationGender(tx, memberId),
         tx.activityRegistration.findFirst({
           where: {
             activityId,
@@ -489,7 +487,7 @@ export class AppActivitiesService {
       const matchesGender = (genderRequirementCode: string | null): boolean =>
         genderRequirementCode === null ||
         genderRequirementCode === 'any' ||
-        memberProfile?.genderCode === genderRequirementCode;
+        genderCode === genderRequirementCode;
       // This endpoint lists activity-level positions. Session and position rules are
       // evaluated against the member's selected targets when the registration is submitted.
       const qualification = await this.qualificationEvaluator.evaluate({ activity, memberId, tx });

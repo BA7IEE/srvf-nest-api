@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class AppActivityQualificationUnmetRuleDto {
   @ApiProperty({ description: '冻结资格规则主键' })
@@ -20,6 +20,9 @@ export class AppActivityQualificationUnmetRuleDto {
 export class AppActivityQualificationDto {
   @ApiProperty({ enum: ['pass', 'warn', 'fail'], description: '当前调用者的资格结论' })
   resultCode!: 'pass' | 'warn' | 'fail';
+
+  @ApiPropertyOptional({ description: '活动或岗位的独立性别限制提示，不含个人资料原文' })
+  profileRequirementMessage?: string;
 
   @ApiProperty({
     type: () => [AppActivityQualificationUnmetRuleDto],

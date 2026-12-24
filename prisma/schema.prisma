@@ -822,16 +822,9 @@ enum MembershipStatus {
 // 1:1 with Member;承载实名 / 联系方式 / 医疗类等敏感资料。
 // 资格读取边界见 src/modules/member-profiles/AGENTS.md。
 //
-// 设计选择(B 路径,2026-05-10):
-// - 字段长度上限不落 @db.VarChar,由 DTO + class-validator 承担(与 v0.2.0 现有模型一致)。
-// - 纯日期字段(birthDate / joinedDate / privacyConsentSignedAt)统一 DateTime,
-//   业务层按 00:00:00.000Z 规范化处理(不落 @db.Date)。
-//
-// NOT NULL 字段(草案 §7 第一档):realName / genderCode / birthDate / documentTypeCode /
-//   documentNumber / mobile / joinedDate / joinSourceCode / privacyConsentSigned。
-//   (email 招新二期 M-1 由 NOT NULL 放宽为可空,见下 email 字段注)
-// 其余字段 schema 可空(兼容 3000+ 历史档案缺字段);DTO 层按"业务必填"严格校验。
-
+// 姓名、发号日和来源只在 Member。档案按已知资料逐项记录，无资料时可不建档。
+// 字符串长度由 DTO 校验。生日及管理员登记的授权日取北京自然日，招新保留确认的原始时刻。
+// 数据库 CHECK 保证有证件号时必有证件类型。联系方式不与登录账号同步。
 model MemberProfile {
   id        String    @id @default(cuid())
   memberId  String    @unique
@@ -839,13 +832,13 @@ model MemberProfile {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  // ===== 报名表必填基础信息 =====
+  // ===== 个人档案基础信息（按已知事实选填，招新规则独立） =====
   // ⚠️ MP-1 realName 已于 issue #1048 T1 搬到 `Member.realName` 并从本表删除 ——
   // 身份主档只有一份,这里**不留镜像列**(留了就会有人写它,双写=第二份真相)。
-  genderCode          String // MP-2 字典 gender
-  birthDate           DateTime // MP-3 业务层按日期 00:00:00.000Z 规范化
-  documentTypeCode    String // MP-4 字典 document_type
-  documentNumber      String // MP-5 高敏感
+  genderCode          String? // MP-2 字典 gender
+  birthDate           DateTime? // MP-3 业务层按日期 00:00:00.000Z 规范化
+  documentTypeCode    String? // MP-4 字典 document_type
+  documentNumber      String? // MP-5 高敏感
   ethnicityCode       String? // MP-6 字典 ethnicity(候选,运营层后录入)
   politicalStatusCode String? // MP-7 字典 political_status
   isVeteran           Boolean? // MP-8
@@ -855,20 +848,20 @@ model MemberProfile {
   workNatureCode      String? // MP-12 字典 work_nature(只存性质,不存单位)
   residenceArea       String? // MP-13 行政区粒度
   workArea            String? // MP-14 行政区粒度
-  mobile              String // MP-15 高敏感
+  mobile              String? // MP-15 高敏感
   landline            String? // MP-16 报名表选填
-  email               String? // MP-17(招新二期 M-1 放宽:报名链路不采集,promote 建档可 null;admin DTO 仍 @IsEmail 必填)
+  email               String? // MP-17 档案联系邮箱
   qq                  String? // MP-18a
   wechat              String? // MP-18b
 
-  // ===== 报名表必填医疗类(高敏感) =====
+  // ===== 医疗类(高敏感) =====
   heightCm      Int? // MP-19a 自填,不强制体测核验
   weightKg      Int? // MP-19b
   bloodTypeCode String? // MP-19c 字典 blood_type
   eyesight      String? // MP-20 报名表选填
   medicalNotes  Json? // MP-21 JSON 数组,元素 {categoryCode, note}(Q-S01)
 
-  // ===== 报名表必填能力特长 =====
+  // ===== 能力特长 =====
   hasVehicle            Boolean? // MP-22a
   vehicleType           String? // MP-22b
   exerciseFrequencyCode String? // MP-23a 字典 exercise_frequency(候选)
@@ -882,7 +875,7 @@ model MemberProfile {
   // ⚠️ MP-27 joinedDate → `Member.memberSinceDate`、MP-28 joinSourceCode → `Member.memberOriginCode`,
   // 均于 issue #1048 T1 搬走并从本表删除;同上,不留镜像列。
   noCriminalRecordSigned Boolean? // MP-29 是否签署无违法犯罪声明
-  privacyConsentSigned   Boolean // MP-30a 是否授权(NOT NULL)
+  privacyConsentSigned   Boolean? // MP-30a null 未确认，true 已授权，false 未授权
   privacyConsentSignedAt DateTime? // MP-30b 授权时间(Q-S05 保留)
 
   // ===== 外部记录字段 =====
@@ -4831,7 +4824,7 @@ model RecruitmentApplication {
 
   // 招新可用性收口 F5(2026-07-11;评审稿 §2.8;第 42 migration,全 additive 可空):
   // 知情同意留痕——submit 必填 privacyConsentAccepted=true(⚠️ 契约收紧)落时间戳 + 前端传版本号;
-  // promote 的 member_profiles.privacyConsentSigned 由硬编码 true 改搬真值(acceptedAt != null)。
+  // 发号时有确认记录才搬入 true 和原时刻，缺少记录的历史申请保留未确认。
   // 本组为脱敏留存字段(非 PII,永久行级保留,不随留存 SOP 清)。
   privacyConsentAcceptedAt DateTime? // 勾选知情同意的时刻(submit 落 now;存量历史行 null)
   privacyConsentVersion    String? // 同意文本版本号(前端传,如 '2026-07';后端只存不校验内容)
