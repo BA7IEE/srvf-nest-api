@@ -3,7 +3,7 @@ import { MemberStatus, type NotificationOutboxIntent } from '@prisma/client';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
-import { birthdayDateKey } from '../../src/modules/notifications/birthday-sms-policy';
+import { birthdayDateKey } from '../../src/modules/sms/birthday-sms-policy';
 import { PrismaService } from '../../src/database/prisma.service';
 import {
   OUTBOX_ADMIN_PAYLOAD_VERSION,

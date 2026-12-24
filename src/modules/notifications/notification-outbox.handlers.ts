@@ -7,11 +7,10 @@ import {
   UserStatus,
 } from '@prisma/client';
 
-import { birthdayDateKey, birthdaySmsSkipReason } from './birthday-sms-policy';
+import { birthdayDateKey } from '../sms/birthday-sms-policy';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import { SmsProviderRouter } from '../sms/sms-provider.router';
-import { SmsSettingsService } from '../sms/sms-settings.service';
 import { SMS_TEMPLATE_KEY_BIRTHDAY } from '../sms/sms.constants';
 import { SmsChannelUnavailableError, SmsProviderSendError } from '../sms/sms.types';
 import {
@@ -156,7 +155,6 @@ export class NotificationOutboxHandlers {
     private readonly prisma: PrismaService,
     private readonly outbox: NotificationOutboxService,
     private readonly smsRouter: SmsProviderRouter,
-    private readonly smsSettings: SmsSettingsService,
     private readonly smsDispatch: NotificationSmsDispatchService,
     private readonly wechat: WechatService,
     private readonly wechatTemplates: WechatSubscribeTemplateService,
@@ -1030,9 +1028,8 @@ export class NotificationOutboxHandlers {
     });
     if (alreadySent > 0) return { effectPerformed: false };
 
-    const settings = await this.smsSettings.getActiveSettings();
-    if (birthdaySmsSkipReason(settings)) return { effectPerformed: false };
-    const prepared = await this.smsRouter.prepareBirthdayGreeting({ phone: user.phone });
+    const prepared = await this.smsRouter.prepareBirthdayGreetingIfAvailable({ phone: user.phone });
+    if (!prepared) return { effectPerformed: false };
     await guard.beforeEffect();
     if (payload.dateKey !== birthdayDateKey()) return { effectPerformed: false };
     let providerMsgId: string | null;

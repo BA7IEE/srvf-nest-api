@@ -3,7 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { MemberStatus, UserStatus } from '@prisma/client';
 
 import { PrismaService } from '../../database/prisma.service';
-import { birthdayDateKey, birthdaySmsSkipReason } from './birthday-sms-policy';
+import { birthdayDateKey, birthdaySmsSkipReason } from '../sms/birthday-sms-policy';
 import { OUTBOX_EVENT_BIRTHDAY_SMS, OUTBOX_PAYLOAD_VERSION } from './notification.constants';
 import { NotificationOutboxService } from './notification-outbox.service';
 

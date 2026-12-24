@@ -90,7 +90,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
   );
 
   it.each([
@@ -119,7 +118,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
     const guarded = new NotificationOutboxHandlers(
       {} as never,
       outbox as never,
-      {} as never,
       {} as never,
       smsDispatch as never,
       {} as never,
@@ -164,7 +162,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
     );
     const raw = {
       ...intent({}),
@@ -191,7 +188,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
     const targeted = new NotificationOutboxHandlers(
       prisma as never,
       outbox as never,
-      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -277,7 +273,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       outbox as never,
       {} as never,
       {} as never,
-      {} as never,
       wechat as never,
       templates as never,
       {} as never,
@@ -333,7 +328,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       outbox as never,
       {} as never,
       {} as never,
-      {} as never,
       wechat as never,
       templates as never,
       {} as never,
@@ -368,7 +362,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
     const wechat = { sendSubscribeMessage: jest.fn() };
     const guarded = new NotificationOutboxHandlers(
       prisma as never,
-      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -408,7 +401,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
     const guarded = new NotificationOutboxHandlers(
       {} as never,
       outbox as never,
-      {} as never,
       {} as never,
       {} as never,
       wechat as never,
@@ -474,7 +466,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
     const guarded = new NotificationOutboxHandlers(
       prisma as never,
       outbox as never,
-      {} as never,
       {} as never,
       {} as never,
       wechat as never,
@@ -583,7 +574,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       outbox as never,
       {} as never,
       {} as never,
-      {} as never,
       wechat as never,
       { getEnabledTemplateId: jest.fn().mockResolvedValue('template-a') } as never,
       wechatDispatch as never,
@@ -678,7 +668,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
     const guarded = new NotificationOutboxHandlers(
       prisma as never,
       outbox as never,
-      {} as never,
       {} as never,
       {} as never,
       wechat as never,
@@ -801,7 +790,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       outbox as never,
       {} as never,
       {} as never,
-      {} as never,
       wechat as never,
       { getEnabledTemplateId: jest.fn().mockResolvedValue('template-a') } as never,
       wechatDispatch as never,
@@ -915,7 +903,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       outbox as never,
       {} as never,
       {} as never,
-      {} as never,
       wechat as never,
       { getEnabledTemplateId: jest.fn().mockResolvedValue('template-a') } as never,
       wechatDispatch as never,
@@ -1000,7 +987,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
       outbox as never,
       {} as never,
       {} as never,
-      {} as never,
       wechat as never,
       { getEnabledTemplateId: jest.fn().mockResolvedValue('template-a') } as never,
       {} as never,
@@ -1083,7 +1069,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
         outbox as never,
         {} as never,
         {} as never,
-        {} as never,
         wechat as never,
         templates as never,
         {} as never,
@@ -1147,7 +1132,6 @@ describe('NotificationOutboxHandlers exact payload gate', () => {
         {} as never,
         {} as never,
         {} as never,
-        {} as never,
         templates as never,
         {} as never,
         {} as never,
@@ -1199,22 +1183,15 @@ describe('北京当日的生日投递', () => {
     };
     const invoke = jest.fn();
     const router = {
-      prepareBirthdayGreeting: jest.fn().mockResolvedValue({
+      prepareBirthdayGreetingIfAvailable: jest.fn().mockResolvedValue({
         providerType: 'DEV_STUB',
         invoke,
-      }),
-    };
-    const settings = {
-      getActiveSettings: jest.fn().mockResolvedValue({
-        enabled: true,
-        templateIdBirthday: 'birthday-template',
       }),
     };
     const guarded = new NotificationOutboxHandlers(
       prisma as never,
       {} as never,
       router as never,
-      settings as never,
       {} as never,
       {} as never,
       {} as never,
@@ -1233,7 +1210,9 @@ describe('北京当日的生日投递', () => {
     };
 
     await expect(guarded.execute(source, { beforeEffect })).rejects.toBe(leaseLost);
-    expect(router.prepareBirthdayGreeting).toHaveBeenCalledWith({ phone: '13900000001' });
+    expect(router.prepareBirthdayGreetingIfAvailable).toHaveBeenCalledWith({
+      phone: '13900000001',
+    });
     expect(beforeEffect).toHaveBeenCalledTimes(1);
     expect(invoke).not.toHaveBeenCalled();
     expect(smsSendLog.create).not.toHaveBeenCalled();
@@ -1259,20 +1238,13 @@ describe('北京当日的生日投递', () => {
       smsSendLog,
     };
     const router = {
-      prepareBirthdayGreeting: jest.fn().mockRejectedValue(prepareError),
+      prepareBirthdayGreetingIfAvailable: jest.fn().mockRejectedValue(prepareError),
       invoke,
-    };
-    const settings = {
-      getActiveSettings: jest.fn().mockResolvedValue({
-        enabled: true,
-        templateIdBirthday: 'birthday-template',
-      }),
     };
     const guarded = new NotificationOutboxHandlers(
       prisma as never,
       {} as never,
       router as never,
-      settings as never,
       {} as never,
       {} as never,
       {} as never,
@@ -1318,22 +1290,15 @@ describe('北京当日的生日投递', () => {
       smsSendLog,
     };
     const router = {
-      prepareBirthdayGreeting: jest.fn().mockResolvedValue({
+      prepareBirthdayGreetingIfAvailable: jest.fn().mockResolvedValue({
         providerType: 'TENCENT_SMS',
         invoke,
-      }),
-    };
-    const settings = {
-      getActiveSettings: jest.fn().mockResolvedValue({
-        enabled: true,
-        templateIdBirthday: 'birthday-template',
       }),
     };
     const guarded = new NotificationOutboxHandlers(
       prisma as never,
       {} as never,
       router as never,
-      settings as never,
       {} as never,
       {} as never,
       {} as never,
@@ -1383,22 +1348,15 @@ describe('北京当日的生日投递', () => {
       smsSendLog,
     };
     const router = {
-      prepareBirthdayGreeting: jest.fn().mockResolvedValue({
+      prepareBirthdayGreetingIfAvailable: jest.fn().mockResolvedValue({
         providerType: 'TENCENT_SMS',
         invoke,
-      }),
-    };
-    const settings = {
-      getActiveSettings: jest.fn().mockResolvedValue({
-        enabled: true,
-        templateIdBirthday: 'birthday-template',
       }),
     };
     const guarded = new NotificationOutboxHandlers(
       prisma as never,
       {} as never,
       router as never,
-      settings as never,
       {} as never,
       {} as never,
       {} as never,
@@ -1430,7 +1388,7 @@ describe('北京当日的生日投递', () => {
   });
   it('发送前的续租跨过北京零点，不发送前一天的生日短信', async () => {
     const invoke = jest.fn();
-    const prepareBirthdayGreeting = jest
+    const prepareBirthdayGreetingIfAvailable = jest
       .fn()
       .mockResolvedValue({ providerType: 'DEV_STUB', invoke });
     const smsSendLog = { count: jest.fn().mockResolvedValue(0), create: jest.fn() };
@@ -1443,10 +1401,7 @@ describe('北京当日的生日投递', () => {
     const handler = new NotificationOutboxHandlers(
       { user, smsSendLog } as never,
       {} as never,
-      { prepareBirthdayGreeting } as never,
-      {
-        getActiveSettings: () => Promise.resolve({ enabled: true, templateIdBirthday: 'stub' }),
-      } as never,
+      { prepareBirthdayGreetingIfAvailable } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -1492,7 +1447,6 @@ describe('NotificationOutboxHandlers 广播渠道复核', () => {
       prisma as never,
       outbox as never,
       {} as never,
-      {} as never,
       smsDispatch as never,
       {} as never,
       {} as never,
@@ -1533,7 +1487,6 @@ describe('NotificationOutboxHandlers 广播渠道复核', () => {
     const guarded = new NotificationOutboxHandlers(
       {} as never,
       outbox as never,
-      {} as never,
       {} as never,
       smsDispatch as never,
       {} as never,
