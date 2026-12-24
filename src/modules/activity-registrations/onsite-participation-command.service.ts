@@ -58,6 +58,7 @@ export type OnsiteLockedHeader = {
   id: string;
   statusCode: string;
   currentRevision: number;
+  currentFormVersionId?: string | null;
   // Production rows always select this column.  Keeping it optional preserves the existing
   // pure selector fixture for corrupted historical double-head defensive coverage.
   deletedAt?: Date | null;
@@ -501,6 +502,16 @@ export class OnsiteParticipationCommandService {
       ...identities.filter((row) => row.id !== identity.id).map((row) => row.currentStatusCode),
       'pass',
     ]);
+    // 同一活动各场共用报名头。仅为仍有其他有效场次的报名保留原表单指针。
+    // 本次补录修订本身不绑定表单、没有答案，取消或拒绝后重新补录也不继承旧资料。
+    const keepForm =
+      canonicalHeader?.currentFormVersionId &&
+      ['pass', 'pending', 'waitlisted'].includes(canonicalHeader.statusCode) &&
+      identities.some(
+        (row) =>
+          row.sessionId !== input.sessionId &&
+          ['pass', 'attended', 'pending', 'waitlisted'].includes(row.currentStatusCode),
+      );
     const headerUpdate = await input.tx.activityRegistration.updateMany({
       where: { id: header.id, currentRevision: header.currentRevision },
       data: {
@@ -509,7 +520,7 @@ export class OnsiteParticipationCommandService {
         registeredAt: now,
         extras: Prisma.JsonNull,
         currentRevision: registrationRevisionNumber,
-        currentFormVersionId: null,
+        currentFormVersionId: keepForm ? canonicalHeader.currentFormVersionId : null,
         sourceCode: 'onsite',
         reviewedBy: null,
         reviewedAt: null,
@@ -602,7 +613,7 @@ export class OnsiteParticipationCommandService {
     memberId: string,
   ): Promise<OnsiteLockedHeader[]> {
     return tx.$queryRaw<OnsiteLockedHeader[]>(Prisma.sql`
-      SELECT "id", "statusCode", "currentRevision", "deletedAt"
+      SELECT "id", "statusCode", "currentRevision", "currentFormVersionId", "deletedAt"
       FROM "ActivityRegistration"
       WHERE "activityId" = ${activityId}
         AND "memberId" = ${memberId}

@@ -79,6 +79,7 @@ reopen清reviewedBy/At/Note、不发通知、不要求Member ACTIVE，后续appr
   不复活软删、不造第二identity，精确replay在D-5/责任后、mutable finality前；
   有表单题目时，本场次结束前及结束时刻拒绝现场加入（21039）。场次结束后允许有权限的负责人补录，
   不代填答案或上传文件，仍校验资格、保险、容量和考勤锁定状态，不触发邀请、分配或候补。
+  跨场补录保留其他有效场次的当前表单指针。仅跳过连续补录修订，不能越过取消或重新报名读历史答案。
   成功pointer必须等于本identity active session reservation，全部锚/投影先对账，漂移20147。
 
 ## 邀请、分配与到点任务

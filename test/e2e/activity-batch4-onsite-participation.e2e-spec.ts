@@ -21,6 +21,7 @@ import { AttendancePunchCommandService } from '../../src/modules/attendances/att
 import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
 import { LedgerPostingService } from '../../src/modules/activities/ledger-posting.service';
 import { LedgerPreparationService } from '../../src/modules/activities/ledger-preparation.service';
+import { VALID_PNG_IMAGE } from '../helpers/file-fixtures';
 import { expectBizError } from '../helpers/biz-code.assert';
 import { loginAs } from '../fixtures/auth.fixture';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
@@ -3908,6 +3909,122 @@ describe('activity batch4 onsite participation', () => {
       'paper-question-after-end',
     ).expect(201);
     expect(await countUnrecordedWalkIns(prisma, activityId)).toBe(0);
+  });
+
+  it('跨场补录保留当前报名的普通回答和本人附件，取消后再补录不恢复旧资料', async () => {
+    const scenario = await createScenario({ sessionCount: 4 });
+    const { activityId, sessions } = scenario;
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { isPublicRegistration: true, allocationModeCode: 'first_come' },
+    });
+    await prisma.registrationFormVersion.create({
+      data: {
+        activityId,
+        version: 1,
+        statusCode: 'active',
+        workflowRevision: 1,
+        schemaHash: 'e'.repeat(64),
+        activatedAt: new Date(),
+        fields: {
+          create: [
+            {
+              fieldCode: 'arrival',
+              label: '到场方式',
+              typeCode: 'short_text',
+              required: true,
+              visibilityCode: 'self_and_owner',
+            },
+            {
+              fieldCode: 'proof',
+              label: '凭证',
+              typeCode: 'file',
+              required: true,
+              visibilityCode: 'self_only',
+            },
+          ],
+        },
+      },
+    });
+    const base = '/api/app/v1/activities/' + activityId;
+    await prisma.attachmentTypeConfig.create({
+      data: {
+        code: 'registration-upload-session',
+        displayName: '报名会话附件',
+        ownerTable: 'registration_upload_sessions',
+        defaultMaxSizeBytes: 10 * 1024 * 1024,
+        defaultMimeWhitelist: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+      },
+    });
+    const uploadPath = base + '/registration-upload-sessions';
+    const user = (path: string) =>
+      request(httpServer(app)).post(path).set('Authorization', unprivilegedAuth);
+    const upload = (await user(uploadPath).expect(201)).body.data as { id: string; token: string };
+    await user(uploadPath + '/' + upload.id + '/files')
+      .field('token', upload.token)
+      .attach('file', VALID_PNG_IMAGE, { filename: 'walk.png', contentType: 'image/png' })
+      .expect(200);
+    const registered = await user(base + '/registrations')
+      .send({
+        operationKey: 'self-later-session-form-test',
+        formVersion: 1,
+        answers: [
+          { fieldCode: 'arrival', value: '步行' },
+          { fieldCode: 'proof', uploadSessionId: upload.id },
+        ],
+        preferences: [{ sessionId: sessions[3].id, positionIds: [] }],
+      })
+      .expect(201);
+    const id = registered.body.data.registrationId as string;
+    const managePath = managed(scenario) + '/registrations/' + id;
+    const filesPath = '/api/app/v1/my/registrations/' + id + '/attachments';
+    const get = (path: string, auth: string) =>
+      request(httpServer(app)).get(path).set('Authorization', auth);
+    const read = async () => ({
+      answers: (await get(managePath + '/answers', managerAuth).expect(200)).body.data,
+      files: (await get(filesPath, unprivilegedAuth).expect(200)).body.data,
+    });
+    expect(
+      await prisma.activityParticipationIdentity.findFirst({
+        where: { registrationId: id, sessionId: sessions[3].id },
+      }),
+    ).toMatchObject({ currentStatusCode: 'pass' });
+    await prisma.activity.update({ where: { id: activityId }, data: { startAt: PAST.startAt } });
+    await prisma.activitySession.updateMany({
+      where: { id: { in: sessions.slice(0, 3).map((s) => s.id) } },
+      data: PAST,
+    });
+    const before = await read();
+    expect(before.answers).toEqual([{ label: '到场方式', displayValue: '步行' }]);
+    expect(before.files).toHaveLength(1);
+    const add = async (sessionIndex: number) => {
+      const res = await onsite(scenario, {
+        memberId: unprivilegedMemberId,
+        sessionIndex,
+        operationKey: 'onsite-keep-form-' + sessionIndex,
+      }).expect(201);
+      expect(
+        await prisma.registrationFormAnswer.count({
+          where: { registrationRevisionId: res.body.data.registrationRevisionId },
+        }),
+      ).toBe(0);
+    };
+    for (const index of [0, 1]) {
+      await add(index);
+      expect(await read()).toEqual(before);
+    }
+    const download = filesPath + '/' + before.files[0].id + '/download';
+    await get(download, unprivilegedAuth).expect(200);
+    await get(download, managerAuth).expect(404);
+    await get(managePath + '/answers', unprivilegedAuth).expect(404);
+    await request(httpServer(app))
+      .patch(managePath + '/cancel')
+      .set('Authorization', managerAuth)
+      .send({})
+      .expect(200);
+    await add(2);
+    expect(await read()).toEqual({ answers: [], files: [] });
+    await get(download, unprivilegedAuth).expect(404);
   });
 
   it('多场次有题目时只允许事后补录已结束的场次，不能借此绕过未开始场次的报名表', async () => {
