@@ -11,7 +11,7 @@ describe('attendance punch location policy', () => {
     accuracyWarningMeters: 100,
   };
 
-  it('allows absent coordinates only when the frozen session policy is optional', () => {
+  it('enforces the frozen location rule by default', () => {
     expect(
       policy.evaluate({
         ...required,
@@ -28,6 +28,49 @@ describe('attendance punch location policy', () => {
     ).toEqual({
       allowed: false,
       bizCode: BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED,
+    });
+  });
+
+  it.each(['self_qr', 'staff_scan', 'bulk', 'import', 'offline'] as const)(
+    'requires a location for %s even when the operator can also proxy-punch',
+    (sourceCode) => {
+      expect(
+        policy.evaluate({
+          ...required,
+          sourceCode,
+          request: { longitude: null, latitude: null, accuracy: null },
+        }),
+      ).toEqual({ allowed: false, bizCode: BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED });
+    },
+  );
+
+  it('records a proxy without coordinates as unverified and checks any supplied location', () => {
+    const proxy = { ...required, sourceCode: 'proxy' as const };
+    const missing = { longitude: null, latitude: null, accuracy: null };
+    expect(policy.evaluate({ ...proxy, request: missing })).toEqual({
+      allowed: true,
+      longitude: null,
+      latitude: null,
+      accuracy: null,
+      distanceMeters: null,
+      geoVerified: false,
+      outOfRange: false,
+      lowAccuracy: false,
+    });
+    for (const partial of [{ longitude: 116 }, { latitude: 39 }, { accuracy: 5 }]) {
+      expect(policy.evaluate({ ...proxy, request: { ...missing, ...partial } })).toEqual({
+        allowed: false,
+        bizCode: BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED,
+      });
+    }
+    const point = { longitude: 116.397128, latitude: 39.916527, accuracy: 5 };
+    expect(policy.evaluate({ ...proxy, request: point })).toMatchObject({
+      allowed: true,
+      geoVerified: true,
+    });
+    expect(policy.evaluate({ ...proxy, request: { ...point, longitude: 116.5 } })).toEqual({
+      allowed: false,
+      bizCode: BizCode.ATTENDANCE_PUNCH_LOCATION_OUT_OF_RANGE,
     });
   });
 

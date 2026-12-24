@@ -460,6 +460,70 @@ describe('activity batch6 staff/import/offline runtime', () => {
     });
   });
 
+  it('accepts an unlocated single proxy with a reason but still checks staff scans and supplied coordinates', async () => {
+    const scenario = await createScenario();
+    await prisma.activitySession.update({
+      where: { id: scenario.sessionId },
+      data: { locationRequired: true, radiusMeters: 100, longitude: 114.1, latitude: 22.5 },
+    });
+    const participationIdentityId = await submitApplicant(scenario);
+    const base = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${scenario.sessionId}`;
+    const eventKey = `indoor-proxy-${++sequence}`;
+    const reason = '室内定位失败，已现场核实本人和名单';
+    const proxy = (extra = {}, auth = managerAuth) =>
+      request(httpServer(app))
+        .post(`${base}/proxy-punch`)
+        .set('Authorization', auth)
+        .send({ actionCode: 'check_in', eventKey, participationIdentityId, reason, ...extra });
+
+    expectBizError(await proxy({}, applicantAuth), BizCode.RBAC_FORBIDDEN);
+    expectBizError(await proxy({ reason: '  ' }), BizCode.BAD_REQUEST);
+    expectBizError(
+      await proxy({ location: { longitude: 114.1 } }),
+      BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED,
+    );
+    expectBizError(
+      await proxy({ location: { longitude: 115, latitude: 22.5 } }),
+      BizCode.ATTENDANCE_PUNCH_LOCATION_OUT_OF_RANGE,
+    );
+    const scan = await request(httpServer(app))
+      .post(`${base}/staff-scan`)
+      .set('Authorization', managerAuth)
+      .send({
+        actionCode: 'check_in',
+        eventKey: `indoor-scan-${++sequence}`,
+        manualConfirmation: { participationIdentityId, reason },
+      });
+    expectBizError(scan, BizCode.ATTENDANCE_PUNCH_LOCATION_REQUIRED);
+
+    const receipt = (await proxy().expect(201)).body.data;
+    expect(receipt).toMatchObject({ geoVerified: false, distanceMeters: null });
+    expect((await proxy().expect(201)).body.data.eventId).toBe(receipt.eventId);
+    const events = await prisma.attendancePunchEvent.findMany({
+      where: { participationIdentityId },
+      select: {
+        sourceCode: true,
+        operatorUserId: true,
+        reason: true,
+        geoVerified: true,
+        longitude: true,
+        latitude: true,
+        distance: true,
+      },
+    });
+    expect(events).toEqual([
+      {
+        sourceCode: 'proxy',
+        operatorUserId: managerUserId,
+        reason,
+        geoVerified: false,
+        longitude: null,
+        latitude: null,
+        distance: null,
+      },
+    ]);
+  });
+
   it('limits onsite sessions to current attendance responsibility without granting draft access', async () => {
     const scenario = await createScenario();
     const { activityId, sessionId } = scenario;
