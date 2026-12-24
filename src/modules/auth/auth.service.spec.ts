@@ -162,8 +162,8 @@ function makePrismaMock() {
   };
   const $transaction = jest.fn<Promise<unknown>, [unknown]>();
   const $queryRaw = jest
-    .fn<Promise<Array<{ id: string }>>, [unknown]>()
-    .mockResolvedValue([{ id: 'u-1' }]);
+    .fn<Promise<Array<{ id: string; iat: number }>>, [unknown]>()
+    .mockResolvedValue([{ id: 'u-1', iat: 1700000000 }]);
   const prisma = { user, member, refreshToken, $transaction, $queryRaw };
   // auth 仅回调式:把 prisma mock 自身当 tx 传入;callback 抛错原样向外传播(与真 $transaction 同构)。
   $transaction.mockImplementation((arg: unknown) =>
@@ -447,9 +447,9 @@ describe('AuthService (characterization, scoped)', () => {
 
       expect(jwt.signAsync).toHaveBeenCalledTimes(1);
       const payload = jwt.signAsync.mock.calls[0][0] as Record<string, unknown>;
-      expect(payload).toEqual({ sub: 'u-1', username: 'alice' });
+      expect(payload).toEqual({ sub: 'u-1', username: 'alice', iat: 1700000000 });
       // 无多字段(JwtPayload 最小化封板;role / tokenVersion / 完整用户对象均禁止)
-      expect(Object.keys(payload).sort()).toEqual(['sub', 'username']);
+      expect(Object.keys(payload).sort()).toEqual(['iat', 'sub', 'username']);
     });
 
     it('refresh 入库只存 sha256 hash(明文不入库);family 随机创建;expiresAt = now + JWT_REFRESH_EXPIRES_IN', async () => {
@@ -700,7 +700,11 @@ describe('AuthService (characterization, scoped)', () => {
         data: { replacedById: 'rt-new' },
       });
       // 新 access payload 严格 { sub, username }
-      expect(jwt.signAsync).toHaveBeenCalledWith({ sub: 'u-1', username: 'alice' });
+      expect(jwt.signAsync).toHaveBeenCalledWith({
+        sub: 'u-1',
+        username: 'alice',
+        iat: 1700000000,
+      });
       // rotation 全链在单一事务内;audit auth.refresh(extra 锁形:无 familyRevoked 字段)
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(auditLogs.log).toHaveBeenCalledWith(
@@ -914,7 +918,13 @@ describe('AuthService (characterization, scoped)', () => {
       // User 锁后复读包含 deletedAt，软删与不存在统一失效。
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { id: 'u-1' },
-        select: { id: true, username: true, role: true, status: true, deletedAt: true },
+        select: {
+          id: true,
+          username: true,
+          role: true,
+          status: true,
+          deletedAt: true,
+        },
       });
       const revokeArg = prisma.refreshToken.updateMany.mock.calls[0][0] as {
         where: { familyId: string; revokedAt: null };

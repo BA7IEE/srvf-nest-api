@@ -19,7 +19,7 @@
 > **三条写库漏斗**(全部 `event: AuditLogEvent` 类型锁,新增事件不进 union 编译不过):
 > `AuditLogsService.log()` · `writeConfigAudit()`(permissions)· `user-roles.service` 内联薄封装。
 
-**审计事件(机器核对):175 个 · 活跃(≥1 次出现):169 · 已退役/零产出:6**
+**审计事件(机器核对):178 个 · 活跃(≥1 次出现):172 · 已退役/零产出:6**
 
 
 ## profile
@@ -184,6 +184,9 @@
 |---|---|---|
 | `phone.bind.self` | 1 |  |
 | `phone.rebind.self` | 1 |  |
+| `phone.isolate.by-admin` | 1 | 疑似错绑隔离 |
+| `phone.verify-request.by-admin` | 1 | 本人验号请求 |
+| `phone.change.by-admin` | 1 | 原账号换号 |
 | `phone.clear.by-admin` | 1 |  |
 
 ## wechat

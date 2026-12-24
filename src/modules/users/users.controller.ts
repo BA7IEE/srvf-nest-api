@@ -16,6 +16,7 @@ import { IdParamDto } from '../../common/dto/id-param.dto';
 import { PageResultDto } from '../../common/dto/pagination.dto';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import {
+  ClearBindingQueryDto,
   CreateUserDto,
   ListUsersQueryDto,
   ResetUserPasswordDto,
@@ -250,7 +251,7 @@ export class UsersController {
   @RequiresPermission('user.phone.clear', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({
     summary:
-      '清除用户绑定手机号(幂等;同时置空 phoneVerifiedAt;审计号码掩码) [rbac: user.phone.clear]',
+      '清除已绑定的登录号及验证时间，同时撤销旧会话和相关验证码（幂等，掩码审计。队员换号请走独立核验流程） [rbac: user.phone.clear]',
   })
   @ApiWrappedOkResponse(UserResponseDto)
   @ApiBizErrorResponse(
@@ -285,13 +286,20 @@ export class UsersController {
     BizCode.RBAC_FORBIDDEN,
     BizCode.FORBIDDEN_ROLE_OPERATION,
     BizCode.USER_NOT_FOUND,
+    BizCode.MEMBER_PHONE_CHANGE_STALE,
   )
   clearUserWechat(
     @CurrentUser() currentUser: CurrentUserPayload,
     @Param() params: IdParamDto,
     @Req() req: Request,
+    @Query() query: ClearBindingQueryDto,
   ): Promise<UserResponseDto> {
-    return this.usersService.clearUserWechat(currentUser, params.id, this.buildAuditMeta(req));
+    return this.usersService.clearUserWechat(
+      currentUser,
+      params.id,
+      this.buildAuditMeta(req),
+      query.isolationVersion,
+    );
   }
 
   // 企业微信接入 T3(2026-08-02):管理员清除用户企业微信身份(冻结稿 §6.4)。
@@ -312,13 +320,20 @@ export class UsersController {
     BizCode.RBAC_FORBIDDEN,
     BizCode.FORBIDDEN_ROLE_OPERATION,
     BizCode.USER_NOT_FOUND,
+    BizCode.MEMBER_PHONE_CHANGE_STALE,
   )
   clearUserWecom(
     @CurrentUser() currentUser: CurrentUserPayload,
     @Param() params: IdParamDto,
     @Req() req: Request,
+    @Query() query: ClearBindingQueryDto,
   ): Promise<UserResponseDto> {
-    return this.userWecomBinding.clearUserWecom(currentUser, params.id, this.buildAuditMeta(req));
+    return this.userWecomBinding.clearUserWecom(
+      currentUser,
+      params.id,
+      this.buildAuditMeta(req),
+      query.isolationVersion,
+    );
   }
 
   // P0-D PR-3:从 @Req() 构造 AuditMeta 显式传给 service(D6 v1.1 §11.2 / D8 拍板;

@@ -52,7 +52,12 @@ export function readPreRetirementShadowRoleSql(): string {
     join(process.cwd(), 'scripts/sql/contribution-shadow-registration-roles.sql'),
     'utf8',
   );
+  // D2 runs SQL-only fixtures against both the 160 and 135 prefixes.
+  // Require exactly the new verification grant, then restore the frozen D2 ACL.
+  const verification = `    EXECUTE format('GRANT SELECT("userId","loginValidFrom","phoneChangeHold") ON public."UserLoginSecurity" TO %I',registrar_role);\n`;
+  if (current.split(verification).length !== 2) throw new Error('unexpected login grant');
   const snapshot = current
+    .replace(verification, '')
     .replace(
       '      public."ContributionShadowMappingApplication",',
       '      public."AttendanceSheet",public."ContributionShadowMappingApplication",',

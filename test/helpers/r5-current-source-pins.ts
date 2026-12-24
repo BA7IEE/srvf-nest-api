@@ -49,6 +49,7 @@ export function r5CurrentBusinessTableNames(
       ...names.filter((name) => !retiredAttendanceTables.has(name)),
       'TeamJoinContributionMilestone',
       'HumanCorrectionJobItem',
+      'UserLoginSecurity',
     ].sort();
   }
   if (profile === 'current155') return names;

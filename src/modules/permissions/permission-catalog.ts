@@ -1402,7 +1402,7 @@ export const REALNAME_INFRA_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> =
 //
 // 归属代决(goal §工程代决):账号铸造 = 系统/账号面,绑 **ops-admin**(与 user.*.account
 // 族一致),**不**绑 biz-admin(维护者可后续单独把该码也授予 biz-admin,仅一行绑定、不改代码)。
-// 整条绑 ops-admin,无过滤;实装即用 0 孤码。
+// member.grant.account 仍由 ops-admin 持有。后来新增的 member.change.login-phone 是超管保留码，单独排除。
 //
 // 队员账号闭环 v2(2026-07-07;冻结评审稿 docs/archive/reviews/member-account-loop-v2-review.md
 // §3.2 / D-9):+1 条权限码(95→96)。端点映射:
@@ -1414,6 +1414,13 @@ export const REALNAME_INFRA_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> =
 // =========================================================================
 
 export const MEMBER_ACCOUNT_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
+  {
+    code: 'member.change.login-phone',
+    module: 'member',
+    action: 'change',
+    resourceType: 'login-phone',
+    description: '经身份与新号码核验后在原账号上更换登录手机号，仅限超级管理员',
+  },
   {
     code: 'member.grant.account',
     module: 'member',
@@ -1446,6 +1453,17 @@ export const NOTIFICATION_REPLAY_PERMISSION_SEED: ReadonlyArray<RbacPermissionSe
   },
 ];
 
+// 仅两个内置小组职务角色使用。不要并入组织、业务管理员或账号管理的权限桶。
+export const GROUP_ROSTER_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
+  {
+    code: 'member.read.group-roster',
+    module: 'member',
+    action: 'read',
+    resourceType: 'group-roster',
+    description: '有效正副组长只读本组在册成员的编号、姓名、等级、主属部门和当前组',
+  },
+];
+
 // Permission 全集(用于 step 1 upsert;14 rbac.* + 32 PR-2A + 15 PR-2B + 7 PR-3B + 1 PR-4B + 5 SMS + 4 WECHAT + 3 REALNAME = 81 条
 // + F1「A 组」1 META + 队员账号闭环 v1+v2 2 MEMBER-ACCOUNT + 企业微信 T6-1 1 NOTIFICATION-REPLAY
 // = 见 ALL_PERMISSION_SEED.length 运行时校验为准)
@@ -1463,6 +1481,7 @@ export const ALL_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   ...ANNOUNCEMENT_IMPORT_PERMISSION_SEED,
   ...META_PERMISSION_SEED,
   ...MEMBER_ACCOUNT_PERMISSION_SEED,
+  ...GROUP_ROSTER_PERMISSION_SEED,
   ...NOTIFICATION_REPLAY_PERMISSION_SEED,
   ...SERVICE_PRINCIPAL_PERMISSION_SEED,
   ...DELEGATION_GRANT_PERMISSION_SEED,
@@ -2509,6 +2528,7 @@ export const BIZ_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
  * 该判据从 src/ + prisma/ 动态扫 `*.reset.credentials`,漏一条即红并点名。
  */
 export const RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES: readonly string[] = Object.freeze([
+  'member.change.login-phone',
   'user.update.role',
   'storage-setting.reset.credentials',
   'sms-setting.reset.credentials',
@@ -2549,11 +2569,11 @@ export const RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES: readonly string[] = Obj
 //      账本(LEDGER,关账只能冲正)· 硬删(DESTRUCTIVE,附件真删无回收站)。
 //    ⚠️ `CONTROL_PLANE` **只贴给写侧**:`role-binding.read.record` 之类纯查看码贴上去
 //    会变成最高危,与「能把权力给出去」这条定义对不上。
-// ② 7 条保留码:**收紧口径 —— 一条都不该进任何角色**,只走 SUPER_ADMIN 身份短路
+// ② 超级管理员保留码:**收紧口径 —— 一条都不该进任何角色**,只走 SUPER_ADMIN 身份短路
 //    (记为 `grantPolicy: 'SUPER_ADMIN_ONLY'` + `uiVisibility: 'HIDDEN'`)。
-//    ✅ **执行位已补齐(P1-32 PR 3a,2026-08-23)**:授码侧对这 7 条码任何身份都拒,
+//    ✅ **执行位已补齐(P1-32 PR 3a,2026-08-23)**:授码侧对这些保留码任何身份都拒,
 //    含 SUPER_ADMIN(返 `30109`)。判据仍守住「内建角色一条都不持有」。
-//    ⚠️ 收紧**只覆盖本条这 7 条**,不覆盖 `rbac.*` / `role-binding.*` 前缀族 ——
+//    ⚠️ 收紧**只覆盖保留码集合**,不覆盖 `rbac.*` / `role-binding.*` 前缀族 ——
 //    与上面①末尾那条「纯查看码不该按最高危对待」是同一个道理:前缀族里有
 //    `rbac.permission.read` 这类只读码,拦住 SA 会取消「SA 建 RBAC 只读观察员角色」
 //    这个合法能力。非 SA 碰整个控制面族仍返 `30103`,语义一字未变。
@@ -2879,6 +2899,7 @@ export const PERMISSION_CATALOG_GROUPS: ReadonlyArray<PermissionCatalogGroup> = 
  * 号一旦发出去就烧掉了,发错了只能换一个新号,旧号永远躺在台账里。
  */
 export const IDENTITY_ISSUANCE_PERMISSION_CODES: readonly string[] = Object.freeze([
+  'member.change.login-phone',
   'member.create.record',
   'member.correct.identity',
   'member.bind.account',
@@ -3358,10 +3379,23 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       status: 'ACTIVE',
       uiVisibility: 'HIDDEN',
     },
+    'member.change.login-phone': {
+      displayName: '协助队员更换登录手机号',
+      businessDescription:
+        '仅超级管理员可核查普通队员账号、隔离疑似错绑、发起本人验号和确认换号。保留原账号与授权，旧登录失效。',
+      sectionCode: 'organization-people',
+      groupCode: 'member',
+      sortOrder: 11055,
+      riskLevel: 'CRITICAL',
+      riskTags: ['WRITE', 'ACCOUNT_SECURITY'],
+      grantPolicy: 'SUPER_ADMIN_ONLY',
+      status: 'ACTIVE',
+      uiVisibility: 'HIDDEN',
+    },
     'member.grant.account': {
       displayName: '给队员开登录账号',
       businessDescription:
-        '给已建档的队员开一个手机验证码登录的账号(不设密码)。同一条权限还能一次给一批人开号(一次最多 200,某个人失败不影响其他人),以及「退号重开」—— 把原来那个账号作废掉,换新手机号重开一个。',
+        '为已有队员开通短信验证码登录，开户时不设密码。批量一次最多 200 人，分别处理。此权限还允许退号重开，原账号将作废，直接授权不转移，旧号仍可能被占用。仅需换号时请联系超级管理员在原账号核验办理。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11050,
@@ -3383,6 +3417,19 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       grantPolicy: 'CUSTOM_ROLE_ALLOWED',
       status: 'ACTIVE',
       uiVisibility: 'DEFAULT',
+    },
+    'member.read.group-roster': {
+      displayName: '查看本组成员名册',
+      businessDescription:
+        '正副组长仅可查看本人在组并有效任职小组的正式归属成员，含跨部门兼属。限编号、姓名、等级、所属部门和当前小组，不含档案、详情或导出。',
+      sectionCode: 'organization-people',
+      groupCode: 'member',
+      sortOrder: 11071,
+      riskLevel: 'LOW',
+      riskTags: ['READ'],
+      grantPolicy: 'SYSTEM_ROLE_ONLY',
+      status: 'ACTIVE',
+      uiVisibility: 'HIDDEN',
     },
     'member.read.record': {
       displayName: '查看队员',
@@ -5450,7 +5497,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'user.phone.clear': {
       displayName: '解绑他人手机号',
       businessDescription:
-        '把某人账号上绑的手机号清掉(验证状态一起清空),之后他不能再用这个手机号登录,要重新绑。清完对方在线会话会失效,得重新登录;本来就没绑手机号时点了不报错。',
+        '清除登录号及验证状态后，原会话和相关验证码失效，须通过其他可用方式登录。未绑定时重复操作不报错。只更换队员登录号请联系超级管理员在队员详情核验办理。',
       sectionCode: 'system-security',
       groupCode: 'user-account',
       sortOrder: 80530,

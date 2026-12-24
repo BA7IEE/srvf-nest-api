@@ -14,7 +14,7 @@
  *   ② `riskTags` 命中 CONTROL_PLANE / CREDENTIAL / FINAL_APPROVAL / LEDGER
  *                                                  ← §12.1 中间四条,逐字同名
  *   ③ `isControlPlanePermissionCode(code)`        ← PR 3a 正在执法的控制面谓词
- *                                                  (7 条 SA-only 保留码 ∪ `rbac.*` ∪ `role-binding.*`)
+ *                                                  (SA-only 保留码 ∪ `rbac.*` ∪ `role-binding.*`)
  *   ④ `grantPolicy === 'SUPER_ADMIN_ONLY'`        ← §12.1「修改 SUPER_ADMIN_ONLY 权限映射」
  *   ⑤ **在 seed 闭包里、却查不到目录元数据 ⇒ 按高风险处理**(fail-close;见下)
  *

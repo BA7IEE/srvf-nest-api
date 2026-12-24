@@ -1,3 +1,4 @@
+import { requireConsumedCode } from './login-revocation';
 import { Injectable } from '@nestjs/common';
 import { Role, SmsPurpose, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
@@ -133,6 +134,7 @@ export class PasswordResetService {
         throw new BizException(BizCode.SMS_CODE_INVALID);
       }
 
+      await requireConsumedCode(tx, codeId, current.id);
       await tx.user.update({
         where: { id: current.id },
         data: { passwordHash },

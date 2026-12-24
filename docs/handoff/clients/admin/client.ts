@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:644f49dcdfb57c4267c02458bb50cb10c226af81af213936004262b2e1892e89
+// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -272,6 +272,8 @@ import type {
   GenerateUploadUrlDto,
   GrantMemberAccountDto,
   GrantMemberAccountResponseDto,
+  GroupRosterMemberDto,
+  GroupRosterOptionDto,
   IdCardImageUrlResponseDto,
   IdParamDto,
   ImportOrganizationRowDto,
@@ -310,6 +312,11 @@ import type {
   MemberOptionsResponseDto,
   MemberParticipationLedgerTotalsDto,
   MemberParticipationSummaryDto,
+  MemberPhoneChallengeResponseDto,
+  MemberPhoneChangeDto,
+  MemberPhoneIsolationDto,
+  MemberPhoneReviewDto,
+  MemberPhoneReviewResponseDto,
   MemberProfileResponseDto,
   MemberResponseDto,
   MembershipConflictItemDto,
@@ -1013,6 +1020,14 @@ export function createAdminClient(fetcher: Fetcher) {
     ContentAdminControllerUnpublish(id: string): Promise<ApiEnvelope<ContentAdminDetailDto>> {
       return fetcher<ContentAdminDetailDto>({ method: "POST", path: `/api/admin/v1/contents/${id}/unpublish` });
     },
+    /** 后台读取本人可看的小组名册选项 [auth] */
+    GroupRosterControllerOptions(): Promise<ApiEnvelope<GroupRosterOptionDto[]>> {
+      return fetcher<GroupRosterOptionDto[]>({ method: "GET", path: "/api/admin/v1/group-rosters" });
+    },
+    /** 后台分页查本人有效任职的小组成员 [rbac: member.read.group-roster] */
+    GroupRosterControllerList(id: string, query?: { "page"?: number; "pageSize"?: number; "keyword"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": GroupRosterMemberDto[] }>> {
+      return fetcher<PageResultDto & { "items": GroupRosterMemberDto[] }>({ method: "GET", path: `/api/admin/v1/group-rosters/${id}/members`, query });
+    },
     /** Admin 视角本人身份摘要(只读 bootstrap;不内联角色/权限——权限走 rbac/me/permissions) [auth] */
     AdminMeControllerGetMe(): Promise<ApiEnvelope<AdminMeResponseDto>> {
       return fetcher<AdminMeResponseDto>({ method: "GET", path: "/api/admin/v1/me" });
@@ -1057,7 +1072,23 @@ export function createAdminClient(fetcher: Fetcher) {
     MembersControllerBindAccount(id: string, body: BindMemberAccountDto): Promise<ApiEnvelope<MemberResponseDto>> {
       return fetcher<MemberResponseDto>({ method: "POST", path: `/api/admin/v1/members/${id}/account/bind`, body });
     },
-    /** 退号重开:软删旧号 + 开新号(新手机号),单事务原子("账号打错了"一步修复) [rbac: member.grant.account] */
+    /** 凭本人核验结果在原账号更换登录手机号 [rbac: member.change.login-phone] */
+    MemberLoginPhoneControllerApply(id: string, body: MemberPhoneChangeDto): Promise<ApiEnvelope<Record<string, unknown> | null>> {
+      return fetcher<Record<string, unknown> | null>({ method: "POST", path: `/api/admin/v1/members/${id}/account/phone-change/confirm`, body });
+    },
+    /** 疑似错绑先停用并隔离 [rbac: member.change.login-phone] */
+    MemberLoginPhoneControllerIsolate(id: string, body: MemberPhoneIsolationDto): Promise<ApiEnvelope<Record<string, unknown> | null>> {
+      return fetcher<Record<string, unknown> | null>({ method: "POST", path: `/api/admin/v1/members/${id}/account/phone-change/isolate`, body });
+    },
+    /** 读取协助换号信息与本次核验结果 [rbac: member.change.login-phone] */
+    MemberLoginPhoneControllerReview(id: string, body: MemberPhoneReviewDto): Promise<ApiEnvelope<MemberPhoneReviewResponseDto>> {
+      return fetcher<MemberPhoneReviewResponseDto>({ method: "POST", path: `/api/admin/v1/members/${id}/account/phone-change/review`, body });
+    },
+    /** 发起协助换号，向新号码发送本人验证码 [rbac: member.change.login-phone] */
+    MemberLoginPhoneControllerRequestCode(id: string, body: MemberPhoneChangeDto): Promise<ApiEnvelope<MemberPhoneChallengeResponseDto>> {
+      return fetcher<MemberPhoneChallengeResponseDto>({ method: "POST", path: `/api/admin/v1/members/${id}/account/phone-change/send-code`, body });
+    },
+    /** 退号重开（同一事务软删旧账号并以新号开户，原账号直接授权不转移，原号仍可能被占用。只更换登录号请走队员换号核验流程） [rbac: member.grant.account] */
     MembersControllerReopenAccount(id: string, body: GrantMemberAccountDto): Promise<ApiEnvelope<GrantMemberAccountResponseDto>> {
       return fetcher<GrantMemberAccountResponseDto>({ method: "POST", path: `/api/admin/v1/members/${id}/account/reopen`, body });
     },
@@ -1701,7 +1732,7 @@ export function createAdminClient(fetcher: Fetcher) {
     UsersControllerResetPassword(id: string, body: ResetUserPasswordDto): Promise<ApiEnvelope<UserResponseDto>> {
       return fetcher<UserResponseDto>({ method: "PUT", path: `/api/admin/v1/users/${id}/password`, body });
     },
-    /** 清除用户绑定手机号(幂等;同时置空 phoneVerifiedAt;审计号码掩码) [rbac: user.phone.clear] */
+    /** 清除已绑定的登录号及验证时间，同时撤销旧会话和相关验证码（幂等，掩码审计。队员换号请走独立核验流程） [rbac: user.phone.clear] */
     UsersControllerClearUserPhone(id: string): Promise<ApiEnvelope<UserResponseDto>> {
       return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/phone` });
     },
@@ -1714,12 +1745,12 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<UserResponseDto>({ method: "PATCH", path: `/api/admin/v1/users/${id}/status`, body });
     },
     /** 清除用户绑定微信 openid(幂等;审计 openid 掩码) [rbac: user.wechat.clear] */
-    UsersControllerClearUserWechat(id: string): Promise<ApiEnvelope<UserResponseDto>> {
-      return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/wechat` });
+    UsersControllerClearUserWechat(id: string, query?: { "isolationVersion"?: string }): Promise<ApiEnvelope<UserResponseDto>> {
+      return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/wechat`, query });
     },
     /** 清除用户企业微信身份(幂等;审计仅掩码) [rbac: user.wecom.clear] */
-    UsersControllerClearUserWecom(id: string): Promise<ApiEnvelope<UserResponseDto>> {
-      return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/wecom` });
+    UsersControllerClearUserWecom(id: string, query?: { "isolationVersion"?: string }): Promise<ApiEnvelope<UserResponseDto>> {
+      return fetcher<UserResponseDto>({ method: "DELETE", path: `/api/admin/v1/users/${id}/wecom`, query });
     },
   };
 }

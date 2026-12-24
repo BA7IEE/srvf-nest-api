@@ -49,6 +49,7 @@ export interface StepUpCredentialSnapshotInput {
   passwordHash: string;
   phone: string | null;
   phoneVerifiedAt: Date | null;
+  loginSecurity?: { loginValidFrom: Date | null } | null;
   openid: string | null;
   status: UserStatus;
   deletedAt: Date | null;
@@ -143,6 +144,9 @@ export class IdentityStepUpService {
     meta: AuditMeta,
   ): Promise<StepUpResponseDto> {
     const user = await this.loadActiveUser(currentUser.id);
+    if (dto.action === StepUpAction.MEMBER_PHONE_CHANGE && user.role !== Role.SUPER_ADMIN) {
+      throw new BizException(BizCode.STEP_UP_PROOF_INVALID);
+    }
     if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
       throw new BizException(BizCode.STEP_UP_PROOF_INVALID);
     }
@@ -151,9 +155,11 @@ export class IdentityStepUpService {
 
   async sendSmsCode(
     currentUser: CurrentUserPayload,
-    _action: StepUpAction,
+    action: StepUpAction,
     ip: string | null,
   ): Promise<{ expiresInSeconds: number }> {
+    if (action === StepUpAction.MEMBER_PHONE_CHANGE)
+      throw new BizException(BizCode.STEP_UP_FACTOR_UNAVAILABLE);
     const user = await this.loadActiveUser(currentUser.id);
     if (user.phone === null) {
       throw new BizException(BizCode.STEP_UP_FACTOR_UNAVAILABLE);
@@ -172,6 +178,8 @@ export class IdentityStepUpService {
     dto: StepUpSmsDto,
     meta: AuditMeta,
   ): Promise<StepUpResponseDto> {
+    if (dto.action === StepUpAction.MEMBER_PHONE_CHANGE)
+      throw new BizException(BizCode.STEP_UP_FACTOR_UNAVAILABLE);
     const user = await this.loadActiveUser(currentUser.id);
     if (user.phone === null) {
       throw new BizException(BizCode.STEP_UP_FACTOR_UNAVAILABLE);
@@ -190,6 +198,8 @@ export class IdentityStepUpService {
     dto: StepUpWechatDto,
     meta: AuditMeta,
   ): Promise<StepUpResponseDto> {
+    if (dto.action === StepUpAction.MEMBER_PHONE_CHANGE)
+      throw new BizException(BizCode.STEP_UP_FACTOR_UNAVAILABLE);
     const user = await this.loadActiveUser(currentUser.id);
     if (user.openid === null) {
       throw new BizException(BizCode.STEP_UP_FACTOR_UNAVAILABLE);
@@ -230,6 +240,8 @@ export class IdentityStepUpService {
         payload.sub !== user.id ||
         payload.action !== expectedAction ||
         !factorValid ||
+        (expectedAction === StepUpAction.MEMBER_PHONE_CHANGE &&
+          payload.factor !== IdentityStepUpFactor.PASSWORD) ||
         !this.safeEqual(payload.snapshot, actualSnapshot)
       ) {
         throw new Error('step-up proof binding mismatch');
@@ -239,9 +251,8 @@ export class IdentityStepUpService {
     }
   }
 
-  // ⚠️ 本方法**逐字节冻结**:PHONE_BIND / WECHAT_BIND 的 proof 算法不因企业微信而变
-  // (冻结稿 §7.4「其他 PHONE_BIND/WECHAT_BIND snapshot 算法保持逐字不变」)。
-  // 要给某个 action 加料,加在 computeActionSnapshot 里,不要动这里。
+  // 企业微信专用身份仍只进入 computeActionSnapshot。
+  // 未发生管理员撤销的旧账号保持历史字节，发生撤销后所有动作都绑定新下限。
   computeCredentialSnapshot(user: StepUpCredentialSnapshotInput): string {
     const canonical = JSON.stringify([
       user.id,
@@ -251,6 +262,10 @@ export class IdentityStepUpService {
       user.openid,
       user.status,
       user.deletedAt?.toISOString() ?? null,
+      // 未被撤销的历史账号保持原字节，发生撤销后旧核验凭据不能因再次启用而恢复。
+      ...(user.loginSecurity?.loginValidFrom
+        ? [user.loginSecurity.loginValidFrom.toISOString()]
+        : []),
     ]);
     return createHmac('sha256', this.snapshotKey).update(canonical).digest('base64url');
   }
@@ -327,6 +342,7 @@ export class IdentityStepUpService {
         passwordHash: true,
         phone: true,
         phoneVerifiedAt: true,
+        loginSecurity: { select: { loginValidFrom: true } },
         openid: true,
         status: true,
         deletedAt: true,

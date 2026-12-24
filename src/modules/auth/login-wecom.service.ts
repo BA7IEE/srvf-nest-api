@@ -1,3 +1,4 @@
+import { requireConsumedCode } from './login-revocation';
 import { Injectable } from '@nestjs/common';
 import { Prisma, SmsPurpose, UserStatus } from '@prisma/client';
 
@@ -318,7 +319,7 @@ export class LoginWecomService {
     await this.assertIdentityNotTakenByOthers(this.prisma, binding, user.id);
 
     // ⑤ 原子消费短信码(并发重放单赢家;独立于绑定事务,沿 SmsCodeService E-8 设计)
-    await this.smsCode.verifyAndConsume({
+    const { codeId } = await this.smsCode.verifyAndConsume({
       phone: dto.phone,
       purpose: SmsPurpose.WECOM_BIND,
       code: dto.smsCode,
@@ -327,6 +328,7 @@ export class LoginWecomService {
 
     // ⑥ 绑定事务(锁序 §9.1:settings → User → identity → attempt → refresh / audit)
     const identityId = await this.runBindTransaction({
+      codeId,
       binding,
       userId: user.id,
       phone: dto.phone,
@@ -340,6 +342,7 @@ export class LoginWecomService {
       user.id,
       {
         kind: 'wecom-identity',
+        smsCodeId: codeId,
         identityId,
         corpId: binding.corpId,
         wecomUserId: binding.wecomUserId,
@@ -448,6 +451,7 @@ export class LoginWecomService {
    * 锁序严格 §9.1;每一步的"为什么"见行内注释。
    */
   private async runBindTransaction(input: {
+    codeId: string;
     binding: { corpId: string; wecomUserId: string };
     userId: string;
     phone: string;
@@ -502,6 +506,7 @@ export class LoginWecomService {
         }
 
         // 4) 当前 active 身份(锁后重读)。有则是换绑,无则是首绑。
+        await requireConsumedCode(tx, input.codeId, me.id);
         const current = await tx.wecomIdentity.findFirst({
           where: {
             userId: me.id,

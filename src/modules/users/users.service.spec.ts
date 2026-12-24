@@ -171,7 +171,19 @@ function makePrismaMock() {
   const $queryRaw = jest
     .fn<Promise<Array<{ id: string }>>, [unknown]>()
     .mockResolvedValue([{ id: 'u-1' }]);
-  const prisma = { user, member, refreshToken, wecomIdentity, $transaction, $queryRaw };
+  const smsVerificationCode = {
+    findFirst: jest.fn().mockResolvedValue({ id: 'consumed' }),
+    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+  };
+  const prisma = {
+    user,
+    member,
+    refreshToken,
+    smsVerificationCode,
+    wecomIdentity,
+    $transaction,
+    $queryRaw,
+  };
   // 双模:回调式把 prisma mock 自身当 tx 传入;数组式($transaction([findMany, count]))走 Promise.all。
   $transaction.mockImplementation((arg: unknown) =>
     typeof arg === 'function'
@@ -878,7 +890,7 @@ describe('UsersService (characterization, scoped)', () => {
       ).toBeLessThan(prisma.$queryRaw.mock.invocationCallOrder[0]);
     });
 
-    it('启用用户(ACTIVE)→ update status;**不**撤销 refresh', async () => {
+    it('恢复停用用户也清理可能遗留的旧 refresh', async () => {
       const prisma = makePrismaMock();
       prisma.user.findFirst.mockResolvedValue({
         id: 'u-2',
@@ -895,7 +907,11 @@ describe('UsersService (characterization, scoped)', () => {
         META,
       );
 
-      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.refreshToken.updateMany.mock.calls[0][0]).toMatchObject({
+        where: { userId: 'u-2', revokedAt: null },
+        data: { revokedReason: 'admin-disable' },
+      });
     });
 
     it('启用 linked account 但 Member=INACTIVE → MEMBER_INACTIVE；锁后拒绝且不写 User', async () => {
@@ -1121,7 +1137,14 @@ describe('UsersService (characterization, scoped)', () => {
       await binding;
 
       expect(identityStepUp.verifyProof).toHaveBeenCalledTimes(2);
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      // User 锁、旧号和新号各两把发码锁，随后确认已消费凭据未被作废。
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(5);
+      expect(prisma.$queryRaw.mock.invocationCallOrder[4]).toBeLessThan(
+        prisma.smsVerificationCode.findFirst.mock.invocationCallOrder[0],
+      );
+      expect(prisma.smsVerificationCode.findFirst.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.user.update.mock.invocationCallOrder[0],
+      );
       expect(smsCode.verifyAndConsume.mock.invocationCallOrder[0]).toBeLessThan(
         prisma.$transaction.mock.invocationCallOrder[0],
       );

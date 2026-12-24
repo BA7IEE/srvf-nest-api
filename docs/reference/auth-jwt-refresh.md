@@ -122,9 +122,18 @@
 **联动撤销九场景**(P0-E 基础五场景 + identity session 四场景;`updateMany` 必须**同事务**内与主写操作执行,沿 `prisma.$transaction` 范式):本人改密 → `'self-password-change'`(audit `password.change.self`,`extra.refreshTokensRevoked: count` 必写)/ 本人短信验证码重置(找回密码,pre-auth)→ `'self-password-reset'`(2026-06-11,冻结评审稿 [password-reset-by-sms-review](../archive/reviews/password-reset-by-sms-review.md);audit `password.reset.by-sms`,`extra.refreshTokensRevoked: count` 必写)/ 管理员重置 → `'admin-password-reset'`(audit `password.reset.by-admin`,`extra.refreshTokensRevoked: count` 必写)/ 本人换手机号 → `'self-phone-identity-change'`/ 本人换微信(含 pre-auth bind/rebind)→ `'self-wechat-identity-change'`/ 管理员清手机号 → `'admin-phone-identity-change'`/ 管理员清微信 → `'admin-wechat-identity-change'`/ 用户禁用 → `'admin-disable'`(**2026-07-13 第六刀推翻 D-PR3-2**:`UsersService.updateStatus` 必须同事务写 `user.status.update` before/after audit;**2026-07-14 第七刀补齐第二条触发路径**:`PATCH admin/v1/members/:id/account/status` 必须在同事务写 `member.account.status-change` before/after audit,详见 `members.service.ts` `updateAccountStatus`)/ 用户软删 → `'admin-delete'`(**2026-07-13 第六刀推翻 D-PR3-2**:`UsersService.softDelete` 必须同事务写 `user.soft-delete` before/after audit)。身份字段真实变更才撤销;同目标 no-op 不撤销、不写变更 audit
 
 **access token 行为锁定**:
-- **不主动吊销**;依赖 `JWT_EXPIRES_IN=15m` 自然过期 + `JwtStrategy.validate` 每请求查库阻断 `DISABLED` / 软删用户
+- 本人改密、本人换绑、登出继续按原有效期处理。每次请求均查库阻断停用、软删及已撤销的旧凭据。管理员协助换号、隔离、清除登录号、启停账号和离队的例外见下节。
 - access token blacklist / JWT revoke list **不做**(沿本文 P0-E 不做清单);未来“改密后所有 access 立即失效”诉求出现时按 [历史架构说明 §9](../archive/ARCHITECTURE.md) 升级路径对 `tokenVersion` 单独评审
 - e2e `users-change-my-password.e2e-spec.ts §7.5` "改密后旧 access token 仍可调 `/me`" 反向锁定断言**保留不破**
+
+### 管理员协助换号及账号启停
+
+`member.change.login-phone` 必须存在，限定 SUPER_ADMIN，禁止经角色下放。目标须为在队、未删除、已绑定号码的普通 USER，排除本人、控制面角色、账号管理和业务管理员。详见 [账号操作说明](member-login-phone.md)。
+
+- `UserLoginSecurity` 按账号记录签发与撤销时间，不做全库回填。JwtStrategy 在原查询内核对该表。没有记录或下限为空时沿用原验证，隔离期间拒绝所有访问，存在撤销下限时只接受有效签名且标准 `iat` 达到 `loginValidFrom` 下限的凭据。人工命令入口也传递已验签的 `iat`。没有更改业务载荷字段、JWT 密钥或 refresh 的保存方式。
+- 签发和续登先锁 User 并复核身份，再以锁后的数据库整秒时间与撤销下限的较大值签发。同事务保留最大签发秒 `lastIssuedAt`，隔离时不签发。撤销下限取数据库当前秒、原下限、最大签发秒三者的最大值加一秒。同秒启停或数据库时钟回拨后再撤销，均覆盖新版成功签发的旧凭据。签发秒可能超出墙钟，过期时间随签发秒计算。保持主备数据库与应用校时，时钟异常时暂停切换。旧版没有最大签发秒记录，禁止新旧签发和验证器混合承流办理换号。
+- 管理员换号、清号、疑似错绑隔离、实际启停账号和离队同事务撤销目标尚未撤销的 refresh，作废账号及交接号码的旧验证。恢复时也清理可能遗留的 refresh。撤销不依赖某个节点的过期判定，防止时钟差造成旧凭据在其他节点仍能使用。审计撤销数包含此前未标记撤销且已过期的行。已生效换号回执和原撤销原因保留。短信独立消费后，在锁内完成发证或写入前检查其是否仍然有效。二次验证快照对从未撤销的账号字节不变，对已撤销账号额外绑定本次下限。
+- 管理员换号及隔离沿用撤销原因 `admin-phone-identity-change`，各自另记审计。已通过鉴权的在途读请求无法追回。第三方身份本身没有自动删除，正常换号后企业微信仍须重新登录。
 
 **限流契约**:
 - 全部 10 个命名 throttler 共用 PostgreSQL storage，并以 `(throttlerName,key)` 唯一行物理隔离；保留包默认 IP tracker / hash key，DB/storage 异常 fail-closed 为 50000，绝不回退进程内 Map

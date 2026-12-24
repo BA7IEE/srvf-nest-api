@@ -1,3 +1,4 @@
+import { addHistoricalLoginProjection } from './historical-login-projection';
 import { countResolvedDraftItems } from './resolved-draft-items';
 import {
   e4HistoricalMigrationPrefix,
@@ -413,7 +414,7 @@ export function installE4ValidationDatabase(options?: {
     return deployHistoricalMigrations(153, timeout);
   }
   // These suites deploy an old E4 prefix, then create real source rows through today's
-  // HTTP service. Its Prisma projection includes these three unrelated scalar columns.
+  // HTTP service. It requires three unrelated scalar columns and the login protection table.
   // Supply only that projection on the freshly created, empty historical worker, before
   // any fixture or catalog snapshot. Never change a migration, its receipt, or E4 data.
   async function prepareHistoricalAppProjection() {
@@ -435,6 +436,7 @@ export function installE4ValidationDatabase(options?: {
         `;
         if (state.name !== deriveTestDbName() || !state.empty || ![136, 137].includes(state.prefix))
           throw new Error('Unexpected historical E4 database before seeding');
+        await addHistoricalLoginProjection(tx, state.prefix);
         await tx.$executeRaw`
           ALTER TABLE "Activity"
           ADD COLUMN "isOnline" BOOLEAN NOT NULL DEFAULT false CHECK ("isOnline" = false),

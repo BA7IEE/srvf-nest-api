@@ -1,3 +1,4 @@
+import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import { createHmac } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -338,24 +339,6 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     throw new Error('expected a PostgreSQL lock waiter before releasing the punch transaction');
   }
 
-  function freezeSystemTime(now: Date): void {
-    jest.useFakeTimers({
-      doNotFake: [
-        'hrtime',
-        'nextTick',
-        'performance',
-        'queueMicrotask',
-        'setImmediate',
-        'clearImmediate',
-        'setInterval',
-        'clearInterval',
-        'setTimeout',
-        'clearTimeout',
-      ],
-    });
-    jest.setSystemTime(now);
-  }
-
   function linkFor(token: string, expiresAt: number): string {
     const config = appA.get(ConfigService).getOrThrow<JwtConfig>('jwt');
     const scope = verifyAttendanceQrToken(token, config.secret);
@@ -560,7 +543,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         .expect(200);
       expect(current.body.data.attendanceStatus).toBe('present');
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
     }
   });
 
@@ -615,7 +598,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         .expect(200);
       expect(state.body.data.attendanceStatus).toBe('present');
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
     }
   });
 
@@ -728,7 +711,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         .send({ qrToken: checkoutLink, eventKey: 'short-qr-self-checkout' })
         .expect(201);
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
     }
     const credential = await prismaA.attendanceQrCredential.findFirstOrThrow({
       where: {
@@ -1103,7 +1086,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
           );
         }),
       ]);
-      jest.useRealTimers();
+      restoreSystemTime();
       const cancel = request(httpServer(appB))
         .post(`/api/app/v1/my/managed-activities/${scenario.activityId}/cancel`)
         .set('Authorization', managerAuthB)
@@ -1125,7 +1108,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         }),
       ).resolves.toEqual({ statusCode: 'published' });
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
       logSpy.mockRestore();
       releasePunch();
     }
@@ -1331,7 +1314,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         releaseCheckout();
       }
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
     }
   });
 });

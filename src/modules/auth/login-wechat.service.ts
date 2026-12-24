@@ -1,3 +1,4 @@
+import { requireConsumedCode } from './login-revocation';
 import { Injectable } from '@nestjs/common';
 import { Prisma, Role, SmsPurpose, UserStatus } from '@prisma/client';
 
@@ -180,6 +181,7 @@ export class LoginWechatService {
           ) {
             throw new BizException(BizCode.SMS_CODE_INVALID);
           }
+          await requireConsumedCode(tx, codeId, me.id);
           if (me.openid === openid) return;
 
           const occupiedAfterLock = await tx.user.findUnique({
@@ -231,7 +233,7 @@ export class LoginWechatService {
     // ⑦ 同构签发(评审稿 E-15/E-24;audit auth.login.wechat 在 createSession 事务内)
     return this.auth.createSession(
       user.id,
-      { kind: 'openid', value: openid },
+      { kind: 'openid', value: openid, smsCodeId: codeId },
       meta,
       'auth.login.wechat',
       { openid: maskOpenid(openid) },

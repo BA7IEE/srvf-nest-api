@@ -92,11 +92,39 @@ export class LoginSmsService {
 
     return this.auth.createSession(
       user.id,
-      { kind: 'phone', value: dto.phone },
+      { kind: 'phone', value: dto.phone, smsCodeId: codeId },
       meta,
       'auth.login.sms',
       { phone: maskPhone(dto.phone), codeId },
     );
+  }
+
+  // 只作新号码归属核验。既不发会话，也不修改绑定，不向匿名端披露账号状态。
+  async verifyMemberPhoneChange(dto: {
+    memberNo: string;
+    phone: string;
+    code: string;
+  }): Promise<null> {
+    const user = await this.prisma.user.findFirst({
+      where: {
+        member: { is: { memberNo: dto.memberNo, status: 'ACTIVE', deletedAt: null } },
+        deletedAt: null,
+        role: 'USER',
+        OR: [
+          { status: 'ACTIVE' },
+          { status: 'DISABLED', loginSecurity: { is: { phoneChangeHold: true } } },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!user) throw new BizException(BizCode.SMS_CODE_INVALID);
+    await this.smsCode.verifyAndConsume({
+      phone: dto.phone,
+      purpose: SmsPurpose.MEMBER_PHONE_CHANGE,
+      code: dto.code,
+      userId: user.id,
+    });
+    return null;
   }
 
   // 用户解析口径(评审稿 E-O2,完全沿找回密码 E-2):不经 notDeletedWhere(需识别软删行),

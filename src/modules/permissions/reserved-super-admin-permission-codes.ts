@@ -2,7 +2,7 @@ import { RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES as CATALOG_RESERVED_CODES } 
 
 // F1(全仓 review #399):role-permission.assign 分级闸的「SA-only 保留码」集合。
 //
-// 这 7 条权限点在 `prisma/seed.ts` 中**有意不绑**任何内置 RBAC 角色
+// 目录中的超级管理员保留权限在 `prisma/seed.ts` 中**有意不绑**任何内置 RBAC 角色
 // (biz-admin / ops-admin),语义上「仅 SUPER_ADMIN 短路通过」(D1=A / D2=A 范式):
 //   - user.update.role                  改用户角色(seed D1=A,不绑 ops-admin)
 //   - storage-setting.reset.credentials COS 凭证重置(seed D2=A,不绑 ops-admin)
@@ -12,6 +12,8 @@ import { RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES as CATALOG_RESERVED_CODES } 
 //   - wecom-setting.reset.credentials    企业微信凭证重置(镜像 D2=A,不绑 ops-admin;
 //                                        第六轮评审 E-B1 补登记,详见下方「家族」段)
 //   - member.delete.record               软删队员(评审稿 §6,不绑 biz-admin)
+//   - activity.create.emergency.record   紧急创建活动
+//   - member.change.login-phone          核实本人后协助更换登录手机号
 //
 // 🔴 **`*.reset.credentials` 是家族,不是清单**:上表中间那 5 条同属"provider 凭证重置"family,
 // 每接入一个新 provider 就多一个成员,而**新成员漏登记不会有任何症状** —— seed 照样不绑、

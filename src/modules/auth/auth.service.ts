@@ -1,3 +1,4 @@
+import { requireConsumedCode } from './login-revocation';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -12,7 +13,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { WECOM_IDENTITY_STATUS } from '../wecom/wecom.types';
 import type { LoginDto, LoginResponseDto, LogoutDto, RefreshTokenDto } from './auth.dto';
-import { lockAuthSessionUser } from './auth-session-lock';
+import { lockAuthSessionUser, recordAccessIssuance } from './auth-session-lock';
 import { generateFamilyId, generateRefreshTokenRaw, hashRefreshToken } from './refresh-token.util';
 import type { JwtPayload } from './strategies/jwt.strategy';
 
@@ -26,7 +27,7 @@ const TIMING_DUMMY_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZd
 
 type PrismaTx = Prisma.TransactionClient;
 
-export type SessionIssuanceExpectation =
+export type SessionIssuanceExpectation = { smsCodeId?: string } & (
   | { kind: 'password-hash'; value: string }
   | { kind: 'phone'; value: string }
   | { kind: 'openid'; value: string }
@@ -39,7 +40,8 @@ export type SessionIssuanceExpectation =
   // 三个字段全带上而不只带 identityId:corpId + wecomUserId 是身份键的两半,
   // 只比 id 的话,一条被 admin 清除后又被别人绑走同一 wecomUserId 的场景里,
   // 旧 id 可能仍指向一条"内容已经换了人"的行。
-  | { kind: 'wecom-identity'; identityId: string; corpId: string; wecomUserId: string };
+  | { kind: 'wecom-identity'; identityId: string; corpId: string; wecomUserId: string }
+);
 
 type SessionUserSnapshot = {
   id: string;
@@ -178,7 +180,7 @@ export class AuthService {
             },
           })
         : null;
-      if (!current || !this.matchesSessionExpectation(current, expectation)) {
+      if (!locked || !current || !this.matchesSessionExpectation(current, expectation)) {
         throw new BizException(this.sessionIssuanceFailureCode(expectation));
       }
       // 第四 expectation(企业微信)的事实不在 User 行上,需在 User 锁**之后**
@@ -192,8 +194,14 @@ export class AuthService {
       }
 
       // 签 access token(payload zero drift)；username / role 使用锁后权威快照。
+      if (expectation.smsCodeId) {
+        await requireConsumedCode(tx, expectation.smsCodeId, current.id);
+      }
+
+      const iat = await recordAccessIssuance(tx, current.id);
+      if (iat === null) throw new BizException(this.sessionIssuanceFailureCode(expectation));
       const payload: JwtPayload = { sub: current.id, username: current.username };
-      const accessToken = await this.jwtService.signAsync(payload);
+      const accessToken = await this.jwtService.signAsync({ ...payload, iat });
 
       await tx.refreshToken.create({
         data: {
@@ -359,7 +367,8 @@ export class AuthService {
     const newHash = hashRefreshToken(newRaw);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      if (!(await lockAuthSessionUser(tx, observed.userId))) return null;
+      const locked = await lockAuthSessionUser(tx, observed.userId);
+      if (!locked) return null;
 
       const row = await tx.refreshToken.findUnique({
         where: { tokenHash },
@@ -397,7 +406,13 @@ export class AuthService {
 
       const user = await tx.user.findUnique({
         where: { id: row.userId },
-        select: { id: true, username: true, role: true, status: true, deletedAt: true },
+        select: {
+          id: true,
+          username: true,
+          role: true,
+          status: true,
+          deletedAt: true,
+        },
       });
       if (!user || user.deletedAt !== null || user.status !== UserStatus.ACTIVE) {
         await this.revokeFamily(tx, row.familyId);
@@ -445,8 +460,10 @@ export class AuthService {
       });
 
       // 签新 access token(payload zero drift)
+      const iat = await recordAccessIssuance(tx, user.id);
+      if (iat === null) throw new BizException(BizCode.REFRESH_TOKEN_INVALID);
       const payload: JwtPayload = { sub: user.id, username: user.username };
-      const accessToken = await this.jwtService.signAsync(payload);
+      const accessToken = await this.jwtService.signAsync({ ...payload, iat });
 
       await this.auditLogs.log({
         event: 'auth.refresh',

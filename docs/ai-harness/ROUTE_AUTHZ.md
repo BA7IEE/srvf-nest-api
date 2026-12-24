@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:efe051479026b9985bac98429e6577a9efd1acb497a17e6d5c08461ea0a362db |
-| endpoint count | 691 |
-| legacy [auth] count | 206 |
+| inputDigest | sha256:044b6548961f783cc465dd5dacbc31ee6455e4ddad7208cfd7b74ed93a6ff867 |
+| endpoint count | 700 |
+| legacy [auth] count | 208 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -29,10 +29,10 @@
 
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
-| admin | 314 | 314 | 0 |
-| app | 229 | 229 | 0 |
+| admin | 320 | 320 | 0 |
+| app | 231 | 231 | 0 |
 | system | 103 | 103 | 0 |
-| auth | 27 | 27 | 0 |
+| auth | 28 | 28 | 0 |
 | open | 16 | 16 | 0 |
 | integration | 2 | 2 | 0 |
 
@@ -40,9 +40,9 @@
 
 | marker | count |
 |---|---:|
-| public | 38 |
-| rbac | 447 |
-| auth | 206 |
+| public | 39 |
+| rbac | 453 |
+| auth | 208 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -64,6 +64,7 @@
 | admin individual | GET /api/admin/v1/activities/options | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=visibility:activity-visibility; engine=authz-scoped | code | src/modules/activities/activities.controller.ts:99; src/modules/activities/activities.controller.ts:110 |
 | admin individual | GET /api/admin/v1/activities/organization-options | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:70; src/modules/activities/controllers/admin-simple-activities.controller.ts:85 |
 | admin individual | GET /api/admin/v1/activities/template-version-options | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:88; src/modules/activities/controllers/admin-simple-activities.controller.ts:112 |
+| admin individual | GET /api/admin/v1/group-rosters | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:32; src/modules/members/group-roster.controller.ts:39 |
 | admin individual | GET /api/admin/v1/me | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/users/controllers/admin-me.controller.ts:34; src/modules/users/controllers/admin-me.controller.ts:43 |
 | admin individual | GET /api/admin/v1/meta/dashboard-summary | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:59; src/modules/meta/meta.controller.ts:68 |
 | admin individual | GET /api/admin/v1/meta/participation-overview | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:71; src/modules/meta/meta.controller.ts:86 |
@@ -78,6 +79,7 @@
 | app tag family | Mobile - Activity Registration Upload Sessions (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:78 |
 | app tag family | Mobile - Activity Registrations (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-activity-registrations.controller.ts:29 |
 | app tag family | Mobile - Content (2) | LOGIN_SCOPED; admission=app-member; codes=content.read.record; require=all; scopes=visibility:content-visibility; engine=authz-scoped | code | src/modules/content/content-app.controller.ts:36 |
+| app tag family | Mobile - Group Rosters (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:72 |
 | app tag family | Mobile - Managed Activities (40) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1465 |
 | app tag family | Mobile - Managed Activity Allocation Batches (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135 |
 | app tag family | Mobile - Managed Activity Attendance QR (4) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/attendances/controllers/app-managed-activity-attendance-qr.controller.ts:52 |
@@ -108,13 +110,13 @@
 | auth/system/integration individual | GET /api/system/v1/dict-options/:typeCode | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/dictionaries/dictionaries.controller.ts:41; src/modules/dictionaries/dictionaries.controller.ts:47 |
 | auth/system/integration individual | GET /api/system/v1/rbac/me/permissions | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/permissions/rbac.controller.ts:44; src/modules/permissions/rbac.controller.ts:54 |
 | auth/system/integration individual | POST /api/auth/v1/delegated-token | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=-; principals=SERVICE | code | src/modules/integration-auth/delegated-token.controller.ts:29; src/modules/integration-auth/delegated-token.controller.ts:46 |
-| auth/system/integration individual | POST /api/auth/v1/logout-all | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:273; src/modules/auth/auth.controller.ts:287 |
+| auth/system/integration individual | POST /api/auth/v1/logout-all | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:285; src/modules/auth/auth.controller.ts:299 |
 | auth/system/integration individual | POST /api/auth/v1/service-token | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=-; principals=CLIENT_CREDENTIALS | code | src/modules/integration-auth/service-token.controller.ts:35; src/modules/integration-auth/service-token.controller.ts:49 |
-| auth/system/integration individual | POST /api/auth/v1/step-up/password | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:290; src/modules/auth/auth.controller.ts:316 |
-| auth/system/integration individual | POST /api/auth/v1/step-up/sms | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:344; src/modules/auth/auth.controller.ts:369 |
-| auth/system/integration individual | POST /api/auth/v1/step-up/sms/send-code | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:319; src/modules/auth/auth.controller.ts:341 |
-| auth/system/integration individual | POST /api/auth/v1/step-up/wechat | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:372; src/modules/auth/auth.controller.ts:399 |
-| auth/system/integration individual | POST /api/auth/v1/wecom-bind/authorize | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:737; src/modules/auth/auth.controller.ts:759 |
+| auth/system/integration individual | POST /api/auth/v1/step-up/password | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:302; src/modules/auth/auth.controller.ts:328 |
+| auth/system/integration individual | POST /api/auth/v1/step-up/sms | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:356; src/modules/auth/auth.controller.ts:381 |
+| auth/system/integration individual | POST /api/auth/v1/step-up/sms/send-code | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:331; src/modules/auth/auth.controller.ts:353 |
+| auth/system/integration individual | POST /api/auth/v1/step-up/wechat | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:384; src/modules/auth/auth.controller.ts:411 |
+| auth/system/integration individual | POST /api/auth/v1/wecom-bind/authorize | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:749; src/modules/auth/auth.controller.ts:771 |
 
 ## Machine-readable manifest
 
@@ -124,7 +126,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:efe051479026b9985bac98429e6577a9efd1acb497a17e6d5c08461ea0a362db",
+  "inputDigest": "sha256:044b6548961f783cc465dd5dacbc31ee6455e4ddad7208cfd7b74ed93a6ff867",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -1923,6 +1925,43 @@
         "require": "all",
         "scopes": [],
         "engine": "rbac-global"
+      }
+    },
+    {
+      "routeKey": "GET /api/admin/v1/group-rosters",
+      "controller": "GroupRosterController",
+      "handler": "options",
+      "legacy": "auth",
+      "policy": {
+        "admission": null,
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "org-scope"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/admin/v1/group-rosters/:id/members",
+      "controller": "GroupRosterController",
+      "handler": "list",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.read.group-roster",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "org-scope"
+        ],
+        "engine": "authz-scoped"
       }
     },
     {
@@ -3860,6 +3899,43 @@
         "require": "all",
         "scopes": [
           "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/group-rosters",
+      "controller": "AppGroupRosterController",
+      "handler": "options",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "org-scope"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/group-rosters/:id/members",
+      "controller": "AppGroupRosterController",
+      "handler": "list",
+      "legacy": "rbac",
+      "policy": {
+        "admission": "app-member",
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.read.group-roster",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [
+          "org-scope"
         ],
         "engine": "authz-scoped"
       }
@@ -8581,6 +8657,82 @@
       }
     },
     {
+      "routeKey": "POST /api/admin/v1/members/:id/account/phone-change/confirm",
+      "controller": "MemberLoginPhoneController",
+      "handler": "apply",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.change.login-phone",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "POST /api/admin/v1/members/:id/account/phone-change/isolate",
+      "controller": "MemberLoginPhoneController",
+      "handler": "isolate",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.change.login-phone",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "POST /api/admin/v1/members/:id/account/phone-change/review",
+      "controller": "MemberLoginPhoneController",
+      "handler": "review",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.change.login-phone",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "POST /api/admin/v1/members/:id/account/phone-change/send-code",
+      "controller": "MemberLoginPhoneController",
+      "handler": "requestCode",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.change.login-phone",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "POST /api/admin/v1/members/:id/account/reopen",
       "controller": "MembersController",
       "handler": "reopenAccount",
@@ -11487,6 +11639,20 @@
       }
     },
     {
+      "routeKey": "POST /api/auth/v1/member-phone-change/verify",
+      "controller": "AuthController",
+      "handler": "verifyMemberPhoneChange",
+      "legacy": "public",
+      "policy": {
+        "admission": null,
+        "mode": "PUBLIC",
+        "codes": [],
+        "require": "all",
+        "scopes": [],
+        "engine": null
+      }
+    },
+    {
       "routeKey": "POST /api/auth/v1/password-reset",
       "controller": "AuthController",
       "handler": "resetPasswordBySms",
@@ -12769,7 +12935,7 @@
 
 ## Permission code surface
 
-> 每条权限码守着哪些端点。**238 条码有端点;其中 99 条守多于一个端点。**
+> 每条权限码守着哪些端点。**240 条码有端点;其中 101 条守多于一个端点。**
 >
 > ⚠️ **本节只做归因,不做检测。** 权限码总数不变**不能**证明权限说明没过期 —— 已有的码会
 > 长出新的消费入口而总数不动(B7 受众标签即实例:3 个新端点、0 个新码)。但「码长出新端点」
@@ -12813,6 +12979,7 @@
 | `contribution-policy.manage.version` | 4 | POST /api/system/v1/contribution-policies · POST /api/system/v1/contribution-policies/:id/versions · POST /api/system/v1/contribution-policies/:id/versions/:versionId/activate · POST /api/system/v1/contribution-policies/:id/versions/:versionId/retire |
 | `contribution-policy.read.catalog` | 4 | GET /api/system/v1/contribution-policies · GET /api/system/v1/contribution-policies/:id · GET /api/system/v1/contribution-policies/:id/versions · GET /api/system/v1/contribution-policies/:id/versions/:versionId |
 | `dict.read.item` | 4 | GET /api/integration/v1/reference/activity-types · GET /api/system/v1/dict-items · GET /api/system/v1/dict-items/:id · GET /api/system/v1/dict-items/tree |
+| `member.change.login-phone` | 4 | POST /api/admin/v1/members/:id/account/phone-change/confirm · POST /api/admin/v1/members/:id/account/phone-change/isolate · POST /api/admin/v1/members/:id/account/phone-change/review · POST /api/admin/v1/members/:id/account/phone-change/send-code |
 | `membership.list.record` | 4 | GET /api/admin/v1/members/:memberId/memberships · GET /api/admin/v1/memberships · GET /api/admin/v1/memberships/conflicts · GET /api/admin/v1/organizations/:orgId/memberships |
 | `rbac.role.read` | 4 | GET /api/system/v1/roles · GET /api/system/v1/roles/:id · GET /api/system/v1/roles/:id/permissions · GET /api/system/v1/roles/options |
 | `role-binding.read.record` | 4 | GET /api/admin/v1/role-bindings · GET /api/admin/v1/role-bindings/:id · GET /api/admin/v1/role-bindings/page · GET /api/admin/v1/role-bindings/preview |
@@ -12863,6 +13030,7 @@
 | `member-profile.read.record` | 2 | GET /api/admin/v1/members/:memberId/profile · PATCH /api/admin/v1/members/:memberId/profile |
 | `member.bind.account` | 2 | POST /api/admin/v1/members/:id/account/bind · POST /api/admin/v1/members/:id/account/unbind |
 | `member.offboard.record` | 2 | GET /api/admin/v1/members/:id/offboard-impact · POST /api/admin/v1/members/:id/offboard |
+| `member.read.group-roster` | 2 | GET /api/admin/v1/group-rosters/:id/members · GET /api/app/v1/my/group-rosters/:id/members |
 | `member.update.record` | 2 | PATCH /api/admin/v1/members/:id · PUT /api/admin/v1/members/:id/audience-tags |
 | `membership.set.record` | 2 | PATCH /api/admin/v1/members/:memberId/memberships/:id · POST /api/admin/v1/members/:memberId/memberships |
 | `org.update.node` | 2 | PATCH /api/admin/v1/organizations/:id · PATCH /api/admin/v1/organizations/:id/status |
@@ -13045,10 +13213,10 @@
 | DELETE | /api/admin/v1/role-bindings/:id | Admin - Role Bindings | rbac | RBAC; admission=-; codes=role-binding.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/role-bindings/role-bindings.controller.ts:209; src/modules/role-bindings/role-bindings.controller.ts:229 |
 | DELETE | /api/admin/v1/team-insurance-policies/:id | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:165; src/modules/insurances/team-insurance-policies.controller.ts:186 |
 | DELETE | /api/admin/v1/team-insurance-policies/:id/members/:memberId | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.remove.member; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:258; src/modules/insurances/team-insurance-policies.controller.ts:281 |
-| DELETE | /api/admin/v1/users/:id | Admin - Users | rbac | RBAC; admission=-; codes=user.delete.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:221; src/modules/users/users.controller.ts:241 |
-| DELETE | /api/admin/v1/users/:id/phone | Admin - Users | rbac | RBAC; admission=-; codes=user.phone.clear; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:249; src/modules/users/users.controller.ts:268 |
-| DELETE | /api/admin/v1/users/:id/wechat | Admin - Users | rbac | RBAC; admission=-; codes=user.wechat.clear; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:276; src/modules/users/users.controller.ts:294 |
-| DELETE | /api/admin/v1/users/:id/wecom | Admin - Users | rbac | RBAC; admission=-; codes=user.wecom.clear; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:303; src/modules/users/users.controller.ts:321 |
+| DELETE | /api/admin/v1/users/:id | Admin - Users | rbac | RBAC; admission=-; codes=user.delete.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:222; src/modules/users/users.controller.ts:242 |
+| DELETE | /api/admin/v1/users/:id/phone | Admin - Users | rbac | RBAC; admission=-; codes=user.phone.clear; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:250; src/modules/users/users.controller.ts:269 |
+| DELETE | /api/admin/v1/users/:id/wechat | Admin - Users | rbac | RBAC; admission=-; codes=user.wechat.clear; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:277; src/modules/users/users.controller.ts:297 |
+| DELETE | /api/admin/v1/users/:id/wecom | Admin - Users | rbac | RBAC; admission=-; codes=user.wecom.clear; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:311; src/modules/users/users.controller.ts:331 |
 | DELETE | /api/app/v1/me/avatar | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:363; src/modules/users/controllers/app-me.controller.ts:380 |
 | DELETE | /api/app/v1/me/insurances/:id | Mobile - My Insurances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/insurances/controllers/app-me-insurances.controller.ts:124; src/modules/insurances/controllers/app-me-insurances.controller.ts:148 |
 | DELETE | /api/app/v1/my/activity-place-presets/:id | App - My Activity Places | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:94; src/modules/activities/controllers/app-activity-place-presets.controller.ts:105 |
@@ -13120,6 +13288,8 @@
 | GET | /api/admin/v1/certificates/stats | Admin - Certificates Workbench | rbac | RBAC; admission=-; codes=certificate.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates-workbench.controller.ts:66; src/modules/certificates/certificates-workbench.controller.ts:79 |
 | GET | /api/admin/v1/contents | Admin - Content | rbac | RBAC; admission=-; codes=content.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:91; src/modules/content/content-admin.controller.ts:100 |
 | GET | /api/admin/v1/contents/:id | Admin - Content | rbac | RBAC; admission=-; codes=content.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:103; src/modules/content/content-admin.controller.ts:115 |
+| GET | /api/admin/v1/group-rosters | Admin - Group Rosters | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:32; src/modules/members/group-roster.controller.ts:39 |
+| GET | /api/admin/v1/group-rosters/:id/members | Admin - Group Rosters | rbac | RBAC; admission=-; codes=member.read.group-roster; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:42; src/modules/members/group-roster.controller.ts:62 |
 | GET | /api/admin/v1/me | Admin - Me | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/users/controllers/admin-me.controller.ts:34; src/modules/users/controllers/admin-me.controller.ts:43 |
 | GET | /api/admin/v1/member-insurances | Admin - Member Insurances Workbench | rbac | RBAC; admission=-; codes=member-insurance.read.other; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/member-insurances-workbench.controller.ts:47; src/modules/insurances/member-insurances-workbench.controller.ts:60 |
 | GET | /api/admin/v1/members | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:123; src/modules/members/members.controller.ts:135 |
@@ -13197,9 +13367,9 @@
 | GET | /api/admin/v1/team-join/applications/:id | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:82; src/modules/team-join/team-join-applications.admin.controller.ts:101 |
 | GET | /api/admin/v1/team-join/cycles | Admin - Team Join Cycles | rbac | RBAC; admission=-; codes=team-join-cycle.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-cycles.controller.ts:67; src/modules/team-join/team-join-cycles.controller.ts:73 |
 | GET | /api/admin/v1/team-join/cycles/:id | Admin - Team Join Cycles | rbac | RBAC; admission=-; codes=team-join-cycle.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-cycles.controller.ts:76; src/modules/team-join/team-join-cycles.controller.ts:91 |
-| GET | /api/admin/v1/users | Admin - Users | rbac | RBAC; admission=-; codes=user.read.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:64; src/modules/users/users.controller.ts:73 |
-| GET | /api/admin/v1/users/:id | Admin - Users | rbac | RBAC; admission=-; codes=user.read.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:114; src/modules/users/users.controller.ts:129 |
-| GET | /api/admin/v1/users/options | Admin - Users | rbac | RBAC; admission=-; codes=user.read.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:77; src/modules/users/users.controller.ts:89 |
+| GET | /api/admin/v1/users | Admin - Users | rbac | RBAC; admission=-; codes=user.read.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:65; src/modules/users/users.controller.ts:74 |
+| GET | /api/admin/v1/users/:id | Admin - Users | rbac | RBAC; admission=-; codes=user.read.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:115; src/modules/users/users.controller.ts:130 |
+| GET | /api/admin/v1/users/options | Admin - Users | rbac | RBAC; admission=-; codes=user.read.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:78; src/modules/users/users.controller.ts:90 |
 | GET | /api/app/v1/activities | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:50; src/modules/activities/controllers/app-activities.controller.ts:65 |
 | GET | /api/app/v1/activities/:activityId/positions | Mobile - Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=visibility:app-activity-catalog; engine=authz-scoped | code | src/modules/activities/controllers/app-activities.controller.ts:97; src/modules/activities/controllers/app-activities.controller.ts:117 |
 | GET | /api/app/v1/activities/:activityId/sessions/:sessionId/my-punch-state | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:137; src/modules/attendances/controllers/app-activity-punches.controller.ts:158 |
@@ -13226,6 +13396,8 @@
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId/items | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:86; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:106 |
 | GET | /api/app/v1/my/activity-place-presets | App - My Activity Places | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:60; src/modules/activities/controllers/app-activity-place-presets.controller.ts:71 |
 | GET | /api/app/v1/my/certificates | Mobile - My Certificates | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:42; src/modules/certificates/controllers/app-my-certificates.controller.ts:64 |
+| GET | /api/app/v1/my/group-rosters | Mobile - Group Rosters | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:72; src/modules/members/group-roster.controller.ts:84 |
+| GET | /api/app/v1/my/group-rosters/:id/members | Mobile - Group Rosters | rbac | RBAC; admission=app-member; codes=member.read.group-roster; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:87; src/modules/members/group-roster.controller.ts:108 |
 | GET | /api/app/v1/my/managed-activities | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:241; src/modules/activities/controllers/app-managed-activities.controller.ts:255 |
 | GET | /api/app/v1/my/managed-activities/:activityId | Mobile - Managed Activities | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-managed-activities.controller.ts:1399; src/modules/activities/controllers/app-managed-activities.controller.ts:1418 |
 | GET | /api/app/v1/my/managed-activities/:activityId/allocation-batches/:batchId | Mobile - Managed Activity Allocation Batches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:135; src/modules/activity-registrations/controllers/app-managed-activity-allocation-batches.controller.ts:156 |
@@ -13391,9 +13563,9 @@
 | PATCH | /api/admin/v1/team-insurance-policies/:id | Admin - Team Insurance Policies | rbac | RBAC; admission=-; codes=team-insurance-policy.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/team-insurance-policies.controller.ts:139; src/modules/insurances/team-insurance-policies.controller.ts:162 |
 | PATCH | /api/admin/v1/team-join/applications/:id/gates | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.mark.gate; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:104; src/modules/team-join/team-join-applications.admin.controller.ts:124 |
 | PATCH | /api/admin/v1/team-join/cycles/:id | Admin - Team Join Cycles | rbac | RBAC; admission=-; codes=team-join-cycle.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-cycles.controller.ts:94; src/modules/team-join/team-join-cycles.controller.ts:113 |
-| PATCH | /api/admin/v1/users/:id | Admin - Users | rbac | RBAC; admission=-; codes=user.update.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:132; src/modules/users/users.controller.ts:151 |
-| PATCH | /api/admin/v1/users/:id/role | Admin - Users | rbac | RBAC; admission=-; codes=user.update.role; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:174; src/modules/users/users.controller.ts:196 |
-| PATCH | /api/admin/v1/users/:id/status | Admin - Users | rbac | RBAC; admission=-; codes=user.update.status; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:199; src/modules/users/users.controller.ts:218 |
+| PATCH | /api/admin/v1/users/:id | Admin - Users | rbac | RBAC; admission=-; codes=user.update.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:133; src/modules/users/users.controller.ts:152 |
+| PATCH | /api/admin/v1/users/:id/role | Admin - Users | rbac | RBAC; admission=-; codes=user.update.role; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:175; src/modules/users/users.controller.ts:197 |
+| PATCH | /api/admin/v1/users/:id/status | Admin - Users | rbac | RBAC; admission=-; codes=user.update.status; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:200; src/modules/users/users.controller.ts:219 |
 | PATCH | /api/app/v1/me/insurances/:id | Mobile - My Insurances | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/insurances/controllers/app-me-insurances.controller.ts:95; src/modules/insurances/controllers/app-me-insurances.controller.ts:121 |
 | PATCH | /api/app/v1/me/profile | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:260; src/modules/users/controllers/app-me.controller.ts:274 |
 | PATCH | /api/app/v1/me/team-join/applications/:id/targets | Mobile - My Team Join | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/team-join/team-join-applications.app.controller.ts:98; src/modules/team-join/team-join-applications.app.controller.ts:126 |
@@ -13481,6 +13653,10 @@
 | POST | /api/admin/v1/members | Admin - Members | rbac | RBAC; admission=-; codes=member.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:175; src/modules/members/members.controller.ts:193 |
 | POST | /api/admin/v1/members/:id/account | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:485; src/modules/members/members.controller.ts:508 |
 | POST | /api/admin/v1/members/:id/account/bind | Admin - Members | rbac | RBAC; admission=-; codes=member.bind.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:514; src/modules/members/members.controller.ts:539 |
+| POST | /api/admin/v1/members/:id/account/phone-change/confirm | Admin - Members | rbac | RBAC; admission=-; codes=member.change.login-phone; require=all; scopes=-; engine=authz-scoped | code | src/modules/members/member-login-phone.controller.ts:120; src/modules/members/member-login-phone.controller.ts:147 |
+| POST | /api/admin/v1/members/:id/account/phone-change/isolate | Admin - Members | rbac | RBAC; admission=-; codes=member.change.login-phone; require=all; scopes=-; engine=authz-scoped | code | src/modules/members/member-login-phone.controller.ts:56; src/modules/members/member-login-phone.controller.ts:81 |
+| POST | /api/admin/v1/members/:id/account/phone-change/review | Admin - Members | rbac | RBAC; admission=-; codes=member.change.login-phone; require=all; scopes=-; engine=authz-scoped | code | src/modules/members/member-login-phone.controller.ts:33; src/modules/members/member-login-phone.controller.ts:53 |
+| POST | /api/admin/v1/members/:id/account/phone-change/send-code | Admin - Members | rbac | RBAC; admission=-; codes=member.change.login-phone; require=all; scopes=-; engine=authz-scoped | code | src/modules/members/member-login-phone.controller.ts:84; src/modules/members/member-login-phone.controller.ts:117 |
 | POST | /api/admin/v1/members/:id/account/reopen | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:563; src/modules/members/members.controller.ts:588 |
 | POST | /api/admin/v1/members/:id/account/unbind | Admin - Members | rbac | RBAC; admission=-; codes=member.bind.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:542; src/modules/members/members.controller.ts:560 |
 | POST | /api/admin/v1/members/:id/identity-corrections | Admin - Members | rbac | RBAC; admission=-; codes=member.correct.identity; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:431; src/modules/members/members.controller.ts:455 |
@@ -13529,7 +13705,7 @@
 | POST | /api/admin/v1/team-join/applications/:id/join | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.join.member; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:186; src/modules/team-join/team-join-applications.admin.controller.ts:221 |
 | POST | /api/admin/v1/team-join/applications/:id/withdraw-evaluation | Admin - Team Join Applications | rbac | RBAC; admission=-; codes=team-join-application.evaluate.assessment; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-applications.admin.controller.ts:155; src/modules/team-join/team-join-applications.admin.controller.ts:183 |
 | POST | /api/admin/v1/team-join/cycles | Admin - Team Join Cycles | rbac | RBAC; admission=-; codes=team-join-cycle.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/team-join/team-join-cycles.controller.ts:45; src/modules/team-join/team-join-cycles.controller.ts:64 |
-| POST | /api/admin/v1/users | Admin - Users | rbac | RBAC; admission=-; codes=user.create.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:92; src/modules/users/users.controller.ts:111 |
+| POST | /api/admin/v1/users | Admin - Users | rbac | RBAC; admission=-; codes=user.create.account; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:93; src/modules/users/users.controller.ts:112 |
 | POST | /api/app/v1/activities/:activityId/registration-upload-sessions | Mobile - Activity Registration Upload Sessions | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:78; src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:106 |
 | POST | /api/app/v1/activities/:activityId/registration-upload-sessions/:sessionId/files | Mobile - Activity Registration Upload Sessions | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:109; src/modules/activity-registrations/controllers/app-registration-upload-sessions.controller.ts:163 |
 | POST | /api/app/v1/activities/:activityId/registrations | Mobile - Activity Registrations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-activity-registrations.controller.ts:29; src/modules/activity-registrations/controllers/app-activity-registrations.controller.ts:68 |
@@ -13628,32 +13804,33 @@
 | POST | /api/app/v1/notifications/:id/read | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:147; src/modules/notifications/notification-app.controller.ts:165 |
 | POST | /api/app/v1/notifications/subscriptions/ack | Mobile - Notifications | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/notifications/notification-app.controller.ts:73; src/modules/notifications/notification-app.controller.ts:91 |
 | POST | /api/auth/v1/delegated-token | auth/delegated-token | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=-; principals=SERVICE | code | src/modules/integration-auth/delegated-token.controller.ts:29; src/modules/integration-auth/delegated-token.controller.ts:46 |
-| POST | /api/auth/v1/h5/login | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:157; src/modules/auth/auth.controller.ts:184 |
-| POST | /api/auth/v1/h5/login-sms | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:187; src/modules/auth/auth.controller.ts:207 |
-| POST | /api/auth/v1/h5/login-wecom | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:640 |
-| POST | /api/auth/v1/h5/logout | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:246; src/modules/auth/auth.controller.ts:264 |
-| POST | /api/auth/v1/h5/refresh | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:210; src/modules/auth/auth.controller.ts:236 |
-| POST | /api/auth/v1/login | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:104; src/modules/auth/auth.controller.ts:114 |
-| POST | /api/auth/v1/login-sms | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:489; src/modules/auth/auth.controller.ts:499 |
-| POST | /api/auth/v1/login-sms/send-code | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:460; src/modules/auth/auth.controller.ts:480 |
-| POST | /api/auth/v1/login-wechat | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:508; src/modules/auth/auth.controller.ts:524 |
-| POST | /api/auth/v1/login-wecom | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:616 |
-| POST | /api/auth/v1/login-wecom/authorize | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:588; src/modules/auth/auth.controller.ts:608 |
-| POST | /api/auth/v1/logout | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:145; src/modules/auth/auth.controller.ts:154 |
-| POST | /api/auth/v1/logout-all | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:273; src/modules/auth/auth.controller.ts:287 |
-| POST | /api/auth/v1/password-reset | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:436; src/modules/auth/auth.controller.ts:451 |
-| POST | /api/auth/v1/password-reset/send-code | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:408; src/modules/auth/auth.controller.ts:428 |
-| POST | /api/auth/v1/refresh | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:121; src/modules/auth/auth.controller.ts:136 |
+| POST | /api/auth/v1/h5/login | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:169; src/modules/auth/auth.controller.ts:196 |
+| POST | /api/auth/v1/h5/login-sms | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:199; src/modules/auth/auth.controller.ts:219 |
+| POST | /api/auth/v1/h5/login-wecom | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:652 |
+| POST | /api/auth/v1/h5/logout | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:258; src/modules/auth/auth.controller.ts:276 |
+| POST | /api/auth/v1/h5/refresh | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:222; src/modules/auth/auth.controller.ts:248 |
+| POST | /api/auth/v1/login | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:116; src/modules/auth/auth.controller.ts:126 |
+| POST | /api/auth/v1/login-sms | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:501; src/modules/auth/auth.controller.ts:511 |
+| POST | /api/auth/v1/login-sms/send-code | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:472; src/modules/auth/auth.controller.ts:492 |
+| POST | /api/auth/v1/login-wechat | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:520; src/modules/auth/auth.controller.ts:536 |
+| POST | /api/auth/v1/login-wecom | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:628 |
+| POST | /api/auth/v1/login-wecom/authorize | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:600; src/modules/auth/auth.controller.ts:620 |
+| POST | /api/auth/v1/logout | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:157; src/modules/auth/auth.controller.ts:166 |
+| POST | /api/auth/v1/logout-all | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:285; src/modules/auth/auth.controller.ts:299 |
+| POST | /api/auth/v1/member-phone-change/verify | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:95; src/modules/auth/auth.controller.ts:103 |
+| POST | /api/auth/v1/password-reset | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:448; src/modules/auth/auth.controller.ts:463 |
+| POST | /api/auth/v1/password-reset/send-code | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:420; src/modules/auth/auth.controller.ts:440 |
+| POST | /api/auth/v1/refresh | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:133; src/modules/auth/auth.controller.ts:148 |
 | POST | /api/auth/v1/service-token | auth/service-token | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=-; principals=CLIENT_CREDENTIALS | code | src/modules/integration-auth/service-token.controller.ts:35; src/modules/integration-auth/service-token.controller.ts:49 |
-| POST | /api/auth/v1/step-up/password | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:290; src/modules/auth/auth.controller.ts:316 |
-| POST | /api/auth/v1/step-up/sms | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:344; src/modules/auth/auth.controller.ts:369 |
-| POST | /api/auth/v1/step-up/sms/send-code | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:319; src/modules/auth/auth.controller.ts:341 |
-| POST | /api/auth/v1/step-up/wechat | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:372; src/modules/auth/auth.controller.ts:399 |
-| POST | /api/auth/v1/wechat-bind | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:557; src/modules/auth/auth.controller.ts:575 |
-| POST | /api/auth/v1/wechat-bind/send-code | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:530; src/modules/auth/auth.controller.ts:550 |
-| POST | /api/auth/v1/wecom-bind | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:711; src/modules/auth/auth.controller.ts:731 |
-| POST | /api/auth/v1/wecom-bind/authorize | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:737; src/modules/auth/auth.controller.ts:759 |
-| POST | /api/auth/v1/wecom-bind/send-code | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:684; src/modules/auth/auth.controller.ts:706 |
+| POST | /api/auth/v1/step-up/password | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:302; src/modules/auth/auth.controller.ts:328 |
+| POST | /api/auth/v1/step-up/sms | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:356; src/modules/auth/auth.controller.ts:381 |
+| POST | /api/auth/v1/step-up/sms/send-code | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:331; src/modules/auth/auth.controller.ts:353 |
+| POST | /api/auth/v1/step-up/wechat | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:384; src/modules/auth/auth.controller.ts:411 |
+| POST | /api/auth/v1/wechat-bind | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:569; src/modules/auth/auth.controller.ts:587 |
+| POST | /api/auth/v1/wechat-bind/send-code | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:542; src/modules/auth/auth.controller.ts:562 |
+| POST | /api/auth/v1/wecom-bind | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:723; src/modules/auth/auth.controller.ts:743 |
+| POST | /api/auth/v1/wecom-bind/authorize | Auth | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:749; src/modules/auth/auth.controller.ts:771 |
+| POST | /api/auth/v1/wecom-bind/send-code | Auth | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/auth/auth.controller.ts:696; src/modules/auth/auth.controller.ts:718 |
 | POST | /api/open/v1/recruitment/applications | Public - Recruitment | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/recruitment/recruitment-public.controller.ts:179; src/modules/recruitment/recruitment-public.controller.ts:245 |
 | POST | /api/open/v1/recruitment/applications/query | Public - Recruitment | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/recruitment/recruitment-public.controller.ts:303; src/modules/recruitment/recruitment-public.controller.ts:318 |
 | POST | /api/open/v1/recruitment/applications/query-by-phone | Public - Recruitment | public | PUBLIC; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/recruitment/recruitment-public.controller.ts:367; src/modules/recruitment/recruitment-public.controller.ts:385 |
@@ -13703,7 +13880,7 @@
 | PUT | /api/admin/v1/contents/:id/cover | Admin - Content | rbac | RBAC; admission=-; codes=content.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:303; src/modules/content/content-admin.controller.ts:323 |
 | PUT | /api/admin/v1/members/:id/audience-tags | Admin - Members | rbac | RBAC; admission=-; codes=member.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:339; src/modules/members/members.controller.ts:356 |
 | PUT | /api/admin/v1/notification-wechat-templates/:typeCode | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.update.template; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-wechat-template.admin.controller.ts:43; src/modules/notifications/notification-wechat-template.admin.controller.ts:61 |
-| PUT | /api/admin/v1/users/:id/password | Admin - Users | rbac | RBAC; admission=-; codes=user.reset.password; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:154; src/modules/users/users.controller.ts:171 |
+| PUT | /api/admin/v1/users/:id/password | Admin - Users | rbac | RBAC; admission=-; codes=user.reset.password; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:155; src/modules/users/users.controller.ts:172 |
 | PUT | /api/app/v1/me/password | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:391; src/modules/users/controllers/app-me.controller.ts:423 |
 | PUT | /api/app/v1/me/phone | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:468; src/modules/users/controllers/app-me.controller.ts:501 |
 | PUT | /api/app/v1/me/wechat | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:528; src/modules/users/controllers/app-me.controller.ts:557 |

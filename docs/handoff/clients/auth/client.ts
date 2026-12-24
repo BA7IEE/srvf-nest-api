@@ -2,7 +2,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:644f49dcdfb57c4267c02458bb50cb10c226af81af213936004262b2e1892e89
+// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -37,6 +37,7 @@ import type {
   StepUpRolePermissionSetDto,
   StepUpSmsDto,
   StepUpWechatDto,
+  VerifyMemberPhoneChangeDto,
   WechatBindDto,
   WechatLoginResponseDto,
   WecomAuthorizeDto,
@@ -105,6 +106,10 @@ export function createAuthClient(fetcher: Fetcher) {
     /** 撤销该用户全部未过期且未撤销的 refresh token(本人调;不吊销 access) [auth] */
     AuthControllerLogoutAll(): Promise<ApiEnvelope<LogoutAllResponseDto>> {
       return fetcher<LogoutAllResponseDto>({ method: "POST", path: "/api/auth/v1/logout-all" });
+    },
+    /** 队员本人核验管理员协助换号的新号码，不登录、不返回个人信息 [public] */
+    AuthControllerVerifyMemberPhoneChange(body: VerifyMemberPhoneChangeDto): Promise<ApiEnvelope<Record<string, unknown> | null>> {
+      return fetcher<Record<string, unknown> | null>({ method: "POST", path: "/api/auth/v1/member-phone-change/verify", body });
     },
     /** 短信验证码重置密码(撤销全部 refresh;不自动登录) [public] */
     AuthControllerResetPasswordBySms(body: ResetPasswordBySmsDto): Promise<ApiEnvelope<Record<string, unknown> | null>> {

@@ -1,3 +1,4 @@
+import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import { createHmac } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -93,26 +94,8 @@ describe('activity batch5 punch runtime', () => {
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    restoreSystemTime();
   });
-
-  function freezeSystemTime(now: Date): void {
-    jest.useFakeTimers({
-      doNotFake: [
-        'hrtime',
-        'nextTick',
-        'performance',
-        'queueMicrotask',
-        'setImmediate',
-        'clearImmediate',
-        'setInterval',
-        'clearInterval',
-        'setTimeout',
-        'clearTimeout',
-      ],
-    });
-    jest.setSystemTime(now);
-  }
 
   async function createScenario(input?: {
     locationRequired?: boolean;
@@ -1012,7 +995,7 @@ describe('activity batch5 punch runtime', () => {
 
     // 第一段把墙钟推进到 2099；先恢复真实时间再登录/报名第二个夹具，避免把测试 JWT
     // 自己判成过期。第二段业务时间仍在下方重新冻结，不改变任何验收断言。
-    jest.useRealTimers();
+    restoreSystemTime();
     const expiredWindow = await createScenario();
     await submitApplicant(expiredWindow);
     const [expiredCheckIn, expiredCheckOut] = await Promise.all([

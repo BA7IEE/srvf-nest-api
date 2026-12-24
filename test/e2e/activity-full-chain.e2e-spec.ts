@@ -1,3 +1,4 @@
+import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import { readFileSync } from 'node:fs';
 
@@ -217,7 +218,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
   }, 180_000);
 
   afterEach(() => {
-    jest.useRealTimers();
+    restoreSystemTime();
   });
 
   afterAll(async () => {
@@ -289,24 +290,6 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
   }
 
   /** 只伪造 Date;定时器一律放行(fake timers 碰 DB 会挂 suite)。 */
-  function freezeSystemTime(now: Date): void {
-    jest.useFakeTimers({
-      doNotFake: [
-        'hrtime',
-        'nextTick',
-        'performance',
-        'queueMicrotask',
-        'setImmediate',
-        'clearImmediate',
-        'setInterval',
-        'clearInterval',
-        'setTimeout',
-        'clearTimeout',
-      ],
-    });
-    jest.setSystemTime(now);
-  }
-
   /** envelope 里的字段类型是 unknown;这两个读取器把「不是字符串/数字」显式收敛成空值。 */
   function text(value: unknown): string {
     return typeof value === 'string' ? value : '';
@@ -975,7 +958,7 @@ describe('活动全链路贯通(14 站 · 8 条接缝)', () => {
     // 断点②第三次现形:`ActivityBatchJob.availableAt` 默认取**数据库时钟**,而
     // `claimJob` 拿**应用时钟**去比 —— 应用时钟冻在过去时该任务永远不可领取。
     // 账本这半条链本来就锚在数据库时间上,故此处放开假时钟(并重新登录换新 token)。
-    jest.useRealTimers();
+    restoreSystemTime();
     const managerAuthRealtime = (await loginAs(app, managerUsername)).authHeader;
 
     const postingBatch = await prisma.ledgerPostingBatch.findFirstOrThrow({

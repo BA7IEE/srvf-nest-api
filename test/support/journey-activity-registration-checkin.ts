@@ -1,3 +1,4 @@
+import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
@@ -17,24 +18,6 @@ import { createTestUser } from '../fixtures/users.fixture';
 import { httpServer } from '../helpers/http-server';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 import { journeyPrisma, type JourneyRuntime } from './journey-runtime';
-
-function freezeClock(now: Date): void {
-  jest.useFakeTimers({
-    now,
-    doNotFake: [
-      'hrtime',
-      'nextTick',
-      'performance',
-      'queueMicrotask',
-      'setImmediate',
-      'clearImmediate',
-      'setInterval',
-      'clearInterval',
-      'setTimeout',
-      'clearTimeout',
-    ],
-  });
-}
 
 /** Only identity/organization/rule prerequisites are inserted; all activity facts are produced by the API. */
 export async function runActivityRegistrationCheckInJourney(
@@ -109,7 +92,7 @@ export async function runActivityRegistrationCheckInJourney(
   }
   const ownerPath = '/api/app/v1/my/managed-activities';
   try {
-    freezeClock(at(-90));
+    freezeSystemTime(at(-90));
     const created = await post(
       ownerPath,
       owner,
@@ -217,7 +200,7 @@ export async function runActivityRegistrationCheckInJourney(
       .set('Authorization', (await loginAs(runtime.app, owner)).authHeader)
       .send({})
       .expect(200);
-    freezeClock(at(-30));
+    freezeSystemTime(at(-30));
     const allocation = await post(
       managed + '/allocation-batches',
       owner,
@@ -261,7 +244,7 @@ export async function runActivityRegistrationCheckInJourney(
     }
     const checkInToken = await qr('check_in');
     const checkOutToken = options ? await qr('check_out') : '';
-    freezeClock(start);
+    freezeSystemTime(start);
     const punchPath = appActivity + '/sessions/' + sessionId + '/punches/';
     const checkInBody = { qrToken: checkInToken, eventKey: tag + '-punch-in' };
     const checkedIn = await post(punchPath + 'check-in', applicant, checkInBody, 201);
@@ -274,7 +257,7 @@ export async function runActivityRegistrationCheckInJourney(
       where: { participationIdentity: { registrationId }, eventTypeCode: 'check_in' },
     });
     if (options && finalReviewer) {
-      freezeClock(end);
+      freezeSystemTime(end);
       const checkedOut = await post(
         punchPath + 'check-out',
         applicant,
@@ -290,7 +273,7 @@ export async function runActivityRegistrationCheckInJourney(
           checkOutAt: end,
         },
       });
-      freezeClock(at(hours * 60 + 20));
+      freezeSystemTime(at(hours * 60 + 20));
       const seal = await post(managed + '/evidence-seals', owner, {});
       const draft = await post(managed + '/settlement/generate', owner, {
         operationKey: tag + '-generate',
@@ -318,7 +301,7 @@ export async function runActivityRegistrationCheckInJourney(
         ...reviewBody,
         operationKey: tag + '-final',
       });
-      jest.useRealTimers();
+      restoreSystemTime();
       const postingBatch = await db.ledgerPostingBatch.findFirstOrThrow({
         where: { settlementVersionId },
       });
@@ -361,6 +344,6 @@ export async function runActivityRegistrationCheckInJourney(
       checkInCount,
     };
   } finally {
-    jest.useRealTimers();
+    restoreSystemTime();
   }
 }

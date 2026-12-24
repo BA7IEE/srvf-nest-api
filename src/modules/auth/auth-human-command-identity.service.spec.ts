@@ -29,7 +29,10 @@ describe('AuthHumanCommandIdentityService', () => {
     await expect(service.authenticate(token)).resolves.toEqual(user);
     await expect(service.authenticate(token)).resolves.toEqual(user);
     expect(validate).toHaveBeenCalledTimes(2);
-    expect(validate).toHaveBeenLastCalledWith(payload);
+    expect(validate).toHaveBeenLastCalledWith({
+      ...payload,
+      iat: jwt.verify<{ iat: number }>(token).iat,
+    });
   });
 
   it.each([

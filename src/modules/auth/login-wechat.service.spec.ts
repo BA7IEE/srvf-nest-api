@@ -48,7 +48,8 @@ function makeMocks() {
   const $queryRaw = jest
     .fn<Promise<Array<{ id: string }>>, [unknown]>()
     .mockResolvedValue([{ id: 'u-1' }]);
-  const prisma = { user, refreshToken, $transaction, $queryRaw };
+  const smsVerificationCode = { findFirst: jest.fn().mockResolvedValue({ id: 'consumed' }) };
+  const prisma = { user, refreshToken, smsVerificationCode, $transaction, $queryRaw };
   // 回调式把 prisma mock 自身当 tx 传入(沿 users.service.spec 双模范式)
   $transaction.mockImplementation((arg: unknown) =>
     typeof arg === 'function'

@@ -33,7 +33,11 @@ import {
 import { computeActivityTemplateDefinitionHash } from '../../src/modules/activities/activity-template-definition';
 import { loadTestEnv } from '../setup/load-env';
 import { assertTestDatabaseUrl } from '../setup/test-db';
-import { deployPreRetirementMigrations } from '../helpers/pre-retirement-migration-prefix';
+import { addHistoricalLoginProjection } from '../helpers/historical-login-projection';
+import {
+  deployPreRetirementMigrations,
+  PRE_RETIREMENT_MIGRATION_COUNT,
+} from '../helpers/pre-retirement-migration-prefix';
 import { deriveWorkerTestDbName, deriveTestDbName } from '../setup/worktree-db';
 
 // One named role test runs in the dedicated scratch DB, not a worker's business
@@ -150,6 +154,9 @@ describe('D3 actual LOGIN, collection guards and full-scale first probe (w98 onl
     expect(database).toBe(deriveWorkerTestDbName(98));
     // This leased scratch database verifies historical shadow evidence, which needs the old source tables.
     deployPreRetirementMigrations();
+    await admin.$transaction((tx) =>
+      addHistoricalLoginProjection(tx, PRE_RETIREMENT_MIGRATION_COUNT),
+    );
     expect(
       sql(
         `SELECT count(*) FROM pg_roles WHERE rolname IN (${ROLES.map((r) => "'" + r + "'").join(',')})`,
@@ -1036,6 +1043,12 @@ describe('D3 actual LOGIN, collection guards and full-scale first probe (w98 onl
       registrar.$executeRaw`INSERT INTO "ContributionShadowDispositionApprovalReceipt" (id) VALUES ('forged')`,
     ).rejects.toThrow();
     await expect(registrar.$queryRaw`SELECT * FROM "User"`).rejects.toThrow();
+    await expect(
+      registrar.$queryRaw`SELECT "lastIssuedAt" FROM "UserLoginSecurity"`,
+    ).rejects.toThrow();
+    await expect(
+      registrar.$executeRaw`UPDATE "UserLoginSecurity" SET "phoneChangeHold" = false WHERE false`,
+    ).rejects.toThrow();
     await expect(
       registrar.$transaction(async (tx) => {
         await tx.$executeRaw`SET LOCAL ROLE srvf_d3_reader_w98_fixture`;

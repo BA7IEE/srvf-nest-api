@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:644f49dcdfb57c4267c02458bb50cb10c226af81af213936004262b2e1892e89
+// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -158,6 +158,8 @@ import type {
   AppEmergencyTimePolicySelectionInputDto,
   AppEvidenceSealResultDto,
   AppGateStatusDto,
+  AppGroupRosterMemberDto,
+  AppGroupRosterOptionDto,
   AppInitialActivityPublishReviewResponseDto,
   AppInlineCreationPlaceDto,
   AppLedgerAttendanceSegmentDto,
@@ -667,6 +669,14 @@ export function createAppClient(fetcher: Fetcher) {
     /** 我的证书列表(本人 pending / verified / expired / rejected 全部可见;分页 + 可选 certStatusCode / certTypeCode 过滤) [auth] */
     AppMyCertificatesControllerListMyCertificates(query?: { "page"?: number; "pageSize"?: number; "certStatusCode"?: "pending" | "verified" | "expired" | "rejected"; "certCategoryCode"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppMyCertificateDto[] }>> {
       return fetcher<PageResultDto & { "items": AppMyCertificateDto[] }>({ method: "GET", path: "/api/app/v1/my/certificates", query });
+    },
+    /** 手机端读取本人可看的小组名册选项 [auth] */
+    AppGroupRosterControllerOptions(): Promise<ApiEnvelope<AppGroupRosterOptionDto[]>> {
+      return fetcher<AppGroupRosterOptionDto[]>({ method: "GET", path: "/api/app/v1/my/group-rosters" });
+    },
+    /** 手机端分页查本人有效任职的小组成员 [rbac: member.read.group-roster] */
+    AppGroupRosterControllerList(id: string, query?: { "page"?: number; "pageSize"?: number; "keyword"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppGroupRosterMemberDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppGroupRosterMemberDto[] }>({ method: "GET", path: `/api/app/v1/my/group-rosters/${id}/members`, query });
     },
     /** App 我发起或承担责任的活动分页 [auth] */
     AppManagedActivitiesControllerList(query?: { "page"?: number; "pageSize"?: number; "statusCode"?: "draft" | "published" | "cancelled" | "completed" | "archived"; "includeArchived"?: boolean }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedActivityListItemDto[] }>> {

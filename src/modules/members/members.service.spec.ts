@@ -301,6 +301,7 @@ describe('MembersService member lifecycle authorization closure', () => {
         update: jest.fn().mockResolvedValue(undefined),
       },
       refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      smsVerificationCode: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       memberOrganizationMembership: {
         findMany: jest.fn().mockResolvedValue([
           {

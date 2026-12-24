@@ -565,7 +565,7 @@ export class MembersController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      '退号重开:软删旧号 + 开新号(新手机号),单事务原子("账号打错了"一步修复) [rbac: member.grant.account]',
+      '退号重开（同一事务软删旧账号并以新号开户，原账号直接授权不转移，原号仍可能被占用。只更换登录号请走队员换号核验流程） [rbac: member.grant.account]',
   })
   @ApiWrappedOkResponse(GrantMemberAccountResponseDto)
   @ApiBizErrorResponse(

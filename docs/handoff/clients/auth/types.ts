@@ -3,7 +3,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:644f49dcdfb57c4267c02458bb50cb10c226af81af213936004262b2e1892e89
+// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher } from '../shared/types';
@@ -103,7 +103,7 @@ export interface SendWecomBindCodeDto {
 }
 
 export interface StepUpPasswordDto {
-  "action": "PHONE_BIND" | "WECHAT_BIND" | "WECOM_BIND" | "RBAC_ROLE_PERMISSION_SET_REPLACE";
+  "action": "MEMBER_PHONE_CHANGE" | "PHONE_BIND" | "WECHAT_BIND" | "WECOM_BIND" | "RBAC_ROLE_PERMISSION_SET_REPLACE";
   "password": string;
   "rolePermissionSet"?: StepUpRolePermissionSetDto;
 }
@@ -129,6 +129,12 @@ export interface StepUpWechatDto {
   "action": "PHONE_BIND" | "WECHAT_BIND" | "WECOM_BIND" | "RBAC_ROLE_PERMISSION_SET_REPLACE";
   "code": string;
   "rolePermissionSet"?: StepUpRolePermissionSetDto;
+}
+
+export interface VerifyMemberPhoneChangeDto {
+  "memberNo": string;
+  "phone": string;
+  "code": string;
 }
 
 export interface WechatBindDto {

@@ -1,3 +1,4 @@
+import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import type { INestApplication } from '@nestjs/common';
 import {
   BindingScopeType,
@@ -172,28 +173,8 @@ describe('activity batch4 onsite participation', () => {
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    restoreSystemTime();
   });
-
-  function freezeSystemTime(now: Date): void {
-    // Only Date is faked: HTTP, Prisma, and Node scheduling must stay real so Supertest does not
-    // stall while asserting the exact activity-end boundary.
-    jest.useFakeTimers({
-      doNotFake: [
-        'hrtime',
-        'nextTick',
-        'performance',
-        'queueMicrotask',
-        'setImmediate',
-        'clearImmediate',
-        'setInterval',
-        'clearInterval',
-        'setTimeout',
-        'clearTimeout',
-      ],
-    });
-    jest.setSystemTime(now);
-  }
 
   const onsitePath = (activityId: string) =>
     '/api/app/v1/my/managed-activities/' + activityId + '/onsite-participations';
@@ -1255,7 +1236,7 @@ describe('activity batch4 onsite participation', () => {
         ATTENDANCE_MESSAGES.notYet,
       );
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
     }
     return { scenario, ids, startAt, endAt };
   }
@@ -1574,7 +1555,7 @@ describe('activity batch4 onsite participation', () => {
         ATTENDANCE_MESSAGES.notYet,
       );
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
     }
     await prisma.activitySession.update({
       where: { id: sessionId },
@@ -2459,7 +2440,7 @@ describe('activity batch4 onsite participation', () => {
             })
             .expect(201);
         } finally {
-          jest.useRealTimers();
+          restoreSystemTime();
         }
       } else {
         await imported(scenario, ids[0], 'check_out', endAt);
@@ -2528,7 +2509,7 @@ describe('activity batch4 onsite participation', () => {
     try {
       await addOnsite(scenario);
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
     }
     await prisma.activity.update({
       where: { id: scenario.activityId },
@@ -2771,7 +2752,7 @@ describe('activity batch4 onsite participation', () => {
         .send({ operationKey: 'correct-arrival-1', reason: '本人确认实际到场' })
         .expect(201);
     } finally {
-      jest.useRealTimers();
+      restoreSystemTime();
     }
     const effective = await prisma.attendancePunchEvent.findFirstOrThrow({
       where: { supersedesEventId: original.id },

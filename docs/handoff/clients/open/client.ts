@@ -2,7 +2,7 @@
 // surface: Open 无账号公开面
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:644f49dcdfb57c4267c02458bb50cb10c226af81af213936004262b2e1892e89
+// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -63,7 +63,7 @@ export function createOpenClient(fetcher: Fetcher) {
     RecruitmentPublicControllerQuery(body: RecruitmentQueryDto): Promise<ApiEnvelope<RecruitmentApplicationProgressDto>> {
       return fetcher<RecruitmentApplicationProgressDto>({ method: "POST", path: "/api/open/v1/recruitment/applications/query", body });
     },
-    /** 公开查询本人报名进度②(手机+验证码;无账号;验码消费一码 → 手机定位最近一条报名进度模型,与微信 code 查询同出参/同派生口径;F4:发号后〔报名行 phone 已清〕经账号 phone / 档案手机锚 fall-through 返 stage=volunteer 引导态;码错→24010 / 无匹配→28002;throttler recruitment) [public] */
+    /** 公开查询本人报名进度②(手机+验证码;无账号;验码消费一码 → 手机定位最近一条报名进度模型,与微信 code 查询同出参/同派生口径;F4:发号后〔报名行 phone 已清〕仅经当前有效账号已核验登录手机号 返 stage=volunteer 引导态;码错→24010 / 无匹配→28002;throttler recruitment) [public] */
     RecruitmentPublicControllerQueryByPhone(body: RecruitmentQueryByPhoneDto): Promise<ApiEnvelope<RecruitmentApplicationProgressDto>> {
       return fetcher<RecruitmentApplicationProgressDto>({ method: "POST", path: "/api/open/v1/recruitment/applications/query-by-phone", body });
     },

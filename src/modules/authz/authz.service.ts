@@ -248,6 +248,38 @@ export class AuthzService {
     return this.organizationScopeFromGrants(await this.validGrantsWithCode(user, action, tx), tx);
   }
 
+  // 仅供敏感身份操作保护目标账号。包括直接绑定、任职与分管，沿用同一任期判定。
+  async activeGrantsForIdentityReview(user: CurrentUserPayload, tx: Prisma.TransactionClient) {
+    const grants = await this.collectGrants(user, tx);
+    return grants
+      .filter((grant) => grant.valid)
+      .map((grant) => ({
+        roleId: grant.roleId,
+        source: grant.source,
+        principalType: grant.principalType,
+        sourceId: grant.bindingId ?? grant.positionAssignmentId ?? grant.supervisionAssignmentId,
+        scope: grant.scopeType,
+        org: grant.scopeOrgId,
+        activity: grant.scopeActivityId,
+        resource: grant.scopeResourceType,
+        resourceId: grant.scopeResourceId,
+      }));
+  }
+
+  // 名册需要的是确切任职，不是任职能覆盖的整棵树。直接绑定、分管和超管短路
+  // 都不能替代职务授权。业务层在同一快照内复核岗位、组织和在组关系。
+  async groupRosterPositions(user: CurrentUserPayload, tx: Prisma.TransactionClient) {
+    const grants = await this.validGrantsWithCode(user, 'member.read.group-roster', tx);
+    const leaders: string[] = [];
+    const deputies: string[] = [];
+    for (const grant of grants) {
+      if (grant.source !== 'position' || !grant.positionAssignmentId || !grant.scopeOrgId) continue;
+      if (grant.roleCode === 'group-manager') leaders.push(grant.positionAssignmentId);
+      if (grant.roleCode === 'group-readonly') deputies.push(grant.positionAssignmentId);
+    }
+    return { leaders, deputies };
+  }
+
   private async validGrantsWithCode(
     user: CurrentUserPayload,
     action: string,

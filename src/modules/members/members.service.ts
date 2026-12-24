@@ -1,3 +1,4 @@
+import { revokeLoginCredentials } from '../auth/login-revocation';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import {
@@ -771,9 +772,10 @@ export class MembersService {
       let accountDisabled = false;
       let refreshTokensRevoked = 0;
       if (linked && linked.status !== UserStatus.DISABLED) {
+        await revokeLoginCredentials(tx, linked.id);
         await tx.user.update({ where: { id: linked.id }, data: { status: UserStatus.DISABLED } });
         const revoked = await tx.refreshToken.updateMany({
-          where: { userId: linked.id, revokedAt: null, expiresAt: { gt: now } },
+          where: { userId: linked.id, revokedAt: null },
           data: { revokedAt: now, revokedReason: 'admin-disable' },
         });
         accountDisabled = true;
