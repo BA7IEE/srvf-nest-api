@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:dd297beb68185667670a9cfe55ee0d7c1758bf74b69378af0849fb673664fe1b
+// inputDigest: sha256:0d7b93b548758dc823f7dff06032bc474a5d0ca29b033e4890ab9e8ca19b26b0
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -332,6 +332,7 @@ import type {
   NotificationWecomReplayResultDto,
   OrganizationOptionItemDto,
   OrganizationOptionsResponseDto,
+  OrganizationReadDto,
   OrganizationResponseDto,
   OrganizationSupervisorDto,
   OrganizationTreeNodeDto,
@@ -1349,8 +1350,8 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<NotificationAdminDetailDto>({ method: "POST", path: `/api/admin/v1/notifications/${id}/unpublish` });
     },
     /** 列出组织节点(分页;parentId=null 过滤根节点) [rbac: org.read.node] */
-    OrganizationsControllerList(query?: { "page"?: number; "pageSize"?: number; "parentId"?: string; "nodeTypeCode"?: string; "status"?: "ACTIVE" | "INACTIVE"; "q"?: string; "nameContains"?: string; "codeContains"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": OrganizationResponseDto[] }>> {
-      return fetcher<PageResultDto & { "items": OrganizationResponseDto[] }>({ method: "GET", path: "/api/admin/v1/organizations", query });
+    OrganizationsControllerList(query?: { "page"?: number; "pageSize"?: number; "parentId"?: string; "nodeTypeCode"?: string; "status"?: "ACTIVE" | "INACTIVE"; "q"?: string; "nameContains"?: string; "codeContains"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": OrganizationReadDto[] }>> {
+      return fetcher<PageResultDto & { "items": OrganizationReadDto[] }>({ method: "GET", path: "/api/admin/v1/organizations", query });
     },
     /** 创建组织节点(parentId 不传 = 根节点;V2 第一阶段单根上限 1) [rbac: org.create.node] */
     OrganizationsControllerCreate(body: CreateOrganizationDto): Promise<ApiEnvelope<OrganizationResponseDto>> {
@@ -1373,8 +1374,8 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<OrganizationTreeWithSummaryNodeDto[]>({ method: "GET", path: "/api/admin/v1/organizations/tree-with-summary", query });
     },
     /** 组织节点详情 [rbac: org.read.node] */
-    OrganizationsControllerFindOne(id: string): Promise<ApiEnvelope<OrganizationResponseDto>> {
-      return fetcher<OrganizationResponseDto>({ method: "GET", path: `/api/admin/v1/organizations/${id}` });
+    OrganizationsControllerFindOne(id: string): Promise<ApiEnvelope<OrganizationReadDto>> {
+      return fetcher<OrganizationReadDto>({ method: "GET", path: `/api/admin/v1/organizations/${id}` });
     },
     /** 更新组织节点(name / sortOrder / nodeTypeCode;**禁止改 parentId**) [rbac: org.update.node] */
     OrganizationsControllerUpdate(id: string, body: UpdateOrganizationDto): Promise<ApiEnvelope<OrganizationResponseDto>> {
@@ -1449,7 +1450,7 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<void>({ method: "DELETE", path: `/api/admin/v1/position-rules/${id}` });
     },
     /** 列出职务定义(分页 + 过滤 categoryCode / status) [rbac: position.read.definition] */
-    PositionsControllerList(query?: { "page"?: number; "pageSize"?: number; "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF"; "status"?: "ACTIVE" | "INACTIVE" }): Promise<ApiEnvelope<PageResultDto & { "items": PositionResponseDto[] }>> {
+    PositionsControllerList(query?: { "page"?: number; "pageSize"?: number; "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF" | "TECHNICAL"; "status"?: "ACTIVE" | "INACTIVE" }): Promise<ApiEnvelope<PageResultDto & { "items": PositionResponseDto[] }>> {
       return fetcher<PageResultDto & { "items": PositionResponseDto[] }>({ method: "GET", path: "/api/admin/v1/positions", query });
     },
     /** 创建职务定义(code kebab 唯一) [rbac: position.create.definition] */
@@ -1457,7 +1458,7 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<PositionResponseDto>({ method: "POST", path: "/api/admin/v1/positions", body });
     },
     /** 职务选择器投影(q 模糊 name;limit≤100,默认 20) [rbac: position.read.definition] */
-    PositionsControllerOptions(query?: { "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF"; "status"?: "ACTIVE" | "INACTIVE"; "q"?: string; "limit"?: number }): Promise<ApiEnvelope<PositionOptionsResponseDto>> {
+    PositionsControllerOptions(query?: { "organizationId"?: string; "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF" | "TECHNICAL"; "status"?: "ACTIVE" | "INACTIVE"; "q"?: string; "limit"?: number }): Promise<ApiEnvelope<PositionOptionsResponseDto>> {
       return fetcher<PositionOptionsResponseDto>({ method: "GET", path: "/api/admin/v1/positions/options", query });
     },
     /** 职务定义详情(软删返 404) [rbac: position.read.definition] */

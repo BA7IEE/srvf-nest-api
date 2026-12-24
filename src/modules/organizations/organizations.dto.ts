@@ -39,6 +39,7 @@ export class OrganizationResponseDto {
 
   @ApiPropertyOptional({
     description: '组织缩写(null = 未设置;全局唯一)',
+    type: String,
     example: 'SRVF',
     nullable: true,
   })
@@ -46,6 +47,7 @@ export class OrganizationResponseDto {
 
   @ApiPropertyOptional({
     description: '父级自引用(null = 根节点;V2 第一阶段单根上限 1)',
+    type: String,
     nullable: true,
   })
   parentId!: string | null;
@@ -317,13 +319,13 @@ export class OrganizationOptionItemDto {
   @ApiProperty({ description: '展示标签(= name)' })
   label!: string;
 
-  @ApiPropertyOptional({ description: '组织缩写', nullable: true })
+  @ApiPropertyOptional({ description: '组织缩写', nullable: true, type: String })
   code!: string | null;
 
   @ApiProperty({ description: '节点类别字典 code' })
   nodeTypeCode!: string;
 
-  @ApiPropertyOptional({ description: '父级 id(null = 根节点)', nullable: true })
+  @ApiPropertyOptional({ description: '父级 id(null = 根节点)', nullable: true, type: String })
   parentId!: string | null;
 }
 
@@ -342,7 +344,7 @@ export class OrganizationTreeOptionItemDto {
   @ApiProperty({ description: '展示标签(= name)' })
   label!: string;
 
-  @ApiPropertyOptional({ description: '组织缩写', nullable: true })
+  @ApiPropertyOptional({ description: '组织缩写', nullable: true, type: String })
   code!: string | null;
 
   @ApiProperty({
@@ -363,7 +365,7 @@ export class OrganizationTreeWithSummaryNodeDto {
   @ApiProperty({ description: '组织名称' })
   name!: string;
 
-  @ApiPropertyOptional({ description: '组织缩写', nullable: true })
+  @ApiPropertyOptional({ description: '组织缩写', nullable: true, type: String })
   code!: string | null;
 
   @ApiProperty({ description: '节点类型字典 code' })
