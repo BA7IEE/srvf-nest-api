@@ -1,3 +1,4 @@
+import * as inventory from '../../test/helpers/migration-inventory';
 import { createHash } from 'node:crypto';
 import { compileCorrectionInstallation } from '../../scripts/r5-correction-installation';
 import { compileCorrectionUpgrade } from '../../scripts/r5-correction-upgrade';
@@ -53,9 +54,37 @@ const previous = {
   recordSha256: '1874a7f1d946e33d8389d0e4e237eed3033de2c923b0ee3be41f9b20aa370711',
   targetSha256: 'b58cc105a7939fa8153c0d31a1315141326c005702c430eab3e414fe801ed397',
 };
-const upgrade = compileCorrectionUpgrade({ identity, previous });
+// 校验整个当前目录后，仅在旧离线工具的历史用例中重建被批准的 173 份清单。
+// 编译器本身仍会核对 169 / 173 的精确摘要，绝不对现有新版目录放行。
+function compileHistorical(input: Parameters<typeof compileCorrectionUpgrade>[0]) {
+  const full = inventory.currentMigrationInventory();
+  const migrations = inventory.historicalMigrationSources(
+    full,
+    '20261222113000_activity_department_visibility',
+  );
+  const historical = jest.spyOn(inventory, 'currentMigrationInventory').mockReturnValue({
+    names: migrations.map((migration) => migration.name),
+    count: migrations.length,
+    migrations,
+  });
+  try {
+    return compileCorrectionUpgrade(input);
+  } finally {
+    historical.mockRestore();
+  }
+}
+
+const upgrade = compileHistorical({ identity, previous });
 
 describe('qualified correction installations, 169 to 173 only', () => {
+  it('refuses the actual current inventory including the login phone migration', () => {
+    expect(inventory.currentMigrationInventory().names).toContain(
+      '20261224140000_member_login_phone_change',
+    );
+    expect(() => compileCorrectionUpgrade({ identity, previous })).toThrow(
+      'R5_UNREVIEWED_UPGRADE_PATH',
+    );
+  });
   it('reproduces the old record exactly and checks the old catalog before any migration', () => {
     expect(sha(previous.recordJson)).toBe(previous.recordSha256);
     expect(humanCorrectionTargetSha256(old)).toBe(previous.targetSha256);
@@ -120,9 +149,7 @@ describe('qualified correction installations, 169 to 173 only', () => {
     { ordinaryRole: { name: 'ordinary_api', oid: 90 } },
     { approvalReference },
   ])('rejects rebinding to a different identity or the same approval %#', (delta) => {
-    expect(() =>
-      compileCorrectionUpgrade({ identity: { ...identity, ...delta }, previous }),
-    ).toThrow();
+    expect(() => compileHistorical({ identity: { ...identity, ...delta }, previous })).toThrow();
   });
   it('rejects modified bytes, a different approved pin and a re-hashed catalog supplied as evidence', () => {
     for (const delta of [
@@ -130,16 +157,14 @@ describe('qualified correction installations, 169 to 173 only', () => {
       { targetSha256: fresh.targetSha256 },
       { approvalReference: 'test/wrong' },
     ])
-      expect(() =>
-        compileCorrectionUpgrade({ identity, previous: { ...previous, ...delta } }),
-      ).toThrow();
+      expect(() => compileHistorical({ identity, previous: { ...previous, ...delta } })).toThrow();
     for (const source of [
       fresh.installedRecord(receipts).source,
       { ...old.source, supplementalCatalog: after.supplemental },
     ]) {
       const recordJson = JSON.stringify({ ...old, source });
       expect(() =>
-        compileCorrectionUpgrade({
+        compileHistorical({
           identity,
           previous: { ...previous, recordJson, recordSha256: sha(recordJson) },
         }),

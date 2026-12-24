@@ -131,6 +131,7 @@ export class LogoutAllResponseDto {
 }
 
 export enum StepUpAction {
+  MEMBER_PHONE_CHANGE = 'MEMBER_PHONE_CHANGE',
   PHONE_BIND = 'PHONE_BIND',
   WECHAT_BIND = 'WECHAT_BIND',
   // 企业微信接入 T3(2026-08-02;冻结稿 §7.4)。
@@ -225,17 +226,21 @@ export class StepUpPasswordDto {
   rolePermissionSet?: StepUpRolePermissionSetDto;
 }
 
+const nonPasswordActions = Object.values(StepUpAction).filter(
+  (action) => action !== StepUpAction.MEMBER_PHONE_CHANGE,
+);
+
 export class SendStepUpSmsCodeDto {
   @ApiProperty({
     description: '随后短信 step-up proof 允许执行的身份动作;验证码只发往当前绑定手机号',
-    enum: StepUpAction,
+    enum: nonPasswordActions,
   })
   @IsEnum(StepUpAction)
   action!: StepUpAction;
 }
 
 export class StepUpSmsDto {
-  @ApiProperty({ description: '本次 proof 允许执行的身份动作', enum: StepUpAction })
+  @ApiProperty({ description: '本次 proof 允许执行的身份动作', enum: nonPasswordActions })
   @IsEnum(StepUpAction)
   action!: StepUpAction;
 
@@ -260,7 +265,7 @@ export class StepUpSmsDto {
 }
 
 export class StepUpWechatDto {
-  @ApiProperty({ description: '本次 proof 允许执行的身份动作', enum: StepUpAction })
+  @ApiProperty({ description: '本次 proof 允许执行的身份动作', enum: nonPasswordActions })
   @IsEnum(StepUpAction)
   action!: StepUpAction;
 
@@ -331,6 +336,23 @@ export class SendLoginSmsCodeDto {
   @IsString()
   @Matches(MAINLAND_PHONE_PATTERN, { message: 'phone 必须是大陆 11 位手机号' })
   phone!: string;
+}
+
+export class VerifyMemberPhoneChangeDto {
+  @ApiProperty({ description: '本人完整队员编号，保留前导零' })
+  @IsString()
+  @Matches(/^[A-Za-z0-9-]{1,32}$/)
+  memberNo!: string;
+
+  @ApiProperty({ description: '本人新登录手机号' })
+  @IsString()
+  @Matches(MAINLAND_PHONE_PATTERN)
+  phone!: string;
+
+  @ApiProperty({ description: '仅由本人填写的六位换号验证码' })
+  @IsString()
+  @Matches(/^\d{6}$/)
+  code!: string;
 }
 
 export class LoginSmsDto {

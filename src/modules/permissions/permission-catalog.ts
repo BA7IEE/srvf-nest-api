@@ -1415,6 +1415,13 @@ export const REALNAME_INFRA_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> =
 
 export const MEMBER_ACCOUNT_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   {
+    code: 'member.change.login-phone',
+    module: 'member',
+    action: 'change',
+    resourceType: 'login-phone',
+    description: '经身份与新号码核验后在原账号上更换登录手机号，仅限超级管理员',
+  },
+  {
     code: 'member.grant.account',
     module: 'member',
     action: 'grant',
@@ -2509,6 +2516,7 @@ export const BIZ_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
  * 该判据从 src/ + prisma/ 动态扫 `*.reset.credentials`,漏一条即红并点名。
  */
 export const RESERVED_SUPER_ADMIN_ONLY_PERMISSION_CODES: readonly string[] = Object.freeze([
+  'member.change.login-phone',
   'user.update.role',
   'storage-setting.reset.credentials',
   'sms-setting.reset.credentials',
@@ -2879,6 +2887,7 @@ export const PERMISSION_CATALOG_GROUPS: ReadonlyArray<PermissionCatalogGroup> = 
  * 号一旦发出去就烧掉了,发错了只能换一个新号,旧号永远躺在台账里。
  */
 export const IDENTITY_ISSUANCE_PERMISSION_CODES: readonly string[] = Object.freeze([
+  'member.change.login-phone',
   'member.create.record',
   'member.correct.identity',
   'member.bind.account',
@@ -3354,6 +3363,19 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       sortOrder: 11040,
       riskLevel: 'HIGH',
       riskTags: ['WRITE'],
+      grantPolicy: 'SUPER_ADMIN_ONLY',
+      status: 'ACTIVE',
+      uiVisibility: 'HIDDEN',
+    },
+    'member.change.login-phone': {
+      displayName: '协助队员更换登录手机号',
+      businessDescription:
+        '仅超级管理员可核查普通队员账号、隔离疑似错绑、发起本人验号和确认换号。保留原账号与授权，旧登录失效。',
+      sectionCode: 'organization-people',
+      groupCode: 'member',
+      sortOrder: 11055,
+      riskLevel: 'CRITICAL',
+      riskTags: ['WRITE', 'ACCOUNT_SECURITY'],
       grantPolicy: 'SUPER_ADMIN_ONLY',
       status: 'ACTIVE',
       uiVisibility: 'HIDDEN',

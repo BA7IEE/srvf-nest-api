@@ -307,6 +307,12 @@ describe('App 手机号绑定全链(T3 e2e 组 2)', () => {
         where: { event: 'phone.clear.by-admin', resourceId: u1Id },
       });
       expect((audit.context as { before?: { phone?: string } }).before?.phone).toBe('138****4444');
+      await request(httpServer(app))
+        .get('/api/app/v1/me/account')
+        .set('Authorization', u1Header)
+        .expect(401);
+      u1Header = (await loginAs(app, 'phone_u1')).authHeader;
+      await checkAccount(u1Header, null, false);
     });
 
     it('幂等再清(目标无 phone)→ 200 且不写第二条 audit', async () => {

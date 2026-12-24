@@ -213,6 +213,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   // Route B Phase 4(2026-06-01;沿 docs/api-surface-migration-plan.md §6 Phase 4):
   // auth → auth/v1、health → system/v1/health 的老 path 已删除(无生产消费者,直接收口);
   // 下列为 canonical 单一前缀。
+  ['post', '/api/auth/v1/member-phone-change/verify'],
   ['post', '/api/auth/v1/login'],
   ['post', '/api/auth/v1/refresh'],
   ['post', '/api/auth/v1/logout'],
@@ -770,6 +771,10 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/admin/v1/members/{id}/account/unbind'],
   ['post', '/api/admin/v1/members/{id}/account/reopen'],
   ['patch', '/api/admin/v1/members/{id}/account/status'],
+  ['post', '/api/admin/v1/members/{id}/account/phone-change/review'],
+  ['post', '/api/admin/v1/members/{id}/account/phone-change/isolate'],
+  ['post', '/api/admin/v1/members/{id}/account/phone-change/send-code'],
+  ['post', '/api/admin/v1/members/{id}/account/phone-change/confirm'],
   // B7: 会员受众标签查询与全量替换，+2 路由，529→531。
   // issue #1055 T4(2026-08-20):队员标准照闭环。**四个**端点而不是 issue §8.1 写的五个 ——
   // upload-url 与 confirm-upload 按 T3 已拍板的口径合成一次 multipart POST
@@ -1258,7 +1263,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 691;
+const EXPECTED_ROUTE_COUNT = 696;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -1275,6 +1280,12 @@ function schemaAllowsNull(schema: OpenApiSchema | undefined): boolean {
 
 // 至少必须出现的 schema(DTO)清单。新增重要 DTO 时按需扩充。
 const EXPECTED_SCHEMAS: readonly string[] = [
+  'MemberPhoneChangeDto',
+  'MemberPhoneIsolationDto',
+  'MemberPhoneReviewDto',
+  'MemberPhoneReviewResponseDto',
+  'MemberPhoneChallengeResponseDto',
+  'VerifyMemberPhoneChangeDto',
   'AdminCreateSimpleActivityDto',
   'AdminSaveSimpleActivityDto',
   'AdminSubmitSimpleActivityReviewDto',

@@ -727,6 +727,11 @@
       "surface": "sha256:7ec0430bfea94ae19d70f6745c46cf2ca929d11234fa6f0c43ea85ed239a71ab",
       "description": "sha256:f31e06c9c454e518fd3b1392644b97372a3d82d3b9daee82171a284d1fb0ab6d"
     },
+    "member.change.login-phone": {
+      "endpoints": 4,
+      "surface": "sha256:bceb5171b733576e0bd6d4b3867acc18c2b3bfbfa97e7b9dd75e0348a26806ec",
+      "description": "sha256:fcc8b618819f634be0f6634836bfff04c2528be3a2be15c37d9729bbd57a0ea6"
+    },
     "member.correct.identity": {
       "endpoints": 1,
       "surface": "sha256:7fe860a4ce8585a2be25c584f81fd5f7601318bd752e096f6f23224a56458593",

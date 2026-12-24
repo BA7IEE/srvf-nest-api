@@ -248,6 +248,24 @@ export class AuthzService {
     return this.organizationScopeFromGrants(await this.validGrantsWithCode(user, action, tx), tx);
   }
 
+  // 仅供敏感身份操作保护目标账号。包括直接绑定、任职与分管，沿用同一任期判定。
+  async activeGrantsForIdentityReview(user: CurrentUserPayload, tx: Prisma.TransactionClient) {
+    const grants = await this.collectGrants(user, tx);
+    return grants
+      .filter((grant) => grant.valid)
+      .map((grant) => ({
+        roleId: grant.roleId,
+        source: grant.source,
+        principalType: grant.principalType,
+        sourceId: grant.bindingId ?? grant.positionAssignmentId ?? grant.supervisionAssignmentId,
+        scope: grant.scopeType,
+        org: grant.scopeOrgId,
+        activity: grant.scopeActivityId,
+        resource: grant.scopeResourceType,
+        resourceId: grant.scopeResourceId,
+      }));
+  }
+
   private async validGrantsWithCode(
     user: CurrentUserPayload,
     action: string,

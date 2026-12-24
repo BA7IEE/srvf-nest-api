@@ -1,3 +1,9 @@
+import {
+  invalidatePhoneCodes,
+  lockLoginPhones,
+  requireConsumedCode,
+  revokeLoginCredentials,
+} from '../auth/login-revocation';
 import { Injectable } from '@nestjs/common';
 import { MemberStatus, Prisma, Role, SmsPurpose, User, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
@@ -605,6 +611,13 @@ export class UsersService {
       if (target.role === Role.SUPER_ADMIN && dto.role !== Role.SUPER_ADMIN) {
         await this.lastAdminProtection.assertCanRemoveSuperAdmin(tx, id);
       }
+      await lockAuthSessionUser(tx, id);
+      const locked = await tx.user.findFirst({
+        where: { id, deletedAt: null },
+        select: { phoneChangeHold: true },
+      });
+      if (!locked) throw new BizException(BizCode.USER_NOT_FOUND);
+      if (locked.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
       const updated = await tx.user.update({
         where: { id },
         data: { role: dto.role },
@@ -661,10 +674,12 @@ export class UsersService {
       await lockAuthSessionUser(tx, id);
       const lockedTarget = await tx.user.findFirst({
         where: this.notDeletedWhere({ id }),
-        select: { id: true, role: true, status: true, memberId: true },
+        select: { id: true, phoneChangeHold: true, role: true, status: true, memberId: true },
       });
       if (!lockedTarget) throw new BizException(BizCode.USER_NOT_FOUND);
       this.assertCanManageUser(currentUser, lockedTarget);
+      if (lockedTarget.phoneChangeHold && dto.status === UserStatus.ACTIVE)
+        throw new BizException(BizCode.MEMBER_PHONE_HOLD);
 
       if (dto.status === UserStatus.ACTIVE && lockedTarget.memberId) {
         const member = await tx.member.findFirst({
@@ -682,6 +697,7 @@ export class UsersService {
       if (dto.status === UserStatus.DISABLED) {
         await this.lastAdminProtection.assertCanDeactivateOpsAdminUser(tx, id);
       }
+      if (lockedTarget.status !== dto.status) await revokeLoginCredentials(tx, id);
       const updated = await tx.user.update({
         where: { id },
         data: { status: dto.status },
@@ -690,10 +706,11 @@ export class UsersService {
 
       // P0-E PR-3(2026-05-18):用户被 DISABLED 时**主动撤销**目标 user 全部 refresh token
       // (revokedReason='admin-disable';沿 auth-jwt-refresh 联动撤销九场景之一)。
-      // 仅当 dto.status === DISABLED 时撤销;ACTIVE → ACTIVE 不动 refresh(沿评审稿 §7.5);
+      // 停用和从停用恢复时撤销。ACTIVE → ACTIVE 不动 refresh。
       // access token 由 JwtStrategy 每请求查库即时阻断(沿现状)。
       // 第六刀已补 in-tx audit(2026-07-13;推翻 D-PR3-2 的“不写 audit”挂起决定)。
-      if (dto.status === UserStatus.DISABLED) {
+      // 恢复旧版停用账号也要清理可能遗留的续登凭据。
+      if (dto.status === UserStatus.DISABLED || lockedTarget.status === UserStatus.DISABLED) {
         await tx.refreshToken.updateMany({
           where: { userId: id, revokedAt: null, expiresAt: { gt: new Date() } },
           data: { revokedAt: new Date(), revokedReason: 'admin-disable' },
@@ -744,10 +761,11 @@ export class UsersService {
       }
       const lockedTarget = await tx.user.findFirst({
         where: this.notDeletedWhere({ id }),
-        select: { id: true, role: true, status: true, memberId: true },
+        select: { id: true, phoneChangeHold: true, role: true, status: true, memberId: true },
       });
       if (!lockedTarget) throw new BizException(BizCode.USER_NOT_FOUND);
       this.assertCanManageUser(currentUser, lockedTarget);
+      if (lockedTarget.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
       if (lockedTarget.role === Role.SUPER_ADMIN) {
         await this.lastAdminProtection.assertCanRemoveSuperAdmin(tx, id);
       }
@@ -852,6 +870,7 @@ export class UsersService {
         passwordHash: true,
         phone: true,
         phoneVerifiedAt: true,
+        loginValidFrom: true,
         openid: true,
         status: true,
         deletedAt: true,
@@ -896,6 +915,7 @@ export class UsersService {
             passwordHash: true,
             phone: true,
             phoneVerifiedAt: true,
+            loginValidFrom: true,
             openid: true,
             status: true,
             deletedAt: true,
@@ -904,6 +924,8 @@ export class UsersService {
         if (!me) throw new BizException(BizCode.USER_NOT_FOUND);
 
         this.identityStepUp.verifyProof(dto.stepUpToken, me, StepUpAction.PHONE_BIND);
+        const phones = await lockLoginPhones(tx, [me.phone, dto.phone]);
+        await requireConsumedCode(tx, codeId, currentUser.id);
 
         if (me.phone === dto.phone) {
           return {
@@ -920,6 +942,8 @@ export class UsersService {
           throw new BizException(BizCode.PHONE_ALREADY_BOUND);
         }
 
+        // 本人换绑仍沿用既有 access 语义，但不让此前他人获验的号码在释放后被旧请求接走。
+        await invalidatePhoneCodes(tx, phones, currentUser.id, codeId);
         const now = new Date();
         const row = await tx.user.update({
           where: { id: currentUser.id },
@@ -1008,6 +1032,7 @@ export class UsersService {
             passwordHash: true,
             phone: true,
             phoneVerifiedAt: true,
+            loginValidFrom: true,
             openid: true,
             status: true,
             deletedAt: true,
@@ -1155,15 +1180,17 @@ export class UsersService {
       }
       const lockedTarget = await tx.user.findFirst({
         where: this.notDeletedWhere({ id }),
-        select: { id: true, role: true, status: true, phone: true },
+        select: { id: true, phoneChangeHold: true, role: true, status: true, phone: true },
       });
       if (!lockedTarget) throw new BizException(BizCode.USER_NOT_FOUND);
       this.assertCanManageUser(currentUser, lockedTarget);
+      if (lockedTarget.phoneChangeHold) throw new BizException(BizCode.MEMBER_PHONE_HOLD);
       if (lockedTarget.phone === null) {
         return tx.user.findUniqueOrThrow({ where: { id }, select: userSafeSelect });
       }
 
       const now = new Date();
+      await revokeLoginCredentials(tx, id);
       const updated = await tx.user.update({
         where: { id },
         data: { phone: null, phoneVerifiedAt: null },

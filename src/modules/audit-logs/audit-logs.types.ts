@@ -1,7 +1,7 @@
 // V2 第一阶段批次 6 audit_logs 模块类型契约(D6 v1.1 §8 / §10 / §11)。
 //
 // 本文件承载 3 个类型契约,与 audit-logs.service.ts 同进同退:
-//   1. AuditLogEvent  — 落库入口 union(当前 174 项，以联合类型声明为准)
+//   1. AuditLogEvent  — 落库入口 union(当前 177 项，以联合类型声明为准)
 //   2. AuditContext   — Prisma AuditLog.context Json 字段的运行时锁形(6 字段:3 必填 + 3 可选)
 //   3. AuditMeta      — controller 层从 @Req() 构造,显式传给 service
 //
@@ -98,6 +98,9 @@ export type AuditLogEvent =
   // reset-credentials context 不含任何凭证字段名或值。
   | 'phone.bind.self' // T3 接入(users.service.bindMyPhone 首绑路径;after.phone 掩码;extra.codeId)
   | 'phone.rebind.self' // T3 接入(users.service.bindMyPhone 换绑路径;before/after.phone 掩码;extra.codeId)
+  | 'phone.isolate.by-admin' // 疑似错绑，保持停用
+  | 'phone.verify-request.by-admin' // 发起本人验号，不包含明文号和验证码
+  | 'phone.change.by-admin' // 在原账号换号，前后号码均掩码
   | 'phone.clear.by-admin' // T3 接入(users.service.clearUserPhone;仅实际清除时写〔幂等空清不写〕;before.phone 掩码)
   // 找回密码 T2(2026-06-11)接入(冻结评审稿 docs/archive/reviews/password-reset-by-sms-review.md §3.4 / D-PR-3)。
   // 命名沿 password.change.self / password.reset.by-admin 对称范式;actor = 本人(pre-auth 下

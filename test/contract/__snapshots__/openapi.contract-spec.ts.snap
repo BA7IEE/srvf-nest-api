@@ -31619,6 +31619,185 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "MemberPhoneChallengeResponseDto": {
+    "properties": {
+      "expiresInSeconds": {
+        "description": "短信有效秒数，提交还须在本次管理员二次验证过期前完成",
+        "type": "number",
+      },
+    },
+    "required": [
+      "expiresInSeconds",
+    ],
+    "type": "object",
+  },
+  "MemberPhoneChangeDto": {
+    "properties": {
+      "accessReviewed": {
+        "description": "已经核实密码风险、现有授权和全部保留的第三方登录均属于本人",
+        "type": "boolean",
+      },
+      "expectedVersion": {
+        "description": "核对页返回的账号版本",
+        "type": "string",
+      },
+      "identityCheck": {
+        "description": "当面核验证件原件，或队员证及见证人双重核实",
+        "enum": [
+          "ORIGINAL_DOCUMENT",
+          "TEAM_ID_AND_WITNESS",
+        ],
+        "type": "string",
+      },
+      "memberNo": {
+        "description": "当面核对后手工输入的完整队员编号",
+        "type": "string",
+      },
+      "operationKey": {
+        "description": "本次操作唯一编号",
+        "format": "uuid",
+        "type": "string",
+      },
+      "phone": {
+        "description": "新登录手机号，须由队员本人在手机端核验",
+        "type": "string",
+      },
+      "reason": {
+        "description": "本人换号、原号遗失、疑似错绑",
+        "enum": [
+          "NORMAL",
+          "LOST",
+          "SUSPECTED",
+        ],
+        "type": "string",
+      },
+      "stepUpToken": {
+        "description": "当前管理员专用于协助换号的密码二次验证凭据",
+        "type": "string",
+      },
+    },
+    "required": [
+      "memberNo",
+      "expectedVersion",
+      "stepUpToken",
+      "operationKey",
+      "phone",
+      "reason",
+      "identityCheck",
+      "accessReviewed",
+    ],
+    "type": "object",
+  },
+  "MemberPhoneIsolationDto": {
+    "properties": {
+      "expectedVersion": {
+        "description": "核对页返回的账号版本",
+        "type": "string",
+      },
+      "memberNo": {
+        "description": "当面核对后手工输入的完整队员编号",
+        "type": "string",
+      },
+      "stepUpToken": {
+        "description": "当前管理员专用于协助换号的密码二次验证凭据",
+        "type": "string",
+      },
+    },
+    "required": [
+      "memberNo",
+      "expectedVersion",
+      "stepUpToken",
+    ],
+    "type": "object",
+  },
+  "MemberPhoneReviewDto": {
+    "properties": {
+      "operationKey": {
+        "description": "本次操作编号，提交失联时供原操作人回读",
+        "format": "uuid",
+        "type": "string",
+      },
+    },
+    "type": "object",
+  },
+  "MemberPhoneReviewResponseDto": {
+    "properties": {
+      "disabled": {
+        "type": "boolean",
+      },
+      "expectedVersion": {
+        "type": "string",
+      },
+      "isolated": {
+        "type": "boolean",
+      },
+      "maskedPhone": {
+        "type": "string",
+      },
+      "memberNo": {
+        "type": "string",
+      },
+      "realName": {
+        "type": "string",
+      },
+      "roleNames": {
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
+      "userId": {
+        "description": "与队员详情核对的绑定账号标识",
+        "type": "string",
+      },
+      "verification": {
+        "enum": [
+          "NONE",
+          "PENDING",
+          "VERIFIED",
+          "INVALID",
+          "APPLIED",
+        ],
+        "type": "string",
+      },
+      "wechatBound": {
+        "type": "boolean",
+      },
+      "wechatMasked": {
+        "nullable": true,
+        "type": "string",
+      },
+      "wecomBound": {
+        "type": "boolean",
+      },
+      "wecomBoundAt": {
+        "format": "date-time",
+        "nullable": true,
+        "type": "string",
+      },
+      "wecomMasked": {
+        "nullable": true,
+        "type": "string",
+      },
+    },
+    "required": [
+      "userId",
+      "memberNo",
+      "realName",
+      "maskedPhone",
+      "disabled",
+      "isolated",
+      "wechatBound",
+      "wecomBound",
+      "wechatMasked",
+      "wecomMasked",
+      "wecomBoundAt",
+      "roleNames",
+      "expectedVersion",
+      "verification",
+    ],
+    "type": "object",
+  },
   "MemberProfileResponseDto": {
     "properties": {
       "birthDate": {
@@ -38486,6 +38665,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "action": {
         "description": "本次 proof 允许执行的身份动作",
         "enum": [
+          "MEMBER_PHONE_CHANGE",
           "PHONE_BIND",
           "WECHAT_BIND",
           "WECOM_BIND",
@@ -42367,6 +42547,28 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "type": "string",
       },
     },
+    "type": "object",
+  },
+  "VerifyMemberPhoneChangeDto": {
+    "properties": {
+      "code": {
+        "description": "仅由本人填写的六位换号验证码",
+        "type": "string",
+      },
+      "memberNo": {
+        "description": "本人完整队员编号，保留前导零",
+        "type": "string",
+      },
+      "phone": {
+        "description": "本人新登录手机号",
+        "type": "string",
+      },
+    },
+    "required": [
+      "memberNo",
+      "phone",
+      "code",
+    ],
     "type": "object",
   },
   "VoidAppManagedActivityAllocationBatchDto": {
@@ -75770,6 +75972,1090 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         },
       ],
       "summary": "绑定既有悬空账号到队员(账号保留原登录方式,不强制手机号) [rbac: member.bind.account]",
+      "tags": [
+        "Admin - Members",
+      ],
+    },
+  },
+  "/api/admin/v1/members/{id}/account/phone-change/confirm": {
+    "post": {
+      "operationId": "MemberLoginPhoneController_apply",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MemberPhoneChangeDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效; 10008: step-up proof 无效或已过期",
+                    "enum": [
+                      40100,
+                      10008,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100) / step-up proof 无效或已过期(code=10008)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "15001: 队员不存在",
+                    "enum": [
+                      15001,
+                    ],
+                    "example": 15001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "队员不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "队员不存在(code=15001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "17030: 队员状态非活跃,不能挂部门; 15033: 队员当前无绑定账号; 15036: 关联账号不是普通用户,请通过用户管理端点操作; 15041: 换号信息已变化、已处理或核验失效，请重新读取账号并核对结果; 15042: 账号须先按疑似错绑流程隔离并核实，换号完成后再单独审核启用; 24002: 该手机号已被绑定",
+                    "enum": [
+                      17030,
+                      15033,
+                      15036,
+                      15041,
+                      15042,
+                      24002,
+                    ],
+                    "example": 17030,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "队员状态非活跃,不能挂部门",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "队员状态非活跃,不能挂部门(code=17030) / 队员当前无绑定账号(code=15033) / 关联账号不是普通用户,请通过用户管理端点操作(code=15036) / 换号信息已变化、已处理或核验失效，请重新读取账号并核对结果(code=15041) / 账号须先按疑似错绑流程隔离并核实，换号完成后再单独审核启用(code=15042) / 该手机号已被绑定(code=24002)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "凭本人核验结果在原账号更换登录手机号 [rbac: member.change.login-phone]",
+      "tags": [
+        "Admin - Members",
+      ],
+    },
+  },
+  "/api/admin/v1/members/{id}/account/phone-change/isolate": {
+    "post": {
+      "operationId": "MemberLoginPhoneController_isolate",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MemberPhoneIsolationDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效; 10008: step-up proof 无效或已过期",
+                    "enum": [
+                      40100,
+                      10008,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100) / step-up proof 无效或已过期(code=10008)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "15001: 队员不存在",
+                    "enum": [
+                      15001,
+                    ],
+                    "example": 15001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "队员不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "队员不存在(code=15001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "17030: 队员状态非活跃,不能挂部门; 15033: 队员当前无绑定账号; 15036: 关联账号不是普通用户,请通过用户管理端点操作; 15041: 换号信息已变化、已处理或核验失效，请重新读取账号并核对结果; 15042: 账号须先按疑似错绑流程隔离并核实，换号完成后再单独审核启用; 24002: 该手机号已被绑定",
+                    "enum": [
+                      17030,
+                      15033,
+                      15036,
+                      15041,
+                      15042,
+                      24002,
+                    ],
+                    "example": 17030,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "队员状态非活跃,不能挂部门",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "队员状态非活跃,不能挂部门(code=17030) / 队员当前无绑定账号(code=15033) / 关联账号不是普通用户,请通过用户管理端点操作(code=15036) / 换号信息已变化、已处理或核验失效，请重新读取账号并核对结果(code=15041) / 账号须先按疑似错绑流程隔离并核实，换号完成后再单独审核启用(code=15042) / 该手机号已被绑定(code=24002)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "疑似错绑先停用并隔离 [rbac: member.change.login-phone]",
+      "tags": [
+        "Admin - Members",
+      ],
+    },
+  },
+  "/api/admin/v1/members/{id}/account/phone-change/review": {
+    "post": {
+      "operationId": "MemberLoginPhoneController_review",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MemberPhoneReviewDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/MemberPhoneReviewResponseDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效",
+                    "enum": [
+                      40100,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "15001: 队员不存在",
+                    "enum": [
+                      15001,
+                    ],
+                    "example": 15001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "队员不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "队员不存在(code=15001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "17030: 队员状态非活跃,不能挂部门; 15033: 队员当前无绑定账号; 15036: 关联账号不是普通用户,请通过用户管理端点操作",
+                    "enum": [
+                      17030,
+                      15033,
+                      15036,
+                    ],
+                    "example": 17030,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "队员状态非活跃,不能挂部门",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "队员状态非活跃,不能挂部门(code=17030) / 队员当前无绑定账号(code=15033) / 关联账号不是普通用户,请通过用户管理端点操作(code=15036)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "读取协助换号信息与本次核验结果 [rbac: member.change.login-phone]",
+      "tags": [
+        "Admin - Members",
+      ],
+    },
+  },
+  "/api/admin/v1/members/{id}/account/phone-change/send-code": {
+    "post": {
+      "operationId": "MemberLoginPhoneController_requestCode",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MemberPhoneChangeDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/MemberPhoneChallengeResponseDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40100: 未登录或登录已失效; 10008: step-up proof 无效或已过期",
+                    "enum": [
+                      40100,
+                      10008,
+                    ],
+                    "example": 40100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "未登录或登录已失效",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "未登录或登录已失效(code=40100) / step-up proof 无效或已过期(code=10008)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "15001: 队员不存在",
+                    "enum": [
+                      15001,
+                    ],
+                    "example": 15001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "队员不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "队员不存在(code=15001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "17030: 队员状态非活跃,不能挂部门; 15033: 队员当前无绑定账号; 15036: 关联账号不是普通用户,请通过用户管理端点操作; 15041: 换号信息已变化、已处理或核验失效，请重新读取账号并核对结果; 15042: 账号须先按疑似错绑流程隔离并核实，换号完成后再单独审核启用; 24002: 该手机号已被绑定",
+                    "enum": [
+                      17030,
+                      15033,
+                      15036,
+                      15041,
+                      15042,
+                      24002,
+                    ],
+                    "example": 17030,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "队员状态非活跃,不能挂部门",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "队员状态非活跃,不能挂部门(code=17030) / 队员当前无绑定账号(code=15033) / 关联账号不是普通用户,请通过用户管理端点操作(code=15036) / 换号信息已变化、已处理或核验失效，请重新读取账号并核对结果(code=15041) / 账号须先按疑似错绑流程隔离并核实，换号完成后再单独审核启用(code=15042) / 该手机号已被绑定(code=24002)",
+        },
+        "429": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "42900: 请求过于频繁，请稍后再试; 24120: 发送过于频繁,请稍后再试; 24121: 该手机号今日发送次数已达上限",
+                    "enum": [
+                      42900,
+                      24120,
+                      24121,
+                    ],
+                    "example": 42900,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求过于频繁，请稍后再试",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求过于频繁，请稍后再试(code=42900) / 发送过于频繁,请稍后再试(code=24120) / 该手机号今日发送次数已达上限(code=24121)",
+        },
+        "502": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "24031: 短信发送失败,请稍后重试",
+                    "enum": [
+                      24031,
+                    ],
+                    "example": 24031,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "短信发送失败,请稍后重试",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "短信发送失败,请稍后重试(code=24031)",
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "24030: 短信服务未配置或未启用",
+                    "enum": [
+                      24030,
+                    ],
+                    "example": 24030,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "短信服务未配置或未启用",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "短信服务未配置或未启用(code=24030)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "发起协助换号，向新号码发送本人验证码 [rbac: member.change.login-phone]",
       "tags": [
         "Admin - Members",
       ],
@@ -163308,6 +164594,128 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       ],
     },
   },
+  "/api/auth/v1/member-phone-change/verify": {
+    "post": {
+      "operationId": "AuthController_verifyMemberPhoneChange",
+      "parameters": [],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/VerifyMemberPhoneChangeDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误; 24010: 验证码错误或已失效",
+                    "enum": [
+                      40000,
+                      24010,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000) / 验证码错误或已失效(code=24010)",
+        },
+        "429": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "42900: 请求过于频繁，请稍后再试",
+                    "enum": [
+                      42900,
+                    ],
+                    "example": 42900,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求过于频繁，请稍后再试",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求过于频繁，请稍后再试(code=42900)",
+        },
+      },
+      "summary": "队员本人核验管理员协助换号的新号码，不登录、不返回个人信息 [public]",
+      "tags": [
+        "Auth",
+      ],
+    },
+  },
   "/api/auth/v1/password-reset": {
     "post": {
       "operationId": "AuthController_resetPasswordBySms",
@@ -167012,7 +168420,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "description": "请求过于频繁，请稍后再试(code=42900)",
         },
       },
-      "summary": "公开查询本人报名进度②(手机+验证码;无账号;验码消费一码 → 手机定位最近一条报名进度模型,与微信 code 查询同出参/同派生口径;F4:发号后〔报名行 phone 已清〕经账号 phone / 档案手机锚 fall-through 返 stage=volunteer 引导态;码错→24010 / 无匹配→28002;throttler recruitment) [public]",
+      "summary": "公开查询本人报名进度②(手机+验证码;无账号;验码消费一码 → 手机定位最近一条报名进度模型,与微信 code 查询同出参/同派生口径;F4:发号后〔报名行 phone 已清〕仅经当前有效账号已核验登录手机号 返 stage=volunteer 引导态;码错→24010 / 无匹配→28002;throttler recruitment) [public]",
       "tags": [
         "Public - Recruitment",
       ],

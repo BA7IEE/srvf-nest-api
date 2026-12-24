@@ -32,6 +32,9 @@ model User {
   // 预检查必须 findUnique 含软删,评审稿 E-7);admin 清除后两字段同置 null。
   phone           String?   @unique
   phoneVerifiedAt DateTime?
+  // 仅发生管理换号、清号、停用或恢复时推进。空值兼容历史 access 与核验凭据。
+  loginValidFrom  DateTime?
+  phoneChangeHold Boolean   @default(false)
 
   // 微信小程序登录 T1(2026-06-12;评审稿 docs/archive/reviews/wechat-mini-login-review.md §3.1):
   // 微信小程序 openid,账号级身份字段(D-W2 最小字段集:不存 unionid / session_key / 绑定时间戳)。
@@ -4506,12 +4509,19 @@ model SmsVerificationCode {
   ip           String? // 签发请求 IP(防刷取证)
   createdAt    DateTime  @default(now())
 
+  // 只用于管理员协助换号。核验上下文只留摘要，沿用验证码的有效期及清理周期。
+  changeKey         String?   @unique
+  changeContextHash String?
+  changeAppliedAt   DateTime?
+
+  @@index([userId, expiresAt])
   // 单活码定位 + 间隔/日限按 phone 前缀查询(评审稿 §3.1)
   @@index([phone, purpose])
   @@map("sms_verification_codes")
 }
 
 enum SmsPurpose {
+  MEMBER_PHONE_CHANGE // 队员本人在手机上独立核验管理员发起的新号码
   PHONE_BIND // 手机号绑定 / 换绑(登录态;sms-verification-infra 评审稿)
   PASSWORD_RESET // 找回密码(pre-auth;password-reset-by-sms 评审稿 §3.1)
   LOGIN // OTP 验证码登录(pre-auth;queue-b 评审稿 §5.1;通知用途不占 purpose——生日批走 send_logs.templateKey)

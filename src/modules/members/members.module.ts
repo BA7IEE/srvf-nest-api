@@ -7,6 +7,10 @@ import { OrganizationsModule } from '../organizations/organizations.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { MemberAuditRecorder } from './member-audit-recorder';
 import { MemberReferenceResolver } from './member-reference-resolver';
+import { AuthModule } from '../auth/auth.module';
+import { SmsModule } from '../sms/sms.module';
+import { MemberLoginPhoneController } from './member-login-phone.controller';
+import { MemberLoginPhoneService } from './member-login-phone.service';
 import { MembersController } from './members.controller';
 import { MembersQueryService } from './members-query.service';
 import { MemberAccessService } from './member-access.service';
@@ -29,13 +33,15 @@ import { MembersService } from './members.service';
     // 只依赖那一个面(AccessService / Orchestrator 都没导出,拿不到它们正是边界本身)。
     AttachmentsModule,
     DatabaseModule,
+    AuthModule,
+    SmsModule,
     PermissionsModule,
     AuthzModule,
     OrganizationsModule,
     AuditLogsModule,
     ActivitiesModule,
   ],
-  controllers: [MembersController],
+  controllers: [MembersController, MemberLoginPhoneController],
   // Phase 6-B 第一刀(2026-08-15):MembersQueryService = 读侧查询构造边界(§3.2)。
   // 只在本模块内被 MembersService 注入,不 exports —— 跨模块复用仍走 MembersService.options()
   // 那一个入口(F4/D 组既有约定),避免第二条绕过判权腿的读路径。
@@ -49,6 +55,7 @@ import { MembersService } from './members.service';
     MemberOfficialPortraitService,
     MemberAccessService,
     MemberAccountService,
+    MemberLoginPhoneService,
     MembersService,
     MembersQueryService,
     MemberAuditRecorder,

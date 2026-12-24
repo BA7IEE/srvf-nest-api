@@ -490,6 +490,16 @@ export const BizCode = {
     message: '目标账号未启用,不能绑定',
     httpStatus: HttpStatus.CONFLICT,
   },
+  MEMBER_PHONE_CHANGE_STALE: {
+    code: 15041,
+    message: '换号信息已变化、已处理或核验失效，请重新读取账号并核对结果',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+  MEMBER_PHONE_HOLD: {
+    code: 15042,
+    message: '账号须先按疑似错绑流程隔离并核实，换号完成后再单独审核启用',
+    httpStatus: HttpStatus.CONFLICT,
+  },
   MEMBER_ACCOUNT_ROLE_NOT_MANAGEABLE: {
     code: 15036,
     message: '关联账号不是普通用户,请通过用户管理端点操作',

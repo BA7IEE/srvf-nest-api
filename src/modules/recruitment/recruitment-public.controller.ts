@@ -370,7 +370,7 @@ export class RecruitmentPublicController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      '公开查询本人报名进度②(手机+验证码;无账号;验码消费一码 → 手机定位最近一条报名进度模型,与微信 code 查询同出参/同派生口径;F4:发号后〔报名行 phone 已清〕经账号 phone / 档案手机锚 fall-through 返 stage=volunteer 引导态;码错→24010 / 无匹配→28002;throttler recruitment) [public]',
+      '公开查询本人报名进度②(手机+验证码;无账号;验码消费一码 → 手机定位最近一条报名进度模型,与微信 code 查询同出参/同派生口径;F4:发号后〔报名行 phone 已清〕仅经当前有效账号已核验登录手机号 返 stage=volunteer 引导态;码错→24010 / 无匹配→28002;throttler recruitment) [public]',
   })
   @ApiWrappedOkResponse(RecruitmentApplicationProgressDto)
   @ApiBizErrorResponse(

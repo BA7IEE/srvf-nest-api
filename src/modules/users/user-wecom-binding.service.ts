@@ -407,6 +407,7 @@ export class UserWecomBindingService {
       passwordHash: string;
       phone: string | null;
       phoneVerifiedAt: Date | null;
+      loginValidFrom: Date | null;
       openid: string | null;
       status: UserStatus;
       deletedAt: Date | null;
@@ -422,6 +423,7 @@ export class UserWecomBindingService {
         passwordHash: true,
         phone: true,
         phoneVerifiedAt: true,
+        loginValidFrom: true,
         openid: true,
         status: true,
         deletedAt: true,

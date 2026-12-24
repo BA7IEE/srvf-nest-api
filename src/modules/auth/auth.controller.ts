@@ -30,6 +30,7 @@ import {
   LoginDto,
   LoginResponseDto,
   LoginSmsDto,
+  VerifyMemberPhoneChangeDto,
   LoginWechatDto,
   LoginWecomDto,
   LogoutAllResponseDto,
@@ -90,6 +91,17 @@ export class AuthController {
     private readonly loginWecom: LoginWecomService,
     private readonly identityStepUp: IdentityStepUpService,
   ) {}
+
+  @Public()
+  @SmsVerifyThrottle()
+  @Post('member-phone-change/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '队员本人核验管理员协助换号的新号码，不登录、不返回个人信息 [public]' })
+  @ApiWrappedNullResponse()
+  @ApiBizErrorResponse(BizCode.BAD_REQUEST, BizCode.SMS_CODE_INVALID, BizCode.TOO_MANY_REQUESTS)
+  verifyMemberPhoneChange(@Body() dto: VerifyMemberPhoneChangeDto): Promise<null> {
+    return this.loginSms.verifyMemberPhoneChange(dto);
+  }
 
   // POST /api/auth/v1/login(@Public 跳过 JwtAuthGuard)。
   // 默认 POST 返回 201,登录场景没有创建资源,显式 200。

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
-import type { SmsPurpose } from '@prisma/client';
+import type { Prisma, SmsPurpose } from '@prisma/client';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -68,6 +68,12 @@ export class SmsCodeService {
     purpose: SmsPurpose;
     userId: string | null; // 放宽 null:匿名 pre-auth 报名人(RECRUITMENT_BIND)无账号(E-P4-4;列本就可空)
     ip: string | null;
+    // 仅管理换号使用。在发码事务先锁主体并验证授权，再依原顺序锁手机号。
+    authorizeChange?: (tx: Prisma.TransactionClient) => Promise<{
+      userId: string;
+      changeKey: string;
+      changeContextHash: string;
+    }>;
   }): Promise<{ expiresInSeconds: number }> {
     // 1. 通道解析(settings 缺失 / 未启用 / production-like DEV_STUB → 24030)。
     //    先解析再建 code 行:通道不可用时不产生计数占用。
@@ -89,6 +95,10 @@ export class SmsCodeService {
     // 3. D-SMS 原子临界区：phone → phone+purpose 固定双锁后，latest/count/旧码作废/create
     //    全部在同一事务；任一检查不得外提。日限优先裁决，使 9→双并发的后到者稳定命中 24121。
     const codeRow = await this.prisma.$transaction(async (tx) => {
+      if ((input.purpose === 'MEMBER_PHONE_CHANGE') !== Boolean(input.authorizeChange)) {
+        throw new BizException(BizCode.BAD_REQUEST);
+      }
+      const change = await input.authorizeChange?.(tx);
       await acquireSmsIssueLocks(tx, input.phone, input.purpose);
       const now = new Date();
 
@@ -114,7 +124,7 @@ export class SmsCodeService {
         where: {
           phone: input.phone,
           purpose: input.purpose,
-          consumedAt: null,
+          ...(!change && { consumedAt: null }),
           supersededAt: null,
         },
         data: { supersededAt: now },
@@ -125,6 +135,7 @@ export class SmsCodeService {
           purpose: input.purpose,
           codeHash,
           userId: input.userId,
+          ...change,
           expiresAt: new Date(now.getTime() + SMS_CODE_TTL_SECONDS * 1000),
           ip: input.ip,
         },

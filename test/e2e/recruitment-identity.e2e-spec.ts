@@ -464,17 +464,39 @@ describe('招新四期 S4a(H5 + 手机身份链)e2e', () => {
     expect(res.body.data.memberNo).toBeNull(); // 公开面不泄编号
     expect(res.body.data.tempNo).toBe('T20260031');
 
+    // 新号主绑定前发出的匿名码，不能凭号码相同查到该号主的历史进度。
+    const reassigned = '13900000039';
+    await sendCode(reassigned);
+    await prisma.smsVerificationCode.updateMany({
+      where: { phone: reassigned },
+      data: { createdAt: new Date(Date.now() - 61_000) },
+    });
+    await prisma.user.update({
+      where: { username: '26901' },
+      data: { phone: reassigned, phoneVerifiedAt: new Date() },
+    });
+    const stale = await request(httpServer(app))
+      .post(QUERY_PHONE)
+      .send({ phone: reassigned, code: FIXED_CODE });
+    expectBizError(stale, BizCode.SMS_CODE_INVALID);
+    await sendCode(reassigned);
+    const own = await request(httpServer(app))
+      .post(QUERY_PHONE)
+      .send({ phone: reassigned, code: FIXED_CODE })
+      .expect(200);
+    expect(own.body.data.tempNo).toBe('T20260031');
+
     // INACTIVE 队员(已离队)→ 维持 28002(不泄状态)
     await prisma.member.update({ where: { id: member.id }, data: { status: 'INACTIVE' } });
     await prisma.smsVerificationCode.deleteMany({});
-    await sendCode('13900000031');
+    await sendCode(reassigned);
     const gone = await request(httpServer(app))
       .post(QUERY_PHONE)
-      .send({ phone: '13900000031', code: FIXED_CODE });
+      .send({ phone: reassigned, code: FIXED_CODE });
     expectBizError(gone, BizCode.RECRUITMENT_APPLICATION_NOT_FOUND);
   });
 
-  it('F4-d 发号后查询②(member_profiles.mobile 锚,微信通道发号 User 无 phone)→ 同引导态', async () => {
+  it('F4-d 微信通道发号仅有档案联系电话，不能作为手机查进度凭据', async () => {
     const cycle = await openCycle();
     const member = await prisma.member.create({
       data: {
@@ -519,8 +541,7 @@ describe('招新四期 S4a(H5 + 手机身份链)e2e', () => {
     const res = await request(httpServer(app))
       .post(QUERY_PHONE)
       .send({ phone: '13900000032', code: FIXED_CODE });
-    expect(res.status).toBe(200);
-    expect(res.body.data.stage).toBe('volunteer');
+    expectBizError(res, BizCode.RECRUITMENT_APPLICATION_NOT_FOUND);
   });
 
   // ============ 招新可用性收口 F6(评审稿 §3 R4):自助撤销 ============

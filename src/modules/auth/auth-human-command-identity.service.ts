@@ -30,7 +30,11 @@ export class AuthHumanCommandIdentityService {
       )
         throw new Error('invalid credential');
       // Reuse the existing per-call ACTIVE / not-deleted lookup, but only AFTER verification.
-      return await this.strategy.validate({ sub: payload.sub, username: payload.username });
+      return await this.strategy.validate({
+        sub: payload.sub,
+        username: payload.username,
+        iat: payload.iat,
+      });
     } catch {
       // Never preserve JWT library errors, input credentials or user details in the public error.
       throw new BizException(BizCode.UNAUTHORIZED);

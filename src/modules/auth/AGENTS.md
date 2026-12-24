@@ -26,8 +26,10 @@
   未知/过期/已全撤200且零audit；只在 revokedCount>0 记 auth.logout，
   extra 恰 familyId/revokedCount；不接 reuse detection，不扩大 user-wide，不加限流。
   logout-all 撤本用户活跃未过期 refresh，沿 PasswordChangeThrottle。
-- access 不主动吊销，沿自然到期和每请求用户状态校验；不加 blacklist/tokenVersion。
-  本人改密同事务撤 refresh（self-password-change），旧 access 语义不变。
+- 本人改密、本人换绑与登出沿用 access 自然到期，不能全员下线。管理员协助换号、隔离、
+  清除手机号、账号启停和离队在 User 锁下推进 loginValidFrom。JwtStrategy 原查询核对
+  标准 iat，旧 access 下一次请求失效，不加 blacklist/tokenVersion。本人改密同事务撤
+  refresh（self-password-change）。
 
 ## SMS 与微信顺序
 
@@ -62,7 +64,9 @@ HttpOnly/Secure/SameSite=Lax/Path=/，与state同寿。消费同时要求body st
 36030/36031不归一。真实上游墙钟仍有已接受的残余差异，DEV_STUB不证明真机时序；
 用分支instrumentation测出口，不用毫秒阈值E2E。
 
-step-up action仅 PHONE_BIND/WECHAT_BIND/WECOM_BIND，factor仅 PASSWORD/SMS/WECHAT，
+本人换绑 action 为 PHONE_BIND/WECHAT_BIND/WECOM_BIND，factor 仅 PASSWORD/SMS/WECHAT，
+管理员 MEMBER_PHONE_CHANGE 仅限超级管理员本人密码复核，不接受其它动作凭据。
+本人新号由独立 MEMBER_PHONE_CHANGE 短信核验，不向管理员收取验证码，
 不以待绑定WECOM作当前身份因子。JWT secret以HKDF派生 signing.v1/snapshot.v1 两把32-byte key，
 audience=srvf.identity-step-up、TTL=300s；snapshot覆盖
 id/passwordHash/phone/phoneVerifiedAt/openid/status/deletedAt。

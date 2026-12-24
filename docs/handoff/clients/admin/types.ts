@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:44556c6eab68185efca96bffd9b125bcc32f764eac8518136087f312ef99ce7e
+// inputDigest: sha256:2e49b9012a08b51ed4b2a7f92a750282e43071bc347d5061df82143d63248b6a
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -2580,6 +2580,48 @@ export interface MemberParticipationSummaryDto {
   "recordCount": number;
   "contributionPoints": string;
   "ledgerTotals": MemberParticipationLedgerTotalsDto;
+}
+
+export interface MemberPhoneChallengeResponseDto {
+  "expiresInSeconds": number;
+}
+
+export interface MemberPhoneChangeDto {
+  "memberNo": string;
+  "expectedVersion": string;
+  "stepUpToken": string;
+  "operationKey": string;
+  "phone": string;
+  "reason": "NORMAL" | "LOST" | "SUSPECTED";
+  "identityCheck": "ORIGINAL_DOCUMENT" | "TEAM_ID_AND_WITNESS";
+  "accessReviewed": boolean;
+}
+
+export interface MemberPhoneIsolationDto {
+  "memberNo": string;
+  "expectedVersion": string;
+  "stepUpToken": string;
+}
+
+export interface MemberPhoneReviewDto {
+  "operationKey"?: string;
+}
+
+export interface MemberPhoneReviewResponseDto {
+  "userId": string;
+  "memberNo": string;
+  "realName": string;
+  "maskedPhone": string;
+  "disabled": boolean;
+  "isolated": boolean;
+  "wechatBound": boolean;
+  "wecomBound": boolean;
+  "wechatMasked": string | null;
+  "wecomMasked": string | null;
+  "wecomBoundAt": string | null;
+  "roleNames": string[];
+  "expectedVersion": string;
+  "verification": "NONE" | "PENDING" | "VERIFIED" | "INVALID" | "APPLIED";
 }
 
 export interface MemberProfileResponseDto {

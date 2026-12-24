@@ -91,6 +91,12 @@ export class MemberAccessService {
         if (target.includes('username')) {
           throw new BizException(BizCode.USERNAME_ALREADY_EXISTS);
         }
+        if (
+          target.includes('changeKey') ||
+          target.includes('sms_verification_codes_changeKey_key')
+        ) {
+          throw new BizException(BizCode.MEMBER_PHONE_CHANGE_STALE);
+        }
         if (target.includes('phone')) {
           throw new BizException(BizCode.PHONE_ALREADY_BOUND);
         }

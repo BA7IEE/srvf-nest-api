@@ -250,26 +250,39 @@ export class RecruitmentIdentityService {
   // ============ 查询②:手机 + 验证码(查本人最近一条报名进度;Q-P4-6)============
   // 直验码(消费一码)→ 手机定位最近活跃报名 → 进度模型(与微信 code 查询同出参 / 同派生口径)。
   // 招新可用性收口 F4-3b(评审稿 §2.3/E-U-5):报名行 miss(promote 已清 phone)→ fall-through 经
-  // live User.phone(H5 手机通道发号)∪ member_profiles.mobile(微信通道发号)反查 ACTIVE 队员 →
+  // 已验证的当前登录号反查 ACTIVE 队员。档案联系电话可能属于旧号主、家人或重复，不是身份凭证。
   // 用其 promotedMemberId 定位**真实报名行**(promoted 态,PII 已清但 stage 派生字段俱在)组装引导态
   // (stage=volunteer「已转志愿者 / 待入队」,memberNo 恒 null)——**零新增 PII 留存,零合成 DTO**。
   // 验码在前 = 已证手机控制权,无枚举面;member 非 ACTIVE 或无报名行 → 维持 28002。
   async queryByPhone(phone: string, code: string): Promise<RecruitmentApplicationProgressDto> {
-    await this.smsCode.verifyAndConsume({
+    const { codeId } = await this.smsCode.verifyAndConsume({
       phone,
       purpose: SmsPurpose.RECRUITMENT_BIND,
       code,
       userId: null,
     });
     const app = await this.findLatestAppByPhoneForProgress(phone);
-    if (app) {
+    if (app && app.statusCode !== APP_STATUS_PROMOTED) {
       return this.assembleProgressFor(app);
     }
     const promotedApp = await this.findPromotedAppByPhoneAnchor(phone);
     if (!promotedApp) {
       throw new BizException(BizCode.RECRUITMENT_APPLICATION_NOT_FOUND);
     }
-    return this.assembleProgressFor(promotedApp);
+    // 验码与读取之间可能发生释放、转配。换号事务会作废两端号码的在途凭据。
+    // 开户、重开或本人换绑之前签发的匿名码也不能继承新号主的查询权。
+    const valid = await this.prisma.smsVerificationCode.findFirst({
+      where: {
+        id: codeId,
+        createdAt: { gte: promotedApp.verifiedAt },
+        supersededAt: null,
+        consumedAt: { not: null },
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (!valid) throw new BizException(BizCode.SMS_CODE_INVALID);
+    return this.assembleProgressFor(promotedApp.application);
   }
 
   // ============ 招新可用性收口 F6:自助撤销(评审稿 §3 R4)============
@@ -710,34 +723,24 @@ export class RecruitmentIdentityService {
   }
 
   // F4-3b:手机锚 → 已发号队员的 promoted 报名行(fall-through;E-U-5)。
-  // 锚点两路并查:① live User.phone(H5 手机通道发号建的 SMS 登录 User);② member_profiles.mobile
-  // (微信通道发号的 User 无 phone,报名手机搬进了档案)。命中后守 Member ACTIVE(非 ACTIVE →
-  // null,维持 28002 不泄离队者状态),再以 promotedMemberId 取最近一条真实报名行。
-  private async findPromotedAppByPhoneAnchor(
-    phone: string,
-  ): Promise<RecruitmentApplication | null> {
+  // 微信发号但未绑定登录手机的本人仍可走微信查询。无账号、未验证、停用或已释放的号码不兜底。
+  private async findPromotedAppByPhoneAnchor(phone: string) {
     const user = await this.prisma.user.findFirst({
-      where: { phone, deletedAt: null, memberId: { not: null } },
-      select: { memberId: true },
+      where: {
+        phone,
+        phoneVerifiedAt: { not: null },
+        status: 'ACTIVE',
+        deletedAt: null,
+        member: { is: { deletedAt: null, status: 'ACTIVE' } },
+      },
+      select: { memberId: true, phoneVerifiedAt: true },
     });
-    let memberId = user?.memberId ?? null;
-    if (memberId === null) {
-      const profile = await this.prisma.memberProfile.findFirst({
-        where: { mobile: phone, deletedAt: null },
-        select: { memberId: true },
-      });
-      memberId = profile?.memberId ?? null;
-    }
-    if (memberId === null) return null;
-    const member = await this.prisma.member.findFirst({
-      where: { id: memberId, deletedAt: null, status: 'ACTIVE' },
-      select: { id: true },
-    });
-    if (!member) return null;
-    return this.prisma.recruitmentApplication.findFirst({
-      where: { promotedMemberId: memberId, deletedAt: null },
+    if (!user?.memberId || !user.phoneVerifiedAt) return null;
+    const application = await this.prisma.recruitmentApplication.findFirst({
+      where: { promotedMemberId: user.memberId, statusCode: APP_STATUS_PROMOTED, deletedAt: null },
       orderBy: { createdAt: 'desc' },
     });
+    return application ? { application, verifiedAt: user.phoneVerifiedAt } : null;
   }
 
   // 组装进度模型(复用 S1 presenter + stageText 字典;与 RecruitmentApplicationsService.query 同口径)

@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:44556c6eab68185efca96bffd9b125bcc32f764eac8518136087f312ef99ce7e
+// inputDigest: sha256:2e49b9012a08b51ed4b2a7f92a750282e43071bc347d5061df82143d63248b6a
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -310,6 +310,11 @@ import type {
   MemberOptionsResponseDto,
   MemberParticipationLedgerTotalsDto,
   MemberParticipationSummaryDto,
+  MemberPhoneChallengeResponseDto,
+  MemberPhoneChangeDto,
+  MemberPhoneIsolationDto,
+  MemberPhoneReviewDto,
+  MemberPhoneReviewResponseDto,
   MemberProfileResponseDto,
   MemberResponseDto,
   MembershipConflictItemDto,
@@ -1056,6 +1061,22 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 绑定既有悬空账号到队员(账号保留原登录方式,不强制手机号) [rbac: member.bind.account] */
     MembersControllerBindAccount(id: string, body: BindMemberAccountDto): Promise<ApiEnvelope<MemberResponseDto>> {
       return fetcher<MemberResponseDto>({ method: "POST", path: `/api/admin/v1/members/${id}/account/bind`, body });
+    },
+    /** 凭本人核验结果在原账号更换登录手机号 [rbac: member.change.login-phone] */
+    MemberLoginPhoneControllerApply(id: string, body: MemberPhoneChangeDto): Promise<ApiEnvelope<Record<string, unknown> | null>> {
+      return fetcher<Record<string, unknown> | null>({ method: "POST", path: `/api/admin/v1/members/${id}/account/phone-change/confirm`, body });
+    },
+    /** 疑似错绑先停用并隔离 [rbac: member.change.login-phone] */
+    MemberLoginPhoneControllerIsolate(id: string, body: MemberPhoneIsolationDto): Promise<ApiEnvelope<Record<string, unknown> | null>> {
+      return fetcher<Record<string, unknown> | null>({ method: "POST", path: `/api/admin/v1/members/${id}/account/phone-change/isolate`, body });
+    },
+    /** 读取协助换号信息与本次核验结果 [rbac: member.change.login-phone] */
+    MemberLoginPhoneControllerReview(id: string, body: MemberPhoneReviewDto): Promise<ApiEnvelope<MemberPhoneReviewResponseDto>> {
+      return fetcher<MemberPhoneReviewResponseDto>({ method: "POST", path: `/api/admin/v1/members/${id}/account/phone-change/review`, body });
+    },
+    /** 发起协助换号，向新号码发送本人验证码 [rbac: member.change.login-phone] */
+    MemberLoginPhoneControllerRequestCode(id: string, body: MemberPhoneChangeDto): Promise<ApiEnvelope<MemberPhoneChallengeResponseDto>> {
+      return fetcher<MemberPhoneChallengeResponseDto>({ method: "POST", path: `/api/admin/v1/members/${id}/account/phone-change/send-code`, body });
     },
     /** 退号重开:软删旧号 + 开新号(新手机号),单事务原子("账号打错了"一步修复) [rbac: member.grant.account] */
     MembersControllerReopenAccount(id: string, body: GrantMemberAccountDto): Promise<ApiEnvelope<GrantMemberAccountResponseDto>> {
