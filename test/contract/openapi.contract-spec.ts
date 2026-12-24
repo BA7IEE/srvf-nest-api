@@ -1341,6 +1341,7 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   'UpdateOrganizationDto',
   'UpdateOrganizationStatusDto',
   'OrganizationResponseDto',
+  'OrganizationReadDto',
   'OrganizationTreeNodeDto',
 
   // V2 members (Step 5)

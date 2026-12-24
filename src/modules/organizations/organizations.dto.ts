@@ -69,8 +69,17 @@ export class OrganizationResponseDto {
   updatedAt!: Date;
 }
 
-// 树形节点 = OrganizationResponseDto + children。沿用 dictionaries 风格(独立类)。
-export class OrganizationTreeNodeDto extends OrganizationResponseDto {
+// 建制仅进入 org.read.node 授权的管理查询，不通过写入回执或轻量选择器附送。
+export class OrganizationReadDto extends OrganizationResponseDto {
+  @ApiProperty({
+    description: '建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。',
+    nullable: true,
+    type: String,
+  })
+  establishmentStatusCode!: string | null;
+}
+
+export class OrganizationTreeNodeDto extends OrganizationReadDto {
   @ApiProperty({
     description: '子节点(空数组表示叶子);深度无限制',
     type: () => [OrganizationTreeNodeDto],
@@ -362,6 +371,13 @@ export class OrganizationTreeWithSummaryNodeDto {
 
   @ApiProperty({ description: '组织状态', enum: OrganizationStatus })
   status!: OrganizationStatus;
+
+  @ApiProperty({
+    description: '建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。',
+    nullable: true,
+    type: String,
+  })
+  establishmentStatusCode!: string | null;
 
   @ApiProperty({ description: '直属本节点的 ACTIVE 归属条数' })
   directMembershipCount!: number;
