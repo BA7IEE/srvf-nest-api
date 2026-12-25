@@ -3,6 +3,7 @@ import { MemberStatus, type NotificationOutboxIntent } from '@prisma/client';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
+import { birthdayDateKey } from '../../src/modules/sms/birthday-sms-policy';
 import { PrismaService } from '../../src/database/prisma.service';
 import {
   OUTBOX_ADMIN_PAYLOAD_VERSION,
@@ -1383,19 +1384,20 @@ describe('notification durable outbox PostgreSQL concurrency and crash recovery'
         username: `outbox_sms_guard_${kind}_${Date.now()}`,
       });
       await prisma.user.update({ where: { id: user.id }, data: { memberId, phone } });
+      const dateKey = birthdayDateKey();
       if (kind === 'birthday')
         await prisma.memberProfile.create({
-          data: { memberId, birthDate: new Date('1996-07-19T00:00:00Z') },
+          data: { memberId, birthDate: new Date(dateKey + 'T00:00:00Z') },
         });
       await configureDevSms();
 
       const created = await outbox.enqueue(
         kind === 'birthday'
           ? {
-              eventKey: `birthday-sms:2026-07-19:${memberId}`,
+              eventKey: `birthday-sms:${dateKey}:${memberId}`,
               eventType,
               payloadVersion: OUTBOX_PAYLOAD_VERSION,
-              payload: { memberId, dateKey: '2026-07-19' },
+              payload: { memberId, dateKey },
               aggregateType: 'member',
               aggregateId: memberId,
               destinationType: 'member',
@@ -1456,9 +1458,10 @@ describe('notification durable outbox PostgreSQL concurrency and crash recovery'
 
   it('birthday provider accepted 后 SENT evidence DB 写失败只 nack，绝不伪造 FAILED', async () => {
     const refs = await createRefs();
+    const dateKey = birthdayDateKey();
     const memberId = refs.memberIds[0];
     await prisma.memberProfile.create({
-      data: { memberId, birthDate: new Date('1996-07-20T00:00:00Z') },
+      data: { memberId, birthDate: new Date(dateKey + 'T00:00:00Z') },
     });
     const phone = '13988000004';
     const user = await createTestUser(app, {
@@ -1468,10 +1471,10 @@ describe('notification durable outbox PostgreSQL concurrency and crash recovery'
     await configureDevSms();
 
     const created = await outbox.enqueue({
-      eventKey: `birthday-sms:2026-07-20:${memberId}`,
+      eventKey: `birthday-sms:${dateKey}:${memberId}`,
       eventType: OUTBOX_EVENT_BIRTHDAY_SMS,
       payloadVersion: OUTBOX_PAYLOAD_VERSION,
-      payload: { memberId, dateKey: '2026-07-20' },
+      payload: { memberId, dateKey },
       aggregateType: 'member',
       aggregateId: memberId,
       destinationType: 'member',

@@ -96,7 +96,8 @@
 生日按 UTC+8 月日：profile 未删、Member ACTIVE未删、User 存在且 ACTIVE未删、User.phone 非空；
 只发 User.phone，不发 profile.mobile；2/29 不顺延，零变量，不写 audit_logs。
 eventKey=北京日期+memberId，PG unique 防重复 intent，sms_send_logs SENT 防重复触达。
-provider/临时DB/缺配置/production-like DEV_STUB 均 nack/retry，最多8次后 dead。
+停用、未配置或空白生日模板时按北京日汇总跳过，不入队。读取失败告警。
+已入队但过日或渠道已停的任务完成且不记送达，provider/临时DB/production-like DEV_STUB 故障仍有界重试。
 启动日志 `Birthday greeting cron registered (09:00 Asia/Shanghai)` 是 docker-smoke 锚点。
 普通日志只用闭集 operation/safeErrorCategory/safeErrorCode/retryable/必要稳定ID，
 未知错误 unexpected-error/code=null；不输出 message/stack/cause、地址、对象键或 provider URL。

@@ -285,3 +285,48 @@ describe('SmsProviderRouter compatibility send API', () => {
     expect(h.devStub.sendNotification).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('生日 outbox 按一次配置快照准备发送', () => {
+  it.each([
+    null,
+    makeSettings({ enabled: false, templateIdBirthday: 'set' }),
+    makeSettings(),
+    makeSettings({ providerType: 'TENCENT_SMS', templateIdBirthday: '   ' }),
+  ])('配置不可用，跳过且无发送证据 %#', async (settings) => {
+    const h = makeHarness();
+    h.settings.getActiveSettings.mockResolvedValueOnce(settings);
+    expect(await h.router.prepareBirthdayGreetingIfAvailable(BIRTHDAY_INPUT)).toBeNull();
+    expect(h.settings.getActiveSettings).toHaveBeenCalledTimes(1);
+    expect(h.devStub.sendBirthdayGreeting).not.toHaveBeenCalled();
+    expect(h.tencent.prepareBirthdayGreeting).not.toHaveBeenCalled();
+  });
+
+  it('每次仅取一份快照，下一任务见到后续停用', async () => {
+    const h = makeHarness();
+    const active = makeSettings({ providerType: 'TENCENT_SMS', templateIdBirthday: 'set' });
+    h.settings.getActiveSettings
+      .mockResolvedValueOnce(active)
+      .mockResolvedValueOnce(makeSettings({ enabled: false }));
+    const prepared = await h.router.prepareBirthdayGreetingIfAvailable(BIRTHDAY_INPUT);
+    expect(prepared).toBe(h.birthday.effect);
+    expect(h.tencent.prepareBirthdayGreeting).toHaveBeenCalledWith(active, BIRTHDAY_INPUT);
+    expect(h.settings.getActiveSettings).toHaveBeenCalledTimes(1);
+    expect(h.birthday.invoke).not.toHaveBeenCalled();
+    expect(await h.router.prepareBirthdayGreetingIfAvailable(BIRTHDAY_INPUT)).toBeNull();
+    expect(h.settings.getActiveSettings).toHaveBeenCalledTimes(2);
+    expect(h.tencent.prepareBirthdayGreeting).toHaveBeenCalledTimes(1);
+  });
+
+  it('配置读取失败仍可重试，正式环境不放开模拟发送', async () => {
+    const h = makeHarness('production');
+    const failure = new Error('unavailable');
+    h.settings.getActiveSettings
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(makeSettings({ templateIdBirthday: 'set' }));
+    await expect(h.router.prepareBirthdayGreetingIfAvailable(BIRTHDAY_INPUT)).rejects.toBe(failure);
+    await expect(h.router.prepareBirthdayGreetingIfAvailable(BIRTHDAY_INPUT)).rejects.toThrow(
+      SmsChannelUnavailableError,
+    );
+    expect(h.devStub.sendBirthdayGreeting).not.toHaveBeenCalled();
+  });
+});

@@ -154,6 +154,14 @@ export class NotificationOutboxService {
     input: NotificationOutboxEnqueueInput,
     client: OutboxClient = this.prisma,
   ): Promise<NotificationOutboxIntent> {
+    return (await this.enqueueWithResult(input, client)).intent;
+  }
+
+  /** 并发调度时，按唯一键真正写入的行数统计，避免先查后写重复计数。 */
+  async enqueueWithResult(
+    input: NotificationOutboxEnqueueInput,
+    client: OutboxClient = this.prisma,
+  ): Promise<{ intent: NotificationOutboxIntent; inserted: boolean }> {
     const normalized = normalizeNotificationOutboxInput(input);
     const created = await client.notificationOutboxIntent.createMany({
       data: [
@@ -188,7 +196,7 @@ export class NotificationOutboxService {
         `eventKey=${normalized.eventKey} was reused with different content`,
       );
     }
-    return row;
+    return { intent: row, inserted: created.count === 1 };
   }
 
   /**
