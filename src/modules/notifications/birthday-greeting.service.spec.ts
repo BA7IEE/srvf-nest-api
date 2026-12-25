@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { PrismaService } from '../../database/prisma.service';
 import { BirthdayGreetingService } from './birthday-greeting.service';
 import type { NotificationOutboxService } from './notification-outbox.service';
@@ -32,23 +33,33 @@ function candidate(
 describe('BirthdayGreetingService.runOnce · durable enqueue', () => {
   let rows: CandidateRow[];
   let existingKeys: Set<string>;
-  const findMany = jest.fn(() => Promise.resolve(rows));
-  const findByEventKey = jest.fn((key: string) =>
-    Promise.resolve(existingKeys.has(key) ? { id: key } : null),
+  const findMany = jest.fn(() =>
+    Promise.resolve(
+      rows
+        .filter((row) =>
+          row.member.users.some((user) => user.phone !== null && user.status === 'ACTIVE'),
+        )
+        .map((row) => ({ birthDate: row.birthDate, memberId: row.member.id })),
+    ),
   );
+  const findFirst = jest.fn();
   const enqueue = jest.fn((input: { eventKey: string }) => {
+    const inserted = !existingKeys.has(input.eventKey);
     existingKeys.add(input.eventKey);
-    return Promise.resolve({ id: input.eventKey });
+    return Promise.resolve({ inserted });
   });
-
-  const prisma = { memberProfile: { findMany } } as unknown as PrismaService;
-  const outbox = { findByEventKey, enqueue } as unknown as NotificationOutboxService;
+  const prisma = {
+    memberProfile: { findMany },
+    smsSettings: { findFirst },
+  } as unknown as PrismaService;
+  const outbox = { enqueueWithResult: enqueue } as unknown as NotificationOutboxService;
   let service: BirthdayGreetingService;
 
   beforeEach(() => {
     rows = [];
     existingKeys = new Set();
     jest.clearAllMocks();
+    findFirst.mockResolvedValue({ enabled: true, templateIdBirthday: 'stub' });
     service = new BirthdayGreetingService(prisma, outbox);
   });
 
@@ -65,6 +76,8 @@ describe('BirthdayGreetingService.runOnce · durable enqueue', () => {
       selected: 1,
       enqueued: 1,
       skippedIdempotent: 0,
+      skippedChannel: 0,
+      skipReason: null,
       failed: 0,
     });
     expect(enqueue).toHaveBeenCalledWith({
@@ -83,7 +96,11 @@ describe('BirthdayGreetingService.runOnce · durable enqueue', () => {
         where: {
           deletedAt: null,
           birthDate: { not: null },
-          member: { status: 'ACTIVE', deletedAt: null },
+          member: {
+            status: 'ACTIVE',
+            deletedAt: null,
+            users: { some: { status: 'ACTIVE', deletedAt: null, phone: { not: null } } },
+          },
         },
       }),
     );
@@ -120,12 +137,66 @@ describe('BirthdayGreetingService.runOnce · durable enqueue', () => {
     ];
     enqueue
       .mockRejectedValueOnce(new Error('db unavailable'))
-      .mockResolvedValueOnce({ id: 'intent-ok' });
+      .mockResolvedValueOnce({ inserted: true });
     await expect(service.runOnce(NOW)).resolves.toEqual({
       selected: 2,
       enqueued: 1,
       skippedIdempotent: 0,
+      skippedChannel: 0,
+      skipReason: null,
       failed: 1,
     });
+  });
+
+  it.each([
+    [null, 'settings-missing'],
+    [{ enabled: false, templateIdBirthday: 'stub' }, 'channel-disabled'],
+    [{ enabled: true, templateIdBirthday: null }, 'template-missing'],
+    [{ enabled: true, templateIdBirthday: '  \t ' }, 'template-missing'],
+  ] as const)('未开放的通道只汇总，不读密钥或尝试入队 (%j)', async (settings, reason) => {
+    rows = [candidate('member-hit', 6, 11, '13900000001')];
+    findFirst.mockResolvedValueOnce(settings);
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    try {
+      expect(await service.runOnce(NOW)).toEqual({
+        selected: 1,
+        enqueued: 0,
+        skippedIdempotent: 0,
+        skippedChannel: 1,
+        failed: 0,
+        skipReason: reason,
+      });
+      expect(findFirst).toHaveBeenCalledWith({
+        select: { enabled: true, templateIdBirthday: true },
+      });
+      expect(log.mock.calls.map((args) => String(args[0]))).toEqual([
+        'birthday day=2026-06-11 reason=' + reason + ' skipped=1',
+      ]);
+      expect(enqueue).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('配置读取失败仅报固定告警，下一次可恢复', async () => {
+    rows = [candidate('member-hit', 6, 11, '13900000001')];
+    findFirst.mockRejectedValueOnce(new Error('private-error'));
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await service.runOnce(NOW)).toMatchObject({
+        selected: 1,
+        failed: 1,
+        skipReason: 'settings-read-failed',
+        enqueued: 0,
+        skippedChannel: 0,
+      });
+      expect(log.mock.calls.map((args) => String(args[0]))).toEqual([
+        'birthday day=2026-06-11 reason=settings-read-failed selected=1',
+      ]);
+      expect(enqueue).not.toHaveBeenCalled();
+      expect((await service.runOnce(NOW)).enqueued).toBe(1);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
