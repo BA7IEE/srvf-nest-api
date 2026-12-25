@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { MemberStatus, UserStatus } from '@prisma/client';
 
 import { PrismaService } from '../../database/prisma.service';
+import { birthdayDateKey, birthdaySmsSkipReason } from '../sms/birthday-sms-policy';
 import { OUTBOX_EVENT_BIRTHDAY_SMS, OUTBOX_PAYLOAD_VERSION } from './notification.constants';
 import { NotificationOutboxService } from './notification-outbox.service';
 
@@ -29,6 +30,8 @@ export interface BirthdayRunSummary {
   enqueued: number;
   skippedIdempotent: number;
   failed: number;
+  skippedChannel: number;
+  skipReason: ReturnType<typeof birthdaySmsSkipReason> | 'settings-read-failed';
 }
 
 @Injectable()
@@ -46,67 +49,66 @@ export class BirthdayGreetingService {
   async handleDailyCron(): Promise<void> {
     try {
       await this.runOnce();
-    } catch (err) {
-      // job 级兜底:未预期异常只记日志,不让异常出 cron 上下文(无请求方可响应)
-      this.logger.error(`birthday job failed: ${err instanceof Error ? err.message : String(err)}`);
+    } catch {
+      this.logger.error('birthday job failed reason=job-error');
     }
   }
 
   async runOnce(now: Date = new Date()): Promise<BirthdayRunSummary> {
+    const dateKey = birthdayDateKey(now);
     const summary: BirthdayRunSummary = {
       selected: 0,
       enqueued: 0,
       skippedIdempotent: 0,
       failed: 0,
+      skippedChannel: 0,
+      skipReason: null,
     };
 
-    const { month, day } = utc8MonthDay(now);
-    const dateKey = utc8DateKey(now);
-
-    // 选取(E-B5):JOIN 链一次取回,月日匹配在内存判定(Prisma 无月日函数;
-    // 候选集 = 全部活跃队员 profile,内部系统百人级量级可承受)
-    // 队员账号闭环 v2:User.memberId 改一对多(partial unique,仅 DB 层保证至多 1 条
-    // live),`users` 查询显式收窄 `deletedAt: null` + `take: 1` 取当前 live 关联账号
-    // ——与 v1 逐字等价(原 `user.deletedAt !== null` 应用层过滤现改为查询层 where,
-    // 软删账号同样被排除在候选之外)。
+    // 只按有效登录号是否存在筛选，调度器不取号码或短信密钥。
     const candidates = await this.prisma.memberProfile.findMany({
       where: {
         deletedAt: null,
         birthDate: { not: null },
-        member: { status: MemberStatus.ACTIVE, deletedAt: null },
-      },
-      select: {
-        birthDate: true,
         member: {
-          select: {
-            id: true,
-            users: {
-              where: { deletedAt: null },
-              select: { phone: true, status: true },
-              take: 1,
-            },
-          },
+          status: MemberStatus.ACTIVE,
+          deletedAt: null,
+          users: { some: { status: UserStatus.ACTIVE, deletedAt: null, phone: { not: null } } },
         },
       },
+      select: { birthDate: true, memberId: true },
     });
-
-    const targets: string[] = [];
-    for (const row of candidates) {
-      if (row.birthDate === null) continue;
-      const bd = utc8MonthDay(row.birthDate);
-      if (bd.month !== month || bd.day !== day) continue;
-      const user = row.member.users[0];
-      if (!user || user.phone === null) continue;
-      if (user.status !== UserStatus.ACTIVE) continue;
-      targets.push(row.member.id);
-    }
+    const targets = candidates.filter(
+      (row) => row.birthDate && birthdayDateKey(row.birthDate).slice(5) === dateKey.slice(5),
+    );
     summary.selected = targets.length;
 
-    for (const memberId of targets) {
+    // 读取出错不能按停用处理。仅输出按北京日期汇总的数量和固定原因。
+    try {
+      const settings = await this.prisma.smsSettings.findFirst({
+        select: { enabled: true, templateIdBirthday: true },
+      });
+      summary.skipReason = birthdaySmsSkipReason(settings);
+    } catch {
+      summary.skipReason = 'settings-read-failed';
+      summary.failed = targets.length;
+      this.logger.error(
+        `birthday day=${dateKey} reason=settings-read-failed selected=${summary.selected}`,
+      );
+      return summary;
+    }
+    if (summary.skipReason) {
+      summary.skippedChannel = targets.length;
+      this.logger.log(
+        `birthday day=${dateKey} reason=${summary.skipReason} skipped=${summary.skippedChannel}`,
+      );
+      return summary;
+    }
+
+    for (const { memberId } of targets) {
       const eventKey = `birthday-sms:${dateKey}:${memberId}`;
       try {
-        const existing = await this.outbox.findByEventKey(eventKey);
-        await this.outbox.enqueue({
+        const { inserted } = await this.outbox.enqueueWithResult({
           eventKey,
           eventType: OUTBOX_EVENT_BIRTHDAY_SMS,
           payloadVersion: OUTBOX_PAYLOAD_VERSION,
@@ -116,38 +118,17 @@ export class BirthdayGreetingService {
           destinationType: 'member',
           destinationRef: memberId,
         });
-        if (existing) summary.skippedIdempotent += 1;
-        else summary.enqueued += 1;
-      } catch (error) {
+        if (inserted) summary.enqueued += 1;
+        else summary.skippedIdempotent += 1;
+      } catch {
         summary.failed += 1;
-        this.logger.warn(
-          `birthday enqueue failed member=${memberId} errorClass=${errorClass(error)}`,
-        );
       }
     }
-
-    this.logger.log(
-      `birthday job done: selected=${summary.selected} enqueued=${summary.enqueued} ` +
-        `skippedIdempotent=${summary.skippedIdempotent} failed=${summary.failed}`,
-    );
+    const message =
+      `birthday day=${dateKey} selected=${summary.selected} enqueued=${summary.enqueued} ` +
+      `skippedIdempotent=${summary.skippedIdempotent} failed=${summary.failed}`;
+    if (summary.failed) this.logger.warn(message);
+    else this.logger.log(message);
     return summary;
   }
-}
-
-// 固定 UTC+8 日界与月日(评审稿 E-B5;与 sms-code.service 私有 startOfDayUtc8 同口径,
-// 该函数未导出且语义独立,这里模块级实现,不抽共享 util——AGENTS §1 / docs/reference/naming-dto-validation.md §2 grab-bag 禁令)
-const UTC8_OFFSET_MS = 8 * 3600 * 1000;
-
-function utc8MonthDay(d: Date): { month: number; day: number } {
-  const shifted = new Date(d.getTime() + UTC8_OFFSET_MS);
-  return { month: shifted.getUTCMonth() + 1, day: shifted.getUTCDate() };
-}
-
-function utc8DateKey(now: Date): string {
-  const shifted = new Date(now.getTime() + UTC8_OFFSET_MS);
-  return shifted.toISOString().slice(0, 10);
-}
-
-function errorClass(error: unknown): string {
-  return error instanceof Error ? error.name : typeof error;
 }
