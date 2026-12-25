@@ -24,6 +24,7 @@ import {
   explicitTimePolicyChange,
   type D13Fixture,
 } from '../helpers/activity-time-policy.fixture';
+import { readInLedgerTimezones } from '../helpers/ledger-timezones';
 import { httpServer } from '../helpers/http-server';
 import { loadTestEnv } from '../setup/load-env';
 import { assertTestDatabaseUrl } from '../setup/test-db';
@@ -153,7 +154,7 @@ describe('D8-2 official participation time cutover', () => {
     else process.env[name] = value;
   }
 
-  async function createSubmittedTrainingSource() {
+  async function createSubmittedTrainingSource(startAt = START, endAt = END) {
     const draft = await createD13Draft(fixture, { withPosition: true });
     if (!draft.positionId) throw new Error('D8-2 position required');
     const pointer = await createD13ActivePolicy(fixture, TRAINING_DEFINITION, {
@@ -180,22 +181,22 @@ describe('D8-2 official participation time cutover', () => {
     });
     await fixture.db.activity.update({
       where: { id: draft.activityId },
-      data: { startAt: START, endAt: END, statusCode: 'published' },
+      data: { startAt, endAt, statusCode: 'published' },
     });
     await fixture.db.activitySession.update({
       where: { id: draft.sessionId },
       data: {
-        startAt: START,
-        endAt: END,
-        checkInOpenAt: START,
-        checkInCloseAt: END,
-        checkOutOpenAt: START,
-        checkOutCloseAt: END,
+        startAt,
+        endAt,
+        checkInOpenAt: startAt,
+        checkInCloseAt: endAt,
+        checkOutOpenAt: startAt,
+        checkOutCloseAt: endAt,
       },
     });
     await fixture.db.activitySessionPosition.update({
       where: { id: draft.positionId },
-      data: { startAt: START, endAt: END },
+      data: { startAt, endAt },
     });
     await fixture.db.activityResponsibilityAssignment.create({
       data: {
@@ -219,9 +220,9 @@ describe('D8-2 official participation time cutover', () => {
         snapshot: {},
         directPublish: true,
         submittedByUserId: actor.id,
-        submittedAt: START,
+        submittedAt: startAt,
         reviewedByUserId: actor.id,
-        reviewedAt: START,
+        reviewedAt: startAt,
       },
     });
     await fixture.db.activityRuleSnapshot.create({
@@ -268,8 +269,8 @@ describe('D8-2 official participation time cutover', () => {
     });
     const events = [];
     for (const [eventTypeCode, occurredAt] of [
-      ['check_in', START],
-      ['check_out', END],
+      ['check_in', startAt],
+      ['check_out', endAt],
     ] as const) {
       events.push(
         await fixture.db.attendancePunchEvent.create({
@@ -300,8 +301,8 @@ describe('D8-2 official participation time cutover', () => {
         sourceCloseEventId: events[1].id,
         resultCode: 'valid',
         statusCode: 'draft',
-        checkInAt: START,
-        checkOutAt: END,
+        checkInAt: startAt,
+        checkOutAt: endAt,
         serviceHours: 1,
       },
     });
@@ -451,6 +452,34 @@ describe('D8-2 official participation time cutover', () => {
         ),
     ).resolves.toMatchObject({ batchStatus: 'committed', replayed: false });
   }
+
+  it('北京零点开始的已冻结分摊在三个会话中对应相同的考勤证据', async () => {
+    const checkInAt = new Date('2020-02-29T16:00:00.000Z');
+    const checkOutAt = new Date('2020-02-29T17:00:00.000Z');
+    const source = await createSubmittedTrainingSource(checkInAt, checkOutAt);
+    await insertCutoverReceipt();
+    await commitClassifiedRoot(source.timeRevision);
+    const query = { activityId: source.draft.activityId, page: 1, pageSize: 20 };
+    const listed = await fixture.app.get(LedgerQueryService).listForCurrentMember(query, actor);
+    const credit = listed.items.find((entry) => entry.entryTypeCode === 'service_credit');
+    expect(credit?.ledgerDate).toBe('2020-03-01');
+    expect(
+      await fixture.db.participationTimeLedgerManifest.count({
+        where: { activityId: query.activityId },
+      }),
+    ).toBe(1);
+    const details = await readInLedgerTimezones(fixture.app, async (ledger) => {
+      const detail = await ledger.listForCurrentMember(
+        { ...query, entryKey: credit!.entryKey },
+        actor,
+      );
+      expect(detail.total).toBe(1);
+      return detail.items[0].attendanceSegments;
+    });
+    expect(details).toEqual(
+      Array.from({ length: 3 }, () => [{ checkInAt, checkOutAt, closeKind: 'check_out' }]),
+    );
+  });
 
   it('one real classified root drives proof, member/activity/month totals and exact-seconds histogram', async () => {
     const source = await createSubmittedTrainingSource();

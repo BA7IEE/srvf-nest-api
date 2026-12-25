@@ -336,7 +336,7 @@ D4 八个新增入口全部在 Human App managed activity 面，详见 [小程�
 
 > **v0.49.0 队员轴 scoped-authz 已接通**:members 列表/options 只返回调用者可见组织树内、具有 active **PRIMARY** membership 的队员；SECONDARY/TEMPORARY/SUPPORT 不扩大鉴权范围。显式 `organizationId` + `includeDescendants` 是用户筛选条件，服务端会再与鉴权范围求交，绝不越界。队员 detail/全部写动作、证书、档案、紧急联系人、个人保险以及本节三条跨轴查询都对 member/resource ref 重做 authz 判定：范围外 detail/写返 `30100`；有读码但有效范围为空时列表返回 200 空集。队长/部长沿 `org-admin` 可读可管本树，组长沿 `group-manager` 管本组；副职 `org-readonly`/`group-readonly` 与分管 `org-supervisor` 只读，写动作恒 `30100`。敏感明文码仍不随派生角色下放。
 
-> **个人档案按实录入。** 一项已知资料即可建档，无资料保留主档即可。仅把成功读取的 `data=null` 视为未建档。三种响应的 `sensitiveMasked` 按目标队员判定，不能从管理员身份或全局权限并集推断。详情页区分未填写、无权查看和授权三态。保存只提交实际变化，未知项不传，明确清空才传 `null`。详见[档案补录、并发与兼容说明](member-profile-optional.md)。
+> **个人档案按实录入。** 一项已知资料即可建档，无资料保留主档即可。仅把成功读取的 `data=null` 视为未建档。三种响应的 `sensitiveMasked` 按目标队员判定，不能从管理员身份或全局权限并集推断。详情页区分未填写、无权查看和授权三态。新建和修改须在请求体传 `writeProtocol=profile-v2`。普通修改另传打开表单时的 `expectedRevision`，冲突时保留本页输入供人工核对。资料只提交实际变化，未知项不传，明确清空才传 `null`。详见[档案补录、并发与兼容说明](member-profile-optional.md)。
 
 > **组织归属(memberships)= 部门面升级(终态 scoped-authz PR2,已发 main)**:一个队员可有多条归属——**主 PRIMARY**(至多一条 active)/ **兼 SECONDARY** / **临时 TEMPORARY** / **支援 SUPPORT**,各带任期(`startedAt` / `endedAt`)+ 原因(`reason`),支持历史留痕。端点 `admin/v1/members/:memberId/memberships`:`GET` 列全部含历史(`membership.list.record`)· `POST` 新增指定 `membershipType`(`membership.set.record`)· `PATCH :id` 改类型 / 任期 / 原因〔不改 status〕(`membership.set.record`)· `DELETE :id` 结束归属〔status=ENDED + endedAt,留痕非物删〕(`membership.end.record`);**换组织 = 结束旧 + 新建**(不就地改 organizationId)。4 码全绑 **ops-admin**;`membership.read.record` 已 seed 但**本刀无端点承接**(为未来 `GET :id` 预留的孤码)。当前只用 memberships，主归属变更按现行转移流程办理。
 

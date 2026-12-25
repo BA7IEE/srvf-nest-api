@@ -10,6 +10,13 @@ export class MemberProfileResponseDto {
   @ApiProperty({ description: '关联队员外键(指向 members.id;1:1)' })
   memberId!: string;
 
+  @ApiProperty({
+    type: 'integer',
+    minimum: 0,
+    description: '当前档案版本，普通编辑时按原值提交 expectedRevision',
+  })
+  revision!: number;
+
   @ApiProperty({ description: '当前队员的敏感字段已脱敏，编辑时不得提交这些字段' })
   sensitiveMasked!: boolean;
 
