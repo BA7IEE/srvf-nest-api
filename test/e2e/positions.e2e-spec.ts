@@ -243,7 +243,12 @@ describe('positions / position-rules CRUD', () => {
       expect(res.status).toBe(200);
       expect(Object.keys(res.body.data as object).sort()).toEqual(['items']);
       const item = (res.body.data.items as Array<Record<string, unknown>>).find((i) => i.id === id);
-      expect(item).toEqual({ id, label: 'F1选择器职务', categoryCode: 'STAFF' });
+      expect(item).toEqual({
+        id,
+        label: 'F1选择器职务',
+        categoryCode: 'STAFF',
+        applicableOrganizationId: null,
+      });
     });
 
     it('q 模糊命中 name', async () => {

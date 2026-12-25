@@ -503,7 +503,33 @@ describe('C1 D2b nonempty 111 to 112 upgrade', () => {
         ),
       ).toBe('0');
       // The current seed also retires the three single-department compatibility permissions.
-      expect(sql('SELECT count(*) FROM permissions')).toBe('262');
+      // Keep the 262 prior entries and verify the exact new human-only assignment set.
+      expect(sql('SELECT count(*) FROM permissions')).toBe('264');
+      expect(
+        sql(
+          "SELECT count(*) FROM permissions WHERE code NOT IN ('activity-registration.export.record','member.read.roster-contact')",
+        ),
+      ).toBe('262');
+      expect(
+        sql(
+          `SELECT r.code FROM role_permissions rp
+             JOIN permissions p ON p.id = rp."permissionId"
+             JOIN roles r ON r.id = rp."roleId"
+             WHERE p.code = 'activity-registration.export.record'
+               AND NOT p."servicePrincipalAllowed" AND NOT p."delegatedAccessAllowed"
+             ORDER BY r.code COLLATE "C"`,
+        ).split('\n'),
+      ).toEqual(['activity-owner', 'activity-registration-collaborator', 'biz-admin', 'org-admin']);
+      expect(
+        sql(
+          `SELECT r.code FROM role_permissions rp
+             JOIN permissions p ON p.id = rp."permissionId"
+             JOIN roles r ON r.id = rp."roleId"
+             WHERE p.code = 'member.read.roster-contact'
+               AND NOT p."servicePrincipalAllowed" AND NOT p."delegatedAccessAllowed"
+             ORDER BY r.code COLLATE "C"`,
+        ).split('\n'),
+      ).toEqual(['group-manager', 'group-readonly', 'org-supervisor']);
       expect(
         sql(
           "SELECT count(*) FROM permissions WHERE code IN ('member.change.login-phone','member.read.group-roster')",

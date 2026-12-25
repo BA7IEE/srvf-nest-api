@@ -21671,7 +21671,7 @@
                             "items": {
                               "type": "array",
                               "items": {
-                                "$ref": "#/components/schemas/OrganizationResponseDto"
+                                "$ref": "#/components/schemas/OrganizationReadDto"
                               }
                             }
                           }
@@ -22752,7 +22752,7 @@
                       "example": "ok"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/OrganizationResponseDto"
+                      "$ref": "#/components/schemas/OrganizationReadDto"
                     }
                   }
                 }
@@ -23861,7 +23861,8 @@
               "enum": [
                 "LEADER",
                 "DEPUTY",
-                "STAFF"
+                "STAFF",
+                "TECHNICAL"
               ]
             }
           },
@@ -24087,7 +24088,7 @@
             }
           },
           "400": {
-            "description": "请求参数错误(code=40000)",
+            "description": "请求参数错误(code=40000) / 请核对职务名称、职类和适用组织，限定组织必须有效(code=32004)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24101,9 +24102,10 @@
                     "code": {
                       "type": "integer",
                       "enum": [
-                        40000
+                        40000,
+                        32004
                       ],
-                      "description": "40000: 请求参数错误",
+                      "description": "40000: 请求参数错误; 32004: 请核对职务名称、职类和适用组织，限定组织必须有效",
                       "example": 40000
                     },
                     "message": {
@@ -24239,6 +24241,15 @@
         "operationId": "PositionsController_options",
         "parameters": [
           {
+            "name": "organizationId",
+            "required": false,
+            "in": "query",
+            "description": "排除仅适用其他组织的职务，最终以任职预览和提交为准",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "categoryCode",
             "required": false,
             "in": "query",
@@ -24248,7 +24259,8 @@
               "enum": [
                 "LEADER",
                 "DEPUTY",
-                "STAFF"
+                "STAFF",
+                "TECHNICAL"
               ]
             }
           },
@@ -24682,7 +24694,7 @@
             }
           },
           "400": {
-            "description": "请求参数错误(code=40000)",
+            "description": "请求参数错误(code=40000) / 请核对职务名称、职类和适用组织，限定组织必须有效(code=32004)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24696,9 +24708,10 @@
                     "code": {
                       "type": "integer",
                       "enum": [
-                        40000
+                        40000,
+                        32004
                       ],
-                      "description": "40000: 请求参数错误",
+                      "description": "40000: 请求参数错误; 32004: 请核对职务名称、职类和适用组织，限定组织必须有效",
                       "example": 40000
                     },
                     "message": {
@@ -24806,6 +24819,40 @@
                     "message": {
                       "type": "string",
                       "example": "职务定义不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "适用范围已变化或仍有在任记录，请核实后再调整(code=32005)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        32005
+                      ],
+                      "description": "32005: 适用范围已变化或仍有在任记录，请核实后再调整",
+                      "example": 32005
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "适用范围已变化或仍有在任记录，请核实后再调整"
                     },
                     "data": {
                       "type": "object",
@@ -26101,7 +26148,7 @@
             }
           },
           "400": {
-            "description": "请求参数错误(code=40000) / 任期止必须晚于任期起(code=32026) / 该组织类别不可设置此职务(无对应职务规则)(code=32022) / 任此职务须先在本组织或其上级有在任归属(code=32025)",
+            "description": "请求参数错误(code=40000) / 任期止必须晚于任期起(code=32026) / 该组织类别不可设置此职务(无对应职务规则)(code=32022) / 该职务不适用于此组织，请重新核对适用范围及组织状态(code=32028) / 任此职务须有有效归属，秘书处专属职务须有本处主归属或兼属(code=32025)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26118,9 +26165,10 @@
                         40000,
                         32026,
                         32022,
+                        32028,
                         32025
                       ],
-                      "description": "40000: 请求参数错误; 32026: 任期止必须晚于任期起; 32022: 该组织类别不可设置此职务(无对应职务规则); 32025: 任此职务须先在本组织或其上级有在任归属",
+                      "description": "40000: 请求参数错误; 32026: 任期止必须晚于任期起; 32022: 该组织类别不可设置此职务(无对应职务规则); 32028: 该职务不适用于此组织，请重新核对适用范围及组织状态; 32025: 任此职务须有有效归属，秘书处专属职务须有本处主归属或兼属",
                       "example": 40000
                     },
                     "message": {
@@ -37697,6 +37745,212 @@
         ]
       }
     },
+    "/api/admin/v1/group-rosters/{id}/contact": {
+      "post": {
+        "operationId": "GroupRosterController_contact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "资源主键(cuid 字符串)",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "example": "cl9z3a8b00000abcd1234efgh",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RosterContactRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RosterContactResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁，请稍后再试(code=42900)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        42900
+                      ],
+                      "description": "42900: 请求过于频繁，请稍后再试",
+                      "example": 42900
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求过于频繁，请稍后再试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "后台主动查看本组一名队员的档案联系电话 [rbac: member.read.roster-contact]",
+        "tags": [
+          "Admin - Group Rosters"
+        ]
+      }
+    },
     "/api/app/v1/my/group-rosters": {
       "get": {
         "operationId": "AppGroupRosterController_options",
@@ -38029,6 +38283,1294 @@
         "summary": "手机端分页查本人有效任职的小组成员 [rbac: member.read.group-roster]",
         "tags": [
           "Mobile - Group Rosters"
+        ]
+      }
+    },
+    "/api/app/v1/my/group-rosters/{id}/contact": {
+      "post": {
+        "operationId": "AppGroupRosterController_contact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "资源主键(cuid 字符串)",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "example": "cl9z3a8b00000abcd1234efgh",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppRosterContactRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppRosterContactResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁，请稍后再试(code=42900)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        42900
+                      ],
+                      "description": "42900: 请求过于频繁，请稍后再试",
+                      "example": 42900
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求过于频繁，请稍后再试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "手机端主动查看本组一名队员的档案联系电话 [rbac: member.read.roster-contact]",
+        "tags": [
+          "Mobile - Group Rosters"
+        ]
+      }
+    },
+    "/api/admin/v1/supervised-rosters": {
+      "get": {
+        "operationId": "SupervisedRosterController_options",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SupervisedRosterOptionDto"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "后台读取本人有效的分管选项 [auth]",
+        "tags": [
+          "Admin - Supervised Rosters"
+        ]
+      }
+    },
+    "/api/admin/v1/supervised-rosters/{id}/members": {
+      "get": {
+        "operationId": "SupervisedRosterController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "资源主键(cuid 字符串)",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "example": "cl9z3a8b00000abcd1234efgh",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "页码",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "description": "每页数量",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "description": "姓名片段或完整队员编号，保留前导零",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/PageResultDto"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "items",
+                            "total",
+                            "page",
+                            "pageSize"
+                          ],
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/SupervisedRosterMemberDto"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "后台只读分管范围内的主归属成员 [rbac: member.read.record]",
+        "tags": [
+          "Admin - Supervised Rosters"
+        ]
+      }
+    },
+    "/api/admin/v1/supervised-rosters/{id}/contact": {
+      "post": {
+        "operationId": "SupervisedRosterController_contact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "资源主键(cuid 字符串)",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "example": "cl9z3a8b00000abcd1234efgh",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RosterContactRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RosterContactResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁，请稍后再试(code=42900)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        42900
+                      ],
+                      "description": "42900: 请求过于频繁，请稍后再试",
+                      "example": 42900
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求过于频繁，请稍后再试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "后台主动查看分管范围内一名队员的档案联系电话 [rbac: member.read.roster-contact]",
+        "tags": [
+          "Admin - Supervised Rosters"
+        ]
+      }
+    },
+    "/api/app/v1/my/supervised-rosters": {
+      "get": {
+        "operationId": "AppSupervisedRosterController_options",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AppSupervisedRosterOptionDto"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300
+                      ],
+                      "description": "40300: 无权限访问",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "手机端读取本人有效的分管选项 [auth]",
+        "tags": [
+          "Mobile - Supervised Rosters"
+        ]
+      }
+    },
+    "/api/app/v1/my/supervised-rosters/{id}/members": {
+      "get": {
+        "operationId": "AppSupervisedRosterController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "资源主键(cuid 字符串)",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "example": "cl9z3a8b00000abcd1234efgh",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "页码",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "description": "每页数量",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "keyword",
+            "required": false,
+            "in": "query",
+            "description": "姓名片段或完整队员编号，保留前导零",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/PageResultDto"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "items",
+                            "total",
+                            "page",
+                            "pageSize"
+                          ],
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/AppSupervisedRosterMemberDto"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "手机端只读分管范围内的主归属成员 [rbac: member.read.record]",
+        "tags": [
+          "Mobile - Supervised Rosters"
+        ]
+      }
+    },
+    "/api/app/v1/my/supervised-rosters/{id}/contact": {
+      "post": {
+        "operationId": "AppSupervisedRosterController_contact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "资源主键(cuid 字符串)",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "example": "cl9z3a8b00000abcd1234efgh",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppRosterContactRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppRosterContactResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁，请稍后再试(code=42900)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        42900
+                      ],
+                      "description": "42900: 请求过于频繁，请稍后再试",
+                      "example": 42900
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求过于频繁，请稍后再试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "手机端主动查看分管范围内一名队员的档案联系电话 [rbac: member.read.roster-contact]",
+        "tags": [
+          "Mobile - Supervised Rosters"
         ]
       }
     },
@@ -98710,7 +100252,7 @@
             }
           },
           "409": {
-            "description": "队员档案已存在(code=16002) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
+            "description": "队员档案已存在(code=16002) / 档案填写方式已更新，本次未保存。请先核对未提交的内容，再刷新页面后重新填写。(code=16004) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
             "content": {
               "application/json": {
                 "schema": {
@@ -98725,10 +100267,11 @@
                       "type": "integer",
                       "enum": [
                         16002,
+                        16004,
                         40901,
                         40902
                       ],
-                      "description": "16002: 队员档案已存在; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
+                      "description": "16002: 队员档案已存在; 16004: 档案填写方式已更新，本次未保存。请先核对未提交的内容，再刷新页面后重新填写。; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
                       "example": 16002
                     },
                     "message": {
@@ -98751,7 +100294,7 @@
             "bearer": []
           }
         ],
-        "summary": "按已知资料创建个人档案，至少一项，重复创建返回 16002。 [rbac: member-profile.create.record]",
+        "summary": "声明 writeProtocol 后按已知资料创建个人档案，至少一项，重复创建返回 16002。 [rbac: member-profile.create.record]",
         "tags": [
           "Admin - Member Profiles"
         ]
@@ -98951,7 +100494,7 @@
             }
           },
           "409": {
-            "description": "待补录的档案资料已有值，未保存本次修改。请重新读取并核对。(code=16003) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
+            "description": "待补录的档案资料已有值，未保存本次修改。请重新读取并核对。(code=16003) / 档案填写方式已更新，本次未保存。请先核对未提交的内容，再刷新页面后重新填写。(code=16004) / 档案已被修改，本次未保存。请保留当前页面，另开页面核对最新资料。(code=16005) / 该数据正被其他操作占用,请稍后重试(code=40901) / 并发写入相互占用,请重试该操作(code=40902)",
             "content": {
               "application/json": {
                 "schema": {
@@ -98966,10 +100509,12 @@
                       "type": "integer",
                       "enum": [
                         16003,
+                        16004,
+                        16005,
                         40901,
                         40902
                       ],
-                      "description": "16003: 待补录的档案资料已有值，未保存本次修改。请重新读取并核对。; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
+                      "description": "16003: 待补录的档案资料已有值，未保存本次修改。请重新读取并核对。; 16004: 档案填写方式已更新，本次未保存。请先核对未提交的内容，再刷新页面后重新填写。; 16005: 档案已被修改，本次未保存。请保留当前页面，另开页面核对最新资料。; 40901: 该数据正被其他操作占用,请稍后重试; 40902: 并发写入相互占用,请重试该操作",
                       "example": 16003
                     },
                     "message": {
@@ -98992,7 +100537,7 @@
             "bearer": []
           }
         ],
-        "summary": "修改个人档案，需同时具有该队员的档案读取权限。省略保留，null 清空。writeMode=fill_empty 仅补空值。不能提交掩码或无权查看的敏感字段。 [rbac: member-profile.update.record]",
+        "summary": "修改个人档案，需同时具有该队员的档案读取权限。必传 writeProtocol。普通编辑还需原版本 expectedRevision。省略保留，null 清空。writeMode=fill_empty 仅补空值。不能提交掩码或无权查看的敏感字段。 [rbac: member-profile.update.record]",
         "tags": [
           "Admin - Member Profiles"
         ]
@@ -118049,28 +119594,7 @@
                       "example": "ok"
                     },
                     "data": {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/PageResultDto"
-                        },
-                        {
-                          "type": "object",
-                          "required": [
-                            "items",
-                            "total",
-                            "page",
-                            "pageSize"
-                          ],
-                          "properties": {
-                            "items": {
-                              "type": "array",
-                              "items": {
-                                "$ref": "#/components/schemas/ActivityRegistrationListItemDto"
-                              }
-                            }
-                          }
-                        }
-                      ]
+                      "$ref": "#/components/schemas/AdminActivityRegistrationsPageDto"
                     }
                   }
                 }
@@ -118672,7 +120196,7 @@
             "bearer": []
           }
         ],
-        "summary": "名单导出 CSV(Q-A6:第一版仅 CSV;默认 scope=pass,可选 scope=all;XLSX 不支持 → 400) [rbac: activity-registration.read.record]",
+        "summary": "报名名单 CSV，另需同一活动的查看权，默认 pass，可选 all [rbac: activity-registration.export.record]",
         "tags": [
           "Admin - Registrations"
         ]
@@ -153049,6 +154573,287 @@
           "sortOrder"
         ]
       },
+      "OrganizationReadDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "主键(cuid)",
+            "example": "cl9z3a8b00000abcd1234efgh"
+          },
+          "name": {
+            "type": "string",
+            "description": "节点名",
+            "example": "Demo Org Root"
+          },
+          "code": {
+            "type": "string",
+            "description": "组织缩写(null = 未设置;全局唯一)",
+            "example": "SRVF",
+            "nullable": true
+          },
+          "parentId": {
+            "type": "string",
+            "description": "父级自引用(null = 根节点;V2 第一阶段单根上限 1)",
+            "nullable": true
+          },
+          "nodeTypeCode": {
+            "type": "string",
+            "description": "引用 dict_items.code(隐含 type code = node_type)",
+            "example": "demo-node-type-1"
+          },
+          "sortOrder": {
+            "type": "number",
+            "description": "同级排序权重(默认 0)"
+          },
+          "status": {
+            "type": "string",
+            "description": "启停状态",
+            "enum": [
+              "ACTIVE",
+              "INACTIVE"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "创建时间"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "更新时间"
+          },
+          "establishmentStatusCode": {
+            "type": "string",
+            "description": "建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nodeTypeCode",
+          "sortOrder",
+          "status",
+          "createdAt",
+          "updatedAt",
+          "establishmentStatusCode"
+        ]
+      },
+      "OrganizationTreeNodeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "主键(cuid)",
+            "example": "cl9z3a8b00000abcd1234efgh"
+          },
+          "name": {
+            "type": "string",
+            "description": "节点名",
+            "example": "Demo Org Root"
+          },
+          "code": {
+            "type": "string",
+            "description": "组织缩写(null = 未设置;全局唯一)",
+            "example": "SRVF",
+            "nullable": true
+          },
+          "parentId": {
+            "type": "string",
+            "description": "父级自引用(null = 根节点;V2 第一阶段单根上限 1)",
+            "nullable": true
+          },
+          "nodeTypeCode": {
+            "type": "string",
+            "description": "引用 dict_items.code(隐含 type code = node_type)",
+            "example": "demo-node-type-1"
+          },
+          "sortOrder": {
+            "type": "number",
+            "description": "同级排序权重(默认 0)"
+          },
+          "status": {
+            "type": "string",
+            "description": "启停状态",
+            "enum": [
+              "ACTIVE",
+              "INACTIVE"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "创建时间"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "更新时间"
+          },
+          "establishmentStatusCode": {
+            "type": "string",
+            "description": "建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。",
+            "nullable": true
+          },
+          "children": {
+            "description": "子节点(空数组表示叶子);深度无限制",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationTreeNodeDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nodeTypeCode",
+          "sortOrder",
+          "status",
+          "createdAt",
+          "updatedAt",
+          "establishmentStatusCode",
+          "children"
+        ]
+      },
+      "OrganizationOptionItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "主键(cuid)"
+          },
+          "label": {
+            "type": "string",
+            "description": "展示标签(= name)"
+          },
+          "code": {
+            "type": "string",
+            "description": "组织缩写",
+            "nullable": true
+          },
+          "nodeTypeCode": {
+            "type": "string",
+            "description": "节点类别字典 code"
+          },
+          "parentId": {
+            "type": "string",
+            "description": "父级 id(null = 根节点)",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "nodeTypeCode"
+        ]
+      },
+      "OrganizationOptionsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "结果列表(不分页,受 limit 截断)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationOptionItemDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "OrganizationTreeOptionItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "主键(cuid)"
+          },
+          "label": {
+            "type": "string",
+            "description": "展示标签(= name)"
+          },
+          "code": {
+            "type": "string",
+            "description": "组织缩写",
+            "nullable": true
+          },
+          "children": {
+            "description": "子节点(空数组表示叶子);深度无限制",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationTreeOptionItemDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "children"
+        ]
+      },
+      "OrganizationTreeWithSummaryNodeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "主键(cuid)"
+          },
+          "name": {
+            "type": "string",
+            "description": "组织名称"
+          },
+          "code": {
+            "type": "string",
+            "description": "组织缩写",
+            "nullable": true
+          },
+          "nodeTypeCode": {
+            "type": "string",
+            "description": "节点类型字典 code"
+          },
+          "status": {
+            "type": "string",
+            "description": "组织状态",
+            "enum": [
+              "ACTIVE",
+              "INACTIVE"
+            ]
+          },
+          "establishmentStatusCode": {
+            "type": "string",
+            "description": "建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。",
+            "nullable": true
+          },
+          "directMembershipCount": {
+            "type": "number",
+            "description": "直属本节点的 ACTIVE 归属条数"
+          },
+          "subtreeMembershipCount": {
+            "type": "number",
+            "description": "本节点 + 全部后代的 ACTIVE 归属条数合计"
+          },
+          "children": {
+            "description": "子节点(空数组表示叶子);深度无限制",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationTreeWithSummaryNodeDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nodeTypeCode",
+          "status",
+          "establishmentStatusCode",
+          "directMembershipCount",
+          "subtreeMembershipCount",
+          "children"
+        ]
+      },
       "OrganizationResponseDto": {
         "type": "object",
         "properties": {
@@ -153063,13 +154868,13 @@
             "example": "Demo Org Root"
           },
           "code": {
-            "type": "object",
+            "type": "string",
             "description": "组织缩写(null = 未设置;全局唯一)",
             "example": "SRVF",
             "nullable": true
           },
           "parentId": {
-            "type": "object",
+            "type": "string",
             "description": "父级自引用(null = 根节点;V2 第一阶段单根上限 1)",
             "nullable": true
           },
@@ -153109,207 +154914,6 @@
           "status",
           "createdAt",
           "updatedAt"
-        ]
-      },
-      "OrganizationTreeNodeDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "主键(cuid)",
-            "example": "cl9z3a8b00000abcd1234efgh"
-          },
-          "name": {
-            "type": "string",
-            "description": "节点名",
-            "example": "Demo Org Root"
-          },
-          "code": {
-            "type": "object",
-            "description": "组织缩写(null = 未设置;全局唯一)",
-            "example": "SRVF",
-            "nullable": true
-          },
-          "parentId": {
-            "type": "object",
-            "description": "父级自引用(null = 根节点;V2 第一阶段单根上限 1)",
-            "nullable": true
-          },
-          "nodeTypeCode": {
-            "type": "string",
-            "description": "引用 dict_items.code(隐含 type code = node_type)",
-            "example": "demo-node-type-1"
-          },
-          "sortOrder": {
-            "type": "number",
-            "description": "同级排序权重(默认 0)"
-          },
-          "status": {
-            "type": "string",
-            "description": "启停状态",
-            "enum": [
-              "ACTIVE",
-              "INACTIVE"
-            ]
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string",
-            "description": "创建时间"
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string",
-            "description": "更新时间"
-          },
-          "children": {
-            "description": "子节点(空数组表示叶子);深度无限制",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OrganizationTreeNodeDto"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "nodeTypeCode",
-          "sortOrder",
-          "status",
-          "createdAt",
-          "updatedAt",
-          "children"
-        ]
-      },
-      "OrganizationOptionItemDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "主键(cuid)"
-          },
-          "label": {
-            "type": "string",
-            "description": "展示标签(= name)"
-          },
-          "code": {
-            "type": "object",
-            "description": "组织缩写",
-            "nullable": true
-          },
-          "nodeTypeCode": {
-            "type": "string",
-            "description": "节点类别字典 code"
-          },
-          "parentId": {
-            "type": "object",
-            "description": "父级 id(null = 根节点)",
-            "nullable": true
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "nodeTypeCode"
-        ]
-      },
-      "OrganizationOptionsResponseDto": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "description": "结果列表(不分页,受 limit 截断)",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OrganizationOptionItemDto"
-            }
-          }
-        },
-        "required": [
-          "items"
-        ]
-      },
-      "OrganizationTreeOptionItemDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "主键(cuid)"
-          },
-          "label": {
-            "type": "string",
-            "description": "展示标签(= name)"
-          },
-          "code": {
-            "type": "object",
-            "description": "组织缩写",
-            "nullable": true
-          },
-          "children": {
-            "description": "子节点(空数组表示叶子);深度无限制",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OrganizationTreeOptionItemDto"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "children"
-        ]
-      },
-      "OrganizationTreeWithSummaryNodeDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "主键(cuid)"
-          },
-          "name": {
-            "type": "string",
-            "description": "组织名称"
-          },
-          "code": {
-            "type": "object",
-            "description": "组织缩写",
-            "nullable": true
-          },
-          "nodeTypeCode": {
-            "type": "string",
-            "description": "节点类型字典 code"
-          },
-          "status": {
-            "type": "string",
-            "description": "组织状态",
-            "enum": [
-              "ACTIVE",
-              "INACTIVE"
-            ]
-          },
-          "directMembershipCount": {
-            "type": "number",
-            "description": "直属本节点的 ACTIVE 归属条数"
-          },
-          "subtreeMembershipCount": {
-            "type": "number",
-            "description": "本节点 + 全部后代的 ACTIVE 归属条数合计"
-          },
-          "children": {
-            "description": "子节点(空数组表示叶子);深度无限制",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OrganizationTreeWithSummaryNodeDto"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "nodeTypeCode",
-          "status",
-          "directMembershipCount",
-          "subtreeMembershipCount",
-          "children"
         ]
       },
       "CreateOrganizationDto": {
@@ -153440,13 +155044,19 @@
           },
           "categoryCode": {
             "type": "string",
-            "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事)",
+            "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事 / TECHNICAL 专业技术)",
             "enum": [
               "LEADER",
               "DEPUTY",
-              "STAFF"
+              "STAFF",
+              "TECHNICAL"
             ],
             "example": "LEADER"
+          },
+          "applicableOrganizationId": {
+            "type": "string",
+            "description": "仅适用的具体组织 ID，null 表示仍按组织类型规则处理",
+            "nullable": true
           },
           "rank": {
             "type": "number",
@@ -153483,7 +155093,7 @@
             "example": "ACTIVE"
           },
           "description": {
-            "type": "object",
+            "type": "string",
             "description": "备注",
             "nullable": true
           },
@@ -153503,6 +155113,7 @@
           "code",
           "name",
           "categoryCode",
+          "applicableOrganizationId",
           "rank",
           "isLeadership",
           "allowMultiple",
@@ -153530,14 +155141,21 @@
             "enum": [
               "LEADER",
               "DEPUTY",
-              "STAFF"
+              "STAFF",
+              "TECHNICAL"
             ]
+          },
+          "applicableOrganizationId": {
+            "type": "string",
+            "description": "仅适用的具体组织 ID，null 表示仍按组织类型规则处理",
+            "nullable": true
           }
         },
         "required": [
           "id",
           "label",
-          "categoryCode"
+          "categoryCode",
+          "applicableOrganizationId"
         ]
       },
       "PositionOptionsResponseDto": {
@@ -153576,8 +155194,13 @@
             "enum": [
               "LEADER",
               "DEPUTY",
-              "STAFF"
+              "STAFF",
+              "TECHNICAL"
             ]
+          },
+          "applicableOrganizationId": {
+            "type": "string",
+            "description": "仅限指定组织 ID，省略沿用类型规则。指定时还需 org.read.node"
           },
           "rank": {
             "type": "number",
@@ -153623,6 +155246,16 @@
       "UpdatePositionDto": {
         "type": "object",
         "properties": {
+          "applicableOrganizationId": {
+            "type": "string",
+            "description": "新适用组织 ID，null 清除限定。须同时提交核对时的原值，并具备 org.read.node",
+            "nullable": true
+          },
+          "expectedApplicableOrganizationId": {
+            "type": "string",
+            "description": "变更适用组织时必传原值，原无组织限定则传 null",
+            "nullable": true
+          },
           "name": {
             "type": "string",
             "description": "显示名",
@@ -153634,7 +155267,8 @@
             "enum": [
               "LEADER",
               "DEPUTY",
-              "STAFF"
+              "STAFF",
+              "TECHNICAL"
             ]
           },
           "rank": {
@@ -153666,7 +155300,7 @@
             ]
           },
           "description": {
-            "type": "object",
+            "type": "string",
             "description": "备注(显式 null = 清空)",
             "nullable": true,
             "maxLength": 500
@@ -153889,7 +155523,13 @@
           },
           "categoryCode": {
             "type": "string",
-            "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事)"
+            "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事 / TECHNICAL 专业技术)",
+            "enum": [
+              "LEADER",
+              "DEPUTY",
+              "STAFF",
+              "TECHNICAL"
+            ]
           }
         },
         "required": [
@@ -156208,6 +157848,32 @@
           "groupName"
         ]
       },
+      "RosterContactResponseDto": {
+        "type": "object",
+        "properties": {
+          "mobile": {
+            "type": "string",
+            "nullable": true,
+            "description": "档案联系电话，未登记时为空，不提供登录号或其他档案信息"
+          }
+        },
+        "required": [
+          "mobile"
+        ]
+      },
+      "RosterContactRequestDto": {
+        "type": "object",
+        "properties": {
+          "memberNo": {
+            "type": "string",
+            "description": "从当前名册选择的一名队员的完整编号，保留前导零",
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "memberNo"
+        ]
+      },
       "AppGroupRosterOptionDto": {
         "type": "object",
         "properties": {
@@ -156249,6 +157915,134 @@
           "groupName": {
             "type": "string",
             "description": "本次查询的小组，不含其他兼属"
+          }
+        },
+        "required": [
+          "memberNo",
+          "realName",
+          "gradeLabel",
+          "departmentName",
+          "groupName"
+        ]
+      },
+      "AppRosterContactResponseDto": {
+        "type": "object",
+        "properties": {
+          "mobile": {
+            "type": "string",
+            "nullable": true,
+            "description": "档案联系电话，未登记时为空，不提供登录号或其他档案信息"
+          }
+        },
+        "required": [
+          "mobile"
+        ]
+      },
+      "AppRosterContactRequestDto": {
+        "type": "object",
+        "properties": {
+          "memberNo": {
+            "type": "string",
+            "description": "从当前名册选择的一名队员的完整编号，保留前导零",
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "memberNo"
+        ]
+      },
+      "SupervisedRosterOptionDto": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "includeDescendants": {
+            "type": "boolean",
+            "description": "当前分管是否包含下级"
+          }
+        },
+        "required": [
+          "organizationId",
+          "organizationName",
+          "includeDescendants"
+        ]
+      },
+      "SupervisedRosterMemberDto": {
+        "type": "object",
+        "properties": {
+          "memberNo": {
+            "type": "string"
+          },
+          "realName": {
+            "type": "string"
+          },
+          "gradeLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "departmentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "groupName": {
+            "type": "string",
+            "nullable": true,
+            "description": "仅主归属为小组时显示"
+          }
+        },
+        "required": [
+          "memberNo",
+          "realName",
+          "gradeLabel",
+          "departmentName",
+          "groupName"
+        ]
+      },
+      "AppSupervisedRosterOptionDto": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "includeDescendants": {
+            "type": "boolean",
+            "description": "当前分管是否包含下级"
+          }
+        },
+        "required": [
+          "organizationId",
+          "organizationName",
+          "includeDescendants"
+        ]
+      },
+      "AppSupervisedRosterMemberDto": {
+        "type": "object",
+        "properties": {
+          "memberNo": {
+            "type": "string"
+          },
+          "realName": {
+            "type": "string"
+          },
+          "gradeLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "departmentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "groupName": {
+            "type": "string",
+            "nullable": true,
+            "description": "仅主归属为小组时显示"
           }
         },
         "required": [
@@ -179873,6 +181667,11 @@
             "type": "string",
             "description": "关联队员外键(指向 members.id;1:1)"
           },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "当前档案版本，普通编辑时按原值提交 expectedRevision"
+          },
           "sensitiveMasked": {
             "type": "boolean",
             "description": "当前队员的敏感字段已脱敏，编辑时不得提交这些字段"
@@ -180075,6 +181874,7 @@
         "required": [
           "id",
           "memberId",
+          "revision",
           "sensitiveMasked",
           "genderCode",
           "birthDate",
@@ -180091,6 +181891,13 @@
       "CreateMemberProfileDto": {
         "type": "object",
         "properties": {
+          "writeProtocol": {
+            "type": "string",
+            "enum": [
+              "profile-v2"
+            ],
+            "description": "建档、编辑与条件补空均须声明。省略或不支持的写入方式拒绝保存（409 / 16004）。"
+          },
           "genderCode": {
             "type": "string",
             "nullable": true,
@@ -180305,11 +182112,21 @@
             "description": "义工号(不参与登录 / 权限 / 身份识别)",
             "maxLength": 32
           }
-        }
+        },
+        "required": [
+          "writeProtocol"
+        ]
       },
       "UpdateMemberProfileDto": {
         "type": "object",
         "properties": {
+          "writeProtocol": {
+            "type": "string",
+            "enum": [
+              "profile-v2"
+            ],
+            "description": "建档、编辑与条件补空均须声明。省略或不支持的写入方式拒绝保存（409 / 16004）。"
+          },
           "genderCode": {
             "type": "string",
             "nullable": true,
@@ -180530,8 +182347,17 @@
               "fill_empty"
             ],
             "description": "省略为普通编辑。fill_empty 仅补空值，任一目标已有值整笔拒绝（409 / 16003），不接受清空。"
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "description": "普通编辑必传原档案 revision，已变更时整笔拒绝（409 / 16005）。fill_empty 不传。"
           }
-        }
+        },
+        "required": [
+          "writeProtocol"
+        ]
       },
       "NotificationAdminDetailDto": {
         "type": "object",
@@ -184779,6 +186605,44 @@
           "waitlistPosition",
           "registeredAt",
           "createdAt"
+        ]
+      },
+      "AdminActivityRegistrationsPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "当前页数据列表;实际元素类型由具体接口指定",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityRegistrationListItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "总记录数",
+            "example": 0
+          },
+          "page": {
+            "type": "number",
+            "description": "当前页码",
+            "example": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "description": "每页数量",
+            "example": 20
+          },
+          "canExport": {
+            "type": "boolean",
+            "description": "当前活动的下载按钮提示，下载时仍按当时的查看权和导出权核验"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "canExport"
         ]
       },
       "ActivityRegistrationResponseDto": {

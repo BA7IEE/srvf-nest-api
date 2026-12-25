@@ -373,4 +373,108 @@ describe('PositionAssignment policy multi-instance concurrency', () => {
       }),
     ).resolves.toBe(1);
   });
+
+  it.each(['single', 'preview', 'execute'])(
+    '同类型组织的适用范围并发收紧，%s 锁后复核',
+    async (mode) => {
+      const other = await prismaA.organization.create({
+        data: { name: '同类另一个组织', nodeTypeCode: 'rescue-team' },
+      });
+      const org = await prismaA.organization.update({
+        where: { id: organizationId },
+        data: { code: 'PA-SCOPE' },
+      });
+      const position = await prismaA.organizationPosition.create({
+        data: {
+          code: 'scope-' + mode,
+          name: '组织限定职务-' + mode,
+          categoryCode: 'STAFF',
+          applicableOrganizationId: organizationId,
+          rules: { create: { nodeTypeCode: org.nodeTypeCode, requireMembership: false } },
+        },
+      });
+      const memberId = await newMember('scope');
+      const { memberNo } = await prismaA.member.findUniqueOrThrow({ where: { id: memberId } });
+      const result = await forceConfigUpdateInterleaving(
+        async (tx) => {
+          await tx.organizationPosition.update({
+            where: { id: position.id },
+            data: { applicableOrganizationId: other.id },
+          });
+        },
+        () =>
+          mode === 'single'
+            ? appoint(appB, position.id, memberId)
+            : request(httpServer(appB))
+                .post('/api/admin/v1/announcement-import/' + mode)
+                .set('Authorization', superAdminAuth)
+                .send({
+                  positions: [
+                    {
+                      memberNo,
+                      orgCode: org.code,
+                      positionCode: position.code,
+                      startedAt: '2026-07-18T00:00:00.000Z',
+                    },
+                  ],
+                }),
+      );
+      if (mode === 'single') expectBizError(result, BizCode.POSITION_ASSIGNMENT_SCOPE_MISMATCH);
+      else
+        expect(result.body.data.positions).toMatchObject([
+          { status: 'blocked', reasons: [{ bizCode: 32028 }] },
+        ]);
+      expect(
+        await prismaA.organizationPositionAssignment.count({ where: { positionId: position.id } }),
+      ).toBe(0);
+    },
+  );
+
+  it('读取组织后组织停用，限定职务任命在组织共享锁后复核', async () => {
+    const memberId = await newMember('disabled');
+    const position = await prismaA.organizationPosition.create({
+      data: {
+        code: 'org-barrier',
+        name: '停用组织测试',
+        categoryCode: 'TECHNICAL',
+        applicableOrganizationId: organizationId,
+        rules: { create: { nodeTypeCode: 'rescue-team', requireMembership: false } },
+      },
+    });
+    const result = await forceConfigUpdateInterleaving(
+      async (tx) => {
+        await tx.organization.update({
+          where: { id: organizationId },
+          data: { status: 'INACTIVE' },
+        });
+      },
+      () => appoint(appB, position.id, memberId),
+    );
+    expectBizError(result, BizCode.POSITION_ASSIGNMENT_SCOPE_MISMATCH);
+    expect(
+      await prismaA.organizationPositionAssignment.count({ where: { positionId: position.id } }),
+    ).toBe(0);
+  });
+
+  it('等待期间操作员被降级，不能沿用旧的超级管理员身份写入', async () => {
+    await prismaA.organization.update({
+      where: { id: organizationId },
+      data: { status: 'ACTIVE' },
+    });
+    const memberId = await newMember('revocation');
+    const operator = await createTestUser(appA, {
+      username: 'pa-revoked-admin',
+      role: Role.SUPER_ADMIN,
+    });
+    const auth = (await loginAs(appA, 'pa-revoked-admin')).authHeader;
+    const result = await forceConfigUpdateInterleaving(
+      async (tx) => {
+        await tx.organizationPosition.update({ where: { id: maxPositionId }, data: { rank: 3 } });
+        await tx.user.update({ where: { id: operator.id }, data: { role: Role.USER } });
+      },
+      () => appoint(appB, maxPositionId, memberId).set('Authorization', auth),
+    );
+    expectBizError(result, BizCode.RBAC_FORBIDDEN);
+    expect(await prismaA.organizationPositionAssignment.count({ where: { memberId } })).toBe(0);
+  });
 });

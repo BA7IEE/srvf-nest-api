@@ -884,7 +884,22 @@ export function restoreE4LiveCatalog140Opening(
         ];
   if (prior.includes(digest)) return source;
   const profile = LIVE140_PROFILES[kind];
-  if (digest !== profile.candidateSha) throw new Error('E4 live140 catalog source refused');
+  if (kind === 'migration') {
+    // Only the exact P-Day lookup change may reconstruct the pinned migration test.
+    const candidate =
+      "        -- The temporary function is recreated after rollback. Resolve its current OID on execution.\n        WHERE old.oid=pg_catalog.to_regprocedure('pg_temp.e4_day_points_1220_oracle(jsonb,integer)')";
+    const opening =
+      "        WHERE old.oid='pg_temp.e4_day_points_1220_oracle(jsonb,integer)'::regprocedure";
+    if (digest !== '0777d428fedc45d20e60e84f688e185f781fae6efc00b893bf00c577ce6406ab')
+      throw new Error('E4 live140 catalog source refused');
+    if (
+      source.split(candidate).length !== 2 ||
+      hash(candidate) !== 'c0fb4ff7e845e095ccd5dfa9c8818705a0ad1a035023565a65bc8d04dae18722'
+    )
+      throw new Error('E4 P-Day metadata lookup binding refused');
+    source = source.replace(candidate, () => opening);
+  }
+  if (hash(source) !== profile.candidateSha) throw new Error('E4 live140 catalog source refused');
   for (const binding of profile.bindings) {
     if (source.split(binding.candidate).length !== 2 || hash(binding.candidate) !== binding.sha256)
       throw new Error('E4 live140 catalog binding refused');

@@ -5,6 +5,7 @@ import request from 'supertest';
 import { upgradeMemberAccess } from '../../scripts/upgrade-member-access';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
+import { upgradeRosterContact } from '../../scripts/upgrade-roster-contact';
 import { loginAs } from '../fixtures/auth.fixture';
 import { TEST_PASSWORD, TEST_PASSWORD_HASH } from '../fixtures/users.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
@@ -153,6 +154,18 @@ describe('小组名册独立读面', () => {
     const [{ name }] = await db.$queryRaw<
       Array<{ name: string }>
     >`SELECT current_database() AS name`;
+    const contacts = await db.rolePermission.findMany({
+      where: { permission: { code: 'member.read.roster-contact' } },
+      select: { role: { select: { code: true } } },
+    });
+    expect(contacts.map((r) => r.role.code).sort()).toEqual([
+      'group-manager',
+      'group-readonly',
+      'org-supervisor',
+    ]);
+    for (const mode of ['check', 'apply', 'undo'] as const) {
+      expect((await upgradeRosterContact(db, name, mode)).changes).toEqual([]);
+    }
     await expect(upgradeMemberAccess(db, 'other', true)).rejects.toThrow('数据库名');
     for (const apply of [false, true]) {
       await expect(upgradeMemberAccess(db, name, apply)).resolves.toEqual({
@@ -226,30 +239,33 @@ describe('小组名册独立读面', () => {
     },
   );
 
-  it('超管不能用手工授码或预览把名册变成自定义角色的一般权限', async () => {
-    const sa = (await loginAs(app, 'group-roster-sa')).authHeader;
-    const custom = await db.rbacRole.create({
-      data: { code: 'roster-test', displayName: '合成权限试验' },
-    });
-    const path = '/api/system/v1/roles/' + custom.id + '/permissions';
-    const input = { permissionCodes: ['member.read.group-roster'], expectedRevision: 0 };
-    const preview = await request(httpServer(app))
-      .post(path + '/preview')
-      .set('Authorization', sa)
-      .send(input)
-      .expect(200);
-    expect(preview.body.data).toMatchObject({
-      valid: false,
-      blockingIssues: [{ bizCode: BizCode.RBAC_FORBIDDEN.code }],
-    });
-    expectBizError(
-      await request(httpServer(app)).put(path).set('Authorization', sa).send(input),
-      BizCode.RBAC_FORBIDDEN,
-    );
-    expect(await db.rolePermission.count({ where: { roleId: custom.id } })).toBe(0);
-    expect((await get(admin, sa)).body.data).toEqual([]);
-    expectBizError(await list(admin, a, sa), BizCode.RBAC_FORBIDDEN);
-  });
+  it.each(['member.read.group-roster', 'member.read.roster-contact'])(
+    '超管不能用手工授码或预览把 %s 变成自定义角色的一般权限',
+    async (code) => {
+      const sa = (await loginAs(app, 'group-roster-sa')).authHeader;
+      const custom = await db.rbacRole.create({
+        data: { code: 'roster-test-' + code.split('.').pop(), displayName: '合成权限试验' },
+      });
+      const path = '/api/system/v1/roles/' + custom.id + '/permissions';
+      const input = { permissionCodes: [code], expectedRevision: 0 };
+      const preview = await request(httpServer(app))
+        .post(path + '/preview')
+        .set('Authorization', sa)
+        .send(input)
+        .expect(200);
+      expect(preview.body.data).toMatchObject({
+        valid: false,
+        blockingIssues: [{ bizCode: BizCode.RBAC_FORBIDDEN.code }],
+      });
+      expectBizError(
+        await request(httpServer(app)).put(path).set('Authorization', sa).send(input),
+        BizCode.RBAC_FORBIDDEN,
+      );
+      expect(await db.rolePermission.count({ where: { roleId: custom.id } })).toBe(0);
+      expect((await get(admin, sa)).body.data).toEqual([]);
+      expectBizError(await list(admin, a, sa), BizCode.RBAC_FORBIDDEN);
+    },
+  );
 
   it('名册不打开一般档案，直接给成员绑定小组角色或过期任职也不能换来名册', async () => {
     expectBizError(await get('/api/admin/v1/members/' + crossId, leader), BizCode.RBAC_FORBIDDEN);

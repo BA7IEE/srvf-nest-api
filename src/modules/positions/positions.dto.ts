@@ -13,6 +13,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 
 // 终态 scoped-authz PR3(2026-07-01;冻结稿 §3.2 / §7.2):职务定义(positions)CRUD DTO 集合。
@@ -36,11 +37,18 @@ export class PositionResponseDto {
   name!: string;
 
   @ApiProperty({
-    description: '职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事)',
+    description: '职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事 / TECHNICAL 专业技术)',
     enum: PositionCategory,
     example: PositionCategory.LEADER,
   })
   categoryCode!: PositionCategory;
+
+  @ApiProperty({
+    description: '仅适用的具体组织 ID，null 表示仍按组织类型规则处理',
+    type: String,
+    nullable: true,
+  })
+  applicableOrganizationId!: string | null;
 
   @ApiProperty({ description: '层级排序权重(数值越小越资深)', example: 10 })
   rank!: number;
@@ -70,7 +78,7 @@ export class PositionResponseDto {
   })
   status!: PolicyStatus;
 
-  @ApiPropertyOptional({ description: '备注', nullable: true })
+  @ApiPropertyOptional({ description: '备注', nullable: true, type: String })
   description!: string | null;
 
   @ApiProperty({ description: '创建时间' })
@@ -107,6 +115,15 @@ export class CreatePositionDto {
   @ApiProperty({ description: '职务类别(必填)', enum: PositionCategory })
   @IsEnum(PositionCategory)
   categoryCode!: PositionCategory;
+
+  @ApiPropertyOptional({
+    description: '仅限指定组织 ID，省略沿用类型规则。指定时还需 org.read.node',
+  })
+  @OmittableOnly()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  applicableOrganizationId?: string;
 
   @ApiPropertyOptional({ description: '层级排序权重(可省略,默认 0)', example: 10 })
   @IsOptional()
@@ -155,6 +172,28 @@ export class CreatePositionDto {
 
 // 白名单不含 code(创建后不可改;改 code = 停用旧建新)。全字段可选(至少一项)。
 export class UpdatePositionDto {
+  @ApiPropertyOptional({
+    description: '新适用组织 ID，null 清除限定。须同时提交核对时的原值，并具备 org.read.node',
+    type: String,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  applicableOrganizationId?: string | null;
+
+  @ApiPropertyOptional({
+    description: '变更适用组织时必传原值，原无组织限定则传 null',
+    type: String,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  expectedApplicableOrganizationId?: string | null;
+
   @ApiPropertyOptional({ description: '显示名', maxLength: 64 })
   @IsOptional()
   @IsString()
@@ -206,7 +245,12 @@ export class UpdatePositionDto {
   @IsEnum(PolicyStatus)
   status?: PolicyStatus;
 
-  @ApiPropertyOptional({ description: '备注(显式 null = 清空)', nullable: true, maxLength: 500 })
+  @ApiPropertyOptional({
+    description: '备注(显式 null = 清空)',
+    nullable: true,
+    maxLength: 500,
+    type: String,
+  })
   @IsOptional()
   @IsString()
   @MaxLength(500)
@@ -232,6 +276,13 @@ export class PositionQueryDto extends PaginationQueryDto {
 // ============ F1/A5 选择器(路线图 §4;D2/D3 拍板)============
 
 export class PositionOptionsQueryDto {
+  @ApiPropertyOptional({ description: '排除仅适用其他组织的职务，最终以任职预览和提交为准' })
+  @OmittableOnly()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  organizationId?: string;
+
   @ApiPropertyOptional({ description: '按职务类别过滤', enum: PositionCategory })
   @IsOptional()
   @IsEnum(PositionCategory)
@@ -266,6 +317,13 @@ export class PositionOptionItemDto {
 
   @ApiProperty({ description: '职务类别', enum: PositionCategory })
   categoryCode!: PositionCategory;
+
+  @ApiProperty({
+    description: '仅适用的具体组织 ID，null 表示仍按组织类型规则处理',
+    type: String,
+    nullable: true,
+  })
+  applicableOrganizationId!: string | null;
 }
 
 export class PositionOptionsResponseDto {

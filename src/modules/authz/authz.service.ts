@@ -268,8 +268,54 @@ export class AuthzService {
 
   // 名册需要的是确切任职，不是任职能覆盖的整棵树。直接绑定、分管和超管短路
   // 都不能替代职务授权。业务层在同一快照内复核岗位、组织和在组关系。
-  async groupRosterPositions(user: CurrentUserPayload, tx: Prisma.TransactionClient) {
-    const grants = await this.validGrantsWithCode(user, 'member.read.group-roster', tx);
+  // 单人电话须来自同一份任职或分管。通用授权、其他小组及另一身份不能补足缺项。
+  private async rosterGrants(
+    user: CurrentUserPayload,
+    tx: Prisma.TransactionClient,
+    action: 'member.read.group-roster' | 'member.read.record',
+    contact: boolean,
+    now: Date,
+  ) {
+    const grants = await this.validGrantsWithCode(user, action, tx, now);
+    if (!contact) return grants;
+    const roles = await this.rbac.getRoleIdsWithPermission(
+      [...new Set(grants.map((g) => g.roleId))],
+      'member.read.roster-contact',
+      tx,
+    );
+    return grants.filter((g) => roles.has(g.roleId));
+  }
+
+  async supervisedRosterScopes(
+    user: CurrentUserPayload,
+    tx: Prisma.TransactionClient,
+    contact = false,
+    now = new Date(),
+  ) {
+    const grants = await this.rosterGrants(user, tx, 'member.read.record', contact, now);
+    const byOrg = new Map<string, boolean>();
+    for (const grant of grants) {
+      if (
+        grant.source !== 'supervision' ||
+        !grant.supervisionAssignmentId ||
+        grant.roleCode !== SUPERVISOR_ROLE_CODE ||
+        !grant.scopeOrgId
+      )
+        continue;
+      const tree = grant.scopeType === BindingScopeType.ORGANIZATION_TREE;
+      if (!tree && grant.scopeType !== BindingScopeType.ORGANIZATION) continue;
+      byOrg.set(grant.scopeOrgId, tree || byOrg.get(grant.scopeOrgId) === true);
+    }
+    return byOrg;
+  }
+
+  async groupRosterPositions(
+    user: CurrentUserPayload,
+    tx: Prisma.TransactionClient,
+    contact = false,
+    now = new Date(),
+  ) {
+    const grants = await this.rosterGrants(user, tx, 'member.read.group-roster', contact, now);
     const leaders: string[] = [];
     const deputies: string[] = [];
     for (const grant of grants) {
@@ -284,8 +330,9 @@ export class AuthzService {
     user: CurrentUserPayload,
     action: string,
     tx?: Prisma.TransactionClient,
+    now?: Date,
   ): Promise<InternalGrant[]> {
-    const grants = await this.collectGrants(user, tx);
+    const grants = await this.collectGrants(user, tx, now);
     const roleIds = [...new Set(grants.map((g) => g.roleId))];
     const rolesWithCode = await this.rbac.getRoleIdsWithPermission(roleIds, action, tx);
     return grants.filter((g) => g.valid && rolesWithCode.has(g.roleId));
@@ -374,12 +421,44 @@ export class AuthzService {
     ref?: ResourceRef,
     tx?: Prisma.TransactionClient,
   ): Promise<AuthzDecision> {
+    return this.explainAction(user, action, ref, tx);
+  }
+
+  // 同一资源的联合判权在调用方的一致快照中只解析一次资源和任期。
+  // 每个动作仍独立核对角色含码、覆盖范围、属主和业务约束，不跨请求复用。
+  async explainTogether(
+    user: CurrentUserPayload,
+    actions: readonly [string, string, ...string[]],
+    ref: ResourceRef,
+    tx: Prisma.TransactionClient,
+  ): Promise<AuthzDecision[]> {
+    const resource = await this.resolver.resolve(ref, tx);
+    const grants =
+      resource && user.role !== Role.SUPER_ADMIN ? await this.collectGrants(user, tx) : [];
+    const decisions: AuthzDecision[] = [];
+    for (const action of actions) {
+      decisions.push(await this.explainAction(user, action, ref, tx, { resource, grants }));
+    }
+    return decisions;
+  }
+
+  private async explainAction(
+    user: CurrentUserPayload,
+    action: string,
+    ref: ResourceRef | undefined,
+    tx: Prisma.TransactionClient | undefined,
+    snapshot?: { resource: ResolvedResource | null; grants: InternalGrant[] },
+  ): Promise<AuthzDecision> {
     recordAuthzAssertion({ pattern: 'authz-can-explain', codes: [action], resourceRef: ref });
     // 0. 身份有效性(ACTIVE + 未软删)已由 JwtStrategy 每请求保证,此处不再查(§5.2 step 0)
 
     // 1. SUPER_ADMIN 全局短路;资源仅为 ActionConstraint 解析(解析失败不掀翻短路,约束判不了则不判)
     if (user.role === Role.SUPER_ADMIN) {
-      const resource = ref ? await this.resolver.resolve(ref, tx) : null;
+      const resource = snapshot
+        ? snapshot.resource
+        : ref
+          ? await this.resolver.resolve(ref, tx)
+          : null;
       return this.applyConstraints(
         {
           allow: true,
@@ -413,13 +492,13 @@ export class AuthzService {
     }
 
     // 3. 解析资源:失败即 fail-close(§5.1 表末;含防枚举语义,统一 resource_not_found)
-    const resource = await this.resolver.resolve(ref, tx);
+    const resource = snapshot ? snapshot.resource : await this.resolver.resolve(ref, tx);
     if (!resource) {
       return { allow: false, reason: 'resource_not_found' };
     }
 
     // 4. 三源归集 + 「角色含码」过滤
-    const grants = await this.collectGrants(user, tx);
+    const grants = snapshot?.grants ?? (await this.collectGrants(user, tx));
     const roleIds = [...new Set(grants.map((g) => g.roleId))];
     const rolesWithCode = await this.rbac.getRoleIdsWithPermission(roleIds, action, tx);
     const withCode = grants.filter((g) => rolesWithCode.has(g.roleId));
@@ -480,8 +559,8 @@ export class AuthzService {
   private async collectGrants(
     user: CurrentUserPayload,
     tx?: Prisma.TransactionClient,
+    now = new Date(),
   ): Promise<InternalGrant[]> {
-    const now = new Date();
     const grants: InternalGrant[] = [];
     const memberId = user.memberId;
 

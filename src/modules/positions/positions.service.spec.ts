@@ -33,6 +33,7 @@ const arg0 = (m: jest.Mock): CallArg => (m.mock.calls as unknown[][])[0]?.[0] ??
 
 function makeTx() {
   return {
+    user: { findFirst: jest.fn().mockResolvedValue(USER) },
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'r1' }]),
     organizationPosition: {
       findFirst: jest.fn().mockResolvedValue(null),

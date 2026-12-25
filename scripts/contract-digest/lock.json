@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "source": {
     "repository": "BA7IEE/srvf-nest-api",
-    "commit": "4a0cfa77f94fae5cf0d6aadcd3ac39a59370d9b4",
+    "commit": "70f54de0afbe444479f0b0e25fe0a595fa70fc98",
     "path": "docs/handoff/clients"
   },
   "inputDigest": "sha256:54d4393216782da7cd39486a5bf1e774d3ededc514f8b431223c036a60bb96a5",

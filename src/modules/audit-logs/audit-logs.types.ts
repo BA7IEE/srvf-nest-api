@@ -1,7 +1,7 @@
 // V2 第一阶段批次 6 audit_logs 模块类型契约(D6 v1.1 §8 / §10 / §11)。
 //
 // 本文件承载 3 个类型契约,与 audit-logs.service.ts 同进同退:
-//   1. AuditLogEvent  — 落库入口 union(当前 181 项，以联合类型声明为准)
+//   1. AuditLogEvent  — 落库入口 union(当前 183 项，以联合类型声明为准)
 //   2. AuditContext   — Prisma AuditLog.context Json 字段的运行时锁形(6 字段:3 必填 + 3 可选)
 //   3. AuditMeta      — controller 层从 @Req() 构造,显式传给 service
 //
@@ -39,6 +39,8 @@ export type AuditLogEvent =
   | 'activity.metric-rule-binding.command'
   | 'activity.template-version.command'
   | 'profile.write' // 管理员新建或修改档案。仅记操作、队员 ID 和实际变更字段名。
+  | 'member.roster-contact.throttled' // 受理额度耗尽，每位操作人每分钟最多一条。
+  | 'member.roster-contact.read' // 单人名册电话查询。仅来源、授权范围和目标标识，不记录号码或原始请求。
   | 'profile.read.other' // admin 读他人扩展档案;extra 仅资源 id / operation / maskLevel
   | 'emergency-contact.read.other' // admin 列出他人紧急联系人;extra 仅 count / operation / maskLevel
   | 'emergency-contact.write' // PR #2 接入(emergency-contacts.service: create / update / softDelete 共 3 处)

@@ -177,7 +177,7 @@ export const BizCode = {
   // member_profiles 模块业务级(160xx + 161xx)。批次 1 引入。
   // 子段(对齐 baseline §1.3):
   // - 16001:NOT_FOUND
-  // - 16002:档案已存在；16003:条件补录发现已有值
+  // - 16002:档案已存在；16003:条件补录发现已有值；16004:写入方式过期；16005:档案已修改
   // - 16010-16029:业务级输入校验(各字典字段 invalid)
   //
   // 字典字段无效不收敛为单一码:沿用 members 模块每字典字段一码模式(详见 batch-1
@@ -195,6 +195,16 @@ export const BizCode = {
   MEMBER_PROFILE_FILL_CONFLICT: {
     code: 16003,
     message: '待补录的档案资料已有值，未保存本次修改。请重新读取并核对。',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+  MEMBER_PROFILE_WRITE_PROTOCOL_REQUIRED: {
+    code: 16004,
+    message: '档案填写方式已更新，本次未保存。请先核对未提交的内容，再刷新页面后重新填写。',
+    httpStatus: HttpStatus.CONFLICT,
+  },
+  MEMBER_PROFILE_REVISION_CONFLICT: {
+    code: 16005,
+    message: '档案已被修改，本次未保存。请保留当前页面，另开页面核对最新资料。',
     httpStatus: HttpStatus.CONFLICT,
   },
   MEMBER_PROFILE_GENDER_CODE_INVALID: {
@@ -3095,6 +3105,16 @@ export const BizCode = {
     message: '职务已被职务规则引用,无法删除',
     httpStatus: HttpStatus.CONFLICT,
   },
+  POSITION_SCOPE_INVALID: {
+    code: 32004,
+    message: '请核对职务名称、职类和适用组织，限定组织必须有效',
+    httpStatus: HttpStatus.BAD_REQUEST,
+  },
+  POSITION_SCOPE_CONFLICT: {
+    code: 32005,
+    message: '适用范围已变化或仍有在任记录，请核实后再调整',
+    httpStatus: HttpStatus.CONFLICT,
+  },
   POSITION_RULE_NOT_FOUND: {
     code: 32010,
     message: '职务规则不存在',
@@ -3145,12 +3165,17 @@ export const BizCode = {
   },
   POSITION_ASSIGNMENT_MEMBERSHIP_REQUIRED: {
     code: 32025,
-    message: '任此职务须先在本组织或其上级有在任归属',
+    message: '任此职务须有有效归属，秘书处专属职务须有本处主归属或兼属',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
   POSITION_ASSIGNMENT_TENURE_INVALID: {
     code: 32026,
     message: '任期止必须晚于任期起',
+    httpStatus: HttpStatus.BAD_REQUEST,
+  },
+  POSITION_ASSIGNMENT_SCOPE_MISMATCH: {
+    code: 32028,
+    message: '该职务不适用于此组织，请重新核对适用范围及组织状态',
     httpStatus: HttpStatus.BAD_REQUEST,
   },
   POSITION_ASSIGNMENT_ALREADY_ENDED: {

@@ -6,6 +6,7 @@ import type { HumanCorrectionInstalledConnection } from '../../src/modules/activ
 import { HUMAN_CORRECTION_BASE_CATALOG_SQL } from '../../src/modules/activities/human-correction-trusted-catalog';
 import {
   currentMigrationInventory,
+  type MigrationSource,
   INHERITED_CORRECTION_PROOF_MIGRATION,
   MILESTONE_MIGRATION,
   RETIRE_LEGACY_ATTENDANCE_MIGRATION,
@@ -46,6 +47,44 @@ function reversalReleaseSource(checkout: string) {
     definer: true,
     config: ['search_path=pg_catalog, pg_temp'],
     acl: '{postgres=X/postgres}',
+    volatility: 'v',
+    strict: false,
+    leakproof: false,
+    parallel: 'u',
+    set: false,
+    returnType: 'trigger',
+    argNames: null,
+    argModes: null,
+    allArgTypes: null,
+    defaults: '',
+    bodyHash: sha(matches[0][1]),
+    sqlBody: null,
+  };
+}
+
+// Both collectors cover every public function, including this invoker trigger on
+// a table outside the correction set. Preserve the exact prosrc bytes, including
+// both newlines. No ACL or function-local settings are declared in this migration.
+function profileRevisionSource(checkout: string, source: MigrationSource) {
+  const sql = readFileSync(
+    resolve(checkout, 'prisma/migrations', source.name, 'migration.sql'),
+    'utf8',
+  );
+  if (sha(sql) !== source.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const matches = [
+    ...sql.matchAll(
+      /^CREATE FUNCTION srvf_advance_member_profile_revision\(\) RETURNS TRIGGER\nLANGUAGE plpgsql AS \$\$([\s\S]*?)\$\$;$/gm,
+    ),
+  ];
+  if (matches.length !== 1) throw new Error('R5_CI_PROFILE_REVISION_SOURCE_SHAPE');
+  return {
+    signature: 'public.srvf_advance_member_profile_revision()',
+    owner: 'postgres',
+    language: 'plpgsql',
+    kind: 'f',
+    definer: false,
+    config: null,
+    acl: null,
     volatility: 'v',
     strict: false,
     leakproof: false,
@@ -479,12 +518,22 @@ function compileBinding(
     new Set(Object.values(identity.roles)).size !== 5
   )
     throw new Error('R5_CI_INSTANCE_IDENTITY_REJECTED');
+  let sources: readonly MigrationSource[];
   try {
-    r5CiMigrationSources(checkout);
+    sources = r5CiMigrationSources(checkout);
   } catch {
     throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
   }
-  const additions = [reversalReleaseSource(checkout), ...milestoneFunctions(checkout)];
+  // The historical 169 predecessor and the separately verified 173 prefix both
+  // predate this function. The current inventory verifies every file before lookup.
+  const profileRevision = sources.find((m) => m.name === '20261225010000_member_profile_revision');
+  const additions = [
+    reversalReleaseSource(checkout),
+    ...(revision === 'current' && profileRevision
+      ? [profileRevisionSource(checkout, profileRevision)]
+      : []),
+    ...milestoneFunctions(checkout),
+  ];
   const retired = retirementBodies(checkout);
   // Both catalogs include these functions. The verified successor migrations change
   // only their bodies; preserve each frozen owner, ACL, invoker mode and search path.
@@ -571,8 +620,8 @@ function compileBinding(
       functions.some((row) => row.signature === ordinary.addition.signature)
     )
       throw new Error('R5_CI_MILESTONE_CATALOG_SOURCE_SHAPE');
-    // Preserve every frozen field and its PostgreSQL order; the release trigger
-    // and three team_join_* signatures sort immediately before the existing tp_* group.
+    // Preserve every frozen field and its PostgreSQL order. The release, profile
+    // and team_join_* signatures sort immediately before the existing tp_* group.
     // astr_ordinary_root_allowed sorts immediately before astr_parent_anchor_guard.
     const withOrdinary = [
       ...functions.slice(0, ordinaryInsertion),

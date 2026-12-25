@@ -7,6 +7,13 @@ pending/waitlisted→reject、pending/pass/waitlisted→cancelled、reject→pen
 allocation已committed/first_come的候补可由取消链在原session+position转pass，
 不开放手动/跨岗waitlisted→pass或reject→pass，不把新链套给legacy writer。
 
+## 报名导出
+
+管理端按活动列表只额外返回 canExport 按钮提示，手机自助和管理读面不增加字段。
+下载须在同一快照内复验操作人身份，并按同一任期时点分别核对该活动的 activity-registration.read.record 和
+activity-registration.export.record。先核权、再留审计、最后流式输出。名册电话不进入 CSV。
+正副组长、分管及组织只读投影不含导出码。另有合法授权时仍按具体活动核对。
+
 ## 永久头与命令
 
 - (activityId,memberId)全历史只有一头，含cancelled/软删。

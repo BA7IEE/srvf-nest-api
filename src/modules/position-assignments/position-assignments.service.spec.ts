@@ -38,6 +38,7 @@ const argN = (m: jest.Mock, n = 0): CallArg => (m.mock.calls as unknown[][])[n]?
 // 规则匹配 requireMembership=false/maxCount=null;active assignment 为空;create 回一行。
 function makeTx() {
   return {
+    user: { findFirst: jest.fn().mockResolvedValue(USER) },
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'm1memberid0' }]),
     organization: {
       findFirst: jest.fn().mockResolvedValue({ id: 'org1', nodeTypeCode: 'rescue-team' }),

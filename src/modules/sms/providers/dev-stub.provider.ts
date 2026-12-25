@@ -30,10 +30,10 @@ export class DevStubSmsProvider implements SmsProvider {
     return Promise.resolve({ providerMsgId: null });
   }
 
-  // 生日祝福(B 队列 F5-T2,queue-b 评审稿 §6.5):零变量模板,无明文码,
-  // debug 日志可输出完整号码(非生产通道,同 sendVerifyCode 例外边界)。
+  // 生日祝福使用零变量模板。调试日志只记录操作，不记录收件号码。
   sendBirthdayGreeting(input: SendBirthdayGreetingInput): Promise<SendVerifyCodeResult> {
-    this.logger.debug(`[DEV_STUB] sendBirthdayGreeting phone=${input.phone}`);
+    void input; // 模拟发送也不记录收件号码。
+    this.logger.debug('[DEV_STUB] sendBirthdayGreeting');
     return Promise.resolve({ providerMsgId: null });
   }
 

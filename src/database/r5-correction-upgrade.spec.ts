@@ -25,14 +25,14 @@ const proof = (name: string, targetSha256: string) => ({
   sha256: sha(name),
   targetSha256,
 });
-const fresh = compileCorrectionInstallation(identity);
+const fresh = withHistorical173(() => compileCorrectionInstallation(identity));
 const receipts = {
   installation: proof('install173', fresh.targetSha256),
   authentication: proof('auth173', fresh.targetSha256),
   credentialBindingReference: 'test/qualified-only',
 };
 const before = correctionPredecessor169({ ...identity, approvalReference });
-const after = r5LaunchSourceBinding(identity);
+const after = withHistorical173(() => r5LaunchSourceBinding(identity));
 // Synthetic input only. The two pins were generated with the independent
 // 76a87d4a offline compiler, not by the implementation under test.
 const old = {
@@ -56,7 +56,7 @@ const previous = {
 };
 // 校验整个当前目录后，仅在旧离线工具的历史用例中重建被批准的 173 份清单。
 // 编译器本身仍会核对 169 / 173 的精确摘要，绝不对现有新版目录放行。
-function compileHistorical(input: Parameters<typeof compileCorrectionUpgrade>[0]) {
+function withHistorical173<T>(compile: () => T): T {
   const full = inventory.currentMigrationInventory();
   const migrations = inventory.historicalMigrationSources(
     full,
@@ -68,19 +68,25 @@ function compileHistorical(input: Parameters<typeof compileCorrectionUpgrade>[0]
     migrations,
   });
   try {
-    return compileCorrectionUpgrade(input);
+    return compile();
   } finally {
     historical.mockRestore();
   }
 }
 
+function compileHistorical(input: Parameters<typeof compileCorrectionUpgrade>[0]) {
+  return withHistorical173(() => compileCorrectionUpgrade(input));
+}
+
 const upgrade = compileHistorical({ identity, previous });
 
 describe('qualified correction installations, 169 to 173 only', () => {
-  it('refuses the live inventory with profile and login phone migrations', () => {
+  it('refuses the live inventory including all subsequent migrations', () => {
     expect(inventory.currentMigrationInventory().names.slice(173)).toEqual([
       '20261224120000_member_profile_optional',
       '20261224160000_member_login_protection',
+      '20261225010000_member_profile_revision',
+      '20261225020100_position_org_scope',
       '20261225030000_member_account_grant_item',
     ]);
     expect(() => compileCorrectionUpgrade({ identity, previous })).toThrow(
@@ -88,6 +94,12 @@ describe('qualified correction installations, 169 to 173 only', () => {
     );
   });
   it('reproduces the old record exactly and checks the old catalog before any migration', () => {
+    const profileGuard = 'public.srvf_advance_member_profile_revision()';
+    expect(before.base.functions.some((row) => row.signature === profileGuard)).toBe(false);
+    expect(after.base.functions.some((row) => row.signature === profileGuard)).toBe(false);
+    expect(
+      r5LaunchSourceBinding(identity).base.functions.some((row) => row.signature === profileGuard),
+    ).toBe(true);
     expect(sha(previous.recordJson)).toBe(previous.recordSha256);
     expect(humanCorrectionTargetSha256(old)).toBe(previous.targetSha256);
     expect(sha(upgrade.check169)).toBe(upgrade.plan.check169Sha256);

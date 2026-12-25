@@ -7,6 +7,7 @@ export const positionSafeSelect = {
   code: true,
   name: true,
   categoryCode: true,
+  applicableOrganizationId: true,
   rank: true,
   isLeadership: true,
   allowMultiple: true,

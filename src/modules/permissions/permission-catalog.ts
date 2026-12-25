@@ -1453,7 +1453,7 @@ export const NOTIFICATION_REPLAY_PERMISSION_SEED: ReadonlyArray<RbacPermissionSe
   },
 ];
 
-// 仅两个内置小组职务角色使用。不要并入组织、业务管理员或账号管理的权限桶。
+// 名册只供正副组长，单人电话还供有效分管。不并入通用管理权限桶。
 export const GROUP_ROSTER_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   {
     code: 'member.read.group-roster',
@@ -1461,6 +1461,13 @@ export const GROUP_ROSTER_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
     action: 'read',
     resourceType: 'group-roster',
     description: '有效正副组长只读本组在册成员的编号、姓名、等级、主属部门和当前组',
+  },
+  {
+    code: 'member.read.roster-contact',
+    module: 'member',
+    action: 'read',
+    resourceType: 'roster-contact',
+    description: '有效正副组长或分管在各自名册内主动查看一名成员的档案联系电话',
   },
 ];
 
@@ -1968,7 +1975,14 @@ export const ACTIVITY_REGISTRATION_PERMISSION_SEED: ReadonlyArray<RbacPermission
     module: 'activity-registration',
     action: 'read',
     resourceType: 'record',
-    description: '查看活动报名(列表 + CSV 导出共用 read)',
+    description: '查看活动报名，下载名单另需导出权限',
+  },
+  {
+    code: 'activity-registration.export.record',
+    module: 'activity-registration',
+    action: 'export',
+    resourceType: 'record',
+    description: '下载活动报名 CSV，另需同一活动的查看权限',
   },
   {
     code: 'activity-registration.create.record',
@@ -3421,7 +3435,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'member.read.group-roster': {
       displayName: '查看本组成员名册',
       businessDescription:
-        '正副组长仅可查看本人在组并有效任职小组的正式归属成员，含跨部门兼属。限编号、姓名、等级、所属部门和当前小组，不含档案、详情或导出。',
+        '正副组长仅可查看本人在组并有效任职小组的正式归属成员，含跨部门兼属。列表限编号、姓名、等级、所属部门和当前小组。单人联系电话须由同一任职另行授权，不含其他档案、详情或导出。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11071,
@@ -3431,10 +3445,23 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       status: 'ACTIVE',
       uiVisibility: 'HIDDEN',
     },
+    'member.read.roster-contact': {
+      displayName: '查看单人档案联系电话',
+      businessDescription:
+        '正副组长限本人任职且在组的本组成员。分管限本人分管范围内有效主归属成员。逐人主动查看并留痕，不返回登录号、其他档案或导出。',
+      sectionCode: 'organization-people',
+      groupCode: 'member',
+      sortOrder: 11072,
+      riskLevel: 'HIGH',
+      riskTags: ['READ', 'SENSITIVE_DATA'],
+      grantPolicy: 'SYSTEM_ROLE_ONLY',
+      status: 'ACTIVE',
+      uiVisibility: 'HIDDEN',
+    },
     'member.read.record': {
       displayName: '查看队员',
       businessDescription:
-        '查看队员名单、档案、当前标准照和分组标签，也可以在表单中查找和选择队员。',
+        '查看队员名单、档案、当前标准照和分组标签，也可以在表单中查找和选择队员。有效分管可核对分管名册，单人电话须另行核权。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11070,
@@ -4079,12 +4106,25 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity-registration.read.record': {
       displayName: '查看报名名单',
       businessDescription:
-        '看某场活动谁报了名、各自什么状态,也能按队员查他报过哪些活动。还能把名单导出成表格(带真实姓名和队员编号),每次导出都会留痕。',
+        '查看活动报名人员和状态，也能按队员查报名记录。下载名单另需同一活动的导出权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-registration',
       sortOrder: 22040,
       riskLevel: 'LOW',
       riskTags: ['READ', 'MASS_EFFECT'],
+      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
+      status: 'ACTIVE',
+      uiVisibility: 'DEFAULT',
+    },
+    'activity-registration.export.record': {
+      displayName: '导出报名名单',
+      businessDescription:
+        '下载有查看权限的活动报名名单。文件含姓名、编号及审核备注，下载会留痕。只给需要办理导出的人员。',
+      sectionCode: 'activity-participation',
+      groupCode: 'activity-registration',
+      sortOrder: 22045,
+      riskLevel: 'HIGH',
+      riskTags: ['READ', 'SENSITIVE_DATA', 'MASS_EFFECT'],
       grantPolicy: 'CUSTOM_ROLE_ALLOWED',
       status: 'ACTIVE',
       uiVisibility: 'DEFAULT',
