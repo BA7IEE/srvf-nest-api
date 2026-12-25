@@ -19,7 +19,7 @@
 > **三条写库漏斗**(全部 `event: AuditLogEvent` 类型锁,新增事件不进 union 编译不过):
 > `AuditLogsService.log()` · `writeConfigAudit()`(permissions)· `user-roles.service` 内联薄封装。
 
-**审计事件(机器核对):178 个 · 活跃(≥1 次出现):172 · 已退役/零产出:6**
+**审计事件(机器核对):180 个 · 活跃(≥1 次出现):174 · 已退役/零产出:6**
 
 
 ## profile
@@ -337,6 +337,8 @@
 | `member.audience-tags.update` | 1 |  |
 | `member.identity.correct` | 1 |  |
 | `member.offboard` | 1 |  |
+| `member.roster-contact.read` | 1 |  |
+| `member.roster-contact.throttled` | 1 |  |
 | `member.official-portrait.activate` | 1 |  |
 | `member.official-portrait.replace` | 1 |  |
 | `member.official-portrait.void` | 1 |  |

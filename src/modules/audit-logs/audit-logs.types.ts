@@ -39,6 +39,8 @@ export type AuditLogEvent =
   | 'activity.metric-rule-binding.command'
   | 'activity.template-version.command'
   | 'profile.write' // 管理员新建或修改档案。仅记操作、队员 ID 和实际变更字段名。
+  | 'member.roster-contact.throttled' // 受理额度耗尽，每位操作人每分钟最多一条。
+  | 'member.roster-contact.read' // 单人名册电话查询。仅来源、授权范围和目标标识，不记录号码或原始请求。
   | 'profile.read.other' // admin 读他人扩展档案;extra 仅资源 id / operation / maskLevel
   | 'emergency-contact.read.other' // admin 列出他人紧急联系人;extra 仅 count / operation / maskLevel
   | 'emergency-contact.write' // PR #2 接入(emergency-contacts.service: create / update / softDelete 共 3 处)

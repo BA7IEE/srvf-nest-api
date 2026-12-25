@@ -1453,7 +1453,7 @@ export const NOTIFICATION_REPLAY_PERMISSION_SEED: ReadonlyArray<RbacPermissionSe
   },
 ];
 
-// 仅两个内置小组职务角色使用。不要并入组织、业务管理员或账号管理的权限桶。
+// 名册只供正副组长，单人电话还供有效分管。不并入通用管理权限桶。
 export const GROUP_ROSTER_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
   {
     code: 'member.read.group-roster',
@@ -1461,6 +1461,13 @@ export const GROUP_ROSTER_PERMISSION_SEED: ReadonlyArray<RbacPermissionSeed> = [
     action: 'read',
     resourceType: 'group-roster',
     description: '有效正副组长只读本组在册成员的编号、姓名、等级、主属部门和当前组',
+  },
+  {
+    code: 'member.read.roster-contact',
+    module: 'member',
+    action: 'read',
+    resourceType: 'roster-contact',
+    description: '有效正副组长或分管在各自名册内主动查看一名成员的档案联系电话',
   },
 ];
 
@@ -3428,7 +3435,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'member.read.group-roster': {
       displayName: '查看本组成员名册',
       businessDescription:
-        '正副组长仅可查看本人在组并有效任职小组的正式归属成员，含跨部门兼属。限编号、姓名、等级、所属部门和当前小组，不含档案、详情或导出。',
+        '正副组长仅可查看本人在组并有效任职小组的正式归属成员，含跨部门兼属。列表限编号、姓名、等级、所属部门和当前小组。单人联系电话须由同一任职另行授权，不含其他档案、详情或导出。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11071,
@@ -3438,10 +3445,23 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
       status: 'ACTIVE',
       uiVisibility: 'HIDDEN',
     },
+    'member.read.roster-contact': {
+      displayName: '查看单人档案联系电话',
+      businessDescription:
+        '正副组长限本人任职且在组的本组成员。分管限本人分管范围内有效主归属成员。逐人主动查看并留痕，不返回登录号、其他档案或导出。',
+      sectionCode: 'organization-people',
+      groupCode: 'member',
+      sortOrder: 11072,
+      riskLevel: 'HIGH',
+      riskTags: ['READ', 'SENSITIVE_DATA'],
+      grantPolicy: 'SYSTEM_ROLE_ONLY',
+      status: 'ACTIVE',
+      uiVisibility: 'HIDDEN',
+    },
     'member.read.record': {
       displayName: '查看队员',
       businessDescription:
-        '查看队员名单、档案、当前标准照和分组标签，也可以在表单中查找和选择队员。',
+        '查看队员名单、档案、当前标准照和分组标签，也可以在表单中查找和选择队员。有效分管可核对分管名册，单人电话须另行核权。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11070,

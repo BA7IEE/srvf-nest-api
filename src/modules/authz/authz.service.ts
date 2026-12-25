@@ -268,8 +268,54 @@ export class AuthzService {
 
   // 名册需要的是确切任职，不是任职能覆盖的整棵树。直接绑定、分管和超管短路
   // 都不能替代职务授权。业务层在同一快照内复核岗位、组织和在组关系。
-  async groupRosterPositions(user: CurrentUserPayload, tx: Prisma.TransactionClient) {
-    const grants = await this.validGrantsWithCode(user, 'member.read.group-roster', tx);
+  // 单人电话须来自同一份任职或分管。通用授权、其他小组及另一身份不能补足缺项。
+  private async rosterGrants(
+    user: CurrentUserPayload,
+    tx: Prisma.TransactionClient,
+    action: 'member.read.group-roster' | 'member.read.record',
+    contact: boolean,
+    now: Date,
+  ) {
+    const grants = await this.validGrantsWithCode(user, action, tx, now);
+    if (!contact) return grants;
+    const roles = await this.rbac.getRoleIdsWithPermission(
+      [...new Set(grants.map((g) => g.roleId))],
+      'member.read.roster-contact',
+      tx,
+    );
+    return grants.filter((g) => roles.has(g.roleId));
+  }
+
+  async supervisedRosterScopes(
+    user: CurrentUserPayload,
+    tx: Prisma.TransactionClient,
+    contact = false,
+    now = new Date(),
+  ) {
+    const grants = await this.rosterGrants(user, tx, 'member.read.record', contact, now);
+    const byOrg = new Map<string, boolean>();
+    for (const grant of grants) {
+      if (
+        grant.source !== 'supervision' ||
+        !grant.supervisionAssignmentId ||
+        grant.roleCode !== SUPERVISOR_ROLE_CODE ||
+        !grant.scopeOrgId
+      )
+        continue;
+      const tree = grant.scopeType === BindingScopeType.ORGANIZATION_TREE;
+      if (!tree && grant.scopeType !== BindingScopeType.ORGANIZATION) continue;
+      byOrg.set(grant.scopeOrgId, tree || byOrg.get(grant.scopeOrgId) === true);
+    }
+    return byOrg;
+  }
+
+  async groupRosterPositions(
+    user: CurrentUserPayload,
+    tx: Prisma.TransactionClient,
+    contact = false,
+    now = new Date(),
+  ) {
+    const grants = await this.rosterGrants(user, tx, 'member.read.group-roster', contact, now);
     const leaders: string[] = [];
     const deputies: string[] = [];
     for (const grant of grants) {
@@ -284,8 +330,9 @@ export class AuthzService {
     user: CurrentUserPayload,
     action: string,
     tx?: Prisma.TransactionClient,
+    now?: Date,
   ): Promise<InternalGrant[]> {
-    const grants = await this.collectGrants(user, tx);
+    const grants = await this.collectGrants(user, tx, now);
     const roleIds = [...new Set(grants.map((g) => g.roleId))];
     const rolesWithCode = await this.rbac.getRoleIdsWithPermission(roleIds, action, tx);
     return grants.filter((g) => g.valid && rolesWithCode.has(g.roleId));
@@ -512,8 +559,8 @@ export class AuthzService {
   private async collectGrants(
     user: CurrentUserPayload,
     tx?: Prisma.TransactionClient,
+    now = new Date(),
   ): Promise<InternalGrant[]> {
-    const now = new Date();
     const grants: InternalGrant[] = [];
     const memberId = user.memberId;
 

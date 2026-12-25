@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:defaf4e2e480dc8299e1cf8226ecfb67edb763b477ef2993d819aca1f587e5be
+// inputDigest: sha256:a1a00e728ac24002dd66d032dee7c6ba5935be7036a2f1ce40a44c95b216fe2c
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -2348,6 +2348,14 @@ export interface AppReviewActivityTimeCorrectionDto {
   "note"?: string;
 }
 
+export interface AppRosterContactRequestDto {
+  "memberNo": string;
+}
+
+export interface AppRosterContactResponseDto {
+  "mobile": string | null;
+}
+
 export interface AppSaveActivityPlaceDto {
   "addressText": string;
   "longitude": number;
@@ -2680,6 +2688,20 @@ export interface AppSubmitTimeSettlementDto {
   "expectedEvidenceSealId": string;
   "timeRevisionId": string;
   "expectedBucketContentHash": string;
+}
+
+export interface AppSupervisedRosterMemberDto {
+  "memberNo": string;
+  "realName": string;
+  "gradeLabel": string | null;
+  "departmentName": string | null;
+  "groupName": string | null;
+}
+
+export interface AppSupervisedRosterOptionDto {
+  "organizationId": string;
+  "organizationName": string;
+  "includeDescendants": boolean;
 }
 
 export interface AppTeamJoinApplicationDto {

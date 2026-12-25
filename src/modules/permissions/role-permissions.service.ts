@@ -152,8 +152,13 @@ export class RolePermissionsService {
     uniqueCodes: string[],
     direction: 'grant' | 'revoke',
   ): void {
-    // 名册只来自内置小组职务。手工授码（含超管）一律拒绝，允许移除历史误配。
-    if (direction === 'grant' && uniqueCodes.includes('member.read.group-roster')) {
+    // 名册和单人电话只来自指定职务或分管。拒绝手工授码，允许撤销历史误配。
+    if (
+      direction === 'grant' &&
+      uniqueCodes.some(
+        (code) => code === 'member.read.group-roster' || code === 'member.read.roster-contact',
+      )
+    ) {
       throw new BizException(BizCode.RBAC_FORBIDDEN);
     }
     // 第 1 层:非 SA 碰控制面码即拒(两侧同口径,行为未变)。

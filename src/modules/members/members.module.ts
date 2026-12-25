@@ -8,7 +8,12 @@ import { PermissionsModule } from '../permissions/permissions.module';
 import { MemberAuditRecorder } from './member-audit-recorder';
 import { MemberReferenceResolver } from './member-reference-resolver';
 import { UsersModule } from '../users/users.module';
-import { GroupRosterController, AppGroupRosterController } from './group-roster.controller';
+import {
+  GroupRosterController,
+  AppGroupRosterController,
+  SupervisedRosterController,
+  AppSupervisedRosterController,
+} from './group-roster.controller';
 import { GroupRosterService } from './group-roster.service';
 import { GroupRosterQueryService } from './group-roster-query.service';
 import { AuthModule } from '../auth/auth.module';
@@ -51,6 +56,8 @@ import { MembersService } from './members.service';
     MemberLoginPhoneController,
     GroupRosterController,
     AppGroupRosterController,
+    SupervisedRosterController,
+    AppSupervisedRosterController,
   ],
   // Phase 6-B 第一刀(2026-08-15):MembersQueryService = 读侧查询构造边界(§3.2)。
   // 只在本模块内被 MembersService 注入,不 exports —— 跨模块复用仍走 MembersService.options()

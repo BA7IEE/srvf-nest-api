@@ -763,14 +763,19 @@
       "description": "sha256:e30d3802f795700642a73af621a7bff8dcdfc56bcf8fb4636f1a047b0971a037"
     },
     "member.read.group-roster": {
-      "endpoints": 2,
-      "surface": "sha256:88e84c074b449a0edba25c6d9dfafa091259cd95e1d8468d51c52fd2a6c7e6b5",
-      "description": "sha256:398d6a68946dd20029ca77261179b82470bc3e52fd89c0f020bb5313c4b096a2"
+      "endpoints": 4,
+      "surface": "sha256:4bb526c9a1340dd0b053380f5acfa4395bcfc429456d59f6bcf62f317f57d332",
+      "description": "sha256:35d18cda525de5a1eb43a02029cbe066ad3fd853331f842e43b055f48e8557d4"
     },
     "member.read.record": {
-      "endpoints": 6,
-      "surface": "sha256:b33d721a999d160cc72cad39914b3fb4b730e57dcdc6b0c19eccf06379630db4",
-      "description": "sha256:f3c422390d78c24e9d1b4260989aa1d02dfd3d6c548f553a03eeac20ac3f2be2"
+      "endpoints": 10,
+      "surface": "sha256:7785b3bdac6edd2c2699ee0bc72ae2f042fbe7a7e1cf39215c3149b56e8ed8fa",
+      "description": "sha256:40fcc41f8cb5908d7091f3fb7cd7b634fda7bc197bf95980ee1d6d8d2972327e"
+    },
+    "member.read.roster-contact": {
+      "endpoints": 4,
+      "surface": "sha256:152524cfcce5d3b487b8222c8b5888fff97df1732cd85d1ce3c1f0359cbffe8c",
+      "description": "sha256:5b9d0851be29fb983a34d1af3469fbef87432bd0e86888d228ea4451d74687af"
     },
     "member.update.record": {
       "endpoints": 2,
