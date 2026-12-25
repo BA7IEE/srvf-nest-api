@@ -111,6 +111,21 @@ describe('activity-registrations RBAC 权限边界(Slow-4 T3)', () => {
         BizCode.RBAC_FORBIDDEN,
       );
     });
+    it('导出目标不存在时仅全局双码和超级管理员得到 404', async () => {
+      const url = '/api/admin/v1/activities/missing-activity/registrations/export';
+      for (const auth of [saAuth, admBizAuth]) {
+        expectBizError(
+          await request(httpServer(app)).get(url).set('Authorization', auth),
+          BizCode.ACTIVITY_NOT_FOUND,
+        );
+      }
+      for (const auth of [admDefaultAuth, userAuth]) {
+        expectBizError(
+          await request(httpServer(app)).get(url).set('Authorization', auth),
+          BizCode.RBAC_FORBIDDEN,
+        );
+      }
+    });
     it('export:①② 200 / ③④ 30100', async () => {
       const url = `${base()}/export`;
       expect((await request(httpServer(app)).get(url).set('Authorization', saAuth)).status).toBe(

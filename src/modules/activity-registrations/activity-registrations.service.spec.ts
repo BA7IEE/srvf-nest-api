@@ -287,6 +287,7 @@ function makeAuthzMock(
   decision: { allow: boolean; reason: string } = { allow: true, reason: 'matched' },
 ) {
   return {
+    explainTogether: jest.fn().mockResolvedValue([decision, decision]),
     explain: jest
       .fn<Promise<{ allow: boolean; reason: string }>, [unknown, string, unknown]>()
       .mockResolvedValue(decision),
@@ -1419,6 +1420,7 @@ describe('ActivityRegistrationsService (characterization)', () => {
   describe('exportCsv (audit before generator handoff)', () => {
     it('先完成审计再返回流式 CSV generator', async () => {
       const prisma = makePrismaMock();
+      prisma.user.findFirst.mockResolvedValue(makeCurrentUser());
       const recorder = makeAuditRecorderMock();
       prisma.activity.findFirst.mockResolvedValue(makeActivityRow());
       prisma.activityRegistration.findMany.mockResolvedValue([
@@ -1452,6 +1454,7 @@ describe('ActivityRegistrationsService (characterization)', () => {
 
     it('审计失败时不返回 generator,也不执行任何 CSV 查询', async () => {
       const prisma = makePrismaMock();
+      prisma.user.findFirst.mockResolvedValue(makeCurrentUser());
       const recorder = makeAuditRecorderMock();
       prisma.activity.findFirst.mockResolvedValue(makeActivityRow());
       recorder.logExport.mockRejectedValue(new Error('audit unavailable'));
@@ -1465,6 +1468,7 @@ describe('ActivityRegistrationsService (characterization)', () => {
 
     it('findings #13/#14:500 行后用 id cursor 拉下一批,常驻集合不超过 batch', async () => {
       const prisma = makePrismaMock();
+      prisma.user.findFirst.mockResolvedValue(makeCurrentUser());
       prisma.activity.findFirst.mockResolvedValue(makeActivityRow());
       const firstBatch = Array.from({ length: 500 }, (_, index) =>
         makeRegRow({ id: `reg-${index}`, member: null }),
