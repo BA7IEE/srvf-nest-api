@@ -7,6 +7,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
+import { requirePositionWriter } from '../positions/position-write-checks';
 import { lockOrganizationTopology } from '../organizations/organization-topology-transaction';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { RbacService } from '../permissions/rbac.service';
@@ -173,6 +174,16 @@ export class AnnouncementImportService {
             dryRun,
             tx,
           );
+          // 多行等待组织与任职锁的时间可能较长。任职批次在返回或提交前还要核对导入权，
+          // 避免仅剩单条任命权时继续完成整批操作。
+          if (positionRows.length) {
+            await requirePositionWriter(
+              tx,
+              this.rbac,
+              user,
+              dryRun ? 'announcement-import.preview.record' : 'announcement-import.execute.record',
+            );
+          }
           if (dryRun) throw new PreviewAbort(result);
           return result;
         },

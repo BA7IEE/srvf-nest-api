@@ -36,6 +36,7 @@ function makePrismaMock() {
         return Promise.resolve(null);
       }),
     },
+    user: { findFirst: jest.fn().mockResolvedValue(USER) },
     organizationPosition: { findFirst: jest.fn().mockResolvedValue(null) },
     member: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -99,6 +100,24 @@ describe('AnnouncementImportService — 权限门 + 空请求', () => {
     ).rejects.toEqual(new BizException(BizCode.RBAC_FORBIDDEN));
     expect(rbac.can).toHaveBeenCalledWith(USER, 'announcement-import.execute.record');
   });
+
+  it.each(['preview', 'execute'] as const)(
+    '%s 等待期间失去批次权，整个任职请求拒绝',
+    async (method) => {
+      const prisma = makePrismaMock();
+      const { svc, rbac } = build(prisma);
+      rbac.can.mockResolvedValueOnce(true).mockResolvedValue(false);
+      await expect(svc[method](USER, { positions: [{ memberNo: 'T0001' }] }, META)).rejects.toEqual(
+        new BizException(BizCode.RBAC_FORBIDDEN),
+      );
+      expect(rbac.can).toHaveBeenLastCalledWith(
+        USER,
+        'announcement-import.' + method + '.record',
+        undefined,
+        prisma,
+      );
+    },
+  );
 
   it('preview/execute 共用 request transaction；非 ok 行回滚到逐行 savepoint', async () => {
     const prisma = makePrismaMock();

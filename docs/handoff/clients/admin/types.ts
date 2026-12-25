@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f119843f3386fa2f9ef9a33141ead95ef9ac9b5df15aa4e9cd98ef0b314b066a
+// inputDigest: sha256:defaf4e2e480dc8299e1cf8226ecfb67edb763b477ef2993d819aca1f587e5be
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -2085,7 +2085,8 @@ export interface CreatePositionAssignmentDto {
 export interface CreatePositionDto {
   "code": string;
   "name": string;
-  "categoryCode": "LEADER" | "DEPUTY" | "STAFF";
+  "categoryCode": "LEADER" | "DEPUTY" | "STAFF" | "TECHNICAL";
+  "applicableOrganizationId"?: string;
   "rank"?: number;
   "isLeadership"?: boolean;
   "allowMultiple"?: boolean;
@@ -2820,20 +2821,33 @@ export interface NotificationWecomReplayResultDto {
 export interface OrganizationOptionItemDto {
   "id": string;
   "label": string;
-  "code"?: Record<string, unknown> | null;
+  "code"?: string | null;
   "nodeTypeCode": string;
-  "parentId"?: Record<string, unknown> | null;
+  "parentId"?: string | null;
 }
 
 export interface OrganizationOptionsResponseDto {
   "items": OrganizationOptionItemDto[];
 }
 
+export interface OrganizationReadDto {
+  "id": string;
+  "name": string;
+  "code"?: string | null;
+  "parentId"?: string | null;
+  "nodeTypeCode": string;
+  "sortOrder": number;
+  "status": "ACTIVE" | "INACTIVE";
+  "createdAt": string;
+  "updatedAt": string;
+  "establishmentStatusCode": string | null;
+}
+
 export interface OrganizationResponseDto {
   "id": string;
   "name": string;
-  "code"?: Record<string, unknown> | null;
-  "parentId"?: Record<string, unknown> | null;
+  "code"?: string | null;
+  "parentId"?: string | null;
   "nodeTypeCode": string;
   "sortOrder": number;
   "status": "ACTIVE" | "INACTIVE";
@@ -2849,29 +2863,31 @@ export interface OrganizationSupervisorDto {
 export interface OrganizationTreeNodeDto {
   "id": string;
   "name": string;
-  "code"?: Record<string, unknown> | null;
-  "parentId"?: Record<string, unknown> | null;
+  "code"?: string | null;
+  "parentId"?: string | null;
   "nodeTypeCode": string;
   "sortOrder": number;
   "status": "ACTIVE" | "INACTIVE";
   "createdAt": string;
   "updatedAt": string;
+  "establishmentStatusCode": string | null;
   "children": OrganizationTreeNodeDto[];
 }
 
 export interface OrganizationTreeOptionItemDto {
   "id": string;
   "label": string;
-  "code"?: Record<string, unknown> | null;
+  "code"?: string | null;
   "children": OrganizationTreeOptionItemDto[];
 }
 
 export interface OrganizationTreeWithSummaryNodeDto {
   "id": string;
   "name": string;
-  "code"?: Record<string, unknown> | null;
+  "code"?: string | null;
   "nodeTypeCode": string;
   "status": "ACTIVE" | "INACTIVE";
+  "establishmentStatusCode": string | null;
   "directMembershipCount": number;
   "subtreeMembershipCount": number;
   "children": OrganizationTreeWithSummaryNodeDto[];
@@ -2912,7 +2928,7 @@ export interface PositionAssignmentExpandedPositionDto {
   "id": string;
   "code": string;
   "name": string;
-  "categoryCode": string;
+  "categoryCode": "LEADER" | "DEPUTY" | "STAFF" | "TECHNICAL";
 }
 
 export interface PositionAssignmentPreviewResponseDto {
@@ -2948,7 +2964,8 @@ export interface PositionAssignmentViolationDto {
 export interface PositionOptionItemDto {
   "id": string;
   "label": string;
-  "categoryCode": "LEADER" | "DEPUTY" | "STAFF";
+  "categoryCode": "LEADER" | "DEPUTY" | "STAFF" | "TECHNICAL";
+  "applicableOrganizationId": string | null;
 }
 
 export interface PositionOptionsResponseDto {
@@ -2959,14 +2976,15 @@ export interface PositionResponseDto {
   "id": string;
   "code": string;
   "name": string;
-  "categoryCode": "LEADER" | "DEPUTY" | "STAFF";
+  "categoryCode": "LEADER" | "DEPUTY" | "STAFF" | "TECHNICAL";
+  "applicableOrganizationId": string | null;
   "rank": number;
   "isLeadership": boolean;
   "allowMultiple": boolean;
   "allowConcurrent": boolean;
   "sortOrder": number;
   "status": "ACTIVE" | "INACTIVE";
-  "description"?: Record<string, unknown> | null;
+  "description"?: string | null;
   "createdAt": string;
   "updatedAt": string;
 }
@@ -3742,15 +3760,17 @@ export interface UpdateOrganizationStatusDto {
 }
 
 export interface UpdatePositionDto {
+  "applicableOrganizationId"?: string | null;
+  "expectedApplicableOrganizationId"?: string | null;
   "name"?: string;
-  "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF";
+  "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF" | "TECHNICAL";
   "rank"?: number;
   "isLeadership"?: boolean;
   "allowMultiple"?: boolean;
   "allowConcurrent"?: boolean;
   "sortOrder"?: number;
   "status"?: "ACTIVE" | "INACTIVE";
-  "description"?: Record<string, unknown> | null;
+  "description"?: string | null;
 }
 
 export interface UpdatePositionRuleDto {

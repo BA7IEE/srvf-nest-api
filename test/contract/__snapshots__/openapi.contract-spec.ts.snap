@@ -28341,12 +28341,17 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "定义层多人开关(false 等价上限 1；与规则 maxCount 取更严格上限；默认 false)",
         "type": "boolean",
       },
+      "applicableOrganizationId": {
+        "description": "仅限指定组织 ID，省略沿用类型规则。指定时还需 org.read.node",
+        "type": "string",
+      },
       "categoryCode": {
         "description": "职务类别(必填)",
         "enum": [
           "LEADER",
           "DEPUTY",
           "STAFF",
+          "TECHNICAL",
         ],
         "type": "string",
       },
@@ -32940,7 +32945,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "code": {
         "description": "组织缩写",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "id": {
         "description": "主键(cuid)",
@@ -32957,7 +32962,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "parentId": {
         "description": "父级 id(null = 根节点)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
     },
     "required": [
@@ -32982,13 +32987,81 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "OrganizationReadDto": {
+    "properties": {
+      "code": {
+        "description": "组织缩写(null = 未设置;全局唯一)",
+        "example": "SRVF",
+        "nullable": true,
+        "type": "string",
+      },
+      "createdAt": {
+        "description": "创建时间",
+        "format": "date-time",
+        "type": "string",
+      },
+      "establishmentStatusCode": {
+        "description": "建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。",
+        "nullable": true,
+        "type": "string",
+      },
+      "id": {
+        "description": "主键(cuid)",
+        "example": "cl9z3a8b00000abcd1234efgh",
+        "type": "string",
+      },
+      "name": {
+        "description": "节点名",
+        "example": "Demo Org Root",
+        "type": "string",
+      },
+      "nodeTypeCode": {
+        "description": "引用 dict_items.code(隐含 type code = node_type)",
+        "example": "demo-node-type-1",
+        "type": "string",
+      },
+      "parentId": {
+        "description": "父级自引用(null = 根节点;V2 第一阶段单根上限 1)",
+        "nullable": true,
+        "type": "string",
+      },
+      "sortOrder": {
+        "description": "同级排序权重(默认 0)",
+        "type": "number",
+      },
+      "status": {
+        "description": "启停状态",
+        "enum": [
+          "ACTIVE",
+          "INACTIVE",
+        ],
+        "type": "string",
+      },
+      "updatedAt": {
+        "description": "更新时间",
+        "format": "date-time",
+        "type": "string",
+      },
+    },
+    "required": [
+      "id",
+      "name",
+      "nodeTypeCode",
+      "sortOrder",
+      "status",
+      "createdAt",
+      "updatedAt",
+      "establishmentStatusCode",
+    ],
+    "type": "object",
+  },
   "OrganizationResponseDto": {
     "properties": {
       "code": {
         "description": "组织缩写(null = 未设置;全局唯一)",
         "example": "SRVF",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "createdAt": {
         "description": "创建时间",
@@ -33013,7 +33086,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "parentId": {
         "description": "父级自引用(null = 根节点;V2 第一阶段单根上限 1)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "sortOrder": {
         "description": "同级排序权重(默认 0)",
@@ -33083,11 +33156,16 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "组织缩写(null = 未设置;全局唯一)",
         "example": "SRVF",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "createdAt": {
         "description": "创建时间",
         "format": "date-time",
+        "type": "string",
+      },
+      "establishmentStatusCode": {
+        "description": "建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。",
+        "nullable": true,
         "type": "string",
       },
       "id": {
@@ -33108,7 +33186,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "parentId": {
         "description": "父级自引用(null = 根节点;V2 第一阶段单根上限 1)",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "sortOrder": {
         "description": "同级排序权重(默认 0)",
@@ -33136,6 +33214,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "status",
       "createdAt",
       "updatedAt",
+      "establishmentStatusCode",
       "children",
     ],
     "type": "object",
@@ -33152,7 +33231,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "code": {
         "description": "组织缩写",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "id": {
         "description": "主键(cuid)",
@@ -33182,11 +33261,16 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "code": {
         "description": "组织缩写",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "directMembershipCount": {
         "description": "直属本节点的 ACTIVE 归属条数",
         "type": "number",
+      },
+      "establishmentStatusCode": {
+        "description": "建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。",
+        "nullable": true,
+        "type": "string",
       },
       "id": {
         "description": "主键(cuid)",
@@ -33218,6 +33302,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "name",
       "nodeTypeCode",
       "status",
+      "establishmentStatusCode",
       "directMembershipCount",
       "subtreeMembershipCount",
       "children",
@@ -33859,7 +33944,13 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "PositionAssignmentExpandedPositionDto": {
     "properties": {
       "categoryCode": {
-        "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事)",
+        "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事 / TECHNICAL 专业技术)",
+        "enum": [
+          "LEADER",
+          "DEPUTY",
+          "STAFF",
+          "TECHNICAL",
+        ],
         "type": "string",
       },
       "code": {
@@ -34034,12 +34125,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   },
   "PositionOptionItemDto": {
     "properties": {
+      "applicableOrganizationId": {
+        "description": "仅适用的具体组织 ID，null 表示仍按组织类型规则处理",
+        "nullable": true,
+        "type": "string",
+      },
       "categoryCode": {
         "description": "职务类别",
         "enum": [
           "LEADER",
           "DEPUTY",
           "STAFF",
+          "TECHNICAL",
         ],
         "type": "string",
       },
@@ -34056,6 +34153,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "id",
       "label",
       "categoryCode",
+      "applicableOrganizationId",
     ],
     "type": "object",
   },
@@ -34086,12 +34184,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "example": false,
         "type": "boolean",
       },
+      "applicableOrganizationId": {
+        "description": "仅适用的具体组织 ID，null 表示仍按组织类型规则处理",
+        "nullable": true,
+        "type": "string",
+      },
       "categoryCode": {
-        "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事)",
+        "description": "职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事 / TECHNICAL 专业技术)",
         "enum": [
           "LEADER",
           "DEPUTY",
           "STAFF",
+          "TECHNICAL",
         ],
         "example": "LEADER",
         "type": "string",
@@ -34109,7 +34213,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "description": {
         "description": "备注",
         "nullable": true,
-        "type": "object",
+        "type": "string",
       },
       "id": {
         "description": "主键(cuid)",
@@ -34156,6 +34260,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "code",
       "name",
       "categoryCode",
+      "applicableOrganizationId",
       "rank",
       "isLeadership",
       "allowMultiple",
@@ -41921,12 +42026,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "定义层多人开关(false 等价上限 1；与规则 maxCount 取更严格上限)",
         "type": "boolean",
       },
+      "applicableOrganizationId": {
+        "description": "新适用组织 ID，null 清除限定。须同时提交核对时的原值，并具备 org.read.node",
+        "nullable": true,
+        "type": "string",
+      },
       "categoryCode": {
         "description": "职务类别",
         "enum": [
           "LEADER",
           "DEPUTY",
           "STAFF",
+          "TECHNICAL",
         ],
         "type": "string",
       },
@@ -41934,7 +42045,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "备注(显式 null = 清空)",
         "maxLength": 500,
         "nullable": true,
-        "type": "object",
+        "type": "string",
+      },
+      "expectedApplicableOrganizationId": {
+        "description": "变更适用组织时必传原值，原无组织限定则传 null",
+        "nullable": true,
+        "type": "string",
       },
       "isLeadership": {
         "description": "是否领导职务",
@@ -91058,7 +91174,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                         "properties": {
                           "items": {
                             "items": {
-                              "$ref": "#/components/schemas/OrganizationResponseDto",
+                              "$ref": "#/components/schemas/OrganizationReadDto",
                             },
                             "type": "array",
                           },
@@ -92376,7 +92492,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
                     "type": "integer",
                   },
                   "data": {
-                    "$ref": "#/components/schemas/OrganizationResponseDto",
+                    "$ref": "#/components/schemas/OrganizationReadDto",
                   },
                   "message": {
                     "example": "ok",
@@ -93997,11 +94113,12 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "40000: 请求参数错误; 32026: 任期止必须晚于任期起; 32022: 该组织类别不可设置此职务(无对应职务规则); 32025: 任此职务须先在本组织或其上级有在任归属",
+                    "description": "40000: 请求参数错误; 32026: 任期止必须晚于任期起; 32022: 该组织类别不可设置此职务(无对应职务规则); 32028: 该职务不适用于此组织，请重新核对适用范围及组织状态; 32025: 任此职务须有有效归属，秘书处专属职务须有本处主归属或兼属",
                     "enum": [
                       40000,
                       32026,
                       32022,
+                      32028,
                       32025,
                     ],
                     "example": 40000,
@@ -94026,7 +94143,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请求参数错误(code=40000) / 任期止必须晚于任期起(code=32026) / 该组织类别不可设置此职务(无对应职务规则)(code=32022) / 任此职务须先在本组织或其上级有在任归属(code=32025)",
+          "description": "请求参数错误(code=40000) / 任期止必须晚于任期起(code=32026) / 该组织类别不可设置此职务(无对应职务规则)(code=32022) / 该职务不适用于此组织，请重新核对适用范围及组织状态(code=32028) / 任此职务须有有效归属，秘书处专属职务须有本处主归属或兼属(code=32025)",
         },
         "401": {
           "content": {
@@ -96285,6 +96402,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "LEADER",
               "DEPUTY",
               "STAFF",
+              "TECHNICAL",
             ],
             "type": "string",
           },
@@ -96516,9 +96634,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "40000: 请求参数错误",
+                    "description": "40000: 请求参数错误; 32004: 请核对职务名称、职类和适用组织，限定组织必须有效",
                     "enum": [
                       40000,
+                      32004,
                     ],
                     "example": 40000,
                     "type": "integer",
@@ -96542,7 +96661,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请求参数错误(code=40000)",
+          "description": "请求参数错误(code=40000) / 请核对职务名称、职类和适用组织，限定组织必须有效(code=32004)",
         },
         "401": {
           "content": {
@@ -96663,6 +96782,15 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       "operationId": "PositionsController_options",
       "parameters": [
         {
+          "description": "排除仅适用其他组织的职务，最终以任职预览和提交为准",
+          "in": "query",
+          "name": "organizationId",
+          "required": false,
+          "schema": {
+            "type": "string",
+          },
+        },
+        {
           "description": "按职务类别过滤",
           "in": "query",
           "name": "categoryCode",
@@ -96672,6 +96800,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "LEADER",
               "DEPUTY",
               "STAFF",
+              "TECHNICAL",
             ],
             "type": "string",
           },
@@ -97312,9 +97441,10 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "40000: 请求参数错误",
+                    "description": "40000: 请求参数错误; 32004: 请核对职务名称、职类和适用组织，限定组织必须有效",
                     "enum": [
                       40000,
+                      32004,
                     ],
                     "example": 40000,
                     "type": "integer",
@@ -97338,7 +97468,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "请求参数错误(code=40000)",
+          "description": "请求参数错误(code=40000) / 请核对职务名称、职类和适用组织，限定组织必须有效(code=32004)",
         },
         "401": {
           "content": {
@@ -97441,6 +97571,40 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
             },
           },
           "description": "职务定义不存在(code=32001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "32005: 适用范围已变化或仍有在任记录，请核实后再调整",
+                    "enum": [
+                      32005,
+                    ],
+                    "example": 32005,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "适用范围已变化或仍有在任记录，请核实后再调整",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "适用范围已变化或仍有在任记录，请核实后再调整(code=32005)",
         },
       },
       "security": [

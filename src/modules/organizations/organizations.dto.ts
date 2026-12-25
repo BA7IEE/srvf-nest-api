@@ -39,6 +39,7 @@ export class OrganizationResponseDto {
 
   @ApiPropertyOptional({
     description: '组织缩写(null = 未设置;全局唯一)',
+    type: String,
     example: 'SRVF',
     nullable: true,
   })
@@ -46,6 +47,7 @@ export class OrganizationResponseDto {
 
   @ApiPropertyOptional({
     description: '父级自引用(null = 根节点;V2 第一阶段单根上限 1)',
+    type: String,
     nullable: true,
   })
   parentId!: string | null;
@@ -69,8 +71,17 @@ export class OrganizationResponseDto {
   updatedAt!: Date;
 }
 
-// 树形节点 = OrganizationResponseDto + children。沿用 dictionaries 风格(独立类)。
-export class OrganizationTreeNodeDto extends OrganizationResponseDto {
+// 建制仅进入 org.read.node 授权的管理查询，不通过写入回执或轻量选择器附送。
+export class OrganizationReadDto extends OrganizationResponseDto {
+  @ApiProperty({
+    description: '建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。',
+    nullable: true,
+    type: String,
+  })
+  establishmentStatusCode!: string | null;
+}
+
+export class OrganizationTreeNodeDto extends OrganizationReadDto {
   @ApiProperty({
     description: '子节点(空数组表示叶子);深度无限制',
     type: () => [OrganizationTreeNodeDto],
@@ -308,13 +319,13 @@ export class OrganizationOptionItemDto {
   @ApiProperty({ description: '展示标签(= name)' })
   label!: string;
 
-  @ApiPropertyOptional({ description: '组织缩写', nullable: true })
+  @ApiPropertyOptional({ description: '组织缩写', nullable: true, type: String })
   code!: string | null;
 
   @ApiProperty({ description: '节点类别字典 code' })
   nodeTypeCode!: string;
 
-  @ApiPropertyOptional({ description: '父级 id(null = 根节点)', nullable: true })
+  @ApiPropertyOptional({ description: '父级 id(null = 根节点)', nullable: true, type: String })
   parentId!: string | null;
 }
 
@@ -333,7 +344,7 @@ export class OrganizationTreeOptionItemDto {
   @ApiProperty({ description: '展示标签(= name)' })
   label!: string;
 
-  @ApiPropertyOptional({ description: '组织缩写', nullable: true })
+  @ApiPropertyOptional({ description: '组织缩写', nullable: true, type: String })
   code!: string | null;
 
   @ApiProperty({
@@ -354,7 +365,7 @@ export class OrganizationTreeWithSummaryNodeDto {
   @ApiProperty({ description: '组织名称' })
   name!: string;
 
-  @ApiPropertyOptional({ description: '组织缩写', nullable: true })
+  @ApiPropertyOptional({ description: '组织缩写', nullable: true, type: String })
   code!: string | null;
 
   @ApiProperty({ description: '节点类型字典 code' })
@@ -362,6 +373,13 @@ export class OrganizationTreeWithSummaryNodeDto {
 
   @ApiProperty({ description: '组织状态', enum: OrganizationStatus })
   status!: OrganizationStatus;
+
+  @ApiProperty({
+    description: '建制登记原值。formal 正式，provisional 筹建，未登记为 null。与启停状态分开核对。',
+    nullable: true,
+    type: String,
+  })
+  establishmentStatusCode!: string | null;
 
   @ApiProperty({ description: '直属本节点的 ACTIVE 归属条数' })
   directMembershipCount!: number;

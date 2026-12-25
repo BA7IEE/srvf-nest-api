@@ -590,6 +590,8 @@ describe('organizations 模块', () => {
         select: { code: true },
       });
       groupNodeTypeCode = groupItem.code;
+      // 上方 CASCADE 同时清空全局 RoleBinding，恢复有组织读取权的操作员。
+      await grantOpsAdminToUser(app, adminUserId, opsAdminRoleId);
       rootId = await createNode('Closure Root');
     });
 
@@ -768,6 +770,52 @@ describe('organizations 模块', () => {
         .send({ name: 'G-Group', parentId: rootId, nodeTypeCode: groupNodeTypeCode });
       expect(res.status).toBe(201);
       expect(res.body.data.nodeTypeCode).toBe('group');
+    });
+
+    it('按组织读取权核对正式、筹建和未登记。三种状态都可以为 ACTIVE', async () => {
+      const query = (path: string, auth = adminAuth) =>
+        request(httpServer(app))
+          .get('/api/admin/v1/organizations' + path)
+          .set('Authorization', auth);
+      const nodes: { id: string; establishmentStatusCode: string | null }[] = [];
+      for (const code of ['formal', 'provisional', null]) {
+        const saved = await request(httpServer(app))
+          .post('/api/admin/v1/organizations')
+          .set('Authorization', superAdminAuth)
+          .send({
+            name: '建制对照-' + String(code),
+            parentId: rootId,
+            nodeTypeCode: groupNodeTypeCode,
+            establishmentStatusCode: code ?? undefined,
+            groupFunctionCode: 'training',
+          });
+        expect(saved.status).toBe(201);
+        expect(saved.body.data).not.toHaveProperty('establishmentStatusCode');
+        const id = saved.body.data.id as string;
+        const read = await query('/' + id);
+        expect(read.body.data).toMatchObject({
+          id,
+          status: 'ACTIVE',
+          establishmentStatusCode: code,
+        });
+        expect(read.body.data).not.toHaveProperty('groupFunctionCode');
+        nodes.push({ id, establishmentStatusCode: code });
+      }
+      for (const path of ['', '/tree', '/tree-with-summary', '/' + nodes[0].id]) {
+        expectBizError(await query(path, userAuth), BizCode.RBAC_FORBIDDEN);
+      }
+      const list = await query('?nodeTypeCode=group');
+      expect(list.body.data.items).toEqual(
+        expect.arrayContaining(nodes.map((n) => expect.objectContaining(n))),
+      );
+      for (const path of ['/tree', '/tree-with-summary']) {
+        const tree = await query(path);
+        expect(tree.body.data[0].children).toEqual(
+          expect.arrayContaining(nodes.map((n) => expect.objectContaining(n))),
+        );
+      }
+      const options = await query('/options?nodeTypeCode=group');
+      expect(options.body.data.items[0]).not.toHaveProperty('establishmentStatusCode');
     });
 
     it('两 additive 列可读写(schema-only;经 prisma 写入 provisional / 组功能后读回)', async () => {

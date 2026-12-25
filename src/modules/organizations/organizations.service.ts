@@ -26,6 +26,7 @@ import {
   OrganizationOptionItemDto,
   OrganizationOptionsQueryDto,
   OrganizationOptionsResponseDto,
+  OrganizationReadDto,
   OrganizationResponseDto,
   OrganizationTreeNodeDto,
   OrganizationTreeOptionItemDto,
@@ -55,6 +56,8 @@ const organizationSelect = {
   createdAt: true,
   updatedAt: true,
 } as const satisfies Prisma.OrganizationSelect;
+
+const organizationReadSelect = { ...organizationSelect, establishmentStatusCode: true } as const;
 
 type SafeOrganization = Prisma.OrganizationGetPayload<{ select: typeof organizationSelect }>;
 type PrismaTx = Prisma.TransactionClient;
@@ -229,7 +232,7 @@ export class OrganizationsService {
   async list(
     user: CurrentUserPayload,
     query: ListOrganizationsQueryDto,
-  ): Promise<PageResultDto<OrganizationResponseDto>> {
+  ): Promise<PageResultDto<OrganizationReadDto>> {
     await this.assertCanOrThrow(user, 'org.read.node');
     const { page, pageSize, parentId, nodeTypeCode, status, q, nameContains, codeContains } = query;
 
@@ -254,7 +257,7 @@ export class OrganizationsService {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.organization.findMany({
         where,
-        select: organizationSelect,
+        select: organizationReadSelect,
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -273,7 +276,7 @@ export class OrganizationsService {
     await this.assertCanOrThrow(user, 'org.read.node');
     const items = await this.prisma.organization.findMany({
       where: notDeletedWhere(query.status !== undefined ? { status: query.status } : {}),
-      select: organizationSelect,
+      select: organizationReadSelect,
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
     });
 
@@ -390,9 +393,14 @@ export class OrganizationsService {
 
   // ============ findOne ============
 
-  async findOne(user: CurrentUserPayload, id: string): Promise<OrganizationResponseDto> {
+  async findOne(user: CurrentUserPayload, id: string): Promise<OrganizationReadDto> {
     await this.assertCanOrThrow(user, 'org.read.node');
-    return this.findOrganizationOrThrow(id);
+    const found = await this.prisma.organization.findFirst({
+      where: notDeletedWhere({ id }),
+      select: organizationReadSelect,
+    });
+    if (!found) throw new BizException(BizCode.ORGANIZATION_NOT_FOUND);
+    return found;
   }
 
   // ============ update ============
@@ -700,6 +708,7 @@ export class OrganizationsService {
           code: n.code,
           nodeTypeCode: n.nodeTypeCode,
           status: n.status,
+          establishmentStatusCode: n.establishmentStatusCode,
           directMembershipCount: direct,
           subtreeMembershipCount:
             direct + children.reduce((sum, c) => sum + c.subtreeMembershipCount, 0),
