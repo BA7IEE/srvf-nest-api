@@ -52,6 +52,7 @@ export const SEED_PERMISSION_CODES: readonly string[] = Object.freeze([
   'activity-registration.approve.record',
   'activity-registration.cancel.record',
   'activity-registration.create.record',
+  'activity-registration.export.record',
   'activity-registration.read.record',
   'activity-registration.reject.record',
   'activity-registration.reopen.record',

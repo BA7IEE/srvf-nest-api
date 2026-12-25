@@ -7,6 +7,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import {} from '../insurances/insurance-requirement.service';
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { RbacService } from '../permissions/rbac.service';
 import { AuthzService } from '../authz/authz.service';
 import type { ResourceRef } from '../authz/authz.types';
@@ -91,19 +92,68 @@ export class ActivityRegistrationAccessService {
   //   - listForMemberAdmin 传 {type:'member', id: memberId}(成员主归属点授权)
   // NOT_FOUND 回退沿 PR9 范式:resource_not_found 时退回 rbac.can 全局码判定——持码者 return
   // (交回调用方后续 findActivityOrThrow / findRegistrationOrThrow 抛既有 NOT_FOUND,「先判权后查
-  // 资源」行为锁不变),无码者 30100 防枚举。管理端 8 端点第一条语句调用;list / exportCsv 共用 read
-  // (D4=A 判例)。App 自助端点(createMy/listMy/findMy/cancelMy)不走本 helper,self-scope 不变。
+  // 资源」行为锁不变),无码者 30100 防枚举。导出另核同一活动的 export 权限。
+  // App 自助端点不走本 helper，self-scope 不变。
   async assertCanOrThrow(
     user: CurrentUserPayload,
     action: string,
     ref?: ResourceRef,
+    tx?: PrismaTx,
   ): Promise<void> {
-    const decision = await this.authz.explain(user, action, ref);
+    const decision = await this.authz.explain(user, action, ref, tx);
     if (decision.allow) return;
-    if (ref && decision.reason === 'resource_not_found' && (await this.rbac.can(user, action))) {
+    if (
+      ref &&
+      decision.reason === 'resource_not_found' &&
+      (await this.rbac.can(user, action, undefined, tx))
+    ) {
       return;
     }
     throw new BizException(BizCode.RBAC_FORBIDDEN);
+  }
+
+  async canExportAfterList(activityId: string, user: CurrentUserPayload): Promise<boolean> {
+    try {
+      await this.assertCanExport(activityId, user);
+      return true;
+    } catch (error) {
+      if (
+        error instanceof BizException &&
+        (error.biz === BizCode.RBAC_FORBIDDEN || error.biz === BizCode.ACTIVITY_NOT_FOUND)
+      )
+        return false;
+      throw error;
+    }
+  }
+
+  async assertCanExport(activityId: string, user: CurrentUserPayload): Promise<void> {
+    const actions = [
+      'activity-registration.read.record',
+      'activity-registration.export.record',
+    ] as const;
+    const ref = { type: 'activity', id: activityId } as const;
+    await this.prisma.$transaction(
+      async (tx) => {
+        const actor = await loadActiveUserIdentityInTx(tx, user.id);
+        if (!actor || actor.memberId !== user.memberId || actor.role !== user.role) {
+          throw new BizException(BizCode.RBAC_FORBIDDEN);
+        }
+        const decisions = await this.authz.explainTogether(actor, actions, ref, tx);
+        if (decisions.length !== actions.length) throw new BizException(BizCode.RBAC_FORBIDDEN);
+        if (decisions.every((decision) => decision.reason === 'resource_not_found')) {
+          // 只有同时持有两个 GLOBAL 码的人可区分 404。
+          const global = await this.rbac.getUserPermissionCodes(actor.id, undefined, tx);
+          if (actions.every((action) => global.has(action))) {
+            throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+          }
+        }
+        if (!decisions.every((decision) => decision.allow)) {
+          throw new BizException(BizCode.RBAC_FORBIDDEN);
+        }
+        await this.findActivityOrThrow(activityId, tx);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async assertManagedRegistrationAccess(

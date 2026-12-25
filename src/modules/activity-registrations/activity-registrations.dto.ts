@@ -15,7 +15,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { PaginationQueryDto } from '../../common/dto/pagination.dto';
+import { PageResultDto, PaginationQueryDto } from '../../common/dto/pagination.dto';
 
 // query boolean 从 GET query string 解析:原始值是字符串 'true'/'false',@Type(() => Boolean)
 // 会用 `Boolean(value)` 转换 —— 任何非空字符串(含 'false')都会变 true,是已知陷阱,
@@ -590,4 +590,12 @@ export class ActivityRegistrationIdParamDto {
   @IsString()
   @Length(8, 64)
   id!: string;
+}
+
+export class AdminActivityRegistrationsPageDto extends PageResultDto<ActivityRegistrationListItemDto> {
+  @ApiProperty({ type: () => [ActivityRegistrationListItemDto] })
+  declare items: ActivityRegistrationListItemDto[];
+
+  @ApiProperty({ description: '当前活动的下载按钮提示，下载时仍按当时的查看权和导出权核验' })
+  canExport!: boolean;
 }
