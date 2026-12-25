@@ -374,12 +374,44 @@ export class AuthzService {
     ref?: ResourceRef,
     tx?: Prisma.TransactionClient,
   ): Promise<AuthzDecision> {
+    return this.explainAction(user, action, ref, tx);
+  }
+
+  // 同一资源的联合判权在调用方的一致快照中只解析一次资源和任期。
+  // 每个动作仍独立核对角色含码、覆盖范围、属主和业务约束，不跨请求复用。
+  async explainTogether(
+    user: CurrentUserPayload,
+    actions: readonly [string, string, ...string[]],
+    ref: ResourceRef,
+    tx: Prisma.TransactionClient,
+  ): Promise<AuthzDecision[]> {
+    const resource = await this.resolver.resolve(ref, tx);
+    const grants =
+      resource && user.role !== Role.SUPER_ADMIN ? await this.collectGrants(user, tx) : [];
+    const decisions: AuthzDecision[] = [];
+    for (const action of actions) {
+      decisions.push(await this.explainAction(user, action, ref, tx, { resource, grants }));
+    }
+    return decisions;
+  }
+
+  private async explainAction(
+    user: CurrentUserPayload,
+    action: string,
+    ref: ResourceRef | undefined,
+    tx: Prisma.TransactionClient | undefined,
+    snapshot?: { resource: ResolvedResource | null; grants: InternalGrant[] },
+  ): Promise<AuthzDecision> {
     recordAuthzAssertion({ pattern: 'authz-can-explain', codes: [action], resourceRef: ref });
     // 0. 身份有效性(ACTIVE + 未软删)已由 JwtStrategy 每请求保证,此处不再查(§5.2 step 0)
 
     // 1. SUPER_ADMIN 全局短路;资源仅为 ActionConstraint 解析(解析失败不掀翻短路,约束判不了则不判)
     if (user.role === Role.SUPER_ADMIN) {
-      const resource = ref ? await this.resolver.resolve(ref, tx) : null;
+      const resource = snapshot
+        ? snapshot.resource
+        : ref
+          ? await this.resolver.resolve(ref, tx)
+          : null;
       return this.applyConstraints(
         {
           allow: true,
@@ -413,13 +445,13 @@ export class AuthzService {
     }
 
     // 3. 解析资源:失败即 fail-close(§5.1 表末;含防枚举语义,统一 resource_not_found)
-    const resource = await this.resolver.resolve(ref, tx);
+    const resource = snapshot ? snapshot.resource : await this.resolver.resolve(ref, tx);
     if (!resource) {
       return { allow: false, reason: 'resource_not_found' };
     }
 
     // 4. 三源归集 + 「角色含码」过滤
-    const grants = await this.collectGrants(user, tx);
+    const grants = snapshot?.grants ?? (await this.collectGrants(user, tx));
     const roleIds = [...new Set(grants.map((g) => g.roleId))];
     const rolesWithCode = await this.rbac.getRoleIdsWithPermission(roleIds, action, tx);
     const withCode = grants.filter((g) => rolesWithCode.has(g.roleId));

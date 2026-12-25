@@ -37,10 +37,15 @@
       "surface": "sha256:bc8f74676b22e8fc04d1c1e910c2f6fd4bc11c7b06a42a712ba9052da5b2d9f3",
       "description": "sha256:a7ddc80589f8c97834b1ad9f31c5d491151afe1c8a6c7117034ae870d8682faf"
     },
+    "activity-registration.export.record": {
+      "endpoints": 1,
+      "surface": "sha256:f7f1e9a6c94aa895db0948ebb9f887aef27347a60e67b2b65d1afdc0a0d610d2",
+      "description": "sha256:630b814a3ace444551fc9432cbc195cfc4e0fe9f479a6f6f6f3c97e43e5a6ee1"
+    },
     "activity-registration.read.record": {
       "endpoints": 7,
       "surface": "sha256:548f0e4b0c2b8f4fd84dfce591358d5d03794bdb6f562c843afc1e69c394d5a2",
-      "description": "sha256:4d36f4c0c9a710df2a2f7b939c0c84f7f79af9d32a0023c1507adfd284ad568e"
+      "description": "sha256:b533c0f3dc5826262772a8f22260f86356cf6ec0b6a2ad97968b7e64452053b5"
     },
     "activity-registration.reject.record": {
       "endpoints": 2,
@@ -750,7 +755,7 @@
     "member.grant.account": {
       "endpoints": 3,
       "surface": "sha256:fba46202b61f387c0ace8cfeb7df141d2b0763cbf2346126109067c66d65beff",
-      "description": "sha256:31255948d34f342036d94dd9b76a40c4be421da9e9c529a082f80db4430b8a62"
+      "description": "sha256:ee4f5f259f7da305fc20fc58fe30385a14f0087e2f36c603ae545011da628f85"
     },
     "member.offboard.record": {
       "endpoints": 2,
@@ -1265,7 +1270,7 @@
     "user.phone.clear": {
       "endpoints": 1,
       "surface": "sha256:6255341b04801c11f215fc5b9949646061466e7f3812ec1ab2bbc42993e8cce4",
-      "description": "sha256:5c8bd655bd26b0536b39ac4e5803fc386173bc5b05188532f3c74721358ef98f"
+      "description": "sha256:e8c466de0b50be1f50ded8d508ca29d7bab9b1e74d89c28a91e7519c2cde45e9"
     },
     "user.read.account": {
       "endpoints": 3,

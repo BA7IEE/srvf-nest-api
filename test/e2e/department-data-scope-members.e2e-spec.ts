@@ -626,7 +626,7 @@ describe('v0.49 department data scope — member axis', () => {
       .set('Authorization', deputy.authHeader)
       // issue #1048 T1:realName 已搬出档案 DTO,再传它会先被 forbidNonWhitelisted 打成 400,
       // 于是这条用例量的就不再是「副职不可写」而是「字段不认识」。改用仍在档案里的 genderCode。
-      .send({ genderCode: 'female' });
+      .send({ writeProtocol: 'profile-v2', expectedRevision: 0, genderCode: 'female' });
     expectBizError(profileWrite, BizCode.RBAC_FORBIDDEN);
     const contactDelete = await request(httpServer(app))
       .delete(`/api/admin/v1/members/${sectMemberId}/emergency-contacts/${sectContactId}`)

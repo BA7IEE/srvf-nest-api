@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 
 import appConfig, { isProductionLike } from '../../config/app.config';
+import { birthdaySmsSkipReason } from './birthday-sms-policy';
 import { DevStubSmsProvider } from './providers/dev-stub.provider';
 import { TencentSmsProvider } from './providers/tencent-sms.provider';
 import { SmsSettingsService } from './sms-settings.service';
@@ -48,7 +49,19 @@ export class SmsProviderRouter implements SmsProvider {
   ) {}
 
   async resolveRoute(): Promise<SmsProviderRoute> {
-    const r = await this.settings.getActiveSettings();
+    return this.routeFromSettings(await this.settings.getActiveSettings());
+  }
+
+  // 生日在途任务允许因停用或未配模板结束。判断与实际发送绑定同一份配置。
+  async prepareBirthdayGreetingIfAvailable(
+    input: SendBirthdayGreetingInput,
+  ): Promise<PreparedSmsEffect | null> {
+    const settings = await this.settings.getActiveSettings();
+    if (birthdaySmsSkipReason(settings)) return null;
+    return this.routeFromSettings(settings).prepareBirthdayGreeting(input);
+  }
+
+  private routeFromSettings(r: SmsSettingsResolved | null): SmsProviderRoute {
     if (!r) {
       throw new SmsChannelUnavailableError('sms_settings 未配置');
     }

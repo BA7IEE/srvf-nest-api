@@ -273,7 +273,13 @@ const BIZ_PERMISSIONS = [
     action: 'complete',
     resourceType: 'record',
   },
-  // ============ activity-registration 6 条(v0.40.0 +reopen)============
+  // 报名查看与导出分开授权，业务管理员保留两项。
+  {
+    code: 'activity-registration.export.record',
+    module: 'activity-registration',
+    action: 'export',
+    resourceType: 'record',
+  },
   {
     code: 'activity-registration.read.record',
     module: 'activity-registration',

@@ -205,10 +205,14 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
     });
   });
 
+  const protocol = { writeProtocol: 'profile-v2' } as const;
+  const edit = { ...protocol, expectedRevision: 0 };
+
   // ============ B. create 回显分级 ============
   describe('B. create 回显分级', () => {
     function payload() {
       return {
+        ...protocol,
         realName: 'Create Mask',
         genderCode: 'male',
         birthDate: '1992-02-02',
@@ -248,7 +252,12 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
     it('C1. 无 read.sensitive update → 回显掩码', async () => {
       const memberId = await newMember();
       await seedProfile(memberId);
-      const dto = await service.update(memberId, { major: '测绘' }, recordOnlyPayload, AUDIT_META);
+      const dto = await service.update(
+        memberId,
+        { ...edit, major: '测绘' },
+        recordOnlyPayload,
+        AUDIT_META,
+      );
       expect(dto.major).toBe('测绘');
       expect(dto.sensitiveMasked).toBe(true);
       expect(await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } })).toMatchObject({
@@ -274,7 +283,12 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
       await seedProfile(memberId);
       const before = await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } });
       await expect(
-        service.update(memberId, { ...data, major: '一同回滚' }, recordOnlyPayload, AUDIT_META),
+        service.update(
+          memberId,
+          { ...edit, ...data, major: '一同回滚' },
+          recordOnlyPayload,
+          AUDIT_META,
+        ),
       ).rejects.toMatchObject({ biz: BizCode.RBAC_FORBIDDEN });
       expect(await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } })).toEqual(before);
     });
@@ -290,7 +304,7 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
         await expect(
           service.update(
             memberId,
-            { writeMode: 'fill_empty', birthDate: '1999-01-01', major: '不写入' },
+            { ...protocol, writeMode: 'fill_empty', birthDate: '1999-01-01', major: '不写入' },
             recordOnlyPayload,
             AUDIT_META,
           ),
@@ -305,11 +319,11 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
       const memberId = await newMember();
       await seedProfile(memberId);
       const writer = await seedActor('update-only', ['member-profile.update.record']);
-      await expect(service.update(memberId, {}, writer, AUDIT_META)).rejects.toMatchObject({
+      await expect(service.update(memberId, edit, writer, AUDIT_META)).rejects.toMatchObject({
         biz: BizCode.RBAC_FORBIDDEN,
       });
       const before = await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } });
-      await service.update(memberId, {}, recordOnlyPayload, AUDIT_META);
+      await service.update(memberId, edit, recordOnlyPayload, AUDIT_META);
       expect(await prisma.memberProfile.findUniqueOrThrow({ where: { memberId } })).toEqual(before);
       expect(await prisma.auditLog.findMany({ where: { resourceId: before.id } })).toMatchObject([
         {
@@ -322,7 +336,12 @@ describe('member-profiles sensitive masking (F&A-3)', () => {
     it('C2. 持 read.sensitive update → 回显明文', async () => {
       const memberId = await newMember();
       await seedProfile(memberId);
-      const dto = await service.update(memberId, { major: '测绘2' }, sensitivePayload, AUDIT_META);
+      const dto = await service.update(
+        memberId,
+        { ...edit, major: '测绘2' },
+        sensitivePayload,
+        AUDIT_META,
+      );
       expect(dto.documentNumber).toBe(PLAIN_ID);
       expect(dto.mobile).toBe(PLAIN_MOBILE);
     });

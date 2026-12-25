@@ -3295,7 +3295,12 @@ describe('招新一期(招新前段)报名全链 e2e', () => {
     const profileLifecycle = await request(httpServer(app))
       .patch(`/api/admin/v1/members/${li.id}/profile`)
       .set('Authorization', adminAuth)
-      .send({ documentTypeCode: li.memberProfile?.documentTypeCode });
+      .send({
+        writeProtocol: 'profile-v2',
+        expectedRevision: 0,
+        documentTypeCode: li.memberProfile?.documentTypeCode,
+      });
+    expect(profileLifecycle.body.data.revision).toBe(0);
     expect(profileLifecycle.status).toBe(200);
     expect(profileLifecycle.body.code).toBe(0);
     expect(profileLifecycle.body.data.documentTypeCode).toBe('id_card');
