@@ -3395,7 +3395,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'member.grant.account': {
       displayName: '给队员开登录账号',
       businessDescription:
-        '为已有队员开通短信验证码登录，开户时不设密码。批量一次最多 200 人，分别处理。此权限还允许退号重开，原账号将作废，直接授权不转移，旧号仍可能被占用。仅需换号时请联系超级管理员在原账号核验办理。',
+        '为已有队员开通短信验证码登录，开户时不设密码。批量一次最多 200 人，分别处理。原经办人能按原批次核对单人结果，确认未生效后可限时恢复一次。开户标记不证明现号主身份。此权限还允许退号重开，原账号将作废，直接授权不转移，旧号仍可能被占用。仅需换号时请联系超级管理员在原账号核验办理。',
       sectionCode: 'organization-people',
       groupCode: 'member',
       sortOrder: 11050,

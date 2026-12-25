@@ -50,6 +50,7 @@ export function r5CurrentBusinessTableNames(
       'TeamJoinContributionMilestone',
       'HumanCorrectionJobItem',
       'UserLoginSecurity',
+      'MemberAccountGrantItem',
     ].sort();
   }
   if (profile === 'current155') return names;

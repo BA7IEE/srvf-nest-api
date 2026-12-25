@@ -748,9 +748,9 @@
       "description": "sha256:82ad226a2115753b47de0945cdadf31edd2b149a699e43c6f5224d33ee1a0608"
     },
     "member.grant.account": {
-      "endpoints": 3,
-      "surface": "sha256:fba46202b61f387c0ace8cfeb7df141d2b0763cbf2346126109067c66d65beff",
-      "description": "sha256:31255948d34f342036d94dd9b76a40c4be421da9e9c529a082f80db4430b8a62"
+      "endpoints": 4,
+      "surface": "sha256:09b9a57fbdbcf4a82a6d16246aa9439efd98c9be28198ecbb76c01e92315c8fe",
+      "description": "sha256:6aa80166359228b7fe36674349b9f430ad7ef995dcf889da5652e913e0f74b21"
     },
     "member.offboard.record": {
       "endpoints": 2,

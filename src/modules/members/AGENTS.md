@@ -25,6 +25,13 @@
 
 ## 账号、离队与锁
 
+开户始终按 member.grant.account 逐人判权，Member 锁后复取经办人并在写入前再次确认。
+旧批量格式不产生复核凭据。显式 UUID v4 批次先持久化行凭据，开户成功、回执和审计同事务。
+复核仅限当前仍有权的原经办人及原申请行，不接受任意查号，不返回号码、其他账号或档案。
+结果未知先核对，只有当前未生效且可恢复的行能在 5 分钟内显式申请一次。
+已确认的开户、拒绝、冲突、失权和再次中断不能自动重办。登录与首登均不依赖回执。
+
+
 updateAccountStatus(DISABLED)、offboard/updateStatus(INACTIVE)、reopen旧号软删
 共用LastAdminProtectionPolicy，保当前有效ops-admin及endedAt=null常驻holder，任一归零30101。
 顺序固定invariant advisory→Member→User，锁后重算，不复制count/任期/锁键；

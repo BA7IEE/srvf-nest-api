@@ -18,6 +18,7 @@ import {
   IsEnum,
   IsInt,
   IsNotEmpty,
+  IsUUID,
   IsOptional,
   IsString,
   Length,
@@ -693,6 +694,21 @@ export class BulkGrantAccountItemDto {
 }
 
 export class BulkGrantMemberAccountsDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: '新批次使用随机 UUID v4，提交前留存。省略时沿用旧模式，不提供批次复核。',
+  })
+  @OmittableOnly()
+  @IsUUID('4')
+  operationKey?: string;
+
+  @ApiPropertyOptional({
+    description: '仅在单行复核确认未执行且可恢复时显式传 true，须同一操作人、同一批次、同一行',
+  })
+  @OmittableOnly()
+  @IsBoolean()
+  resume?: boolean;
+
   @ApiProperty({
     description: `批量开号明细,1-${BULK_GRANT_MAX_ITEMS} 条`,
     type: () => [BulkGrantAccountItemDto],
@@ -703,6 +719,74 @@ export class BulkGrantMemberAccountsDto {
   @ValidateNested({ each: true })
   @Type(() => BulkGrantAccountItemDto)
   items!: BulkGrantAccountItemDto[];
+}
+
+export class GrantAccountReviewDto extends BulkGrantAccountItemDto {
+  @ApiProperty({ format: 'uuid', description: '与原始开户请求一致的批次标识，不得用新批次代替' })
+  @IsUUID('4')
+  operationKey!: string;
+}
+
+export const GRANT_REVIEW_STATUS = [
+  'processing',
+  'granted',
+  'changed',
+  'occupied',
+  'blocked',
+  'not_applied',
+  'manual',
+] as const;
+
+export class GrantAccountReviewResultDto {
+  @ApiProperty({
+    enum: GRANT_REVIEW_STATUS,
+    description:
+      'processing 表示仍可能执行，稍后回读。occupied 仅指办理时占用。复核不证明实际号主身份',
+  })
+  status!: (typeof GRANT_REVIEW_STATUS)[number];
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: '仅与本次成功开户的当前身份、号码及原验证时间均匹配时返回原回执账号 ID',
+  })
+  userId!: string | null;
+
+  @ApiProperty({ description: '本次创建的账号仍关联原队员且登录号和开户背书时间未变' })
+  matched!: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description: '仅对本次创建且仍关联原队员、原号码的账号返回系统标志，不能证明现号主',
+  })
+  markedVerified!: boolean | null;
+
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description: '只在原账号仍绑定本行号码时为真，不查询其他账号的占用情况',
+  })
+  occupied!: boolean | null;
+
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description: '仅本次创建且仍关联原队员时返回是否处于换号隔离',
+  })
+  isolated!: boolean | null;
+
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description: '仅本次创建且仍关联原队员时返回队员和用户是否均有效',
+  })
+  active!: boolean | null;
+
+  @ApiProperty({
+    description: '未生效且首次核对后 5 分钟内可显式申请一次，办理时仍核当前权限和号码占用',
+  })
+  canResume!: boolean;
 }
 
 export const BULK_GRANT_ITEM_STATUS_VALUES = ['ok', 'blocked'] as const;

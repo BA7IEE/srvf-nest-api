@@ -1,7 +1,7 @@
 // V2 第一阶段批次 6 audit_logs 模块类型契约(D6 v1.1 §8 / §10 / §11)。
 //
 // 本文件承载 3 个类型契约,与 audit-logs.service.ts 同进同退:
-//   1. AuditLogEvent  — 落库入口 union(当前 178 项，以联合类型声明为准)
+//   1. AuditLogEvent  — 落库入口 union(当前 181 项，以联合类型声明为准)
 //   2. AuditContext   — Prisma AuditLog.context Json 字段的运行时锁形(6 字段:3 必填 + 3 可选)
 //   3. AuditMeta      — controller 层从 @Req() 构造,显式传给 service
 //
@@ -236,6 +236,9 @@ export type AuditLogEvent =
   | 'organization.delete' // admin 软删组织节点(organizations.service: softDelete 1 处;仅 before 快照,沿 certificate.delete/content.delete 纯删除既有先例)
   // 队员账号闭环 v1(MVP,2026-07-07;goal「队员账号闭环 v1(MVP)」显式预授权的唯一 +1 AuditLogEvent)。
   // resourceType='member' / resourceId=memberId(建号是"给队员挂账号",非 user 自身操作,归 member 域)。
+  | 'member.account-grant.begin'
+  | 'member.account-grant.review'
+  | 'member.account-grant.throttled'
   | 'member.account-granted' // admin 给队员开通登录账号(members.service: grantAccount 1 处;extra.{memberId,userId,phone:掩码};禁明文号 / passwordHash;无 before/after——建号非改属性)
   // 队员账号闭环 v2(2026-07-07;冻结评审稿 docs/archive/reviews/member-account-loop-v2-review.md
   // §3.4)。同 resourceType='member' / resourceId=memberId 口径。

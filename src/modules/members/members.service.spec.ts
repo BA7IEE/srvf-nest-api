@@ -20,6 +20,7 @@ import type { LastAdminProtectionPolicy } from '../permissions/last-admin-protec
 import type { RbacService } from '../permissions/rbac.service';
 import type { MembersQueryService } from './members-query.service';
 import { MemberAccessService } from './member-access.service';
+import type { MemberGrantReceiptService } from './member-grant-receipt.service';
 import { MemberAccountService } from './member-account.service';
 import { MembersService } from './members.service';
 
@@ -52,7 +53,11 @@ function makeTx() {
     // M2:入队身份闸(0 条 live 申请 = 没有可破的不变量,直接放行)。
     teamJoinApplication: { count: jest.fn().mockResolvedValue(0) },
     user: {
-      findFirst: jest.fn().mockResolvedValue(null), // existingLink 预检查未命中(竞态窗口)
+      findFirst: jest
+        .fn()
+        .mockImplementation(({ where }: { where: Prisma.UserWhereInput }) =>
+          Promise.resolve(where.id === USER.id && where.status === UserStatus.ACTIVE ? USER : null),
+        ), // 身份有效，existingLink 仍未命中
       findUnique: jest.fn().mockResolvedValue(null), // username/phone 预检查未命中(两次调用共用)
       // 队员账号闭环 v2:computeNextUsername 的 count(0 = 该 memberId 从未创建过 User,
       // 沿用裸 memberNo,与本文件既有用例的 v1 行为逐字一致)。
@@ -69,6 +74,7 @@ function makePrisma(tx: ReturnType<typeof makeTx>): PrismaService {
   return { $transaction } as unknown as PrismaService;
 }
 
+const receiptStub = {} as MemberGrantReceiptService;
 const rbacAllow = { can: jest.fn().mockResolvedValue(true) } as unknown as RbacService;
 const authzAllow = {
   explain: jest.fn().mockResolvedValue({ allow: true, reason: 'matched' }),
@@ -125,7 +131,14 @@ describe('MembersService.update 等级变更', () => {
     const access = new MemberAccessService(prisma, rbacAllow, authzAllow);
     const service = new MembersService(
       access,
-      new MemberAccountService(prisma, access, auditNoop, authzAllow, lastAdminProtectionNoop),
+      new MemberAccountService(
+        prisma,
+        access,
+        auditNoop,
+        authzAllow,
+        lastAdminProtectionNoop,
+        receiptStub,
+      ),
       prisma,
       rbacAllow,
       authzAllow,
@@ -153,7 +166,14 @@ describe('MembersService.grantAccount — runWithUniqueConstraintGuard P2002 兜
     const access = new MemberAccessService(prismaMock, rbacAllow, authzAllow);
     const service = new MembersService(
       access,
-      new MemberAccountService(prismaMock, access, auditNoop, authzAllow, lastAdminProtectionNoop),
+      new MemberAccountService(
+        prismaMock,
+        access,
+        auditNoop,
+        authzAllow,
+        lastAdminProtectionNoop,
+        receiptStub,
+      ),
       prismaMock,
       rbacAllow,
       authzAllow,
@@ -179,7 +199,14 @@ describe('MembersService.grantAccount — runWithUniqueConstraintGuard P2002 兜
     const access = new MemberAccessService(prismaMock, rbacAllow, authzAllow);
     const service = new MembersService(
       access,
-      new MemberAccountService(prismaMock, access, auditNoop, authzAllow, lastAdminProtectionNoop),
+      new MemberAccountService(
+        prismaMock,
+        access,
+        auditNoop,
+        authzAllow,
+        lastAdminProtectionNoop,
+        receiptStub,
+      ),
       prismaMock,
       rbacAllow,
       authzAllow,
@@ -205,7 +232,14 @@ describe('MembersService.grantAccount — runWithUniqueConstraintGuard P2002 兜
     const access = new MemberAccessService(prismaMock, rbacAllow, authzAllow);
     const service = new MembersService(
       access,
-      new MemberAccountService(prismaMock, access, auditNoop, authzAllow, lastAdminProtectionNoop),
+      new MemberAccountService(
+        prismaMock,
+        access,
+        auditNoop,
+        authzAllow,
+        lastAdminProtectionNoop,
+        receiptStub,
+      ),
       prismaMock,
       rbacAllow,
       authzAllow,
@@ -232,7 +266,14 @@ describe('MembersService.grantAccount — runWithUniqueConstraintGuard P2002 兜
     const access = new MemberAccessService(prismaMock, rbacAllow, authzAllow);
     const service = new MembersService(
       access,
-      new MemberAccountService(prismaMock, access, auditNoop, authzAllow, lastAdminProtectionNoop),
+      new MemberAccountService(
+        prismaMock,
+        access,
+        auditNoop,
+        authzAllow,
+        lastAdminProtectionNoop,
+        receiptStub,
+      ),
       prismaMock,
       rbacAllow,
       authzAllow,
@@ -259,7 +300,14 @@ describe('MembersService.grantAccount — runWithUniqueConstraintGuard P2002 兜
     const access = new MemberAccessService(prismaMock, rbacAllow, authzAllow);
     const service = new MembersService(
       access,
-      new MemberAccountService(prismaMock, access, auditNoop, authzAllow, lastAdminProtectionNoop),
+      new MemberAccountService(
+        prismaMock,
+        access,
+        auditNoop,
+        authzAllow,
+        lastAdminProtectionNoop,
+        receiptStub,
+      ),
       prismaMock,
       rbacAllow,
       authzAllow,
@@ -362,7 +410,14 @@ describe('MembersService member lifecycle authorization closure', () => {
     const recorder = new MemberAuditRecorder(audit as unknown as AuditLogsService);
     const service = new MembersService(
       access,
-      new MemberAccountService(prismaMock, access, recorder, authzAllow, lastAdminProtection),
+      new MemberAccountService(
+        prismaMock,
+        access,
+        recorder,
+        authzAllow,
+        lastAdminProtection,
+        receiptStub,
+      ),
       prismaMock,
       rbacAllow,
       authzAllow,
@@ -412,7 +467,14 @@ describe('MembersService member lifecycle authorization closure', () => {
     const access = new MemberAccessService(prismaMock, rbacAllow, authzAllow);
     const service = new MembersService(
       access,
-      new MemberAccountService(prismaMock, access, auditNoop, authzAllow, lastAdminProtectionNoop),
+      new MemberAccountService(
+        prismaMock,
+        access,
+        auditNoop,
+        authzAllow,
+        lastAdminProtectionNoop,
+        receiptStub,
+      ),
       prismaMock,
       rbacAllow,
       authzAllow,

@@ -500,6 +500,11 @@ export const BizCode = {
     message: '换号信息已变化、已处理或核验失效，请重新读取账号并核对结果',
     httpStatus: HttpStatus.CONFLICT,
   },
+  MEMBER_ACCOUNT_BATCH_CONFLICT: {
+    code: 15043,
+    message: '该开户批次已受理或不满足恢复条件，请先核对原批次，不要重复开户',
+    httpStatus: HttpStatus.CONFLICT,
+  },
   MEMBER_PHONE_HOLD: {
     code: 15042,
     message: '账号须先按疑似错绑流程隔离并核实，换号完成后再单独审核启用',
