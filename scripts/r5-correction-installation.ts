@@ -15,6 +15,7 @@ import {
   R5_CI_ROLES as roles,
   r5CiMigrationSources,
   correctionPredecessor169,
+  correctionPredecessor175,
   r5LaunchSourceBinding,
   type R5LaunchIdentity,
 } from '../test/helpers/r5-ci-source-binding';
@@ -90,9 +91,23 @@ function receiptCompiler(
 }
 
 /** Validate an independently pinned predecessor. Only the current target can issue records. */
-export function verifyCorrectionPredecessor(
+type PreviousRecord = { recordJson: string; recordSha256: string; targetSha256: string };
+
+export function verifyCorrectionPredecessor(identity: R5LaunchIdentity, previous: PreviousRecord) {
+  return verifyPrevious(identity, previous, correctionPredecessor169);
+}
+
+export function verifyCorrectionPredecessor175(
   identity: R5LaunchIdentity,
-  previous: { recordJson: string; recordSha256: string; targetSha256: string },
+  previous: PreviousRecord,
+) {
+  return verifyPrevious(identity, previous, correctionPredecessor175);
+}
+
+function verifyPrevious(
+  identity: R5LaunchIdentity,
+  previous: PreviousRecord,
+  historical: typeof correctionPredecessor169,
 ) {
   if (
     typeof previous.recordJson !== 'string' ||
@@ -101,7 +116,7 @@ export function verifyCorrectionPredecessor(
   )
     throw new Error('R5_PREDECESSOR_FILE_MISMATCH');
   const record = JSON.parse(previous.recordJson) as HumanCorrectionInstalledConnection;
-  const binding = correctionPredecessor169(identity);
+  const binding = historical(identity);
   const { targetSha256, installedRecord } = receiptCompiler(identity, binding);
   if (
     targetSha256 !== previous.targetSha256 ||

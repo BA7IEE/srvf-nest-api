@@ -1,4 +1,4 @@
-/** Offline 169 -> 173 only. Never connects, runs migrations or adjusts access. */
+/** Offline 169 -> 173 or 173/175 -> 178. Never connects, runs migrations or adjusts access. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
@@ -10,7 +10,11 @@ import {
   r5CiMigrationSources,
   type R5LaunchIdentity,
 } from '../test/helpers/r5-ci-source-binding';
-import { currentCorrectionTarget, verifyCorrectionPredecessor } from './r5-correction-installation';
+import {
+  currentCorrectionTarget,
+  verifyCorrectionPredecessor,
+  verifyCorrectionPredecessor175,
+} from './r5-correction-installation';
 
 type Source = ReturnType<typeof verifyCorrectionPredecessor>['binding'];
 type Proofs = Parameters<ReturnType<typeof currentCorrectionTarget>['installedRecord']>[0];
@@ -22,6 +26,9 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const json = (x: unknown) => "'" + JSON.stringify(x).replaceAll("'", "''") + "'::jsonb";
 const beforeDigest = '2e0e003c93dfd0663cf3e39eabbd80574797f304512fa309973e64c70a9f17ae';
 const afterDigest = '1adb80bf14355b638c2d56574cab855ef109af7e37d086ab7d0b545b3b4f2d34';
+
+const digest175 = '80a33dc6f748ad498aa028ce6cbe10d1f1b220ac6afb20d0ff9b7b5a8082c94f';
+const digest178 = '09feeca76e5414f6f358718851b9f3b0f618ca633f8400df343808c30cc643b9';
 
 // Installation requires NOLOGIN and empty queues. A qualified live installation
 // has P and U enabled. Never disable either role or clear a queue to re-run it.
@@ -106,9 +113,52 @@ export function compileCorrectionUpgrade({ identity, previous }: UpgradeInput) {
     sha(JSON.stringify(all)) !== afterDigest
   )
     throw new Error('R5_UNREVIEWED_UPGRADE_PATH');
+  const result = compileTransition({ identity, previous }, all, false);
+  const check169 = result.check(169);
+  return {
+    check169,
+    sql: result.sql,
+    installedRecord: result.installedRecord,
+    plan: {
+      previousTargetSha256: previous.targetSha256,
+      previousRecordSha256: previous.recordSha256,
+      check169Sha256: sha(check169),
+      sqlSha256: result.plan.sqlSha256,
+      targetSha256: result.plan.targetSha256,
+    },
+  };
+}
+
+export function compileCorrectionUpgrade178({ identity, previous }: UpgradeInput) {
+  const all = r5CiMigrationSources().map(({ name, sha256 }) => ({ name, sha256 }));
+  if (
+    all.length !== 178 ||
+    sha(JSON.stringify(all.slice(0, 173))) !== afterDigest ||
+    sha(JSON.stringify(all.slice(0, 175))) !== digest175 ||
+    sha(JSON.stringify(all)) !== digest178
+  )
+    throw new Error('R5_UNREVIEWED_UPGRADE_PATH');
+  const result = compileTransition({ identity, previous }, all, true);
+  const check173 = result.check(173);
+  const check175 = result.check(175);
+  return {
+    check173,
+    check175,
+    sql: result.sql,
+    installedRecord: result.installedRecord,
+    plan: { ...result.plan, check173Sha256: sha(check173), check175Sha256: sha(check175) },
+  };
+}
+
+function compileTransition(
+  { identity, previous }: UpgradeInput,
+  all: readonly { name: string; sha256: string }[],
+  to178: boolean,
+) {
   if (identity.approvalReference === previous.approvalReference)
     throw new Error('R5_NEW_APPROVAL_REQUIRED');
-  const { binding: old, record } = verifyCorrectionPredecessor(
+  const verify = to178 ? verifyCorrectionPredecessor175 : verifyCorrectionPredecessor;
+  const { binding: old, record } = verify(
     { ...identity, approvalReference: previous.approvalReference },
     previous,
   );
@@ -119,17 +169,17 @@ export function compileCorrectionUpgrade({ identity, previous }: UpgradeInput) {
   const tables = [
     ...new Set([...next.base.tables, ...next.supplemental.tables].map((t) => t.name)),
     '_prisma_migrations',
+    ...(to178 ? ['MemberProfile', 'organization_positions', 'MemberAccountGrantItem'] : []),
   ];
   if (!tables.every((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)))
     throw new Error('R5_UNEXPECTED_RELATION_NAME');
-  const check169 = `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+  const check = (from: 169 | 173 | 175) => `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 ${settings}
-${guard(identity, prefix, old, old.bodySha256)}
+${guard(identity, all.slice(0, from), old, old.bodySha256)}
 ${finish}`;
 
-  // After the four migrations the tables must already be 173, but the function
-  // must still have its exact 169 body. The collectors compare its owner, ACL,
-  // invoker mode and configuration even when the body itself is pinned separately.
+  // The full new ledger and both new catalogs must already match, but the
+  // preflight must still be the exact predecessor. Replace only that function.
   const sql = `BEGIN;
 ${settings}
 LOCK TABLE ${tables
@@ -153,13 +203,12 @@ ${finish}`;
     return result;
   }
   return {
-    check169,
+    check,
     sql,
     installedRecord,
     plan: {
       previousTargetSha256: previous.targetSha256,
       previousRecordSha256: previous.recordSha256,
-      check169Sha256: sha(check169),
       sqlSha256: sha(sql),
       targetSha256,
     },
@@ -167,14 +216,25 @@ ${finish}`;
 }
 
 if (require.main === module) {
+  const to178 = process.argv[2] === '178';
   try {
     const input = JSON.parse(readFileSync(0, 'utf8')) as UpgradeInput & { proofs?: Proofs };
-    const upgrade = compileCorrectionUpgrade(input);
-    switch (process.argv[2]) {
+    const upgrade = to178 ? compileCorrectionUpgrade178(input) : compileCorrectionUpgrade(input);
+    if (process.argv.length !== (to178 ? 4 : 3)) throw new Error();
+    switch (process.argv[to178 ? 3 : 2]) {
       case 'plan':
         process.stdout.write(JSON.stringify(upgrade.plan));
         break;
+      case 'check173':
+        if (!('check173' in upgrade)) throw new Error();
+        process.stdout.write(upgrade.check173);
+        break;
+      case 'check175':
+        if (!('check175' in upgrade)) throw new Error();
+        process.stdout.write(upgrade.check175);
+        break;
       case 'check169':
+        if (!('check169' in upgrade)) throw new Error();
         process.stdout.write(upgrade.check169);
         break;
       case 'sql':
@@ -191,7 +251,7 @@ if (require.main === module) {
     const reason =
       e instanceof Error && /^R5_[A-Z0-9_]+$/.test(e.message) ? e.message : 'INVALID_INPUT';
     process.stderr.write(
-      `R5 169 -> 173 refused (${reason}). Verify both approvals, the original file and fresh receipts.\n`,
+      `R5 ${to178 ? '173/175 -> 178' : '169 -> 173'} refused (${reason}). Verify both approvals, the original file and fresh receipts.\n`,
     );
     process.exitCode = 1;
   }
