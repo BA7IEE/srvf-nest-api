@@ -4062,7 +4062,8 @@ async function runFixedOldDayOracle<T>(
           NOT live.proisstrict AND NOT old.proisstrict AS "nonStrict",
           live.proparallel='u' AND old.proparallel='u' AS "unsafeParallel"
         FROM pg_proc old CROSS JOIN pg_proc live
-        WHERE old.oid='pg_temp.e4_day_points_1220_oracle(jsonb,integer)'::regprocedure
+        -- The temporary function is recreated after rollback. Resolve its current OID on execution.
+        WHERE old.oid=pg_catalog.to_regprocedure('pg_temp.e4_day_points_1220_oracle(jsonb,integer)')
           AND live.oid='public.e4_day_points(jsonb,integer)'::regprocedure
       `;
             expect(metadata).toEqual({
