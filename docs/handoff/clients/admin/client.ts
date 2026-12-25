@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:a1a00e728ac24002dd66d032dee7c6ba5935be7036a2f1ce40a44c95b216fe2c
+// inputDigest: sha256:ad35334b7be4642eba8d9e3b2beab44736091fcbd1f7e901aa7fefb610412af2
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -271,6 +271,8 @@ import type {
   ExportRecruitmentApplicationsDto,
   GateStatusDto,
   GenerateUploadUrlDto,
+  GrantAccountReviewDto,
+  GrantAccountReviewResultDto,
   GrantMemberAccountDto,
   GrantMemberAccountResponseDto,
   GroupRosterMemberDto,
@@ -1054,9 +1056,13 @@ export function createAdminClient(fetcher: Fetcher) {
     MembersControllerCreate(body: CreateMemberDto): Promise<ApiEnvelope<MemberResponseDto>> {
       return fetcher<MemberResponseDto>({ method: "POST", path: "/api/admin/v1/members", body });
     },
-    /** 批量开号(逐行 skip-on-error,单行失败不影响其余行;≤200 条) [rbac: member.grant.account] */
+    /** 批量开户（≤200 行，逐行处理，整体撤权或异常中断时停止，显式批次须先核对后恢复） [rbac: member.grant.account] */
     MembersControllerBulkGrantAccounts(body: BulkGrantMemberAccountsDto): Promise<ApiEnvelope<BulkGrantMemberAccountsResponseDto>> {
       return fetcher<BulkGrantMemberAccountsResponseDto>({ method: "POST", path: "/api/admin/v1/members/accounts/bulk-grant", body });
+    },
+    /** 原经办人复核同批次指定开户结果与恢复条件 [rbac: member.grant.account] */
+    MembersControllerReviewGrantAccount(body: GrantAccountReviewDto): Promise<ApiEnvelope<GrantAccountReviewResultDto>> {
+      return fetcher<GrantAccountReviewResultDto>({ method: "POST", path: "/api/admin/v1/members/accounts/bulk-grant/review", body });
     },
     /** 队员选择器投影(q 模糊 memberNo+realName+nickname,与列表同一套五级相关性;limit≤100,默认 20) [rbac: member.read.record] */
     MembersControllerOptions(query?: { "q"?: string; "organizationId"?: string; "includeDescendants"?: boolean; "limit"?: number }): Promise<ApiEnvelope<MemberOptionsResponseDto>> {

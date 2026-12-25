@@ -804,6 +804,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['post', '/api/admin/v1/members/{id}/offboard'],
   // 队员账号闭环 v2 批量开号(2026-07-07):+1 路由,325→326。
   ['post', '/api/admin/v1/members/accounts/bulk-grant'],
+  ['post', '/api/admin/v1/members/accounts/bulk-grant/review'],
   ['get', '/api/admin/v1/members/{memberId}/memberships'],
   ['post', '/api/admin/v1/members/{memberId}/memberships'],
   ['patch', '/api/admin/v1/members/{memberId}/memberships/{id}'],
@@ -1275,7 +1276,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 708;
+const EXPECTED_ROUTE_COUNT = 709;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -2008,6 +2009,32 @@ describe('OpenAPI 契约快照', () => {
       (s) => typeof s === 'object' && s !== null && (s as { scheme?: string }).scheme === 'bearer',
     );
     expect(hasBearer).toBe(true);
+  });
+
+  it('原开户请求保持兼容，复核须指定同一原始行且不返回号码、目录或全批次信息', () => {
+    const schemas = doc.components?.schemas ?? {};
+    const request = schemas.BulkGrantMemberAccountsDto as OpenApiSchema;
+    expect(request.required).toEqual(['items']);
+    expect(Object.keys(request.properties ?? {}).sort()).toEqual([
+      'items',
+      'operationKey',
+      'resume',
+    ]);
+    const review = schemas.GrantAccountReviewDto as OpenApiSchema;
+    expect([...(review.required ?? [])].sort()).toEqual(['memberId', 'operationKey', 'phone']);
+    const response = schemas.GrantAccountReviewResultDto as OpenApiSchema;
+    const keys = [
+      'active',
+      'canResume',
+      'isolated',
+      'markedVerified',
+      'matched',
+      'occupied',
+      'status',
+      'userId',
+    ];
+    expect(Object.keys(response.properties ?? {}).sort()).toEqual(keys);
+    expect([...(response.required ?? [])].sort()).toEqual(keys);
   });
 
   it('档案读写明确区分无档案、隐藏和已清空，只有 PATCH 可以要求条件补录', () => {

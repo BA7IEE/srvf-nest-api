@@ -34,6 +34,8 @@ model User {
   phoneVerifiedAt DateTime?
   // 历史用户迁移时不建安全记录。仅签发、不撤销时不影响之前的会话。
   loginSecurity   UserLoginSecurity?
+  grantOperations MemberAccountGrantItem[] @relation("MemberAccountGrantOperator")
+  grantResult MemberAccountGrantItem? @relation("MemberAccountGrantResult")
 
   // 微信小程序登录 T1(2026-06-12;评审稿 docs/archive/reviews/wechat-mini-login-review.md §3.1):
   // 微信小程序 openid,账号级身份字段(D-W2 最小字段集:不存 unionid / session_key / 绑定时间戳)。
@@ -249,6 +251,29 @@ model UserLoginSecurity {
   loginValidFrom  DateTime?
   lastIssuedAt    DateTime?
   phoneChangeHold Boolean  @default(false)
+}
+
+// 可选的历史开户批次。申请指纹仅供同一操作人核对同一行，不含手机号原文。
+// grantedUser 是当时新建的账号，不通过当前 User.memberId 反推成功，也不阻止后续合规解绑。
+model MemberAccountGrantItem {
+  operationHash String   @db.VarChar(64)
+  ordinal       Int      @db.SmallInt
+  actorUserId   String
+  memberId      String
+  intentTag     String   @db.VarChar(64)
+  stage         String   @default("pending")
+  grantedUserId String?  @unique
+  verifiedAt    DateTime?
+  reviewedAt    DateTime?
+  createdAt     DateTime @default(now())
+  actor         User     @relation("MemberAccountGrantOperator", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  member        Member   @relation(fields: [memberId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  grantedUser   User?    @relation("MemberAccountGrantResult", fields: [grantedUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([operationHash, memberId])
+  @@unique([operationHash, ordinal])
+  @@index([actorUserId, createdAt])
+  @@index([memberId])
 }
 
 enum Role {
@@ -605,6 +630,7 @@ enum SupervisionStatus {
 // ===== V2 第一阶段:members =====
 
 model Member {
+  grantOperations MemberAccountGrantItem[]
   id       String @id @default(cuid())
   memberNo String @unique
 

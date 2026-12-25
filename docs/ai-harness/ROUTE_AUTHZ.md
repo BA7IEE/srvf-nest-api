@@ -16,8 +16,8 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:5e0f65cc293f085c06d52103a1afa25d0bc4dfe4945132f87e3ff5144f1e4975 |
-| endpoint count | 708 |
+| inputDigest | sha256:287d090282b64ec6e0aba071fd22413fb4b5765e4e3d1caa923b8164bd1b7bfb |
+| endpoint count | 709 |
 | legacy [auth] count | 210 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
@@ -29,7 +29,7 @@
 
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
-| admin | 324 | 324 | 0 |
+| admin | 325 | 325 | 0 |
 | app | 235 | 235 | 0 |
 | system | 103 | 103 | 0 |
 | auth | 28 | 28 | 0 |
@@ -41,7 +41,7 @@
 | marker | count |
 |---|---:|
 | public | 39 |
-| rbac | 459 |
+| rbac | 460 |
 | auth | 210 |
 | unclassified | 0 |
 
@@ -128,7 +128,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:5e0f65cc293f085c06d52103a1afa25d0bc4dfe4945132f87e3ff5144f1e4975",
+  "inputDigest": "sha256:287d090282b64ec6e0aba071fd22413fb4b5765e4e3d1caa923b8164bd1b7bfb",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -9047,6 +9047,25 @@
       }
     },
     {
+      "routeKey": "POST /api/admin/v1/members/accounts/bulk-grant/review",
+      "controller": "MembersController",
+      "handler": "reviewGrantAccount",
+      "legacy": "rbac",
+      "policy": {
+        "admission": null,
+        "mode": "RBAC",
+        "codes": [
+          {
+            "code": "member.grant.account",
+            "scope": null
+          }
+        ],
+        "require": "all",
+        "scopes": [],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "POST /api/admin/v1/memberships/transfer",
       "controller": "MembershipsAdminController",
       "handler": "transfer",
@@ -13160,6 +13179,7 @@
 | `contribution-policy.read.catalog` | 4 | GET /api/system/v1/contribution-policies · GET /api/system/v1/contribution-policies/:id · GET /api/system/v1/contribution-policies/:id/versions · GET /api/system/v1/contribution-policies/:id/versions/:versionId |
 | `dict.read.item` | 4 | GET /api/integration/v1/reference/activity-types · GET /api/system/v1/dict-items · GET /api/system/v1/dict-items/:id · GET /api/system/v1/dict-items/tree |
 | `member.change.login-phone` | 4 | POST /api/admin/v1/members/:id/account/phone-change/confirm · POST /api/admin/v1/members/:id/account/phone-change/isolate · POST /api/admin/v1/members/:id/account/phone-change/review · POST /api/admin/v1/members/:id/account/phone-change/send-code |
+| `member.grant.account` | 4 | POST /api/admin/v1/members/:id/account · POST /api/admin/v1/members/:id/account/reopen · POST /api/admin/v1/members/accounts/bulk-grant · POST /api/admin/v1/members/accounts/bulk-grant/review |
 | `member.read.group-roster` | 4 | GET /api/admin/v1/group-rosters/:id/members · GET /api/app/v1/my/group-rosters/:id/members · POST /api/admin/v1/group-rosters/:id/contact · POST /api/app/v1/my/group-rosters/:id/contact |
 | `member.read.roster-contact` | 4 | POST /api/admin/v1/group-rosters/:id/contact · POST /api/admin/v1/supervised-rosters/:id/contact · POST /api/app/v1/my/group-rosters/:id/contact · POST /api/app/v1/my/supervised-rosters/:id/contact |
 | `membership.list.record` | 4 | GET /api/admin/v1/members/:memberId/memberships · GET /api/admin/v1/memberships · GET /api/admin/v1/memberships/conflicts · GET /api/admin/v1/organizations/:orgId/memberships |
@@ -13173,7 +13193,6 @@
 | `certificate-standard.read.record` | 3 | GET /api/admin/v1/certificate-standards · GET /api/admin/v1/certificate-standards/:id · GET /api/admin/v1/certificate-standards/options |
 | `content.publish.record` | 3 | POST /api/admin/v1/contents/:id/archive · POST /api/admin/v1/contents/:id/publish · POST /api/admin/v1/contents/:id/unpublish |
 | `member-insurance.read.other` | 3 | GET /api/admin/v1/member-insurances · GET /api/admin/v1/members/:memberId/insurances · GET /api/admin/v1/members/:memberId/insurances/overview |
-| `member.grant.account` | 3 | POST /api/admin/v1/members/:id/account · POST /api/admin/v1/members/:id/account/reopen · POST /api/admin/v1/members/accounts/bulk-grant |
 | `notification.publish.record` | 3 | POST /api/admin/v1/notifications/:id/archive · POST /api/admin/v1/notifications/:id/publish · POST /api/admin/v1/notifications/:id/unpublish |
 | `notification.read.record` | 3 | GET /api/admin/v1/notification-wechat-templates · GET /api/admin/v1/notifications · GET /api/admin/v1/notifications/:id |
 | `position.read.definition` | 3 | GET /api/admin/v1/positions · GET /api/admin/v1/positions/:id · GET /api/admin/v1/positions/options |
@@ -13382,8 +13401,8 @@
 | DELETE | /api/admin/v1/certificate-standards/:id | Admin - Certificate Standards | rbac | RBAC; admission=-; codes=certificate-standard.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificate-standards.controller.ts:205; src/modules/certificates/certificate-standards.controller.ts:228 |
 | DELETE | /api/admin/v1/contents/:id | Admin - Content | rbac | RBAC; admission=-; codes=content.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:143; src/modules/content/content-admin.controller.ts:154 |
 | DELETE | /api/admin/v1/contents/:id/attachments/:attachmentId | Admin - Content | rbac | RBAC; admission=-; codes=attachment.delete.*; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:277; src/modules/content/content-admin.controller.ts:299 |
-| DELETE | /api/admin/v1/members/:id | Admin - Members | rbac | RBAC; admission=-; codes=member.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:458; src/modules/members/members.controller.ts:480 |
-| DELETE | /api/admin/v1/members/:id/official-portrait | Admin - Members | rbac | RBAC; admission=-; codes=member-portrait.manage.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:297; src/modules/members/members.controller.ts:318 |
+| DELETE | /api/admin/v1/members/:id | Admin - Members | rbac | RBAC; admission=-; codes=member.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:490; src/modules/members/members.controller.ts:512 |
+| DELETE | /api/admin/v1/members/:id/official-portrait | Admin - Members | rbac | RBAC; admission=-; codes=member-portrait.manage.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:329; src/modules/members/members.controller.ts:350 |
 | DELETE | /api/admin/v1/members/:memberId/certificates/:id | Admin - Certificates | rbac | RBAC; admission=-; codes=certificate.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates.controller.ts:207; src/modules/certificates/certificates.controller.ts:227 |
 | DELETE | /api/admin/v1/members/:memberId/emergency-contacts/:id | Admin - Emergency Contacts | rbac | RBAC; admission=-; codes=emergency-contact.delete.record; require=all; scopes=-; engine=rbac-global | code | src/modules/emergency-contacts/emergency-contacts.controller.ts:114; src/modules/emergency-contacts/emergency-contacts.controller.ts:134 |
 | DELETE | /api/admin/v1/members/:memberId/memberships/:id | Admin - Member Memberships | rbac | RBAC; admission=-; codes=membership.end.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships.controller.ts:106; src/modules/member-departments/memberships.controller.ts:124 |
@@ -13474,12 +13493,12 @@
 | GET | /api/admin/v1/group-rosters/:id/members | Admin - Group Rosters | rbac | RBAC; admission=-; codes=member.read.group-roster; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:52; src/modules/members/group-roster.controller.ts:72 |
 | GET | /api/admin/v1/me | Admin - Me | auth | LOGIN_ONLY; admission=-; codes=-; require=all; scopes=-; engine=- | code | src/modules/users/controllers/admin-me.controller.ts:34; src/modules/users/controllers/admin-me.controller.ts:43 |
 | GET | /api/admin/v1/member-insurances | Admin - Member Insurances Workbench | rbac | RBAC; admission=-; codes=member-insurance.read.other; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/member-insurances-workbench.controller.ts:47; src/modules/insurances/member-insurances-workbench.controller.ts:60 |
-| GET | /api/admin/v1/members | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:123; src/modules/members/members.controller.ts:135 |
-| GET | /api/admin/v1/members/:id | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:359; src/modules/members/members.controller.ts:373 |
-| GET | /api/admin/v1/members/:id/audience-tags | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:321; src/modules/members/members.controller.ts:336 |
-| GET | /api/admin/v1/members/:id/offboard-impact | Admin - Members | rbac | RBAC; admission=-; codes=member.offboard.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:616; src/modules/members/members.controller.ts:633 |
-| GET | /api/admin/v1/members/:id/official-portrait | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:206; src/modules/members/members.controller.ts:218 |
-| GET | /api/admin/v1/members/:id/official-portraits | Admin - Members | rbac | RBAC; admission=-; codes=member-portrait.read.history; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:221; src/modules/members/members.controller.ts:233 |
+| GET | /api/admin/v1/members | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:126; src/modules/members/members.controller.ts:138 |
+| GET | /api/admin/v1/members/:id | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:391; src/modules/members/members.controller.ts:405 |
+| GET | /api/admin/v1/members/:id/audience-tags | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:353; src/modules/members/members.controller.ts:368 |
+| GET | /api/admin/v1/members/:id/offboard-impact | Admin - Members | rbac | RBAC; admission=-; codes=member.offboard.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:648; src/modules/members/members.controller.ts:665 |
+| GET | /api/admin/v1/members/:id/official-portrait | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:238; src/modules/members/members.controller.ts:250 |
+| GET | /api/admin/v1/members/:id/official-portraits | Admin - Members | rbac | RBAC; admission=-; codes=member-portrait.read.history; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:253; src/modules/members/members.controller.ts:265 |
 | GET | /api/admin/v1/members/:memberId/certificates | Admin - Certificates | rbac | RBAC; admission=-; codes=certificate.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates.controller.ts:75; src/modules/certificates/certificates.controller.ts:93 |
 | GET | /api/admin/v1/members/:memberId/certificates/:id | Admin - Certificates | rbac | RBAC; admission=-; codes=certificate.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates.controller.ts:157; src/modules/certificates/certificates.controller.ts:177 |
 | GET | /api/admin/v1/members/:memberId/certificates/:id/evidence-urls | Admin - Certificates | rbac | RBAC; admission=-; codes=certificate.read.sensitive; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates.controller.ts:289; src/modules/certificates/certificates.controller.ts:309 |
@@ -13496,7 +13515,7 @@
 | GET | /api/admin/v1/members/:memberId/profile | Admin - Member Profiles | rbac | RBAC; admission=-; codes=member-profile.read.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/member-profiles/member-profiles.controller.ts:38; src/modules/member-profiles/member-profiles.controller.ts:56 |
 | GET | /api/admin/v1/members/:memberId/registrations | Admin - Registrations | rbac | RBAC; admission=-; codes=activity-registration.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/activity-registrations/controllers/admin-registrations.controller.ts:65; src/modules/activity-registrations/controllers/admin-registrations.controller.ts:86 |
 | GET | /api/admin/v1/members/:memberId/supervision-scope | Admin - Supervision Assignments | rbac | RBAC; admission=-; codes=supervision-assignment.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/supervision-assignments/supervision-assignments.controller.ts:176; src/modules/supervision-assignments/supervision-assignments.controller.ts:196 |
-| GET | /api/admin/v1/members/options | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:139; src/modules/members/members.controller.ts:152 |
+| GET | /api/admin/v1/members/options | Admin - Members | rbac | RBAC; admission=-; codes=member.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:142; src/modules/members/members.controller.ts:155 |
 | GET | /api/admin/v1/memberships | Admin - Memberships | rbac | RBAC; admission=-; codes=membership.list.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships-admin.controller.ts:60; src/modules/member-departments/memberships-admin.controller.ts:72 |
 | GET | /api/admin/v1/memberships/:id | Admin - Memberships | rbac | RBAC; admission=-; codes=membership.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships-admin.controller.ts:118; src/modules/member-departments/memberships-admin.controller.ts:134 |
 | GET | /api/admin/v1/memberships/conflicts | Admin - Memberships | rbac | RBAC; admission=-; codes=membership.list.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships-admin.controller.ts:75; src/modules/member-departments/memberships-admin.controller.ts:87 |
@@ -13727,9 +13746,9 @@
 | PATCH | /api/admin/v1/certificate-standards/:id | Admin - Certificate Standards | rbac | RBAC; admission=-; codes=certificate-standard.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificate-standards.controller.ts:150; src/modules/certificates/certificate-standards.controller.ts:172 |
 | PATCH | /api/admin/v1/certificate-standards/:id/status | Admin - Certificate Standards | rbac | RBAC; admission=-; codes=certificate-standard.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificate-standards.controller.ts:175; src/modules/certificates/certificate-standards.controller.ts:202 |
 | PATCH | /api/admin/v1/contents/:id | Admin - Content | rbac | RBAC; admission=-; codes=content.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:118; src/modules/content/content-admin.controller.ts:140 |
-| PATCH | /api/admin/v1/members/:id | Admin - Members | rbac | RBAC; admission=-; codes=member.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:376; src/modules/members/members.controller.ts:395 |
-| PATCH | /api/admin/v1/members/:id/account/status | Admin - Members | rbac | RBAC; admission=-; codes=user.update.status; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:591; src/modules/members/members.controller.ts:613 |
-| PATCH | /api/admin/v1/members/:id/status | Admin - Members | rbac | RBAC; admission=-; codes=member.update.status; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:398; src/modules/members/members.controller.ts:418 |
+| PATCH | /api/admin/v1/members/:id | Admin - Members | rbac | RBAC; admission=-; codes=member.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:408; src/modules/members/members.controller.ts:427 |
+| PATCH | /api/admin/v1/members/:id/account/status | Admin - Members | rbac | RBAC; admission=-; codes=user.update.status; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:623; src/modules/members/members.controller.ts:645 |
+| PATCH | /api/admin/v1/members/:id/status | Admin - Members | rbac | RBAC; admission=-; codes=member.update.status; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:430; src/modules/members/members.controller.ts:450 |
 | PATCH | /api/admin/v1/members/:memberId/certificates/:id | Admin - Certificates | rbac | RBAC; admission=-; codes=certificate.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates.controller.ts:180; src/modules/certificates/certificates.controller.ts:204 |
 | PATCH | /api/admin/v1/members/:memberId/certificates/:id/reject | Admin - Certificates | rbac | RBAC; admission=-; codes=certificate.reject.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates.controller.ts:256; src/modules/certificates/certificates.controller.ts:279 |
 | PATCH | /api/admin/v1/members/:memberId/certificates/:id/verify | Admin - Certificates | rbac | RBAC; admission=-; codes=certificate.verify.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates.controller.ts:230; src/modules/certificates/certificates.controller.ts:253 |
@@ -13837,24 +13856,25 @@
 | POST | /api/admin/v1/contents/:id/publish | Admin - Content | rbac | RBAC; admission=-; codes=content.publish.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:158; src/modules/content/content-admin.controller.ts:176 |
 | POST | /api/admin/v1/contents/:id/unpublish | Admin - Content | rbac | RBAC; admission=-; codes=content.publish.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:179; src/modules/content/content-admin.controller.ts:197 |
 | POST | /api/admin/v1/group-rosters/:id/contact | Admin - Group Rosters | rbac | RBAC; admission=-; codes=member.read.group-roster,member.read.roster-contact; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:75; src/modules/members/group-roster.controller.ts:100 |
-| POST | /api/admin/v1/members | Admin - Members | rbac | RBAC; admission=-; codes=member.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:175; src/modules/members/members.controller.ts:193 |
-| POST | /api/admin/v1/members/:id/account | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:485; src/modules/members/members.controller.ts:508 |
-| POST | /api/admin/v1/members/:id/account/bind | Admin - Members | rbac | RBAC; admission=-; codes=member.bind.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:514; src/modules/members/members.controller.ts:539 |
+| POST | /api/admin/v1/members | Admin - Members | rbac | RBAC; admission=-; codes=member.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:207; src/modules/members/members.controller.ts:225 |
+| POST | /api/admin/v1/members/:id/account | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:517; src/modules/members/members.controller.ts:540 |
+| POST | /api/admin/v1/members/:id/account/bind | Admin - Members | rbac | RBAC; admission=-; codes=member.bind.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:546; src/modules/members/members.controller.ts:571 |
 | POST | /api/admin/v1/members/:id/account/phone-change/confirm | Admin - Members | rbac | RBAC; admission=-; codes=member.change.login-phone; require=all; scopes=-; engine=authz-scoped | code | src/modules/members/member-login-phone.controller.ts:120; src/modules/members/member-login-phone.controller.ts:147 |
 | POST | /api/admin/v1/members/:id/account/phone-change/isolate | Admin - Members | rbac | RBAC; admission=-; codes=member.change.login-phone; require=all; scopes=-; engine=authz-scoped | code | src/modules/members/member-login-phone.controller.ts:56; src/modules/members/member-login-phone.controller.ts:81 |
 | POST | /api/admin/v1/members/:id/account/phone-change/review | Admin - Members | rbac | RBAC; admission=-; codes=member.change.login-phone; require=all; scopes=-; engine=authz-scoped | code | src/modules/members/member-login-phone.controller.ts:33; src/modules/members/member-login-phone.controller.ts:53 |
 | POST | /api/admin/v1/members/:id/account/phone-change/send-code | Admin - Members | rbac | RBAC; admission=-; codes=member.change.login-phone; require=all; scopes=-; engine=authz-scoped | code | src/modules/members/member-login-phone.controller.ts:84; src/modules/members/member-login-phone.controller.ts:117 |
-| POST | /api/admin/v1/members/:id/account/reopen | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:563; src/modules/members/members.controller.ts:588 |
-| POST | /api/admin/v1/members/:id/account/unbind | Admin - Members | rbac | RBAC; admission=-; codes=member.bind.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:542; src/modules/members/members.controller.ts:560 |
-| POST | /api/admin/v1/members/:id/identity-corrections | Admin - Members | rbac | RBAC; admission=-; codes=member.correct.identity; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:431; src/modules/members/members.controller.ts:455 |
-| POST | /api/admin/v1/members/:id/offboard | Admin - Members | rbac | RBAC; admission=-; codes=member.offboard.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:639; src/modules/members/members.controller.ts:662 |
-| POST | /api/admin/v1/members/:id/official-portrait | Admin - Members | rbac | RBAC; admission=-; codes=member-portrait.manage.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:236; src/modules/members/members.controller.ts:284 |
+| POST | /api/admin/v1/members/:id/account/reopen | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:595; src/modules/members/members.controller.ts:620 |
+| POST | /api/admin/v1/members/:id/account/unbind | Admin - Members | rbac | RBAC; admission=-; codes=member.bind.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:574; src/modules/members/members.controller.ts:592 |
+| POST | /api/admin/v1/members/:id/identity-corrections | Admin - Members | rbac | RBAC; admission=-; codes=member.correct.identity; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:463; src/modules/members/members.controller.ts:487 |
+| POST | /api/admin/v1/members/:id/offboard | Admin - Members | rbac | RBAC; admission=-; codes=member.offboard.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:671; src/modules/members/members.controller.ts:694 |
+| POST | /api/admin/v1/members/:id/official-portrait | Admin - Members | rbac | RBAC; admission=-; codes=member-portrait.manage.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:268; src/modules/members/members.controller.ts:316 |
 | POST | /api/admin/v1/members/:memberId/certificates | Admin - Certificates | rbac | RBAC; admission=-; codes=certificate.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/certificates/certificates.controller.ts:96; src/modules/certificates/certificates.controller.ts:117 |
 | POST | /api/admin/v1/members/:memberId/emergency-contacts | Admin - Emergency Contacts | rbac | RBAC; admission=-; codes=emergency-contact.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/emergency-contacts/emergency-contacts.controller.ts:68; src/modules/emergency-contacts/emergency-contacts.controller.ts:85 |
 | POST | /api/admin/v1/members/:memberId/insurances/:insuranceId/review | Admin - Member Insurances | rbac | RBAC; admission=-; codes=member-insurance.review.record; require=all; scopes=-; engine=rbac-global | code | src/modules/insurances/admin-member-insurances.controller.ts:86; src/modules/insurances/admin-member-insurances.controller.ts:109 |
 | POST | /api/admin/v1/members/:memberId/memberships | Admin - Member Memberships | rbac | RBAC; admission=-; codes=membership.set.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships.controller.ts:58; src/modules/member-departments/memberships.controller.ts:80 |
 | POST | /api/admin/v1/members/:memberId/profile | Admin - Member Profiles | rbac | RBAC; admission=-; codes=member-profile.create.record; require=all; scopes=-; engine=authz-scoped | code | src/modules/member-profiles/member-profiles.controller.ts:59; src/modules/member-profiles/member-profiles.controller.ts:88 |
-| POST | /api/admin/v1/members/accounts/bulk-grant | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:158; src/modules/members/members.controller.ts:172 |
+| POST | /api/admin/v1/members/accounts/bulk-grant | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:183; src/modules/members/members.controller.ts:204 |
+| POST | /api/admin/v1/members/accounts/bulk-grant/review | Admin - Members | rbac | RBAC; admission=-; codes=member.grant.account; require=all; scopes=-; engine=authz-scoped | code | src/modules/members/members.controller.ts:161; src/modules/members/members.controller.ts:180 |
 | POST | /api/admin/v1/memberships/transfer | Admin - Memberships | rbac | RBAC; admission=-; codes=membership.transfer.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships-admin.controller.ts:91; src/modules/member-departments/memberships-admin.controller.ts:115 |
 | POST | /api/admin/v1/meta/resolve-labels | Admin - Meta | rbac | RBAC; admission=-; codes=meta.resolve.label; require=all; scopes=-; engine=rbac-global | code | src/modules/meta/meta.controller.ts:39; src/modules/meta/meta.controller.ts:52 |
 | POST | /api/admin/v1/my/activity-place-presets | Admin - My Activity Places | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:69; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:81 |
@@ -14068,7 +14088,7 @@
 | PUT | /api/admin/v1/activity-metric-sets/:id/draft | Admin - Activity Metric Sets | rbac | RBAC; admission=-; codes=activity-metric.manage.set; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-metric-sets.controller.ts:93; src/modules/activities/controllers/admin-activity-metric-sets.controller.ts:117 |
 | PUT | /api/admin/v1/activity-template-versions/:id/draft | Admin - Activity Template Versions | rbac | RBAC; admission=-; codes=activity-template.manage.version; require=all; scopes=-; engine=rbac-global | code | src/modules/activities/controllers/admin-activity-template-versions.controller.ts:102; src/modules/activities/controllers/admin-activity-template-versions.controller.ts:129 |
 | PUT | /api/admin/v1/contents/:id/cover | Admin - Content | rbac | RBAC; admission=-; codes=content.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:303; src/modules/content/content-admin.controller.ts:323 |
-| PUT | /api/admin/v1/members/:id/audience-tags | Admin - Members | rbac | RBAC; admission=-; codes=member.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:339; src/modules/members/members.controller.ts:356 |
+| PUT | /api/admin/v1/members/:id/audience-tags | Admin - Members | rbac | RBAC; admission=-; codes=member.update.record; require=all; scopes=-; engine=rbac-global | code | src/modules/members/members.controller.ts:371; src/modules/members/members.controller.ts:388 |
 | PUT | /api/admin/v1/notification-wechat-templates/:typeCode | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.update.template; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-wechat-template.admin.controller.ts:43; src/modules/notifications/notification-wechat-template.admin.controller.ts:61 |
 | PUT | /api/admin/v1/users/:id/password | Admin - Users | rbac | RBAC; admission=-; codes=user.reset.password; require=all; scopes=-; engine=rbac-global | code | src/modules/users/users.controller.ts:155; src/modules/users/users.controller.ts:172 |
 | PUT | /api/app/v1/me/password | Mobile - Me | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/users/controllers/app-me.controller.ts:391; src/modules/users/controllers/app-me.controller.ts:423 |

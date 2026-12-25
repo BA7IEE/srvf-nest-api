@@ -20,6 +20,7 @@ describe('Current native settlement source and generated client boundary', () =>
     expect(names).toContain('ActivityBatchJobItem');
     expect(names).toContain('HumanCorrectionJobItem');
     expect(names).toContain('UserLoginSecurity');
+    expect(names).toContain('MemberAccountGrantItem');
     const retiredAttendance = ['AttendanceRecord', 'AttendanceSheet', 'activity_check_ins'];
     for (const table of retiredAttendance) expect(names).not.toContain(table);
     expect(r5CurrentBusinessTableNames('current155')).toEqual(
@@ -30,6 +31,7 @@ describe('Current native settlement source and generated client boundary', () =>
               'TeamJoinContributionMilestone',
               'HumanCorrectionJobItem',
               'UserLoginSecurity',
+              'MemberAccountGrantItem',
             ].includes(name),
         ),
         ...retiredAttendance,

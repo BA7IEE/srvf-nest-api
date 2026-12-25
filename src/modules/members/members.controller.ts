@@ -6,6 +6,7 @@ import {
   Delete,
   type ExceptionFilter,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -46,6 +47,8 @@ import {
   BulkGrantMemberAccountsResponseDto,
   CorrectMemberIdentityDto,
   CreateMemberDto,
+  GrantAccountReviewDto,
+  GrantAccountReviewResultDto,
   GrantMemberAccountDto,
   GrantMemberAccountResponseDto,
   ListMembersQueryDto,
@@ -155,15 +158,44 @@ export class MembersController {
   // 队员账号闭环 v2(2026-07-07;冻结评审稿 docs/archive/reviews/member-account-loop-v2-review.md
   // §1.2 E-12):批量开号,必须先于 /:id 定义(specific-before-dynamic,镜像 options 先例)。
   // 镜像 announcement-import 批模式:逐行 skip-on-error + 逐行结果回报,非全或无。
+  @Post('accounts/bulk-grant/review')
+  @RequiresPermission('member.grant.account', { require: 'all', engine: 'authz-scoped' })
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: '原经办人复核同批次指定开户结果与恢复条件 [rbac: member.grant.account]',
+  })
+  @ApiWrappedOkResponse(GrantAccountReviewResultDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.TOO_MANY_REQUESTS,
+  )
+  reviewGrantAccount(
+    @Body() dto: GrantAccountReviewDto,
+    @CurrentUser() currentUser: CurrentUserPayload,
+    @Req() req: Request,
+  ): Promise<GrantAccountReviewResultDto> {
+    return this.service.reviewGrantAccount(dto, currentUser, this.buildAuditMeta(req));
+  }
+
   @Post('accounts/bulk-grant')
+  @Header('Cache-Control', 'private, no-store')
   @RequiresPermission('member.grant.account', { require: 'all', engine: 'rbac-global' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      '批量开号(逐行 skip-on-error,单行失败不影响其余行;≤200 条) [rbac: member.grant.account]',
+      '批量开户（≤200 行，逐行处理，整体撤权或异常中断时停止，显式批次须先核对后恢复） [rbac: member.grant.account]',
   })
   @ApiWrappedOkResponse(BulkGrantMemberAccountsResponseDto)
-  @ApiBizErrorResponse(BizCode.BAD_REQUEST, BizCode.UNAUTHORIZED, BizCode.RBAC_FORBIDDEN)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.MEMBER_ACCOUNT_BATCH_CONFLICT,
+    BizCode.TOO_MANY_REQUESTS,
+  )
   bulkGrantAccounts(
     @Body() dto: BulkGrantMemberAccountsDto,
     @CurrentUser() currentUser: CurrentUserPayload,

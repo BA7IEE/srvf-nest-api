@@ -27,6 +27,7 @@ import {
   BulkGrantMemberAccountsDto,
   BulkGrantMemberAccountsResponseDto,
   BulkGrantSummaryDto,
+  GrantAccountReviewDto,
   GrantMemberAccountDto,
   GrantMemberAccountResponseDto,
   MemberResponseDto,
@@ -37,6 +38,8 @@ import {
   lockMemberLifecycle,
   lockLiveUserLifecycle,
 } from './member-lifecycle-lock';
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
+import { MemberGrantReceiptService, type GrantAttempt } from './member-grant-receipt.service';
 import { MemberAuditRecorder } from './member-audit-recorder';
 import { attachAccountInfo } from './members.presenter';
 
@@ -48,12 +51,8 @@ import { attachAccountInfo } from './members.presenter';
  * 一个 Member 至多一个活跃 User、用户名按 memberNo 派生且冲突时递增、
  * 每次变更都落 audit,且账号状态与 Member 状态不得互相漂移。
  *
- * ⚠️ grantAccountCore / offboardCore 这类 "Core" 后缀是**被调用方**约定:
- * 调用方已持锁,Core 自己不再取锁。挪动调用位置会静默破坏锁序,
- * 且不会有任何编译错或单测失败 —— 锁序台账在主 service 文件头(单点)。
- *
- * ⚠️ 判权与 Member 回读经 this.members(主 service 的共享前置),
- * 调用点仍在本类各方法体内 —— 不接受「上游已判过」的入参。
+ * grantAccountCore 每行独立取 Member 锁，锁后用当前身份和同一事务重判范围。
+ * 单条与批量都不接受上游替代本次授权。
  */
 @Injectable()
 export class MemberAccountService {
@@ -64,6 +63,7 @@ export class MemberAccountService {
     private readonly auditRecorder: MemberAuditRecorder,
     private readonly authz: AuthzService,
     private readonly lastAdminProtection: LastAdminProtectionPolicy,
+    private readonly receipts: MemberGrantReceiptService,
   ) {}
 
   // 队员账号闭环 v2(评审稿 §1.2 E-7):username 结构性冲突。User.username 仍是全量
@@ -110,18 +110,26 @@ export class MemberAccountService {
     return this.grantAccountCore(id, dto.phone, currentUser, auditMeta);
   }
 
-  // 队员账号闭环 v2(评审稿 §1.2 E-11):从 grantAccount() 抽出的核心逻辑(校验 + 创建 +
-  // audit,不含权限检查),供单条端点与 bulkGrantAccounts() 批量循环共用——批量场景下
-  // 权限只需在循环外检查一次,每行仍各自独立开一个事务(E-10,故本方法自己调用
-  // `this.prisma.$transaction`,不接受调用方传入的 tx)。
+  private async assertGrant(tx: PrismaTx, currentUser: CurrentUserPayload, id: string) {
+    const actor = await loadActiveUserIdentityInTx(tx, currentUser.id);
+    if (!actor || actor.role !== currentUser.role || actor.memberId !== currentUser.memberId)
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    await this.access.assertCanOrThrow(actor, 'member.grant.account', { type: 'member', id }, tx);
+  }
+
+  // 单条与批量的每行都独立开启事务，始终在 Member 锁内判断当前经办人和目标。
   private async grantAccountCore(
     id: string,
     phone: string,
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
+    attempt?: GrantAttempt,
   ): Promise<GrantMemberAccountResponseDto> {
     return this.prisma.$transaction(async (tx) => {
       await lockMemberLifecycle(tx, id);
+      await this.assertGrant(tx, currentUser, id);
+      if (attempt)
+        await this.receipts.requireItem(tx, currentUser, { memberId: id, phone }, attempt);
       const member = await tx.member.findFirst({
         where: notDeletedWhere({ id }),
         select: { id: true, memberNo: true, status: true },
@@ -132,7 +140,8 @@ export class MemberAccountService {
       }
 
       const existingLink = await tx.user.findFirst({
-        where: { memberId: id, deletedAt: null },
+        // 仅显式批次模式阻止含软删历史的自动重办，交由人工核对。旧模式仍只排除 live 绑定。
+        where: attempt ? { memberId: id } : { memberId: id, deletedAt: null },
         select: { id: true },
       });
       if (existingLink) throw new BizException(BizCode.MEMBER_HAS_LINKED_USER);
@@ -160,6 +169,7 @@ export class MemberAccountService {
         randomBytes(48).toString('base64'),
         BCRYPT_SALT_ROUNDS,
       );
+      await this.assertGrant(tx, currentUser, id);
       const now = new Date();
 
       const created = await this.access.runWithUniqueConstraintGuard(() =>
@@ -176,11 +186,14 @@ export class MemberAccountService {
         }),
       );
 
+      if (attempt) await this.receipts.granted(tx, currentUser, id, attempt, created.id, now);
       await this.auditRecorder.accountGranted(tx, auditCtx(id, currentUser, auditMeta), {
         userId: created.id,
         phone,
       });
 
+      // INSERT、唯一约束或审计都可能等待。失权时账号和回执跟随整个事务回滚。
+      await this.assertGrant(tx, currentUser, id);
       return {
         userId: created.id,
         username: created.username,
@@ -535,10 +548,15 @@ export class MemberAccountService {
     });
   }
 
-  // POST members/accounts/bulk-grant:批量开号,镜像 announcement-import 批模式。
-  // 权限只在循环外检查一次;逐行调用 grantAccountCore(各自独立 $transaction,E-10)——
-  // 单行失败(BizException)不影响其余行,记 blocked + 原因继续;非 BizException 的
-  // 意外错误原样上抛,不吞入批量结果(与既有 P2002 兜底"未映射 target 原样上抛"同一原则)。
+  async reviewGrantAccount(
+    dto: GrantAccountReviewDto,
+    currentUser: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ) {
+    return this.receipts.review(dto, currentUser, auditMeta);
+  }
+
+  // 每行独立提交。预期业务拒绝只阻止该行，身份失效、整体撤权或意外异常停止后续办理。
   async bulkGrantAccounts(
     dto: BulkGrantMemberAccountsDto,
     currentUser: CurrentUserPayload,
@@ -549,6 +567,21 @@ export class MemberAccountService {
       throw new BizException(BizCode.RBAC_FORBIDDEN);
     }
 
+    const attempt = await this.receipts.begin(dto, currentUser, auditMeta);
+    try {
+      return await this.processRows(dto, currentUser, auditMeta, attempt);
+    } catch (error) {
+      if (attempt) await this.receipts.interrupt(currentUser, attempt);
+      throw error;
+    }
+  }
+
+  private async processRows(
+    dto: BulkGrantMemberAccountsDto,
+    currentUser: CurrentUserPayload,
+    auditMeta: AuditMeta,
+    attempt?: GrantAttempt,
+  ): Promise<BulkGrantMemberAccountsResponseDto> {
     const items: BulkGrantAccountResultItemDto[] = [];
     for (const item of dto.items) {
       try {
@@ -561,6 +594,7 @@ export class MemberAccountService {
           item.phone,
           currentUser,
           auditMeta,
+          attempt,
         );
         items.push({
           memberId: item.memberId,
@@ -570,6 +604,19 @@ export class MemberAccountService {
         });
       } catch (err) {
         if (!(err instanceof BizException)) throw err;
+        if (err.biz === BizCode.MEMBER_ACCOUNT_BATCH_CONFLICT) throw err;
+        if (attempt) await this.receipts.blocked(currentUser, item.memberId, attempt, err);
+        if (err.biz === BizCode.RBAC_FORBIDDEN) {
+          const actor = await loadActiveUserIdentityInTx(this.prisma, currentUser.id);
+          if (
+            !actor ||
+            actor.role !== currentUser.role ||
+            actor.memberId !== currentUser.memberId ||
+            !(await this.authz.getVisibleOrganizationScope(actor, 'member.grant.account'))
+              .hasPermission
+          )
+            throw err;
+        }
         items.push({
           memberId: item.memberId,
           status: 'blocked',

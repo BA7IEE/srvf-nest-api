@@ -3,7 +3,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:a1a00e728ac24002dd66d032dee7c6ba5935be7036a2f1ce40a44c95b216fe2c
+// inputDigest: sha256:ad35334b7be4642eba8d9e3b2beab44736091fcbd1f7e901aa7fefb610412af2
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmUploadDto, ContentAttachmentDto, ContributionPolicyCategoryRuleDto, ContributionPolicyDefinitionDto, ContributionPolicyDurationBandDto, ContributionPolicyResultDto, ContributionPolicyRoleRuleDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -1626,6 +1626,8 @@ export interface BulkGrantAccountResultItemDto {
 }
 
 export interface BulkGrantMemberAccountsDto {
+  "operationKey"?: string;
+  "resume"?: boolean;
   "items": BulkGrantAccountItemDto[];
 }
 
@@ -2291,6 +2293,23 @@ export interface GenerateUploadUrlDto {
   "originalName": string;
   "mime": string;
   "sizeBytes": number;
+}
+
+export interface GrantAccountReviewDto {
+  "memberId": string;
+  "phone": string;
+  "operationKey": string;
+}
+
+export interface GrantAccountReviewResultDto {
+  "status": "processing" | "granted" | "changed" | "occupied" | "blocked" | "not_applied" | "manual";
+  "userId": string | null;
+  "matched": boolean;
+  "markedVerified": boolean | null;
+  "occupied": boolean | null;
+  "isolated": boolean | null;
+  "active": boolean | null;
+  "canResume": boolean;
 }
 
 export interface GrantMemberAccountDto {

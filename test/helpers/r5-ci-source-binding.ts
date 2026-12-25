@@ -477,6 +477,19 @@ export function r5LaunchSourceBinding(identity: R5LaunchIdentity, checkout = pro
   return compileBinding(identity, checkout, identity.ordinaryRole.name);
 }
 
+/** Installed 173 and 175 share one historical catalog, before the profile trigger.
+ * No DDL or installation mode for this earlier target is exposed. */
+export function correctionPredecessor175(identity: R5LaunchIdentity) {
+  validateLaunch(identity);
+  const { base, supplemental, catalogSha256, bodySha256 } = compileBinding(
+    identity,
+    process.cwd(),
+    identity.ordinaryRole.name,
+    '175',
+  );
+  return { base, supplemental, catalogSha256, bodySha256 };
+}
+
 /** For checking the predecessor only. Never return installable 169 SQL or
  * make the runtime/first-install target selectable by the caller. */
 export function correctionPredecessor169(identity: R5LaunchIdentity) {
@@ -501,7 +514,7 @@ function compileBinding(
   identity: R5CiInstanceIdentity,
   checkout: string,
   ordinaryLogin: string | null,
-  revision: 'current' | '169' = 'current',
+  revision: 'current' | '169' | '175' = 'current',
 ) {
   const source = sourceCatalog();
   if (
@@ -547,7 +560,7 @@ function compileBinding(
     if (includeCorrectionProofIndexes) {
       applyInheritedCorrectionProofIndexes(catalog, checkout);
     } else projectHumanItems(tables);
-    if (revision === 'current') {
+    if (revision === 'current' || revision === '175') {
       if (includeCorrectionProofIndexes) projectDepartmentVisibility(tables);
       projectActivityLocations(
         tables,

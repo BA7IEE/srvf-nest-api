@@ -23,6 +23,7 @@ import { MemberLoginPhoneService } from './member-login-phone.service';
 import { MembersController } from './members.controller';
 import { MembersQueryService } from './members-query.service';
 import { MemberAccessService } from './member-access.service';
+import { MemberGrantReceiptService } from './member-grant-receipt.service';
 import { MemberAccountService } from './member-account.service';
 import { AttachmentsModule } from '../attachments/attachments.module';
 import { MemberOfficialPortraitService } from './member-official-portrait.service';
@@ -72,6 +73,7 @@ import { MembersService } from './members.service';
     MemberOfficialPortraitService,
     MemberAccessService,
     MemberAccountService,
+    MemberGrantReceiptService,
     MemberLoginPhoneService,
     GroupRosterService,
     GroupRosterQueryService,

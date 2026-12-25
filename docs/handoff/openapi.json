@@ -31975,6 +31975,198 @@
         ]
       }
     },
+    "/api/admin/v1/members/accounts/bulk-grant/review": {
+      "post": {
+        "operationId": "MembersController_reviewGrantAccount",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantAccountReviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/GrantAccountReviewResultDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100
+                      ],
+                      "description": "30100: 无权执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁，请稍后再试(code=42900)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        42900
+                      ],
+                      "description": "42900: 请求过于频繁，请稍后再试",
+                      "example": 42900
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求过于频繁，请稍后再试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "原经办人复核同批次指定开户结果与恢复条件 [rbac: member.grant.account]",
+        "tags": [
+          "Admin - Members"
+        ]
+      }
+    },
     "/api/admin/v1/members/accounts/bulk-grant": {
       "post": {
         "operationId": "MembersController_bulkGrantAccounts",
@@ -32120,6 +32312,74 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "该开户批次已受理或不满足恢复条件，请先核对原批次，不要重复开户(code=15043)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        15043
+                      ],
+                      "description": "15043: 该开户批次已受理或不满足恢复条件，请先核对原批次，不要重复开户",
+                      "example": 15043
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "该开户批次已受理或不满足恢复条件，请先核对原批次，不要重复开户"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求过于频繁，请稍后再试(code=42900)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        42900
+                      ],
+                      "description": "42900: 请求过于频繁，请稍后再试",
+                      "example": 42900
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求过于频繁，请稍后再试"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -32127,7 +32387,7 @@
             "bearer": []
           }
         ],
-        "summary": "批量开号(逐行 skip-on-error,单行失败不影响其余行;≤200 条) [rbac: member.grant.account]",
+        "summary": "批量开户（≤200 行，逐行处理，整体撤权或异常中断时停止，显式批次须先核对后恢复） [rbac: member.grant.account]",
         "tags": [
           "Admin - Members"
         ]
@@ -156575,6 +156835,92 @@
           "items"
         ]
       },
+      "GrantAccountReviewResultDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "processing",
+              "granted",
+              "changed",
+              "occupied",
+              "blocked",
+              "not_applied",
+              "manual"
+            ],
+            "description": "processing 表示仍可能执行，稍后回读。occupied 仅指办理时占用。复核不证明实际号主身份"
+          },
+          "userId": {
+            "type": "string",
+            "nullable": true,
+            "description": "仅与本次成功开户的当前身份、号码及原验证时间均匹配时返回原回执账号 ID"
+          },
+          "matched": {
+            "type": "boolean",
+            "description": "本次创建的账号仍关联原队员且登录号和开户背书时间未变"
+          },
+          "markedVerified": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "仅对本次创建且仍关联原队员、原号码的账号返回系统标志，不能证明现号主"
+          },
+          "occupied": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "只在原账号仍绑定本行号码时为真，不查询其他账号的占用情况"
+          },
+          "isolated": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "仅本次创建且仍关联原队员时返回是否处于换号隔离"
+          },
+          "active": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "仅本次创建且仍关联原队员时返回队员和用户是否均有效"
+          },
+          "canResume": {
+            "type": "boolean",
+            "description": "未生效且首次核对后 5 分钟内可显式申请一次，办理时仍核当前权限和号码占用"
+          }
+        },
+        "required": [
+          "status",
+          "userId",
+          "matched",
+          "markedVerified",
+          "occupied",
+          "isolated",
+          "active",
+          "canResume"
+        ]
+      },
+      "GrantAccountReviewDto": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "description": "队员 id",
+            "example": "cl9z3a8b00000abcd1234efgh"
+          },
+          "phone": {
+            "type": "string",
+            "description": "账号级手机号(必填;写入 User.phone,供 login-sms 登录)",
+            "example": "13800001234"
+          },
+          "operationKey": {
+            "type": "string",
+            "format": "uuid",
+            "description": "与原始开户请求一致的批次标识，不得用新批次代替"
+          }
+        },
+        "required": [
+          "memberId",
+          "phone",
+          "operationKey"
+        ]
+      },
       "BulkGrantAccountResultItemDto": {
         "type": "object",
         "properties": {
@@ -156667,6 +157013,15 @@
       "BulkGrantMemberAccountsDto": {
         "type": "object",
         "properties": {
+          "operationKey": {
+            "type": "string",
+            "format": "uuid",
+            "description": "新批次使用随机 UUID v4，提交前留存。省略时沿用旧模式，不提供批次复核。"
+          },
+          "resume": {
+            "type": "boolean",
+            "description": "仅在单行复核确认未执行且可恢复时显式传 true，须同一操作人、同一批次、同一行"
+          },
           "items": {
             "description": "批量开号明细,1-200 条",
             "type": "array",

@@ -654,6 +654,10 @@ export class MembersService {
     return this.accounts.updateAccountStatus(...args);
   }
 
+  async reviewGrantAccount(...args: Parameters<MemberAccountService['reviewGrantAccount']>) {
+    return this.accounts.reviewGrantAccount(...args);
+  }
+
   async bulkGrantAccounts(...args: Parameters<MemberAccountService['bulkGrantAccounts']>) {
     return this.accounts.bulkGrantAccounts(...args);
   }

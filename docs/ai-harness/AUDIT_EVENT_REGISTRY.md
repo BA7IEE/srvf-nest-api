@@ -19,7 +19,7 @@
 > **三条写库漏斗**(全部 `event: AuditLogEvent` 类型锁,新增事件不进 union 编译不过):
 > `AuditLogsService.log()` · `writeConfigAudit()`(permissions)· `user-roles.service` 内联薄封装。
 
-**审计事件(机器核对):180 个 · 活跃(≥1 次出现):174 · 已退役/零产出:6**
+**审计事件(机器核对):183 个 · 活跃(≥1 次出现):177 · 已退役/零产出:6**
 
 
 ## profile
@@ -329,6 +329,9 @@
 
 | event | 仓内出现次数 | 备注 |
 |---|---|---|
+| `member.account-grant.begin` | 1 |  |
+| `member.account-grant.review` | 1 |  |
+| `member.account-grant.throttled` | 1 |  |
 | `member.account-granted` | 1 |  |
 | `member.account-bound` | 1 |  |
 | `member.account-unbound` | 1 |  |
