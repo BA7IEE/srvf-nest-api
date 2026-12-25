@@ -13,7 +13,8 @@
   分管名册单独取有效分管的 EXACT/TREE 范围，仅有效 PRIMARY，外部门兼属、支援不扩大。
   单人电话须由同一职务或分管持有 member.read.roster-contact，手工授权不生效。核对与
   读取在同一事务。仅取档案 mobile，无值返回 null，不回退登录号。按人跨端限流，
-  结果不缓存，审计只留来源、组织、目标标识和允许或拒绝。禁止批量返回、记录明文。
+  每 60 秒至多受理 20 次，包含拒绝。拒绝审计标为失败，额度耗尽另行限次留痕。
+  结果不缓存，审计不含用户提交的队员编号原文或电话，禁止批量返回。
   不改普通 member scope、详情/写入、站内信或结算。两端选项与数据在各自事务重新核对。
   除create无ref/GLOBAL-only外，详情/单项写用member ref，bulk每项独立判。
   certificate用certificate ref，档案/联系人/保险用member ref。

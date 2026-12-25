@@ -2298,7 +2298,7 @@ describe('OpenAPI 契约快照', () => {
   });
 
   it('两端组员与分管目录仍为五字段，主动查看只接受单人编号并仅返回档案电话', () => {
-    const schemas = doc.components?.schemas ?? {};
+    const schemas = (doc.components?.schemas ?? {}) as Record<string, OpenApiSchema>;
     for (const prefix of ['', 'App']) {
       for (const name of ['GroupRosterMemberDto', 'SupervisedRosterMemberDto']) {
         expect(Object.keys(schemas[prefix + name]?.properties ?? {}).sort()).toEqual([

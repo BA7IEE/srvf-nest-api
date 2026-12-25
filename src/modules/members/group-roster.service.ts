@@ -16,6 +16,7 @@ type Search = { keyword?: string; page: number; pageSize: number };
 const snapshot = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead };
 const contactEvent = 'member.roster-contact.read';
 const contactLimit = 20;
+const throttleEvent = 'member.roster-contact.throttled';
 
 @Injectable()
 export class GroupRosterService {
@@ -75,40 +76,72 @@ export class GroupRosterService {
     memberNo: string,
     meta: AuditMeta,
   ) {
-    const result = await this.prisma.$transaction(async (tx) => {
-      // 所有实例、两端、两种身份共用额度。竞争时立即拒绝，不能排队后用旧快照读取。
-      const [lock] = await tx.$queryRaw<Array<{ ok: boolean }>>`
-        SELECT pg_try_advisory_xact_lock(hashtext('member.roster-contact.read'), hashtext(${user.id})) AS ok`;
-      if (!lock?.ok) throw new BizException(BizCode.TOO_MANY_REQUESTS);
-      const now = new Date();
-      const recent = await tx.auditLog.count({
-        where: {
-          actorUserId: user.id,
-          event: contactEvent,
-          createdAt: { gte: new Date(now.getTime() - 60_000) },
+    // 额度计所有已受理的单人查询，包括未命中和无权读取。不记录请求编号或电话。
+    // 串行化隔离还覆盖已建立快照、尚未取得锁时，前一事务恰好完成的情形。
+    const result = await this.prisma
+      .$transaction(
+        async (tx) => {
+          // 审计时间列为无时区 UTC。即便由数据库默认值填入也只在本次事务按 UTC 写。
+          await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
+          const [lock] = await tx.$queryRaw<Array<{ ok: boolean; now: Date }>>`
+        SELECT pg_try_advisory_xact_lock(hashtext(${contactEvent}), hashtext(${user.id})) AS ok,
+               transaction_timestamp() AS now`;
+          if (!lock?.ok) throw new BizException(BizCode.TOO_MANY_REQUESTS);
+          const { now } = lock;
+          const window = {
+            actorUserId: user.id,
+            createdAt: { gte: new Date(now.getTime() - 60_000) },
+          };
+          const recent = await tx.auditLog.count({ where: { ...window, event: contactEvent } });
+          const actor = {
+            tx,
+            meta,
+            actorUserId: user.id,
+            actorRoleSnap: user.role,
+            resourceType: 'member',
+          };
+          if (recent >= contactLimit) {
+            // 仅首条耗尽事件留痕，不滑动已受理额度的窗口。锁竞争未进入读取。
+            if (
+              !(await tx.auditLog.findFirst({
+                where: { ...window, event: throttleEvent },
+                select: { id: true },
+              }))
+            ) {
+              await this.audits.log({
+                ...actor,
+                event: throttleEvent,
+                success: false,
+                resourceId: null,
+                extra: { surface, source: kind, outcome: 'throttled' },
+              });
+            }
+            return 'throttled' as const;
+          }
+          const scope = await this.scope(tx, user, surface, kind, id, now, true);
+          const target = scope ? await this.queries.contact(tx, scope, memberNo, now) : null;
+          await this.audits.log({
+            ...actor,
+            event: contactEvent,
+            success: target ? undefined : false,
+            resourceId: target?.id ?? null,
+            extra: {
+              surface,
+              source: kind,
+              organizationId: scope ? id : null,
+              outcome: target ? 'allowed' : 'denied',
+            },
+          });
+          return target ? { mobile: target.mobile } : null;
         },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      )
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034')
+          throw new BizException(BizCode.TOO_MANY_REQUESTS);
+        throw error;
       });
-      if (recent >= contactLimit) throw new BizException(BizCode.TOO_MANY_REQUESTS);
-      const scope = await this.scope(tx, user, surface, kind, id, now, true);
-      const target = scope ? await this.queries.contact(tx, scope, memberNo, now) : null;
-      // 只记录服务端确认过的标识，不记录请求中的编号、号码、个人档案或失败条件。
-      await this.audits.log({
-        tx,
-        meta,
-        event: contactEvent,
-        actorUserId: user.id,
-        actorRoleSnap: user.role,
-        resourceType: 'member',
-        resourceId: target?.id ?? null,
-        extra: {
-          surface,
-          source: kind,
-          organizationId: scope ? id : null,
-          outcome: target ? 'allowed' : 'denied',
-        },
-      });
-      return target ? { mobile: target.mobile } : null;
-    }, snapshot);
+    if (result === 'throttled') throw new BizException(BizCode.TOO_MANY_REQUESTS);
     if (!result) throw new BizException(BizCode.RBAC_FORBIDDEN);
     return result;
   }

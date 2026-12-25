@@ -22,7 +22,7 @@ import type { AuditContext, AuditLogEvent, AuditMeta } from './audit-logs.types'
 // 红线:
 // - **不暴露** update / delete / softDelete 方法,审计写入后不可改不可删(R1)
 // - **不审计 audit_logs 自身**(F6;list / findOne 不调 log())
-// - `success` 默认 true,BizException 回滚后不写入(D-B fail-fast);本批次无 success=false 写入路径
+// - 默认 success=true。需要留痕的显式拒绝在事务提交后再向调用者报错。
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -31,6 +31,8 @@ type PrismaTx = Prisma.TransactionClient;
 // tx 在写操作 service 内部传(D9);未来非事务调用方需另行评估(R12)。
 export interface AuditLogInput {
   event: AuditLogEvent;
+  /** 仅用于需要不可变留痕的拒绝。原有成功路径继续使用数据库默认值。 */
+  success?: false;
   actorUserId: string | null;
   actorRoleSnap: Role | null;
   /** Integration Foundation v1 双主体字段;既有 205 处调用不传,保持零漂移。 */
@@ -149,7 +151,7 @@ export class AuditLogsService {
       resourceId: input.resourceId,
       event: input.event,
       context: context as unknown as Prisma.InputJsonValue,
-      // success 默认 true(schema @default);D-B fail-fast 路径下不需要显式传
+      ...(input.success === false ? { success: false } : {}),
     };
   }
 
