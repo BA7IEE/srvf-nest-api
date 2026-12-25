@@ -80,6 +80,7 @@ describe('member-profiles RBAC 权限边界(Slow-4 T2)', () => {
 
   // issue #1048 T1:realName / joinedDate / joinSourceCode 已搬到 Member 主档,不再属于档案 DTO。
   const createPayload = (): Record<string, unknown> => ({
+    writeProtocol: 'profile-v2',
     genderCode,
     birthDate: '1990-01-15T00:00:00.000Z',
     documentTypeCode,
@@ -142,22 +143,34 @@ describe('member-profiles RBAC 权限边界(Slow-4 T2)', () => {
       const ok1 = await request(httpServer(app))
         .patch(`/api/admin/v1/members/${memberA}/profile`)
         .set('Authorization', saAuth)
-        .send({ major: '边界李四' });
+        .send({ writeProtocol: 'profile-v2', expectedRevision: 0, major: '边界李四' });
       expect(ok1.status).toBe(200);
       const ok2 = await request(httpServer(app))
         .patch(`/api/admin/v1/members/${memberA}/profile`)
         .set('Authorization', admBizAuth)
-        .send({ major: '边界王五' });
+        .send({
+          writeProtocol: 'profile-v2',
+          expectedRevision: ok1.body.data.revision,
+          major: '边界王五',
+        });
       expect(ok2.status).toBe(200);
       const deny1 = await request(httpServer(app))
         .patch(`/api/admin/v1/members/${memberA}/profile`)
         .set('Authorization', admDefaultAuth)
-        .send({ major: 'X' });
+        .send({
+          writeProtocol: 'profile-v2',
+          expectedRevision: ok2.body.data.revision,
+          major: 'X',
+        });
       expectBizError(deny1, BizCode.RBAC_FORBIDDEN);
       const deny2 = await request(httpServer(app))
         .patch(`/api/admin/v1/members/${memberA}/profile`)
         .set('Authorization', userAuth)
-        .send({ major: 'X' });
+        .send({
+          writeProtocol: 'profile-v2',
+          expectedRevision: ok2.body.data.revision,
+          major: 'X',
+        });
       expectBizError(deny2, BizCode.RBAC_FORBIDDEN);
     });
   });

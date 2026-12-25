@@ -1997,8 +1997,20 @@ describe('OpenAPI 契约快照', () => {
     const create = schemas.CreateMemberProfileDto as OpenApiSchema;
     const update = schemas.UpdateMemberProfileDto as OpenApiSchema;
     const response = schemas.MemberProfileResponseDto as OpenApiSchema;
-    expect(create.required ?? []).toEqual([]);
-    expect(update.required ?? []).toEqual([]);
+    for (const schema of [create, update]) {
+      expect(schema.required).toEqual(['writeProtocol']);
+      expect(schema.properties?.writeProtocol).toMatchObject({
+        type: 'string',
+        enum: ['profile-v2'],
+      });
+      expect(schema.properties).not.toHaveProperty('revision');
+    }
+    expect(create.properties).not.toHaveProperty('expectedRevision');
+    expect(update.properties?.expectedRevision).toMatchObject({ type: 'integer', minimum: 0 });
+    expect(response.required).toContain('revision');
+    expect(response.properties?.revision).toMatchObject({ type: 'integer', minimum: 0 });
+    expect(response.properties).not.toHaveProperty('writeProtocol');
+    expect(response.properties).not.toHaveProperty('expectedRevision');
     for (const key of [
       'genderCode',
       'birthDate',
@@ -2026,7 +2038,17 @@ describe('OpenAPI 契约快照', () => {
     expect(
       endpoint?.patch?.responses?.['409']?.content?.['application/json']?.schema?.properties?.code
         ?.enum,
-    ).toContain(BizCode.MEMBER_PROFILE_FILL_CONFLICT.code);
+    ).toEqual(
+      expect.arrayContaining([
+        BizCode.MEMBER_PROFILE_FILL_CONFLICT.code,
+        BizCode.MEMBER_PROFILE_WRITE_PROTOCOL_REQUIRED.code,
+        BizCode.MEMBER_PROFILE_REVISION_CONFLICT.code,
+      ]),
+    );
+    expect(
+      endpoint?.post?.responses?.['409']?.content?.['application/json']?.schema?.properties?.code
+        ?.enum,
+    ).toContain(BizCode.MEMBER_PROFILE_WRITE_PROTOCOL_REQUIRED.code);
   });
 
   it('Admin 结算审核明细提供有界分页冻结结果和安全人员摘要，不混入 App DTO 或原始证据', () => {

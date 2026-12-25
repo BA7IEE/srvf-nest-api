@@ -750,7 +750,7 @@
     "member.grant.account": {
       "endpoints": 3,
       "surface": "sha256:fba46202b61f387c0ace8cfeb7df141d2b0763cbf2346126109067c66d65beff",
-      "description": "sha256:31255948d34f342036d94dd9b76a40c4be421da9e9c529a082f80db4430b8a62"
+      "description": "sha256:ee4f5f259f7da305fc20fc58fe30385a14f0087e2f36c603ae545011da628f85"
     },
     "member.offboard.record": {
       "endpoints": 2,
@@ -1265,7 +1265,7 @@
     "user.phone.clear": {
       "endpoints": 1,
       "surface": "sha256:6255341b04801c11f215fc5b9949646061466e7f3812ec1ab2bbc42993e8cce4",
-      "description": "sha256:5c8bd655bd26b0536b39ac4e5803fc386173bc5b05188532f3c74721358ef98f"
+      "description": "sha256:e8c466de0b50be1f50ded8d508ca29d7bab9b1e74d89c28a91e7519c2cde45e9"
     },
     "user.read.account": {
       "endpoints": 3,

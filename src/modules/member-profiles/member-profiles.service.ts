@@ -17,7 +17,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
-import { CreateMemberProfileDto } from './dto/create-member-profile.dto';
+import { CreateMemberProfileDto, PROFILE_WRITE_PROTOCOL } from './dto/create-member-profile.dto';
 import { MemberProfileResponseDto } from './dto/member-profile-response.dto';
 import { UpdateMemberProfileDto } from './dto/update-member-profile.dto';
 
@@ -26,6 +26,7 @@ import { UpdateMemberProfileDto } from './dto/update-member-profile.dto';
 const memberProfileSafeSelect = {
   id: true,
   memberId: true,
+  revision: true,
   genderCode: true,
   birthDate: true,
   documentTypeCode: true,
@@ -313,10 +314,24 @@ export class MemberProfilesService {
     const action =
       operation === 'create' ? 'member-profile.create.record' : 'member-profile.update.record';
     await this.assertCanOrThrow(currentUser, action, memberId);
+    if (
+      dto.writeProtocol !== PROFILE_WRITE_PROTOCOL ||
+      (operation === 'update' && dto.writeMode === undefined && dto.expectedRevision === undefined)
+    ) {
+      throw new BizException(BizCode.MEMBER_PROFILE_WRITE_PROTOCOL_REQUIRED);
+    }
+    if (dto.writeMode === 'fill_empty' && dto.expectedRevision !== undefined) {
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
     return runMemberLinearizedTransaction(this.prisma, async (tx) => {
       // 同一队员的建档与补录串行。锁后重读身份、组织范围和档案，避免两笔单字段修改拆散证件组合。
       await lockMembersForWrite(tx, [memberId]);
       await lockMemberLifecycle(tx, memberId);
+      if (operation === 'update') {
+        // 两种 PATCH 都可能等待其他写入。等到档案行锁之后再查操作者、范围和修订条件。
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "MemberProfile"
+          WHERE "memberId" = ${memberId} AND "deletedAt" IS NULL FOR UPDATE`);
+      }
       const actor = await loadActiveUserIdentityInTx(tx, currentUser.id);
       if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
       await this.assertCanOrThrow(actor, action, memberId, tx);
@@ -344,16 +359,14 @@ export class MemberProfilesService {
         });
         if (existing) throw new BizException(BizCode.MEMBER_PROFILE_ALREADY_EXISTS);
       } else {
-        if (dto.writeMode === 'fill_empty') {
-          // 在同一个事务内锁定原行再读。除同队员写串行外，也防止读空到写入之间有其他写源抢先补录。
-          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "MemberProfile"
-            WHERE "memberId" = ${memberId} AND "deletedAt" IS NULL FOR UPDATE`);
-        }
         current = await tx.memberProfile.findFirst({
           where: notDeletedWhere({ memberId }),
           select: memberProfileSafeSelect,
         });
         if (!current) throw new BizException(BizCode.MEMBER_PROFILE_NOT_FOUND);
+        if (dto.writeMode !== 'fill_empty' && dto.expectedRevision !== current.revision) {
+          throw new BizException(BizCode.MEMBER_PROFILE_REVISION_CONFLICT);
+        }
       }
 
       const { data, changedFields } = buildProfileChanges(dto, current, masked);

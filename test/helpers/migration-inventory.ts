@@ -107,6 +107,10 @@ const successors: readonly MigrationSource[] = Object.freeze([
     name: '20261224160000_member_login_protection',
     sha256: '469126e7cf0b7eb71f7d937c432a7b82f440a16429d0b4015ecba1e19f82a87c',
   },
+  {
+    name: '20261225010000_member_profile_revision',
+    sha256: 'ecd7b3ac89a856e8b1027991597bf6362246d0ad7128212473113394263c873e',
+  },
 ]);
 
 // This large fixture is runtime data, not a giant inferred TypeScript literal.

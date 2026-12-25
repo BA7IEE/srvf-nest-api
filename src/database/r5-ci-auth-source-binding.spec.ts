@@ -30,7 +30,7 @@ describe('disposable CI source binding, no database or authentication', () => {
       'ActivitySession',
       'HumanCorrectionJobItem',
     ]);
-    expect(built.base.functions).toHaveLength(206);
+    expect(built.base.functions).toHaveLength(207);
     expect(
       built.base.functions.filter(
         (f) => f.signature === 'public.release_voided_v2_reversal_claims()',
@@ -53,6 +53,39 @@ describe('disposable CI source binding, no database or authentication', () => {
     expect(built.ddl).toContain(
       'materialization dependency catalog differs from fixed source pins',
     );
+  });
+
+  it('pins the profile trigger signature, position, attributes and exact source bytes in both catalogs', () => {
+    const { base, supplemental } = r5CiSourceBinding(identity);
+    const signature = 'public.srvf_advance_member_profile_revision()';
+    for (const { functions } of [base, supplemental]) {
+      expect(functions.filter((row) => row.signature === signature)).toStrictEqual([
+        {
+          signature,
+          owner: 'postgres',
+          language: 'plpgsql',
+          kind: 'f',
+          definer: false,
+          config: null,
+          acl: null,
+          volatility: 'v',
+          strict: false,
+          leakproof: false,
+          parallel: 'u',
+          set: false,
+          returnType: 'trigger',
+          argNames: null,
+          argModes: null,
+          allArgTypes: null,
+          defaults: '',
+          bodyHash: '2403dd69e84b5b55fe0d8ac77939e35de9281377a01367fa9e6123dac0ff9b97',
+          sqlBody: null,
+        },
+      ]);
+      const index = functions.findIndex((row) => row.signature === signature);
+      expect(functions[index - 1].signature).toBe('public.release_voided_v2_reversal_claims()');
+      expect(functions[index + 1].signature).toBe('public.team_join_milestone_immutable()');
+    }
   });
 
   it('includes only the reviewed map columns with their exact PostgreSQL defaults', () => {
@@ -139,32 +172,34 @@ describe('disposable CI source binding, no database or authentication', () => {
     ).toThrow();
   });
 
-  it.each([0, 155, 156, 157, 160])(
-    'rejects migration source drift at index %s before building a binding',
-    (index) => {
-      const scratch = mkdtempSync(join(tmpdir(), 'r5-ci-source-'));
-      try {
-        for (const migration of r5CiMigrationSources()) {
-          const dir = join(scratch, 'prisma/migrations', migration.name);
-          mkdirSync(dir, { recursive: true });
-          writeFileSync(
-            join(dir, 'migration.sql'),
-            readFileSync(join(process.cwd(), 'prisma/migrations', migration.name, 'migration.sql')),
-          );
-        }
-        const first = r5CiMigrationSources()[index].name;
+  it.each([
+    0,
+    155,
+    156,
+    157,
+    160,
+    r5CiMigrationSources().findIndex((m) => m.name === '20261225010000_member_profile_revision'),
+  ])('rejects migration source drift at index %s before building a binding', (index) => {
+    const scratch = mkdtempSync(join(tmpdir(), 'r5-ci-source-'));
+    try {
+      for (const migration of r5CiMigrationSources()) {
+        const dir = join(scratch, 'prisma/migrations', migration.name);
+        mkdirSync(dir, { recursive: true });
         writeFileSync(
-          join(scratch, 'prisma/migrations', first, 'migration.sql'),
-          '-- replaced source',
+          join(dir, 'migration.sql'),
+          readFileSync(join(process.cwd(), 'prisma/migrations', migration.name, 'migration.sql')),
         );
-        expect(() => r5CiSourceBinding(identity, scratch)).toThrow(
-          'R5_CI_MIGRATION_SOURCE_CHANGED',
-        );
-      } finally {
-        rmSync(scratch, { recursive: true, force: true });
       }
-    },
-  );
+      const first = r5CiMigrationSources()[index].name;
+      writeFileSync(
+        join(scratch, 'prisma/migrations', first, 'migration.sql'),
+        '-- replaced source',
+      );
+      expect(() => r5CiSourceBinding(identity, scratch)).toThrow('R5_CI_MIGRATION_SOURCE_CHANGED');
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
 
   it('retains the frozen catalog except the reviewed successor additions and function bodies', () => {
     const frozen = JSON.parse(
@@ -173,6 +208,7 @@ describe('disposable CI source binding, no database or authentication', () => {
     const built = r5CiSourceBinding(identity);
     const added = new Set([
       'public.release_voided_v2_reversal_claims()',
+      'public.srvf_advance_member_profile_revision()',
       'public.team_join_milestone_immutable()',
       'public.team_join_milestone_insert_guard()',
       'public.team_join_notice_protocol_immutable()',
@@ -211,6 +247,6 @@ describe('disposable CI source binding, no database or authentication', () => {
       }),
     );
     expect(r5CiMigrationSources()).toEqual(currentMigrationInventory().migrations);
-    expect(built.base.functions.filter((row) => added.has(String(row.signature)))).toHaveLength(5);
+    expect(built.base.functions.filter((row) => added.has(String(row.signature)))).toHaveLength(6);
   });
 });
