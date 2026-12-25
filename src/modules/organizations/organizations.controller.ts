@@ -32,6 +32,7 @@ import {
   MoveOrganizationDto,
   OrganizationOptionsQueryDto,
   OrganizationOptionsResponseDto,
+  OrganizationReadDto,
   OrganizationResponseDto,
   OrganizationTreeNodeDto,
   OrganizationTreeOptionItemDto,
@@ -72,12 +73,12 @@ export class OrganizationsController {
   @Get()
   @RequiresPermission('org.read.node', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({ summary: '列出组织节点(分页;parentId=null 过滤根节点) [rbac: org.read.node]' })
-  @ApiWrappedPageResponse(OrganizationResponseDto)
+  @ApiWrappedPageResponse(OrganizationReadDto)
   @ApiBizErrorResponse(BizCode.BAD_REQUEST, BizCode.UNAUTHORIZED, BizCode.RBAC_FORBIDDEN)
   list(
     @CurrentUser() user: CurrentUserPayload,
     @Query() query: ListOrganizationsQueryDto,
-  ): Promise<PageResultDto<OrganizationResponseDto>> {
+  ): Promise<PageResultDto<OrganizationReadDto>> {
     return this.service.list(user, query);
   }
 
@@ -167,7 +168,7 @@ export class OrganizationsController {
   @Get(':id')
   @RequiresPermission('org.read.node', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({ summary: '组织节点详情 [rbac: org.read.node]' })
-  @ApiWrappedOkResponse(OrganizationResponseDto)
+  @ApiWrappedOkResponse(OrganizationReadDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,
     BizCode.UNAUTHORIZED,
@@ -177,7 +178,7 @@ export class OrganizationsController {
   findOne(
     @CurrentUser() user: CurrentUserPayload,
     @Param() params: IdParamDto,
-  ): Promise<OrganizationResponseDto> {
+  ): Promise<OrganizationReadDto> {
     return this.service.findOne(user, params.id);
   }
 

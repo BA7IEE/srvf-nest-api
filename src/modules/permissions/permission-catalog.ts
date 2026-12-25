@@ -1975,7 +1975,14 @@ export const ACTIVITY_REGISTRATION_PERMISSION_SEED: ReadonlyArray<RbacPermission
     module: 'activity-registration',
     action: 'read',
     resourceType: 'record',
-    description: '查看活动报名(列表 + CSV 导出共用 read)',
+    description: '查看活动报名，下载名单另需导出权限',
+  },
+  {
+    code: 'activity-registration.export.record',
+    module: 'activity-registration',
+    action: 'export',
+    resourceType: 'record',
+    description: '下载活动报名 CSV，另需同一活动的查看权限',
   },
   {
     code: 'activity-registration.create.record',
@@ -4099,12 +4106,25 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity-registration.read.record': {
       displayName: '查看报名名单',
       businessDescription:
-        '看某场活动谁报了名、各自什么状态,也能按队员查他报过哪些活动。还能把名单导出成表格(带真实姓名和队员编号),每次导出都会留痕。',
+        '查看活动报名人员和状态，也能按队员查报名记录。下载名单另需同一活动的导出权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-registration',
       sortOrder: 22040,
       riskLevel: 'LOW',
       riskTags: ['READ', 'MASS_EFFECT'],
+      grantPolicy: 'CUSTOM_ROLE_ALLOWED',
+      status: 'ACTIVE',
+      uiVisibility: 'DEFAULT',
+    },
+    'activity-registration.export.record': {
+      displayName: '导出报名名单',
+      businessDescription:
+        '下载有查看权限的活动报名名单。文件含姓名、编号及审核备注，下载会留痕。只给需要办理导出的人员。',
+      sectionCode: 'activity-participation',
+      groupCode: 'activity-registration',
+      sortOrder: 22045,
+      riskLevel: 'HIGH',
+      riskTags: ['READ', 'SENSITIVE_DATA', 'MASS_EFFECT'],
       grantPolicy: 'CUSTOM_ROLE_ALLOWED',
       status: 'ACTIVE',
       uiVisibility: 'DEFAULT',

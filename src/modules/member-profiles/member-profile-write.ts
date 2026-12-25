@@ -6,7 +6,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import type { CreateMemberProfileDto } from './dto/create-member-profile.dto';
 import type { UpdateMemberProfileDto } from './dto/update-member-profile.dto';
 
-type Field = keyof CreateMemberProfileDto;
+type Field = Exclude<keyof CreateMemberProfileDto, 'writeProtocol'>;
 type Current = Pick<MemberProfile, Field>;
 
 // 与读侧脱敏字段一致。新建沿用原有首次录入权限，PATCH 即使只传 null 也要判权。
@@ -80,7 +80,11 @@ function consentDate(dto: CreateMemberProfileDto, current: Current | null) {
 // 多字段要么全部可补，要么一项也不写。不给调用方返回原值、冲突字段或敏感线索。
 function assertFillEmpty(dto: UpdateMemberProfileDto, current: Current) {
   const fields = (Object.keys(dto) as (keyof UpdateMemberProfileDto)[]).filter(
-    (key): key is Field => key !== 'writeMode' && dto[key] !== undefined,
+    (key): key is Field =>
+      key !== 'writeProtocol' &&
+      key !== 'writeMode' &&
+      key !== 'expectedRevision' &&
+      dto[key] !== undefined,
   );
   const empty = (value: unknown) => value == null || (Array.isArray(value) && value.length === 0);
   if (!fields.length || fields.some((key) => empty(dto[key]))) {

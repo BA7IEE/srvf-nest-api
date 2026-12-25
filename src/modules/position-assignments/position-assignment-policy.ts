@@ -1,16 +1,25 @@
 import { Injectable } from '@nestjs/common';
 import { AssignmentStatus, PolicyStatus, Prisma } from '@prisma/client';
 import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.constant';
+import { personnelPositionFor, validPositionScope } from '../positions/personnel-position-catalog';
+import { loadPositionTarget } from '../positions/position-write-checks';
 import { MembershipTermStateMachine } from '../member-departments/membership-term-state-machine';
 
 type PrismaTx = Prisma.TransactionClient;
 
-type PositionPolicyRow = {
-  id: string;
-  allowMultiple: boolean;
-  allowConcurrent: boolean;
-  status: PolicyStatus;
-};
+const positionFields = {
+  id: true,
+  code: true,
+  name: true,
+  categoryCode: true,
+  isLeadership: true,
+  applicableOrganizationId: true,
+  allowMultiple: true,
+  allowConcurrent: true,
+  status: true,
+} as const satisfies Prisma.OrganizationPositionSelect;
+
+type PositionPolicyRow = Prisma.OrganizationPositionGetPayload<{ select: typeof positionFields }>;
 
 type RulePolicyRow = {
   id: string;
@@ -72,7 +81,36 @@ export class PositionAssignmentPolicy {
       };
     }
 
-    if (rule.requireMembership) {
+    // 类型规则与具体组织限定取交集。批量预览及执行也经过此处，不能依赖下拉框过滤。
+    const scope = position.applicableOrganizationId;
+    const target =
+      scope && scope === input.organizationId
+        ? await loadPositionTarget(tx, scope, options.lock)
+        : null;
+    if (
+      (scope && (target?.status !== 'ACTIVE' || target.nodeTypeCode !== input.nodeTypeCode)) ||
+      !validPositionScope(position, target)
+    ) {
+      return {
+        positionId: position.id,
+        violations: [BizCode.POSITION_ASSIGNMENT_SCOPE_MISMATCH],
+      };
+    }
+
+    // 仅秘书处三个专属职务要求本处有效主归属或兼属；禁止借上级、支援或放宽规则绕过。
+    // 其他职务保留既有 requireMembership 与上级归属语义。
+    if (personnelPositionFor(position)?.organizationCode === 'SEC') {
+      const membership = await tx.memberOrganizationMembership.findFirst({
+        where: {
+          ...MembershipTermStateMachine.effectiveWhere(input.now),
+          memberId: input.memberId,
+          organizationId: input.organizationId,
+          membershipType: { in: ['PRIMARY', 'SECONDARY'] },
+        },
+        select: { id: true },
+      });
+      if (!membership) violations.push(BizCode.POSITION_ASSIGNMENT_MEMBERSHIP_REQUIRED);
+    } else if (rule.requireMembership) {
       const ancestorRows = await tx.organizationClosure.findMany({
         where: { descendantId: input.organizationId },
         select: { ancestorId: true },
@@ -183,12 +221,7 @@ export class PositionAssignmentPolicy {
     if (!lock) {
       return tx.organizationPosition.findFirst({
         where: { id: positionId, deletedAt: null },
-        select: {
-          id: true,
-          allowMultiple: true,
-          allowConcurrent: true,
-          status: true,
-        },
+        select: positionFields,
       });
     }
     const rows = await tx.$queryRaw<Array<{ id: string }>>(
@@ -202,12 +235,7 @@ export class PositionAssignmentPolicy {
     if (rows.length === 0) return null;
     return tx.organizationPosition.findFirst({
       where: { id: positionId, deletedAt: null },
-      select: {
-        id: true,
-        allowMultiple: true,
-        allowConcurrent: true,
-        status: true,
-      },
+      select: positionFields,
     });
   }
 

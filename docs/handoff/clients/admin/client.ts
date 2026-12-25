@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:a8d917036cfc4f8736b853457c2d3798a825641a6f098e2c46c13a2c8b6ffb78
+// inputDigest: sha256:a1a00e728ac24002dd66d032dee7c6ba5935be7036a2f1ce40a44c95b216fe2c
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -65,6 +65,7 @@ import type {
   AdminActivityMetricSetResponseDto,
   AdminActivityMetricVersionCommandDto,
   AdminActivityPublishReviewReadResponseDto,
+  AdminActivityRegistrationsPageDto,
   AdminActivityTemplateDefinitionV1Dto,
   AdminActivityTemplateDefinitionV2Dto,
   AdminActivityTemplateDefinitionV3Dto,
@@ -332,6 +333,7 @@ import type {
   NotificationWecomReplayResultDto,
   OrganizationOptionItemDto,
   OrganizationOptionsResponseDto,
+  OrganizationReadDto,
   OrganizationResponseDto,
   OrganizationSupervisorDto,
   OrganizationTreeNodeDto,
@@ -553,8 +555,8 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<ActivityReconciliationDto>({ method: "GET", path: `/api/admin/v1/activities/${activityId}/reconciliation` });
     },
     /** 列出该活动所有报名(分页;含已取消 / 已拒绝) [rbac: activity-registration.read.record] */
-    ActivityRegistrationsAdminControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string; "q"?: string; "memberQ"?: string; "activityQ"?: string; "memberId"?: string; "activityId"?: string; "organizationId"?: string; "includeDescendants"?: boolean; "dateFrom"?: string; "dateTo"?: string; "expand"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": ActivityRegistrationListItemDto[] }>> {
-      return fetcher<PageResultDto & { "items": ActivityRegistrationListItemDto[] }>({ method: "GET", path: `/api/admin/v1/activities/${activityId}/registrations`, query });
+    ActivityRegistrationsAdminControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string; "q"?: string; "memberQ"?: string; "activityQ"?: string; "memberId"?: string; "activityId"?: string; "organizationId"?: string; "includeDescendants"?: boolean; "dateFrom"?: string; "dateTo"?: string; "expand"?: string }): Promise<ApiEnvelope<AdminActivityRegistrationsPageDto>> {
+      return fetcher<AdminActivityRegistrationsPageDto>({ method: "GET", path: `/api/admin/v1/activities/${activityId}/registrations`, query });
     },
     /** ADMIN 代报名(Q-A3 与 USER 自助拆开;必填 memberId;校验 capacity + 公开报名 + 未重复) [rbac: activity-registration.create.record] */
     ActivityRegistrationsAdminControllerCreate(activityId: string, body: CreateRegistrationDto): Promise<ApiEnvelope<ActivityRegistrationResponseDto>> {
@@ -568,7 +570,7 @@ export function createAdminClient(fetcher: Fetcher) {
     ActivityRegistrationsAdminControllerBulkReject(activityId: string, body: BulkReviewRegistrationsDto): Promise<ApiEnvelope<BulkReviewRegistrationsResponseDto>> {
       return fetcher<BulkReviewRegistrationsResponseDto>({ method: "PATCH", path: `/api/admin/v1/activities/${activityId}/registrations/bulk-reject`, body });
     },
-    /** 名单导出 CSV(Q-A6:第一版仅 CSV;默认 scope=pass,可选 scope=all;XLSX 不支持 → 400) [rbac: activity-registration.read.record] */
+    /** 报名名单 CSV，另需同一活动的查看权，默认 pass，可选 all [rbac: activity-registration.export.record] */
     ActivityRegistrationsAdminControllerExportRegistrations(activityId: string, query?: { "format"?: "csv"; "scope"?: "pass" | "all" }): Promise<ApiEnvelope<void>> {
       return fetcher<void>({ method: "GET", path: `/api/admin/v1/activities/${activityId}/registrations/export`, query });
     },
@@ -1252,11 +1254,11 @@ export function createAdminClient(fetcher: Fetcher) {
     MemberProfilesControllerFindOne(memberId: string): Promise<ApiEnvelope<(MemberProfileResponseDto | null)>> {
       return fetcher<(MemberProfileResponseDto | null)>({ method: "GET", path: `/api/admin/v1/members/${memberId}/profile` });
     },
-    /** 按已知资料创建个人档案，至少一项，重复创建返回 16002。 [rbac: member-profile.create.record] */
+    /** 声明 writeProtocol 后按已知资料创建个人档案，至少一项，重复创建返回 16002。 [rbac: member-profile.create.record] */
     MemberProfilesControllerCreate(memberId: string, body: CreateMemberProfileDto): Promise<ApiEnvelope<MemberProfileResponseDto>> {
       return fetcher<MemberProfileResponseDto>({ method: "POST", path: `/api/admin/v1/members/${memberId}/profile`, body });
     },
-    /** 修改个人档案，需同时具有该队员的档案读取权限。省略保留，null 清空。writeMode=fill_empty 仅补空值。不能提交掩码或无权查看的敏感字段。 [rbac: member-profile.update.record] */
+    /** 修改个人档案，需同时具有该队员的档案读取权限。必传 writeProtocol。普通编辑还需原版本 expectedRevision。省略保留，null 清空。writeMode=fill_empty 仅补空值。不能提交掩码或无权查看的敏感字段。 [rbac: member-profile.update.record] */
     MemberProfilesControllerUpdate(memberId: string, body: UpdateMemberProfileDto): Promise<ApiEnvelope<MemberProfileResponseDto>> {
       return fetcher<MemberProfileResponseDto>({ method: "PATCH", path: `/api/admin/v1/members/${memberId}/profile`, body });
     },
@@ -1357,8 +1359,8 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<NotificationAdminDetailDto>({ method: "POST", path: `/api/admin/v1/notifications/${id}/unpublish` });
     },
     /** 列出组织节点(分页;parentId=null 过滤根节点) [rbac: org.read.node] */
-    OrganizationsControllerList(query?: { "page"?: number; "pageSize"?: number; "parentId"?: string; "nodeTypeCode"?: string; "status"?: "ACTIVE" | "INACTIVE"; "q"?: string; "nameContains"?: string; "codeContains"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": OrganizationResponseDto[] }>> {
-      return fetcher<PageResultDto & { "items": OrganizationResponseDto[] }>({ method: "GET", path: "/api/admin/v1/organizations", query });
+    OrganizationsControllerList(query?: { "page"?: number; "pageSize"?: number; "parentId"?: string; "nodeTypeCode"?: string; "status"?: "ACTIVE" | "INACTIVE"; "q"?: string; "nameContains"?: string; "codeContains"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": OrganizationReadDto[] }>> {
+      return fetcher<PageResultDto & { "items": OrganizationReadDto[] }>({ method: "GET", path: "/api/admin/v1/organizations", query });
     },
     /** 创建组织节点(parentId 不传 = 根节点;V2 第一阶段单根上限 1) [rbac: org.create.node] */
     OrganizationsControllerCreate(body: CreateOrganizationDto): Promise<ApiEnvelope<OrganizationResponseDto>> {
@@ -1381,8 +1383,8 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<OrganizationTreeWithSummaryNodeDto[]>({ method: "GET", path: "/api/admin/v1/organizations/tree-with-summary", query });
     },
     /** 组织节点详情 [rbac: org.read.node] */
-    OrganizationsControllerFindOne(id: string): Promise<ApiEnvelope<OrganizationResponseDto>> {
-      return fetcher<OrganizationResponseDto>({ method: "GET", path: `/api/admin/v1/organizations/${id}` });
+    OrganizationsControllerFindOne(id: string): Promise<ApiEnvelope<OrganizationReadDto>> {
+      return fetcher<OrganizationReadDto>({ method: "GET", path: `/api/admin/v1/organizations/${id}` });
     },
     /** 更新组织节点(name / sortOrder / nodeTypeCode;**禁止改 parentId**) [rbac: org.update.node] */
     OrganizationsControllerUpdate(id: string, body: UpdateOrganizationDto): Promise<ApiEnvelope<OrganizationResponseDto>> {
@@ -1457,7 +1459,7 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<void>({ method: "DELETE", path: `/api/admin/v1/position-rules/${id}` });
     },
     /** 列出职务定义(分页 + 过滤 categoryCode / status) [rbac: position.read.definition] */
-    PositionsControllerList(query?: { "page"?: number; "pageSize"?: number; "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF"; "status"?: "ACTIVE" | "INACTIVE" }): Promise<ApiEnvelope<PageResultDto & { "items": PositionResponseDto[] }>> {
+    PositionsControllerList(query?: { "page"?: number; "pageSize"?: number; "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF" | "TECHNICAL"; "status"?: "ACTIVE" | "INACTIVE" }): Promise<ApiEnvelope<PageResultDto & { "items": PositionResponseDto[] }>> {
       return fetcher<PageResultDto & { "items": PositionResponseDto[] }>({ method: "GET", path: "/api/admin/v1/positions", query });
     },
     /** 创建职务定义(code kebab 唯一) [rbac: position.create.definition] */
@@ -1465,7 +1467,7 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<PositionResponseDto>({ method: "POST", path: "/api/admin/v1/positions", body });
     },
     /** 职务选择器投影(q 模糊 name;limit≤100,默认 20) [rbac: position.read.definition] */
-    PositionsControllerOptions(query?: { "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF"; "status"?: "ACTIVE" | "INACTIVE"; "q"?: string; "limit"?: number }): Promise<ApiEnvelope<PositionOptionsResponseDto>> {
+    PositionsControllerOptions(query?: { "organizationId"?: string; "categoryCode"?: "LEADER" | "DEPUTY" | "STAFF" | "TECHNICAL"; "status"?: "ACTIVE" | "INACTIVE"; "q"?: string; "limit"?: number }): Promise<ApiEnvelope<PositionOptionsResponseDto>> {
       return fetcher<PositionOptionsResponseDto>({ method: "GET", path: "/api/admin/v1/positions/options", query });
     },
     /** 职务定义详情(软删返 404) [rbac: position.read.definition] */

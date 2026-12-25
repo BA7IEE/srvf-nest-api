@@ -20,10 +20,10 @@ const PHONE_HIT = '13920000001';
 const PHONE_HIT2 = '13920000007';
 const PHONE_FAILED_HISTORY = '13920000008';
 
-// 用固定 UTC+8 日界口径构造"今天生日"(出生年任意取 1990;UTC 04:00 = UTC+8 12:00 稳居当日)
+// 用固定 UTC+8 日界口径构造"今天生日"(出生年任意取闰年 2000;UTC 04:00 = UTC+8 12:00 稳居当日)
 function birthDateTodayUtc8(): Date {
   const shifted = new Date(Date.now() + 8 * 3600 * 1000);
-  return new Date(Date.UTC(1990, shifted.getUTCMonth(), shifted.getUTCDate(), 4, 0, 0));
+  return new Date(Date.UTC(2000, shifted.getUTCMonth(), shifted.getUTCDate(), 4, 0, 0));
 }
 
 // 加 40 天:任何月份长度下月日组合必然改变
@@ -104,6 +104,8 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
       enqueued: 0,
       skippedIdempotent: 0,
       failed: 0,
+      skippedChannel: 0,
+      skipReason: 'settings-missing',
     });
 
     await prisma.smsSettings.create({ data: { providerType: 'DEV_STUB', enabled: true } });
@@ -112,6 +114,8 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
       enqueued: 0,
       skippedIdempotent: 0,
       failed: 0,
+      skippedChannel: 0,
+      skipReason: 'template-missing',
     });
     expect(await prisma.smsSendLog.count()).toBe(0);
   });
@@ -152,7 +156,14 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
     }); // ⑥ profile 软删
 
     const summary = await job.runOnce();
-    expect(summary).toEqual({ selected: 1, enqueued: 1, skippedIdempotent: 0, failed: 0 });
+    expect(summary).toEqual({
+      selected: 1,
+      enqueued: 1,
+      skippedIdempotent: 0,
+      failed: 0,
+      skippedChannel: 0,
+      skipReason: null,
+    });
     expect(await prisma.smsSendLog.count()).toBe(0);
     expect(await prisma.notificationOutboxIntent.count({ where: { status: 'pending' } })).toBe(1);
     expect(await drainAll()).toBe(1);
@@ -170,7 +181,14 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
 
   it('幂等:立即二跑零新增(skippedIdempotent);重启语义 = 以 DB 为准,直调即模拟重启后再跑', async () => {
     const second = await job.runOnce();
-    expect(second).toEqual({ selected: 1, enqueued: 0, skippedIdempotent: 1, failed: 0 });
+    expect(second).toEqual({
+      selected: 1,
+      enqueued: 0,
+      skippedIdempotent: 1,
+      failed: 0,
+      skippedChannel: 0,
+      skipReason: null,
+    });
     expect(await drainAll()).toBe(0);
     expect(await prisma.smsSendLog.count({ where: { templateKey: 'birthday-greeting' } })).toBe(1); // 仍只有一行,未重发
 
@@ -189,7 +207,14 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
       },
     });
     const third = await job.runOnce();
-    expect(third).toEqual({ selected: 2, enqueued: 1, skippedIdempotent: 1, failed: 0 });
+    expect(third).toEqual({
+      selected: 2,
+      enqueued: 1,
+      skippedIdempotent: 1,
+      failed: 0,
+      skippedChannel: 0,
+      skipReason: null,
+    });
     expect(await drainAll()).toBe(1);
     expect(
       await prisma.smsSendLog.count({
@@ -205,7 +230,14 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
       userPhone: PHONE_HIT2,
     });
     const summary = await job.runOnce();
-    expect(summary).toEqual({ selected: 3, enqueued: 1, skippedIdempotent: 2, failed: 0 });
+    expect(summary).toEqual({
+      selected: 3,
+      enqueued: 1,
+      skippedIdempotent: 2,
+      failed: 0,
+      skippedChannel: 0,
+      skipReason: null,
+    });
     expect(await drainAll()).toBe(1);
     expect(
       await prisma.smsSendLog.count({
@@ -231,5 +263,64 @@ describe('生日祝福 job(直调 runOnce;不等真实定时)', () => {
       expect(await drainAll()).toBe(1);
       expect(await prisma.smsSendLog.count({ where: { phone } })).toBe(0);
     }
+  });
+
+  it('有候选时空模板/停用不入队，恢复后并发调度只入一次，消费前再次停用不记送达', async () => {
+    await resetDb(app);
+    await createMemberWithProfile({
+      username: 'bd_state',
+      birthDate: birthDateTodayUtc8(),
+      userPhone: PHONE_HIT,
+    });
+    await prisma.smsSettings.create({
+      data: { enabled: true, providerType: 'DEV_STUB', templateIdBirthday: '   ' },
+    });
+    expect(await job.runOnce()).toMatchObject({
+      selected: 1,
+      skippedChannel: 1,
+      skipReason: 'template-missing',
+      enqueued: 0,
+    });
+    await prisma.smsSettings.updateMany({
+      data: { enabled: false, templateIdBirthday: 'tpl-bd-001' },
+    });
+    expect(await job.runOnce()).toMatchObject({
+      selected: 1,
+      skippedChannel: 1,
+      skipReason: 'channel-disabled',
+      enqueued: 0,
+    });
+    expect(await prisma.notificationOutboxIntent.count()).toBe(0);
+    await prisma.smsSettings.updateMany({ data: { enabled: true } });
+    const results = await Promise.all([job.runOnce(), job.runOnce()]);
+    expect(results.map((x) => x.enqueued).sort()).toEqual([0, 1]);
+    expect(results.map((x) => x.skippedIdempotent).sort()).toEqual([0, 1]);
+    await prisma.smsSettings.updateMany({ data: { templateIdBirthday: null } });
+    expect(await worker.drainOnce()).toMatchObject({ claimed: 1, failed: 0, dead: 0 });
+    expect(await prisma.notificationOutboxIntent.findFirstOrThrow()).toMatchObject({
+      status: 'succeeded',
+      attempts: 1,
+      sentAt: null,
+    });
+    await prisma.smsSettings.updateMany({ data: { templateIdBirthday: 'tpl-bd-001' } });
+    expect((await job.runOnce()).skippedIdempotent).toBe(1);
+    expect(await drainAll()).toBe(0);
+    expect(await prisma.smsSendLog.count()).toBe(0);
+  });
+  it('北京日期已过，渠道恢复也不补发', async () => {
+    await resetDb(app);
+    const past = new Date(Date.now() - 86400000);
+    await createMemberWithProfile({ username: 'bd_past', birthDate: past, userPhone: PHONE_HIT });
+    await prisma.smsSettings.create({
+      data: { enabled: true, providerType: 'DEV_STUB', templateIdBirthday: 'tpl-bd-001' },
+    });
+    expect((await job.runOnce(past)).enqueued).toBe(1);
+    expect(await drainAll()).toBe(1);
+    expect(await prisma.notificationOutboxIntent.findFirstOrThrow()).toMatchObject({
+      status: 'succeeded',
+      attempts: 1,
+      sentAt: null,
+    });
+    expect(await prisma.smsSendLog.count()).toBe(0);
   });
 });

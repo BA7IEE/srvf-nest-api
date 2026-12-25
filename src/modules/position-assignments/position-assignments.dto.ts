@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { AssignmentStatus } from '@prisma/client';
+import { AssignmentStatus, PositionCategory } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
@@ -63,8 +63,11 @@ export class PositionAssignmentExpandedPositionDto {
   @ApiProperty({ description: '职务名称' })
   name!: string;
 
-  @ApiProperty({ description: '职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事)' })
-  categoryCode!: string;
+  @ApiProperty({
+    description: '职务类别(LEADER 正职 / DEPUTY 副职 / STAFF 干事 / TECHNICAL 专业技术)',
+    enum: PositionCategory,
+  })
+  categoryCode!: PositionCategory;
 }
 
 // 仅 `?expand=organization` 命中时出现。

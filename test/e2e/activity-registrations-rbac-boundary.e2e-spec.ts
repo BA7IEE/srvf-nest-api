@@ -15,7 +15,7 @@ import { memberIdentityData } from '../helpers/member-identity.fixture';
 // Slow-4 T3(2026-06-11):activity-registrations 模块 RBAC 权限边界 spec。
 // 沿冻结评审稿 slow4-rbac-business-face-review.md §7 零行为漂移验收
 // v0.61.0 PR-11 contract:biz-admin 仅保留 read，create/approve/reject/cancel/reopen 翻 30100。
-// list / export 共用 activity-registration.read.record(D4=A 判例)。
+// 列表需 read，导出需同一活动的 read 与 export。
 // 业务行为细节(状态机 / capacity / 永久头普通 unique)由 activity-registrations.e2e-spec.ts 锁定。
 
 describe('activity-registrations RBAC 权限边界(Slow-4 T3)', () => {
@@ -94,7 +94,7 @@ describe('activity-registrations RBAC 权限边界(Slow-4 T3)', () => {
 
   const base = (): string => `/api/admin/v1/activities/${activityId}/registrations`;
 
-  describe('read 族:list / export(activity-registration.read.record 共用)', () => {
+  describe('列表和导出分别授权，业务管理员保留两项', () => {
     it('list:①② 200 / ③④ 30100', async () => {
       expect((await request(httpServer(app)).get(base()).set('Authorization', saAuth)).status).toBe(
         200,
@@ -110,6 +110,21 @@ describe('activity-registrations RBAC 权限边界(Slow-4 T3)', () => {
         await request(httpServer(app)).get(base()).set('Authorization', userAuth),
         BizCode.RBAC_FORBIDDEN,
       );
+    });
+    it('导出目标不存在时仅全局双码和超级管理员得到 404', async () => {
+      const url = '/api/admin/v1/activities/missing-activity/registrations/export';
+      for (const auth of [saAuth, admBizAuth]) {
+        expectBizError(
+          await request(httpServer(app)).get(url).set('Authorization', auth),
+          BizCode.ACTIVITY_NOT_FOUND,
+        );
+      }
+      for (const auth of [admDefaultAuth, userAuth]) {
+        expectBizError(
+          await request(httpServer(app)).get(url).set('Authorization', auth),
+          BizCode.RBAC_FORBIDDEN,
+        );
+      }
     });
     it('export:①② 200 / ③④ 30100', async () => {
       const url = `${base()}/export`;

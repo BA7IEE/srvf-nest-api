@@ -85,6 +85,7 @@ export class PositionsController {
     BizCode.UNAUTHORIZED,
     BizCode.RBAC_FORBIDDEN,
     BizCode.POSITION_CODE_DUPLICATE,
+    BizCode.POSITION_SCOPE_INVALID,
   )
   create(
     @CurrentUser() currentUser: CurrentUserPayload,
@@ -122,6 +123,8 @@ export class PositionsController {
     BizCode.UNAUTHORIZED,
     BizCode.RBAC_FORBIDDEN,
     BizCode.POSITION_NOT_FOUND,
+    BizCode.POSITION_SCOPE_INVALID,
+    BizCode.POSITION_SCOPE_CONFLICT,
   )
   update(
     @CurrentUser() currentUser: CurrentUserPayload,

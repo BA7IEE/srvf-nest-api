@@ -16,6 +16,8 @@ import {
   PositionResponseDto,
   UpdatePositionDto,
 } from './positions.dto';
+import { validPositionScope } from './personnel-position-catalog';
+import { loadPositionTarget, requirePositionWriter } from './position-write-checks';
 import { positionSafeSelect, type SafePosition } from './positions.select';
 
 // 终态 scoped-authz PR3(2026-07-01;冻结稿 §3.2 / §7.2):职务定义(positions)管理面 service。
@@ -42,6 +44,7 @@ export class PositionsService {
       code: row.code,
       name: row.name,
       categoryCode: row.categoryCode,
+      applicableOrganizationId: row.applicableOrganizationId,
       rank: row.rank,
       isLeadership: row.isLeadership,
       allowMultiple: row.allowMultiple,
@@ -96,10 +99,16 @@ export class PositionsService {
     query: PositionOptionsQueryDto,
   ): Promise<PositionOptionsResponseDto> {
     await this.assertCanOrThrow(user, 'position.read.definition');
-    const { categoryCode, status, q, limit } = query;
+    const { categoryCode, status, q, limit, organizationId } = query;
     const filters: Prisma.OrganizationPositionWhereInput = {};
     if (categoryCode !== undefined) filters.categoryCode = categoryCode;
     if (status !== undefined) filters.status = status;
+    if (organizationId !== undefined) {
+      filters.OR = [
+        { applicableOrganizationId: null },
+        { applicableOrganizationId: organizationId },
+      ];
+    }
     if (q !== undefined) {
       filters.name = { contains: q, mode: 'insensitive' };
     }
@@ -107,7 +116,7 @@ export class PositionsService {
 
     const rows = await this.prisma.organizationPosition.findMany({
       where,
-      select: { id: true, name: true, categoryCode: true },
+      select: { id: true, name: true, categoryCode: true, applicableOrganizationId: true },
       orderBy: [{ sortOrder: 'asc' }, { rank: 'asc' }, { createdAt: 'asc' }],
       take: limit ?? 20,
     });
@@ -116,6 +125,7 @@ export class PositionsService {
       id: r.id,
       label: r.name,
       categoryCode: r.categoryCode,
+      applicableOrganizationId: r.applicableOrganizationId,
     }));
     return { items };
   }
@@ -141,6 +151,7 @@ export class PositionsService {
       code: dto.code,
       name: dto.name,
       categoryCode: dto.categoryCode,
+      applicableOrganizationId: dto.applicableOrganizationId,
       rank: dto.rank, // undefined → 列默认 0
       isLeadership: dto.isLeadership, // undefined → 列默认 false
       allowMultiple: dto.allowMultiple, // undefined → 列默认 false
@@ -150,11 +161,27 @@ export class PositionsService {
       description: dto.description ?? null,
     };
     try {
-      const created = await this.prisma.organizationPosition.create({
-        data,
-        select: positionSafeSelect,
+      if (dto.applicableOrganizationId) await this.assertCanOrThrow(user, 'org.read.node');
+      return await this.prisma.$transaction(async (tx) => {
+        const target = dto.applicableOrganizationId
+          ? await loadPositionTarget(tx, dto.applicableOrganizationId, true)
+          : null;
+        await requirePositionWriter(
+          tx,
+          this.rbac,
+          user,
+          'position.create.definition',
+          !!dto.applicableOrganizationId,
+        );
+        if (
+          (dto.applicableOrganizationId && target?.status !== 'ACTIVE') ||
+          !validPositionScope({ ...dto, isLeadership: dto.isLeadership ?? false }, target)
+        ) {
+          throw new BizException(BizCode.POSITION_SCOPE_INVALID);
+        }
+        const created = await tx.organizationPosition.create({ data, select: positionSafeSelect });
+        return this.toResponseDto(created);
       });
-      return this.toResponseDto(created);
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new BizException(BizCode.POSITION_CODE_DUPLICATE);
@@ -171,15 +198,63 @@ export class PositionsService {
     dto: UpdatePositionDto,
   ): Promise<PositionResponseDto> {
     await this.assertCanOrThrow(user, 'position.update.definition');
+    const supplied = dto.applicableOrganizationId !== undefined;
+    if (supplied !== (dto.expectedApplicableOrganizationId !== undefined)) {
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
+    if (supplied) await this.assertCanOrThrow(user, 'org.read.node');
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT "id" FROM "organization_positions"
+        WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE
+      `);
       const existing = await tx.organizationPosition.findFirst({
         where: notDeletedWhere({ id }),
-        select: { id: true },
+        select: positionSafeSelect,
       });
       if (!existing) throw new BizException(BizCode.POSITION_NOT_FOUND);
 
+      const scope =
+        dto.applicableOrganizationId === undefined
+          ? existing.applicableOrganizationId
+          : dto.applicableOrganizationId;
+      const target = scope ? await loadPositionTarget(tx, scope, true) : null;
+      await requirePositionWriter(tx, this.rbac, user, 'position.update.definition', supplied);
+      if (supplied && dto.expectedApplicableOrganizationId !== existing.applicableOrganizationId) {
+        throw new BizException(BizCode.POSITION_SCOPE_CONFLICT);
+      }
+      // 必须能单独停用失效配置。停用不改变任何既有任职或角色绑定。
+      const onlyDisable =
+        dto.status === 'INACTIVE' &&
+        Object.entries(dto).every(([key, value]) => key === 'status' || value === undefined);
+      if (
+        !onlyDisable &&
+        ((scope && target?.status !== 'ACTIVE') ||
+          !validPositionScope(
+            {
+              code: existing.code,
+              name: dto.name ?? existing.name,
+              categoryCode: dto.categoryCode ?? existing.categoryCode,
+              isLeadership: dto.isLeadership ?? existing.isLeadership,
+            },
+            target,
+          ))
+      ) {
+        throw new BizException(BizCode.POSITION_SCOPE_INVALID);
+      }
+      if (
+        scope !== existing.applicableOrganizationId &&
+        (await tx.organizationPositionAssignment.findFirst({
+          where: { positionId: id, status: 'ACTIVE', deletedAt: null },
+          select: { id: true },
+        }))
+      ) {
+        throw new BizException(BizCode.POSITION_SCOPE_CONFLICT);
+      }
+
       // 白名单不含 code → 无 @unique 字段可改 → 无 P2002 路径。
       const data: Prisma.OrganizationPositionUncheckedUpdateInput = {};
+      if (supplied) data.applicableOrganizationId = scope;
       if (dto.name !== undefined) data.name = dto.name;
       if (dto.categoryCode !== undefined) data.categoryCode = dto.categoryCode;
       if (dto.rank !== undefined) data.rank = dto.rank;

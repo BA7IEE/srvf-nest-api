@@ -108,6 +108,25 @@ describe('权限目录运行时闭包(seed 后的 DB 必须恰好等于 seed 事
     expect(extraInDb).toEqual([]);
   });
 
+  it('activity-registration.export.record 只授予指定内置角色，不授权机器或委托', async () => {
+    const permission = await prisma.permission.findUniqueOrThrow({
+      where: { code: 'activity-registration.export.record' },
+      select: { id: true, servicePrincipalAllowed: true, delegatedAccessAllowed: true },
+    });
+    expect(permission.servicePrincipalAllowed).toBe(false);
+    expect(permission.delegatedAccessAllowed).toBe(false);
+    const mappings = await prisma.rolePermission.findMany({
+      where: { permissionId: permission.id },
+      select: { role: { select: { code: true } } },
+    });
+    expect(mappings.map((x) => x.role.code).sort()).toEqual([
+      'activity-owner',
+      'activity-registration-collaborator',
+      'biz-admin',
+      'org-admin',
+    ]);
+  });
+
   it('member.read.roster-contact 只授予指定内置角色，不授权机器或委托', async () => {
     const permission = await prisma.permission.findUniqueOrThrow({
       where: { code: 'member.read.roster-contact' },

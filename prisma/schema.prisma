@@ -345,7 +345,7 @@ model Organization {
   nodeTypeCode            String
   // 终态 scoped-authz PR1(2026-07-01 goal「组织基座」;冻结稿 §3.0.1 R1/R3):两 additive 可空列,
   // 纯加列 / 无 default / 无回填。establishmentStatusCode → 设立状态字典 org_establishment_status
-  //(空 / `formal`=正式;`provisional`=筹备组);groupFunctionCode → 组功能留口字典 group_function
+  //(`formal`=正式;`provisional`=筹备组;空=未登记，不从 ACTIVE 推定);groupFunctionCode → 组功能留口字典 group_function
   // groupFunctionCode 只做格式校验，字段约束见 organizations.dto.ts。
   establishmentStatusCode String?
   groupFunctionCode       String?
@@ -366,6 +366,7 @@ model Organization {
   // 终态 scoped-authz PR4(2026-07-01;冻结稿 §3.4):任职反向 relation(仅关系映射,无列)。
   // AuthzService 按当前有效任职解析绑定与职务角色策略。
   positionAssignments OrganizationPositionAssignment[]
+  scopedPositions     OrganizationPosition[]
 
   // 终态 scoped-authz PR5(2026-07-01;冻结稿 §3.5):被分管反向 relation(仅关系映射,无列)。
   // AuthzService 从有效分管记录推导只读监督范围。
@@ -432,7 +433,7 @@ model OrganizationPosition {
   id              String           @id @default(cuid())
   code            String           @unique // kebab,如 team-leader / dept-deputy / group-leader
   name            String // 显示名:队长 / 副部长 / 组长 …
-  categoryCode    PositionCategory // LEADER 正职 / DEPUTY 副职 / STAFF 干事
+  categoryCode    PositionCategory // LEADER 正职 / DEPUTY 副职 / STAFF 干事 / TECHNICAL 专业技术
   rank            Int              @default(0) // 层级排序权重(正职 < 副职 < 组长 < 副组长;数值越小越资深)
   isLeadership    Boolean          @default(false) // 是否领导职务
   allowMultiple   Boolean          @default(false) // 同组织同职务是否允许多人在任(如总队 6 副队长)
@@ -444,6 +445,10 @@ model OrganizationPosition {
   updatedAt       DateTime         @updatedAt
   deletedAt       DateTime?
 
+  // 任命时与组织类型规则取交集。null 保持原有类型规则，不自动补写存量。
+  applicableOrganizationId String?
+  applicableOrganization   Organization? @relation(fields: [applicableOrganizationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
   rules        OrganizationPositionRule[]
   // 终态 scoped-authz PR4(2026-07-01;冻结稿 §3.4):任职反向 relation(仅关系映射,无列)。
   // 任职与职务角色策略共同决定推导范围，见 AuthzService。
@@ -452,6 +457,7 @@ model OrganizationPosition {
   // 映射配置由 AuthzService 在判权时读取。
   rolePolicies OrganizationPositionRolePolicy[]
 
+  @@index([applicableOrganizationId])
   @@index([categoryCode])
   @@index([status])
   @@index([deletedAt])
@@ -463,6 +469,7 @@ enum PositionCategory {
   LEADER
   DEPUTY
   STAFF
+  TECHNICAL
 }
 
 // 配置态闭集用 enum(沿 §3.0;与 ContributionRuleStatus 同形 ACTIVE/INACTIVE,语义独立命名 PolicyStatus;
@@ -837,6 +844,8 @@ enum MembershipStatus {
 // 字符串长度由 DTO 校验。生日及管理员登记的授权日取北京自然日，招新保留确认的原始时刻。
 // 数据库 CHECK 保证有证件号时必有证件类型。联系方式不与登录账号同步。
 model MemberProfile {
+  // 任意来源的 UPDATE 由数据库触发器递增，业务请求只提交读取时的版本。
+  revision  Int       @default(0)
   id        String    @id @default(cuid())
   memberId  String    @unique
   createdAt DateTime  @default(now())

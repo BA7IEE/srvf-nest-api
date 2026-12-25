@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
-import { parseDateOnlyStrict } from '../../common/datetime/date-only.util';
+import { beijingDayBoundsUtc, parseDateOnlyStrict } from '../../common/datetime/date-only.util';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { PageResultDto } from '../../common/dto/pagination.dto';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -275,8 +275,13 @@ export class LedgerQueryService {
   private appAttendanceSegments(
     entry: CommittedLedgerEntryView,
   ): Promise<AppLedgerAttendanceSegmentDto[]> {
-    const start = new Date(entry.ledgerDate + 'T00:00:00+08:00');
-    const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+    const day = parseDateOnlyStrict(entry.ledgerDate);
+    if (!day) throw new BizException(BizCode.BAD_REQUEST);
+    const { startAt, endAt } = beijingDayBoundsUtc(day);
+    // Both segment and allocation columns are UTC timestamp(3) without time zone.
+    // Cast the bound parameters, never the indexed columns or the session time zone.
+    const start = Prisma.sql`(${startAt}::timestamptz AT TIME ZONE 'UTC')`;
+    const end = Prisma.sql`(${endAt}::timestamptz AT TIME ZONE 'UTC')`;
     // Attendance explains this credit only. The current recognized time comes from the time proof.
     // A duration-only correction keeps the original allocations unless it inherits a later
     // factual correction's frozen proof. Never look up a newer revision by activity or member.
