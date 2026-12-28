@@ -96,6 +96,20 @@ function makeHarness() {
 type Harness = ReturnType<typeof makeHarness>;
 
 describe('LoginWecomService — authorization callback', () => {
+  it.each(['srvf-admin-web', 'srvf-admin-wecom'] as const)(
+    'rejects custom return paths and attendance data before starting %s',
+    async (callbackClient) => {
+      for (const extra of [{ returnPath: '/attendance/scan' }, { scanFragment: 'not-accepted' }]) {
+        const { service, attempts, wecom } = makeHarness();
+        await expect(
+          service.authorizeForLogin({ callbackClient, ...extra }),
+        ).rejects.toBeInstanceOf(BizException);
+        expect(wecom.getAuthorizeContext).not.toHaveBeenCalled();
+        expect(attempts.createAttempt).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it.each([undefined, 'srvf-app'] as const)(
     'selects the fixed callback without changing attempt scope (%s)',
     async (callbackClient) => {

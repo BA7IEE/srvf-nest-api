@@ -18,8 +18,10 @@ import { MAINLAND_PHONE_PATTERN, SMS_CODE_LENGTH } from '../sms/sms.constants';
 import { WECOM_SCAN_FRAGMENT } from '../wecom/wecom-scan-return';
 import {
   WECOM_CALLBACK_CLIENT,
+  WECOM_LOGIN_CLIENT,
   WECOM_RETURN_PATH_MAX_LENGTH,
   type WecomCallbackClient,
+  type WecomLoginClient,
 } from '../wecom/wecom.constants';
 
 // 登录入参严格按 docs/archive/ARCHITECTURE.md §6 / §7.6:仅 username + password,
@@ -449,15 +451,7 @@ export class WechatBindDto {
 // 2. 出参**不含** attempt id、wecomUserId、corpId(§5.3 规则 10)。
 // 3. 未绑定响应**不含** hasPhone / 手机号尾号 / 账号状态(§6.2 规则 9 防枚举)。
 
-export class WecomAuthorizeDto {
-  @ApiPropertyOptional({
-    description: '企业微信回调入口；省略时兼容旧版 H5',
-    enum: WECOM_CALLBACK_CLIENT,
-  })
-  @OmittableOnly()
-  @IsEnum(WECOM_CALLBACK_CLIENT)
-  callbackClient?: WecomCallbackClient;
-
+class WecomReturnPathDto {
   @ApiProperty({
     description:
       '登录成功后前端回跳的**站内相对路径**;省略则用默认值。' +
@@ -477,7 +471,26 @@ export class WecomAuthorizeDto {
   returnPath?: string;
 }
 
-export class WecomLoginAuthorizeDto extends WecomAuthorizeDto {
+export class WecomAuthorizeDto extends WecomReturnPathDto {
+  @ApiPropertyOptional({
+    description: '企业微信回调入口；省略时兼容旧版 H5',
+    enum: WECOM_CALLBACK_CLIENT,
+  })
+  @OmittableOnly()
+  @IsEnum(WECOM_CALLBACK_CLIENT)
+  callbackClient?: WecomCallbackClient;
+}
+
+export class WecomLoginAuthorizeDto extends WecomReturnPathDto {
+  @ApiPropertyOptional({
+    description:
+      '省略时兼容旧版 H5。后台浏览器用 srvf-admin-web，企业微信内用 srvf-admin-wecom。后台不接收 returnPath 或 scanFragment。',
+    enum: WECOM_LOGIN_CLIENT,
+  })
+  @OmittableOnly()
+  @IsEnum(WECOM_LOGIN_CLIENT)
+  callbackClient?: WecomLoginClient;
+
   @ApiPropertyOptional({ description: '短时考勤扫码片段，只随登录授权请求体发送' })
   @OmittableOnly()
   @IsString()
@@ -489,7 +502,7 @@ export class WecomLoginAuthorizeDto extends WecomAuthorizeDto {
 export class WecomAuthorizeResponseDto {
   @ApiProperty({
     description:
-      '企业微信网页授权 URL(snsapi_base 静默授权;含固定 redirect_uri 与当前 agentid);' +
+      '企业微信网页授权或企业自建应用 Web 登录链接，含固定回调与当前应用标识。' +
       '前端直接跳转,**不要**解析或重写其中任何参数',
   })
   authorizeUrl!: string;

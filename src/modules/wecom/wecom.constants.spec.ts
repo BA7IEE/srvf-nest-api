@@ -177,6 +177,45 @@ describe('buildWecomAuthorizeUrl', () => {
     },
   );
 
+  it.each(['srvf-admin-web', 'srvf-admin-wecom'] as const)(
+    'limits %s to login and sends both clients to the same fixed relay',
+    (callbackClient) => {
+      expect(validateSync(Object.assign(new WecomLoginAuthorizeDto(), { callbackClient }))).toEqual(
+        [],
+      );
+      expect(validateSync(Object.assign(new WecomAuthorizeDto(), { callbackClient }))).toEqual(
+        expect.arrayContaining([expect.objectContaining({ property: 'callbackClient' })]),
+      );
+      const url = new URL(buildWecomAuthorizeUrl({ ...base, callbackClient }));
+      expect(url.searchParams.get('redirect_uri')).toBe(
+        base.webBaseUrl + '/auth/wecom/callback?client=srvf-admin',
+      );
+      expect(url.searchParams.get('appid')).toBe(base.corpId);
+      expect(url.searchParams.get('agentid')).toBe(String(base.agentId));
+      expect(url.searchParams.get('state')).toBe(base.state);
+      if (callbackClient === 'srvf-admin-web') {
+        expect(url.origin + url.pathname).toBe(
+          'https://login.work.weixin.qq.com/wwlogin/sso/login',
+        );
+        expect(url.searchParams.get('login_type')).toBe('CorpApp');
+        expect([...url.searchParams.keys()].sort()).toEqual([
+          'agentid',
+          'appid',
+          'login_type',
+          'redirect_uri',
+          'state',
+        ]);
+        expect(url.hash).toBe('');
+      } else {
+        expect(url.origin + url.pathname).toBe(
+          'https://open.weixin.qq.com/connect/oauth2/authorize',
+        );
+        expect(url.searchParams.get('scope')).toBe('snsapi_base');
+        expect(url.hash).toBe('#wechat_redirect');
+      }
+    },
+  );
+
   it('参数顺序与形态逐字符合冻结稿 §6.2', () => {
     expect(buildWecomAuthorizeUrl(base)).toBe(
       'https://open.weixin.qq.com/connect/oauth2/authorize' +

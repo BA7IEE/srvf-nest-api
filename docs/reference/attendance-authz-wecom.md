@@ -8,4 +8,5 @@
 | 服务时长和贡献在哪里核对？ | 当前时长以有效认定和更正后的结果为准，原始分录只解释变化。单独更正一人的贡献分时，保留原结算时长和最近一次认定的各类时长。贡献按已提交账本净额汇总。[结算草稿](../../src/modules/activities/settlement-draft.service.ts)负责预填，[关账检查](../../src/modules/activities/activity-closure.service.ts)核实结算与遗留任务。 |
 | 谁能执行？ | 从[路由授权声明](../ai-harness/ROUTE_AUTHZ.md)找到具体方法，再看对应 service 的成员、资源范围与职责判断。[有效权限入口](../../src/modules/authz/effective-permissions.controller.ts)用于查当前授权；前端菜单、演示角色和历史角色矩阵都不能授予资源权限。 |
 | 企微返回哪里？ | 新队员端使用[后端固定回调选择](../../src/modules/wecom/wecom.constants.ts)，新版回调路径为 `/auth/wecom/callback?client=srvf-app`。扫码回接见[返回状态处理](../../src/modules/wecom/wecom-scan-return.ts)。客户端不能自行指定任意回调地址。 |
+| 后台企微登录返回哪里？ | 电脑扫码与企微内登录共用 `/auth/wecom/callback?client=srvf-admin`，由回调桥转回固定后台站点。见[后台接入](../handoff/admin-web.md#后台登录入口)。 |
 | 如何验证企微？ | [配置步骤](../ops/wecom-backend-configuration-sop.md)、[消息通道](../ops/wecom-message-channel-rollout.md)分别用于身份和发送。连通测试、手机授权返回、单收件人实际送达各保留自己的回执。部署现场开关和批准范围由环境维护者核对。 |

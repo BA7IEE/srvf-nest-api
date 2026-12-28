@@ -13,6 +13,7 @@ import { SMS_CODE_TTL_SECONDS } from '../sms/sms.constants';
 import { WecomAuthAttemptService } from '../wecom/wecom-auth-attempt.service';
 import {
   buildWecomAuthorizeUrl,
+  isAdminWecomLogin,
   isAcceptableWecomOAuthCode,
   isSafeWecomReturnPath,
   maskWecomUserId,
@@ -111,6 +112,13 @@ export class LoginWecomService {
    * URL 里只有企业配置(CorpID / AgentID)与一个随机 state。
    */
   async authorizeForLogin(dto: WecomLoginAuthorizeDto): Promise<IssuedWecomAuthorize> {
+    // 管理后台从发起登录的原页签恢复内部页面，不接收外部指定的回跳和考勤片段。
+    if (
+      isAdminWecomLogin(dto.callbackClient) &&
+      (dto.returnPath !== undefined || dto.scanFragment !== undefined)
+    ) {
+      throw new BizException(BizCode.BAD_REQUEST);
+    }
     return this.createAuthorizeUrl({
       purpose: WECOM_ATTEMPT_PURPOSE.LOGIN,
       subjectUserId: null,
@@ -361,7 +369,7 @@ export class LoginWecomService {
     returnPath: string | undefined;
     defaultReturnPath: string;
     scanFragment?: string;
-    callbackClient?: WecomAuthorizeDto['callbackClient'];
+    callbackClient?: WecomLoginAuthorizeDto['callbackClient'];
   }): Promise<IssuedWecomAuthorize> {
     // returnPath 校验在**签发之前** —— 不合法就不该建 attempt 行,
     // 否则畸形 returnPath 会以每次请求一行的速度堆进台账。
