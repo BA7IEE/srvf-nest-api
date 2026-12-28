@@ -4,6 +4,14 @@
 >
 > 本交接汇集历次版本。下文旧单据、审核和草稿接口已退役；仍保留的 check-ins 读接口与授权见[当前接入说明](../reference/attendance-authz-wecom.md)。
 
+## 后台登录入口
+
+密码、短信和已绑定的企业微信均使用同一套管理员身份与有效权限回读。短信只在用户点击时请求 `POST /api/auth/v1/login-sms/send-code`，再用 `POST /api/auth/v1/login-sms` 交换会话。提示不披露账号是否存在。
+
+后台通过 `POST /api/auth/v1/login-wecom/authorize` 指定 `callbackClient`。电脑浏览器用 `srvf-admin-web` 打开[企微网页登录](https://developer.work.weixin.qq.com/document/path/98152)，企业微信内用 `srvf-admin-wecom`。两者均由服务端固定回到已有可信域名的 `/auth/wecom/callback?client=srvf-admin`。后台不能同时提供 `returnPath` 或 `scanFragment`，本人绑定沿用原来的客户端选择。
+
+回调桥只转交一次性 code、state 给发起登录的后台页签。后台清理地址后调用同源 `POST /api/auth/v1/login-wecom`，由服务端验一次性状态与浏览器凭据。已绑定时沿用密码登录会话，未绑定时引导去队员端绑定。不得留存或记录一次性参数、绑定票据或完整回调地址。上线时先更新 API 和回调桥，再更新后台。原队员端和旧入口继续可用。
+
 ## 部门试运行接入
 
 - 业务下拉改用 `GET /api/system/v1/dict-options/:typeCode`，登录后即可读取。返回数组只含 `code`、`label`、`status`、`sortOrder`。新选项只显示启用项，历史值可用停用项回显。类型不存在返回 HTTP 404（`12001`），已有类型没有条目时返回空数组。字典管理仍走原权限。

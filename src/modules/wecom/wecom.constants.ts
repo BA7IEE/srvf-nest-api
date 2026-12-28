@@ -14,6 +14,7 @@ export const WECOM_AGENT_GET_URL = 'https://qyapi.weixin.qq.com/cgi-bin/agent/ge
 export const WECOM_GET_USER_INFO_URL = 'https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo';
 export const WECOM_MESSAGE_SEND_URL = 'https://qyapi.weixin.qq.com/cgi-bin/message/send';
 export const WECOM_OAUTH_AUTHORIZE_URL = 'https://open.weixin.qq.com/connect/oauth2/authorize';
+const WECOM_WEB_LOGIN_URL = 'https://login.work.weixin.qq.com/wwlogin/sso/login';
 
 // Node 22 原生 fetch + AbortSignal.timeout(冻结稿 §7.1 规则 1);零新依赖。
 export const WECOM_REQUEST_TIMEOUT_MS = 8000;
@@ -183,8 +184,21 @@ export const WECOM_CALLBACK_CLIENT = { LEGACY: 'legacy', SRVF_APP: 'srvf-app' } 
 export type WecomCallbackClient =
   (typeof WECOM_CALLBACK_CLIENT)[keyof typeof WECOM_CALLBACK_CLIENT];
 
+// 管理后台只支持登录。本人绑定仍仅接受上面的旧版和队员端入口。
+export const WECOM_LOGIN_CLIENT = {
+  ...WECOM_CALLBACK_CLIENT,
+  ADMIN_WEB: 'srvf-admin-web',
+  ADMIN_WECOM: 'srvf-admin-wecom',
+} as const;
+export type WecomLoginClient = (typeof WECOM_LOGIN_CLIENT)[keyof typeof WECOM_LOGIN_CLIENT];
+
+export function isAdminWecomLogin(client: WecomLoginClient | undefined): boolean {
+  return client === WECOM_LOGIN_CLIENT.ADMIN_WEB || client === WECOM_LOGIN_CLIENT.ADMIN_WECOM;
+}
+
 // Keep OAuth query parameters on the existing no-access-log relay.
 const WECOM_APP_CALLBACK_PATH = '/auth/wecom/callback?client=srvf-app';
+const WECOM_ADMIN_CALLBACK_PATH = '/auth/wecom/callback?client=srvf-admin';
 
 // 默认 returnPath(§6.2:login 走前台首页;bind_self 走账号安全页)
 export const WECOM_DEFAULT_LOGIN_RETURN_PATH = '/';
@@ -328,16 +342,28 @@ export function buildWecomAuthorizeUrl(input: {
   agentId: number;
   webBaseUrl: string;
   state: string;
-  callbackClient?: WecomCallbackClient;
+  callbackClient?: WecomLoginClient;
 }): string {
   // webBaseUrl 已由 settings 写入口保证为 origin(无 path / query / fragment);
   // 这里仍去掉可能的结尾斜杠,避免拼出 `https://x//auth/wecom/callback`。
   const origin = input.webBaseUrl.replace(/\/+$/, '');
-  const callbackPath =
-    input.callbackClient === WECOM_CALLBACK_CLIENT.SRVF_APP
-      ? WECOM_APP_CALLBACK_PATH
-      : WECOM_OAUTH_CALLBACK_PATH;
+  let callbackPath = WECOM_OAUTH_CALLBACK_PATH;
+  if (isAdminWecomLogin(input.callbackClient)) callbackPath = WECOM_ADMIN_CALLBACK_PATH;
+  else if (input.callbackClient === WECOM_CALLBACK_CLIENT.SRVF_APP)
+    callbackPath = WECOM_APP_CALLBACK_PATH;
   const redirectUri = `${origin}${callbackPath}`;
+  // 企业自建应用的浏览器登录面板。企微内仍使用原来的 snsapi_base。
+  // https://developer.work.weixin.qq.com/document/path/98152
+  if (input.callbackClient === WECOM_LOGIN_CLIENT.ADMIN_WEB) {
+    const query = new URLSearchParams({
+      login_type: 'CorpApp',
+      appid: input.corpId,
+      agentid: String(input.agentId),
+      redirect_uri: redirectUri,
+      state: input.state,
+    });
+    return `${WECOM_WEB_LOGIN_URL}?${query.toString()}`;
+  }
   return (
     `${WECOM_OAUTH_AUTHORIZE_URL}` +
     `?appid=${encodeURIComponent(input.corpId)}` +

@@ -190,6 +190,38 @@ describe('企业微信 OAuth 登录 + 首次绑定全链(T3 e2e 组 A)', () => {
   // ===== ① authorize:URL 形态与 state 纪律(§6.2 / §14.2 第 2 项)=====
 
   describe('authorize URL 与 state', () => {
+    it.each(['srvf-admin-web', 'srvf-admin-wecom'])(
+      '后台 %s 共用浏览器校验、一次性回调和已有绑定',
+      async (callbackClient) => {
+        const code = 'local-bound-officer';
+        const ticket = await ticketFor(code);
+        await sendCode(ticket, PHONE_ACTIVE);
+        expect((await bind(ticket, PHONE_ACTIVE, FIXED_SMS_CODE)).status).toBe(200);
+        const res = await authorize({ callbackClient });
+        expect(res.status).toBe(200);
+        const url = new URL(res.body.data.authorizeUrl as string);
+        expect(url.searchParams.get('redirect_uri')).toBe(
+          WEB_BASE_URL + '/auth/wecom/callback?client=srvf-admin',
+        );
+        const state = url.searchParams.get('state') ?? '';
+        expect(state).toMatch(/^[0-9a-f]{64}$/);
+        rememberBrowserCookie(res, state);
+        const exchange = await login(code, state);
+        expect(exchange.status).toBe(200);
+        expect(exchange.body.data.bindingRequired).toBe(false);
+        expect(exchange.body.data.session.accessToken).toBeTruthy();
+        expect(exchange.body.data.session.refreshToken).toBeTruthy();
+        expect(exchange.body.data.returnPath).toBe('/');
+        expectBizError(await login(code, state), BizCode.WECOM_LOGIN_CREDENTIAL_INVALID);
+      },
+    );
+
+    it('后台不受理手机端回跳及签到上下文', async () => {
+      const res = await authorize({ callbackClient: 'srvf-admin-web', returnPath: '/activities' });
+      expectBizError(res, BizCode.BAD_REQUEST);
+      expect(await prisma.wecomAuthAttempt.count()).toBe(0);
+    });
+
     it('URL 含 agentid / snsapi_base / 编码一次的固定 redirect_uri / 64 字符 hex state', async () => {
       const res = await authorize({ returnPath: '/activities' });
       expect(res.status).toBe(200);

@@ -43509,7 +43509,7 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "WecomAuthorizeResponseDto": {
     "properties": {
       "authorizeUrl": {
-        "description": "企业微信网页授权 URL(snsapi_base 静默授权;含固定 redirect_uri 与当前 agentid);前端直接跳转,**不要**解析或重写其中任何参数",
+        "description": "企业微信网页授权或企业自建应用 Web 登录链接，含固定回调与当前应用标识。前端直接跳转,**不要**解析或重写其中任何参数",
         "type": "string",
       },
       "expiresAt": {
@@ -43551,10 +43551,12 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
   "WecomLoginAuthorizeDto": {
     "properties": {
       "callbackClient": {
-        "description": "企业微信回调入口；省略时兼容旧版 H5",
+        "description": "省略时兼容旧版 H5。后台浏览器用 srvf-admin-web，企业微信内用 srvf-admin-wecom。后台不接收 returnPath 或 scanFragment。",
         "enum": [
           "legacy",
           "srvf-app",
+          "srvf-admin-web",
+          "srvf-admin-wecom",
         ],
         "type": "string",
       },
@@ -167607,7 +167609,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "description": "企业微信通道未配置或未启用(code=36030)",
         },
       },
-      "summary": "签发企业微信 OAuth 登录授权 URL(snsapi_base;state 一次性 5 分钟) [public]",
+      "summary": "签发企业微信网页授权或后台扫码登录链接，state 一次性有效 5 分钟 [public]",
       "tags": [
         "Auth",
       ],

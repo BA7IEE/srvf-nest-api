@@ -2,7 +2,7 @@
 // surface: Auth 登录/令牌(admin 与 app 共用)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:ad35334b7be4642eba8d9e3b2beab44736091fcbd1f7e901aa7fefb610412af2
+// inputDigest: sha256:f4b10847636c180da785fd7b094260c743cccc60a55fb19888a354f686728aca
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -95,7 +95,7 @@ export function createAuthClient(fetcher: Fetcher) {
     AuthControllerLoginByWecom(body: LoginWecomDto): Promise<ApiEnvelope<WecomLoginResponseDto>> {
       return fetcher<WecomLoginResponseDto>({ method: "POST", path: "/api/auth/v1/login-wecom", body });
     },
-    /** 签发企业微信 OAuth 登录授权 URL(snsapi_base;state 一次性 5 分钟) [public] */
+    /** 签发企业微信网页授权或后台扫码登录链接，state 一次性有效 5 分钟 [public] */
     AuthControllerAuthorizeWecomLogin(body: WecomLoginAuthorizeDto): Promise<ApiEnvelope<WecomAuthorizeResponseDto>> {
       return fetcher<WecomAuthorizeResponseDto>({ method: "POST", path: "/api/auth/v1/login-wecom/authorize", body });
     },

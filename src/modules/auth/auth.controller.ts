@@ -602,7 +602,7 @@ export class AuthController {
   @Post('login-wecom/authorize')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: '签发企业微信 OAuth 登录授权 URL(snsapi_base;state 一次性 5 分钟) [public]',
+    summary: '签发企业微信网页授权或后台扫码登录链接，state 一次性有效 5 分钟 [public]',
   })
   @ApiWrappedOkResponse(WecomAuthorizeResponseDto)
   @ApiBizErrorResponse(
