@@ -1,28 +1,25 @@
 # SRVF — AI 协作规则
 
-维护者依靠 AI 长期维护本项目。优先保证稳定、清晰、可维护；用代码检查和行为测试验证结果。
-任务授权内连续推进，范围外的问题先报告。已有授权无需重复申请。
+做业务或修 Bug 前，先查配对根的 `AGENTS.md` 和 `_cross-repo/README.md`，按需读五份地图中的相关章节、模块规则和技能。独立启动时从任务记录找三仓父目录及 `_cross-repo/SRVF 当前工程交接.md`，核对提交和回执。缺资料时标明未核项，不假定自动加载。
 
 ## 分层快测梯子
 
 - 只改文档：运行 `git diff --check`，核对链接、路径和引用。若单测读取这份文档，再跑对应单测。
 - 改代码：先跑 `pnpm typecheck:src`，再跑受影响的单文件单测（如 `pnpm test --runInBand --runTestsByPath src/modules/permissions/protected-role-codes.spec.ts`）和 `pnpm check:rbac`。
 - 需要扩大检查时，`pnpm typecheck` 还覆盖测试和脚本。缓存 lint 用 `pnpm lint:cached`，跨文件规则以 CI 冷检查为准。
-- 禁止在本机跑全量 E2E（440+ 个测试文件），包括会间接触发全量的 `pnpm agent:check:full`。全套交给 GitHub CI 并行跑。
+- 禁止在本机跑全量 E2E，包括会间接触发全量的 `pnpm agent:check:full`。全套交给 GitHub CI 并行跑。
 
 ## 已拍板不重做清单
 
-- 三仓首发已上线。活动报名不设贡献分门槛。
-- E4 保持关闭；短信与企微已在生产开启可用。旧考勤单已退役，考勤看场次打卡事件和有效服务时段。
+- 活动报名不设贡献分门槛。
+- E4 保持关闭。开发测试未经明确授权不得实发短信或企微消息。旧考勤单已退役，考勤看场次打卡事件和有效服务时段。
 - 不使用 `.cursorignore`。默认检索范围由 `.ignore` 控制，查迁移、变更记录、测试夹具或生成客户端时指定路径。
 - 协作规则统一写在各级 `AGENTS.md`，同目录 `CLAUDE.md` 只保留 `@AGENTS.md`。
 
 ## 工作方式
 
-- 阅读本文件；首发候选查[固定提交](docs/stage1/PROGRESS.md)，运行环境查[现场边界](docs/current-state.md)，进入模块时读该目录的 `AGENTS.md`。
-  细则按需读 `docs/reference/`、`docs/api-surface-policy.md` 和相关 `docs/ops/`。
-- 先查实际代码、引用链和测试，再改动。当前事实以代码、GitHub 状态和现场证据为准；
-  历史文档只作证据。规则与事实冲突时说明冲突，不默默选一边。
+- 目标和验收以维护者确认的需求为准，按授权推进。核对实际代码、引用链和测试；冲突时说明差异。
+- 查[环境边界](docs/current-state.md)和[交付流程](docs/process.md)。按任务查 `docs/reference/`、`docs/api-surface-policy.md` 和 `docs/ops/`。
 - 不要求固定 Goal、PR 分级、lane、开工令牌或台账更新。多任务使用独立工作树，避免交叉改动。
 - 不输出密钥、JWT、完整签名 URL 或个人敏感信息。新增敏感字段先明确业务用途、查看角色/掩码、保存期限/退队清理。
 - 报告实际改动、验证结果及未完成项；局部通过不能写成全量通过，合并不能写成上线。

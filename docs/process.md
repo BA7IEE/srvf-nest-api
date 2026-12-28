@@ -1,7 +1,7 @@
 # 开发与交付
 
 1. 核对实际代码和相关测试。使用 `package.json` 声明的 Node 和 pnpm 版本，
-   在新工作树运行 `pnpm install --frozen-lockfile && pnpm prisma:generate`。任务分工与交接见下节。
+   需要依赖的开发任务在新工作树运行 `pnpm install --frozen-lockfile && pnpm prisma:generate`。任务分工与交接见下节。
 2. 在已授权范围内完成实现。只有新增业务决策、不可逆操作或扩大范围需要再次询问维护者。
 3. 按[分层快测梯子](../AGENTS.md#分层快测梯子)验证并审阅差异。改文档核对链接与相关单测，改代码优先跑 `pnpm typecheck:src`、单文件单测和 `pnpm check:rbac`。
    API 变化用 `pnpm agent:check:api`，按影响范围选定向测试。跨文件规则以冷 lint 为准，全量 E2E 只在 GitHub CI 并行跑。
