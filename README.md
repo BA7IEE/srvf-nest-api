@@ -1,6 +1,6 @@
 # 深圳公益救援队数字化平台
 
-> 日常开发以 `main` 为准。见[三仓主线与首发验收记录](docs/stage1/PROGRESS.md)和[现场边界](docs/current-state.md)。部署版本请另核现场回执。
+> 从[协作入口](AGENTS.md)核对任务版本、地图和证据。日常以 `main` 为基线。[首发验收](docs/stage1/PROGRESS.md)是历史记录，部署另查[现场边界](docs/current-state.md)和当次回执。
 
 > **Shenzhen Rescue Volunteers Federation Digital Platform · SRVF-DP**  
 > **深圳公益救援队的组织数字化业务底座**  
