@@ -448,6 +448,35 @@ describe('AuditLogsService', () => {
       };
     }
 
+    it.each([Role.SUPER_ADMIN, Role.ADMIN, Role.USER])(
+      'omits the internal submission comparison on %s detail and list without mutating the audit',
+      async (role) => {
+        const prisma = makePrismaMock();
+        const actor = makeCurrentUser({ role });
+        const visible = {
+          operation: 'publish-review-submit',
+          reviewId: 'r1',
+          requestVersion: 1,
+          requestType: 'initial',
+          directPublish: false,
+        };
+        const row = makeRow({
+          actorRoleSnap: Role.USER,
+          event: 'activity.publish',
+          resourceType: 'activity',
+          context: { ...META, extra: { ...visible, submissionIdentityDigest: 'a'.repeat(64) } },
+        });
+        prisma.auditLog.findUnique.mockResolvedValue(row);
+        Object.assign(prisma.auditLog, { findMany: () => [row], count: () => 1 });
+        Object.assign(prisma, { $transaction: (items: unknown[]) => Promise.all(items) });
+        const svc = makeService(prisma);
+        expect((await svc.findOne(row.id, actor)).context).toEqual({ ...META, extra: visible });
+        const page = await svc.list({ page: 1, pageSize: 10 }, actor);
+        expect(page.items[0].context).toEqual({ ...META, extra: visible });
+        expect(row.context.extra?.submissionIdentityDigest).toBe('a'.repeat(64));
+      },
+    );
+
     it('不存在 → 14001 AUDIT_LOG_NOT_FOUND', async () => {
       const prisma = makePrismaMock();
       prisma.auditLog.findUnique.mockResolvedValue(null);

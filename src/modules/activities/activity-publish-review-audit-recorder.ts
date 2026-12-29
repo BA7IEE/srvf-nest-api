@@ -1,3 +1,4 @@
+import { submissionIdentityDigest } from './activity-publish-review-identity';
 import { Injectable } from '@nestjs/common';
 import type { Prisma, Role } from '@prisma/client';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
@@ -7,24 +8,29 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 export class ActivityPublishReviewAuditRecorder {
   constructor(private readonly auditLogs: AuditLogsService) {}
 
-  async log(args: {
-    activityId: string;
-    reviewId: string;
-    operation:
-      | 'activity-direct-change'
-      | 'activity-direct-publish'
-      | 'publish-review-submit'
-      | 'publish-review-approve'
-      | 'publish-review-return'
-      | 'publish-review-withdraw';
-    requestVersion: number;
-    requestType: string;
-    directPublish: boolean;
-    actorUserId: string;
-    actorRoleSnap: Role;
-    auditMeta: AuditMeta;
-    tx: Prisma.TransactionClient;
-  }): Promise<void> {
+  async log(
+    args: {
+      activityId: string;
+      reviewId: string;
+      requestVersion: number;
+      requestType: string;
+      directPublish: boolean;
+      actorUserId: string;
+      actorRoleSnap: Role;
+      auditMeta: AuditMeta;
+      tx: Prisma.TransactionClient;
+    } & (
+      | { operation: 'publish-review-submit'; submissionMemberId: string }
+      | {
+          operation:
+            | 'activity-direct-change'
+            | 'activity-direct-publish'
+            | 'publish-review-approve'
+            | 'publish-review-return'
+            | 'publish-review-withdraw';
+        }
+    ),
+  ): Promise<void> {
     await this.auditLogs.log({
       event: 'activity.publish',
       actorUserId: args.actorUserId,
@@ -38,6 +44,15 @@ export class ActivityPublishReviewAuditRecorder {
         requestVersion: args.requestVersion,
         requestType: args.requestType,
         directPublish: args.directPublish,
+        ...(args.operation === 'publish-review-submit'
+          ? {
+              submissionIdentityDigest: submissionIdentityDigest(
+                args.reviewId,
+                args.actorUserId,
+                args.submissionMemberId,
+              ),
+            }
+          : {}),
       },
       tx: args.tx,
     });

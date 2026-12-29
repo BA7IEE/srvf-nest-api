@@ -984,6 +984,29 @@ describe('App managed activities core', () => {
     });
     expectBizError(await transfer(other.auth), BizCode.ACTIVITY_NOT_FOUND);
     await transfer(owner.auth).expect(200);
+    const persisted = () =>
+      prisma.activity.findUniqueOrThrow({
+        where: { id: activityId },
+        select: {
+          title: true,
+          updatedAt: true,
+          workflowRevision: true,
+          initiatorMemberId: true,
+          statusCode: true,
+        },
+      });
+    const before = await persisted();
+    expect(before).toMatchObject({
+      initiatorMemberId: next.memberId,
+      statusCode: 'draft',
+      title: 'Transferred draft',
+    });
+    const edit = await request(httpServer(app))
+      .patch(path)
+      .set('Authorization', owner.auth)
+      .send({ title: '原发起人越权修改' });
+    expectBizError(edit, BizCode.ACTIVITY_NOT_FOUND);
+    expect(await persisted()).toEqual(before);
     expectBizError(await read(owner.auth), BizCode.ACTIVITY_NOT_FOUND);
     expect((await read(next.auth).expect(200)).body.data.publishReview).toMatchObject({
       latestRequestId: null,

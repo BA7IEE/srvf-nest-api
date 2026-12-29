@@ -1,3 +1,5 @@
+import { AuditLogsService } from '../../src/modules/audit-logs/audit-logs.service';
+import type { Prisma } from '@prisma/client';
 import { ActivityPublishReviewAuditRecorder } from '../../src/modules/activities/activity-publish-review-audit-recorder';
 import { RBAC_SEED_CATALOG } from '../../prisma/seed';
 import { NotificationOutboxWorker } from '../../src/modules/notifications/notification-outbox.worker';
@@ -1351,6 +1353,506 @@ describe('activity responsibility workflow gate=true publish review', () => {
       .send(createPayload({ organizationId: other.id }));
     expectBizError(crossOrg, BizCode.ACTIVITY_INITIATION_ORG_FORBIDDEN);
   });
+  describe('publish decision identity', () => {
+    const decide = (id: string, action: 'approve' | 'return', auth: string) =>
+      request(httpServer(app))
+        .post('/api/admin/v1/activity-publish-reviews/' + id + '/' + action)
+        .set('Authorization', auth)
+        .send({ operationKey: 'decision-' + action + '-' + id, reviewNote: '合成审核说明' });
+
+    async function facts(activityId: string, reviewId: string) {
+      return Promise.all([
+        prisma.activity.findUniqueOrThrow({
+          where: { id: activityId },
+          select: {
+            title: true,
+            statusCode: true,
+            workflowRevision: true,
+            publishedBy: true,
+            publishedAt: true,
+            initiatorMemberId: true,
+          },
+        }),
+        prisma.activityPublishReview.findUniqueOrThrow({
+          where: { id: reviewId },
+          select: {
+            status: true,
+            reviewedByUserId: true,
+            reviewedAt: true,
+            reviewNote: true,
+            reviewOperationKey: true,
+            reviewRequestHash: true,
+          },
+        }),
+        prisma.activityResponsibilityAssignment.findMany({
+          where: { activityId },
+          orderBy: { id: 'asc' },
+          select: { id: true, memberId: true, status: true },
+        }),
+        prisma.auditLog.findMany({
+          where: { resourceType: 'activity', resourceId: activityId },
+          orderBy: { id: 'asc' },
+          select: { id: true },
+        }),
+        prisma.notificationOutboxIntent.findMany({
+          where: { aggregateId: { in: [activityId, reviewId] } },
+          orderBy: { id: 'asc' },
+          select: { id: true, destinationRef: true },
+        }),
+      ]);
+    }
+
+    async function submit(
+      activityId: string,
+      kind: 'initial' | 'change',
+      sender: CurrentUserPayload,
+    ) {
+      if (kind === 'initial') return reviewService.submitInitial(activityId, sender, AUDIT_META);
+      return reviewService.submitChange(
+        activityId,
+        { title: '负责人提交的变更' },
+        undefined,
+        sender,
+        AUDIT_META,
+      );
+    }
+
+    it.each(['initial', 'change'] as const)(
+      'rejects both decisions after a committed grant loss while waiting on %s',
+      async (kind) => {
+        const activityId = await createActivity();
+        if (kind === 'change') await publishThroughReview(activityId);
+        const review = await submit(activityId, kind, creatorPayload);
+        const before = await facts(activityId, review.id);
+        const binding = await prisma.roleBinding.findFirstOrThrow({
+          where: {
+            principalId: reviewerUserId,
+            scopeOrgId: organizationId,
+            status: 'ACTIVE',
+            role: { code: 'activity-review-e2e-reviewer' },
+          },
+        });
+        for (const action of ['approve', 'return'] as const) {
+          let pending: Promise<request.Response> | undefined;
+          try {
+            await prisma.$transaction(async (tx) => {
+              const [{ pid }] = await tx.$queryRaw<
+                Array<{ pid: number }>
+              >`SELECT pg_backend_pid() AS pid`;
+              await tx.$queryRaw`SELECT id FROM "Activity" WHERE id=${activityId} FOR UPDATE`;
+              pending = decide(review.id, action, reviewerAuth).then((r) => r);
+              const deadline = Date.now() + 3000;
+              while (Date.now() < deadline) {
+                const waiting = await prisma.$queryRaw<Array<{ pid: number }>>`
+                SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                AND wait_event_type='Lock' AND ${pid}::int = ANY(pg_blocking_pids(pid))
+                AND query LIKE '%FROM "Activity"%FOR UPDATE%'`;
+                if (waiting.length) {
+                  await tx.roleBinding.update({
+                    where: { id: binding.id },
+                    data: { status: 'SUSPENDED' },
+                  });
+                  return;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 20));
+              }
+              throw new Error('review did not reach the locked activity');
+            });
+            expectBizError(await pending!, BizCode.RBAC_FORBIDDEN);
+            expect(await facts(activityId, review.id)).toEqual(before);
+          } finally {
+            await pending;
+            await prisma.roleBinding.update({
+              where: { id: binding.id },
+              data: { status: 'ACTIVE' },
+            });
+          }
+        }
+        await decide(review.id, 'approve', reviewerAuth).expect(200);
+        const after = await facts(activityId, review.id);
+        expect(after[1]).toMatchObject({ status: 'approved', reviewedByUserId: reviewerUserId });
+        await decide(review.id, 'approve', reviewerAuth).expect(200);
+        expect(await facts(activityId, review.id)).toEqual(after);
+        try {
+          await prisma.roleBinding.update({
+            where: { id: binding.id },
+            data: { status: 'SUSPENDED' },
+          });
+          expectBizError(await decide(review.id, 'approve', reviewerAuth), BizCode.RBAC_FORBIDDEN);
+          expect(await facts(activityId, review.id)).toEqual(after);
+        } finally {
+          await prisma.roleBinding.update({
+            where: { id: binding.id },
+            data: { status: 'ACTIVE' },
+          });
+        }
+      },
+      30000,
+    );
+
+    it.each([
+      ['initial', 'reopen'],
+      ['initial', 'rebind'],
+      ['change', 'reopen'],
+      ['change', 'rebind'],
+    ] as const)(
+      'blocks the same member after %s submission and %s, even as super admin',
+      async (kind, mode) => {
+        const activityId = await createActivity();
+        const member = await prisma.member.create({
+          data: {
+            memberNo: 'sender-' + sequence,
+            ...memberIdentityData('合成提交人'),
+            gradeCode: 'level-4',
+          },
+        });
+        await prisma.memberOrganizationMembership.create({
+          data: { memberId: member.id, organizationId },
+        });
+        const account = await createTestUser(app, { username: 'origin-' + sequence });
+        const sender = await prisma.user.update({
+          where: { id: account.id },
+          data: { memberId: member.id },
+        });
+        if (kind === 'change') {
+          await publishThroughReview(activityId);
+          await request(httpServer(app))
+            .post(APP_MANAGED_ACTIVITIES + '/' + activityId + '/transfer-owner')
+            .set('Authorization', creatorAuth)
+            .send({
+              newOwnerMemberId: member.id,
+              reason: '交接变更办理',
+              retainPreviousOwnerAsCollaborator: false,
+            })
+            .expect(200);
+        } else {
+          await prisma.activity.update({
+            where: { id: activityId },
+            data: { initiatorMemberId: member.id },
+          });
+        }
+        const review = await submit(activityId, kind, sender);
+        if (mode === 'reopen') {
+          await prisma.user.update({
+            where: { id: sender.id },
+            data: { deletedAt: new Date(), status: UserStatus.DISABLED },
+          });
+        } else {
+          const different = await prisma.member.create({
+            data: {
+              memberNo: 'rebound-' + sequence,
+              ...memberIdentityData('合成换绑'),
+              gradeCode: 'level-4',
+            },
+          });
+          await prisma.user.update({ where: { id: sender.id }, data: { memberId: different.id } });
+        }
+        const replacement = await createTestUser(app, {
+          username: 'replacement-' + sequence,
+          role: Role.SUPER_ADMIN,
+        });
+        await prisma.user.update({ where: { id: replacement.id }, data: { memberId: member.id } });
+        const auth = (await loginAs(app, replacement.username)).authHeader;
+        const before = await facts(activityId, review.id);
+        for (const action of ['approve', 'return'] as const) {
+          const rejected = await decide(review.id, action, auth);
+          expectBizError(rejected, BizCode.ACTIVITY_PUBLISH_REVIEW_SELF_REVIEW_FORBIDDEN);
+          expect(await facts(activityId, review.id)).toEqual(before);
+        }
+        await decide(review.id, 'return', reviewerAuth).expect(200);
+        expect(
+          await prisma.activityPublishReview.findUniqueOrThrow({ where: { id: review.id } }),
+        ).toMatchObject({
+          status: 'returned',
+          reviewedByUserId: reviewerUserId,
+          submittedByUserId: sender.id,
+        });
+      },
+    );
+
+    it('allows a separately authorised historical initiator to review the new owner’s change', async () => {
+      const activityId = await createActivity();
+      const original = await prisma.user.findUniqueOrThrow({ where: { id: reviewerUserId } });
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { initiatorMemberId: reviewerMemberId },
+      });
+      const initial = await submit(activityId, 'initial', original);
+      const before = await facts(activityId, initial.id);
+      for (const action of ['approve', 'return'] as const) {
+        expectBizError(
+          await decide(initial.id, action, reviewerAuth),
+          BizCode.ACTIVITY_PUBLISH_REVIEW_SELF_REVIEW_FORBIDDEN,
+        );
+        expect(await facts(activityId, initial.id)).toEqual(before);
+      }
+      await decide(initial.id, 'approve', delegatedCreatorAuth).expect(200);
+      const ownChange = await submit(activityId, 'change', original);
+      const pending = await facts(activityId, ownChange.id);
+      for (const action of ['approve', 'return'] as const) {
+        expectBizError(
+          await decide(ownChange.id, action, reviewerAuth),
+          BizCode.ACTIVITY_PUBLISH_REVIEW_SELF_REVIEW_FORBIDDEN,
+        );
+        expect(await facts(activityId, ownChange.id)).toEqual(pending);
+      }
+      await reviewService.withdraw(ownChange.id, original, AUDIT_META);
+      await request(httpServer(app))
+        .post(APP_MANAGED_ACTIVITIES + '/' + activityId + '/transfer-owner')
+        .set('Authorization', reviewerAuth)
+        .send({
+          newOwnerMemberId: creatorPayload.memberId,
+          reason: '原发起人交接',
+          retainPreviousOwnerAsCollaborator: false,
+        })
+        .expect(200);
+      const change = await submit(activityId, 'change', creatorPayload);
+      await decide(change.id, 'approve', reviewerAuth).expect(200);
+      const [activity, decision, assignments] = await facts(activityId, change.id);
+      expect(activity).toMatchObject({
+        initiatorMemberId: reviewerMemberId,
+        title: '负责人提交的变更',
+      });
+      expect(decision).toMatchObject({ status: 'approved', reviewedByUserId: reviewerUserId });
+      expect(assignments.filter((a) => a.status === 'active')).toEqual([
+        expect.objectContaining({ memberId: creatorPayload.memberId }),
+      ]);
+    });
+
+    it.each(['initial', 'change'] as const)(
+      'rolls back %s together with its evidence, then retries once',
+      async (kind) => {
+        const activityId = await createActivity();
+        if (kind === 'change') await publishThroughReview(activityId);
+        const existing = () =>
+          Promise.all([
+            prisma.activityPublishReview.findMany({
+              where: { activityId },
+              select: { id: true, requestVersion: true },
+            }),
+            prisma.auditLog.findMany({
+              where: { resourceType: 'activity', resourceId: activityId },
+              select: { id: true },
+              orderBy: { id: 'asc' },
+            }),
+          ]);
+        const before = await existing();
+        const recorder = app.get(ActivityPublishReviewAuditRecorder);
+        const log = recorder.log.bind(recorder);
+        const fail = jest.spyOn(recorder, 'log').mockImplementationOnce(async (input) => {
+          await log(input);
+          throw new Error('rollback after recording submission');
+        });
+        try {
+          await expect(submit(activityId, kind, creatorPayload)).rejects.toThrow(
+            'rollback after recording submission',
+          );
+        } finally {
+          fail.mockRestore();
+        }
+        expect(await existing()).toEqual(before);
+        const retry = await submit(activityId, kind, creatorPayload);
+        expect(retry.requestVersion).toBe(before[0].length + 1);
+        const after = await existing();
+        expect(after[0]).toHaveLength(before[0].length + 1);
+        expect(after[1]).toHaveLength(before[1].length + 1);
+        await decide(retry.id, 'return', reviewerAuth).expect(200);
+      },
+    );
+
+    // Reproduce an older writer on synthetic data only. Never edit an existing review or audit.
+    it.each(['initial', 'change'] as const)(
+      'matches only the exact %s submission and preserves withdrawal and resubmission',
+      async (kind) => {
+        const activityId = await createActivity();
+        if (kind === 'change') await publishThroughReview(activityId);
+        const first = await submit(activityId, kind, creatorPayload);
+        await reviewService.withdraw(first.id, creatorPayload, AUDIT_META);
+        const previous = await prisma.activityPublishReview.findUniqueOrThrow({
+          where: { id: first.id },
+        });
+        let version = previous.requestVersion;
+        for (const variant of ['missing', 'wrong version', 'legacy'] as const) {
+          version += 1;
+          const old = await prisma.$transaction(async (tx) => {
+            const row = await tx.activityPublishReview.create({
+              data: {
+                activityId,
+                requestType: kind,
+                requestVersion: version,
+                baseRevision: previous.baseRevision,
+                status: 'pending',
+                snapshot: previous.snapshot as Prisma.InputJsonValue,
+                submittedByUserId: creatorPayload.id,
+              },
+            });
+            if (variant !== 'missing') {
+              await app.get(AuditLogsService).log({
+                tx,
+                meta: AUDIT_META,
+                actorUserId: creatorPayload.id,
+                actorRoleSnap: creatorPayload.role,
+                event: 'activity.publish',
+                resourceType: 'activity',
+                resourceId: activityId,
+                extra: {
+                  operation: 'publish-review-submit',
+                  reviewId: row.id,
+                  requestType: kind,
+                  requestVersion: variant === 'legacy' ? version : version - 1,
+                  directPublish: false,
+                },
+              });
+            }
+            return row;
+          });
+          if (variant === 'legacy') {
+            await decide(old.id, 'return', reviewerAuth).expect(200);
+            expect((await facts(activityId, old.id))[1]).toMatchObject({
+              status: 'returned',
+              reviewedByUserId: reviewerUserId,
+            });
+            continue;
+          }
+          const before = await facts(activityId, old.id);
+          for (const action of ['approve', 'return'] as const) {
+            const rejected = await decide(old.id, action, reviewerAuth);
+            expectBizError(rejected, BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+            expect(JSON.stringify(rejected.body)).not.toContain('submissionIdentityDigest');
+            expect(await facts(activityId, old.id)).toEqual(before);
+          }
+          const withdraw = (auth: string) =>
+            request(httpServer(app))
+              .post(APP_MANAGED_ACTIVITIES + '/' + activityId + '/reviews/withdraw')
+              .set('Authorization', auth);
+          expectBizError(await withdraw(reviewerAuth), BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND);
+          const receipt = await withdraw(creatorAuth).expect(200);
+          expect(receipt.body.data).toMatchObject({ id: old.id, status: 'withdrawn' });
+        }
+        const next = await submit(activityId, kind, creatorPayload);
+        expect(next.requestVersion).toBe(version + 1);
+        await decide(next.id, 'approve', reviewerAuth).expect(200);
+        const after = await facts(activityId, next.id);
+        expectBizError(
+          await decide(next.id, 'approve', delegatedCreatorAuth),
+          BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT,
+        );
+        expect(await facts(activityId, next.id)).toEqual(after);
+      },
+    );
+
+    it.each(['initial', 'change'] as const)(
+      'commits exactly one of explicit withdrawal or approval of the same %s request',
+      async (kind) => {
+        const activityId = await createActivity();
+        if (kind === 'change') await publishThroughReview(activityId);
+        const review = await submit(activityId, kind, creatorPayload);
+        const before = await facts(activityId, review.id);
+        const [withdraw, approval] = await Promise.allSettled([
+          reviewService.withdraw(review.id, creatorPayload, AUDIT_META),
+          decide(review.id, 'approve', reviewerAuth),
+        ]);
+        if (approval.status === 'rejected') throw approval.reason;
+        const result = await facts(activityId, review.id);
+        if (withdraw.status === 'fulfilled') {
+          expect(withdraw.value.status).toBe('withdrawn');
+          expectBizError(approval.value, BizCode.ACTIVITY_PUBLISH_REVIEW_STATUS_INVALID);
+          expect(result[1]).toMatchObject({
+            status: 'withdrawn',
+            reviewedByUserId: null,
+            reviewOperationKey: null,
+          });
+          expect(result[0]).toEqual(before[0]);
+          expect(result[2]).toEqual(before[2]);
+          expect(result[4]).toEqual(before[4]);
+        } else {
+          expect(withdraw.reason).toMatchObject({
+            biz: BizCode.ACTIVITY_PUBLISH_REVIEW_STATUS_INVALID,
+          });
+          expect(approval.value.status).toBe(200);
+          expect(result[1]).toMatchObject({ status: 'approved', reviewedByUserId: reviewerUserId });
+          expect(result[0].workflowRevision).toBe(before[0].workflowRevision + 1);
+        }
+        const decisions = await prisma.auditLog.findMany({
+          where: {
+            resourceType: 'activity',
+            resourceId: activityId,
+            event: 'activity.publish',
+            success: true,
+            AND: [
+              { context: { path: ['extra', 'reviewId'], equals: review.id } },
+              {
+                OR: ['publish-review-approve', 'publish-review-withdraw'].map((operation) => ({
+                  context: { path: ['extra', 'operation'], equals: operation },
+                })),
+              },
+            ],
+          },
+          select: { actorUserId: true },
+        });
+        expect(decisions).toEqual([
+          { actorUserId: withdraw.status === 'fulfilled' ? creatorPayload.id : reviewerUserId },
+        ]);
+      },
+    );
+
+    it('keeps separate evidence for resubmission and never returns it through review or audit APIs', async () => {
+      const activityId = await createActivity();
+      const first = await reviewService.submitInitial(activityId, creatorPayload, AUDIT_META);
+      await reviewService.withdraw(first.id, creatorPayload, AUDIT_META);
+      const second = await reviewService.submitInitial(activityId, creatorPayload, AUDIT_META);
+      const audits = await prisma.auditLog.findMany({
+        where: {
+          resourceType: 'activity',
+          resourceId: activityId,
+          actorUserId: creatorPayload.id,
+          success: true,
+          context: { path: ['extra', 'operation'], equals: 'publish-review-submit' },
+        },
+        select: { id: true, context: true },
+      });
+      expect(audits).toHaveLength(2);
+      const digests = audits.map((a) => {
+        const { extra } = a.context as {
+          extra: { reviewId: string; submissionIdentityDigest: string };
+        };
+        expect([first.id, second.id]).toContain(extra.reviewId);
+        expect(extra.submissionIdentityDigest).toMatch(/^[a-f0-9]{64}$/);
+        return extra.submissionIdentityDigest;
+      });
+      expect(new Set(digests).size).toBe(2);
+      const list = await request(httpServer(app))
+        .get('/api/system/v1/audit-logs')
+        .query({ resourceId: activityId })
+        .set('Authorization', delegatedCreatorAuth)
+        .expect(200);
+      for (const entry of audits)
+        expect(list.body.data.items).toContainEqual(expect.objectContaining({ id: entry.id }));
+      const detail = await request(httpServer(app))
+        .get('/api/system/v1/audit-logs/' + audits[0].id)
+        .set('Authorization', delegatedCreatorAuth)
+        .expect(200);
+      const history = await request(httpServer(app))
+        .get('/api/admin/v1/activity-publish-reviews/' + first.id)
+        .set('Authorization', reviewerAuth)
+        .expect(200);
+      const response = await decide(second.id, 'return', reviewerAuth).expect(200);
+      const replay = await decide(second.id, 'return', reviewerAuth).expect(200);
+      expect(response.body.data).toEqual(replay.body.data);
+      const exposed = JSON.stringify([
+        first,
+        second,
+        list.body,
+        detail.body,
+        history.body,
+        response.body,
+        replay.body,
+      ]);
+      expect(exposed).not.toContain('submissionIdentityDigest');
+      for (const digest of digests) expect(exposed).not.toContain(digest);
+    });
+  });
+
   it('uses seeded TREE policies for four positions, denies a sibling and prevents the submitter from reviewing', async () => {
     const parent = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId } });
     const rootId = parent.parentId!;
