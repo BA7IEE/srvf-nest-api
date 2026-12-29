@@ -55,6 +55,25 @@ describe('已发布活动改图', () => {
     await expect(service.setCoverManaged('a', 'b', actor, meta, version)).rejects.toThrow('owner');
     expect(tx.activity.update).not.toHaveBeenCalled();
   });
+  it.each(['cover', 'gallery'])('旧客户端省略版本时，锁内撤权也不能清空 %s', async (kind) => {
+    const { service, tx, access } = setup();
+    access.lockAndFindActivityOrThrow.mockImplementationOnce(() => {
+      access.assertCanOrThrow.mockRejectedValue(new Error('revoked'));
+      return { updatedAt: new Date(version), coverAttachmentId: 'c', galleryAttachmentIds: ['g'] };
+    });
+    const clear =
+      kind === 'cover'
+        ? service.setCoverAdmin('a', null, actor, meta)
+        : service.setGalleryAdmin('a', [], actor, meta);
+    await expect(clear).rejects.toThrow('revoked');
+    expect(tx.activity.update).not.toHaveBeenCalled();
+    expect(access.assertCanOrThrow).toHaveBeenLastCalledWith(
+      actor,
+      'activity.update.record',
+      { type: 'activity', id: 'a' },
+      tx,
+    );
+  });
   it('别场附件不能混入', async () => {
     const { service, tx, attachments } = setup();
     await expect(service.setGalleryAdmin('a', ['foreign'], actor, meta, version)).rejects.toEqual(

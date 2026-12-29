@@ -146,7 +146,8 @@ export class ActivityCoverService {
           ? await this.access.lockAndFindActivityOrThrow(activityId, tx)
           : await this.access.lockAndFindManagedActivityOrThrow(activityId, user, tx);
 
-      if (surface === 'admin' && expectedUpdatedAt !== undefined) {
+      // 旧客户端可以省略图片版本，等待活动锁期间的撤权仍须生效。
+      if (surface === 'admin') {
         await this.access.assertCanOrThrow(
           user,
           'activity.update.record',
