@@ -1,3 +1,4 @@
+import { closedInitialStatuses } from './activity-publish-review-presenter';
 import { draftVisibility } from './activity-draft-privacy';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import {
@@ -91,6 +92,7 @@ export const managedActivitySelect = {
       requestType: true,
       status: true,
       reviewNote: true,
+      submittedByUserId: true,
     },
   },
   _count: {
@@ -233,7 +235,14 @@ export class ActivityWorkflowQueryService {
     const mine = row.responsibilityAssignments.find(
       (assignment) => assignment.memberId === memberId,
     );
-    const latest = row.publishReviews[0] ?? null;
+    // 移交的是草稿，已结束的初次申请仍属于当时的提交账号。
+    const [request] = row.publishReviews;
+    const latest =
+      request?.requestType === 'initial' &&
+      closedInitialStatuses.includes(request.status) &&
+      request.submittedByUserId !== user.id
+        ? null
+        : request;
     const closure = this.closurePolicy.decide(this.toClosureInput(row));
     const settledArchiveReadiness =
       mine?.responsibilityType === 'owner' && closure.status === 'closed'

@@ -943,6 +943,59 @@ describe('App managed activities core', () => {
     ).resolves.toEqual({ organizationId, initiatorMemberId: null });
   });
 
+  it('transfers the draft only after return and keeps the former application private', async () => {
+    const owner = await createMember('sender', 'level-4', true);
+    const next = await createMember('receiver', 'level-4');
+    const other = await createMember('other', 'level-4', true, Role.SUPER_ADMIN);
+    const base = '/api/app/v1/my/managed-activities';
+    const created = await request(httpServer(app))
+      .post(base)
+      .set('Authorization', owner.auth)
+      .send(createPayload('Transferred draft'))
+      .expect(201);
+    const activityId = created.body.data.activity.id as string;
+    const path = base + '/' + activityId;
+    const transfer = (auth: string) =>
+      request(httpServer(app))
+        .post(path + '/transfer-initiator')
+        .set('Authorization', auth)
+        .send({ newInitiatorMemberId: next.memberId, reason: '移交未发布草稿' });
+    const read = (auth: string) => request(httpServer(app)).get(path).set('Authorization', auth);
+    await selectNotRequired(activityId);
+    await addLiveSession(owner, activityId);
+    await request(httpServer(app))
+      .post(path + '/direct-publish')
+      .set('Authorization', owner.auth)
+      .expect(200);
+    const review = await prisma.activityPublishReview.findFirstOrThrow({
+      where: { activityId, status: 'pending' },
+    });
+    expectBizError(await transfer(owner.auth), BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
+    const reviewNote = '仅原申请人可见';
+    await request(httpServer(app))
+      .post('/api/admin/v1/activity-publish-reviews/' + review.id + '/return')
+      .set('Authorization', reviewerAuth)
+      .send({ reviewNote, operationKey: `managed-transfer-return-${sequence}` })
+      .expect(200);
+    expect((await read(owner.auth).expect(200)).body.data.publishReview).toMatchObject({
+      latestRequestId: review.id,
+      status: 'returned',
+      reviewNote,
+    });
+    expectBizError(await transfer(other.auth), BizCode.ACTIVITY_NOT_FOUND);
+    await transfer(owner.auth).expect(200);
+    expectBizError(await read(owner.auth), BizCode.ACTIVITY_NOT_FOUND);
+    expect((await read(next.auth).expect(200)).body.data.publishReview).toMatchObject({
+      latestRequestId: null,
+      requestType: null,
+      status: null,
+      reviewNote: null,
+    });
+    expect(
+      await prisma.activityPublishReview.findUniqueOrThrow({ where: { id: review.id } }),
+    ).toMatchObject({ submittedByUserId: owner.userId, status: 'returned', reviewNote });
+  });
+
   it('converts direct-publish compatibility calls into review, then projects owner after approval', async () => {
     const owner = await createMember('owner', 'level-4', true);
     const collaborator = await createMember('collaborator');
@@ -1007,6 +1060,7 @@ describe('App managed activities core', () => {
       });
     expect(transferred.status).toBe(200);
     expect(transferred.body.data.owner.memberId).toBe(newOwner.memberId);
+    expect(transferred.body.data.initiator.id).toBe(owner.memberId);
 
     const formerOwnerWrite = await request(httpServer(app))
       .post(`/api/app/v1/my/managed-activities/${activityId}/collaborators`)

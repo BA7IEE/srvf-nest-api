@@ -470,8 +470,36 @@ describe('ActivityWorkflowQueryService', () => {
         _count: { sessions: 1, registrations: 0 },
       } as unknown as Awaited<ReturnType<typeof service.loadManaged>>;
       jest.spyOn(service, 'loadManaged').mockResolvedValue(activity);
-      return { can, authorize, prisma, read: () => service.detail('a1', 'm1', user) };
+      return { activity, can, authorize, prisma, read: () => service.detail('a1', 'm1', user) };
     }
+
+    it.each(['returned', 'withdrawn', 'cancelled'])(
+      'keeps %s initial requests with the submitting account after draft transfer',
+      async (status) => {
+        const f = fixture(false);
+        const review = {
+          id: 'previous',
+          requestType: 'initial',
+          status,
+          reviewNote: '原申请说明',
+          submittedByUserId: 'previous-user',
+        };
+        f.activity.publishReviews = [review];
+        expect((await f.read()).publishReview).toMatchObject({
+          latestRequestId: null,
+          requestType: null,
+          status: null,
+          reviewNote: null,
+        });
+        review.submittedByUserId = user.id;
+        expect((await f.read()).publishReview).toMatchObject({
+          latestRequestId: review.id,
+          requestType: 'initial',
+          status,
+          reviewNote: review.reviewNote,
+        });
+      },
+    );
 
     it('keeps outcome access separate from the active registration duty', async () => {
       const f = fixture(false);
