@@ -17,13 +17,18 @@ describe('ActivityPublishReviewStateMachine', () => {
     expect(machine.decide(action, current)).toEqual({ allowed: true, nextStatus });
   });
 
-  it.each(['approved', 'returned', 'withdrawn', 'cancelled'])(
-    'terminal review %s cannot be reviewed again',
-    (status) => {
-      expect(machine.decide('approve', status)).toEqual({
-        allowed: false,
-        biz: BizCode.ACTIVITY_PUBLISH_REVIEW_STATUS_INVALID,
-      });
+  describe.each(['approve', 'return', 'withdraw', 'activity-cancel'] as const)(
+    'repeat or competing action %s',
+    (action) => {
+      it.each(['approved', 'returned', 'withdrawn', 'cancelled'])(
+        'terminal review %s cannot be reviewed again',
+        (status) => {
+          expect(machine.decide(action, status)).toEqual({
+            allowed: false,
+            biz: BizCode.ACTIVITY_PUBLISH_REVIEW_STATUS_INVALID,
+          });
+        },
+      );
     },
   );
 

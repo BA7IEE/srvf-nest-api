@@ -1,39 +1,30 @@
-# SRVF — AI 协作规则
+# SRVF 后端协作规则
 
-做业务或修 Bug 前，先查配对根的 `AGENTS.md` 和 `_cross-repo/README.md`，按需读五份地图中的相关章节、模块规则和技能。独立启动时从任务记录找三仓父目录及 `_cross-repo/SRVF 当前工程交接.md`，核对提交和回执。缺资料时标明未核项，不假定自动加载。
+先确认谁对哪个对象做什么、预期改变什么、失败时哪些数据必须不变。从真实入口追到业务判断、写入、返回和现有测试。需求以维护者确认为准，发现冲突先核版本与事实。不要把其他工作树中的方案当成本版行为。
 
 ## 分层快测梯子
 
-- 只改文档：运行 `git diff --check`，核对链接、路径和引用。若单测读取这份文档，再跑对应单测。
-- 改代码：先跑 `pnpm typecheck:src`，再跑受影响的单文件单测（如 `pnpm test --runInBand --runTestsByPath src/modules/permissions/protected-role-codes.spec.ts`）和 `pnpm check:rbac`。
-- 需要扩大检查时，`pnpm typecheck` 还覆盖测试和脚本。缓存 lint 用 `pnpm lint:cached`，跨文件规则以 CI 冷检查为准。
-- 禁止在本机跑全量 E2E，包括会间接触发全量的 `pnpm agent:check:full`。全套交给 GitHub CI 并行跑。
+- **文档**跑 `git diff --check`，核对链接、路径、命令及读取该文档的测试。
+- **改代码**先复现，修错补能识别原问题的用例。跑 `pnpm typecheck:src`、受影响单测和 `pnpm check:rbac`。例如 `pnpm test --runInBand --runTestsByPath src/modules/activities/activity-publish-review-state-machine.spec.ts`。改脚本或测试再跑 `pnpm typecheck`。快速 lint 用 `pnpm lint:cached`，跨文件规则以冷检查为准。
+- **按风险补验**改公共依赖覆盖直接使用者，重排流程先锁定原行为。变更行为契约需授权，审阅每处 snapshot 变化，保留业务断言。写操作核对有权、越界、重复请求和失败后的实际记录。模拟、隔离库、现场分开报告。
+- **本机禁止全量 E2E**，包括会间接触发全量的 `pnpm agent:check:full`。全套交给 GitHub CI 并行跑。
 
 ## 已拍板不重做清单
 
-- 活动报名不设贡献分门槛。
-- E4 保持关闭。开发测试未经明确授权不得实发短信或企微消息。旧考勤单已退役，考勤看场次打卡事件和有效服务时段。
-- 不使用 `.cursorignore`。默认检索范围由 `.ignore` 控制，查迁移、变更记录、测试夹具或生成客户端时指定路径。
-- 协作规则统一写在各级 `AGENTS.md`，同目录 `CLAUDE.md` 只保留 `@AGENTS.md`。
+- 活动报名不设贡献分门槛。旧考勤单已退役，考勤看场次打卡事件和有效服务时段。E4 关闭，未经明确授权不得实发短信或企微消息。
+- 不用 `.cursorignore`。默认检索由 `.ignore` 控制，查迁移、变更记录、夹具或生成客户端时指定路径。规则写在各级 `AGENTS.md`，同级 `CLAUDE.md` 仅引用 `@AGENTS.md`。
 
 ## 工作方式
 
-- 目标和验收以维护者确认的需求为准，按授权推进。核对实际代码、引用链和测试；冲突时说明差异。
-- 查[环境边界](docs/current-state.md)和[交付流程](docs/process.md)。按任务查 `docs/reference/`、`docs/api-surface-policy.md` 和 `docs/ops/`。
-- 不要求固定 Goal、PR 分级、lane、开工令牌或台账更新。多任务使用独立工作树，避免交叉改动。
-- 不输出密钥、JWT、完整签名 URL 或个人敏感信息。新增敏感字段先明确业务用途、查看角色/掩码、保存期限/退队清理。
-- 报告实际改动、验证结果及未完成项；局部通过不能写成全量通过，合并不能写成上线。
+- 先查 `git status -sb`、`git worktree list` 和原任务进度。配对开发先查父目录 `AGENTS.md`、`_cross-repo/README.md` 相关地图和交接，单仓从本仓入口和测试查起。缺配对信息标未核实，独立部分继续。并行写入用独立工作树，共享文件指定一人改。
+- 查[环境边界](docs/current-state.md)、[交付流程](docs/process.md)和相关模块规则。按需查 `docs/reference/`、`docs/api-surface-policy.md` 和 `docs/ops/`。沿用原授权与完成条件，无需另设固定 Goal、PR 分级、开工令牌或台账。
+- 不输出密钥、JWT、完整签名 URL 或个人敏感信息。新增敏感字段先明确用途、可见角色、掩码、保存期限及退队清理。
+- 交接报告可验证的结果、实际版本、未完成项。独立复核看原需求与同版证据。局部测试、组合联调、合并、部署及现场验收分别记录。
 
 ## 工具入口
 
-环境版本、命令、CI 与发版流程见 [开发与交付](docs/process.md)。按上面的分层快测选择检查，
-涉及 API 契约用 `pnpm agent:check:api`。按实际改动选择定向行为测试，隔离库和现场验收各留证据。
-
-结构和授权声明的机器检查入口是 [ESLint 配置](eslint.config.mjs)、[仓库规则](eslint.harness.mjs)
-与 CI 的 `pnpm check:rbac`。生成物检查及其适用范围见 [检查索引](docs/ai-harness/README.md)。
-
-公共依赖变化须覆盖直接受影响模块。修改服务编排先固定既有行为回归。
-行为契约变化须在授权范围内。审阅每处 snapshot 变化，保留已有业务断言。
+- 接口变化跑 `pnpm agent:check:api`。核对三仓生成物用 `pnpm contract:report ../SRVFApp ../srvf-admin-web`。按提交联调时在开始和结束做[组合核对](docs/process.md#三仓组合核对)，换版后重验受影响项。
+- 判权和结构约束见 [ESLint 配置](eslint.config.mjs)、[仓库规则](eslint.harness.mjs)与 `pnpm check:rbac`。生成物检查见[检查索引](docs/ai-harness/README.md)。
 
 ## 实现边界与既定决策
 
@@ -62,6 +53,6 @@
 - 数据库、鉴权核心与 CI 控制面由 `harness/redzone.json` 定义最小审批范围。
   `Red-zone (trusted)` 只运行 base 上的裁判，维护者在 `harness-review` 审批；AI 不代点。
   本地设置中的危险命令限制是补充，不假定每个 Agent 都支持 hooks。
-- 未获授权不合并、发布或部署。发版按 `docs/process.md` 的两段命令执行。
+- 提交、推送、开 PR、合并、发布或部署分别按已获授权执行。发版按 `docs/process.md` 的两段命令执行。
 
 历史规则与台账全文：`git show harness-v3-final:<原路径>`；恢复时只读所需片段，不将旧流程重新作为现行要求。
