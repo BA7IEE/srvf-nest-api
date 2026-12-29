@@ -63,8 +63,9 @@ export class ActivityCoverService {
     attachmentId: string | null,
     user: CurrentUserPayload,
     meta: AuditMeta,
+    expectedUpdatedAt?: string,
   ): Promise<ActivityResponseDto> {
-    return this.runInActivity(activityId, user, meta, 'admin', (ctx) =>
+    return this.runInActivity(activityId, user, meta, 'admin', expectedUpdatedAt, (ctx) =>
       this.applyCover(ctx, attachmentId),
     );
   }
@@ -74,8 +75,9 @@ export class ActivityCoverService {
     attachmentIds: readonly string[],
     user: CurrentUserPayload,
     meta: AuditMeta,
+    expectedUpdatedAt?: string,
   ): Promise<ActivityResponseDto> {
-    return this.runInActivity(activityId, user, meta, 'admin', (ctx) =>
+    return this.runInActivity(activityId, user, meta, 'admin', expectedUpdatedAt, (ctx) =>
       this.applyGallery(ctx, attachmentIds),
     );
   }
@@ -87,8 +89,9 @@ export class ActivityCoverService {
     attachmentId: string | null,
     user: CurrentUserPayload,
     meta: AuditMeta,
+    expectedUpdatedAt?: string,
   ): Promise<ActivityResponseDto> {
-    return this.runInActivity(activityId, user, meta, 'managed', (ctx) =>
+    return this.runInActivity(activityId, user, meta, 'managed', expectedUpdatedAt, (ctx) =>
       this.applyCover(ctx, attachmentId),
     );
   }
@@ -98,8 +101,9 @@ export class ActivityCoverService {
     attachmentIds: readonly string[],
     user: CurrentUserPayload,
     meta: AuditMeta,
+    expectedUpdatedAt?: string,
   ): Promise<ActivityResponseDto> {
-    return this.runInActivity(activityId, user, meta, 'managed', (ctx) =>
+    return this.runInActivity(activityId, user, meta, 'managed', expectedUpdatedAt, (ctx) =>
       this.applyGallery(ctx, attachmentIds),
     );
   }
@@ -119,6 +123,7 @@ export class ActivityCoverService {
     user: CurrentUserPayload,
     meta: AuditMeta,
     surface: 'admin' | 'managed',
+    expectedUpdatedAt: string | undefined,
     run: (ctx: ImageWriteContext) => Promise<ImageWriteOutcome>,
   ): Promise<ActivityResponseDto> {
     if (surface === 'admin') {
@@ -141,6 +146,20 @@ export class ActivityCoverService {
           ? await this.access.lockAndFindActivityOrThrow(activityId, tx)
           : await this.access.lockAndFindManagedActivityOrThrow(activityId, user, tx);
 
+      // 旧客户端可以省略图片版本，等待活动锁期间的撤权仍须生效。
+      if (surface === 'admin') {
+        await this.access.assertCanOrThrow(
+          user,
+          'activity.update.record',
+          { type: 'activity', id: activityId },
+          tx,
+        );
+      }
+      if (
+        expectedUpdatedAt !== undefined &&
+        current.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)
+      )
+        throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH);
       const outcome = await run({ tx, activityId, current });
 
       const row = await tx.activity.update({

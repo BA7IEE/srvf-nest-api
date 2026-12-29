@@ -1,3 +1,10 @@
+import {
+  EffectivePreviewDto,
+  ConfirmEffectiveDto,
+  EffectiveComparisonDto,
+  EffectiveTargetsDto,
+  EffectiveReceiptDto,
+} from './activity-effective.dto';
 import { assertMapLocations } from './activity-map-location';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -206,6 +213,487 @@ export class ActivityPublishReviewService {
       activityId: publication.activityId,
       audienceTagCodes: null,
       at: publication.publishedAt,
+    });
+  }
+
+  // Direct commands never transition a pending review. Discovery and confirmation both
+  // require an organization grant. Published activities cannot take the publish transition.
+  async effectiveTargets(
+    user: CurrentUserPayload,
+    activityId?: string,
+  ): Promise<EffectiveTargetsDto> {
+    if (!this.config.activityResponsibilityWorkflow.enabled) return { items: [] };
+    return this.prisma.$transaction(async (tx) => {
+      const actor = await loadActiveUserIdentityInTx(tx, user.id);
+      if (!actor) throw new BizException(BizCode.RBAC_FORBIDDEN);
+      const scope = await this.authz.getVisibleOrganizationScope(
+        actor,
+        'activity.publish.record',
+        tx,
+      );
+      if (!scope.hasPermission) return { items: [] };
+      const activities = await tx.activity.findMany({
+        where: {
+          id: activityId,
+          deletedAt: null,
+          organizationId: scope.global ? undefined : { in: scope.organizationIds },
+          OR: [
+            { visibilityCode: null },
+            { visibilityCode: { not: 'invitation' } },
+            { isPublicRegistration: false },
+            { statusCode: 'published' },
+          ],
+          statusCode: activityId ? { in: ['draft', 'published'] } : 'draft',
+          emergencyInitiation: null,
+          publishReviews: { none: { status: 'pending' } },
+        },
+        select: {
+          id: true,
+          title: true,
+          statusCode: true,
+          organizationId: true,
+          requiresInsurance: true,
+          isPublicRegistration: true,
+          visibilityCode: true,
+          registrationModeCode: true,
+          isOnline: true,
+          organization: { select: { name: true } },
+          startAt: true,
+          endAt: true,
+          location: true,
+          locationSupplement: true,
+          locationLongitude: true,
+          locationLatitude: true,
+          capacity: true,
+          sessions: {
+            where: { deletedAt: null, statusCode: 'scheduled' },
+            orderBy: { startAt: 'asc' },
+            select: {
+              id: true,
+              name: true,
+              startAt: true,
+              endAt: true,
+              locationText: true,
+              locationSupplement: true,
+              capacity: true,
+              longitude: true,
+              latitude: true,
+            },
+          },
+        },
+        orderBy: { updatedAt: 'desc' },
+      });
+      const items: EffectiveTargetsDto['items'] = [];
+      for (const {
+        id,
+        sessions,
+        organization,
+        startAt,
+        endAt,
+        location,
+        locationSupplement,
+        locationLongitude,
+        locationLatitude,
+        capacity,
+        ...data
+      } of activities) {
+        if (
+          !(await this.authz.can(
+            actor,
+            data.statusCode === 'draft' ? 'activity.publish.record' : 'activity.update.record',
+            { type: 'activity', id },
+            tx,
+          ))
+        )
+          continue;
+        items.push({
+          ...data,
+          organizationName: organization.name,
+          visibilityCode: data.visibilityCode ?? 'internal',
+          registrationModeCode: data.registrationModeCode ?? '',
+          overview: {
+            startAt: startAt.toISOString(),
+            endAt: endAt.toISOString(),
+            location,
+            locationSupplement: locationSupplement ?? '',
+            locationLatitude: locationLatitude?.toString() ?? null,
+            locationLongitude: locationLongitude?.toString() ?? null,
+            capacity,
+          },
+          activityId: id,
+          sessions: sessions.map((s) => ({
+            sessionId: s.id,
+            name: s.name,
+            startAt: s.startAt.toISOString(),
+            endAt: s.endAt.toISOString(),
+            locationText: s.locationText,
+            locationSupplement: s.locationSupplement ?? '',
+            capacity: s.capacity,
+            longitude: s.longitude?.toString() ?? null,
+            latitude: s.latitude?.toString() ?? null,
+          })),
+        });
+      }
+      return { items };
+    });
+  }
+
+  async effective(
+    activityId: string,
+    dto: EffectivePreviewDto,
+    user: CurrentUserPayload,
+  ): Promise<EffectiveComparisonDto>;
+  async effective(
+    activityId: string,
+    dto: ConfirmEffectiveDto,
+    user: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ): Promise<EffectiveReceiptDto>;
+  async effective(
+    activityId: string,
+    dto: EffectivePreviewDto,
+    user: CurrentUserPayload,
+    auditMeta?: AuditMeta,
+  ): Promise<EffectiveComparisonDto | EffectiveReceiptDto> {
+    const command = auditMeta ? (dto as ConfirmEffectiveDto) : undefined;
+    const initial = dto.intent === 'publish_now';
+    if (
+      !this.config.activityResponsibilityWorkflow.enabled ||
+      (!initial && dto.intent !== 'change_now') ||
+      (initial
+        ? dto.change !== undefined || dto.activityChange !== undefined
+        : !dto.change && !dto.activityChange) ||
+      (command &&
+        (command.confirmation !== true || !command.operationKey || !command.expectedSnapshotHash))
+    )
+      throw new BizException(BizCode.BAD_REQUEST);
+    const mismatch = () =>
+      new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH);
+    const deny = () => new BizException(BizCode.RBAC_FORBIDDEN);
+    return this.prisma.$transaction(async (tx) => {
+      await lockActivity(activityId, tx);
+      const a = await tx.activity.findUniqueOrThrow({
+        where: { id: activityId },
+        include: { organization: { select: { name: true } } },
+      });
+      const authorize = async (replay = false) => {
+        const actor = await loadActiveUserIdentityInTx(tx, user.id);
+        if (!actor) throw deny();
+        const scope = await this.authz.getVisibleOrganizationScope(
+          actor,
+          'activity.publish.record',
+          tx,
+        );
+        if (
+          !scope.hasPermission ||
+          (!scope.global && !scope.organizationIds.includes(a.organizationId))
+        )
+          throw deny();
+        if (
+          !(initial && replay) &&
+          !(await this.authz.can(
+            actor,
+            initial ? 'activity.publish.record' : 'activity.update.record',
+            { type: 'activity', id: activityId },
+            tx,
+          ))
+        )
+          throw deny();
+        return actor;
+      };
+      const requestHash = hashCanonical({ activityId, actor: user.id, dto });
+      const previous = command
+        ? await tx.activityPublishReview.findUnique({
+            where: { operationKey: command.operationKey },
+          })
+        : null;
+      await authorize(!!previous);
+      if (previous) {
+        if (
+          !previous.directPublish ||
+          previous.activityId !== activityId ||
+          previous.submittedByUserId !== user.id ||
+          previous.requestHash !== requestHash
+        )
+          throw mismatch();
+        return { activityId, receiptId: previous.id };
+      }
+      assertEmergencyFormalPublicationAllowed(
+        await tx.activityEmergencyInitiation.findUnique({
+          where: { activityId },
+          select: { id: true },
+        }),
+      );
+      if (await tx.activityPublishReview.count({ where: { activityId, status: 'pending' } }))
+        throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
+      if (initial && a.visibilityCode === 'invitation' && a.isPublicRegistration)
+        throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+      if (initial) ensureInitialPublishable(a);
+      else if (a.statusCode !== 'published') throw mismatch();
+      const check = async () => {
+        await authorize();
+      };
+      const snapshot = initial
+        ? await this.proposalV2.buildInitial(tx, activityId, check)
+        : await this.proposalV2.buildChange(
+            tx,
+            activityId,
+            {
+              activityPatch: dto.activityChange ?? {},
+              confirmation: true,
+              operationKey: command?.operationKey ?? 'preview-only',
+              sessions: { create: [], update: dto.change ? [dto.change] : [], cancel: [] },
+              positions: { create: [], update: [], cancel: [] },
+            },
+            check,
+          );
+      this.proposalValidator.assertOrganizationUnchanged(
+        a.organizationId,
+        snapshot.activity.organizationId,
+      );
+      await this.allocationModes.assertLockedActivityConsistent(tx, a);
+      if (snapshot.baseWorkflowRevision !== a.workflowRevision) throw mismatch();
+      assertMapLocations(snapshot.activity, snapshot.sessions);
+      await revalidateActivityMarkdownForPublication(
+        tx,
+        activityId,
+        snapshot.activity.content,
+        initial ? undefined : a.content,
+      );
+      const visible = (rows: typeof snapshot.sessions) =>
+        rows
+          .filter((s) => s.statusCode === 'scheduled' && s.sessionId)
+          .map((s) => ({
+            sessionId: s.sessionId!,
+            name: s.name,
+            startAt: s.startAt,
+            endAt: s.endAt,
+            locationText: s.locationText,
+            locationSupplement: s.locationSupplement ?? '',
+            longitude: s.longitude,
+            latitude: s.latitude,
+            capacity: s.capacity,
+          }));
+      const before = visible(snapshot.base.sessions);
+      const sessions = visible(snapshot.sessions);
+      if (!sessions.length)
+        throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_LIVE_SESSION_REQUIRED);
+      const overviewOf = (v: typeof snapshot.activity) => ({
+        startAt: v.startAt,
+        endAt: v.endAt,
+        location: v.location,
+        locationSupplement: v.locationSupplement ?? '',
+        locationLongitude: v.locationLongitude,
+        locationLatitude: v.locationLatitude,
+        capacity: v.capacity,
+      });
+      const previousOverview = overviewOf(snapshot.base.activity);
+      const overview = overviewOf(snapshot.activity);
+      const coordinate = (value: string | null) => (value == null ? null : Number(value));
+      const allChanged =
+        periodChanged(previousOverview, overview) ||
+        previousOverview.location !== overview.location ||
+        previousOverview.locationSupplement !== overview.locationSupplement ||
+        coordinate(previousOverview.locationLongitude) !== coordinate(overview.locationLongitude) ||
+        coordinate(previousOverview.locationLatitude) !== coordinate(overview.locationLatitude);
+      if (dto.activityChange && !allChanged && previousOverview.capacity === overview.capacity)
+        throw new BizException(BizCode.BAD_REQUEST);
+      let memberIds: string[] = [];
+      if (allChanged && !initial) {
+        const active = await tx.activityRegistration.findMany({
+          where: {
+            activityId,
+            deletedAt: null,
+            statusCode: { in: [...ACTIVE_REGISTRATION_STATUS_CODES] },
+          },
+          select: { memberId: true },
+        });
+        memberIds = [...new Set(active.map((r) => r.memberId))].sort();
+      }
+      if (dto.change) {
+        const old = before.find((s) => s.sessionId === dto.change?.sessionId);
+        const next = sessions.find((s) => s.sessionId === dto.change?.sessionId);
+        if (!old || !next || canonicalJson(old) === canonicalJson(next))
+          throw new BizException(BizCode.BAD_REQUEST);
+        if (
+          !allChanged &&
+          (periodChanged(old, next) ||
+            old.locationText !== next.locationText ||
+            old.locationSupplement !== next.locationSupplement ||
+            coordinate(old.longitude) !== coordinate(next.longitude) ||
+            coordinate(old.latitude) !== coordinate(next.latitude))
+        ) {
+          const people = await tx.activityParticipationIdentity.findMany({
+            where: {
+              activityId,
+              sessionId: old.sessionId,
+              registration: {
+                deletedAt: null,
+                statusCode: { in: [...ACTIVE_REGISTRATION_STATUS_CODES] },
+              },
+              currentStatusCode: { in: ['pending', 'waitlisted', 'pass', 'attended', 'settled'] },
+            },
+            select: { memberId: true },
+          });
+          memberIds = [...new Set(people.map((x) => x.memberId))].sort();
+        }
+      }
+      const existingOwner = initial
+        ? await tx.activityResponsibilityAssignment.findFirst({
+            where: { activityId, responsibilityType: 'owner', status: 'active', endedAt: null },
+            select: { id: true, memberId: true },
+          })
+        : null;
+      const snapshotHash = hashCanonical({
+        existingOwner,
+        actor: user.id,
+        intent: dto.intent,
+        activityId,
+        snapshot,
+        updated: a.updatedAt.toISOString(),
+        memberIds,
+      });
+      if (!command || !auditMeta)
+        return {
+          snapshotHash,
+          previousOverview,
+          overview,
+          organizationName: a.organization.name,
+          visibilityCode: a.visibilityCode ?? 'internal',
+          registrationModeCode: a.registrationModeCode ?? '',
+          isOnline: a.isOnline,
+          activityId,
+          title: a.title,
+          organizationId: a.organizationId,
+          statusCode: a.statusCode,
+          requiresInsurance: a.requiresInsurance,
+          isPublicRegistration: a.isPublicRegistration,
+          before,
+          sessions,
+          recipientCount: memberIds.length,
+        };
+      if (snapshotHash !== command.expectedSnapshotHash) throw mismatch();
+      const actor = await authorize();
+      const now = new Date();
+      const requestVersion =
+        ((
+          await tx.activityPublishReview.aggregate({
+            where: { activityId },
+            _max: { requestVersion: true },
+          })
+        )._max.requestVersion ?? 0) + 1;
+      // The database requires the same actor in both provenance fields for a direct effect.
+      const row = await tx.activityPublishReview.create({
+        data: {
+          activityId,
+          directPublish: true,
+          requestVersion,
+          requestType: initial ? 'initial' : 'change',
+          status: 'approved',
+          baseRevision: a.workflowRevision,
+          snapshot: JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonValue,
+          submittedByUserId: actor.id,
+          reviewedByUserId: actor.id,
+          reviewedAt: now,
+          requestHash,
+          operationKey: command.operationKey,
+          // One confirmed command is the source of both the proposal and its effect.
+          reviewOperationKey: command.operationKey,
+          reviewRequestHash: requestHash,
+        },
+      });
+      const versionKey = 'direct:' + row.id;
+      const revalidate = () => authorize();
+      const applied = await this.proposalV2.apply(tx, activityId, snapshot, {
+        publish: initial,
+        publishedByUserId: actor.id,
+        publishedByUserRole: actor.role,
+        at: now,
+        versionKey,
+        auditMeta,
+        ...(snapshot.schemaVersion >= 8 &&
+        'timePolicyPointers' in snapshot &&
+        snapshot.timePolicyPointers
+          ? {
+              timePolicyPublishReview: {
+                reviewId: row.id,
+                expectedSelectionRevision: snapshot.timePolicyPointers.selectionRevision,
+                proposalSelectionHash: snapshot.timePolicyPointers.proposalSelectionHash,
+                actor,
+                revalidate,
+              },
+            }
+          : {}),
+        ...(snapshot.schemaVersion === 9 && snapshot.contributionPolicyPointers
+          ? {
+              contributionPolicyPublishReview: {
+                reviewId: row.id,
+                expectedSelectionRevision: snapshot.contributionPolicyPointers.selectionRevision,
+                proposalSelectionHash: snapshot.contributionPolicyPointers.proposalSelectionHash,
+                actor,
+                revalidate,
+              },
+            }
+          : {}),
+      });
+      // A transferred draft may already have an owner. The activity lock serializes
+      // assignment changes, so only fill an empty seat, never replace or re-grant it.
+      if (initial && !existingOwner)
+        await this.responsibilities.createOwnerForPublish(
+          tx,
+          activityId,
+          a.initiatorMemberId,
+          actor.id,
+          now,
+          actor.role,
+          auditMeta,
+        );
+      await this.writeRuleSnapshot(tx, activityId, row.id, {
+        expectedWorkflowRevision: applied.workflowRevision,
+        resolvedConfig: applied.resolvedConfig,
+        schemaVersion: snapshot.schemaVersion,
+      });
+      await this.audit.log({
+        activityId,
+        reviewId: row.id,
+        operation: initial ? 'activity-direct-publish' : 'activity-direct-change',
+        requestVersion,
+        requestType: row.requestType,
+        directPublish: true,
+        actorUserId: actor.id,
+        actorRoleSnap: actor.role,
+        auditMeta,
+        tx,
+      });
+      if (initial) {
+        const effect = await this.loadPublishedEffect(activityId, tx);
+        await this.notificationProducer.enqueuePublished(tx, {
+          ...effect,
+          audience: await this.freezeDefaultAudience(tx, effect),
+        });
+      } else if (memberIds.length) {
+        await this.notificationProducer.enqueueScheduleChange(tx, {
+          activityId,
+          activityTitle: a.title,
+          versionKey,
+          requiresInsurance: a.requiresInsurance,
+          before: null,
+          after: null,
+          rescheduled: 'all',
+          directSessionName: allChanged
+            ? null
+            : sessions.find((s) => s.sessionId === dto.change?.sessionId)!.name,
+          cohort: await freezeRegistrationRoster(tx, {
+            cohortKey: 'activity-change:' + activityId + ':' + versionKey,
+            aggregateType: 'activity',
+            aggregateIds: [activityId],
+            basisRef: [versionKey],
+            memberIds,
+            at: now,
+          }),
+        });
+      }
+      return { activityId, receiptId: row.id };
     });
   }
 

@@ -1,3 +1,4 @@
+import { ActivityPublishReviewAuditRecorder } from '../../src/modules/activities/activity-publish-review-audit-recorder';
 import { RBAC_SEED_CATALOG } from '../../prisma/seed';
 import { NotificationOutboxWorker } from '../../src/modules/notifications/notification-outbox.worker';
 import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
@@ -537,6 +538,80 @@ describe('activity responsibility workflow gate=true publish review', () => {
       .set('Authorization', creatorAuth)
       .send({ name: '已发布岗位不可直改' });
     expectBizError(publishedPositionEdit, BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED);
+  });
+
+  it('explicit publish by another operator rolls back with audit and retries once', async () => {
+    const activityId = await createActivity();
+    await request(httpServer(app))
+      .put(`${APP_MANAGED_ACTIVITIES}/${activityId}/metric-selection`)
+      .set('Authorization', creatorAuth)
+      .send({
+        operationKey: `direct-publish-metric-selection-${sequence}`,
+        expectedRevision: 0,
+        metricSelection: { metricRequirementCode: 'not_required', metricSetPointer: null },
+      })
+      .expect(200);
+
+    const url = '/api/admin/v1/activity-publish-reviews/effective/' + activityId;
+    const preview = await request(httpServer(app))
+      .post(url + '/preview')
+      .set('Authorization', reviewerAuth)
+      .send({ intent: 'publish_now' })
+      .expect(200);
+    const command = {
+      intent: 'publish_now',
+      confirmation: true,
+      expectedSnapshotHash: preview.body.data.snapshotHash,
+      operationKey: 'effective-publish-' + sequence,
+    };
+    const confirm = () =>
+      request(httpServer(app))
+        .post(url + '/confirm')
+        .set('Authorization', reviewerAuth)
+        .send(command);
+    const audit = jest
+      .spyOn(app.get(ActivityPublishReviewAuditRecorder), 'log')
+      .mockRejectedValueOnce(new Error('injected audit failure'));
+    try {
+      await confirm().expect(500);
+      expect(audit).toHaveBeenCalled();
+    } finally {
+      audit.mockRestore();
+    }
+    await expect(
+      prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
+    ).resolves.toMatchObject({ statusCode: 'draft', workflowRevision: 0 });
+    expect(await prisma.activityPublishReview.count({ where: { activityId } })).toBe(0);
+    expect(await prisma.activityRuleSnapshot.count({ where: { activityId } })).toBe(0);
+    expect(
+      await prisma.activityResponsibilityAssignment.count({
+        where: { activityId, responsibilityType: 'owner' },
+      }),
+    ).toBe(0);
+    const [first, retry] = await Promise.all([confirm().expect(200), confirm().expect(200)]);
+    expect(first.body.data.receiptId).toEqual(expect.any(String));
+    expect(retry.body.data).toEqual(first.body.data);
+    await expect(
+      prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
+    ).resolves.toMatchObject({
+      statusCode: 'published',
+      workflowRevision: 1,
+      publishedBy: reviewerUserId,
+      initiatorMemberId: creatorPayload.memberId,
+    });
+    expect(await prisma.activityPublishReview.count({ where: { activityId } })).toBe(1);
+    expect(await prisma.activityRuleSnapshot.count({ where: { activityId } })).toBe(1);
+    await expect(
+      prisma.activityResponsibilityAssignment.findMany({
+        where: { activityId, responsibilityType: 'owner', status: 'active' },
+      }),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        memberId: creatorPayload.memberId,
+        assignedByUserId: reviewerUserId,
+        source: 'publish',
+      }),
+    ]);
   });
 
   it('legacy publish only creates a pending review for the initiator; it never direct-publishes', async () => {

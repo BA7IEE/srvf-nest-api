@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f4b10847636c180da785fd7b094260c743cccc60a55fb19888a354f686728aca
+// inputDigest: sha256:91a22c187dfdaac1e96f989cd1e8f160ee0bdbfb7a187e8465225500c6257f51
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -383,6 +383,7 @@ import type {
   ChangeReviewTimePolicySelectionScopeDto,
   ChangeReviewTimePolicySelectionValueDto,
   CommitAppManagedActivityAllocationBatchDto,
+  ConfirmEffectiveDto,
   ConfirmUploadDto,
   ContentAttachmentDto,
   ContentReadDetailDto,
@@ -403,6 +404,13 @@ import type {
   EarlyDepartureCloseAppManagedOnsitePunchDto,
   EarlyDepartureCloseReceiptLookupDto,
   EarlyDepartureCloseReceiptQueryDto,
+  EffectiveComparisonDto,
+  EffectiveOverviewDto,
+  EffectivePreviewDto,
+  EffectiveReceiptDto,
+  EffectiveSessionDto,
+  EffectiveTargetDto,
+  EffectiveTargetsDto,
   IdParamDto,
   IssueAppManagedAttendanceQrDto,
   ManagedRegistrationAnswerDto,
@@ -433,6 +441,8 @@ import type {
   ReviewMetricSetDto,
   RevokeAppManagedActivityInvitationDto,
   RevokeAppManagedAttendanceQrDto,
+  ScheduleEditDto,
+  ScheduleRootEditDto,
   SendMyPhoneCodeDto,
   SendMyPhoneCodeResponseDto,
   SetAppManagedActivityCoverDto,
@@ -706,6 +716,22 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivitiesControllerGetDraftCreationReceipt(query: { "operationKey": string }): Promise<ApiEnvelope<AppManagedDraftCreationReceiptDto>> {
       return fetcher<AppManagedDraftCreationReceiptDto>({ method: "GET", path: "/api/app/v1/my/managed-activities/draft-creation-receipt", query });
     },
+    /** 查询有发布权的普通草稿 [auth] */
+    AppManagedActivitiesControllerListEffectiveDrafts(): Promise<ApiEnvelope<EffectiveTargetsDto>> {
+      return fetcher<EffectiveTargetsDto>({ method: "GET", path: "/api/app/v1/my/managed-activities/effective/drafts" });
+    },
+    /** 明确确认直接生效，不处理待审申请 [auth] */
+    AppManagedActivitiesControllerConfirmEffective(id: string, body: ConfirmEffectiveDto): Promise<ApiEnvelope<EffectiveReceiptDto>> {
+      return fetcher<EffectiveReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/effective/${id}/confirm`, body });
+    },
+    /** 核对直接发布或场次变更，不生效 [auth] */
+    AppManagedActivitiesControllerPreviewEffective(id: string, body: EffectivePreviewDto): Promise<ApiEnvelope<EffectiveComparisonDto>> {
+      return fetcher<EffectiveComparisonDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/effective/${id}/preview`, body });
+    },
+    /** 读取本活动直接操作范围 [auth] */
+    AppManagedActivitiesControllerGetEffectiveTarget(id: string): Promise<ApiEnvelope<EffectiveTargetsDto>> {
+      return fetcher<EffectiveTargetsDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/effective/${id}/target` });
+    },
     /** App 创建紧急草稿并冻结呼叫受众（不正式发布） [auth] */
     AppManagedActivityCreationControllerEmergency(body: AppEmergencyActivityCreationDto): Promise<ApiEnvelope<AppActivityCreationResultDto>> {
       return fetcher<AppActivityCreationResultDto>({ method: "POST", path: "/api/app/v1/my/managed-activities/emergency", body });
@@ -814,7 +840,7 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivitiesControllerSetCover(activityId: string, body: SetAppManagedActivityCoverDto): Promise<ApiEnvelope<AppManagedActivityDetailDto>> {
       return fetcher<AppManagedActivityDetailDto>({ method: "PUT", path: `/api/app/v1/my/managed-activities/${activityId}/cover`, body });
     },
-    /** App 发起人在持有效发布审核 grant 时直接发布 [auth] */
+    /** 旧入口仅提交发布审核 [auth] */
     AppManagedActivitiesControllerDirectPublish(activityId: string): Promise<ApiEnvelope<AppManagedActivityDetailDto>> {
       return fetcher<AppManagedActivityDetailDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/direct-publish` });
     },

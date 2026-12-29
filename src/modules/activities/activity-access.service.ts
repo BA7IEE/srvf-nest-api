@@ -472,6 +472,14 @@ export class ActivityAccessService {
     const labels = await this.activityTypes.findDisplayLabels([row.activityTypeCode]);
     return {
       ...toResponseDto(row, images),
+      ...(row.statusCode === 'published' &&
+      audience !== 'member' &&
+      (await this.authz.can(currentUser, 'activity.update.record', { type: 'activity', id }))
+        ? {
+            editableGalleryAttachmentIds: row.galleryAttachmentIds,
+            editableCoverAttachmentId: row.coverAttachmentId,
+          }
+        : {}),
       ...(gradeCodes ? { gradeCodes } : {}),
       activityTypeDisplayName: labels.get(row.activityTypeCode) ?? null,
     };

@@ -1,4 +1,11 @@
 import {
+  EffectivePreviewDto,
+  ConfirmEffectiveDto,
+  EffectiveComparisonDto,
+  EffectiveTargetsDto,
+  EffectiveReceiptDto,
+} from '../activity-effective.dto';
+import {
   Body,
   Controller,
   Get,
@@ -58,6 +65,97 @@ export class AdminActivityPublishReviewsController {
     };
   }
 
+  @Get('effective/drafts')
+  @RequiresPermission('activity.publish.record', {
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '查询有发布权的普通草稿 [rbac: activity.publish.record]' })
+  @ApiWrappedOkResponse(EffectiveTargetsDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+  )
+  async listEffectiveDrafts(@CurrentUser() user: CurrentUserPayload): Promise<EffectiveTargetsDto> {
+    return this.reviewService.effectiveTargets(user);
+  }
+
+  @Get('effective/:id/target')
+  @RequiresPermission('activity.publish.record', {
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '读取本活动直接操作范围 [rbac: activity.publish.record]' })
+  @ApiWrappedOkResponse(EffectiveTargetsDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+  )
+  async getEffectiveTarget(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: IdParamDto,
+  ): Promise<EffectiveTargetsDto> {
+    return this.reviewService.effectiveTargets(user, params.id);
+  }
+
+  @Post('effective/:id/preview')
+  @RequiresPermission('activity.publish.record', {
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '核对直接发布或场次变更，不生效 [rbac: activity.publish.record]' })
+  @ApiWrappedOkResponse(EffectiveComparisonDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+  )
+  async previewEffective(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: IdParamDto,
+    @Body() dto: EffectivePreviewDto,
+  ): Promise<EffectiveComparisonDto> {
+    return this.reviewService.effective(params.id, dto, user);
+  }
+
+  @Post('effective/:id/confirm')
+  @RequiresPermission('activity.publish.record', {
+    require: 'all',
+    engine: 'authz-scoped',
+    scopes: ['responsibility'],
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '明确确认直接生效，不处理待审申请 [rbac: activity.publish.record]' })
+  @ApiWrappedOkResponse(EffectiveReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+  )
+  async confirmEffective(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: IdParamDto,
+    @Body() dto: ConfirmEffectiveDto,
+    @Req() req: Request,
+  ): Promise<EffectiveReceiptDto> {
+    return this.reviewService.effective(params.id, dto, user, this.auditMeta(req));
+  }
   @Get()
   @RequiresPermission('activity-review.read.request', { require: 'all', engine: 'rbac-global' })
   @ApiOperation({

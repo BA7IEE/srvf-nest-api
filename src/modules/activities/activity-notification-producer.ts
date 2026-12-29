@@ -308,7 +308,12 @@ export class ActivityNotificationProducer {
       cohort: FrozenRecipientCohort;
     } & (
       | { before: ActivityScheduleSnapshot; after: ActivityScheduleSnapshot }
-      | { before: null; after: null; rescheduled: 'all' | ReadonlySet<string> }
+      | {
+          before: null;
+          after: null;
+          directSessionName?: string | null;
+          rescheduled: 'all' | ReadonlySet<string>;
+        }
     ),
   ): Promise<void> {
     if (!input.cohort.memberIds.length) return;
@@ -323,7 +328,9 @@ export class ActivityNotificationProducer {
       rescheduled === 'all' || rescheduled.size > 0 ? await activityNoticeChannels(tx) : null;
     const body =
       before === null || after === null
-        ? `您报名的「${input.activityTitle}」已通过变更审核，请查看最新安排。`
+        ? input.before === null && input.directSessionName !== undefined
+          ? `您报名的「${input.activityTitle}」${input.directSessionName ? `场次「${input.directSessionName}」` : ''}时间或地点有调整，请查看最新安排。`
+          : `您报名的「${input.activityTitle}」已通过变更审核，请查看最新安排。`
         : this.scheduleChangeBody({
             activityTitle: input.activityTitle,
             before,

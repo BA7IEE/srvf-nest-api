@@ -338,6 +338,8 @@ describe('ActivityWorkflowQueryService', () => {
       // P2-14 刀 A:附件制两列(真实 Prisma 行恒有,数组列有 DB 默认值 `{}`)。
       coverImageKey: null,
       galleryImageKeys: [],
+      galleryAttachmentIds: [],
+      coverAttachmentId: null,
       currentClosureRevision: null,
       createdAt: new Date('2026-07-20T00:00:00.000Z'),
       updatedAt: new Date('2026-07-24T03:00:00.000Z'),
@@ -389,6 +391,8 @@ describe('ActivityWorkflowQueryService', () => {
     const collaborator = await service.detail('activity-1', 'member-1', {
       role: Role.USER,
     } as never);
+    expect(collaborator).not.toHaveProperty('editableCoverAttachmentId');
+    expect(collaborator).not.toHaveProperty('editableGalleryAttachmentIds');
     expect(collaborator.closure).toEqual({ status: 'closed', nextAction: null });
     expect(collaborator.closure).not.toHaveProperty('attendanceDeclaredCompleteAt');
     expect(collaborator).not.toHaveProperty('settledArchiveReadiness');

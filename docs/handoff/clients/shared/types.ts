@@ -3,7 +3,7 @@
 // surface: shared —— 被两个及以上 surface 共用的类型(唯一定义处)
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f4b10847636c180da785fd7b094260c743cccc60a55fb19888a354f686728aca
+// inputDigest: sha256:91a22c187dfdaac1e96f989cd1e8f160ee0bdbfb7a187e8465225500c6257f51
 
 /** 统一响应 envelope —— 全仓契约恒为 { code, message, data }。 */
 export interface ApiEnvelope<T> {
@@ -153,6 +153,15 @@ export interface AppRegistrationFormChoiceDto {
   "label": string;
 }
 
+export interface ConfirmEffectiveDto {
+  "activityChange"?: ScheduleRootEditDto;
+  "intent": "publish_now" | "change_now";
+  "change"?: ScheduleEditDto;
+  "confirmation": boolean;
+  "expectedSnapshotHash": string;
+  "operationKey": string;
+}
+
 export interface ConfirmUploadDto {
   "uploadToken": string;
   "checksum"?: string;
@@ -220,6 +229,77 @@ export interface ContributionPolicyResultDto {
 export interface ContributionPolicyRoleRuleDto {
   "attendanceRoleCode": string;
   "categoryRules": ContributionPolicyCategoryRuleDto[];
+}
+
+export interface EffectiveComparisonDto {
+  "organizationName": string;
+  "visibilityCode": string;
+  "registrationModeCode": string;
+  "isOnline": boolean;
+  "overview": EffectiveOverviewDto;
+  "activityId": string;
+  "title": string;
+  "organizationId": string;
+  "statusCode": string;
+  "requiresInsurance": boolean;
+  "isPublicRegistration": boolean;
+  "sessions": EffectiveSessionDto[];
+  "previousOverview": EffectiveOverviewDto;
+  "before": EffectiveSessionDto[];
+  "recipientCount": number;
+  "snapshotHash": string;
+}
+
+export interface EffectiveOverviewDto {
+  "startAt": string;
+  "endAt": string;
+  "location": string;
+  "locationSupplement": string;
+  "locationLongitude": string | null;
+  "locationLatitude": string | null;
+  "capacity": number | null;
+}
+
+export interface EffectivePreviewDto {
+  "activityChange"?: ScheduleRootEditDto;
+  "intent": "publish_now" | "change_now";
+  "change"?: ScheduleEditDto;
+}
+
+export interface EffectiveReceiptDto {
+  "receiptId": string;
+  "activityId": string;
+}
+
+export interface EffectiveSessionDto {
+  "sessionId": string;
+  "name": string;
+  "startAt": string;
+  "endAt": string;
+  "locationText": string;
+  "locationSupplement": string;
+  "capacity": number | null;
+  "longitude": string | null;
+  "latitude": string | null;
+}
+
+export interface EffectiveTargetDto {
+  "organizationName": string;
+  "visibilityCode": string;
+  "registrationModeCode": string;
+  "isOnline": boolean;
+  "overview": EffectiveOverviewDto;
+  "activityId": string;
+  "title": string;
+  "organizationId": string;
+  "statusCode": string;
+  "requiresInsurance": boolean;
+  "isPublicRegistration": boolean;
+  "sessions": EffectiveSessionDto[];
+}
+
+export interface EffectiveTargetsDto {
+  "items": EffectiveTargetDto[];
 }
 
 export interface IdParamDto {
@@ -293,6 +373,27 @@ export interface ReviewMetricSetDto {
   "definitionHash": string;
   "definition": AdminMetricSetDefinitionV1Dto;
   "metrics": ReviewMetricDefinitionDto[];
+}
+
+export interface ScheduleEditDto {
+  "sessionId": string;
+  "startAt"?: string;
+  "endAt"?: string;
+  "locationText"?: string;
+  "locationSupplement"?: string;
+  "longitude"?: number | null;
+  "latitude"?: number | null;
+  "capacity"?: number | null;
+}
+
+export interface ScheduleRootEditDto {
+  "startAt"?: string;
+  "endAt"?: string;
+  "location"?: string;
+  "locationSupplement"?: string;
+  "locationLongitude"?: number;
+  "locationLatitude"?: number;
+  "capacity"?: number | null;
 }
 
 export interface UploadUrlResponseDto {
