@@ -232,6 +232,7 @@ export class ActivitiesController {
       dto.attachmentId,
       currentUser,
       this.buildAuditMeta(req),
+      dto.expectedUpdatedAt,
     );
   }
 
@@ -260,6 +261,7 @@ export class ActivitiesController {
       dto.attachmentIds,
       currentUser,
       this.buildAuditMeta(req),
+      dto.expectedUpdatedAt,
     );
   }
 

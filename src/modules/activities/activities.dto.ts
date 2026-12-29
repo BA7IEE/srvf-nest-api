@@ -233,6 +233,18 @@ export class ActivityResponseDto {
 // 列表精简版:不返 content / galleryImageUrls / registrationSchema(评审稿 §5.1)。
 export class ActivityDetailResponseDto extends ActivityResponseDto {
   @ApiPropertyOptional({
+    type: [String],
+    description: '有图片编辑权时提供，须与签名图集等长才能编辑',
+  })
+  editableGalleryAttachmentIds?: string[];
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '有图片编辑权时提供，空值表示未设封面',
+  })
+  editableCoverAttachmentId?: string | null;
+
+  @ApiPropertyOptional({
     type: () => [String],
     description: '可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。',
   })
@@ -550,6 +562,14 @@ export class CreateActivityDto {
 // 顺序因此是:建活动(draft)→ 用通用附件接口以 ownerType='activity' 上传 → 设封面。
 
 export class SetActivityCoverDto {
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: '读取活动图片时的活动版本。旧客户端可省略。',
+  })
+  @OmittableOnly()
+  @IsDateString({ strict: true })
+  expectedUpdatedAt?: string;
+
   @ApiProperty({
     description: '封面对应的 activity 附件 id(必须属于本活动);传 null 清空封面',
     nullable: true,
@@ -562,6 +582,14 @@ export class SetActivityCoverDto {
 }
 
 export class SetActivityGalleryDto {
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: '读取活动图片时的活动版本。旧客户端可省略。',
+  })
+  @OmittableOnly()
+  @IsDateString({ strict: true })
+  expectedUpdatedAt?: string;
+
   @ApiProperty({
     description:
       '图集附件 id 有序数组(每个都必须属于本活动);传 [] 清空图集。顺序即展示顺序,不去重之外不重排',

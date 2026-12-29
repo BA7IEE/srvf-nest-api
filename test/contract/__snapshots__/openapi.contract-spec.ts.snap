@@ -243,6 +243,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "object",
       },
+      "editableCoverAttachmentId": {
+        "description": "有图片编辑权时提供，空值表示未设封面",
+        "nullable": true,
+        "type": "string",
+      },
+      "editableGalleryAttachmentIds": {
+        "description": "有图片编辑权时提供，须与签名图集等长才能编辑",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
       "endAt": {
         "description": "结束时间(ISO 8601)",
         "format": "date-time",
@@ -14550,6 +14562,18 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         ],
         "type": "string",
       },
+      "editableCoverAttachmentId": {
+        "description": "有图片编辑权时提供，空值表示未设封面",
+        "nullable": true,
+        "type": "string",
+      },
+      "editableGalleryAttachmentIds": {
+        "description": "有图片编辑权时提供，须与签名图集等长才能编辑",
+        "items": {
+          "type": "string",
+        },
+        "type": "array",
+      },
       "gradeCodes": {
         "description": "可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。",
         "items": {
@@ -25767,6 +25791,39 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "ConfirmEffectiveDto": {
+    "properties": {
+      "activityChange": {
+        "$ref": "#/components/schemas/ScheduleRootEditDto",
+      },
+      "change": {
+        "$ref": "#/components/schemas/ScheduleEditDto",
+      },
+      "confirmation": {
+        "type": "boolean",
+      },
+      "expectedSnapshotHash": {
+        "type": "string",
+      },
+      "intent": {
+        "enum": [
+          "publish_now",
+          "change_now",
+        ],
+        "type": "string",
+      },
+      "operationKey": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "intent",
+      "confirmation",
+      "expectedSnapshotHash",
+      "operationKey",
+    ],
+    "type": "object",
+  },
   "ConfirmUploadDto": {
     "properties": {
       "checksum": {
@@ -29407,6 +29464,121 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "EffectiveComparisonDto": {
+    "properties": {
+      "activityId": {
+        "type": "string",
+      },
+      "before": {
+        "items": {
+          "$ref": "#/components/schemas/EffectiveSessionDto",
+        },
+        "type": "array",
+      },
+      "isOnline": {
+        "type": "boolean",
+      },
+      "isPublicRegistration": {
+        "type": "boolean",
+      },
+      "organizationId": {
+        "type": "string",
+      },
+      "organizationName": {
+        "type": "string",
+      },
+      "overview": {
+        "$ref": "#/components/schemas/EffectiveOverviewDto",
+      },
+      "previousOverview": {
+        "$ref": "#/components/schemas/EffectiveOverviewDto",
+      },
+      "recipientCount": {
+        "type": "number",
+      },
+      "registrationModeCode": {
+        "type": "string",
+      },
+      "requiresInsurance": {
+        "type": "boolean",
+      },
+      "sessions": {
+        "items": {
+          "$ref": "#/components/schemas/EffectiveSessionDto",
+        },
+        "type": "array",
+      },
+      "snapshotHash": {
+        "type": "string",
+      },
+      "statusCode": {
+        "type": "string",
+      },
+      "title": {
+        "type": "string",
+      },
+      "visibilityCode": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "organizationName",
+      "visibilityCode",
+      "registrationModeCode",
+      "isOnline",
+      "overview",
+      "activityId",
+      "title",
+      "organizationId",
+      "statusCode",
+      "requiresInsurance",
+      "isPublicRegistration",
+      "sessions",
+      "previousOverview",
+      "before",
+      "recipientCount",
+      "snapshotHash",
+    ],
+    "type": "object",
+  },
+  "EffectiveOverviewDto": {
+    "properties": {
+      "capacity": {
+        "nullable": true,
+        "type": "number",
+      },
+      "endAt": {
+        "type": "string",
+      },
+      "location": {
+        "type": "string",
+      },
+      "locationLatitude": {
+        "nullable": true,
+        "type": "string",
+      },
+      "locationLongitude": {
+        "nullable": true,
+        "type": "string",
+      },
+      "locationSupplement": {
+        "type": "string",
+      },
+      "startAt": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "startAt",
+      "endAt",
+      "location",
+      "locationSupplement",
+      "locationLongitude",
+      "locationLatitude",
+      "capacity",
+    ],
+    "type": "object",
+  },
   "EffectivePermissionsResponseDto": {
     "properties": {
       "permissions": {
@@ -29426,6 +29598,42 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "EffectivePreviewDto": {
+    "properties": {
+      "activityChange": {
+        "$ref": "#/components/schemas/ScheduleRootEditDto",
+      },
+      "change": {
+        "$ref": "#/components/schemas/ScheduleEditDto",
+      },
+      "intent": {
+        "enum": [
+          "publish_now",
+          "change_now",
+        ],
+        "type": "string",
+      },
+    },
+    "required": [
+      "intent",
+    ],
+    "type": "object",
+  },
+  "EffectiveReceiptDto": {
+    "properties": {
+      "activityId": {
+        "type": "string",
+      },
+      "receiptId": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "receiptId",
+      "activityId",
+    ],
+    "type": "object",
+  },
   "EffectiveRoleDto": {
     "properties": {
       "code": {
@@ -29442,6 +29650,124 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     "required": [
       "code",
       "displayName",
+    ],
+    "type": "object",
+  },
+  "EffectiveSessionDto": {
+    "properties": {
+      "capacity": {
+        "nullable": true,
+        "type": "number",
+      },
+      "endAt": {
+        "type": "string",
+      },
+      "latitude": {
+        "nullable": true,
+        "type": "string",
+      },
+      "locationSupplement": {
+        "type": "string",
+      },
+      "locationText": {
+        "type": "string",
+      },
+      "longitude": {
+        "nullable": true,
+        "type": "string",
+      },
+      "name": {
+        "type": "string",
+      },
+      "sessionId": {
+        "type": "string",
+      },
+      "startAt": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "sessionId",
+      "name",
+      "startAt",
+      "endAt",
+      "locationText",
+      "locationSupplement",
+      "capacity",
+      "longitude",
+      "latitude",
+    ],
+    "type": "object",
+  },
+  "EffectiveTargetDto": {
+    "properties": {
+      "activityId": {
+        "type": "string",
+      },
+      "isOnline": {
+        "type": "boolean",
+      },
+      "isPublicRegistration": {
+        "type": "boolean",
+      },
+      "organizationId": {
+        "type": "string",
+      },
+      "organizationName": {
+        "type": "string",
+      },
+      "overview": {
+        "$ref": "#/components/schemas/EffectiveOverviewDto",
+      },
+      "registrationModeCode": {
+        "type": "string",
+      },
+      "requiresInsurance": {
+        "type": "boolean",
+      },
+      "sessions": {
+        "items": {
+          "$ref": "#/components/schemas/EffectiveSessionDto",
+        },
+        "type": "array",
+      },
+      "statusCode": {
+        "type": "string",
+      },
+      "title": {
+        "type": "string",
+      },
+      "visibilityCode": {
+        "type": "string",
+      },
+    },
+    "required": [
+      "organizationName",
+      "visibilityCode",
+      "registrationModeCode",
+      "isOnline",
+      "overview",
+      "activityId",
+      "title",
+      "organizationId",
+      "statusCode",
+      "requiresInsurance",
+      "isPublicRegistration",
+      "sessions",
+    ],
+    "type": "object",
+  },
+  "EffectiveTargetsDto": {
+    "properties": {
+      "items": {
+        "items": {
+          "$ref": "#/components/schemas/EffectiveTargetDto",
+        },
+        "type": "array",
+      },
+    },
+    "required": [
+      "items",
     ],
     "type": "object",
   },
@@ -38307,6 +38633,80 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "ScheduleEditDto": {
+    "properties": {
+      "capacity": {
+        "nullable": true,
+        "type": "number",
+      },
+      "endAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+      "latitude": {
+        "nullable": true,
+        "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
+      },
+      "locationText": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string",
+      },
+      "longitude": {
+        "nullable": true,
+        "type": "number",
+      },
+      "sessionId": {
+        "maxLength": 64,
+        "minLength": 8,
+        "type": "string",
+      },
+      "startAt": {
+        "format": "date-time",
+        "type": "string",
+      },
+    },
+    "required": [
+      "sessionId",
+    ],
+    "type": "object",
+  },
+  "ScheduleRootEditDto": {
+    "properties": {
+      "capacity": {
+        "minimum": 1,
+        "nullable": true,
+        "type": "number",
+      },
+      "endAt": {
+        "type": "string",
+      },
+      "location": {
+        "maxLength": 200,
+        "type": "string",
+      },
+      "locationLatitude": {
+        "type": "number",
+      },
+      "locationLongitude": {
+        "type": "number",
+      },
+      "locationSupplement": {
+        "description": "具体集合点或位置补充，不能代替地图标准地址。空串清空。",
+        "maxLength": 2000,
+        "type": "string",
+      },
+      "startAt": {
+        "type": "string",
+      },
+    },
+    "type": "object",
+  },
   "SendLoginSmsCodeDto": {
     "properties": {
       "phone": {
@@ -38539,6 +38939,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "nullable": true,
         "type": "string",
       },
+      "expectedUpdatedAt": {
+        "description": "读取活动图片时的活动版本。旧客户端可省略。",
+        "format": "date-time",
+        "type": "string",
+      },
     },
     "required": [
       "attachmentId",
@@ -38554,6 +38959,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         },
         "type": "array",
       },
+      "expectedUpdatedAt": {
+        "description": "读取活动图片时的活动版本。旧客户端可省略。",
+        "format": "date-time",
+        "type": "string",
+      },
     },
     "required": [
       "attachmentIds",
@@ -38565,6 +38975,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       "attachmentId": {
         "description": "封面对应的 activity 附件 id(必须属于本活动);传 null 清空封面",
         "nullable": true,
+        "type": "string",
+      },
+      "expectedUpdatedAt": {
+        "description": "读取活动图片时的活动版本。旧客户端可省略。",
+        "format": "date-time",
         "type": "string",
       },
     },
@@ -38581,6 +38996,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "type": "string",
         },
         "type": "array",
+      },
+      "expectedUpdatedAt": {
+        "description": "读取活动图片时的活动版本。旧客户端可省略。",
+        "format": "date-time",
+        "type": "string",
       },
     },
     "required": [
@@ -59914,6 +60334,797 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
         },
       ],
       "summary": "发布审核工作台(按显式 reviewer RoleBinding 的组织范围过滤) [rbac: activity-review.read.request]",
+      "tags": [
+        "Admin - Activity Publish Reviews",
+      ],
+    },
+  },
+  "/api/admin/v1/activity-publish-reviews/effective/drafts": {
+    "get": {
+      "operationId": "AdminActivityPublishReviewsController_listEffectiveDrafts",
+      "parameters": [],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/EffectiveTargetsDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20032: 活动已有待处理的发布审核; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
+                    "enum": [
+                      20032,
+                      20144,
+                    ],
+                    "example": 20032,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动已有待处理的发布审核",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动已有待处理的发布审核(code=20032) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "查询有发布权的普通草稿 [rbac: activity.publish.record]",
+      "tags": [
+        "Admin - Activity Publish Reviews",
+      ],
+    },
+  },
+  "/api/admin/v1/activity-publish-reviews/effective/{id}/confirm": {
+    "post": {
+      "operationId": "AdminActivityPublishReviewsController_confirmEffective",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ConfirmEffectiveDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/EffectiveReceiptDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20032: 活动已有待处理的发布审核; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
+                    "enum": [
+                      20032,
+                      20144,
+                    ],
+                    "example": 20032,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动已有待处理的发布审核",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动已有待处理的发布审核(code=20032) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "明确确认直接生效，不处理待审申请 [rbac: activity.publish.record]",
+      "tags": [
+        "Admin - Activity Publish Reviews",
+      ],
+    },
+  },
+  "/api/admin/v1/activity-publish-reviews/effective/{id}/preview": {
+    "post": {
+      "operationId": "AdminActivityPublishReviewsController_previewEffective",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EffectivePreviewDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/EffectiveComparisonDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20032: 活动已有待处理的发布审核; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
+                    "enum": [
+                      20032,
+                      20144,
+                    ],
+                    "example": 20032,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动已有待处理的发布审核",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动已有待处理的发布审核(code=20032) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "核对直接发布或场次变更，不生效 [rbac: activity.publish.record]",
+      "tags": [
+        "Admin - Activity Publish Reviews",
+      ],
+    },
+  },
+  "/api/admin/v1/activity-publish-reviews/effective/{id}/target": {
+    "get": {
+      "operationId": "AdminActivityPublishReviewsController_getEffectiveTarget",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/EffectiveTargetsDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20032: 活动已有待处理的发布审核; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
+                    "enum": [
+                      20032,
+                      20144,
+                    ],
+                    "example": 20032,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动已有待处理的发布审核",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动已有待处理的发布审核(code=20032) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "读取本活动直接操作范围 [rbac: activity.publish.record]",
       "tags": [
         "Admin - Activity Publish Reviews",
       ],
@@ -125182,6 +126393,797 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
       ],
     },
   },
+  "/api/app/v1/my/managed-activities/effective/drafts": {
+    "get": {
+      "operationId": "AppManagedActivitiesController_listEffectiveDrafts",
+      "parameters": [],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/EffectiveTargetsDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20032: 活动已有待处理的发布审核; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
+                    "enum": [
+                      20032,
+                      20144,
+                    ],
+                    "example": 20032,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动已有待处理的发布审核",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动已有待处理的发布审核(code=20032) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "查询有发布权的普通草稿 [auth]",
+      "tags": [
+        "Mobile - Managed Activities",
+      ],
+    },
+  },
+  "/api/app/v1/my/managed-activities/effective/{id}/confirm": {
+    "post": {
+      "operationId": "AppManagedActivitiesController_confirmEffective",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ConfirmEffectiveDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/EffectiveReceiptDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20032: 活动已有待处理的发布审核; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
+                    "enum": [
+                      20032,
+                      20144,
+                    ],
+                    "example": 20032,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动已有待处理的发布审核",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动已有待处理的发布审核(code=20032) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "明确确认直接生效，不处理待审申请 [auth]",
+      "tags": [
+        "Mobile - Managed Activities",
+      ],
+    },
+  },
+  "/api/app/v1/my/managed-activities/effective/{id}/preview": {
+    "post": {
+      "operationId": "AppManagedActivitiesController_previewEffective",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EffectivePreviewDto",
+            },
+          },
+        },
+        "required": true,
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/EffectiveComparisonDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20032: 活动已有待处理的发布审核; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
+                    "enum": [
+                      20032,
+                      20144,
+                    ],
+                    "example": 20032,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动已有待处理的发布审核",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动已有待处理的发布审核(code=20032) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "核对直接发布或场次变更，不生效 [auth]",
+      "tags": [
+        "Mobile - Managed Activities",
+      ],
+    },
+  },
+  "/api/app/v1/my/managed-activities/effective/{id}/target": {
+    "get": {
+      "operationId": "AppManagedActivitiesController_getEffectiveTarget",
+      "parameters": [
+        {
+          "description": "资源主键(cuid 字符串)",
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "example": "cl9z3a8b00000abcd1234efgh",
+            "maxLength": 64,
+            "minLength": 8,
+            "type": "string",
+          },
+        },
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "业务码,0 表示成功",
+                    "example": 0,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "$ref": "#/components/schemas/EffectiveTargetsDto",
+                  },
+                  "message": {
+                    "example": "ok",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "",
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "40000: 请求参数错误",
+                    "enum": [
+                      40000,
+                    ],
+                    "example": 40000,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "请求参数错误",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "请求参数错误(code=40000)",
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "30100: 无权执行此操作",
+                    "enum": [
+                      30100,
+                    ],
+                    "example": 30100,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "无权执行此操作",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "无权执行此操作(code=30100)",
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20001: 活动不存在",
+                    "enum": [
+                      20001,
+                    ],
+                    "example": 20001,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动不存在",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动不存在(code=20001)",
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "20032: 活动已有待处理的发布审核; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
+                    "enum": [
+                      20032,
+                      20144,
+                    ],
+                    "example": 20032,
+                    "type": "integer",
+                  },
+                  "data": {
+                    "example": null,
+                    "nullable": true,
+                    "type": "object",
+                  },
+                  "message": {
+                    "example": "活动已有待处理的发布审核",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "data",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "description": "活动已有待处理的发布审核(code=20032) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
+        },
+      },
+      "security": [
+        {
+          "bearer": [],
+        },
+      ],
+      "summary": "读取本活动直接操作范围 [auth]",
+      "tags": [
+        "Mobile - Managed Activities",
+      ],
+    },
+  },
   "/api/app/v1/my/managed-activities/emergency": {
     "post": {
       "operationId": "AppManagedActivityCreationController_emergency",
@@ -131707,7 +133709,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "App 发起人在持有效发布审核 grant 时直接发布 [auth]",
+      "summary": "旧入口仅提交发布审核 [auth]",
       "tags": [
         "Mobile - Managed Activities",
       ],

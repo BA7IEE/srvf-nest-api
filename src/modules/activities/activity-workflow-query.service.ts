@@ -62,6 +62,8 @@ export const managedActivitySelect = {
   // P2-14 刀 A:封面 / 图集按 key 现签(不读裸 URL 遗留列)。
   coverImageKey: true,
   galleryImageKeys: true,
+  galleryAttachmentIds: true,
+  coverAttachmentId: true,
   currentClosureRevision: true,
   createdAt: true,
   updatedAt: true,
@@ -261,6 +263,14 @@ export class ActivityWorkflowQueryService {
 
     return {
       activity: await this.toProjection(row),
+      ...(row.statusCode === 'published' &&
+      row.initiator?.id === memberId &&
+      user.memberId === memberId
+        ? {
+            editableGalleryAttachmentIds: row.galleryAttachmentIds,
+            editableCoverAttachmentId: row.coverAttachmentId,
+          }
+        : {}),
       ...(row.statusCode === 'draft' && row.initiator?.id === memberId
         ? {
             gradeCodes,

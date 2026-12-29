@@ -88,6 +88,14 @@ function documented4xxCodes(operation: OpenApiOperation | undefined): number[] {
 const EXPECTED_ROUTES: ReadonlyArray<
   readonly [Lowercase<'get' | 'post' | 'put' | 'patch' | 'delete'>, string]
 > = [
+  ['get', '/api/app/v1/my/managed-activities/effective/drafts'],
+  ['get', '/api/app/v1/my/managed-activities/effective/{id}/target'],
+  ['post', '/api/app/v1/my/managed-activities/effective/{id}/preview'],
+  ['post', '/api/app/v1/my/managed-activities/effective/{id}/confirm'],
+  ['get', '/api/admin/v1/activity-publish-reviews/effective/drafts'],
+  ['get', '/api/admin/v1/activity-publish-reviews/effective/{id}/target'],
+  ['post', '/api/admin/v1/activity-publish-reviews/effective/{id}/preview'],
+  ['post', '/api/admin/v1/activity-publish-reviews/effective/{id}/confirm'],
   // D7-2: Human/App fact-correction lifecycle.  Submit/resubmit create a new
   // immutable request; review/prepare/commit deliberately remain separate
   // actions so a client cannot collapse the approval and posting boundaries.
@@ -1276,7 +1284,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 709;
+const EXPECTED_ROUTE_COUNT = 717;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -1293,6 +1301,17 @@ function schemaAllowsNull(schema: OpenApiSchema | undefined): boolean {
 
 // 至少必须出现的 schema(DTO)清单。新增重要 DTO 时按需扩充。
 const EXPECTED_SCHEMAS: readonly string[] = [
+  'ScheduleEditDto',
+  'ScheduleRootEditDto',
+  'EffectivePreviewDto',
+  'ConfirmEffectiveDto',
+  'EffectiveOverviewDto',
+  'EffectiveSessionDto',
+  'EffectiveTargetDto',
+  'EffectiveTargetsDto',
+  'EffectiveComparisonDto',
+  'EffectiveReceiptDto',
+
   'MemberPhoneChangeDto',
   'MemberPhoneIsolationDto',
   'MemberPhoneReviewDto',

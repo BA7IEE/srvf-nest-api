@@ -1,3 +1,11 @@
+import { IdParamDto } from '../../../common/dto/id-param.dto';
+import {
+  EffectivePreviewDto,
+  ConfirmEffectiveDto,
+  EffectiveComparisonDto,
+  EffectiveTargetsDto,
+  EffectiveReceiptDto,
+} from '../activity-effective.dto';
 import {
   Body,
   Controller,
@@ -172,6 +180,105 @@ export class AppManagedActivitiesController {
     return this.outcomeReports.query(dto.activityIds, user);
   }
 
+  @Get('effective/drafts')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '查询有发布权的普通草稿 [auth]' })
+  @ApiWrappedOkResponse(EffectiveTargetsDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+  )
+  async listEffectiveDrafts(@CurrentUser() user: CurrentUserPayload): Promise<EffectiveTargetsDto> {
+    await this.resolveMemberId(user);
+    return this.service.reviews.effectiveTargets(user);
+  }
+
+  @Get('effective/:id/target')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '读取本活动直接操作范围 [auth]' })
+  @ApiWrappedOkResponse(EffectiveTargetsDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+  )
+  async getEffectiveTarget(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: IdParamDto,
+  ): Promise<EffectiveTargetsDto> {
+    await this.resolveMemberId(user);
+    return this.service.reviews.effectiveTargets(user, params.id);
+  }
+
+  @Post('effective/:id/preview')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '核对直接发布或场次变更，不生效 [auth]' })
+  @ApiWrappedOkResponse(EffectiveComparisonDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+  )
+  async previewEffective(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: IdParamDto,
+    @Body() dto: EffectivePreviewDto,
+  ): Promise<EffectiveComparisonDto> {
+    await this.resolveMemberId(user);
+    return this.service.reviews.effective(params.id, dto, user);
+  }
+
+  @Post('effective/:id/confirm')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: '明确确认直接生效，不处理待审申请 [auth]' })
+  @ApiWrappedOkResponse(EffectiveReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+  )
+  async confirmEffective(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: IdParamDto,
+    @Body() dto: ConfirmEffectiveDto,
+    @Req() req: Request,
+  ): Promise<EffectiveReceiptDto> {
+    await this.resolveMemberId(user);
+    return this.service.reviews.effective(params.id, dto, user, this.auditMeta(req));
+  }
   @Get(':activityId/outcome-report')
   @RequiresPermission('activity.outcome.read', {
     admission: 'app-member',
@@ -598,6 +705,7 @@ export class AppManagedActivitiesController {
       dto.attachmentId,
       user,
       this.auditMeta(req),
+      dto.expectedUpdatedAt,
     );
     return this.service.detail(params.activityId, memberId, user);
   }
@@ -632,6 +740,7 @@ export class AppManagedActivitiesController {
       dto.attachmentIds,
       user,
       this.auditMeta(req),
+      dto.expectedUpdatedAt,
     );
     return this.service.detail(params.activityId, memberId, user);
   }
@@ -1627,7 +1736,7 @@ export class AppManagedActivitiesController {
     engine: 'authz-scoped',
   })
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'App 发起人在持有效发布审核 grant 时直接发布 [auth]' })
+  @ApiOperation({ summary: '旧入口仅提交发布审核 [auth]' })
   @ApiWrappedOkResponse(AppManagedActivityDetailDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,

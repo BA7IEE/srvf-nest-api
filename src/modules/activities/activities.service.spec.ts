@@ -2,6 +2,7 @@ import { Prisma, Role, UserStatus } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
+import { ActivityLifecycleService } from './activity-lifecycle.service';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -341,6 +342,7 @@ function makeAuthzMock(
   decision: { allow: boolean; reason: string } = { allow: true, reason: 'matched' },
 ) {
   return {
+    can: jest.fn().mockResolvedValue(decision.allow),
     getActivityManagementScope: jest.fn().mockResolvedValue({
       hasPermission: true,
       global: true,
@@ -562,6 +564,28 @@ describe('ActivitiesService (characterization)', () => {
       expect(res.locationLatitude).toBe('39.915');
       expect(res.registrationSchema).toEqual({ fields: ['name'] });
       expect(res.content).toEqual({ blocks: [1] });
+    });
+
+    it('已发布图片编号只对有本活动编辑权的人返回', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findFirst.mockResolvedValue(
+        makeActivityRow({
+          statusCode: 'published',
+          coverAttachmentId: 'cover',
+          galleryAttachmentIds: ['a', 'b'],
+        }),
+      );
+      const authz = makeAuthzMock();
+      const service = makeService(prisma, { authz });
+      const user = makeCurrentUser();
+      expect(await service.findOne('act-1', user)).toMatchObject({
+        editableCoverAttachmentId: 'cover',
+        editableGalleryAttachmentIds: ['a', 'b'],
+      });
+      authz.can.mockResolvedValue(false);
+      const restricted = await service.findOne('act-1', user);
+      expect(restricted).not.toHaveProperty('editableCoverAttachmentId');
+      expect(restricted).not.toHaveProperty('editableGalleryAttachmentIds');
     });
 
     it('null 字段透传 null(Decimal / json 全 null)', async () => {
@@ -1467,6 +1491,53 @@ describe('ActivitiesService (characterization)', () => {
 
   // ============ G. cancel:state-machine + cancelReason 兜底 ============
   describe('cancel — state-machine & cancelReason', () => {
+    it('手机已发活动取消必须明确确认，发起人也不能替代负责人授权', async () => {
+      const tx = {};
+      const user = makeCurrentUser();
+      const activities = {
+        lockActivityForLifecycle: jest.fn().mockResolvedValue({
+          id: 'act-1',
+          statusCode: 'published',
+          initiatorMemberId: user.memberId,
+        }),
+        cancelLocked: jest.fn(),
+      };
+      const responsibilityPolicy = {
+        assertOwnerOrOverride: jest.fn().mockRejectedValue(new Error('denied')),
+      };
+      const lifecycle = Object.assign(
+        Object.create(ActivityLifecycleService.prototype) as ActivityLifecycleService,
+        {
+          prisma: { $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) },
+          activities,
+          responsibilityPolicy,
+        },
+      ) as ActivityLifecycleService;
+      const command = { strongConfirmed: false, reason: 'weather', operationKey: 'local-cancel' };
+      await expect(lifecycle.cancel('act-1', command, user, META)).rejects.toEqual(
+        new BizException(BizCode.BAD_REQUEST),
+      );
+      expect(activities.lockActivityForLifecycle).not.toHaveBeenCalled();
+      await expect(
+        lifecycle.cancel('act-1', { ...command, strongConfirmed: true }, user, META),
+      ).rejects.toThrow('denied');
+      expect(responsibilityPolicy.assertOwnerOrOverride).toHaveBeenCalledWith(tx, 'act-1', user);
+      expect(activities.cancelLocked).not.toHaveBeenCalled();
+    });
+    it('未获取消授权拒绝且不更新', async () => {
+      const prisma = makePrismaMock();
+      const authz = makeAuthzMock({ allow: false, reason: 'revoked' });
+      const service = makeService(prisma, { authz });
+      const user = makeCurrentUser();
+      await expect(service.cancel('act-1', makeCancelDto('weather'), user, META)).rejects.toThrow();
+      expect(authz.explain).toHaveBeenCalledWith(
+        user,
+        'activity.cancel.record',
+        { type: 'activity', id: 'act-1' },
+        undefined,
+      );
+      expect(prisma.activity.update).not.toHaveBeenCalled();
+    });
     it('已 cancelled → 抛 decision.biz;不 update', async () => {
       const prisma = makePrismaMock();
       const stateMachine = makeStateMachineMock(DENY_DECISION);

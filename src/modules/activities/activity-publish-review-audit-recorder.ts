@@ -11,6 +11,8 @@ export class ActivityPublishReviewAuditRecorder {
     activityId: string;
     reviewId: string;
     operation:
+      | 'activity-direct-change'
+      | 'activity-direct-publish'
       | 'publish-review-submit'
       | 'publish-review-approve'
       | 'publish-review-return'

@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:f4b10847636c180da785fd7b094260c743cccc60a55fb19888a354f686728aca
+// inputDigest: sha256:91a22c187dfdaac1e96f989cd1e8f160ee0bdbfb7a187e8465225500c6257f51
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -215,6 +215,7 @@ import type {
   CertificateWorkbenchStatsDto,
   ClaimLegacyActivityDto,
   ClaimStandardSummaryDto,
+  ConfirmEffectiveDto,
   ConfirmUploadDto,
   ContentAdminDetailDto,
   ContentAdminListItemDto,
@@ -256,6 +257,13 @@ import type {
   DashboardRegistrationsSummaryDto,
   DashboardSummaryResponseDto,
   DurationHistogramDto,
+  EffectiveComparisonDto,
+  EffectiveOverviewDto,
+  EffectivePreviewDto,
+  EffectiveReceiptDto,
+  EffectiveSessionDto,
+  EffectiveTargetDto,
+  EffectiveTargetsDto,
   EmergencyContactInputDto,
   EmergencyContactResponseDto,
   EvaluateRecruitmentApplicationDto,
@@ -407,6 +415,8 @@ import type {
   RoleBindingResponseDto,
   RosterContactRequestDto,
   RosterContactResponseDto,
+  ScheduleEditDto,
+  ScheduleRootEditDto,
   SendNotificationSmsDto,
   SetActivityCoverDto,
   SetActivityGalleryDto,
@@ -763,6 +773,22 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 发布审核工作台(按显式 reviewer RoleBinding 的组织范围过滤) [rbac: activity-review.read.request] */
     AdminActivityPublishReviewsControllerList(query?: { "page"?: number; "pageSize"?: number; "status"?: "pending" | "approved" | "returned" | "withdrawn" | "cancelled"; "requestType"?: "initial" | "change"; "organizationId"?: string; "includeDescendants"?: boolean; "initiatorQ"?: string; "activityQ"?: string; "submittedFrom"?: string; "submittedTo"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AdminActivityPublishReviewReadResponseDto[] }>> {
       return fetcher<PageResultDto & { "items": AdminActivityPublishReviewReadResponseDto[] }>({ method: "GET", path: "/api/admin/v1/activity-publish-reviews", query });
+    },
+    /** 查询有发布权的普通草稿 [rbac: activity.publish.record] */
+    AdminActivityPublishReviewsControllerListEffectiveDrafts(): Promise<ApiEnvelope<EffectiveTargetsDto>> {
+      return fetcher<EffectiveTargetsDto>({ method: "GET", path: "/api/admin/v1/activity-publish-reviews/effective/drafts" });
+    },
+    /** 明确确认直接生效，不处理待审申请 [rbac: activity.publish.record] */
+    AdminActivityPublishReviewsControllerConfirmEffective(id: string, body: ConfirmEffectiveDto): Promise<ApiEnvelope<EffectiveReceiptDto>> {
+      return fetcher<EffectiveReceiptDto>({ method: "POST", path: `/api/admin/v1/activity-publish-reviews/effective/${id}/confirm`, body });
+    },
+    /** 核对直接发布或场次变更，不生效 [rbac: activity.publish.record] */
+    AdminActivityPublishReviewsControllerPreviewEffective(id: string, body: EffectivePreviewDto): Promise<ApiEnvelope<EffectiveComparisonDto>> {
+      return fetcher<EffectiveComparisonDto>({ method: "POST", path: `/api/admin/v1/activity-publish-reviews/effective/${id}/preview`, body });
+    },
+    /** 读取本活动直接操作范围 [rbac: activity.publish.record] */
+    AdminActivityPublishReviewsControllerGetEffectiveTarget(id: string): Promise<ApiEnvelope<EffectiveTargetsDto>> {
+      return fetcher<EffectiveTargetsDto>({ method: "GET", path: `/api/admin/v1/activity-publish-reviews/effective/${id}/target` });
     },
     /** 发布审核详情 [rbac: activity-review.read.request] */
     AdminActivityPublishReviewsControllerFindOne(id: string): Promise<ApiEnvelope<AdminActivityPublishReviewReadResponseDto>> {

@@ -54,6 +54,14 @@ export class AppManagedActivityParamsDto {
 // 详见 activities.dto.ts 同名 DTO 上的注释。
 
 export class SetAppManagedActivityCoverDto {
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: '读取活动图片时的活动版本。旧客户端可省略。',
+  })
+  @OmittableOnly()
+  @IsDateString({ strict: true })
+  expectedUpdatedAt?: string;
+
   @ApiProperty({
     description: '封面对应的 activity 附件 id(必须属于本活动);传 null 清空封面',
     nullable: true,
@@ -66,6 +74,14 @@ export class SetAppManagedActivityCoverDto {
 }
 
 export class SetAppManagedActivityGalleryDto {
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: '读取活动图片时的活动版本。旧客户端可省略。',
+  })
+  @OmittableOnly()
+  @IsDateString({ strict: true })
+  expectedUpdatedAt?: string;
+
   @ApiProperty({
     description: '图集附件 id 有序数组(每个都必须属于本活动);传 [] 清空图集',
     type: [String],
@@ -682,6 +698,18 @@ export class AppManagedActivityClosureDto {
 }
 
 export class AppManagedActivityDetailDto {
+  @ApiPropertyOptional({
+    type: [String],
+    description: '有图片编辑权时提供，须与签名图集等长才能编辑',
+  })
+  editableGalleryAttachmentIds?: string[];
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: '有图片编辑权时提供，空值表示未设封面',
+  })
+  editableCoverAttachmentId?: string | null;
+
   @ApiPropertyOptional({
     type: () => [String],
     description: '可编辑的活动级队员等级限制。空数组为不限，未返回时请勿覆盖已有资格条件。',

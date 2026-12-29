@@ -58,7 +58,7 @@ export class AppManagedActivitiesService {
     private readonly activities: ActivitiesService,
     private readonly positions: ActivityPositionsService,
     private readonly drafts: ActivityDraftService,
-    private readonly reviews: ActivityPublishReviewService,
+    readonly reviews: ActivityPublishReviewService,
     private readonly responsibilities: ActivityResponsibilityService,
     private readonly workflowQuery: ActivityWorkflowQueryService,
     @Inject(appConfig.KEY)
