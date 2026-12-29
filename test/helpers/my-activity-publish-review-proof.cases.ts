@@ -28,47 +28,149 @@ type Fixture = {
 
 type Plan = {
   'Node Type': string;
+  'Subplan Name'?: string;
   'Relation Name'?: string;
+  'Index Name'?: string;
   'Actual Rows': number;
   'Actual Loops': number;
+  'Rows Removed by Filter'?: number;
+  'Rows Removed by Join Filter'?: number;
   'Shared Hit Blocks': number;
   'Shared Read Blocks': number;
+  'Shared Written Blocks': number;
+  'Temp Read Blocks': number;
   'Temp Written Blocks': number;
   Plans?: Plan[];
 };
 
-async function measurePage(db: PrismaService, actor: { userId: string; memberId: string }) {
-  const query = pendingReviewsQuery(actor, { page: 1, pageSize: 2 });
-  const [row] = await db.$queryRaw<
-    Array<{ 'QUERY PLAN': Array<{ Plan: Plan; 'Execution Time': number }> }>
-  >(Prisma.sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`);
-  const [{ Plan: root, 'Execution Time': executionMs }] = row['QUERY PLAN'];
-  expect(root['Actual Rows']).toBe(2);
-  expect(root['Actual Loops']).toBe(1);
-  const scans = (node: Plan): Plan[] => [
-    ...(node['Relation Name'] ? [node] : []),
-    ...(node.Plans ?? []).flatMap(scans),
-  ];
-  const relations = scans(root).map((node) => ({
-    table: node['Relation Name'],
-    scan: node['Node Type'],
-    rows: node['Actual Rows'],
-    loops: node['Actual Loops'],
-  }));
-  expect(relations.map((r) => r.table)).toEqual(
-    expect.arrayContaining(['activity_publish_reviews', 'audit_logs']),
+// Compare only the changed evidence join with 2c4ab144. All Prisma parameters stay bound.
+function previousJoin(query: Prisma.Sql) {
+  const original = query.strings.map((part) =>
+    part
+      .replace(/WHERE EXISTS \(SELECT 1 FROM candidates\)\s+AND success/, 'WHERE success')
+      .replace(
+        /\), by_review AS MATERIALIZED \([\s\S]*?SELECT \* FROM by_review/,
+        `), related AS (
+      SELECT c.id, s.* FROM candidates c
+      JOIN submissions s ON s.extra->>'reviewId' = c.id`,
+      ),
   );
-  // Only aggregate diagnostics, never plan predicates or rows with synthetic identities.
-  console.info(
-    'MY_PENDING_REVIEW_COST',
-    JSON.stringify({
-      executionMs,
-      sharedHits: root['Shared Hit Blocks'],
-      sharedReads: root['Shared Read Blocks'],
-      tempWrites: root['Temp Written Blocks'],
-      relations,
-    }),
-  );
+  const previous = Prisma.sql(original, ...query.values);
+  expect(previous.sql).not.toContain('by_review');
+  expect(previous.sql).toContain("JOIN submissions s ON s.extra->>'reviewId' = c.id");
+  return previous;
+}
+
+function receipts(query: Prisma.Sql) {
+  const boundary = '), owners AS (';
+  const n = query.strings.findIndex((part) => part.includes(boundary));
+  if (n < 0) throw new Error('Missing receipt CTE');
+  const end = query.strings[n].split(boundary)[0] + ') SELECT * FROM receipts';
+  return Prisma.sql([...query.strings.slice(0, n), end], ...query.values.slice(0, n));
+}
+
+async function measurePage(
+  tx: Prisma.TransactionClient,
+  actor: { userId: string; memberId: string },
+  sample: 'history' | 'empty' | 'many',
+  total: number,
+) {
+  const full = pendingReviewsQuery(actor, { page: 1, pageSize: 100 });
+  const actual = await tx.$queryRaw<{ id: string | null; total: number }[]>(full);
+  expect(actual).toEqual(await tx.$queryRaw(previousJoin(full)));
+  expect(actual.filter((row) => row.id !== null)).toHaveLength(total);
+  expect(actual.map((row) => row.total)).toEqual(Array<number>(Math.max(1, total)).fill(total));
+
+  // Compare the multiset before eligibility checks too. Losing either copy of a duplicate
+  // could otherwise be hidden by a different reason for denying the same review.
+  const prior = receipts(previousJoin(full));
+  const current = receipts(full);
+  const [comparison] = await tx.$queryRaw<{ diff: number; copies: number }[]>`
+    WITH old_rows AS (${prior}), new_rows AS (${current}), delta AS (
+      (SELECT * FROM old_rows EXCEPT ALL SELECT * FROM new_rows)
+      UNION ALL
+      (SELECT * FROM new_rows EXCEPT ALL SELECT * FROM old_rows)
+    )
+    SELECT (SELECT count(*)::int FROM delta) AS diff,
+      (SELECT count(*)::int FROM new_rows WHERE copies > 1) AS copies`;
+  expect(comparison.diff).toBe(0);
+  if (sample === 'history') expect(comparison.copies).toBeGreaterThan(0);
+
+  const page = pendingReviewsQuery(actor, { page: 1, pageSize: 2 });
+  const queries = { previous: previousJoin(page), current: page };
+  const times = { previous: [] as number[], current: [] as number[] };
+  const order = ['previous', 'current'] as const;
+  // Alternate on the same snapshot. Check work performed, never elapsed time.
+  for (let round = 0; round < 3; round++) {
+    for (const mode of round % 2 ? [...order].reverse() : order) {
+      const [row] = await tx.$queryRaw<
+        Array<{ 'QUERY PLAN': Array<{ Plan: Plan; 'Execution Time': number }> }>
+      >(Prisma.sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${queries[mode]}`);
+      const [{ Plan: root, 'Execution Time': executionMs }] = row['QUERY PLAN'];
+      expect(root['Actual Rows']).toBe(total === 0 ? 1 : 2);
+      expect(root['Actual Loops']).toBe(1);
+      times[mode].push(executionMs);
+      const relations: Array<{
+        table: string;
+        parent: string;
+        scan: string;
+        index?: string;
+        byReview: boolean;
+        rows: number;
+        loops: number;
+        filtered: number;
+      }> = [];
+      let joinFiltered = 0;
+      function visit(node: Plan, parent = 'root', byReview = false) {
+        const scoped = byReview || node['Subplan Name'] === 'CTE by_review';
+        const table = node['Relation Name'];
+        joinFiltered += (node['Rows Removed by Join Filter'] ?? 0) * node['Actual Loops'];
+        if (table)
+          relations.push({
+            table,
+            parent,
+            scan: node['Node Type'],
+            index: node['Index Name'] ?? node.Plans?.[0]?.['Index Name'],
+            byReview: scoped,
+            rows: node['Actual Rows'],
+            loops: node['Actual Loops'],
+            filtered: node['Rows Removed by Filter'] ?? 0,
+          });
+        for (const child of node.Plans ?? []) visit(child, node['Node Type'], scoped);
+      }
+      visit(root);
+      expect(relations.map((r) => r.table)).toEqual(
+        expect.arrayContaining(['activity_publish_reviews', 'audit_logs']),
+      );
+      const audit = relations.filter((r) => r.table === 'audit_logs');
+      if (mode === 'current') {
+        if (sample === 'empty') expect(audit.every((r) => r.loops === 0)).toBe(true);
+        else {
+          expect(audit.filter((r) => r.byReview).reduce((count, r) => count + r.loops, 0)).toBe(1);
+          expect(audit.some((r) => r.loops > 1 && r.rows + r.filtered >= 500)).toBe(false);
+        }
+      }
+      if (round !== 2) continue;
+      // Aggregate diagnostics only. Do not print predicates, bound parameters or row values.
+      console.info(
+        'MY_PENDING_REVIEW_COST',
+        JSON.stringify({
+          sample,
+          mode,
+          total,
+          ...comparison,
+          executionMs: times[mode],
+          joinFiltered,
+          sharedHits: root['Shared Hit Blocks'],
+          sharedReads: root['Shared Read Blocks'],
+          sharedWrites: root['Shared Written Blocks'],
+          tempReads: root['Temp Read Blocks'],
+          tempWrites: root['Temp Written Blocks'],
+          relations,
+        }),
+      );
+    }
+  }
 }
 
 export function registerPendingReviewProofCases(getFixture: () => Fixture) {
@@ -326,7 +428,36 @@ export function registerPendingReviewProofCases(getFixture: () => Fixture) {
         items: expected,
       });
     }
-    await measurePage(db, { userId: user.id, memberId: member.id });
+    const many = await sender('many');
+    const bulk = { userId: many.user.id, memberId: many.member.id };
+    await db.$transaction(
+      async (tx) => {
+        await measurePage(tx, { userId: user.id, memberId: member.id }, 'history', expected.length);
+        await measurePage(tx, bulk, 'empty', 0);
+        const batch = Array.from({ length: 64 }, (_, i) => ({
+          ...current,
+          id: 'bulk-review-' + i,
+          activityId: 'bulk-activity-' + i,
+          submittedByUserId: bulk.userId,
+        }));
+        await tx.activity.createMany({
+          data: batch.map((item) => ({
+            ...activities[0],
+            id: item.activityId,
+            initiatorMemberId: bulk.memberId,
+          })),
+        });
+        await tx.activityPublishReview.createMany({ data: batch });
+        await tx.auditLog.createMany({
+          data: batch.map((item) => ({
+            ...events[0],
+            ...submissionAudit(item, bulk.memberId),
+          })),
+        });
+        await measurePage(tx, bulk, 'many', batch.length);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
 
     const state = () =>
       Promise.all([

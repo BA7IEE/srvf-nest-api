@@ -54,13 +54,16 @@ function ownedReviews({ userId, memberId }: Identity, target?: WithdrawalTarget)
     ), submissions AS NOT MATERIALIZED (
       SELECT "resourceType", "resourceId", "actorUserId", context->'extra' AS extra
       FROM "audit_logs"
-      WHERE success AND event = 'activity.publish'
+      WHERE EXISTS (SELECT 1 FROM candidates)
+        AND success AND event = 'activity.publish'
         AND context #>> '{extra,operation}' = 'publish-review-submit'
+    ), by_review AS MATERIALIZED (
+      -- There is no reviewId index. Build a set of candidate IDs once, then scan successful
+      -- submissions once and keep each matching row, including duplicates on other resources.
+      SELECT s.extra->>'reviewId' AS id, s.* FROM submissions s
+      WHERE jsonb_exists((SELECT jsonb_object_agg(id, true) FROM candidates), s.extra->>'reviewId')
     ), related AS (
-      -- Gather conflicts BEFORE checking actor, version, JSON types or digest. A misplaced
-      -- resource or a damaged review ID must not turn a frozen submission into a legacy one.
-      SELECT c.id, s.* FROM candidates c
-      JOIN submissions s ON s.extra->>'reviewId' = c.id
+      SELECT * FROM by_review
       UNION ALL
       SELECT c.id, s.* FROM candidates c
       JOIN submissions s ON s."resourceType" = 'activity' AND s."resourceId" = c."activityId"
