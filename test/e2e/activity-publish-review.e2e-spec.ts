@@ -689,6 +689,10 @@ describe('activity responsibility workflow gate=true publish review', () => {
       .set('Authorization', creatorAuth)
       .send({ title: changed, organizationId })
       .expect(200);
+    await prisma.activity.update({
+      where: { id },
+      data: { initiatorMemberId: reviewerMemberId, description: changed, content: changed },
+    });
     const path = '/api/admin/v1/activity-publish-reviews';
     const history = await request(httpServer(app))
       .get(`${path}/${review.id}`)
@@ -696,7 +700,9 @@ describe('activity responsibility workflow gate=true publish review', () => {
       .expect(200);
     expect(history.body.data).toMatchObject({
       activityTitle: title,
-      snapshot: { activity: { title } },
+      initiatorMemberId: null,
+      organizationId,
+      snapshot: { activity: { title, coverImageUrl: null, galleryImageUrls: null } },
     });
     expect(JSON.stringify(history.body.data)).not.toContain(changed);
     for (const activityQ of [title, changed]) {
@@ -706,6 +712,13 @@ describe('activity responsibility workflow gate=true publish review', () => {
         .query({ activityQ })
         .expect(200);
       expect(list.body.data.total).toBe(activityQ === title ? 1 : 0);
+      expect(JSON.stringify(list.body.data)).not.toContain(changed);
+      if (activityQ === title)
+        expect(list.body.data.items[0]).toMatchObject({
+          activityTitle: title,
+          initiatorMemberId: null,
+          organizationId,
+        });
     }
   });
 
