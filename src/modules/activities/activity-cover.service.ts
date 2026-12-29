@@ -1,3 +1,5 @@
+import { assertAdminDraftVisible } from './activity-draft-access-query';
+
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -143,7 +145,7 @@ export class ActivityCoverService {
       // (不暴露成 403 —— 沿 lockAndFindManagedActivityOrThrow 的既有语义)。
       const current =
         surface === 'admin'
-          ? await this.access.lockAndFindActivityOrThrow(activityId, tx)
+          ? await this.access.lockAndFindActivityOrThrow(activityId, tx, user)
           : await this.access.lockAndFindManagedActivityOrThrow(activityId, user, tx);
 
       // 旧客户端可以省略图片版本，等待活动锁期间的撤权仍须生效。
@@ -183,6 +185,7 @@ export class ActivityCoverService {
     });
 
     const full = await this.access.findActivityOrThrow(updated.id);
+    await assertAdminDraftVisible(this.prisma, full, user);
     return toResponseDto(full, await this.images.signImages(full));
   }
 

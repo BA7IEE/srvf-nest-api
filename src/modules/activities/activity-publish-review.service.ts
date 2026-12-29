@@ -236,6 +236,14 @@ export class ActivityPublishReviewService {
         where: {
           id: activityId,
           deletedAt: null,
+          AND: [
+            {
+              OR: [
+                { statusCode: 'published' },
+                ...(actor.memberId ? [{ initiatorMemberId: actor.memberId }] : []),
+              ],
+            },
+          ],
           organizationId: scope.global ? undefined : { in: scope.organizationIds },
           OR: [
             { visibilityCode: null },
@@ -379,6 +387,8 @@ export class ActivityPublishReviewService {
       const authorize = async (replay = false) => {
         const actor = await loadActiveUserIdentityInTx(tx, user.id);
         if (!actor) throw deny();
+        if (a.statusCode === 'draft' && (!actor.memberId || actor.memberId !== a.initiatorMemberId))
+          throw deny();
         const scope = await this.authz.getVisibleOrganizationScope(
           actor,
           'activity.publish.record',

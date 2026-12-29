@@ -6,7 +6,7 @@ import { ActivityNotificationProducer } from './activity-notification-producer';
 import { hashCanonical } from './activity-publish-review-idempotency';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 
-const actor = { id: 'operator', role: 'USER', memberId: 'publisher' } as CurrentUserPayload;
+const actor = { id: 'operator', role: 'USER', memberId: 'original' } as CurrentUserPayload;
 const activityId = 'activity-test';
 const meta = { requestId: 'test', ip: null, ua: null };
 const publish = { intent: 'publish_now' };
@@ -65,7 +65,7 @@ function fixture(published = false, time = false, contribution = false) {
   const tx = {
     $queryRaw: () => [a],
     user: { findFirst: () => actor },
-    activity: { findUniqueOrThrow: () => a },
+    activity: { findMany: jest.fn(() => []), findUniqueOrThrow: () => a },
     activityResponsibilityAssignment: {
       findFirst: jest.fn<null | { id: string; memberId: string }, []>(() => null),
     },
@@ -128,6 +128,34 @@ function fixture(published = false, time = false, contribution = false) {
   return { a, svc, command, snapshot, grants, tx, owner, log, apply, rules, create, enqueue };
 }
 describe('explicit immediate effects', () => {
+  it.each([undefined, activityId])(
+    'limits draft discovery to the live initiator (%s)',
+    async (id) => {
+      const f = fixture();
+      await f.svc.effectiveTargets(actor, id);
+      expect(f.tx.activity.findMany.mock.calls[0]).toMatchObject([
+        {
+          where: {
+            AND: [{ OR: [{ statusCode: 'published' }, { initiatorMemberId: actor.memberId }] }],
+          },
+        },
+      ]);
+    },
+  );
+  it.each(['other', null])(
+    'denies preview and confirmation after identity changes to %s',
+    async (memberId) => {
+      const f = fixture();
+      const { send } = await f.command();
+      f.tx.user.findFirst = () => ({ ...actor, memberId });
+      const forbidden = { biz: { code: 30100 } };
+      await expect(f.command()).rejects.toMatchObject(forbidden);
+      await expect(send()).rejects.toMatchObject(forbidden);
+      expect(f.create).not.toHaveBeenCalled();
+      expect(f.apply).not.toHaveBeenCalled();
+      expect(f.enqueue).not.toHaveBeenCalled();
+    },
+  );
   it.each([
     [true, false],
     [false, true],

@@ -1,3 +1,6 @@
+import { assertAdminDraftVisible } from './activity-draft-access-query';
+import { isPrivateDraft } from './activity-draft-privacy';
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { readActivityGrades } from './qualification-rule-set-version.service';
 import { assertActivityReadAudience } from './app-activity-visibility';
 import { selectPlaceAudience, visibleLocation } from './app-activity-place-audience';
@@ -382,14 +385,28 @@ export class ActivityAccessService {
     return found;
   }
 
-  async lockAndFindActivityOrThrow(id: string, tx: PrismaTx): Promise<ActivityFullRow> {
+  private async assertLockedDraft(tx: PrismaTx, row: ActivityFullRow, user: CurrentUserPayload) {
+    if (!isPrivateDraft(row)) return;
+    const actor = await loadActiveUserIdentityInTx(tx, user.id);
+    if (!actor || actor.memberId !== user.memberId || actor.role !== user.role)
+      throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    await assertAdminDraftVisible(tx, row, actor);
+  }
+
+  async lockAndFindActivityOrThrow(
+    id: string,
+    tx: PrismaTx,
+    user?: CurrentUserPayload,
+  ): Promise<ActivityFullRow> {
     const locked = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM "Activity"
       WHERE id = ${id} AND "deletedAt" IS NULL
       FOR UPDATE
     `;
     if (locked.length === 0) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    return this.findActivityOrThrow(id, tx);
+    const row = await this.findActivityOrThrow(id, tx);
+    if (user) await this.assertLockedDraft(tx, row, user);
+    return row;
   }
 
   /**
@@ -427,6 +444,7 @@ export class ActivityAccessService {
       select: activitySafeSelect,
     });
     if (!found) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    await this.assertLockedDraft(tx, found, currentUser);
     return found;
   }
 
@@ -442,14 +460,11 @@ export class ActivityAccessService {
     const { row, audience, gradeCodes } = await this.prisma.$transaction(
       async (tx) => {
         const row = await this.findActivityOrThrow(id, tx);
+        await assertAdminDraftVisible(tx, row, currentUser);
         assertActivityStatusReadable(row.statusCode, currentUser);
         const audience = await this.assertReadAudience(tx, row, currentUser);
         const gradeCodes =
-          row.statusCode === 'draft' &&
-          ((!!currentUser.memberId && row.initiatorMemberId === currentUser.memberId) ||
-            currentUser.role === Role.SUPER_ADMIN)
-            ? (await readActivityGrades(tx, id)).codes
-            : undefined;
+          row.statusCode === 'draft' ? (await readActivityGrades(tx, id)).codes : undefined;
         return { row, audience, gradeCodes };
       },
       { isolationLevel: 'RepeatableRead' },

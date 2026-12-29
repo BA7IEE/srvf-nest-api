@@ -12,6 +12,7 @@ const user = {
 };
 function setup() {
   const tx = {
+    user: { findFirst: jest.fn().mockResolvedValue(user) },
     activity: { findFirst: jest.fn().mockResolvedValue(null) },
     activityResponsibilityAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
   };
@@ -34,6 +35,17 @@ describe('C1 D2b responsibility permission caller transaction', () => {
         { type: 'activity', id: 'activity' },
         client,
       );
+    },
+  );
+  it.each([null, 'other', 'member'])(
+    'does not delegate private draft management to an override (%s)',
+    async (memberId) => {
+      const { service, explain, tx, client } = setup();
+      tx.user.findFirst.mockResolvedValue({ ...user, memberId });
+      await expect(
+        service.assertDraftInitiator(client, 'activity', { ...user, role: Role.SUPER_ADMIN }),
+      ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_NOT_FOUND });
+      expect(explain).not.toHaveBeenCalled();
     },
   );
   it('active owner retains the existing ownership short circuit', async () => {

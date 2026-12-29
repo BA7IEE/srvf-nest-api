@@ -1,3 +1,4 @@
+import { isPrivateDraft } from './activity-draft-privacy';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -52,6 +53,7 @@ export class ActivityContributionPolicySelectionAccess {
         organizationId: true,
         statusCode: true,
         archivedFromStatusCode: true,
+        publishedAt: true,
         initiatorMemberId: true,
       },
     });
@@ -69,10 +71,10 @@ export class ActivityContributionPolicySelectionAccess {
       throw new BizException(BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_REFERENCE_UNAVAILABLE);
     }
 
-    if (surface === 'app') {
+    if (surface === 'app' || isPrivateDraft(activity)) {
       const responsibilityStatus =
         activity.statusCode === 'archived' ? activity.archivedFromStatusCode : activity.statusCode;
-      if (responsibilityStatus === 'draft') {
+      if (responsibilityStatus === 'draft' || isPrivateDraft(activity)) {
         if (!actor.memberId || actor.memberId !== activity.initiatorMemberId) {
           throw new BizException(
             BizCode.ACTIVITY_CONTRIBUTION_POLICY_SELECTION_REFERENCE_UNAVAILABLE,

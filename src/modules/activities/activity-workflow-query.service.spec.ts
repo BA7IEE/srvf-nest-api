@@ -123,6 +123,21 @@ describe('ActivityWorkflowQueryService', () => {
     expect(attendanceGroupBy).not.toHaveBeenCalled();
     expect(activityFindMany).toHaveBeenCalledTimes(1);
     expect(activityCount).toHaveBeenCalledTimes(1);
+    // Assignment rows must never widen draft scope, even before mapping relationship.
+    const filter = {
+      where: {
+        AND: {
+          OR: [
+            { statusCode: { notIn: ['draft', 'archived', 'cancelled'] } },
+            { statusCode: 'archived', archivedFromStatusCode: { not: 'draft' } },
+            { statusCode: 'cancelled', publishedAt: { not: null } },
+            { initiatorMemberId: 'member-1' },
+          ],
+        },
+      },
+    };
+    expect(activityFindMany.mock.calls[0]).toMatchObject([filter]);
+    expect(activityCount.mock.calls[0]).toMatchObject([filter]);
   });
 
   // ===== 归档默认不显示(2026-08-25 拍板②)=====

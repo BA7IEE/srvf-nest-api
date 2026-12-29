@@ -1,3 +1,4 @@
+import { adminDraftScope } from '../activities/activity-draft-access-query';
 import { randomBytes } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -249,6 +250,32 @@ export class AttachmentAccessService {
     }
   }
 
+  async visibleActivities(rows: SafeAttachment[], user: CurrentUserPayload) {
+    const ids = [...new Set(rows.filter((r) => r.ownerType === 'activity').map((r) => r.ownerId))];
+    if (!ids.length) return new Set<string>();
+    const found = await this.prisma.activity.findMany({
+      where: {
+        id: { in: ids },
+        deletedAt: null,
+        AND: await adminDraftScope(this.prisma, user, ids),
+      },
+      select: { id: true },
+    });
+    return new Set(found.map((r) => r.id));
+  }
+
+  async assertActivityVisible(
+    id: string,
+    user: CurrentUserPayload,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const found = await client.activity.findFirst({
+      where: { id, deletedAt: null, AND: await adminDraftScope(client, user, [id]) },
+      select: { id: true },
+    });
+    if (!found) throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+  }
+
   // 3. 构造 RbacResource(沿 D7 §6.3):member / certificate 都映射到 RBAC 'member';
   //    activity 无需 resource(不触发 .self)。
   //    certificate 需先查 Certificate.memberId,再构造 resource。
@@ -480,7 +507,16 @@ export class AttachmentAccessService {
     user: CurrentUserPayload,
     row: SafeAttachment,
     certificateMemberById?: ReadonlyMap<string, string>,
+    visibleActivities?: ReadonlySet<string>,
   ): Promise<boolean> {
+    if (row.ownerType === 'activity') {
+      if (
+        visibleActivities
+          ? !visibleActivities.has(row.ownerId)
+          : !(await this.visibleActivities([row], user)).has(row.ownerId)
+      )
+        return false;
+    }
     if (isInternalRegistrationAttachmentOwner(row.ownerType)) return false;
     if (
       row.ownerType === 'certificate' &&

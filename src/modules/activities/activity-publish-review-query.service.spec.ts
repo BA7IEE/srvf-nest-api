@@ -21,7 +21,10 @@ function review(id: string, activityTypeCode?: string) {
 
 function setup() {
   const labels = jest.fn();
-  const list = jest.fn();
+  const list = jest.fn<
+    Promise<unknown[]>,
+    [{ where: { activity: { title?: unknown }; snapshot?: unknown } }]
+  >();
   const findUnique = jest.fn();
   const scope = jest.fn().mockResolvedValue({ hasPermission: true, organizationIds: ['org'] });
   const explain = jest.fn().mockResolvedValue({ allow: true, resource: { organizationId: 'org' } });
@@ -114,4 +117,14 @@ it('does not read any dictionary label for a rejected list or detail scope', asy
   expect(findUnique).not.toHaveBeenCalled();
   expect(participation).not.toHaveBeenCalled();
   expect(labels).not.toHaveBeenCalled();
+});
+
+it('searches only the submitted title after later edits', async () => {
+  const { service, list, labels } = setup();
+  list.mockResolvedValue([]);
+  labels.mockResolvedValue([]);
+  await service.list({ ...query, activityQ: '旧标题' }, user);
+  const where = list.mock.calls[0][0].where;
+  expect(where.activity.title).toBeUndefined();
+  expect(where.snapshot).toMatchObject({ path: ['activity', 'title'], string_contains: '旧标题' });
 });

@@ -93,10 +93,10 @@ function makeHarness(current: Record<string, unknown>, closedAt: Date | null = n
   } as unknown as ActivitiesService;
   // 判权锚的两个 spy 单独持出:直接 `expect(policy.assertX)` 会触发
   // @typescript-eslint/unbound-method(把方法从对象上摘下来传递)。
-  const assertInitiatorOrOverride = jest.fn().mockResolvedValue(undefined);
+  const assertDraftInitiator = jest.fn().mockResolvedValue(undefined);
   const assertOwnerOrOverride = jest.fn().mockResolvedValue(undefined);
   const responsibilityPolicy = {
-    assertInitiatorOrOverride,
+    assertDraftInitiator,
     assertOwnerOrOverride,
   } as unknown as ActivityResponsibilityPolicy;
   const auditRecorder = {
@@ -115,7 +115,7 @@ function makeHarness(current: Record<string, unknown>, closedAt: Date | null = n
     service,
     activityUpdate,
     activityFindUnique,
-    assertInitiatorOrOverride,
+    assertDraftInitiator,
     assertOwnerOrOverride,
   };
 }
@@ -226,10 +226,10 @@ describe('ActivityArchiveService', () => {
     });
 
     it('草稿以发起人为锚判权(草稿没有责任行,要 owner 会让草稿谁都归不了档)', async () => {
-      const { service, assertInitiatorOrOverride, assertOwnerOrOverride } =
+      const { service, assertDraftInitiator, assertOwnerOrOverride } =
         makeHarness(makeActivityRow());
       await service.archive('act-1', { operationKey: 'op-archive-1' }, user, auditMeta);
-      expect(assertInitiatorOrOverride).toHaveBeenCalledTimes(1);
+      expect(assertDraftInitiator).toHaveBeenCalledTimes(1);
       expect(assertOwnerOrOverride).not.toHaveBeenCalled();
     });
   });
@@ -301,11 +301,11 @@ describe('ActivityArchiveService', () => {
     });
 
     it('归档前是草稿时,撤销仍以发起人为锚(否则草稿归档后谁都撤不回来)', async () => {
-      const { service, assertInitiatorOrOverride, assertOwnerOrOverride } = makeHarness(
+      const { service, assertDraftInitiator, assertOwnerOrOverride } = makeHarness(
         archivedRow('draft'),
       );
       await service.unarchive('act-1', { operationKey: 'op-unarchive-1' }, user, auditMeta);
-      expect(assertInitiatorOrOverride).toHaveBeenCalledTimes(1);
+      expect(assertDraftInitiator).toHaveBeenCalledTimes(1);
       expect(assertOwnerOrOverride).not.toHaveBeenCalled();
     });
   });

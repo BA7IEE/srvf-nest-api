@@ -262,6 +262,7 @@ function makePrismaMock() {
     .fn<Promise<Array<Record<string, unknown>>>, [unknown]>()
     .mockResolvedValue([{ id: 'locked-row' }]);
   const prisma = {
+    auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     attachment,
     storageObject,
     registrationFormAnswer,
@@ -603,8 +604,22 @@ describe('AttachmentsService (characterization)', () => {
       });
     });
 
+    it('does not sign another initiator’s attachment even with global read permission', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findFirst.mockResolvedValue(null);
+      prisma.attachment.findFirst.mockResolvedValue(
+        makeAttachmentRow({ ownerType: 'activity', ownerId: 'private' }),
+      );
+      const provider = makeProviderMock();
+      const service = makeService(prisma, { provider, rbac: makeRbacMock(true) });
+      await expect(
+        service.getById('att-1', makeCurrentUser({ role: Role.SUPER_ADMIN })),
+      ).rejects.toMatchObject({ biz: BizCode.ATTACHMENT_NOT_FOUND });
+      expect(provider.generateDownloadUrl).not.toHaveBeenCalled();
+    });
     it('activity owner → action=attachment.view.activity(无 scope 后缀),resource=undefined', async () => {
       const prisma = makePrismaMock();
+      prisma.activity.findFirst.mockResolvedValue({ id: 'act-1', statusCode: 'published' });
       const rbac = makeRbacMock(true);
       prisma.attachment.findFirst.mockResolvedValue(
         makeAttachmentRow({ ownerType: 'activity', ownerId: 'act-1' }),
@@ -1034,6 +1049,7 @@ describe('AttachmentsService (characterization)', () => {
       const storageConsistency = makeStorageConsistencyMock(provider, makeRecorderMock());
       const row = makeAttachmentRow({ id: 'image1', ownerType: 'activity', ownerId: 'activity-1' });
       prisma.attachment.findFirst.mockResolvedValue(row);
+      prisma.activity.findFirst.mockResolvedValue({ id: 'activity-1', statusCode: 'published' });
       prisma.activity.findUnique.mockResolvedValue({
         content: { format: 'markdown', body: '![集合点](attachment:image1)' },
       });

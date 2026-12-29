@@ -493,9 +493,10 @@ export class AttachmentsService {
       readableRows.filter((row) => row.ownerType === 'certificate').map((row) => row.ownerId),
     );
 
+    const activities = await this.access.visibleActivities(readableRows, user);
     const visible: SafeAttachment[] = [];
     for (const row of readableRows) {
-      if (await this.access.canViewAttachment(user, row, certificateMemberById)) {
+      if (await this.access.canViewAttachment(user, row, certificateMemberById, activities)) {
         visible.push(row);
       }
     }
@@ -515,6 +516,7 @@ export class AttachmentsService {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
 
+    if (row.ownerType === 'activity') await this.access.assertActivityVisible(row.ownerId, user);
     // 2. 判 view 权限(Q13:不存在 + 无权统一返 13001)
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       row.ownerType as AttachmentOwnerType,
@@ -552,6 +554,8 @@ export class AttachmentsService {
       await this.access.assertOwnerExists(query.ownerType as AttachmentOwnerType, query.ownerId);
     }
 
+    if (query.ownerType === 'activity')
+      await this.access.assertActivityVisible(query.ownerId, user);
     // 3. 拉全部归属附件,逐条 ownership 过滤
     const allRows = await this.prisma.attachment.findMany({
       where: { ownerType: query.ownerType, ownerId: query.ownerId },
@@ -559,9 +563,10 @@ export class AttachmentsService {
       orderBy: { createdAt: 'desc' },
     });
     const readableRows = await this.storageConsistency.filterMetadataVisible(allRows);
+    const activities = await this.access.visibleActivities(readableRows, user);
     const visible: SafeAttachment[] = [];
     for (const row of readableRows) {
-      if (await this.access.canViewAttachment(user, row, certificateMemberById)) {
+      if (await this.access.canViewAttachment(user, row, certificateMemberById, activities)) {
         visible.push(row);
       }
     }

@@ -58,6 +58,8 @@ export type ActivityPublishReviewViewRow = Prisma.ActivityPublishReviewGetPayloa
 @Injectable()
 export class ActivityPublishReviewPresenter {
   toDto(row: ActivityPublishReviewViewRow): ActivityPublishReviewResponseDto {
+    const snapshot = row.snapshot as { activity?: { title?: unknown } } | null;
+    const title = snapshot?.activity?.title;
     return {
       id: row.id,
       activityId: row.activityId,
@@ -78,7 +80,7 @@ export class ActivityPublishReviewPresenter {
       reviewNote: row.reviewNote,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      activityTitle: row.activity.title,
+      activityTitle: typeof title === 'string' ? title : '历史申请',
       organizationId: row.activity.organizationId,
       initiatorMemberId: row.activity.initiatorMemberId,
     };

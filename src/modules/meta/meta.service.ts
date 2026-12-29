@@ -1,3 +1,4 @@
+import { adminDraftScope } from '../activities/activity-draft-access-query';
 import { Injectable } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -251,7 +252,7 @@ export class MetaService {
         deletedAt: null,
         ...(user.role === Role.USER
           ? { statusCode: { in: [...ACTIVITY_USER_VISIBLE_STATUS_CODES] } }
-          : {}),
+          : { AND: await adminDraftScope(this.prisma, user, ids) }),
       },
       select: { id: true, title: true, startAt: true, statusCode: true },
     });

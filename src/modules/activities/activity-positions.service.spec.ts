@@ -106,6 +106,19 @@ function makeMocks() {
 }
 
 describe('ActivityPositionsService', () => {
+  it('rejects even super admin before fetching private draft positions', async () => {
+    const { prisma, service } = makeMocks();
+    prisma.activity.findFirst.mockResolvedValue({
+      id: ACTIVITY_ID,
+      statusCode: 'draft',
+      initiatorMemberId: 'owner',
+      visibilityCode: 'internal',
+    });
+    await expect(
+      service.list(ACTIVITY_ID, { ...USER, role: Role.SUPER_ADMIN }),
+    ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_NOT_FOUND });
+    expect(prisma.activityPosition.findMany).not.toHaveBeenCalled();
+  });
   it.each(['draft', 'cancelled', 'archived', 'terminated'])(
     'USER 不能从列表或详情读取 %s 活动岗位，即便是发起人',
     async (statusCode) => {
@@ -184,6 +197,8 @@ describe('ActivityPositionsService', () => {
       select: {
         id: true,
         statusCode: true,
+        archivedFromStatusCode: true,
+        publishedAt: true,
         visibilityCode: true,
         organizationId: true,
         initiatorMemberId: true,

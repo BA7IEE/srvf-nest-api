@@ -283,7 +283,7 @@ export class ActivityArchiveService {
         ? (current.archivedFromStatusCode ?? current.statusCode)
         : current.statusCode;
     if (anchorStatus === 'draft') {
-      await this.responsibilityPolicy.assertInitiatorOrOverride(tx, current.id, user);
+      await this.responsibilityPolicy.assertDraftInitiator(tx, current.id, user);
       return;
     }
     await this.responsibilityPolicy.assertOwnerOrOverride(tx, current.id, user);

@@ -1,3 +1,4 @@
+import { draftVisibility } from './activity-draft-privacy';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import {
   attendanceWriteBarrier,
@@ -123,6 +124,7 @@ export class ActivityWorkflowQueryService {
   ): Promise<PageResultDto<AppManagedActivityListItemDto>> {
     const where: Prisma.ActivityWhereInput = {
       deletedAt: null,
+      AND: draftVisibility(memberId),
       // 归档默认不显示(维护者 2026-08-25 拍板②)。这是 AC-004 说的那个「负责人工作台」——
       // 归档动作就在本列表的行上,列表自己不排除已归档 = 归档了还留在原地。
       // ⚠️ 显式传 statusCode(含 'archived')时按传的来,`includeArchived` 只管默认视图那一格。
@@ -363,6 +365,7 @@ export class ActivityWorkflowQueryService {
       where: {
         id: activityId,
         deletedAt: null,
+        AND: draftVisibility(memberId),
         responsibilityAssignments: {
           some: { memberId, responsibilityType: 'owner', status: 'active' },
         },
@@ -383,6 +386,7 @@ export class ActivityWorkflowQueryService {
       where: {
         id: activityId,
         deletedAt: null,
+        AND: draftVisibility(memberId),
         ...(role === Role.SUPER_ADMIN
           ? {}
           : {

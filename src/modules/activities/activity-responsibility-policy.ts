@@ -1,3 +1,4 @@
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -49,6 +50,23 @@ export class ActivityResponsibilityPolicy {
       if (owner) return;
     }
     await this.assertOverride(activityId, user, tx);
+  }
+
+  async assertDraftInitiator(
+    tx: Prisma.TransactionClient,
+    activityId: string,
+    user: CurrentUserPayload,
+  ) {
+    const actor = await loadActiveUserIdentityInTx(tx, user.id);
+    if (
+      !actor?.memberId ||
+      actor.memberId !== user.memberId ||
+      !(await tx.activity.findFirst({
+        where: { id: activityId, initiatorMemberId: actor.memberId, deletedAt: null },
+        select: { id: true },
+      }))
+    )
+      throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
   }
 
   async assertInitiatorOrOverride(

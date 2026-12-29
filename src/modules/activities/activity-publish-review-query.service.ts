@@ -149,9 +149,17 @@ export class ActivityPublishReviewQueryService {
             },
           }
         : {}),
+      ...(query.activityQ
+        ? {
+            snapshot: {
+              path: ['activity', 'title'],
+              string_contains: query.activityQ,
+              mode: 'insensitive',
+            },
+          }
+        : {}),
       activity: {
         ...(visibleOrgIds ? { organizationId: { in: visibleOrgIds } } : {}),
-        ...(query.activityQ ? { title: { contains: query.activityQ, mode: 'insensitive' } } : {}),
         ...(query.initiatorQ
           ? {
               initiator: {

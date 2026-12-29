@@ -1,3 +1,4 @@
+import { adminDraftScope } from '../activities/activity-draft-access-query';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { beijingDateOnly } from '../../common/datetime/date-only.util';
@@ -111,6 +112,7 @@ export class ParticipationOverviewQueryService {
     const activities = await this.prisma.activity.findMany({
       where: {
         deletedAt: null,
+        AND: await adminDraftScope(this.prisma, currentUser),
         ...(organizationIds ? { organizationId: { in: organizationIds } } : {}),
         ...(query.activityTypeCode ? { activityTypeCode: query.activityTypeCode } : {}),
         ...(query.dateFrom || query.dateTo

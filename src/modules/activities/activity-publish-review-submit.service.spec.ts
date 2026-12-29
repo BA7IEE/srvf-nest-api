@@ -18,6 +18,7 @@ const command = { operationKey: 'fixture-operation-key', confirmation: true };
 function harness() {
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: activityId }]),
+    activityResponsibilityAssignment: { findFirst: jest.fn().mockResolvedValue({ id: 'owner' }) },
     activity: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({
         statusCode: 'draft',
@@ -49,7 +50,7 @@ function harness() {
     audit as never,
     {} as never,
     {} as never,
-    { buildInitial } as never,
+    { buildInitial, getTemplateResolution: () => Promise.resolve({ version: 1 }) } as never,
     { assertLockedActivityConsistent: jest.fn().mockResolvedValue(undefined) } as never,
     {} as never,
     {} as never,
@@ -118,4 +119,18 @@ describe('initial proposal form confirmation', () => {
       expect(audit.log).not.toHaveBeenCalled();
     },
   );
+});
+
+it('keeps draft template data private even with a stale owner assignment', async () => {
+  const { service, tx } = harness();
+  const other = { ...user, memberId: 'other' };
+  await expect(service.templateResolution(activityId, user)).resolves.toEqual({ version: 1 });
+  await expect(service.templateResolution(activityId, other)).rejects.toMatchObject({
+    biz: BizCode.ACTIVITY_NOT_FOUND,
+  });
+  tx.activity.findUniqueOrThrow.mockResolvedValueOnce({
+    statusCode: 'published',
+    initiatorMemberId: user.memberId,
+  });
+  await expect(service.templateResolution(activityId, other)).resolves.toEqual({ version: 1 });
 });

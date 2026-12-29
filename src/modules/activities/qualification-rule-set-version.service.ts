@@ -1,3 +1,4 @@
+import { draftVisibility } from './activity-draft-privacy';
 import {
   editableGradeCodes,
   gradeRule,
@@ -779,7 +780,8 @@ export class QualificationRuleSetVersionService {
     activityId: string,
     user: CurrentUserPayload,
   ): Prisma.ActivityWhereInput {
-    if (user.role === Role.SUPER_ADMIN) return { id: activityId, deletedAt: null };
+    if (user.role === Role.SUPER_ADMIN)
+      return { id: activityId, deletedAt: null, AND: draftVisibility(user.memberId) };
     if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
     return { id: activityId, deletedAt: null, initiatorMemberId: user.memberId };
   }

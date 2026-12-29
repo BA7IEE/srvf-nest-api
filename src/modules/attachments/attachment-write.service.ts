@@ -79,6 +79,7 @@ export class AttachmentWriteService {
     await this.access.assertOwnerExists(dto.ownerType as AttachmentOwnerType, dto.ownerId);
 
     // 3. 构造 RBAC resource + scope(scope ∈ {'self', 'other', null};null=activity 粗粒度)
+    if (dto.ownerType === 'activity') await this.access.assertActivityVisible(dto.ownerId, user);
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       dto.ownerType as AttachmentOwnerType,
       dto.ownerId,
@@ -170,6 +171,7 @@ export class AttachmentWriteService {
     }
 
     // 2. 判 update 权限(写路径;失败 → 30100 RBAC_FORBIDDEN)
+    if (row.ownerType === 'activity') await this.access.assertActivityVisible(row.ownerId, user);
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       row.ownerType as AttachmentOwnerType,
       row.ownerId,
@@ -189,6 +191,10 @@ export class AttachmentWriteService {
     let updated: SafeAttachment;
     try {
       updated = await this.prisma.$transaction(async (tx) => {
+        if (row.ownerType === 'activity') {
+          await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${row.ownerId} FOR UPDATE`;
+          await this.access.assertActivityVisible(row.ownerId, user, tx);
+        }
         const attachmentLocks = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
           SELECT "id" FROM "attachments"
           WHERE "id" = ${id}
@@ -319,6 +325,7 @@ export class AttachmentWriteService {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
     // 判 delete 权限(写路径;失败 → 30100)
+    if (row.ownerType === 'activity') await this.access.assertActivityVisible(row.ownerId, user);
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       row.ownerType as AttachmentOwnerType,
       row.ownerId,
@@ -379,6 +386,7 @@ export class AttachmentWriteService {
         await tx.$queryRaw(Prisma.sql`
           SELECT "id" FROM "Activity" WHERE "id" = ${row.ownerId} FOR UPDATE
         `);
+        await this.access.assertActivityVisible(row.ownerId, user, tx);
         const activity = await tx.activity.findUnique({
           where: { id: row.ownerId },
           select: { content: true },
@@ -455,7 +463,9 @@ export class AttachmentWriteService {
       where: {
         id: activityId,
         deletedAt: null,
-        ...(user.role === Role.SUPER_ADMIN ? {} : { initiatorMemberId: user.memberId }),
+        ...(user.role === Role.SUPER_ADMIN
+          ? { OR: [{ statusCode: 'published' }, { initiatorMemberId: user.memberId }] }
+          : { initiatorMemberId: user.memberId }),
       },
       select: { statusCode: true },
     });
@@ -497,6 +507,7 @@ export class AttachmentWriteService {
     // === Step 1-7:沿现有 create() 校验链(§6.2 9 步) ===
     await this.access.assertOwnerTypeAllowed(dto.ownerType);
     await this.access.assertOwnerExists(dto.ownerType as AttachmentOwnerType, dto.ownerId);
+    if (dto.ownerType === 'activity') await this.access.assertActivityVisible(dto.ownerId, user);
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       dto.ownerType as AttachmentOwnerType,
       dto.ownerId,
@@ -582,6 +593,8 @@ export class AttachmentWriteService {
     // Content facade. Only this wrapper owns its two short transactions.
     const guarded = await this.confirms.issueUploadConfirmGuard(dto, user);
     const guardedState = this.confirms.requireUploadConfirmContext(guarded, 'guarded');
+    if (!managed && guardedState.identity.ownerType === 'activity')
+      await this.access.assertActivityVisible(guardedState.identity.ownerId, user);
     if (managed) {
       if (
         guardedState.identity.ownerType !== 'activity' ||

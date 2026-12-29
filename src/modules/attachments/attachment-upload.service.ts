@@ -1,3 +1,5 @@
+import { adminDraftScope } from '../activities/activity-draft-access-query';
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type StorageObject } from '@prisma/client';
 
@@ -302,6 +304,21 @@ export class AttachmentUploadService {
       input.ownerTable,
       input.identity.ownerId,
     );
+    if (input.identity.ownerType === 'activity') {
+      const actor = await loadActiveUserIdentityInTx(tx, input.identity.uploadedByUserId);
+      if (
+        !actor ||
+        !(await tx.activity.findFirst({
+          where: {
+            id: input.identity.ownerId,
+            deletedAt: null,
+            AND: await adminDraftScope(tx, actor, [input.identity.ownerId]),
+          },
+          select: { id: true },
+        }))
+      )
+        throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+    }
     // CSV previews are internal attachments guarded by the locked preview job.
     // Every configurable type stays enabled until its new reference is committed.
     const isAttendancePreview =

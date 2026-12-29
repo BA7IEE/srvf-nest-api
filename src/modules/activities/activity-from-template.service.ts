@@ -1,3 +1,4 @@
+import { assertDraftVisible } from './activity-draft-privacy';
 import {
   DEFAULT_ACTIVITY_VISIBILITY,
   type ActivityVisibilityCode,
@@ -1086,6 +1087,7 @@ export class ActivityFromTemplateService {
     if (existing.createFromTemplateRequestHash !== expectedRequestHash) {
       throw new BizException(BizCode.ACTIVITY_CREATE_FROM_TEMPLATE_OPERATION_KEY_CONFLICT);
     }
+    if (existing.initiatorMemberId) assertDraftVisible(existing, user?.memberId);
     return existing;
   }
 
