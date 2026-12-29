@@ -1,6 +1,9 @@
+import { assertAdminDraftVisible } from './activity-draft-access-query';
+import { isPrivateDraft } from './activity-draft-privacy';
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import { DictItemStatus, DictTypeStatus, Prisma, Role } from '@prisma/client';
+import { DictItemStatus, DictTypeStatus, Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
@@ -411,12 +414,15 @@ export class ActivityPositionsService {
           select: {
             id: true,
             statusCode: true,
+            archivedFromStatusCode: true,
+            publishedAt: true,
             visibilityCode: true,
             organizationId: true,
             initiatorMemberId: true,
           },
         });
         if (!row) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+        await assertAdminDraftVisible(tx, row, actor);
         assertActivityStatusReadable(row.statusCode, actor);
         const audience = await assertActivityReadAudience(tx, this.authz, row, actor);
         // internal 在队员端可见，不能据此跨部门读取后台岗位。管理范围外只认承办部门的有效归属。
@@ -452,6 +458,8 @@ export class ActivityPositionsService {
         endAt: true,
         capacity: true,
         statusCode: true,
+        archivedFromStatusCode: true,
+        publishedAt: true,
         initiatorMemberId: true,
       },
     });
@@ -464,6 +472,12 @@ export class ActivityPositionsService {
     activity: ActivityWindow,
     currentUser: CurrentUserPayload,
   ): Promise<void> {
+    if (isPrivateDraft(activity)) {
+      const actor = await loadActiveUserIdentityInTx(tx, currentUser.id);
+      if (!actor || actor.memberId !== currentUser.memberId || actor.role !== currentUser.role)
+        throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      await assertAdminDraftVisible(tx, activity, actor);
+    }
     if (!this.config.activityResponsibilityWorkflow.enabled) return;
     const pendingReview = await tx.activityPublishReview.count({
       where: { activityId: activity.id, status: 'pending' },
@@ -476,13 +490,6 @@ export class ActivityPositionsService {
     }
     if (activity.statusCode !== 'draft') {
       throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
-    }
-    if (
-      activity.initiatorMemberId !== currentUser.memberId &&
-      currentUser.role !== Role.SUPER_ADMIN &&
-      !(await this.rbac.can(currentUser, 'activity-responsibility.override.record'))
-    ) {
-      throw new BizException(BizCode.RBAC_FORBIDDEN);
     }
   }
 

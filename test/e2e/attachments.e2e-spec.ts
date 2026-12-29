@@ -347,6 +347,71 @@ describe('attachments 主模块', () => {
     return created;
   };
 
+  it('keeps a private activity attachment inaccessible to a different super admin', async () => {
+    const owner = await createTestUser(app, {
+      username: 'attach-draft-owner',
+      role: Role.SUPER_ADMIN,
+    });
+    const member = await prisma.member.create({
+      data: { memberNo: 'M-DRAFT01', ...memberIdentityData('DraftOwner') },
+    });
+    await prisma.user.update({ where: { id: owner.id }, data: { memberId: member.id } });
+    const auth = (await loginAs(app, owner.username)).authHeader;
+    const source = await prisma.activity.findUniqueOrThrow({
+      where: { id: activity.id },
+      select: { organizationId: true, startAt: true, endAt: true },
+    });
+    const draft = await prisma.activity.create({
+      data: {
+        ...source,
+        title: 'Private',
+        location: 'TestLocation',
+        activityTypeCode: 'training',
+        statusCode: 'draft',
+        initiatorMemberId: member.id,
+      },
+    });
+    const path = '/api/admin/v1/attachments';
+    const ref = { ownerType: 'activity', ownerId: draft.id };
+    const created = await request(httpServer(app))
+      .post(path)
+      .set('Authorization', auth)
+      .send(buildBody(ref))
+      .expect(201);
+    const id = created.body.data.id as string;
+    const detail = `${path}/${id}`;
+    await request(httpServer(app)).get(detail).set('Authorization', auth).expect(200);
+    for (const call of [
+      request(httpServer(app)).get(detail),
+      request(httpServer(app))
+        .get(path + '/by-owner')
+        .query(ref),
+      request(httpServer(app)).patch(detail).send({ description: 'forbidden' }),
+      request(httpServer(app)).delete(detail),
+      request(httpServer(app)).post(path).send(buildBody(ref)),
+    ])
+      expectBizError(await call.set('Authorization', superAuth), BizCode.ATTACHMENT_NOT_FOUND);
+    await expect(
+      prisma.attachment.findMany({ where: ref, select: { id: true, description: true } }),
+    ).resolves.toEqual([{ id, description: null }]);
+    for (const statusCode of ['archived', 'cancelled']) {
+      for (const wasPublished of [false, true]) {
+        await prisma.activity.update({
+          where: { id: draft.id },
+          data: {
+            statusCode,
+            archivedFromStatusCode:
+              statusCode === 'archived' ? (wasPublished ? 'published' : 'draft') : null,
+            publishedAt: wasPublished ? source.startAt : null,
+          },
+        });
+        const result = await request(httpServer(app)).get(detail).set('Authorization', superAuth);
+        if (wasPublished) expect(result.body.data.id).toBe(id);
+        else expectBizError(result, BizCode.ATTACHMENT_NOT_FOUND);
+      }
+    }
+  });
+
   // ============ 权限边界 ============
 
   describe('权限边界', () => {

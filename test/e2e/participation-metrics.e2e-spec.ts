@@ -85,10 +85,15 @@ describe('participation metrics F1-F4', () => {
       select: { id: true },
     });
     activityId = activity.id;
+    const author = await prisma.member.create({
+      data: { memberNo: 'pmx-owner', ...memberIdentityData('PMXOwner') },
+    });
+    await prisma.user.update({ where: { id: superAdmin.id }, data: { memberId: author.id } });
     draftActivityId = (
       await prisma.activity.create({
         data: {
           title: 'PMX Draft Activity',
+          initiatorMemberId: author.id,
           activityTypeCode: 'pmx-type',
           organizationId: org.id,
           startAt: new Date('2099-08-10T01:00:00.000Z'),

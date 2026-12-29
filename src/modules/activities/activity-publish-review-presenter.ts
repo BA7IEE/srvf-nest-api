@@ -47,7 +47,7 @@ export const activityPublishReviewViewSelect = {
   createdAt: true,
   updatedAt: true,
   activity: {
-    select: { title: true, organizationId: true, initiatorMemberId: true },
+    select: { organizationId: true, initiatorMemberId: true },
   },
 } as const satisfies Prisma.ActivityPublishReviewSelect;
 
@@ -55,9 +55,26 @@ export type ActivityPublishReviewViewRow = Prisma.ActivityPublishReviewGetPayloa
   select: typeof activityPublishReviewViewSelect;
 }>;
 
+// 退回、撤回或取消后，当前草稿的承办组织和发起人都可能已变更。
+export const closedInitialStatuses = ['returned', 'withdrawn', 'cancelled'];
+export function historicalOrganization(
+  row: Pick<ActivityPublishReviewViewRow, 'requestType' | 'status' | 'snapshot'>,
+): string | undefined {
+  if (row.requestType !== 'initial' || !closedInitialStatuses.includes(row.status))
+    return undefined;
+  const snapshot = row.snapshot as { activity?: { organizationId?: unknown } } | null;
+  const id = snapshot?.activity?.organizationId;
+  if (typeof id !== 'string' || !id)
+    throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_SNAPSHOT_INVALID);
+  return id;
+}
+
 @Injectable()
 export class ActivityPublishReviewPresenter {
   toDto(row: ActivityPublishReviewViewRow): ActivityPublishReviewResponseDto {
+    const snapshot = row.snapshot as { activity?: { title?: unknown } } | null;
+    const title = snapshot?.activity?.title;
+    const frozenOrg = historicalOrganization(row);
     return {
       id: row.id,
       activityId: row.activityId,
@@ -78,9 +95,9 @@ export class ActivityPublishReviewPresenter {
       reviewNote: row.reviewNote,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      activityTitle: row.activity.title,
-      organizationId: row.activity.organizationId,
-      initiatorMemberId: row.activity.initiatorMemberId,
+      activityTitle: typeof title === 'string' ? title : '历史申请',
+      organizationId: frozenOrg ?? row.activity.organizationId,
+      initiatorMemberId: frozenOrg ? null : row.activity.initiatorMemberId,
     };
   }
 }

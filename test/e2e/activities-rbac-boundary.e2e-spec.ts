@@ -31,10 +31,10 @@ describe('activities RBAC 权限边界(Slow-4 T3)', () => {
   let activityTypeCode: string;
   let publishedActivityId: string;
 
-  const createDraft = async (title: string): Promise<string> => {
+  const createDraft = async (title: string, auth = saAuth): Promise<string> => {
     const res = await request(httpServer(app))
       .post('/api/admin/v1/activities')
-      .set('Authorization', saAuth)
+      .set('Authorization', auth)
       .send({
         title,
         activityTypeCode,
@@ -262,10 +262,17 @@ describe('activities RBAC 权限边界(Slow-4 T3)', () => {
           .set('Authorization', userAuth),
         BizCode.RBAC_FORBIDDEN,
       );
+      expectBizError(
+        await request(httpServer(app))
+          .delete(`/api/admin/v1/activities/${id}`)
+          .set('Authorization', admBizAuth),
+        BizCode.ACTIVITY_NOT_FOUND,
+      );
+      const ownId = await createDraft('ARB-DEL-BIZ', admBizAuth);
       expect(
         (
           await request(httpServer(app))
-            .delete(`/api/admin/v1/activities/${id}`)
+            .delete(`/api/admin/v1/activities/${ownId}`)
             .set('Authorization', admBizAuth)
         ).status,
       ).toBe(200);

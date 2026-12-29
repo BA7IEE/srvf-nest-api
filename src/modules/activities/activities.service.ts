@@ -1,3 +1,4 @@
+import { adminDraftScope } from './activity-draft-access-query';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Prisma, Role } from '@prisma/client';
@@ -259,6 +260,8 @@ export class ActivitiesService {
 
     const filters = await this.buildListScopeFilter(query, currentUser);
     this.applyStatusCodeFilter(filters, currentUser, statusCode, includeArchived);
+    if (currentUser.role !== Role.USER)
+      filters.AND = await adminDraftScope(this.prisma, currentUser);
     if (activityTypeCode !== undefined) filters.activityTypeCode = activityTypeCode;
     if (isPublicRegistration !== undefined) filters.isPublicRegistration = isPublicRegistration;
     if (q !== undefined) {
@@ -311,6 +314,8 @@ export class ActivitiesService {
 
     const filters = await this.buildListScopeFilter(query, currentUser);
     this.applyStatusCodeFilter(filters, currentUser, statusCode, includeArchived);
+    if (currentUser.role !== Role.USER)
+      filters.AND = await adminDraftScope(this.prisma, currentUser);
     if (q !== undefined) {
       filters.title = { contains: q, mode: 'insensitive' };
     }

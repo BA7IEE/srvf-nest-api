@@ -59,6 +59,11 @@ describe('audit-logs 写入迁移', () => {
 
     const admin = await createTestUser(app, { username: 'al-mig-adm', role: Role.ADMIN });
     adminId = admin.id;
+    // 本套测试单独清除创建审计，保留独立的发起人归属。
+    const author = await prisma.member.create({
+      data: { memberNo: 'al-mig-author', ...memberIdentityData('AuditAuthor') },
+    });
+    await prisma.user.update({ where: { id: adminId }, data: { memberId: author.id } });
     adminAuth = (await loginAs(app, 'al-mig-adm')).authHeader;
 
     // P0-F PR-2A:contribution-rules 写操作入口已切到 rbac.can();ADMIN 默认无 ops-admin

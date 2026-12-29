@@ -1,3 +1,4 @@
+import { draftVisibility } from './activity-draft-privacy';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -85,9 +86,10 @@ export class ActivityParticipationQueryService {
 
   private async findActivityOrThrow(
     activityId: string,
+    currentUser: CurrentUserPayload,
   ): Promise<{ id: string; statusCode: string }> {
     const activity = await this.prisma.activity.findFirst({
-      where: { id: activityId, deletedAt: null },
+      where: { id: activityId, deletedAt: null, AND: draftVisibility(currentUser.memberId) },
       select: { id: true, statusCode: true },
     });
     if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
@@ -112,7 +114,7 @@ export class ActivityParticipationQueryService {
     currentUser: CurrentUserPayload,
   ): Promise<ActivityReconciliationDto> {
     await this.assertCanReadActivity(currentUser, activityId);
-    const activity = await this.findActivityOrThrow(activityId);
+    const activity = await this.findActivityOrThrow(activityId, currentUser);
     if (activity.statusCode !== 'completed') {
       throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
     }
@@ -207,7 +209,7 @@ export class ActivityParticipationQueryService {
     currentUser: CurrentUserPayload,
   ): Promise<ActivityParticipationSummaryDto> {
     await this.assertCanReadActivity(currentUser, activityId);
-    const activity = await this.findActivityOrThrow(activityId);
+    const activity = await this.findActivityOrThrow(activityId, currentUser);
 
     // Read evidence, feedback and committed totals in batches; the exact-time selector is independent.
     const [registrations, segments, feedback, officialTime, committedByMember] = await Promise.all([

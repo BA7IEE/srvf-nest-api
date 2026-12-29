@@ -1,3 +1,4 @@
+import { assertDraftVisible } from './activity-draft-privacy';
 import { assertNoUnpublishedQualificationRules } from './activity-publish-review-access';
 import { assertStoredMapLocations } from './activity-map-location';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
@@ -97,7 +98,7 @@ export class ActivityStatusCommandService {
       const current =
         authorization === 'managed'
           ? await this.access.lockAndFindManagedActivityOrThrow(id, currentUser, tx)
-          : await this.access.lockAndFindActivityOrThrow(id, tx);
+          : await this.access.lockAndFindActivityOrThrow(id, tx, currentUser);
       if (authorization === 'managed') {
         // 与 PATCH 同一正向白名单：published 必须给出 change-review-required，而不是
         // 用 RBAC 或通用 status 码掩盖“应走变更审核”的语义。
@@ -185,14 +186,20 @@ export class ActivityStatusCommandService {
         currentUser,
         auditMeta,
       );
-      return this.presentSubmittedActivity(review.activityId);
+      return this.presentSubmittedActivity(review.activityId, currentUser);
     }
     await this.access.assertCanOrThrow(currentUser, 'activity.publish.record', {
       type: 'activity',
       id,
     });
     return this.prisma.$transaction(async (tx) => {
-      const current = await this.access.lockAndFindActivityOrThrow(id, tx);
+      const current = await this.access.lockAndFindActivityOrThrow(id, tx, currentUser);
+      await this.access.assertCanOrThrow(
+        currentUser,
+        'activity.publish.record',
+        { type: 'activity', id },
+        tx,
+      );
       await this.allocationModes.assertLockedActivityConsistent(tx, current);
 
       assertEmergencyFormalPublicationAllowed(
@@ -268,8 +275,12 @@ export class ActivityStatusCommandService {
 
   // Only used after the review submission has authorized the initiator and committed.
   // The ordinary detail endpoint still hides drafts from USER.
-  private async presentSubmittedActivity(activityId: string): Promise<ActivityResponseDto> {
+  private async presentSubmittedActivity(
+    activityId: string,
+    user: CurrentUserPayload,
+  ): Promise<ActivityResponseDto> {
     const row = await this.access.findActivityOrThrow(activityId);
+    assertDraftVisible(row, user.memberId);
     return toResponseDto(row, await this.images.signImages(row));
   }
 
@@ -295,11 +306,17 @@ export class ActivityStatusCommandService {
         currentUser,
         auditMeta,
       );
-      return this.presentSubmittedActivity(review.activityId);
+      return this.presentSubmittedActivity(review.activityId, currentUser);
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const current = await this.access.lockAndFindActivityOrThrow(id, tx);
+      const current = await this.access.lockAndFindActivityOrThrow(id, tx, currentUser);
+      await this.access.assertCanOrThrow(
+        currentUser,
+        'activity.publish.record',
+        { type: 'activity', id },
+        tx,
+      );
       if (!current.isPublicRegistration) {
         throw new BizException(BizCode.BAD_REQUEST);
       }
@@ -390,7 +407,7 @@ export class ActivityStatusCommandService {
       id,
     });
     return this.prisma.$transaction(async (tx) => {
-      const current = await this.access.lockAndFindActivityOrThrow(id, tx);
+      const current = await this.access.lockAndFindActivityOrThrow(id, tx, currentUser);
 
       return this.cancelLocked({ current, dto, currentUser, auditMeta, tx });
     });
@@ -529,7 +546,7 @@ export class ActivityStatusCommandService {
       id,
     });
     return this.prisma.$transaction(async (tx) => {
-      const current = await this.access.lockAndFindActivityOrThrow(id, tx);
+      const current = await this.access.lockAndFindActivityOrThrow(id, tx, currentUser);
       // App 等锁期间可能发生移交或撤权。只追加负责人约束，不能代替完结权限。
       const actor = resolveManagedOwner ? await resolveManagedOwner(tx) : currentUser;
       if (resolveManagedOwner) {

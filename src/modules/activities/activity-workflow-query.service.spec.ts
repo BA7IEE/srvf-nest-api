@@ -123,6 +123,21 @@ describe('ActivityWorkflowQueryService', () => {
     expect(attendanceGroupBy).not.toHaveBeenCalled();
     expect(activityFindMany).toHaveBeenCalledTimes(1);
     expect(activityCount).toHaveBeenCalledTimes(1);
+    // Assignment rows must never widen draft scope, even before mapping relationship.
+    const filter = {
+      where: {
+        AND: {
+          OR: [
+            { statusCode: { notIn: ['draft', 'archived', 'cancelled'] } },
+            { statusCode: 'archived', archivedFromStatusCode: { not: 'draft' } },
+            { statusCode: 'cancelled', publishedAt: { not: null } },
+            { initiatorMemberId: 'member-1' },
+          ],
+        },
+      },
+    };
+    expect(activityFindMany.mock.calls[0]).toMatchObject([filter]);
+    expect(activityCount.mock.calls[0]).toMatchObject([filter]);
   });
 
   // ===== 归档默认不显示(2026-08-25 拍板②)=====
@@ -455,8 +470,36 @@ describe('ActivityWorkflowQueryService', () => {
         _count: { sessions: 1, registrations: 0 },
       } as unknown as Awaited<ReturnType<typeof service.loadManaged>>;
       jest.spyOn(service, 'loadManaged').mockResolvedValue(activity);
-      return { can, authorize, prisma, read: () => service.detail('a1', 'm1', user) };
+      return { activity, can, authorize, prisma, read: () => service.detail('a1', 'm1', user) };
     }
+
+    it.each(['returned', 'withdrawn', 'cancelled'])(
+      'keeps %s initial requests with the submitting account after draft transfer',
+      async (status) => {
+        const f = fixture(false);
+        const review = {
+          id: 'previous',
+          requestType: 'initial',
+          status,
+          reviewNote: '原申请说明',
+          submittedByUserId: 'previous-user',
+        };
+        f.activity.publishReviews = [review];
+        expect((await f.read()).publishReview).toMatchObject({
+          latestRequestId: null,
+          requestType: null,
+          status: null,
+          reviewNote: null,
+        });
+        review.submittedByUserId = user.id;
+        expect((await f.read()).publishReview).toMatchObject({
+          latestRequestId: review.id,
+          requestType: 'initial',
+          status,
+          reviewNote: review.reviewNote,
+        });
+      },
+    );
 
     it('keeps outcome access separate from the active registration duty', async () => {
       const f = fixture(false);

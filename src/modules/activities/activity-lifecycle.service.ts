@@ -1,3 +1,4 @@
+import { isPrivateDraft } from './activity-draft-privacy';
 import { assertMapLocations } from './activity-map-location';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -721,8 +722,8 @@ export class ActivityLifecycleService {
   ): Promise<void> {
     // 草稿没有责任行是既定模型，取消/clone 的草稿路径以 initiator 为锚；发布后及所有
     // 后续状态则只认 active owner（或既有 override），不能把协办人当负责人。
-    if (current.statusCode === 'draft') {
-      await this.responsibilityPolicy.assertInitiatorOrOverride(tx, current.id, user);
+    if (isPrivateDraft(current)) {
+      await this.responsibilityPolicy.assertDraftInitiator(tx, current.id, user);
       return;
     }
     // 操作者在自己刚写成终态后重放同一 key 时，草稿已不再是 draft、也可能没有

@@ -1021,16 +1021,14 @@ describe('activities 模块', () => {
         organizationId: childOrgId,
       });
 
-      const historical = await prisma.activity.create({
-        data: {
-          title: '活动创建后承办组织停用',
-          activityTypeCode: activeActivityTypeCode,
-          organizationId: inactiveOrgId,
-          startAt: new Date('2099-06-01T08:00:00.000Z'),
-          endAt: new Date('2099-06-01T12:00:00.000Z'),
-          location: '梧桐山',
-          statusCode: 'draft',
-        },
+      const created = await request(httpServer(app))
+        .post('/api/admin/v1/activities')
+        .set('Authorization', adminAuth)
+        .send(baseCreatePayload({ title: '活动创建后承办组织停用' }))
+        .expect(201);
+      const historical = await prisma.activity.update({
+        where: { id: created.body.data.id as string },
+        data: { organizationId: inactiveOrgId },
         select: { id: true },
       });
       const updated = await request(httpServer(app))

@@ -285,6 +285,7 @@ describe('participation 三模块 scoped-authz HTTP 面(PR12:逐面迁移第一�
           location: '训练场',
           ...activityMapPoint,
           statusCode,
+          initiatorMemberId: statusCode === 'draft' ? teamLeaderMember.id : null,
           isPublicRegistration: true,
         },
         select: { id: true },

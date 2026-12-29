@@ -1,3 +1,4 @@
+import { assertDraftVisible } from './activity-draft-privacy';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { QualificationRuleSetVersionService } from './qualification-rule-set-version.service';
 import { DEFAULT_ACTIVITY_VISIBILITY } from './activity-visibility-codes';
@@ -125,6 +126,7 @@ export class ActivityWriteService {
             select: activitySafeSelect,
           });
           if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+          assertDraftVisible(activity, currentUser.memberId);
           return toResponseDto(activity, await this.images.signImages(activity));
         }
       }
@@ -199,7 +201,7 @@ export class ActivityWriteService {
           dto.initiatorMemberId,
           tx,
         )
-      : undefined;
+      : currentUser.memberId;
     await this.access.assertDictItemValid(
       DICT_TYPE_ACTIVITY_TYPE,
       dto.activityTypeCode,
@@ -303,7 +305,7 @@ export class ActivityWriteService {
       const current =
         authorization === 'managed'
           ? await this.access.lockAndFindManagedActivityOrThrow(id, currentUser, tx)
-          : await this.access.lockAndFindActivityOrThrow(id, tx);
+          : await this.access.lockAndFindActivityOrThrow(id, tx, currentUser);
 
       if (dto.gradeCodes !== undefined) {
         // The activity lock can outlive a role or department assignment.

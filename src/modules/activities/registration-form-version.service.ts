@@ -1,3 +1,4 @@
+import { draftVisibility } from './activity-draft-privacy';
 import { Injectable } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 
@@ -495,7 +496,7 @@ export class RegistrationFormVersionService {
     surface: 'managed' | 'admin',
   ): Prisma.ActivityWhereInput {
     if (surface === 'admin' || user.role === Role.SUPER_ADMIN)
-      return { id: activityId, deletedAt: null };
+      return { id: activityId, deletedAt: null, AND: draftVisibility(user.memberId) };
     if (!user.memberId) throw new BizException(BizCode.FORBIDDEN);
     return { id: activityId, deletedAt: null, initiatorMemberId: user.memberId };
   }

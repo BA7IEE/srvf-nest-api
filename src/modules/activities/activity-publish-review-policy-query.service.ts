@@ -1,3 +1,4 @@
+import { historicalOrganization } from './activity-publish-review-presenter';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -179,9 +180,26 @@ export class ActivityPublishReviewPolicyQueryService {
         }
         const review = await tx.activityPublishReview.findUnique({
           where: { id },
-          select: { id: true, activityId: true, baseRevision: true, snapshot: true },
+          select: {
+            id: true,
+            activityId: true,
+            baseRevision: true,
+            snapshot: true,
+            requestType: true,
+            status: true,
+          },
         });
         if (!review) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND);
+        const frozenOrg = historicalOrganization(review);
+        if (frozenOrg && frozenOrg !== decision.resource?.organizationId) {
+          const scope = await this.authz.getVisibleOrganizationScope(
+            user,
+            'activity-review.read.request',
+            tx,
+          );
+          if (!scope.hasPermission || (!scope.global && !scope.organizationIds.includes(frozenOrg)))
+            throw new BizException(BizCode.RBAC_FORBIDDEN);
+        }
         const snapshot = await this.proposals.parseStoredSnapshot(
           tx,
           review.activityId,

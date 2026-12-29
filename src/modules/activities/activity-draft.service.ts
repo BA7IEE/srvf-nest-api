@@ -1,3 +1,4 @@
+import { draftVisibility } from './activity-draft-privacy';
 import {
   assertSessionMapLocation,
   assertLocationEdit,
@@ -627,7 +628,6 @@ export class ActivityDraftService {
     activityId: string,
     user: CurrentUserPayload,
   ): Prisma.ActivityWhereInput {
-    if (user.role === Role.SUPER_ADMIN) return { id: activityId, deletedAt: null };
     return {
       id: activityId,
       deletedAt: null,
@@ -639,7 +639,11 @@ export class ActivityDraftService {
     activityId: string,
     user: CurrentUserPayload,
   ): Promise<void> {
-    const where: Prisma.ActivityWhereInput = { id: activityId, deletedAt: null };
+    const where: Prisma.ActivityWhereInput = {
+      id: activityId,
+      deletedAt: null,
+      AND: draftVisibility(user.memberId),
+    };
     if (user.role !== Role.SUPER_ADMIN) {
       const memberId = this.currentMemberId(user);
       where.OR = [

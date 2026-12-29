@@ -768,7 +768,7 @@ describe('Activity batch3 slice1 draft foundation', () => {
     expectBizError(completedRootPatch, BizCode.ACTIVITY_STATUS_INVALID);
   });
 
-  it('hides every ownership-chain miss as ACTIVITY_NOT_FOUND and still admits the SUPER_ADMIN fallback', async () => {
+  it('hides every ownership-chain miss as ACTIVITY_NOT_FOUND including SUPER_ADMIN access to another member’s private draft', async () => {
     const ownerA = await createManager('chain-a');
     const ownerB = await createManager('chain-b');
     const outsider = await createManager('chain-outsider');
@@ -836,14 +836,14 @@ describe('Activity batch3 slice1 draft foundation', () => {
       .patch(`/api/app/v1/my/managed-activities/${activityA}`)
       .set('Authorization', superAdmin.auth)
       .send({ title: 'SUPER_ADMIN 兜底编辑' });
-    expect(superPatch.status).toBe(200);
+    expectBizError(superPatch, BizCode.ACTIVITY_NOT_FOUND);
     const superPositionPatch = await request(httpServer(app))
       .patch(
         `/api/app/v1/my/managed-activities/${activityA}/sessions/${sessionA}/positions/${positionA}`,
       )
       .set('Authorization', superAdmin.auth)
       .send({ name: 'SUPER_ADMIN 兜底岗位' });
-    expect(superPositionPatch.status).toBe(200);
+    expectBizError(superPositionPatch, BizCode.ACTIVITY_NOT_FOUND);
   });
 
   it('normalizes every §3.2/§3.3 CHECK and live unique violation to a stable business code', async () => {

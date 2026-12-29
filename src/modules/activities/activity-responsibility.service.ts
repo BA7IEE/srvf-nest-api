@@ -1,3 +1,5 @@
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
+import { draftVisibility } from './activity-draft-privacy';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { MemberStatus, MembershipStatus, Prisma, UserStatus } from '@prisma/client';
@@ -332,13 +334,32 @@ export class ActivityResponsibilityService {
     }
   }
 
+  private async lockVisibleActivity(
+    activityId: string,
+    tx: Prisma.TransactionClient,
+    user: CurrentUserPayload,
+  ) {
+    await this.lockActivity(activityId, tx);
+    const actor = await loadActiveUserIdentityInTx(tx, user.id);
+    if (
+      !actor ||
+      actor.memberId !== user.memberId ||
+      actor.role !== user.role ||
+      !(await tx.activity.findFirst({
+        where: { id: activityId, deletedAt: null, AND: draftVisibility(actor.memberId) },
+        select: { id: true },
+      }))
+    )
+      throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+  }
+
   async list(
     activityId: string,
     user: CurrentUserPayload,
   ): Promise<ActivityResponsibilitiesResponseDto> {
     this.assertWorkflowEnabled();
     const activity = await this.prisma.activity.findFirst({
-      where: { id: activityId, deletedAt: null },
+      where: { id: activityId, deletedAt: null, AND: draftVisibility(user.memberId) },
       select: {
         id: true,
         statusCode: true,
@@ -377,6 +398,7 @@ export class ActivityResponsibilityService {
       where: {
         id: activityId,
         deletedAt: null,
+        AND: draftVisibility(memberId),
         OR: [
           { initiatorMemberId: memberId },
           { responsibilityAssignments: { some: { memberId, status: 'active' } } },
@@ -423,7 +445,7 @@ export class ActivityResponsibilityService {
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await this.lockActivity(activityId, tx);
+        await this.lockVisibleActivity(activityId, tx, user);
         if (authorization === 'owner') {
           await this.policy.assertOwner(tx, activityId, user);
         } else {
@@ -501,7 +523,7 @@ export class ActivityResponsibilityService {
     });
     if (!seed) throw new BizException(BizCode.ACTIVITY_RESPONSIBILITY_NOT_FOUND);
     return this.prisma.$transaction(async (tx) => {
-      await this.lockActivity(activityId, tx);
+      await this.lockVisibleActivity(activityId, tx, user);
       if (authorization === 'owner') {
         await this.policy.assertOwner(tx, activityId, user);
       } else {
@@ -566,7 +588,7 @@ export class ActivityResponsibilityService {
   ): Promise<ActivityResponsibilitiesResponseDto> {
     this.assertWorkflowEnabled();
     return this.prisma.$transaction(async (tx) => {
-      await this.lockActivity(activityId, tx);
+      await this.lockVisibleActivity(activityId, tx, user);
       if (authorization === 'owner') {
         await this.policy.assertOwner(tx, activityId, user);
       } else {
@@ -681,7 +703,7 @@ export class ActivityResponsibilityService {
     this.assertWorkflowEnabled();
     return this.prisma.$transaction(async (tx) => {
       await this.lockActivity(activityId, tx);
-      await this.policy.assertInitiatorOrOverride(tx, activityId, user);
+      await this.policy.assertDraftInitiator(tx, activityId, user);
       const activity = await tx.activity.findUniqueOrThrow({
         where: { id: activityId },
         select: {
@@ -822,9 +844,9 @@ export class ActivityResponsibilityService {
     auditMeta: AuditMeta,
   ): Promise<ActivityResponsibilitiesResponseDto> {
     this.assertWorkflowEnabled();
-    await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       await this.lockActivity(activityId, tx);
-      await this.policy.assertOverride(activityId, user);
+      await this.policy.assertOverride(activityId, user, tx);
       await this.lockMembers([dto.memberId], tx);
       await this.assertActiveTarget(dto.memberId, tx, { formal: true });
       const activity = await tx.activity.findUniqueOrThrow({
@@ -837,9 +859,29 @@ export class ActivityResponsibilityService {
       if (activity.initiatorMemberId !== null) {
         throw new BizException(BizCode.ACTIVITY_RESPONSIBILITY_ALREADY_EXISTS);
       }
-      await tx.activity.update({
+      // 旧后台创建审计已能识别创建者的草稿不能当成无人认领的历史记录。
+      if (
+        await tx.auditLog.findFirst({
+          where: {
+            resourceType: 'activity',
+            resourceId: activityId,
+            event: 'activity.publish',
+            success: true,
+            actorUserId: { not: null },
+            context: { path: ['extra', 'operation'], equals: 'create' },
+          },
+          select: { id: true },
+        })
+      )
+        throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      const assigned = await tx.activity.update({
         where: { id: activityId },
         data: { initiatorMemberId: dto.memberId },
+        select: {
+          initiator: {
+            select: { id: true, memberNo: true, realName: true, nickname: true, gradeCode: true },
+          },
+        },
       });
       await this.audit.log({
         activityId,
@@ -851,7 +893,14 @@ export class ActivityResponsibilityService {
         auditMeta,
         tx,
       });
+      // 仅回执本次指派，不用指派人的身份再读取新发起人的草稿。
+      return {
+        activityId,
+        initiator: toMemberRefDto(assigned.initiator),
+        owner: null,
+        collaborators: [],
+        legacyUnassigned: false,
+      };
     });
-    return this.list(activityId, user);
   }
 }

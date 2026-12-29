@@ -312,6 +312,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
     expect(unnamed.body.data).toMatchObject({
       submittedByUserId: submitter.id,
       submittedByDisplayName: null,
+      activityTitle: '冻结申请',
       organizationId,
       organizationDisplayName: null,
     });
@@ -540,7 +541,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
     expectBizError(publishedPositionEdit, BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED);
   });
 
-  it('explicit publish by another operator rolls back with audit and retries once', async () => {
+  it('explicit publish by the initiator rolls back with audit and retries once', async () => {
     const activityId = await createActivity();
     await request(httpServer(app))
       .put(`${APP_MANAGED_ACTIVITIES}/${activityId}/metric-selection`)
@@ -553,65 +554,203 @@ describe('activity responsibility workflow gate=true publish review', () => {
       .expect(200);
 
     const url = '/api/admin/v1/activity-publish-reviews/effective/' + activityId;
-    const preview = await request(httpServer(app))
-      .post(url + '/preview')
-      .set('Authorization', reviewerAuth)
-      .send({ intent: 'publish_now' })
-      .expect(200);
-    const command = {
-      intent: 'publish_now',
-      confirmation: true,
-      expectedSnapshotHash: preview.body.data.snapshotHash,
-      operationKey: 'effective-publish-' + sequence,
-    };
-    const confirm = () =>
-      request(httpServer(app))
-        .post(url + '/confirm')
+    for (const path of ['drafts', activityId + '/target']) {
+      const res = await request(httpServer(app))
+        .get('/api/admin/v1/activity-publish-reviews/effective/' + path)
         .set('Authorization', reviewerAuth)
-        .send(command);
-    const audit = jest
-      .spyOn(app.get(ActivityPublishReviewAuditRecorder), 'log')
-      .mockRejectedValueOnce(new Error('injected audit failure'));
-    try {
-      await confirm().expect(500);
-      expect(audit).toHaveBeenCalled();
-    } finally {
-      audit.mockRestore();
+        .expect(200);
+      expect(res.body.data.items).not.toContainEqual(expect.objectContaining({ activityId }));
     }
-    await expect(
-      prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
-    ).resolves.toMatchObject({ statusCode: 'draft', workflowRevision: 0 });
-    expect(await prisma.activityPublishReview.count({ where: { activityId } })).toBe(0);
-    expect(await prisma.activityRuleSnapshot.count({ where: { activityId } })).toBe(0);
-    expect(
-      await prisma.activityResponsibilityAssignment.count({
-        where: { activityId, responsibilityType: 'owner' },
-      }),
-    ).toBe(0);
-    const [first, retry] = await Promise.all([confirm().expect(200), confirm().expect(200)]);
-    expect(first.body.data.receiptId).toEqual(expect.any(String));
-    expect(retry.body.data).toEqual(first.body.data);
-    await expect(
-      prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
-    ).resolves.toMatchObject({
-      statusCode: 'published',
-      workflowRevision: 1,
-      publishedBy: reviewerUserId,
-      initiatorMemberId: creatorPayload.memberId,
+    expectBizError(
+      await request(httpServer(app))
+        .post(url + '/preview')
+        .set('Authorization', reviewerAuth)
+        .send({ intent: 'publish_now' }),
+      BizCode.RBAC_FORBIDDEN,
+    );
+    const permission = await prisma.permission.findUniqueOrThrow({
+      where: { code: 'activity.publish.record' },
     });
-    expect(await prisma.activityPublishReview.count({ where: { activityId } })).toBe(1);
-    expect(await prisma.activityRuleSnapshot.count({ where: { activityId } })).toBe(1);
-    await expect(
-      prisma.activityResponsibilityAssignment.findMany({
-        where: { activityId, responsibilityType: 'owner', status: 'active' },
-      }),
-    ).resolves.toEqual([
-      expect.objectContaining({
-        memberId: creatorPayload.memberId,
-        assignedByUserId: reviewerUserId,
-        source: 'publish',
-      }),
-    ]);
+    const role = await prisma.rbacRole.create({
+      data: {
+        code: 'direct-initiator-test',
+        displayName: '合成发起人直发',
+        rolePermissions: { create: { permissionId: permission.id } },
+      },
+    });
+    const binding = await prisma.roleBinding.create({
+      data: {
+        principalType: PrincipalType.USER,
+        principalId: creatorPayload.id,
+        roleId: role.id,
+        scopeType: BindingScopeType.ORGANIZATION,
+        scopeOrgId: organizationId,
+      },
+    });
+    try {
+      const preview = await request(httpServer(app))
+        .post(url + '/preview')
+        .set('Authorization', creatorAuth)
+        .send({ intent: 'publish_now' })
+        .expect(200);
+      const command = {
+        intent: 'publish_now',
+        confirmation: true,
+        expectedSnapshotHash: preview.body.data.snapshotHash,
+        operationKey: 'effective-publish-' + sequence,
+      };
+      const confirm = () =>
+        request(httpServer(app))
+          .post(url + '/confirm')
+          .set('Authorization', creatorAuth)
+          .send(command);
+      expectBizError(
+        await request(httpServer(app))
+          .post(url + '/confirm')
+          .set('Authorization', reviewerAuth)
+          .send(command),
+        BizCode.RBAC_FORBIDDEN,
+      );
+      const audit = jest
+        .spyOn(app.get(ActivityPublishReviewAuditRecorder), 'log')
+        .mockRejectedValueOnce(new Error('injected audit failure'));
+      try {
+        await confirm().expect(500);
+        expect(audit).toHaveBeenCalled();
+      } finally {
+        audit.mockRestore();
+      }
+      await expect(
+        prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
+      ).resolves.toMatchObject({ statusCode: 'draft', workflowRevision: 0 });
+      expect(await prisma.activityPublishReview.count({ where: { activityId } })).toBe(0);
+      expect(await prisma.activityRuleSnapshot.count({ where: { activityId } })).toBe(0);
+      expect(
+        await prisma.activityResponsibilityAssignment.count({
+          where: { activityId, responsibilityType: 'owner' },
+        }),
+      ).toBe(0);
+      const [first, retry] = await Promise.all([confirm().expect(200), confirm().expect(200)]);
+      expect(first.body.data.receiptId).toEqual(expect.any(String));
+      expect(retry.body.data).toEqual(first.body.data);
+      await expect(
+        prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
+      ).resolves.toMatchObject({
+        statusCode: 'published',
+        workflowRevision: 1,
+        publishedBy: creatorPayload.id,
+        initiatorMemberId: creatorPayload.memberId,
+      });
+      expect(await prisma.activityPublishReview.count({ where: { activityId } })).toBe(1);
+      expect(await prisma.activityRuleSnapshot.count({ where: { activityId } })).toBe(1);
+      await expect(
+        prisma.activityResponsibilityAssignment.findMany({
+          where: { activityId, responsibilityType: 'owner', status: 'active' },
+        }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          memberId: creatorPayload.memberId,
+          assignedByUserId: creatorPayload.id,
+          source: 'publish',
+        }),
+      ]);
+    } finally {
+      await prisma.roleBinding.update({ where: { id: binding.id }, data: { status: 'SUSPENDED' } });
+    }
+  });
+
+  it('does not reassign an unbound legacy draft with a recorded creator', async () => {
+    const id = await createActivity();
+    await prisma.activity.update({ where: { id }, data: { initiatorMemberId: null } });
+    const result = await request(httpServer(app))
+      .post(`/api/admin/v1/activities/${id}/responsibilities/assign-initiator`)
+      .set('Authorization', delegatedCreatorAuth)
+      .send({ memberId: reviewerMemberId, reason: '不可接管有创建凭据的草稿' });
+    expectBizError(result, BizCode.ACTIVITY_NOT_FOUND);
+    await expect(prisma.activity.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({
+      initiatorMemberId: null,
+    });
+  });
+
+  it('keeps the submitted version after withdrawal without indexing new draft edits', async () => {
+    const title = `送审原文-${sequence}`;
+    const id = await createActivity({ title });
+    const review = await reviewService.submitInitial(id, creatorPayload, AUDIT_META);
+    const withdraw = (auth: string) =>
+      request(httpServer(app))
+        .post(`${APP_MANAGED_ACTIVITIES}/${id}/reviews/withdraw`)
+        .set('Authorization', auth);
+    expectBizError(await withdraw(reviewerAuth), BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND);
+    const receipt = await withdraw(creatorAuth).expect(200);
+    expect(receipt.body.data).toMatchObject({ id: review.id, status: 'withdrawn' });
+    const changed = `撤回后私有修改-${sequence}`;
+    await request(httpServer(app))
+      .patch(`/api/admin/v1/activities/${id}`)
+      .set('Authorization', creatorAuth)
+      .send({ title: changed, organizationId })
+      .expect(200);
+    await prisma.activity.update({
+      where: { id },
+      data: { initiatorMemberId: reviewerMemberId, description: changed, content: changed },
+    });
+    const path = '/api/admin/v1/activity-publish-reviews';
+    const history = await request(httpServer(app))
+      .get(`${path}/${review.id}`)
+      .set('Authorization', reviewerAuth)
+      .expect(200);
+    expect(history.body.data).toMatchObject({
+      activityTitle: title,
+      initiatorMemberId: null,
+      organizationId,
+      snapshot: { activity: { title, coverImageUrl: null, galleryImageUrls: null } },
+    });
+    expect(JSON.stringify(history.body.data)).not.toContain(changed);
+    for (const activityQ of [title, changed]) {
+      const list = await request(httpServer(app))
+        .get(path)
+        .set('Authorization', reviewerAuth)
+        .query({ activityQ })
+        .expect(200);
+      expect(list.body.data.total).toBe(activityQ === title ? 1 : 0);
+      expect(JSON.stringify(list.body.data)).not.toContain(changed);
+      if (activityQ === title)
+        expect(list.body.data.items[0]).toMatchObject({
+          activityTitle: title,
+          initiatorMemberId: null,
+          organizationId,
+        });
+    }
+  });
+
+  it('excludes private drafts from another administrator’s totals, options, detail and edits', async () => {
+    const title = `私人草稿隔离-${sequence}`;
+    const id = await createActivity({ title });
+    const path = '/api/admin/v1/activities';
+    for (const auth of [creatorAuth, delegatedCreatorAuth, reviewerAuth]) {
+      const mine = auth === creatorAuth;
+      for (const suffix of ['', '/options']) {
+        const result = await request(httpServer(app))
+          .get(path + suffix)
+          .set('Authorization', auth)
+          .query({ q: title })
+          .expect(200);
+        if (!suffix) expect(result.body.data.total).toBe(mine ? 1 : 0);
+        expect(result.body.data.items).toHaveLength(mine ? 1 : 0);
+        if (mine) expect(result.body.data.items[0].id).toBe(id);
+      }
+      const detail = await request(httpServer(app)).get(`${path}/${id}`).set('Authorization', auth);
+      if (mine) expect(detail.body.data.title).toBe(title);
+      else expectBizError(detail, BizCode.ACTIVITY_NOT_FOUND);
+    }
+    const patch = await request(httpServer(app))
+      .patch(`${path}/${id}`)
+      .set('Authorization', delegatedCreatorAuth)
+      .send({ title: '越权修改' });
+    expectBizError(patch, BizCode.ACTIVITY_NOT_FOUND);
+    await expect(prisma.activity.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({
+      title,
+      statusCode: 'draft',
+    });
   });
 
   it('legacy publish only creates a pending review for the initiator; it never direct-publishes', async () => {
@@ -876,16 +1015,24 @@ describe('activity responsibility workflow gate=true publish review', () => {
         statusCode: 'draft',
         initiatorMemberId,
       });
+      expect(response.body.data).not.toHaveProperty('gradeCodes');
       const adminDetail = await request(httpServer(app))
         .get(detailPath)
-        .set('Authorization', creatorAuth)
-        .expect(200);
-      // Grade configuration belongs to the editor's detail, never to the publish receipt.
-      const { activityTypeDisplayName, gradeCodes, ...draft } = adminDetail.body.data;
-      expect(gradeCodes).toEqual(isUser ? undefined : []);
-      expect(response.body.data).not.toHaveProperty('gradeCodes');
-      expect(activityTypeDisplayName).toBe('发布审核训练');
-      expect(response.body.data).toEqual(draft);
+        .set('Authorization', creatorAuth);
+      if (isUser) {
+        expectBizError(adminDetail, BizCode.ACTIVITY_NOT_FOUND);
+        const saved = await readback.activity.findUniqueOrThrow({ where: { id: activityId } });
+        expect(response.body.data).toMatchObject({
+          title: saved.title,
+          organizationId: saved.organizationId,
+        });
+      } else {
+        expect(adminDetail.status).toBe(200);
+        const { activityTypeDisplayName, gradeCodes, ...draft } = adminDetail.body.data;
+        expect(gradeCodes).toEqual([]);
+        expect(activityTypeDisplayName).toBe('发布审核训练');
+        expect(response.body.data).toEqual(draft);
+      }
       const userDetail = await request(httpServer(app))
         .get(detailPath)
         .set('Authorization', userAuth);
@@ -1014,7 +1161,12 @@ describe('activity responsibility workflow gate=true publish review', () => {
       .patch(`/api/admin/v1/activities/${activityId}/publish`)
       .set('Authorization', reviewerAuth)
       .send({ requiresInsuranceConfirmed: true });
-    expectBizError(response, BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
+    expectBizError(response, BizCode.ACTIVITY_NOT_FOUND);
+    const ownRetry = await request(httpServer(app))
+      .patch(`/api/admin/v1/activities/${activityId}/publish`)
+      .set('Authorization', creatorAuth)
+      .send({ requiresInsuranceConfirmed: true });
+    expectBizError(ownRetry, BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
     await expect(
       prisma.activityPublishReview.findUniqueOrThrow({
         where: { id: review.id },

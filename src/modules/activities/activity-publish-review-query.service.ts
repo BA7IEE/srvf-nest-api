@@ -14,6 +14,8 @@ import {
 } from './activity-publish-review.dto';
 import {
   ActivityPublishReviewPresenter,
+  closedInitialStatuses,
+  historicalOrganization,
   activityPublishReviewViewSelect,
 } from './activity-publish-review-presenter';
 import { parseActivityPublishProposalV7MetricFields } from './activity-publish-proposal-v7';
@@ -138,7 +140,21 @@ export class ActivityPublishReviewQueryService {
         ? requestedOrgIds.filter((id) => scope.organizationIds.includes(id))
         : scope.organizationIds;
 
+    // 现有资源范围继续生效。历史初次申请还须命中送审范围，不能用新发起人的姓名反查。
+    const closedInitial = { requestType: 'initial', status: { in: closedInitialStatuses } };
     const where: Prisma.ActivityPublishReviewWhereInput = {
+      ...(query.initiatorQ
+        ? { NOT: closedInitial }
+        : visibleOrgIds
+          ? {
+              OR: [
+                { NOT: closedInitial },
+                ...visibleOrgIds.map((id) => ({
+                  snapshot: { path: ['activity', 'organizationId'], equals: id },
+                })),
+              ],
+            }
+          : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.requestType ? { requestType: query.requestType } : {}),
       ...(query.submittedFrom || query.submittedTo
@@ -149,9 +165,17 @@ export class ActivityPublishReviewQueryService {
             },
           }
         : {}),
+      ...(query.activityQ
+        ? {
+            snapshot: {
+              path: ['activity', 'title'],
+              string_contains: query.activityQ,
+              mode: 'insensitive',
+            },
+          }
+        : {}),
       activity: {
         ...(visibleOrgIds ? { organizationId: { in: visibleOrgIds } } : {}),
-        ...(query.activityQ ? { title: { contains: query.activityQ, mode: 'insensitive' } } : {}),
         ...(query.initiatorQ
           ? {
               initiator: {
@@ -205,6 +229,15 @@ export class ActivityPublishReviewQueryService {
     if (!row) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND);
     if (decision.resource?.organizationId !== row.activity.organizationId) {
       throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+    const frozenOrg = historicalOrganization(row);
+    if (frozenOrg && frozenOrg !== row.activity.organizationId) {
+      const scope = await this.authz.getVisibleOrganizationScope(
+        user,
+        'activity-review.read.request',
+      );
+      if (!scope.hasPermission || (!scope.global && !scope.organizationIds.includes(frozenOrg)))
+        throw new BizException(BizCode.RBAC_FORBIDDEN);
     }
     const affectedMembers = await this.prisma.activityParticipationIdentity.findMany({
       where: { activityId: row.activityId, populationIncluded: true },

@@ -1,3 +1,4 @@
+import { assertDraftVisible } from './activity-draft-privacy';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
 import { randomUUID } from 'node:crypto';
 
@@ -388,8 +389,14 @@ export class ActivityPublishReviewSubmitService {
       await lockActivity(activityId, tx);
       const activity = await tx.activity.findUniqueOrThrow({
         where: { id: activityId },
-        select: { initiatorMemberId: true },
+        select: {
+          initiatorMemberId: true,
+          statusCode: true,
+          archivedFromStatusCode: true,
+          publishedAt: true,
+        },
       });
+      assertDraftVisible(activity, user.memberId);
       if (!user.memberId || activity.initiatorMemberId !== user.memberId) {
         const owner = await tx.activityResponsibilityAssignment.findFirst({
           where: {
@@ -412,14 +419,6 @@ export class ActivityPublishReviewSubmitService {
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<ActivityPublishReviewResponseDto> {
-    const pending = await this.prisma.activityPublishReview.findFirst({
-      where: { activityId, requestType: 'initial', status: 'pending' },
-      select: activityPublishReviewViewSelect,
-    });
-    if (pending) {
-      // Compatibility routes may only guide the caller into the review workflow. They never approve.
-      throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
-    }
     const activity = await this.prisma.activity.findFirst({
       where: { id: activityId, deletedAt: null },
       select: { initiatorMemberId: true, statusCode: true },
@@ -427,6 +426,14 @@ export class ActivityPublishReviewSubmitService {
     if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     if (!user.memberId || activity.initiatorMemberId !== user.memberId) {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    }
+    const pending = await this.prisma.activityPublishReview.findFirst({
+      where: { activityId, requestType: 'initial', status: 'pending' },
+      select: { id: true },
+    });
+    if (pending) {
+      // Compatibility routes may only guide the caller into the review workflow. They never approve.
+      throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
     }
     if (activity.statusCode !== 'draft') throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
     // Old direct-publish routes lack a client key, therefore this bridge makes a fresh submit attempt.
@@ -449,13 +456,6 @@ export class ActivityPublishReviewSubmitService {
     user: CurrentUserPayload,
     auditMeta: AuditMeta,
   ): Promise<ActivityPublishReviewResponseDto> {
-    const pending = await this.prisma.activityPublishReview.findFirst({
-      where: { activityId, requestType: 'initial', status: 'pending' },
-      select: activityPublishReviewViewSelect,
-    });
-    if (pending) {
-      throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
-    }
     const activity = await this.prisma.activity.findFirst({
       where: { id: activityId, deletedAt: null },
       select: { initiatorMemberId: true, statusCode: true },
@@ -463,6 +463,13 @@ export class ActivityPublishReviewSubmitService {
     if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     if (!user.memberId || activity.initiatorMemberId !== user.memberId) {
       throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    }
+    const pending = await this.prisma.activityPublishReview.findFirst({
+      where: { activityId, requestType: 'initial', status: 'pending' },
+      select: { id: true },
+    });
+    if (pending) {
+      throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
     }
     if (activity.statusCode !== 'draft') throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
     return this.submitInitialProposalInternal(

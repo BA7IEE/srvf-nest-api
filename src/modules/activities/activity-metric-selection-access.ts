@@ -1,3 +1,4 @@
+import { draftVisibility } from './activity-draft-privacy';
 import { Injectable } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -122,9 +123,7 @@ export class ActivityMetricSelectionAccess {
       where: {
         id: activityId,
         deletedAt: null,
-        ...(actor.role === Role.SUPER_ADMIN
-          ? {}
-          : { initiatorMemberId: actor.memberId ?? '__missing_member__' }),
+        initiatorMemberId: actor.memberId ?? '__missing_member__',
       },
     });
     if (!row) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
@@ -154,7 +153,11 @@ export class ActivityMetricSelectionAccess {
     surface: MetricSelectionSurface,
     activityId: string,
   ) {
-    const where: Prisma.ActivityWhereInput = { id: activityId, deletedAt: null };
+    const where: Prisma.ActivityWhereInput = {
+      id: activityId,
+      deletedAt: null,
+      AND: draftVisibility(actor.memberId),
+    };
     if (surface === 'app' && actor.role !== Role.SUPER_ADMIN)
       where.OR = [
         { initiatorMemberId: actor.memberId ?? '__missing_member__' },

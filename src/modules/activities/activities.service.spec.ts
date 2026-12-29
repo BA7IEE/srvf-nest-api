@@ -124,7 +124,7 @@ function makeActivityRow(overrides: Partial<ActivityRow> = {}): ActivityRow {
     title: 'Rescue Drill',
     activityTypeCode: 'rescue',
     organizationId: 'org-1',
-    initiatorMemberId: null,
+    initiatorMemberId: 'member-persisted',
     workflowRevision: 0,
     startAt: FIXED_START,
     endAt: FIXED_END,
@@ -165,7 +165,7 @@ function makeCurrentUser(overrides: Partial<CurrentUserPayload> = {}): CurrentUs
     username: 'admin',
     role: Role.ADMIN,
     status: UserStatus.ACTIVE,
-    memberId: null,
+    memberId: 'member-persisted',
     ...overrides,
   };
 }
@@ -287,6 +287,7 @@ function makePrismaMock() {
   const $transaction = jest.fn<Promise<unknown>, [unknown]>();
   const $queryRaw = jest.fn().mockResolvedValue([{ id: 'act-1' }]);
   const prisma = {
+    auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     user: { findFirst: jest.fn().mockResolvedValue(makeCurrentUser()) },
     activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
     activityEmergencyInitiation: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -988,13 +989,104 @@ describe('ActivitiesService (characterization)', () => {
       expect(labels).not.toHaveBeenCalled();
     });
 
-    it('ADMIN 看 draft → 返回 dto(管理面可见全部)', async () => {
+    it.each([Role.ADMIN, Role.SUPER_ADMIN])(
+      'hides private and archived drafts from %s',
+      async (role) => {
+        const prisma = makePrismaMock();
+        const service = makeService(prisma);
+        for (const statusCode of ['draft', 'archived', 'cancelled']) {
+          prisma.activity.findFirst.mockResolvedValue({
+            ...makeActivityRow({ statusCode, initiatorMemberId: 'author' }),
+            archivedFromStatusCode: 'draft',
+          } as ActivityRow);
+          for (const memberId of [null, 'other']) {
+            await expect(
+              service.findOne('act-1', makeCurrentUser({ role, memberId })),
+            ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_FOUND));
+          }
+        }
+      },
+    );
+    it.each(['cancelled', 'archived'])(
+      'retains authorized access after publication and %s',
+      async (statusCode) => {
+        const prisma = makePrismaMock();
+        const service = makeService(prisma);
+        prisma.activity.findFirst.mockResolvedValue({
+          ...makeActivityRow({ statusCode, initiatorMemberId: 'author' }),
+          archivedFromStatusCode: statusCode === 'archived' ? 'published' : null,
+          publishedAt: new Date(),
+        } as ActivityRow);
+        await expect(
+          service.findOne('act-1', makeCurrentUser({ memberId: null, role: Role.SUPER_ADMIN })),
+        ).resolves.toMatchObject({ statusCode });
+      },
+    );
+    it('requires exact creation evidence for an unassigned legacy draft, never a null identity match', async () => {
       const prisma = makePrismaMock();
-      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
       const service = makeService(prisma);
-
-      const res = await service.findOne('act-1', makeCurrentUser());
-      expect(res.statusCode).toBe('draft');
+      const actor = makeCurrentUser({ memberId: null });
+      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ initiatorMemberId: null }));
+      await expect(service.findOne('act-1', actor)).rejects.toMatchObject({
+        biz: BizCode.ACTIVITY_NOT_FOUND,
+      });
+      prisma.auditLog.findMany.mockResolvedValue([{ resourceId: 'act-1' }]);
+      await expect(service.findOne('act-1', actor)).resolves.toMatchObject({ id: 'act-1' });
+      expect(prisma.auditLog.findMany.mock.calls[0]).toMatchObject([
+        {
+          where: {
+            actorUserId: actor.id,
+            resourceType: 'activity',
+            success: true,
+            event: 'activity.publish',
+            resourceId: { in: ['act-1'] },
+            context: { path: ['extra', 'operation'], equals: 'create' },
+          },
+        },
+      ]);
+      prisma.activity.findFirst.mockResolvedValue(
+        makeActivityRow({ initiatorMemberId: 'transferred' }),
+      );
+      await expect(service.findOne('act-1', actor)).rejects.toMatchObject({
+        biz: BizCode.ACTIVITY_NOT_FOUND,
+      });
+    });
+    it('keeps the initiator draft accessible and ignores old archive metadata after publish', async () => {
+      const prisma = makePrismaMock();
+      const service = makeService(prisma);
+      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ initiatorMemberId: 'author' }));
+      expect(
+        (await service.findOne('act-1', makeCurrentUser({ memberId: 'author' }))).statusCode,
+      ).toBe('draft');
+      prisma.activity.findFirst.mockResolvedValue({
+        ...makeActivityRow({ statusCode: 'published' }),
+        archivedFromStatusCode: 'draft',
+      } as ActivityRow);
+      expect((await service.findOne('act-1', makeCurrentUser())).statusCode).toBe('published');
+    });
+    it('applies the same privacy filter before paging, counting and suggesting activities', async () => {
+      const prisma = makePrismaMock();
+      prisma.activity.findMany.mockResolvedValue([]);
+      prisma.activity.count.mockResolvedValue(0);
+      const service = makeService(prisma);
+      const actor = makeCurrentUser({ role: Role.SUPER_ADMIN, memberId: 'author' });
+      await service.list(makeListQuery({ includeArchived: true }), actor);
+      await service.options({ includeArchived: true }, actor);
+      const filter = {
+        where: {
+          AND: {
+            OR: [
+              { statusCode: { notIn: ['draft', 'archived', 'cancelled'] } },
+              { statusCode: 'archived', archivedFromStatusCode: { not: 'draft' } },
+              { statusCode: 'cancelled', publishedAt: { not: null } },
+              { initiatorMemberId: 'author' },
+            ],
+          },
+        },
+      };
+      expect(prisma.activity.count.mock.calls[0][0]).toMatchObject(filter);
+      expect(prisma.activity.findMany).toHaveBeenCalledTimes(2);
+      for (const [args] of prisma.activity.findMany.mock.calls) expect(args).toMatchObject(filter);
     });
   });
 
@@ -1009,6 +1101,37 @@ describe('ActivitiesService (characterization)', () => {
       expect(prisma.activity.create).not.toHaveBeenCalled();
     });
 
+    it.each(['publish', 'publishWithAudienceTags'] as const)(
+      'denies legacy %s for another initiator before validation',
+      async (action) => {
+        const prisma = makePrismaMock();
+        const actor = makeCurrentUser({ role: Role.SUPER_ADMIN, memberId: 'other' });
+        prisma.user.findFirst.mockResolvedValue(actor);
+        prisma.activity.findFirst.mockResolvedValue(
+          makeActivityRow({ initiatorMemberId: 'owner', isPublicRegistration: true }),
+        );
+        const service = makeService(prisma);
+        await expect(
+          service[action](
+            'act-1',
+            { requiresInsuranceConfirmed: true, audienceTagCodes: [] },
+            actor,
+            META,
+          ),
+        ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_FOUND));
+        expect(prisma.activity.update).not.toHaveBeenCalled();
+      },
+    );
+    it('does not accept a stale member identity for a draft update', async () => {
+      const prisma = makePrismaMock();
+      const actor = makeCurrentUser({ memberId: 'former' });
+      prisma.user.findFirst.mockResolvedValue({ ...actor, memberId: 'other' });
+      prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ initiatorMemberId: 'former' }));
+      await expect(
+        makeService(prisma).update('act-1', makeUpdateDto(), actor, META),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_FOUND));
+      expect(prisma.activity.update).not.toHaveBeenCalled();
+    });
     it('blocks direct publication of grade-limited drafts after the workflow is disabled', async () => {
       const prisma = makePrismaMock();
       prisma.activity.findFirst.mockResolvedValue(makeActivityRow({ statusCode: 'draft' }));
@@ -1303,13 +1426,8 @@ describe('ActivitiesService (characterization)', () => {
           META,
           'managed',
         ),
-      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_INITIATOR_NOT_FORMAL));
-      expect(initiationPolicy.assertInitiatorEligible).toHaveBeenCalledWith(
-        expect.anything(),
-        'org-2',
-        null,
-        prisma,
-      );
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_FOUND));
+      expect(initiationPolicy.assertInitiatorEligible).not.toHaveBeenCalled();
       expect(prisma.activity.update).not.toHaveBeenCalled();
     });
 
