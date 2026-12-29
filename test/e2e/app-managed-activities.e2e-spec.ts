@@ -164,12 +164,14 @@ describe('App managed activities core', () => {
     }
   });
 
-  async function createMember(
+  // A second linked account can keep the former member eligible without sending
+  // requests itself. Only the actors that use HTTP need a login.
+  async function createLinkedMember(
     label: string,
     gradeCode = 'level-3',
     grantPublish = false,
     role: Role = Role.USER,
-  ): Promise<{ memberId: string; userId: string; auth: string }> {
+  ) {
     sequence += 1;
     const member = await prisma.member.create({
       data: {
@@ -191,11 +193,22 @@ describe('App managed activities core', () => {
     if (grantPublish) {
       await grantBizAdminToUser(app, user.id, bizAdminRoleId);
     }
-    return {
-      memberId: member.id,
-      userId: user.id,
-      auth: (await loginAs(app, user.username)).authHeader,
-    };
+    return { memberId: member.id, userId: user.id, username: user.username };
+  }
+
+  async function createMember(
+    label: string,
+    gradeCode = 'level-3',
+    grantPublish = false,
+    role: Role = Role.USER,
+  ): Promise<{ memberId: string; userId: string; auth: string }> {
+    const { memberId, userId, username } = await createLinkedMember(
+      label,
+      gradeCode,
+      grantPublish,
+      role,
+    );
+    return { memberId, userId, auth: (await loginAs(app, username)).authHeader };
   }
 
   function createPayload(title: string) {
@@ -477,7 +490,7 @@ describe('App managed activities core', () => {
     'rejects %s when the waiting account is rebound and another account keeps its former member eligible',
     async (step) => {
       const owner = await createMember('receipt-owner');
-      const other = await createMember('receipt-backup');
+      const other = await createLinkedMember('receipt-backup');
       const operationKey = 'waiting-ordinary-' + sequence;
       const route = '/api/app/v1/my/managed-activities';
       const title = 'Managed receipt ' + sequence;
@@ -512,6 +525,18 @@ describe('App managed activities core', () => {
           await tx.user.update({ where: { id: other.userId }, data: { memberId: null } });
           await tx.user.update({ where: { id: owner.userId }, data: { memberId: other.memberId } });
           await tx.user.update({ where: { id: other.userId }, data: { memberId: owner.memberId } });
+          await expect(
+            tx.user.findFirst({
+              where: {
+                id: other.userId,
+                memberId: owner.memberId,
+                status: 'ACTIVE',
+                deletedAt: null,
+                member: { status: 'ACTIVE', deletedAt: null },
+              },
+              select: { id: true },
+            }),
+          ).resolves.toEqual({ id: other.userId });
         },
       );
       expectBizError(response, BizCode.FORBIDDEN);
@@ -540,7 +565,7 @@ describe('App managed activities core', () => {
     'returns no body if the committed ordinary draft and its detail read straddle a %s',
     async (step) => {
       const owner = await createMember('detail-owner');
-      const other = await createMember('detail-owner-next');
+      const other = await createLinkedMember('detail-owner-next');
       const operationKey = 'detail-ordinary-' + sequence;
       const route = '/api/app/v1/my/managed-activities';
       const title = 'Private draft ' + sequence;
@@ -597,7 +622,7 @@ describe('App managed activities core', () => {
 
   it('keeps the ordinary receipt but withholds the transferred draft and never overwrites a later edit', async () => {
     const owner = await createMember('transfer-owner');
-    const next = await createMember('transfer-next');
+    const next = await createLinkedMember('transfer-next');
     const route = '/api/app/v1/my/managed-activities';
     const operationKey = 'transfer-ordinary-' + sequence;
     const payload = { ...createPayload('Ordinary before transfer'), operationKey };
