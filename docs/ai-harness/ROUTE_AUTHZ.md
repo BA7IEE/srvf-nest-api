@@ -16,9 +16,9 @@
 |---|---|
 | schemaVersion | 1.0.0 |
 | generatorVersion | 2.1.0 |
-| inputDigest | sha256:fcda491231746cbd9d0b5141e955a88f6e08a6ee8baaa0fa32b11ce5f4a18e51 |
-| endpoint count | 717 |
-| legacy [auth] count | 214 |
+| inputDigest | sha256:18cc05c01179f2eb5822a2086cddb35513e1778b545530ebdcbee5a2778989e2 |
+| endpoint count | 721 |
+| legacy [auth] count | 218 |
 | source of truth | normalized controller declarations |
 | retired overlay | harness/route-authz-classification.json must be absent |
 | per-route truth source | code |
@@ -29,8 +29,8 @@
 
 | surface | routes | declared in code | undeclared |
 |---|---:|---:|---:|
-| admin | 329 | 329 | 0 |
-| app | 239 | 239 | 0 |
+| admin | 331 | 331 | 0 |
+| app | 241 | 241 | 0 |
 | system | 103 | 103 | 0 |
 | auth | 28 | 28 | 0 |
 | open | 16 | 16 | 0 |
@@ -42,7 +42,7 @@
 |---|---:|
 | public | 39 |
 | rbac | 464 |
-| auth | 214 |
+| auth | 218 |
 | unclassified | 0 |
 
 ## Phase 0 decision record
@@ -69,10 +69,12 @@
 | admin individual | GET /api/admin/v1/meta/dashboard-summary | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:59; src/modules/meta/meta.controller.ts:68 |
 | admin individual | GET /api/admin/v1/meta/participation-overview | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:71; src/modules/meta/meta.controller.ts:86 |
 | admin individual | GET /api/admin/v1/my/activity-place-presets | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:60; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:66 |
+| admin individual | GET /api/admin/v1/my/activity-publish-reviews/pending | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-my-activity-publish-reviews.controller.ts:42; src/modules/activities/controllers/admin-my-activity-publish-reviews.controller.ts:56 |
 | admin individual | GET /api/admin/v1/supervised-rosters | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:193; src/modules/members/group-roster.controller.ts:200 |
 | admin individual | POST /api/admin/v1/activities/:id/publish-reviews | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/admin-simple-activities.controller.ts:261; src/modules/activities/controllers/admin-simple-activities.controller.ts:293 |
 | admin individual | POST /api/admin/v1/contents/:id/attachments/confirm | RBAC; admission=-; codes=attachment.upload.content-file,attachment.upload.content-image; require=any; scopes=-; engine=rbac-global | code | src/modules/content/content-admin.controller.ts:248; src/modules/content/content-admin.controller.ts:274 |
 | admin individual | POST /api/admin/v1/my/activity-place-presets | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:69; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:81 |
+| admin individual | POST /api/admin/v1/my/activity-publish-reviews/:reviewId/withdraw | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-my-activity-publish-reviews.controller.ts:59; src/modules/activities/controllers/admin-my-activity-publish-reviews.controller.ts:82 |
 | app tag family | App - Activity Authoring Options (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/activity-authoring-resources.controller.ts:205 |
 | app tag family | App - Managed Activity Images (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/activity-authoring-resources.controller.ts:104 |
 | app tag family | App - My Activity Places (3) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:94 |
@@ -97,6 +99,7 @@
 | app tag family | Mobile - My Activity Batch Jobs (5) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:47 |
 | app tag family | Mobile - My Activity Feedback (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-feedbacks/controllers/app-activity-feedbacks.controller.ts:55 |
 | app tag family | Mobile - My Activity Invitations (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:36 |
+| app tag family | Mobile - My Activity Publish Reviews (2) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-publish-reviews.controller.ts:42 |
 | app tag family | Mobile - My Activity Punches (5) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-activity-punches.controller.ts:137 |
 | app tag family | Mobile - My Attendance (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-participation-summary.controller.ts:22 |
 | app tag family | Mobile - My Attendance Member Credential (1) | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:25 |
@@ -128,7 +131,7 @@
 {
   "schemaVersion": "1.0.0",
   "generatorVersion": "2.1.0",
-  "inputDigest": "sha256:fcda491231746cbd9d0b5141e955a88f6e08a6ee8baaa0fa32b11ce5f4a18e51",
+  "inputDigest": "sha256:18cc05c01179f2eb5822a2086cddb35513e1778b545530ebdcbee5a2778989e2",
   "entries": [
     {
       "routeKey": "DELETE /api/admin/v1/activities/:activityId/positions/:activityPositionId",
@@ -2595,6 +2598,22 @@
       }
     },
     {
+      "routeKey": "GET /api/admin/v1/my/activity-publish-reviews/pending",
+      "controller": "AdminMyActivityPublishReviewsController",
+      "handler": "pending",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "GET /api/admin/v1/notification-wechat-templates",
       "controller": "NotificationWechatTemplateAdminController",
       "handler": "list",
@@ -3960,6 +3979,22 @@
       "routeKey": "GET /api/app/v1/my/activity-place-presets",
       "controller": "AppActivityPlacePresetsController",
       "handler": "list",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "GET /api/app/v1/my/activity-publish-reviews/pending",
+      "controller": "AppMyActivityPublishReviewsController",
+      "handler": "pending",
       "legacy": "auth",
       "policy": {
         "admission": "app-member",
@@ -9236,6 +9271,22 @@
       }
     },
     {
+      "routeKey": "POST /api/admin/v1/my/activity-publish-reviews/:reviewId/withdraw",
+      "controller": "AdminMyActivityPublishReviewsController",
+      "handler": "withdraw",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
       "routeKey": "POST /api/admin/v1/notifications",
       "controller": "NotificationAdminController",
       "handler": "create",
@@ -10137,6 +10188,22 @@
       "routeKey": "POST /api/app/v1/my/activity-place-presets",
       "controller": "AppActivityPlacePresetsController",
       "handler": "save",
+      "legacy": "auth",
+      "policy": {
+        "admission": "app-member",
+        "mode": "LOGIN_SCOPED",
+        "codes": [],
+        "require": "all",
+        "scopes": [
+          "self"
+        ],
+        "engine": "authz-scoped"
+      }
+    },
+    {
+      "routeKey": "POST /api/app/v1/my/activity-publish-reviews/:reviewId/withdraw",
+      "controller": "AppMyActivityPublishReviewsController",
+      "handler": "withdraw",
       "legacy": "auth",
       "policy": {
         "admission": "app-member",
@@ -13672,6 +13739,7 @@
 | GET | /api/admin/v1/meta/dashboard-summary | Admin - Meta | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:59; src/modules/meta/meta.controller.ts:68 |
 | GET | /api/admin/v1/meta/participation-overview | Admin - Meta | auth | RBAC; admission=-; codes=activity-registration.read.record,attendance.read.sheet; require=all; scopes=-; engine=authz-scoped | code | src/modules/meta/meta.controller.ts:71; src/modules/meta/meta.controller.ts:86 |
 | GET | /api/admin/v1/my/activity-place-presets | Admin - My Activity Places | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:60; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:66 |
+| GET | /api/admin/v1/my/activity-publish-reviews/pending | Admin - My Activity Publish Reviews | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-my-activity-publish-reviews.controller.ts:42; src/modules/activities/controllers/admin-my-activity-publish-reviews.controller.ts:56 |
 | GET | /api/admin/v1/notification-wechat-templates | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-wechat-template.admin.controller.ts:31; src/modules/notifications/notification-wechat-template.admin.controller.ts:40 |
 | GET | /api/admin/v1/notifications | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:91; src/modules/notifications/notification-admin.controller.ts:100 |
 | GET | /api/admin/v1/notifications/:id | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.read.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:103; src/modules/notifications/notification-admin.controller.ts:114 |
@@ -13748,6 +13816,7 @@
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:64; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:83 |
 | GET | /api/app/v1/my/activity-batch-jobs/:jobId/items | Mobile - My Activity Batch Jobs | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=responsibility; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:86; src/modules/activities/controllers/app-my-activity-batch-jobs.controller.ts:106 |
 | GET | /api/app/v1/my/activity-place-presets | App - My Activity Places | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:60; src/modules/activities/controllers/app-activity-place-presets.controller.ts:71 |
+| GET | /api/app/v1/my/activity-publish-reviews/pending | Mobile - My Activity Publish Reviews | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-publish-reviews.controller.ts:42; src/modules/activities/controllers/app-my-activity-publish-reviews.controller.ts:56 |
 | GET | /api/app/v1/my/certificates | Mobile - My Certificates | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/certificates/controllers/app-my-certificates.controller.ts:42; src/modules/certificates/controllers/app-my-certificates.controller.ts:64 |
 | GET | /api/app/v1/my/group-rosters | Mobile - Group Rosters | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:114; src/modules/members/group-roster.controller.ts:126 |
 | GET | /api/app/v1/my/group-rosters/:id/members | Mobile - Group Rosters | rbac | RBAC; admission=app-member; codes=member.read.group-roster; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:129; src/modules/members/group-roster.controller.ts:150 |
@@ -14032,6 +14101,7 @@
 | POST | /api/admin/v1/memberships/transfer | Admin - Memberships | rbac | RBAC; admission=-; codes=membership.transfer.record; require=all; scopes=-; engine=rbac-global | code | src/modules/member-departments/memberships-admin.controller.ts:91; src/modules/member-departments/memberships-admin.controller.ts:115 |
 | POST | /api/admin/v1/meta/resolve-labels | Admin - Meta | rbac | RBAC; admission=-; codes=meta.resolve.label; require=all; scopes=-; engine=rbac-global | code | src/modules/meta/meta.controller.ts:39; src/modules/meta/meta.controller.ts:52 |
 | POST | /api/admin/v1/my/activity-place-presets | Admin - My Activity Places | auth | LOGIN_SCOPED; admission=-; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-activity-place-presets.controller.ts:69; src/modules/activities/controllers/admin-activity-place-presets.controller.ts:81 |
+| POST | /api/admin/v1/my/activity-publish-reviews/:reviewId/withdraw | Admin - My Activity Publish Reviews | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/admin-my-activity-publish-reviews.controller.ts:59; src/modules/activities/controllers/admin-my-activity-publish-reviews.controller.ts:82 |
 | POST | /api/admin/v1/notifications | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.create.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:71; src/modules/notifications/notification-admin.controller.ts:88 |
 | POST | /api/admin/v1/notifications/:id/archive | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.publish.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:209; src/modules/notifications/notification-admin.controller.ts:228 |
 | POST | /api/admin/v1/notifications/:id/publish | Admin - Notifications | rbac | RBAC; admission=-; codes=notification.publish.record; require=all; scopes=-; engine=rbac-global | code | src/modules/notifications/notification-admin.controller.ts:165; src/modules/notifications/notification-admin.controller.ts:184 |
@@ -14082,6 +14152,7 @@
 | POST | /api/app/v1/my/activity-invitations/:invitationId/accept | Mobile - My Activity Invitations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:36; src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:66 |
 | POST | /api/app/v1/my/activity-invitations/:invitationId/decline | Mobile - My Activity Invitations | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:73; src/modules/activity-registrations/controllers/app-my-activity-invitations.controller.ts:97 |
 | POST | /api/app/v1/my/activity-place-presets | App - My Activity Places | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-activity-place-presets.controller.ts:74; src/modules/activities/controllers/app-activity-place-presets.controller.ts:91 |
+| POST | /api/app/v1/my/activity-publish-reviews/:reviewId/withdraw | Mobile - My Activity Publish Reviews | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/activities/controllers/app-my-activity-publish-reviews.controller.ts:59; src/modules/activities/controllers/app-my-activity-publish-reviews.controller.ts:82 |
 | POST | /api/app/v1/my/attendance-member-credential/render | Mobile - My Attendance Member Credential | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:25; src/modules/attendances/controllers/app-my-attendance-member-credential.controller.ts:44 |
 | POST | /api/app/v1/my/attendance/qr-reference/resolve | Mobile - My Activity Punches | auth | LOGIN_SCOPED; admission=app-member; codes=-; require=all; scopes=self; engine=authz-scoped | code | src/modules/attendances/controllers/app-attendance-qr-reference.controller.ts:44; src/modules/attendances/controllers/app-attendance-qr-reference.controller.ts:65 |
 | POST | /api/app/v1/my/group-rosters/:id/contact | Mobile - Group Rosters | rbac | RBAC; admission=app-member; codes=member.read.group-roster,member.read.roster-contact; require=all; scopes=org-scope; engine=authz-scoped | code | src/modules/members/group-roster.controller.ts:153; src/modules/members/group-roster.controller.ts:179 |
