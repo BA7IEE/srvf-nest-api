@@ -3999,7 +3999,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.publish.record': {
       displayName: '发布活动',
       businessDescription:
-        '发布草稿，让符合条件的队员看到活动并报名。可以按分组标签定向发布，审核通过后发布也需要这项权限。发布前须确认保险要求，公开报名时会通知全队。',
+        '查看权限范围内的普通活动和草稿，核对受众及保险要求后可直接确认发布，包括他人准备的草稿。调整已发布活动的安排还须有该活动的修改权限。可按分组标签定向发布，公开报名时按发布范围通知。审核通过后发布也需要这项权限。',
       sectionCode: 'activity-participation',
       groupCode: 'activity',
       sortOrder: 20560,

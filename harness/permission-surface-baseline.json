@@ -158,9 +158,9 @@
       "description": "sha256:af9b5a958b244846cc8fb88198ec975f12c6deffbcb6532b78ffb8f327937e62"
     },
     "activity.publish.record": {
-      "endpoints": 3,
-      "surface": "sha256:66b9ef2d276dd7671283930b4049d22d2b4f025a6f4f6ad1a0f03a4889d6bf84",
-      "description": "sha256:00670a85696fd06a2251cecb0e39455f2b8ac41e32c25910a023f48951340e4a"
+      "endpoints": 7,
+      "surface": "sha256:6cc40052632076610502e7a3ccc108428aaa62009bcb0bee17a5e1993a02fb93",
+      "description": "sha256:940c95bf6734526390e8508e7cd52df7d070187f904a8b12c44e4b0650017913"
     },
     "activity.settlement-close.record": {
       "endpoints": 1,
