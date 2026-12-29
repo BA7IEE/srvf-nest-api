@@ -5,6 +5,7 @@ import {
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { ActivityTypeReferenceQueryService } from '../dictionaries/activity-type-reference-query.service';
 import { ActivityPublishReviewQueryService } from './activity-publish-review-query.service';
+import { submissionAudit } from '../../../test/helpers/activity-review-visibility.fixture';
 
 const user = { id: 'reviewer' } as CurrentUserPayload;
 const query = { page: 1, pageSize: 20, includeDescendants: false };
@@ -33,8 +34,12 @@ function setup() {
   const scope = jest.fn().mockResolvedValue({ hasPermission: true, organizationIds: ['org'] });
   const explain = jest.fn().mockResolvedValue({ allow: true, resource: { organizationId: 'org' } });
   const participation = jest.fn().mockResolvedValue([]);
+  const audits = jest
+    .fn<Promise<ReturnType<typeof submissionAudit>[]>, [unknown]>()
+    .mockResolvedValue([]);
   const service = new ActivityPublishReviewQueryService(
     {
+      auditLog: { findMany: audits },
       activityPublishReview: { findMany: list, count: () => 4, findUnique },
       activityParticipationIdentity: { findMany: participation },
       $transaction: (queries: unknown[]) => Promise.all(queries),
@@ -45,8 +50,48 @@ function setup() {
     } as never,
     new ActivityTypeReferenceQueryService({ dictItem: { findMany: labels } } as never),
   );
-  return { service, labels, list, findUnique, scope, explain, participation };
+  return { service, labels, list, findUnique, scope, explain, participation, audits };
 }
+
+it('batches submission evidence for the authorized page and never names a replacement member', async () => {
+  const { service, list, findUnique, audits } = setup();
+  const rows = Array.from({ length: 4 }, (_, i) => ({
+    ...review('r' + i),
+    status: 'returned',
+    requestType: 'initial',
+    directPublish: false,
+    requestVersion: 1,
+    submittedByUserId: 'u' + i,
+    submittedBy: { member: { id: 'm' + i, realName: '姓名' + i }, nickname: '新昵称' },
+  }));
+  const valid = submissionAudit(rows[0], 'm0');
+  const rebound = submissionAudit(rows[1], 'old-member');
+  const duplicate = submissionAudit(rows[2], 'm2');
+  list.mockResolvedValue(rows);
+  audits.mockResolvedValue([valid, rebound, duplicate, duplicate]);
+  const page = await service.list(query, user);
+  expect(page.items.map((r) => r.submittedByDisplayName)).toEqual(['姓名0', null, null, null]);
+  expect(page.total).toBe(4);
+  expect(audits).toHaveBeenCalledTimes(1);
+  expect(audits.mock.calls[0][0]).toMatchObject({
+    where: {
+      resourceType: 'activity',
+      event: 'activity.publish',
+      success: true,
+      context: { path: ['extra', 'operation'], equals: 'publish-review-submit' },
+      OR: rows.map((row) => ({
+        resourceId: row.activityId,
+        context: { path: ['extra', 'reviewId'], equals: row.id },
+      })),
+    },
+  });
+  findUnique.mockResolvedValue(rows[1]);
+  audits.mockResolvedValue([rebound]);
+  const detail = await service.findOne(rows[1].id, user);
+  expect(detail.submittedByDisplayName).toBeNull();
+  expect(JSON.stringify(detail)).not.toContain('新昵称');
+  expect(audits).toHaveBeenCalledTimes(2);
+});
 
 it('resolves authorized frozen types in one query and retains disabled labels without exposing other codes', async () => {
   const { service, labels, list } = setup();
@@ -118,8 +163,8 @@ it('does not query a label if the authorized detail has no frozen activity type'
   expect(labels).not.toHaveBeenCalled();
 });
 
-it('does not read any dictionary label for a rejected list or detail scope', async () => {
-  const { service, labels, list, findUnique, scope, explain, participation } = setup();
+it('does not read labels or submission evidence outside the list or detail scope', async () => {
+  const { service, labels, list, findUnique, scope, explain, participation, audits } = setup();
   scope.mockResolvedValueOnce({ hasPermission: false });
   explain.mockResolvedValueOnce({ allow: false, reason: 'scope_mismatch' });
 
@@ -129,6 +174,7 @@ it('does not read any dictionary label for a rejected list or detail scope', asy
   expect(findUnique).not.toHaveBeenCalled();
   expect(participation).not.toHaveBeenCalled();
   expect(labels).not.toHaveBeenCalled();
+  expect(audits).not.toHaveBeenCalled();
 });
 
 it('searches only the submitted title after later edits', async () => {

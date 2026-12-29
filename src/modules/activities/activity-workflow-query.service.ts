@@ -1,4 +1,7 @@
-import { closedInitialStatuses } from './activity-publish-review-presenter';
+import {
+  mayReadInitialSubmission,
+  reviewIdentitySelect,
+} from './activity-publish-review-visibility';
 import { draftVisibility } from './activity-draft-privacy';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import {
@@ -88,11 +91,8 @@ export const managedActivitySelect = {
     orderBy: [{ requestVersion: 'desc' }],
     take: 1,
     select: {
-      id: true,
-      requestType: true,
-      status: true,
+      ...reviewIdentitySelect,
       reviewNote: true,
-      submittedByUserId: true,
     },
   },
   _count: {
@@ -207,14 +207,36 @@ export class ActivityWorkflowQueryService {
     memberId: string,
     user: CurrentUserPayload,
   ): Promise<AppManagedActivityDetailDto> {
-    const { row, gradeCodes } = await this.prisma.$transaction(
+    const { row, gradeCodes, latest } = await this.prisma.$transaction(
       async (tx) => {
         const row = await this.loadManaged(activityId, memberId, user.role, tx);
+        const [request] = row.publishReviews;
+        let latest: (typeof row.publishReviews)[number] | null = request ?? null;
+        if (request?.requestType === 'initial' && !request.directPublish) {
+          // The session may predate an account rebind. Check the same member inside this read.
+          if (
+            user.memberId !== memberId ||
+            !(await tx.user.findFirst({
+              where: {
+                id: user.id,
+                role: user.role,
+                status: 'ACTIVE',
+                deletedAt: null,
+                memberId,
+                member: { status: 'ACTIVE', deletedAt: null },
+              },
+              select: { id: true },
+            }))
+          )
+            throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+          if (!(await mayReadInitialSubmission(tx, request, user, row.initiator?.id ?? null)))
+            latest = null;
+        }
         const gradeCodes =
           row.statusCode === 'draft' && row.initiator?.id === memberId
             ? (await readActivityGrades(tx, activityId)).codes
             : undefined;
-        return { row, gradeCodes };
+        return { row, gradeCodes, latest };
       },
       { isolationLevel: 'RepeatableRead' },
     );
@@ -235,14 +257,6 @@ export class ActivityWorkflowQueryService {
     const mine = row.responsibilityAssignments.find(
       (assignment) => assignment.memberId === memberId,
     );
-    // 移交的是草稿，已结束的初次申请仍属于当时的提交账号。
-    const [request] = row.publishReviews;
-    const latest =
-      request?.requestType === 'initial' &&
-      closedInitialStatuses.includes(request.status) &&
-      request.submittedByUserId !== user.id
-        ? null
-        : request;
     const closure = this.closurePolicy.decide(this.toClosureInput(row));
     const settledArchiveReadiness =
       mine?.responsibilityType === 'owner' && closure.status === 'closed'

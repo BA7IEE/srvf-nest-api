@@ -16,6 +16,10 @@ import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { assertActivityMarkdownReferences, isActivityMarkdown } from './activity-markdown';
 import { ActivityAccessService } from './activity-access.service';
+import {
+  mayReadInitialSubmission,
+  reviewIdentitySelect,
+} from './activity-publish-review-visibility';
 import { ActivityCreationService } from './activity-creation.service';
 import { mapCreationPlace, mapQuickCreation } from './activity-creation-command';
 import { ActivityDraftAuditRecorder } from './activity-draft-audit-recorder';
@@ -236,10 +240,10 @@ export class ActivitySimpleDraftService {
   get(activityId: string, user: CurrentUserPayload) {
     return this.prisma.$transaction(
       async (tx) => {
-        const { activity } = await this.authorize(tx, activityId, user, 'read');
+        const { activity, actor } = await this.authorize(tx, activityId, user, 'read');
         const bundle = await this.readBundle(tx, activity);
         this.assertSimple(bundle);
-        return this.present(bundle);
+        return this.present(tx, bundle, actor);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
@@ -464,7 +468,7 @@ export class ActivitySimpleDraftService {
       });
       const after = await this.readBundle(tx, current.activity);
       this.assertSimple(after);
-      return this.present(after);
+      return this.present(tx, after, current.actor);
     });
   }
 
@@ -504,6 +508,7 @@ export class ActivitySimpleDraftService {
     if (!this.config.activityResponsibilityWorkflow.enabled)
       throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
     const actor = await this.identities.current(tx, user, 'app');
+    if (actor.memberId !== user.memberId) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     const row = await tx.activity.findFirst({
       where: notDeletedWhere({ id: activityId }),
       select: {
@@ -626,6 +631,7 @@ export class ActivitySimpleDraftService {
           include: { fields: { orderBy: { id: 'asc' } } },
           orderBy: { id: 'asc' },
         }),
+        // Keep the original three-field, time-ordered fingerprint for existing clients.
         tx.activityPublishReview.findFirst({
           where: { activityId: activity.id },
           select: { id: true, status: true, requestType: true },
@@ -796,17 +802,28 @@ export class ActivitySimpleDraftService {
     );
   }
 
-  private present(bundle: Awaited<ReturnType<ActivitySimpleDraftService['readBundle']>>) {
-    const {
-      activity: row,
-      template,
-      sessions,
-      positions,
-      places,
-      review,
-      time,
-      contribution,
-    } = bundle;
+  private async present(
+    tx: Tx,
+    bundle: Awaited<ReturnType<ActivitySimpleDraftService['readBundle']>>,
+    actor: CurrentUserPayload,
+  ) {
+    const { activity: row, template, sessions, positions, places, time, contribution } = bundle;
+    // Version order, not timestamp or CUID order, decides which application is current.
+    // A hidden pending application still freezes the draft.
+    const latest = bundle.review
+      ? await tx.activityPublishReview.findFirst({
+          where: { activityId: row.id },
+          orderBy: [{ requestVersion: 'desc' }],
+          select: reviewIdentitySelect,
+        })
+      : null;
+    const review =
+      latest &&
+      (latest.requestType !== 'initial' ||
+        latest.directPublish ||
+        (await mayReadInitialSubmission(tx, latest, actor, row.initiatorMemberId)))
+        ? { id: latest.id, status: latest.status, requestType: latest.requestType }
+        : null;
     const session = sessions[0],
       position = positions[0];
     const policy = (kind: 'time' | 'contribution', revision: typeof time | typeof contribution) =>
@@ -848,7 +865,7 @@ export class ActivitySimpleDraftService {
       review,
       editable:
         row.statusCode === 'draft' &&
-        review?.status !== 'pending' &&
+        latest?.status !== 'pending' &&
         (!template || template.statusCode === 'active'),
       draftHash: this.hash(bundle),
       selectedTemplateVersionId: template?.id ?? null,
