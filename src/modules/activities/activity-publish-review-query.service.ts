@@ -1,4 +1,5 @@
 import { readFrozenReviewMetrics } from './activity-review-metrics';
+import { verifiedSubmissionIds } from './activity-publish-review-visibility';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -30,7 +31,7 @@ const adminReviewReadSelect = {
       organization: { select: { name: true } },
     },
   },
-  submittedBy: { select: { nickname: true, member: { select: { realName: true } } } },
+  submittedBy: { select: { nickname: true, member: { select: { id: true, realName: true } } } },
 } as const satisfies Prisma.ActivityPublishReviewSelect;
 
 type AdminReviewReadRow = Prisma.ActivityPublishReviewGetPayload<{
@@ -198,9 +199,12 @@ export class ActivityPublishReviewQueryService {
       }),
       this.prisma.activityPublishReview.count({ where }),
     ]);
-    const activityTypeLabels = await this.readActivityTypeLabels(rows);
+    const [activityTypeLabels, verified] = await Promise.all([
+      this.readActivityTypeLabels(rows),
+      this.verifiedNames(rows),
+    ]);
     return {
-      items: rows.map((row) => this.toAdminReadDto(row, activityTypeLabels)),
+      items: rows.map((row) => this.toAdminReadDto(row, activityTypeLabels, verified)),
       total,
       page: query.page,
       pageSize: query.pageSize,
@@ -244,12 +248,13 @@ export class ActivityPublishReviewQueryService {
       distinct: ['memberId'],
       select: { memberId: true },
     });
-    const [metrics, activityTypeLabels] = await Promise.all([
+    const [metrics, activityTypeLabels, verified] = await Promise.all([
       readFrozenReviewMetrics(this.prisma, row.snapshot),
       this.readActivityTypeLabels([row]),
+      this.verifiedNames([row]),
     ]);
     return {
-      ...this.toAdminReadDto(row, activityTypeLabels),
+      ...this.toAdminReadDto(row, activityTypeLabels, verified),
       ...(metrics.length ? { frozenMetricSets: metrics } : {}),
       changeDiff: this.changeDiff(row.snapshot),
       affectedMemberCount: affectedMembers.length,
@@ -270,9 +275,27 @@ export class ActivityPublishReviewQueryService {
     return typeof code === 'string' && code.length > 0 ? code : undefined;
   }
 
+  private verifiedNames(rows: AdminReviewReadRow[]) {
+    return verifiedSubmissionIds(
+      this.prisma,
+      rows.flatMap((review) =>
+        review.submittedBy.member?.id
+          ? [
+              {
+                review,
+                memberId: review.submittedBy.member.id,
+                initiatorMemberId: review.activity.initiatorMemberId,
+              },
+            ]
+          : [],
+      ),
+    );
+  }
+
   private toAdminReadDto(
     row: AdminReviewReadRow,
     activityTypeLabels: ReadonlyMap<string, string>,
+    verified: ReadonlySet<string>,
   ): AdminActivityPublishReviewReadResponseDto {
     const activity = this.isRecord(row.snapshot) ? row.snapshot.activity : null;
     const frozenOrganizationId = this.isRecord(activity) ? activity.organizationId : undefined;
@@ -283,8 +306,11 @@ export class ActivityPublishReviewQueryService {
         activityTypeCode === undefined
           ? null
           : activityTypeLabels.get(activityTypeCode)?.trim() || null,
-      submittedByDisplayName:
-        row.submittedBy.member?.realName.trim() || row.submittedBy.nickname?.trim() || null,
+      submittedByDisplayName: verified.has(row.id)
+        ? row.submittedBy.member?.realName.trim() || row.submittedBy.nickname?.trim() || null
+        : row.status === 'pending' && !row.submittedBy.member
+          ? row.submittedBy.nickname?.trim() || null
+          : null,
       organizationDisplayName:
         frozenOrganizationId === undefined || frozenOrganizationId === row.activity.organizationId
           ? row.activity.organization.name.trim() || null

@@ -1194,6 +1194,222 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     return version.id;
   }
 
+  it('separates a returned application from the transferred draft, including a relinked account and exact retries', async () => {
+    const server = httpServer(app);
+    const creator = await user('original');
+    const next = await user('successor');
+    await grant(creator.id, ['activity.create.record', 'activity.update.record']);
+    const edit = await grant(next.id, ['activity.update.record']);
+    const fields = {
+      organizationId,
+      startAt: '2099-10-01T15:00:00.000Z',
+      endAt: '2099-10-01T17:00:00.000Z',
+      location: '合成会场',
+      places: selectedAddress('合成会场'),
+      instance: {
+        capacity: 8,
+        registrationDeadline: null,
+        description: null,
+        registrationNotes: null,
+      },
+    };
+    const created = await request(server)
+      .post(ROOT + '/simple-direct')
+      .set('Authorization', creator.auth)
+      .send({
+        ...fields,
+        operationKey: key('create'),
+        title: '提交时的标题',
+        activityTypeCode: 'training',
+        defaultPlaceVisibilityCode: 'staff',
+      })
+      .expect(201);
+    const id = created.body.data.activityId as string;
+    const path = ROOT + '/' + id;
+    const managed = '/api/app/v1/my/managed-activities/' + id;
+    const read = (auth: string) =>
+      request(server)
+        .get(path + '/simple-draft')
+        .set('Authorization', auth);
+    const details = (auth: string) => request(server).get(managed).set('Authorization', auth);
+    const save = (auth: string, expectedDraftHash: string, title: string) =>
+      request(server)
+        .put(path + '/simple-draft')
+        .set('Authorization', auth)
+        .send({ ...fields, title, expectedDraftHash });
+    const submit = (auth: string, body: object) =>
+      request(server)
+        .post(path + '/publish-reviews')
+        .set('Authorization', auth)
+        .send(body);
+    const draft = (await read(creator.auth).expect(200)).body.data as AdminSimpleDraftResponseDto;
+    const body = {
+      operationKey: key('before_transfer'),
+      confirmation: true,
+      expectedDraftHash: draft.draftHash,
+    };
+    const first = (await submit(creator.auth, body).expect(200)).body.data.id as string;
+    const reviews = '/api/admin/v1/activity-publish-reviews';
+    const received = () =>
+      request(server)
+        .get(reviews + '/' + first)
+        .set('Authorization', reviewer.auth)
+        .expect(200);
+    const reviewNote = '仅原申请人和受理人可见';
+    await request(server)
+      .post(reviews + '/' + first + '/return')
+      .set('Authorization', reviewer.auth)
+      .send({ operationKey: key('return'), reviewNote })
+      .expect(200);
+    expect((await read(creator.auth).expect(200)).body.data.review).toEqual({
+      id: first,
+      requestType: 'initial',
+      status: 'returned',
+    });
+    expect((await details(creator.auth).expect(200)).body.data.publishReview).toMatchObject({
+      latestRequestId: first,
+      reviewNote,
+    });
+    expect((await submit(creator.auth, body).expect(200)).body.data).toMatchObject({
+      id: first,
+      reviewNote,
+      activityTitle: '提交时的标题',
+    });
+    expect((await received()).body.data.submittedByDisplayName).toBe('合成original');
+    await request(server)
+      .post(managed + '/transfer-initiator')
+      .set('Authorization', creator.auth)
+      .send({ newInitiatorMemberId: next.memberId, reason: '合成草稿交接' })
+      .expect(200);
+    expectBizError(await read(creator.auth), BizCode.ACTIVITY_NOT_FOUND);
+    expectBizError(await submit(creator.auth, body), BizCode.ACTIVITY_NOT_FOUND);
+    const hidden = async (auth: string, title: string) => {
+      const current = (await read(auth).expect(200)).body.data as AdminSimpleDraftResponseDto;
+      expect(current).toMatchObject({ review: null, editable: true });
+      const detail = (await details(auth).expect(200)).body.data;
+      expect(detail.publishReview).toMatchObject({
+        latestRequestId: null,
+        requestType: null,
+        status: null,
+        reviewNote: null,
+      });
+      const saved = (await save(auth, current.draftHash, title).expect(200)).body
+        .data as AdminSimpleDraftResponseDto;
+      expect(saved).toMatchObject({ title, review: null, editable: true });
+      for (const text of [first, reviewNote, 'submissionIdentityDigest'])
+        expect(JSON.stringify([current, detail, saved])).not.toContain(text);
+      return saved;
+    };
+    const updated = await hidden(next.auth, '接手人更新');
+    await db.roleBinding.update({ where: { id: edit.id }, data: { deletedAt: new Date() } });
+    expectBizError(
+      await save(next.auth, updated.draftHash, '失权后尝试保存'),
+      BizCode.RBAC_FORBIDDEN,
+    );
+    expect((await read(next.auth).expect(200)).body.data.draftHash).toBe(updated.draftHash);
+
+    // Only these two synthetic accounts change links. The original submission audit stays intact.
+    const link = (userId: string, memberId: string | null) =>
+      db.user.update({ where: { id: userId }, data: { memberId } });
+    await db.$transaction([link(next.id, null), link(creator.id, next.memberId)]);
+    try {
+      const after = await hidden(creator.auth, '原账号现关联接手人');
+      const replay = await submit(creator.auth, body);
+      expectBizError(replay, BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT);
+      for (const text of [first, reviewNote, '提交时的标题'])
+        expect(JSON.stringify(replay.body)).not.toContain(text);
+      expect(await db.activityPublishReview.count({ where: { activityId: id } })).toBe(1);
+      const historical = (await received()).body.data;
+      expect(historical).toMatchObject({
+        id: first,
+        reviewNote,
+        activityTitle: '提交时的标题',
+        submittedByDisplayName: null,
+      });
+      const inbox = await request(server)
+        .get(reviews + '?status=returned')
+        .set('Authorization', reviewer.auth)
+        .expect(200);
+      expect(inbox.body.data.items).toContainEqual(
+        expect.objectContaining({ id: first, submittedByDisplayName: null }),
+      );
+      expect(JSON.stringify([historical, inbox.body.data])).not.toContain('合成successor');
+      const fresh = {
+        operationKey: key('after_transfer'),
+        confirmation: true,
+        expectedDraftHash: after.draftHash,
+      };
+      const second = (await submit(creator.auth, fresh).expect(200)).body.data.id as string;
+      expect(second).not.toBe(first);
+      expect((await submit(creator.auth, fresh).expect(200)).body.data.id).toBe(second);
+      const pending = (await read(creator.auth).expect(200)).body
+        .data as AdminSimpleDraftResponseDto;
+      expect(pending).toMatchObject({ editable: false, review: { id: second, status: 'pending' } });
+      expect((await details(creator.auth).expect(200)).body.data.publishReview).toMatchObject({
+        latestRequestId: second,
+        status: 'pending',
+        reviewNote: null,
+      });
+      expectBizError(
+        await save(creator.auth, pending.draftHash, '待审禁止写入'),
+        BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING,
+      );
+      expect(await db.activityPublishReview.count({ where: { activityId: id } })).toBe(2);
+    } finally {
+      await db.$transaction([link(creator.id, creator.memberId), link(next.id, next.memberId)]);
+    }
+  });
+
+  it('keeps an unverified pending R2 frozen when R1 has the same timestamp and a higher id', async () => {
+    const { id, read } = await confirmationDraft();
+    const createdAt = new Date();
+    const shared = {
+      activityId: id,
+      requestType: 'initial',
+      baseRevision: 0,
+      submittedByUserId: publisher.id,
+      createdAt,
+      submittedAt: createdAt,
+      snapshot: { activity: { organizationId, title: '旧库合成样本' } },
+    };
+    // Simulate two legacy records without submission audit evidence.
+    await db.activityPublishReview.createMany({
+      data: [
+        { ...shared, id: 'z-' + id, requestVersion: 1, status: 'withdrawn' },
+        { ...shared, id: 'a-' + id, requestVersion: 2, status: 'pending' },
+      ],
+    });
+    const draft = (await read()).body.data as AdminSimpleDraftResponseDto;
+    expect(draft).toMatchObject({ review: null, editable: false });
+    const detail = await request(httpServer(app))
+      .get('/api/app/v1/my/managed-activities/' + id)
+      .set('Authorization', publisher.auth)
+      .expect(200);
+    expect(detail.body.data).toMatchObject({
+      publishReview: { latestRequestId: null, status: null, requestType: null, reviewNote: null },
+      closure: { status: 'publish-review-pending' },
+    });
+    const denied = await request(httpServer(app))
+      .put(ROOT + '/' + id + '/simple-draft')
+      .set('Authorization', publisher.auth)
+      .send({
+        title: '不应写入',
+        organizationId,
+        startAt: draft.startAt,
+        endAt: draft.endAt,
+        location: draft.location,
+        places: selectedAddress(draft.location),
+        expectedDraftHash: draft.draftHash,
+        instance: draft.instance,
+      });
+    expectBizError(denied, BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
+    expect((await read()).body.data).toMatchObject({
+      draftHash: draft.draftHash,
+      title: draft.title,
+      editable: false,
+    });
+  });
+
   it.each(['直接创建', 'V3 模板'] as const)(
     '%s的草稿移交后，接手人不能用创建权替代更新权',
     async (source) => {

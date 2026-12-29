@@ -1,5 +1,6 @@
-import { Role, UserStatus } from '@prisma/client';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { Prisma, Role, UserStatus } from '@prisma/client';
+import { submissionAudit } from '../../../test/helpers/activity-review-visibility.fixture';
+import { BizCode, type BizCodeEntry } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { hashCanonical } from './activity-publish-review-idempotency';
 import { ActivityPublishReviewSubmitService } from './activity-publish-review-submit.service';
@@ -17,6 +18,8 @@ const command = { operationKey: 'fixture-operation-key', confirmation: true };
 
 function harness() {
   const tx = {
+    user: { findFirst: jest.fn().mockResolvedValue(user) },
+    auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn().mockResolvedValue([{ id: activityId }]),
     activityResponsibilityAssignment: { findFirst: jest.fn().mockResolvedValue({ id: 'owner' }) },
     activity: {
@@ -36,6 +39,7 @@ function harness() {
     },
   };
   const prisma = {
+    activityPublishReview: tx.activityPublishReview,
     $transaction: (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
   };
   const buildInitial = jest.fn<
@@ -43,6 +47,7 @@ function harness() {
     [client: typeof tx, id: string, revalidate: () => Promise<void>, version?: number | null]
   >();
   const audit = { log: jest.fn() };
+  const resolve = jest.fn().mockResolvedValue({ canUseApp: true });
   const service = new ActivityPublishReviewSubmitService(
     prisma as never,
     { decide: () => ({ allowed: true, nextStatus: 'pending' }) } as never,
@@ -52,10 +57,10 @@ function harness() {
     {} as never,
     { buildInitial, getTemplateResolution: () => Promise.resolve({ version: 1 }) } as never,
     { assertLockedActivityConsistent: jest.fn().mockResolvedValue(undefined) } as never,
-    {} as never,
+    { resolve } as never,
     {} as never,
   );
-  return { service, tx, buildInitial, audit };
+  return { service, tx, buildInitial, audit, resolve };
 }
 
 describe('initial proposal form confirmation', () => {
@@ -92,6 +97,10 @@ describe('initial proposal form confirmation', () => {
       const { service, tx, buildInitial, audit } = harness();
       const row = {
         id: 'fixture-review',
+        activityId,
+        requestType: 'initial',
+        requestVersion: 1,
+        directPublish: false,
         submittedByUserId: user.id,
         status: 'withdrawn',
         requestHash: hashCanonical({
@@ -104,6 +113,7 @@ describe('initial proposal form confirmation', () => {
         }),
       };
       tx.activityPublishReview.findUnique.mockResolvedValue(row);
+      tx.auditLog.findMany.mockResolvedValue([submissionAudit(row, user.memberId)]);
       const submit = (expectedRegistrationFormVersion?: number | null) =>
         service.submitInitialProposal(
           activityId,
@@ -127,6 +137,96 @@ describe('initial proposal form confirmation', () => {
       expect(audit.log).not.toHaveBeenCalled();
     },
   );
+});
+
+describe.each([false, true])('initial replay, P2002 recovery = %s', (recovery) => {
+  it.each([
+    'original',
+    'rebound',
+    'disabled',
+    'revoked',
+    'transfer',
+    'missing',
+    'mismatched',
+    'duplicate',
+    'wrong version',
+    'different activity',
+    'changed live link',
+    'legacy pending',
+    'legacy closed',
+    'damaged digest',
+  ] as const)('revalidates %s before returning any snapshot', async (scenario) => {
+    const h = harness();
+    const row = {
+      id: 'fixture-review',
+      activityId,
+      submittedByUserId: user.id,
+      requestType: 'initial',
+      requestVersion: 1,
+      directPublish: false,
+      status: 'returned',
+      snapshot: { private: '不应外露' },
+      requestHash: hashCanonical({
+        action: 'publish-review-submit:initial',
+        activityId,
+        payload: command,
+      }),
+    };
+    const evidence = submissionAudit(row, scenario === 'rebound' ? 'prior-member' : user.memberId);
+    if (scenario === 'legacy pending') row.status = 'pending';
+    if (scenario === 'legacy pending' || scenario === 'legacy closed')
+      Reflect.deleteProperty(evidence.context.extra, 'submissionIdentityDigest');
+    if (scenario === 'damaged digest') {
+      row.status = 'pending';
+      evidence.context.extra.submissionIdentityDigest = '';
+    }
+    if (scenario === 'changed live link')
+      h.tx.user.findFirst.mockResolvedValue({ ...user, memberId: 'new-live-member' });
+    if (scenario === 'mismatched') evidence.actorUserId = 'foreign-account';
+    if (scenario === 'wrong version') evidence.context.extra.requestVersion = 7;
+    if (scenario === 'different activity') row.activityId = 'different';
+    h.tx.auditLog.findMany.mockResolvedValue(
+      scenario === 'missing' ? [] : scenario === 'duplicate' ? [evidence, evidence] : [evidence],
+    );
+    if (scenario === 'disabled') h.tx.user.findFirst.mockResolvedValue(null);
+    if (scenario === 'revoked') h.resolve.mockResolvedValue({ canUseApp: false });
+    if (recovery) {
+      h.tx.activityPublishReview.findUnique.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('synthetic', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
+    }
+    if (scenario === 'transfer') {
+      if (recovery)
+        h.tx.activity.findUniqueOrThrow.mockResolvedValueOnce({ initiatorMemberId: user.memberId });
+      h.tx.activity.findUniqueOrThrow.mockResolvedValue({ initiatorMemberId: 'different' });
+    }
+    h.tx.activityPublishReview.findUnique.mockResolvedValue(row);
+    const adapter = jest.fn().mockResolvedValue(undefined);
+    const result = h.service.submitInitialProposal(activityId, command, user, meta, adapter);
+    if (scenario === 'original' || scenario === 'legacy pending')
+      await expect(result).resolves.toBe(row);
+    else {
+      const errors: Partial<Record<typeof scenario, BizCodeEntry>> = {
+        disabled: BizCode.UNAUTHORIZED,
+        revoked: BizCode.FORBIDDEN,
+        transfer: BizCode.ACTIVITY_NOT_FOUND,
+        'changed live link': BizCode.RBAC_FORBIDDEN,
+      };
+      await expect(result).rejects.toMatchObject({
+        biz: errors[scenario] ?? BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT,
+      });
+    }
+    expect(adapter).toHaveBeenCalledTimes(recovery ? 2 : 1);
+    expect(h.tx.$queryRaw.mock.calls.filter(([, id]) => id === activityId)).toHaveLength(
+      recovery ? 2 : 1,
+    );
+    expect(h.buildInitial).not.toHaveBeenCalled();
+    expect(h.audit.log).not.toHaveBeenCalled();
+    expect(h.tx.activityPublishReview.create).not.toHaveBeenCalled();
+  });
 });
 
 it('keeps draft template data private even with a stale owner assignment', async () => {

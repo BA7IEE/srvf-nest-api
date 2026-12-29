@@ -1,3 +1,4 @@
+import { mayReadInitialSubmission } from './activity-publish-review-visibility';
 import { lockSubmissionMember } from './activity-publish-review-identity';
 import { assertDraftVisible } from './activity-draft-privacy';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
@@ -524,37 +525,55 @@ export class ActivityPublishReviewSubmitService {
               audienceTagCodes,
               audienceOrganizationIds,
             });
+    // A unique-key collision rolls back the first transaction. Reacquire the same locks and
+    // check the live initiator and submission evidence before returning any stored snapshot.
+    const readLockedSubmission = async (tx: PrismaTx) => {
+      await lockActivity(activityId, tx);
+      await revalidateAdapter?.(tx);
+      const activity = await tx.activity.findUniqueOrThrow({
+        where: { id: activityId },
+        select: {
+          statusCode: true,
+          workflowRevision: true,
+          allocationModeCode: true,
+          initiatorMemberId: true,
+          startAt: true,
+          endAt: true,
+          registrationDeadline: true,
+          isPublicRegistration: true,
+        },
+      });
+      if (!user.memberId || activity.initiatorMemberId !== user.memberId) {
+        throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      }
+      assertEmergencyFormalPublicationAllowed(
+        await tx.activityEmergencyInitiation.findUnique({
+          where: { activityId },
+          select: { id: true },
+        }),
+      );
+      await this.allocationModes.assertLockedActivityConsistent(tx, {
+        id: activityId,
+        allocationModeCode: activity.allocationModeCode,
+      });
+      const replay = await this.findSubmitReplay(tx, dto.operationKey, requestHash, user.id);
+      if (replay) {
+        await lockSubmissionMember(tx, user);
+        if (!(await this.identities.resolve(user, tx)).canUseApp) {
+          throw new BizException(BizCode.FORBIDDEN);
+        }
+        if (
+          replay.activityId !== activityId ||
+          !(await mayReadInitialSubmission(tx, replay, user, activity.initiatorMemberId))
+        ) {
+          throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT);
+        }
+      }
+      return { activity, replay };
+    };
     try {
       const row = await this.prisma.$transaction(async (tx) => {
-        await lockActivity(activityId, tx);
-        await revalidateAdapter?.(tx);
-        const activity = await tx.activity.findUniqueOrThrow({
-          where: { id: activityId },
-          select: {
-            statusCode: true,
-            workflowRevision: true,
-            allocationModeCode: true,
-            initiatorMemberId: true,
-            startAt: true,
-            endAt: true,
-            registrationDeadline: true,
-            isPublicRegistration: true,
-          },
-        });
-        if (!user.memberId || activity.initiatorMemberId !== user.memberId) {
-          throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-        }
-        assertEmergencyFormalPublicationAllowed(
-          await tx.activityEmergencyInitiation.findUnique({
-            where: { activityId },
-            select: { id: true },
-          }),
-        );
-        await this.allocationModes.assertLockedActivityConsistent(tx, {
-          id: activityId,
-          allocationModeCode: activity.allocationModeCode,
-        });
-        const replay = await this.findSubmitReplay(tx, dto.operationKey, requestHash, user.id);
+        const { activity, replay } = await readLockedSubmission(tx);
         if (replay) return replay;
         // The successful submission itself changes simple-draft's review component.
         // Only new submissions compare the confirmed version, while still holding Activity.
@@ -636,7 +655,12 @@ export class ActivityPublishReviewSubmitService {
       });
       return this.presenter.toDto(row);
     } catch (error) {
-      return this.rethrowSubmitOperationKeyConflict(error, dto.operationKey, requestHash, user.id);
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+      const { replay } = await this.prisma.$transaction(readLockedSubmission);
+      if (!replay) throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT);
+      return this.presenter.toDto(replay);
     }
   }
 

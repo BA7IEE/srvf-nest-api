@@ -1,4 +1,5 @@
 import { Prisma, Role, UserStatus } from '@prisma/client';
+import { submissionAudit } from '../../../test/helpers/activity-review-visibility.fixture';
 import type { ConfigType } from '@nestjs/config';
 import type appConfig from '../../config/app.config';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -155,7 +156,10 @@ function fixture(explicitPosition = false) {
       return Promise.resolve({ ...target });
     });
   const tx = {
-    auditLog: { findFirst: jest.fn().mockResolvedValue({ id: 'creation-audit' }) },
+    auditLog: {
+      findFirst: jest.fn().mockResolvedValue({ id: 'creation-audit' }),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     activityCreationCommandReceipt: { findUnique: jest.fn() },
     activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn(() =>
@@ -197,7 +201,24 @@ function fixture(explicitPosition = false) {
       ),
     },
     registrationFormVersion: { findMany: jest.fn(() => Promise.resolve([])) },
-    activityPublishReview: { findFirst: jest.fn(() => Promise.resolve(review)) },
+    activityPublishReview: {
+      findFirst: jest.fn(
+        ({
+          where,
+          select,
+        }: {
+          where: { status?: string };
+          select: Record<string, boolean>;
+          orderBy?: unknown;
+        }) => {
+          if (!review || (where.status && where.status !== review.status))
+            return Promise.resolve(null);
+          return Promise.resolve(
+            Object.fromEntries(Object.entries(review).filter(([key]) => select[key])),
+          );
+        },
+      ),
+    },
   };
   const prisma = {
     $transaction: jest.fn((callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
@@ -291,12 +312,110 @@ function fixture(explicitPosition = false) {
     time,
     templates,
     setReview: (value: typeof review) => {
-      review = value;
+      const row = value && {
+        ...value,
+        activityId: activity.id,
+        requestVersion: 1,
+        submittedByUserId: actor.id,
+        directPublish: false,
+      };
+      review = row;
+      tx.auditLog.findMany.mockResolvedValue(row ? [submissionAudit(row, actor.memberId!)] : []);
     },
   };
 }
 
 describe('simple draft root transaction and authorization boundaries (no database)', () => {
+  it.each(['returned', 'withdrawn', 'cancelled'])(
+    'keeps %s history with the submitting member on GET and PUT',
+    async (status) => {
+      for (const same of [false, true]) {
+        const h = fixture();
+        const shape = { id: 'prior-review', status, requestType: 'initial' };
+        h.setReview(shape);
+        const row = {
+          ...shape,
+          activityId: h.activity.id,
+          requestVersion: 1,
+          submittedByUserId: actor.id,
+        };
+        h.tx.auditLog.findMany.mockResolvedValue([
+          submissionAudit(row, same ? actor.memberId! : 'former-member'),
+        ]);
+        const before = await h.service.get(h.activity.id, actor);
+        expect(before.review).toEqual(same ? shape : null);
+        if (status === 'returned')
+          expect(before.draftHash).toBe(
+            'ed8455568d69ebe958382c1b85e817e21cbd5311a37983ac4e464552a09296a3',
+          );
+        const saved = await h.service.save(h.activity.id, await h.input(), actor, meta);
+        expect(saved.review).toEqual(same ? shape : null);
+        expect(saved.editable).toBe(true);
+        expect(saved.draftHash).toBe((await h.service.get(h.activity.id, actor)).draftHash);
+      }
+    },
+  );
+  it('rejects stale credentials even when the current link now matches the new initiator', async () => {
+    const h = fixture();
+    const input = await h.input();
+    const stale = { ...actor, memberId: 'previous-member' };
+    await expect(h.service.get(h.activity.id, stale)).rejects.toMatchObject({
+      biz: BizCode.ACTIVITY_NOT_FOUND,
+    });
+    await expect(h.service.save(h.activity.id, input, stale, meta)).rejects.toMatchObject({
+      biz: BizCode.ACTIVITY_NOT_FOUND,
+    });
+    expect(h.tx.activity.update).not.toHaveBeenCalled();
+    expect(h.audit.log).not.toHaveBeenCalled();
+  });
+
+  it('uses requestVersion for display and pending freeze without changing the legacy draft hash', async () => {
+    const h = fixture();
+    const first = { id: 'prior-review', status: 'returned', requestType: 'initial' };
+    const latest = {
+      ...first,
+      id: 'a-new',
+      status: 'pending',
+      activityId: h.activity.id,
+      submittedByUserId: actor.id,
+      requestVersion: 2,
+      directPublish: false,
+    };
+    h.tx.activityPublishReview.findFirst.mockImplementation(({ where, orderBy, select }) => {
+      const row =
+        where.status === 'pending' || JSON.stringify(orderBy).includes('requestVersion')
+          ? latest
+          : first;
+      return Promise.resolve(Object.fromEntries(Object.entries(row).filter(([k]) => select[k])));
+    });
+    h.tx.auditLog.findMany.mockResolvedValue([submissionAudit(latest, actor.memberId!)]);
+    expect(await h.service.get(h.activity.id, actor)).toMatchObject({
+      review: { id: 'a-new', status: 'pending' },
+      editable: false,
+      draftHash: 'ed8455568d69ebe958382c1b85e817e21cbd5311a37983ac4e464552a09296a3',
+    });
+    await expect(h.service.save(h.activity.id, await h.input(), actor, meta)).rejects.toMatchObject(
+      { biz: BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING },
+    );
+    expect(h.tx.activity.update).not.toHaveBeenCalled();
+  });
+  it('hides unverified review data without unfreezing or silently accepting a stale draft', async () => {
+    const h = fixture();
+    const input = await h.input();
+    h.setReview({ id: 'r1', status: 'returned', requestType: 'initial' });
+    h.tx.auditLog.findMany.mockResolvedValue([]);
+    expect((await h.service.get(h.activity.id, actor)).review).toBeNull();
+    await expect(h.service.save(h.activity.id, input, actor, meta)).rejects.toMatchObject({
+      biz: BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
+    });
+    h.setReview({ id: 'r2', status: 'pending', requestType: 'initial' });
+    h.tx.auditLog.findMany.mockResolvedValue([]);
+    expect(await h.service.get(h.activity.id, actor)).toMatchObject({
+      review: null,
+      editable: false,
+    });
+    expect(h.tx.activity.update).not.toHaveBeenCalled();
+  });
   it('本人在原组织持创建权即可保存，等锁后复核组织授权', async () => {
     const h = fixture();
     h.access.canCreateInOrganization.mockResolvedValue(true);

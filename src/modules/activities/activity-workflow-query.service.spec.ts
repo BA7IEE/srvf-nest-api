@@ -11,6 +11,7 @@ import { ActivityClosurePolicy } from './activity-closure-policy';
 import { ActivityImageSigningService } from './activity-image-signing.service';
 import { ActivityWorkflowQueryService } from './activity-workflow-query.service';
 import { memberIdentityData } from '../../../test/helpers/member-identity.fixture';
+import { submissionAudit } from '../../../test/helpers/activity-review-visibility.fixture';
 
 // P2-14 刀 A:签名层 stub。返回 key 派生值而不是定值 —— 定值会让「读出侧到底走没走签名」
 // 在单测里不可观测。真链路(含过期附件 → null)由 e2e 负责。
@@ -426,7 +427,11 @@ describe('ActivityWorkflowQueryService', () => {
     const user = { id: 'user-1', memberId: 'm1', role: Role.USER } as CurrentUserPayload;
     const ref = { type: 'activity', id: 'a1' };
     function fixture(responsible: boolean) {
+      const audits = jest.fn().mockResolvedValue([]);
+      const live = jest.fn().mockResolvedValue(user);
       const prisma = {
+        user: { findFirst: live },
+        auditLog: { findMany: audits },
         $transaction: (fn: (client: PrismaService) => Promise<unknown>) => fn(prisma),
         activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
         activityRegistration: { groupBy: jest.fn().mockResolvedValue([]) },
@@ -470,15 +475,33 @@ describe('ActivityWorkflowQueryService', () => {
         _count: { sessions: 1, registrations: 0 },
       } as unknown as Awaited<ReturnType<typeof service.loadManaged>>;
       jest.spyOn(service, 'loadManaged').mockResolvedValue(activity);
-      return { activity, can, authorize, prisma, read: () => service.detail('a1', 'm1', user) };
+      return {
+        activity,
+        can,
+        authorize,
+        prisma,
+        audits,
+        live,
+        read: () => service.detail('a1', 'm1', user),
+      };
     }
 
     it.each(['returned', 'withdrawn', 'cancelled'])(
       'keeps %s initial requests with the submitting account after draft transfer',
       async (status) => {
         const f = fixture(false);
+        f.activity.initiator = {
+          id: 'm1',
+          memberNo: '001',
+          realName: '本人',
+          nickname: null,
+          gradeCode: null,
+        };
         const review = {
           id: 'previous',
+          activityId: 'a1',
+          requestVersion: 1,
+          directPublish: false,
           requestType: 'initial',
           status,
           reviewNote: '原申请说明',
@@ -492,12 +515,25 @@ describe('ActivityWorkflowQueryService', () => {
           reviewNote: null,
         });
         review.submittedByUserId = user.id;
+        f.audits.mockResolvedValue([submissionAudit(review, 'm1')]);
         expect((await f.read()).publishReview).toMatchObject({
           latestRequestId: review.id,
           requestType: 'initial',
           status,
           reviewNote: review.reviewNote,
         });
+        f.audits.mockResolvedValue([submissionAudit(review, 'someone-else')]);
+        expect((await f.read()).publishReview).toEqual({
+          latestRequestId: null,
+          requestType: null,
+          status: null,
+          reviewNote: null,
+          canDirectPublish: false,
+        });
+        f.audits.mockResolvedValue([]);
+        expect((await f.read()).publishReview.latestRequestId).toBeNull();
+        f.live.mockResolvedValue(null);
+        await expect(f.read()).rejects.toMatchObject({ biz: BizCode.ACTIVITY_NOT_FOUND });
       },
     );
 
