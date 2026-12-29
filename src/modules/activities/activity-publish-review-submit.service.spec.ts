@@ -92,6 +92,7 @@ describe('initial proposal form confirmation', () => {
       const { service, tx, buildInitial, audit } = harness();
       const row = {
         id: 'fixture-review',
+        submittedByUserId: user.id,
         status: 'withdrawn',
         requestHash: hashCanonical({
           action: 'publish-review-submit:initial',
@@ -112,6 +113,13 @@ describe('initial proposal form confirmation', () => {
         );
       await expect(submit(version)).resolves.toBe(row);
       await expect(submit(2)).rejects.toMatchObject({
+        biz: BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT,
+      });
+      tx.activityPublishReview.findUnique.mockResolvedValue({
+        ...row,
+        submittedByUserId: 'different-user',
+      });
+      await expect(submit(version)).rejects.toMatchObject({
         biz: BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT,
       });
       expect(buildInitial).not.toHaveBeenCalled();

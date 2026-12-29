@@ -1,3 +1,4 @@
+import { assertIndependentReviewer } from './activity-publish-review-identity';
 import {
   EffectivePreviewDto,
   ConfirmEffectiveDto,
@@ -737,6 +738,7 @@ export class ActivityPublishReviewService {
       result = await this.prisma.$transaction(async (tx) => {
         await lockActivity(seed.activityId, tx);
         await this.lockReview(reviewId, tx);
+        await this.revalidateReviewActor(tx, reviewId, user);
         assertEmergencyFormalPublicationAllowed(
           await tx.activityEmergencyInitiation.findUnique({
             where: { activityId: seed.activityId },
@@ -775,7 +777,12 @@ export class ActivityPublishReviewService {
           allocationModeCode: activity.allocationModeCode,
         });
         if (dto.operationKey !== undefined && reviewRequestHash !== null) {
-          const replay = await this.findReviewReplay(tx, dto.operationKey, reviewRequestHash);
+          const replay = await this.findReviewReplay(
+            tx,
+            dto.operationKey,
+            reviewRequestHash,
+            user.id,
+          );
           if (replay) return { dto: replay, missingChangeOwner: false };
         }
         if (this.proposalV2.isSnapshot(review.snapshot)) {
@@ -839,6 +846,8 @@ export class ActivityPublishReviewService {
         if (liveSessionCount === 0) {
           throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_LIVE_SESSION_REQUIRED);
         }
+        await assertIndependentReviewer(tx, review, user);
+        await this.revalidateReviewActor(tx, reviewId, user);
         const now = new Date();
         const updatedReview = await tx.activityPublishReview.update({
           where: { id: review.id },
@@ -1013,6 +1022,7 @@ export class ActivityPublishReviewService {
           error,
           dto.operationKey,
           reviewRequestHash,
+          user.id,
         ),
         missingChangeOwner: false,
       };
@@ -1103,7 +1113,7 @@ export class ActivityPublishReviewService {
       | ActivityPublishProposalSnapshotV9,
     user: CurrentUserPayload,
   ): Promise<CurrentUserPayload> {
-    const actor = await this.revalidatePublishApprovalActor(tx, review.id, user);
+    const actor = await this.revalidateReviewActor(tx, review.id, user);
     const activity = await tx.activity.findUniqueOrThrow({
       where: { id: review.activityId },
       select: {
@@ -1147,16 +1157,21 @@ export class ActivityPublishReviewService {
   /** Recheck only the reviewer fact after the target snapshot has started applying.  The full
    * stale-snapshot guard above is intentionally before mutation; rerunning it after a legitimate
    * change patch has updated Activity would compare the proposal base against its own target. */
-  private async revalidatePublishApprovalActor(
+  private async revalidateReviewActor(
     tx: PrismaTx,
     reviewId: string,
     user: CurrentUserPayload,
+    permission:
+      | 'activity.publish.record'
+      | 'activity-review.return.request' = 'activity.publish.record',
   ): Promise<CurrentUserPayload> {
     const actor = await loadActiveUserIdentityInTx(tx, user.id);
     if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
+    if (actor.memberId !== user.memberId || actor.role !== user.role)
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
     const authz = await this.authz.explain(
       actor,
-      'activity.publish.record',
+      permission,
       { type: 'activity_publish_review', id: reviewId },
       tx,
     );
@@ -1308,6 +1323,7 @@ export class ActivityPublishReviewService {
       status: string;
       snapshot: Prisma.JsonValue;
       submittedByUserId: string;
+      submittedAt: Date;
     },
     activity: {
       statusCode: string;
@@ -1396,6 +1412,8 @@ export class ActivityPublishReviewService {
       review.requestType === 'initial' ? undefined : activity.content,
     );
 
+    await assertIndependentReviewer(tx, review, user);
+    await this.revalidateReviewActor(tx, review.id, user);
     const now = new Date();
     // V8/V9 revisions use the review itself as their immutable origin. Migrations validate the
     // approved reviewer/key/hash at commit, so mark this review first in the same transaction;
@@ -1435,7 +1453,7 @@ export class ActivityPublishReviewService {
               expectedSelectionRevision: snapshot.timePolicyPointers.selectionRevision,
               proposalSelectionHash: snapshot.timePolicyPointers.proposalSelectionHash,
               actor: reviewer,
-              revalidate: () => this.revalidatePublishApprovalActor(tx, review.id, user),
+              revalidate: () => this.revalidateReviewActor(tx, review.id, user),
             },
           }
         : {}),
@@ -1446,7 +1464,7 @@ export class ActivityPublishReviewService {
               expectedSelectionRevision: snapshot.contributionPolicyPointers.selectionRevision,
               proposalSelectionHash: snapshot.contributionPolicyPointers.proposalSelectionHash,
               actor: reviewer,
-              revalidate: () => this.revalidatePublishApprovalActor(tx, review.id, user),
+              revalidate: () => this.revalidateReviewActor(tx, review.id, user),
             },
           }
         : {}),
@@ -1619,21 +1637,12 @@ export class ActivityPublishReviewService {
       result = await this.prisma.$transaction(async (tx) => {
         await lockActivity(seed.activityId, tx);
         await this.lockReview(reviewId, tx);
-        const actor = await loadActiveUserIdentityInTx(tx, user.id);
-        if (!actor) throw new BizException(BizCode.UNAUTHORIZED);
-        const currentAuthz = await this.authz.explain(
-          actor,
-          'activity-review.return.request',
-          { type: 'activity_publish_review', id: reviewId },
+        const actor = await this.revalidateReviewActor(
           tx,
+          reviewId,
+          user,
+          'activity-review.return.request',
         );
-        if (!currentAuthz.allow) {
-          throw new BizException(
-            currentAuthz.reason === 'resource_not_found'
-              ? BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND
-              : BizCode.RBAC_FORBIDDEN,
-          );
-        }
         const review = await tx.activityPublishReview.findUniqueOrThrow({
           where: { id: reviewId },
         });
@@ -1641,7 +1650,12 @@ export class ActivityPublishReviewService {
           throw new BizException(BizCode.BAD_REQUEST);
         }
         if (dto.operationKey !== undefined && reviewRequestHash !== null) {
-          const replay = await this.findReviewReplay(tx, dto.operationKey, reviewRequestHash);
+          const replay = await this.findReviewReplay(
+            tx,
+            dto.operationKey,
+            reviewRequestHash,
+            user.id,
+          );
           if (replay) return { dto: replay, missingChangeOwner: false };
         }
         if (review.submittedByUserId === actor.id) {
@@ -1649,6 +1663,8 @@ export class ActivityPublishReviewService {
         }
         const decision = this.stateMachine.decide('return', review.status);
         if (!decision.allowed) throw new BizException(decision.biz);
+        await assertIndependentReviewer(tx, review, actor);
+        await this.revalidateReviewActor(tx, reviewId, user, 'activity-review.return.request');
         const reviewedAt = new Date();
         const updated = await tx.activityPublishReview.update({
           where: { id: review.id },
@@ -1711,6 +1727,7 @@ export class ActivityPublishReviewService {
           error,
           dto.operationKey,
           reviewRequestHash,
+          user.id,
         ),
         missingChangeOwner: false,
       };
@@ -1800,13 +1817,14 @@ export class ActivityPublishReviewService {
     tx: PrismaTx,
     operationKey: string,
     requestHash: string,
+    reviewerId: string,
   ): Promise<ActivityPublishReviewResponseDto | null> {
     const existing = await tx.activityPublishReview.findUnique({
       where: { reviewOperationKey: operationKey },
       select: activityPublishReviewIdempotencySelect,
     });
     if (!existing) return null;
-    if (existing.reviewRequestHash !== requestHash) {
+    if (existing.reviewRequestHash !== requestHash || existing.reviewedByUserId !== reviewerId) {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT);
     }
     return this.presenter.toDto(existing);
@@ -1816,6 +1834,7 @@ export class ActivityPublishReviewService {
     error: unknown,
     operationKey: string,
     requestHash: string,
+    reviewerId: string,
   ): Promise<ActivityPublishReviewResponseDto> {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
       throw error;
@@ -1824,7 +1843,11 @@ export class ActivityPublishReviewService {
       where: { reviewOperationKey: operationKey },
       select: activityPublishReviewIdempotencySelect,
     });
-    if (existing && existing.reviewRequestHash === requestHash) {
+    if (
+      existing &&
+      existing.reviewRequestHash === requestHash &&
+      existing.reviewedByUserId === reviewerId
+    ) {
       return this.presenter.toDto(existing);
     }
     throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT);

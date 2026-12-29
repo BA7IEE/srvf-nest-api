@@ -1,3 +1,4 @@
+import { lockSubmissionMember } from './activity-publish-review-identity';
 import { assertDraftVisible } from './activity-draft-privacy';
 import { assertEmergencyFormalPublicationAllowed } from './activity-emergency-publication-policy';
 import { randomUUID } from 'node:crypto';
@@ -122,6 +123,7 @@ export class ActivityPublishReviewSubmitService {
         ensureInitialPublishable(activity);
         const decision = this.stateMachine.decide('submit');
         if (!decision.allowed) throw new BizException(decision.biz);
+        const submissionMemberId = await lockSubmissionMember(tx, user);
         const review = await tx.activityPublishReview.create({
           data: {
             activityId,
@@ -138,6 +140,7 @@ export class ActivityPublishReviewSubmitService {
           activityId,
           reviewId: review.id,
           operation: 'publish-review-submit',
+          submissionMemberId,
           requestVersion: review.requestVersion,
           requestType: review.requestType,
           directPublish: false,
@@ -215,6 +218,7 @@ export class ActivityPublishReviewSubmitService {
           id: activityId,
           allocationModeCode: snapshot.activity.allocationModeCode ?? activity.allocationModeCode,
         });
+        const submissionMemberId = await lockSubmissionMember(tx, user);
         const review = await tx.activityPublishReview.create({
           data: {
             activityId,
@@ -231,6 +235,7 @@ export class ActivityPublishReviewSubmitService {
           activityId,
           reviewId: review.id,
           operation: 'publish-review-submit',
+          submissionMemberId,
           requestVersion: review.requestVersion,
           requestType: review.requestType,
           directPublish: false,
@@ -316,7 +321,7 @@ export class ActivityPublishReviewSubmitService {
             'activity.time-policy.select',
           );
         }
-        const replay = await this.findSubmitReplay(tx, dto.operationKey, requestHash);
+        const replay = await this.findSubmitReplay(tx, dto.operationKey, requestHash, user.id);
         if (replay) return replay;
         if (
           expectedWorkflowRevision !== undefined &&
@@ -347,6 +352,7 @@ export class ActivityPublishReviewSubmitService {
           activity.organizationId,
           snapshot.activity.organizationId,
         );
+        const submissionMemberId = await lockSubmissionMember(tx, user);
         const review = await tx.activityPublishReview.create({
           data: {
             activityId,
@@ -365,6 +371,7 @@ export class ActivityPublishReviewSubmitService {
           activityId,
           reviewId: review.id,
           operation: 'publish-review-submit',
+          submissionMemberId,
           requestVersion: review.requestVersion,
           requestType: review.requestType,
           directPublish: false,
@@ -377,7 +384,7 @@ export class ActivityPublishReviewSubmitService {
       });
       return this.presenter.toDto(row);
     } catch (error) {
-      return this.rethrowSubmitOperationKeyConflict(error, dto.operationKey, requestHash);
+      return this.rethrowSubmitOperationKeyConflict(error, dto.operationKey, requestHash, user.id);
     }
   }
 
@@ -547,7 +554,7 @@ export class ActivityPublishReviewSubmitService {
           id: activityId,
           allocationModeCode: activity.allocationModeCode,
         });
-        const replay = await this.findSubmitReplay(tx, dto.operationKey, requestHash);
+        const replay = await this.findSubmitReplay(tx, dto.operationKey, requestHash, user.id);
         if (replay) return replay;
         // The successful submission itself changes simple-draft's review component.
         // Only new submissions compare the confirmed version, while still holding Activity.
@@ -582,6 +589,7 @@ export class ActivityPublishReviewSubmitService {
         );
         // Inspect the exact snapshot after the builder's reference locks, before any review write.
         if (assertConfirmedProposal) assertConfirmedProposal(snapshot);
+        const submissionMemberId = await lockSubmissionMember(tx, user);
         const review = await tx.activityPublishReview.create({
           data: {
             activityId,
@@ -615,6 +623,7 @@ export class ActivityPublishReviewSubmitService {
           activityId,
           reviewId: review.id,
           operation: 'publish-review-submit',
+          submissionMemberId,
           requestVersion: review.requestVersion,
           requestType: review.requestType,
           directPublish: false,
@@ -627,7 +636,7 @@ export class ActivityPublishReviewSubmitService {
       });
       return this.presenter.toDto(row);
     } catch (error) {
-      return this.rethrowSubmitOperationKeyConflict(error, dto.operationKey, requestHash);
+      return this.rethrowSubmitOperationKeyConflict(error, dto.operationKey, requestHash, user.id);
     }
   }
 
@@ -744,13 +753,14 @@ export class ActivityPublishReviewSubmitService {
     tx: PrismaTx,
     operationKey: string,
     requestHash: string,
+    submitterId: string,
   ): Promise<ActivityPublishReviewViewRow | null> {
     const existing = await tx.activityPublishReview.findUnique({
       where: { operationKey },
       select: activityPublishReviewIdempotencySelect,
     });
     if (!existing) return null;
-    if (existing.requestHash !== requestHash) {
+    if (existing.requestHash !== requestHash || existing.submittedByUserId !== submitterId) {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT);
     }
     return existing;
@@ -768,6 +778,7 @@ export class ActivityPublishReviewSubmitService {
     error: unknown,
     operationKey: string,
     requestHash: string,
+    submitterId: string,
   ): Promise<ActivityPublishReviewResponseDto> {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
       throw error;
@@ -776,7 +787,11 @@ export class ActivityPublishReviewSubmitService {
       where: { operationKey },
       select: activityPublishReviewIdempotencySelect,
     });
-    if (existing && existing.requestHash === requestHash) {
+    if (
+      existing &&
+      existing.requestHash === requestHash &&
+      existing.submittedByUserId === submitterId
+    ) {
       return this.presenter.toDto(existing);
     }
     throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT);

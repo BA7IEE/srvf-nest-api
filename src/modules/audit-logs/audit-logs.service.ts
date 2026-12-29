@@ -240,7 +240,20 @@ export class AuditLogsService {
 
   // ============ row → ResponseDto ============
 
-  // context 在 DB 是 JsonValue;运行时按 AuditContext 锁形构造写入,因此可直接 cast。
+  // 审核防自审使用的内部比对值不随审计列表或详情返回，包括超级管理员。保留原始审计不变。
+  private responseContext(row: SafeAuditLog): AuditContextDto {
+    const context = row.context as unknown as AuditContextDto;
+    if (
+      row.event !== 'activity.publish' ||
+      !context?.extra ||
+      !Object.hasOwn(context.extra, 'submissionIdentityDigest')
+    )
+      return context;
+    const extra = { ...context.extra };
+    delete extra.submissionIdentityDigest;
+    return { ...context, extra };
+  }
+
   // 历史脏数据(如手工 SQL 写入)会被运行时类型强制接受,但 e2e 强断言每条 audit 必含
   // requestId / ip / ua 三字段(D6 v1.1 §12)。
   private toResponseDto(row: SafeAuditLog): AuditLogResponseDto {
@@ -256,7 +269,7 @@ export class AuditLogsService {
       resourceType: row.resourceType,
       resourceId: row.resourceId,
       event: row.event,
-      context: row.context as unknown as AuditContextDto,
+      context: this.responseContext(row),
       success: row.success,
     };
   }
