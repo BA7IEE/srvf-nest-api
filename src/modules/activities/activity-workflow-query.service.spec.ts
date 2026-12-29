@@ -302,7 +302,9 @@ describe('ActivityWorkflowQueryService', () => {
 
   it('returns allocation mode in the managed activity detail projection', async () => {
     const registrationGroupBy = jest.fn().mockResolvedValue([]);
+    const viewer = { id: 'user-1', memberId: 'member-1', role: Role.USER } as CurrentUserPayload;
     const prisma = {
+      user: { findFirst: jest.fn().mockResolvedValue(viewer) },
       $transaction: (fn: (client: PrismaService) => Promise<unknown>) => fn(prisma),
       activityQualificationRuleSet: { findMany: jest.fn().mockResolvedValue([]) },
       activityRegistration: { groupBy: registrationGroupBy },
@@ -368,15 +370,16 @@ describe('ActivityWorkflowQueryService', () => {
     const emergency = { ...row, emergencyInitiation: { id: 'emergency-1' } };
     loadManaged.mockResolvedValueOnce(emergency);
     const drill = await service.detail('activity-1', 'member-1', {
+      ...viewer,
       role: Role.SUPER_ADMIN,
-    } as never);
+    });
     expect(drill.publishReview).toMatchObject({ emergencyDraft: true, canDirectPublish: false });
     expect(drill.closure).toMatchObject({
       status: 'draft',
       nextAction: '完善应急草稿（不可发布）',
     });
 
-    const result = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
+    const result = await service.detail('activity-1', 'member-1', viewer);
 
     expect(result.activity).toMatchObject({
       allocationModeCode: 'lottery',
@@ -404,9 +407,7 @@ describe('ActivityWorkflowQueryService', () => {
     };
     const closedRow = { ...row, statusCode: 'published', currentClosureRevision: 1 };
     loadManaged.mockResolvedValue({ ...closedRow, responsibilityAssignments: [assignment] });
-    const collaborator = await service.detail('activity-1', 'member-1', {
-      role: Role.USER,
-    } as never);
+    const collaborator = await service.detail('activity-1', 'member-1', viewer);
     expect(collaborator).not.toHaveProperty('editableCoverAttachmentId');
     expect(collaborator).not.toHaveProperty('editableGalleryAttachmentIds');
     expect(collaborator.closure).toEqual({ status: 'closed', nextAction: null });
@@ -418,7 +419,7 @@ describe('ActivityWorkflowQueryService', () => {
       ...closedRow,
       responsibilityAssignments: [{ ...assignment, responsibilityType: 'owner' }],
     });
-    const owner = await service.detail('activity-1', 'member-1', { role: Role.USER } as never);
+    const owner = await service.detail('activity-1', 'member-1', viewer);
     expect(owner.settledArchiveReadiness).toBe('waiting');
     expect(readSettledReadiness).toHaveBeenCalledTimes(1);
   });
@@ -485,6 +486,13 @@ describe('ActivityWorkflowQueryService', () => {
         read: () => service.detail('a1', 'm1', user),
       };
     }
+
+    it('checks the account binding even when the recovered draft has no initial review', async () => {
+      const f = fixture(false);
+      f.live.mockResolvedValue(null);
+      await expect(f.read()).rejects.toMatchObject({ biz: BizCode.ACTIVITY_NOT_FOUND });
+      expect(f.authorize).not.toHaveBeenCalled();
+    });
 
     it.each(['returned', 'withdrawn', 'cancelled'])(
       'keeps %s initial requests with the submitting account after draft transfer',

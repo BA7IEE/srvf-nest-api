@@ -1217,6 +1217,11 @@ describe('ActivitiesService (characterization)', () => {
       initiationPolicy.resolveInitiator.mockResolvedValue('member-delegated');
       const service = makeService(prisma, { initiationPolicy, workflowEnabled: true });
       const user = makeCurrentUser({ memberId: 'member-operator' });
+      prisma.user.findFirst.mockResolvedValue({
+        ...user,
+        member: { status: 'ACTIVE', deletedAt: null },
+        loginSecurity: null,
+      });
 
       await service.create(
         makeCreateDto({ initiatorMemberId: 'member-delegated' }),

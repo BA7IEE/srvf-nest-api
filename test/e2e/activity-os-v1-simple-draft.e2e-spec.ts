@@ -16,6 +16,7 @@ import { loginAs } from '../fixtures/auth.fixture';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
+import { duringCreationWait } from '../helpers/activity-creation-wait';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
@@ -1170,7 +1171,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     return { id, draft, read };
   }
 
-  async function simpleTemplateVersion(schemaVersion: 3 | 4 | 5) {
+  async function simpleTemplateVersion(schemaVersion: 3 | 4 | 5, versionOffset = 0) {
     if (schemaVersion === 5) return templateId;
     const source = await db.activityTemplate.findUniqueOrThrow({ where: { id: templateId } });
     const definition = JSON.parse(JSON.stringify(source.definitionJson));
@@ -1181,7 +1182,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         code: key(`simpleV${schemaVersion}`),
         name: `单场次 V${schemaVersion}`,
         activityTypeCode: 'training',
-        version: source.version + schemaVersion * 10,
+        version: source.version + schemaVersion * 10 + versionOffset,
         familyId: source.familyId,
         statusCode: 'draft',
         schemaVersion,
@@ -1193,6 +1194,80 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     await db.activityTemplate.update({ where: { id: version.id }, data: { statusCode: 'active' } });
     return version.id;
   }
+
+  it.each(['direct', 3, 4, 5] as const)(
+    'checks current ownership and the organization grant after locking a %s receipt',
+    async (mode) => {
+      const owner = await user('wait');
+      const successor = await user('next');
+      const binding = await grant(owner.id, ['activity.create.record']);
+      const body = {
+        operationKey: key('replay'),
+        title: '等待中的创建回执',
+        organizationId,
+        startAt: '2099-09-01T00:00:00.000Z',
+        endAt: '2099-09-01T02:00:00.000Z',
+        location: '合成会场',
+        places: selectedAddress('合成会场'),
+        defaultPlaceVisibilityCode: 'staff',
+        instance: {
+          capacity: 2,
+          registrationDeadline: null,
+          description: null,
+          registrationNotes: null,
+        },
+        ...(mode === 'direct'
+          ? { activityTypeCode: 'training' }
+          : {
+              templateVersionId: await simpleTemplateVersion(mode, 100),
+              confirmedCapacity: 2,
+            }),
+      };
+      const url = ROOT + (mode === 'direct' ? '/simple-direct' : '/from-template');
+      const send = (auth = owner.auth) =>
+        request(httpServer(app)).post(url).set('Authorization', auth).send(body);
+      const created = (await send().expect(201)).body.data;
+      const activityId = created.activityId as string;
+      const where = { id: activityId };
+      const counts = () =>
+        Promise.all([
+          db.activity.count(),
+          db.activitySession.count(),
+          db.activityCreationCommandReceipt.count(),
+          db.auditLog.count({ where: { resourceId: activityId } }),
+        ]);
+      const before = await counts();
+      const moved = await duringCreationWait(db, { activityId }, send, async (tx) => {
+        await tx.activity.update({
+          where,
+          data: { initiatorMemberId: successor.memberId, title: '接手后修改' },
+        });
+      });
+      expectBizError(moved, BizCode.ACTIVITY_NOT_FOUND);
+      expectBizError(await send(), BizCode.ACTIVITY_NOT_FOUND);
+      if (mode !== 'direct') {
+        await grant(successor.id, ['activity.create.record']);
+        expectBizError(
+          await send(successor.auth),
+          BizCode.ACTIVITY_CREATE_FROM_TEMPLATE_OPERATION_KEY_CONFLICT,
+        );
+      }
+      await db.activity.update({ where, data: { initiatorMemberId: owner.memberId } });
+      const revoked = await duringCreationWait(
+        db,
+        { userId: owner.id, lockedActivityId: activityId },
+        send,
+        async (tx) => {
+          await tx.roleBinding.update({ where: { id: binding.id }, data: { status: 'SUSPENDED' } });
+        },
+      );
+      expectBizError(revoked, BizCode.RBAC_FORBIDDEN);
+      await db.roleBinding.update({ where: { id: binding.id }, data: { status: 'ACTIVE' } });
+      expect((await send().expect(201)).body.data).toEqual({ ...created, replayed: true });
+      expect((await db.activity.findUniqueOrThrow({ where })).title).toBe('接手后修改');
+      expect(await counts()).toEqual(before);
+    },
+  );
 
   it('separates a returned application from the transferred draft, including a relinked account and exact retries', async () => {
     const server = httpServer(app);

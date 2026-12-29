@@ -5,6 +5,9 @@ import { plainToInstance } from 'class-transformer';
 import type { CurrentUserPayload } from '../../src/common/decorators/current-user.decorator';
 import { ActivityCreationService } from '../../src/modules/activities/activity-creation.service';
 import { ActivityCreationProfessional } from '../../src/modules/activities/activity-creation-professional';
+import { ActivityCreationQuick } from '../../src/modules/activities/activity-creation-quick';
+import { ActivityFromTemplateService } from '../../src/modules/activities/activity-from-template.service';
+import * as creationCommand from '../../src/modules/activities/activity-creation-command';
 import { mapProfessionalCreation } from '../../src/modules/activities/activity-creation-command';
 import { AppProfessionalActivityCreationDto } from '../../src/modules/activities/dto/app/app-managed-activity-creation-professional.dto';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
@@ -24,6 +27,11 @@ import { createTestUser } from '../fixtures/users.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
+import { duringCreationWait } from '../helpers/activity-creation-wait';
+import {
+  ACTIVITY_TIME_POLICY_PERMISSION_SEED,
+  ACTIVITY_CONTRIBUTION_POLICY_PERMISSION_SEED,
+} from '../../src/modules/permissions/permission-catalog';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
@@ -213,8 +221,19 @@ describe('B6 quick and professional creation: real root transactions', () => {
     ]);
   }
 
-  async function template(locationText = '模板场次地点') {
+  const inherit = { mode: 'inherit', pointer: null };
+  async function template(locationText = '模板场次地点', schemaVersion: 1 | 2 | 3 | 4 | 5 = 1) {
     const definition = {
+      ...(schemaVersion >= 2 ? { registrationForm: null } : {}),
+      ...(schemaVersion >= 3
+        ? { metricSelection: { metricRequirementCode: 'not_required', metricSetPointer: null } }
+        : {}),
+      ...(schemaVersion >= 4
+        ? { timePolicySelection: { default: inherit, sessionOverrides: [], positionOverrides: [] } }
+        : {}),
+      ...(schemaVersion >= 5
+        ? { contributionPolicySelection: { activityDefault: inherit, positionOverrides: [] } }
+        : {}),
       activity: { allocationModeCode: 'first_come', capacity: 10 },
       sessions: [
         {
@@ -249,8 +268,8 @@ describe('B6 quick and professional creation: real root transactions', () => {
         code: unique('family'),
         name: 'B6 模板族',
         categoryCode: 'training',
-        scopeTypeCode: 'organization',
-        statusCode: 'inventory',
+        scopeTypeCode: schemaVersion >= 3 ? 'global' : 'organization',
+        statusCode: schemaVersion >= 3 ? 'active' : 'inventory',
       },
     });
     const row = await prisma.activityTemplate.create({
@@ -261,15 +280,151 @@ describe('B6 quick and professional creation: real root transactions', () => {
         version: 1,
         familyId: family.id,
         statusCode: 'draft',
-        schemaVersion: 1,
+        schemaVersion,
         definitionJson: definition,
-        definitionHash: computeActivityTemplateDefinitionHash({ schemaVersion: 1, definition }),
+        definitionHash: computeActivityTemplateDefinitionHash({ schemaVersion, definition }),
         effectiveFrom: new Date('2099-01-01T00:00:00.000Z'),
       },
     });
     await prisma.activityTemplate.update({ where: { id: row.id }, data: { statusCode: 'active' } });
     return row.id;
   }
+
+  async function receiptCreator(grants: string[]) {
+    const member = await prisma.member.create({
+      data: {
+        memberNo: unique('creator'),
+        ...memberIdentityData('回执验证'),
+        gradeCode: 'level-3',
+      },
+    });
+    const account = await createTestUser(app, { username: unique('creator') });
+    await prisma.user.update({ where: { id: account.id }, data: { memberId: member.id } });
+    await prisma.memberOrganizationMembership.create({
+      data: { memberId: member.id, organizationId },
+    });
+    async function grant(code: string) {
+      const seed = [
+        ...ACTIVITY_TIME_POLICY_PERMISSION_SEED,
+        ...ACTIVITY_CONTRIBUTION_POLICY_PERMISSION_SEED,
+      ].find((item) => item.code === code);
+      const permission = await prisma.permission.upsert({
+        where: { code },
+        update: {},
+        create: seed ?? { code, module: 'activity', action: 'create', resourceType: 'record' },
+      });
+      const role = await prisma.rbacRole.create({
+        data: { code: unique('grant'), displayName: '回执验证' },
+      });
+      await prisma.rolePermission.create({
+        data: { roleId: role.id, permissionId: permission.id },
+      });
+      return prisma.roleBinding.create({
+        data: {
+          principalType: 'USER',
+          principalId: account.id,
+          roleId: role.id,
+          scopeType: 'GLOBAL',
+        },
+      });
+    }
+    const base = await grant('activity.create.record');
+    const policies = [];
+    for (const code of grants) policies.push(await grant(code));
+    const { authHeader } = await loginAs(app, account.username);
+    return { memberId: member.id, base, policies, authHeader };
+  }
+
+  function quickInput(templateVersionId: string) {
+    return {
+      operationKey: unique('quick'),
+      title: '快速创建',
+      organizationId,
+      startAt: START,
+      endAt: END,
+      location: '活动文字',
+      isOnline: true,
+      useActivityLocationForUnmappedSessions: true,
+      templateVersionId,
+      confirmedCapacity: 10,
+      defaultPlaceVisibilityCode: 'command',
+    };
+  }
+
+  it.each([1, 2, 3, 4, 5, 'professional', 'time', 'contribution'] as const)(
+    'requires the original creation permission after waiting for %s, including with independent policy grants',
+    async (kind) => {
+      const grants: string[] = [];
+      if (kind === 'time' || (typeof kind === 'number' && kind >= 4))
+        grants.push('activity.time-policy.select');
+      if (kind === 'contribution' || kind === 5) grants.push('activity.contribution-policy.select');
+      const creator = await receiptCreator(grants);
+      const route = typeof kind === 'number' ? 'from-template' : 'professional';
+      const command =
+        typeof kind === 'number'
+          ? quickInput(await template(undefined, kind))
+          : {
+              ...professional(),
+              initiatorMemberId: creator.memberId,
+              ...(kind === 'time'
+                ? {
+                    timePolicySelection: {
+                      activity: inherit,
+                      sessionOverrides: [],
+                      positionOverrides: [],
+                    },
+                  }
+                : {}),
+              ...(kind === 'contribution'
+                ? { contributionPolicySelection: { activity: inherit, positionOverrides: [] } }
+                : {}),
+            };
+      const send = () =>
+        request(httpServer(app))
+          .post(ROOT + '/' + route)
+          .set('Authorization', creator.authHeader)
+          .send(command);
+      const created = ((await send().expect(201)).body as CreationResponse).data;
+      const { activityId } = created.activity;
+      const before = await counts();
+      for (const binding of [creator.base, ...creator.policies]) {
+        const denied = await duringCreationWait(prisma, { activityId }, send, async (tx) => {
+          await tx.roleBinding.update({ where: { id: binding.id }, data: { status: 'SUSPENDED' } });
+        });
+        expectBizError(
+          denied,
+          binding.id === creator.base.id ? BizCode.RBAC_FORBIDDEN : BizCode.FORBIDDEN,
+        );
+        await prisma.roleBinding.update({ where: { id: binding.id }, data: { status: 'ACTIVE' } });
+      }
+      expect((await send().expect(201)).body.data).toEqual({ ...created, replayed: true });
+      expect(await counts()).toEqual(before);
+    },
+  );
+
+  it('rolls back a first V1 creation on loss of the grant during the template lock', async () => {
+    const creator = await receiptCreator([]);
+    const templateId = await template();
+    const command = quickInput(templateId);
+    const send = () =>
+      request(httpServer(app))
+        .post(ROOT + '/from-template')
+        .set('Authorization', creator.authHeader)
+        .send(command);
+    const before = await counts();
+    const denied = await duringCreationWait(prisma, { templateId }, send, async (tx) => {
+      await tx.roleBinding.update({
+        where: { id: creator.base.id },
+        data: { status: 'SUSPENDED' },
+      });
+    });
+    expectBizError(denied, BizCode.RBAC_FORBIDDEN);
+    expect(await counts()).toEqual(before);
+    await prisma.roleBinding.update({ where: { id: creator.base.id }, data: { status: 'ACTIVE' } });
+    const original = (await send().expect(201)).body.data;
+    expect(original.replayed).toBe(false);
+    expect((await send().expect(201)).body.data).toEqual({ ...original, replayed: true });
+  });
 
   it('professional service materializes all supported structures with the caller root transaction', async () => {
     const result = await app
@@ -357,6 +512,83 @@ describe('B6 quick and professional creation: real root transactions', () => {
     ]);
     const changed = await post('professional', { ...input, title: '同键改意图' });
     expectBizError(changed, BizCode.BAD_REQUEST);
+  });
+
+  it.each(['professional', 'from-template'] as const)(
+    'uses the current draft owner when a second %s command wins the real unique constraint',
+    async (route) => {
+      const input = route === 'professional' ? professional() : quickInput(await template());
+      const successor = await receiptCreator([]);
+      const send = () => post(route, input);
+      let winner!: CreationResponse['data'];
+      let committed!: number[];
+      // Pause only the first materialization. The winner commits via HTTP, then the
+      // first transaction does its real insert and must read back after P2002.
+      const winAndTransfer = async () => {
+        winner = ((await send().expect(201)).body as CreationResponse).data;
+        await prisma.activity.update({
+          where: { id: winner.activity.activityId },
+          data: { initiatorMemberId: successor.memberId, title: '转稿后修改' },
+        });
+        committed = await counts();
+      };
+      const conflict =
+        route === 'professional'
+          ? jest.spyOn(creationCommand, 'isCreationReceiptConflict')
+          : jest.spyOn(app.get(ActivityFromTemplateService), 'isCreationOperationKeyConflict');
+      if (route === 'professional') {
+        const service = app.get(ActivityCreationProfessional);
+        const create = service.create.bind(service);
+        jest.spyOn(service, 'create').mockImplementationOnce(async (...args) => {
+          await winAndTransfer();
+          return create(...args);
+        });
+      } else {
+        const service = app.get(ActivityCreationQuick);
+        const create = service.create.bind(service);
+        jest.spyOn(service, 'create').mockImplementationOnce(async (...args) => {
+          await winAndTransfer();
+          return create(...args);
+        });
+      }
+      const loser = await send();
+      expect(conflict).toHaveBeenCalledWith(expect.objectContaining({ code: 'P2002' }));
+      expect(conflict).toHaveReturnedWith(true);
+      expectBizError(loser, BizCode.ACTIVITY_NOT_FOUND);
+      expect(winner.replayed).toBe(false);
+      expect(await counts()).toEqual(committed);
+      const where = { id: winner.activity.activityId };
+      await prisma.activity.update({ where, data: { initiatorMemberId: null } });
+      expectBizError(await send(), BizCode.ACTIVITY_NOT_FOUND);
+      await prisma.activity.update({ where, data: { initiatorMemberId: memberId } });
+      expect((await send().expect(201)).body.data).toEqual({ ...winner, replayed: true });
+      expect((await prisma.activity.findUniqueOrThrow({ where })).title).toBe('转稿后修改');
+      await prisma.activity.update({ where, data: { deletedAt: new Date() } });
+      expect((await send().expect(201)).body.data).toEqual({ ...winner, replayed: true });
+      expect(await counts()).toEqual(committed);
+    },
+  );
+
+  it('keeps an authorized professional delegation receipt without granting the private body', async () => {
+    const target = await receiptCreator([]);
+    const input = { ...professional(), initiatorMemberId: target.memberId };
+    const send = () => post('professional', input);
+    const first = ((await send().expect(201)).body as CreationResponse).data;
+    const id = first.activity.activityId;
+    const read = (token: string) =>
+      request(httpServer(app))
+        .get(ROOT + '/' + id)
+        .set('Authorization', token);
+    expect((await send().expect(201)).body.data).toEqual({ ...first, replayed: true });
+    expectBizError(await read(auth), BizCode.ACTIVITY_NOT_FOUND);
+    await read(target.authHeader).expect(200);
+    await prisma.activity.update({
+      where: { id },
+      data: { statusCode: 'published', publishedAt: new Date(), initiatorMemberId: memberId },
+    });
+    expect((await send().expect(201)).body.data).toEqual({ ...first, replayed: true });
+    expect(first.activity.createdStatusCode).toBe('draft');
+    expect((await read(auth).expect(200)).body.data.activity.statusCode).toBe('published');
   });
 
   it.each(['activity', 'session', 'position', 'place', 'form', 'qualification', 'audit'] as const)(

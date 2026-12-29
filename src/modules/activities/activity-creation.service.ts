@@ -7,6 +7,8 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
+import { ActivityCreationLogin } from './activity-creation-login';
+import { assertDraftVisible } from './activity-draft-privacy';
 import { ActivityAccessService } from './activity-access.service';
 import { ActivityControlPlaneGate } from './activity-control-plane.gate';
 import { AppManagedActivitiesService } from './app-managed-activities.service';
@@ -80,17 +82,24 @@ export class ActivityCreationService {
     await this.assertAccess(user, simple ? command.template.organizationId : undefined);
     this.controlPlane.assertCreationAvailable();
     const requestHash = quickCreationRequestHash(user.id, command, simple);
+    const login = new ActivityCreationLogin(user);
     const replay = async (tx: Prisma.TransactionClient) => {
+      const current = await login.current(tx);
       if (simple) {
-        await this.metricAccess.authorizeSimpleCreation(tx, user, command.template.organizationId);
+        await this.metricAccess.authorizeSimpleCreation(
+          tx,
+          current,
+          command.template.organizationId,
+        );
       }
       const activity = await this.templates.findCreationReplayWithinTransaction(
         tx,
         command.template,
         user.id,
         requestHash,
-        user,
-        ...(simple ? ([true] as const) : []),
+        current,
+        simple,
+        login,
       );
       return activity ? presentActivityCreation({ activity, mode: 'quick', replayed: true }) : null;
     };
@@ -101,7 +110,7 @@ export class ActivityCreationService {
         const result = simple
           ? await this.quick.create(tx, command, user, requestHash, true)
           : await this.quick.create(tx, command, user, requestHash);
-        let actor = result.actor ?? user; // V3 revalidated identity; V1/V2 preserve their old path.
+        let actor = result.actor ?? user;
         if (result.timePolicySelectionInitialization) {
           await this.timePolicySelection.initializeWithinTransaction({
             tx,
@@ -140,6 +149,30 @@ export class ActivityCreationService {
               return actor;
             },
           });
+        }
+        // An exact template, place or selected policy may have blocked the first write.
+        // Recheck before committing, without consulting a retired template on a retry.
+        const current = await login.lock(tx);
+        if (simple) {
+          actor = (
+            await this.metricAccess.authorizeSimpleCreation(
+              tx,
+              current,
+              command.template.organizationId,
+            )
+          ).actor;
+        } else if (result.timePolicySelectionInitialization) {
+          actor = await result.timePolicySelectionInitialization.revalidate();
+        } else {
+          actor = (
+            await this.metricAccess.authorizeCreation(
+              tx,
+              current,
+              'app',
+              command.template.organizationId,
+              command.template.initiatorMemberId,
+            )
+          ).actor;
         }
         await this.audit.logCreationCommand({
           tx,
@@ -244,22 +277,53 @@ export class ActivityCreationService {
       commandCode,
       operationKey: input.command.operationKey,
     };
+    const login = input.mode === 'professional' ? new ActivityCreationLogin(user) : undefined;
+    const authorize = async (tx: Prisma.TransactionClient, current: CurrentUserPayload) => {
+      // Creating a professional activity requires the base grant even when the command
+      // has no metric selection. A policy-specific grant cannot substitute for it.
+      let actor = current;
+      if (input.mode === 'professional' || input.command.metricSelection !== undefined)
+        actor = await this.revalidateBaseCreation(tx, input, current);
+      if (input.command.timePolicySelection !== undefined)
+        actor = await this.revalidateTimePolicyCreation(tx, input, current);
+      if (input.command.contributionPolicySelection !== undefined)
+        actor = await this.revalidateContributionPolicyCreation(tx, input, current);
+      if (login && actor.memberId !== user.memberId) throw new BizException(BizCode.FORBIDDEN);
+      return actor;
+    };
     const replay = async (tx: Prisma.TransactionClient) => {
+      await login?.current(tx);
       const receipt = await tx.activityCreationCommandReceipt.findUnique({
         where: { actorUserId_commandCode_operationKey: identity },
       });
       if (!receipt) return null;
       if (receipt.requestHash !== requestHash) throw new BizException(BizCode.BAD_REQUEST);
-      // Receipt is the authority even after subsequent activity edits or soft deletion.
       await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${receipt.activityId} FOR UPDATE`;
-      if (input.command.metricSelection !== undefined)
-        await this.revalidateMetricCreation(tx, input, user);
-      if (input.command.timePolicySelection !== undefined)
-        await this.revalidateTimePolicyCreation(tx, input, user);
-      if (input.command.contributionPolicySelection !== undefined)
-        await this.revalidateContributionPolicyCreation(tx, input, user);
-      if (input.mode === 'emergency')
+      const current = login ? await login.lock(tx) : user;
+      const actor = await authorize(tx, current);
+      if (input.mode === 'emergency') {
         await reconcileEmergencyFollowUps(tx, receipt.activityId, user.id);
+      } else {
+        const row = await tx.activity.findUniqueOrThrow({
+          where: { id: receipt.activityId },
+          select: {
+            id: true,
+            createdAt: true,
+            statusCode: true,
+            archivedFromStatusCode: true,
+            publishedAt: true,
+            deletedAt: true,
+            initiatorMemberId: true,
+          },
+        });
+        // A verified delegation may recover its immutable professional receipt only.
+        // Neither a receipt nor the requested initiator authorizes reading the draft.
+        if (!row.deletedAt) {
+          const delegate = input.direct ? undefined : input.command.activity.initiatorMemberId;
+          assertDraftVisible(row, delegate ?? actor.memberId);
+        }
+        return presentActivityCreation({ activity: row, mode: input.mode, replayed: true });
+      }
       return this.result(tx, receipt.activityId, input.mode, true);
     };
     try {
@@ -267,26 +331,9 @@ export class ActivityCreationService {
         async (tx) => {
           const existing = await replay(tx);
           if (existing) return existing;
-          let actor = user;
-          if (input.command.metricSelection !== undefined) {
-            actor = await this.revalidateMetricCreation(tx, input, user);
-          }
-          if (input.command.timePolicySelection !== undefined) {
-            actor = await this.revalidateTimePolicyCreation(tx, input, user);
-          }
-          if (input.command.contributionPolicySelection !== undefined) {
-            actor = await this.revalidateContributionPolicyCreation(tx, input, user);
-          }
+          let actor = await authorize(tx, user);
           const revalidateCreation = async () => {
-            if (input.command.metricSelection !== undefined) {
-              actor = await this.revalidateMetricCreation(tx, input, user);
-            }
-            if (input.command.timePolicySelection !== undefined) {
-              actor = await this.revalidateTimePolicyCreation(tx, input, user);
-            }
-            if (input.command.contributionPolicySelection !== undefined) {
-              actor = await this.revalidateContributionPolicyCreation(tx, input, user);
-            }
+            actor = await authorize(tx, user);
             return actor;
           };
           if (input.command.metricSelection !== undefined) {
@@ -390,6 +437,9 @@ export class ActivityCreationService {
               revalidate: revalidateCreation,
             });
           }
+          // Keep the first login marker through P2002. Acquire identity locks only after
+          // the activity and unique receipt, so two concurrent attempts can converge.
+          if (login) actor = await authorize(tx, await login.lock(tx));
           const auditBase = {
             tx,
             activityId: result.activity.id,
@@ -455,7 +505,7 @@ export class ActivityCreationService {
     return presentActivityCreation({ activity, mode, replayed, followUpItems });
   }
 
-  private async revalidateMetricCreation(
+  private async revalidateBaseCreation(
     tx: Prisma.TransactionClient,
     input: ReceiptCommand,
     user: CurrentUserPayload,

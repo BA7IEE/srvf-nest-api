@@ -1,3 +1,4 @@
+import { ActivityCreationLogin, lockManagedDraftReceipt } from './activity-creation-login';
 import { assertDraftVisible } from './activity-draft-privacy';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { QualificationRuleSetVersionService } from './qualification-rule-set-version.service';
@@ -88,6 +89,7 @@ export class ActivityWriteService {
     auditMeta: AuditMeta,
     authorization: 'rbac' | 'managed' = 'rbac',
     operationKey?: string,
+    login = new ActivityCreationLogin(currentUser),
   ): Promise<ActivityResponseDto> {
     await this.assertCreateAllowed(dto, currentUser, authorization);
     const receipt =
@@ -99,6 +101,7 @@ export class ActivityWriteService {
           }
         : null;
     return this.prisma.$transaction(async (tx) => {
+      if (authorization === 'managed') await login.current(tx);
       const requestHash = receipt
         ? creationRequestHash(receipt.commandCode, currentUser.id, dto)
         : null;
@@ -114,8 +117,10 @@ export class ActivityWriteService {
           select: { requestHash: true, activityId: true },
         });
         if (existing) {
+          await lockManagedDraftReceipt(tx, existing.activityId);
+          const actor = await login.lock(tx);
           await this.initiationPolicy.resolveInitiator(
-            currentUser,
+            actor,
             dto.organizationId,
             dto.initiatorMemberId,
             tx,
@@ -126,12 +131,13 @@ export class ActivityWriteService {
             select: activitySafeSelect,
           });
           if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-          assertDraftVisible(activity, currentUser.memberId);
+          assertDraftVisible(activity, actor.memberId);
           return toResponseDto(activity, await this.images.signImages(activity));
         }
       }
       assertActivityMapLocation(dto);
-      const created = await this.materializeDraft(tx, dto, currentUser);
+      const actor = authorization === 'managed' ? await login.lock(tx) : currentUser;
+      const created = await this.materializeDraft(tx, dto, actor);
       if (dto.gradeCodes?.length)
         await this.qualifications.setDraftGrades(tx, created.id, dto.gradeCodes);
 
@@ -142,8 +148,8 @@ export class ActivityWriteService {
       }
       await this.activityAuditRecorder.logCreate({
         created,
-        actorUserId: currentUser.id,
-        actorRoleSnap: currentUser.role,
+        actorUserId: actor.id,
+        actorRoleSnap: actor.role,
         nextStatusCode: ACTIVITY_STATUS_DRAFT,
         auditMeta,
         tx,
