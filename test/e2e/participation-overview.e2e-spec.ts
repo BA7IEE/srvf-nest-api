@@ -241,15 +241,17 @@ describe('participation overview F5 + scoped reconciliation', () => {
       '2026-02-28T16:00:00.000Z',
     ];
     await prisma.activity.createMany({
-      data: boundaries.map((startedAt) => ({
-        title: `POV 边界 ${startedAt}`,
-        activityTypeCode: 'pov-edge',
-        organizationId: visibleOrgId,
-        startAt: new Date(startedAt),
-        endAt: new Date(new Date(startedAt).getTime() + 15 * 60_000),
-        location: 'POV',
-        statusCode: 'draft',
-      })),
+      data: boundaries.flatMap((startedAt) =>
+        ['published', 'draft'].map((statusCode) => ({
+          title: `POV 边界 ${startedAt}`,
+          activityTypeCode: 'pov-edge',
+          organizationId: visibleOrgId,
+          startAt: new Date(startedAt),
+          endAt: new Date(new Date(startedAt).getTime() + 15 * 60_000),
+          location: 'POV',
+          statusCode,
+        })),
+      ),
     });
 
     const queryRange = (dateFrom: string, dateTo: string) =>

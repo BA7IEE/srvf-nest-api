@@ -28,6 +28,7 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
   let prisma: PrismaService;
   let rootAuth: string;
   let rootId: string;
+  let rootMemberId: string;
   let organizationId: string;
   let roleId: string;
   let sequence = 0;
@@ -47,6 +48,12 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
     );
     const root = await createTestUser(app, { username: key(), role: Role.SUPER_ADMIN });
     rootId = root.id;
+    rootMemberId = (
+      await prisma.member.create({
+        data: { memberNo: key(), ...memberIdentityData('MetricOwner') },
+      })
+    ).id;
+    await prisma.user.update({ where: { id: rootId }, data: { memberId: rootMemberId } });
     rootAuth = (await loginAs(app, root.username)).authHeader;
     const parent = await prisma.organization.create({
       data: { name: key(), nodeTypeCode: 'root' },
@@ -92,7 +99,7 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
     };
   }
   function activity(
-    memberId: string | null = null,
+    memberId: string | null = rootMemberId,
     data: Partial<Prisma.ActivityUncheckedCreateInput> = {},
   ) {
     return prisma.activity.create({
@@ -235,8 +242,9 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
   });
   it('App denies an otherwise privileged user without a current Member', async () => {
     const row = await activity();
-    expectBizError(await read(APP, row.id), BizCode.FORBIDDEN);
-    expectBizError(await write(APP, row.id, command()), BizCode.FORBIDDEN);
+    const unbound = await human(false, Role.SUPER_ADMIN);
+    expectBizError(await read(APP, row.id, unbound.auth), BizCode.FORBIDDEN);
+    expectBizError(await write(APP, row.id, command(), unbound.auth), BizCode.FORBIDDEN);
     await unchanged(row);
   });
   it('Admin privilege and catalogue management do not replace activity.update permission', async () => {
@@ -298,7 +306,7 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
     const visible = await activity(null, { statusCode: 'published' });
     await read(ADMIN, visible.id, actor.auth).expect(200);
   });
-  it('active collaborator may read but cannot edit a draft owned by another initiator', async () => {
+  it('active collaborator cannot read or edit a draft owned by another initiator', async () => {
     const actor = await human();
     const initiator = await human();
     const row = await activity(initiator.memberId);
@@ -314,7 +322,7 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
         source: 'admin',
       },
     });
-    await read(APP, row.id, actor.auth).expect(200);
+    expectBizError(await read(APP, row.id, actor.auth), BizCode.ACTIVITY_NOT_FOUND);
     expectBizError(await write(APP, row.id, command(), actor.auth), BizCode.ACTIVITY_NOT_FOUND);
     await unchanged(row);
   });
@@ -379,7 +387,7 @@ describe('C1 D2b metric selection HTTP boundary and rollback', () => {
   it.each(['published', 'completed', 'cancelled', 'archived'])(
     'rejects %s without any writes',
     async (statusCode) => {
-      const row = await activity(null, { statusCode });
+      const row = await activity(rootMemberId, { statusCode });
       expectBizError(
         await write(ADMIN, row.id, command()),
         statusCode === 'published'

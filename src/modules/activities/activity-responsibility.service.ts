@@ -844,9 +844,9 @@ export class ActivityResponsibilityService {
     auditMeta: AuditMeta,
   ): Promise<ActivityResponsibilitiesResponseDto> {
     this.assertWorkflowEnabled();
-    await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       await this.lockActivity(activityId, tx);
-      await this.policy.assertOverride(activityId, user);
+      await this.policy.assertOverride(activityId, user, tx);
       await this.lockMembers([dto.memberId], tx);
       await this.assertActiveTarget(dto.memberId, tx, { formal: true });
       const activity = await tx.activity.findUniqueOrThrow({
@@ -859,9 +859,29 @@ export class ActivityResponsibilityService {
       if (activity.initiatorMemberId !== null) {
         throw new BizException(BizCode.ACTIVITY_RESPONSIBILITY_ALREADY_EXISTS);
       }
-      await tx.activity.update({
+      // 旧后台创建审计已能识别创建者的草稿不能当成无人认领的历史记录。
+      if (
+        await tx.auditLog.findFirst({
+          where: {
+            resourceType: 'activity',
+            resourceId: activityId,
+            event: 'activity.publish',
+            success: true,
+            actorUserId: { not: null },
+            context: { path: ['extra', 'operation'], equals: 'create' },
+          },
+          select: { id: true },
+        })
+      )
+        throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      const assigned = await tx.activity.update({
         where: { id: activityId },
         data: { initiatorMemberId: dto.memberId },
+        select: {
+          initiator: {
+            select: { id: true, memberNo: true, realName: true, nickname: true, gradeCode: true },
+          },
+        },
       });
       await this.audit.log({
         activityId,
@@ -873,7 +893,14 @@ export class ActivityResponsibilityService {
         auditMeta,
         tx,
       });
+      // 仅回执本次指派，不用指派人的身份再读取新发起人的草稿。
+      return {
+        activityId,
+        initiator: toMemberRefDto(assigned.initiator),
+        owner: null,
+        collaborators: [],
+        legacyUnassigned: false,
+      };
     });
-    return this.list(activityId, user);
   }
 }

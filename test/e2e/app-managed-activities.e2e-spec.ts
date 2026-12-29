@@ -386,6 +386,29 @@ describe('App managed activities core', () => {
         .put(`/api/admin/v1/activities/${id}/metric-selection`)
         .set('Authorization', reviewerAuth)
         .send(selection)
+        .expect(404);
+      const editRole = await prisma.rbacRole.create({
+        data: {
+          code: 'managed-edit-' + sequence,
+          displayName: '本场编辑',
+          rolePermissions: {
+            create: { permission: { connect: { code: 'activity.update.record' } } },
+          },
+        },
+      });
+      await prisma.roleBinding.create({
+        data: {
+          principalType: PrincipalType.USER,
+          principalId: actor.userId,
+          roleId: editRole.id,
+          scopeType: BindingScopeType.ACTIVITY,
+          scopeActivityId: id,
+        },
+      });
+      await request(httpServer(app))
+        .put(`${root}/metric-selection`)
+        .set('Authorization', actor.auth)
+        .send(selection)
         .expect(200);
       const submitted = await submit().expect(200);
       await request(httpServer(app))
@@ -623,6 +646,13 @@ describe('App managed activities core', () => {
     const get = (path: string, auth: string) =>
       request(httpServer(app)).get(path).set('Authorization', auth);
 
+    for (const actor of [owner, registration, attendance]) {
+      for (const path of [base, sessions, positions]) await get(path, actor.auth).expect(404);
+    }
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { statusCode: 'published', publishedAt: new Date() },
+    });
     for (const actor of [initiator, owner, registration]) {
       for (const [path, code] of [
         [sessions, 'lookup-101'],
@@ -904,7 +934,7 @@ describe('App managed activities core', () => {
       .set('Authorization', superAdmin.auth)
       .send({ organizationId: targetOrganizationId });
 
-    expectBizError(response, BizCode.ACTIVITY_INITIATOR_NOT_FORMAL);
+    expectBizError(response, BizCode.ACTIVITY_NOT_FOUND);
     await expect(
       prisma.activity.findUniqueOrThrow({
         where: { id: activity.id },

@@ -1,3 +1,4 @@
+import { memberIdentityData } from '../helpers/member-identity.fixture';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
@@ -41,6 +42,7 @@ describe('活动封面 / 图集改附件制(P2-14 刀 A)e2e', () => {
   let auth: string;
   let localRoot: string;
   let orgId: string;
+  let authorId: string;
 
   async function createActivity(title: string): Promise<string> {
     const row = await prisma.activity.create({
@@ -52,6 +54,7 @@ describe('活动封面 / 图集改附件制(P2-14 刀 A)e2e', () => {
         endAt: new Date('2099-07-01T12:00:00.000Z'),
         location: '梧桐山',
         statusCode: 'draft',
+        initiatorMemberId: authorId,
       },
       select: { id: true },
     });
@@ -129,7 +132,13 @@ describe('活动封面 / 图集改附件制(P2-14 刀 A)e2e', () => {
       select: { id: true },
     });
     orgId = org.id;
-    await createTestUser(app, { username: OWNER_USERNAME, role: Role.SUPER_ADMIN });
+    const author = await createTestUser(app, { username: OWNER_USERNAME, role: Role.SUPER_ADMIN });
+    authorId = (
+      await prisma.member.create({
+        data: { memberNo: 'cover-owner', ...memberIdentityData('CoverOwner') },
+      })
+    ).id;
+    await prisma.user.update({ where: { id: author.id }, data: { memberId: authorId } });
     auth = (await loginAs(app, OWNER_USERNAME)).authHeader;
     localRoot = app.get<{ storage: { localRoot: string } }>(appConfig.KEY).storage.localRoot;
   });

@@ -659,6 +659,19 @@ describe('activity responsibility workflow gate=true publish review', () => {
     }
   });
 
+  it('does not reassign an unbound legacy draft with a recorded creator', async () => {
+    const id = await createActivity();
+    await prisma.activity.update({ where: { id }, data: { initiatorMemberId: null } });
+    const result = await request(httpServer(app))
+      .post(`/api/admin/v1/activities/${id}/responsibilities/assign-initiator`)
+      .set('Authorization', delegatedCreatorAuth)
+      .send({ memberId: reviewerMemberId, reason: '不可接管有创建凭据的草稿' });
+    expectBizError(result, BizCode.ACTIVITY_NOT_FOUND);
+    await expect(prisma.activity.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({
+      initiatorMemberId: null,
+    });
+  });
+
   it('keeps the submitted version after withdrawal without indexing new draft edits', async () => {
     const title = `送审原文-${sequence}`;
     const id = await createActivity({ title });

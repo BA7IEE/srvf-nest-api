@@ -264,8 +264,13 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
     orgId = org.id;
 
     // admin(service rbac.can 判权;补挂 biz-admin)
+    const author = await prisma.member.create({
+      data: { memberNo: 'S4Admin-04', ...memberIdentityData('S4Admin') },
+      select: { id: true },
+    });
     const adminUser = await prisma.user.create({
       data: {
+        memberId: author.id,
         username: 's4-admin',
         passwordHash: '$2a$10$dummy-hash-not-used-since-service-direct',
         role: Role.ADMIN,
@@ -280,7 +285,7 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
       username: 's4-admin',
       role: Role.ADMIN,
       status: UserStatus.ACTIVE,
-      memberId: null,
+      memberId: author.id,
     };
 
     alice = await makeMember('s4_alice');
@@ -317,6 +322,7 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
           location: '梧桐山',
           ...activityMapPoint,
           statusCode: 'draft',
+          initiatorMemberId: adminPayload.memberId,
           isPublicRegistration: true,
         },
       });
@@ -355,6 +361,7 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
             location: '梧桐山',
             ...activityMapPoint,
             statusCode: 'draft',
+            initiatorMemberId: adminPayload.memberId,
             isPublicRegistration,
           },
         });

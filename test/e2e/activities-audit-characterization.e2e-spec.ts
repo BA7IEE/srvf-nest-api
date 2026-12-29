@@ -1,3 +1,4 @@
+import { memberIdentityData } from '../helpers/member-identity.fixture';
 import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
@@ -74,8 +75,13 @@ describe('ActivitiesService audit characterization', () => {
     const prisma = app.get(PrismaService);
     const service = app.get(ActivitiesService);
 
+    const author = await prisma.member.create({
+      data: { memberNo: 'ActAudit-04', ...memberIdentityData('ActAudit') },
+      select: { id: true },
+    });
     const admin = await prisma.user.create({
       data: {
+        memberId: author.id,
         username: 'act-audit-admin',
         passwordHash: '$2a$10$dummy-hash-not-used-since-no-login-needed',
         role: Role.ADMIN,
@@ -127,7 +133,7 @@ describe('ActivitiesService audit characterization', () => {
         username: 'act-audit-admin',
         role: Role.ADMIN,
         status: UserStatus.ACTIVE,
-        memberId: null,
+        memberId: author.id,
       },
       childOrgId: childOrg.id,
       activityTypeCode: actType.code,

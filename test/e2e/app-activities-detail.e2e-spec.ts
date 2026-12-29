@@ -1226,10 +1226,17 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
 
   describe('legacy /api/admin/v1/activities/:id 行为不变', () => {
     it('ADMIN GET /api/admin/v1/activities/:id draft 仍 200 + 看到全字段(含 organizationId)', async () => {
-      await createTestUser(app, { username: 'p24b_legacy_admin', role: Role.ADMIN });
-      const { authHeader } = await loginAs(app, 'p24b_legacy_admin');
+      const { authHeader, memberId } = await setupLinkedUser({
+        username: 'p24b_legacy_admin',
+        role: Role.ADMIN,
+        memberNo: 'p24b-legacy-owner',
+      });
       const draft = await createActivity('draft', 'legacy-admin-draft');
 
+      await prisma.activity.update({
+        where: { id: draft.id },
+        data: { initiatorMemberId: memberId },
+      });
       const res = await get(`/api/admin/v1/activities/${draft.id}`, authHeader);
       expect(res.status).toBe(200);
       const data = (res.body as ResBody).data;
@@ -1253,6 +1260,14 @@ describe('App GET /api/app/v1/activities/:id (P2-4b)', () => {
       const { authHeader } = await loginAs(app, 'p24b_legacy_admin_cx');
       const cancelled = await createActivity('cancelled', 'legacy-admin-cancelled');
 
+      expectBizError(
+        await get(`/api/admin/v1/activities/${cancelled.id}`, authHeader),
+        BizCode.ACTIVITY_NOT_FOUND,
+      );
+      await prisma.activity.update({
+        where: { id: cancelled.id },
+        data: { publishedAt: new Date() },
+      });
       const res = await get(`/api/admin/v1/activities/${cancelled.id}`, authHeader);
       expect(res.status).toBe(200);
       const data = (res.body as ResBody).data;

@@ -79,9 +79,13 @@ describe('ActivitiesService state transitions (characterization)', () => {
     const auditLogs = app.get(AuditLogsService);
 
     // Admin user(state-transition 全部走 ADMIN;无 self / RBAC 入参分支)
+    const author = await prisma.member.create({
+      data: { memberNo: 'state-owner', ...memberIdentityData('StateOwner') },
+    });
     const admin = await prisma.user.create({
       data: {
         username: 'act-state-admin',
+        memberId: author.id,
         passwordHash: '$2a$10$dummy-hash-not-used-since-no-login-needed',
         role: Role.ADMIN,
         status: UserStatus.ACTIVE,
@@ -135,7 +139,7 @@ describe('ActivitiesService state transitions (characterization)', () => {
         username: 'act-state-admin',
         role: Role.ADMIN,
         status: UserStatus.ACTIVE,
-        memberId: null,
+        memberId: author.id,
       },
       rootOrgId: rootOrg.id,
       childOrgId: childOrg.id,
@@ -177,6 +181,7 @@ describe('ActivitiesService state transitions (characterization)', () => {
         location: '梧桐山',
         ...activityMapPoint,
         statusCode: opts.statusCode,
+        initiatorMemberId: ctx.adminPayload.memberId,
         // publishedBy/At + cancelledBy/At/Reason 在 seed 阶段不写;
         // 我们只锁状态机决策本身,不锁 seeded audit 时间字段
       },
