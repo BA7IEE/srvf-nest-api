@@ -79,7 +79,7 @@ export class AttachmentWriteService {
     await this.access.assertOwnerExists(dto.ownerType as AttachmentOwnerType, dto.ownerId);
 
     // 3. 构造 RBAC resource + scope(scope ∈ {'self', 'other', null};null=activity 粗粒度)
-    if (dto.ownerType === 'activity') await this.access.assertActivityVisible(dto.ownerId, user);
+    if (dto.ownerType === 'activity') await this.access.assertActivityWriteScope(dto.ownerId, user);
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       dto.ownerType as AttachmentOwnerType,
       dto.ownerId,
@@ -155,6 +155,17 @@ export class AttachmentWriteService {
       },
       head,
     );
+    return this.uploadResponse(row, user);
+  }
+
+  private async uploadResponse(
+    row: SafeAttachment,
+    user: CurrentUserPayload,
+  ): Promise<AttachmentResponseDto> {
+    // 直传及确认成功后仍须独立核对活动和附件的读取权限，不能只凭上传资格签发。
+    if (row.ownerType === 'activity' && !(await this.access.canViewAttachment(user, row))) {
+      return { ...row, accessUrl: null };
+    }
     return this.access.toResponseDto(row);
   }
 
@@ -171,7 +182,7 @@ export class AttachmentWriteService {
     }
 
     // 2. 判 update 权限(写路径;失败 → 30100 RBAC_FORBIDDEN)
-    if (row.ownerType === 'activity') await this.access.assertActivityVisible(row.ownerId, user);
+    if (row.ownerType === 'activity') await this.access.assertActivityWriteScope(row.ownerId, user);
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       row.ownerType as AttachmentOwnerType,
       row.ownerId,
@@ -193,7 +204,7 @@ export class AttachmentWriteService {
       updated = await this.prisma.$transaction(async (tx) => {
         if (row.ownerType === 'activity') {
           await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${row.ownerId} FOR UPDATE`;
-          await this.access.assertActivityVisible(row.ownerId, user, tx);
+          await this.access.assertActivityWriteScope(row.ownerId, user, tx);
         }
         const attachmentLocks = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
           SELECT "id" FROM "attachments"
@@ -325,7 +336,7 @@ export class AttachmentWriteService {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
     // 判 delete 权限(写路径;失败 → 30100)
-    if (row.ownerType === 'activity') await this.access.assertActivityVisible(row.ownerId, user);
+    if (row.ownerType === 'activity') await this.access.assertActivityWriteScope(row.ownerId, user);
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       row.ownerType as AttachmentOwnerType,
       row.ownerId,
@@ -386,7 +397,7 @@ export class AttachmentWriteService {
         await tx.$queryRaw(Prisma.sql`
           SELECT "id" FROM "Activity" WHERE "id" = ${row.ownerId} FOR UPDATE
         `);
-        await this.access.assertActivityVisible(row.ownerId, user, tx);
+        await this.access.assertActivityWriteScope(row.ownerId, user, tx);
         const activity = await tx.activity.findUnique({
           where: { id: row.ownerId },
           select: { content: true },
@@ -507,7 +518,7 @@ export class AttachmentWriteService {
     // === Step 1-7:沿现有 create() 校验链(§6.2 9 步) ===
     await this.access.assertOwnerTypeAllowed(dto.ownerType);
     await this.access.assertOwnerExists(dto.ownerType as AttachmentOwnerType, dto.ownerId);
-    if (dto.ownerType === 'activity') await this.access.assertActivityVisible(dto.ownerId, user);
+    if (dto.ownerType === 'activity') await this.access.assertActivityWriteScope(dto.ownerId, user);
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       dto.ownerType as AttachmentOwnerType,
       dto.ownerId,
@@ -579,7 +590,7 @@ export class AttachmentWriteService {
     auditMeta: AuditMeta,
   ): Promise<AttachmentResponseDto> {
     const row = await this.resolveUpload(dto, user, auditMeta);
-    return this.access.toResponseDto(row);
+    return this.uploadResponse(row, user);
   }
 
   private async resolveUpload(
@@ -594,7 +605,7 @@ export class AttachmentWriteService {
     const guarded = await this.confirms.issueUploadConfirmGuard(dto, user);
     const guardedState = this.confirms.requireUploadConfirmContext(guarded, 'guarded');
     if (!managed && guardedState.identity.ownerType === 'activity')
-      await this.access.assertActivityVisible(guardedState.identity.ownerId, user);
+      await this.access.assertActivityWriteScope(guardedState.identity.ownerId, user);
     if (managed) {
       if (
         guardedState.identity.ownerType !== 'activity' ||
@@ -667,7 +678,7 @@ export class AttachmentWriteService {
     });
     const finalizedState = this.confirms.requireUploadConfirmContext(finalized, 'finalized');
 
-    // === Step 9-10:返完整 dto(toResponseDto 内已调 generateDownloadUrl 填 accessUrl;沿 PR #90) ===
+    // 只返回落库记录，由具体入口按当前权限构造回执。
     return finalizedState.row;
   }
 }

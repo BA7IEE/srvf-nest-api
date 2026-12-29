@@ -73,7 +73,7 @@ export class AppMyRegistrationsService {
     query: ListAppMyRegistrationsQueryDto,
     currentUser: CurrentUserPayload,
   ): Promise<PageResultDto<AppMyRegistrationListItemDto>> {
-    await this.assertCanUseAppOrThrow(currentUser);
+    const memberId = await this.assertCanUseAppOrThrow(currentUser);
 
     // thin-wrap 既有 ActivityRegistrationsService.listMy:同字段集 query DTO,沿 v2 行为
     const adminQuery: ListMyRegistrationsQueryDto = {
@@ -89,13 +89,20 @@ export class AppMyRegistrationsService {
 
     // 二次 join Activity 拿派生字段
     // (沿同评审稿 §8.2.1 activityTitle / activityStartAt / ...);
-    // 单次 IN 查询,**不** N+1。Activity.deletedAt 不过滤:onDelete=Restrict FK 保证
+    // 按页分开查询摘要与当前可见的封面。摘要保留软删活动，onDelete=Restrict FK 保证
     // activity row 存在;soft-delete 状态下字段仍可读,**不**暴露 deletedAt。
     const activityIds = [...new Set(result.items.map((r) => r.activityId))];
-    const activities = await this.prisma.activity.findMany({
-      where: { id: { in: activityIds } },
-      select: AppMyRegistrationsService.listActivitySelect,
-    });
+    const [activities, media] = await Promise.all([
+      this.prisma.activity.findMany({
+        where: { id: { in: activityIds } },
+        select: AppMyRegistrationsService.listActivitySelect,
+      }),
+      this.appMyActivities.currentMediaForMember(activityIds, memberId, currentUser, {
+        id: true,
+        coverImageKey: true,
+      }),
+    ]);
+    const mediaById = new Map(media.map((row) => [row.id, row]));
     const activityById = new Map(activities.map((a) => [a.id, a]));
 
     // P2-14 刀 A:mapper 是 static(拿不到 this.images),故签名在调用方解析后当入参传入
@@ -103,8 +110,9 @@ export class AppMyRegistrationsService {
     const items = await Promise.all(
       result.items.map(async (reg) => {
         const act = activityById.get(reg.activityId);
+        const current = mediaById.get(reg.activityId);
         const cover =
-          act === undefined ? { coverImageUrl: null } : await this.images.signCover(act);
+          act && current ? await this.images.signCover(current) : { coverImageUrl: null };
         return AppMyRegistrationsService.toAppListItemDto(reg, act, cover);
       }),
     );
@@ -158,7 +166,7 @@ export class AppMyRegistrationsService {
     if (!access.canUseApp || access.member === null) {
       throw new BizException(BizCode.FORBIDDEN);
     }
-    return this.appMyActivities.listForMember(access.member.id, query);
+    return this.appMyActivities.listForMember(access.member.id, query, currentUser);
   }
 
   // ============ POST /api/app/v1/my/registrations(P2-5b)============
@@ -248,11 +256,12 @@ export class AppMyRegistrationsService {
   // canUseApp=false → FORBIDDEN(member 未关联 / INACTIVE /
   // 软删 / Admin 无 member 全部统一 403);**不**沿 P2-3 admin-without-member 例外
   // (沿同评审稿 §7.4 / D-P2-3-1 严格仅限 /me/password)。
-  private async assertCanUseAppOrThrow(currentUser: CurrentUserPayload): Promise<void> {
+  private async assertCanUseAppOrThrow(currentUser: CurrentUserPayload): Promise<string> {
     const access = await this.appIdentity.resolve(currentUser);
     if (!access.canUseApp || access.member === null) {
       throw new BizException(BizCode.FORBIDDEN);
     }
+    return access.member.id;
   }
 
   // 沿 D-P2-5-8 + 同评审稿 §9.3 + §16.B.6 默认方案 B:
@@ -279,9 +288,6 @@ export class AppMyRegistrationsService {
     title: true,
     startAt: true,
     endAt: true,
-    // ⚠️ P2-14 刀 A:coverImageUrl 是裸 URL 遗留列(已零写入路径,刀 B 删);
-    // 对外的 activityCoverImageUrl 由 coverImageKey 现签而来。
-    coverImageKey: true,
   } as const satisfies Prisma.ActivitySelect;
 
   // 私有 mapper(沿同评审稿 §6.4 + P2-4 §8.3.3 P0/P1 过渡;

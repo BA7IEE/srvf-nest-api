@@ -5,6 +5,7 @@ import type { CurrentUserPayload } from '../../common/decorators/current-user.de
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import appConfig from '../../config/app.config';
 import { PrismaService } from '../../database/prisma.service';
+import { AuthzService } from '../authz/authz.service';
 import { RbacService } from '../permissions/rbac.service';
 import { StorageSettingsService } from '../storage/storage-settings.service';
 import { AttachmentAccessService, type SafeAttachment } from './attachment-access.service';
@@ -92,6 +93,7 @@ describe('attachment metadata update preserves independent file-view permission'
     module = await Test.createTestingModule({
       providers: [
         RbacService,
+        { provide: AuthzService, useValue: {} },
         AttachmentAccessService,
         AttachmentWriteService,
         { provide: PrismaService, useValue: prisma },

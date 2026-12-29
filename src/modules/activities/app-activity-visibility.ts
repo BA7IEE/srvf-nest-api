@@ -5,6 +5,15 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import type { AuthzService, VisibleActivityScope } from '../authz/authz.service';
 import { activeDepartmentMembershipWhere } from '../organizations/organization-audience-scope';
+import { adminDraftScope } from './activity-draft-access-query';
+
+// 与后台详情共用普通用户可读状态。私人草稿的归属另行判断。
+export const ACTIVITY_STATUS_PUBLISHED = 'published';
+export const ACTIVITY_STATUS_COMPLETED = 'completed';
+export const USER_VISIBLE_STATUS_CODES = [
+  ACTIVITY_STATUS_PUBLISHED,
+  ACTIVITY_STATUS_COMPLETED,
+] as const;
 
 export function hostDepartmentMemberWhere(memberId: string, now: Date): Prisma.ActivityWhereInput {
   return {
@@ -57,8 +66,46 @@ export function memberActivityVisibilityWhere(
   };
 }
 
+// 后台附件按详情的办理范围或队员受众过滤，报名不参与判定。
+// 先交集原有私稿归属，再对正式活动限制可读状态与范围。管理权不覆盖他人私稿。
+export async function adminActivityMediaWhere(
+  tx: Prisma.TransactionClient,
+  authz: AuthzService,
+  actor: CurrentUserPayload,
+  ids: string[],
+): Promise<Prisma.ActivityWhereInput> {
+  const drafts = await adminDraftScope(tx, actor, ids);
+  const scope = await authz.getActivityManagementScope(actor, tx);
+  const where: Prisma.ActivityWhereInput = { deletedAt: null, AND: drafts };
+  if (scope.global && actor.role !== 'USER') return where;
+  const formal: Prisma.ActivityWhereInput =
+    actor.role === 'USER' ? { statusCode: { in: [...USER_VISIBLE_STATUS_CODES] } } : {};
+  if (!scope.global) {
+    const audience: Prisma.ActivityWhereInput[] = actor.memberId
+      ? [
+          memberActivityVisibilityWhere(actor.memberId, new Date()),
+          { initiatorMemberId: actor.memberId },
+        ]
+      : [{ visibilityCode: null }, { visibilityCode: 'internal' }];
+    if (scope.activityIds.length) audience.push({ id: { in: scope.activityIds } });
+    if (scope.organizationIds.length)
+      audience.push({ organizationId: { in: scope.organizationIds } });
+    formal.OR = audience;
+  }
+  where.OR = [
+    { statusCode: 'draft' },
+    { statusCode: 'cancelled', publishedAt: null },
+    {
+      statusCode: 'archived',
+      OR: [{ archivedFromStatusCode: 'draft' }, { archivedFromStatusCode: null }],
+    },
+    formal,
+  ];
+  return where;
+}
+
 export function visibleMemberActivityWhere(
-  id: string,
+  id: string | { in: string[] },
   memberId: string,
   now: Date,
   scope?: VisibleActivityScope,

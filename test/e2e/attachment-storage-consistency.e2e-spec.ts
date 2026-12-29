@@ -27,6 +27,7 @@ import {
   type StorageConsistencyDrainResult,
   StorageConsistencyWorker,
 } from '../../src/modules/attachments/storage-consistency.worker';
+import { AuthzService } from '../../src/modules/authz/authz.service';
 import type { RbacService } from '../../src/modules/permissions/rbac.service';
 import type {
   PinnedStorageProvider,
@@ -409,7 +410,14 @@ describe('Attachment durable storage consistency (real PostgreSQL barriers)', ()
       env: 'test',
       storage: { encryptionKey: 'attachment-storage-e2e-encryption-key' },
     } as unknown as ConfigType<typeof appConfig>;
-    const access = new AttachmentAccessService(prisma, r, orchestrator, ss, cfg);
+    const access = new AttachmentAccessService(
+      prisma,
+      r,
+      orchestrator,
+      ss,
+      cfg,
+      app.get(AuthzService),
+    );
     const confirms = new AttachmentContentUploadConfirmService(
       prisma,
       access,

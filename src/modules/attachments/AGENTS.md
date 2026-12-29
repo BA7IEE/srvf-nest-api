@@ -14,6 +14,11 @@
 - certificate owner scope 一次 collect IDs/findMany/Map，不能退化为逐行查询；
   list/listByOwner 的 ownership 全量过滤后内存分页是当前接受的边界，不顺手重构。
 
+- 通用活动附件的单查、列表、按活动列出和写入回执签发下载链接前，
+  同时核对当前活动可读范围和 attachment.view.activity。私人稿件保留原归属限制。
+  列表按活动批查，滤掉不可见项后计数、分页，只对当页可读附件申请签发。
+  上传和编辑资格各自独立，办理成功也可能没有下载链接。
+
 ## 内部上传
 
 四阶段统一边界：事务外校验/规范化与 key → 调用方锁内复核/prepare intent →

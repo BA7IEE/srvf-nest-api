@@ -1,3 +1,5 @@
+import { AuthzService } from '../authz/authz.service';
+import { adminActivityMediaWhere } from '../activities/app-activity-visibility';
 import { adminDraftScope } from '../activities/activity-draft-access-query';
 import { randomBytes } from 'node:crypto';
 
@@ -193,6 +195,7 @@ export class AttachmentAccessService {
     private readonly storageConsistency: AttachmentStorageOrchestrator,
     private readonly storageSettings: StorageSettingsService,
     @Inject(appConfig.KEY) private readonly cfg: ConfigType<typeof appConfig>,
+    private readonly authz: AuthzService,
   ) {}
 
   // 1. ownerType 双层校验(Q1 v1.0):
@@ -250,21 +253,35 @@ export class AttachmentAccessService {
     }
   }
 
+  // 活动范围在同一快照内判定，存储读取与签名均在事务外。
   async visibleActivities(rows: SafeAttachment[], user: CurrentUserPayload) {
     const ids = [...new Set(rows.filter((r) => r.ownerType === 'activity').map((r) => r.ownerId))];
     if (!ids.length) return new Set<string>();
-    const found = await this.prisma.activity.findMany({
-      where: {
-        id: { in: ids },
-        deletedAt: null,
-        AND: await adminDraftScope(this.prisma, user, ids),
-      },
-      select: { id: true },
-    });
+    const found = await this.prisma.$transaction(
+      async (tx) =>
+        tx.activity.findMany({
+          where: { id: { in: ids }, ...(await adminActivityMediaWhere(tx, this.authz, user, ids)) },
+          select: { id: true },
+        }),
+      { isolationLevel: 'RepeatableRead' },
+    );
     return new Set(found.map((r) => r.id));
   }
 
-  async assertActivityVisible(
+  async assertActivityReadable(id: string, user: CurrentUserPayload) {
+    const found = await this.prisma.$transaction(
+      async (tx) =>
+        tx.activity.findFirst({
+          where: { id, ...(await adminActivityMediaWhere(tx, this.authz, user, [id])) },
+          select: { id: true },
+        }),
+      { isolationLevel: 'RepeatableRead' },
+    );
+    if (!found) throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+  }
+
+  // 上传、编辑与删除沿用各自的办理授权及私稿保护。写入资格不代表可以下载。
+  async assertActivityWriteScope(
     id: string,
     user: CurrentUserPayload,
     client: Prisma.TransactionClient = this.prisma,

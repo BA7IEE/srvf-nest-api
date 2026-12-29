@@ -493,19 +493,7 @@ export class AttachmentsService {
       readableRows.filter((row) => row.ownerType === 'certificate').map((row) => row.ownerId),
     );
 
-    const activities = await this.access.visibleActivities(readableRows, user);
-    const visible: SafeAttachment[] = [];
-    for (const row of readableRows) {
-      if (await this.access.canViewAttachment(user, row, certificateMemberById, activities)) {
-        visible.push(row);
-      }
-    }
-    const total = visible.length;
-    const start = (page - 1) * pageSize;
-    const items = await Promise.all(
-      visible.slice(start, start + pageSize).map((row) => this.access.toResponseDto(row)),
-    );
-    return { items, total, page, pageSize };
+    return this.visiblePage(readableRows, user, certificateMemberById, query);
   }
 
   // GET /api/admin/v1/attachments/:id
@@ -516,7 +504,7 @@ export class AttachmentsService {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
 
-    if (row.ownerType === 'activity') await this.access.assertActivityVisible(row.ownerId, user);
+    if (row.ownerType === 'activity') await this.access.assertActivityReadable(row.ownerId, user);
     // 2. 判 view 权限(Q13:不存在 + 无权统一返 13001)
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       row.ownerType as AttachmentOwnerType,
@@ -554,41 +542,77 @@ export class AttachmentsService {
       await this.access.assertOwnerExists(query.ownerType as AttachmentOwnerType, query.ownerId);
     }
 
-    if (query.ownerType === 'activity')
-      await this.access.assertActivityVisible(query.ownerId, user);
-    // 3. 拉全部归属附件,逐条 ownership 过滤
+    // 先固定这次查询的附件。不能拿旧的活动范围签发随后新增的图片。
     const allRows = await this.prisma.attachment.findMany({
       where: { ownerType: query.ownerType, ownerId: query.ownerId },
       select: attachmentSelect,
       orderBy: { createdAt: 'desc' },
     });
+    const activityOwner = query.ownerType === 'activity' ? query.ownerId : undefined;
+    if (activityOwner !== undefined) {
+      await this.access.assertActivityReadable(activityOwner, user);
+    }
     const readableRows = await this.storageConsistency.filterMetadataVisible(allRows);
-    const activities = await this.access.visibleActivities(readableRows, user);
+    return this.visiblePage(readableRows, user, certificateMemberById, query, activityOwner);
+  }
+
+  private async filterActivityAttachments(
+    rows: SafeAttachment[],
+    user: CurrentUserPayload,
+    readableOwner?: string,
+  ): Promise<SafeAttachment[]> {
+    if (!rows.some((row) => row.ownerType === 'activity')) return rows;
+    const activities =
+      readableOwner === undefined
+        ? await this.access.visibleActivities(rows, user)
+        : new Set([readableOwner]);
+    // 活动附件的读取码不分 self/other。每次请求只核一次，活动范围仍逐个匹配。
+    const first = rows.find((row) => row.ownerType === 'activity' && activities.has(row.ownerId));
+    const granted =
+      first && (await this.access.canViewAttachment(user, first, undefined, activities));
+    return rows.filter(
+      (row) => row.ownerType !== 'activity' || (granted && activities.has(row.ownerId)),
+    );
+  }
+
+  private async visiblePage(
+    rows: SafeAttachment[],
+    user: CurrentUserPayload,
+    certificates: ReadonlyMap<string, string> | undefined,
+    query: PaginationQueryDto,
+    readableOwner?: string,
+  ): Promise<PageResultDto<AttachmentResponseDto>> {
     const visible: SafeAttachment[] = [];
-    for (const row of readableRows) {
-      if (await this.access.canViewAttachment(user, row, certificateMemberById, activities)) {
+    const filtered = await this.filterActivityAttachments(rows, user, readableOwner);
+    for (const row of filtered) {
+      if (
+        row.ownerType === 'activity' ||
+        (await this.access.canViewAttachment(user, row, certificates))
+      ) {
         visible.push(row);
       }
     }
-    const total = visible.length;
-    const start = (query.page - 1) * query.pageSize;
-    const items = await Promise.all(
-      visible.slice(start, start + query.pageSize).map((row) => this.access.toResponseDto(row)),
-    );
-    return { items, total, page: query.page, pageSize: query.pageSize };
+    return this.signedPage(visible, query);
   }
 
-  // listMyUploaded — 本人上传列表(uploadedBy = currentUser.id;沿 D7 §5.1 端点 7:
-  // **自动按 uploadedBy 筛**,不需要 RBAC,本人查自己豁免)。原 `GET /me/uploaded` 路由已于
-  // Route B Phase 4e 删除,本方法暂无 live route,保留为未来 `app/v1/my/attachments` building block。
+  private async signedPage(
+    visible: SafeAttachment[],
+    { page, pageSize }: PaginationQueryDto,
+  ): Promise<PageResultDto<AttachmentResponseDto>> {
+    const start = (page - 1) * pageSize;
+    const items = await Promise.all(
+      visible.slice(start, start + pageSize).map((row) => this.access.toResponseDto(row)),
+    );
+    return { items, total: visible.length, page, pageSize };
+  }
+
+  // 原 GET /me/uploaded 已下线。保留本人上传豁免，但上传过活动图片不意味着仍有权下载。
   async listMyUploaded(
     query: PaginationQueryDto,
     user: CurrentUserPayload,
   ): Promise<PageResultDto<AttachmentResponseDto>> {
-    const { page, pageSize } = query;
     const where: Prisma.AttachmentWhereInput = {
       uploadedBy: user.id,
-      // 单一真相,见 attachment-validation.ts。此前这里是手抄副本之二。
       ownerType: { notIn: [...INTERNAL_ONLY_ATTACHMENT_OWNER_TYPES] },
     };
 
@@ -598,17 +622,7 @@ export class AttachmentsService {
       orderBy: { createdAt: 'desc' },
     });
     const readable = await this.storageConsistency.filterMetadataVisible(rows);
-    const total = readable.length;
-    const start = (page - 1) * pageSize;
-    const items = await Promise.all(
-      readable.slice(start, start + pageSize).map((row) => this.access.toResponseDto(row)),
-    );
-    return {
-      items,
-      total,
-      page,
-      pageSize,
-    };
+    return this.signedPage(await this.filterActivityAttachments(readable, user), query);
   }
 
   // ============ 内部:list / by-owner 共用 view ownership 判定 ============
