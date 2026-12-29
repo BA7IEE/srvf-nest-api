@@ -365,6 +365,9 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 
 后三类是 Admin 审批面，不要混入 `/my/activities`。正式队员才显示“发起活动”，可选组织只读 `organization-options`；普通发起人显示“提交发布审核”，只有详情 `publishReview.canDirectPublish=true` 才显示“直接发布”。owner 与报名协办、考勤协办的按钮按 `myResponsibility` 分开；结算提交与审核按钮分开。退回后展示原因，整改重提按新版本处理。关账看详情 `closure.status`，不能从活动完结或终审通过推断。
 
+**我提交的待审申请**　登录账号须关联有效队员。用 `GET /api/app/v1/my/activity-publish-reviews/pending` 分页查本人可撤回的申请。原负责人移交后仍可查询和撤回自己提交的变更，接任者没有代撤权。只展示送审时的标题、类型、版本和提交时间。标题为空时显示“未记录标题”。
+确认时保留该行两个编号，用 `POST /api/app/v1/my/activity-publish-reviews/:reviewId/withdraw`，路径填该行 `id`，正文只传该行 `activityId`。只有成功回执 `status=withdrawn` 才提示已撤回。遇到 404/20004、409/20033 或超时，刷新待审列表并让本人重新确认。不可自动换单或改调旧无号入口。服务端与本端均已升级后再启用，旧无号操作仍有误撤新单的风险。
+
 页面级 capability 只提示入口。按钮按 `myResponsibility`、活动、发布审核、结算版本与关账状态显示，实际权限由服务端结合资源和作用域复核。不能按账号身份、职务、`publishedBy` 或页面可见性猜权限。
 
 本地正常验收中的发布审核员、结算一审员和终审员使用显式 scoped RoleBinding，不能使用 SUPER_ADMIN 掩盖配置问题。同一结算版本的提交人不能参与审核，一审人不能兼任终审，退回也适用。

@@ -141,6 +141,7 @@ import { ActivityPublishReviewService } from './activity-publish-review.service'
 import { ActivityPublishReviewSubmitService } from './activity-publish-review-submit.service';
 import { ActivityPublishProposalV2Service } from './activity-publish-proposal-v2.service';
 import { ActivityPublishReviewQueryService } from './activity-publish-review-query.service';
+import { MyActivityPublishReviewsService } from './my-activity-publish-reviews.service';
 import { ActivityPublishReviewPolicyQueryService } from './activity-publish-review-policy-query.service';
 import { AdminActivityPublishReviewsController } from './controllers/admin-activity-publish-reviews.controller';
 import { ActivityResponsibilityPolicy } from './activity-responsibility-policy';
@@ -156,6 +157,8 @@ import { AppManagedActivityResponsibilitiesController } from './controllers/app-
 import { AppMyActivityBatchJobsController } from './controllers/app-my-activity-batch-jobs.controller';
 import { AppMyActivityBatchJobsService } from './app-my-activity-batch-jobs.service';
 import { AppMyParticipationLedgerController } from './controllers/app-my-participation-ledger.controller';
+import { AppMyActivityPublishReviewsController } from './controllers/app-my-activity-publish-reviews.controller';
+import { AdminMyActivityPublishReviewsController } from './controllers/admin-my-activity-publish-reviews.controller';
 import { AdminMemberParticipationLedgerController } from './controllers/admin-member-participation-ledger.controller';
 import { ActivityProposalValidator } from './activity-proposal-validator';
 import { ActivityProposalApplier } from './activity-proposal-applier';
@@ -308,6 +311,8 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     AppManagedActivityResponsibilitiesController,
     AppMyActivityBatchJobsController,
     AppMyParticipationLedgerController,
+    AppMyActivityPublishReviewsController,
+    AdminMyActivityPublishReviewsController,
     AdminMemberParticipationLedgerController,
   ],
   providers: [
@@ -424,6 +429,7 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     ActivityPublishReviewService,
     ActivityPublishReviewSubmitService,
     ActivityPublishReviewQueryService,
+    MyActivityPublishReviewsService,
     ActivityPublishReviewPolicyQueryService,
     ActivityResponsibilityPolicy,
     ActivityResponsibilityGrantProjector,

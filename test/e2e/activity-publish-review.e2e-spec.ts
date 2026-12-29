@@ -20,6 +20,7 @@ import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
+import { registerMyPublishReviewCases } from '../helpers/my-activity-publish-reviews.cases';
 
 const AUDIT_META = { requestId: 'activity-review-e2e', ip: null, ua: null };
 const APP_MANAGED_ACTIVITIES = '/api/app/v1/my/managed-activities';
@@ -1953,4 +1954,20 @@ describe('activity responsibility workflow gate=true publish review', () => {
       }
     }
   }, 60000);
+
+  registerMyPublishReviewCases(() => ({
+    app,
+    prisma,
+    reviewService,
+    creatorPayload,
+    creatorAuth,
+    reviewerAuth,
+    delegatedCreatorAuth,
+    reviewerMemberId,
+    reviewerUserId,
+    activityTypeCode,
+    organizationId,
+    createActivity,
+    publishThroughReview,
+  }));
 });

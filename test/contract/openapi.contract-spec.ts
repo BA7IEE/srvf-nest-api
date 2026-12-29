@@ -189,6 +189,8 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/entry-context'],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/outcomes/{outcomeRevisionId}'],
+  ['get', '/api/admin/v1/my/activity-publish-reviews/pending'],
+  ['post', '/api/admin/v1/my/activity-publish-reviews/{reviewId}/withdraw'],
   ['get', '/api/admin/v1/my/activity-place-presets'],
   ['post', '/api/admin/v1/my/activity-place-presets'],
   ['delete', '/api/admin/v1/my/activity-place-presets/{id}'],
@@ -595,6 +597,8 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['patch', '/api/app/v1/my/registrations/{id}/cancel'],
 
   ['get', '/api/app/v1/my/participation-summary'],
+  ['get', '/api/app/v1/my/activity-publish-reviews/pending'],
+  ['post', '/api/app/v1/my/activity-publish-reviews/{reviewId}/withdraw'],
   ['get', '/api/app/v1/my/activity-place-presets'],
   ['post', '/api/app/v1/my/activity-place-presets'],
   ['delete', '/api/app/v1/my/activity-place-presets/{id}'],
@@ -1284,7 +1288,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 717;
+const EXPECTED_ROUTE_COUNT = 721;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -1301,6 +1305,12 @@ function schemaAllowsNull(schema: OpenApiSchema | undefined): boolean {
 
 // 至少必须出现的 schema(DTO)清单。新增重要 DTO 时按需扩充。
 const EXPECTED_SCHEMAS: readonly string[] = [
+  'AdminMyPendingActivityPublishReviewDto',
+  'AdminWithdrawMyActivityPublishReviewDto',
+  'AdminMyActivityPublishReviewWithdrawalDto',
+  'AppMyPendingActivityPublishReviewDto',
+  'AppWithdrawMyActivityPublishReviewDto',
+  'AppMyActivityPublishReviewWithdrawalDto',
   'ScheduleEditDto',
   'ScheduleRootEditDto',
   'EffectivePreviewDto',
@@ -2304,6 +2314,65 @@ describe('OpenAPI 契约快照', () => {
     const itemSchema = doc.components?.schemas?.IntegrationActivityTypeItemDto as OpenApiSchema;
     expect(itemSchema.required).toEqual(['code', 'label', 'sortOrder']);
     expect(Object.keys(itemSchema.properties ?? {})).toEqual(['code', 'label', 'sortOrder']);
+  });
+
+  describe.each(['App', 'Admin'])('%s 本人发布申请', (prefix) => {
+    const path = '/api/' + prefix.toLowerCase() + '/v1/my/activity-publish-reviews/';
+    const base = ['activityId', 'id', 'requestType', 'requestVersion'];
+    const commonErrors = [BizCode.BAD_REQUEST, BizCode.UNAUTHORIZED, BizCode.FORBIDDEN];
+
+    it('只分页给出待审单号、提交时刻和快照标题', () => {
+      const op = doc.paths[path + 'pending'].get;
+      expect(op?.security).toEqual([{ bearer: [] }]);
+      expect(op?.parameters?.map((p) => [p.in, p.name])).toEqual([
+        ['query', 'page'],
+        ['query', 'pageSize'],
+      ]);
+      expect(op?.requestBody).toBeUndefined();
+      expect(documented4xxCodes(op)).toEqual(commonErrors.map((e) => e.code));
+      const name = prefix + 'MyPendingActivityPublishReviewDto';
+      const data = op?.responses?.['200'].content?.['application/json'].schema?.properties?.data;
+      expect(data?.allOf?.[1].properties?.items.items?.$ref).toBe('#/components/schemas/' + name);
+      const schema = doc.components?.schemas?.[name] as OpenApiSchema;
+      expect(Object.keys(schema.properties ?? {}).sort()).toEqual([
+        ...base,
+        'submittedAt',
+        'title',
+      ]);
+      expect(schema.properties?.title).toMatchObject({ type: 'string', nullable: true });
+    });
+
+    it('撤回必须同时指定申请号和活动 ID，回执不含快照和审批信息', () => {
+      const op = doc.paths[path + '{reviewId}/withdraw'].post;
+      expect(op?.security).toEqual([{ bearer: [] }]);
+      expect(op?.parameters).toMatchObject([
+        { in: 'path', name: 'reviewId', required: true, schema: { minLength: 8, maxLength: 64 } },
+      ]);
+      const input = prefix + 'WithdrawMyActivityPublishReviewDto';
+      expect(op?.requestBody).toMatchObject({
+        required: true,
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/' + input } } },
+      });
+      const body = doc.components?.schemas?.[input] as OpenApiSchema;
+      expect(body.required).toEqual(['activityId']);
+      expect(Object.keys(body.properties ?? {})).toEqual(['activityId']);
+      expect(body.properties?.activityId).toMatchObject({
+        type: 'string',
+        minLength: 8,
+        maxLength: 64,
+      });
+      const name = prefix + 'MyActivityPublishReviewWithdrawalDto';
+      const data = op?.responses?.['200'].content?.['application/json'].schema?.properties?.data;
+      expect(data?.$ref).toBe('#/components/schemas/' + name);
+      const receipt = doc.components?.schemas?.[name] as OpenApiSchema;
+      expect(Object.keys(receipt.properties ?? {}).sort()).toEqual([...base, 'status']);
+      expect(receipt.properties?.status.enum).toEqual(['withdrawn']);
+      expect(documented4xxCodes(op)).toEqual([
+        ...commonErrors.map((e) => e.code),
+        BizCode.ACTIVITY_PUBLISH_REVIEW_NOT_FOUND.code,
+        BizCode.ACTIVITY_PUBLISH_REVIEW_STATUS_INVALID.code,
+      ]);
+    });
   });
 
   it.each(EXPECTED_ROUTES)('路由仍存在: %s %s', (method, path) => {

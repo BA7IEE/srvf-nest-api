@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:91a22c187dfdaac1e96f989cd1e8f160ee0bdbfb7a187e8465225500c6257f51
+// inputDigest: sha256:0ba3f35d3f9687a1809444dbe8eb0557ebaf9be9d48c56e6e72ee6be6d6908e5
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -239,10 +239,12 @@ import type {
   AppMyActivityBatchJobItemDto,
   AppMyActivityBatchJobListItemDto,
   AppMyActivityListItemDto,
+  AppMyActivityPublishReviewWithdrawalDto,
   AppMyCertificateDto,
   AppMyInsuranceDto,
   AppMyParticipationLedgerTotalsDto,
   AppMyParticipationSummaryDto,
+  AppMyPendingActivityPublishReviewDto,
   AppMyRegistrationDetailDto,
   AppMyRegistrationDto,
   AppMyRegistrationListItemDto,
@@ -353,6 +355,7 @@ import type {
   AppTimeShadowSummaryDto,
   AppUnlockAttendanceDto,
   AppUnlockAttendanceResultDto,
+  AppWithdrawMyActivityPublishReviewDto,
   ApproveAppManagedRegistrationDto,
   BindMyPhoneDto,
   BindMyWechatDto,
@@ -671,6 +674,14 @@ export function createAppClient(fetcher: Fetcher) {
     /** 移除本人的常用地点，保留活动中已使用的地点 [auth] */
     AppActivityPlacePresetsControllerRemove(id: string): Promise<ApiEnvelope<IdParamDto>> {
       return fetcher<IdParamDto>({ method: "DELETE", path: `/api/app/v1/my/activity-place-presets/${id}` });
+    },
+    /** 查询我提交且仍可撤回的活动发布申请 [auth] */
+    AppMyActivityPublishReviewsControllerPending(query?: { "page"?: number; "pageSize"?: number }): Promise<ApiEnvelope<PageResultDto & { "items": AppMyPendingActivityPublishReviewDto[] }>> {
+      return fetcher<PageResultDto & { "items": AppMyPendingActivityPublishReviewDto[] }>({ method: "GET", path: "/api/app/v1/my/activity-publish-reviews/pending", query });
+    },
+    /** 按申请号和活动 ID 撤回我提交的待审申请 [auth] */
+    AppMyActivityPublishReviewsControllerWithdraw(reviewId: string, body: AppWithdrawMyActivityPublishReviewDto): Promise<ApiEnvelope<AppMyActivityPublishReviewWithdrawalDto>> {
+      return fetcher<AppMyActivityPublishReviewWithdrawalDto>({ method: "POST", path: `/api/app/v1/my/activity-publish-reviews/${reviewId}/withdraw`, body });
     },
     /** 生成本人短时可信成员凭证 SVG；不返回 JSON token [auth] */
     AppMyAttendanceMemberCredentialControllerRender(): Promise<ApiEnvelope<void>> {
