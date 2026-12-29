@@ -243,7 +243,11 @@ export class AppActivitiesService {
       statusCode: 'published',
       isPublicRegistration: true,
       endAt: { gte: now },
-      ...memberActivityVisibilityWhere(memberId, now, scope),
+      // 详情仍允许授权回看。与 canRegisterSelf 一致，截止时刻本身仍可报名。
+      AND: [
+        memberActivityVisibilityWhere(memberId, now, scope),
+        { OR: [{ registrationDeadline: null }, { registrationDeadline: { gte: now } }] },
+      ],
     });
 
     const [rows, total] = await this.prisma.$transaction([
