@@ -38,6 +38,11 @@ Activity→review锁序固定，initial服务端重建快照，change解析并�
 applier无自有事务，Activity/positions diff、revision一次递增、候补与audit同根事务。
 主资源/岗位/审核各用既有recorder，event复用activity.publish、extra.operation区分，不拆新事件。
 
+改发布或变更流程时按受影响的路径验证。
+
+- 区分发起人、负责人和实际操作人。对同一对象验证允许、无权、越范围，核对操作后的状态和责任归属。审计核对资源、操作者及 `extra.operation`，仅统计 `activity.publish` 次数会混入其他操作。
+- [状态机单测](activity-publish-review-state-machine.spec.ts)验证允许与拒绝。快照过期、并发确认、审计失败回滚等看授权隔离库的实际记录，参考[发布审核场景](../../../test/e2e/activity-publish-review.e2e-spec.ts)。验通知比对去重后的具体接收对象和队列记录，禁止用总数或模拟回执推断实发。
+
 - 旧v1/v2快照/hash/apply兼容。v3把canonical Form纳入stale hash但不含allocation mode；
   v4才冻结/apply allocationModeCode，旧版本不能用undefined覆盖现行mode。
   RuleSnapshot仅formVersionId/version/schemaHash指针。
