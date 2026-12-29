@@ -2,6 +2,7 @@ import {
   mayReadInitialSubmission,
   reviewIdentitySelect,
 } from './activity-publish-review-visibility';
+import type { ActivityCreationLogin } from './activity-creation-login';
 import { draftVisibility } from './activity-draft-privacy';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import {
@@ -205,17 +206,17 @@ export class ActivityWorkflowQueryService {
   async detail(
     activityId: string,
     memberId: string,
-    user: CurrentUserPayload,
+    request: CurrentUserPayload,
+    creation?: ActivityCreationLogin,
   ): Promise<AppManagedActivityDetailDto> {
-    const { row, gradeCodes, latest } = await this.prisma.$transaction(
+    const { row, gradeCodes, latest, user } = await this.prisma.$transaction(
       async (tx) => {
-        const row = await this.loadManaged(activityId, memberId, user.role, tx);
-        const [request] = row.publishReviews;
-        let latest: (typeof row.publishReviews)[number] | null = request ?? null;
-        if (request?.requestType === 'initial' && !request.directPublish) {
-          // The session may predate an account rebind. Check the same member inside this read.
-          if (
-            user.memberId !== memberId ||
+        // The creation transaction has already committed. Check the binding again in the
+        // snapshot that supplies the body, even if there has never been a review.
+        const user = creation ? await creation.current(tx) : request;
+        if (
+          user.memberId !== memberId ||
+          (!creation &&
             !(await tx.user.findFirst({
               where: {
                 id: user.id,
@@ -226,17 +227,21 @@ export class ActivityWorkflowQueryService {
                 member: { status: 'ACTIVE', deletedAt: null },
               },
               select: { id: true },
-            }))
-          )
-            throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-          if (!(await mayReadInitialSubmission(tx, request, user, row.initiator?.id ?? null)))
+            })))
+        )
+          throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+        const row = await this.loadManaged(activityId, memberId, user.role, tx);
+        const [requestReview] = row.publishReviews;
+        let latest: (typeof row.publishReviews)[number] | null = requestReview ?? null;
+        if (requestReview?.requestType === 'initial' && !requestReview.directPublish) {
+          if (!(await mayReadInitialSubmission(tx, requestReview, user, row.initiator?.id ?? null)))
             latest = null;
         }
         const gradeCodes =
           row.statusCode === 'draft' && row.initiator?.id === memberId
             ? (await readActivityGrades(tx, activityId)).codes
             : undefined;
-        return { row, gradeCodes, latest };
+        return { row, gradeCodes, latest, user };
       },
       { isolationLevel: 'RepeatableRead' },
     );

@@ -1,3 +1,4 @@
+import type { ActivityCreationLogin } from './activity-creation-login';
 import { assertDraftVisible } from './activity-draft-privacy';
 import {
   DEFAULT_ACTIVITY_VISIBILITY,
@@ -491,7 +492,8 @@ export class ActivityFromTemplateService {
     actorUserId: string,
     creationContextHash: string,
     user: CurrentUserPayload,
-    simple = false,
+    simple: boolean,
+    login: ActivityCreationLogin,
   ): Promise<ActivityFullRow | null> {
     return this.findReplay(
       tx,
@@ -500,6 +502,7 @@ export class ActivityFromTemplateService {
       creationContextHash,
       user,
       simple,
+      login,
     );
   }
 
@@ -614,7 +617,7 @@ export class ActivityFromTemplateService {
     const template = await this.lockTemplateVersion(args.tx, args.input.templateVersionId);
     const { definition, definitionHash } = this.selectDefinitionOrThrow(template);
     let actor = args.user;
-    let v3Initiator: string | undefined;
+    let authorizedInitiator: string | undefined;
     let policyRevalidate: (() => Promise<CurrentUserPayload>) | undefined;
     if (args.simple) {
       const current = await this.metricAccess.authorizeSimpleCreation(
@@ -623,7 +626,7 @@ export class ActivityFromTemplateService {
         args.input.organizationId,
       );
       actor = current.actor;
-      v3Initiator = current.initiatorMemberId;
+      authorizedInitiator = current.initiatorMemberId;
       if (!hasMetricSelection(definition))
         throw new BizException(BizCode.ACTIVITY_TEMPLATE_VERSION_NOT_SELECTABLE);
     }
@@ -653,7 +656,7 @@ export class ActivityFromTemplateService {
                 requireInitiator,
               );
           actor = current.actor;
-          v3Initiator = current.initiatorMemberId;
+          authorizedInitiator = current.initiatorMemberId;
         }
         // 后台简单创建只能继承模板预设。上面已在目标组织复核创建权，下面仍锁定并校验政策引用。
         if (!args.simple && isTemplateDefinitionV4(definition)) {
@@ -782,12 +785,27 @@ export class ActivityFromTemplateService {
     ) {
       badRequest();
     }
+    // Quick V1/V2 have no metric/policy selector to recheck creation after the
+    // template lock. Keep the standalone and series initiator rules separate.
+    const quick = args.creationContextHash !== undefined;
+    if (quick && !hasMetricSelection(definition)) {
+      const current = await this.metricAccess.authorizeCreation(
+        args.tx,
+        args.user,
+        'app',
+        args.input.organizationId,
+        args.input.initiatorMemberId,
+      );
+      actor = current.actor;
+      authorizedInitiator = current.initiatorMemberId;
+    }
+    if (quick && actor.memberId !== args.user.memberId) throw new BizException(BizCode.FORBIDDEN);
     const initiatorMemberId =
       args.initiatorMode === 'leave-empty-for-series'
         ? undefined
         : this.config.activityResponsibilityWorkflow.enabled
-          ? hasMetricSelection(definition)
-            ? v3Initiator
+          ? quick || hasMetricSelection(definition)
+            ? authorizedInitiator
             : await this.initiationPolicy.resolveInitiator(
                 actor,
                 args.input.organizationId,
@@ -932,7 +950,7 @@ export class ActivityFromTemplateService {
       created,
       templateVersionId: template.id,
       definitionHash,
-      ...(hasMetricSelection(definition) || args.simple ? { actor } : {}),
+      ...(quick || hasMetricSelection(definition) ? { actor } : {}),
       ...(args.simple
         ? {
             revalidateSimpleCreation:
@@ -1014,58 +1032,68 @@ export class ActivityFromTemplateService {
     tx: Prisma.TransactionClient,
     input: NormalizedCreateActivityFromTemplateCommand,
     actorUserId: string,
-    creationContextHash?: string,
-    user?: CurrentUserPayload,
+    creationContextHash: string | undefined,
+    user: CurrentUserPayload,
     simple = false,
+    login?: ActivityCreationLogin,
   ): Promise<ActivityFullRow | null> {
-    const existing = await tx.activity.findUnique({
-      where: { createFromTemplateOperationKey: input.operationKey },
-      select: {
-        ...activitySafeSelect,
-        createFromTemplateRequestHash: true,
-        selectedTemplateVersion: {
-          select: { definitionHash: true, schemaVersion: true },
+    const where = { createFromTemplateOperationKey: input.operationKey };
+    const read = () =>
+      tx.activity.findUnique({
+        where,
+        select: {
+          ...activitySafeSelect,
+          deletedAt: true,
+          createFromTemplateRequestHash: true,
+          selectedTemplateVersion: { select: { definitionHash: true, schemaVersion: true } },
         },
-      },
-    });
-    if (!existing) return null;
+      });
+    const initial = login ? null : await read();
+    const candidate = login
+      ? await tx.activity.findUnique({ where, select: { id: true } })
+      : initial;
+    if (!candidate) return null;
+    // App and simple creation must also serialize V1/V2 receipts. The standalone A6
+    // service retains its original workflow-off, no-member path for those versions.
+    const locked =
+      login !== undefined ||
+      [3, 4, 5].includes(initial?.selectedTemplateVersion?.schemaVersion ?? 0);
+    if (locked) {
+      await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${candidate.id} FOR UPDATE`;
+    }
+    const actor = login ? await login.lock(tx) : user;
+    const existing = locked ? await read() : initial;
+    if (!existing || existing.id !== candidate.id)
+      throw new BizException(BizCode.ACTIVITY_CREATE_FROM_TEMPLATE_OPERATION_KEY_CONFLICT);
     if (simple) {
-      if (!user) throw new BizException(BizCode.UNAUTHORIZED);
-      await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${existing.id} FOR UPDATE`;
-      await this.metricAccess.authorizeSimpleCreation(tx, user, input.organizationId);
-    } else if (
-      existing.selectedTemplateVersion?.schemaVersion === 3 ||
-      existing.selectedTemplateVersion?.schemaVersion === 4 ||
-      existing.selectedTemplateVersion?.schemaVersion === 5
-    ) {
-      if (!user) throw new BizException(BizCode.UNAUTHORIZED);
-      await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${existing.id} FOR UPDATE`;
+      await this.metricAccess.authorizeSimpleCreation(tx, actor, input.organizationId);
+    } else if (locked) {
       const surface = creationContextHash === undefined ? 'admin' : 'app';
       await this.metricAccess.authorizeCreation(
         tx,
-        user,
+        actor,
         surface,
         input.organizationId,
         input.initiatorMemberId,
         this.config.activityResponsibilityWorkflow.enabled,
       );
       if (
-        existing.selectedTemplateVersion.schemaVersion === 4 ||
-        existing.selectedTemplateVersion.schemaVersion === 5
+        existing.selectedTemplateVersion?.schemaVersion === 4 ||
+        existing.selectedTemplateVersion?.schemaVersion === 5
       ) {
         await this.timePolicyAccess.authorizeCreation(
           tx,
-          user,
+          actor,
           surface,
           input.organizationId,
           input.initiatorMemberId,
           this.config.activityResponsibilityWorkflow.enabled,
         );
       }
-      if (existing.selectedTemplateVersion.schemaVersion === 5) {
+      if (existing.selectedTemplateVersion?.schemaVersion === 5) {
         await this.contributionPolicyAccess.authorizeCreation(
           tx,
-          user,
+          actor,
           surface,
           input.organizationId,
           input.initiatorMemberId,
@@ -1087,7 +1115,8 @@ export class ActivityFromTemplateService {
     if (existing.createFromTemplateRequestHash !== expectedRequestHash) {
       throw new BizException(BizCode.ACTIVITY_CREATE_FROM_TEMPLATE_OPERATION_KEY_CONFLICT);
     }
-    if (existing.initiatorMemberId) assertDraftVisible(existing, user?.memberId);
+    if (existing.initiatorMemberId || (login && !existing.deletedAt))
+      assertDraftVisible(existing, actor.memberId);
     return existing;
   }
 

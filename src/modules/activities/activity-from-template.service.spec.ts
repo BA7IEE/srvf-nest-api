@@ -238,6 +238,7 @@ function makeSubject(
     readonly template?: Record<string, unknown>;
     readonly replay?: Record<string, unknown> | null;
     readonly createError?: Error;
+    readonly appCreation?: boolean;
   } = {},
 ) {
   const template = templateRow(options.template);
@@ -287,6 +288,7 @@ function makeSubject(
   const images = {
     signImages: jest.fn().mockResolvedValue({ coverImageUrl: null, galleryImageUrls: [] }),
   };
+  const authorizeCreation = jest.fn();
   const service = new ActivityFromTemplateService(
     prisma as unknown as PrismaService,
     access as unknown as ActivityAccessService,
@@ -295,8 +297,9 @@ function makeSubject(
     audit as unknown as ActivityAuditRecorder,
     registrationForms as unknown as RegistrationFormVersionService,
     images as unknown as ActivityImageSigningService,
-    { activityResponsibilityWorkflow: { enabled: false } } as never,
-    undefined!, // V1/V2 characterization must not enter the V3 identity branch.
+    { activityResponsibilityWorkflow: { enabled: options.appCreation ?? false } } as never,
+    // Standalone A6 still has no V1/V2 App grant check.
+    (options.appCreation ? { authorizeCreation } : undefined) as never,
     undefined!, // V1-V3 templates have no D1-3 time-policy selection branch.
     undefined!,
     undefined!, // V1-V4 templates have no E1-3 contribution-policy selection branch.
@@ -309,6 +312,7 @@ function makeSubject(
     access,
     allocationModes,
     initiationPolicy,
+    authorizeCreation,
     audit,
     registrationForms,
     images,
@@ -321,6 +325,38 @@ function makeSubject(
 }
 
 describe('ActivityFromTemplateService', () => {
+  it.each([1, 2] as const)(
+    'rechecks App creation after the V%i lock before inserting a draft',
+    async (schemaVersion) => {
+      const definitionJson =
+        schemaVersion === 2 ? { ...definition(), registrationForm: null } : definition();
+      const subject = makeSubject({
+        appCreation: true,
+        template: {
+          schemaVersion,
+          definitionJson,
+          definitionHash: definitionHash(definitionJson, schemaVersion),
+        },
+      });
+      const denial = new BizException(BizCode.RBAC_FORBIDDEN);
+      subject.tx.$queryRaw.mockImplementationOnce(() => {
+        subject.authorizeCreation.mockRejectedValue(denial);
+        return Promise.resolve([{ id: COMMAND.templateVersionId }]);
+      });
+      await expect(
+        subject.service.materializeWithinTransaction({
+          tx: subject.tx as unknown as Prisma.TransactionClient,
+          command: COMMAND,
+          user: { ...USER, memberId: 'member-a6-0001' },
+          initiatorMode: 'resolve',
+          creationContextHash: 'app-command',
+        }),
+      ).rejects.toBe(denial);
+      expect(subject.tx.activity.create).not.toHaveBeenCalled();
+      expect(subject.tx.activitySession.create).not.toHaveBeenCalled();
+    },
+  );
+
   it('materializes a V2 governed Form as the new Activity-local draft v1 in the root transaction', async () => {
     const definitionJson = { ...definition(), registrationForm: governedForm() };
     const governanceMatcher: unknown = expect.objectContaining({

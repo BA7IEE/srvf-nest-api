@@ -15,6 +15,8 @@ import { grantBizAdminToUser, seedBizAdminPermissionsAndRole } from '../fixtures
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
+import { duringCreationWait } from '../helpers/activity-creation-wait';
+import { ActivityWorkflowQueryService } from '../../src/modules/activities/activity-workflow-query.service';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
@@ -162,12 +164,14 @@ describe('App managed activities core', () => {
     }
   });
 
-  async function createMember(
+  // A second linked account can keep the former member eligible without sending
+  // requests itself. Only the actors that use HTTP need a login.
+  async function createLinkedMember(
     label: string,
     gradeCode = 'level-3',
     grantPublish = false,
     role: Role = Role.USER,
-  ): Promise<{ memberId: string; userId: string; auth: string }> {
+  ) {
     sequence += 1;
     const member = await prisma.member.create({
       data: {
@@ -189,11 +193,22 @@ describe('App managed activities core', () => {
     if (grantPublish) {
       await grantBizAdminToUser(app, user.id, bizAdminRoleId);
     }
-    return {
-      memberId: member.id,
-      userId: user.id,
-      auth: (await loginAs(app, user.username)).authHeader,
-    };
+    return { memberId: member.id, userId: user.id, username: user.username };
+  }
+
+  async function createMember(
+    label: string,
+    gradeCode = 'level-3',
+    grantPublish = false,
+    role: Role = Role.USER,
+  ): Promise<{ memberId: string; userId: string; auth: string }> {
+    const { memberId, userId, username } = await createLinkedMember(
+      label,
+      gradeCode,
+      grantPublish,
+      role,
+    );
+    return { memberId, userId, auth: (await loginAs(app, username)).authHeader };
   }
 
   function createPayload(title: string) {
@@ -469,6 +484,172 @@ describe('App managed activities core', () => {
     const legacy = await create(ordinary).expect(201);
     expect(legacy.body.data.activity.id).not.toBe(activityId);
     await expect(prisma.activity.count({ where: { title } })).resolves.toBe(3);
+  });
+
+  it.each(['first POST', 'repeat POST', 'GET by key', 'GET behind User'] as const)(
+    'rejects %s when the waiting account is rebound and another account keeps its former member eligible',
+    async (step) => {
+      const owner = await createMember('receipt-owner');
+      const other = await createLinkedMember('receipt-backup');
+      const operationKey = 'waiting-ordinary-' + sequence;
+      const route = '/api/app/v1/my/managed-activities';
+      const title = 'Managed receipt ' + sequence;
+      const payload = { ...createPayload(title), operationKey };
+      const post = () =>
+        request(httpServer(app)).post(route).set('Authorization', owner.auth).send(payload);
+      const get = () =>
+        request(httpServer(app))
+          .get(route + '/draft-creation-receipt')
+          .query({ operationKey })
+          .set('Authorization', owner.auth);
+      const activityId =
+        step === 'first POST'
+          ? undefined
+          : ((await post().expect(201)).body.data.activity.id as string);
+      const receipts = () =>
+        prisma.activityCreationCommandReceipt.findMany({
+          where: { operationKey, actorUserId: owner.userId },
+        });
+      const before = await receipts();
+      const blocker =
+        step === 'GET by key'
+          ? { activityId: activityId! }
+          : step === 'GET behind User'
+            ? { userId: owner.userId, lockedActivityId: activityId! }
+            : { userId: owner.userId, operationKey };
+      const response = await duringCreationWait(
+        prisma,
+        blocker,
+        step.startsWith('GET') ? get : post,
+        async (tx) => {
+          await tx.user.update({ where: { id: other.userId }, data: { memberId: null } });
+          await tx.user.update({ where: { id: owner.userId }, data: { memberId: other.memberId } });
+          await tx.user.update({ where: { id: other.userId }, data: { memberId: owner.memberId } });
+          await expect(
+            tx.user.findFirst({
+              where: {
+                id: other.userId,
+                memberId: owner.memberId,
+                status: 'ACTIVE',
+                deletedAt: null,
+                member: { status: 'ACTIVE', deletedAt: null },
+              },
+              select: { id: true },
+            }),
+          ).resolves.toEqual({ id: other.userId });
+        },
+      );
+      expectBizError(response, BizCode.FORBIDDEN);
+      expect(JSON.stringify(response.body)).not.toContain(title);
+      expect(await receipts()).toEqual(before);
+      expect(await prisma.activity.count({ where: { title } })).toBe(activityId ? 1 : 0);
+      if (activityId) {
+        expect(JSON.stringify(response.body)).not.toContain(activityId);
+        expectBizError(await get(), BizCode.ACTIVITY_NOT_FOUND);
+        expectBizError(await post(), BizCode.ACTIVITY_NOT_FOUND);
+      }
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: other.userId }, data: { memberId: null } });
+        await tx.user.update({ where: { id: owner.userId }, data: { memberId: owner.memberId } });
+        await tx.user.update({ where: { id: other.userId }, data: { memberId: other.memberId } });
+      });
+      const recovered = (await post().expect(201)).body.data.activity.id as string;
+      if (activityId) expect(recovered).toBe(activityId);
+      expect((await get().expect(200)).body.data).toEqual({ activityId: recovered });
+      expect(await receipts()).toHaveLength(1);
+      expect(await prisma.activity.count({ where: { title } })).toBe(1);
+    },
+  );
+
+  it.each(['rebind', 'login revoked'] as const)(
+    'returns no body if the committed ordinary draft and its detail read straddle a %s',
+    async (step) => {
+      const owner = await createMember('detail-owner');
+      const other = await createLinkedMember('detail-owner-next');
+      const operationKey = 'detail-ordinary-' + sequence;
+      const route = '/api/app/v1/my/managed-activities';
+      const title = 'Private draft ' + sequence;
+      const payload = { ...createPayload(title), operationKey };
+      const post = () =>
+        request(httpServer(app)).post(route).set('Authorization', owner.auth).send(payload);
+      const query = app.get(ActivityWorkflowQueryService);
+      const detail = query.detail.bind(query);
+      const intercept = jest.spyOn(query, 'detail').mockImplementationOnce(async (...args) => {
+        const [activityId] = args;
+        const receipt = await prisma.activityCreationCommandReceipt.findUniqueOrThrow({
+          where: { activityId },
+        });
+        expect(receipt.operationKey).toBe(operationKey);
+        if (step === 'rebind') {
+          await prisma.$transaction(async (tx) => {
+            await tx.user.update({ where: { id: other.userId }, data: { memberId: null } });
+            await tx.user.update({
+              where: { id: owner.userId },
+              data: { memberId: other.memberId },
+            });
+            await tx.user.update({
+              where: { id: other.userId },
+              data: { memberId: owner.memberId },
+            });
+          });
+        } else {
+          const loginValidFrom = new Date();
+          await prisma.userLoginSecurity.upsert({
+            where: { userId: owner.userId },
+            update: { loginValidFrom },
+            create: { userId: owner.userId, loginValidFrom },
+          });
+        }
+        return detail(...args);
+      });
+      try {
+        const response = await post();
+        expect(intercept).toHaveBeenCalledTimes(1);
+        expectBizError(response, step === 'rebind' ? BizCode.FORBIDDEN : BizCode.UNAUTHORIZED);
+        expect(JSON.stringify(response.body)).not.toContain(title);
+        const row = await prisma.activity.findFirstOrThrow({ where: { title } });
+        expect(row.initiatorMemberId).toBe(owner.memberId);
+        expect(JSON.stringify(response.body)).not.toContain(row.id);
+        expect(await prisma.activity.count({ where: { title } })).toBe(1);
+        expect(
+          await prisma.activityCreationCommandReceipt.count({ where: { activityId: row.id } }),
+        ).toBe(1);
+      } finally {
+        intercept.mockRestore();
+      }
+    },
+  );
+
+  it('keeps the ordinary receipt but withholds the transferred draft and never overwrites a later edit', async () => {
+    const owner = await createMember('transfer-owner');
+    const next = await createLinkedMember('transfer-next');
+    const route = '/api/app/v1/my/managed-activities';
+    const operationKey = 'transfer-ordinary-' + sequence;
+    const payload = { ...createPayload('Ordinary before transfer'), operationKey };
+    const post = () =>
+      request(httpServer(app)).post(route).set('Authorization', owner.auth).send(payload);
+    const get = () =>
+      request(httpServer(app))
+        .get(route + '/draft-creation-receipt')
+        .query({ operationKey })
+        .set('Authorization', owner.auth);
+    const activityId = (await post().expect(201)).body.data.activity.id as string;
+    const where = { id: activityId };
+    const title = 'Ordinary after transfer';
+    const receipt = () =>
+      prisma.activityCreationCommandReceipt.findUniqueOrThrow({ where: { activityId } });
+    const before = await receipt();
+    const response = await duringCreationWait(prisma, { activityId }, get, async (tx) => {
+      await tx.activity.update({ where, data: { initiatorMemberId: next.memberId, title } });
+    });
+    expectBizError(response, BizCode.ACTIVITY_NOT_FOUND);
+    expectBizError(await post(), BizCode.ACTIVITY_NOT_FOUND);
+    await prisma.activity.update({ where, data: { initiatorMemberId: owner.memberId } });
+    expect((await post().expect(201)).body.data.activity).toMatchObject({ id: activityId, title });
+    await prisma.activity.update({ where, data: { deletedAt: new Date() } });
+    expectBizError(await get(), BizCode.ACTIVITY_NOT_FOUND);
+    expectBizError(await post(), BizCode.ACTIVITY_NOT_FOUND);
+    expect(await receipt()).toEqual(before);
   });
 
   it('ST1-011 rejects stale draft saves, preserves independent fields, and retains the pending review gate', async () => {

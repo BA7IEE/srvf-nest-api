@@ -12,6 +12,7 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
 import { FORMAL_MEMBER_GRADE_CODES, isFormalMemberGradeCode } from '../members/member-grade';
 import { ActivityDraftService } from './activity-draft.service';
+import { ActivityCreationLogin, lockManagedDraftReceipt } from './activity-creation-login';
 import { MANAGED_DRAFT_CREATION_COMMAND } from './activity-creation-command';
 import type {
   CreateActivityPositionDto,
@@ -175,30 +176,39 @@ export class AppManagedActivitiesService {
       defaultLocationRequired: dto.defaultLocationRequired ?? false,
     };
     this.assertManagedDraftConfiguration(normalizedDto);
+    const login = new ActivityCreationLogin(user);
     const created = await this.activities.create(
       normalizedDto,
       user,
       auditMeta,
       'managed',
       operationKey,
+      login,
     );
-    return this.detail(created.id, user.memberId, user);
+    return this.workflowQuery.detail(created.id, user.memberId, user, login);
   }
 
   async readDraftCreationReceipt(memberId: string, user: CurrentUserPayload, operationKey: string) {
-    const receipt = await this.prisma.activityCreationCommandReceipt.findUnique({
-      where: {
-        actorUserId_commandCode_operationKey: {
-          actorUserId: user.id,
-          commandCode: MANAGED_DRAFT_CREATION_COMMAND,
-          operationKey,
+    if (memberId !== user.memberId) throw new BizException(BizCode.FORBIDDEN);
+    const login = new ActivityCreationLogin(user);
+    return this.prisma.$transaction(async (tx) => {
+      await login.current(tx);
+      const receipt = await tx.activityCreationCommandReceipt.findUnique({
+        where: {
+          actorUserId_commandCode_operationKey: {
+            actorUserId: user.id,
+            commandCode: MANAGED_DRAFT_CREATION_COMMAND,
+            operationKey,
+          },
         },
-      },
-      select: { activityId: true },
+        select: { activityId: true },
+      });
+      if (!receipt) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      await lockManagedDraftReceipt(tx, receipt.activityId);
+      const actor = await login.lock(tx);
+      await this.workflowQuery.loadManaged(receipt.activityId, actor.memberId, actor.role, tx);
+      return receipt;
     });
-    if (!receipt) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    await this.workflowQuery.loadManaged(receipt.activityId, memberId, user.role);
-    return receipt;
   }
 
   async update(
