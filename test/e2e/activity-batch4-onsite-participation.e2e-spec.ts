@@ -3922,8 +3922,40 @@ describe('activity batch4 onsite participation', () => {
         .patch(base + '/items')
         .set('Authorization', superAuth)
         .send({ expectedDraftVersion, items, reason: '核对纸质签退表' });
+    expect(
+      await prisma.settlementReviewAction.count({
+        where: { settlementVersion: { settlementRun: { activityId } } },
+      }),
+    ).toBe(0);
+    const rule = await prisma.contributionRule.findFirstOrThrow({
+      where: {
+        activityTypeCode: 'training',
+        attendanceRoleCode: 'volunteer',
+        status: 'ACTIVE',
+        deletedAt: null,
+      },
+    });
+    expect(rule.durationThreshold).toBeNull();
+    expect(rule.pointsBelow.toNumber()).toBe(1);
     const updated = await edit().expect(200);
-    expect(updated.body.data.items).toMatchObject(items);
+    // 第二人回传零分，未有审核核定，仍按本场系统规则计一分。
+    expect(updated.body.data.items).toMatchObject([
+      items[0],
+      { ...items[1], recognizedContributionPoints: 1 },
+      items[2],
+    ]);
+    const reopened = await request(httpServer(app))
+      .get(base + '/items')
+      .set('Authorization', superAuth)
+      .expect(200);
+    expect(reopened.body.data.items).toContainEqual(
+      expect.objectContaining({
+        identityId: second,
+        recognizedServiceHours: 0.5,
+        recognizedContributionPoints: 1,
+        adjustmentReason: '核对纸质签退表',
+      }),
+    );
     const submitted = await request(httpServer(app))
       .post(base + '/submit')
       .set('Authorization', managerAuth)
@@ -3950,6 +3982,11 @@ describe('activity batch4 onsite participation', () => {
       ATTENDANCE_MESSAGES.frozen,
     );
     const versionId = submitted.body.data.settlementVersionId as string;
+    const submittedRow = await prisma.participantSettlementResultRevision.findFirstOrThrow({
+      where: { settlementVersionId: versionId, participationIdentityId: second },
+    });
+    expect(submittedRow.recognizedServiceHours.toNumber()).toBe(0.5);
+    expect(submittedRow.recognizedContributionPoints.toNumber()).toBe(1);
     const reviewUrl = `/api/admin/v1/attendance-settlements/${versionId}/review-detail`;
     const detail = await request(httpServer(app))
       .get(reviewUrl)
