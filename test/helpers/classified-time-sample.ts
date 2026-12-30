@@ -216,12 +216,24 @@ export async function assertSampleSources(
   }
 }
 
+export function assertAllocationMembers(
+  members: ReadonlyMap<string, string>,
+  rows: readonly { participationIdentityId: string; memberId: string }[],
+) {
+  assert.equal(new Set(members.values()).size, members.size);
+  for (const row of rows) {
+    const member = members.get(row.participationIdentityId);
+    assert(member, 'unknown participation identity');
+    assert.equal(row.memberId, member, 'wrong original member');
+  }
+}
+
 // Read all three immutable allocation generations in two queries. Derive the
 // slice boundaries from the synthetic event times, independently of the manifest.
 export async function assertFactAllocationHistory(
   db: Prisma.TransactionClient,
   activityId: string,
-  sample: TimeSample,
+  sample: TimeSample & { members: ReadonlyMap<string, string> },
   start: Date,
   creator: string,
   changed: {
@@ -246,6 +258,8 @@ export async function assertFactAllocationHistory(
       settlementDraftVersionId: true,
     },
   });
+  assert.equal(sample.members.size, sample.people.size);
+  assertAllocationMembers(sample.members, rows);
   const slices = await db.participantTimeAllocationSlice.findMany({
     where: { activityId },
     select: {

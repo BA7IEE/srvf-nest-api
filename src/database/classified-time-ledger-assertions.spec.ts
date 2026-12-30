@@ -1,5 +1,5 @@
 import { assertSampleRoots } from '../../test/helpers/classified-time-ledger-assertions';
-import { timeSample } from '../../test/helpers/classified-time-sample';
+import { assertAllocationMembers, timeSample } from '../../test/helpers/classified-time-sample';
 
 describe('D7 frozen roots with equal amounts', () => {
   const sample = timeSample(4, 'p0', ['p1', 'p2', 'p3']);
@@ -42,4 +42,33 @@ describe('D7 frozen roots with equal amounts', () => {
       expect(() => verify(changed)).toThrow();
     },
   );
+});
+
+describe('D7 original member binding across all revisions', () => {
+  const members = new Map([
+    ['p3', 'm3'],
+    ['p4', 'm4'],
+  ]);
+  const rows = ['p3', 'p4'].flatMap((participationIdentityId, index) =>
+    Array.from({ length: 5 }, (_, segment) =>
+      (index === 0 && segment === 0 ? [1, 2, 3] : [1, 2]).map((revision) => ({
+        participationIdentityId,
+        segment,
+        revision,
+        memberId: index === 0 ? 'm3' : 'm4',
+      })),
+    ).flat(),
+  );
+  it('keeps the 10 original segments and one correction', () => {
+    expect(rows).toHaveLength(21);
+    assertAllocationMembers(members, rows);
+  });
+  it.each(['all', 1, 2, 3])('rejects a member swap in revision %s', (revision) => {
+    const changed = rows.map((row) =>
+      revision === 'all' || row.revision === revision
+        ? { ...row, memberId: row.memberId === 'm3' ? 'm4' : 'm3' }
+        : row,
+    );
+    expect(() => assertAllocationMembers(members, changed)).toThrow('wrong original member');
+  });
 });

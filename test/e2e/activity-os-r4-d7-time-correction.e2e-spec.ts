@@ -1730,7 +1730,7 @@ describe('D7-1 recognition correction real transaction', () => {
   }
 
   async function createCapacitySource(population: number) {
-    const minuteIdentities: string[] = [];
+    const members = new Map<string, string>();
     const sources: Array<{
       id: string;
       identityId: string;
@@ -1751,7 +1751,7 @@ describe('D7-1 recognition correction real transaction', () => {
             registrationId: f.key('capacity_registration'),
             identityId: f.key('capacity_identity'),
           }));
-          minuteIdentities.push(...people.map((person) => person.identityId));
+          for (const person of people) members.set(person.identityId, person.memberId);
           const events: Prisma.AttendancePunchEventCreateManyInput[] = [];
           const segments: Prisma.ParticipantServiceSegmentRevisionCreateManyInput[] = [];
           for (const person of people) {
@@ -2028,7 +2028,10 @@ describe('D7-1 recognition correction real transaction', () => {
         ),
       );
     }
-    return { ...p, sample: timeSample(population, p.identityId, minuteIdentities) };
+    // Preserve the input bindings from registration, before any allocation readback.
+    const sample = timeSample(population, p.identityId, [...members.keys()]);
+    members.set(p.identityId, f.creator.memberId);
+    return { ...p, sample: { ...sample, members } };
   }
 
   async function createClassifiedPostingFixture(timeRevisionId: string, totalCount: number) {
