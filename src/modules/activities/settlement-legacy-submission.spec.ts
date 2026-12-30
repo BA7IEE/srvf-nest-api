@@ -1,3 +1,5 @@
+import { ContributionCalculator } from '../attendances/contribution-calculator';
+import { SettlementDraftService } from './settlement-draft.service';
 import { Prisma } from '@prisma/client';
 import { ATTENDANCE_MESSAGES, BizCode } from '../../common/exceptions/biz-code.constant';
 import { validateLegacySubmission } from './settlement-legacy-submission';
@@ -106,6 +108,153 @@ describe('普通旧稿直接提交逐人核证', () => {
       biz: BizCode.SETTLEMENT_SUBMIT_MISSING_RULE,
     });
   });
+  it.each([9, 22.5])('培训缺规则后按原岗位恢复，%s 点起三小时认定和提交一致', async (start) => {
+    const target = person('a');
+    const begin = at(0).getTime() + start * 3600000;
+    target.session.startAt = new Date(begin);
+    target.session.endAt = new Date(begin + 10800000);
+    target.punchEvents.forEach((e, i) => {
+      e.receivedAt = e.occurredAt = new Date(begin + i * 10800000);
+    });
+    const original = {
+      ...row('a', 0),
+      id: 'original',
+      recognizedServiceHours: dec(3),
+      calculatedServiceHours: dec(3),
+      calculatedContributionPoints: dec(0),
+      exceptionFlagsJson: { blockers: ['contribution_points_zero_no_effective_rule'] },
+    };
+    const saved: ReturnType<typeof row>[] = [];
+    const rules = jest.fn().mockResolvedValue([]);
+    const tx = {
+      activityParticipationIdentity: { findFirst: () => target, findMany: () => [target] },
+      contributionRule: { findMany: rules },
+      attendanceSettlementVersion: {
+        findFirst: () => ({
+          id: 'draft',
+          version: 1,
+          contributionRegimeCode: 'legacy',
+          evidenceSealId: 'seal',
+        }),
+      },
+      participantSettlementResultRevision: {
+        findUnique: () => original,
+        update: ({ data }: { data: typeof original }) => {
+          const r = {
+            ...original,
+            ...data,
+            recognizedServiceHours: dec(Number(data.recognizedServiceHours)),
+            recognizedContributionPoints: dec(Number(data.recognizedContributionPoints)),
+          };
+          saved.push(r);
+          return r;
+        },
+      },
+    };
+    const service = new SettlementDraftService(
+      ...([
+        { $transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) },
+        new ContributionCalculator(),
+        {},
+        { assertV11WriteAllowed() {} },
+      ] as unknown as ConstructorParameters<typeof SettlementDraftService>),
+    );
+    Object.assign(service, {
+      lockActivity: () => ({ activityTypeCode: 'training' }),
+      lockRunForDraftUpdate: () => ({
+        id: 'run',
+        currentDraftVersion: 1,
+        currentSubmittedVersion: null,
+        statusCode: 'drafting',
+      }),
+      requireActiveSeal: () => ({ id: 'seal' }),
+    });
+    const input = {
+      activityId: 'activity',
+      expectedDraftVersion: 1,
+      reason: '现场核对',
+      items: [
+        {
+          participationIdentityId: 'a',
+          resultCode: 'present' as const,
+          recognizedServiceHours: 3,
+          recognizedContributionPoints: 9,
+        },
+      ],
+    };
+    await service.updateItems(input);
+    expect(saved[0].exceptionFlagsJson).toMatchObject({
+      blockers: ['contribution_points_zero_no_effective_rule'],
+    });
+    rules.mockResolvedValue([
+      {
+        attendanceRoleCode: 'member',
+        durationThreshold: null,
+        pointsBelow: dec(start === 9 ? 2 : 1),
+        pointsAbove: null,
+      },
+    ]);
+    await service.updateItems(input);
+    expect(saved[1].calculatedContributionPoints.toNumber()).toBe(0);
+    expect(saved[1].recognizedContributionPoints.toNumber()).toBe(2);
+    const submit = (r: ReturnType<typeof row>) =>
+      validateLegacySubmission(
+        tx as unknown as Prisma.TransactionClient,
+        'activity',
+        'run',
+        { activityTypeCode: 'training', currentSubmittedVersion: null },
+        [r],
+      );
+    for (const p of [0, 9])
+      await expect(
+        submit({ ...saved[1], recognizedContributionPoints: dec(p) }),
+      ).rejects.toMatchObject({ biz: ATTENDANCE_MESSAGES.refreshSettlement });
+    expect(saved[1].recognizedServiceHours.toNumber()).toBe(3);
+    expect(saved[1].exceptionFlagsJson).toMatchObject({
+      contributionV6: {
+        role: 'member',
+        limit: 'trainee',
+        basis: 'day',
+        days:
+          start === 9
+            ? [{ hundredths: 200, milliseconds: 10800000 }]
+            : [
+                { hundredths: 100, milliseconds: 5400000 },
+                { hundredths: 100, milliseconds: 5400000 },
+              ],
+      },
+    });
+    const flags = saved[1].exceptionFlagsJson as Prisma.JsonObject;
+    for (const bad of [
+      { calculatedContributionPoints: dec(1) },
+      { exceptionFlagsJson: { ...flags, contributionRuleResult: 'explicit_zero' } },
+      {
+        exceptionFlagsJson: {
+          contributionV6: { ...(flags.contributionV6 as Prisma.JsonObject), limit: 'teacher' },
+        },
+      },
+    ])
+      await expect(submit({ ...saved[1], ...bad })).rejects.toMatchObject({
+        biz: ATTENDANCE_MESSAGES.refreshSettlement,
+      });
+    await expect(submit(saved[1])).resolves.toBeUndefined();
+  });
+  it('跨块只分批取证，最后一人低报也拒绝整稿', async () => {
+    const people = Array.from({ length: 1001 }, (_, i) => person(String(i)));
+    const rows = people.map(({ id }) => row(id));
+    rows[1000].recognizedServiceHours = dec(4);
+    const { read, proof, check } = setup(people);
+    read.mockResolvedValueOnce(people.slice(0, 1000)).mockResolvedValueOnce(people.slice(1000));
+    await expect(check(...rows)).rejects.toMatchObject({ biz: ATTENDANCE_MESSAGES.refreshHours });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { activityId: 'activity', populationIncluded: true, id: { in: ['1000'] } },
+      }),
+    );
+    expect(proof).toHaveBeenCalledTimes(1);
+  });
+
   it('同日另一场已计分，本场冻结为零须有相符的日期和时段', async () => {
     const { check } = setup([person('a')]);
     const item = { ...row('a', 0), calculatedContributionPoints: dec(0) };

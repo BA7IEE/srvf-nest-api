@@ -1109,7 +1109,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
         submittedStatus: kind === 'resubmit' ? 'returned' : undefined,
         participants: ['甲', '乙'].map((suffix) => ({
           sessionKey: 's1',
-          memberNo: 'legacy-' + suffix,
+          memberNo: 'legacy-' + kind + '-' + suffix,
           realName: '合成' + suffix,
           resultCode: 'present',
         })),
