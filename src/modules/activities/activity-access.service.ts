@@ -1,3 +1,4 @@
+import { registrationDeadlineFits } from './activity-registration-deadline';
 import { assertAdminDraftVisible } from './activity-draft-access-query';
 import { isPrivateDraft } from './activity-draft-privacy';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
@@ -309,8 +310,8 @@ export class ActivityAccessService {
     }
   }
 
-  assertRegistrationDeadlineValid(deadline: Date | null, startAt: Date): void {
-    if (deadline !== null && (!Number.isFinite(deadline.getTime()) || deadline > startAt)) {
+  assertRegistrationDeadlineValid(deadline: Date | null, endAt: Date): void {
+    if (!registrationDeadlineFits(deadline, endAt)) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
     }
   }

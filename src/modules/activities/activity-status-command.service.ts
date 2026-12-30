@@ -223,7 +223,7 @@ export class ActivityStatusCommandService {
       if (current.endAt.getTime() <= now.getTime()) {
         throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
       }
-      this.access.assertRegistrationDeadlineValid(current.registrationDeadline, current.startAt);
+      this.access.assertRegistrationDeadlineValid(current.registrationDeadline, current.endAt);
       assertPublishRegistrationDeadlineNotPassed(current.registrationDeadline, now);
       await revalidateActivityMarkdownForPublication(tx, current.id, current.content);
 
@@ -341,7 +341,7 @@ export class ActivityStatusCommandService {
       if (current.endAt.getTime() <= now.getTime()) {
         throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
       }
-      this.access.assertRegistrationDeadlineValid(current.registrationDeadline, current.startAt);
+      this.access.assertRegistrationDeadlineValid(current.registrationDeadline, current.endAt);
       assertPublishRegistrationDeadlineNotPassed(current.registrationDeadline, now);
       await revalidateActivityMarkdownForPublication(tx, current.id, current.content);
 

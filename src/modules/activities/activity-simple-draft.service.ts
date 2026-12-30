@@ -291,7 +291,7 @@ export class ActivitySimpleDraftService {
       this.access.assertStartEndValid(startAt, endAt);
       this.access.assertRegistrationDeadlineValid(
         instance.registrationDeadline === null ? null : new Date(instance.registrationDeadline),
-        startAt,
+        endAt,
       );
       const layout = simpleDraftLayout(
         selected?.definition ?? null,

@@ -227,14 +227,16 @@ describe('ActivityPublishReadinessService (Activity OS R2 / B4)', () => {
     }
   });
 
-  it('报名截止可留空或等于边界，拒绝已过及晚于活动开始的截止时间', () => {
-    const { startAt } = facts().activity;
+  it('报名截止可留空或等于边界，拒绝已过及晚于活动结束的截止时间', () => {
+    const { startAt, endAt } = facts().activity;
     for (const [registrationDeadline, rejected] of [
       [null, false],
       [new Date(REFERENCE_TIME.getTime() - 1), true],
       [REFERENCE_TIME, false],
       [startAt, false],
-      [new Date(startAt.getTime() + 1), true],
+      [new Date(startAt.getTime() + 1), false],
+      [endAt, false],
+      [new Date(endAt.getTime() + 1), true],
     ] as const) {
       const result = evaluateActivityPublishReadiness(
         facts({ activity: { registrationDeadline } }),

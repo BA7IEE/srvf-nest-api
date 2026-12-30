@@ -1,3 +1,4 @@
+import { registrationDeadlineFits } from './activity-registration-deadline';
 import { assertStoredMapLocations } from './activity-map-location';
 import { DictItemStatus, DictTypeStatus, Prisma } from '@prisma/client';
 
@@ -132,10 +133,7 @@ export function ensureProposalInvariants(activity: {
   if (activity.startAt.getTime() >= activity.endAt.getTime()) {
     throw new BizException(BizCode.ACTIVITY_START_END_INVALID);
   }
-  if (
-    activity.registrationDeadline &&
-    activity.registrationDeadline.getTime() > activity.startAt.getTime()
-  ) {
+  if (!registrationDeadlineFits(activity.registrationDeadline, activity.endAt)) {
     throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
   }
   for (const position of activity.activityPositions) {
@@ -184,10 +182,7 @@ export function ensureInitialPublishable(activity: {
   if (activity.startAt.getTime() >= activity.endAt.getTime()) {
     throw new BizException(BizCode.ACTIVITY_START_END_INVALID);
   }
-  if (
-    activity.registrationDeadline &&
-    activity.registrationDeadline.getTime() > activity.startAt.getTime()
-  ) {
+  if (!registrationDeadlineFits(activity.registrationDeadline, activity.endAt)) {
     throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
   }
   const now = new Date();

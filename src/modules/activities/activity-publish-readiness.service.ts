@@ -1,3 +1,4 @@
+import { registrationDeadlineFits } from './activity-registration-deadline';
 import { registrationIsConsistent } from './activity-registration-write';
 import { isActivityVisibility } from './activity-visibility-codes';
 import { templateChoiceReceipt, skipsImplicitTemplate } from './activity-simple-origin';
@@ -275,7 +276,7 @@ const ISSUE_DEFINITIONS = {
     domain: 'timeCapacity',
     severity: 'blocker',
     message: '报名截止时间不符合当前发布时序。',
-    resolutionHint: '将截止时间调到当前时间至活动开始之间，或留空。',
+    resolutionHint: '报名截止不能早于当前时间，也不能晚于活动结束。可以留空。',
   },
   POSITION_CAPACITY_EXCEEDS_SESSION: {
     domain: 'timeCapacity',
@@ -678,7 +679,7 @@ export function evaluateActivityPublishReadiness(
     (!isValidDate(activity.registrationDeadline) ||
       !activityIntervalIsValid ||
       activity.registrationDeadline.getTime() < referenceTime.getTime() ||
-      activity.registrationDeadline.getTime() > activity.startAt.getTime())
+      !registrationDeadlineFits(activity.registrationDeadline, activity.endAt))
   ) {
     addIssue(issues, 'REGISTRATION_DEADLINE_INVALID', 'activity.registrationDeadline');
   }

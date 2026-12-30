@@ -582,6 +582,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
   it('explicit publish by the initiator rolls back with audit and retries once', async () => {
     const activityId = await createActivity({
       location: '合成直发集合点',
+      registrationDeadline: '2099-08-01T04:00:00.000Z',
       isPublicRegistration: true,
     });
     await request(httpServer(app))
@@ -734,6 +735,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
       ).resolves.toMatchObject({
         statusCode: 'published',
         workflowRevision: 1,
+        registrationDeadline: new Date('2099-08-01T04:00:00.000Z'),
         publishedBy: creatorPayload.id,
         initiatorMemberId: creatorPayload.memberId,
       });
