@@ -302,11 +302,16 @@ describe('RegistrationCommandService', () => {
     expect(audit.logCommandCreate).not.toHaveBeenCalled();
   });
 
-  it.each(['invitation', 'self'] as const)(
-    '暂停时 %s 在表单及写入前拒绝，取锁时读取实际报名方式',
-    async (source) => {
+  it.each([
+    ['invitation', 'paused'],
+    ['self', 'paused'],
+    ['self', 'invitation_only'],
+    ['self', 'admin_only'],
+  ] as const)(
+    '%s 在 %s 时于表单及写入前拒绝，取锁时读取实际报名方式',
+    async (source, registrationModeCode) => {
       const tx = makeTx({
-        registrationModeCode: 'paused',
+        registrationModeCode,
         isPublicRegistration: source === 'self',
       });
       const { service, audit } = makeService(tx);

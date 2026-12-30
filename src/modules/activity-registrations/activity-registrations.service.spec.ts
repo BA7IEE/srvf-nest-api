@@ -698,34 +698,37 @@ describe('ActivityRegistrationsService (characterization)', () => {
       expect(result.statusCode).toBe('waitlisted');
     });
 
-    it('旧自助入口读取报名方式，公开标记仍为真时也尊重暂停', async () => {
-      const prisma = makePrismaMock();
-      const recorder = makeAuditRecorderMock();
-      const activity = {
-        ...makeActivityRow({ isPublicRegistration: true }),
-        registrationModeCode: 'paused',
-      };
-      prisma.user.findFirst.mockResolvedValue({ memberId: 'mem-1' });
-      prisma.activity.findFirst.mockResolvedValue(activity);
-      prisma.activityRegistration.findFirst.mockResolvedValue(
-        makeRegRow({ statusCode: 'pending', currentRevision: 1 }),
-      );
-      prisma.activityRegistration.create.mockResolvedValue(makeRegRow({ statusCode: 'pending' }));
-      const service = makeService(prisma, recorder, makeStateMachineMock(DENY_DECISION));
-      await expect(
-        service.createMy(
-          'act-1',
-          {},
-          makeCurrentUser({ id: 'user-1', role: Role.USER, memberId: 'mem-1' }),
-          META,
-        ),
-      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION));
-      expect(prisma.activity.findFirst.mock.calls[0][0]).toMatchObject({
-        select: { registrationModeCode: true },
-      });
-      expect(prisma.activityRegistration.create).not.toHaveBeenCalled();
-      expect(recorder.logCreate).not.toHaveBeenCalled();
-    });
+    it.each(['paused', 'invitation_only', 'admin_only'])(
+      '旧自助入口读取报名方式，公开标记仍为真时也尊重 %s',
+      async (registrationModeCode) => {
+        const prisma = makePrismaMock();
+        const recorder = makeAuditRecorderMock();
+        const activity = {
+          ...makeActivityRow({ isPublicRegistration: true }),
+          registrationModeCode,
+        };
+        prisma.user.findFirst.mockResolvedValue({ memberId: 'mem-1' });
+        prisma.activity.findFirst.mockResolvedValue(activity);
+        prisma.activityRegistration.findFirst.mockResolvedValue(
+          makeRegRow({ statusCode: 'pending', currentRevision: 1 }),
+        );
+        prisma.activityRegistration.create.mockResolvedValue(makeRegRow({ statusCode: 'pending' }));
+        const service = makeService(prisma, recorder, makeStateMachineMock(DENY_DECISION));
+        await expect(
+          service.createMy(
+            'act-1',
+            {},
+            makeCurrentUser({ id: 'user-1', role: Role.USER, memberId: 'mem-1' }),
+            META,
+          ),
+        ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION));
+        expect(prisma.activity.findFirst.mock.calls[0][0]).toMatchObject({
+          select: { registrationModeCode: true },
+        });
+        expect(prisma.activityRegistration.create).not.toHaveBeenCalled();
+        expect(recorder.logCreate).not.toHaveBeenCalled();
+      },
+    );
 
     it('旧自助入口等活动锁期间账号换绑，先拒绝原人的写入', async () => {
       const prisma = makePrismaMock();

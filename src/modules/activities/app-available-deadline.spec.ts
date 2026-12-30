@@ -45,7 +45,7 @@ describe('开放报名列表与提交边界', () => {
       where: {
         statusCode: 'published',
         isPublicRegistration: true,
-        OR: [{ registrationModeCode: null }, { registrationModeCode: { not: 'paused' } }],
+        OR: [{ registrationModeCode: null }, { registrationModeCode: 'open_apply' }],
         endAt: { gte: now },
         AND: [
           memberActivityVisibilityWhere('member', now, scope),

@@ -13,6 +13,16 @@ export interface ActivityParticipationSnapshot {
   endAt: Date;
 }
 
+// 旧活动可能未设置方式。仅有公开标记不能覆盖明确指定的报名方式。
+export function allowsPublicApplication(
+  activity: Pick<ActivityParticipationSnapshot, 'isPublicRegistration' | 'registrationModeCode'>,
+): boolean {
+  return (
+    activity.isPublicRegistration &&
+    (activity.registrationModeCode == null || activity.registrationModeCode === 'open_apply')
+  );
+}
+
 @Injectable()
 export class ActivityParticipationPolicy {
   canRegisterSelf(
@@ -39,7 +49,7 @@ export class ActivityParticipationPolicy {
     // 关闭公开报名不等于暂停。邀请沿用原范围，明确暂停则两种入口一起关闭。
     if (
       activity.registrationModeCode === 'paused' ||
-      (source === 'self' && !activity.isPublicRegistration)
+      (source === 'self' && !allowsPublicApplication(activity))
     ) {
       return { allowed: false, biz: BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION };
     }

@@ -10,7 +10,10 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
-import { ActivityParticipationPolicy } from '../activities/activity-participation-policy';
+import {
+  ActivityParticipationPolicy,
+  allowsPublicApplication,
+} from '../activities/activity-participation-policy';
 import { InsuranceRequirementService } from '../insurances/insurance-requirement.service';
 import { ActivityQualificationEvaluatorService } from './activity-qualification-evaluator.service';
 import { ActivityRegistrationLifecycleService } from './activity-registration-lifecycle.service';
@@ -309,7 +312,7 @@ export class RegistrationUploadSessionService {
       }));
     if (!activity) throw new BizException(hidden);
     const self =
-      !!visible && activity.visibilityCode !== 'invitation' && activity.isPublicRegistration;
+      !!visible && activity.visibilityCode !== 'invitation' && allowsPublicApplication(activity);
     const invited = activity.invitations.length > 0;
     const form = await tx.registrationFormVersion.findFirst({
       where: {
