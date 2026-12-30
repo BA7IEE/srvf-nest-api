@@ -4091,6 +4091,10 @@ export const ATTENDANCE_MESSAGES = {
     message: '没有需要补签退的签到记录。',
   },
   duplicate: { ...BizCode.BAD_REQUEST, message: '同一场次的同一位队员不能重复提交。' },
+  refreshSettlement: {
+    ...BizCode.SETTLEMENT_SUBMIT_PENDING_RESULT,
+    message: '草稿与当前考勤或计分依据不一致，请核对打卡，重新生成草稿或逐人认定后再提交。',
+  },
   refreshHours: {
     ...BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN,
     message: '时长与当前有效到离不一致，请刷新后核对签到和签退时间。',

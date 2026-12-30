@@ -1103,12 +1103,113 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
   });
 
   it.each(['submit', 'resubmit'] as const)(
+    '%s 整批核对旧稿，拒绝后同键可重新确认并仅复制一次',
+    async (kind) => {
+      const fixture = await createSettlementFixture({
+        submittedStatus: kind === 'resubmit' ? 'returned' : undefined,
+        participants: ['甲', '乙'].map((suffix) => ({
+          sessionKey: 's1',
+          memberNo: 'legacy-' + suffix,
+          realName: '合成' + suffix,
+          resultCode: 'present',
+        })),
+      });
+      const { activityId, draftVersionId, evidenceSealId, draftVersion } = fixture;
+      await appointSubmitter(activityId);
+      for (const i of [0, 1]) await addHoursEvidence(fixture, [['00:00:00', '02:00:00']], i);
+      const second = fixture.participants[1].identityId;
+      const where = { settlementVersionId: draftVersionId, participationIdentityId: second };
+      const url =
+        '/api/app/v1/my/managed-activities/' +
+        activityId +
+        '/settlement/' +
+        (kind === 'submit' ? 'submit' : 'versions/' + fixture.submittedVersionId + '/resubmit');
+      const send = () =>
+        request(httpServer(app))
+          .post(url)
+          .set('Authorization', actorAuthHeader)
+          .send({
+            confirmation: true,
+            expectedDraftVersion: draftVersion,
+            evidenceSealId,
+            operationKey: 'legacy-' + activityId,
+          });
+      const state = async () => ({
+        ...(await hoursWriteState(fixture)),
+        versions: await prisma.attendanceSettlementVersion.findMany({
+          where: { settlementRun: { activityId } },
+          orderBy: { version: 'asc' },
+          include: { resultRevisions: { orderBy: { id: 'asc' } } },
+        }),
+      });
+      for (const [resultCode, hours, points, code] of [
+        ['present', 1, 3, 22071],
+        ['present', 3, 3, 22071],
+        ['leave', 0, 0, 40000],
+        ['absent', 0, 0, 40000],
+        ['present', 2, 0, 20056],
+        ['present', 2, 9, 20056],
+      ] as const) {
+        await prisma.participantSettlementResultRevision.updateMany({
+          where,
+          data: {
+            resultCode,
+            recognizedServiceHours: hours,
+            recognizedContributionPoints: points,
+            adjustmentReason: '合成旧稿',
+          },
+        });
+        const before = await state();
+        expect((await send()).body.code).toBe(code);
+        expect(await state()).toEqual(before);
+      }
+      const { activityTypeCode } = await prisma.activity.findUniqueOrThrow({
+        where: { id: activityId },
+      });
+      await prisma.contributionRule.create({
+        data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: 3, status: 'ACTIVE' },
+      });
+      await patchDraftItem(fixture, second, draftVersion, {
+        recognizedServiceHours: 2,
+        recognizedContributionPoints: 9,
+      }).expect(200);
+      const ready = await state();
+      expect(ready.results.map((r) => r.recognizedContributionPoints.toNumber())).toEqual([3, 3]);
+      const accepted = (await send().expect(200)).body.data as { settlementVersionId: string };
+      const replay = (await send().expect(200)).body.data;
+      expect(replay).toMatchObject({
+        settlementVersionId: accepted.settlementVersionId,
+        replayed: true,
+      });
+      const after = await state();
+      expect(after.results).toEqual(ready.results);
+      expect(after.events).toEqual(ready.events);
+      expect(after.versions).toHaveLength(ready.versions.length + 1);
+      const copy = after.versions.at(-1)!;
+      expect(copy.id).toBe(accepted.settlementVersionId);
+      expect(copy.resultRevisions).toHaveLength(2);
+      for (const original of ready.results) {
+        expect(
+          copy.resultRevisions.find((r) => r.baseResultRevisionId === original.id),
+        ).toMatchObject({
+          participationIdentityId: original.participationIdentityId,
+          recognizedServiceHours: original.recognizedServiceHours,
+          recognizedContributionPoints: original.recognizedContributionPoints,
+          adjustmentReason: original.adjustmentReason,
+        });
+      }
+      expect(after.outboxCount).toBe(ready.outboxCount + 1);
+    },
+  );
+
+  it.each(['submit', 'resubmit'] as const)(
     '即使持有全局权限，移交后保留协办也不能办理或重放 %s',
     async (kind) => {
       const fixture = await createSettlementFixture(
         kind === 'resubmit' ? { submittedStatus: 'returned' } : {},
       );
       const { activityId } = fixture;
+      await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
       const assignment = await appointSubmitter(activityId);
       const url =
         '/api/app/v1/my/managed-activities/' +
@@ -1191,6 +1292,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
   it('两轮退回没有改稿或重封时，仅最新轮的新确认可送审，同轮丢回执不重复办理', async () => {
     const fixture = await createSettlementFixture();
     const { activityId, draftVersion, evidenceSealId } = fixture;
+    await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
     await appointSubmitter(activityId);
     const reviewer = await createTestUser(app, {
       username: 'return-round-reviewer',
@@ -1391,6 +1493,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
 
   it('resubmit 在 returned 后创建新的 SettlementVersion，而不是复活旧版', async () => {
     const fixture = await createSettlementFixture({ submittedStatus: 'returned' });
+    await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
     await appointSubmitter(fixture.activityId);
     const before = await prisma.attendanceSettlementVersion.count({
       where: { settlementRun: { activityId: fixture.activityId } },

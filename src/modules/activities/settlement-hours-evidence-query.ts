@@ -11,14 +11,20 @@ export async function validateManualHoursEvidence(
   activityId: string,
   items: readonly {
     participationIdentityId: string;
+    resultCode?: string;
     recognizedServiceHours: Prisma.Decimal | number;
     recognizedContributionPoints?: Prisma.Decimal | number;
   }[],
-  options?: { requireServiceDay: boolean; legacyDraftResult?: string },
+  options?: { requireServiceDay: boolean; legacyDraftResult?: string; legacySubmission?: boolean },
 ) {
   const verified = new Map<
     string,
-    ReturnType<typeof rebuildServiceSegments> & { effectiveHours: Prisma.Decimal }
+    ReturnType<typeof rebuildServiceSegments> & {
+      effectiveHours: Prisma.Decimal;
+      memberId: string;
+      roleCode: string;
+      manual: boolean;
+    }
   >();
   if (items.length === 0) return verified;
   const identities = await tx.activityParticipationIdentity.findMany({
@@ -29,6 +35,8 @@ export async function validateManualHoursEvidence(
     },
     select: {
       id: true,
+      memberId: true,
+      position: options?.legacySubmission ? { select: { attendanceRoleCode: true } } : false,
       session: {
         select: {
           startAt: true,
@@ -86,9 +94,15 @@ export async function validateManualHoursEvidence(
       hours,
       projection,
       confirmed,
-      options?.legacyDraftResult,
+      options?.legacySubmission ? item.resultCode : options?.legacyDraftResult,
     );
-    verified.set(item.participationIdentityId, { ...projection, effectiveHours });
+    verified.set(item.participationIdentityId, {
+      ...projection,
+      effectiveHours,
+      memberId: identity.memberId,
+      roleCode: identity.position?.attendanceRoleCode ?? 'member',
+      manual: projection.segments.some((s) => confirmed.has(s.sourceCheckInEventId)),
+    });
   }
   return verified;
 }
