@@ -1,3 +1,5 @@
+import { ATTENDANCE_MESSAGES } from '../../src/common/exceptions/biz-code.constant';
+import { ActivityTimeSettlementService } from '../../src/modules/activities/activity-time-settlement.service';
 import { CorrectionApplicationService } from '../../src/modules/activities/correction-application.service';
 import { SettlementDraftService } from '../../src/modules/activities/settlement-draft.service';
 import {
@@ -169,6 +171,85 @@ describe('Reviewed contribution and immutable policy evaluation', () => {
     120_000,
   );
 
+  it('按有效到离拒绝旧稿低报，重新核对后同一准备凭证只送审一次', async () => {
+    const source = await createE4Source(f, {
+      startsAt: new Date('2020-03-01T13:00:00Z'),
+      endsAt: new Date('2020-03-01T18:00:00Z'),
+    });
+    const draft = f.app.get(SettlementDraftService);
+    const base = {
+      activityId: source.activityId,
+      expectedDraftVersion: source.expectation.expectedDraftVersion,
+      reason: '核对跨夜打卡',
+    };
+    const item = {
+      participationIdentityId: source.identity.id,
+      resultCode: 'present',
+      recognizedServiceHours: 5,
+      recognizedContributionPoints: 0,
+    };
+    const read = () =>
+      f.db.participantSettlementResultRevision.findFirstOrThrow({
+        where: {
+          settlementVersionId: source.generated.settlementVersionId,
+          participationIdentityId: source.identity.id,
+        },
+      });
+    const before = await read();
+    expect(before.recognizedServiceHours.toNumber()).toBe(5);
+    for (const hours of [0, 4, 8]) {
+      await expect(
+        draft.updateItem({ ...base, ...item, recognizedServiceHours: hours }),
+      ).rejects.toMatchObject({ biz: { code: 22071 } });
+      await expect(
+        draft.updateItems({ ...base, items: [{ ...item, recognizedServiceHours: hours }] }),
+      ).rejects.toMatchObject({ failures: [{ index: 0 }] });
+    }
+    for (const resultCode of ['absent', 'leave']) {
+      await expect(
+        draft.updateItem({ ...base, ...item, recognizedServiceHours: 0, resultCode }),
+      ).rejects.toMatchObject({ biz: ATTENDANCE_MESSAGES.correctPunch });
+    }
+    expect(await read()).toEqual(before);
+    // 隔离旧版可写的少报工作稿。保留真实到离、原建议和固定准备流程。
+    await f.db.participantSettlementResultRevision.update({
+      where: { id: before.id },
+      data: { recognizedServiceHours: 4, adjustmentReason: base.reason },
+    });
+    const prepared = await prepareE4Time(f, source);
+    const operationKey = f.key('submit');
+    const submit = () =>
+      f.app.get(ActivityTimeSettlementService).submit(
+        source.activityId,
+        {
+          expectedDraftVersion: base.expectedDraftVersion,
+          expectedEvidenceSealId: source.expectation.expectedEvidenceSealId,
+          operationKey,
+          timeRevisionId: prepared.timeRevisionId,
+          expectedBucketContentHash: prepared.bucketContentHash,
+        },
+        e4Actor(f.creator, true),
+        E4_META,
+      );
+    const count = () =>
+      f.db.attendanceSettlementVersion.count({
+        where: { settlementRunId: source.generated.settlementRunId, statusCode: 'submitted' },
+      });
+    await expect(submit()).rejects.toMatchObject({ biz: { code: 22071 } });
+    expect(await count()).toBe(0);
+    expect((await read()).recognizedServiceHours.toNumber()).toBe(4);
+    await draft.updateItem({ ...base, ...item });
+    const sent = await submit();
+    expect((await submit()).settlementVersionId).toBe(sent.settlementVersionId);
+    expect(await count()).toBe(1);
+    const copy = await f.db.participantSettlementResultRevision.findFirstOrThrow({
+      where: { settlementVersionId: sent.settlementVersionId },
+    });
+    expect(copy.recognizedServiceHours.toNumber()).toBe(5);
+    expect(copy.baseResultRevisionId).toBe(before.id);
+    expect(copy.adjustmentReason).toBe(base.reason);
+  }, 120_000);
+
   it('batch review validates segment duration and freezes the confirmed score under a native policy', async () => {
     const source = await createE4Source(f);
     const draft = f.app.get(SettlementDraftService);
@@ -224,6 +305,20 @@ describe('Reviewed contribution and immutable policy evaluation', () => {
       },
     });
 
+    const draft = f.app.get(SettlementDraftService);
+    for (const hours of [1, 0]) {
+      const result = await draft.updateItem({
+        activityId: source.activityId,
+        expectedDraftVersion: source.expectation.expectedDraftVersion,
+        participationIdentityId: source.identity.id,
+        resultCode: 'present',
+        recognizedServiceHours: hours,
+        recognizedContributionPoints: 0,
+        reason: '核实培训到离',
+      });
+      expect(result.recognizedServiceHours).toBe(0);
+      expect(source.segment.serviceHours?.toNumber()).toBe(1);
+    }
     const submitted = await submitE4Time(f, source, await prepareE4Time(f, source));
     const { batchId } = await postE4Ledger(f, submitted);
     const trainingResult = await f.db.participantSettlementResultRevision.findFirstOrThrow({
