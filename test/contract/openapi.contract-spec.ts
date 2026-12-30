@@ -2207,6 +2207,16 @@ describe('OpenAPI 契约快照', () => {
     expect(schemas.AppSettlementBatchUpdateDto).toMatchObject({
       required: expect.arrayContaining(['expectedDraftVersion']),
     });
+    for (const name of ['AppSettlementUpdateDraftItemDto', 'AppSettlementBatchItemDto']) {
+      const schema = schemas[name] as OpenApiSchema;
+      expect(schema.required).toContain('recognizedServiceHours');
+      expect(schema.required).not.toContain('recognizedContributionPoints');
+      expect(schema.properties?.recognizedContributionPoints).toMatchObject({
+        type: 'number',
+        minimum: 0,
+        maximum: 999.99,
+      });
+    }
     for (const field of [
       'punchEvents',
       'operatorUserId',
