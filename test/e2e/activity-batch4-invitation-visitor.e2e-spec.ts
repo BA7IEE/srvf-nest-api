@@ -486,6 +486,34 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       expect(await facts(activityId)).toEqual(before);
     });
 
+    it('仅受邀可见时旧入口也不准自报，成功旧键须仍具可见权', async () => {
+      const { activityId, apply, oldApply } = await arrange();
+      const grant = await send(activityId, applicant).expect(201);
+      const first = await apply().expect(201);
+      const prior = await facts(activityId);
+      const denied = await duringCreationWait(prisma, { activityId }, oldApply, async (tx) => {
+        await tx.activity.update({
+          where: { id: activityId },
+          data: { visibilityCode: 'invitation' },
+        });
+      });
+      expectBizError(denied, BizCode.ACTIVITY_NOT_FOUND);
+      expect((await apply().expect(201)).body.data).toEqual(first.body.data);
+      expectBizError(await apply(2), BizCode.ACTIVITY_REGISTRATION_OPERATION_KEY_CONFLICT);
+      expect(await facts(activityId)).toEqual(prior);
+      await send(activityId, legacy).expect(201);
+      const invited = await facts(activityId);
+      expectBizError(await oldApply(), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+      expect(await facts(activityId)).toEqual(invited);
+      await prisma.activityInvitation.update({
+        where: { id: grant.body.data.invitationId },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      const expired = await facts(activityId);
+      expectBizError(await apply(), BizCode.ACTIVITY_NOT_FOUND);
+      expect(await facts(activityId)).toEqual(expired);
+    });
+
     it.each(['apply', 'oldApply', 'accept', 'invite'] as const)(
       '%s 等活动锁期间改为暂停，首笔拒绝且零写入',
       async (key) => {
@@ -1362,6 +1390,125 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       beforeAll(async () => {
         withProof = await setupOriginal(true);
       });
+      it.each([false, true])(
+        '仅受邀可见，指定第一场岗不能自报任一场或两场，满额=%s',
+        async (full) => {
+          const item = await scenario(await publicApplicant());
+          const {
+            id,
+            member,
+            first,
+            appPath,
+            post,
+            get,
+            send,
+            accept,
+            apply,
+            facts,
+            addSession,
+            directory,
+          } = item;
+          const second = await addSession();
+          await oneSeat(id, first);
+          await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${id} FOR UPDATE`;
+            await app.get(ActivityCapacityBucketProjector).apply(tx, id);
+          });
+          if (full) await apply([second], owner).expect(201);
+          await prisma.activityPosition.create({
+            data: { activityId: id, name: '现场服务', attendanceRoleCode: 'member', capacity: 10 },
+          });
+          const key = await send(first.sessionId, first.positionIds[0]);
+          await proofForm(id);
+          await prisma.activity.update({ where: { id }, data: { visibilityCode: 'invitation' } });
+          await directory(true);
+          expect((await get(appPath).expect(200)).body.data.publicRegistrationOpen).toBe(false);
+          expect((await get(appPath + '/positions').expect(200)).body.data).toMatchObject([
+            { canRegister: false },
+          ]);
+          const available = await get('/api/app/v1/activities/available?pageSize=100').expect(200);
+          expect(available.body.data.items).not.toContainEqual(expect.objectContaining({ id }));
+          const { start, sendFile, proof, state, open } = material(item);
+          const session = await start();
+          await sendFile(session).expect(200);
+          const reservations = () =>
+            prisma.capacityReservation.findMany({
+              where: { bucket: { activityId: id } },
+              orderBy: { id: 'asc' },
+              include: { bucket: true, identity: true },
+            });
+          const snapshot = async () => ({
+            facts: await facts(),
+            files: await state(),
+            reservations: await reservations(),
+            allocationAudits: await prisma.auditLog.count({
+              where: { event: 'registration.review', success: true },
+            }),
+          });
+          const before = await snapshot();
+          expect(before.facts[6]).toHaveLength(5);
+          expect(before.reservations).toHaveLength(full ? 3 : 0);
+          const self = (preferences: SlotChoice[]) =>
+            post(appPath + '/registrations', {
+              operationKey: 'restricted-' + ++sequence,
+              preferences,
+              ...proof(session),
+            });
+          for (const choices of [[first], [second], [first, second]]) {
+            expectBizError(await self(choices), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+            expect(await snapshot()).toEqual(before);
+          }
+          for (const choices of [[second], [first, second]]) {
+            expectBizError(await accept(key, choices, proof(session)), BizCode.BAD_REQUEST);
+            expect(await snapshot()).toEqual(before);
+          }
+          const submit = () => accept(key, [first], proof(session));
+          const receipt = await submit().expect(201);
+          const done = await snapshot();
+          expect(done.facts[9]).toBe(1);
+          expect(done.files.sessions).toMatchObject([{ id: session.id, statusCode: 'consumed' }]);
+          expect(done.facts[3].find((r) => r.memberId === member.memberId)).toMatchObject({
+            sessionId: first.sessionId,
+            currentStatusCode: full ? 'waitlisted' : 'pass',
+          });
+          if (full) expect(done.reservations).toEqual(before.reservations);
+          const target = full ? second : first;
+          const holder = full ? owner : member;
+          expect(done.reservations).toHaveLength(3);
+          const slots = [
+            ['activity_person', id],
+            ['session_participation', target.sessionId],
+            ['position_participation', target.positionIds[0]],
+          ];
+          for (const [reservationType, scopeId] of slots) {
+            const row = done.reservations.find((r) => r.reservationType === reservationType);
+            expect(row).toMatchObject({
+              status: 'active',
+              memberId: reservationType === 'activity_person' ? holder.memberId : null,
+              activityId: reservationType === 'activity_person' ? id : null,
+              bucket: { activityId: id, scopeId, scopeTypeCode: reservationType, occupied: 1 },
+              identity: {
+                activityId: id,
+                memberId: holder.memberId,
+                sessionId: target.sessionId,
+                currentPositionId: target.positionIds[0],
+              },
+            });
+          }
+          expect(done.facts[6].filter((b) => b.occupied === 0)).toHaveLength(2);
+          expect((await submit().expect(201)).body.data).toEqual(receipt.body.data);
+          expectBizError(await open(), BizCode.ACTIVITY_NOT_FOUND);
+          // 正式录取后原报名头已终态，仍优先拒绝改报。候补则继续核自报权限。
+          expectBizError(
+            await self([second]),
+            full
+              ? BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION
+              : BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+          );
+          expect(await snapshot()).toEqual(done);
+        },
+      );
+
       it.each(['invitation_only', 'admin_only'])(
         '%s 分别在续传和交表时复核，文件只供合法接邀消费一次',
         async (registrationModeCode) => {

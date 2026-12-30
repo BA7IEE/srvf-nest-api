@@ -194,6 +194,7 @@ export class ActivityRegistrationAccessService {
     statusCode: string;
     isPublicRegistration: boolean;
     registrationModeCode: string | null;
+    visibilityCode: string | null;
     capacity: number | null;
     requiresInsurance: boolean;
     startAt: Date;
@@ -209,6 +210,7 @@ export class ActivityRegistrationAccessService {
         statusCode: true,
         isPublicRegistration: true,
         registrationModeCode: true,
+        visibilityCode: true,
         capacity: true,
         requiresInsurance: true,
         startAt: true,
