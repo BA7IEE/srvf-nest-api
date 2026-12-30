@@ -119,6 +119,7 @@ describe('the original close belongs to its actual user and membership', () => {
   const old = { ...fact, requestHash: createAttendancePunchRequestHash(fact) };
   function setup() {
     const tx = {
+      activityEvidenceState: { update: jest.fn() },
       activity: { findFirst: jest.fn().mockResolvedValue({}) },
       activitySession: { findFirst: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn().mockResolvedValue([{ userId: owner.id }]),
@@ -134,13 +135,16 @@ describe('the original close belongs to its actual user and membership', () => {
       lockActivity: jest.fn().mockResolvedValue({ statusCode: 'published' }),
       assertManagedAttendance: jest.fn().mockResolvedValue(undefined),
       lockSession: jest.fn().mockResolvedValue({}),
+      lockIdentityByMember: jest
+        .fn()
+        .mockResolvedValue({ id: fact.participationIdentityId, memberId: fact.memberId }),
       lockIdentityById: jest
         .fn()
         .mockResolvedValue({ id: fact.participationIdentityId, memberId: fact.memberId }),
     };
     const service = new AttendancePunchCommandService(
       { $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as never,
-      {} as never,
+      { verifyShortLink: () => ({ credentialId: 'link' }) } as never,
       {} as never,
       {} as never,
       new AttendanceSegmentProjectorService(),
@@ -152,6 +156,48 @@ describe('the original close belongs to its actual user and membership', () => {
     );
     return { service, tx, access };
   }
+  it.each([
+    ['proxy', 'early_departure_close'],
+    ['bulk', 'void'],
+    ['staff_scan', 'replace'],
+    ['import', 'unknown'],
+    ['offline', 'early_departure_close'],
+    ['self', 'early_departure_close'],
+  ])(
+    'rejects an internal %s write of %s after checking for replay',
+    async (sourceCode, actionCode) => {
+      const { service, tx, access } = setup();
+      tx.attendancePunchEvent.findUnique.mockResolvedValue(null);
+      const input = {
+        ...request,
+        eventKey: 'new-event',
+        sourceCode,
+        actionCode,
+        memberCredential: null,
+        occurredAt: sourceCode === 'import' ? occurredAt : null,
+        deviceTime: occurredAt,
+        memberId: fact.memberId,
+        longitude: null,
+        latitude: null,
+        accuracy: null,
+        dto: { qrToken: 'link' },
+      } as never;
+      const write =
+        sourceCode === 'self'
+          ? service.selfPunch(input)
+          : sourceCode === 'offline'
+            ? service.offlinePunchWithinTransaction(tx as never, input)
+            : service.managedPunch(input);
+      await expect(write).rejects.toMatchObject({ biz: BizCode.BAD_REQUEST });
+      if (sourceCode !== 'offline' && sourceCode !== 'self') {
+        expect(access.assertManagedAttendance).toHaveBeenCalledWith(tx, request.activityId, owner);
+      }
+      expect(tx.attendancePunchEvent.findUnique).toHaveBeenCalledTimes(1);
+      expect(tx.attendancePunchEvent.create).not.toHaveBeenCalled();
+      expect(tx.activityEvidenceState.update).not.toHaveBeenCalled();
+      expect(tx.$queryRaw).not.toHaveBeenCalled();
+    },
+  );
   it('recovers the same receipt by either entry but rejects changed parameters', async () => {
     const { service, tx } = setup();
     await expect(service.lookupEarlyDepartureReceipt(request)).resolves.toMatchObject({

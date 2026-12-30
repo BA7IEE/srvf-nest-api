@@ -435,6 +435,7 @@ export class AttendancePunchCommandService {
           return receipt;
         }
 
+        this.assertOrdinaryPunchAction(input.actionCode);
         this.assertActivityAllowsPunch(activity, input.actionCode);
 
         const now = new Date();
@@ -800,6 +801,7 @@ export class AttendancePunchCommandService {
       };
     }
 
+    this.assertOrdinaryPunchAction(input.actionCode);
     this.assertSessionWindow(session, input.actionCode, input.deviceTime);
     const priorEvents = await this.eventsForIdentity(tx, identity.id);
     const projection = this.project(priorEvents, session);
@@ -1512,6 +1514,7 @@ export class AttendancePunchCommandService {
       return this.replayManagedOnlineEvent({ existing, input, identity });
     }
 
+    this.assertOrdinaryPunchAction(input.actionCode);
     this.assertActivityAllowsPunch(activity, input.actionCode);
 
     const receivedAt = new Date();
@@ -2112,6 +2115,12 @@ export class AttendancePunchCommandService {
       required: position.locationRequired ?? position.session.locationRequired,
       radiusMeters: position.radiusMeters ?? position.session.radiusMeters,
     };
+  }
+
+  // 普通打卡只追加签到、签退。纠错使用专用命令，历史回执仍按原请求核验。
+  private assertOrdinaryPunchAction(action: unknown): void {
+    if (action !== 'check_in' && action !== 'check_out')
+      throw new BizException(BizCode.BAD_REQUEST);
   }
 
   private assertSessionWindow(session: LockedSession, action: SelfAction, now: Date): void {

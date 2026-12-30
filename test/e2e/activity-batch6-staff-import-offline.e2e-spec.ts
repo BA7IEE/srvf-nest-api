@@ -1367,13 +1367,12 @@ describe('activity batch6 staff/import/offline runtime', () => {
       ['bulk-punch-jobs', body],
       ['proxy-punch', { participationIdentityId, eventKey: operationKey, reason: body.reason }],
     ] as const) {
-      expectBizError(
-        await request(httpServer(app))
-          .post(`${url}/${route}`)
-          .set('Authorization', managerAuth)
-          .send({ ...payload, actionCode: 'early_departure_close' }),
-        BizCode.BAD_REQUEST,
-      );
+      const rejected = await request(httpServer(app))
+        .post(`${url}/${route}`)
+        .set('Authorization', managerAuth)
+        .send({ ...payload, actionCode: 'early_departure_close' });
+      expectBizError(rejected, BizCode.BAD_REQUEST, { strictMessage: false });
+      expect(rejected.body.message).toBe('填写的内容选项无效，请重新选择');
     }
     expect(await prisma.attendancePunchEvent.count({ where: { participationIdentityId } })).toBe(0);
     const created = await request(httpServer(app))
