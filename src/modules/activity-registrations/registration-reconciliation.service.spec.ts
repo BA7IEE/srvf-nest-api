@@ -50,21 +50,10 @@ describe('RegistrationReconciliationService activity-start job scan', () => {
             ],
           },
         ],
-        OR: [
-          {
-            sessions: {
-              some: {
-                deletedAt: null,
-                statusCode: { not: 'cancelled' },
-                startAt: { lte: now },
-              },
-            },
-          },
-          {
-            startAt: { lte: now },
-            sessions: { none: { deletedAt: null, statusCode: { not: 'cancelled' } } },
-          },
-        ],
+        endAt: { lt: now },
+        sessions: {
+          none: { deletedAt: null, statusCode: { not: 'cancelled' }, endAt: { gte: now } },
+        },
       },
       select: { id: true },
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
@@ -107,5 +96,105 @@ describe('RegistrationReconciliationService activity-start job scan', () => {
     await expect(broken.service.enqueueDueActivityStartExpiryJobs(now)).rejects.toBe(
       databaseFailure,
     );
+  });
+});
+
+describe('already queued reconciliation jobs', () => {
+  const at = (hour: number, ms = 0) => new Date(Date.UTC(2099, 8, 1, hour - 8, 0, 0, ms));
+  const input = {
+    activityId: 'A',
+    jobId: 'job',
+    fence: { leaseOwner: 'worker', leaseGeneration: 4 },
+  };
+  function fixture(now: Date, endAt: Date, sessionEnd: Date | null) {
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([
+          { id: 'A', deletedAt: null, statusCode: 'published', startAt: at(9), endAt },
+        ])
+        .mockResolvedValueOnce([{ authoritativeNow: now }])
+        .mockResolvedValueOnce([
+          {
+            id: 'job',
+            activityId: 'A',
+            jobTypeCode: 'reconciliation',
+            statusCode: 'processing',
+            ...input.fence,
+            leaseExpiresAt: new Date(now.getTime() + 30000),
+          },
+        ])
+        .mockResolvedValue([]),
+      activitySession: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue(sessionEnd ? { startAt: at(9), endAt: sessionEnd } : null),
+      },
+      activityBatchJob: { updateMany },
+    };
+    const service = new RegistrationReconciliationService(
+      { $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx) } as never,
+      {} as never,
+      {} as never,
+    );
+    return { tx, service };
+  }
+  it.each([
+    ['first start', at(9), at(17), at(17), at(17, 1)],
+    ['no sessions', at(10), at(17), null, at(17, 1)],
+    ['activity extended', at(17, 1), at(18), at(17), at(18, 1)],
+    ['later live session', at(17, 1), at(17), at(18), at(18, 1)],
+    ['inclusive end', at(17), at(17), at(17), at(17, 1)],
+  ] as const)(
+    'reschedules %s without touching participation or invitation rows',
+    async (_label, now, endAt, sessionEnd, availableAt) => {
+      const { tx, service } = fixture(now, endAt, sessionEnd);
+      await expect(service.expireAtActivityStart(input)).resolves.toEqual({ kind: 'rescheduled' });
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
+      expect(tx.activitySession.findFirst).toHaveBeenCalledWith({
+        where: { activityId: 'A', deletedAt: null, statusCode: { not: 'cancelled' } },
+        orderBy: [{ endAt: 'desc' }, { id: 'asc' }],
+        select: { endAt: true },
+      });
+      expect(tx.activityBatchJob.updateMany).toHaveBeenCalledWith({
+        where: { id: 'job', statusCode: 'processing', ...input.fence },
+        data: {
+          completedAt: null,
+          lastErrorCode: null,
+          statusCode: 'pending',
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          attempts: { decrement: 1 },
+          availableAt,
+        },
+      });
+    },
+  );
+  it('finishes once past the inclusive end and verifies its lease first', async () => {
+    const { tx, service } = fixture(at(17, 1), at(17), at(17));
+    await expect(service.expireAtActivityStart(input)).resolves.toEqual({
+      kind: 'succeeded',
+      expiredIdentityCount: 0,
+      expiredInvitationCount: 0,
+    });
+    expect(tx.activityBatchJob.updateMany).toHaveBeenCalledWith({
+      where: { id: 'job', statusCode: 'processing', ...input.fence },
+      data: {
+        statusCode: 'succeeded',
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        completedAt: at(17, 1),
+        lastErrorCode: null,
+      },
+    });
+    const stale = fixture(at(9), at(17), at(17));
+    await expect(
+      stale.service.expireAtActivityStart({
+        ...input,
+        fence: { ...input.fence, leaseGeneration: 3 },
+      }),
+    ).rejects.toThrow();
+    expect(stale.tx.activityBatchJob.updateMany).not.toHaveBeenCalled();
   });
 });

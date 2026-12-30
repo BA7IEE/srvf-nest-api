@@ -92,7 +92,7 @@ export const ACTIVITY_BATCH_AUTO_COMMIT_ENABLED = Symbol('ACTIVITY_BATCH_AUTO_CO
 //
 // ## 本 worker 现认 `settlement_prepare`、`reconciliation` 与 B6 的受控 `bulk_proxy` / `import_execute` 任务
 //
-// `reconciliation` 只用于活动开始后的 canonical pending/waitlisted/invitation expiry。
+// `reconciliation` 只用于活动和有效场次全部结束后的 canonical pending/waitlisted/invitation expiry。
 // B6 的 bulk 以 `payload.action='onsite_bulk_punch'` 与既有结算草稿的 legacy `bulk_proxy`
 // 严格区分；`import_execute` 只认 `payload.action='onsite_import_execute'`，preview 本身绝不被
 // worker 领取。其余 export / notification_expand 仍无空壳分支。

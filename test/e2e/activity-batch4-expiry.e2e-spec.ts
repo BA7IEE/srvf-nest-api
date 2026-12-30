@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } from '@prisma/client';
@@ -213,15 +215,147 @@ describe('activity batch4 expiry', () => {
       });
   }
 
-  async function moveActivityStartToPast(scenario: Scenario): Promise<void> {
-    // 真实报名／邀请均已走 HTTP；此处只把测试时钟推进到活动已经开始的客观事实。
+  async function exerciseOldJob(scenario: Scenario, change: 'cancel' | 'delay') {
+    const { activityId, sessionId } = scenario;
+    function times(startAt: Date, endAt: Date) {
+      return {
+        startAt,
+        endAt,
+        checkInOpenAt: new Date(startAt.getTime() - 1800000),
+        checkInCloseAt: new Date(startAt.getTime() + 1800000),
+        checkOutOpenAt: new Date(endAt.getTime() - 3600000),
+        checkOutCloseAt: new Date(endAt.getTime() + 1800000),
+      };
+    }
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { startAt: PAST_START, registrationDeadline: null },
+    });
+    const first = await prisma.activitySession.create({
+      data: {
+        activityId,
+        code: 'early',
+        name: 'Earlier session',
+        ...times(PAST_START, PAST_END),
+        locationText: 'Expiry Field',
+        capacity: 1,
+        locationRequired: false,
+        locationPolicySourceCode: 'activity',
+        statusCode: 'scheduled',
+      },
+    });
+    const snapshot = async () => ({
+      headers: await prisma.activityRegistration.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      identities: await prisma.activityParticipationIdentity.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      revisions: await prisma.activityParticipationRevision.findMany({
+        where: { identity: { activityId } },
+        orderBy: { id: 'asc' },
+      }),
+      invitations: await prisma.activityInvitation.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      reservations: await prisma.capacityReservation.findMany({
+        where: { identity: { activityId } },
+        orderBy: { id: 'asc' },
+      }),
+      buckets: await prisma.activityCapacityBucket.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      audits: await prisma.auditLog.count(),
+    });
+    const before = await snapshot();
+    expect(before.identities.map((i) => i.sessionId)).toEqual(
+      change === 'cancel' ? [sessionId] : [sessionId, sessionId],
+    );
+    expect(before.identities.map((i) => i.currentStatusCode).sort()).toEqual(
+      change === 'cancel' ? ['pending'] : ['pass', 'waitlisted'],
+    );
+    expect(before.reservations).toHaveLength(change === 'cancel' ? 0 : 3);
+    if (change === 'cancel')
+      expect(before.invitations).toMatchObject([{ sessionId, statusCode: 'pending' }]);
+    await expect(notificationWorker.drainOnce()).resolves.toMatchObject({
+      jobsEnqueued: 0,
+      jobClaimed: false,
+    });
+    expect(await snapshot()).toEqual(before);
+    const payload = { kind: 'activity_start_expiry', activityId };
+    const { id } = await prisma.activityBatchJob.create({
+      data: {
+        activityId,
+        jobTypeCode: 'reconciliation',
+        statusCode: 'pending',
+        operationKey: 'reconciliation:activity-start-expiry:' + activityId,
+        requestHash: createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
+        payloadVersion: 1,
+        payload,
+        availableAt: PAST_START,
+        attempts: 4,
+      },
+    });
+    await prisma.activitySession.update({
+      where: { id: first.id },
+      data:
+        change === 'cancel'
+          ? { statusCode: 'cancelled' }
+          : times(
+              new Date(FUTURE_START.getTime() - 14400000),
+              new Date(FUTURE_START.getTime() - 3600000),
+            ),
+    });
+    await expect(storageWorker.drainOnce()).resolves.toMatchObject({
+      jobId: id,
+      jobClaimed: true,
+      jobsEnqueued: 0,
+      itemsSkipped: 1,
+      itemsFailed: 0,
+    });
+    await expect(
+      prisma.activityBatchJob.findUniqueOrThrow({ where: { id } }),
+    ).resolves.toMatchObject({
+      statusCode: 'pending',
+      availableAt: new Date(FUTURE_END.getTime() + 1),
+      attempts: 4,
+      leaseGeneration: 1,
+      leaseOwner: null,
+      leaseExpiresAt: null,
+    });
+    await expect(notificationWorker.drainOnce()).resolves.toMatchObject({
+      jobsEnqueued: 0,
+      jobClaimed: false,
+    });
+    expect(await snapshot()).toEqual(before);
+    // Move both the schedule and the deferred wake-up into the past for the real second claim.
+    await moveActivityEndToPast(scenario);
+    await prisma.activityBatchJob.update({ where: { id }, data: { availableAt: PAST_END } });
+  }
+
+  async function expectFinishedOnce(activityId: string) {
+    await expect(notificationWorker.drainOnce()).resolves.toMatchObject({
+      jobsEnqueued: 0,
+      jobClaimed: false,
+    });
+    await expect(
+      prisma.activityBatchJob.findMany({ where: { activityId, jobTypeCode: 'reconciliation' } }),
+    ).resolves.toMatchObject([{ statusCode: 'succeeded', leaseGeneration: 2, attempts: 5 }]);
+  }
+
+  async function moveActivityEndToPast(scenario: Scenario): Promise<void> {
+    // 真实报名／邀请均已走 HTTP；此处只把测试时钟推进到活动已经结束的客观事实。
     await prisma.$transaction(async (tx) => {
       await tx.activity.update({
         where: { id: scenario.activityId },
         data: { startAt: PAST_START, endAt: PAST_END },
       });
-      await tx.activitySession.update({
-        where: { id: scenario.sessionId },
+      await tx.activitySession.updateMany({
+        where: { activityId: scenario.activityId, statusCode: { not: 'cancelled' } },
         data: {
           startAt: PAST_START,
           endAt: PAST_END,
@@ -243,7 +377,7 @@ describe('activity batch4 expiry', () => {
     expect(left?.pid).not.toBe(right?.pid);
   });
 
-  it('red-first: activity start expires a canonical pending identity and a pending invitation', async () => {
+  it('red-first: activity end expires a canonical pending identity and a pending invitation', async () => {
     const scenario = await createScenario('qualification_rank');
     const applicant = await createActor('expiry-pending-applicant', Role.USER);
     const invitee = await createActor('expiry-invitee', Role.USER);
@@ -263,8 +397,9 @@ describe('activity batch4 expiry', () => {
     expect(createdInvitation.status).toBe(201);
     const invitationId = createdInvitation.body.data.invitationId as string;
 
-    await moveActivityStartToPast(scenario);
+    await exerciseOldJob(scenario, 'cancel');
     const rounds = await notificationWorker.drainUntilIdle(4);
+    await expectFinishedOnce(scenario.activityId);
     expect(rounds.some((round) => round.jobClaimed)).toBe(true);
 
     const [identity, revision, header, invitation] = await Promise.all([
@@ -313,7 +448,7 @@ describe('activity batch4 expiry', () => {
     expect(invitation).toEqual({ statusCode: 'expired', respondedAt: null });
   });
 
-  it('red-first: activity start expires only the first_come waitlist and preserves an occupied pass', async () => {
+  it('red-first: activity end expires only the first_come waitlist and preserves an occupied pass', async () => {
     const scenario = await createScenario('first_come');
     const accepted = await createActor('expiry-first-come-accepted', Role.USER);
     const waitlisted = await createActor('expiry-first-come-waitlisted', Role.USER);
@@ -352,8 +487,9 @@ describe('activity batch4 expiry', () => {
       populationIncluded: false,
     });
 
-    await moveActivityStartToPast(scenario);
+    await exerciseOldJob(scenario, 'delay');
     const rounds = await storageWorker.drainUntilIdle(4);
+    await expectFinishedOnce(scenario.activityId);
     expect(rounds.some((round) => round.jobClaimed)).toBe(true);
 
     const [acceptedIdentity, waitlistedIdentity, waitlistedRevision, activeReservations, header] =
@@ -440,7 +576,7 @@ describe('activity batch4 expiry', () => {
     const submitted = await submit(scenario, applicant, `expiry-concurrent-submit-${sequence}`);
     expect(submitted.status).toBe(201);
     const registrationId = submitted.body.data.registrationId as string;
-    await moveActivityStartToPast(scenario);
+    await moveActivityEndToPast(scenario);
 
     // A fresh reconciliation job is deliberately created after the current round's claim, so it
     // cannot preempt a just-created settlement job.  The next concurrent round is the real lease
@@ -515,7 +651,7 @@ describe('activity batch4 expiry', () => {
       prisma.activityParticipationRevision.count({ where: { identityId: identity.id } }),
       prisma.auditLog.count({ where: { resourceId: registrationId } }),
     ]);
-    await moveActivityStartToPast(scenario);
+    await moveActivityEndToPast(scenario);
     const rounds = await notificationWorker.drainUntilIdle(4);
     expect(rounds.some((round) => round.itemsFailed === 1)).toBe(true);
 

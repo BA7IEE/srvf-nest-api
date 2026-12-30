@@ -116,7 +116,8 @@ rank=qualificationScore DESC→acceptedAt ASC→UTF-8 identity ASC，lottery只�
 prepare冻结candidate/revision/资格hash，commit一次写全部事实；void必须D86 live facts精确一致，
 否则20147零写。同key/hash返原安全视图。
 reconciliation仅既有两个worker，无HTTP/新cron；Activity→job lease/fence→headers/identities/revisions，
-最早live session start（无session才Activity.startAt）到点将canonical pending/waitlisted追加expired，
+活动与所有未删除、未取消场次的 endAt 均已过才将 canonical pending/waitlisted 追加 expired，
+结束同刻仍可审核。沿用旧任务键，已排任务锁内复核，未到期顺延且不消耗失败次数，
 同事务expire pending invitation；不动pass、不释放/重算capacity，任何漂移整笔零写。
 
 ## 边界、通知与验证

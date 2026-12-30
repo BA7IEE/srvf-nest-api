@@ -49,7 +49,7 @@ export function decideParticipationRevision(
 }
 
 /**
- * Activity start only closes states that are still unresolved. It intentionally does not turn a
+ * Activity end only closes states that are still unresolved. It intentionally does not turn a
  * pass into a terminal result or try to promote a waitlist: those are separate lifecycle paths.
  */
 export function decideActivityStartExpiry(currentStatusCode: string): ActivityStartExpiryDecision {

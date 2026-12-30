@@ -39,7 +39,7 @@ export type ActivityStartExpiryResult =
 type LockedActivity = {
   id: string;
   statusCode: string;
-  startAt: Date;
+  endAt: Date;
   deletedAt: Date | null;
 };
 
@@ -101,14 +101,14 @@ export class RegistrationReconciliationService {
     private readonly invitationAudit: ActivityInvitationAuditRecorder,
   ) {}
 
-  /** Creates at most one durable job per already-started published activity. */
+  /** Creates at most one durable job per finished published activity. */
   async enqueueDueActivityStartExpiryJobs(now: Date): Promise<number> {
     const activities = await this.prisma.activity.findMany({
       where: {
         deletedAt: null,
         statusCode: 'published',
         batchJobs: { none: { jobTypeCode: ACTIVITY_RECONCILIATION_JOB_TYPE } },
-        // Do not create a durable no-op merely because a historical activity has started.  The
+        // Do not create a durable no-op merely because a historical activity has ended.  The
         // expiry contract owns exactly unresolved canonical participation and unanswered
         // invitations; a pass-only activity has neither and must not acquire a pending job that
         // blocks its already-established settlement/closure workflow.
@@ -124,21 +124,10 @@ export class RegistrationReconciliationService {
             ],
           },
         ],
-        OR: [
-          {
-            sessions: {
-              some: {
-                deletedAt: null,
-                statusCode: { not: 'cancelled' },
-                startAt: { lte: now },
-              },
-            },
-          },
-          {
-            startAt: { lte: now },
-            sessions: { none: { deletedAt: null, statusCode: { not: 'cancelled' } } },
-          },
-        ],
+        endAt: { lt: now },
+        sessions: {
+          none: { deletedAt: null, statusCode: { not: 'cancelled' }, endAt: { gte: now } },
+        },
       },
       select: { id: true },
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
@@ -188,9 +177,11 @@ export class RegistrationReconciliationService {
         return { kind: 'skipped' };
       }
 
-      const firstStartAt = await this.firstSessionStart(tx, activity);
-      if (now.getTime() < firstStartAt.getTime()) {
-        await this.reschedule(tx, job, input.fence, firstStartAt);
+      // Keep the legacy job key and payload. Jobs queued before this change may arrive at
+      // the first start, or after the schedule changed. Review includes the end instant.
+      const endAt = await this.lastEnd(tx, activity);
+      if (now.getTime() <= endAt.getTime()) {
+        await this.reschedule(tx, job, input.fence, new Date(endAt.getTime() + 1));
         return { kind: 'rescheduled' };
       }
 
@@ -236,7 +227,7 @@ export class RegistrationReconciliationService {
             revision: nextRevision,
             statusCode: nextStatusCode,
             // A waitlist identity keeps its original position only in immutable history; current
-            // pointers are cleared so it cannot later be promoted after activity start.
+            // pointers are cleared so it cannot later be promoted after activity end.
             positionId: identity.revisionPositionId,
             waitlistRank: null,
             effectiveAt: now,
@@ -336,7 +327,7 @@ export class RegistrationReconciliationService {
 
   private async lockActivity(tx: PrismaTx, activityId: string): Promise<LockedActivity> {
     const rows = await tx.$queryRaw<LockedActivity[]>(Prisma.sql`
-      SELECT "id", "statusCode", "startAt", "deletedAt"
+      SELECT "id", "statusCode", "endAt", "deletedAt"
       FROM "Activity"
       WHERE "id" = ${activityId}
       FOR UPDATE
@@ -375,17 +366,17 @@ export class RegistrationReconciliationService {
     return job;
   }
 
-  private async firstSessionStart(tx: PrismaTx, activity: LockedActivity): Promise<Date> {
+  private async lastEnd(tx: PrismaTx, activity: LockedActivity): Promise<Date> {
     const session = await tx.activitySession.findFirst({
       where: {
         activityId: activity.id,
         deletedAt: null,
         statusCode: { not: 'cancelled' },
       },
-      orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
-      select: { startAt: true },
+      orderBy: [{ endAt: 'desc' }, { id: 'asc' }],
+      select: { endAt: true },
     });
-    return session?.startAt ?? activity.startAt;
+    return session && session.endAt > activity.endAt ? session.endAt : activity.endAt;
   }
 
   private async lockRegistrations(
@@ -509,6 +500,8 @@ export class RegistrationReconciliationService {
         statusCode: 'pending',
         leaseOwner: null,
         leaseExpiresAt: null,
+        // A legitimate deferral is not a failed attempt. Keep prior failures and the fence.
+        attempts: { decrement: 1 },
         availableAt,
         completedAt: null,
         lastErrorCode: null,
