@@ -2159,7 +2159,7 @@ describe('activity batch4 onsite participation', () => {
         .expect(201);
     }
     await record([20, 22], 'award-replaced');
-    await sealScenario(scenario).expect(200);
+    const freshSeal = (await sealScenario(scenario).expect(200)).body.data.sealId as string;
     const expectedDraftVersion = await generate();
     const pending = await read();
     for (const [index, limit] of [6, 4].entries()) {
@@ -2180,6 +2180,22 @@ describe('activity batch4 onsite participation', () => {
       recognizedContributionPoints: 0,
       recognizedServiceHours: 6,
     });
+    const reopen = async () =>
+      (await request(httpServer(app)).get(base).set('Authorization', managerAuth).expect(200)).body
+        .data;
+    const resubmit = () =>
+      request(httpServer(app))
+        .post(base + '/versions/' + revised + '/resubmit')
+        .set('Authorization', managerAuth)
+        .send({
+          expectedDraftVersion,
+          evidenceSealId: freshSeal,
+          operationKey: 'paper-retry-submit',
+          confirmation: true,
+        });
+    await batch(expectedDraftVersion, [row(ids[2], 5, 1)]);
+    expect((await reopen()).gaps).toContainEqual({ gapCode: 'pending_result', count: 1 });
+    expectBizError(await resubmit(), BizCode.SETTLEMENT_SUBMIT_PENDING_RESULT);
     await batch(expectedDraftVersion, [row(ids[1], 4, 2), row(ids[2], 5, 1), row(ids[0], 6, 7)]);
     const verify = async () => {
       const items = await read();
@@ -2194,6 +2210,29 @@ describe('activity batch4 onsite participation', () => {
     await verify();
     expect(await generate()).toBe(expectedDraftVersion);
     await verify();
+    const ready = await reopen();
+    expect(ready.gaps).not.toContainEqual(expect.objectContaining({ gapCode: 'pending_result' }));
+    expect(ready.submitted).toMatchObject({ id: revised, statusCode: 'returned' });
+    const detail = await request(httpServer(app))
+      .get(base + '/versions/' + revised)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(detail.body.data.version.returnReason).toBe('请复核到离');
+    const sent = (await resubmit().expect(200)).body.data;
+    expect(sent).toMatchObject({ priorVersionId: revised, replayed: false });
+    const copies = await prisma.participantSettlementResultRevision.findMany({
+      where: { settlementVersionId: sent.settlementVersionId },
+    });
+    expect(copies).toHaveLength(3);
+    for (const [index, id] of ids.entries()) {
+      const copy = copies.find((c) => c.participationIdentityId === id)!;
+      expect(copy.recognizedServiceHours.toNumber()).toBe([6, 4, 5][index]);
+      expect(copy.recognizedContributionPoints.toNumber()).toBe([0, 3, 1][index]);
+    }
+    expect((await resubmit().expect(200)).body.data).toMatchObject({
+      replayed: true,
+      settlementVersionId: sent.settlementVersionId,
+    });
     expect(await history()).toEqual(before);
     expect(
       await prisma.attendancePunchEvent.findMany({
@@ -2236,7 +2275,7 @@ describe('activity batch4 onsite participation', () => {
     expect((await read()).body.data.canUnlockAttendance).toBe(true);
     expectBizError(await unlock(initial, superAuth), BizCode.RBAC_FORBIDDEN);
     await unlock(initial).expect(200);
-    const send = async (ids: string[], seal: string) => {
+    const send = async (ids: string[], seal: string, returnedId?: string) => {
       const generated = await request(httpServer(app))
         .post(base + '/generate')
         .set('Authorization', superAuth)
@@ -2255,7 +2294,7 @@ describe('activity batch4 onsite participation', () => {
         .send({ expectedDraftVersion, items, reason: '纸质签到簿' })
         .expect(200);
       const response = await request(httpServer(app))
-        .post(base + '/submit')
+        .post(base + (returnedId ? '/versions/' + returnedId + '/resubmit' : '/submit'))
         .set('Authorization', ownerAuth)
         .send({
           expectedDraftVersion,
@@ -2344,7 +2383,7 @@ describe('activity batch4 onsite participation', () => {
       });
     });
     ownerAuth = next.authHeader;
-    const current = await send([first, second], freshSeal);
+    const current = await send([first, second], freshSeal, id);
     expect(current).not.toBe(id);
     expect(
       await prisma.attendanceSettlementVersion.findUniqueOrThrow({
