@@ -249,6 +249,16 @@ export class SubmitActivityPublishReviewDto {
 
 export class SubmitAppInitialActivityPublishReviewDto extends SubmitActivityPublishReviewDto {
   @ApiPropertyOptional({
+    description:
+      '本次核对的本人草稿 initialDraftConfirmation.hash。仅与同一详情中的内容配对，过期请重新核对。省略兼容旧调用。',
+    pattern: '^[0-9a-f]{64}$',
+  })
+  @OmittableOnly()
+  @IsString()
+  @Matches(/^[0-9a-f]{64}$/u)
+  expectedInitialDraftHash?: string;
+
+  @ApiPropertyOptional({
     description: '已确认的报名表版本；null 表示无自定义表，省略兼容旧调用',
     type: 'integer',
     minimum: 1,
@@ -788,22 +798,4 @@ export class ChangeReviewDto extends SubmitActivityPublishReviewDto {
   expectedContributionPolicySelectionRevision?: number;
 }
 
-export class ActivityTemplateResolutionResponseDto {
-  @ApiProperty({ nullable: true, type: String })
-  templateVersionId!: string | null;
-
-  @ApiProperty({
-    type: 'object',
-    additionalProperties: true,
-    description: '活动级最终解析值及 template/activity/system-default 来源',
-  })
-  activity!: Record<string, unknown>;
-
-  @ApiProperty({
-    type: 'array',
-    items: { type: 'object', additionalProperties: true },
-    description:
-      '场次及岗位的最终解析值与来源；每个 resolution.source 仅为 template、activity 或 system-default',
-  })
-  sessions!: Array<Record<string, unknown>>;
-}
+export { ActivityTemplateResolutionResponseDto } from './dto/app/app-managed-activity.dto';

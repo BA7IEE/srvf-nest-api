@@ -365,6 +365,10 @@ managed 活动下的 `outcomes` 提供人工草稿录入、分页历史和指定
 
 后三类是 Admin 审批面，不要混入 `/my/activities`。正式队员才显示“发起活动”，可选组织只读 `organization-options`；普通发起人显示“提交发布审核”，只有详情 `publishReview.canDirectPublish=true` 才显示“直接发布”。owner 与报名协办、考勤协办的按钮按 `myResponsibility` 分开；结算提交与审核按钮分开。退回后展示原因，整改重提按新版本处理。关账看详情 `closure.status`，不能从活动完结或终审通过推断。
 
+**本人草稿初次送审前核对**　请求 `GET /api/app/v1/my/managed-activities/{activityId}?includeInitialDraftConfirmation=true`。用这一份响应的 `activity`、等级和 `initialDraftConfirmation` 展示确认页。核对资料含完整的 `sessions`、`positions`（按 `sessionId` 归属）、`registrationForm`（无表为 null）、`qualificationRules`、`templateResolution` 和 `hash`。不要拼接缓存或分页，不用 `updatedAt`、签名图片地址代替确认条件。未返回资料时可按原权限继续查看、编辑，提示重新核对，不自动无条件提交。
+
+本人确认后向同一路径下的 `POST /publish-reviews` 传 `confirmation: true`、`operationKey`、`expectedInitialDraftHash`（上述 hash）及原有的 `expectedRegistrationFormVersion`（有表传 version，无表传 null）。20144 或 21036 须刷新整份内容并让本人重新确认。结果未知时保留原操作号和完整请求重试，不能换用新条件重放旧号。20143 表示操作号冲突。旧客户端未提供整稿条件时仍按原规则受理，无法获得本次保护。此条件不替代权限、截止及审批校验，后台简单草稿仍用自己的 `expectedDraftHash`。
+
 **我提交的待审申请**　登录账号须关联有效队员。用 `GET /api/app/v1/my/activity-publish-reviews/pending` 分页查本人可撤回的申请。原负责人移交后仍可查询和撤回自己提交的变更，接任者没有代撤权。只展示送审时的标题、类型、版本和提交时间。标题为空时显示“未记录标题”。
 确认时保留该行两个编号，用 `POST /api/app/v1/my/activity-publish-reviews/:reviewId/withdraw`，路径填该行 `id`，正文只传该行 `activityId`。只有成功回执 `status=withdrawn` 才提示已撤回。遇到 404/20004、409/20033 或超时，刷新待审列表并让本人重新确认。不可自动换单或改调旧无号入口。服务端与本端均已升级后再启用，旧无号操作仍有误撤新单的风险。
 

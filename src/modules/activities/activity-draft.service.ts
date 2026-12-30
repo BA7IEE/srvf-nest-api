@@ -112,6 +112,28 @@ export class ActivityDraftService {
     @Inject(appConfig.KEY) private readonly config?: ConfigType<typeof appConfig>,
   ) {}
 
+  // Caller has verified the live initiator in the same repeatable-read transaction.
+  async confirmationStructure(tx: PrismaTx, activityId: string) {
+    const rows = await tx.activitySession.findMany({
+      where: { activityId, deletedAt: null },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        ...SESSION_SELECT,
+        positions: {
+          where: { deletedAt: null },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          select: SESSION_POSITION_SELECT,
+        },
+      },
+    });
+    return {
+      sessions: rows.map((row) => this.toSessionDto(row)),
+      positions: rows.flatMap((row) =>
+        row.positions.map((position) => this.toPositionDto(position)),
+      ),
+    };
+  }
+
   async listSessions(
     activityId: string,
     query: AppManagedActivitySessionsQueryDto,

@@ -443,7 +443,25 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       prisma.auditLog.count({
         where: { event: 'activity.publish', resourceId: activityId },
       });
+    const detail = (include: boolean) =>
+      request(httpServer(app))
+        .get(path)
+        .query(include ? { includeInitialDraftConfirmation: 'true' } : {})
+        .set('Authorization', creatorAuth)
+        .expect(200);
     await setForm('旧附件').expect(200);
+    expect((await detail(false)).body.data).not.toHaveProperty('initialDraftConfirmation');
+    const old = (await detail(true)).body.data.initialDraftConfirmation as { hash: string };
+    expect(Object.keys(old).sort()).toEqual([
+      'hash',
+      'positions',
+      'qualificationRules',
+      'registrationForm',
+      'sessions',
+      'templateResolution',
+    ]);
+    expect(old).toMatchObject({ registrationForm: { fields: [{ label: '旧附件' }] } });
+    expect(old.hash).toMatch(/^[a-f0-9]{64}$/u);
     const preview = await request(httpServer(app))
       .get(path + '/registration-form')
       .set('Authorization', creatorAuth)
@@ -454,6 +472,16 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     const key = 'batch3-2-form-confirmed';
     const auditBefore = await auditCount();
     expect(currentVersion).toBeGreaterThan(staleVersion);
+    const checked = (expectedInitialDraftHash: string | null) =>
+      request(httpServer(app))
+        .post(path + '/publish-reviews')
+        .set('Authorization', creatorAuth)
+        .send({ expectedInitialDraftHash, operationKey: 'checked-form-only', confirmation: true });
+    expectBizError(await checked(null), BizCode.BAD_REQUEST, { strictMessage: false });
+    expectBizError(
+      await checked(old.hash),
+      BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+    );
     expectBizError(await submit(staleVersion, key), BizCode.REGISTRATION_FORM_VERSION_INVALID);
     expectBizError(await submit(null, key), BizCode.REGISTRATION_FORM_VERSION_INVALID);
     expectBizError(await submit('2', key), BizCode.BAD_REQUEST, { strictMessage: false });
@@ -490,7 +518,15 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       .set('Authorization', creatorAuth)
       .send({})
       .expect(200);
+    const updated = (await detail(true)).body.data.initialDraftConfirmation as { hash: string };
+    expect(updated).toMatchObject({
+      registrationForm: { version: currentVersion, fields: [{ label: '新附件' }] },
+    });
     await setForm(null).expect(200);
+    expectBizError(
+      await checked(updated.hash),
+      BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+    );
     expect((await submit(currentVersion, key).expect(200)).body.data).toMatchObject({
       id,
       status: 'withdrawn',

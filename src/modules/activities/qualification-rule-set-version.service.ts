@@ -102,6 +102,13 @@ export class QualificationRuleSetVersionService {
     private readonly audit: ActivityDraftAuditRecorder,
   ) {}
 
+  async draftForConfirmation(
+    tx: PrismaTx,
+    activityId: string,
+  ): Promise<AppActivityQualificationRulesDto> {
+    return this.toDto(await this.currentVersions(tx, activityId, 'draft'));
+  }
+
   async getManaged(
     activityId: string,
     user: CurrentUserPayload,

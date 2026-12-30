@@ -47,6 +47,7 @@ function harness() {
     Promise<unknown>,
     [client: typeof tx, id: string, revalidate: () => Promise<void>, version?: number | null]
   >();
+  const initialDraftHash = jest.fn().mockResolvedValue('b'.repeat(64));
   const audit = { log: jest.fn() };
   const resolve = jest.fn().mockResolvedValue({ canUseApp: true });
   const service = new ActivityPublishReviewSubmitService(
@@ -56,16 +57,25 @@ function harness() {
     audit as never,
     {} as never,
     {} as never,
-    { buildInitial, getTemplateResolution: () => Promise.resolve({ version: 1 }) } as never,
+    {
+      buildInitial,
+      initialDraftHash,
+      getTemplateResolution: () => Promise.resolve({ version: 1 }),
+    } as never,
     { assertLockedActivityConsistent: jest.fn().mockResolvedValue(undefined) } as never,
     { resolve } as never,
     {} as never,
   );
-  return { service, tx, buildInitial, audit, resolve };
+  return { service, tx, buildInitial, initialDraftHash, audit, resolve };
 }
 
 describe('initial proposal form confirmation', () => {
-  it.each([0, 1])('复权和版本读取后再核初次送审时点，距截止 %i ms', async (ms) => {
+  it.each([
+    [0, false],
+    [1, false],
+    [0, true],
+    [1, true],
+  ] as const)('复权和版本读取后再核初次送审时点，距截止 %i ms，整稿 %s', async (ms, guarded) => {
     const { service, tx, buildInitial, audit } = harness();
     const deadline = new Date('2099-01-01T04:00:00.000Z');
     jest.useFakeTimers().setSystemTime(deadline.getTime() - 1);
@@ -92,7 +102,12 @@ describe('initial proposal form confirmation', () => {
         return Promise.resolve({ _max: { requestVersion: null } });
       });
       tx.activityPublishReview.create.mockResolvedValue({ id: 'accepted', requestVersion: 1 });
-      const result = service.submitInitialProposal(activityId, command, user, meta);
+      const result = service.submitInitialProposal(
+        activityId,
+        guarded ? { ...command, expectedInitialDraftHash: 'b'.repeat(64) } : command,
+        user,
+        meta,
+      );
       if (ms) {
         await expect(result).rejects.toMatchObject({
           biz: BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED,
@@ -191,7 +206,13 @@ describe('initial proposal form confirmation', () => {
   );
 });
 
-describe.each([false, true])('initial replay, P2002 recovery = %s', (recovery) => {
+describe.each([
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+])('initial replay, P2002 recovery = %s, whole draft = %s', (recovery, guarded) => {
+  const request = guarded ? { ...command, expectedInitialDraftHash: 'c'.repeat(64) } : command;
   it.each([
     'original',
     'rebound',
@@ -221,7 +242,7 @@ describe.each([false, true])('initial replay, P2002 recovery = %s', (recovery) =
       requestHash: hashCanonical({
         action: 'publish-review-submit:initial',
         activityId,
-        payload: command,
+        payload: request,
       }),
     };
     const evidence = submissionAudit(row, scenario === 'rebound' ? 'prior-member' : user.memberId);
@@ -257,7 +278,7 @@ describe.each([false, true])('initial replay, P2002 recovery = %s', (recovery) =
     }
     h.tx.activityPublishReview.findUnique.mockResolvedValue(row);
     const adapter = jest.fn().mockResolvedValue(undefined);
-    const result = h.service.submitInitialProposal(activityId, command, user, meta, adapter);
+    const result = h.service.submitInitialProposal(activityId, request, user, meta, adapter);
     if (scenario === 'original' || scenario === 'legacy pending')
       await expect(result).resolves.toBe(row);
     else {
@@ -276,6 +297,7 @@ describe.each([false, true])('initial replay, P2002 recovery = %s', (recovery) =
       recovery ? 2 : 1,
     );
     expect(h.buildInitial).not.toHaveBeenCalled();
+    expect(h.initialDraftHash).not.toHaveBeenCalled();
     expect(h.audit.log).not.toHaveBeenCalled();
     expect(h.tx.activityPublishReview.create).not.toHaveBeenCalled();
   });
@@ -293,4 +315,102 @@ it('keeps draft template data private even with a stale owner assignment', async
     initiatorMemberId: user.memberId,
   });
   await expect(service.templateResolution(activityId, other)).resolves.toEqual({ version: 1 });
+});
+
+it('compares the final proposal after locking the submitting member and refuses a stale confirmation', async () => {
+  const { service, tx, buildInitial, initialDraftHash, audit } = harness();
+  const snapshot = { schemaVersion: 7, sessions: [{ name: 'edited' }] };
+  tx.activityPublishReview.aggregate.mockResolvedValue({ _max: { requestVersion: null } });
+  tx.activityPublishReview.create.mockResolvedValue({ id: 'accepted', requestVersion: 1 });
+  buildInitial.mockResolvedValue(snapshot);
+  const request = { ...command, expectedInitialDraftHash: 'a'.repeat(64) };
+  await expect(
+    service.submitInitialProposal(activityId, request, user, meta),
+  ).rejects.toMatchObject({
+    biz: BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+  });
+  expect(initialDraftHash).toHaveBeenCalledWith(tx, activityId, user, snapshot);
+  expect(tx.$queryRaw.mock.invocationCallOrder.at(-1)).toBeLessThan(
+    initialDraftHash.mock.invocationCallOrder[0],
+  );
+  expect(tx.activityPublishReview.create).not.toHaveBeenCalled();
+  expect(audit.log).not.toHaveBeenCalled();
+});
+
+it.each(['revoked', 'rebound'])(
+  'checks the final %s identity before revealing a changed draft',
+  async (scenario) => {
+    const h = harness();
+    h.buildInitial.mockImplementation(async (_tx, _id, check) => {
+      await check();
+      if (scenario === 'revoked') h.resolve.mockResolvedValue({ canUseApp: false });
+      else h.tx.user.findFirst.mockResolvedValue({ ...user, memberId: 'later-member' });
+      return { schemaVersion: 7 };
+    });
+    await expect(
+      h.service.submitInitialProposal(
+        activityId,
+        { ...command, expectedInitialDraftHash: 'a'.repeat(64) },
+        user,
+        meta,
+      ),
+    ).rejects.toMatchObject({
+      biz: scenario === 'revoked' ? BizCode.FORBIDDEN : BizCode.RBAC_FORBIDDEN,
+    });
+    expect(h.initialDraftHash).not.toHaveBeenCalled();
+    expect(h.tx.activityPublishReview.create).not.toHaveBeenCalled();
+    expect(h.audit.log).not.toHaveBeenCalled();
+  },
+);
+
+it('replays the same confirmed request after the deadline but rejects adding, changing or removing a condition', async () => {
+  const h = harness();
+  const guarded = { ...command, expectedInitialDraftHash: 'b'.repeat(64) };
+  h.tx.activity.findUniqueOrThrow.mockResolvedValue({
+    initiatorMemberId: user.memberId,
+    statusCode: 'draft',
+    registrationDeadline: new Date(0),
+    endAt: new Date(1),
+  });
+  const row = {
+    id: 'old-review',
+    activityId,
+    submittedByUserId: user.id,
+    requestType: 'initial',
+    requestVersion: 1,
+    directPublish: false,
+    status: 'withdrawn',
+    requestHash: hashCanonical({
+      action: 'publish-review-submit:initial',
+      activityId,
+      payload: guarded,
+    }),
+  };
+  h.tx.auditLog.findMany.mockResolvedValue([submissionAudit(row, user.memberId)]);
+  h.tx.activityPublishReview.findUnique.mockResolvedValue(row);
+  const submit = (expectedInitialDraftHash?: string) =>
+    h.service.submitInitialProposal(
+      activityId,
+      { ...command, expectedInitialDraftHash },
+      user,
+      meta,
+    );
+  await expect(submit(guarded.expectedInitialDraftHash)).resolves.toBe(row);
+  for (const hash of [undefined, 'c'.repeat(64)])
+    await expect(submit(hash)).rejects.toMatchObject({
+      biz: BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT,
+    });
+  row.requestHash = hashCanonical({
+    action: 'publish-review-submit:initial',
+    activityId,
+    payload: command,
+  });
+  await expect(submit(guarded.expectedInitialDraftHash)).rejects.toMatchObject({
+    biz: BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT,
+  });
+  await expect(submit()).resolves.toBe(row);
+  expect(h.buildInitial).not.toHaveBeenCalled();
+  expect(h.initialDraftHash).not.toHaveBeenCalled();
+  expect(h.tx.activityPublishReview.create).not.toHaveBeenCalled();
+  expect(h.audit.log).not.toHaveBeenCalled();
 });

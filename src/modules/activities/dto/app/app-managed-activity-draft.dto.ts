@@ -12,7 +12,7 @@ import {
 } from 'class-validator';
 import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
-import { AppManagedActivityParamsDto } from './app-managed-activity.dto';
+import { AppManagedActivityParamsDto } from './app-managed-activity-params.dto';
 
 export class AppManagedActivitySessionParamsDto extends AppManagedActivityParamsDto {
   @ApiProperty({ description: 'ActivitySession.id', minLength: 8, maxLength: 64 })

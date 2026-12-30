@@ -2994,6 +2994,23 @@ describe('OpenAPI 契约快照', () => {
       '#/components/schemas/SubmitAppInitialActivityPublishReviewDto',
     );
     const initialSubmit = schemas.SubmitAppInitialActivityPublishReviewDto as OpenApiSchema;
+    const detail = schemas.AppManagedActivityDetailDto as OpenApiSchema;
+    expect(detail.properties).toHaveProperty('initialDraftConfirmation');
+    expect(detail.required).not.toContain('initialDraftConfirmation');
+    const bundle = schemas.AppInitialDraftConfirmationDto as OpenApiSchema;
+    expect(Object.keys(bundle.properties ?? {}).sort()).toEqual([
+      'hash',
+      'positions',
+      'qualificationRules',
+      'registrationForm',
+      'sessions',
+      'templateResolution',
+    ]);
+    expect(initialSubmit.properties?.expectedInitialDraftHash).toMatchObject({
+      type: 'string',
+      pattern: '^[0-9a-f]{64}$',
+    });
+    expect(change.properties).not.toHaveProperty('expectedInitialDraftHash');
     expect(initialSubmit.properties?.expectedRegistrationFormVersion).toMatchObject({
       type: 'integer',
       minimum: 1,
@@ -3009,6 +3026,7 @@ describe('OpenAPI 契约快照', () => {
         BizCode.ACTIVITY_METRIC_SELECTION_INVALID.code,
         BizCode.ACTIVITY_METRIC_REFERENCE_UNAVAILABLE.code,
         BizCode.REGISTRATION_FORM_VERSION_INVALID.code,
+        BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH.code,
       ]),
     );
     expect(documented4xxCodes(update)).toEqual(
