@@ -159,9 +159,10 @@ D4 至 D7 的常规大样本是 1000 名不同队员。准备事务上限 180 �
 - cancelLocked锁header→identity→current revision，关闭pending/waitlisted、append revisions/CAS，
   pass reservation/pointer/population保留，任何漂移20147零写，不复制容量内核。
 - ActivityBatchWorker复用既有两个worker/PG lease/fence，ledger优先；
-  仅到点published且有canonical pending/waitlisted或pending invitation才建reconciliation job。
+  定时扫描仅为到期 published 且有 canonical pending/waitlisted 或 pending invitation 的活动建 reconciliation job。
   Activity→job fence→headers/identities/revisions→invitations，
-  最早live session start，无session才Activity.startAt。pass/reservation不动，漂移整笔零写。
+  活动和未取消有效场次均已结束，或正式提前终止。顺延任务按新边界复核，失败退避保持。
+  新终止在原事务内按未决记录排清理，已成功的旧任务不改，故障任务不旁路。pass/reservation不动，漂移整笔零写。
 
 ## 通知与多锚点
 

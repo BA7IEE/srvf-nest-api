@@ -740,7 +740,7 @@ const BATCH4_ONSITE_PARTICIPATION_ACCEPTANCE_DESTINATIONS: Readonly<
 
 /**
  * 第 4 批⑦只翻访客名单的完整零串入证据。邀请 accept 仍依赖未裁定的资格/容量 caller，
- * 因而 AC-019 必须保留 todo；活动开始批量 expiry 由独立的 AC-028 destination 结案。
+ * 因而 AC-019 必须保留 todo；活动结束或正式终止后的批量清理 由独立的 AC-028 destination 结案。
  */
 const BATCH4_INVITATION_VISITOR_ACCEPTANCE_IDS = ['AC-019', 'AC-027'] as const;
 
@@ -774,7 +774,7 @@ const BATCH4_INVITATION_VISITOR_ACCEPTANCE_BLOCKERS: Readonly<Record<string, str
     '现有三条 accept 用例一律 `formVersion: null, answers: []`、活动无 active Form。按本文件纪律不拿四分之一结案。',
 };
 
-/** 第 4 批⑱只结案活动开始时 unresolved canonical participation 与 pending invitation 的事务性 expiry。 */
+/** 第 4 批⑱只结案开场保留未决队列，结束或正式终止后在事务中清理待审、候补和待接邀请。 */
 const BATCH4_ACTIVITY_START_EXPIRY_ACCEPTANCE_IDS = ['AC-028'] as const;
 
 const BATCH4_ACTIVITY_START_EXPIRY_ACCEPTANCE_DESTINATIONS: Readonly<
@@ -783,13 +783,16 @@ const BATCH4_ACTIVITY_START_EXPIRY_ACCEPTANCE_DESTINATIONS: Readonly<
   'AC-028': [
     {
       file: 'test/e2e/activity-batch4-expiry.e2e-spec.ts',
-      needle:
-        'red-first: activity start expires a canonical pending identity and a pending invitation',
+      needle: 'finishes pending work after owner termination with %s prior reconciliation',
+    },
+    {
+      file: 'test/e2e/activity-batch4-expiry.e2e-spec.ts',
+      needle: 'preserves pending identity and invitation at first start and expires both after end',
     },
     {
       file: 'test/e2e/activity-batch4-expiry.e2e-spec.ts',
       needle:
-        'red-first: activity start expires only the first_come waitlist and preserves an occupied pass',
+        'preserves first_come waitlist at first start and expires only waitlist after end, keeping pass',
     },
     {
       file: 'test/e2e/activity-batch4-expiry.e2e-spec.ts',
@@ -1137,7 +1140,7 @@ if (
     (id) => !batch4ActivityStartExpiryResolvedIds.has(id),
   )
 ) {
-  throw new Error('第 4 批⑱ AC-028 必须绑定真实活动开始 expiry E2E destination');
+  throw new Error('第 4 批⑱ AC-028 必须绑定真实活动结束和提前终止清理用例');
 }
 
 const batch4PermanentRegistrationResolvedIds = new Set([
@@ -2677,7 +2680,13 @@ function registerAcceptanceCases(cases: readonly { id: string; title: string }[]
 
     const destinations = resolveAcceptanceDestinations(id);
     if (destinations !== undefined) {
-      it(`${id} ${title}（已标注去向）`, () => {
+      // Preserve the signed v1.1 source and its checksum. The current rule supersedes
+      // the start-time trigger while retaining the obligation to resolve pending work.
+      const scenario =
+        id === 'AC-028'
+          ? '开场保留待审、候补与有效邀请，活动结束或正式提前终止后清理未决事项，不永久悬空。'
+          : title;
+      it(`${id} ${scenario}（已标注去向）`, () => {
         for (const destination of destinations) {
           expect(readFileSync(resolve(process.cwd(), destination.file), 'utf8')).toContain(
             destination.needle,

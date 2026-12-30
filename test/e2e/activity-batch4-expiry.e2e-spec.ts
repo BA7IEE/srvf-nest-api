@@ -6,6 +6,8 @@ import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } fr
 import request from 'supertest';
 
 import { PrismaService } from '../../src/database/prisma.service';
+import { ActivityLifecycleService } from '../../src/modules/activities/activity-lifecycle.service';
+import { ActivityInvitationAuditRecorder } from '../../src/modules/activity-registrations/activity-invitation-audit-recorder';
 import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
 import { ActivityBatchWorkerModule } from '../../src/modules/activities/activity-batch-worker.module';
 import { StorageConsistencyWorkerModule } from '../../src/modules/attachments/storage-consistency-worker.module';
@@ -45,6 +47,8 @@ describe('activity batch4 expiry', () => {
   let notificationWorker: ActivityBatchWorker;
   let storageWorker: ActivityBatchWorker;
   let manager: AppActor;
+  let pendingActor: AppActor;
+  let invitedActor: AppActor;
   let activityOwnerRoleId: string;
   let sequence = 0;
 
@@ -55,6 +59,8 @@ describe('activity batch4 expiry', () => {
     prisma = app.get(PrismaService);
     activityOwnerRoleId = (await seedActivityResponsibilitySystemRoles(app))['activity-owner'];
     manager = await createActor('expiry-manager', Role.USER);
+    pendingActor = await createActor('expiry-pending-applicant', Role.USER);
+    invitedActor = await createActor('expiry-invitee', Role.USER);
 
     // 这两个 context 就是生产中已经存在的两个 worker 入口；本刀不能另建 cron 或进程。
     notificationContext = await NestFactory.createApplicationContext(
@@ -332,9 +338,8 @@ describe('activity batch4 expiry', () => {
       jobClaimed: false,
     });
     expect(await snapshot()).toEqual(before);
-    // Move both the schedule and the deferred wake-up into the past for the real second claim.
+    // Shorten the schedule only. The future wake-up must not block the real second claim.
     await moveActivityEndToPast(scenario);
-    await prisma.activityBatchJob.update({ where: { id }, data: { availableAt: PAST_END } });
   }
 
   async function expectFinishedOnce(activityId: string) {
@@ -377,10 +382,10 @@ describe('activity batch4 expiry', () => {
     expect(left?.pid).not.toBe(right?.pid);
   });
 
-  it('red-first: activity end expires a canonical pending identity and a pending invitation', async () => {
+  it('preserves pending identity and invitation at first start and expires both after end', async () => {
     const scenario = await createScenario('qualification_rank');
-    const applicant = await createActor('expiry-pending-applicant', Role.USER);
-    const invitee = await createActor('expiry-invitee', Role.USER);
+    const applicant = pendingActor;
+    const invitee = invitedActor;
     const submitted = await submit(scenario, applicant, `expiry-pending-submit-${sequence}`);
     expect(submitted.status).toBe(201);
     const registrationId = submitted.body.data.registrationId as string;
@@ -448,7 +453,166 @@ describe('activity batch4 expiry', () => {
     expect(invitation).toEqual({ statusCode: 'expired', respondedAt: null });
   });
 
-  it('red-first: activity end expires only the first_come waitlist and preserves an occupied pass', async () => {
+  it.each(['none', 'deferred', 'succeeded'] as const)(
+    'finishes pending work after owner termination with %s prior reconciliation',
+    async (prior) => {
+      const scenario = await createScenario('qualification_rank');
+      const { activityId, sessionId, positionId } = scenario;
+      const payload = { kind: 'activity_start_expiry', activityId };
+      const jobs = () =>
+        prisma.activityBatchJob.findMany({
+          where: { activityId, jobTypeCode: 'reconciliation' },
+          orderBy: { createdAt: 'asc' },
+        });
+      // Represent the persisted result of the previous release's first-start job.
+      if (prior !== 'none') {
+        await prisma.activityBatchJob.create({
+          data: {
+            activityId,
+            jobTypeCode: 'reconciliation',
+            statusCode: prior === 'succeeded' ? 'succeeded' : 'pending',
+            operationKey: 'reconciliation:activity-start-expiry:' + activityId,
+            requestHash: createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
+            payloadVersion: 1,
+            payload,
+            availableAt: PAST_START,
+            completedAt: prior === 'succeeded' ? PAST_END : null,
+          },
+        });
+      }
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { registrationDeadline: null, startAt: PAST_START },
+      });
+      await prisma.activitySession.update({
+        where: { id: sessionId },
+        data: {
+          startAt: PAST_START,
+          checkInOpenAt: new Date(PAST_START.getTime() - 1800000),
+          checkInCloseAt: new Date(PAST_START.getTime() + 1800000),
+        },
+      });
+      if (prior === 'deferred')
+        await expect(storageWorker.drainOnce()).resolves.toMatchObject({
+          jobClaimed: true,
+          itemsSkipped: 1,
+          itemsFailed: 0,
+        });
+      const original = await jobs();
+      const submission = await submit(scenario, pendingActor, 'term-apply-' + activityId);
+      expect(submission.status).toBe(201);
+      const invitation = await request(httpServer(app))
+        .post('/api/app/v1/my/managed-activities/' + activityId + '/invitations')
+        .set('Authorization', manager.authHeader)
+        .send({
+          memberId: invitedActor.memberId,
+          sessionId,
+          positionId,
+          expiresAt: FUTURE_END.toISOString(),
+        })
+        .expect(201);
+      const id = invitation.body.data.invitationId as string;
+      // Simulate passage of the invitation's own deadline without changing its stored status.
+      if (prior === 'none')
+        await prisma.activityInvitation.update({ where: { id }, data: { expiresAt: PAST_END } });
+      const actor = await prisma.user.findUniqueOrThrow({
+        where: { id: manager.id },
+        select: { id: true, role: true, status: true, username: true, memberId: true },
+      });
+      const terminate = () =>
+        app
+          .get(ActivityLifecycleService)
+          .terminate(activityId, { reason: 'Weather', operationKey: 'term-' + activityId }, actor, {
+            requestId: 'term-' + activityId,
+            ip: null,
+            ua: null,
+          });
+      const result = await terminate();
+      expect(result.statusCode).toBe('terminated');
+      expect(await terminate()).toEqual(result);
+      const queued = await jobs();
+      expect(queued).toHaveLength(prior === 'succeeded' ? 2 : 1);
+      if (prior === 'succeeded') expect(queued).toContainEqual(original[0]);
+      expect(queued.filter((j) => j.statusCode === 'pending')).toHaveLength(1);
+      const status = async () => ({
+        invitations: await prisma.activityInvitation.count({
+          where: { activityId, statusCode: 'pending' },
+        }),
+        headers: await prisma.activityRegistration.count({
+          where: { activityId, statusCode: 'pending' },
+        }),
+        identities: await prisma.activityParticipationIdentity.count({
+          where: { activityId, currentStatusCode: 'pending' },
+        }),
+        revisions: await prisma.activityParticipationRevision.count({
+          where: { identity: { activityId } },
+        }),
+        audits: await prisma.auditLog.count(),
+      });
+      const before = await status();
+      expect(before).toMatchObject({ invitations: 1, headers: 1, identities: 1, revisions: 1 });
+      if (prior === 'deferred') {
+        const fault = jest
+          .spyOn(notificationContext.get(ActivityInvitationAuditRecorder), 'logInvitationChange')
+          .mockRejectedValueOnce(new Error('expiry audit fault'));
+        try {
+          await expect(notificationWorker.drainOnce()).resolves.toMatchObject({
+            jobClaimed: true,
+            itemsFailed: 1,
+          });
+        } finally {
+          fault.mockRestore();
+        }
+        expect(await status()).toEqual(before);
+        const [retry] = await jobs();
+        expect(retry).toMatchObject({ attempts: 1, statusCode: 'pending', lastErrorCode: 'Error' });
+        await expect(
+          storageWorker.drainOnce({ now: new Date(retry.availableAt.getTime() - 1) }),
+        ).resolves.toMatchObject({ jobClaimed: false });
+        await expect(storageWorker.drainOnce({ now: retry.availableAt })).resolves.toMatchObject({
+          itemsProcessed: 2,
+          itemsFailed: 0,
+        });
+      } else {
+        const rounds = await Promise.all([
+          notificationWorker.drainOnce(),
+          storageWorker.drainOnce(),
+        ]);
+        expect(rounds.filter((r) => r.jobClaimed)).toHaveLength(1);
+        expect(rounds.map((r) => r.itemsProcessed).sort()).toEqual([0, 2]);
+      }
+      const after = await status();
+      expect(after).toEqual({
+        invitations: 0,
+        headers: 0,
+        identities: 0,
+        revisions: 2,
+        audits: before.audits + 2,
+      });
+      await expect(
+        prisma.activityInvitation.findUniqueOrThrow({ where: { id } }),
+      ).resolves.toMatchObject({ statusCode: 'expired', respondedAt: null });
+      await expect(
+        prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
+      ).resolves.toMatchObject({
+        statusCode: 'terminated',
+        endAt: FUTURE_END,
+        terminatedAt: result.occurredAt,
+      });
+      expect(await terminate()).toEqual(result);
+      await expect(notificationWorker.drainOnce()).resolves.toMatchObject({
+        jobsEnqueued: 0,
+        jobClaimed: false,
+      });
+      expect(await status()).toEqual(after);
+      const finished = await jobs();
+      expect(finished).toHaveLength(queued.length);
+      expect(finished.every((j) => j.statusCode === 'succeeded')).toBe(true);
+      if (prior === 'succeeded') expect(finished).toContainEqual(original[0]);
+    },
+  );
+
+  it('preserves first_come waitlist at first start and expires only waitlist after end, keeping pass', async () => {
     const scenario = await createScenario('first_come');
     const accepted = await createActor('expiry-first-come-accepted', Role.USER);
     const waitlisted = await createActor('expiry-first-come-waitlisted', Role.USER);

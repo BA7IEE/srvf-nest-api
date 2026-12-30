@@ -106,13 +106,25 @@ describe('already queued reconciliation jobs', () => {
     jobId: 'job',
     fence: { leaseOwner: 'worker', leaseGeneration: 4 },
   };
-  function fixture(now: Date, endAt: Date, sessionEnd: Date | null) {
+  function fixture(
+    now: Date,
+    endAt: Date,
+    sessionEnd: Date | null,
+    terminatedAt: Date | null = null,
+  ) {
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
     const tx = {
       $queryRaw: jest
         .fn()
         .mockResolvedValueOnce([
-          { id: 'A', deletedAt: null, statusCode: 'published', startAt: at(9), endAt },
+          {
+            id: 'A',
+            deletedAt: null,
+            statusCode: terminatedAt ? 'terminated' : 'published',
+            terminatedAt,
+            startAt: at(9),
+            endAt,
+          },
         ])
         .mockResolvedValueOnce([{ authoritativeNow: now }])
         .mockResolvedValueOnce([
@@ -171,6 +183,16 @@ describe('already queued reconciliation jobs', () => {
       });
     },
   );
+  it('reaches unresolved work after formal termination before the planned end', async () => {
+    const { tx, service } = fixture(at(15), at(17), at(17), at(15));
+    await expect(service.expireAtActivityStart(input)).resolves.toEqual({
+      kind: 'succeeded',
+      expiredIdentityCount: 0,
+      expiredInvitationCount: 0,
+    });
+    expect(tx.activitySession.findFirst).not.toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.calls.length).toBeGreaterThan(3);
+  });
   it('finishes once past the inclusive end and verifies its lease first', async () => {
     const { tx, service } = fixture(at(17, 1), at(17), at(17));
     await expect(service.expireAtActivityStart(input)).resolves.toEqual({

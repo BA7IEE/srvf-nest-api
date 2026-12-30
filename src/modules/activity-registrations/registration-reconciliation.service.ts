@@ -19,6 +19,63 @@ export const ACTIVITY_RECONCILIATION_JOB_TYPE = 'reconciliation';
 const ACTIVITY_START_EXPIRY_OPERATION_PREFIX = 'reconciliation:activity-start-expiry';
 const RECONCILIATION_SCAN_LIMIT = 20;
 
+function expiryJob(activityId: string, availableAt: Date, afterSuccess = false) {
+  const payload = { kind: 'activity_start_expiry', activityId };
+  return {
+    jobTypeCode: ACTIVITY_RECONCILIATION_JOB_TYPE,
+    activityId,
+    statusCode: 'pending',
+    operationKey: afterSuccess
+      ? `reconciliation:termination-expiry:${activityId}`
+      : `${ACTIVITY_START_EXPIRY_OPERATION_PREFIX}:${activityId}`,
+    requestHash: stablePayloadHash(payload),
+    payloadVersion: 1,
+    payload,
+    availableAt,
+  };
+}
+
+// Only a new authorized termination, under the Activity lock, can initiate this follow-up.
+// Never replay a historical termination, replace a failed job or rewrite a successful one.
+export async function enqueueTerminationExpiry(
+  tx: PrismaTx,
+  activityId: string,
+  terminatedAt: Date,
+): Promise<void> {
+  const work = await tx.activity.findFirst({
+    where: {
+      id: activityId,
+      statusCode: 'terminated',
+      terminatedAt,
+      deletedAt: null,
+      OR: [
+        {
+          participationIdentities: {
+            some: { currentStatusCode: { in: ['pending', 'waitlisted'] } },
+          },
+        },
+        { invitations: { some: { statusCode: 'pending' } } },
+      ],
+      batchJobs: {
+        none: { jobTypeCode: ACTIVITY_RECONCILIATION_JOB_TYPE, statusCode: { not: 'succeeded' } },
+      },
+    },
+    select: {
+      batchJobs: {
+        where: { jobTypeCode: ACTIVITY_RECONCILIATION_JOB_TYPE },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+  if (!work) return;
+  // A concurrent normal scan may already have selected this same activity.
+  await tx.activityBatchJob.createMany({
+    data: [expiryJob(activityId, terminatedAt, work.batchJobs.length > 0)],
+    skipDuplicates: true,
+  });
+}
+
 export interface ActivityReconciliationLeaseFence {
   leaseOwner: string;
   leaseGeneration: number;
@@ -40,6 +97,7 @@ type LockedActivity = {
   id: string;
   statusCode: string;
   endAt: Date;
+  terminatedAt: Date | null;
   deletedAt: Date | null;
 };
 
@@ -136,19 +194,9 @@ export class RegistrationReconciliationService {
 
     let enqueued = 0;
     for (const activity of activities) {
-      const payload = { kind: 'activity_start_expiry', activityId: activity.id };
       try {
         await this.prisma.activityBatchJob.create({
-          data: {
-            jobTypeCode: ACTIVITY_RECONCILIATION_JOB_TYPE,
-            activityId: activity.id,
-            statusCode: 'pending',
-            operationKey: `${ACTIVITY_START_EXPIRY_OPERATION_PREFIX}:${activity.id}`,
-            requestHash: stablePayloadHash(payload),
-            payloadVersion: 1,
-            payload,
-            availableAt: now,
-          },
+          data: expiryJob(activity.id, now),
           select: { id: true },
         });
         enqueued += 1;
@@ -172,15 +220,19 @@ export class RegistrationReconciliationService {
       const now = await this.readAuthoritativeNow(tx);
       const job = await this.lockAndVerifyJob(tx, input, now);
 
-      if (activity.deletedAt !== null || activity.statusCode !== 'published') {
+      const terminated =
+        activity.statusCode === 'terminated' &&
+        activity.terminatedAt !== null &&
+        activity.terminatedAt <= now;
+      if (activity.deletedAt !== null || (activity.statusCode !== 'published' && !terminated)) {
         await this.markSucceeded(tx, job, input.fence, now);
         return { kind: 'skipped' };
       }
 
       // Keep the legacy job key and payload. Jobs queued before this change may arrive at
       // the first start, or after the schedule changed. Review includes the end instant.
-      const endAt = await this.lastEnd(tx, activity);
-      if (now.getTime() <= endAt.getTime()) {
+      const endAt = terminated ? null : await this.lastEnd(tx, activity);
+      if (endAt && now.getTime() <= endAt.getTime()) {
         await this.reschedule(tx, job, input.fence, new Date(endAt.getTime() + 1));
         return { kind: 'rescheduled' };
       }
@@ -327,7 +379,7 @@ export class RegistrationReconciliationService {
 
   private async lockActivity(tx: PrismaTx, activityId: string): Promise<LockedActivity> {
     const rows = await tx.$queryRaw<LockedActivity[]>(Prisma.sql`
-      SELECT "id", "statusCode", "endAt", "deletedAt"
+      SELECT "id", "statusCode", "endAt", "terminatedAt", "deletedAt"
       FROM "Activity"
       WHERE "id" = ${activityId}
       FOR UPDATE

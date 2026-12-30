@@ -1,3 +1,4 @@
+import { enqueueTerminationExpiry } from '../activity-registrations/registration-reconciliation.service';
 import { registrationWriteColumns } from './activity-registration-write';
 import { isPrivateDraft } from './activity-draft-privacy';
 import { assertMapLocations } from './activity-map-location';
@@ -342,6 +343,7 @@ export class ActivityLifecycleService {
           tx,
         });
         if (updated.terminatedAt === null) throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+        await enqueueTerminationExpiry(tx, current.id, updated.terminatedAt);
         await this.notifications.enqueueTermination(tx, {
           activityId: current.id,
           activityTitle: current.title,

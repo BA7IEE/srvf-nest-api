@@ -92,7 +92,7 @@ export const ACTIVITY_BATCH_AUTO_COMMIT_ENABLED = Symbol('ACTIVITY_BATCH_AUTO_CO
 //
 // ## 本 worker 现认 `settlement_prepare`、`reconciliation` 与 B6 的受控 `bulk_proxy` / `import_execute` 任务
 //
-// `reconciliation` 只用于活动和有效场次全部结束后的 canonical pending/waitlisted/invitation expiry。
+// `reconciliation` 只用于活动和有效场次全部结束或正式提前终止后的 canonical pending/waitlisted/invitation expiry。
 // B6 的 bulk 以 `payload.action='onsite_bulk_punch'` 与既有结算草稿的 legacy `bulk_proxy`
 // 严格区分；`import_execute` 只认 `payload.action='onsite_import_execute'`，preview 本身绝不被
 // worker 领取。其余 export / notification_expand 仍无空壳分支。
@@ -620,6 +620,25 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
             AND "payload"->>'action' = ${SETTLEMENT_DRAFT_GENERATE_JOB_ACTION} AND "payload"->>'executionMode' = 'async')
           OR ("jobTypeCode" = ${ATTENDANCE_IMPORT_EXECUTE_JOB_TYPE} AND "payload"->>'action' = ${ATTENDANCE_IMPORT_EXECUTE_ACTION})`;
 
+      // A successful deferral returns its attempt but retains its lease generation. Only
+      // that queue may wake before availableAt. Failed work keeps its original backoff.
+      // The handler rechecks the authoritative boundary under the Activity lock.
+      const deferredExpiry = humanOnly
+        ? Prisma.empty
+        : Prisma.sql`
+        OR ("statusCode" = 'pending' AND "jobTypeCode" = ${ACTIVITY_RECONCILIATION_JOB_TYPE}
+          AND "lastErrorCode" IS NULL AND "leaseGeneration" > 0 AND "startedAt" IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM "Activity" a
+            WHERE a.id = "ActivityBatchJob"."activityId" AND a."deletedAt" IS NULL
+              AND ((a."statusCode" = 'terminated' AND a."terminatedAt" IS NOT NULL)
+                OR (a."statusCode" = 'published' AND a."endAt" < ${now}
+                  AND NOT EXISTS (
+                    SELECT 1 FROM "ActivitySession" s WHERE s."activityId" = a.id
+                      AND s."deletedAt" IS NULL AND s."statusCode" <> 'cancelled'
+                      AND s."endAt" >= ${now}
+                  )))
+          ))`;
       const candidates = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT id
         FROM "ActivityBatchJob"
@@ -633,6 +652,7 @@ export class ActivityBatchWorker implements OnApplicationShutdown, OnModuleDestr
             OR "jobTypeCode" = ${HUMAN_CORRECTION_JOB_TYPE})
           AND (
             ("statusCode" = 'pending' AND "availableAt" <= ${now})
+            ${deferredExpiry}
             OR ("statusCode" = 'processing'
                 AND "leaseExpiresAt" IS NOT NULL
                 AND "leaseExpiresAt" <= ${now})
