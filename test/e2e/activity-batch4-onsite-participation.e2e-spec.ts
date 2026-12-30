@@ -1817,12 +1817,12 @@ describe('activity batch4 onsite participation', () => {
       .set('Authorization', superAuth)
       .send({
         expectedDraftVersion,
-        reason: '本人确认实际服务 3.5 小时',
+        reason: '本人确认实际服务 4 小时',
         items: [
           {
             identityId,
             resultCode: 'present',
-            recognizedServiceHours: 3.5,
+            recognizedServiceHours: 4,
             recognizedContributionPoints: 1,
           },
         ],
@@ -1849,17 +1849,17 @@ describe('activity batch4 onsite participation', () => {
         isOnsite: true,
         reviewNote: '纸质表签到第 5 行',
         serviceHourSources: ['导入'],
-        adjustmentReason: '本人确认实际服务 3.5 小时',
+        adjustmentReason: '本人确认实际服务 4 小时',
       },
     ]);
     const postingBatchId = await verifyApprovalAndPosting(versionId);
     const rows = await prisma.participationLedgerEntry.findMany({ where: { postingBatchId } });
-    expect(rows.reduce((sum, entry) => sum + Number(entry.serviceHoursDelta), 0)).toBe(3.5);
+    expect(rows.reduce((sum, entry) => sum + Number(entry.serviceHoursDelta), 0)).toBe(4);
     expect(rows.reduce((sum, entry) => sum + Number(entry.recognizedPointsDelta), 0)).toBe(1);
   });
 
   it('posts a confirmed checkout only after two independent approvals and then permits completion', async () => {
-    const { scenario, ids } = await checkedIn(1);
+    const { scenario, ids } = await checkedIn(1, PAST.startAt);
     const items = [{ participationIdentityId: ids[0] }];
     await ensureTrainingPoints();
     await finalCheckout(scenario, items, 'post-through-ledger').expect(201);
@@ -2001,6 +2001,89 @@ describe('activity batch4 onsite participation', () => {
     expect(
       (await prisma.activity.findUniqueOrThrow({ where: { id: scenario.activityId } })).statusCode,
     ).toBe('terminated');
+  });
+
+  it('已录取队员误记到场，按原因逐笔作废后仍须由人确认请假', async () => {
+    const scenario = await createScenario({ ...PAST, withPosition: true });
+    const { identityId } = await seedSelfIdentity(
+      scenario,
+      (await createTarget()).id,
+      'pass',
+      PAST.startAt,
+    );
+    await attendanceRecord(
+      scenario,
+      [
+        {
+          participationIdentityId: identityId,
+          checkInAt: PAST.startAt.toISOString(),
+          checkOutAt: PAST.endAt.toISOString(),
+        },
+      ],
+      'paper-wrong-person',
+    ).expect(201);
+    const where = { participationIdentityId: identityId };
+    const original = await prisma.attendancePunchEvent.findMany({
+      where,
+      orderBy: { occurredAt: 'desc' },
+    });
+    expect(original.map((e) => e.eventTypeCode)).toEqual(['check_out', 'check_in']);
+    for (const event of original) {
+      await request(httpServer(app))
+        .post(managed(scenario) + '/onsite/punch-events/' + event.id + '/void')
+        .set('Authorization', managerAuth)
+        .send({ operationKey: 'void-wrong-' + event.id, reason: '核对原表，误记到场' })
+        .expect(201);
+    }
+    const facts = await prisma.attendancePunchEvent.findMany({ where, orderBy: { id: 'asc' } });
+    expect(facts).toHaveLength(4);
+    for (const event of original) {
+      expect(facts).toContainEqual(event);
+      expect(facts).toContainEqual(
+        expect.objectContaining({
+          eventTypeCode: 'void',
+          supersedesEventId: event.id,
+          operatorUserId: managerUserId,
+          receivedAt: expect.any(Date),
+          reason: '核对原表，误记到场',
+        }),
+      );
+    }
+    const base = managed(scenario) + '/settlement';
+    await sealScenario(scenario).expect(200);
+    const generated = await request(httpServer(app))
+      .post(base + '/generate')
+      .set('Authorization', superAuth)
+      .send({ operationKey: 'corrected-leave-draft' })
+      .expect(200);
+    const read = async () =>
+      (
+        await request(httpServer(app))
+          .get(base + '/items')
+          .set('Authorization', superAuth)
+          .expect(200)
+      ).body.data.items[0];
+    expect(await read()).toMatchObject({ identityId, decisionCode: 'pending', resultCode: null });
+    await request(httpServer(app))
+      .patch(base + '/items/' + identityId)
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion: generated.body.data.settlementVersion,
+        resultCode: 'leave',
+        recognizedServiceHours: 0,
+        recognizedContributionPoints: 0,
+        reason: '请假已核实',
+      })
+      .expect(200);
+    expect(await read()).toMatchObject({
+      identityId,
+      resultCode: 'leave',
+      recognizedServiceHours: 0,
+      recognizedContributionPoints: 0,
+    });
+    expect(await prisma.attendancePunchEvent.findMany({ where, orderBy: { id: 'asc' } })).toEqual(
+      facts,
+    );
   });
 
   async function paperReview(tag: string) {
@@ -2329,6 +2412,33 @@ describe('activity batch4 onsite participation', () => {
         evidenceHoursLimit: limit,
       });
     }
+    // 有效版本也不能拿旧的 5 小时覆盖更正结果。第二人不符则第一人也不确认。
+    for (const [index, hours] of [6, 4].entries()) {
+      const { identityId: target, ...stale } = row(ids[index], 5, 2);
+      const single = await request(httpServer(app))
+        .patch(base + '/items/' + target)
+        .set('Authorization', managerAuth)
+        .send({ expectedDraftVersion, ...stale, reason: '旧页核对' });
+      expect(single.status).toBe(400);
+      expect(single.body.message).toContain('刷新');
+      const mixed = await request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', managerAuth)
+        .send({
+          expectedDraftVersion,
+          items: [row(ids[2], 5, 2), row(target, 5, 2)],
+          reason: '旧页核对',
+        });
+      expect(mixed.status).toBe(400);
+      expect(mixed.body.message).toContain('第2项');
+      expect(mixed.body.message).toContain('刷新');
+      const reopened = await read();
+      expect(reopened).toEqual(pending);
+      expect(reopened.find((r) => r.identityId === target)).toMatchObject({
+        evidenceHoursLimit: hours,
+      });
+      expect(await history()).toEqual(before);
+    }
     const { identityId, ...item } = row(ids[0], 6, 2);
     await request(httpServer(app))
       .patch(base + '/items/' + identityId)
@@ -2362,7 +2472,7 @@ describe('activity batch4 onsite participation', () => {
         expect(items.find((r) => r.identityId === ids[i])).toMatchObject({
           decisionCode: 'determined',
           recognizedServiceHours: hours,
-          recognizedContributionPoints: [0, 3, 1][i],
+          recognizedContributionPoints: [0, 3, 2][i],
         });
       }
     };
@@ -2386,7 +2496,7 @@ describe('activity batch4 onsite participation', () => {
     for (const [index, id] of ids.entries()) {
       const copy = copies.find((c) => c.participationIdentityId === id)!;
       expect(copy.recognizedServiceHours.toNumber()).toBe([6, 4, 5][index]);
-      expect(copy.recognizedContributionPoints.toNumber()).toBe([0, 3, 1][index]);
+      expect(copy.recognizedContributionPoints.toNumber()).toBe([0, 3, 2][index]);
     }
     expect((await resubmit().expect(200)).body.data).toMatchObject({
       replayed: true,
@@ -2444,7 +2554,7 @@ describe('activity batch4 onsite participation', () => {
       const items = ids.map((identityId) => ({
         identityId,
         resultCode: 'present',
-        recognizedServiceHours: 1,
+        recognizedServiceHours: 4,
         recognizedContributionPoints: 1,
       }));
       await request(httpServer(app))
@@ -3142,7 +3252,7 @@ describe('activity batch4 onsite participation', () => {
         data: {
           activityTypeCode: 'training',
           attendanceRoleCode: role,
-          pointsBelow: 1,
+          pointsBelow: credited.length === 1 ? 2 : 1,
           status: 'ACTIVE',
         },
       });
@@ -3420,7 +3530,7 @@ describe('activity batch4 onsite participation', () => {
           },
         });
         expect(fixed).toMatchObject({ lateFlag: true, earlyLeaveFlag: true });
-        expect(fixed.recognizedContributionPoints.toString()).toBe('0.5');
+        expect(fixed.recognizedContributionPoints.toString()).toBe('0');
         expect(fixed.exceptionFlagsJson).toMatchObject({
           contributionV6: {
             role,
@@ -3439,7 +3549,7 @@ describe('activity batch4 onsite participation', () => {
 
   it('requires a reasoned, explicit single-person transfer for a short attendance and posts only reviewed values', async () => {
     await ensureTrainingPoints();
-    const { scenario, ids, startAt, endAt } = await checkedIn(1);
+    const { scenario, ids, startAt, endAt } = await checkedIn(1, PAST.startAt);
     const identityId = ids[0];
     const where = { participationIdentityId: identityId };
     const original = await prisma.attendancePunchEvent.findFirstOrThrow({ where });
@@ -3563,7 +3673,7 @@ describe('activity batch4 onsite participation', () => {
     const postingBatchId = await verifyApprovalAndPosting(versionId);
     const entries = await prisma.participationLedgerEntry.findMany({ where: { postingBatchId } });
     expect(entries.reduce((sum, r) => sum + Number(r.serviceHoursDelta), 0)).toBe(0.25);
-    expect(entries.reduce((sum, r) => sum + Number(r.recognizedPointsDelta), 0)).toBe(0.5);
+    expect(entries.reduce((sum, r) => sum + Number(r.recognizedPointsDelta), 0)).toBe(1);
   });
 
   it('rejects adding points in first review when a zero-hour result has no service date', async () => {
@@ -3791,7 +3901,7 @@ describe('activity batch4 onsite participation', () => {
       {
         identityId: first,
         resultCode: 'present',
-        recognizedServiceHours: 3.5,
+        recognizedServiceHours: 4,
         recognizedContributionPoints: 1,
       },
       {
@@ -3873,8 +3983,8 @@ describe('activity batch4 onsite participation', () => {
     expect(JSON.stringify(other.body)).not.toContain('纸质签到表第1行');
     const postingBatchId = await verifyApprovalAndPosting(versionId);
     const entries = await prisma.participationLedgerEntry.findMany({ where: { postingBatchId } });
-    expect(entries.reduce((sum, r) => sum + Number(r.serviceHoursDelta), 0)).toBe(4);
-    expect(entries.reduce((sum, r) => sum + Number(r.recognizedPointsDelta), 0)).toBe(1);
+    expect(entries.reduce((sum, r) => sum + Number(r.serviceHoursDelta), 0)).toBe(4.5);
+    expect(entries.reduce((sum, r) => sum + Number(r.recognizedPointsDelta), 0)).toBe(2);
   });
 
   it('rejects a new operation key when a formal posted version exists with every fact unchanged', async () => {

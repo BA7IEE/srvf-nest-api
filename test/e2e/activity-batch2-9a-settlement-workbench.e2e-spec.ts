@@ -131,6 +131,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     options: {
       runStatus?: string;
       widePunchWindow?: boolean;
+      overnight?: boolean;
       submittedStatus?: 'submitted' | 'returned';
       participants?: ReadonlyArray<{
         sessionKey: string;
@@ -153,13 +154,16 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       },
     ];
 
+    const start = options.overnight ? new Date('2020-03-01T11:00:00Z') : SESSION_START;
+    const end = options.overnight ? new Date('2020-03-01T18:00:00Z') : SESSION_END;
+    const deadline = new Date(end.getTime() + 4 * 3600_000);
     const activity = await prisma.activity.create({
       data: {
         title: `第 ⑨a 刀结算活动 ${sequence}`,
         activityTypeCode: `${tag}-type`,
         organizationId,
-        startAt: SESSION_START,
-        endAt: SESSION_END,
+        startAt: start,
+        endAt: end,
         location: '深圳',
         statusCode: 'published',
       },
@@ -174,17 +178,15 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
           activityId: activity.id,
           code: `${tag}-${participant.sessionKey}`,
           name: `${tag} ${participant.sessionKey}`,
-          startAt: SESSION_START,
-          endAt: SESSION_END,
+          startAt: start,
+          endAt: end,
           locationText: '深圳',
-          checkInOpenAt: new Date(SESSION_START.getTime() - 3600_000),
-          checkInCloseAt: options.widePunchWindow
-            ? SESSION_END
-            : new Date(SESSION_START.getTime() + 3600_000),
+          checkInOpenAt: new Date(start.getTime() - 3600_000),
+          checkInCloseAt: options.widePunchWindow ? end : new Date(start.getTime() + 3600_000),
           checkOutOpenAt: options.widePunchWindow
-            ? SESSION_START
-            : new Date(SESSION_START.getTime() + 2 * 3600_000),
-          checkOutCloseAt: new Date('2020-03-01T08:00:00.000Z'),
+            ? start
+            : new Date(start.getTime() + 2 * 3600_000),
+          checkOutCloseAt: deadline,
           locationRequired: false,
           locationPolicySourceCode: 'session',
           statusCode: 'scheduled',
@@ -202,7 +204,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
         evidenceRevision: 0,
         populationRevision: 0,
         workflowRevision: 0,
-        allWindowsClosedAt: new Date('2020-03-01T08:00:00.000Z'),
+        allWindowsClosedAt: deadline,
         openSegmentCount: 0,
         manualReviewPendingCount: 0,
         populationCountDistinct: participants.length,
@@ -210,7 +212,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
         contentHash: `${tag}-seal`,
         statusCode: 'active',
         sealedByUserId: actorUserId,
-        sealedAt: new Date('2020-03-01T09:00:00.000Z'),
+        sealedAt: new Date(deadline.getTime() + 3600_000),
       },
       select: { id: true },
     });
@@ -482,6 +484,12 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     });
     await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
     await addHoursEvidence(fixture, [['00:00:00', '02:00:00']], 1);
+    const { activityTypeCode } = await prisma.activity.findUniqueOrThrow({
+      where: { id: fixture.activityId },
+    });
+    await prisma.contributionRule.create({
+      data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: 1, status: 'ACTIVE' },
+    });
     const [first, second, third] = fixture.participants.map(({ identityId }) => ({
       identityId,
       resultCode: 'present',
@@ -516,6 +524,16 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     await send([]).expect(400);
     await send([[]]).expect(400);
     expect(await hoursWriteState(fixture)).toEqual(before);
+    for (const resultCode of ['absent', 'leave']) {
+      const conflict = await send([
+        first,
+        { ...second, resultCode, recognizedServiceHours: 0, recognizedContributionPoints: 0 },
+      ]);
+      expect(conflict.status).toBe(400);
+      expect(conflict.body.message).toContain('第2项');
+      expect(conflict.body.message).toContain('更正打卡');
+      expect(await hoursWriteState(fixture)).toEqual(before);
+    }
     const good = await send([
       first,
       second,
@@ -573,31 +591,133 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     ).toBe(1);
   });
 
-  it('AUD-0076 缺席仍可按零认定且出席保留有效时长和贡献', async () => {
+  it('跨夜实际到离是唯一时长来源，第二人填错时整批回滚，重读不采信请求分数', async () => {
+    const fixture = await createSettlementFixture({
+      widePunchWindow: true,
+      overnight: true,
+      participants: [7, 5, 4, 0].map((hours, i) => ({
+        sessionKey: 's1',
+        resultCode: hours ? 'present' : 'leave',
+        memberNo: 'night-facts-' + i,
+        realName: '现场队员' + i,
+        recognizedServiceHours: hours,
+        recognizedContributionPoints: hours ? 2 : 0,
+      })),
+    });
+    await addHoursEvidence(fixture, [['11:00:00', '18:00:00']]);
+    await addHoursEvidence(fixture, [['13:00:00', '18:00:00']], 1);
+    await addHoursEvidence(fixture, [['11:00:00', '15:00:00']], 2);
+    const { activityTypeCode } = await prisma.activity.findUniqueOrThrow({
+      where: { id: fixture.activityId },
+    });
+    await prisma.contributionRule.create({
+      data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: 2, status: 'ACTIVE' },
+    });
+    const base = '/api/app/v1/my/managed-activities/' + fixture.activityId + '/settlement/items';
+    const [first, second] = fixture.participants;
+    const common = { expectedDraftVersion: fixture.draftVersion, reason: '复核跨夜签到' };
+    const send = (batch: boolean, hours: unknown, points: number) => {
+      const row = {
+        resultCode: 'present',
+        recognizedServiceHours: hours,
+        recognizedContributionPoints: points,
+      };
+      return request(httpServer(app))
+        .patch(batch ? base : base + '/' + second.identityId)
+        .set('Authorization', actorAuthHeader)
+        .send(
+          batch
+            ? {
+                ...common,
+                items: [
+                  {
+                    ...row,
+                    identityId: first.identityId,
+                    recognizedServiceHours: 7,
+                    recognizedContributionPoints: 2,
+                  },
+                  { ...row, identityId: second.identityId },
+                ],
+              }
+            : { ...common, ...row },
+        );
+    };
+    for (const batch of [false, true]) {
+      const before = await hoursWriteState(fixture);
+      for (const hours of [0, 4, 8, '', ' ', null]) {
+        const refused = await send(batch, hours, 2);
+        expect(refused.status).toBe(400);
+        if (typeof hours === 'number') {
+          expect(refused.body.message).toContain('刷新');
+          if (batch) expect(refused.body.message).toContain('第2项');
+        }
+        expect(await hoursWriteState(fixture)).toEqual(before);
+      }
+      await send(batch, 5, batch ? 9 : 0).expect(200);
+      const page = await request(httpServer(app))
+        .get(base)
+        .set('Authorization', actorAuthHeader)
+        .expect(200);
+      const rows = page.body.data.items as {
+        identityId: string;
+        recognizedServiceHours: number;
+        recognizedContributionPoints: number;
+      }[];
+      expect(rows.find((row) => row.identityId === second.identityId)).toMatchObject({
+        recognizedServiceHours: 5,
+        recognizedContributionPoints: 2,
+        adjustmentReason: common.reason,
+      });
+      expect(rows.reduce((sum, row) => sum + row.recognizedServiceHours, 0)).toBe(16);
+      expect((await hoursWriteState(fixture)).events).toEqual(before.events);
+    }
+  });
+
+  it('AUD-0076 有有效出勤时不能借缺席或请假清零，无打卡时可明确选择', async () => {
     const fixture = await createSettlementFixture({ widePunchWindow: true });
     await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
     const identityId = fixture.participants[0].identityId;
-    const absent = await patchDraftItem(fixture, identityId, fixture.draftVersion, {
-      resultCode: 'absent',
-      recognizedServiceHours: 0,
-      recognizedContributionPoints: 0,
-    });
-    expect(absent.status).toBe(200);
-    expect(absent.body.data).toMatchObject({
-      resultCode: 'absent',
-      recognizedServiceHours: 0,
-      recognizedContributionPoints: 0,
-    });
-    const present = await patchDraftItem(fixture, identityId);
-    expect(present.status).toBe(200);
-    expect(present.body.data).toMatchObject({
+    const before = await hoursWriteState(fixture);
+    const base = '/api/app/v1/my/managed-activities/' + fixture.activityId + '/settlement/items';
+    for (const resultCode of ['absent', 'leave']) {
+      for (const recognizedServiceHours of [0, 2]) {
+        const decision = { resultCode, recognizedServiceHours, recognizedContributionPoints: 0 };
+        const response = await patchDraftItem(fixture, identityId, fixture.draftVersion, decision);
+        expect(response.status).toBe(400);
+        expect(response.body.message).toContain('更正打卡');
+        expect(await hoursWriteState(fixture)).toEqual(before);
+      }
+      const missing = await createSettlementFixture();
+      const response = await patchDraftItem(
+        missing,
+        missing.participants[0].identityId,
+        missing.draftVersion,
+        {
+          resultCode,
+          recognizedServiceHours: 0,
+          recognizedContributionPoints: 0,
+        },
+      );
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({
+        resultCode,
+        recognizedServiceHours: 0,
+        recognizedContributionPoints: 0,
+      });
+    }
+    const current = await request(httpServer(app))
+      .get(base)
+      .set('Authorization', actorAuthHeader)
+      .expect(200);
+    expect(current.body.data.items[0]).toMatchObject({
+      identityId,
       resultCode: 'present',
-      recognizedServiceHours: 1,
-      recognizedContributionPoints: 2,
+      recognizedServiceHours: 2,
+      recognizedContributionPoints: 3,
     });
   });
 
-  it('A6：分段合计限制与合法零认定；保留冻结计算值、类型、原因和原始证据', async () => {
+  it('A6：分段合计不允许独立调低或清零；保留冻结计算值、类型、原因和原始证据', async () => {
     const fixture = await createSettlementFixture({ widePunchWindow: true });
     const identityId = fixture.participants[0].identityId;
     await addHoursEvidence(fixture, [
@@ -605,20 +725,15 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       ['03:00:00', '04:00:00'],
     ]);
     const initial = await hoursWriteState(fixture);
-    const zero = await patchDraftItem(fixture, identityId, fixture.draftVersion, {
-      recognizedServiceHours: 0,
-      reason: '经现场核对，本次认定为零',
-    });
-    expect(zero.status).toBe(200);
-    const afterZero = await hoursWriteState(fixture);
-    expect(afterZero.results[0]).toMatchObject({
-      calculatedServiceHours: new Prisma.Decimal(2),
-      recognizedServiceHours: new Prisma.Decimal(0),
-      resultCode: 'present',
-      adjustmentReason: '经现场核对，本次认定为零',
-    });
-    expect(afterZero.events).toEqual(initial.events);
-    expect(afterZero.version).toEqual(initial.version);
+    for (const recognizedServiceHours of [0, 1, 1.99]) {
+      const response = await patchDraftItem(fixture, identityId, fixture.draftVersion, {
+        recognizedServiceHours,
+        reason: '办理说明不能改写有效时长',
+      });
+      expect(response.status).toBe(400);
+      expect(response.body.message).toContain('刷新');
+      expect(await hoursWriteState(fixture)).toEqual(initial);
+    }
     for (const recognizedServiceHours of [2.01, 4, 6]) {
       const before = await hoursWriteState(fixture);
       const response = await patchDraftItem(fixture, identityId, fixture.draftVersion, {

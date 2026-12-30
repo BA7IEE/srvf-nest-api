@@ -14,6 +14,7 @@ import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { ContributionCalculator } from '../attendances/contribution-calculator';
 import { v6Scope, type V6Breakdown } from '../attendances/contribution-v6';
+import { readV6LedgerBasis } from './contribution-v6-ledger';
 import { SettlementDraftAuditRecorder } from './settlement-draft-audit-recorder';
 import {
   rebuildServiceSegments,
@@ -575,7 +576,8 @@ export class SettlementDraftService {
     reviewedPoints?: number,
   ): Promise<SettlementDraftItemUpdateResult> {
     const { reason } = input;
-    if (frozenContributionRegime(draft.contributionRegimeCode) === 'policy_v1') {
+    const legacy = frozenContributionRegime(draft.contributionRegimeCode) === 'legacy';
+    if (!legacy) {
       // 负责人明确输入的零分和非零分均为认定。未编辑的行才等待政策初算。
       const points = input.recognizedContributionPoints;
       if (
@@ -602,20 +604,26 @@ export class SettlementDraftService {
     const role = identity.position?.attendanceRoleCode ?? DEFAULT_ATTENDANCE_ROLE_CODE;
     const contributionV6 = contributionLimitBasis(activity.activityTypeCode, role);
 
-    if (
+    const invalidNonAttendance =
       input.resultCode !== 'present' &&
-      (input.recognizedServiceHours !== 0 || input.recognizedContributionPoints !== 0)
-    ) {
+      (input.recognizedServiceHours !== 0 || input.recognizedContributionPoints !== 0);
+    if (!legacy && invalidNonAttendance) {
       throw new BizException(batch ? ATTENDANCE_MESSAGES.notPresent : BizCode.BAD_REQUEST);
     }
     if (input.resultCode === 'present' && reviewedPoints !== undefined)
       input = { ...input, recognizedContributionPoints: reviewedPoints };
-    // A manually entered draft duration must fit the closed evidence, regardless
-    // of the point regime. The classified allocations and ledger remain separate.
+    // 旧制度的回传时长仅供核对。逐段重建、按原精度求和后才可写入。
     const checked = await validateManualHoursEvidence(tx, input.activityId, [input], {
       requireServiceDay: true,
+      legacyDraftResult: legacy ? input.resultCode : undefined,
     });
-    const segments = checked.get(identity.id)!.segments;
+    const { segments, effectiveHours } = checked.get(identity.id)!;
+    if (invalidNonAttendance)
+      throw new BizException(batch ? ATTENDANCE_MESSAGES.notPresent : BizCode.BAD_REQUEST);
+    const recognizedServiceHours = legacy
+      ? effectiveHours.toNumber()
+      : input.recognizedServiceHours;
+    let recognizedContributionPoints = legacy ? 0 : input.recognizedContributionPoints;
 
     const existing = await tx.participantSettlementResultRevision.findUnique({
       where: {
@@ -637,7 +645,6 @@ export class SettlementDraftService {
     // Pending people did not have a machine-prefilled row. Validate their role
     // with the same rule selector without overwriting a reviewed amount. Also
     // do this on edits, including a later absence -> present change.
-    const legacy = frozenContributionRegime(draft.contributionRegimeCode) === 'legacy';
     const currentFlags = existing?.exceptionFlagsJson;
     const flags: Prisma.JsonObject =
       currentFlags && typeof currentFlags === 'object' && !Array.isArray(currentFlags)
@@ -669,6 +676,13 @@ export class SettlementDraftService {
         ) {
           flags.contributionV6 = match.breakdown;
         }
+        // 本人多场的同日建议分可能只挂在首场，不能把单场重算值覆盖到其余场次。
+        const days = readV6LedgerBasis(flags)?.days;
+        const suggestion = days
+          ? days.reduce((sum, day) => sum + day.hundredths, 0) / 100
+          : match.contributionPoints;
+        if (segments.some((s) => s.resultCode === 'valid'))
+          recognizedContributionPoints = reviewedPoints ?? suggestion;
         if (!match.hasEffectiveRule) blockers.push(BLOCKER_ZERO_POINTS_WITHOUT_EFFECTIVE_RULE);
         if (match.hasEffectiveRule && match.contributionPoints === 0)
           flags.contributionRuleResult = 'explicit_zero';
@@ -692,8 +706,8 @@ export class SettlementDraftService {
               resultCode: input.resultCode,
               // 无结果行就是第二刀定义的「未决」。该形态没有可持久化的系统建议值；
               // 只能如实以零计算基线记录负责人认定，不能捏造一份不存在的机器计算。
-              recognizedServiceHours: input.recognizedServiceHours,
-              recognizedContributionPoints: input.recognizedContributionPoints,
+              recognizedServiceHours,
+              recognizedContributionPoints,
               calculatedServiceHours: 0,
               calculatedContributionPoints: 0,
               lateFlag: segments.some((s) => s.lateFlag),
@@ -719,8 +733,8 @@ export class SettlementDraftService {
               revision: { increment: 1 },
               resultCode: input.resultCode,
               ...(legacy ? { exceptionFlagsJson } : {}),
-              recognizedServiceHours: input.recognizedServiceHours,
-              recognizedContributionPoints: input.recognizedContributionPoints,
+              recognizedServiceHours,
+              recognizedContributionPoints,
               adjustmentReason: reason,
             },
             select: {
