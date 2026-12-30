@@ -6,6 +6,7 @@ import { AttachmentAccessLevel, Role } from '@prisma/client';
 import request from 'supertest';
 import appConfig from '../../src/config/app.config';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import { AttachmentStorageOrchestrator } from '../../src/modules/attachments/attachment-storage-orchestrator';
 import { isDerivedAttachmentKey } from '../../src/modules/attachments/attachment-key-format';
 import { PrismaService } from '../../src/database/prisma.service';
 import { loginAs } from '../fixtures/auth.fixture';
@@ -410,6 +411,406 @@ describe('attachments 主模块', () => {
         else expectBizError(result, BizCode.ATTACHMENT_NOT_FOUND);
       }
     }
+  });
+
+  describe('activity media after a change of audience', () => {
+    const path = '/api/admin/v1/attachments';
+    const get = (url: string, auth: string) =>
+      request(httpServer(app)).get(url).set('Authorization', auth);
+
+    async function published(title: string) {
+      const base = await prisma.activity.findUniqueOrThrow({
+        where: { id: activity.id },
+        select: { organizationId: true, startAt: true, endAt: true },
+      });
+      return prisma.activity.create({
+        data: {
+          ...base,
+          title,
+          activityTypeCode: 'training',
+          statusCode: 'published',
+          visibilityCode: 'internal',
+          publishedAt: new Date(),
+          location: 'Old place',
+        },
+      });
+    }
+
+    function observeSigning() {
+      return jest
+        .spyOn(app.get(AttachmentStorageOrchestrator), 'resolveDownloadUrl')
+        .mockResolvedValue('synthetic-image');
+    }
+
+    it('filters different owners before count and offset, including an ended department membership', async () => {
+      const restricted = await published('Department media');
+      const accessible = await published('Team media');
+      const ref = { ownerType: 'activity', ownerId: restricted.id };
+      const tags = ['media-scope'];
+      const attach = (ownerId: string) =>
+        createAvailableAttachmentViaApi({
+          ownerType: 'activity',
+          ownerId,
+          tags,
+        });
+      const membership = await prisma.memberOrganizationMembership.create({
+        data: { memberId: memberA.id, organizationId: restricted.organizationId },
+      });
+      await prisma.memberOrganizationMembership.create({
+        data: { memberId: memberB.id, organizationId: restricted.organizationId },
+      });
+      const sign = observeSigning();
+      try {
+        await prisma.activity.update({
+          where: { id: restricted.id },
+          data: { visibilityCode: 'department' },
+        });
+        const first = await attach(accessible.id);
+        const cover = await attach(restricted.id);
+        const second = await attach(accessible.id);
+        await get(path + '/' + cover.id, selfAuth).expect(200);
+        await prisma.memberOrganizationMembership.update({
+          where: { id: membership.id },
+          data: { status: 'ENDED', endedAt: new Date() },
+        });
+        const gallery = await attach(restricted.id);
+        const body = await attach(restricted.id);
+        await prisma.activity.update({
+          where: { id: restricted.id },
+          data: {
+            coverAttachmentId: cover.id,
+            coverImageKey: cover.key,
+            galleryAttachmentIds: [gallery.id],
+            galleryImageKeys: [gallery.key],
+            content: { format: 'markdown', body: '![image](attachment:' + body.id + ')' },
+          },
+        });
+
+        sign.mockClear();
+        for (const item of [cover, gallery, body]) {
+          expectBizError(await get(path + '/' + item.id, selfAuth), BizCode.ATTACHMENT_NOT_FOUND);
+        }
+        expectBizError(
+          await get(path + '/by-owner', selfAuth).query(ref),
+          BizCode.ATTACHMENT_NOT_FOUND,
+        );
+        const filtered = await get(path, selfAuth).query(ref).expect(200);
+        expect(filtered.body.data).toMatchObject({ total: 0, items: [] });
+        expect(sign).not.toHaveBeenCalled();
+
+        for (const [index, expected] of [second, first, null].entries()) {
+          sign.mockClear();
+          const list = await get(path, selfAuth)
+            .query({ tags: tags[0], page: index + 1, pageSize: 1 })
+            .expect(200);
+          expect(list.body.data).toMatchObject({
+            total: 2,
+            items: expected ? [{ id: expected.id, accessUrl: 'synthetic-image' }] : [],
+          });
+          expect(sign.mock.calls.map(([key]) => key)).toEqual(expected ? [expected.key] : []);
+        }
+
+        for (const reader of [otherAuth, superAuth]) {
+          sign.mockClear();
+          const list = await get(path + '/by-owner', reader)
+            .query(ref)
+            .expect(200);
+          expect(list.body.data.total).toBe(3);
+          expect(sign.mock.calls.map(([key]) => key).sort()).toEqual(
+            [cover.key, gallery.key, body.key].sort(),
+          );
+        }
+        await prisma.activity.update({
+          where: { id: restricted.id },
+          data: { visibilityCode: 'internal' },
+        });
+        sign.mockClear();
+        await get(path + '/' + gallery.id, selfAuth).expect(200);
+        expect(sign.mock.calls.map(([key]) => key)).toEqual([gallery.key]);
+        sign.mockClear();
+        expectBizError(await get(path + '/' + gallery.id, adminAuth), BizCode.ATTACHMENT_NOT_FOUND);
+        expect(sign).not.toHaveBeenCalled();
+      } finally {
+        sign.mockRestore();
+      }
+    });
+
+    it('keeps a scoped handler, an uploader and a file reader distinct across requests', async () => {
+      const activity = await published('Scoped handling');
+      const owner = { ownerType: 'activity', ownerId: activity.id };
+      const actor = await createTestUser(app, { username: 'attach-scope' });
+      const member = await prisma.member.create({
+        data: { memberNo: 'M-SCOPE01', ...memberIdentityData('FileHandler') },
+      });
+      await prisma.user.update({ where: { id: actor.id }, data: { memberId: member.id } });
+      const { authHeader } = await loginAs(app, actor.username);
+      const principal = { principalId: actor.id, principalType: 'USER' } as const;
+      const writer = await prisma.rbacRole.create({
+        data: {
+          code: 'media-writer',
+          displayName: 'Media writer',
+          rolePermissions: {
+            create: [
+              { permission: { connect: { code: 'attachment.upload.activity' } } },
+              { permission: { connect: { code: 'attachment.update.activity' } } },
+            ],
+          },
+        },
+      });
+      await prisma.roleBinding.create({
+        data: { ...principal, roleId: writer.id, scopeType: 'GLOBAL' },
+      });
+      const sign = observeSigning();
+      try {
+        const upload = await request(httpServer(app))
+          .post(path)
+          .set('Authorization', authHeader)
+          .send(buildBody(owner))
+          .expect(201);
+        const { id, key } = upload.body.data as { id: string; key: string };
+        expect(upload.body.data.accessUrl).toBeNull();
+        const details = path + '/' + id;
+        const update = await request(httpServer(app))
+          .patch(details)
+          .set('Authorization', authHeader)
+          .send({ description: 'metadata' })
+          .expect(200);
+        expect(update.body.data).toMatchObject({ description: 'metadata', accessUrl: null });
+        expectBizError(await get(details, authHeader), BizCode.ATTACHMENT_NOT_FOUND);
+        const denied = await get(path + '/by-owner', authHeader)
+          .query(owner)
+          .expect(200);
+        expect(denied.body.data).toMatchObject({ total: 0, items: [] });
+        expect(sign).not.toHaveBeenCalled();
+
+        await prisma.activity.update({
+          where: { id: activity.id },
+          data: { coverImageKey: key, coverAttachmentId: id },
+        });
+        await prisma.activityRegistration.create({
+          data: {
+            activityId: activity.id,
+            memberId: member.id,
+            statusCode: 'pass',
+            reviewedAt: new Date(),
+          },
+        });
+        const mine = async (visible: boolean) => {
+          sign.mockClear();
+          const list = await get('/api/app/v1/my/activities', authHeader).expect(200);
+          const history = await get('/api/app/v1/my/registrations', authHeader).expect(200);
+          const url = visible ? 'synthetic-image' : null;
+          expect(list.body.data).toMatchObject({
+            total: 1,
+            items: [{ activityId: activity.id, coverImageUrl: url }],
+          });
+          expect(history.body.data).toMatchObject({
+            total: 1,
+            items: [{ activityId: activity.id, activityCoverImageUrl: url }],
+          });
+          expect(sign.mock.calls.map(([k]) => k)).toEqual(visible ? [key, key] : []);
+        };
+        await mine(true);
+        const reader = await prisma.rbacRole.findUniqueOrThrow({ where: { code: 'member' } });
+        await prisma.roleBinding.create({
+          data: { ...principal, roleId: reader.id, scopeType: 'GLOBAL' },
+        });
+        await get(details, authHeader).expect(200);
+        await prisma.activity.update({
+          where: { id: activity.id },
+          data: { visibilityCode: 'department' },
+        });
+        await mine(false);
+        expectBizError(await get(details, authHeader), BizCode.ATTACHMENT_NOT_FOUND);
+        expect(sign).not.toHaveBeenCalled();
+
+        const handler = await prisma.rbacRole.create({
+          data: {
+            code: 'media-activity-handler',
+            displayName: 'Activity handler',
+            rolePermissions: {
+              create: {
+                permission: {
+                  connectOrCreate: {
+                    where: { code: 'activity.update.record' },
+                    create: {
+                      code: 'activity.update.record',
+                      module: 'activity',
+                      action: 'update',
+                      resourceType: 'record',
+                    },
+                  },
+                },
+              },
+            },
+          },
+        });
+        const grant = await prisma.roleBinding.create({
+          data: {
+            ...principal,
+            roleId: handler.id,
+            scopeType: 'ACTIVITY',
+            scopeActivityId: activity.id,
+          },
+        });
+        await mine(true);
+        await get(details, authHeader).expect(200);
+        await prisma.roleBinding.update({
+          where: { id: grant.id },
+          data: { status: 'ENDED', endedAt: new Date() },
+        });
+        await mine(false);
+        expectBizError(await get(details, authHeader), BizCode.ATTACHMENT_NOT_FOUND);
+        const result = await get(path, authHeader).query(owner).expect(200);
+        expect(result.body.data).toMatchObject({ total: 0, items: [] });
+        expect(sign).not.toHaveBeenCalled();
+      } finally {
+        sign.mockRestore();
+      }
+    });
+
+    it('keeps pass records but checks each person’s current invitation before signing or showing a place', async () => {
+      const event = await published('Invitation media');
+      const activityId = event.id;
+      const ref = { ownerType: 'activity', ownerId: activityId };
+      const registrations = await Promise.all(
+        [memberA, memberB].map(({ id }) =>
+          prisma.activityRegistration.create({
+            data: { memberId: id, activityId, statusCode: 'pass', reviewedAt: new Date() },
+          }),
+        ),
+      );
+      const sign = observeSigning();
+      try {
+        const original = await createAvailableAttachmentViaApi(ref);
+        const images = [original];
+        const currentPlace = 'New meeting place';
+        const read = async (i: number, visible: boolean, place: string) => {
+          const image = images[images.length - 1];
+          const details = path + '/' + image.id;
+          const auth = i === 0 ? selfAuth : otherAuth;
+          const reg = registrations[i];
+          sign.mockClear();
+          const mine = await get('/api/app/v1/my/activities', auth)
+            .query({ registrationStatusCode: 'pass' })
+            .expect(200);
+          expect(mine.body.data).toMatchObject({
+            total: 1,
+            items: [
+              {
+                activityId,
+                myRegistrationId: reg.id,
+                myRegistrationStatusCode: 'pass',
+                myRegisteredAt: reg.registeredAt.toISOString(),
+                coverImageUrl: visible ? 'synthetic-image' : null,
+                location: place,
+              },
+            ],
+          });
+          const history = await get('/api/app/v1/my/registrations', auth)
+            .query({ statusCode: 'pass' })
+            .expect(200);
+          expect(history.body.data).toMatchObject({
+            total: 1,
+            items: [
+              {
+                activityId,
+                id: reg.id,
+                statusCode: 'pass',
+                registeredAt: reg.registeredAt.toISOString(),
+                activityCoverImageUrl: visible ? 'synthetic-image' : null,
+              },
+            ],
+          });
+          expect(JSON.stringify([mine.body.data, history.body.data])).not.toContain(
+            'Private supplement',
+          );
+          expect(sign.mock.calls.map(([key]) => key)).toEqual(
+            visible ? [image.key, image.key] : [],
+          );
+          sign.mockClear();
+          const item = await get(details, auth);
+          const byOwner = await get(path + '/by-owner', auth).query(ref);
+          const all = await get(path, auth).query(ref).expect(200);
+          expect(all.body.data.total).toBe(visible ? images.length : 0);
+          if (visible) {
+            expect(item.body.data).toMatchObject({ id: image.id, accessUrl: 'synthetic-image' });
+            expect(byOwner.body.data.total).toBe(images.length);
+            expect(byOwner.body.data.items.map((row: { id: string }) => row.id).sort()).toEqual(
+              images.map((row) => row.id).sort(),
+            );
+          } else {
+            expectBizError(item, BizCode.ATTACHMENT_NOT_FOUND);
+            expectBizError(byOwner, BizCode.ATTACHMENT_NOT_FOUND);
+          }
+          const expected = [image.key, ...images.flatMap(({ key }) => [key, key])];
+          expect(sign.mock.calls.map(([key]) => key).sort()).toEqual(
+            visible ? expected.sort() : [],
+          );
+        };
+
+        await prisma.activity.update({
+          where: { id: activityId },
+          data: { coverImageKey: original.key, coverAttachmentId: original.id },
+        });
+        await read(0, true, event.location);
+        const replacement = await createAvailableAttachmentViaApi(ref);
+        images.push(replacement);
+        await prisma.activity.update({
+          where: { id: activityId },
+          data: {
+            visibilityCode: 'invitation',
+            isPublicRegistration: false,
+            coverImageKey: replacement.key,
+            coverAttachmentId: replacement.id,
+            location: currentPlace,
+            locationSupplement: 'Private supplement',
+          },
+        });
+        const invite = await prisma.activityInvitation.create({
+          data: {
+            activityId,
+            memberId: memberB.id,
+            statusCode: 'pending',
+            expiresAt: new Date('2099-01-01'),
+          },
+        });
+        await read(0, false, '');
+        await read(1, true, currentPlace);
+        await prisma.activityInvitation.update({
+          where: { id: invite.id },
+          data: { expiresAt: new Date('2020-01-01') },
+        });
+        await read(1, false, '');
+        await prisma.activityInvitation.create({
+          data: {
+            activityId,
+            memberId: memberA.id,
+            statusCode: 'accepted',
+            respondedAt: new Date(),
+            expiresAt: new Date('2099-01-01'),
+          },
+        });
+        await prisma.activityPlace.create({
+          data: {
+            activityId,
+            roleCode: 'primary',
+            name: 'Meeting place',
+            addressText: currentPlace,
+            visibilityCode: 'staff',
+            checkInEligible: false,
+          },
+        });
+        await read(0, true, '');
+        for (const row of registrations) {
+          await expect(
+            prisma.activityRegistration.findUniqueOrThrow({ where: { id: row.id } }),
+          ).resolves.toEqual(row);
+        }
+      } finally {
+        sign.mockRestore();
+      }
+    });
   });
 
   // ============ 权限边界 ============

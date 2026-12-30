@@ -1,3 +1,9 @@
+import { AuthzService } from '../authz/authz.service';
+import {
+  adminActivityMediaQuery,
+  adminMediaReadUntil,
+  selectAdminActivityMedia,
+} from '../activities/app-activity-visibility';
 import { adminDraftScope } from '../activities/activity-draft-access-query';
 import { randomBytes } from 'node:crypto';
 
@@ -193,6 +199,7 @@ export class AttachmentAccessService {
     private readonly storageConsistency: AttachmentStorageOrchestrator,
     private readonly storageSettings: StorageSettingsService,
     @Inject(appConfig.KEY) private readonly cfg: ConfigType<typeof appConfig>,
+    private readonly authz: AuthzService,
   ) {}
 
   // 1. ownerType 双层校验(Q1 v1.0):
@@ -250,21 +257,40 @@ export class AttachmentAccessService {
     }
   }
 
+  // 活动范围在同一快照内判定，存储读取与签名均在事务外。
   async visibleActivities(rows: SafeAttachment[], user: CurrentUserPayload) {
     const ids = [...new Set(rows.filter((r) => r.ownerType === 'activity').map((r) => r.ownerId))];
-    if (!ids.length) return new Set<string>();
-    const found = await this.prisma.activity.findMany({
-      where: {
-        id: { in: ids },
-        deletedAt: null,
-        AND: await adminDraftScope(this.prisma, user, ids),
+    if (!ids.length) return new Map<string, number>();
+    return this.prisma.$transaction(
+      async (tx) => {
+        const { where, scope } = await adminActivityMediaQuery(tx, this.authz, user, ids);
+        const found = await tx.activity.findMany({
+          where: { id: { in: ids }, ...where },
+          select: selectAdminActivityMedia(user.memberId),
+        });
+        return new Map(found.map((row) => [row.id, adminMediaReadUntil(row, user, scope)]));
       },
-      select: { id: true },
-    });
-    return new Set(found.map((r) => r.id));
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
-  async assertActivityVisible(
+  async assertActivityReadable(id: string, user: CurrentUserPayload) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const { where, scope } = await adminActivityMediaQuery(tx, this.authz, user, [id]);
+        const row = await tx.activity.findFirst({
+          where: { id, ...where },
+          select: selectAdminActivityMedia(user.memberId),
+        });
+        if (!row) throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+        return adminMediaReadUntil(row, user, scope);
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  // 上传、编辑与删除沿用各自的办理授权及私稿保护。写入资格不代表可以下载。
+  async assertActivityWriteScope(
     id: string,
     user: CurrentUserPayload,
     client: Prisma.TransactionClient = this.prisma,
@@ -507,7 +533,7 @@ export class AttachmentAccessService {
     user: CurrentUserPayload,
     row: SafeAttachment,
     certificateMemberById?: ReadonlyMap<string, string>,
-    visibleActivities?: ReadonlySet<string>,
+    visibleActivities?: ReadonlyMap<string, number>,
   ): Promise<boolean> {
     if (row.ownerType === 'activity') {
       if (
@@ -540,8 +566,8 @@ export class AttachmentAccessService {
   }
 
   // accessUrl 只能经 durable ledger 的 pinned locator + HEAD 证明后生成；失败降级 null。
-  async toResponseDto(row: SafeAttachment): Promise<AttachmentResponseDto> {
-    const accessUrl = await this.resolveAccessUrl(row.key, row.expireAt);
+  async toResponseDto(row: SafeAttachment, readUntil?: number): Promise<AttachmentResponseDto> {
+    const accessUrl = await this.resolveAccessUrl(row.key, row.expireAt, readUntil);
     return { ...row, accessUrl };
   }
 
@@ -555,7 +581,12 @@ export class AttachmentAccessService {
   }
 
   // expireAt 在本单点生效；调用方只给 key 时补查 Attachment 行。
-  async resolveAccessUrl(key: string, expireAt?: Date | null): Promise<string | null> {
+  async resolveAccessUrl(
+    key: string,
+    expireAt?: Date | null,
+    readUntil = Infinity,
+  ): Promise<string | null> {
+    if (Date.now() >= readUntil) return null;
     const effectiveExpireAt =
       expireAt === undefined
         ? ((
@@ -565,11 +596,16 @@ export class AttachmentAccessService {
             })
           )?.expireAt ?? null)
         : expireAt;
-    if (effectiveExpireAt !== null && effectiveExpireAt.getTime() <= Date.now()) {
+    const now = Date.now();
+    if (now >= readUntil || (effectiveExpireAt !== null && effectiveExpireAt.getTime() <= now)) {
       return null;
     }
     const settings = await this.storageSettings.getActiveSettings();
-    return this.storageConsistency.resolveDownloadUrl(key, settings?.downloadUrlTtlSeconds ?? 300);
+    const ttl = settings?.downloadUrlTtlSeconds ?? 300;
+    if (readUntil === Infinity) return this.storageConsistency.resolveDownloadUrl(key, ttl);
+    if (Date.now() >= readUntil) return null;
+    const url = await this.storageConsistency.resolveDownloadUrl(key, ttl, readUntil);
+    return Date.now() < readUntil ? url : null;
   }
 
   // 沿 §6.4.2 + Q-10-3 + Q-10-4:`attachments/<env>/<yyyy>/<mm>/<dd>/<random>.<ext>`

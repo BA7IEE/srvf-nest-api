@@ -2,7 +2,16 @@ import { assertAdminDraftVisible } from './activity-draft-access-query';
 import { isPrivateDraft } from './activity-draft-privacy';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { readActivityGrades } from './qualification-rule-set-version.service';
-import { assertActivityReadAudience } from './app-activity-visibility';
+import {
+  ACTIVITY_STATUS_COMPLETED,
+  USER_VISIBLE_STATUS_CODES,
+  assertActivityReadAudience,
+} from './app-activity-visibility';
+export {
+  ACTIVITY_STATUS_COMPLETED,
+  ACTIVITY_STATUS_PUBLISHED,
+  USER_VISIBLE_STATUS_CODES,
+} from './app-activity-visibility';
 import { selectPlaceAudience, visibleLocation } from './app-activity-place-audience';
 import { Injectable } from '@nestjs/common';
 import { DictItemStatus, DictTypeStatus, OrganizationStatus, Prisma, Role } from '@prisma/client';
@@ -23,8 +32,6 @@ export const DICT_TYPE_ACTIVITY_TYPE = 'activity_type';
 export const DICT_TYPE_GENDER_REQUIREMENT = 'gender_requirement';
 
 export const ACTIVITY_STATUS_DRAFT = 'draft';
-export const ACTIVITY_STATUS_PUBLISHED = 'published';
-export const ACTIVITY_STATUS_COMPLETED = 'completed';
 export const ACTIVITY_STATUS_CANCELLED = 'cancelled';
 export const ACTIVITY_STATUS_TERMINATED = 'terminated';
 
@@ -54,12 +61,6 @@ export const PUBLISHED_ACTIVITY_DISPLAY_FIELDS = [
 export const PUBLISHED_ACTIVITY_DISPLAY_FIELD_SET = new Set<keyof UpdateActivityDto>(
   PUBLISHED_ACTIVITY_DISPLAY_FIELDS,
 );
-
-// USER 角色可见的状态白名单(Q-A7)。
-export const USER_VISIBLE_STATUS_CODES = [
-  ACTIVITY_STATUS_PUBLISHED,
-  ACTIVITY_STATUS_COMPLETED,
-] as const;
 
 export function assertActivityStatusReadable(statusCode: string, actor: CurrentUserPayload) {
   if (actor.role === Role.USER && !USER_VISIBLE_STATUS_CODES.some((code) => code === statusCode)) {

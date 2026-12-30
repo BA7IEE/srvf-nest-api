@@ -294,7 +294,11 @@ export class AttachmentStorageOrchestrator {
   }
 
   // 所有 Attachment resolver（含 content trusted key）统一先证明 Attachment 行 + ledger + HEAD。
-  async resolveDownloadUrl(key: string, expiresIn: number): Promise<string | null> {
+  async resolveDownloadUrl(
+    key: string,
+    expiresIn: number,
+    readUntil = Infinity,
+  ): Promise<string | null> {
     const attachment = await this.prisma.attachment.findUnique({
       where: { key },
       select: {
@@ -336,6 +340,8 @@ export class AttachmentStorageOrchestrator {
       } else if (!(await this.reconciliation.promoteBackfillAvailable(object, locator, head))) {
         return null;
       }
+      // 对象核验可能跨过调用方给出的读取期限。到点不向 provider 发起新请求。
+      if (Date.now() >= readUntil) return null;
       const result = await pinnedProviderOf(this.provider).generateDownloadUrlAt(locator, {
         key,
         expiresIn,
@@ -344,7 +350,7 @@ export class AttachmentStorageOrchestrator {
         where: { id: object.id, state: 'available' },
         data: { lastProviderCheckedAt: new Date() },
       });
-      if (linearized.count !== 1) return null;
+      if (linearized.count !== 1 || Date.now() >= readUntil) return null;
       return result.url;
     } catch (error) {
       if (error instanceof StorageObjectIntegrityMismatchError && object.state === 'available') {

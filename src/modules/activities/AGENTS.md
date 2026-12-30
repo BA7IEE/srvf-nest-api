@@ -18,6 +18,11 @@
   invitation仅本人accepted或未过期pending，myInvitations不泄露他人。
   岗位列表仅published+公开报名，live余量/canRegister实时计算；
   _memberId扩展槽不因暂未用于where删掉，MyActivities始终本人范围。
+- 我的活动、我的报名保留本人记录。按页复用手机活动详情的当前可见范围，
+  无权时封面为 null，我的活动地点为空字符串。有权时仍单独判断地点受众。
+  通用附件按后台活动详情范围和独立的附件读取权限检查，私人稿件另核归属。
+  只凭本人待接受邀请可读时，最晚一份到期即停止申请新链接，个人页不再带出当前地点。
+  已接受邀请和各入口原有的独立读取依据仍有效。
 - ACTIVITY_RESPONSIBILITY_WORKFLOW_ENABLED在dev/test默认false，production/smoke显式；
   关闭沿旧Admin，开启后pending冻结、published直改20037、发布原子生成唯一owner。
   production仍需preflight、补责任/reviewer、drain全fleet，禁止混档，不能以smoke已开替代生产证据。

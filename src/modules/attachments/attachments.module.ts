@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { StorageModule } from '../storage/storage.module';
 import { DatabaseModule } from '../../database/database.module';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
+import { AuthzModule } from '../authz/authz.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { AttachmentAuditRecorder } from './attachment-audit-recorder';
 import { AttachmentContentValidator } from './attachment-content-validator';
@@ -36,7 +37,7 @@ import { ActivityMarkdownImageCopyService } from './activity-markdown-image-copy
 // building block)。沿 docs/archive/api-surface-migration-plan.md §3.3 / §6 Phase 4。`AttachmentsController`
 // 已收为 `@Controller('admin/v1/attachments')`,无前缀共享、无注册顺序约束。
 @Module({
-  imports: [DatabaseModule, PermissionsModule, AuditLogsModule, StorageModule],
+  imports: [DatabaseModule, PermissionsModule, AuthzModule, AuditLogsModule, StorageModule],
   controllers: [AttachmentsController],
   providers: [
     AttachmentAccessService,
