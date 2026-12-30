@@ -99,7 +99,6 @@ interface PublishedActivityEffect {
   activityId: string;
   activityTitle: string;
   startAt: Date;
-  location: string;
   publishedAt: Date;
   requiresInsurance: boolean;
   isPublicRegistration: boolean;
@@ -1916,7 +1915,6 @@ export class ActivityPublishReviewService {
         id: true,
         title: true,
         startAt: true,
-        location: true,
         publishedAt: true,
         requiresInsurance: true,
         isPublicRegistration: true,
@@ -1934,7 +1932,6 @@ export class ActivityPublishReviewService {
       startAt: activity.startAt,
       visibilityCode: activity.visibilityCode,
       organizationId: activity.organizationId,
-      location: activity.location,
       publishedAt: activity.publishedAt,
       requiresInsurance: activity.requiresInsurance,
       isPublicRegistration: activity.isPublicRegistration,

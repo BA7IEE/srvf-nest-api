@@ -162,6 +162,9 @@ initial通知initiator，change只当前ACTIVE owner，缺失不回退publishedB
 四类活动producer仅收FrozenRecipientCohort，不自查受众/责任；
 cohortKey先回捞后重算，命中不查recipient，legacy广播也显式盖broadcast-visibility章。
 
+新活动招募的广播与定向通知共用正文，保留标题、北京时间和保险提示。
+地点请在活动详情中查看，按查看时的活动范围和地点受众判断。通知不另存地址、集合点或线上加入方式。
+
 audienceTagCodes仅string[]有效：null沿legacy，[]为全ACTIVE未删Member，
 非空有效标签OR去重；初发限公开报名。组织维度与标签AND，
 null/[]均不按组织收窄，非空用closure子树含自身+effective membership（业务事件时刻）。

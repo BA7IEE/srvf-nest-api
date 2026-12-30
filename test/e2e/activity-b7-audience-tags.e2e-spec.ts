@@ -153,7 +153,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
         startAt: '2099-08-01T01:00:00.000Z',
         endAt: '2099-08-01T05:00:00.000Z',
         registrationDeadline: deadline,
-        location: '深圳',
+        location: '合成全员集合点',
         ...activityMapPoint,
         allocationModeCode: 'first_come',
         isPublicRegistration: true,
@@ -173,7 +173,12 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
       .patch(`/api/admin/v1/activities/${activity.body.data.id}/publish-with-audience-tags`)
       .set('Authorization', superAdminAuth)
       .send({ requiresInsuranceConfirmed: true, audienceTagCodes: [] });
+    const intents = await prisma.notificationOutboxIntent.findMany({
+      where: { aggregateType: 'activity', aggregateId: activity.body.data.id as string },
+      select: { eventType: true, destinationRef: true, payload: true },
+    });
     if (expired) {
+      expect(intents).toEqual([]);
       expectBizError(published, BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
       await expect(
         prisma.activity.findUniqueOrThrow({
@@ -184,6 +189,22 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
     } else {
       expect(published.status).toBe(200);
       expect(published.body.data.statusCode).toBe('published');
+      const members = await prisma.member.findMany({
+        where: { status: 'ACTIVE', deletedAt: null },
+        select: { id: true },
+      });
+      expect(members.length).toBeGreaterThan(0);
+      expect(intents.map((row) => row.destinationRef).sort()).toEqual(
+        members.map((member) => member.id).sort(),
+      );
+      for (const intent of intents) {
+        expect(intent.eventType).toBe('notification.targeted');
+        expect(intent.payload).toMatchObject({
+          body: '「B7 空标签发布活动」已发布，开始时间 2099-08-01 09:00（北京时间），地点请在活动详情中查看。',
+          recipientFreeze: { basisKind: 'all-active-members', cohortSize: members.length },
+        });
+      }
+      expect(JSON.stringify(intents)).not.toContain('合成全员集合点');
     }
   });
 
@@ -283,7 +304,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
         startAt: '2099-08-02T01:00:00.000Z',
         endAt: '2099-08-02T05:00:00.000Z',
         registrationDeadline: '2099-08-01T12:00:00.000Z',
-        location: '深圳',
+        location: '合成双标签集合点',
         ...activityMapPoint,
         allocationModeCode: 'first_come',
         isPublicRegistration: true,
@@ -332,6 +353,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
           recipientMemberId: targetMemberId,
           notificationTypeCode: 'activity-published',
           title: '新活动已发布',
+          body: '「B7 双标签定向发布活动」已发布，开始时间 2099-08-02 09:00（北京时间），地点请在活动详情中查看。',
           channels: ['in-app'],
         }),
       ),
@@ -357,11 +379,15 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
     expect(changedTags.status).toBe(200);
     const snapshotAfterTagChange = await prisma.notificationOutboxIntent.findMany({
       where: { aggregateType: 'activity', aggregateId: activityId },
-      select: { destinationRef: true },
+      select: { destinationRef: true, payload: true },
       orderBy: { destinationRef: 'asc' },
     });
     expect(snapshotAfterTagChange.map((intent) => intent.destinationRef)).toEqual(
       expectedMemberIds,
+    );
+    expect(JSON.stringify(intents)).not.toContain('合成双标签集合点');
+    expect(snapshotAfterTagChange.map((intent) => intent.payload)).toEqual(
+      intents.map((intent) => intent.payload),
     );
   });
 
@@ -483,7 +509,7 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
           startAt: '2099-08-03T01:00:00.000Z',
           endAt: '2099-08-03T05:00:00.000Z',
           registrationDeadline: '2099-08-02T12:00:00.000Z',
-          location: '深圳',
+          location: '合成审核集合点',
           ...activityMapPoint,
           allocationModeCode: 'first_come',
           isPublicRegistration: true,
@@ -642,11 +668,18 @@ describe('activity B7 audience tags over real Admin/System HTTP', () => {
 
       const publishIntents = await workflowPrisma.notificationOutboxIntent.findMany({
         where: { aggregateType: 'activity', aggregateId: activityId },
-        select: { destinationRef: true, eventType: true },
+        select: { destinationRef: true, eventType: true, payload: true },
       });
       expect(publishIntents).toEqual([
-        { destinationRef: audienceMember.id, eventType: 'notification.targeted' },
+        {
+          destinationRef: audienceMember.id,
+          eventType: 'notification.targeted',
+          payload: expect.objectContaining({
+            body: '「B7 工作流定向发布活动」已发布，开始时间 2099-08-03 09:00（北京时间），地点请在活动详情中查看。',
+          }),
+        },
       ]);
+      expect(JSON.stringify(publishIntents)).not.toContain('合成审核集合点');
       const approvalAudit = await workflowPrisma.auditLog.findFirstOrThrow({
         where: { event: 'activity.publish', resourceId: activityId },
         orderBy: { createdAt: 'desc' },

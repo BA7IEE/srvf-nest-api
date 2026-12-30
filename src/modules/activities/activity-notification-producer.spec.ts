@@ -276,7 +276,7 @@ describe('ActivityNotificationProducer', () => {
       activityTitle: '公开演练',
       publishedAt: new Date('2026-07-27T00:00:01.000Z'),
       startAt: new Date('2026-08-01T08:00:00.000Z'),
-      location: '梧桐山',
+      location: '合成集合点丙',
       requiresInsurance: true,
     };
     const audience = await frozenBroadcast(base.publishedAt);
@@ -301,7 +301,7 @@ describe('ActivityNotificationProducer', () => {
         payload: {
           notificationTypeCode: 'activity-published',
           title: '新活动已发布',
-          body: '「公开演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点 梧桐山。 本活动要求有效保险，请在报名前确认覆盖期。',
+          body: '「公开演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点请在活动详情中查看。 本活动要求有效保险，请在报名前确认覆盖期。',
           visibilityCode: 'member',
           recipientFreeze: stampOf(
             'activity-publish-audience:act-1:2026-07-27T00:00:01.000Z',
@@ -347,19 +347,23 @@ describe('ActivityNotificationProducer', () => {
       messageEnabled: true,
       corpId: 'corp-sample',
     });
-    await producer.enqueuePublishedWithAudienceTags(tx as unknown as Prisma.TransactionClient, {
+    const notice = {
       activityId: 'act-1',
       activityTitle: '受众标签演练',
       publishedAt: new Date('2026-07-27T00:00:02.000Z'),
       startAt: new Date('2026-08-01T08:00:00.000Z'),
-      location: '梧桐山',
+      location: '合成集合点丙',
       requiresInsurance: false,
       cohort: await frozenRoster(
         'activity-publish-audience:act-1:2026-07-27T00:00:02.000Z',
         ['member-1', 'member-2'],
         new Date('2026-07-27T00:00:02.000Z'),
       ),
-    });
+    };
+    await producer.enqueuePublishedWithAudienceTags(
+      tx as unknown as Prisma.TransactionClient,
+      notice,
+    );
 
     expect(outbox.enqueue).not.toHaveBeenCalled();
     expect(outbox.enqueueMany).toHaveBeenCalledWith(
@@ -372,7 +376,7 @@ describe('ActivityNotificationProducer', () => {
             recipientMemberId: 'member-1',
             notificationTypeCode: 'activity-published',
             title: '新活动已发布',
-            body: '「受众标签演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点 梧桐山。',
+            body: '「受众标签演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点请在活动详情中查看。',
             channels: ['in-app'],
             recipientFreeze: stampOf(
               'activity-publish-audience:act-1:2026-07-27T00:00:02.000Z',
@@ -394,7 +398,7 @@ describe('ActivityNotificationProducer', () => {
             recipientMemberId: 'member-2',
             notificationTypeCode: 'activity-published',
             title: '新活动已发布',
-            body: '「受众标签演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点 梧桐山。',
+            body: '「受众标签演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点请在活动详情中查看。',
             channels: ['in-app'],
             recipientFreeze: stampOf(
               'activity-publish-audience:act-1:2026-07-27T00:00:02.000Z',
@@ -411,6 +415,53 @@ describe('ActivityNotificationProducer', () => {
       ],
       tx,
     );
+  });
+
+  it.each([true, false])('空标签按全员定向，开放报名为 %s 时也不保存加入方式', async (open) => {
+    const { outbox, producer } = makeFixture();
+    const tx = {
+      ...emptyOutboxTx,
+      member: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'm2' }, { id: 'm1' }, { id: 'm2' }]),
+      },
+    } as unknown as Prisma.TransactionClient;
+    const at = new Date('2026-07-27T00:00:01.000Z');
+    const audience = await freezeAudienceTags(tx, {
+      publication: { visibilityCode: 'internal', organizationId: 'org-1' },
+      activityId: 'act-1',
+      audienceTagCodes: [],
+      at,
+    });
+    // 模拟带额外字段的旧调用者。只保留原题、时间和保险提示。
+    const input = {
+      activityId: 'act-1',
+      activityTitle: '线上集合地点说明会',
+      publishedAt: at,
+      startAt: new Date('2026-08-01T08:00:12.000Z'),
+      location: '合成线上房间甲',
+      locationSupplement: '合成加入说明乙',
+      requiresInsurance: true,
+      isPublicRegistration: open,
+      audience,
+    };
+    await producer.enqueuePublished(tx, input);
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+    expect(outbox.enqueueMany).toHaveBeenCalledTimes(open ? 1 : 0);
+    if (!open) return;
+
+    const intents = outbox.enqueueMany.mock.calls[0][0];
+    expect(intents.map((row) => row.destinationRef)).toEqual(['m1', 'm2']);
+    for (const intent of intents) {
+      expect(intent.payload).toEqual({
+        recipientMemberId: intent.destinationRef,
+        notificationTypeCode: 'activity-published',
+        title: '新活动已发布',
+        body: '「线上集合地点说明会」已发布，开始时间 2026-08-01 16:00:12（北京时间），地点请在活动详情中查看。 本活动要求有效保险，请在报名前确认覆盖期。',
+        channels: ['in-app'],
+        recipientFreeze: audience.stamp,
+      });
+    }
+    expect(JSON.stringify(intents)).not.toMatch(/合成线上房间甲|合成加入说明乙/);
   });
 
   it('直接改期:payload 保留新旧安排与保险提示', async () => {
