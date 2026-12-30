@@ -23,6 +23,7 @@
   D8-OPS 现场两次授权、证据包、结算只读及排空未执行；AI 不运行 `--execute`。
 - E3 来源/映射证明与影子复核能力已仓内交付，31 类真实映射继续 hold；
   shadow/Gate 关闭，真实业务未验收。详见 [影子对账](ops/contribution-shadow-reconciliation.md)。
+- [分类时长单场验收](ops/activity-time-ledger.md#单场分类时长验收) 常规大样本为 1000 人，准备事务上限为 180 秒。2000 身份等原硬边界、R5 受限准入以及生产启用条件各自保留。
 - E4 关闭时，新活动按活动类型和考勤角色匹配 ContributionRule。选择政策不等于启用 policy_v1。启用新版须单独批准并核对规则、目录及写入前置，见[贡献结算](ops/activity-contribution-settlement.md)。已冻结版本不随开关重算。
   首次空库演练无历史业务数据。新环境按同版迁移初始化，已存在的库禁止清空重建。历史失败、验收与预算见
   [R5 发布准备](plans/activity-os-r5-limited500-release-readiness.md) 和

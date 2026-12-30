@@ -577,6 +577,108 @@ describe('D4 classification aggregation', () => {
     );
   });
 
+  it('reconciles a thousand distinct people and still accepts the next valid slice', () => {
+    const population = Array.from({ length: 1000 }, (_, i) => ({
+      participationIdentityId: 'worker-' + i,
+      memberId: 'person-' + i,
+      pending: false,
+    }));
+    const segments = population.flatMap(({ participationIdentityId, memberId }, i) =>
+      Array.from({ length: i === 0 ? 1 : i === 1 ? 9 : 5 }, (_, j) => {
+        const start = Date.parse('2026-09-12T08:00:00.000Z') + j * 60001;
+        return segment(
+          'source-' + i + '-' + j,
+          new Date(start).toISOString(),
+          new Date(start + (i === 0 ? 3_600_000 : 60_000)).toISOString(),
+          participationIdentityId,
+          memberId,
+        );
+      }),
+    );
+    const split = (row: CurrentParticipationSegment, extra = false) => {
+      if (!row.checkOutAt) throw new Error('closed segment required');
+      const start = row.checkInAt.getTime();
+      const codes = [
+        'volunteer_service',
+        'training',
+        'organization',
+        'non_creditable',
+        'volunteer_service',
+        ...(extra ? ['training' as const] : []),
+      ] as const;
+      const width = (row.checkOutAt.getTime() - start) / codes.length;
+      return allocation(
+        row,
+        frozen,
+        codes.map((categoryCode, j) => ({
+          categoryCode,
+          intervalKindCode: 'service_segment',
+          startAt: new Date(start + j * width).toISOString(),
+          endAt: new Date(start + (j + 1) * width).toISOString(),
+        })),
+      );
+    };
+    const allocations = segments.map((row) => split(row));
+    const input = {
+      activityId: 'activity-1',
+      population,
+      segments,
+      allocations,
+      policies: [frozen],
+    };
+    expect(segments).toHaveLength(5000);
+    expect(allocations.reduce((sum, row) => sum + row.slices.length, 0)).toBe(25000);
+    const result = buildTimeSettlementBuckets(input);
+    expect(result.bucketCount).toBe(4000);
+    expect(result.sourceCount).toBe(20000);
+    expect(new Set(result.buckets.map((row) => row.participationIdentityId)).size).toBe(1000);
+    const raw = BigInt(3600 + 4999 * 60) * 1000n;
+    expect(
+      result.buckets.reduce((sum, row) => sum + (row.rawCalculatedMilliseconds ?? 0n), 0n),
+    ).toBe(raw);
+    expect(result.buckets.reduce((sum, row) => sum + row.rawRecognizedMilliseconds, 0n)).toBe(raw);
+    expect(result.buckets.reduce((sum, row) => sum + row.recognizedSeconds, 0)).toBe(
+      3600 + 360 + 998 * 300,
+    );
+    const second = (rows: typeof result.buckets) =>
+      Object.fromEntries(
+        rows
+          .filter((row) => row.participationIdentityId === 'worker-1')
+          .map((row) => [row.categoryCode, row.recognizedSeconds]),
+      );
+    const perSecond = policy(
+      { rounding: { mode: 'floor', quantumSeconds: 1 } },
+      'policy-version-2',
+    );
+    const nine = segments.slice(1, 10);
+    const other = buildTimeSettlementBuckets({
+      ...input,
+      population: [population[1]],
+      segments: nine,
+      policies: [perSecond],
+      allocations: nine.map((row) => allocation(row, perSecond, split(row).slices)),
+    });
+    expect(second(other.buckets)).toEqual({
+      volunteer_service: 216,
+      training: 108,
+      organization: 108,
+      non_creditable: 108,
+    });
+    expect(second(result.buckets)).toEqual({
+      volunteer_service: 180,
+      training: 60,
+      organization: 60,
+      non_creditable: 60,
+    });
+    const more = [split(segments[0], true), ...allocations.slice(1)];
+    expect(more.reduce((sum, row) => sum + row.slices.length, 0)).toBe(25001);
+    const actual = buildTimeSettlementBuckets({ ...input, allocations: more });
+    expect(actual.bucketCount).toBe(4000);
+    expect(actual.sourceCount).toBe(20000);
+    expect(actual.bucketContentHash).not.toBe(result.bucketContentHash);
+    expect(actual.buckets.reduce((sum, row) => sum + row.rawRecognizedMilliseconds, 0n)).toBe(raw);
+  }, 60_000);
+
   it('supports 2000 identities, 10000 segments, 50000 slices, 8000 buckets and 40000 source rows; rejects slice 50001', () => {
     const allPopulation = Array.from({ length: 2000 }, (_, i) => ({
       participationIdentityId: 'identity-' + i,

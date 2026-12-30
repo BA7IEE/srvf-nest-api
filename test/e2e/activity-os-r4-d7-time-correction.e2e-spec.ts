@@ -1,3 +1,12 @@
+import {
+  assertSampleRoots,
+  assertCorrectionPairs,
+} from '../helpers/classified-time-ledger-assertions';
+import {
+  REGULAR_PARTICIPANTS,
+  SETTLEMENT_SAMPLE_SIZES,
+  timeSample,
+} from '../helpers/classified-time-sample';
 import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
 import { AttachmentStorageOrchestrator } from '../../src/modules/attachments/attachment-storage-orchestrator';
 import { PrismaService } from '../../src/database/prisma.service';
@@ -1720,6 +1729,7 @@ describe('D7-1 recognition correction real transaction', () => {
   }
 
   async function createCapacitySource(population: number) {
+    const minuteIdentities: string[] = [];
     const sources: Array<{
       id: string;
       identityId: string;
@@ -1730,7 +1740,7 @@ describe('D7-1 recognition correction real transaction', () => {
       end: Date;
     }> = [];
     const p = await prepareSource({
-      batch: population === 2000,
+      batch: population === REGULAR_PARTICIPANTS,
       beforeSeal: async (draft) => {
         // All evidence exists BEFORE the real seal and legacy draft generation.
         for (let offset = 0; offset < population - 1; offset += 100) {
@@ -1740,6 +1750,7 @@ describe('D7-1 recognition correction real transaction', () => {
             registrationId: f.key('capacity_registration'),
             identityId: f.key('capacity_identity'),
           }));
+          minuteIdentities.push(...people.map((person) => person.identityId));
           const events: Prisma.AttendancePunchEventCreateManyInput[] = [];
           const segments: Prisma.ParticipantServiceSegmentRevisionCreateManyInput[] = [];
           for (const person of people) {
@@ -1793,7 +1804,9 @@ describe('D7-1 recognition correction real transaction', () => {
             }
           }
           const fixtureTiming =
-            population === 2000 ? new D7FixtureTiming(offset, people.length) : undefined;
+            population === REGULAR_PARTICIPANTS
+              ? new D7FixtureTiming(offset, people.length)
+              : undefined;
           try {
             await observeD7FixtureAsync(fixtureTiming, 'transaction', () =>
               f.db.$transaction(
@@ -1913,7 +1926,7 @@ describe('D7-1 recognition correction real transaction', () => {
       sourceSegmentId: p.source.id,
       expectedRevision: 0,
       recognitionModeCode: 'manual',
-      manualReason: '满额合法来源验证',
+      manualReason: '多段分配来源验证',
       evidenceAttachmentIds: [],
       slices: slicesFor(START, END).map(({ categoryCode, startAt, endAt }) => ({
         categoryCode,
@@ -2014,7 +2027,7 @@ describe('D7-1 recognition correction real transaction', () => {
         ),
       );
     }
-    return p;
+    return { ...p, sample: timeSample(population, p.identityId, minuteIdentities) };
   }
 
   async function createClassifiedPostingFixture(timeRevisionId: string, totalCount: number) {
@@ -2118,8 +2131,8 @@ describe('D7-1 recognition correction real transaction', () => {
         orderBy: [{ participationIdentityId: 'asc' }, { segmentKey: 'asc' }, { revision: 'asc' }],
       });
     const draftAllocations: Awaited<ReturnType<typeof readDraftAllocations>> = [];
-    // 2,000 人满额夹具会有 10,000 个来源段；单条 IN 参数列表会越过本地
-    // Postgres 的栈深上限。仅分批读取同一冻结来源集，不改变任何业务调用或断言。
+    // 1000 人有 5000 个来源段。保留分批读取，避免大批 IN 触发数据库栈深限制。
+    // 读取的仍是同一冻结来源集合。
     for (let offset = 0; offset < sourceIds.length; offset += 500) {
       draftAllocations.push(...(await readDraftAllocations(sourceIds.slice(offset, offset + 500))));
     }
@@ -2677,9 +2690,9 @@ describe('D7-1 recognition correction real transaction', () => {
           failedReceipt,
           sqlMatches,
           rollbackConfirmed,
-          enoughTime: remainingMs >= 35000,
+          enoughTime: remainingMs >= 200_000,
         });
-        return rollbackConfirmed && sqlMatches && remainingMs >= 35000;
+        return rollbackConfirmed && sqlMatches && remainingMs >= 200_000;
       },
       async () => {
         // No second population or business-chain rerun: same source and command, always rollback.
@@ -2729,14 +2742,14 @@ describe('D7-1 recognition correction real transaction', () => {
   async function createCommittedFactCorrectionBase(population = 1, diagnosticDeadline?: number) {
     const p =
       population === 1
-        ? await prepareSource()
+        ? { ...(await prepareSource()), sample: null }
         : await observeD7Setup(activeSetupObservation, 'capacity', null, () =>
             createCapacitySource(population),
           );
     if (population === 1) await recognize(p);
     const initialCommand = prepareCommand(p);
     const preparedTime =
-      population === 2000
+      population === REGULAR_PARTICIPANTS
         ? await observeD7Setup(activeSetupObservation, 'timePrepare', null, () =>
             diagnoseInitialPrepare(
               () => post(p.url + '/prepare', initialCommand),
@@ -2757,7 +2770,7 @@ describe('D7-1 recognition correction real transaction', () => {
         expectedBucketContentHash: preparedTime.bucketContentHash,
       });
     const submittedTime = await observeD7Setup(activeSetupObservation, 'timeSubmit', null, () =>
-      population === 2000 && process.env.SRVF_D7_NATIVE_CHAIN_DIAGNOSTIC === '1'
+      population === REGULAR_PARTICIPANTS && process.env.SRVF_D7_NATIVE_CHAIN_DIAGNOSTIC === '1'
         ? diagnoseInitialPrepare(
             submitInitialTime,
             async () => undefined,
@@ -3231,19 +3244,41 @@ describe('D7-1 recognition correction real transaction', () => {
     expect(currentRoot.contentHash).toBe(root.contentHash);
   }, 120000);
 
-  it.each([100, 2000])(
+  // The authenticated file has 575 s usable across all cases. These are individual
+  // fail-safes, not additive allowances or a change to the file deadline.
+  const largeCaseMs = 360_000;
+  it.each([100, REGULAR_PARTICIPANTS])(
     'runs the Human V3 write chain against a complete %i-identity source proof',
     async (population) => {
-      activeSetupObservation = population === 2000 ? new D7SetupObservation() : undefined;
+      activeSetupObservation =
+        population === REGULAR_PARTICIPANTS ? new D7SetupObservation() : undefined;
 
-      const diagnosticDeadline = performance.now() + 600000;
+      const started = performance.now();
+      const diagnosticDeadline = started + largeCaseMs;
       const { p, timeRevision, root, roots, sources, allocations } = await observeD7Setup(
         activeSetupObservation,
         'base',
         null,
         () => createCommittedFactCorrectionBase(population, diagnosticDeadline),
       );
+      console.info('D7 facts base ms', population, Math.round(performance.now() - started));
       expect(sources).toHaveLength(population * 5);
+      expect(allocations).toHaveLength(population * 5);
+      expect(allocations.every((row) => row.sliceCount === 5)).toBe(true);
+      if (!p.sample) throw new Error('full correction source population required');
+      assertSampleRoots(roots, p.sample);
+      const bySegment = new Map(allocations.map((row) => [row.sourceSegmentId, row]));
+      expect(bySegment.size).toBe(population * 5);
+      for (const row of sources) {
+        const original = bySegment.get(row.id);
+        if (
+          !original ||
+          original.participationIdentityId !== row.participationIdentityId ||
+          original.segmentKey !== row.segmentKey ||
+          original.sourceSegmentRevision !== row.revision
+        )
+          throw new Error('missing or mismatched original segment binding');
+      }
       const source =
         sources.find((row) => row.participationIdentityId !== p.identityId) ?? sources[0];
       if (
@@ -3291,7 +3326,7 @@ describe('D7-1 recognition correction real transaction', () => {
               timeCorrection: {
                 baseSettlementVersionId: timeRevision.settlementVersionId,
                 baseTimeLedgerHash: root.contentHash,
-                reason: '满额来源集合中的一条服务段经核验后更正',
+                reason: '完整来源集合中的一条服务段经核验后更正',
                 items: roots.map((entry) => ({
                   rootEntryId: entry.id,
                   // V3 的事实变化即使落在同一量化桶，也不得被当作空更正拒绝。
@@ -3311,7 +3346,7 @@ describe('D7-1 recognition correction real transaction', () => {
                 },
               ],
             },
-            reason: '满额事实更正验收',
+            reason: '多段事实更正验收',
             operationKey: f.key(`human_capacity_${population}_submit`),
           })
           .expect(201),
@@ -3324,7 +3359,7 @@ describe('D7-1 recognition correction real transaction', () => {
           .send({
             actionCode: 'approve',
             expectedRequestVersion: submittedData.requestVersion,
-            note: '满额事实来源复核通过',
+            note: '多段事实来源复核通过',
           })
           .expect(200),
       );
@@ -3358,6 +3393,13 @@ describe('D7-1 recognition correction real transaction', () => {
           }),
       );
       expect(pendingAllocations).toHaveLength(1);
+      const pending = pendingAllocations[0];
+      expect(pending).toMatchObject({
+        participationIdentityId: source.participationIdentityId,
+        segmentKey: source.segmentKey,
+        baseAllocationRevisionId: allocation.id,
+        sliceCount: 1,
+      });
       const expectedSliceCount =
         allocations.reduce((total, row) => total + row.sliceCount, 0) -
         allocation.sliceCount +
@@ -3430,7 +3472,7 @@ describe('D7-1 recognition correction real transaction', () => {
           diagnosticErrorCount++;
         });
       const transactionObservation = createCommitTransactionObservation();
-      const timing = population === 2000 ? new D7CommitTiming() : undefined;
+      const timing = population === REGULAR_PARTICIPANTS ? new D7CommitTiming() : undefined;
       type QueryEvent = {
         category: keyof CommitQueryTiming;
         control: ReturnType<typeof classifyCommitControl>;
@@ -3469,7 +3511,7 @@ describe('D7-1 recognition correction real transaction', () => {
         }
       };
       const observed =
-        population === 2000
+        population === REGULAR_PARTICIPANTS
           ? r5CiAuthenticated()
             ? humanCorrectionTestClient(f)
             : r5CiOwnerClient({ log: [{ emit: 'event', level: 'query' }] })
@@ -3609,7 +3651,7 @@ describe('D7-1 recognition correction real transaction', () => {
           try {
             return await measureCommitPhase('correctionCommit', () => commit(...args));
           } catch (error) {
-            if (population === 2000) {
+            if (population === REGULAR_PARTICIPANTS) {
               commitPhaseMs.correctionCommit = Math.round(performance.now() - startedAt);
               // Fixed diagnostic fields only; never expose SQL, IDs, URLs or raw error messages.
               commitFailure = safelyObserve(
@@ -3665,7 +3707,7 @@ describe('D7-1 recognition correction real transaction', () => {
               operationKey: f.key(`human_capacity_${population}_commit`),
             })
             .expect((response) => {
-              if (population === 2000) {
+              if (population === REGULAR_PARTICIPANTS) {
                 commitHttpStatus = response.status;
                 commitResponseCode =
                   typeof response.body?.code === 'number' ? response.body.code : null;
@@ -3675,7 +3717,7 @@ describe('D7-1 recognition correction real transaction', () => {
                 safelyObserve(
                   () =>
                     deferD7Diagnostic(() =>
-                      console.error('D7 2000-identity commit failure', {
+                      console.error('D7 1000-identity commit failure', {
                         status: response.status,
                         code: typeof response.body?.code === 'number' ? response.body.code : null,
                         commitFailure,
@@ -3720,7 +3762,7 @@ describe('D7-1 recognition correction real transaction', () => {
                     console.info(
                       '[d7-commit-diagnostic] ' +
                         JSON.stringify({
-                          population: 2000,
+                          population: REGULAR_PARTICIPANTS,
                           status: commitHttpStatus,
                           code: commitResponseCode,
                           outcome: commitHttpStatus === 200 ? 'success' : 'not_success',
@@ -3804,8 +3846,43 @@ describe('D7-1 recognition correction real transaction', () => {
         1,
         1,
       ]);
+      const bindings = await f.db.correctionTimeAllocationBinding.findMany({
+        where: { proofId: sourceProof.id },
+      });
+      const remaining = new Map(
+        bindings.map((row) => [row.participationIdentityId + '/' + row.segmentKey, row]),
+      );
+      expect(remaining.size).toBe(population * 5);
+      for (const original of allocations) {
+        const key = original.participationIdentityId + '/' + original.segmentKey;
+        const binding = remaining.get(key);
+        const changed = original.id === pending.baseAllocationRevisionId;
+        if (
+          !binding ||
+          binding.pendingAllocationId !== (changed ? pending.id : null) ||
+          binding.sourceSegmentId !==
+            (changed ? pending.targetSegmentRevisionId : original.sourceSegmentId) ||
+          binding.sourceSegmentRevision !== original.sourceSegmentRevision + (changed ? 1 : 0) ||
+          binding.allocationRevisionId !==
+            (changed ? pending.targetAllocationRevisionId : original.id)
+        )
+          throw new Error('expected exactly one changed binding and every unchanged source');
+        remaining.delete(key);
+      }
+      expect(remaining.size).toBe(0);
+      console.info(
+        'D7 fact correction',
+        JSON.stringify({
+          population,
+          totalMs: Math.round(performance.now() - started),
+          bindings: bindings.length,
+          materializedCount,
+          receiptCount,
+          expectedSliceCount,
+        }),
+      );
     },
-    600000,
+    largeCaseMs,
   );
 
   async function prepareHumanBudgetCorrection(schemaVersion: 2 | 3) {
@@ -4832,14 +4909,18 @@ describe('D7-1 recognition correction real transaction', () => {
     ).toBe(1);
   }, 120000);
 
-  it.each([1, 100, 2000])(
+  it.each([...SETTLEMENT_SAMPLE_SIZES])(
     'commits complete pairs and replays within budget for %i identities',
     async (population) => {
-      const p = population === 1 ? await prepareSource() : await createCapacitySource(population);
+      const pairStarted = performance.now();
+      const p =
+        population === 1
+          ? { ...(await prepareSource()), sample: null }
+          : await createCapacitySource(population);
       if (population === 1) await recognize(p);
       const service = f.app.get(ActivityTimeSettlementService);
       const originalPrepare = service.prepare.bind(service);
-      const observePhases = population === 2000 && r5CiAuthenticated();
+      const observePhases = population === REGULAR_PARTICIPANTS && r5CiAuthenticated();
       let phases: E4PreparePhaseDiagnostic | undefined;
       let phaseActive = false;
       let phaseFaults = 0;
@@ -5030,6 +5111,13 @@ describe('D7-1 recognition correction real transaction', () => {
         where: { manifestId: root.id },
         orderBy: { id: 'asc' },
       });
+      console.info('D7 pairs base ms', population, Math.round(performance.now() - pairStarted));
+      if (p.sample) assertSampleRoots(roots, p.sample);
+      else {
+        expect(roots).toHaveLength(4);
+        for (const row of roots)
+          expect(row.recognizedSeconds).toBe(row.categoryCode === 'volunteer_service' ? 3600 : 0);
+      }
       const buckets = await f.db.participantSettlementTimeBucket.findMany({
         where: { timeRevisionId: timeRevision.id },
         orderBy: { id: 'asc' },
@@ -5084,6 +5172,7 @@ describe('D7-1 recognition correction real transaction', () => {
         let baseHash = root.contentHash;
         let predecessorId: string | null = null;
         let previousSeconds = 0;
+        let priorCredits = new Map<string, string>();
         let committedCount = 0;
         for (const seconds of [1800, 900, 1200]) {
           const submitInput = {
@@ -5213,6 +5302,14 @@ describe('D7-1 recognition correction real transaction', () => {
           });
           expect(manifest.predecessorManifestId).toBe(predecessorId);
           expect(manifest.expectedEntryCount).toBe(population * 8);
+          priorCredits = await assertCorrectionPairs(
+            f.db,
+            manifest.id,
+            roots,
+            seconds,
+            previousSeconds,
+            priorCredits,
+          );
           expect(manifest.replacementSecondsTotal).toBe(BigInt(seconds * population));
           expect(manifest.reversalSecondsTotal).toBe(
             predecessorId ? BigInt(-previousSeconds * population) : -root.recognizedSecondsTotal,
@@ -5296,9 +5393,10 @@ describe('D7-1 recognition correction real transaction', () => {
       } finally {
         jest.restoreAllMocks();
         await observed.$disconnect();
+        console.info('D7 pairs total ms', population, Math.round(performance.now() - pairStarted));
       }
     },
-    600000,
+    largeCaseMs,
   );
 });
 

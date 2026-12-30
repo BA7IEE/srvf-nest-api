@@ -1,3 +1,4 @@
+import { ActivityContributionSettlementQueryService } from './activity-contribution-settlement-query.service';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { Prisma, Role, UserStatus, type ActivitySettlementTimeRevision } from '@prisma/client';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
@@ -252,7 +253,7 @@ describe('D4 write orchestration and replay safety', () => {
       expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
         isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
         maxWait: 2000,
-        timeout: method === 'prepare' ? 60000 : SETTLEMENT_SUBMIT_TX_TIMEOUT_MS,
+        timeout: method === 'prepare' ? 180_000 : SETTLEMENT_SUBMIT_TX_TIMEOUT_MS,
       });
       expect(receiptLookup).toHaveBeenCalledWith({
         where: {
@@ -411,7 +412,7 @@ describe('D4 write orchestration and replay safety', () => {
     expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
       maxWait: 2000,
-      timeout: 60000,
+      timeout: 180_000,
     });
     expect(audit.log).not.toHaveBeenCalled();
   });
@@ -472,6 +473,92 @@ describe('D4 write orchestration and replay safety', () => {
     contributions.prepareTimeInTx.mockResolvedValue(regime === 'policy_v1' ? proof : null);
     return { response, revision, createRevision, createReceipt, executeRaw, proof };
   }
+
+  it.each(['stale', 'revoked', 'replay', 'conflict', 'next'])(
+    'active policy_v1 admits only a current new revision to segment reads: %s',
+    async (mode) => {
+      const f = freshPrepare();
+      contributions.usesLaunchAdmission = true;
+      const admission = new ActivityContributionSettlementQueryService();
+      contributions.assertNewNativeActivityInTx.mockImplementation(() =>
+        admission.assertLaunchActivityInTx(tx, activityId),
+      );
+      const counts = [
+        jest.spyOn(tx.activityParticipationIdentity, 'count').mockResolvedValue(1),
+        jest.spyOn(tx.participantServiceSegmentRevision, 'count').mockResolvedValue(1),
+        jest.spyOn(tx.attendancePunchEvent, 'count').mockResolvedValue(2),
+      ];
+      const read = jest
+        .spyOn(tx.participantServiceSegmentRevision, 'findMany')
+        .mockResolvedValue([]);
+      const latest = jest
+        .spyOn(tx.activitySettlementTimeRevision, 'findFirst')
+        .mockResolvedValue(parent);
+      if (mode === 'revoked') {
+        let calls = 0;
+        access.authorize.mockImplementation(() => {
+          if (++calls === 4) throw new BizException(BizCode.FORBIDDEN);
+          return Promise.resolve({ actor });
+        });
+      }
+      const saved = mode === 'replay' || mode === 'conflict' ? receipt() : null;
+      const command = {
+        ...prepare,
+        expectedTimeRevision: mode === 'next' || mode === 'conflict' ? 1 : 0,
+      };
+      const attempt = service.prepare(activityId, command, actor, meta);
+      if (mode === 'next') {
+        await attempt;
+        expect(f.createRevision.mock.calls[0][0].data).toMatchObject({
+          revision: 2,
+          previousTimeRevisionId: parent.id,
+        });
+      } else if (mode === 'replay') await expect(attempt).resolves.toEqual(saved?.resultJson);
+      else
+        await expect(attempt).rejects.toMatchObject({
+          biz:
+            mode === 'revoked'
+              ? BizCode.FORBIDDEN
+              : mode === 'conflict'
+                ? BizCode.ACTIVITY_TIME_SETTLEMENT_COMMAND_CONFLICT
+                : BizCode.ACTIVITY_TIME_SETTLEMENT_STALE,
+        });
+      const writes = Number(mode === 'next');
+      expect(latest).toHaveBeenCalledTimes(Number(mode === 'stale' || mode === 'next'));
+      for (const spy of [
+        ...counts,
+        read,
+        queries.evaluateInTx,
+        contributions.prepareTimeInTx,
+        f.createRevision,
+        f.createReceipt,
+      ])
+        expect(spy).toHaveBeenCalledTimes(writes);
+      expect(queries.readSourceSetInTx).toHaveBeenCalledTimes(2 * writes);
+      expect(f.executeRaw).toHaveBeenCalledTimes(3 * writes);
+      expect(audit.log).toHaveBeenCalledTimes(writes + Number(mode === 'replay'));
+    },
+  );
+
+  it('rejects a stale revision from another device under the run lock before recalculating any sources', async () => {
+    const fresh = freshPrepare('legacy');
+    const latest = jest
+      .spyOn(tx.activitySettlementTimeRevision, 'findFirst')
+      .mockResolvedValue(parent);
+    await expect(
+      service.prepare(activityId, { ...prepare, operationKey: 'second-device' }, actor, meta),
+    ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_TIME_SETTLEMENT_STALE });
+    expect(latest.mock.invocationCallOrder[0]).toBeGreaterThan(
+      segments.lockActivityForTimeAllocationWrite.mock.invocationCallOrder[0],
+    );
+    expect(queries.readDraftContextInTx).toHaveBeenCalled();
+    expect(queries.readSourceSetInTx).not.toHaveBeenCalled();
+    expect(queries.evaluateInTx).not.toHaveBeenCalled();
+    expect(fresh.createRevision).not.toHaveBeenCalled();
+    expect(fresh.createReceipt).not.toHaveBeenCalled();
+    expect(fresh.executeRaw).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
 
   it('locks pre-wait references and evaluates only the subsequent complete source read', async () => {
     const f = freshPrepare('legacy');
@@ -934,7 +1021,7 @@ describe('D4 write orchestration and replay safety', () => {
     expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
       maxWait: 2000,
-      timeout: 60000,
+      timeout: 180_000,
     });
   });
 

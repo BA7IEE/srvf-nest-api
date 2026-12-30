@@ -43,7 +43,7 @@ const LOCATIONS = [
   'src/modules/attendances/participation-segment.facade.ts',
 ] as const;
 
-export type D5RequestContext = { phase: 'prepare' | 'submit'; population: 1 | 100 | 2000 };
+export type D5RequestContext = { phase: 'prepare' | 'submit'; population: 1 | 100 | 1000 };
 type Signals = {
   errorType: string;
   databaseCodes: string[];

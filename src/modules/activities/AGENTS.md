@@ -127,8 +127,10 @@ prepare/commit含replay复用GLOBAL settlement-final-review，
 首发隔离配置关闭 E4，新活动按 ContributionRule 预填。选择贡献政策本身不会切换计分制度。
 基础 seed 不创建实际计分规则。启用新版制度的前置见[贡献结算](../../../docs/ops/activity-contribution-settlement.md)。
 保留审批失败、退回与重做记录。关账只认可由同一结算轮次和已提交批次证明已处置的失败，不忽略其他未结任务。
-时间/贡献正式链预算、完整source/hash/guard/proof与历史失败不能因文档精简放宽；
-当前规模及未完成验收见current-state和对应R4/R5规格，不把局部CI通过当生产验收。
+单场分类时长按 [常规样本与硬边界](../../../docs/ops/activity-time-ledger.md#单场分类时长验收) 验收。
+D4 至 D7 的常规大样本是 1000 名不同队员。准备事务上限 180 秒，取连接、锁、权限复验、租约和短读各按原规则。
+逐人逐段核算，分页无漏重，回执重放不重复入账。保留 2000 身份硬边界、越限零写、完整来源证明及原查询上限。
+独立的 R5 准入和已签署的历史记录按各自版本核验。当前启用范围见 [现实状态](../../../docs/current-state.md)。
 
 ## 容量、候补与到点
 

@@ -6,6 +6,8 @@
 
 切换为 `active` 需要单独确认适用政策、规则初始化和运行条件，验证新活动、结算、更正、限额和积分入账后才能替换当前路径。隔离测试结果不能代替启用批准。
 
+D4 至 D7 日常单场的样本、等待、逐人对账和失败恢复，按 [分类时长单场验收](activity-time-ledger.md#单场分类时长验收) 执行。下文 E4 专项的 maximum 取证、受限准入、审批条件和旧回执仍以各自对象和版本为准。
+
 ## 1. 配置与制度
 
 配置归 `src/config/app.config.ts` 的 `contributionSettlementMode`，环境变量为 `ACTIVITY_E4_CONTRIBUTION_SETTLEMENT_MODE`。

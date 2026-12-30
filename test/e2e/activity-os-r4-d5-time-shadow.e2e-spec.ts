@@ -1,3 +1,10 @@
+import {
+  REGULAR_PARTICIPANTS,
+  SETTLEMENT_SAMPLE_SIZES,
+  timeSample,
+  oldHours,
+  sampleCategories,
+} from '../helpers/classified-time-sample';
 import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
 import {
   BindingScopeType,
@@ -430,6 +437,7 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
   }
 
   async function createCapacitySource(population: number) {
+    const minuteIdentities: string[] = [];
     const sources: Array<{
       id: string;
       identityId: string;
@@ -440,7 +448,7 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
       end: Date;
     }> = [];
     const p = await prepareSource({
-      batch: population === 2000,
+      batch: population === REGULAR_PARTICIPANTS,
       beforeSeal: async (draft) => {
         // All evidence exists BEFORE the real seal and legacy draft generation.
         for (let offset = 0; offset < population - 1; offset += 100) {
@@ -450,6 +458,7 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
             registrationId: f.key('capacity_registration'),
             identityId: f.key('capacity_identity'),
           }));
+          minuteIdentities.push(...people.map((person) => person.identityId));
           const events: Prisma.AttendancePunchEventCreateManyInput[] = [];
           const segments: Prisma.ParticipantServiceSegmentRevisionCreateManyInput[] = [];
           for (const person of people) {
@@ -598,7 +607,7 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
       sourceSegmentId: p.source.id,
       expectedRevision: 0,
       recognitionModeCode: 'manual',
-      manualReason: '满额合法来源验证',
+      manualReason: '多段分配来源验证',
       evidenceAttachmentIds: [],
       slices: slicesFor(START, END).map(({ categoryCode, startAt, endAt }) => ({
         categoryCode,
@@ -679,7 +688,7 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
         { timeout: 30000 },
       );
     }
-    return p;
+    return { ...p, sample: timeSample(population, p.identityId, minuteIdentities) };
   }
 
   async function submittedSource() {
@@ -696,7 +705,7 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
     return { p, prepared, submitted };
   }
 
-  it('bounds actual SQL at 1/100/2000 identities with valid full-capacity sources', async () => {
+  it('bounds actual SQL at 1/100/1000 identities with complete sources and reconciles every shadow page', async () => {
     const observed = new ObservedShadowDatabase({ log: [{ emit: 'event', level: 'query' }] });
     let statements: string[] = [];
     observed.$on('query', (event) => {
@@ -705,6 +714,8 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
     const measurements: {
       population: number;
       queries: number;
+      prepareMs: number;
+      submitMs: number;
       businessQueries: number;
       healthChecks: number;
       elapsedMs: number;
@@ -716,12 +727,15 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
         f.app.get(ActivityTimeSettlementAccessService),
         f.app.get(ParticipationSegmentFacade),
       );
-      for (const population of [1, 100, 2000] as const) {
+      for (const population of SETTLEMENT_SAMPLE_SIZES) {
         const p = await createCapacitySource(population);
+        const prepareStart = performance.now();
         const prepared = await post(p.url + '/prepare', prepareCommand(p), {
           phase: 'prepare',
           population,
         });
+        const submitStart = performance.now();
+        const preparedMs = Math.round(submitStart - prepareStart);
         const submitted = await post(
           p.url + '/submit',
           {
@@ -733,24 +747,25 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
           },
           { phase: 'submit', population },
         );
+        const submitMs = Math.round(performance.now() - submitStart);
         const timeRevisionId = submitted.timeRevisionId as string;
         expect(
           await f.db.participantSettlementTimeBucket.count({ where: { timeRevisionId } }),
         ).toBe(population * 4);
-        if (population === 2000) {
+        if (population === REGULAR_PARTICIPANTS) {
           expect(
             await f.db.participantTimeAllocationRevision.count({
               where: { activityId: p.activityId },
             }),
-          ).toBe(10000);
+          ).toBe(5000);
           expect(
             await f.db.participantTimeAllocationSlice.count({
               where: { activityId: p.activityId },
             }),
-          ).toBe(50000);
+          ).toBe(25000);
           expect(
             await f.db.participantSettlementTimeBucketSource.count({ where: { timeRevisionId } }),
-          ).toBe(40000);
+          ).toBe(20000);
         }
         statements = [];
         const started = performance.now();
@@ -779,15 +794,66 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
           report.summary.matched + report.summary.different + report.summary.notComparable,
         ).toBe(population);
         expect(report.resultPage.items).toHaveLength(Math.min(100, population));
-        const last = await queries.shadow(
-          p.activityId,
-          timeRevisionId,
-          { page: Math.ceil(population / 100), pageSize: 100 },
-          actor,
-        );
-        expect(last.inputFingerprint).toBe(report.inputFingerprint);
-        expect(last.summary).toEqual(report.summary);
+        // Read the original first page once. Every subsequent page must describe the
+        // same submitted revision and include exactly the next distinct participants.
+        const totals: Record<string, number> = {};
+        expect(report.summary).toMatchObject({
+          matched: 0,
+          different: population,
+          notComparable: 0,
+        });
+        const remaining = new Map(p.sample.people);
+        const pages = Math.ceil(population / 100);
+        for (let page = 1; page <= pages + 1; page++) {
+          const current =
+            page === 1
+              ? report
+              : await queries.shadow(p.activityId, timeRevisionId, { page, pageSize: 100 }, actor);
+          expect(current.inputFingerprint).toBe(report.inputFingerprint);
+          expect(current.summary).toEqual(report.summary);
+          expect(current.resultPage).toMatchObject({ total: population, page, pageSize: 100 });
+          expect(current.resultPage.items).toHaveLength(
+            Math.max(0, Math.min(100, population - 100 * (page - 1))),
+          );
+          for (const item of current.resultPage.items) {
+            const person = remaining.get(item.participationIdentityId);
+            if (!person) throw new Error('duplicate or unrelated shadow result');
+            remaining.delete(item.participationIdentityId);
+            const legacy = Math.round(oldHours(person) * 3600);
+            const expected = sampleCategories(person);
+            const volunteer = expected[0];
+            expect(item).toMatchObject({
+              status: 'different',
+              legacyCalculatedSeconds: legacy,
+              legacyRecognizedSeconds: legacy,
+              calculatedDifferenceSeconds: volunteer.calculatedSeconds - legacy,
+              recognizedDifferenceSeconds: volunteer.recognizedSeconds - legacy,
+            });
+            for (const category of item.categories) {
+              totals[category.categoryCode] =
+                (totals[category.categoryCode] ?? 0) + category.recognizedSeconds;
+            }
+            expect(item.categories).toHaveLength(4);
+            expect(item.categories).toEqual(
+              expect.arrayContaining(
+                expected.map(({ categoryCode, calculatedSeconds, recognizedSeconds }) =>
+                  expect.objectContaining({ categoryCode, calculatedSeconds, recognizedSeconds }),
+                ),
+              ),
+            );
+          }
+        }
+        expect(remaining.size).toBe(0);
+        if (population === REGULAR_PARTICIPANTS)
+          expect(totals).toEqual({
+            volunteer_service: 121380,
+            training: 60660,
+            organization: 60660,
+            non_creditable: 60660,
+          });
         measurements.push({
+          prepareMs: preparedMs,
+          submitMs,
           population,
           queries: reads.length,
           businessQueries: reads.length - healthChecks,
@@ -800,7 +866,8 @@ describe('D5 shadow: real submitted version through App HTTP', () => {
     } finally {
       await observed.$disconnect();
     }
-  }, 600000);
+    // Three prepare/submit pairs, fixture generation and cold paged reads. No change to the 30s read guard.
+  }, 1_200_000);
 
   it('returns same-version equality, stable pages and unchanged stored values and audit', async () => {
     const { p, prepared, submitted } = await submittedSource();

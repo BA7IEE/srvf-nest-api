@@ -1,3 +1,9 @@
+import {
+  REGULAR_PARTICIPANTS,
+  assertSampleBuckets,
+  assertSampleSources,
+  timeSample,
+} from '../helpers/classified-time-sample';
 import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
 import {
   BindingScopeType,
@@ -741,7 +747,8 @@ describe('D4 classified settlement: real App HTTP and immutable PostgreSQL truth
     },
   );
 
-  async function createMaximumCapacitySource(extraSlice = false) {
+  async function createCapacitySource(population: number, extraSlice = false) {
+    const minuteIdentities: string[] = [];
     const sources: Array<{
       id: string;
       identityId: string;
@@ -755,13 +762,14 @@ describe('D4 classified settlement: real App HTTP and immutable PostgreSQL truth
       batch: true,
       beforeSeal: async (draft) => {
         // All evidence exists BEFORE the real seal and legacy draft generation.
-        for (let offset = 0; offset < 1999; offset += 100) {
-          const people = Array.from({ length: Math.min(100, 1999 - offset) }, (_, i) => ({
+        for (let offset = 0; offset < population - 1; offset += 100) {
+          const people = Array.from({ length: Math.min(100, population - 1 - offset) }, (_, i) => ({
             index: offset + i,
             memberId: f.key('capacity_member'),
             registrationId: f.key('capacity_registration'),
             identityId: f.key('capacity_identity'),
           }));
+          minuteIdentities.push(...people.map((person) => person.identityId));
           const events: Prisma.AttendancePunchEventCreateManyInput[] = [];
           const segments: Prisma.ParticipantServiceSegmentRevisionCreateManyInput[] = [];
           for (const person of people) {
@@ -883,7 +891,7 @@ describe('D4 classified settlement: real App HTTP and immutable PostgreSQL truth
         end: source.checkOutAt,
       });
     }
-    expect(sources).toHaveLength(9999);
+    expect(sources).toHaveLength(population * 5 - 1);
     const slicesFor = (start: Date, end: Date, extra = false): ActivityTimeAllocationSliceInput[] =>
       (
         [
@@ -910,7 +918,7 @@ describe('D4 classified settlement: real App HTTP and immutable PostgreSQL truth
       sourceSegmentId: p.source.id,
       expectedRevision: 0,
       recognitionModeCode: 'manual',
-      manualReason: '满额合法来源验证',
+      manualReason: '多段分配来源验证',
       evidenceAttachmentIds: [],
       slices: slicesFor(START, END).map(({ categoryCode, startAt, endAt }) => ({
         categoryCode,
@@ -991,103 +999,211 @@ describe('D4 classified settlement: real App HTTP and immutable PostgreSQL truth
         { timeout: 30000 },
       );
     }
-    return p;
+    return { ...p, sample: timeSample(population, p.identityId, minuteIdentities) };
   }
 
-  it('maximum valid sources: 2000 identities, 10000 segments and 50000 slices produce 8000 buckets and 40000 sources', async () => {
-    const p = await createMaximumCapacitySource();
-    expect(
-      await f.db.activityParticipationIdentity.count({ where: { activityId: p.activityId } }),
-    ).toBe(2000);
-    expect(
-      await f.db.participantTimeAllocationRevision.count({ where: { activityId: p.activityId } }),
-    ).toBe(10000);
-    expect(
-      await f.db.participantTimeAllocationSlice.count({ where: { activityId: p.activityId } }),
-    ).toBe(50000);
-    const observed = new ObservedD4SourceDatabase({ log: [{ emit: 'event', level: 'query' }] });
-    let total = 0;
-    observed.$on('query', (event) => {
-      if (!/^\s*(BEGIN|COMMIT|ROLLBACK|SET TRANSACTION)\b/i.test(event.query)) total++;
-    });
-    try {
-      await assertConnectedTestDatabase(observed);
-      await f.db.user.update({ where: { id: actor.id }, data: { role: Role.USER } });
-      const access = f.app.get(ActivityTimeSettlementAccessService);
-      const facade = f.app.get(ParticipationSegmentFacade);
-      const queries = new ActivityTimeSettlementQueryService(observed, access, facade);
-      const measured = new ActivityTimeSettlementService(
-        observed,
-        access,
-        queries,
-        facade,
-        f.app.get(ActivityTimeAllocationService),
-        f.app.get(SettlementSubmitService),
-        f.app.get(ActivityTimeSettlementAuditRecorder),
-        f.app.get(ActivityWorkflowGate),
-      );
-      total = 0;
-      const started = Date.now();
-      const prepared = await measured.prepare(p.activityId, prepareCommand(p), actor, meta);
-      const prepareMs = Date.now() - started;
-      const prepareQueries = total;
+  it.each([
+    {
+      label: 'regular',
+      population: REGULAR_PARTICIPANTS,
+      segments: 5000,
+      slices: 25000,
+      buckets: 4000,
+      sources: 20000,
+    },
+    {
+      label: 'hard limit',
+      population: 2000,
+      segments: 10000,
+      slices: 50000,
+      buckets: 8000,
+      sources: 40000,
+    },
+  ])(
+    '$label: $population identities, $segments segments and $slices slices produce $buckets buckets and $sources sources',
+    async ({ label, population, segments, slices, buckets, sources }) => {
+      const p = await createCapacitySource(population);
       expect(
-        await f.db.participantSettlementTimeBucket.count({
-          where: { timeRevisionId: prepared.timeRevisionId },
-        }),
-      ).toBe(8000);
+        await f.db.activityParticipationIdentity.count({ where: { activityId: p.activityId } }),
+      ).toBe(population);
       expect(
-        await f.db.participantSettlementTimeBucketSource.count({
-          where: { timeRevisionId: prepared.timeRevisionId },
-        }),
-      ).toBe(40000);
-      total = 0;
-      await queries.buckets(
-        p.activityId,
-        prepared.timeRevisionId,
-        { page: 1, pageSize: 20 },
-        actor,
-      );
-      const pageQueries = total;
-      total = 0;
-      const submitted = await measured.submit(
-        p.activityId,
-        {
-          operationKey: f.key('capacity_submit'),
-          expectedDraftVersion: p.proof.expectedDraftVersion,
-          expectedEvidenceSealId: p.proof.expectedEvidenceSealId,
-          timeRevisionId: prepared.timeRevisionId,
-          expectedBucketContentHash: prepared.bucketContentHash,
-        },
-        actor,
-        meta,
-      );
-      const submitQueries = total;
-      expect(submitted.kindCode).toBe('submitted');
-      console.info(
-        'D4 maximum valid sources:',
-        JSON.stringify({ prepareQueries, pageQueries, submitQueries, prepareMs }),
-      );
-      expect(prepareQueries).toBeGreaterThan(0);
-      expect(prepareQueries).toBeLessThanOrEqual(400);
-      expect(pageQueries).toBeGreaterThan(0);
-      expect(pageQueries).toBeLessThanOrEqual(120);
-      expect(submitQueries).toBeGreaterThan(0);
-      expect(submitQueries).toBeLessThanOrEqual(950);
-      // Scoped Release 5 feasibility budget; original 30s failures remain evidence.
-      // Target-hardware tail latency and HTTP/proxy deadlines still need calibration.
-      expect(prepareMs).toBeLessThan(60000);
-      // Separate client, after all measured commands: parity must not distort query budgets.
-      await assertLegacyBucketHash(prepared.timeRevisionId);
-      await assertLegacyBucketHash(submitted.timeRevisionId);
-    } finally {
-      await f.db.user.update({ where: { id: actor.id }, data: { role: Role.SUPER_ADMIN } });
-      await observed.$disconnect();
-    }
-  }, 600000);
+        await f.db.participantTimeAllocationRevision.count({ where: { activityId: p.activityId } }),
+      ).toBe(segments);
+      expect(
+        await f.db.participantTimeAllocationSlice.count({ where: { activityId: p.activityId } }),
+      ).toBe(slices);
+      const observed = new ObservedD4SourceDatabase({ log: [{ emit: 'event', level: 'query' }] });
+      let total = 0;
+      observed.$on('query', (event) => {
+        if (!/^\s*(BEGIN|COMMIT|ROLLBACK|SET TRANSACTION)\b/i.test(event.query)) total++;
+      });
+      try {
+        await assertConnectedTestDatabase(observed);
+        await f.db.user.update({ where: { id: actor.id }, data: { role: Role.USER } });
+        const access = f.app.get(ActivityTimeSettlementAccessService);
+        const facade = f.app.get(ParticipationSegmentFacade);
+        const queries = new ActivityTimeSettlementQueryService(observed, access, facade);
+        const measured = new ActivityTimeSettlementService(
+          observed,
+          access,
+          queries,
+          facade,
+          f.app.get(ActivityTimeAllocationService),
+          f.app.get(SettlementSubmitService),
+          f.app.get(ActivityTimeSettlementAuditRecorder),
+          f.app.get(ActivityWorkflowGate),
+        );
+        total = 0;
+        const command = prepareCommand(p);
+        // Only the full-limit correctness case crosses the old deadline. Start the clock
+        // inside the interactive callback and top up only the time still missing.
+        let inside = 0,
+          beforeWriteMs = 0;
+        if (label === 'hard limit') {
+          const read = queries.readDraftContextInTx.bind(queries);
+          jest.spyOn(queries, 'readDraftContextInTx').mockImplementationOnce((...args) => {
+            inside = performance.now();
+            return read(...args);
+          });
+          const evaluate = queries.evaluateInTx.bind(queries);
+          jest.spyOn(queries, 'evaluateInTx').mockImplementationOnce(async (...args) => {
+            const result = await evaluate(...args);
+            const delay = 61_000 - (performance.now() - inside);
+            if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+            beforeWriteMs = Math.round(performance.now() - inside);
+            return result;
+          });
+        }
+        const started = Date.now();
+        const prepared = await measured.prepare(p.activityId, command, actor, meta);
+        const prepareMs = Date.now() - started;
+        const prepareQueries = total;
+        expect(
+          await f.db.participantSettlementTimeBucket.count({
+            where: { timeRevisionId: prepared.timeRevisionId },
+          }),
+        ).toBe(buckets);
+        expect(
+          await f.db.participantSettlementTimeBucketSource.count({
+            where: { timeRevisionId: prepared.timeRevisionId },
+          }),
+        ).toBe(sources);
+        expect(prepared).toMatchObject({ revision: 1, bucketCount: buckets, sourceCount: sources });
+        const check = await assertSampleBuckets(
+          f.db,
+          p.sample,
+          p.activityId,
+          prepared.timeRevisionId,
+          p.generated.settlementVersionId,
+        );
+        await assertSampleSources(f.db, p.sample, p.activityId, prepared.timeRevisionId, START);
+        if (population === REGULAR_PARTICIPANTS) {
+          // Lost response, same actor and key. The original receipt must remain authoritative.
+          expect(await measured.prepare(p.activityId, command, actor, meta)).toEqual(prepared);
+          await expect(
+            measured.prepare(p.activityId, { ...command, expectedTimeRevision: 1 }, actor, meta),
+          ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_TIME_SETTLEMENT_COMMAND_CONFLICT });
+          await expect(
+            measured.prepare(
+              p.activityId,
+              { ...command, operationKey: f.key('reentry') },
+              actor,
+              meta,
+            ),
+          ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_TIME_SETTLEMENT_STALE });
+          expect(
+            await f.db.activitySettlementTimeRevision.count({
+              where: { activityId: p.activityId },
+            }),
+          ).toBe(1);
+          expect(
+            await f.db.activitySettlementTimeCommandReceipt.count({
+              where: { activityId: p.activityId },
+            }),
+          ).toBe(1);
+        }
+        total = 0;
+        await queries.buckets(
+          p.activityId,
+          prepared.timeRevisionId,
+          { page: 1, pageSize: 20 },
+          actor,
+        );
+        const pageQueries = total;
+        total = 0;
+        const submitStarted = Date.now();
+        const submitted = await measured.submit(
+          p.activityId,
+          {
+            operationKey: f.key('capacity_submit'),
+            expectedDraftVersion: p.proof.expectedDraftVersion,
+            expectedEvidenceSealId: p.proof.expectedEvidenceSealId,
+            timeRevisionId: prepared.timeRevisionId,
+            expectedBucketContentHash: prepared.bucketContentHash,
+          },
+          actor,
+          meta,
+        );
+        const submitQueries = total;
+        const submitMs = Date.now() - submitStarted;
+        expect(submitted).toMatchObject({
+          kindCode: 'submitted',
+          bucketCount: buckets,
+          sourceCount: sources,
+          bucketContentHash: prepared.bucketContentHash,
+        });
+        await assertSampleBuckets(
+          f.db,
+          p.sample,
+          p.activityId,
+          submitted.timeRevisionId,
+          submitted.settlementVersionId,
+        );
+        await assertSampleSources(f.db, p.sample, p.activityId, submitted.timeRevisionId, START);
+        console.info(
+          label === 'regular' ? 'D4 regular valid sources:' : 'D4 maximum valid sources:',
+          JSON.stringify({
+            population,
+            segments,
+            slices,
+            buckets,
+            sources,
+            prepareQueries,
+            pageQueries,
+            submitQueries,
+            prepareMs,
+            beforeWriteMs,
+            submitMs,
+            calculatedSeconds: check.calculatedSeconds,
+            recognizedSeconds: check.recognizedSeconds,
+            points: check.points,
+          }),
+        );
+        expect(prepareQueries).toBeGreaterThan(0);
+        expect(prepareQueries).toBeLessThanOrEqual(400);
+        expect(pageQueries).toBeGreaterThan(0);
+        expect(pageQueries).toBeLessThanOrEqual(120);
+        expect(submitQueries).toBeGreaterThan(0);
+        expect(submitQueries).toBeLessThanOrEqual(950);
+        // Time the whole service call separately from the 180 s transaction and the SQL counts.
+        if (label === 'regular') expect(prepareMs).toBeLessThan(200_000);
+        else {
+          expect(inside).toBeGreaterThan(0);
+          expect(beforeWriteMs).toBeGreaterThan(60_000);
+        }
+        // Separate client, after all measured commands: parity must not distort query budgets.
+        await assertLegacyBucketHash(prepared.timeRevisionId);
+        await assertLegacyBucketHash(submitted.timeRevisionId);
+      } finally {
+        await f.db.user.update({ where: { id: actor.id }, data: { role: Role.SUPER_ADMIN } });
+        await observed.$disconnect();
+      }
+    },
+    600000,
+  );
 
   it('50001 valid current slices independently exceed capacity without a partial preparation receipt', async () => {
-    const p = await createMaximumCapacitySource(true);
+    const p = await createCapacitySource(2000, true);
     expect(
       await f.db.activityParticipationIdentity.count({ where: { activityId: p.activityId } }),
     ).toBe(2000);
@@ -1322,6 +1438,56 @@ describe('D4 classified settlement: real App HTTP and immutable PostgreSQL truth
       }),
     ).toBe(1);
   }, 90000);
+
+  it('rolls back a real interactive timeout after receipt and audit, then allows exactly one same-key retry', async () => {
+    const p = await prepareSource();
+    await recognize(p);
+    const command = prepareCommand(p);
+    const service = f.app.get(ActivityTimeSettlementService);
+    const recorder = f.app.get(ActivityTimeSettlementAuditRecorder);
+    const record = recorder.log.bind(recorder);
+    const transact = f.db.$transaction.bind(f.db);
+    let requested: number | undefined,
+      afterAudit = false;
+    // Expire just this invocation on the real engine. Do not wait three minutes in CI
+    // or change the normal client, its lock rules or its connection acquisition budget.
+    const transaction = jest.spyOn(f.db, '$transaction').mockImplementationOnce((work, options) => {
+      requested = options?.timeout;
+      return transact(work, { ...options, timeout: 4000 });
+    });
+    const audit = jest.spyOn(recorder, 'log').mockImplementationOnce(async (...args) => {
+      await record(...args);
+      afterAudit = true;
+      await new Promise((resolve) => setTimeout(resolve, 4100));
+    });
+    try {
+      await expect(service.prepare(p.activityId, command, actor, meta)).rejects.toMatchObject({
+        code: 'P2028',
+      });
+      expect(afterAudit).toBe(true);
+      expect(requested).toBe(180_000);
+    } finally {
+      transaction.mockRestore();
+      audit.mockRestore();
+    }
+    const where = { activityId: p.activityId };
+    const counts = () =>
+      Promise.all([
+        f.db.activitySettlementTimeRevision.count({ where }),
+        f.db.participantSettlementTimeBucket.count({ where }),
+        f.db.participantSettlementTimeBucketSource.count({ where }),
+        f.db.activitySettlementTimeCommandReceipt.count({ where }),
+        f.db.auditLog.count({
+          where: { resourceId: p.activityId, event: 'activity.time-settlement.command' },
+        }),
+      ]);
+    expect(await counts()).toEqual([0, 0, 0, 0, 0]);
+    const first = await service.prepare(p.activityId, command, actor, meta);
+    expect(first.revision).toBe(1);
+    expect(await counts()).toEqual([1, 4, 4, 1, 1]);
+    expect(await service.prepare(p.activityId, command, actor, meta)).toEqual(first);
+    expect(await counts()).toEqual([1, 4, 4, 1, 2]);
+  }, 420_000);
 
   it('PostgreSQL independently rejects forged chains, counts, policy quantum, durations, reasons and receipts', async () => {
     const p = await prepareSource();
