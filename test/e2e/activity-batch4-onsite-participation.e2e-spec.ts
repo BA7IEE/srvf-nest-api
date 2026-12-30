@@ -2236,7 +2236,7 @@ describe('activity batch4 onsite participation', () => {
     expect((await read()).body.data.canUnlockAttendance).toBe(true);
     expectBizError(await unlock(initial, superAuth), BizCode.RBAC_FORBIDDEN);
     await unlock(initial).expect(200);
-    const send = async (ids: string[], seal: string) => {
+    const send = async (ids: string[], seal: string, returnedId?: string) => {
       const generated = await request(httpServer(app))
         .post(base + '/generate')
         .set('Authorization', superAuth)
@@ -2255,7 +2255,7 @@ describe('activity batch4 onsite participation', () => {
         .send({ expectedDraftVersion, items, reason: '纸质签到簿' })
         .expect(200);
       const response = await request(httpServer(app))
-        .post(base + '/submit')
+        .post(base + (returnedId ? '/versions/' + returnedId + '/resubmit' : '/submit'))
         .set('Authorization', ownerAuth)
         .send({
           expectedDraftVersion,
@@ -2344,7 +2344,7 @@ describe('activity batch4 onsite participation', () => {
       });
     });
     ownerAuth = next.authHeader;
-    const current = await send([first, second], freshSeal);
+    const current = await send([first, second], freshSeal, id);
     expect(current).not.toBe(id);
     expect(
       await prisma.attendanceSettlementVersion.findUniqueOrThrow({

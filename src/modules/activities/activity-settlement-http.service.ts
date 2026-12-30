@@ -1250,7 +1250,13 @@ export class ActivitySettlementHttpService {
     if (returned.statusCode !== 'returned') {
       throw new BizException(BizCode.SETTLEMENT_RESUBMIT_VERSION_NOT_RETURNED);
     }
-    return this.submitAfterAccessCheck(activityId, command, currentUser, auditMeta);
+    return this.submitAfterAccessCheck(
+      activityId,
+      command,
+      currentUser,
+      auditMeta,
+      returnedVersionId,
+    );
   }
 
   async submit(
@@ -1261,7 +1267,7 @@ export class ActivitySettlementHttpService {
   ): Promise<SettlementHttpSubmitResult> {
     await this.assertCanActivity(currentUser, ACTIVITY_SETTLEMENT_ACTION.submit, activityId);
     await this.responsibility.assertOwner(this.prisma, activityId, currentUser);
-    return this.submitAfterAccessCheck(activityId, command, currentUser, auditMeta);
+    return this.submitAfterAccessCheck(activityId, command, currentUser, auditMeta, null);
   }
 
   private async submitAfterAccessCheck(
@@ -1269,12 +1275,14 @@ export class ActivitySettlementHttpService {
     command: SettlementHttpSubmitCommand,
     currentUser: CurrentUserPayload,
     auditMeta: AuditMeta,
+    expectedReturnedVersionId: string | null,
   ): Promise<SettlementHttpSubmitResult> {
     const result = await this.submitter.submit(
       {
         activityId,
         operationKey: command.operationKey,
         requestHash: this.requestHash('settlement-submit', { activityId, ...command }),
+        expectedReturnedVersionId,
         expectedDraftVersion: command.expectedDraftVersion,
         expectedEvidenceSealId: command.evidenceSealId,
       },

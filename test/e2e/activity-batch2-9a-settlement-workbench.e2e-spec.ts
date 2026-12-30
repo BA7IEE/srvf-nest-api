@@ -1071,6 +1071,108 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     },
   );
 
+  it('两轮退回没有改稿或重封时，仅最新轮的新确认可送审，同轮丢回执不重复办理', async () => {
+    const fixture = await createSettlementFixture();
+    const { activityId, draftVersion, evidenceSealId } = fixture;
+    await appointSubmitter(activityId);
+    const reviewer = await createTestUser(app, {
+      username: 'return-round-reviewer',
+      role: Role.SUPER_ADMIN,
+    });
+    const member = await prisma.member.create({
+      data: {
+        memberNo: 'return-round-reviewer',
+        ...memberIdentityData('退回复核'),
+        gradeCode: 'level-2',
+        status: MemberStatus.ACTIVE,
+      },
+    });
+    await prisma.user.update({ where: { id: reviewer.id }, data: { memberId: member.id } });
+    const reviewAuth = (await loginAs(app, reviewer.username)).authHeader;
+    const send = (returned: string | null, operationKey: string) =>
+      request(httpServer(app))
+        .post(
+          '/api/app/v1/my/managed-activities/' +
+            activityId +
+            '/settlement/' +
+            (returned ? 'versions/' + returned + '/resubmit' : 'submit'),
+        )
+        .set('Authorization', actorAuthHeader)
+        .send({
+          expectedDraftVersion: draftVersion,
+          evidenceSealId,
+          operationKey,
+          confirmation: true,
+        });
+    const sendBack = async (id: string, note: string) => {
+      const snapshot = await prisma.attendanceSettlementVersion.findUniqueOrThrow({
+        where: { id },
+        select: {
+          evidenceSealId: true,
+          contentHash: true,
+          evidenceRevision: true,
+          populationRevision: true,
+          workflowRevision: true,
+        },
+      });
+      await request(httpServer(app))
+        .post('/api/admin/v1/attendance-settlements/' + id + '/first-return')
+        .set('Authorization', reviewAuth)
+        .send({ ...snapshot, operationKey: 'return-' + id, note })
+        .expect(200);
+    };
+    const state = async () => ({
+      ...(await hoursWriteState(fixture)),
+      run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+        where: { activityId },
+        include: {
+          versions: {
+            orderBy: { version: 'asc' },
+            include: { resultRevisions: { orderBy: { id: 'asc' } } },
+          },
+        },
+      }),
+    });
+    const initial = (await send(null, 'submit-initial').expect(200)).body.data
+      .settlementVersionId as string;
+    await sendBack(initial, '核对本场名单');
+    const retry = async (id: string, key: string) => {
+      const before = await state();
+      const responses = await Promise.all([send(id, key).expect(200), send(id, key).expect(200)]);
+      const after = await state();
+      expect(responses.map((r) => r.body.data.replayed).sort()).toEqual([false, true]);
+      const accepted = responses[0].body.data.settlementVersionId as string;
+      expect(responses[1].body.data.settlementVersionId).toBe(accepted);
+      expect(after.run.versions).toHaveLength(before.run.versions.length + 1);
+      expect(after.run.statusCode).toBe('pending_first_review');
+      expect(after.run.versions.at(-1)).toMatchObject({
+        id: accepted,
+        priorVersionId: id,
+        statusCode: 'submitted',
+      });
+      expect(after.run.versions.at(-1)?.resultRevisions).toHaveLength(before.results.length);
+      return accepted;
+    };
+    const second = await retry(initial, 'submit-round-one');
+    await sendBack(second, '再次核对岗位');
+    const replay = await send(initial, 'submit-round-one').expect(200);
+    expect(replay.body.data).toMatchObject({ settlementVersionId: second, replayed: true });
+    const before = await state();
+    expect(before.run.versions.at(-1)?.returnReason).toBe('再次核对岗位');
+    for (const [id, key, code] of [
+      [second, 'submit-round-one', BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT],
+      [null, 'submit-round-one', BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT],
+      [initial, 'submit-initial', BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT],
+      [null, 'submit-bypass', BizCode.SETTLEMENT_SUBMIT_RUN_STATUS_INVALID],
+      [initial, 'submit-stale', BizCode.SETTLEMENT_RESUBMIT_VERSION_NOT_RETURNED],
+    ] as const) {
+      const denied = await send(id, key).expect(409);
+      expect(denied.body.code).toBe(code.code);
+    }
+    expect(await state()).toEqual(before);
+    await retry(second, 'submit-round-two');
+  });
+
   it('resubmit 在 returned 后创建新的 SettlementVersion，而不是复活旧版', async () => {
     const fixture = await createSettlementFixture({ submittedStatus: 'returned' });
     await appointSubmitter(fixture.activityId);

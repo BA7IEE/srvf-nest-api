@@ -140,6 +140,8 @@ export interface SettlementSubmitInput {
    * 真正比较落在事务内、Activity/Run 锁之后,不能由 Controller 锁外预查代替。
    */
   expectedDraftVersion?: number;
+  /** 普通首次入口传 null，重提传所见退回版本。分类和内部调用有独立前置条件。 */
+  expectedReturnedVersionId?: string | null;
   /** §6.14 HTTP 看到的草稿封场凭证;缺省时保持既有内部调用语义。 */
   expectedEvidenceSealId?: string;
 }
@@ -188,6 +190,7 @@ interface LockedActivity {
 }
 
 interface LockedRun {
+  currentSubmittedVersion: number | null;
   id: string;
   statusCode: string;
   version: number;
@@ -251,7 +254,7 @@ export class SettlementSubmitService {
   //    合法重放判成非法,幂等就名存实亡。
   private async lockRun(tx: PrismaTx, activityId: string): Promise<LockedRun> {
     const rows = await tx.$queryRaw<Array<LockedRun>>`
-      SELECT id, "statusCode", version
+      SELECT id, "statusCode", version, "currentSubmittedVersion"
       FROM "AttendanceSettlementRun"
       WHERE "activityId" = ${activityId}
       FOR UPDATE
@@ -712,9 +715,16 @@ export class SettlementSubmitService {
     });
     if (replay !== null) {
       if (classified) throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_INVALID);
+      // 旧摘要没有路径号。原提交记录的前版绑定当时的轮次，不能拿今天的退回号重放。
+      if (
+        input.expectedReturnedVersionId !== undefined &&
+        replay.priorVersionId !== input.expectedReturnedVersionId
+      )
+        throw new BizException(BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT);
       const replayed = await tx.attendanceSettlementVersion.findUniqueOrThrow({
         where: { id: replay.id },
         select: {
+          createdByUserId: true,
           contentHash: true,
           evidenceSealId: true,
           personCount: true,
@@ -726,6 +736,11 @@ export class SettlementSubmitService {
           evidenceSeal: { select: { sealRevision: true } },
         },
       });
+      if (
+        input.expectedReturnedVersionId !== undefined &&
+        replayed.createdByUserId !== currentUser.id
+      )
+        throw new BizException(BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT);
       const resultRowCount = await tx.participantSettlementResultRevision.count({
         where: { settlementVersionId: replay.id },
       });
@@ -862,8 +877,20 @@ export class SettlementSubmitService {
         statusCode: { in: ['submitted', 'returned', 'approved'] },
       },
       orderBy: { version: 'desc' },
-      select: { id: true },
+      select: { id: true, version: true, statusCode: true },
     });
+    // 退回不一定改稿或重封。锁内校验本次确认，不能让旧页跳过后来一轮退回。
+    if (input.expectedReturnedVersionId === null) {
+      if (priorSubmitted?.statusCode === 'returned')
+        throw new BizException(BizCode.SETTLEMENT_SUBMIT_RUN_STATUS_INVALID);
+    } else if (
+      input.expectedReturnedVersionId !== undefined &&
+      (priorSubmitted?.statusCode !== 'returned' ||
+        priorSubmitted.id !== input.expectedReturnedVersionId ||
+        priorSubmitted.version !== run.currentSubmittedVersion)
+    ) {
+      throw new BizException(BizCode.SETTLEMENT_RESUBMIT_VERSION_NOT_RETURNED);
+    }
     const maxVersion = await tx.attendanceSettlementVersion.aggregate({
       where: { settlementRunId: run.id },
       _max: { version: true },

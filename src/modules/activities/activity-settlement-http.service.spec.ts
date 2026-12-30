@@ -1016,6 +1016,9 @@ describe('普通结算送审以本场现任负责人为准', () => {
       const ok = fixture();
       await expect(ok.invoke(again)).resolves.toMatchObject({ replayed: true });
       expect(ok.accepted).toHaveBeenCalledTimes(1);
+      expect(ok.submit.mock.calls[0][0]).toMatchObject({
+        expectedReturnedVersionId: again ? 'returned' : null,
+      });
       expect(ok.assignment).toHaveBeenLastCalledWith({
         where: {
           activityId: 'a',
