@@ -62,6 +62,21 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     prismaB = appB.get(PrismaService);
     activityOwnerRoleId = (await seedActivityResponsibilitySystemRoles(appA))['activity-owner'];
 
+    // 本套件的精简角色夹具只带现场权限。送审使用本场负责人及原送审码。
+    const submitPermission = await prismaA.permission.upsert({
+      where: { code: 'activity.settlement-submit.record' },
+      update: {},
+      create: {
+        code: 'activity.settlement-submit.record',
+        module: 'activity',
+        action: 'settlement-submit',
+        resourceType: 'record',
+      },
+    });
+    await prismaA.rolePermission.createMany({
+      data: [{ permissionId: submitPermission.id, roleId: activityOwnerRoleId }],
+      skipDuplicates: true,
+    });
     const [manager, applicant, otherApplicant, admin] = await Promise.all([
       createTestUser(appA, { username: 'b5-punch-conc-manager', role: Role.USER }),
       createTestUser(appA, { username: 'b5-punch-conc-applicant', role: Role.USER }),
@@ -1142,7 +1157,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
       const [freshApplicantAuth, freshManagerAuth, freshSubmitterAuth] = await Promise.all([
         loginAs(appA, applicantUsername).then(({ authHeader }) => authHeader),
         loginAs(appA, managerUsername).then(({ authHeader }) => authHeader),
-        loginAs(appB, adminUsername).then(({ authHeader }) => authHeader),
+        loginAs(appB, managerUsername).then(({ authHeader }) => authHeader),
       ]);
       const scenario = await createScenario();
       const endAt = new Date('2099-12-16T08:30:00.000Z');

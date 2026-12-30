@@ -1,4 +1,5 @@
 import { Prisma, Role, UserStatus } from '@prisma/client';
+import { ActivityResponsibilityPolicy } from './activity-responsibility-policy';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { ContributionProofSummary } from './activity-contribution-settlement-presenter';
@@ -401,9 +402,10 @@ describe('E4 settlement HTTP read proof wiring', () => {
       {} as Dependencies[7],
       new ParticipationTimeTruthQueryService(),
       { resolve: jest.fn() } as unknown as Dependencies[9],
-      withContributions ? (contributions as unknown as Dependencies[10]) : undefined,
-      timeQueries as unknown as Dependencies[11],
-      config as unknown as Dependencies[12],
+      new ActivityResponsibilityPolicy(authz as never),
+      withContributions ? (contributions as unknown as Dependencies[11]) : undefined,
+      timeQueries as unknown as Dependencies[12],
+      config as unknown as Dependencies[13],
     );
     return {
       db,
@@ -914,4 +916,115 @@ describe('posted workbench reads current credited time without mutating the draf
     );
     expect(projection.readOfficialSecondsByIdentityInTx).not.toHaveBeenCalled();
   });
+});
+
+describe('普通结算送审以本场现任负责人为准', () => {
+  const actor = {
+    id: 'u',
+    username: 'u',
+    role: Role.USER,
+    status: UserStatus.ACTIVE,
+    memberId: 'member',
+  };
+  const cmd = {
+    operationKey: 'k',
+    expectedDraftVersion: 1,
+    evidenceSealId: 'seal',
+    confirmation: true,
+  };
+  const meta = { requestId: 'owner', ip: null, ua: null };
+  function fixture() {
+    const assignment = jest.fn().mockResolvedValue({ id: 'active' });
+    const user = jest.fn().mockResolvedValue(actor);
+    const returned = jest.fn().mockResolvedValue({ statusCode: 'returned' });
+    const db = {
+      activityResponsibilityAssignment: { findFirst: assignment },
+      user: { findFirst: user },
+      attendanceSettlementVersion: {
+        findFirst: returned,
+        findUniqueOrThrow: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const authz = {
+      explain: jest.fn().mockResolvedValue({ allow: true }),
+      can: jest.fn().mockResolvedValue(true),
+    };
+    const accepted = jest.fn();
+    const submit = jest.fn(
+      async (
+        _input: unknown,
+        _user: unknown,
+        _meta: unknown,
+        recheck: (tx: unknown) => Promise<unknown>,
+      ) => {
+        await recheck(db);
+        accepted();
+        return { settlementVersionId: 'v', replayed: true };
+      },
+    );
+    const service = new ActivitySettlementHttpService(
+      ...([
+        db,
+        authz,
+        {},
+        {},
+        {},
+        { submit },
+        {},
+        {},
+        {},
+        { resolve: jest.fn().mockResolvedValue({ canUseApp: true }) },
+        new ActivityResponsibilityPolicy(authz as never),
+      ] as unknown as ConstructorParameters<typeof ActivitySettlementHttpService>),
+    );
+    return {
+      db,
+      assignment,
+      user,
+      returned,
+      authz,
+      accepted,
+      submit,
+      invoke: (again: boolean) =>
+        again
+          ? service.resubmit('a', 'returned', cmd, actor, meta)
+          : service.submit('a', cmd, actor, meta),
+    };
+  }
+  it.each([true, false])(
+    '不向协办透露原版本，锁后移交、失权和换绑均先于重放拒绝，重提 %s',
+    async (again) => {
+      const denied = fixture();
+      denied.assignment.mockResolvedValue(null);
+      await expect(denied.invoke(again)).rejects.toMatchObject({ biz: BizCode.RBAC_FORBIDDEN });
+      expect(denied.returned).not.toHaveBeenCalled();
+      expect(denied.submit).not.toHaveBeenCalled();
+      for (const cause of ['transfer', 'revoked', 'rebound', 'lost'] as const) {
+        const f = fixture();
+        f.submit.mockImplementationOnce(async (_i, _u, _m, check) => {
+          if (cause === 'transfer') f.assignment.mockResolvedValue(null);
+          if (cause === 'revoked') f.authz.can.mockResolvedValue(false);
+          if (cause === 'rebound' || cause === 'lost')
+            f.user.mockResolvedValue({ ...actor, memberId: cause === 'lost' ? null : 'other' });
+          await check(f.db);
+          throw new Error('unexpected replay');
+        });
+        await expect(f.invoke(again)).rejects.toMatchObject({
+          biz: cause === 'lost' || cause === 'rebound' ? BizCode.FORBIDDEN : BizCode.RBAC_FORBIDDEN,
+        });
+      }
+      const ok = fixture();
+      await expect(ok.invoke(again)).resolves.toMatchObject({ replayed: true });
+      expect(ok.accepted).toHaveBeenCalledTimes(1);
+      expect(ok.assignment).toHaveBeenLastCalledWith({
+        where: {
+          activityId: 'a',
+          memberId: 'member',
+          responsibilityType: 'owner',
+          status: 'active',
+        },
+        select: { id: true },
+      });
+    },
+  );
 });
