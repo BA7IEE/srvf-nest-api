@@ -215,3 +215,104 @@ export async function assertSampleSources(
     }
   }
 }
+
+// Read all three immutable allocation generations in two queries. Derive the
+// slice boundaries from the synthetic event times, independently of the manifest.
+export async function assertFactAllocationHistory(
+  db: Prisma.TransactionClient,
+  activityId: string,
+  sample: TimeSample,
+  start: Date,
+  creator: string,
+  changed: {
+    baseAllocationRevisionId: string;
+    targetAllocationRevisionId: string;
+    targetSegmentRevisionId: string;
+  },
+) {
+  const rows = await db.participantTimeAllocationRevision.findMany({
+    where: { activityId },
+    select: {
+      id: true,
+      participationIdentityId: true,
+      memberId: true,
+      segmentKey: true,
+      revision: true,
+      previousAllocationRevisionId: true,
+      sourceSegmentId: true,
+      sourceSegmentRevision: true,
+      recognitionModeCode: true,
+      sliceCount: true,
+      settlementDraftVersionId: true,
+    },
+  });
+  const slices = await db.participantTimeAllocationSlice.findMany({
+    where: { activityId },
+    select: {
+      allocationRevisionId: true,
+      ordinal: true,
+      intervalKindCode: true,
+      categoryCode: true,
+      startAt: true,
+      endAt: true,
+    },
+  });
+  const byKey = new Map(
+    rows.map((row) => [
+      row.participationIdentityId + '/' + row.segmentKey + '/' + row.revision,
+      row,
+    ]),
+  );
+  const byOrder = new Map(slices.map((row) => [row.allocationRevisionId + '/' + row.ordinal, row]));
+  assert.equal(rows.length, 2 * sample.segmentCount + 1);
+  assert.equal(byKey.size, rows.length);
+  assert.equal(byOrder.size, slices.length);
+  const totals = [0, 0, 0];
+  for (const [id, person] of sample.people) {
+    for (let j = 0; j < person.segments; j++) {
+      const prefix = id + '/' + String(j + 1).padStart(4, '0') + '/';
+      const draft = byKey.get(prefix + '1');
+      const original = byKey.get(prefix + '2');
+      assert(draft && original);
+      const edited = original.id === changed.baseAllocationRevisionId;
+      if (edited) assert.notEqual(id, creator);
+      assert(draft.settlementDraftVersionId);
+      assert.equal(original.settlementDraftVersionId, null);
+      assert.equal(original.sourceSegmentId, draft.sourceSegmentId);
+      assert.equal(original.sourceSegmentRevision, draft.sourceSegmentRevision);
+      const chain = [draft, original];
+      if (edited) {
+        const next = byKey.get(prefix + '3');
+        assert(next);
+        assert.equal(next.id, changed.targetAllocationRevisionId);
+        assert.equal(next.sourceSegmentId, changed.targetSegmentRevisionId);
+        assert.equal(next.sourceSegmentRevision, original.sourceSegmentRevision + 1);
+        assert.equal(next.settlementDraftVersionId, null);
+        chain.push(next);
+      }
+      chain.forEach((row, index) => {
+        assert.equal(row.previousAllocationRevisionId, chain[index - 1]?.id ?? null);
+        assert.equal(row.memberId, draft.memberId);
+        const automatic = index === 2 || (index === 1 && id === creator);
+        const codes = automatic ? ['volunteer_service'] : split;
+        assert.equal(row.recognitionModeCode, automatic ? 'automatic' : 'manual');
+        assert.equal(row.sliceCount, codes.length);
+        const offset = start.getTime() + j * 60001;
+        const width = (person.duration - (index === 2 ? 1000 : 0)) / codes.length;
+        codes.forEach((category, k) => {
+          const key = row.id + '/' + k;
+          const slice = byOrder.get(key);
+          assert(slice);
+          assert.equal(slice.intervalKindCode, 'service_segment');
+          assert.equal(slice.categoryCode, category);
+          assert.equal(slice.startAt.getTime(), offset + k * width);
+          assert.equal(slice.endAt.getTime(), offset + (k + 1) * width);
+          byOrder.delete(key);
+        });
+        totals[index] += codes.length;
+      });
+    }
+  }
+  assert.equal(byOrder.size, 0);
+  assert.deepEqual(totals, [sample.sliceCount, sample.sliceCount - 4, 1]);
+}

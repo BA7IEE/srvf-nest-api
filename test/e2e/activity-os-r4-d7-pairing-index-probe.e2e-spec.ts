@@ -1,5 +1,5 @@
 import {
-  assertSampleRoots,
+  assertPostedRoots,
   assertCorrectionPairs,
 } from '../helpers/classified-time-ledger-assertions';
 import {
@@ -932,8 +932,8 @@ describe('D7-1 pairing index probe migration regression', () => {
         where: { manifestId: root.id },
         orderBy: { id: 'asc' },
       });
-      if (p.sample) assertSampleRoots(roots, p.sample);
-      else {
+      await assertPostedRoots(f.db, roots, p.sample, timeRevision, root);
+      if (!p.sample) {
         expect(roots).toHaveLength(4);
         for (const row of roots)
           expect(row.recognizedSeconds).toBe(row.categoryCode === 'volunteer_service' ? 3600 : 0);
@@ -1120,6 +1120,13 @@ describe('D7-1 pairing index probe migration regression', () => {
           });
           const manifest = await f.db.participationTimeCorrectionManifest.findUniqueOrThrow({
             where: { postingBatchId: prepared.newPostingBatchId },
+          });
+          expect(manifest).toMatchObject({
+            rootManifestId: root.id,
+            activityId: p.activityId,
+            baseSettlementVersionId: baseVersionId,
+            settlementVersionId: prepared.newSettlementVersionId,
+            correctionRequestId: submitted.correctionRequestId,
           });
           expect(manifest.predecessorManifestId).toBe(predecessorId);
           expect(manifest.expectedEntryCount).toBe(population * 8);

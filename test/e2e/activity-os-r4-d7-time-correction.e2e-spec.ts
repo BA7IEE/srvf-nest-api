@@ -1,8 +1,9 @@
 import {
-  assertSampleRoots,
+  assertPostedRoots,
   assertCorrectionPairs,
 } from '../helpers/classified-time-ledger-assertions';
 import {
+  assertFactAllocationHistory,
   REGULAR_PARTICIPANTS,
   SETTLEMENT_SAMPLE_SIZES,
   timeSample,
@@ -2139,6 +2140,12 @@ describe('D7-1 recognition correction real transaction', () => {
     const bySourceId = new Map(draftAllocations.map((row) => [row.sourceSegmentId, row]));
     if (sources.length === 0 || bySourceId.size !== sources.length)
       throw new Error('complete sealed-draft allocation source set required');
+    if (sources.length > 1) {
+      expect(draftAllocations).toHaveLength(sources.length);
+      expect(draftAllocations.every((row) => row.sliceCount === 5 && row.slices.length === 5)).toBe(
+        true,
+      );
+    }
     const creatorSource = sources.find((row) => row.participationIdentityId === p.identityId);
     if (!creatorSource) throw new Error('creator committed source required');
     const creatorDraftAllocation = bySourceId.get(creatorSource.id);
@@ -3264,9 +3271,19 @@ describe('D7-1 recognition correction real transaction', () => {
       console.info('D7 facts base ms', population, Math.round(performance.now() - started));
       expect(sources).toHaveLength(population * 5);
       expect(allocations).toHaveLength(population * 5);
-      expect(allocations.every((row) => row.sliceCount === 5)).toBe(true);
+      // The committed creator uses a new automatic allocation. The other people
+      // retain all five manual slices from each sealed-draft segment.
+      expect(
+        allocations.filter((row) => row.participationIdentityId === p.identityId),
+      ).toHaveLength(1);
+      expect(
+        allocations.every(
+          (row) => row.sliceCount === (row.participationIdentityId === p.identityId ? 1 : 5),
+        ),
+      ).toBe(true);
+      expect(allocations.reduce((sum, row) => sum + row.sliceCount, 0)).toBe(population * 25 - 4);
       if (!p.sample) throw new Error('full correction source population required');
-      assertSampleRoots(roots, p.sample);
+      await assertPostedRoots(f.db, roots, p.sample, timeRevision, root);
       const bySegment = new Map(allocations.map((row) => [row.sourceSegmentId, row]));
       expect(bySegment.size).toBe(population * 5);
       for (const row of sources) {
@@ -3400,10 +3417,8 @@ describe('D7-1 recognition correction real transaction', () => {
         baseAllocationRevisionId: allocation.id,
         sliceCount: 1,
       });
-      const expectedSliceCount =
-        allocations.reduce((total, row) => total + row.sliceCount, 0) -
-        allocation.sliceCount +
-        pendingAllocations[0].sliceCount;
+      expect(allocation.sliceCount).toBe(5);
+      const expectedSliceCount = population * 25 - 8;
       expect(sourceProof).toMatchObject({
         expectedSegmentCount: sources.length,
         expectedPendingCount: 1,
@@ -3828,6 +3843,19 @@ describe('D7-1 recognition correction real transaction', () => {
         correctionStatus: 'applied',
         applicationStatus: 'committed',
       });
+      const applied = await f.db.participationTimeCorrectionManifest.findUniqueOrThrow({
+        where: { postingBatchId: preparedData.postingBatchId },
+      });
+      expect(applied).toMatchObject({
+        rootManifestId: root.id,
+        baseSettlementVersionId: timeRevision.settlementVersionId,
+        settlementVersionId: preparedData.settlementVersionId,
+        correctionRequestId: submittedData.requestId,
+        sourceProofId: sourceProof.id,
+        predecessorManifestId: null,
+        expectedEntryCount: population * 8,
+      });
+      await assertCorrectionPairs(f.db, applied.id, roots, null, 0, new Map());
       const [pendingCount, bindingCount, materializedCount, receiptCount] = await Promise.all([
         f.db.correctionPendingTimeAllocation.count({
           where: { applicationId: preparedData.applicationId },
@@ -3870,6 +3898,7 @@ describe('D7-1 recognition correction real transaction', () => {
         remaining.delete(key);
       }
       expect(remaining.size).toBe(0);
+      await assertFactAllocationHistory(f.db, p.activityId, p.sample, START, p.identityId, pending);
       console.info(
         'D7 fact correction',
         JSON.stringify({
@@ -5112,8 +5141,8 @@ describe('D7-1 recognition correction real transaction', () => {
         orderBy: { id: 'asc' },
       });
       console.info('D7 pairs base ms', population, Math.round(performance.now() - pairStarted));
-      if (p.sample) assertSampleRoots(roots, p.sample);
-      else {
+      await assertPostedRoots(f.db, roots, p.sample, timeRevision, root);
+      if (!p.sample) {
         expect(roots).toHaveLength(4);
         for (const row of roots)
           expect(row.recognizedSeconds).toBe(row.categoryCode === 'volunteer_service' ? 3600 : 0);
@@ -5299,6 +5328,13 @@ describe('D7-1 recognition correction real transaction', () => {
           });
           const manifest = await f.db.participationTimeCorrectionManifest.findUniqueOrThrow({
             where: { postingBatchId: prepared.newPostingBatchId },
+          });
+          expect(manifest).toMatchObject({
+            rootManifestId: root.id,
+            activityId: p.activityId,
+            baseSettlementVersionId: baseVersionId,
+            settlementVersionId: prepared.newSettlementVersionId,
+            correctionRequestId: submitted.correctionRequestId,
           });
           expect(manifest.predecessorManifestId).toBe(predecessorId);
           expect(manifest.expectedEntryCount).toBe(population * 8);

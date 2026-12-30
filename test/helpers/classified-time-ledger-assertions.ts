@@ -1,6 +1,11 @@
 import { strict as assert } from 'node:assert';
 import type { Prisma, ParticipationTimeLedgerEntry } from '@prisma/client';
-import { oldHours, sampleCategories, type TimeSample } from './classified-time-sample';
+import {
+  assertSampleBuckets,
+  oldHours,
+  sampleCategories,
+  type TimeSample,
+} from './classified-time-sample';
 
 export async function assertSampleCredits(
   db: Prisma.TransactionClient,
@@ -43,7 +48,69 @@ export async function assertSampleCredits(
   }
 }
 
-export function assertSampleRoots(roots: ParticipationTimeLedgerEntry[], sample: TimeSample) {
+type FrozenBuckets = ReadonlyMap<string, { id: string; recognizedSeconds: number }>;
+
+export async function assertPostedRoots(
+  db: Prisma.TransactionClient,
+  roots: ParticipationTimeLedgerEntry[],
+  sample: TimeSample | null,
+  revision: { id: string; activityId: string; settlementVersionId: string },
+  manifest: {
+    id: string;
+    postingBatchId: string;
+    timeRevisionId: string;
+    settlementVersionId: string;
+  },
+) {
+  assert.equal(manifest.timeRevisionId, revision.id);
+  assert.equal(manifest.settlementVersionId, revision.settlementVersionId);
+  for (const row of roots) {
+    assert.equal(row.activityId, revision.activityId);
+    assert.equal(row.manifestId, manifest.id);
+    assert.equal(row.postingBatchId, manifest.postingBatchId);
+  }
+  assert.equal(new Set(roots.map((r) => r.id)).size, roots.length);
+  if (sample) {
+    const check = await assertSampleBuckets(
+      db,
+      sample,
+      revision.activityId,
+      revision.id,
+      revision.settlementVersionId,
+    );
+    assertSampleRoots(roots, sample, check.byKey, revision.id);
+    await assertSampleCredits(db, manifest.postingBatchId, sample, check.byIdentity);
+  } else {
+    const buckets = await db.participantSettlementTimeBucket.findMany({
+      where: { timeRevisionId: revision.id },
+    });
+    const results = await db.participantSettlementResultRevision.findMany({
+      where: { settlementVersionId: revision.settlementVersionId },
+    });
+    const entries = await db.participationLedgerEntry.findMany({
+      where: { postingBatchId: manifest.postingBatchId },
+    });
+    assert.equal(results.length, 1);
+    assert.equal(entries.length, 2);
+    assertCreditSources(entries, new Map(results.map((row) => [row.participationIdentityId, row])));
+    assertRootSources(
+      roots,
+      new Map(buckets.map((row) => [row.participationIdentityId + '/' + row.categoryCode, row])),
+      revision.id,
+    );
+    assert(
+      roots.every((row) => row.participationIdentityId === results[0].participationIdentityId),
+    );
+  }
+}
+
+export function assertSampleRoots(
+  roots: ParticipationTimeLedgerEntry[],
+  sample: TimeSample,
+  buckets: FrozenBuckets,
+  revision: string,
+) {
+  assertRootSources(roots, buckets, revision);
   const byKey = new Map(
     roots.map((root) => [root.participationIdentityId + '/' + root.categoryCode, root]),
   );
@@ -63,7 +130,7 @@ export async function assertCorrectionPairs(
   db: Prisma.TransactionClient,
   manifestId: string,
   roots: ParticipationTimeLedgerEntry[],
-  seconds: number,
+  seconds: number | null,
   previousSeconds: number,
   priorCredits: ReadonlyMap<string, string>,
 ) {
@@ -97,7 +164,10 @@ export async function assertCorrectionPairs(
       priorCredits.size === 0 ? root.recognizedSeconds : volunteer ? previousSeconds : 0;
     assert.equal(undo.secondsDelta, before === 0 ? 0 : -before);
     assert.equal(undo.reversesCorrectionEntryId, priorCredits.get(root.id) ?? null);
-    assert.equal(next.secondsDelta, volunteer ? seconds : 0);
+    assert.equal(
+      next.secondsDelta,
+      seconds === null ? root.recognizedSeconds : volunteer ? seconds : 0,
+    );
     assert.equal(next.reversesCorrectionEntryId, null);
     credits.set(root.id, next.id);
   }

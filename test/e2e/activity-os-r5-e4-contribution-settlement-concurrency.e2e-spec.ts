@@ -343,7 +343,19 @@ describe('E4 contribution concurrency: actual PostgreSQL barriers and atomic pro
     );
   }
 
+  // Preserve both historical C1-v2 controls and their actual engine receipts.
+  // Only the first call of each control uses the historical 60s window. D4
+  // independently exercises the unmodified 180s transaction beyond 60s.
   function c1V2ObserveEngine(f: E4Fixture) {
+    const transact = f.db.$transaction.bind(f.db);
+    const historical = jest.spyOn(f.db, '$transaction').mockImplementationOnce((work, options) => {
+      expect(options).toMatchObject({
+        timeout: 180_000,
+        maxWait: 2_000,
+        isolationLevel: 'ReadCommitted',
+      });
+      return transact(work, { ...options, timeout: 60_000 });
+    });
     const engine = Reflect.get(f.db, '_engine') as {
       transaction: (...args: unknown[]) => Promise<unknown>;
     };
@@ -355,6 +367,7 @@ describe('E4 contribution concurrency: actual PostgreSQL barriers and atomic pro
     return {
       calls,
       restore: () => {
+        historical.mockRestore();
         retainedCalls = [...spy.mock.calls];
         retainedResults = [...spy.mock.results];
         spy.mockRestore();
@@ -458,6 +471,8 @@ describe('E4 contribution concurrency: actual PostgreSQL barriers and atomic pro
       'E4_C1_V2_BOUNDARY',
       JSON.stringify({
         kind: '31s_commit',
+        requestedMs: 180_000,
+        injectedHistoricalMs: 60_000,
         ...transaction,
         completeWrites: true,
         locksReleased: true,
@@ -521,6 +536,8 @@ describe('E4 contribution concurrency: actual PostgreSQL barriers and atomic pro
       'E4_C1_V2_BOUNDARY',
       JSON.stringify({
         kind: '61s_timeout',
+        requestedMs: 180_000,
+        injectedHistoricalMs: 60_000,
         methodWallMs,
         transactionTimeoutMs: 60_000,
         fullBusinessSnapshotEqual: true,
