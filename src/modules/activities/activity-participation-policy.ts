@@ -13,11 +13,17 @@ export interface ActivityParticipationSnapshot {
   endAt: Date;
 }
 
-// 旧活动可能未设置方式。仅有公开标记不能覆盖明确指定的报名方式。
+type SelfRegistrationSnapshot = ActivityParticipationSnapshot & { visibilityCode: string | null };
+
+// 邀请赋予查看和按范围接邀的资格，不能解锁整场自报。兼容未设置方式的旧活动。
 export function allowsPublicApplication(
-  activity: Pick<ActivityParticipationSnapshot, 'isPublicRegistration' | 'registrationModeCode'>,
+  activity: Pick<
+    SelfRegistrationSnapshot,
+    'isPublicRegistration' | 'registrationModeCode' | 'visibilityCode'
+  >,
 ): boolean {
   return (
+    activity.visibilityCode !== 'invitation' &&
     activity.isPublicRegistration &&
     (activity.registrationModeCode == null || activity.registrationModeCode === 'open_apply')
   );
@@ -26,31 +32,28 @@ export function allowsPublicApplication(
 @Injectable()
 export class ActivityParticipationPolicy {
   canRegisterSelf(
-    activity: ActivityParticipationSnapshot,
+    activity: SelfRegistrationSnapshot,
     now: Date = new Date(),
   ): ActivityParticipationDecision {
-    return this.canRecruit(activity, now, 'self');
+    return this.canRecruit(activity, now, allowsPublicApplication(activity));
   }
 
   canRegisterByInvitation(
     activity: ActivityParticipationSnapshot,
     now: Date = new Date(),
   ): ActivityParticipationDecision {
-    return this.canRecruit(activity, now, 'invitation');
+    return this.canRecruit(activity, now, activity.registrationModeCode !== 'paused');
   }
 
   private canRecruit(
     activity: ActivityParticipationSnapshot,
     now: Date,
-    source: 'self' | 'invitation',
+    registrationEnabled: boolean,
   ): ActivityParticipationDecision {
     const statusDecision = this.canRegisterByStatus(activity.statusCode);
     if (!statusDecision.allowed) return statusDecision;
     // 关闭公开报名不等于暂停。邀请沿用原范围，明确暂停则两种入口一起关闭。
-    if (
-      activity.registrationModeCode === 'paused' ||
-      (source === 'self' && !allowsPublicApplication(activity))
-    ) {
+    if (!registrationEnabled) {
       return { allowed: false, biz: BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION };
     }
     return this.canRegisterByTime(activity, now);

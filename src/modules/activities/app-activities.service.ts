@@ -250,6 +250,7 @@ export class AppActivitiesService {
       // 详情仍允许授权回看。与 canRegisterSelf 一致，截止时刻本身仍可报名。
       AND: [
         memberActivityVisibilityWhere(memberId, now, scope),
+        { OR: [{ visibilityCode: null }, { visibilityCode: { not: 'invitation' } }] },
         { OR: [{ registrationDeadline: null }, { registrationDeadline: { gte: now } }] },
       ],
     });

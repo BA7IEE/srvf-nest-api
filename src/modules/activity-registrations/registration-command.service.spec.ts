@@ -307,13 +307,17 @@ describe('RegistrationCommandService', () => {
     ['self', 'paused'],
     ['self', 'invitation_only'],
     ['self', 'admin_only'],
+    ['self', 'open_apply'],
   ] as const)(
     '%s 在 %s 时于表单及写入前拒绝，取锁时读取实际报名方式',
     async (source, registrationModeCode) => {
       const tx = makeTx({
         registrationModeCode,
         isPublicRegistration: source === 'self',
+        visibilityCode: registrationModeCode === 'open_apply' ? 'invitation' : null,
       });
+      if (registrationModeCode === 'open_apply')
+        tx.activity.findFirst.mockResolvedValue({ id: 'activity-1' });
       const { service, audit } = makeService(tx);
       await expect(
         service.submitInTransaction({
@@ -329,6 +333,7 @@ describe('RegistrationCommandService', () => {
       ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION));
       const [lock] = tx.$queryRaw.mock.calls[0] as [Prisma.Sql];
       expect(lock.sql).toContain('"registrationModeCode"');
+      expect(lock.sql).toContain('"visibilityCode"');
       expect(tx.registrationFormVersion.findFirst).not.toHaveBeenCalled();
       expect(tx.activityRegistration.create).not.toHaveBeenCalled();
       expect(tx.activityRegistrationRevision.create).not.toHaveBeenCalled();

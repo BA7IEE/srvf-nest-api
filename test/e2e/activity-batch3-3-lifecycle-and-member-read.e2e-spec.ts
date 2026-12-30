@@ -2364,14 +2364,14 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
       publicRegistrationOpen: false,
     });
 
-    // 可见性和公开报名是两项独立设置。持有效邀请者仍可沿用原有自助申请路径。
+    // 仅受邀可见时，即使历史标记为开放，仍只可查看，不能凭此自助申请。
     await prisma.activity.update({
       where: { id: invitedActivity.id },
       data: { registrationModeCode: 'open_apply', isPublicRegistration: true },
     });
     expect((await readInvited()).body.data).toMatchObject({
       visibilityCode: 'invitation',
-      publicRegistrationOpen: true,
+      publicRegistrationOpen: false,
     });
     expectBizError(
       await request(httpServer(app))
@@ -2379,6 +2379,14 @@ describe('Activity batch3 slice3 lifecycle and member read surfaces', () => {
         .set('Authorization', nonFormal.auth),
       BizCode.ACTIVITY_NOT_FOUND,
     );
+    await prisma.activity.update({
+      where: { id: invitedActivity.id },
+      data: { visibilityCode: 'internal' },
+    });
+    expect((await readInvited()).body.data).toMatchObject({
+      visibilityCode: 'internal',
+      publicRegistrationOpen: true,
+    });
   });
 
   it('treats only unexpired pending invitations as visibility grants and exposes only the caller own invitation summaries', async () => {

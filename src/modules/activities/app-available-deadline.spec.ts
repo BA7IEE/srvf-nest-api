@@ -49,6 +49,7 @@ describe('开放报名列表与提交边界', () => {
         endAt: { gte: now },
         AND: [
           memberActivityVisibilityWhere('member', now, scope),
+          { OR: [{ visibilityCode: null }, { visibilityCode: { not: 'invitation' } }] },
           { OR: [{ registrationDeadline: null }, { registrationDeadline: { gte: now } }] },
         ],
       },
@@ -67,6 +68,7 @@ describe('开放报名列表与提交边界', () => {
       statusCode: 'published',
       isPublicRegistration: true,
       registrationModeCode: null,
+      visibilityCode: null,
       endAt: now,
       registrationDeadline: offset === null ? null : new Date(+now + offset),
     };

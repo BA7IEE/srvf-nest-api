@@ -11,6 +11,7 @@ describe('ActivityParticipationPolicy', () => {
     statusCode: 'published',
     isPublicRegistration: true,
     registrationModeCode: null,
+    visibilityCode: null,
     registrationDeadline: FUTURE,
     endAt: FUTURE,
   };
@@ -22,6 +23,24 @@ describe('ActivityParticipationPolicy', () => {
       biz: BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION,
     });
   });
+
+  it.each([null, 'open_apply'])(
+    '仅受邀可见且旧方式为 %s 时只限制自报，仍能接邀和安排',
+    (registrationModeCode) => {
+      const activity = { ...published, visibilityCode: 'invitation', registrationModeCode };
+      expect(policy.canRegisterSelf(activity, NOW)).toEqual({
+        allowed: false,
+        biz: BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION,
+      });
+      expect(policy.canRegisterByInvitation(activity, NOW)).toEqual({ allowed: true });
+      expect(policy.canRegisterByAdmin(activity, NOW)).toEqual({ allowed: true });
+      for (const visibilityCode of [null, 'internal', 'department']) {
+        expect(policy.canRegisterSelf({ ...activity, visibilityCode }, NOW)).toEqual({
+          allowed: true,
+        });
+      }
+    },
+  );
 
   it.each(['invitation_only', 'admin_only'])(
     '%s 不因旧公开开关开放自报，接邀和安排仍可办',

@@ -311,9 +311,10 @@ export class RegistrationUploadSessionService {
         select,
       }));
     if (!activity) throw new BizException(hidden);
-    const self =
-      !!visible && activity.visibilityCode !== 'invitation' && allowsPublicApplication(activity);
+    const self = !!visible && allowsPublicApplication(activity);
     const invited = activity.invitations.length > 0;
+    // 已接受记录可以保留查看权，不能凭此申请或继续上传材料。
+    if (activity.visibilityCode === 'invitation' && !invited) throw new BizException(hidden);
     const form = await tx.registrationFormVersion.findFirst({
       where: {
         activityId,
