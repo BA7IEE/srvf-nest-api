@@ -17,6 +17,12 @@ import { hashRegistrationCommand } from './registration-command-hash';
 import { RegistrationCommandService } from './registration-command.service';
 
 const NOW = new Date('2099-01-01T00:00:00.000Z');
+const pendingInvitation = {
+  statusCode: 'pending',
+  expiresAt: NOW,
+  operationKey: null,
+  requestHash: null,
+};
 
 function user(): CurrentUserPayload {
   return {
@@ -46,6 +52,8 @@ function makeTx(
     gradeCode?: string;
     memberStatus?: string;
     isPublicRegistration?: boolean;
+    registrationModeCode?: string | null;
+    deadline?: Date;
     allocationModeCode?: string;
   } = {},
 ) {
@@ -58,7 +66,8 @@ function makeTx(
           statusCode: 'published',
           visibilityCode: options.visibilityCode ?? null,
           isPublicRegistration: options.isPublicRegistration ?? true,
-          registrationDeadline: null,
+          registrationModeCode: options.registrationModeCode ?? null,
+          registrationDeadline: options.deadline ?? null,
           genderRequirementCode: null,
           requiresInsurance: false,
           allocationModeCode: options.allocationModeCode ?? 'manual',
@@ -77,7 +86,7 @@ function makeTx(
           gradeCode: options.gradeCode ?? 'level-1',
         },
       ])
-      .mockResolvedValueOnce([{ id: 'user-1', status: 'ACTIVE', deletedAt: null }])
+      .mockResolvedValueOnce([{ id: 'user-1', role: Role.USER, status: 'ACTIVE', deletedAt: null }])
       .mockResolvedValueOnce([]),
     activityRegistrationRevision: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -254,6 +263,103 @@ describe('RegistrationCommandService', () => {
     },
   );
 
+  it.each(['invitation', 'self'] as const)(
+    '暂停时 %s 在表单及写入前拒绝，取锁时读取实际报名方式',
+    async (source) => {
+      const tx = makeTx({
+        registrationModeCode: 'paused',
+        isPublicRegistration: source === 'self',
+      });
+      const { service, audit } = makeService(tx);
+      await expect(
+        service.submitInTransaction({
+          tx: tx as unknown as Prisma.TransactionClient,
+          activityId: 'activity-1',
+          dto: command(),
+          currentUser: user(),
+          memberId: 'member-1',
+          requestHash: 'new-command',
+          auditMeta: { requestId: 'paused', ip: null, ua: null },
+          ...(source === 'self' ? { source } : { source, invitation: pendingInvitation }),
+        }),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION));
+      const [lock] = tx.$queryRaw.mock.calls[0] as [Prisma.Sql];
+      expect(lock.sql).toContain('"registrationModeCode"');
+      expect(tx.registrationFormVersion.findFirst).not.toHaveBeenCalled();
+      expect(tx.activityRegistration.create).not.toHaveBeenCalled();
+      expect(tx.activityRegistrationRevision.create).not.toHaveBeenCalled();
+      expect(audit.logCommandCreate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['accepted', 'declined', 'expired', 'revoked', 'pending'])(
+    '邀请 %s 留有操作键却缺报名回执时不得建单或补写',
+    async (statusCode) => {
+      const tx = makeTx();
+      const { service, audit } = makeService(tx);
+      const dto = command();
+      await expect(
+        service.submitInTransaction({
+          tx: tx as unknown as Prisma.TransactionClient,
+          activityId: 'activity-1',
+          dto,
+          currentUser: user(),
+          memberId: 'member-1',
+          requestHash: 'same-request',
+          auditMeta: { requestId: 'orphan', ip: null, ua: null },
+          source: 'invitation',
+          invitation: {
+            ...pendingInvitation,
+            statusCode,
+            operationKey: dto.operationKey,
+            requestHash: 'same-request',
+          },
+        }),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_INVITATION_STATUS_INVALID));
+      expect(tx.activityRegistration.create).not.toHaveBeenCalled();
+      expect(tx.activityRegistrationRevision.create).not.toHaveBeenCalled();
+      expect(audit.logCommandCreate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['self', 'invitation'] as const)(
+    '首次 %s 申请在保险核验时过截止，拒绝且不写凭据',
+    async (source) => {
+      const tx = makeTx({ deadline: NOW });
+      const { service, insuranceRequirement, audit } = makeService(tx);
+      jest.useFakeTimers().setSystemTime(NOW);
+      try {
+        insuranceRequirement.requireForActivityRegistration.mockImplementationOnce(() => {
+          jest.setSystemTime(+NOW + 1);
+          return Promise.resolve(null);
+        });
+        await expect(
+          service.submitInTransaction({
+            tx: tx as unknown as Prisma.TransactionClient,
+            activityId: 'activity-1',
+            dto: command(),
+            currentUser: user(),
+            memberId: 'member-1',
+            requestHash: 'new-request',
+            auditMeta: { requestId: 'waiting', ip: null, ua: null },
+            ...(source === 'self'
+              ? { source }
+              : {
+                  source,
+                  invitation: { ...pendingInvitation, expiresAt: new Date(+NOW + 60000) },
+                }),
+          }),
+        ).rejects.toEqual(new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED));
+        expect(insuranceRequirement.requireForActivityRegistration).toHaveBeenCalledTimes(1);
+        expect(tx.activityRegistration.create).not.toHaveBeenCalled();
+        expect(insuranceRequirement.createActivityRegistrationEvidence).not.toHaveBeenCalled();
+        expect(audit.logCommandCreate).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it('creates a minimal first immutable command chain only after all pre-write rereads', async () => {
     const tx = makeTx({ visibilityCode: 'internal', gradeCode: 'level-1' });
     const { service, audit, insuranceRequirement } = makeService(tx);
@@ -321,6 +427,7 @@ describe('RegistrationCommandService', () => {
           requestHash: 'validated-invitation-command',
           auditMeta: { requestId: 'request-1', ip: null, ua: null },
           source: 'invitation',
+          invitation: pendingInvitation,
         }),
       ).resolves.toMatchObject({ registrationId: 'registration-1', revision: 1 });
       expect(audit.logCommandCreate).toHaveBeenCalledWith(
@@ -350,7 +457,9 @@ describe('RegistrationCommandService', () => {
       .mockResolvedValueOnce([
         { id: 'member-1', status: 'ACTIVE', deletedAt: null, gradeCode: 'level-1' },
       ])
-      .mockResolvedValueOnce([{ id: 'user-1', status: 'ACTIVE', deletedAt: null }]);
+      .mockResolvedValueOnce([
+        { id: 'user-1', role: Role.USER, status: 'ACTIVE', deletedAt: null },
+      ]);
     const { service, insuranceRequirement } = makeService(tx);
 
     await expect(
@@ -386,7 +495,7 @@ describe('RegistrationCommandService', () => {
       .mockResolvedValueOnce([
         { id: 'member-1', status: 'ACTIVE', deletedAt: null, gradeCode: 'level-1' },
       ])
-      .mockResolvedValueOnce([{ id: 'user-1', status: 'ACTIVE', deletedAt: null }])
+      .mockResolvedValueOnce([{ id: 'user-1', role: Role.USER, status: 'ACTIVE', deletedAt: null }])
       .mockResolvedValueOnce([
         {
           id: 'session-1',
@@ -431,7 +540,7 @@ describe('RegistrationCommandService', () => {
       .mockResolvedValueOnce([
         { id: 'member-1', status: 'ACTIVE', deletedAt: null, gradeCode: 'level-1' },
       ])
-      .mockResolvedValueOnce([{ id: 'user-1', status: 'ACTIVE', deletedAt: null }])
+      .mockResolvedValueOnce([{ id: 'user-1', role: Role.USER, status: 'ACTIVE', deletedAt: null }])
       .mockResolvedValueOnce([{ id: 'position-1' }]);
     const { service, insuranceRequirement } = makeService(tx);
 

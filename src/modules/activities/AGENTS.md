@@ -14,7 +14,7 @@
 - Admin create保持no-ref/GLOBAL-only，其他写带activity ref；
   资源不存在仅GLOBAL持码者回旧NOT_FOUND，否则30100。
   list/detail/options既有login-only不改，BD-3不新增activity.read.*码。
-- App可参加池published+公开报名+endAt>=now，detail刻意允许回看已结束published；
+- App可参加池要求已发布、公开报名、未明确暂停且未超过截止与结束时刻，详情仍允许按权限回看已结束活动；
   invitation仅本人accepted或未过期pending，myInvitations不泄露他人。
   岗位列表仅published+公开报名，live余量/canRegister实时计算；
   _memberId扩展槽不因暂未用于where删掉，MyActivities始终本人范围。

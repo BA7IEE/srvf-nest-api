@@ -66,7 +66,10 @@ approve对cancelled/completed拒20124；reject/cancel刻意可清理残留，不
 reopen清reviewedBy/At/Note、不发通知、不要求Member ACTIVE，后续approve必须重验。
 取消经共同 assertNoParticipationEvidence 检查参与身份关联的打卡事件和服务时段版本，
 任一有证据21033；不引attendances service、不删历史、不回滚贡献。
-截止闸在isPublicRegistration之后，now>deadline才20123，不按北京日取整，不限制approve。
+自助申请、发邀和接邀在活动锁内复核身份与权限，明确 paused 时拒绝新增（20120）。
+关闭公开报名只限制自助，不能据此拒绝邀请。管理代报、拒邀、撤销、存量审批及实到登记保留各自规则。
+截止和结束均按毫秒严格大于才拒绝（20123、20125），邀请自身到期同刻即失效。
+已成功的本人同键同内容可取原回执，接邀还须已接受且有对应报名修订。暂停不改写邀请和原回执。
 
 ## 资格、保险与现场
 

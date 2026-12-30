@@ -14,6 +14,7 @@ import {
   type InsuranceEligibilityDecision,
 } from '../insurances/insurance-requirement.service';
 import { assertActiveMemberLifecycle } from '../members/member-lifecycle-lock';
+import { lockRegistrationUserBinding } from './registration-app-admission';
 import { ActivityRegistrationAuditRecorder } from './activity-registration-audit-recorder';
 import {
   ActivityQualificationEvaluatorService,
@@ -65,29 +66,14 @@ export class ActivityRegistrationCreateService {
     activityId: string,
     path: 'admin' | 'self',
     tx: PrismaTx,
-  ): Promise<{
-    id: string;
-    capacity: number | null;
-    requiresInsurance: boolean;
-    startAt: Date;
-    endAt: Date;
-    genderRequirementCode: string | null;
-  }> {
+  ) {
     const act = await this.access.findActivityOrThrow(activityId, tx);
     const decision =
       path === 'self'
         ? this.activityParticipationPolicy.canRegisterSelf(act)
         : this.activityParticipationPolicy.canRegisterByAdmin(act);
     if (!decision.allowed) throw new BizException(decision.biz);
-    // 保险 T3:透传门槛三字段给 create()/createMy() 的 assertMemberInsuredForActivity(E-10)
-    return {
-      id: act.id,
-      capacity: act.capacity,
-      requiresInsurance: act.requiresInsurance,
-      startAt: act.startAt,
-      endAt: act.endAt,
-      genderRequirementCode: act.genderRequirementCode,
-    };
+    return act;
   }
 
   // v1.1 canonical command owns Form answers, permanent participation identities and final file
@@ -443,6 +429,19 @@ export class ActivityRegistrationCreateService {
         memberId,
         actor: currentUser,
       });
+      // 等活动锁时可能换绑。先读当前关联，写入前再按保险来源 → Member → User 锁定。
+      const actor = await tx.user.findFirst({
+        where: {
+          id: currentUser.id,
+          memberId,
+          role: currentUser.role,
+          status: 'ACTIVE',
+          deletedAt: null,
+        },
+        select: { memberId: true },
+      });
+      if (!actor || actor.memberId !== currentUser.memberId)
+        throw new BizException(BizCode.FORBIDDEN);
       await this.assertLegacyRegistrationFlowAllowed(activityId, tx);
       const act = await this.assertActivityRegistrable(activityId, 'self', tx);
       await this.access.assertMemberActiveSnapshot(memberId, tx);
@@ -468,6 +467,8 @@ export class ActivityRegistrationCreateService {
         tx,
       );
       await assertActiveMemberLifecycle(tx, memberId);
+      const role = await lockRegistrationUserBinding(tx, currentUser.id, memberId);
+      if (role !== currentUser.role) throw new BizException(BizCode.FORBIDDEN);
       const initialStatusCode = await this.resolveCreateStatusCode(
         activityId,
         activityPosition?.id ?? null,
@@ -476,6 +477,9 @@ export class ActivityRegistrationCreateService {
         tx,
       );
 
+      // 资格、保险来源和队员锁也可能排队。活动仍在同一锁内，只需重取时间。
+      const admission = this.activityParticipationPolicy.canRegisterSelf(act);
+      if (!admission.allowed) throw new BizException(admission.biz);
       const created = await this.persistLegacyRegistrationSubmission({
         tx,
         activityId,

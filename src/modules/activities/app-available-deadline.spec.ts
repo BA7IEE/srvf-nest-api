@@ -45,6 +45,7 @@ describe('开放报名列表与提交边界', () => {
       where: {
         statusCode: 'published',
         isPublicRegistration: true,
+        OR: [{ registrationModeCode: null }, { registrationModeCode: { not: 'paused' } }],
         endAt: { gte: now },
         AND: [
           memberActivityVisibilityWhere('member', now, scope),
@@ -65,6 +66,7 @@ describe('开放报名列表与提交边界', () => {
     const input = {
       statusCode: 'published',
       isPublicRegistration: true,
+      registrationModeCode: null,
       endAt: now,
       registrationDeadline: offset === null ? null : new Date(+now + offset),
     };

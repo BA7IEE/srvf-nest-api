@@ -7,6 +7,7 @@ import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-resp
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
+import { duringCreationWait } from '../helpers/activity-creation-wait';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
 import { createTestApp } from '../setup/test-app';
@@ -18,6 +19,7 @@ describe('Activity batch4 invitation and visitor runtime', () => {
   let organizationId: string;
   let activityTypeCode: string;
   let activityOwnerRoleId: string;
+  let registrationHelperRoleId: string;
   let sequence = 0;
 
   const FUTURE_START = new Date('2099-10-01T02:00:00.000Z');
@@ -27,7 +29,9 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     app = await createTestApp();
     await resetDb(app);
     prisma = app.get(PrismaService);
-    activityOwnerRoleId = (await seedActivityResponsibilitySystemRoles(app))['activity-owner'];
+    const roles = await seedActivityResponsibilitySystemRoles(app);
+    activityOwnerRoleId = roles['activity-owner'];
+    registrationHelperRoleId = roles['activity-registration-collaborator'];
 
     const root = await prisma.organization.create({
       data: { name: 'Invitation Visitor Root', nodeTypeCode: 'invitation-visitor-root' },
@@ -135,14 +139,15 @@ describe('Activity batch4 invitation and visitor runtime', () => {
   async function grantManagedRegistrationAccess(
     activityId: string,
     actor: Awaited<ReturnType<typeof createMember>>,
+    responsibilityType: 'owner' | 'collaborator' = 'owner',
   ): Promise<void> {
     const assignment = await prisma.activityResponsibilityAssignment.create({
       data: {
         activityId,
         memberId: actor.memberId,
-        responsibilityType: 'owner',
+        responsibilityType,
         canManageRegistrations: true,
-        canManageAttendance: true,
+        canManageAttendance: responsibilityType === 'owner',
         status: 'active',
         assignedByUserId: actor.userId,
         source: 'publish',
@@ -153,7 +158,7 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       data: {
         principalType: PrincipalType.MEMBER,
         principalId: actor.memberId,
-        roleId: activityOwnerRoleId,
+        roleId: responsibilityType === 'owner' ? activityOwnerRoleId : registrationHelperRoleId,
         scopeType: BindingScopeType.ACTIVITY,
         scopeActivityId: activityId,
         status: BindingStatus.ACTIVE,
@@ -228,6 +233,329 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       batchJobs: await prisma.activityBatchJob.count(),
     };
   }
+
+  describe('暂停和报名时间只约束新增', () => {
+    type Participant = Awaited<ReturnType<typeof createMember>>;
+    let owner: Participant;
+    let helper: Participant;
+    let applicant: Participant;
+    let legacy: Participant;
+    let invitee: Participant;
+    let target: Participant;
+
+    beforeAll(async () => {
+      owner = await createMember('window-owner');
+      helper = await createMember('window-helper');
+      applicant = await createMember('window-self');
+      legacy = await createMember('window-old');
+      invitee = await createMember('window-invite');
+      target = await createMember('window-next');
+    });
+
+    function send(activityId: string, recipient: Participant, sender = owner) {
+      return request(httpServer(app))
+        .post(`/api/app/v1/my/managed-activities/${activityId}/invitations`)
+        .set('Authorization', sender.auth)
+        .send({ memberId: recipient.memberId, expiresAt: '2099-10-02T00:00:00.000Z' });
+    }
+
+    async function arrange() {
+      const { id: activityId } = await createPublishedActivity();
+      await grantManagedRegistrationAccess(activityId, owner);
+      await grantManagedRegistrationAccess(activityId, helper, 'collaborator');
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { registrationModeCode: 'open_apply', isPublicRegistration: true },
+      });
+      const invite = await send(activityId, invitee);
+      expect(invite.status).toBe(201);
+      const { invitationId } = invite.body.data as { invitationId: string };
+      const command = {
+        operationKey: `window-self-${activityId}`,
+        formVersion: null,
+        answers: [],
+        preferences: [],
+      };
+      return {
+        activityId,
+        invitationId,
+        apply: (formVersion: number | null = null) =>
+          request(httpServer(app))
+            .post(`/api/app/v1/activities/${activityId}/registrations`)
+            .set('Authorization', applicant.auth)
+            .send({ ...command, formVersion }),
+        oldApply: () =>
+          request(httpServer(app))
+            .post('/api/app/v1/my/registrations')
+            .set('Authorization', legacy.auth)
+            .send({ activityId }),
+        accept: (formVersion: number | null = null) =>
+          request(httpServer(app))
+            .post(`/api/app/v1/my/activity-invitations/${invitationId}/accept`)
+            .set('Authorization', invitee.auth)
+            .send({ ...command, operationKey: `window-accept-${invitationId}`, formVersion }),
+        invite: () => send(activityId, target, helper),
+      };
+    }
+
+    function facts(activityId: string) {
+      return prisma.$transaction([
+        prisma.activityInvitation.findMany({ where: { activityId }, orderBy: { id: 'asc' } }),
+        prisma.activityRegistration.findMany({ where: { activityId }, orderBy: { id: 'asc' } }),
+        prisma.activityRegistrationRevision.count({ where: { registration: { activityId } } }),
+        prisma.activityParticipationIdentity.count({ where: { activityId } }),
+        prisma.auditLog.count({
+          where: { event: { in: ['invitation.change', 'registration.create'] } },
+        }),
+        prisma.notificationOutboxIntent.count(),
+      ]);
+    }
+
+    it.each(['registrationDeadline', 'endAt'] as const)(
+      '实际 HTTP 与存储按 %s 保留毫秒边界',
+      async (field) => {
+        for (const offset of [-1, 0, 1]) {
+          const { activityId, apply, oldApply, accept, invite } = await arrange();
+          const limit = new Date(Date.now() + 5000);
+          const updated = await prisma.activity.update({
+            where: { id: activityId },
+            data: {
+              startAt: new Date(+limit - 60000),
+              [field]: limit,
+            },
+            select: { registrationDeadline: true, endAt: true },
+          });
+          expect(updated[field]).toEqual(limit);
+          const before = await facts(activityId);
+          // 只固定本次应用的 Date，数据库、网络、定时器和 HTTP 中间件照常运行。
+          jest.useFakeTimers({
+            now: +limit + offset,
+            doNotFake: [
+              'hrtime',
+              'nextTick',
+              'performance',
+              'queueMicrotask',
+              'setImmediate',
+              'clearImmediate',
+              'setInterval',
+              'clearInterval',
+              'setTimeout',
+              'clearTimeout',
+            ],
+          });
+          try {
+            for (const submit of [apply, oldApply, accept, invite]) {
+              const response = await submit();
+              if (offset <= 0) expect(response.status).toBe(201);
+              else
+                expectBizError(
+                  response,
+                  field === 'registrationDeadline'
+                    ? BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED
+                    : BizCode.ACTIVITY_ENDED_REGISTRATION_FORBIDDEN,
+                );
+            }
+          } finally {
+            jest.useRealTimers();
+          }
+          const after = await facts(activityId);
+          if (offset > 0) expect(after).toEqual(before);
+          else {
+            expect(after[0].map((i) => i.statusCode).sort()).toEqual(['accepted', 'pending']);
+            expect(after[1]).toHaveLength(3);
+            expect(after[2]).toBe(3);
+          }
+        }
+      },
+    );
+
+    it('暂停与截止独立，原邀请保留；仅邀请模式允许负责人和报名协办发邀，不开放自主申请', async () => {
+      const { activityId, apply, oldApply, accept, invite } = await arrange();
+      const before = await facts(activityId);
+      // 模拟历史公开标记和当前报名方式不一致。
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { registrationModeCode: 'paused' },
+      });
+      for (const sendRequest of [apply, oldApply, accept, invite, () => send(activityId, target)]) {
+        expectBizError(await sendRequest(), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+      }
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: {
+          registrationModeCode: 'open_apply',
+          registrationDeadline: new Date(Date.now() - 1000),
+        },
+      });
+      expectBizError(await accept(), BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { registrationModeCode: 'paused', registrationDeadline: FUTURE_START },
+      });
+      expectBizError(await accept(), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+      expect(await facts(activityId)).toEqual(before);
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { registrationModeCode: 'invitation_only', isPublicRegistration: false },
+      });
+      expectBizError(await apply(), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+      expectBizError(await oldApply(), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+      expect((await accept()).status).toBe(201);
+      expect((await invite()).status).toBe(201);
+      expect((await send(activityId, applicant)).status).toBe(201);
+    });
+
+    it.each(['apply', 'oldApply', 'accept', 'invite'] as const)(
+      '%s 等活动锁期间改为暂停，首笔拒绝且零写入',
+      async (key) => {
+        const context = await arrange();
+        const { activityId } = context;
+        const before = await facts(activityId);
+        const response = await duringCreationWait(
+          prisma,
+          { activityId },
+          () => context[key](),
+          async (tx) => {
+            await tx.activity.update({
+              where: { id: activityId },
+              data: { registrationModeCode: 'paused' },
+            });
+          },
+        );
+        expectBizError(response, BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+        expect(await facts(activityId)).toEqual(before);
+      },
+    );
+
+    it('协办发邀等锁时失去报名权限，即使职责仍然在也不能发出邀请', async () => {
+      const { activityId, invite } = await arrange();
+      const before = await facts(activityId);
+      const response = await duringCreationWait(prisma, { activityId }, invite, async (tx) => {
+        const changed = await tx.roleBinding.updateMany({
+          where: {
+            principalId: helper.memberId,
+            scopeActivityId: activityId,
+            status: BindingStatus.ACTIVE,
+          },
+          data: { status: BindingStatus.SUSPENDED },
+        });
+        expect(changed.count).toBe(1);
+      });
+      expectBizError(response, BizCode.RBAC_FORBIDDEN);
+      expect(await facts(activityId)).toEqual(before);
+    });
+
+    it('等活动锁时跨过截止，负责人不能按入口时刻发出邀请', async () => {
+      const { activityId } = await arrange();
+      const before = await facts(activityId);
+      const response = await duringCreationWait(
+        prisma,
+        { activityId },
+        () => send(activityId, target),
+        async (tx) => {
+          await tx.activity.update({
+            where: { id: activityId },
+            data: { registrationDeadline: new Date(Date.now() - 1) },
+          });
+        },
+      );
+      expectBizError(response, BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
+      expect(await facts(activityId)).toEqual(before);
+    });
+
+    it('成功后丢回执，等活动锁时暂停或过截止仍可精确重试，异内容冲突，报名、通知和审计不增加', async () => {
+      const { activityId, apply, accept } = await arrange();
+      const first = await apply();
+      const accepted = await accept();
+      expect(first.status).toBe(201);
+      expect(accepted.status).toBe(201);
+      const before = await facts(activityId);
+      expect(before[0]).toHaveLength(1);
+      expect(before[0][0].statusCode).toBe('accepted');
+      expect(before[2]).toBe(2);
+      const again = await duringCreationWait(
+        prisma,
+        { activityId },
+        () => accept(),
+        async (tx) => {
+          await tx.activity.update({
+            where: { id: activityId },
+            data: { registrationModeCode: 'paused', isPublicRegistration: false },
+          });
+        },
+      );
+      expect(again.status).toBe(201);
+      expect(again.body.data).toEqual(accepted.body.data);
+      const replay = await duringCreationWait(
+        prisma,
+        { activityId },
+        () => apply(),
+        async (tx) => {
+          await tx.activity.update({
+            where: { id: activityId },
+            data: { registrationDeadline: new Date(Date.now() - 1) },
+          });
+        },
+      );
+      expect(replay.status).toBe(201);
+      expect(replay.body.data).toEqual(first.body.data);
+      expectBizError(await accept(2), BizCode.ACTIVITY_INVITATION_OPERATION_KEY_CONFLICT);
+      expectBizError(await apply(2), BizCode.ACTIVITY_REGISTRATION_OPERATION_KEY_CONFLICT);
+      expect(await facts(activityId)).toEqual(before);
+    });
+
+    it('恢复招募不重开被拒、已撤销或过期的邀请，暂停时仍可拒邀和撤销', async () => {
+      const { activityId, invitationId, accept } = await arrange();
+      const second = await send(activityId, target);
+      expect(second.status).toBe(201);
+      const secondId = (second.body.data as { invitationId: string }).invitationId;
+      const third = await send(activityId, applicant);
+      expect(third.status).toBe(201);
+      const thirdId = (third.body.data as { invitationId: string }).invitationId;
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { registrationModeCode: 'paused' },
+      });
+      await prisma.activityInvitation.update({
+        where: { id: thirdId },
+        data: { expiresAt: new Date(Date.now() - 1) },
+      });
+      await request(httpServer(app))
+        .post(`/api/app/v1/my/activity-invitations/${invitationId}/decline`)
+        .set('Authorization', invitee.auth)
+        .send({ operationKey: 'window-decline' })
+        .expect(200);
+      await request(httpServer(app))
+        .post(`/api/app/v1/my/managed-activities/${activityId}/invitations/${secondId}/revoke`)
+        .set('Authorization', owner.auth)
+        .send({ reason: '本次不再需要' })
+        .expect(200);
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { registrationModeCode: 'open_apply' },
+      });
+      const before = await facts(activityId);
+      expectBizError(await accept(), BizCode.ACTIVITY_INVITATION_STATUS_INVALID);
+      for (const [id, actor] of [
+        [secondId, target],
+        [thirdId, applicant],
+      ] as const) {
+        expectBizError(
+          await request(httpServer(app))
+            .post(`/api/app/v1/my/activity-invitations/${id}/accept`)
+            .set('Authorization', actor.auth)
+            .send({
+              operationKey: `expired-${id}`,
+              formVersion: null,
+              answers: [],
+              preferences: [],
+            }),
+          BizCode.ACTIVITY_INVITATION_STATUS_INVALID,
+        );
+      }
+      expect(await facts(activityId)).toEqual(before);
+    });
+  });
 
   it('red-first: the managed invitation create route is a real HTTP runtime surface', async () => {
     const manager = await createMember('red-manager');

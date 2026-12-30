@@ -5,7 +5,8 @@ import {
 import { AuthzService } from '../authz/authz.service';
 import { assertRegistrationAudience } from '../activities/app-activity-visibility';
 import { Injectable } from '@nestjs/common';
-import { MemberStatus, Prisma, UserStatus } from '@prisma/client';
+import { type ActivityInvitation, Prisma } from '@prisma/client';
+import { lockRegistrationAppRole } from './registration-app-admission';
 
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import { BizCode } from '../../common/exceptions/biz-code.constant';
@@ -46,7 +47,16 @@ export type RegistrationCommandReceipt = {
   submittedAt: Date;
 };
 
-type RegistrationCommandSource = 'self' | 'invitation';
+type RegistrationOrigin =
+  | { source: 'self' }
+  | {
+      source: 'invitation';
+      invitation: Pick<
+        ActivityInvitation,
+        'expiresAt' | 'statusCode' | 'operationKey' | 'requestHash'
+      >;
+    };
+type RegistrationCommandSource = RegistrationOrigin['source'];
 
 type LockedRegistration = {
   id: string;
@@ -135,16 +145,17 @@ export class RegistrationCommandService {
     }
   }
 
-  async submitInTransaction(input: {
-    tx: PrismaTx;
-    activityId: string;
-    dto: AppActivityRegistrationCommandDto;
-    currentUser: CurrentUserPayload;
-    memberId: string;
-    requestHash: string;
-    auditMeta: AuditMeta;
-    source: RegistrationCommandSource;
-  }): Promise<RegistrationCommandReceipt> {
+  async submitInTransaction(
+    input: {
+      tx: PrismaTx;
+      activityId: string;
+      dto: AppActivityRegistrationCommandDto;
+      currentUser: CurrentUserPayload;
+      memberId: string;
+      requestHash: string;
+      auditMeta: AuditMeta;
+    } & RegistrationOrigin,
+  ): Promise<RegistrationCommandReceipt> {
     // 1. Activity root lock.  Every later runtime fact is reread under this aggregate lock.
     const activityRows = await input.tx.$queryRaw<
       Array<{
@@ -152,6 +163,7 @@ export class RegistrationCommandService {
         statusCode: string;
         visibilityCode: string | null;
         isPublicRegistration: boolean;
+        registrationModeCode: string | null;
         registrationDeadline: Date | null;
         genderRequirementCode: string | null;
         requiresInsurance: boolean;
@@ -166,6 +178,7 @@ export class RegistrationCommandService {
         "statusCode",
         "visibilityCode",
         "isPublicRegistration",
+        "registrationModeCode",
         "registrationDeadline",
         "genderRequirementCode",
         "requiresInsurance",
@@ -179,9 +192,6 @@ export class RegistrationCommandService {
     `);
     const activity = activityRows[0];
     if (activityRows.length !== 1 || !activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-    // `acceptedAt` for first_come is fixed only after the aggregate root has admitted this command.
-    // That makes capacity consumption and the persisted server acceptance order the same serialization.
-    const now = new Date();
 
     // 2. Lock the permanent header including cancelled/rejected/soft-deleted history. Exact replay
     // below wins first; a new request may reuse only a live resumable head.
@@ -216,15 +226,22 @@ export class RegistrationCommandService {
       FOR UPDATE
     `);
 
-    // Authorization is mutable state too.  A safe retry may bypass Form/finality checks, but it
-    // must never replay after the app admission facts changed while waiting on the Activity lock.
-    await this.assertAppAdmissionStillLive(input.tx, input.currentUser.id, input.memberId);
+    const role =
+      // 等待活动锁时账号可能被换绑或撤权。回执重放也按锁内角色重新判定。
+      await this.assertAppAdmissionStillLive(input.tx, input.currentUser.id, input.memberId);
+    const actor = { ...input.currentUser, role };
     // Invitation acceptance is already authorized by the locked invitation command.
     if (input.source === 'self' || activity.visibilityCode === 'department') {
       await assertRegistrationAudience(input.tx, this.authz, activity, {
-        actor: input.currentUser,
+        actor,
         memberId: input.memberId,
       });
+    }
+
+    const invitation = input.source === 'invitation' ? input.invitation : null;
+    const retry = invitation?.operationKey === input.dto.operationKey;
+    if (retry && invitation.requestHash !== input.requestHash) {
+      throw new BizException(BizCode.ACTIVITY_INVITATION_OPERATION_KEY_CONFLICT);
     }
 
     // Idempotency must win before any Form/upload session validation, so a safe retry remains
@@ -243,12 +260,20 @@ export class RegistrationCommandService {
       if (existingByKey.requestHash !== input.requestHash) {
         throw new BizException(BizCode.ACTIVITY_REGISTRATION_OPERATION_KEY_CONFLICT);
       }
+      if (invitation && (!retry || invitation.statusCode !== 'accepted')) {
+        throw new BizException(BizCode.ACTIVITY_INVITATION_STATUS_INVALID);
+      }
       return {
         registrationId: existingByKey.registrationId,
         registrationRevisionId: existingByKey.id,
         revision: existingByKey.revision,
         submittedAt: existingByKey.submittedAt,
       };
+    }
+
+    // 邀请已留键但找不到对应报名回执时，不能按首次请求补建事实。
+    if (invitation && (retry || invitation.statusCode !== 'pending')) {
+      throw new BizException(BizCode.ACTIVITY_INVITATION_STATUS_INVALID);
     }
 
     if (lockedHeader !== null && lockedHeader.deletedAt !== null) {
@@ -299,14 +324,19 @@ export class RegistrationCommandService {
       }
     }
 
-    // An invitation still uses the published/time policy, but is the existing explicit exception
-    // to public-registration visibility. Form, qualification, insurance, identity, capacity and
-    // allocation all continue through this one canonical command.
-    const participationDecision =
-      input.source === 'invitation'
-        ? this.participationPolicy.canRegisterByAdmin(activity, now)
-        : this.participationPolicy.canRegisterSelf(activity, now);
-    if (!participationDecision.allowed) throw new BizException(participationDecision.biz);
+    // The Activity lock still serializes first_come. Sample time after waiting for the
+    // header, identity and account locks. An exact replay never depends on this clock.
+    const now = new Date();
+    const assertOpen = (at: Date) => {
+      if (invitation && invitation.expiresAt.getTime() <= at.getTime()) {
+        throw new BizException(BizCode.ACTIVITY_INVITATION_STATUS_INVALID);
+      }
+      const decision = invitation
+        ? this.participationPolicy.canRegisterByInvitation(activity, at)
+        : this.participationPolicy.canRegisterSelf(activity, at);
+      if (!decision.allowed) throw new BizException(decision.biz);
+    };
+    assertOpen(now);
 
     // 保留表单前的 21034 预检，缺资料与已填写但不符分开提示。
     await assertRegistrationGender(input.tx, input.memberId, activity.genderRequirementCode);
@@ -406,6 +436,8 @@ export class RegistrationCommandService {
     if (lockedHeader && lockedHeader.currentRevision > 0 && !previousRevision) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
     }
+    // 资格、附件和保险也可能等锁。首笔写前再查窗口，不改已确定的受理顺序。
+    assertOpen(new Date());
     const header =
       lockedHeader ??
       (await input.tx.activityRegistration.create({
@@ -563,7 +595,7 @@ export class RegistrationCommandService {
         identities: identityPointerUpdates
           .filter((update) => update.statusCode === 'pending')
           .map((update) => ({ id: update.id, sessionId: update.sessionId })),
-        currentUser: input.currentUser,
+        currentUser: actor,
         sourceCode: input.source,
         requestKey: input.dto.operationKey,
         requestHash: input.requestHash,
@@ -577,7 +609,7 @@ export class RegistrationCommandService {
     await this.registrationAuditRecorder.logCommandCreate({
       registrationId: header.id,
       actorUserId: input.currentUser.id,
-      actorRoleSnap: input.currentUser.role,
+      actorRoleSnap: actor.role,
       revision: revisionNumber,
       source: input.source,
       answerCount: answers.length,
@@ -623,38 +655,12 @@ export class RegistrationCommandService {
     throw new BizException(BizCode.ACTIVITY_REGISTRATION_OPERATION_KEY_CONFLICT);
   }
 
-  private async assertAppAdmissionStillLive(
+  private assertAppAdmissionStillLive(
     tx: PrismaTx,
     userId: string,
     memberId: string,
-  ): Promise<void> {
-    const members = await tx.$queryRaw<
-      Array<{ id: string; status: MemberStatus; deletedAt: Date | null }>
-    >(
-      Prisma.sql`
-        SELECT "id", "status", "deletedAt" FROM "Member"
-        WHERE "id" = ${memberId}
-        FOR SHARE
-      `,
-    );
-    const users = await tx.$queryRaw<
-      Array<{ id: string; status: UserStatus; deletedAt: Date | null }>
-    >(Prisma.sql`
-      SELECT "id", "status", "deletedAt" FROM "User"
-      WHERE "id" = ${userId}
-        AND "memberId" = ${memberId}
-      FOR SHARE
-    `);
-    if (
-      members.length !== 1 ||
-      members[0]?.deletedAt !== null ||
-      members[0]?.status !== MemberStatus.ACTIVE ||
-      users.length !== 1 ||
-      users[0]?.deletedAt !== null ||
-      users[0]?.status !== UserStatus.ACTIVE
-    ) {
-      throw new BizException(BizCode.FORBIDDEN);
-    }
+  ): Promise<CurrentUserPayload['role']> {
+    return lockRegistrationAppRole(tx, userId, memberId);
   }
 
   private normalizePreferences(

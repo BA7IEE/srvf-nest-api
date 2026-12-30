@@ -698,6 +698,57 @@ describe('ActivityRegistrationsService (characterization)', () => {
       expect(result.statusCode).toBe('waitlisted');
     });
 
+    it('旧自助入口读取报名方式，公开标记仍为真时也尊重暂停', async () => {
+      const prisma = makePrismaMock();
+      const recorder = makeAuditRecorderMock();
+      const activity = {
+        ...makeActivityRow({ isPublicRegistration: true }),
+        registrationModeCode: 'paused',
+      };
+      prisma.user.findFirst.mockResolvedValue({ memberId: 'mem-1' });
+      prisma.activity.findFirst.mockResolvedValue(activity);
+      prisma.activityRegistration.findFirst.mockResolvedValue(
+        makeRegRow({ statusCode: 'pending', currentRevision: 1 }),
+      );
+      prisma.activityRegistration.create.mockResolvedValue(makeRegRow({ statusCode: 'pending' }));
+      const service = makeService(prisma, recorder, makeStateMachineMock(DENY_DECISION));
+      await expect(
+        service.createMy(
+          'act-1',
+          {},
+          makeCurrentUser({ id: 'user-1', role: Role.USER, memberId: 'mem-1' }),
+          META,
+        ),
+      ).rejects.toEqual(new BizException(BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION));
+      expect(prisma.activity.findFirst.mock.calls[0][0]).toMatchObject({
+        select: { registrationModeCode: true },
+      });
+      expect(prisma.activityRegistration.create).not.toHaveBeenCalled();
+      expect(recorder.logCreate).not.toHaveBeenCalled();
+    });
+
+    it('旧自助入口等活动锁期间账号换绑，先拒绝原人的写入', async () => {
+      const prisma = makePrismaMock();
+      const recorder = makeAuditRecorderMock();
+      prisma.user.findFirst
+        .mockResolvedValueOnce({ memberId: 'mem-1' })
+        .mockResolvedValueOnce(null);
+      const service = makeService(prisma, recorder, makeStateMachineMock(DENY_DECISION));
+      await expect(
+        service.createMy(
+          'act-1',
+          {},
+          makeCurrentUser({ id: 'user-1', role: Role.USER, memberId: 'mem-1' }),
+          META,
+        ),
+      ).rejects.toEqual(new BizException(BizCode.FORBIDDEN));
+      expect(prisma.user.findFirst.mock.calls.at(-1)?.[0]).toMatchObject({
+        where: { id: 'user-1', memberId: 'mem-1', status: 'ACTIVE', deletedAt: null },
+      });
+      expect(prisma.activityRegistration.create).not.toHaveBeenCalled();
+      expect(recorder.logCreate).not.toHaveBeenCalled();
+    });
+
     it('App 自助报名在保险校验后最终重读到 Member INACTIVE → 回滚且零 evidence/audit', async () => {
       const prisma = makePrismaMock();
       const recorder = makeAuditRecorderMock();
