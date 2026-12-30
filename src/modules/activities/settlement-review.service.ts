@@ -1,3 +1,4 @@
+import { carryOrdinaryReturnInTx } from './settlement-reviewed-points';
 import { ActivityTimeSettlementService } from './activity-time-settlement.service';
 import {
   reviseContributionInTx,
@@ -806,6 +807,15 @@ export class SettlementReviewService {
             version: { increment: 1 },
           },
         });
+
+        if (
+          stageCode === 'final' &&
+          actionCode === 'return' &&
+          version.priorVersionId &&
+          frozenContributionRegime(version.contributionRegimeCode) === 'legacy'
+        ) {
+          await carryOrdinaryReturnInTx(tx, activityId, run.id, version);
+        }
 
         // ⑪ 通知 intent —— **必须在本事务内**(本仓 Outbox 铁律)。
         await this.notifications.enqueueReviewed(tx, {

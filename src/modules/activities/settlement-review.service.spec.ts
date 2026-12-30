@@ -28,6 +28,7 @@ function reviewFixture(
   liveWorkflowRevision = 4,
 ) {
   const events: string[] = [];
+  const awards: { revisionId: string; participationIdentityId: string }[] = [];
   const version = {
     id: 'version',
     version: 1,
@@ -82,6 +83,10 @@ function reviewFixture(
             completeFunctionOid: '5',
           },
         ];
+      }
+      if (sql.includes('WITH RECURSIVE chain')) {
+        events.push('awards');
+        return awards;
       }
       if (sql.includes('FROM "Activity"')) {
         events.push('lock:activity');
@@ -228,6 +233,7 @@ function reviewFixture(
     input,
     invoke,
     events,
+    awards,
     version,
     run,
     gate,
@@ -511,6 +517,44 @@ describe('SettlementReviewService original transaction characterization', () => 
       if (point === 'notification') expect(f.audit.log).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('普通终退时同步原工作稿', () => {
+  function returned() {
+    const f = reviewFixture('final');
+    f.input.actionCode = 'return';
+    f.input.returnReason = '请补充说明';
+    Object.assign(f.version, { priorVersionId: 'original' });
+    f.awards.push(
+      { revisionId: 'zero', participationIdentityId: 'person1' },
+      { revisionId: 'three', participationIdentityId: 'person2' },
+    );
+    return f;
+  }
+  it('终退和票据落在同一事务，通知前仅按两条审核证据更新一次', async () => {
+    const f = returned();
+    f.tx.$executeRaw.mockResolvedValueOnce(2);
+    await f.invoke();
+    expect(f.tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(f.tx.$executeRaw).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.arrayContaining(['zero', 'three']),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(f.events.indexOf('awards')).toBeGreaterThan(f.events.indexOf('run'));
+    expect(f.events.indexOf('awards')).toBeLessThan(f.events.indexOf('notification'));
+  });
+  it('当前工作稿少一条对应行则整笔终退失败且不通知', async () => {
+    const f = returned();
+    f.tx.$executeRaw.mockResolvedValueOnce(1);
+    await expect(f.invoke()).rejects.toMatchObject({
+      biz: BizCode.SETTLEMENT_REVIEW_CONTENT_HASH_CHANGED,
+    });
+    expect(f.notifications.enqueueReviewed).not.toHaveBeenCalled();
+    expect(f.audit.log).not.toHaveBeenCalled();
+  });
 });
 
 describe('ordinary settlement decisions after additional attendance evidence', () => {
