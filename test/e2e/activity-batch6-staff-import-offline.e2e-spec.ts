@@ -1,3 +1,4 @@
+import { seedHistoricalEarlyClose } from '../helpers/historical-early-close';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -611,6 +612,19 @@ describe('activity batch6 staff/import/offline runtime', () => {
       })
       .expect(201);
     expect((await lookup(proxyKey).expect(200)).body.data).toEqual({ status: 'unknown' });
+    const oldRequest = (auth: string) =>
+      request(httpServer(app))
+        .post(`${base}/early-departure-close`)
+        .set('Authorization', auth)
+        .send({ eventKey, participationIdentityId: identity, reason: '本人提前离场' });
+    expectBizError(await oldRequest(applicantAuth), BizCode.RBAC_FORBIDDEN);
+    expectBizError(await oldRequest(managerAuth), BizCode.BAD_REQUEST);
+    expect((await lookup(eventKey).expect(200)).body.data).toEqual({ status: 'unknown' });
+    await seedHistoricalEarlyClose(app, managerUserId, managerMemberId, {
+      eventKey,
+      participationIdentityId: identity,
+      reason: '本人提前离场',
+    });
     const created = await request(httpServer(app))
       .post(`${base}/early-departure-close`)
       .set('Authorization', managerAuth)
@@ -644,6 +658,29 @@ describe('activity batch6 staff/import/offline runtime', () => {
     expect((await lookup(eventKey, operatorAuth).expect(200)).body.data).toEqual({
       status: 'unknown',
     });
+    expectBizError(await oldRequest(operatorAuth), BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
+    const proxyEventKey = `collaborator-own-${++sequence}`;
+    const ownPunch = () =>
+      request(httpServer(app)).post(`${base}/proxy-punch`).set('Authorization', operatorAuth).send({
+        eventKey: proxyEventKey,
+        participationIdentityId: identity,
+        actionCode: 'check_in',
+        reason: '现场再次到场核实',
+      });
+    const own = (await ownPunch().expect(201)).body.data;
+    expect((await ownPunch().expect(201)).body.data.eventId).toBe(own.eventId);
+    expect(
+      (
+        await request(httpServer(app))
+          .post(`${base}/proxy-punch-receipt`)
+          .set('Authorization', operatorAuth)
+          .send({ eventKey: proxyEventKey })
+          .expect(200)
+      ).body.data,
+    ).toMatchObject({ eventId: own.eventId, status: 'committed' });
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { participationIdentityId: identity } }),
+    ).toBe(3);
     await request(httpServer(app))
       .delete(
         `/api/admin/v1/activities/${scenario.activityId}/responsibilities/collaborators/${collaborator.body.data.id as string}`,
@@ -652,6 +689,7 @@ describe('activity batch6 staff/import/offline runtime', () => {
       .expect(200);
     expectBizError(await lookup(eventKey, operatorAuth), BizCode.RBAC_FORBIDDEN);
 
+    expectBizError(await oldRequest(operatorAuth), BizCode.RBAC_FORBIDDEN);
     const other = await createScenario();
     const otherBase = `/api/app/v1/my/managed-activities/${other.activityId}/onsite/sessions/${other.sessionId}`;
     expect(
@@ -1287,6 +1325,11 @@ describe('activity batch6 staff/import/offline runtime', () => {
         .expect(200);
     expect((await evidence()).body.data.items).toMatchObject([{ checkOutAt: null }]);
 
+    await seedHistoricalEarlyClose(app, managerUserId, managerMemberId, {
+      eventKey: `roster-close-${identity}`,
+      participationIdentityId: identity,
+      reason: '合成验收提前离场',
+    });
     await request(httpServer(app))
       .post(`${activityUrl}/onsite/sessions/${scenario.sessionId}/early-departure-close`)
       .set('Authorization', managerAuth)
@@ -1319,6 +1362,19 @@ describe('activity batch6 staff/import/offline runtime', () => {
       participationIdentityIds: [participationIdentityId, participationIdentityId],
     };
 
+    const url = `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${scenario.sessionId}`;
+    for (const [route, payload] of [
+      ['bulk-punch-jobs', body],
+      ['proxy-punch', { participationIdentityId, eventKey: operationKey, reason: body.reason }],
+    ] as const) {
+      const rejected = await request(httpServer(app))
+        .post(`${url}/${route}`)
+        .set('Authorization', managerAuth)
+        .send({ ...payload, actionCode: 'early_departure_close' });
+      expectBizError(rejected, BizCode.BAD_REQUEST, { strictMessage: false });
+      expect(rejected.body.message).toBe('填写的内容选项无效，请重新选择');
+    }
+    expect(await prisma.attendancePunchEvent.count({ where: { participationIdentityId } })).toBe(0);
     const created = await request(httpServer(app))
       .post(
         `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${scenario.sessionId}` +

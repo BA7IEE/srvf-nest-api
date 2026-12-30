@@ -238,6 +238,19 @@ export class AttendancePunchCommandService {
     });
   }
 
+  private async assertEarlyReceiptActor(tx: PrismaTx, actor: CurrentUserPayload): Promise<void> {
+    // 职责行只能证明该成员有权。等锁后还须确认账号仍绑定同一在队成员。
+    const active = await tx.$queryRaw<{ userId: string }[]>(Prisma.sql`
+      SELECT u."id" AS "userId" FROM "User" u
+      JOIN "Member" m ON m."id" = u."memberId"
+      WHERE u."id" = ${actor.id} AND u."memberId" = ${actor.memberId}
+        AND u."status" = 'ACTIVE' AND u."deletedAt" IS NULL
+        AND m."status" = 'ACTIVE' AND m."deletedAt" IS NULL
+      FOR SHARE OF u, m
+    `);
+    if (active.length !== 1) throw new BizException(BizCode.RBAC_FORBIDDEN);
+  }
+
   async lookupEarlyDepartureReceipt(args: {
     activityId: string;
     sessionId: string;
@@ -252,6 +265,7 @@ export class AttendancePunchCommandService {
   }> {
     return this.prisma.$transaction(async (tx) => {
       await this.access.assertManagedAttendance(tx, args.activityId, args.currentUser);
+      await this.assertEarlyReceiptActor(tx, args.currentUser);
       const activity = await tx.activity.findFirst({
         where: { id: args.activityId, deletedAt: null },
         select: { id: true },
@@ -421,6 +435,7 @@ export class AttendancePunchCommandService {
           return receipt;
         }
 
+        this.assertOrdinaryPunchAction(input.actionCode);
         this.assertActivityAllowsPunch(activity, input.actionCode);
 
         const now = new Date();
@@ -631,17 +646,53 @@ export class AttendancePunchCommandService {
     this.activityWorkflowGate.assertV11WriteAllowed();
     const reason = normalizeAttendancePunchReason(input.reason);
     if (reason === null) throw new BizException(BizCode.ATTENDANCE_EARLY_DEPARTURE_REASON_REQUIRED);
-    return this.writeManagedEvent({
-      activityId: input.activityId,
-      sessionId: input.sessionId,
-      identityId: input.participationIdentityId,
-      actionCode: 'early_departure_close',
-      eventKey: input.eventKey,
-      reason,
-      supersedesEventId: null,
-      currentUser: input.currentUser,
-      auditMeta: input.auditMeta,
-    });
+    // 保留旧键的受权回读。新的请求不得追加清零、签退或作废事件。
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.access.lockActivity(tx, input.activityId, ['published', 'terminated']);
+        await this.access.assertManagedAttendance(tx, input.activityId, input.currentUser);
+        await this.access.lockSession(tx, input.activityId, input.sessionId);
+        const identity = await this.access.lockIdentityById(
+          tx,
+          input.activityId,
+          input.sessionId,
+          input.participationIdentityId,
+        );
+        await this.assertEarlyReceiptActor(tx, input.currentUser);
+        const existing = await tx.attendancePunchEvent.findUnique({
+          where: { eventKey: input.eventKey },
+          select: { ...PUNCH_EVENT_SELECT, operatorMemberId: true },
+        });
+        if (!existing) throw new BizException(BizCode.BAD_REQUEST);
+        if (
+          existing.operatorUserId !== input.currentUser.id ||
+          existing.operatorMemberId !== input.currentUser.memberId
+        )
+          throw new BizException(BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
+        const expected = this.hashForExisting({
+          existing,
+          operatorUserId: input.currentUser.id,
+          memberId: identity.memberId,
+          identityId: identity.id,
+          activityId: input.activityId,
+          sessionId: input.sessionId,
+          eventTypeCode: 'early_departure_close',
+          sourceCode: 'correction',
+          deviceId: null,
+          longitude: null,
+          latitude: null,
+          accuracy: null,
+          qrCredentialVersion: null,
+          supersedesEventId: null,
+          reason,
+        });
+        if (existing.requestHash !== expected) {
+          throw new BizException(BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
+        }
+        return this.presentEvent(existing, existing.occurredAt, 'closed_zero');
+      },
+      { maxWait: 60_000, timeout: 60_000 },
+    );
   }
 
   async voidEvent(input: ManagedCorrectionInput): Promise<AppActivityPunchReceiptDto> {
@@ -750,6 +801,7 @@ export class AttendancePunchCommandService {
       };
     }
 
+    this.assertOrdinaryPunchAction(input.actionCode);
     this.assertSessionWindow(session, input.actionCode, input.deviceTime);
     const priorEvents = await this.eventsForIdentity(tx, identity.id);
     const projection = this.project(priorEvents, session);
@@ -1462,6 +1514,7 @@ export class AttendancePunchCommandService {
       return this.replayManagedOnlineEvent({ existing, input, identity });
     }
 
+    this.assertOrdinaryPunchAction(input.actionCode);
     this.assertActivityAllowsPunch(activity, input.actionCode);
 
     const receivedAt = new Date();
@@ -1653,122 +1706,6 @@ export class AttendancePunchCommandService {
       throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
     }
     return { ...input, reason, occurredAt };
-  }
-
-  private async writeManagedEvent(args: {
-    activityId: string;
-    sessionId: string;
-    identityId: string;
-    actionCode: 'early_departure_close';
-    eventKey: string;
-    reason: string;
-    supersedesEventId: null;
-    currentUser: CurrentUserPayload;
-    auditMeta: AuditMeta;
-  }): Promise<AppActivityPunchReceiptDto> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const activity = await this.access.lockActivity(tx, args.activityId, [
-          'published',
-          'terminated',
-        ]);
-        await this.access.assertManagedAttendance(tx, args.activityId, args.currentUser);
-        const session = await this.access.lockSession(tx, args.activityId, args.sessionId);
-        const identity = await this.access.lockIdentityById(
-          tx,
-          args.activityId,
-          args.sessionId,
-          args.identityId,
-        );
-        const existing = await this.findEventByKey(tx, args.eventKey);
-        if (existing) {
-          return this.replayManagedEvent({ existing, args, identity, session, qrVersion: null });
-        }
-        const now = new Date();
-        this.assertSessionWindow(session, 'check_out', now, {
-          ignoreUpperBound: activity.statusCode === 'terminated',
-        });
-        const priorEvents = await this.eventsForIdentity(tx, identity.id);
-        const projection = this.project(priorEvents, session);
-        const open = projection.segments.find((segment) => segment.checkOutAt === null) ?? null;
-        if (!open) throw new BizException(BizCode.ATTENDANCE_PUNCH_CHECK_OUT_REQUIRES_OPEN_SEGMENT);
-        const checkInEvent =
-          priorEvents.find((event) => event.id === open.sourceCheckInEventId) ?? null;
-        const positionId = checkInEvent?.positionId ?? null;
-        const requestHash = createAttendancePunchRequestHash({
-          operatorUserId: args.currentUser.id,
-          memberId: identity.memberId,
-          participationIdentityId: identity.id,
-          activityId: args.activityId,
-          sessionId: args.sessionId,
-          positionId,
-          eventTypeCode: args.actionCode,
-          sourceCode: 'correction',
-          deviceId: null,
-          occurredAt: now,
-          longitude: null,
-          latitude: null,
-          accuracy: null,
-          qrCredentialVersion: null,
-          supersedesEventId: null,
-          reason: args.reason,
-        });
-        const evidenceRevision = await this.bumpEvidenceRevision(tx, args.activityId, now);
-        const created = await tx.attendancePunchEvent.create({
-          data: {
-            activityId: args.activityId,
-            sessionId: args.sessionId,
-            positionId,
-            participationIdentityId: identity.id,
-            memberId: identity.memberId,
-            eventTypeCode: args.actionCode,
-            sourceCode: 'correction',
-            occurredAt: now,
-            receivedAt: now,
-            operatorUserId: args.currentUser.id,
-            operatorMemberId: args.currentUser.memberId,
-            reason: args.reason,
-            qrCredentialId: null,
-            longitude: null,
-            latitude: null,
-            accuracy: null,
-            distance: null,
-            geoVerified: false,
-            outOfRange: false,
-            lowAccuracy: false,
-            eventKey: args.eventKey,
-            requestHash,
-            supersedesEventId: null,
-            evidenceRevision,
-          },
-          select: PUNCH_EVENT_SELECT,
-        });
-        await this.segments.rebuild({
-          tx,
-          identityId: identity.id,
-          events: [...priorEvents, created],
-          session,
-          operationEventType: args.actionCode,
-        });
-        await this.audit.logPunch({
-          operation: 'attendance-punch.create',
-          activityId: args.activityId,
-          sessionId: args.sessionId,
-          participationIdentityId: identity.id,
-          eventId: created.id,
-          eventTypeCode: created.eventTypeCode,
-          sourceCode: created.sourceCode,
-          evidenceRevision,
-          supersedesEventId: null,
-          actorUserId: args.currentUser.id,
-          actorRoleSnap: args.currentUser.role,
-          auditMeta: args.auditMeta,
-          tx,
-        });
-        return this.presentEvent(created, now, 'closed_zero');
-      },
-      { maxWait: 60_000, timeout: 60_000 },
-    );
   }
 
   private async correctEvent(input: ManagedCorrectionInput): Promise<AppActivityPunchReceiptDto> {
@@ -1988,43 +1925,6 @@ export class AttendancePunchCommandService {
     );
   }
 
-  private replayManagedEvent(args: {
-    existing: PunchEventRow;
-    args: {
-      activityId: string;
-      sessionId: string;
-      identityId: string;
-      actionCode: 'early_departure_close';
-      eventKey: string;
-      reason: string;
-    };
-    identity: LockedIdentity;
-    session: LockedSession;
-    qrVersion: null;
-  }): AppActivityPunchReceiptDto {
-    const expected = this.hashForExisting({
-      existing: args.existing,
-      operatorUserId: args.existing.operatorUserId,
-      memberId: args.identity.memberId,
-      identityId: args.identity.id,
-      activityId: args.args.activityId,
-      sessionId: args.args.sessionId,
-      eventTypeCode: 'early_departure_close',
-      sourceCode: 'correction',
-      deviceId: null,
-      longitude: null,
-      latitude: null,
-      accuracy: null,
-      qrCredentialVersion: null,
-      supersedesEventId: null,
-      reason: args.args.reason,
-    });
-    if (args.existing.requestHash !== expected) {
-      throw new BizException(BizCode.ATTENDANCE_PUNCH_IDEMPOTENCY_CONFLICT);
-    }
-    return this.presentEvent(args.existing, args.existing.occurredAt, 'closed_zero');
-  }
-
   private replayManagedOnlineEvent(args: {
     existing: PunchEventRow;
     input: NormalizedManagedOnlinePunchInput;
@@ -2217,15 +2117,15 @@ export class AttendancePunchCommandService {
     };
   }
 
-  private assertSessionWindow(
-    session: LockedSession,
-    action: SelfAction,
-    now: Date,
-    options: { ignoreUpperBound?: boolean } = {},
-  ): void {
+  // 普通打卡只追加签到、签退。纠错使用专用命令，历史回执仍按原请求核验。
+  private assertOrdinaryPunchAction(action: unknown): void {
+    if (action !== 'check_in' && action !== 'check_out')
+      throw new BizException(BizCode.BAD_REQUEST);
+  }
+
+  private assertSessionWindow(session: LockedSession, action: SelfAction, now: Date): void {
     const { opensAt, closesAt } = activityPunchPeriod(session, action);
-    // Staff can close a terminated activity's open segment after its punch period.
-    if (now < opensAt || (!options.ignoreUpperBound && now > closesAt)) {
+    if (now < opensAt || now > closesAt) {
       throw new BizException(BizCode.ATTENDANCE_PUNCH_OUTSIDE_WINDOW);
     }
   }

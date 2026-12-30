@@ -490,7 +490,7 @@ const BATCH3_SLICE1_ACCEPTANCE_DESTINATIONS: Readonly<
         'AC-011 shows team activities to every active member while preserving qualification reasons',
     },
   ],
-  // AC-015:终止事务落 30 分钟 deadline、只撤签到码；在线/离线签退与员工清场均有 HTTP/PG 证据。
+  // AC-015:终止事务落 30 分钟 deadline、只撤签到码；在线/离线签退与禁止新增清零均有 HTTP/PG 证据。
   'AC-015': [
     {
       file: 'test/e2e/activity-batch3-3-lifecycle-and-member-read.e2e-spec.ts',
@@ -500,7 +500,7 @@ const BATCH3_SLICE1_ACCEPTANCE_DESTINATIONS: Readonly<
     {
       file: 'test/e2e/activity-batch5-punch-runtime.e2e-spec.ts',
       needle:
-        'AC-015 keeps normal checkout for 30 minutes after termination, then requires staff early-close',
+        'AC-015 keeps normal checkout for 30 minutes after termination, then rejects new special closes without creating a checkout',
     },
     {
       file: 'test/e2e/activity-batch6-offline-writer.e2e-spec.ts',
@@ -918,14 +918,14 @@ const BATCH5_SELF_PUNCH_ACCEPTANCE_DESTINATIONS: Readonly<
     {
       file: 'test/e2e/activity-batch5-punch-runtime.e2e-spec.ts',
       needle:
-        'permits a 10-minute special close, then creates a second non-overlapping service segment',
+        'rejects new special closes, replays a historical 10-minute close, then creates a second non-overlapping service segment',
     },
   ],
   'AC-038': [
     {
       file: 'test/e2e/activity-batch5-punch-runtime.e2e-spec.ts',
       needle:
-        'permits a 10-minute special close, then creates a second non-overlapping service segment',
+        'rejects new special closes, replays a historical 10-minute close, then creates a second non-overlapping service segment',
     },
   ],
   'AC-039': [
@@ -968,7 +968,7 @@ const BATCH5_SELF_PUNCH_ACCEPTANCE_DESTINATIONS: Readonly<
     {
       file: 'test/e2e/activity-batch5-punch-runtime.e2e-spec.ts',
       needle:
-        'records managed early-close, void and replace as append-only corrections while allowing checkout after identity drift',
+        'replays historical early-close and records void and replace as append-only corrections while allowing checkout after identity drift',
     },
   ],
   'ADV-001': [
@@ -1015,7 +1015,7 @@ const BATCH5_SELF_PUNCH_ACCEPTANCE_DESTINATIONS: Readonly<
     {
       file: 'test/e2e/activity-batch5-punch-runtime.e2e-spec.ts',
       needle:
-        'permits a 10-minute special close, then creates a second non-overlapping service segment',
+        'rejects new special closes, replays a historical 10-minute close, then creates a second non-overlapping service segment',
     },
     {
       file: 'test/e2e/activity-settlement-closure.e2e-spec.ts',

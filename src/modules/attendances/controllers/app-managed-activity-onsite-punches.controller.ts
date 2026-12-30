@@ -43,7 +43,7 @@ export class AppManagedActivityOnsitePunchesController {
     scopes: ['responsibility'],
     engine: 'authz-scoped',
   })
-  @ApiOperation({ summary: '考勤责任人特殊提前离场闭合；固定零时长零分 [auth]' })
+  @ApiOperation({ summary: '仅按原操作号和原参数查回历史提前离场回执，不再新增清零记录 [auth]' })
   @ApiWrappedCreatedResponse(AppActivityPunchReceiptDto)
   @ApiBizErrorResponse(
     BizCode.BAD_REQUEST,

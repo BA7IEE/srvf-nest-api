@@ -467,3 +467,33 @@ describe('settlement segment projector — 链异常', () => {
     });
   });
 });
+
+it('retains actual early checkout hours across midnight and keeps incomplete evidence open', () => {
+  const thresholds = {
+    ...THRESHOLDS,
+    sessionStartAt: new Date('2098-12-31T19:00:00+08:00'),
+    sessionEndAt: new Date('2099-01-01T02:00:00+08:00'),
+  };
+  const hours = (start: string, end: string) => {
+    const { segments, chainAnomalies } = rebuildServiceSegments(
+      [event('arrival', 'check_in', start), event('departure', 'check_out', end)],
+      thresholds,
+    );
+    expect(chainAnomalies).toEqual([]);
+    expect(segments).toHaveLength(1);
+    expect(segments[0].resultCode).toBe('valid');
+    return segments[0].serviceHours;
+  };
+  const first = thresholds.sessionStartAt.toISOString();
+  const last = thresholds.sessionEndAt.toISOString();
+  const attended = [
+    hours(first, last),
+    hours('2098-12-31T21:00:00+08:00', last),
+    hours(first, '2098-12-31T23:00:00+08:00'),
+  ];
+  expect(attended).toEqual([7, 5, 4]);
+  expect(attended.map(Number).reduce((sum, value) => sum + value, 0)).toBe(16);
+  expect(
+    rebuildServiceSegments([event('arrival', 'check_in', first)], thresholds).segments[0],
+  ).toMatchObject({ checkOutAt: null, serviceHours: null });
+});

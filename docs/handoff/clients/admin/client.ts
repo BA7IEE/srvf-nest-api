@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:5d1df6f634d42abfd00956bd0fcebde0d2b38d5a6fe7e75b5035bfd078f80991
+// inputDigest: sha256:d7ae8349cdeda1242ad804f570ba27ba7cf0ab2e57f824bb1b4744534b2b4fe0
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
