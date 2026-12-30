@@ -19,20 +19,31 @@ export const ACTIVITY_RECONCILIATION_JOB_TYPE = 'reconciliation';
 const ACTIVITY_START_EXPIRY_OPERATION_PREFIX = 'reconciliation:activity-start-expiry';
 const RECONCILIATION_SCAN_LIMIT = 20;
 
-function expiryJob(activityId: string, availableAt: Date, afterSuccess = false) {
+async function enqueueExpiry(
+  tx: Pick<PrismaTx, 'activityBatchJob'>,
+  activityId: string,
+  now: Date,
+  afterFinishedJob = false,
+): Promise<number> {
   const payload = { kind: 'activity_start_expiry', activityId };
-  return {
-    jobTypeCode: ACTIVITY_RECONCILIATION_JOB_TYPE,
-    activityId,
-    statusCode: 'pending',
-    operationKey: afterSuccess
-      ? `reconciliation:termination-expiry:${activityId}`
-      : `${ACTIVITY_START_EXPIRY_OPERATION_PREFIX}:${activityId}`,
-    requestHash: stablePayloadHash(payload),
-    payloadVersion: 1,
-    payload,
-    availableAt,
-  };
+  const { count } = await tx.activityBatchJob.createMany({
+    data: [
+      {
+        jobTypeCode: ACTIVITY_RECONCILIATION_JOB_TYPE,
+        activityId,
+        statusCode: 'pending',
+        operationKey: afterFinishedJob
+          ? `reconciliation:termination-expiry:${activityId}`
+          : `${ACTIVITY_START_EXPIRY_OPERATION_PREFIX}:${activityId}`,
+        requestHash: stablePayloadHash(payload),
+        payloadVersion: 1,
+        payload,
+        availableAt: now,
+      },
+    ],
+    skipDuplicates: true,
+  });
+  return count;
 }
 
 // Only a new authorized termination, under the Activity lock, can initiate this follow-up.
@@ -57,7 +68,10 @@ export async function enqueueTerminationExpiry(
         { invitations: { some: { statusCode: 'pending' } } },
       ],
       batchJobs: {
-        none: { jobTypeCode: ACTIVITY_RECONCILIATION_JOB_TYPE, statusCode: { not: 'succeeded' } },
+        none: {
+          jobTypeCode: ACTIVITY_RECONCILIATION_JOB_TYPE,
+          statusCode: { notIn: ['succeeded', 'cancelled'] },
+        },
       },
     },
     select: {
@@ -70,10 +84,8 @@ export async function enqueueTerminationExpiry(
   });
   if (!work) return;
   // A concurrent normal scan may already have selected this same activity.
-  await tx.activityBatchJob.createMany({
-    data: [expiryJob(activityId, terminatedAt, work.batchJobs.length > 0)],
-    skipDuplicates: true,
-  });
+  // Queue availability follows the application clock used by the dispatcher.
+  await enqueueExpiry(tx, activityId, new Date(), work.batchJobs.length > 0);
 }
 
 export interface ActivityReconciliationLeaseFence {
@@ -195,11 +207,7 @@ export class RegistrationReconciliationService {
     let enqueued = 0;
     for (const activity of activities) {
       try {
-        await this.prisma.activityBatchJob.create({
-          data: expiryJob(activity.id, now),
-          select: { id: true },
-        });
-        enqueued += 1;
+        enqueued += await enqueueExpiry(this.prisma, activity.id, now);
       } catch (error) {
         // Another worker may have created the same unique operationKey after the scan.  That is
         // normal contention, not a reason to stop the whole worker round.
@@ -217,8 +225,7 @@ export class RegistrationReconciliationService {
     return await this.prisma.$transaction(async (tx) => {
       // Canonical lock order begins at the Activity aggregate root; the job fence follows it.
       const activity = await this.lockActivity(tx, input.activityId);
-      const now = await this.readAuthoritativeNow(tx);
-      const job = await this.lockAndVerifyJob(tx, input, now);
+      const { job, now } = await this.lockAndVerifyJob(tx, input);
 
       const terminated =
         activity.statusCode === 'terminated' &&
@@ -391,8 +398,7 @@ export class RegistrationReconciliationService {
   private async lockAndVerifyJob(
     tx: PrismaTx,
     input: { jobId: string; activityId: string; fence: ActivityReconciliationLeaseFence },
-    now: Date,
-  ): Promise<LockedJob> {
+  ): Promise<{ job: LockedJob; now: Date }> {
     const rows = await tx.$queryRaw<LockedJob[]>(Prisma.sql`
       SELECT
         "id", "activityId", "jobTypeCode", "statusCode", "leaseOwner",
@@ -401,6 +407,9 @@ export class RegistrationReconciliationService {
       WHERE "id" = ${input.jobId}
       FOR UPDATE
     `);
+    // PostgreSQL now() predates both lock waits. Use the same post-lock instant for the
+    // lease fence, termination and schedule, including an end moved by the lock holder.
+    const now = await this.readAuthoritativeNow(tx);
     const job = rows[0];
     if (
       rows.length !== 1 ||
@@ -415,7 +424,7 @@ export class RegistrationReconciliationService {
     ) {
       throw new ActivityReconciliationLeaseLostError();
     }
-    return job;
+    return { job, now };
   }
 
   private async lastEnd(tx: PrismaTx, activity: LockedActivity): Promise<Date> {
@@ -528,7 +537,7 @@ export class RegistrationReconciliationService {
 
   private async readAuthoritativeNow(tx: PrismaTx): Promise<Date> {
     const rows = await tx.$queryRaw<Array<{ authoritativeNow: Date }>>`
-      SELECT now() AS "authoritativeNow"
+      SELECT clock_timestamp() AS "authoritativeNow"
     `;
     const now = rows[0]?.authoritativeNow;
     if (!now) this.failClosed();

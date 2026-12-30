@@ -6,6 +6,9 @@ import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } fr
 import request from 'supertest';
 
 import { PrismaService } from '../../src/database/prisma.service';
+import { waitFor } from '../helpers/wait-for';
+import { AppMyActivityBatchJobsService } from '../../src/modules/activities/app-my-activity-batch-jobs.service';
+import { RegistrationReconciliationService } from '../../src/modules/activity-registrations/registration-reconciliation.service';
 import { ActivityLifecycleService } from '../../src/modules/activities/activity-lifecycle.service';
 import { ActivityInvitationAuditRecorder } from '../../src/modules/activity-registrations/activity-invitation-audit-recorder';
 import { ActivityBatchWorker } from '../../src/modules/activities/activity-batch.worker';
@@ -453,7 +456,7 @@ describe('activity batch4 expiry', () => {
     expect(invitation).toEqual({ statusCode: 'expired', respondedAt: null });
   });
 
-  it.each(['none', 'deferred', 'succeeded'] as const)(
+  it.each(['none', 'deferred', 'succeeded', 'cancelled'] as const)(
     'finishes pending work after owner termination with %s prior reconciliation',
     async (prior) => {
       const scenario = await createScenario('qualification_rank');
@@ -470,13 +473,13 @@ describe('activity batch4 expiry', () => {
           data: {
             activityId,
             jobTypeCode: 'reconciliation',
-            statusCode: prior === 'succeeded' ? 'succeeded' : 'pending',
+            statusCode: prior === 'deferred' ? 'pending' : prior,
             operationKey: 'reconciliation:activity-start-expiry:' + activityId,
             requestHash: createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
             payloadVersion: 1,
             payload,
             availableAt: PAST_START,
-            completedAt: prior === 'succeeded' ? PAST_END : null,
+            completedAt: prior === 'deferred' ? null : PAST_END,
           },
         });
       }
@@ -499,6 +502,13 @@ describe('activity batch4 expiry', () => {
           itemsFailed: 0,
         });
       const original = await jobs();
+      const operations = app.get(AppMyActivityBatchJobsService);
+      if (prior === 'deferred') {
+        await expect(operations.cancel(manager.memberId, original[0].id)).rejects.toMatchObject({
+          biz: { code: 20030 },
+        });
+        expect(await jobs()).toEqual(original);
+      }
       const submission = await submit(scenario, pendingActor, 'term-apply-' + activityId);
       expect(submission.status).toBe(201);
       const invitation = await request(httpServer(app))
@@ -531,9 +541,26 @@ describe('activity batch4 expiry', () => {
       expect(result.statusCode).toBe('terminated');
       expect(await terminate()).toEqual(result);
       const queued = await jobs();
-      expect(queued).toHaveLength(prior === 'succeeded' ? 2 : 1);
-      if (prior === 'succeeded') expect(queued).toContainEqual(original[0]);
+      const historical = prior === 'succeeded' || prior === 'cancelled';
+      expect(queued).toHaveLength(historical ? 2 : 1);
+      if (historical) expect(queued).toContainEqual(original[0]);
       expect(queued.filter((j) => j.statusCode === 'pending')).toHaveLength(1);
+      const pending = queued.find((j) => j.statusCode === 'pending');
+      if (!pending) throw new Error('missing termination job');
+      const list = await operations.list(manager.memberId, { activityId, page: 1, pageSize: 10 });
+      const detail = await operations.detail(manager.memberId, pending.id);
+      expect(detail.cancelAllowed).toBe(false);
+      expect(detail.leaseStateText).toContain('不可取消');
+      expect(list.items.find((j) => j.jobId === pending.id)?.leaseStateText).toBe(
+        detail.leaseStateText,
+      );
+      await expect(operations.cancel(pendingActor.memberId, pending.id)).rejects.toMatchObject({
+        biz: { code: 40400 },
+      });
+      await expect(operations.cancel(manager.memberId, pending.id)).rejects.toMatchObject({
+        biz: { code: 20030 },
+      });
+      expect(await jobs()).toEqual(queued);
       const status = async () => ({
         invitations: await prisma.activityInvitation.count({
           where: { activityId, statusCode: 'pending' },
@@ -607,10 +634,98 @@ describe('activity batch4 expiry', () => {
       expect(await status()).toEqual(after);
       const finished = await jobs();
       expect(finished).toHaveLength(queued.length);
-      expect(finished.every((j) => j.statusCode === 'succeeded')).toBe(true);
-      if (prior === 'succeeded') expect(finished).toContainEqual(original[0]);
+      expect(finished.filter((j) => j.statusCode === 'succeeded')).toHaveLength(
+        prior === 'succeeded' ? 2 : 1,
+      );
+      if (historical) expect(finished).toContainEqual(original[0]);
     },
   );
+
+  it('rechecks responsibility and an expiring lease after actual lock waits without cancelling system work', async () => {
+    const { activityId } = await createScenario('qualification_rank');
+    const payload = { kind: 'activity_start_expiry', activityId };
+    const fence = { leaseOwner: 'held-worker', leaseGeneration: 1 };
+    const job = await prisma.activityBatchJob.create({
+      data: {
+        activityId,
+        jobTypeCode: 'reconciliation',
+        statusCode: 'processing',
+        ...fence,
+        leaseExpiresAt: FUTURE_END,
+        attempts: 1,
+        startedAt: PAST_START,
+        operationKey: 'reconciliation:activity-start-expiry:' + activityId,
+        requestHash: createHash('sha256').update(JSON.stringify(payload)).digest('hex'),
+        payloadVersion: 1,
+        payload,
+        availableAt: PAST_END,
+      },
+    });
+    const api = app.get(AppMyActivityBatchJobsService);
+    const service = notificationContext.get(RegistrationReconciliationService);
+    await expect(api.detail(manager.memberId, job.id)).resolves.toMatchObject({
+      statusCode: 'processing',
+      cancelAllowed: false,
+    });
+    await expect(api.cancel(manager.memberId, job.id)).rejects.toMatchObject({
+      biz: { code: 20030 },
+    });
+    let processing!: Promise<void>, cancelling!: Promise<void>;
+    await storagePrisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Activity" WHERE id=${activityId} FOR UPDATE`;
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        processing = expect(
+          service.expireAtActivityStart({ activityId, jobId: job.id, fence }),
+        ).rejects.toThrow('lease lost');
+        cancelling = expect(api.cancel(manager.memberId, job.id)).rejects.toMatchObject({
+          biz: { code: 40400 },
+        });
+        await waitFor(
+          async () =>
+            (
+              await tx.$queryRaw<{ n: number }[]>`
+                -- A second waiter may queue on the first waiter's tuple lock.
+                WITH RECURSIVE blocked(pid) AS (
+                  SELECT ${pid}::int
+                  UNION
+                  SELECT l.pid FROM pg_locks l JOIN blocked b ON b.pid=ANY(pg_blocking_pids(l.pid))
+                  WHERE NOT l.granted
+                )
+                SELECT (count(*)-1)::int AS n FROM blocked`
+            )[0].n >= 2,
+          { timeoutMs: 3000, message: 'expected both activity lock waiters' },
+        );
+        await tx.activityResponsibilityAssignment.updateMany({
+          where: { activityId, memberId: manager.memberId, status: 'active' },
+          data: { status: 'revoked', endedAt: new Date(), endedByUserId: manager.id },
+        });
+        // Both transactions began before this point. On release, the old fence is expired.
+        await tx.$executeRaw`UPDATE "ActivityBatchJob" SET "leaseExpiresAt"=date_trunc('milliseconds',clock_timestamp()) WHERE id=${job.id}`;
+      },
+      { timeout: 10000 },
+    );
+    await Promise.all([processing, cancelling]);
+    await expect(api.detail(manager.memberId, job.id)).rejects.toMatchObject({
+      biz: { code: 40400 },
+    });
+    await expect(
+      prisma.activityBatchJob.findUniqueOrThrow({ where: { id: job.id } }),
+    ).resolves.toMatchObject({ statusCode: 'processing', attempts: 1, ...fence });
+    await expect(storageWorker.drainOnce()).resolves.toMatchObject({
+      jobId: job.id,
+      itemsSkipped: 1,
+      itemsFailed: 0,
+    });
+    await expect(
+      prisma.activityBatchJob.findUniqueOrThrow({ where: { id: job.id } }),
+    ).resolves.toMatchObject({
+      statusCode: 'pending',
+      leaseGeneration: 2,
+      attempts: 1,
+      availableAt: new Date(FUTURE_END.getTime() + 1),
+    });
+  });
 
   it('preserves first_come waitlist at first start and expires only waitlist after end, keeping pass', async () => {
     const scenario = await createScenario('first_come');

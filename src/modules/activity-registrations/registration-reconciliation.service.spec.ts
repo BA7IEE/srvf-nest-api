@@ -7,16 +7,16 @@ describe('RegistrationReconciliationService activity-start job scan', () => {
 
   function createSubject(input: {
     activities: Array<{ id: string }>;
-    createResults: Array<{ id: string } | Error>;
+    createResults: Array<{ count: number } | Error>;
   }) {
-    const create = jest.fn();
+    const createMany = jest.fn();
     for (const result of input.createResults) {
-      if (result instanceof Error) create.mockRejectedValueOnce(result);
-      else create.mockResolvedValueOnce(result);
+      if (result instanceof Error) createMany.mockRejectedValueOnce(result);
+      else createMany.mockResolvedValueOnce(result);
     }
     const prisma = {
       activity: { findMany: jest.fn().mockResolvedValue(input.activities) },
-      activityBatchJob: { create },
+      activityBatchJob: { createMany },
     };
     const service = new RegistrationReconciliationService(
       prisma as never,
@@ -29,7 +29,7 @@ describe('RegistrationReconciliationService activity-start job scan', () => {
   it('scans only due published activities with unresolved canonical work and writes deterministic jobs', async () => {
     const { service, prisma } = createSubject({
       activities: [{ id: 'activity-a' }, { id: 'activity-b' }],
-      createResults: [{ id: 'job-a' }, { id: 'job-b' }],
+      createResults: [{ count: 1 }, { count: 1 }],
     });
 
     await expect(service.enqueueDueActivityStartExpiryJobs(now)).resolves.toBe(2);
@@ -59,34 +59,41 @@ describe('RegistrationReconciliationService activity-start job scan', () => {
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
       take: 20,
     });
-    expect(prisma.activityBatchJob.create).toHaveBeenNthCalledWith(1, {
-      data: {
-        jobTypeCode: 'reconciliation',
-        activityId: 'activity-a',
-        statusCode: 'pending',
-        operationKey: 'reconciliation:activity-start-expiry:activity-a',
-        requestHash: createHash('sha256')
-          .update(
-            JSON.stringify({ kind: 'activity_start_expiry', activityId: 'activity-a' }),
-            'utf8',
-          )
-          .digest('hex'),
-        payloadVersion: 1,
-        payload: { kind: 'activity_start_expiry', activityId: 'activity-a' },
-        availableAt: now,
-      },
-      select: { id: true },
+    expect(prisma.activityBatchJob.createMany).toHaveBeenNthCalledWith(1, {
+      data: [
+        {
+          jobTypeCode: 'reconciliation',
+          activityId: 'activity-a',
+          statusCode: 'pending',
+          operationKey: 'reconciliation:activity-start-expiry:activity-a',
+          requestHash: createHash('sha256')
+            .update(
+              JSON.stringify({ kind: 'activity_start_expiry', activityId: 'activity-a' }),
+              'utf8',
+            )
+            .digest('hex'),
+          payloadVersion: 1,
+          payload: { kind: 'activity_start_expiry', activityId: 'activity-a' },
+          availableAt: now,
+        },
+      ],
+      skipDuplicates: true,
     });
   });
 
   it('treats only the unique P2002 race as an already-created job and propagates other failures', async () => {
+    const duplicate = createSubject({
+      activities: [{ id: 'activity-a' }],
+      createResults: [{ count: 0 }],
+    });
+    await expect(duplicate.service.enqueueDueActivityStartExpiryJobs(now)).resolves.toBe(0);
     const uniqueRace = Object.assign(new Error('unique'), { code: 'P2002' });
     const { service, prisma } = createSubject({
       activities: [{ id: 'activity-a' }, { id: 'activity-b' }],
-      createResults: [{ id: 'job-a' }, uniqueRace],
+      createResults: [{ count: 1 }, uniqueRace],
     });
     await expect(service.enqueueDueActivityStartExpiryJobs(now)).resolves.toBe(1);
-    expect(prisma.activityBatchJob.create).toHaveBeenCalledTimes(2);
+    expect(prisma.activityBatchJob.createMany).toHaveBeenCalledTimes(2);
 
     const databaseFailure = Object.assign(new Error('db unavailable'), { code: 'P1001' });
     const broken = createSubject({
@@ -126,7 +133,6 @@ describe('already queued reconciliation jobs', () => {
             endAt,
           },
         ])
-        .mockResolvedValueOnce([{ authoritativeNow: now }])
         .mockResolvedValueOnce([
           {
             id: 'job',
@@ -137,6 +143,7 @@ describe('already queued reconciliation jobs', () => {
             leaseExpiresAt: new Date(now.getTime() + 30000),
           },
         ])
+        .mockResolvedValueOnce([{ authoritativeNow: now }])
         .mockResolvedValue([]),
       activitySession: {
         findFirst: jest
@@ -193,6 +200,57 @@ describe('already queued reconciliation jobs', () => {
     expect(tx.activitySession.findFirst).not.toHaveBeenCalled();
     expect(tx.$queryRaw.mock.calls.length).toBeGreaterThan(3);
   });
+  it.each([false, true])(
+    'uses one wall clock after both locks when termination commits during the wait (lease expired %s)',
+    async (expired) => {
+      const { tx, service } = fixture(at(15, -1), at(17), null);
+      const order: string[] = [];
+      tx.$queryRaw.mockReset().mockImplementation((arg: { sql: string } | string[]) => {
+        const q = Array.isArray(arg) ? { sql: arg.join('?') } : arg;
+        if (q.sql.includes('FROM "Activity"')) {
+          order.push('activity');
+          return [
+            {
+              id: 'A',
+              deletedAt: null,
+              statusCode: 'terminated',
+              terminatedAt: at(15),
+              endAt: at(17),
+            },
+          ];
+        }
+        if (q.sql.includes('FROM "ActivityBatchJob"')) {
+          order.push('job');
+          return [
+            {
+              id: 'job',
+              activityId: 'A',
+              jobTypeCode: 'reconciliation',
+              statusCode: 'processing',
+              ...input.fence,
+              leaseExpiresAt: expired ? at(15, 1) : at(16),
+            },
+          ];
+        }
+        if (q.sql.includes('authoritativeNow')) {
+          order.push('time');
+          return [
+            { authoritativeNow: q.sql.includes('clock_timestamp()') ? at(15, 1) : at(15, -1) },
+          ];
+        }
+        return [];
+      });
+      if (expired) {
+        await expect(service.expireAtActivityStart(input)).rejects.toThrow('lease lost');
+        expect(tx.activityBatchJob.updateMany).not.toHaveBeenCalled();
+      } else {
+        await expect(service.expireAtActivityStart(input)).resolves.toMatchObject({
+          kind: 'succeeded',
+        });
+      }
+      expect(order).toEqual(['activity', 'job', 'time']);
+    },
+  );
   it('finishes once past the inclusive end and verifies its lease first', async () => {
     const { tx, service } = fixture(at(17, 1), at(17), at(17));
     await expect(service.expireAtActivityStart(input)).resolves.toEqual({

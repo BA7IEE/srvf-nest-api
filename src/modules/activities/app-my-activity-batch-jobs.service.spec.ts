@@ -12,11 +12,11 @@ const currentUser = {
 } as const;
 
 describe('App draft batch job compatibility', () => {
-  async function fixture(statusCode = 'failed', action?: string) {
+  async function fixture(statusCode = 'failed', action?: string, jobTypeCode = 'bulk_proxy') {
     const now = new Date('2026-01-01T00:00:00.000Z');
     const row = {
       id: 'draft-job',
-      jobTypeCode: 'bulk_proxy',
+      jobTypeCode,
       statusCode,
       total: 1,
       succeeded: statusCode === 'succeeded' ? 1 : 0,
@@ -40,7 +40,7 @@ describe('App draft batch job compatibility', () => {
       $queryRaw: jest
         .fn()
         .mockResolvedValueOnce([{ id: 'activity' }])
-        .mockResolvedValueOnce([{ id: row.id, activityId: 'activity', statusCode }])
+        .mockResolvedValueOnce([{ id: row.id, activityId: 'activity', jobTypeCode, statusCode }])
         .mockResolvedValueOnce([{ id: 'current-responsibility' }])
         .mockResolvedValueOnce([{ authoritativeNow: now }]),
     };
@@ -347,6 +347,30 @@ describe('App draft batch job compatibility', () => {
         // A retry cannot replace the original actor, payload, successful items or result pointer.
         expect(f.tx.$queryRaw).toHaveBeenCalledTimes(3);
         expect(f.prisma.activityBatchJob.findFirst).toHaveBeenCalledTimes(1);
+      } finally {
+        await f.module.close();
+      }
+    },
+  );
+
+  it.each(['pending', 'processing'])(
+    'protects %s reconciliation after locking and rechecking responsibility',
+    async (status) => {
+      const f = await fixture(status, undefined, 'reconciliation');
+      try {
+        const list = await f.service.list('current-member', { page: 1, pageSize: 10 });
+        const detail = await f.service.detail('current-member', 'draft-job');
+        expect(list.items[0]).toMatchObject({ jobTypeCode: 'reconciliation', statusCode: status });
+        expect(detail).toMatchObject({
+          cancelAllowed: false,
+          leaseStateText: list.items[0].leaseStateText,
+        });
+        expect(detail.leaseStateText).toContain('不可取消');
+        await expect(f.service.cancel('current-member', 'draft-job')).rejects.toMatchObject({
+          biz: { code: 20030 },
+        });
+        expect(f.tx.$queryRaw).toHaveBeenCalledTimes(3);
+        expect(f.tx.activityBatchJob.update).not.toHaveBeenCalled();
       } finally {
         await f.module.close();
       }

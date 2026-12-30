@@ -162,7 +162,8 @@ D4 至 D7 的常规大样本是 1000 名不同队员。准备事务上限 180 �
   定时扫描仅为到期 published 且有 canonical pending/waitlisted 或 pending invitation 的活动建 reconciliation job。
   Activity→job fence→headers/identities/revisions→invitations，
   活动和未取消有效场次均已结束，或正式提前终止。顺延任务按新边界复核，失败退避保持。
-  新终止在原事务内按未决记录排清理，已成功的旧任务不改，故障任务不旁路。pass/reservation不动，漂移整笔零写。
+  新终止在原事务内按未决记录排清理，已成功或已取消的旧任务不改，故障任务不旁路。
+  系统清理不可手动取消；锁内先复权，活动和任务均锁定后用同一数据库实时时点核租约与结束。pass/reservation不动，漂移整笔零写。
 
 ## 通知与多锚点
 
