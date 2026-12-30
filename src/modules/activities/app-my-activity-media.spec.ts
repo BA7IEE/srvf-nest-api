@@ -54,10 +54,10 @@ function personalLists() {
     });
     return Promise.resolve(rows.filter(({ id }) => !hidden.has(id)));
   });
+  const invitations = jest.fn().mockResolvedValue([]);
+  const tx = { activity: { findMany }, activityInvitation: { findMany: invitations } };
   const prisma = {
-    $transaction: jest.fn((read: (tx: { activity: { findMany: typeof findMany } }) => unknown) =>
-      read({ activity: { findMany } }),
-    ),
+    $transaction: jest.fn((read: (db: typeof tx) => unknown) => read(tx)),
     activityRegistration: {
       groupBy: jest.fn().mockResolvedValue(registrations.map(({ activityId }) => ({ activityId }))),
       findMany: jest.fn().mockResolvedValue(registrations),
@@ -82,7 +82,7 @@ function personalLists() {
     {} as never,
     images as never,
   );
-  return { service, hidden, images, authz, findMany, rows };
+  return { service, hidden, images, authz, findMany, rows, invitations };
 }
 
 describe('Current media on personal history', () => {
@@ -137,6 +137,56 @@ describe('Current media on personal history', () => {
         'cover-staff',
       ]);
       expect(findMany).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each(['activities', 'registrations'])(
+    '批量查询 %s 时本人最后一份跨部门邀请刚好到期，保留记录和独立资格',
+    async (route) => {
+      const { service, images, invitations, findMany, rows } = personalLists();
+      const expiresAt = new Date(+now + 17);
+      const pending = {
+        activityId: 'allowed',
+        statusCode: 'pending',
+        id: 'inv',
+        sessionId: null,
+        positionId: null,
+        expiresAt,
+      };
+      invitations.mockResolvedValue([
+        { ...pending, id: 'first', expiresAt: new Date(+now + 1) },
+        pending,
+      ]);
+      findMany.mockImplementation(({ where }) => {
+        if (where.statusCode === undefined) return Promise.resolve(rows);
+        expect(where.OR).toContainEqual({
+          visibilityCode: 'department',
+          statusCode: 'published',
+          id: { in: ['allowed'] },
+        });
+        jest.setSystemTime(expiresAt);
+        return Promise.resolve(
+          rows.map((row) => ({ ...row, visibilityCode: 'department', invitations: [] })),
+        );
+      });
+      if (route === 'activities') {
+        const result = await service.listMyActivitiesForApp(page, viewer);
+        expect(result.total).toBe(3);
+        expect(result.items[0]).toMatchObject({
+          coverImageUrl: null,
+          location: '',
+          myRegistrationStatusCode: 'pass',
+        });
+      } else {
+        const result = await service.listMyForApp(page, viewer);
+        expect(result.total).toBe(3);
+        expect(result.items[0]).toMatchObject({ activityCoverImageUrl: null, statusCode: 'pass' });
+      }
+      expect(invitations).toHaveBeenCalledTimes(1);
+      expect(images.signCover.mock.calls.map(([row]) => row.coverImageKey)).toEqual([
+        'cover-restricted',
+        'cover-staff',
+      ]);
     },
   );
 

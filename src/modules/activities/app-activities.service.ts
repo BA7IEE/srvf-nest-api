@@ -3,9 +3,11 @@ import { DEFAULT_ACTIVITY_VISIBILITY, isActivityVisibility } from './activity-vi
 import { AuthzService } from '../authz/authz.service';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import {
+  departmentInvitationReads,
   memberActivityVisibilityWhere,
   visibleMemberActivityWhere,
 } from './app-activity-visibility';
+import { invitedSessions, type DepartmentInvitationAccess } from './department-invitation-read';
 import { isActivityMarkdown } from './activity-markdown';
 import {
   selectPlaceAudience,
@@ -280,11 +282,7 @@ export class AppActivitiesService {
     query: AppActivityDirectoryQueryDto,
     user: CurrentUserPayload,
   ): Promise<PageResultDto<AppActivityDirectoryListItemDto>> {
-    const scope = await this.authz.getActivityManagementScope(user);
-    const now = new Date();
-    const filters: Prisma.ActivityWhereInput[] = [
-      memberActivityVisibilityWhere(memberId, now, scope),
-    ];
+    const filters: Prisma.ActivityWhereInput[] = [];
     if (query.q !== undefined) {
       filters.push({ title: { contains: query.q, mode: 'insensitive' } });
     }
@@ -298,23 +296,39 @@ export class AppActivitiesService {
       filters.push({ startAt: { lt: dayEnd }, endAt: { gt: dayStart } });
     }
 
-    const where = notDeletedWhere({ statusCode: 'published', AND: filters });
-    const [rows, total] = await this.prisma.$transaction([
-      this.prisma.activity.findMany({
-        where,
-        select: { ...appActivityDirectorySelect, ...selectPlaceAudience(memberId) },
-        orderBy: [{ startAt: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
-        skip: (query.page - 1) * query.pageSize,
-        take: query.pageSize,
-      }),
-      this.prisma.activity.count({ where }),
-    ]);
-    return {
-      items: await Promise.all(rows.map((row) => this.toDirectoryListItemDto(row))),
-      total,
-      page: query.page,
-      pageSize: query.pageSize,
-    };
+    // 先按本人邀请过滤，再在同一快照中取本页和计数。签发期间到期则整页重读一次。
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { rows, total, invited } = await this.prisma.$transaction(
+        async (tx) => {
+          const scope = await this.authz.getActivityManagementScope(user, tx);
+          const now = new Date();
+          const invited = await departmentInvitationReads(tx, user, memberId, now, scope, {
+            AND: filters,
+          });
+          const where = notDeletedWhere({
+            statusCode: 'published',
+            AND: [memberActivityVisibilityWhere(memberId, now, scope, invited), ...filters],
+          });
+          const rows = await tx.activity.findMany({
+            where,
+            select: { ...appActivityDirectorySelect, ...selectPlaceAudience(memberId) },
+            orderBy: [{ startAt: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
+            skip: (query.page - 1) * query.pageSize,
+            take: query.pageSize,
+          });
+          return { rows, total: await tx.activity.count({ where }), invited };
+        },
+        { isolationLevel: 'RepeatableRead' },
+      );
+      const items = await Promise.all(
+        rows.map((row) => this.toDirectoryListItemDto(row, invited.get(row.id)?.readUntil)),
+      );
+      const at = Date.now();
+      if (![...invited.values()].some((access) => access.readUntil <= at)) {
+        return { items, total, page: query.page, pageSize: query.pageSize };
+      }
+    }
+    throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
   }
 
   // 关键铁律(沿评审稿 §8.3 / D-P2-4-3 / 风险 13.9):
@@ -327,101 +341,125 @@ export class AppActivitiesService {
     memberId: string,
     user?: CurrentUserPayload,
   ): Promise<AppActivityDetailDto> {
-    const scope = user ? await this.authz.getActivityManagementScope(user) : undefined;
-    const now = new Date();
-    return this.prisma.$transaction(async (tx) => {
-      const [row, passCount, invitations] = await Promise.all([
-        tx.activity.findFirst({
-          where: visibleMemberActivityWhere(id, memberId, now, scope),
-          select: { ...appActivityDetailSelect, ...selectPlaceAudience(memberId) },
-        }),
-        tx.activityRegistration.count({
-          where: notDeletedWhere({ activityId: id, statusCode: 'pass' }),
-        }),
-        tx.activityInvitation.findMany({
-          where: { activityId: id, memberId },
-          select: {
-            id: true,
-            sessionId: true,
-            positionId: true,
-            statusCode: true,
-            expiresAt: true,
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        }),
-      ]);
+    return this.prisma.$transaction(
+      async (tx) => {
+        const scope = user ? await this.authz.getActivityManagementScope(user, tx) : undefined;
+        const now = new Date();
+        const invited = await departmentInvitationReads(tx, user, memberId, now, scope, { id });
+        const grant = invited.get(id);
+        const [row, passCount, invitations] = await Promise.all([
+          tx.activity.findFirst({
+            where: visibleMemberActivityWhere(id, memberId, now, scope, invited),
+            select: { ...appActivityDetailSelect, ...selectPlaceAudience(memberId) },
+          }),
+          tx.activityRegistration.count({
+            where: notDeletedWhere({ activityId: id, statusCode: 'pass' }),
+          }),
+          tx.activityInvitation.findMany({
+            where: { activityId: id, memberId },
+            select: {
+              id: true,
+              sessionId: true,
+              positionId: true,
+              statusCode: true,
+              expiresAt: true,
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          }),
+        ]);
 
-      if (row === null) {
-        throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-      }
+        if (row === null) {
+          throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+        }
 
-      const positionIds = row.sessions.flatMap((session) => session.positions.map(({ id }) => id));
-      const positionBuckets =
-        row.isPublicRegistration &&
-        (await this.canReadPositionAvailability(tx, row.visibilityCode, memberId))
-          ? new Map(
-              (positionIds.length === 0
-                ? []
-                : await tx.activityCapacityBucket.findMany({
-                    where: {
-                      activityId: row.id,
-                      scopeTypeCode: 'position_participation',
-                      scopeId: { in: positionIds },
-                    },
-                    select: { scopeId: true, capacity: true, occupied: true },
-                  })
-              ).map((bucket) => [bucket.scopeId, bucket]),
-            )
-          : null;
-      const qualification = await this.qualificationEvaluator.evaluate({
-        activity: row,
-        memberId,
-        targets: row.sessions.flatMap((session) => [
-          { sessionId: session.id, positionId: null },
-          ...session.positions.map((position) => ({
-            sessionId: session.id,
-            positionId: position.id,
-          })),
-        ]),
-        tx,
-      });
-      await this.qualificationEvaluator.appendSnapshots({
-        evaluation: qualification,
-        phase: 'display',
-        registrationRevisionId: null,
-        tx,
-      });
+        if (grant) {
+          if (Date.now() >= grant.readUntil) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+          row.sessions = invitedSessions(row.sessions, grant, Date.now());
+        }
+        const positionIds = row.sessions.flatMap((session) =>
+          session.positions.map(({ id }) => id),
+        );
+        const positionBuckets =
+          row.isPublicRegistration &&
+          (await this.canReadPositionAvailability(
+            tx,
+            grant ? 'invitation' : row.visibilityCode,
+            memberId,
+          ))
+            ? new Map(
+                (positionIds.length === 0
+                  ? []
+                  : await tx.activityCapacityBucket.findMany({
+                      where: {
+                        activityId: row.id,
+                        scopeTypeCode: 'position_participation',
+                        scopeId: { in: positionIds },
+                      },
+                      select: { scopeId: true, capacity: true, occupied: true },
+                    })
+                ).map((bucket) => [bucket.scopeId, bucket]),
+              )
+            : null;
+        const qualification = await this.qualificationEvaluator.evaluate({
+          activity: row,
+          memberId,
+          targets: row.sessions.flatMap((session) => [
+            { sessionId: session.id, positionId: null },
+            ...session.positions.map((position) => ({
+              sessionId: session.id,
+              positionId: position.id,
+            })),
+          ]),
+          tx,
+        });
+        await this.qualificationEvaluator.appendSnapshots({
+          evaluation: qualification,
+          phase: 'display',
+          registrationRevisionId: null,
+          tx,
+        });
 
-      // invitation rows here already require the viewer's effective invitation.
-      // Registration eligibility must not depend on whether capacity details were loaded.
-      const publicRegistrationOpen =
-        qualification.activity.resultCode !== 'fail' &&
-        this.activityParticipationPolicy.canRegisterSelf(row, now).allowed;
-      return this.toDetailDto(
-        row,
-        passCount,
-        invitations,
-        now,
-        qualification,
-        positionBuckets,
-        publicRegistrationOpen,
-      );
-    });
+        // invitation rows here already require the viewer's effective invitation.
+        // Registration eligibility must not depend on whether capacity details were loaded.
+        const publicRegistrationOpen =
+          !grant &&
+          qualification.activity.resultCode !== 'fail' &&
+          this.activityParticipationPolicy.canRegisterSelf(row, now).allowed;
+        return this.toDetailDto(
+          row,
+          passCount,
+          invitations,
+          now,
+          qualification,
+          positionBuckets,
+          publicRegistrationOpen,
+          grant,
+        );
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async registrationInsuranceForMember(id: string, memberId: string, user: CurrentUserPayload) {
-    const scope = await this.authz.getActivityManagementScope(user);
-    return this.prisma.$transaction(async (tx) => {
-      const activity = await tx.activity.findFirst({
-        where: visibleMemberActivityWhere(id, memberId, new Date(), scope),
-        select: { requiresInsurance: true, startAt: true, endAt: true },
-      });
-      if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-      const eligible =
-        !activity.requiresInsurance ||
-        (await this.insurance.isMemberInsuredForActivity(memberId, activity, tx));
-      return { required: activity.requiresInsurance, eligible };
-    });
+    return this.prisma.$transaction(
+      async (tx) => {
+        const scope = await this.authz.getActivityManagementScope(user, tx);
+        const now = new Date();
+        const invited = await departmentInvitationReads(tx, user, memberId, now, scope, { id });
+        const activity = await tx.activity.findFirst({
+          where: visibleMemberActivityWhere(id, memberId, now, scope, invited),
+          select: { requiresInsurance: true, startAt: true, endAt: true },
+        });
+        if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+        const eligible =
+          !activity.requiresInsurance ||
+          (await this.insurance.isMemberInsuredForActivity(memberId, activity, tx));
+        if (Date.now() >= (invited.get(id)?.readUntil ?? Infinity))
+          throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+        return { required: activity.requiresInsurance, eligible };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async listPositionsForMember(
@@ -564,11 +602,19 @@ export class AppActivitiesService {
     qualification: ActivityQualificationEvaluation,
     positionBuckets: ReadonlyMap<string, { capacity: number | null; occupied: number }> | null,
     publicRegistrationOpen: boolean,
+    grant?: DepartmentInvitationAccess,
   ): Promise<AppActivityDetailDto> {
     const [{ coverImageUrl }, content] = await Promise.all([
-      this.images.signCover(row),
-      isActivityMarkdown(row.content) ? this.images.signMarkdown(row.id, row.content) : null,
+      this.images.signCover(row, grant?.readUntil),
+      isActivityMarkdown(row.content)
+        ? this.images.signMarkdown(row.id, row.content, grant?.readUntil)
+        : null,
     ]);
+    if (grant) {
+      now = new Date();
+      if (now.getTime() >= grant.readUntil) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      row.sessions = invitedSessions(row.sessions, grant, now.getTime());
+    }
     const activeForm = row.registrationFormVersions[0] ?? null;
     const registrationForm = activeForm
       ? {
@@ -683,8 +729,9 @@ export class AppActivitiesService {
 
   private async toDirectoryListItemDto(
     row: AppActivityDirectoryRow,
+    readUntil?: number,
   ): Promise<AppActivityDirectoryListItemDto> {
-    const cover = await this.images.signCover(row);
+    const cover = await this.images.signCover(row, readUntil);
     return {
       id: row.id,
       title: row.title,

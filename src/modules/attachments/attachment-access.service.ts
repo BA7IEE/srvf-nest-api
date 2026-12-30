@@ -263,12 +263,17 @@ export class AttachmentAccessService {
     if (!ids.length) return new Map<string, number>();
     return this.prisma.$transaction(
       async (tx) => {
-        const { where, scope } = await adminActivityMediaQuery(tx, this.authz, user, ids);
+        const { where, scope, invited } = await adminActivityMediaQuery(tx, this.authz, user, ids);
         const found = await tx.activity.findMany({
           where: { id: { in: ids }, ...where },
           select: selectAdminActivityMedia(user.memberId),
         });
-        return new Map(found.map((row) => [row.id, adminMediaReadUntil(row, user, scope)]));
+        return new Map(
+          found.map((row) => [
+            row.id,
+            invited.get(row.id)?.readUntil ?? adminMediaReadUntil(row, user, scope),
+          ]),
+        );
       },
       { isolationLevel: 'RepeatableRead' },
     );
@@ -277,13 +282,13 @@ export class AttachmentAccessService {
   async assertActivityReadable(id: string, user: CurrentUserPayload) {
     return this.prisma.$transaction(
       async (tx) => {
-        const { where, scope } = await adminActivityMediaQuery(tx, this.authz, user, [id]);
+        const { where, scope, invited } = await adminActivityMediaQuery(tx, this.authz, user, [id]);
         const row = await tx.activity.findFirst({
           where: { id, ...where },
           select: selectAdminActivityMedia(user.memberId),
         });
         if (!row) throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
-        return adminMediaReadUntil(row, user, scope);
+        return invited.get(row.id)?.readUntil ?? adminMediaReadUntil(row, user, scope);
       },
       { isolationLevel: 'RepeatableRead' },
     );

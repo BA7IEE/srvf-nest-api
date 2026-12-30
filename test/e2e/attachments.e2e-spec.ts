@@ -624,6 +624,47 @@ describe('attachments 主模块', () => {
         expectBizError(await get(details, authHeader), BizCode.ATTACHMENT_NOT_FOUND);
         expect(sign).not.toHaveBeenCalled();
 
+        // 部门外本人可凭仍有效的邀请取图。原先已录取的报名不能顶替缺少依据的接受。
+        const pending = await prisma.activityInvitation.create({
+          data: {
+            activityId: activity.id,
+            memberId: member.id,
+            statusCode: 'pending',
+            expiresAt: new Date('2099-01-01'),
+          },
+        });
+        await mine(true);
+        sign.mockClear();
+        await get(details, authHeader).expect(200);
+        expect(sign.mock.calls.map(([k]) => k)).toEqual([key]);
+        sign.mockClear();
+        const byOwner = await get(path + '/by-owner', authHeader)
+          .query(owner)
+          .expect(200);
+        expect(byOwner.body.data).toMatchObject({
+          total: 1,
+          items: [{ id, accessUrl: 'synthetic-image' }],
+        });
+        expect(sign.mock.calls.map(([k]) => k)).toEqual([key]);
+        await prisma.activityInvitation.update({
+          where: { id: pending.id },
+          data: { statusCode: 'accepted', respondedAt: new Date() },
+        });
+        await mine(false);
+        expectBizError(await get(details, authHeader), BizCode.ATTACHMENT_NOT_FOUND);
+        expectBizError(
+          await get(path + '/by-owner', authHeader).query(owner),
+          BizCode.ATTACHMENT_NOT_FOUND,
+        );
+        const filtered = await get(path, authHeader).query(owner).expect(200);
+        expect(filtered.body.data).toMatchObject({ total: 0, items: [] });
+        const emptyActivity = await published('Visible without attachments');
+        const empty = await get(path + '/by-owner', authHeader)
+          .query({ ownerType: 'activity', ownerId: emptyActivity.id })
+          .expect(200);
+        expect(empty.body.data).toMatchObject({ total: 0, items: [] });
+        expect(sign).not.toHaveBeenCalled();
+
         const handler = await prisma.rbacRole.create({
           data: {
             code: 'media-activity-handler',

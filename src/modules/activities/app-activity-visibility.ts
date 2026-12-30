@@ -7,6 +7,10 @@ import type { AuthzService, VisibleActivityScope } from '../authz/authz.service'
 import { activeDepartmentMembershipWhere } from '../organizations/organization-audience-scope';
 import { adminDraftScope } from './activity-draft-access-query';
 import { isPrivateDraft } from './activity-draft-privacy';
+import {
+  loadDepartmentInvitations,
+  type DepartmentInvitationReads,
+} from './department-invitation-read';
 
 // 与后台详情共用普通用户可读状态。私人草稿的归属另行判断。
 export const ACTIVITY_STATUS_PUBLISHED = 'published';
@@ -31,11 +35,17 @@ export function departmentActivityWhere(
   memberId: string | null,
   now: Date,
   scope?: VisibleActivityScope,
+  use: 'include' | 'exclude' = 'include',
 ): Prisma.ActivityWhereInput {
   if (scope?.global) return { visibilityCode: 'department' };
   const eligible: Prisma.ActivityWhereInput[] = [];
   if (memberId) {
-    eligible.push(hostDepartmentMemberWhere(memberId, now), { initiatorMemberId: memberId });
+    // 只有邀请查询要取反集。SQL 中 NOT (NULL = 本人) 仍为空，要先排除空发起人。
+    const initiator = { initiatorMemberId: memberId };
+    eligible.push(
+      hostDepartmentMemberWhere(memberId, now),
+      use === 'exclude' ? { AND: [{ initiatorMemberId: { not: null } }, initiator] } : initiator,
+    );
   }
   if (scope?.organizationIds.length)
     eligible.push({ organizationId: { in: scope.organizationIds } });
@@ -44,16 +54,42 @@ export function departmentActivityWhere(
   return { visibilityCode: 'department', OR: eligible };
 }
 
+// 仅用于查看活动及其媒体。需要受理报名、列出可自报活动等调用方保持原范围。
+export async function departmentInvitationReads(
+  tx: Prisma.TransactionClient,
+  actor: CurrentUserPayload | undefined,
+  memberId: string | null,
+  now: Date,
+  scope?: VisibleActivityScope,
+  activityFilter?: Prisma.ActivityWhereInput,
+): Promise<DepartmentInvitationReads> {
+  if (!actor || !memberId || actor.memberId !== memberId || scope?.global) return new Map();
+  return loadDepartmentInvitations(tx, actor, now, {
+    independent: departmentActivityWhere(memberId, now, scope, 'exclude'),
+    activityFilter,
+  });
+}
+
 export function memberActivityVisibilityWhere(
   memberId: string,
   now: Date,
   scope?: VisibleActivityScope,
+  invited?: DepartmentInvitationReads,
 ): Prisma.ActivityWhereInput {
   return {
     OR: [
       { visibilityCode: null },
       { visibilityCode: 'internal' },
       departmentActivityWhere(memberId, now, scope),
+      ...(invited?.size
+        ? [
+            {
+              visibilityCode: 'department',
+              statusCode: 'published',
+              id: { in: [...invited.keys()] },
+            },
+          ]
+        : []),
       {
         visibilityCode: 'invitation',
         invitations: {
@@ -96,8 +132,19 @@ function invitationReadUntil(row: MediaInvitation): number {
   return until;
 }
 
-export function mediaWithReadDeadlines<T extends MediaInvitation & { id: string }>(rows: T[]) {
-  return new Map(rows.map((row) => [row.id, { ...row, readUntil: invitationReadUntil(row) }]));
+export function mediaWithReadDeadlines<T extends MediaInvitation & { id: string }>({
+  rows,
+  invited,
+}: {
+  rows: T[];
+  invited?: DepartmentInvitationReads;
+}) {
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      { ...row, readUntil: invited?.get(row.id)?.readUntil ?? invitationReadUntil(row) },
+    ]),
+  );
 }
 
 export function selectAdminActivityMedia(memberId: string | null) {
@@ -130,7 +177,7 @@ export function adminMediaReadUntil(
   return invitationReadUntil(row);
 }
 
-// 后台附件按详情的办理范围或队员受众过滤，报名不参与判定。
+// 后台附件按详情的办理范围或队员受众过滤。单独的报名记录不能扩大可见范围。
 // 先交集原有私稿归属，再对正式活动限制可读状态与范围。管理权不覆盖他人私稿。
 export async function adminActivityMediaQuery(
   tx: Prisma.TransactionClient,
@@ -141,13 +188,17 @@ export async function adminActivityMediaQuery(
   const drafts = await adminDraftScope(tx, actor, ids);
   const scope = await authz.getActivityManagementScope(actor, tx);
   const where: Prisma.ActivityWhereInput = { deletedAt: null, AND: drafts };
-  if (scope.global && actor.role !== 'USER') return { where, scope };
+  const now = new Date();
+  const invited = await departmentInvitationReads(tx, actor, actor.memberId, now, scope, {
+    id: { in: ids },
+  });
+  if (scope.global && actor.role !== 'USER') return { where, scope, invited };
   const formal: Prisma.ActivityWhereInput =
     actor.role === 'USER' ? { statusCode: { in: [...USER_VISIBLE_STATUS_CODES] } } : {};
   if (!scope.global) {
     const audience: Prisma.ActivityWhereInput[] = actor.memberId
       ? [
-          memberActivityVisibilityWhere(actor.memberId, new Date()),
+          memberActivityVisibilityWhere(actor.memberId, now, undefined, invited),
           { initiatorMemberId: actor.memberId },
         ]
       : [{ visibilityCode: null }, { visibilityCode: 'internal' }];
@@ -165,7 +216,7 @@ export async function adminActivityMediaQuery(
     },
     formal,
   ];
-  return { where, scope };
+  return { where, scope, invited };
 }
 
 export function visibleMemberActivityWhere(
@@ -173,11 +224,12 @@ export function visibleMemberActivityWhere(
   memberId: string,
   now: Date,
   scope?: VisibleActivityScope,
+  invited?: DepartmentInvitationReads,
 ): Prisma.ActivityWhereInput {
   return notDeletedWhere({
     id,
     statusCode: 'published',
-    ...memberActivityVisibilityWhere(memberId, now, scope),
+    ...memberActivityVisibilityWhere(memberId, now, scope, invited),
   });
 }
 
@@ -196,16 +248,33 @@ export async function assertRegistrationAudience(
     actor && actor.memberId === memberId && activity.visibilityCode === 'department'
       ? await authz.getActivityManagementScope(actor, tx)
       : undefined;
-  await assertAudience(tx, activity, memberId, scope);
+  if (!(await hasAudience(tx, activity, memberId, scope)))
+    throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
 }
 
-async function assertAudience(
+// 只能由已锁定本人邀请的命令使用。单独返回结果，以便收紧新增路径的旧场次冲突处理。
+export async function needsDepartmentInvitation(
+  tx: Prisma.TransactionClient,
+  authz: AuthzService,
+  activity: AudienceRow,
+  actor: CurrentUserPayload,
+) {
+  if (activity.visibilityCode !== 'department') return false;
+  return !(await hasAudience(
+    tx,
+    activity,
+    actor.memberId,
+    await authz.getActivityManagementScope(actor, tx),
+  ));
+}
+
+async function hasAudience(
   tx: Prisma.TransactionClient,
   activity: AudienceRow,
   memberId: string | null,
   scope?: VisibleActivityScope,
-): Promise<void> {
-  if (!memberId) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+): Promise<boolean> {
+  if (!memberId) return false;
   const found = await tx.activity.findFirst({
     where: {
       id: activity.id,
@@ -215,7 +284,7 @@ async function assertAudience(
     },
     select: { id: true },
   });
-  if (!found) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+  return !!found;
 }
 
 // 登录即可访问的后台读接口不能绕过活动的可见范围。返回值只用于区分管理查看与队员查看。
@@ -225,6 +294,17 @@ export async function assertActivityReadAudience(
   activity: AudienceRow & { organizationId: string; initiatorMemberId: string | null },
   actor: CurrentUserPayload,
 ): Promise<'manager' | 'member'> {
+  return (await activityReadAccess(tx, authz, activity, actor, false)).audience;
+}
+
+// 后台活动详情可以按正式受邀人查看。后台岗位和指标等独立读取不接入例外。
+export async function activityReadAccess(
+  tx: Prisma.TransactionClient,
+  authz: AuthzService,
+  activity: AudienceRow & { organizationId: string; initiatorMemberId: string | null },
+  actor: CurrentUserPayload,
+  allowInvitation: boolean,
+): Promise<{ audience: 'member' | 'manager'; readUntil: number }> {
   const scope = await authz.getActivityManagementScope(actor, tx);
   if (
     scope.global ||
@@ -232,9 +312,23 @@ export async function assertActivityReadAudience(
     scope.organizationIds.includes(activity.organizationId) ||
     (actor.memberId && actor.memberId === activity.initiatorMemberId)
   )
-    return 'manager';
+    return { audience: 'manager', readUntil: Infinity };
   if (activity.visibilityCode === 'department' || activity.visibilityCode === 'invitation') {
-    await assertAudience(tx, activity, actor.memberId);
+    if (!(await hasAudience(tx, activity, actor.memberId))) {
+      if (allowInvitation && activity.visibilityCode === 'department') {
+        const invited = await departmentInvitationReads(
+          tx,
+          actor,
+          actor.memberId,
+          new Date(),
+          scope,
+          { id: activity.id },
+        );
+        const grant = invited.get(activity.id);
+        if (grant) return { audience: 'member', readUntil: grant.readUntil };
+      }
+      throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    }
   }
-  return 'member';
+  return { audience: 'member', readUntil: Infinity };
 }

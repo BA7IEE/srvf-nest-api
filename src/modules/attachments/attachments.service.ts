@@ -101,6 +101,7 @@ export class AttachmentsService {
   async resolveActivityMarkdownImageUrlsTrusted(
     activityId: string,
     ids: readonly string[],
+    readUntil = Infinity,
   ): Promise<ReadonlyMap<string, string | null>> {
     const rows = await findActivityMarkdownImageRows(this.prisma, activityId, ids);
     const readable = await this.storageConsistency.filterMetadataVisible(rows);
@@ -108,7 +109,7 @@ export class AttachmentsService {
       await Promise.all(
         readable.map(
           async (row) =>
-            [row.id, await this.access.resolveAccessUrl(row.key, row.expireAt)] as const,
+            [row.id, await this.access.resolveAccessUrl(row.key, row.expireAt, readUntil)] as const,
         ),
       ),
     );
