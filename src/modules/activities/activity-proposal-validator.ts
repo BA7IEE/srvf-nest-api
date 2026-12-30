@@ -1,3 +1,4 @@
+import { registrationDeadlineFits } from './activity-registration-deadline';
 import { assertRegistrationPublishable } from './activity-registration-write';
 import { assertLocationEdit, cleanSupplement, invalidMapLocation } from './activity-map-location';
 import { assertActivityMarkdownReferences } from './activity-markdown';
@@ -228,11 +229,7 @@ export class ActivityProposalValidator {
     ) {
       throw new BizException(BizCode.ACTIVITY_START_END_INVALID);
     }
-    if (
-      registrationDeadline !== null &&
-      (Number.isNaN(registrationDeadline.getTime()) ||
-        registrationDeadline.getTime() > startAt.getTime())
-    ) {
+    if (!registrationDeadlineFits(registrationDeadline, endAt)) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
     }
     await Promise.all([

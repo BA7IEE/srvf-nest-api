@@ -950,7 +950,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
         gradeCodes: ['level-2', 'reserve'],
         requiresInsurance: false,
         registrationModeCode: 'invitation_only',
-        registrationDeadline: null,
+        registrationDeadline: facts.endAt,
       },
     };
     const post = (input: object, auth = owner.auth) =>
@@ -969,7 +969,13 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     expectBizError(mixed, BizCode.BAD_REQUEST, { strictMessage: false });
     expect(mixed.body.message).toContain('模板版本');
     expectBizError(
-      await post({ ...body, instance: { ...body.instance, registrationDeadline: facts.endAt } }),
+      await post({
+        ...body,
+        instance: {
+          ...body.instance,
+          registrationDeadline: new Date(Date.parse(facts.endAt) + 1).toISOString(),
+        },
+      }),
       BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID,
     );
     expect(await db.activity.count()).toBe(before);
@@ -1024,6 +1030,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
           .send({ operationKey: key('send'), confirmation: true, expectedDraftHash: hash })
           .expect(200)
       ).body.data.id as string;
+    expect(draft).toMatchObject({ instance: { registrationDeadline: facts.endAt } });
     const first = await submit(draft.draftHash);
     await request(server)
       .post('/api/admin/v1/activity-publish-reviews/' + first + '/return')
@@ -1037,6 +1044,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
       title: '已核对',
       instance: {
         ...body.instance,
+        registrationDeadline: '2099-10-01T16:00:00.000Z',
         gradeCodes: ['volunteer'],
         capacity: 6,
         description: '合成测试',
@@ -1053,7 +1061,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     await save(returned.draftHash).expect(200);
     const updated = await read();
     expect(updated).toMatchObject({
-      instance: { capacity: 6 },
+      instance: { capacity: 6, registrationDeadline: change.instance.registrationDeadline },
       session: { capacity: 6 },
       position: { capacity: 6 },
     });
@@ -1067,6 +1075,7 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     expect(await read()).toMatchObject({
       editable: false,
       statusCode: 'published',
+      instance: { registrationDeadline: change.instance.registrationDeadline },
       review: { status: 'approved' },
       selectedTemplateVersionId: null,
     });

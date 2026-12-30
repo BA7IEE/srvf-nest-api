@@ -742,7 +742,7 @@ export class ActivityFromTemplateService {
           };
     this.access.assertRegistrationDeadlineValid(
       materializedInput.registrationDeadline,
-      args.input.startAt,
+      materializedInput.endAt,
     );
     // The layout hint never changes the App permission checks or accepts admin instance overrides.
     const usesSimpleLayout =

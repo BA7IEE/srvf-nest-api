@@ -130,16 +130,20 @@ describe('activity publish review multi-instance concurrency', () => {
     }
   });
 
-  async function createPendingReview(): Promise<{ activityId: string; reviewId: string }> {
+  async function createReviewDraft(registrationDeadline: Date | null = null, version?: number) {
     sequence += 1;
     const activity = await prismaA.activity.create({
       data: {
+        registrationDeadline,
+        ...(version === 7
+          ? { metricRequirementCode: 'not_required', metricSelectionRevision: 1 }
+          : {}),
         title: `并发发布活动 ${sequence}`,
         activityTypeCode: 'activity-review-concurrency',
         organizationId,
         initiatorMemberId: creator.memberId,
         startAt: new Date('2099-09-01T01:00:00.000Z'),
-        endAt: new Date('2099-09-01T05:00:00.000Z'),
+        endAt: new Date(version ? '2099-09-01T09:00:00.000Z' : '2099-09-01T05:00:00.000Z'),
         location: '深圳',
         ...activityMapPoint,
         statusCode: 'draft',
@@ -164,6 +168,30 @@ describe('activity publish review multi-instance concurrency', () => {
         statusCode: 'scheduled',
       },
     });
+    if (version)
+      await prismaA.activitySession.create({
+        data: {
+          activityId: activity.id,
+          code: 'later-' + sequence,
+          name: '第二场',
+          startAt: new Date('2099-09-01T06:00:00.000Z'),
+          endAt: new Date('2099-09-01T09:00:00.000Z'),
+          locationText: '深圳会场',
+          ...sessionMapPoint,
+          checkInOpenAt: new Date('2099-09-01T05:30:00.000Z'),
+          checkInCloseAt: new Date('2099-09-01T07:00:00.000Z'),
+          checkOutOpenAt: new Date('2099-09-01T08:00:00.000Z'),
+          checkOutCloseAt: new Date('2099-09-01T09:00:00.000Z'),
+          locationRequired: false,
+          locationPolicySourceCode: 'session',
+          statusCode: 'scheduled',
+        },
+      });
+    return activity.id;
+  }
+
+  async function createPendingReview(): Promise<{ activityId: string; reviewId: string }> {
+    const activity = { id: await createReviewDraft() };
     const review = await reviewServiceA.submitInitial(activity.id, creator, {
       requestId: `activity-review-concurrency-${sequence}`,
       ip: null,
@@ -171,6 +199,158 @@ describe('activity publish review multi-instance concurrency', () => {
     });
     return { activityId: activity.id, reviewId: review.id };
   }
+
+  it.each([1, 7])('V%i 初次送审和批准均以真实锁等待后的时钟判定', async (version) => {
+    const at = (hour: number, ms = 0) => new Date(Date.UTC(2099, 8, 1, hour - 8, 0, 0, ms));
+    const meta = { requestId: 'late-initial-' + version, ip: null, ua: null };
+    type Wait = 'root' | 'submission' | 'review';
+    async function cross<T>(id: string, wait: Wait, target: Date, action: () => Promise<T>) {
+      let completion: Promise<T> | undefined;
+      try {
+        await prismaA.$transaction(async (tx) => {
+          if (wait === 'root')
+            await tx.$queryRaw`SELECT id FROM "Activity" WHERE id=${id} FOR UPDATE`;
+          else await tx.$queryRaw`SELECT id FROM "User" WHERE id=${creator.id} FOR UPDATE`;
+          completion = action();
+          // Observe this connection's blocker and actual statement, not a timer or call count.
+          void completion.catch(() => undefined);
+          const until = performance.now() + 3000;
+          while (performance.now() < until) {
+            await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
+            const rows = await tx.$queryRaw<{ query: string }[]>`
+              SELECT query FROM pg_stat_activity
+              WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid))
+            `;
+            if (rows.length) {
+              const query = rows[0].query.replace(/\s+/g, ' ');
+              if (wait === 'root') expect(query).toMatch(/FROM "Activity".*FOR UPDATE/);
+              if (wait === 'submission')
+                expect(query).toMatch(/FROM "User" u JOIN "Member" m.*FOR SHARE OF u, m/);
+              if (wait === 'review') expect(query).toMatch(/FROM "User".*ORDER BY id FOR SHARE/);
+              jest.setSystemTime(target);
+              return;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 15));
+          }
+          throw new Error('did not observe ' + wait + ' wait');
+        });
+        return await completion!;
+      } finally {
+        await completion?.catch(() => undefined);
+      }
+    }
+    jest.useFakeTimers({
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+    try {
+      for (const h of [12, 17]) {
+        jest.setSystemTime(at(10));
+        const id = await createReviewDraft(h === 12 ? at(12) : null, version);
+        const submit = () =>
+          version === 1
+            ? reviewServiceB.submitInitial(id, creator, meta)
+            : reviewServiceB.submitInitialProposal(
+                id,
+                { operationKey: 'submit-' + id, confirmation: true },
+                creator,
+                meta,
+              );
+        const subjects = [id];
+        const state = async () => ({
+          activity: await prismaA.activity.findUniqueOrThrow({ where: { id } }),
+          reviews: await prismaA.activityPublishReview.findMany({ where: { activityId: id } }),
+          owners: await prismaA.activityResponsibilityAssignment.count({
+            where: { activityId: id },
+          }),
+          rules: await prismaA.activityRuleSnapshot.count({ where: { activityId: id } }),
+          audits: await prismaA.auditLog.findMany({
+            where: { resourceId: id },
+            select: { id: true, actorUserId: true, context: true, success: true },
+            orderBy: { id: 'asc' },
+          }),
+          notices: await prismaA.notificationOutboxIntent.findMany({
+            where: { aggregateId: { in: subjects } },
+            select: { eventKey: true, aggregateId: true, destinationRef: true },
+            orderBy: { eventKey: 'asc' },
+          }),
+        });
+        const before = await state();
+        const biz =
+          h === 12
+            ? BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED
+            : BizCode.ACTIVITY_STATUS_INVALID;
+        const late = at(h, h === 12 ? 1 : 0);
+        jest.setSystemTime(at(h, -1));
+        await expect(cross(id, 'submission', late, submit)).rejects.toMatchObject({ biz });
+        expect(await state()).toEqual(before);
+        jest.setSystemTime(at(10));
+        const request = await submit();
+        subjects.push(request.id);
+        const pending = await state();
+        const evidence = (actorUserId: string, operation: string) => ({
+          actorUserId,
+          success: true,
+          context: { extra: { operation, reviewId: request.id } },
+        });
+        expect(pending.notices).toEqual([]);
+        expect(pending.audits).toMatchObject([evidence(creator.id, 'publish-review-submit')]);
+        expect(pending.reviews).toMatchObject([
+          { id: request.id, status: 'pending', submittedAt: at(10) },
+        ]);
+        expect((pending.reviews[0].snapshot as { schemaVersion: number }).schemaVersion).toBe(
+          version,
+        );
+        const approve = () =>
+          reviewServiceB.approve(
+            request.id,
+            { operationKey: 'approve-' + id, requiresInsuranceConfirmed: true },
+            reviewer,
+            meta,
+          );
+        for (const wait of ['root', 'review'] as const) {
+          jest.setSystemTime(at(h, -1));
+          await expect(cross(id, wait, late, approve)).rejects.toMatchObject({ biz });
+          expect(await state()).toEqual(pending);
+        }
+        if (version === 7) {
+          expect((await submit()).id).toBe(request.id);
+          expect(await state()).toEqual(pending);
+        }
+        if (h === 12) {
+          jest.setSystemTime(at(12, -1));
+          await cross(id, 'review', at(12), approve);
+          const published = await state();
+          expect(published.activity).toMatchObject({
+            statusCode: 'published',
+            publishedAt: at(12),
+          });
+          expect(published.reviews).toMatchObject([{ status: 'approved', reviewedAt: at(12) }]);
+          const approval = published.audits.filter(
+            (entry) =>
+              (entry.context as { extra?: { operation?: string } } | null)?.extra?.operation ===
+              'publish-review-approve',
+          );
+          expect(approval).toMatchObject([evidence(reviewer.id, 'publish-review-approve')]);
+          jest.setSystemTime(late);
+          await approve();
+          expect(await state()).toEqual(published);
+        }
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   async function createPendingChangeReview(): Promise<{
     activityId: string;

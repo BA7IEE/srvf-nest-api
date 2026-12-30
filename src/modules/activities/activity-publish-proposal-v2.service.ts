@@ -1,3 +1,4 @@
+import { registrationDeadlineFits } from './activity-registration-deadline';
 import {
   assertRegistrationPublishable,
   registrationWriteColumns,
@@ -5185,7 +5186,7 @@ export class ActivityPublishProposalV2Service {
     if (activityStart >= activityEnd) throw new BizException(BizCode.ACTIVITY_START_END_INVALID);
     if (
       activity.registrationDeadline !== null &&
-      new Date(activity.registrationDeadline).getTime() > activityStart.getTime()
+      !registrationDeadlineFits(new Date(activity.registrationDeadline), activityEnd)
     ) {
       throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
     }

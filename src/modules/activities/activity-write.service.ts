@@ -189,7 +189,7 @@ export class ActivityWriteService {
     this.access.assertStartEndValid(startAt, endAt);
     this.access.assertRegistrationDeadlineValid(
       dto.registrationDeadline !== undefined ? nullableDate(dto.registrationDeadline) : null,
-      startAt,
+      endAt,
     );
     this.access.assertV11DraftConfiguration(dto);
   }
@@ -463,7 +463,7 @@ export class ActivityWriteService {
             ? nullableDate(dto.registrationDeadline)
             : current.registrationDeadline;
         this.access.assertStartEndValid(nextStart, nextEnd);
-        this.access.assertRegistrationDeadlineValid(nextDeadline, nextStart);
+        this.access.assertRegistrationDeadlineValid(nextDeadline, nextEnd);
         if (dto.startAt !== undefined || dto.endAt !== undefined) {
           await this.access.assertLivePositionWindowsWithinActivity(
             current.id,

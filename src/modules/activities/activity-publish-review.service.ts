@@ -587,8 +587,6 @@ export class ActivityPublishReviewService {
           recipientCount: memberIds.length,
         };
       if (snapshotHash !== command.expectedSnapshotHash) throw mismatch();
-      const actor = await authorize();
-      const now = new Date();
       const requestVersion =
         ((
           await tx.activityPublishReview.aggregate({
@@ -596,11 +594,15 @@ export class ActivityPublishReviewService {
             _max: { requestVersion: true },
           })
         )._max.requestVersion ?? 0) + 1;
+      const actor = await authorize();
+      const now = new Date();
+      if (initial) ensureInitialPublishable(a, now);
       // The database requires the same actor in both provenance fields for a direct effect.
       const row = await tx.activityPublishReview.create({
         data: {
           activityId,
           directPublish: true,
+          ...(initial ? { submittedAt: now, createdAt: now } : {}),
           requestVersion,
           requestType: initial ? 'initial' : 'change',
           status: 'approved',
@@ -617,7 +619,11 @@ export class ActivityPublishReviewService {
         },
       });
       const versionKey = 'direct:' + row.id;
-      const revalidate = () => authorize();
+      const revalidate = async () => {
+        const current = await authorize();
+        if (initial) ensureInitialPublishable(a);
+        return current;
+      };
       const applied = await this.proposalV2.apply(tx, activityId, snapshot, {
         publish: initial,
         publishedByUserId: actor.id,
@@ -860,6 +866,7 @@ export class ActivityPublishReviewService {
         await assertIndependentReviewer(tx, review, user);
         await this.revalidateReviewActor(tx, reviewId, user);
         const now = new Date();
+        if (review.requestType === 'initial') ensureInitialPublishable(activity, now);
         const updatedReview = await tx.activityPublishReview.update({
           where: { id: review.id },
           data: {
@@ -1427,6 +1434,7 @@ export class ActivityPublishReviewService {
     await assertIndependentReviewer(tx, review, user);
     await this.revalidateReviewActor(tx, review.id, user);
     const now = new Date();
+    if (review.requestType === 'initial') ensureInitialPublishable(activity, now);
     // V8/V9 revisions use the review itself as their immutable origin. Migrations validate the
     // approved reviewer/key/hash at commit, so mark this review first in the same transaction;
     // any later failure rolls this state back together with the selection and RuleSnapshot.
@@ -1448,6 +1456,11 @@ export class ActivityPublishReviewService {
           })
         : null;
     assertMapLocations(snapshot.activity, snapshot.sessions);
+    const revalidate = async () => {
+      const currentActor = await this.revalidateReviewActor(tx, review.id, user);
+      if (review.requestType === 'initial') ensureInitialPublishable(activity);
+      return currentActor;
+    };
     const applied = await this.proposalV2.apply(tx, review.activityId, snapshot, {
       publish: review.requestType === 'initial',
       publishedByUserId: reviewer.id,
@@ -1465,7 +1478,7 @@ export class ActivityPublishReviewService {
               expectedSelectionRevision: snapshot.timePolicyPointers.selectionRevision,
               proposalSelectionHash: snapshot.timePolicyPointers.proposalSelectionHash,
               actor: reviewer,
-              revalidate: () => this.revalidateReviewActor(tx, review.id, user),
+              revalidate,
             },
           }
         : {}),
@@ -1476,7 +1489,7 @@ export class ActivityPublishReviewService {
               expectedSelectionRevision: snapshot.contributionPolicyPointers.selectionRevision,
               proposalSelectionHash: snapshot.contributionPolicyPointers.proposalSelectionHash,
               actor: reviewer,
-              revalidate: () => this.revalidateReviewActor(tx, review.id, user),
+              revalidate,
             },
           }
         : {}),

@@ -130,14 +130,20 @@ export class ActivityPublishReviewSubmitService {
         const decision = this.stateMachine.decide('submit');
         if (!decision.allowed) throw new BizException(decision.biz);
         const submissionMemberId = await lockSubmissionMember(tx, user);
+        const requestVersion = await this.nextRequestVersion(activityId, tx);
+        const snapshot = await buildProposalSnapshot(activityId, tx);
+        const submittedAt = new Date();
+        ensureInitialPublishable(activity, submittedAt);
         const review = await tx.activityPublishReview.create({
           data: {
             activityId,
             requestType: 'initial',
-            requestVersion: await this.nextRequestVersion(activityId, tx),
+            requestVersion,
+            submittedAt,
+            createdAt: submittedAt,
             baseRevision: activity.workflowRevision,
             status: decision.nextStatus,
-            snapshot: await buildProposalSnapshot(activityId, tx),
+            snapshot,
             submittedByUserId: user.id,
           },
           select: activityPublishReviewViewSelect,
@@ -614,11 +620,16 @@ export class ActivityPublishReviewSubmitService {
         // Inspect the exact snapshot after the builder's reference locks, before any review write.
         if (assertConfirmedProposal) assertConfirmedProposal(snapshot);
         const submissionMemberId = await lockSubmissionMember(tx, user);
+        const requestVersion = await this.nextRequestVersion(activityId, tx);
+        const submittedAt = new Date();
+        ensureInitialPublishable(activity, submittedAt);
         const review = await tx.activityPublishReview.create({
           data: {
             activityId,
             requestType: 'initial',
-            requestVersion: await this.nextRequestVersion(activityId, tx),
+            requestVersion,
+            submittedAt,
+            createdAt: submittedAt,
             baseRevision: activity.workflowRevision,
             status: decision.nextStatus,
             snapshot: JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonValue,

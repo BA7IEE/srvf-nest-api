@@ -8,7 +8,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import type { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { computeActivityTemplateDefinitionHash } from './activity-template-definition';
-import type { ActivityAccessService } from './activity-access.service';
+import { ActivityAccessService } from './activity-access.service';
 import type { ActivityAllocationModeService } from './activity-allocation-mode.service';
 import type { ActivityAuditRecorder } from './activity-audit-recorder';
 import {
@@ -414,6 +414,30 @@ describe('ActivityFromTemplateService', () => {
       expect(definitionHash(definitionJson)).toBe(hash);
     },
   );
+
+  it('模板实例按活动结束校验截止，越界不写入', async () => {
+    const subject = makeSubject();
+    subject.access.assertRegistrationDeadlineValid.mockImplementation(
+      (deadline: Date | null, end: Date) =>
+        ActivityAccessService.prototype.assertRegistrationDeadlineValid(deadline, end),
+    );
+    const end = new Date(COMMAND.endAt);
+    await expect(
+      subject.service.createFromTemplate(
+        { ...COMMAND, registrationDeadline: new Date(end.getTime() + 1).toISOString() },
+        USER,
+        META,
+      ),
+    ).rejects.toThrow(new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID));
+    expect(subject.tx.activity.create).not.toHaveBeenCalled();
+    expect(subject.audit.logCreateFromTemplate).not.toHaveBeenCalled();
+    await subject.service.createFromTemplate(
+      { ...COMMAND, registrationDeadline: COMMAND.endAt },
+      USER,
+      META,
+    );
+    expect(subject.activityCreateInput()).toMatchObject({ data: { registrationDeadline: end } });
+  });
 
   it('在一条 transaction 内物化 Activity / Session / Position，并写专用安全审计', async () => {
     const subject = makeSubject();

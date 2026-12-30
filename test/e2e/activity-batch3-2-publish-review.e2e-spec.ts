@@ -176,7 +176,10 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
     }
   });
 
-  async function createDraftWithLiveSession(): Promise<{ activityId: string; sessionId: string }> {
+  async function createDraftWithLiveSession(times?: {
+    endAt: string;
+    registrationDeadline: string;
+  }): Promise<{ activityId: string; sessionId: string }> {
     sequence += 1;
     const activity = await request(httpServer(app))
       .post('/api/admin/v1/activities')
@@ -188,6 +191,7 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
         startAt: '2099-08-01T01:00:00.000Z',
         endAt: '2099-08-01T05:00:00.000Z',
         registrationDeadline: '2099-07-31T12:00:00.000Z',
+        ...times,
         location: '深圳',
         ...activityMapPoint,
         allocationModeCode: 'first_come',
@@ -497,6 +501,61 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       status: 'pending',
       expectedRegistrationFormVersion: null,
       snapshot: { registrationForm: null },
+    });
+  });
+
+  it('09–17 两场活动可中午截止，初审通过后保留下午场和原截止', async () => {
+    const registrationDeadline = '2099-08-01T04:00:00.000Z';
+    const endAt = '2099-08-01T09:00:00.000Z';
+    const { activityId, sessionId } = await createDraftWithLiveSession({
+      endAt,
+      registrationDeadline,
+    });
+    const managed = '/api/app/v1/my/managed-activities/' + activityId;
+    const later = await request(httpServer(app))
+      .post(managed + '/sessions')
+      .set('Authorization', creatorAuth)
+      .send({
+        code: 's-afternoon',
+        name: '下午场',
+        locationText: '深圳会场',
+        ...sessionMapPoint,
+        startAt: '2099-08-01T06:00:00.000Z',
+        endAt,
+        checkInOpenAt: '2099-08-01T05:30:00.000Z',
+        checkInCloseAt: '2099-08-01T07:00:00.000Z',
+        checkOutOpenAt: '2099-08-01T08:00:00.000Z',
+        checkOutCloseAt: endAt,
+        locationRequired: false,
+      })
+      .expect(201);
+    const submitted = await request(httpServer(app))
+      .post(managed + '/publish-reviews')
+      .set('Authorization', creatorAuth)
+      .send({ operationKey: 'midday-initial', confirmation: true })
+      .expect(200);
+    expect(submitted.body.data).toMatchObject({ status: 'pending', directPublish: false });
+    await request(httpServer(app))
+      .post('/api/admin/v1/activity-publish-reviews/' + submitted.body.data.id + '/approve')
+      .set('Authorization', reviewerAuth)
+      .send({ operationKey: 'midday-approve' })
+      .expect(200);
+    const row = await prisma.activity.findUniqueOrThrow({
+      where: { id: activityId },
+      include: { sessions: { orderBy: { startAt: 'asc' } } },
+    });
+    expect(row).toMatchObject({
+      statusCode: 'published',
+      registrationDeadline: new Date(registrationDeadline),
+      endAt: new Date(endAt),
+      sessions: [
+        { id: sessionId, startAt: new Date('2099-08-01T01:00:00.000Z') },
+        {
+          id: later.body.data.sessionId,
+          startAt: new Date('2099-08-01T06:00:00.000Z'),
+          endAt: new Date(endAt),
+        },
+      ],
     });
   });
 

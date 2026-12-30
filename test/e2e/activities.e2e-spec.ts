@@ -907,6 +907,38 @@ describe('activities 模块', () => {
       expectBizError(res, BizCode.ACTIVITY_START_END_INVALID);
     });
 
+    it('中途截止随草稿保存，缩短不能越过原截止，延期不擅改截止', async () => {
+      const registrationDeadline = '2099-06-01T10:00:00.000Z';
+      const created = await request(httpServer(app))
+        .post('/api/admin/v1/activities')
+        .set('Authorization', adminAuth)
+        .send(baseCreatePayload({ registrationDeadline }))
+        .expect(201);
+      const activityId = created.body.data.id as string;
+      const patch = (body: Record<string, unknown>) =>
+        request(httpServer(app))
+          .patch('/api/admin/v1/activities/' + activityId)
+          .set('Authorization', adminAuth)
+          .send(body);
+      expectBizError(
+        await patch({ endAt: '2099-06-01T09:59:59.999Z' }),
+        BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID,
+      );
+      const read = () => prisma.activity.findUniqueOrThrow({ where: { id: activityId } });
+      expect(await read()).toMatchObject({
+        endAt: new Date('2099-06-01T12:00:00.000Z'),
+        registrationDeadline: new Date(registrationDeadline),
+      });
+      await patch({ title: '只改名称' }).expect(200);
+      expect((await read()).registrationDeadline?.toISOString()).toBe(registrationDeadline);
+      await patch({ endAt: '2099-06-01T13:00:00.000Z' }).expect(200);
+      expect((await read()).registrationDeadline?.toISOString()).toBe(registrationDeadline);
+      await patch({ endAt: registrationDeadline, registrationDeadline }).expect(200);
+      expect((await read()).endAt.toISOString()).toBe(registrationDeadline);
+      await patch({ registrationDeadline: null }).expect(200);
+      expect((await read()).registrationDeadline).toBeNull();
+    });
+
     it('更新 registrationDeadline 超过合并后的 endAt → 20016', async () => {
       const res = await request(httpServer(app))
         .patch(`/api/admin/v1/activities/${id}`)
@@ -1122,6 +1154,28 @@ describe('activities 模块', () => {
         .set('Authorization', adminAuth)
         .send({ requiresInsuranceConfirmed: true });
       expectBizError(res, BizCode.ACTIVITY_STATUS_INVALID);
+    });
+
+    it.each(['empty', 'future', 'past'])('开场后初发按截止判断 %s', async (mode) => {
+      const now = Date.now();
+      const offset = (hours: number) => new Date(now + hours * 3600000).toISOString();
+      const registrationDeadline = mode === 'empty' ? null : offset(mode === 'future' ? 2 : -1);
+      const created = await request(httpServer(app))
+        .post('/api/admin/v1/activities')
+        .set('Authorization', adminAuth)
+        .send(baseCreatePayload({ startAt: offset(-2), endAt: offset(6), registrationDeadline }))
+        .expect(201);
+      const id = created.body.data.id as string;
+      const response = await request(httpServer(app))
+        .patch('/api/admin/v1/activities/' + id + '/publish')
+        .set('Authorization', adminAuth)
+        .send({ requiresInsuranceConfirmed: true });
+      if (mode === 'past') expectBizError(response, BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
+      else expect(response.status).toBe(200);
+      expect(await prisma.activity.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        statusCode: mode === 'past' ? 'draft' : 'published',
+        registrationDeadline: registrationDeadline ? new Date(registrationDeadline) : null,
+      });
     });
 
     it('registrationDeadline 已过 → publish 拒 20123', async () => {

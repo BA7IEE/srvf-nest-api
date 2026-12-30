@@ -35,6 +35,7 @@ function harness() {
     activityPublishReview: {
       findUnique: jest.fn().mockResolvedValue(null),
       count: jest.fn().mockResolvedValue(0),
+      aggregate: jest.fn(),
       create: jest.fn(),
     },
   };
@@ -64,6 +65,57 @@ function harness() {
 }
 
 describe('initial proposal form confirmation', () => {
+  it.each([0, 1])('复权和版本读取后再核初次送审时点，距截止 %i ms', async (ms) => {
+    const { service, tx, buildInitial, audit } = harness();
+    const deadline = new Date('2099-01-01T04:00:00.000Z');
+    jest.useFakeTimers().setSystemTime(deadline.getTime() - 1);
+    try {
+      tx.activity.findUniqueOrThrow.mockResolvedValue({
+        statusCode: 'draft',
+        initiatorMemberId: user.memberId,
+        startAt: new Date('2099-01-01T01:00:00Z'),
+        endAt: new Date('2099-01-01T09:00:00Z'),
+        registrationDeadline: deadline,
+      });
+      buildInitial.mockImplementation(async (_tx, _id, check) => {
+        await check();
+        return { schemaVersion: 7 };
+      });
+      tx.activityPublishReview.aggregate.mockImplementation(() => {
+        expect(tx.user.findFirst).toHaveBeenCalled();
+        expect(
+          tx.$queryRaw.mock.calls.some(
+            ([q]) => Array.isArray(q) && q.join(' ').includes('FOR SHARE OF u, m'),
+          ),
+        ).toBe(true);
+        jest.setSystemTime(deadline.getTime() + ms);
+        return Promise.resolve({ _max: { requestVersion: null } });
+      });
+      tx.activityPublishReview.create.mockResolvedValue({ id: 'accepted', requestVersion: 1 });
+      const result = service.submitInitialProposal(activityId, command, user, meta);
+      if (ms) {
+        await expect(result).rejects.toMatchObject({
+          biz: BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED,
+        });
+        expect(tx.activityPublishReview.create).not.toHaveBeenCalled();
+        expect(audit.log).not.toHaveBeenCalled();
+      } else {
+        await expect(result).resolves.toMatchObject({ id: 'accepted' });
+        expect(tx.activityPublishReview.create.mock.calls).toMatchObject([
+          [
+            {
+              data: { submittedAt: deadline },
+            },
+          ],
+        ]);
+        expect(audit.log).toHaveBeenCalledTimes(1);
+      }
+      expect(tx.activityPublishReview.aggregate).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('checks the version only after the Activity lock, and rejection never writes', async () => {
     const { service, tx, buildInitial, audit } = harness();
     let grantActivityLock!: (value: { id: string }[]) => void;
