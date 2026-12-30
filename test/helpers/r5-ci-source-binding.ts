@@ -5,6 +5,7 @@ import { isHumanCorrectionLaunchIdentity } from '../../src/modules/activities/hu
 import type { HumanCorrectionInstalledConnection } from '../../src/modules/activities/human-correction-trusted-connection';
 import { HUMAN_CORRECTION_BASE_CATALOG_SQL } from '../../src/modules/activities/human-correction-trusted-catalog';
 import {
+  ACTIVITY_INTENT_MIGRATION,
   currentMigrationInventory,
   type MigrationSource,
   INHERITED_CORRECTION_PROOF_MIGRATION,
@@ -398,6 +399,46 @@ function projectActivityLocations(tables: SourceTable[], target: 'Activity' | 'A
   });
 }
 
+/** Migration 179 only changes Activity in the protected catalogs. Reproduce
+ * pg_get_constraintdef(..., false) from the pinned text, never from the target. */
+function projectActivityIntent(tables: SourceTable[], checkout: string, source: MigrationSource) {
+  const { name, sha256 } = ACTIVITY_INTENT_MIGRATION;
+  if (source.name !== name || source.sha256 !== sha256)
+    throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const sql = readFileSync(resolve(checkout, 'prisma/migrations', name, 'migration.sql'), 'utf8');
+  const parts = sql.split('$shape$');
+  if (sha(sql) !== sha256 || parts.length !== 3 || parts[1].includes("'"))
+    throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const table = tables.find((entry) => entry.name === 'Activity');
+  const last = table?.columns.at(-1);
+  if (table?.columns.length !== 75 || last?.number !== 77 || last.name !== 'locationSupplement')
+    throw new Error('R5_ACTIVITY_INTENT_SOURCE_SHAPE');
+  const at = table.constraints.findIndex((c) => c.name === 'activity_registration_mode_code_check');
+  if (table.constraints[at - 1]?.name !== 'activity_metric_selection_shape_check')
+    throw new Error('R5_ACTIVITY_INTENT_SOURCE_SHAPE');
+  table.columns.push({
+    number: 78,
+    name: 'ownerParticipationIntent',
+    type: 'jsonb',
+    typmod: -1,
+    notNull: false,
+    default: null,
+    collation: '-',
+    generated: '',
+    identity: '',
+    acl: null,
+  });
+  const constraint = {
+    name: 'activity_owner_participation_intent_check',
+    type: 'c',
+    validated: true,
+    deferrable: false,
+    initiallyDeferred: false,
+    definition: `CHECK ((("ownerParticipationIntent" IS NULL) OR (jsonb_path_match("ownerParticipationIntent", ('${parts[1]}'::text)::jsonpath, '{}'::jsonb, true) IS TRUE)))`,
+  };
+  table.constraints.splice(at, 0, constraint);
+}
+
 /** 20261222113000 changes only this constraint in the frozen Activity catalog.
  * The migration bytes are verified by r5CiMigrationSources before this projection. */
 function projectDepartmentVisibility(tables: SourceTable[]) {
@@ -567,6 +608,8 @@ function compileBinding(
         includeCorrectionProofIndexes ? 'Activity' : 'ActivitySession',
       );
     }
+    if (includeCorrectionProofIndexes && revision === 'current' && sources[178])
+      projectActivityIntent(tables, checkout, sources[178]);
     if (ordinaryLogin) projectOrdinaryAccess(tables, ordinaryLogin);
     const functions = catalog.functions as Record<string, unknown>[];
     for (const [signature, previous, replacement] of [

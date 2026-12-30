@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { withHistorical178 } from '../../test/helpers/r5-historical-178';
 import { currentCorrectionTarget } from '../../scripts/r5-correction-installation';
 import { compileCorrectionUpgrade178 } from '../../scripts/r5-correction-upgrade';
 import {
@@ -19,7 +20,7 @@ const original: R5LaunchIdentity = {
 };
 const identity = { ...original, approvalReference: 'test/approval-178' };
 const old = correctionPredecessor175(original);
-const next = currentCorrectionTarget(identity);
+const next = withHistorical178(() => currentCorrectionTarget(identity));
 const proof = (name: string, targetSha256 = next.targetSha256) => ({
   reference: 'test/' + name,
   sha256: sha(name),
@@ -47,7 +48,30 @@ const previous = {
   recordSha256: '6ba7b9e828062485ea9032c4f21bfbedb4ce46131ee89637c1f44e718e64687e',
   targetSha256: '7ed5ec6f38b5b24defbdacfbe96ab3e9c2c49db39dcea01b45d0c6322c66e0f7',
 };
-const plan = compileCorrectionUpgrade178({ identity, previous });
+function compileHistorical(input: Parameters<typeof compileCorrectionUpgrade178>[0]) {
+  return withHistorical178(() => compileCorrectionUpgrade178(input));
+}
+const plan = compileHistorical({ identity, previous });
+
+it('第 179 份不属于已批准的 178 升级路径，两版回执不得互换', () => {
+  expect(() => compileCorrectionUpgrade178({ identity, previous })).toThrow(
+    'R5_UNREVIEWED_UPGRADE_PATH',
+  );
+  const live = currentCorrectionTarget(identity);
+  expect(live.targetSha256).not.toBe(next.targetSha256);
+  const receipts = (target: string) => ({
+    installation: proof('install', target),
+    authentication: proof('auth', target),
+    credentialBindingReference: 'test/separate',
+  });
+  expect(() => live.installedRecord(receipts(next.targetSha256))).toThrow(
+    'R5_TARGET_RECEIPT_REQUIRED',
+  );
+  expect(() => next.installedRecord(receipts(live.targetSha256))).toThrow(
+    'R5_TARGET_RECEIPT_REQUIRED',
+  );
+});
+
 describe('已安装的 173 或 175 独占升级到 178', () => {
   it('精确复现旧记录，档案触发器同时改变两份目录和预检正文', () => {
     expect(sha(previous.recordJson)).toBe(previous.recordSha256);
@@ -109,14 +133,14 @@ describe('已安装的 173 或 175 独占升级到 178', () => {
     expect(sha(sql)).toBe(plan.plan.sqlSha256);
   });
   it('拒绝错误旧版、跨库、被替换的记录、复用审批和旧回执', () => {
-    expect(() => compileCorrectionUpgrade178({ identity: original, previous })).toThrow(
+    expect(() => compileHistorical({ identity: original, previous })).toThrow(
       'R5_NEW_APPROVAL_REQUIRED',
     );
     expect(() =>
-      compileCorrectionUpgrade178({ identity: { ...identity, databaseOid: 111 }, previous }),
+      compileHistorical({ identity: { ...identity, databaseOid: 111 }, previous }),
     ).toThrow('R5_PREDECESSOR_TARGET_MISMATCH');
     expect(() =>
-      compileCorrectionUpgrade178({
+      compileHistorical({
         identity,
         previous: { ...previous, recordJson: previous.recordJson + '\n' },
       }),
@@ -126,7 +150,7 @@ describe('已安装的 173 或 175 独占升级到 178', () => {
       source: { ...record.source, baseCatalog: next.binding.base },
     });
     expect(() =>
-      compileCorrectionUpgrade178({
+      compileHistorical({
         identity,
         previous: { ...previous, recordJson, recordSha256: sha(recordJson) },
       }),

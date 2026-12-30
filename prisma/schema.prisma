@@ -1466,6 +1466,9 @@ model Activity {
   registrationNotes                            String?
   statusCode                                   String
   initiatorMemberId                            String?
+  // 仅记本人确认的意向和所据安排，不产生报名。转稿、换绑或安排改变后必须重新确认。
+  // 启用前禁止默认读取或写入，避免进入旧草稿摘要、快照和返回值。
+  ownerParticipationIntent                     Json?     @ignore
   workflowRevision                             Int       @default(0)
   publishedBy                                  String?
   publishedAt                                  DateTime?
@@ -1709,6 +1712,11 @@ model ActivityPublishReview {
   // 非空 = 收件人须在这些组织**或其后代**中有有效任职 —— 「勾上级含下级」走 organization_closure
   // 真子树,不是编码前缀匹配。与 audienceTagCodes **取交集(AND)**:两个维度都满足才收到。
   audienceOrganizationIds Json?
+
+  // 仅初发申请保存当次招募选择。两列同时为空时保留历史受众语义。
+  // 内部目标集合不得放入对外快照。所有发布入口具备识别能力前不开放写入。
+  recruitmentModeCode     String? @ignore
+  recruitmentTargets      Json?   @ignore
 
   submittedByUserId String
   submittedAt       DateTime  @default(now())
