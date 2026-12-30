@@ -10,6 +10,8 @@ import {
   SettlementReviewService,
   type SettlementReviewInput,
 } from '../../src/modules/activities/settlement-review.service';
+import { readReturnedAwards } from '../../src/modules/activities/settlement-reviewed-points';
+import { SettlementDraftService } from '../../src/modules/activities/settlement-draft.service';
 import { SettlementSubmitService } from '../../src/modules/activities/settlement-submit.service';
 import { createTestUser } from '../fixtures/users.fixture';
 import { resetDb } from '../setup/reset-db';
@@ -1035,6 +1037,190 @@ describe('settlement review —— 一审 / 终审 (合同 §5.11 + §3.19)', ()
   // ⑧ 与第三刀端到端:真提交 → 真一审 → 真终审
   // =========================================================================
   describe('与第三刀端到端', () => {
+    it('一审按人核零和非零后反复退回，修正到离仅重算机算值，原审核记录不变', async () => {
+      const fixture = await createReviewable({
+        runStatusCode: 'drafting',
+        withoutSubmittedPointer: true,
+        populationSize: 3,
+      });
+      const { activityId, sessionId, identityIds, versionId } = fixture;
+      const [zero, raised, untouched] = identityIds;
+      const drafts = app.get(SettlementDraftService);
+      await prisma.attendanceSettlementVersion.update({
+        where: { id: versionId },
+        data: { statusCode: 'draft', submittedAt: null, operationKey: null, requestHash: null },
+      });
+      const { activityTypeCode } = await prisma.activity.findUniqueOrThrow({
+        where: { id: activityId },
+      });
+      const rule = await prisma.contributionRule.create({
+        data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: 2, status: 'ACTIVE' },
+      });
+      const identities = await prisma.activityParticipationIdentity.findMany({
+        where: { activityId },
+      });
+      const punch = (
+        id: string,
+        eventTypeCode: string,
+        occurredAt: Date,
+        supersedesEventId?: string,
+      ) =>
+        prisma.attendancePunchEvent.create({
+          data: {
+            activityId,
+            sessionId,
+            participationIdentityId: id,
+            memberId: identities.find((row) => row.id === id)!.memberId,
+            eventTypeCode,
+            occurredAt,
+            receivedAt: SEAL_AT,
+            operatorUserId: submitter.id,
+            sourceCode: supersedesEventId ? 'correction' : 'staff_scan',
+            eventKey: randomUUID(),
+            requestHash: randomUUID(),
+            evidenceRevision: 0,
+            supersedesEventId,
+            reason: supersedesEventId ? '核对签到表' : null,
+          },
+        });
+      const initial = await Promise.all(
+        identityIds.map((id) => punch(id, 'check_in', SESSION_START)),
+      );
+      for (const id of identityIds) await punch(id, 'check_out', SESSION_END);
+      const generate = () => drafts.generate(activityId, submitter, auditMeta);
+      const read = (id: string) =>
+        prisma.participantSettlementResultRevision.findMany({
+          where: { settlementVersionId: id },
+          orderBy: { participationIdentityId: 'asc' },
+        });
+      const submit = () =>
+        submitService.submit(
+          { activityId, operationKey: randomUUID(), requestHash: randomUUID() },
+          submitter,
+          auditMeta,
+        );
+      const sendBack = async (
+        changes: NonNullable<SettlementReviewInput['contributionChanges']>,
+      ) => {
+        const submitted = await submit();
+        const source = reviewInput(fixture);
+        const approved = await service.firstReview(
+          {
+            ...source,
+            expectation: { ...source.expectation, contentHash: submitted.contentHash },
+            contributionChanges: changes,
+          },
+          firstReviewer,
+          auditMeta,
+        );
+        const reviewed = await prisma.attendanceSettlementVersion.findUniqueOrThrow({
+          where: { id: approved.settlementVersionId },
+        });
+        const final = reviewInput(fixture, { actionCode: 'return', returnReason: '请复核到离' });
+        await service.finalReview(
+          { ...final, expectation: { ...final.expectation, contentHash: reviewed.contentHash } },
+          finalReviewer,
+          auditMeta,
+        );
+        return reviewed.id;
+      };
+      const initialDraft = await generate();
+      // 同样的理由和正分由历史草稿携带，不代表这名队员也获一审改分。
+      await prisma.participantSettlementResultRevision.update({
+        where: {
+          settlementVersionId_participationIdentityId: {
+            settlementVersionId: initialDraft.settlementVersionId,
+            participationIdentityId: untouched,
+          },
+        },
+        data: { adjustmentReason: '一审核三' },
+      });
+      const reviewedId = await sendBack([
+        { participationIdentityId: zero, recognizedContributionPoints: 0, reason: '一审核零' },
+        { participationIdentityId: raised, recognizedContributionPoints: 3, reason: '一审核三' },
+      ]);
+      const original = await read(reviewedId);
+      const reviewed = await prisma.attendanceSettlementVersion.findUniqueOrThrow({
+        where: { id: reviewedId },
+      });
+      // Same people and votes, but a mismatched activity, run or version cannot authorize carry-over.
+      expect(
+        await readReturnedAwards(prisma, activityId, fixture.runId, reviewed.version - 1),
+      ).toEqual(new Map());
+      expect(
+        await readReturnedAwards(prisma, randomUUID(), fixture.runId, reviewed.version),
+      ).toEqual(new Map());
+      expect(await readReturnedAwards(prisma, activityId, randomUUID(), reviewed.version)).toEqual(
+        new Map(),
+      );
+      expect(
+        (await readReturnedAwards(prisma, activityId, fixture.runId, reviewed.version)).size,
+      ).toBe(2);
+      await punch(zero, 'replace', new Date('2020-03-01T01:00:00Z'), initial[0].id);
+      const check = async (expected: number[], calculated: number) => {
+        const draft = await generate();
+        const rows = await read(draft.settlementVersionId);
+        expect(rows).toHaveLength(3);
+        for (const [index, id] of [zero, raised, untouched].entries()) {
+          const item = rows.find((r) => r.participationIdentityId === id)!;
+          expect(item.calculatedContributionPoints.toNumber()).toBe(calculated);
+          expect(item.recognizedContributionPoints.toNumber()).toBe(expected[index]);
+          expect(item.recognizedServiceHours.toNumber()).toBe(index === 0 ? 3 : 4);
+          expect(item.adjustmentReason).toBe(
+            index === 0
+              ? '一审核零'
+              : index === 1
+                ? expected[1] === 3
+                  ? '一审核三'
+                  : '核回参考值'
+                : null,
+          );
+        }
+        expect((await generate()).settlementVersionId).toBe(draft.settlementVersionId);
+      };
+      await check([0, 3, 2], 2);
+      const auto = await generate();
+      const saved = await drafts.updateItem({
+        activityId,
+        expectedDraftVersion: auto.settlementVersion,
+        participationIdentityId: zero,
+        resultCode: 'present',
+        recognizedServiceHours: 3,
+        recognizedContributionPoints: 2,
+        reason: '确认已自动到场',
+      });
+      expect(saved.recognizedContributionPoints).toBe(0);
+      expect(
+        (await read(auto.settlementVersionId))
+          .find((r) => r.participationIdentityId === zero)
+          ?.recognizedContributionPoints.toNumber(),
+      ).toBe(0);
+      await sendBack([
+        { participationIdentityId: raised, recognizedContributionPoints: 2, reason: '核回参考值' },
+      ]);
+      await prisma.contributionRule.update({ where: { id: rule.id }, data: { pointsBelow: 1 } });
+      await check([0, 2, 1], 1);
+      const resubmitted = await submit();
+      const returned = reviewInput(fixture, { actionCode: 'return', returnReason: '再次核实' });
+      await service.firstReview(
+        {
+          ...returned,
+          expectation: { ...returned.expectation, contentHash: resubmitted.contentHash },
+        },
+        firstReviewer,
+        auditMeta,
+      );
+      await prisma.contributionRule.update({ where: { id: rule.id }, data: { pointsBelow: 4 } });
+      await check([0, 2, 4], 4);
+      expect(await read(reviewedId)).toEqual(original);
+      expect(
+        await prisma.attendancePunchEvent.findUnique({ where: { id: initial[0].id } }),
+      ).toEqual(initial[0]);
+      expect(
+        await prisma.ledgerPostingBatch.count({ where: { settlementRunId: fixture.runId } }),
+      ).toBe(0);
+    });
+
     it('第三刀提交出来的版本可以被本刀一审 + 终审,全程无手改状态', async () => {
       const fixture = await createReviewable({ runStatusCode: 'drafting' });
       // 把夹具那条版本改回 draft,让第三刀真的去固化它。
