@@ -131,6 +131,7 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
       withOpenSegment?: boolean;
       runStatusCode?: string;
       withDraftVersion?: boolean;
+      withoutPunches?: boolean;
     } = {},
   ): Promise<SubmitFixture> {
     const populationSize = options.populationSize ?? 2;
@@ -280,6 +281,38 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
 
     if (options.withOpenSegment === true) {
       await createOpenSegment(activity.id, session.id, identityIds[0], tag);
+    }
+
+    if (draftVersionId && !options.withoutPunches) {
+      const participants = await prisma.activityParticipationIdentity.findMany({
+        where: { activityId: activity.id, populationIncluded: true },
+        select: { id: true, memberId: true },
+      });
+      await chunkedCreateMany(
+        participants.flatMap(({ id, memberId }) =>
+          ['check_in', 'check_out'].flatMap((eventTypeCode) => {
+            if (options.withOpenSegment && id === identityIds[0]) return [];
+            const occurredAt = eventTypeCode === 'check_in' ? SESSION_START : SESSION_END;
+            return [
+              {
+                activityId: activity.id,
+                sessionId: session.id,
+                participationIdentityId: id,
+                memberId,
+                eventTypeCode,
+                occurredAt,
+                receivedAt: occurredAt,
+                sourceCode: 'staff_scan',
+                operatorUserId: actor.id,
+                eventKey: randomUUID(),
+                requestHash: randomUUID(),
+                evidenceRevision: 0,
+              },
+            ];
+          }),
+        ),
+        (data) => prisma.attendancePunchEvent.createMany({ data }),
+      );
     }
 
     return {
@@ -457,8 +490,79 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
   });
 
   describe('A6 手工小时在固化前复验', () => {
+    it('跨块最后一人低报整笔不写，重新认定后同键只复制 1001 行一次', async () => {
+      const fixture = await createSubmittable({ populationSize: 1001 });
+      const rows = await prisma.participantSettlementResultRevision.findMany({
+        where: { settlementVersionId: fixture.draftVersionId },
+        orderBy: { participationIdentityId: 'asc' },
+      });
+      expect(rows).toHaveLength(1001);
+      const last = rows[1000];
+      await prisma.participantSettlementResultRevision.update({
+        where: { id: last.id },
+        data: { recognizedServiceHours: 3, adjustmentReason: '旧稿少报' },
+      });
+      const auditCount = await prisma.auditLog.count();
+      const failure = await expectRefusal(fixture, null);
+      expect(failure.biz.code).toBe(BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN.code);
+      expect(await prisma.auditLog.count()).toBe(auditCount);
+      const { activityTypeCode } = await prisma.activity.findUniqueOrThrow({
+        where: { id: fixture.activityId },
+      });
+      await prisma.contributionRule.create({
+        data: {
+          activityTypeCode,
+          attendanceRoleCode: 'member',
+          pointsBelow: 1.5,
+          status: 'ACTIVE',
+        },
+      });
+      await draftService.updateItem({
+        activityId: fixture.activityId,
+        expectedDraftVersion: 1,
+        participationIdentityId: last.participationIdentityId,
+        resultCode: 'present',
+        recognizedServiceHours: 4,
+        recognizedContributionPoints: 9,
+        reason: '核对后按实际到离认定',
+      });
+      const accepted = await service.submit(submitInput(fixture), actor, auditMeta);
+      expect(accepted.replayed).toBe(false);
+      await expect(service.submit(submitInput(fixture), actor, auditMeta)).resolves.toMatchObject({
+        settlementVersionId: accepted.settlementVersionId,
+        contentHash: accepted.contentHash,
+        replayed: true,
+      });
+      const copied = await prisma.participantSettlementResultRevision.findMany({
+        where: { settlementVersionId: accepted.settlementVersionId },
+        orderBy: { participationIdentityId: 'asc' },
+      });
+      expect(
+        copied.map((r) => [
+          r.participationIdentityId,
+          r.baseResultRevisionId,
+          r.recognizedServiceHours.toNumber(),
+          r.recognizedContributionPoints.toNumber(),
+        ]),
+      ).toEqual(rows.map((r) => [r.participationIdentityId, r.id, 4, 1.5]));
+      expect(
+        await prisma.attendanceSettlementVersion.count({
+          where: { settlementRunId: fixture.runId, statusCode: 'submitted' },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.notificationOutboxIntent.count({ where: { aggregateId: fixture.activityId } }),
+      ).toBe(1);
+    });
+
+    it('无打卡依据的旧到场结果不能送审，即使机算栏与认定相同', async () => {
+      const fixture = await createSubmittable({ withoutPunches: true });
+      const error = await expectRefusal(fixture, null);
+      expect(error.biz.code).toBe(BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN.code);
+    });
+
     it('已存在的越界人工草稿不能绕过 PATCH 校验直接送审；失败零写', async () => {
-      const fixture = await createSubmittable({ populationSize: 1 });
+      const fixture = await createSubmittable({ populationSize: 1, withoutPunches: true });
       const identity = await prisma.activityParticipationIdentity.findUniqueOrThrow({
         where: { id: fixture.identityIds[0] },
         select: { id: true, memberId: true },
@@ -492,7 +596,9 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
         where: { settlementVersionId: fixture.draftVersionId },
       });
       const auditCount = await prisma.auditLog.count();
-      await expectRefusal(fixture, BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN);
+      const failure = await expectRefusal(fixture, null);
+      expect(failure.biz.code).toBe(BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN.code);
+      expect(failure.biz.message).toContain('刷新');
       expect(
         await prisma.participantSettlementResultRevision.findMany({
           where: { settlementVersionId: fixture.draftVersionId },
@@ -505,6 +611,7 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
       for (const missing of ['rule', 'seal'] as const) {
         const fixture = await createSubmittable({
           populationSize: 1,
+          withoutPunches: true,
           withBlocker: missing === 'rule',
         });
         // 手工认定会复核实际规则。单测失效封场时只让封场失效，
@@ -854,6 +961,25 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
         where: { participationIdentityId: fixture.identityIds[0] },
         data: { statusCode: 'superseded' },
       });
+      const start = await prisma.attendancePunchEvent.findFirstOrThrow({
+        where: { participationIdentityId: fixture.identityIds[0] },
+      });
+      await prisma.attendancePunchEvent.create({
+        data: {
+          activityId: fixture.activityId,
+          sessionId: fixture.sessionId,
+          participationIdentityId: start.participationIdentityId,
+          memberId: start.memberId,
+          eventTypeCode: 'check_out',
+          sourceCode: 'staff_scan',
+          occurredAt: SESSION_END,
+          receivedAt: SESSION_END,
+          eventKey: randomUUID(),
+          requestHash: randomUUID(),
+          operatorUserId: actor.id,
+          evidenceRevision: 0,
+        },
+      });
       const result = await service.submit(submitInput(fixture), actor, auditMeta);
       expect(result.replayed).toBe(false);
     });
@@ -938,13 +1064,38 @@ describe('settlement submit —— 提交不可变版本 (合同 §5.10)', () =>
       const fixture = await createSubmittable();
       const first = await service.submit(submitInput(fixture), actor, auditMeta);
       await resetToDrafting(fixture);
+      const end = await prisma.attendancePunchEvent.findFirstOrThrow({
+        where: { participationIdentityId: fixture.identityIds[0], eventTypeCode: 'check_out' },
+      });
+      await prisma.attendancePunchEvent.create({
+        data: {
+          activityId: fixture.activityId,
+          sessionId: fixture.sessionId,
+          participationIdentityId: end.participationIdentityId,
+          memberId: end.memberId,
+          eventTypeCode: 'replace',
+          sourceCode: 'correction',
+          occurredAt: new Date(SESSION_END.getTime() - 3600000),
+          receivedAt: SESSION_END,
+          supersedesEventId: end.id,
+          reason: '核对实际签退',
+          eventKey: randomUUID(),
+          requestHash: randomUUID(),
+          operatorUserId: actor.id,
+          evidenceRevision: 0,
+        },
+      });
       await prisma.participantSettlementResultRevision.updateMany({
         where: {
           settlementVersionId: fixture.draftVersionId,
           participationIdentityId: fixture.identityIds[0],
         },
         // 认定 ≠ 计算 ⇒ §3.20 的 CHECK 要求 adjustmentReason 必填。
-        data: { recognizedServiceHours: 3, adjustmentReason: '负责人调整' },
+        data: {
+          recognizedServiceHours: 3,
+          calculatedServiceHours: 3,
+          adjustmentReason: '核对实际签退',
+        },
       });
       const second = await service.submit(
         submitInput(fixture, { operationKey: `op2-${fixture.activityId}` }),

@@ -1232,6 +1232,30 @@ describe('settlement review —— 一审 / 终审 (合同 §5.11 + §3.19)', ()
         where: { id: fixture.runId },
         data: { currentSubmittedVersion: null },
       });
+      const participants = await prisma.activityParticipationIdentity.findMany({
+        where: { activityId: fixture.activityId },
+      });
+      await prisma.attendancePunchEvent.createMany({
+        data: participants.flatMap(({ id, memberId }) =>
+          ['check_in', 'check_out'].map((eventTypeCode) => {
+            const occurredAt = eventTypeCode === 'check_in' ? SESSION_START : SESSION_END;
+            return {
+              activityId: fixture.activityId,
+              sessionId: fixture.sessionId,
+              participationIdentityId: id,
+              memberId,
+              eventTypeCode,
+              occurredAt,
+              receivedAt: occurredAt,
+              sourceCode: 'staff_scan',
+              operatorUserId: submitter.id,
+              eventKey: randomUUID(),
+              requestHash: randomUUID(),
+              evidenceRevision: 0,
+            };
+          }),
+        ),
+      });
       await prisma.participantSettlementResultRevision.createMany({
         data: fixture.identityIds.map((identityId) => ({
           settlementVersionId: fixture.versionId,

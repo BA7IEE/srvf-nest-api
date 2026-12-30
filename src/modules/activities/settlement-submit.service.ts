@@ -24,7 +24,7 @@ import {
 } from './settlement-submission-validator';
 import { frozenContributionRegime } from './activity-contribution-settlement.service';
 import { createOrdinaryTimeRoot, hasTimeCutover } from './ordinary-time-root';
-import { validateManualHoursEvidence } from './settlement-hours-evidence-query';
+import { validateLegacySubmission } from './settlement-legacy-submission';
 
 // ===== 活动改造 v1.1 第 2 批第三刀:提交不可变 SettlementVersion(合同 §5.10)=====
 //
@@ -182,6 +182,7 @@ export interface SettlementSubmitResult {
 }
 
 interface LockedActivity {
+  activityTypeCode: string;
   title: string;
   workflowRevision: number;
   endAt: Date;
@@ -236,7 +237,7 @@ export class SettlementSubmitService {
   // ===== ① Activity FOR UPDATE(§5.10 ①;锁序第一层)=====
   private async lockActivity(tx: PrismaTx, activityId: string): Promise<LockedActivity> {
     const rows = await tx.$queryRaw<Array<LockedActivity>>`
-      SELECT title, "workflowRevision", "endAt", "statusCode", "terminatedAt"
+      SELECT title, "activityTypeCode", "workflowRevision", "endAt", "statusCode", "terminatedAt"
       FROM "Activity"
       WHERE id = ${activityId} AND "deletedAt" IS NULL
       FOR UPDATE
@@ -439,7 +440,7 @@ export class SettlementSubmitService {
       sealRevision: number;
       draft: DraftVersionRow;
       contributionProof?: ActivitySettlementContributionRevision;
-      validateLegacyManualHours: boolean;
+      legacy?: { activityTypeCode: string; currentSubmittedVersion: number | null };
     },
   ): Promise<string> {
     const rows = await tx.participantSettlementResultRevision.findMany({
@@ -460,11 +461,13 @@ export class SettlementSubmitService {
       orderBy: { participationIdentityId: 'asc' },
     });
 
-    if (input.validateLegacyManualHours) {
-      await validateManualHoursEvidence(
+    if (input.legacy) {
+      await validateLegacySubmission(
         tx,
         input.activityId,
-        rows.filter((row) => row.adjustmentReason !== null),
+        input.settlementRunId,
+        input.legacy,
+        rows,
       );
     }
 
@@ -862,7 +865,13 @@ export class SettlementSubmitService {
       sealRevision: seal.sealRevision,
       draft,
       contributionProof: contribution,
-      validateLegacyManualHours: !classified && regime === 'legacy',
+      legacy:
+        !classified && regime === 'legacy'
+          ? {
+              activityTypeCode: activity.activityTypeCode,
+              currentSubmittedVersion: run.currentSubmittedVersion,
+            }
+          : undefined,
     });
 
     const contentHash = freezeSettlementHash(originalContentHash, classified, contribution);
