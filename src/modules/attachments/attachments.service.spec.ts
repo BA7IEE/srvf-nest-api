@@ -265,6 +265,7 @@ function makePrismaMock() {
     .mockResolvedValue([{ id: 'locked-row' }]);
   const prisma = {
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
+    activityInvitation: { findMany: jest.fn().mockResolvedValue([]) },
     attachment,
     storageObject,
     registrationFormAnswer,
@@ -2708,6 +2709,51 @@ describe('AttachmentsService (characterization)', () => {
         expect(provider.generateDownloadUrl).not.toHaveBeenCalled();
       },
     );
+
+    it.each(['one', 'by-owner', 'list', 'uploaded'])(
+      '部门外 %s 只凭本人待处理邀请，最后一份到期后不向存储申请链接',
+      async (route) => {
+        const { service, prisma, provider } = fixture(0);
+        const department = {
+          ...invited,
+          visibilityCode: 'department',
+          invitations: [{ ...pending, statusCode: 'accepted' }, pending],
+        };
+        prisma.activityInvitation.findMany.mockResolvedValue([
+          { ...pending, id: 'old', activityId: owner.ownerId, expiresAt: new Date(+expiresAt - 1) },
+          { ...pending, id: 'latest', activityId: owner.ownerId },
+        ]);
+        prisma.activity.findFirst.mockResolvedValue(department);
+        prisma.activity.findMany.mockResolvedValue([department]);
+        const query = { page: 1, pageSize: 2 };
+        if (route === 'one' || route === 'by-owner') {
+          const result =
+            route === 'one'
+              ? service.getById('att-1', user)
+              : service.listByOwner({ ...owner, ...query }, user);
+          await expect(result).rejects.toMatchObject({ biz: BizCode.ATTACHMENT_NOT_FOUND });
+        } else {
+          const result =
+            route === 'list' ? service.list(query, user) : service.listMyUploaded(query, user);
+          await expect(result).resolves.toMatchObject({ total: 0, items: [] });
+        }
+        expect(prisma.activityInvitation.findMany).toHaveBeenCalledTimes(1);
+        expect(provider.generateDownloadUrl).not.toHaveBeenCalled();
+      },
+    );
+
+    it('部门外本人在最后一毫秒仍可按独立附件权限读取', async () => {
+      const { service, prisma, provider } = fixture(-1);
+      const department = { ...invited, visibilityCode: 'department' };
+      prisma.activity.findFirst.mockResolvedValue(department);
+      prisma.activityInvitation.findMany.mockResolvedValue([
+        { ...pending, id: 'live', activityId: owner.ownerId },
+      ]);
+      await expect(service.getById('att-1', user)).resolves.toMatchObject({
+        accessUrl: 'synthetic-image',
+      });
+      expect(provider.generateDownloadUrl).toHaveBeenCalledTimes(1);
+    });
 
     it('allows the last valid millisecond without subtracting a fixed signing margin', async () => {
       const { service, provider } = fixture(-1);

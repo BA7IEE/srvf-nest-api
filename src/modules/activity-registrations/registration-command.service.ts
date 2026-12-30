@@ -3,7 +3,11 @@ import {
   assertNoUnselectedRestrictedPosition,
 } from './registration-gender';
 import { AuthzService } from '../authz/authz.service';
-import { assertRegistrationAudience } from '../activities/app-activity-visibility';
+import {
+  assertRegistrationAudience,
+  departmentInvitationReads,
+  needsDepartmentInvitation,
+} from '../activities/app-activity-visibility';
 import { Injectable } from '@nestjs/common';
 import { type ActivityInvitation, Prisma } from '@prisma/client';
 import { lockRegistrationAppRole } from './registration-app-admission';
@@ -53,7 +57,17 @@ type RegistrationOrigin =
       source: 'invitation';
       invitation: Pick<
         ActivityInvitation,
-        'expiresAt' | 'statusCode' | 'operationKey' | 'requestHash'
+        | 'id'
+        | 'activityId'
+        | 'memberId'
+        | 'sessionId'
+        | 'positionId'
+        | 'respondedAt'
+        | 'revokedAt'
+        | 'expiresAt'
+        | 'statusCode'
+        | 'operationKey'
+        | 'requestHash'
       >;
     };
 type RegistrationCommandSource = RegistrationOrigin['source'];
@@ -230,8 +244,8 @@ export class RegistrationCommandService {
       // 等待活动锁时账号可能被换绑或撤权。回执重放也按锁内角色重新判定。
       await this.assertAppAdmissionStillLive(input.tx, input.currentUser.id, input.memberId);
     const actor = { ...input.currentUser, role };
-    // Invitation acceptance is already authorized by the locked invitation command.
-    if (input.source === 'self' || activity.visibilityCode === 'department') {
+    // 自报始终按原受众校验。只有活动锁、本人邀请锁和账号锁都在本事务内才可用邀请。
+    if (input.source === 'self') {
       await assertRegistrationAudience(input.tx, this.authz, activity, {
         actor,
         memberId: input.memberId,
@@ -240,6 +254,40 @@ export class RegistrationCommandService {
 
     const invitation = input.source === 'invitation' ? input.invitation : null;
     const retry = invitation?.operationKey === input.dto.operationKey;
+    const inviteOnly =
+      invitation !== null &&
+      (await needsDepartmentInvitation(input.tx, this.authz, activity, actor));
+    if (inviteOnly && invitation) {
+      if (
+        actor.memberId !== input.memberId ||
+        invitation.activityId !== activity.id ||
+        invitation.memberId !== input.memberId ||
+        invitation.revokedAt !== null ||
+        (invitation.positionId !== null && invitation.sessionId === null)
+      ) {
+        throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+      }
+      if (retry) {
+        // 旧键只取本次仍有依据的本人回执。另一份新邀请不能替它续期。
+        const grants = await departmentInvitationReads(
+          input.tx,
+          actor,
+          input.memberId,
+          new Date(),
+          undefined,
+          { id: activity.id },
+        );
+        if (!grants.get(activity.id)?.slots.some((slot) => slot.invitationId === invitation.id)) {
+          throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+        }
+      } else if (
+        invitation.respondedAt !== null ||
+        invitation.operationKey !== null ||
+        invitation.requestHash !== null
+      ) {
+        throw new BizException(BizCode.ACTIVITY_INVITATION_STATUS_INVALID);
+      }
+    }
     if (retry && invitation.requestHash !== input.requestHash) {
       throw new BizException(BizCode.ACTIVITY_INVITATION_OPERATION_KEY_CONFLICT);
     }
@@ -337,6 +385,21 @@ export class RegistrationCommandService {
       if (!decision.allowed) throw new BizException(decision.biz);
     };
     assertOpen(now);
+
+    // 原命令以整份选择替换已有报名。仅靠部门外邀请时，不代撤其它场，也不让候补重新排队。
+    // 已录取、已打卡或指针不一致由前面的原检查处理。已取消、已拒绝的场次可按原规则新起。
+    if (inviteOnly) {
+      if (
+        lockedHeader?.statusCode === 'pending' ||
+        lockedHeader?.statusCode === 'waitlisted' ||
+        identities.some(
+          (i) => i.currentStatusCode === 'pending' || i.currentStatusCode === 'waitlisted',
+        )
+      ) {
+        throw new BizException(BizCode.ACTIVITY_REGISTRATION_ALREADY_EXISTS);
+      }
+      if (!input.dto.preferences.length) throw new BizException(BizCode.ACTIVITY_POSITION_REQUIRED);
+    }
 
     // 保留表单前的 21034 预检，缺资料与已填写但不符分开提示。
     await assertRegistrationGender(input.tx, input.memberId, activity.genderRequirementCode);

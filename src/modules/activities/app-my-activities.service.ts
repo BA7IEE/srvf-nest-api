@@ -5,6 +5,7 @@ import { PageResultDto } from '../../common/dto/pagination.dto';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthzService } from '../authz/authz.service';
 import {
+  departmentInvitationReads,
   mediaWithReadDeadlines,
   selectMediaInvitations,
   visibleMemberActivityWhere,
@@ -82,14 +83,19 @@ export class AppMyActivitiesService {
     actor: CurrentUserPayload,
     select: T,
   ) {
-    if (actor.memberId !== memberId || !ids.length) return [];
+    if (actor.memberId !== memberId || !ids.length) return { rows: [], invited: undefined };
     return this.prisma.$transaction(
       async (tx) => {
         const scope = await this.authz.getActivityManagementScope(actor, tx);
-        return tx.activity.findMany({
-          where: visibleMemberActivityWhere({ in: ids }, memberId, new Date(), scope),
+        const now = new Date();
+        const invited = await departmentInvitationReads(tx, actor, memberId, now, scope, {
+          id: { in: ids },
+        });
+        const rows = await tx.activity.findMany({
+          where: visibleMemberActivityWhere({ in: ids }, memberId, now, scope, invited),
           select,
         });
+        return { rows, invited };
       },
       { isolationLevel: 'RepeatableRead' },
     );

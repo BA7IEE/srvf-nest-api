@@ -6,6 +6,7 @@ import {
   ACTIVITY_STATUS_COMPLETED,
   USER_VISIBLE_STATUS_CODES,
   assertActivityReadAudience,
+  activityReadAccess,
 } from './app-activity-visibility';
 export {
   ACTIVITY_STATUS_COMPLETED,
@@ -458,34 +459,42 @@ export class ActivityAccessService {
   }
 
   async findOne(id: string, currentUser: CurrentUserPayload): Promise<ActivityDetailResponseDto> {
-    const { row, audience, gradeCodes } = await this.prisma.$transaction(
+    const { row, audience, gradeCodes, readUntil } = await this.prisma.$transaction(
       async (tx) => {
         const row = await this.findActivityOrThrow(id, tx);
         await assertAdminDraftVisible(tx, row, currentUser);
         assertActivityStatusReadable(row.statusCode, currentUser);
-        const audience = await this.assertReadAudience(tx, row, currentUser);
+        const { audience, readUntil } = await activityReadAccess(
+          tx,
+          this.authz,
+          row,
+          currentUser,
+          true,
+        );
         const gradeCodes =
           row.statusCode === 'draft' ? (await readActivityGrades(tx, id)).codes : undefined;
-        return { row, audience, gradeCodes };
+        // 同一快照内核对活动地点与可见对象，避免把旧地址套在新地点的范围上。
+        if (audience === 'member') {
+          const places = await tx.activity.findFirst({
+            where: { id, deletedAt: null },
+            select: selectPlaceAudience(currentUser.memberId ?? '__missing_member__'),
+          });
+          if (!places) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+          if (!visibleLocation(places, row.location, null)) {
+            row.location = '';
+            row.locationSupplement = null;
+            row.locationLongitude = null;
+            row.locationLatitude = null;
+          }
+        }
+        return { row, audience, gradeCodes, readUntil };
       },
       { isolationLevel: 'RepeatableRead' },
     );
 
-    if (audience === 'member') {
-      const places = await this.prisma.activity.findFirst({
-        where: { id, deletedAt: null },
-        select: selectPlaceAudience(currentUser.memberId ?? '__missing_member__'),
-      });
-      if (!places) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-      if (!visibleLocation(places, row.location, null)) {
-        row.location = '';
-        row.locationSupplement = null;
-        row.locationLongitude = null;
-        row.locationLatitude = null;
-      }
-    }
-    const images = await this.images.signImages(row);
+    const images = await this.images.signImages(row, readUntil);
     const labels = await this.activityTypes.findDisplayLabels([row.activityTypeCode]);
+    if (Date.now() >= readUntil) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
     return {
       ...toResponseDto(row, images),
       ...(row.statusCode === 'published' &&

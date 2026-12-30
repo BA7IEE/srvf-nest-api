@@ -18,6 +18,13 @@ import { RegistrationCommandService } from './registration-command.service';
 
 const NOW = new Date('2099-01-01T00:00:00.000Z');
 const pendingInvitation = {
+  id: 'invite-1',
+  activityId: 'activity-1',
+  memberId: 'member-1',
+  sessionId: null,
+  positionId: null,
+  respondedAt: null,
+  revokedAt: null,
   statusCode: 'pending',
   expiresAt: NOW,
   operationKey: null,
@@ -88,6 +95,7 @@ function makeTx(
       ])
       .mockResolvedValueOnce([{ id: 'user-1', role: Role.USER, status: 'ACTIVE', deletedAt: null }])
       .mockResolvedValueOnce([]),
+    activity: { findFirst: jest.fn().mockResolvedValue(null) },
     activityRegistrationRevision: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({ id: 'registration-revision-1', submittedAt: NOW }),
@@ -262,6 +270,37 @@ describe('RegistrationCommandService', () => {
       expect(qualificationEvaluator.assertNoBlock).toHaveBeenCalledTimes(1);
     },
   );
+
+  it.each([
+    [{}, BizCode.ACTIVITY_POSITION_REQUIRED],
+    [{ memberId: 'someone-else' }, BizCode.ACTIVITY_NOT_FOUND],
+    [{ activityId: 'other' }, BizCode.ACTIVITY_NOT_FOUND],
+    [{ revokedAt: NOW }, BizCode.ACTIVITY_NOT_FOUND],
+    [{ positionId: 'unbound' }, BizCode.ACTIVITY_NOT_FOUND],
+    [{ operationKey: 'previous' }, BizCode.ACTIVITY_INVITATION_STATUS_INVALID],
+    [{ respondedAt: NOW }, BizCode.ACTIVITY_INVITATION_STATUS_INVALID],
+    [{ requestHash: 'ambiguous' }, BizCode.ACTIVITY_INVITATION_STATUS_INVALID],
+  ] as const)('仅凭部门邀请不能写入没有有效新增场次或关联不明的报名 %j', async (changes, biz) => {
+    const tx = makeTx({ visibilityCode: 'department' });
+    const { service, audit } = makeService(tx);
+    await expect(
+      service.submitInTransaction({
+        tx: tx as unknown as Prisma.TransactionClient,
+        activityId: 'activity-1',
+        dto: command(),
+        currentUser: user(),
+        memberId: 'member-1',
+        requestHash: 'new',
+        auditMeta: { requestId: 'department', ip: null, ua: null },
+        source: 'invitation',
+        invitation: { ...pendingInvitation, ...changes },
+      }),
+    ).rejects.toEqual(new BizException(biz));
+    expect(tx.registrationFormVersion.findFirst).not.toHaveBeenCalled();
+    expect(tx.activityRegistration.create).not.toHaveBeenCalled();
+    expect(tx.activityRegistrationRevision.create).not.toHaveBeenCalled();
+    expect(audit.logCommandCreate).not.toHaveBeenCalled();
+  });
 
   it.each(['invitation', 'self'] as const)(
     '暂停时 %s 在表单及写入前拒绝，取锁时读取实际报名方式',

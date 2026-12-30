@@ -7,6 +7,7 @@ import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-resp
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
 import { expectBizError } from '../helpers/biz-code.assert';
+import { VALID_PNG_IMAGE } from '../helpers/file-fixtures';
 import { duringCreationWait } from '../helpers/activity-creation-wait';
 import { httpServer } from '../helpers/http-server';
 import { resetDb } from '../setup/reset-db';
@@ -95,7 +96,9 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     };
   }
 
-  async function createPublishedActivity(visibilityCode: 'internal' | 'invitation' = 'internal') {
+  async function createPublishedActivity(
+    visibilityCode: 'internal' | 'invitation' | 'department' = 'internal',
+  ) {
     sequence += 1;
     return await prisma.activity.create({
       data: {
@@ -554,6 +557,766 @@ describe('Activity batch4 invitation and visitor runtime', () => {
         );
       }
       expect(await facts(activityId)).toEqual(before);
+    });
+  });
+
+  describe('部门外同一受邀人从查看到接受及重进', () => {
+    type Person = Awaited<ReturnType<typeof createMember>>;
+    type SlotChoice = { sessionId: string; positionIds: string[] };
+    let owner: Person;
+    let movedTo: string;
+    beforeAll(async () => {
+      owner = await createMember('d-owner');
+      const org = await prisma.organization.create({
+        data: { name: '邀请后调入的部门', nodeTypeCode: 'invitation-visitor-team' },
+      });
+      movedTo = org.id;
+      await prisma.organizationClosure.createMany({
+        data: [{ ancestorId: movedTo, descendantId: movedTo, depth: 0 }],
+      });
+    });
+
+    async function transfer(person: Person) {
+      const { memberId } = person;
+      const ended = await prisma.memberOrganizationMembership.updateMany({
+        where: { memberId, organizationId, status: 'ACTIVE' },
+        data: { status: 'ENDED', endedAt: new Date() },
+      });
+      expect(ended.count).toBe(1);
+      await prisma.memberOrganizationMembership.create({
+        data: { memberId, organizationId: movedTo },
+      });
+    }
+
+    async function scenario() {
+      const member = await createMember('d-reader');
+      const { id } = await createPublishedActivity('department');
+      const title = 'department-' + id;
+      await grantManagedRegistrationAccess(id, owner);
+      await prisma.activity.update({
+        where: { id },
+        data: {
+          title,
+          registrationModeCode: 'open_apply',
+          isPublicRegistration: true,
+        },
+      });
+      const addSession = async () => {
+        const session = await createSession(id);
+        const position = await createSessionPosition(id, session.id);
+        return { sessionId: session.id, positionIds: [position.id] };
+      };
+      const first = await addSession();
+      const appPath = '/api/app/v1/activities/' + id;
+      const pcPath = '/api/admin/v1/activities/' + id;
+      const managed = '/api/app/v1/my/managed-activities/' + id;
+      const get = (path: string, actor = member) =>
+        request(httpServer(app)).get(path).set('Authorization', actor.auth);
+      const post = (path: string, body: object, actor = member) =>
+        request(httpServer(app)).post(path).set('Authorization', actor.auth).send(body);
+      const send = async (sessionId?: string, positionId?: string) => {
+        const created = await post(
+          managed + '/invitations',
+          {
+            sessionId,
+            positionId,
+            memberId: member.memberId,
+            expiresAt: '2099-10-02T00:00:00.000Z',
+          },
+          owner,
+        ).expect(201);
+        return created.body.data.invitationId as string;
+      };
+      const command = (preferences: SlotChoice[], operationKey: string) => ({
+        operationKey,
+        preferences,
+        formVersion: null,
+        answers: [],
+      });
+      const accept = (invitationId: string, choices: SlotChoice[], override: object = {}) =>
+        post('/api/app/v1/my/activity-invitations/' + invitationId + '/accept', {
+          ...command(choices, 'accept-' + invitationId),
+          ...override,
+        });
+      const apply = (choices: SlotChoice[], actor = member) =>
+        post(appPath + '/registrations', command(choices, 'apply-' + id + '-' + ++sequence), actor);
+      const directory = async (visible: boolean) => {
+        const path = '/api/app/v1/activities';
+        for (const page of [1, 2]) {
+          const result = await get(path).query({ q: title, page, pageSize: 1 }).expect(200);
+          expect(result.body.data).toMatchObject({
+            total: visible ? 1 : 0,
+            items: visible && page === 1 ? [{ id }] : [],
+          });
+        }
+      };
+      const mine = async (status: string) => {
+        const list = await get('/api/app/v1/my/activities').expect(200);
+        const reg = await get('/api/app/v1/my/registrations').expect(200);
+        expect(list.body.data).toMatchObject({
+          total: 1,
+          items: [{ activityId: id, myRegistrationStatusCode: status }],
+        });
+        expect(reg.body.data).toMatchObject({
+          total: 1,
+          items: [{ activityId: id, statusCode: status }],
+        });
+        return [list.body.data, reg.body.data];
+      };
+      const facts = () =>
+        prisma.$transaction([
+          prisma.activityInvitation.findMany({ where: { activityId: id }, orderBy: { id: 'asc' } }),
+          prisma.activityRegistration.findMany({
+            where: { activityId: id },
+            orderBy: { id: 'asc' },
+          }),
+          prisma.activityRegistrationRevision.findMany({
+            where: { registration: { activityId: id } },
+            orderBy: { id: 'asc' },
+          }),
+          prisma.activityParticipationIdentity.findMany({
+            where: { activityId: id },
+            orderBy: { id: 'asc' },
+          }),
+          prisma.activityParticipationRevision.findMany({
+            where: { identity: { activityId: id } },
+            orderBy: { id: 'asc' },
+          }),
+          prisma.activityPositionPreference.findMany({
+            where: { registrationRevision: { registration: { activityId: id } } },
+            orderBy: { id: 'asc' },
+          }),
+          prisma.activityCapacityBucket.findMany({
+            where: { activityId: id },
+            orderBy: { id: 'asc' },
+          }),
+          prisma.notificationOutboxIntent.count(),
+          prisma.auditLog.count({
+            where: { event: { in: ['registration.create', 'invitation.change'] } },
+          }),
+          prisma.registrationFormAnswer.count({
+            where: { registrationRevision: { registration: { activityId: id } } },
+          }),
+        ]);
+      return {
+        member,
+        id,
+        first,
+        appPath,
+        pcPath,
+        managed,
+        addSession,
+        get,
+        post,
+        send,
+        accept,
+        apply,
+        directory,
+        mine,
+        facts,
+      };
+    }
+
+    it.each(['whole', 'session', 'position'])(
+      '%s 在本部门受邀，调出后只可按邀请范围接受，取消不删除历史',
+      async (scope) => {
+        const {
+          member,
+          id,
+          first,
+          appPath,
+          pcPath,
+          managed,
+          addSession,
+          get,
+          post,
+          send,
+          accept,
+          apply,
+          directory,
+          mine,
+          facts,
+        } = await scenario();
+        const scoped = scope !== 'whole';
+        const other = scoped ? await addSession() : null;
+        const otherPosition =
+          scope === 'position' ? await createSessionPosition(id, first.sessionId) : null;
+        await prisma.activityPlace.createMany({
+          data: [
+            { sessionId: null, addressText: '深圳' },
+            { sessionId: first.sessionId, addressText: '深圳集合点' },
+          ].map((place) => ({
+            ...place,
+            activityId: id,
+            roleCode: 'primary',
+            name: place.addressText,
+            visibilityCode: 'staff',
+            longitude: 114,
+            latitude: 22,
+            coordinateSystemCode: 'wgs84',
+            checkInEligible: false,
+          })),
+        });
+        const options = async () => {
+          const list = await get(managed + '/registration-member-options', owner)
+            .query({ page: 1, pageSize: 100 })
+            .expect(200);
+          return (list.body.data.items as { id: string }[]).map((row) => row.id);
+        };
+        expect(await options()).toContain(member.memberId);
+        const invitationId = await send(
+          scoped ? first.sessionId : undefined,
+          scope === 'position' ? first.positionIds[0] : undefined,
+        );
+        const before = await get(appPath).expect(200);
+        expect(before.body.data.publicRegistrationOpen).toBe(true);
+        await transfer(member);
+        expect(await options()).not.toContain(member.memberId);
+        await directory(true);
+        const detail = await get(appPath).expect(200);
+        expect(detail.body.data).toMatchObject({
+          publicRegistrationOpen: false,
+          location: '',
+          myInvitations: [
+            { invitationId, status: 'pending', scope: scope === 'whole' ? 'activity' : scope },
+          ],
+          sessions: [
+            { id: first.sessionId, locationText: '', positions: [{ id: first.positionIds[0] }] },
+          ],
+        });
+        const pc = await get(pcPath).expect(200);
+        expect(pc.body.data).toMatchObject({
+          location: '',
+          locationLongitude: null,
+          locationLatitude: null,
+        });
+        expect(pc.body.data).not.toHaveProperty('editableCoverAttachmentId');
+        await get(appPath + '/registration-insurance').expect(200);
+        const pool = await get('/api/app/v1/activities/available?pageSize=100').expect(200);
+        expect(pool.body.data.items).not.toContainEqual(expect.objectContaining({ id }));
+        for (const path of [
+          appPath + '/positions',
+          pcPath + '/positions',
+          pcPath + '/metric-selection',
+        ]) {
+          expectBizError(await get(path), BizCode.ACTIVITY_NOT_FOUND);
+        }
+        const unchanged = await facts();
+        expectBizError(await apply([first]), BizCode.ACTIVITY_NOT_FOUND);
+        expectBizError(
+          await post('/api/app/v1/my/registrations', { activityId: id }),
+          BizCode.ACTIVITY_NOT_FOUND,
+        );
+        expectBizError(
+          await post(appPath + '/registration-upload-sessions', {}),
+          BizCode.ACTIVITY_NOT_FOUND,
+        );
+        if (other) expectBizError(await accept(invitationId, [other]), BizCode.BAD_REQUEST);
+        if (otherPosition)
+          expectBizError(
+            await accept(invitationId, [{ ...first, positionIds: [otherPosition.id] }]),
+            BizCode.BAD_REQUEST,
+          );
+        expectBizError(
+          await accept(invitationId, [first], { formVersion: 1 }),
+          BizCode.REGISTRATION_FORM_VERSION_INVALID,
+        );
+        expect(await facts()).toEqual(unchanged);
+
+        const receipt = await accept(invitationId, [first]).expect(201);
+        const registrationId = receipt.body.data.registrationId as string;
+        const accepted = await facts();
+        expect(accepted[0][0]).toMatchObject({ id: invitationId, statusCode: 'accepted' });
+        expect(accepted[2]).toHaveLength(1);
+        expect(accepted[4]).toMatchObject([
+          {
+            revision: 1,
+            statusCode: 'pending',
+            sourceCode: 'invitation',
+            requestKey: accepted[0][0].operationKey,
+            requestHash: accepted[0][0].requestHash,
+          },
+        ]);
+        expect((await accept(invitationId, [first]).expect(201)).body.data).toEqual(
+          receipt.body.data,
+        );
+        expect(await facts()).toEqual(accepted);
+        await directory(true);
+        await get(pcPath).expect(200);
+        // 新加一场不能把已接受的整场邀请变成新场资格。
+        if (!other) await addSession();
+        const reopened = await get(appPath).expect(200);
+        expect(reopened.body.data).toMatchObject({
+          publicRegistrationOpen: false,
+          myInvitations: [{ invitationId, status: 'accepted' }],
+          sessions: [{ id: first.sessionId, positions: [{ id: first.positionIds[0] }] }],
+        });
+        await mine('pending');
+        await request(httpServer(app))
+          .patch('/api/app/v1/my/registrations/' + registrationId + '/cancel')
+          .set('Authorization', member.auth)
+          .send({})
+          .expect(200);
+        await directory(false);
+        for (const path of [appPath, pcPath, appPath + '/registration-insurance'])
+          expectBizError(await get(path), BizCode.ACTIVITY_NOT_FOUND);
+        await mine('cancelled');
+        expect(
+          (await prisma.activityInvitation.findUniqueOrThrow({ where: { id: invitationId } }))
+            .statusCode,
+        ).toBe('accepted');
+      },
+    );
+    it('发给指定本人不能让同部门的另一人打开、代接或者拿到材料', async () => {
+      const { id, member, first, send, appPath, pcPath, post, get, facts } = await scenario();
+      const other = await createMember('d-uninvited');
+      const key = await send(first.sessionId);
+      await transfer(member);
+      await transfer(other);
+      await get(appPath).expect(200);
+      const initial = await facts();
+      for (const path of [appPath, pcPath, appPath + '/registration-insurance']) {
+        expectBizError(await get(path, other), BizCode.ACTIVITY_NOT_FOUND);
+      }
+      const list = await get('/api/app/v1/activities', other)
+        .query({ q: 'department-' + id, pageSize: 1 })
+        .expect(200);
+      expect(list.body.data).toMatchObject({ total: 0, items: [] });
+      expectBizError(
+        await post(
+          '/api/app/v1/my/activity-invitations/' + key + '/accept',
+          { operationKey: 'other-' + key, formVersion: null, answers: [], preferences: [first] },
+          other,
+        ),
+        BizCode.ACTIVITY_INVITATION_NOT_FOUND,
+      );
+      expect(await facts()).toEqual(initial);
+    });
+
+    it('调出部门后仅可看活动，另设原部门报名条件仍拒绝，原邀请保留', async () => {
+      const { member, id, first, get, appPath, send, accept, facts } = await scenario();
+      const key = await send(first.sessionId);
+      const set = await prisma.activityQualificationRuleSet.create({
+        data: {
+          activityId: id,
+          version: 1,
+          statusCode: 'draft',
+          rules: {
+            create: {
+              ruleTypeCode: 'organization',
+              enforcementCode: 'block',
+              operator: 'in_subtree',
+              valueJson: { organizationIds: [organizationId] },
+              sortOrder: 1,
+            },
+          },
+        },
+      });
+      await prisma.activityQualificationRuleSet.update({
+        where: { id: set.id },
+        data: { statusCode: 'active' },
+      });
+      expect((await get(appPath).expect(200)).body.data.qualification.resultCode).toBe('pass');
+      await transfer(member);
+      expect((await get(appPath).expect(200)).body.data.qualification.resultCode).toBe('fail');
+      const before = await facts();
+      expectBizError(await accept(key, [first]), BizCode.ACTIVITY_QUALIFICATION_NOT_MET);
+      expect(await facts()).toEqual(before);
+    });
+
+    it('调出部门后保险查询与接受使用同一本人，缺保险拒绝，补齐后可办', async () => {
+      const { member, id, first, get, appPath, send, accept, facts } = await scenario();
+      await prisma.activity.update({ where: { id }, data: { requiresInsurance: true } });
+      const key = await send();
+      await transfer(member);
+      const insurance = async () => get(appPath + '/registration-insurance').expect(200);
+      expect((await insurance()).body.data).toEqual({ required: true, eligible: false });
+      const before = await facts();
+      expectBizError(await accept(key, []), BizCode.ACTIVITY_POSITION_REQUIRED);
+      expectBizError(await accept(key, [first]), BizCode.INSURANCE_REQUIRED);
+      expect(await facts()).toEqual(before);
+      await prisma.memberInsurance.create({
+        data: {
+          memberId: member.memberId,
+          insurerName: '合成活动保险',
+          policyNumber: 'INV-' + id,
+          coverageStart: new Date('2099-01-01T00:00:00Z'),
+          coverageEnd: new Date('2099-12-31T00:00:00Z'),
+          reviewStatusCode: 'verified',
+          reviewedByUserId: owner.userId,
+          reviewedAt: new Date('2099-01-01T00:00:00Z'),
+        },
+      });
+      expect((await insurance()).body.data).toEqual({ required: true, eligible: true });
+      await accept(key, [first]).expect(201);
+      await get(appPath).expect(200);
+    });
+
+    it.each(['paused', 'deadline', 'revoked', 'inactive'])(
+      '部门外接邀等待活动锁时变为 %s，拒绝首笔且不留报名',
+      async (reason) => {
+        const { member, id, first, send, accept, facts, directory, get, pcPath } = await scenario();
+        const key = await send(first.sessionId);
+        await transfer(member);
+        await directory(true);
+        const before = await facts();
+        const response = await duringCreationWait(
+          prisma,
+          { activityId: id },
+          () => accept(key, [first]),
+          async (tx) => {
+            if (reason === 'inactive') {
+              await tx.member.update({
+                where: { id: member.memberId },
+                data: { status: MemberStatus.INACTIVE },
+              });
+            } else if (reason === 'revoked') {
+              await tx.activityInvitation.update({
+                where: { id: key },
+                data: { statusCode: 'revoked', revokedAt: new Date() },
+              });
+            } else {
+              await tx.activity.update({
+                where: { id },
+                data:
+                  reason === 'paused'
+                    ? { registrationModeCode: 'paused' }
+                    : { registrationDeadline: new Date(Date.now() - 1) },
+              });
+            }
+          },
+        );
+        if (reason === 'revoked') {
+          expectBizError(response, BizCode.ACTIVITY_INVITATION_STATUS_INVALID);
+          const after = await facts();
+          expect(after[0]).toMatchObject([{ id: key, statusCode: 'revoked' }]);
+          expect(after.slice(1)).toEqual(before.slice(1));
+          await directory(false);
+        } else {
+          if (reason === 'inactive') {
+            expectBizError(response, BizCode.FORBIDDEN);
+            expectBizError(await get(pcPath), BizCode.ACTIVITY_NOT_FOUND);
+          } else {
+            expectBizError(
+              response,
+              reason === 'paused'
+                ? BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION
+                : BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED,
+            );
+            await directory(true);
+          }
+          expect(await facts()).toEqual(before);
+        }
+      },
+    );
+
+    it.each([false, true])(
+      '调出部门后继续校验原报名表和已有合法材料，必填附件=%s',
+      async (file) => {
+        const { member, id, first, appPath, get, post, send, accept, facts } = await scenario();
+        const invitationId = await send(first.sessionId);
+        const common = {
+          exportable: false,
+          required: true,
+          visibilityCode: 'self_only',
+          dataClassCode: 'ordinary',
+          retentionPolicyCode: 'activity_lifecycle',
+          maskingPolicyCode: 'none',
+        };
+        const form = await prisma.registrationFormVersion.create({
+          data: {
+            activityId: id,
+            version: 1,
+            statusCode: 'active',
+            workflowRevision: 1,
+            schemaHash: 'a'.repeat(64),
+            activatedAt: new Date(),
+            fields: {
+              create: [
+                {
+                  ...common,
+                  fieldCode: 'experience',
+                  typeCode: 'short_text',
+                  label: '相关经验',
+                  sortOrder: 1,
+                  minLength: 1,
+                  maxLength: 100,
+                  purposeCode: 'activity_specific_note',
+                },
+                ...(file
+                  ? [
+                      {
+                        ...common,
+                        fieldCode: 'proof',
+                        typeCode: 'file',
+                        label: '证明附件',
+                        sortOrder: 2,
+                        purposeCode: 'file_confirmation',
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          },
+        });
+        const uploadPath = appPath + '/registration-upload-sessions';
+        let valid: string | undefined;
+        if (file) {
+          // 在有独立资格时用 CI 隔离的本地文件目录完成一次合法上传。接邀只消费这份材料一次。
+          await prisma.attachmentTypeConfig.create({
+            data: {
+              code: 'registration-upload-session',
+              displayName: '报名会话附件',
+              ownerTable: 'registration_upload_sessions',
+              defaultMaxSizeBytes: 10 * 1024 * 1024,
+              defaultMimeWhitelist: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+            },
+          });
+          const created = await post(uploadPath, {}).expect(201);
+          const { id: session, token } = created.body.data as { id: string; token: string };
+          await request(httpServer(app))
+            .post(uploadPath + '/' + session + '/files')
+            .set('Authorization', member.auth)
+            .field('token', token)
+            .attach('file', VALID_PNG_IMAGE, { filename: 'training.png', contentType: 'image/png' })
+            .expect(200);
+          valid = session;
+        }
+        await transfer(member);
+        const detail = await get(appPath).expect(200);
+        expect(detail.body.data.registrationForm.fields).toHaveLength(file ? 2 : 1);
+        const before = await facts();
+        expectBizError(await post(uploadPath, {}), BizCode.ACTIVITY_NOT_FOUND);
+        const text = { fieldCode: 'experience', value: '合成训练记录' };
+        const missing = await accept(invitationId, [first], {
+          formVersion: 1,
+          answers: file ? [text] : [],
+        });
+        expectBizError(missing, BizCode.REGISTRATION_FORM_ANSWER_INVALID);
+        expect(await facts()).toEqual(before);
+        const answers = [text, ...(valid ? [{ fieldCode: 'proof', uploadSessionId: valid }] : [])];
+        const submit = () => accept(invitationId, [first], { formVersion: 1, answers });
+        const firstResult = await submit().expect(201);
+        expect((await submit().expect(201)).body.data).toEqual(firstResult.body.data);
+        const recorded = await prisma.registrationFormAnswer.findMany({
+          where: {
+            registrationRevision: {
+              registration: { activityId: id, memberId: member.memberId },
+              formVersionId: form.id,
+            },
+          },
+          select: { valueText: true, attachmentId: true },
+        });
+        expect(recorded).toHaveLength(answers.length);
+        expect(recorded).toContainEqual({ valueText: text.value, attachmentId: null });
+        if (valid) {
+          expect(recorded).toContainEqual({ valueText: null, attachmentId: expect.any(String) });
+          expect(
+            await prisma.registrationUploadSession.findUniqueOrThrow({ where: { id: valid } }),
+          ).toMatchObject({ statusCode: 'consumed' });
+        }
+        const reopened = await get(appPath).expect(200);
+        expect(JSON.stringify(reopened.body.data)).not.toContain(text.value);
+        if (valid) expect(JSON.stringify(reopened.body.data)).not.toContain(valid);
+      },
+    );
+
+    async function oneSeat(id: string, slot: SlotChoice) {
+      const positionId = slot.positionIds[0];
+      await prisma.activity.update({ where: { id }, data: { capacity: 1 } });
+      await prisma.activitySession.update({ where: { id: slot.sessionId }, data: { capacity: 1 } });
+      await prisma.activitySessionPosition.update({
+        where: { id: positionId },
+        data: { capacity: 1 },
+      });
+      await prisma.activityCapacityBucket.createMany({
+        data: [
+          { activityId: id, scopeTypeCode: 'activity_person', scopeId: id, capacity: 1 },
+          {
+            activityId: id,
+            scopeTypeCode: 'session_participation',
+            scopeId: slot.sessionId,
+            capacity: 1,
+          },
+          {
+            activityId: id,
+            scopeTypeCode: 'position_participation',
+            scopeId: positionId,
+            capacity: 1,
+          },
+        ],
+      });
+      await prisma.activityEvidenceState.create({ data: { activityId: id } });
+    }
+
+    it('同一名额的两个受邀人，候补转录不另起报名，也不借已退出者续权', async () => {
+      const { id, member, first, send, post, get, accept, appPath, mine } = await scenario();
+      const holder = await createMember('d-holder');
+      await oneSeat(id, first);
+      const invitation = await send(first.sessionId, first.positionIds[0]);
+      const held = await post(
+        '/api/app/v1/my/managed-activities/' + id + '/invitations',
+        {
+          memberId: holder.memberId,
+          sessionId: first.sessionId,
+          expiresAt: '2099-10-02T00:00:00.000Z',
+        },
+        owner,
+      ).expect(201);
+      const heldId = held.body.data.invitationId as string;
+      await transfer(holder);
+      await transfer(member);
+      const firstIn = await post(
+        '/api/app/v1/my/activity-invitations/' + heldId + '/accept',
+        {
+          operationKey: 'take-' + heldId,
+          formVersion: null,
+          answers: [],
+          preferences: [first],
+        },
+        holder,
+      ).expect(201);
+      await get(appPath, holder).expect(200);
+      const secondIn = await accept(invitation, [first]).expect(201);
+      const identity = () =>
+        prisma.activityParticipationIdentity.findFirstOrThrow({
+          where: { activityId: id, memberId: member.memberId },
+          include: { revisions: { orderBy: { revision: 'asc' } } },
+        });
+      const queued = await identity();
+      expect(queued.revisions.map((r) => [r.statusCode, r.requestKey])).toEqual([
+        ['pending', 'accept-' + invitation],
+        ['waitlisted', 'accept-' + invitation],
+      ]);
+      await mine('waitlisted');
+      await get(appPath).expect(200);
+      await request(httpServer(app))
+        .patch(
+          '/api/app/v1/my/registrations/' + String(firstIn.body.data.registrationId) + '/cancel',
+        )
+        .set('Authorization', holder.auth)
+        .send({})
+        .expect(200);
+      expectBizError(await get(appPath, holder), BizCode.ACTIVITY_NOT_FOUND);
+      expect(await identity()).toMatchObject({
+        id: queued.id,
+        currentStatusCode: 'pass',
+        registrationId: secondIn.body.data.registrationId,
+      });
+      await mine('pass');
+      await get(appPath).expect(200);
+    });
+
+    it.each(['pending', 'waitlisted'])(
+      '调出后再接邀不能代撤、重排原 %s 或更改初始岗位',
+      async (status) => {
+        const { member, id, first, addSession, apply, send, accept, mine, facts, get, appPath } =
+          await scenario();
+        if (status === 'waitlisted') {
+          await oneSeat(id, first);
+          await apply([first], await createMember('d-first')).expect(201);
+        }
+        await apply([first]).expect(201);
+        const second = await addSession();
+        const invite = await send();
+        await transfer(member);
+        const before = await facts();
+        const lists = await mine(status);
+        for (const choices of [[first], [second], [first, second]]) {
+          const result = await accept(invite, choices);
+          expectBizError(result, BizCode.ACTIVITY_REGISTRATION_ALREADY_EXISTS);
+          expect(await facts()).toEqual(before);
+        }
+        expect(await mine(status)).toEqual(lists);
+        const detail = await get(appPath).expect(200);
+        expect(detail.body.data.myInvitations).toMatchObject([
+          { invitationId: invite, status: 'pending' },
+        ]);
+      },
+    );
+
+    it.each([true, false])(
+      '原有权限者整场接邀，保留 S1=%s，退出新增 S2 后旧场不能续权',
+      async (keep) => {
+        const { member, id, first, addSession, apply, send, accept, directory, get, appPath } =
+          await scenario();
+        const second = await addSession();
+        await apply([first]).expect(201);
+        const invite = await send();
+        await accept(invite, keep ? [first, second] : [second]).expect(201);
+        const choices = await prisma.activityParticipationRevision.findMany({
+          where: { identity: { activityId: id }, requestKey: 'accept-' + invite },
+          select: { identity: { select: { sessionId: true } }, statusCode: true },
+        });
+        expect(choices).toHaveLength(2);
+        expect(choices).toEqual(
+          expect.arrayContaining([
+            {
+              identity: { sessionId: first.sessionId },
+              statusCode: keep ? 'pending' : 'cancelled',
+            },
+            { identity: { sessionId: second.sessionId }, statusCode: 'pending' },
+          ]),
+        );
+        await transfer(member);
+        await directory(true);
+        expect((await get(appPath).expect(200)).body.data.sessions).toMatchObject([
+          { id: second.sessionId },
+        ]);
+        const back = await prisma.memberOrganizationMembership.create({
+          data: { memberId: member.memberId, organizationId, membershipType: 'SECONDARY' },
+        });
+        await apply([first]).expect(201);
+        await prisma.memberOrganizationMembership.update({
+          where: { id: back.id },
+          data: { status: 'ENDED', endedAt: new Date() },
+        });
+        await directory(false);
+        expectBizError(await get(appPath), BizCode.ACTIVITY_NOT_FOUND);
+      },
+    );
+
+    it('撤销一张、过期一张，仅保留尚有效的本人邀请，不可借它接受原邀请', async () => {
+      const {
+        member,
+        appPath,
+        managed,
+        first,
+        addSession,
+        directory,
+        get,
+        post,
+        send,
+        accept,
+        facts,
+      } = await scenario();
+      const second = await addSession();
+      const whole = await send();
+      const original = await send(first.sessionId);
+      const live = await send(second.sessionId);
+      await transfer(member);
+      await post(
+        managed + '/invitations/' + whole + '/revoke',
+        { reason: '合成撤回' },
+        owner,
+      ).expect(200);
+      await prisma.activityInvitation.update({
+        where: { id: original },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      await directory(true);
+      const detail = await get(appPath).expect(200);
+      expect(detail.body.data.sessions).toMatchObject([{ id: second.sessionId }]);
+      const unchanged = await facts();
+      for (const key of [whole, original])
+        expectBizError(await accept(key, [first]), BizCode.ACTIVITY_INVITATION_STATUS_INVALID);
+      expectBizError(await accept(live, [first]), BizCode.BAD_REQUEST);
+      expect(await facts()).toEqual(unchanged);
+      await post('/api/app/v1/my/activity-invitations/' + live + '/decline', {
+        operationKey: 'decline-' + live,
+      }).expect(200);
+      await directory(false);
+      expectBizError(await get(appPath), BizCode.ACTIVITY_NOT_FOUND);
     });
   });
 

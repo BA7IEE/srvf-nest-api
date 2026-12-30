@@ -97,7 +97,10 @@ reopen清reviewedBy/At/Note、不发通知、不要求Member ACTIVE，后续appr
 managed写除既有authz还须Activity锁后active canManageRegistrations；
 owner/报名协办可，global旧角色/考勤协办不旁路。App self锁currentUser.memberId，无role/scope=all。
 邀请create/list/revoke/本人decline为Activity→Invitation；decline同key/hash重放，异hash20151。
-accept为Activity→Invitation→canonical，完整复用Form/资格/保险/身份/容量/mode；
+accept为Activity→Invitation→canonical，完整复用Form/资格/保险/身份/容量/mode。
+仅靠部门外邀请时，仍需本人、活动、邀请和限定场岗对应。没有新增场次不能接，
+已有待审或候补则整笔冲突，不代撤、不重排。精确重试须仍能按该次接受的原场核实。
+原有独立资格与回执规则不变。不能拿可见邀请代替自报、代报或申请上传资格。
 visitor只写Visitor+visitor.create audit、attendanceCode=null，不写参与/预留/考勤/账本。
 
 rank/lottery仅prepare/commit/void/get，同Activity根锁；first_come不建batch、各session独立。

@@ -63,10 +63,17 @@ export class ActivityImageSigningService {
    * 说了算,而 `galleryImageKeys` 恒非 null(migration 的 CHECK 守着),所以 `[]` 是诚实的
    * 「设过但当前无可展示项」。
    */
-  async signImages(row: ActivityImageKeySource): Promise<ActivitySignedImages> {
+  async signImages(
+    row: ActivityImageKeySource,
+    readUntil = Infinity,
+  ): Promise<ActivitySignedImages> {
+    const resolve = (key: string | null) =>
+      readUntil === Infinity
+        ? this.attachments.resolveSignedUrlTrusted(key)
+        : this.attachments.resolveSignedUrlTrusted(key, readUntil);
     const [coverImageUrl, galleryUrls] = await Promise.all([
-      this.attachments.resolveSignedUrlTrusted(row.coverImageKey),
-      Promise.all(row.galleryImageKeys.map((key) => this.attachments.resolveSignedUrlTrusted(key))),
+      resolve(row.coverImageKey),
+      Promise.all(row.galleryImageKeys.map(resolve)),
     ]);
     return {
       coverImageUrl,
@@ -74,15 +81,21 @@ export class ActivityImageSigningService {
     };
   }
 
-  async signMarkdown(activityId: string, content: ActivityMarkdown): Promise<ActivityMarkdown> {
-    const urls = await this.markdownImageUrls(activityId, content.body);
+  async signMarkdown(
+    activityId: string,
+    content: ActivityMarkdown,
+    readUntil = Infinity,
+  ): Promise<ActivityMarkdown> {
+    const urls = await this.markdownImageUrls(activityId, content.body, readUntil);
     return { ...content, body: rewriteBody(content.body, urls) };
   }
 
-  async markdownImageUrls(activityId: string, body: string) {
+  async markdownImageUrls(activityId: string, body: string, readUntil = Infinity) {
     const ids = extractAttachmentPlaceholderIds(body);
     return ids.length
-      ? this.attachments.resolveActivityMarkdownImageUrlsTrusted(activityId, ids)
+      ? readUntil === Infinity
+        ? this.attachments.resolveActivityMarkdownImageUrlsTrusted(activityId, ids)
+        : this.attachments.resolveActivityMarkdownImageUrlsTrusted(activityId, ids, readUntil)
       : new Map<string, string>();
   }
 
