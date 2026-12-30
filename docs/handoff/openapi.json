@@ -84087,6 +84087,15 @@
               "maxLength": 64,
               "type": "string"
             }
+          },
+          {
+            "name": "includeInitialDraftConfirmation",
+            "required": false,
+            "in": "query",
+            "description": "请求本人初次送审的同版核对资料；不可用时不返回该资料",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -84931,7 +84940,7 @@
             }
           },
           "409": {
-            "description": "活动已有待处理的发布审核(code=20032) / 相同操作标识已用于不同的发布审核内容,请更换操作标识(code=20143) / 活动分配方式与既有分配批次不一致(code=20152) / 引用的指标定义不可用，请重新选择(code=20172) / 报名表版本不匹配或已失效(code=21036)",
+            "description": "活动已有待处理的发布审核(code=20032) / 相同操作标识已用于不同的发布审核内容,请更换操作标识(code=20143) / 活动分配方式与既有分配批次不一致(code=20152) / 引用的指标定义不可用，请重新选择(code=20172) / 报名表版本不匹配或已失效(code=21036) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
             "content": {
               "application/json": {
                 "schema": {
@@ -84949,9 +84958,10 @@
                         20143,
                         20152,
                         20172,
-                        21036
+                        21036,
+                        20144
                       ],
-                      "description": "20032: 活动已有待处理的发布审核; 20143: 相同操作标识已用于不同的发布审核内容,请更换操作标识; 20152: 活动分配方式与既有分配批次不一致; 20172: 引用的指标定义不可用，请重新选择; 21036: 报名表版本不匹配或已失效",
+                      "description": "20032: 活动已有待处理的发布审核; 20143: 相同操作标识已用于不同的发布审核内容,请更换操作标识; 20152: 活动分配方式与既有分配批次不一致; 20172: 引用的指标定义不可用，请重新选择; 21036: 报名表版本不匹配或已失效; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
                       "example": 20032
                     },
                     "message": {
@@ -176151,6 +176161,443 @@
           "staleDraft"
         ]
       },
+      "ActivityTemplateResolutionResponseDto": {
+        "type": "object",
+        "properties": {
+          "templateVersionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "activity": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "活动级最终解析值及 template/activity/system-default 来源"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "场次及岗位的最终解析值与来源；每个 resolution.source 仅为 template、activity 或 system-default"
+          }
+        },
+        "required": [
+          "templateVersionId",
+          "activity",
+          "sessions"
+        ]
+      },
+      "AppActivityQualificationRuleScopeDto": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "positionId": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 8,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "sessionId",
+          "positionId"
+        ]
+      },
+      "AppActivityQualificationRuleDto": {
+        "type": "object",
+        "properties": {
+          "ruleTypeCode": {
+            "type": "string",
+            "enum": [
+              "grade",
+              "gender",
+              "organization",
+              "certificate",
+              "training",
+              "age",
+              "insurance"
+            ]
+          },
+          "enforcementCode": {
+            "type": "string",
+            "enum": [
+              "block",
+              "warn"
+            ]
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "in",
+              "in_subtree",
+              "has_any",
+              "between",
+              "covers_activity"
+            ]
+          },
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "organizationIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "standardIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minYears": {
+            "type": "number",
+            "nullable": true
+          },
+          "maxYears": {
+            "type": "number",
+            "nullable": true
+          },
+          "warnScore": {
+            "type": "number",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ruleTypeCode",
+          "enforcementCode",
+          "operator",
+          "warnScore",
+          "message",
+          "sortOrder"
+        ]
+      },
+      "AppActivityQualificationRuleSetDto": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/AppActivityQualificationRuleScopeDto"
+          },
+          "version": {
+            "type": "number",
+            "minimum": 1
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppActivityQualificationRuleDto"
+            }
+          }
+        },
+        "required": [
+          "scope",
+          "version",
+          "rules"
+        ]
+      },
+      "AppActivityQualificationRulesDto": {
+        "type": "object",
+        "properties": {
+          "ruleSets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppActivityQualificationRuleSetDto"
+            }
+          }
+        },
+        "required": [
+          "ruleSets"
+        ]
+      },
+      "AppManagedActivitySessionDto": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "activityId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "startAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "locationText": {
+            "type": "string"
+          },
+          "locationSupplement": {
+            "type": "string",
+            "description": "具体集合点或位置补充",
+            "nullable": true
+          },
+          "meetingPoint": {
+            "type": "string",
+            "nullable": true
+          },
+          "executionPoint": {
+            "type": "string",
+            "nullable": true
+          },
+          "evacuationPoint": {
+            "type": "string",
+            "nullable": true
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true
+          },
+          "capacity": {
+            "type": "number",
+            "nullable": true
+          },
+          "checkInOpenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "checkInCloseAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "checkOutOpenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "checkOutCloseAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "preparationStartAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "locationRequired": {
+            "type": "boolean"
+          },
+          "radiusMeters": {
+            "type": "number",
+            "nullable": true
+          },
+          "locationPolicySourceCode": {
+            "type": "string",
+            "enum": [
+              "system",
+              "template",
+              "activity",
+              "session",
+              "position"
+            ]
+          },
+          "accuracyWarningMeters": {
+            "type": "number"
+          },
+          "lateGraceMinutes": {
+            "type": "number"
+          },
+          "earlyLeaveThresholdMinutes": {
+            "type": "number"
+          },
+          "statusCode": {
+            "type": "string"
+          },
+          "workflowRevision": {
+            "type": "number"
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "activityId",
+          "code",
+          "name",
+          "startAt",
+          "endAt",
+          "locationText",
+          "locationSupplement",
+          "checkInOpenAt",
+          "checkInCloseAt",
+          "checkOutOpenAt",
+          "checkOutCloseAt",
+          "locationRequired",
+          "locationPolicySourceCode",
+          "accuracyWarningMeters",
+          "lateGraceMinutes",
+          "earlyLeaveThresholdMinutes",
+          "statusCode",
+          "workflowRevision",
+          "sortOrder",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "AppManagedActivitySessionPositionDto": {
+        "type": "object",
+        "properties": {
+          "positionId": {
+            "type": "string"
+          },
+          "activityId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "attendanceRoleCode": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "number",
+            "nullable": true
+          },
+          "startAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "endAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "genderRequirementCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "locationRequired": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "radiusMeters": {
+            "type": "number",
+            "nullable": true
+          },
+          "leaderMemberId": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "equipmentNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "positionId",
+          "activityId",
+          "sessionId",
+          "code",
+          "name",
+          "attendanceRoleCode",
+          "sortOrder",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "AppInitialDraftConfirmationDto": {
+        "type": "object",
+        "properties": {
+          "templateResolution": {
+            "$ref": "#/components/schemas/ActivityTemplateResolutionResponseDto"
+          },
+          "qualificationRules": {
+            "$ref": "#/components/schemas/AppActivityQualificationRulesDto"
+          },
+          "hash": {
+            "type": "string",
+            "description": "与本次响应配对，送审时作为 expectedInitialDraftHash 原样传入",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppManagedActivitySessionDto"
+            }
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppManagedActivitySessionPositionDto"
+            }
+          },
+          "registrationForm": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppManagedRegistrationFormDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "templateResolution",
+          "qualificationRules",
+          "hash",
+          "sessions",
+          "positions",
+          "registrationForm"
+        ]
+      },
       "AppManagedActivityProjectionDto": {
         "type": "object",
         "properties": {
@@ -176478,6 +176925,14 @@
       "AppManagedActivityDetailDto": {
         "type": "object",
         "properties": {
+          "initialDraftConfirmation": {
+            "description": "仅本人可核对的初发草稿。使用本次活动详情和这里的全部场次、岗位、报名表、资格规则及模板解析结果，不与其他分页或缓存拼接。",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppInitialDraftConfirmationDto"
+              }
+            ]
+          },
           "editableGalleryAttachmentIds": {
             "description": "有图片编辑权时提供，须与签名图集等长才能编辑",
             "type": "array",
@@ -176998,143 +177453,6 @@
           "attachmentIds"
         ]
       },
-      "AppActivityQualificationRuleScopeDto": {
-        "type": "object",
-        "properties": {
-          "sessionId": {
-            "type": "string",
-            "nullable": true,
-            "minLength": 8,
-            "maxLength": 64
-          },
-          "positionId": {
-            "type": "string",
-            "nullable": true,
-            "minLength": 8,
-            "maxLength": 64
-          }
-        },
-        "required": [
-          "sessionId",
-          "positionId"
-        ]
-      },
-      "AppActivityQualificationRuleDto": {
-        "type": "object",
-        "properties": {
-          "ruleTypeCode": {
-            "type": "string",
-            "enum": [
-              "grade",
-              "gender",
-              "organization",
-              "certificate",
-              "training",
-              "age",
-              "insurance"
-            ]
-          },
-          "enforcementCode": {
-            "type": "string",
-            "enum": [
-              "block",
-              "warn"
-            ]
-          },
-          "operator": {
-            "type": "string",
-            "enum": [
-              "in",
-              "in_subtree",
-              "has_any",
-              "between",
-              "covers_activity"
-            ]
-          },
-          "codes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "organizationIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "standardIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "minYears": {
-            "type": "number",
-            "nullable": true
-          },
-          "maxYears": {
-            "type": "number",
-            "nullable": true
-          },
-          "warnScore": {
-            "type": "number",
-            "nullable": true
-          },
-          "message": {
-            "type": "string",
-            "nullable": true
-          },
-          "sortOrder": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "ruleTypeCode",
-          "enforcementCode",
-          "operator",
-          "warnScore",
-          "message",
-          "sortOrder"
-        ]
-      },
-      "AppActivityQualificationRuleSetDto": {
-        "type": "object",
-        "properties": {
-          "scope": {
-            "$ref": "#/components/schemas/AppActivityQualificationRuleScopeDto"
-          },
-          "version": {
-            "type": "number",
-            "minimum": 1
-          },
-          "rules": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AppActivityQualificationRuleDto"
-            }
-          }
-        },
-        "required": [
-          "scope",
-          "version",
-          "rules"
-        ]
-      },
-      "AppActivityQualificationRulesDto": {
-        "type": "object",
-        "properties": {
-          "ruleSets": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AppActivityQualificationRuleSetDto"
-            }
-          }
-        },
-        "required": [
-          "ruleSets"
-        ]
-      },
       "AppActivityQualificationExpectedVersionDto": {
         "type": "object",
         "properties": {
@@ -177289,151 +177607,6 @@
           "supersededSealCount"
         ]
       },
-      "AppManagedActivitySessionDto": {
-        "type": "object",
-        "properties": {
-          "sessionId": {
-            "type": "string"
-          },
-          "activityId": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "startAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "endAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "locationText": {
-            "type": "string"
-          },
-          "locationSupplement": {
-            "type": "string",
-            "description": "具体集合点或位置补充",
-            "nullable": true
-          },
-          "meetingPoint": {
-            "type": "string",
-            "nullable": true
-          },
-          "executionPoint": {
-            "type": "string",
-            "nullable": true
-          },
-          "evacuationPoint": {
-            "type": "string",
-            "nullable": true
-          },
-          "longitude": {
-            "type": "number",
-            "nullable": true
-          },
-          "latitude": {
-            "type": "number",
-            "nullable": true
-          },
-          "capacity": {
-            "type": "number",
-            "nullable": true
-          },
-          "checkInOpenAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "checkInCloseAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "checkOutOpenAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "checkOutCloseAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "preparationStartAt": {
-            "format": "date-time",
-            "type": "string",
-            "nullable": true
-          },
-          "locationRequired": {
-            "type": "boolean"
-          },
-          "radiusMeters": {
-            "type": "number",
-            "nullable": true
-          },
-          "locationPolicySourceCode": {
-            "type": "string",
-            "enum": [
-              "system",
-              "template",
-              "activity",
-              "session",
-              "position"
-            ]
-          },
-          "accuracyWarningMeters": {
-            "type": "number"
-          },
-          "lateGraceMinutes": {
-            "type": "number"
-          },
-          "earlyLeaveThresholdMinutes": {
-            "type": "number"
-          },
-          "statusCode": {
-            "type": "string"
-          },
-          "workflowRevision": {
-            "type": "number"
-          },
-          "sortOrder": {
-            "type": "number"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "sessionId",
-          "activityId",
-          "code",
-          "name",
-          "startAt",
-          "endAt",
-          "locationText",
-          "locationSupplement",
-          "checkInOpenAt",
-          "checkInCloseAt",
-          "checkOutOpenAt",
-          "checkOutCloseAt",
-          "locationRequired",
-          "locationPolicySourceCode",
-          "accuracyWarningMeters",
-          "lateGraceMinutes",
-          "earlyLeaveThresholdMinutes",
-          "statusCode",
-          "workflowRevision",
-          "sortOrder",
-          "createdAt",
-          "updatedAt"
-        ]
-      },
       "UpdateAppManagedActivitySessionDto": {
         "type": "object",
         "properties": {
@@ -177525,89 +177698,6 @@
             "type": "number"
           }
         }
-      },
-      "AppManagedActivitySessionPositionDto": {
-        "type": "object",
-        "properties": {
-          "positionId": {
-            "type": "string"
-          },
-          "activityId": {
-            "type": "string"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "attendanceRoleCode": {
-            "type": "string"
-          },
-          "capacity": {
-            "type": "number",
-            "nullable": true
-          },
-          "startAt": {
-            "format": "date-time",
-            "type": "string",
-            "nullable": true
-          },
-          "endAt": {
-            "format": "date-time",
-            "type": "string",
-            "nullable": true
-          },
-          "genderRequirementCode": {
-            "type": "string",
-            "nullable": true
-          },
-          "locationRequired": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "radiusMeters": {
-            "type": "number",
-            "nullable": true
-          },
-          "leaderMemberId": {
-            "type": "string",
-            "nullable": true
-          },
-          "description": {
-            "type": "string",
-            "nullable": true
-          },
-          "equipmentNotes": {
-            "type": "string",
-            "nullable": true
-          },
-          "sortOrder": {
-            "type": "number"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "positionId",
-          "activityId",
-          "sessionId",
-          "code",
-          "name",
-          "attendanceRoleCode",
-          "sortOrder",
-          "createdAt",
-          "updatedAt"
-        ]
       },
       "UpdateAppManagedActivitySessionPositionDto": {
         "type": "object",
@@ -178927,33 +179017,6 @@
           "confirmation"
         ]
       },
-      "ActivityTemplateResolutionResponseDto": {
-        "type": "object",
-        "properties": {
-          "templateVersionId": {
-            "type": "string",
-            "nullable": true
-          },
-          "activity": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "活动级最终解析值及 template/activity/system-default 来源"
-          },
-          "sessions": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "description": "场次及岗位的最终解析值与来源；每个 resolution.source 仅为 template、activity 或 system-default"
-          }
-        },
-        "required": [
-          "templateVersionId",
-          "activity",
-          "sessions"
-        ]
-      },
       "PatchAppManagedActivityDto": {
         "type": "object",
         "properties": {
@@ -179251,6 +179314,11 @@
             "type": "boolean",
             "description": "提交发布审核的明确确认；只能为 true",
             "example": true
+          },
+          "expectedInitialDraftHash": {
+            "type": "string",
+            "description": "本次核对的本人草稿 initialDraftConfirmation.hash。仅与同一详情中的内容配对，过期请重新核对。省略兼容旧调用。",
+            "pattern": "^[0-9a-f]{64}$"
           },
           "expectedRegistrationFormVersion": {
             "type": "integer",

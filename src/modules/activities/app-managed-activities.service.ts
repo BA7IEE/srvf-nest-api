@@ -153,8 +153,11 @@ export class AppManagedActivitiesService {
     activityId: string,
     memberId: string,
     user: CurrentUserPayload,
+    includeInitialDraftConfirmation = false,
   ): Promise<AppManagedActivityDetailDto> {
-    return this.workflowQuery.detail(activityId, memberId, user);
+    return includeInitialDraftConfirmation
+      ? this.workflowQuery.detail(activityId, memberId, user, undefined, true)
+      : this.workflowQuery.detail(activityId, memberId, user);
   }
 
   async create(

@@ -65,6 +65,7 @@ import {
   AppActivityInitiationOrganizationOptionDto,
   AppManagedActivitiesQueryDto,
   AppManagedActivityDetailDto,
+  AppManagedActivityDetailQueryDto,
   AppManagedActivityListItemDto,
   AppManagedActivityParamsDto,
   AppManagedActivityProjectionDto,
@@ -1523,8 +1524,12 @@ export class AppManagedActivitiesController {
   async detail(
     @CurrentUser() user: CurrentUserPayload,
     @Param() params: AppManagedActivityParamsDto,
+    @Query() query: AppManagedActivityDetailQueryDto = {},
   ): Promise<AppManagedActivityDetailDto> {
-    return this.service.detail(params.activityId, await this.resolveMemberId(user), user);
+    const memberId = await this.resolveMemberId(user);
+    return query.includeInitialDraftConfirmation
+      ? this.service.detail(params.activityId, memberId, user, true)
+      : this.service.detail(params.activityId, memberId, user);
   }
 
   @Patch(':activityId')
@@ -1618,6 +1623,7 @@ export class AppManagedActivitiesController {
     BizCode.ACTIVITY_METRIC_SELECTION_INVALID,
     BizCode.ACTIVITY_METRIC_REFERENCE_UNAVAILABLE,
     BizCode.REGISTRATION_FORM_VERSION_INVALID,
+    BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
   )
   async createPublishReview(
     @CurrentUser() user: CurrentUserPayload,

@@ -1,3 +1,5 @@
+import { ActivityWorkflowQueryService } from '../../src/modules/activities/activity-workflow-query.service';
+import { ActivityPublishReviewAuditRecorder } from '../../src/modules/activities/activity-publish-review-audit-recorder';
 import { activityMapPoint, sessionMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
@@ -199,6 +201,109 @@ describe('activity publish review multi-instance concurrency', () => {
     });
     return { activityId: activity.id, reviewId: review.id };
   }
+
+  it.each(['session', 'position'])(
+    '确认后另端只改 %s，等到根锁后拒绝旧内容，重读方可提交',
+    async (field) => {
+      const id = await createReviewDraft(null, 7);
+      const session = await prismaA.activitySession.findFirstOrThrow({
+        where: { activityId: id },
+        orderBy: { startAt: 'desc' },
+      });
+      const position = await prismaA.activitySessionPosition.create({
+        data: {
+          activityId: id,
+          sessionId: session.id,
+          name: '原岗位',
+          code: 'post',
+          attendanceRoleCode: 'volunteer',
+        },
+      });
+      const read = (include = true) =>
+        appA
+          .get(ActivityWorkflowQueryService)
+          .detail(id, creator.memberId!, creator, undefined, include);
+      expect((await read(false)).initialDraftConfirmation).toBeUndefined();
+      const before = await read();
+      const shown = before.initialDraftConfirmation!;
+      expect(shown.sessions).toHaveLength(2);
+      expect(shown.positions).toMatchObject([
+        { positionId: position.id, sessionId: session.id, name: '原岗位' },
+      ]);
+      expect(shown.registrationForm).toBeNull();
+      const meta = { requestId: 'confirmed-' + id, ip: null, ua: null };
+      const command = {
+        operationKey: 'checked-' + id,
+        confirmation: true,
+        expectedRegistrationFormVersion: null,
+      };
+      const submit = (expectedInitialDraftHash: string) =>
+        reviewServiceB.submitInitialProposal(
+          id,
+          { ...command, expectedInitialDraftHash },
+          creator,
+          meta,
+        );
+      const effects = async () => ({
+        reviews: await prismaA.activityPublishReview.count({ where: { activityId: id } }),
+        audits: await prismaA.auditLog.count({ where: { resourceId: id } }),
+        notices: await prismaA.notificationOutboxIntent.count({ where: { aggregateId: id } }),
+        rules: await prismaA.activityRuleSnapshot.count({ where: { activityId: id } }),
+      });
+      const empty = await effects();
+      let pending!: ReturnType<typeof submit>;
+      await prismaA.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Activity" WHERE id=${id} FOR UPDATE`;
+        pending = submit(shown.hash);
+        void pending.catch(() => undefined);
+        await waitForActivityLockWaiters(prismaB, 1);
+        if (field === 'session')
+          await tx.activitySession.update({
+            where: { id: session.id },
+            data: { name: '另端新场次' },
+          });
+        else
+          await tx.activitySessionPosition.update({
+            where: { id: position.id },
+            data: { name: '另端新岗位' },
+          });
+      });
+      await expect(pending).rejects.toMatchObject({
+        biz: BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH,
+      });
+      expect(await effects()).toEqual(empty);
+      const after = await read();
+      expect(after.activity.updatedAt).toEqual(before.activity.updatedAt);
+      const fresh = after.initialDraftConfirmation!;
+      expect(fresh.hash).not.toBe(shown.hash);
+      expect(fresh.sessions.find((row) => row.sessionId === session.id)?.name).toBe(
+        field === 'session' ? '另端新场次' : session.name,
+      );
+      expect(fresh.positions[0].name).toBe(field === 'position' ? '另端新岗位' : position.name);
+      const fail = jest
+        .spyOn(appB.get(ActivityPublishReviewAuditRecorder), 'log')
+        .mockRejectedValueOnce(new Error('synthetic audit failure'));
+      try {
+        await expect(submit(fresh.hash)).rejects.toThrow('synthetic audit failure');
+        expect(await effects()).toEqual(empty);
+      } finally {
+        fail.mockRestore();
+      }
+      const accepted = await submit(fresh.hash);
+      expect(accepted.status).toBe('pending');
+      const once = await effects();
+      expect(once).toEqual({ ...empty, reviews: 1, audits: empty.audits + 1 });
+      expect((await submit(fresh.hash)).id).toBe(accepted.id);
+      await expect(submit(shown.hash)).rejects.toMatchObject({
+        biz: BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT,
+      });
+      await expect(
+        reviewServiceB.submitInitialProposal(id, command, creator, meta),
+      ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_PUBLISH_REVIEW_OPERATION_KEY_CONFLICT });
+      expect(await effects()).toEqual(once);
+      expect((await read()).initialDraftConfirmation).toBeUndefined();
+    },
+  );
 
   it.each([1, 7])('V%i 初次送审和批准均以真实锁等待后的时钟判定', async (version) => {
     const at = (hour: number, ms = 0) => new Date(Date.UTC(2099, 8, 1, hour - 8, 0, 0, ms));

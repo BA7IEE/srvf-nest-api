@@ -1,4 +1,8 @@
 import {
+  ActivityInitialDraftConfirmationService,
+  hasCompleteDraftImages,
+} from './activity-initial-draft-confirmation.service';
+import {
   mayReadInitialSubmission,
   reviewIdentitySelect,
 } from './activity-publish-review-visibility';
@@ -119,6 +123,7 @@ export class ActivityWorkflowQueryService {
     private readonly archives: ActivityArchiveService,
     private readonly outcomeAccess: ActivityOutcomeAccessService,
     private readonly workflowGate: ActivityWorkflowGate,
+    private readonly confirmations?: ActivityInitialDraftConfirmationService,
   ) {}
 
   async list(
@@ -208,8 +213,9 @@ export class ActivityWorkflowQueryService {
     memberId: string,
     request: CurrentUserPayload,
     creation?: ActivityCreationLogin,
+    includeInitialDraftConfirmation = false,
   ): Promise<AppManagedActivityDetailDto> {
-    const { row, gradeCodes, latest, user } = await this.prisma.$transaction(
+    const { row, gradeCodes, latest, user, confirmation } = await this.prisma.$transaction(
       async (tx) => {
         // The creation transaction has already committed. Check the binding again in the
         // snapshot that supplies the body, even if there has never been a review.
@@ -241,7 +247,16 @@ export class ActivityWorkflowQueryService {
           row.statusCode === 'draft' && row.initiator?.id === memberId
             ? (await readActivityGrades(tx, activityId)).codes
             : undefined;
-        return { row, gradeCodes, latest, user };
+        const confirmation =
+          includeInitialDraftConfirmation &&
+          row.statusCode === 'draft' &&
+          row.initiator?.id === memberId &&
+          !row.emergencyInitiation &&
+          requestReview?.status !== 'pending' &&
+          gradeCodes !== undefined
+            ? await this.confirmations?.read(tx, activityId, user)
+            : undefined;
+        return { row, gradeCodes, latest, user, confirmation };
       },
       { isolationLevel: 'RepeatableRead' },
     );
@@ -291,8 +306,12 @@ export class ActivityWorkflowQueryService {
       )) &&
       !(await attendanceWriteBarrier(this.prisma, activityId));
 
+    const activity = await this.toProjection(row);
     return {
-      activity: await this.toProjection(row),
+      activity,
+      ...(confirmation && hasCompleteDraftImages(row, activity)
+        ? { initialDraftConfirmation: confirmation }
+        : {}),
       ...(row.statusCode === 'published' &&
       row.initiator?.id === memberId &&
       user.memberId === memberId

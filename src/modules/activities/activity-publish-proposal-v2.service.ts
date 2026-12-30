@@ -893,6 +893,105 @@ export class ActivityPublishProposalV2Service {
     private readonly contributionPolicySelections: ActivityContributionPolicySelectionService,
   ) {}
 
+  // Read in the detail snapshot without publish/reference locks. At submission use the
+  // actual proposal after its reference checks, never a second, reconstructed proposal.
+  async initialDraftForConfirmation(tx: PrismaTx, activityId: string, actor: CurrentUserPayload) {
+    const current = await this.currentState(tx, activityId, true, true, true, true, true, true);
+    return {
+      templateResolution: current.resolvedConfig,
+      hash: await this.initialDraftHash(tx, activityId, actor, current),
+    };
+  }
+
+  async initialDraftHash(
+    tx: PrismaTx,
+    activityId: string,
+    actor: CurrentUserPayload,
+    current:
+      | CurrentProposalState
+      | ActivityPublishProposalSnapshotV7
+      | ActivityPublishProposalSnapshotV8
+      | ActivityPublishProposalSnapshotV9,
+  ): Promise<string> {
+    const extra = await tx.activity.findUniqueOrThrow({
+      where: { id: activityId },
+      select: {
+        coverAttachmentId: true,
+        galleryAttachmentIds: true,
+        coverImageKey: true,
+        galleryImageKeys: true,
+        qualificationRuleSets: {
+          where: { statusCode: 'draft' },
+          orderBy: { id: 'asc' },
+          select: { id: true, version: true },
+        },
+        registrationFormVersions: {
+          where: { statusCode: 'draft' },
+          orderBy: [{ version: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { id: true, version: true },
+        },
+        publishReviews: {
+          orderBy: { requestVersion: 'desc' },
+          take: 1,
+          select: { requestVersion: true, status: true },
+        },
+      },
+    });
+    const selected =
+      'schemaVersion' in current
+        ? {
+            revision: current.baseWorkflowRevision,
+            metric: {
+              metricRequirementCode: current.metricRequirementCode,
+              metricSetPointer: current.metricSetPointer,
+              metricSelectionRevision: current.metricSelectionRevision,
+            },
+            time: current.timePolicyPointers && {
+              revision: current.timePolicyPointers.selectionRevision,
+              selection: current.timePolicyPointers.selection,
+            },
+            contribution: current.contributionPolicyPointers && {
+              revision: current.contributionPolicyPointers.selectionRevision,
+              selection: current.contributionPolicyPointers.selection,
+            },
+          }
+        : {
+            revision: current.workflowRevision,
+            metric: current.metricSelection,
+            time: current.timePolicySelection && {
+              revision: current.timePolicySelection.revision,
+              selection: current.timePolicySelection.selectionJson,
+            },
+            contribution: current.contributionPolicySelection && {
+              revision: current.contributionPolicySelection.revision,
+              selection: current.contributionPolicySelection.selectionJson,
+            },
+          };
+    return sha256({
+      scope: 'app-initial-draft-v1',
+      activityId,
+      userId: actor.id,
+      memberId: actor.memberId,
+      activity: current.activity,
+      sessions: current.sessions,
+      selectedTemplateVersionId: current.selectedTemplateVersionId,
+      templateVersionId: current.templateVersionId,
+      resolvedConfig: current.resolvedConfig,
+      registrationForm: current.registrationForm,
+      qualificationRuleSets: current.qualificationRuleSets,
+      activityPlaces: current.activityPlaces,
+      selected,
+      cover: extra.coverAttachmentId,
+      gallery: extra.galleryAttachmentIds,
+      coverKey: extra.coverImageKey,
+      galleryKeys: extra.galleryImageKeys,
+      form: extra.registrationFormVersions,
+      ruleVersions: extra.qualificationRuleSets,
+      review: extra.publishReviews,
+    });
+  }
+
   async buildInitial(
     tx: PrismaTx,
     activityId: string,

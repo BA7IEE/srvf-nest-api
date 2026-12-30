@@ -164,6 +164,7 @@ import { ActivityProposalValidator } from './activity-proposal-validator';
 import { ActivityProposalApplier } from './activity-proposal-applier';
 import { ActivityClosurePolicy } from './activity-closure-policy';
 import { ActivityMemberOffboardImpactService } from './activity-member-offboard-impact.service';
+import { ActivityInitialDraftConfirmationService } from './activity-initial-draft-confirmation.service';
 import { ActivityWorkflowQueryService } from './activity-workflow-query.service';
 import { ActivityNotificationProducer } from './activity-notification-producer';
 import { ActivityResponsibilityNotificationProducer } from './activity-responsibility-notification-producer';
@@ -425,6 +426,7 @@ import { ActivityImageSigningService } from './activity-image-signing.service';
     ActivityProposalApplier,
     ActivityClosurePolicy,
     ActivityMemberOffboardImpactService,
+    ActivityInitialDraftConfirmationService,
     ActivityWorkflowQueryService,
     ActivityPublishReviewService,
     ActivityPublishReviewSubmitService,

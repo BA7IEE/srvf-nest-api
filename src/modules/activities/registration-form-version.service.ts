@@ -88,6 +88,14 @@ export class RegistrationFormVersionService {
     private readonly access: ActivityAccessService,
   ) {}
 
+  async draftForConfirmation(
+    tx: PrismaTx,
+    activityId: string,
+  ): Promise<AppManagedRegistrationFormDto | null> {
+    const version = await this.currentVersionForActivity(tx, activityId, 'draft');
+    return version ? this.toDto(version) : null;
+  }
+
   async getManaged(
     activityId: string,
     user: CurrentUserPayload,

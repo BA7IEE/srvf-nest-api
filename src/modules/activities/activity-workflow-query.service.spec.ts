@@ -428,6 +428,12 @@ describe('ActivityWorkflowQueryService', () => {
     const user = { id: 'user-1', memberId: 'm1', role: Role.USER } as CurrentUserPayload;
     const ref = { type: 'activity', id: 'a1' };
     function fixture(responsible: boolean) {
+      const confirm = jest.fn().mockResolvedValue({
+        hash: 'a'.repeat(64),
+        sessions: [{ sessionId: 's' }],
+        positions: [],
+        registrationForm: null,
+      });
       const audits = jest.fn().mockResolvedValue([]);
       const live = jest.fn().mockResolvedValue(user);
       const prisma = {
@@ -450,6 +456,7 @@ describe('ActivityWorkflowQueryService', () => {
           isV11Enabled: () => true,
           isReadonlyMaintenance: () => false,
         } as unknown as ActivityWorkflowGate,
+        { read: confirm } as never,
       );
       const activity = {
         id: 'a1',
@@ -471,6 +478,8 @@ describe('ActivityWorkflowQueryService', () => {
         createdAt: new Date(0),
         updatedAt: new Date(0),
         galleryImageKeys: [],
+        galleryAttachmentIds: [],
+        coverAttachmentId: null,
         coverImageKey: null,
         currentClosureRevision: null,
         _count: { sessions: 1, registrations: 0 },
@@ -483,9 +492,28 @@ describe('ActivityWorkflowQueryService', () => {
         prisma,
         audits,
         live,
-        read: () => service.detail('a1', 'm1', user),
+        confirm,
+        read: (include = false) => service.detail('a1', 'm1', user, undefined, include),
       };
     }
+
+    it('only adds the complete same-transaction confirmation to the requesting initiator draft', async () => {
+      const f = fixture(false);
+      expect((await f.read(true)).initialDraftConfirmation).toBeUndefined();
+      Object.assign(f.activity, {
+        initiator: { id: 'm1', memberNo: '1', realName: '姓名', nickname: null, gradeCode: null },
+      });
+      expect((await f.read()).initialDraftConfirmation).toBeUndefined();
+      expect(f.confirm).not.toHaveBeenCalled();
+      expect((await f.read(true)).initialDraftConfirmation).toMatchObject({
+        hash: 'a'.repeat(64),
+        sessions: [{ sessionId: 's' }],
+      });
+      expect(f.confirm).toHaveBeenCalledWith(f.prisma, 'a1', user);
+      Object.assign(f.activity, { statusCode: 'published' });
+      expect((await f.read(true)).initialDraftConfirmation).toBeUndefined();
+      expect(f.confirm).toHaveBeenCalledTimes(1);
+    });
 
     it('checks the account binding even when the recovered draft has no initial review', async () => {
       const f = fixture(false);

@@ -1,3 +1,10 @@
+import { AppActivityQualificationRulesDto } from './app-activity-qualification-rules.dto';
+import { AppManagedActivityParamsDto } from './app-managed-activity-params.dto';
+import {
+  AppManagedActivitySessionDto,
+  AppManagedActivitySessionPositionDto,
+} from './app-managed-activity-draft.dto';
+import { AppManagedRegistrationFormDto } from './app-registration-form.dto';
 import { RegistrationGrades } from '../registration-grades.decorator';
 import {
   ACTIVITY_VISIBILITY_CODES,
@@ -35,12 +42,17 @@ import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 const parseQueryBoolean = ({ value }: { value: unknown }): unknown =>
   value === true || value === 'true' ? true : value === false || value === 'false' ? false : value;
 
-export class AppManagedActivityParamsDto {
-  @ApiProperty({ description: 'Activity.id', minLength: 8, maxLength: 64 })
-  @IsString()
-  @MinLength(8)
-  @MaxLength(64)
-  activityId!: string;
+export { AppManagedActivityParamsDto };
+
+export class AppManagedActivityDetailQueryDto {
+  @ApiPropertyOptional({
+    type: Boolean,
+    description: '请求本人初次送审的同版核对资料；不可用时不返回该资料',
+  })
+  @OmittableOnly()
+  @Transform(parseQueryBoolean)
+  @IsBoolean()
+  includeInitialDraftConfirmation?: boolean;
 }
 
 // ============ P2-14 刀 A:设 / 清封面与图集(App 面)============
@@ -697,7 +709,52 @@ export class AppManagedActivityClosureDto {
   nextAction!: string | null;
 }
 
+export class ActivityTemplateResolutionResponseDto {
+  @ApiProperty({ nullable: true, type: String })
+  templateVersionId!: string | null;
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    description: '活动级最终解析值及 template/activity/system-default 来源',
+  })
+  activity!: Record<string, unknown>;
+
+  @ApiProperty({
+    type: 'array',
+    items: { type: 'object', additionalProperties: true },
+    description:
+      '场次及岗位的最终解析值与来源；每个 resolution.source 仅为 template、activity 或 system-default',
+  })
+  sessions!: Array<Record<string, unknown>>;
+}
+
+export class AppInitialDraftConfirmationDto {
+  @ApiProperty({ type: ActivityTemplateResolutionResponseDto })
+  templateResolution!: ActivityTemplateResolutionResponseDto;
+  @ApiProperty({ type: AppActivityQualificationRulesDto })
+  qualificationRules!: AppActivityQualificationRulesDto;
+  @ApiProperty({
+    description: '与本次响应配对，送审时作为 expectedInitialDraftHash 原样传入',
+    pattern: '^[0-9a-f]{64}$',
+  })
+  hash!: string;
+  @ApiProperty({ type: [AppManagedActivitySessionDto] })
+  sessions!: AppManagedActivitySessionDto[];
+  @ApiProperty({ type: [AppManagedActivitySessionPositionDto] })
+  positions!: AppManagedActivitySessionPositionDto[];
+  @ApiProperty({ type: AppManagedRegistrationFormDto, nullable: true })
+  registrationForm!: AppManagedRegistrationFormDto | null;
+}
+
 export class AppManagedActivityDetailDto {
+  @ApiPropertyOptional({
+    type: AppInitialDraftConfirmationDto,
+    description:
+      '仅本人可核对的初发草稿。使用本次活动详情和这里的全部场次、岗位、报名表、资格规则及模板解析结果，不与其他分页或缓存拼接。',
+  })
+  initialDraftConfirmation?: AppInitialDraftConfirmationDto;
+
   @ApiPropertyOptional({
     type: [String],
     description: '有图片编辑权时提供，须与签名图集等长才能编辑',

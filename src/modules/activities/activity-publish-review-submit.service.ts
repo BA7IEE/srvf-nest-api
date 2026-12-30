@@ -513,11 +513,15 @@ export class ActivityPublishReviewSubmitService {
   ): Promise<ActivityPublishReviewResponseDto> {
     // 幂等哈希:不按组织定向时 payload 逐字节沿用本刀之前的形状 —— 否则同一 operationKey 的
     // 存量 pending 提交会算出新哈希,replay 对不上,当场变成「幂等键冲突」而不是幂等命中。
-    const { expectedRegistrationFormVersion, ...legacyPayload } = dto;
+    const { expectedRegistrationFormVersion, expectedInitialDraftHash, ...legacyPayload } = dto;
+    const draftPayload =
+      expectedInitialDraftHash === undefined
+        ? legacyPayload
+        : { ...legacyPayload, expectedInitialDraftHash };
     const payload =
       expectedRegistrationFormVersion === undefined
-        ? legacyPayload
-        : { ...legacyPayload, expectedRegistrationFormVersion };
+        ? draftPayload
+        : { ...draftPayload, expectedRegistrationFormVersion };
     const requestHash =
       audienceTagCodes === null
         ? this.submitRequestHash(
@@ -620,6 +624,14 @@ export class ActivityPublishReviewSubmitService {
         // Inspect the exact snapshot after the builder's reference locks, before any review write.
         if (assertConfirmedProposal) assertConfirmedProposal(snapshot);
         const submissionMemberId = await lockSubmissionMember(tx, user);
+        if (expectedInitialDraftHash !== undefined) {
+          if (!(await this.identities.resolve(user, tx)).canUseApp)
+            throw new BizException(BizCode.FORBIDDEN);
+          const actual = await this.proposalV2.initialDraftHash(tx, activityId, user, snapshot);
+          if (actual !== expectedInitialDraftHash) {
+            throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH);
+          }
+        }
         const requestVersion = await this.nextRequestVersion(activityId, tx);
         const submittedAt = new Date();
         ensureInitialPublishable(activity, submittedAt);
