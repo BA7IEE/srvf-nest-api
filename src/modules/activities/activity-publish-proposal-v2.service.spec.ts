@@ -1497,6 +1497,42 @@ describe('approved policy RuleSnapshot supplies historical allocation roles', ()
   afterEach(() => jest.restoreAllMocks());
 
   it.each([8, 9])(
+    'V%s rejects a contradictory frozen target before writing or notifying',
+    async (version) => {
+      const cancellation = jest.spyOn(
+        activitySessionCancellationEffects,
+        'applyInTransactionTrusted',
+      );
+      for (const conflict of [
+        {
+          visibilityCode: 'invitation',
+          registrationModeCode: 'open_apply',
+          isPublicRegistration: true,
+        },
+        {
+          visibilityCode: 'department',
+          registrationModeCode: 'open_apply',
+          isPublicRegistration: false,
+        },
+        {
+          visibilityCode: 'internal',
+          registrationModeCode: 'invitation_only',
+          isPublicRegistration: true,
+        },
+      ]) {
+        const f = setup(version);
+        Object.assign(f.snapshot, { activity: { ...f.snapshot.activity, ...conflict } });
+        const before = JSON.stringify(f.snapshot);
+        await expect(f.apply()).rejects.toMatchObject({ biz: BizCode.ACTIVITY_STATUS_INVALID });
+        expect(JSON.stringify(f.snapshot)).toEqual(before);
+        expect(f.internals.applyActivity).not.toHaveBeenCalled();
+        expect(f.internals.applySessions).not.toHaveBeenCalled();
+        expect(cancellation).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each([8, 9])(
     'V%s freezes approved roles and physical IDs for the actual historical reader',
     async (version) => {
       const f = setup(version);

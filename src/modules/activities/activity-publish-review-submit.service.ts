@@ -1,3 +1,4 @@
+import { assertRegistrationPublishable } from './activity-registration-write';
 import { mayReadInitialSubmission } from './activity-publish-review-visibility';
 import { lockSubmissionMember } from './activity-publish-review-identity';
 import { assertDraftVisible } from './activity-draft-privacy';
@@ -101,6 +102,9 @@ export class ActivityPublishReviewSubmitService {
           select: {
             statusCode: true,
             workflowRevision: true,
+            visibilityCode: true,
+            registrationModeCode: true,
+            isPublicRegistration: true,
             allocationModeCode: true,
             initiatorMemberId: true,
             startAt: true,
@@ -122,6 +126,7 @@ export class ActivityPublishReviewSubmitService {
           allocationModeCode: activity.allocationModeCode,
         });
         ensureInitialPublishable(activity);
+        assertRegistrationPublishable(activity);
         const decision = this.stateMachine.decide('submit');
         if (!decision.allowed) throw new BizException(decision.biz);
         const submissionMemberId = await lockSubmissionMember(tx, user);

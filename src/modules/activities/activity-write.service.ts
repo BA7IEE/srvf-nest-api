@@ -1,3 +1,4 @@
+import { registrationWriteColumns } from './activity-registration-write';
 import { ActivityCreationLogin, lockManagedDraftReceipt } from './activity-creation-login';
 import { assertDraftVisible } from './activity-draft-privacy';
 import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
@@ -248,17 +249,16 @@ export class ActivityWriteService {
       data.registrationDeadline = nullableDate(dto.registrationDeadline);
     }
     if (dto.registrationNotes !== undefined) data.registrationNotes = dto.registrationNotes;
-    if (dto.isPublicRegistration !== undefined) {
-      data.isPublicRegistration = dto.isPublicRegistration;
-    }
     if (dto.requiresInsurance !== undefined) {
       data.requiresInsurance = dto.requiresInsurance;
     }
-    if (dto.registrationModeCode !== undefined) {
-      data.registrationModeCode = dto.registrationModeCode;
-      data.isPublicRegistration = dto.registrationModeCode === 'open_apply';
-    }
-    data.visibilityCode = dto.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY;
+    Object.assign(
+      data,
+      registrationWriteColumns(
+        {},
+        { ...dto, visibilityCode: dto.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY },
+      ),
+    );
     if (dto.defaultCheckInRadiusMeters !== undefined) {
       data.defaultCheckInRadiusMeters = dto.defaultCheckInRadiusMeters;
     }
@@ -589,17 +589,10 @@ export class ActivityWriteService {
         data.registrationDeadline = nullableDate(dto.registrationDeadline);
       }
       if (dto.registrationNotes !== undefined) data.registrationNotes = dto.registrationNotes;
-      if (dto.isPublicRegistration !== undefined) {
-        data.isPublicRegistration = dto.isPublicRegistration;
-      }
       if (dto.requiresInsurance !== undefined) {
         data.requiresInsurance = dto.requiresInsurance;
       }
-      if (dto.registrationModeCode !== undefined) {
-        data.registrationModeCode = dto.registrationModeCode;
-        data.isPublicRegistration = dto.registrationModeCode === 'open_apply';
-      }
-      if (dto.visibilityCode !== undefined) data.visibilityCode = dto.visibilityCode;
+      Object.assign(data, registrationWriteColumns(current, dto));
       if (dto.defaultCheckInRadiusMeters !== undefined) {
         data.defaultCheckInRadiusMeters = dto.defaultCheckInRadiusMeters;
       }

@@ -1636,6 +1636,130 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     },
   );
 
+  it.each(['simple-direct', 'from-template'])(
+    'applies invitation visibility after %s defaults and replays without a second draft',
+    async (route) => {
+      const body = {
+        operationKey: key('invite_visibility'),
+        title: '合成仅受邀可见',
+        organizationId,
+        startAt: '2099-09-01T00:00:00.000Z',
+        endAt: '2099-09-01T02:00:00.000Z',
+        location: '合成会场',
+        places: selectedAddress('合成会场'),
+        defaultPlaceVisibilityCode: 'staff',
+        instance: {
+          visibilityCode: 'invitation',
+          capacity: 2,
+          registrationDeadline: null,
+          description: null,
+          registrationNotes: null,
+        },
+        ...(route === 'simple-direct'
+          ? { activityTypeCode: 'training' }
+          : { templateVersionId: templateId, confirmedCapacity: 2 }),
+      };
+      const send = () =>
+        request(httpServer(app))
+          .post(ROOT + '/' + route)
+          .set('Authorization', publisher.auth)
+          .send(body)
+          .expect(201);
+      const first = (await send()).body.data;
+      const id = first.activityId as string;
+      const effects = () =>
+        Promise.all([
+          db.activity.findUniqueOrThrow({ where: { id } }),
+          db.activity.count(),
+          db.auditLog.count({ where: { resourceId: id } }),
+          db.activityCreationCommandReceipt.count(),
+          db.notificationOutboxIntent.count(),
+          db.capacityReservation.count({ where: { identity: { activityId: id } } }),
+        ]);
+      const before = await effects();
+      expect(before[0]).toMatchObject({
+        statusCode: 'draft',
+        visibilityCode: 'invitation',
+        registrationModeCode: 'invitation_only',
+        isPublicRegistration: false,
+      });
+      expect((await send()).body.data).toMatchObject({ activityId: id, replayed: true });
+      expect(await effects()).toEqual(before);
+    },
+  );
+
+  it('does not reopen closed drafts on resave, freezes the corrected invitation mode and replays only once', async () => {
+    const { id, read } = await confirmationDraft();
+    const where = { id };
+    const closed = {
+      visibilityCode: 'department',
+      registrationModeCode: 'open_apply',
+      isPublicRegistration: false,
+    };
+    await db.activity.update({ where, data: closed });
+    const draft = (await read()).body.data as AdminSimpleDraftResponseDto;
+    const save = (hash: string, instance: object) =>
+      request(httpServer(app))
+        .put(`${ROOT}/${id}/simple-draft`)
+        .set('Authorization', publisher.auth)
+        .send({
+          title: '合成保留关闭',
+          organizationId,
+          startAt: draft.startAt,
+          endAt: draft.endAt,
+          location: draft.location,
+          places: selectedAddress(draft.location),
+          expectedDraftHash: hash,
+          instance,
+        });
+    const saved = (await save(draft.draftHash, draft.instance).expect(200)).body
+      .data as AdminSimpleDraftResponseDto;
+    expect(await db.activity.findUniqueOrThrow({ where })).toMatchObject(closed);
+    const effects = () =>
+      Promise.all([
+        db.activity.findUniqueOrThrow({ where }),
+        db.activityPublishReview.count({ where: { activityId: id } }),
+        db.activityRuleSnapshot.count({ where: { activityId: id } }),
+        db.auditLog.count({ where: { resourceId: id } }),
+        db.notificationOutboxIntent.count(),
+        db.activityRegistration.count({ where: { activityId: id } }),
+        db.capacityReservation.count({ where: { identity: { activityId: id } } }),
+      ]);
+    const submit = (operationKey: string, expectedDraftHash?: string) =>
+      request(httpServer(app))
+        .post(`${ROOT}/${id}/publish-reviews`)
+        .set('Authorization', publisher.auth)
+        .send({ operationKey, confirmation: true, expectedDraftHash });
+    const before = await effects();
+    expectBizError(await submit(key('closed'), saved.draftHash), BizCode.ACTIVITY_STATUS_INVALID);
+    expectBizError(await submit(key('legacy_closed')), BizCode.ACTIVITY_STATUS_INVALID);
+    expect(await effects()).toEqual(before);
+    const { registrationModeCode, ...rest } = draft.instance;
+    expect(registrationModeCode).toBe('open_apply');
+    const corrected = (
+      await save(saved.draftHash, { ...rest, visibilityCode: 'invitation' }).expect(200)
+    ).body.data as AdminSimpleDraftResponseDto;
+    const invitation = {
+      visibilityCode: 'invitation',
+      registrationModeCode: 'invitation_only',
+      isPublicRegistration: false,
+    };
+    expect(await db.activity.findUniqueOrThrow({ where })).toMatchObject(invitation);
+    expectBizError(
+      await save(saved.draftHash, draft.instance),
+      BizCode.ACTIVITY_SIMPLE_DRAFT_STALE,
+    );
+    const operationKey = key('corrected_invitation');
+    const first = await submit(operationKey, corrected.draftHash).expect(200);
+    const frozen = await db.activityPublishReview.findUniqueOrThrow({ where: { operationKey } });
+    expect(frozen.snapshot).toMatchObject({ activity: invitation });
+    const after = await effects();
+    expect((await submit(operationKey, corrected.draftHash).expect(200)).body.data).toEqual(
+      first.body.data,
+    );
+    expect(await effects()).toEqual(after);
+  });
+
   it('template grade: saves the visible grade in the hash, rejects stale edits and submits exactly what was read', async () => {
     const { id, draft, read } = await confirmationDraft(publisher.auth, templateId, ['reserve']);
     expect(draft.instance.gradeCodes).toEqual(['reserve']);

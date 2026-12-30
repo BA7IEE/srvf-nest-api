@@ -43,6 +43,9 @@
 
 ## 审核、表单与版本
 
+- 新建、模板实例、草稿与变更提案按最终可见范围和报名方式合成。仅受邀可见关闭自报，保留暂停和管理员安排。旧标记为关闭时重发同一开放方式不能自动开启。
+  送审、直接生效和批准只校验待生效内容，冲突须更正后重新确认。旧快照、变更基线和已成功的原键回执不改写。
+
 Activity→review锁序固定，initial服务端重建快照，change解析并复验完整proposal；
 applier无自有事务，Activity/positions diff、revision一次递增、候补与audit同根事务。
 主资源/岗位/审核各用既有recorder，event复用activity.publish、extra.operation区分，不拆新事件。

@@ -652,6 +652,49 @@ describe('activity responsibility workflow gate=true publish review', () => {
           .send(command),
         BizCode.RBAC_FORBIDDEN,
       );
+      // A privileged preview cannot authorize a conflicting draft edited before confirmation.
+      const where = { id: activityId };
+      const original = await prisma.activity.findUniqueOrThrow({
+        where,
+        select: { visibilityCode: true, registrationModeCode: true, isPublicRegistration: true },
+      });
+      const auditCount = await prisma.auditLog.count({ where: { resourceId: activityId } });
+      for (const conflict of [
+        {
+          visibilityCode: 'department',
+          registrationModeCode: 'open_apply',
+          isPublicRegistration: false,
+        },
+        {
+          visibilityCode: 'invitation',
+          registrationModeCode: 'open_apply',
+          isPublicRegistration: true,
+        },
+      ]) {
+        await prisma.activity.update({ where, data: conflict });
+        expectBizError(
+          await request(httpServer(app))
+            .post(url + '/preview')
+            .set('Authorization', creatorAuth)
+            .send({ intent: 'publish_now' }),
+          BizCode.ACTIVITY_STATUS_INVALID,
+        );
+        expectBizError(await confirm(), BizCode.ACTIVITY_STATUS_INVALID);
+        expect(await prisma.activity.findUniqueOrThrow({ where })).toMatchObject({
+          ...conflict,
+          statusCode: 'draft',
+        });
+        expect(await prisma.activityPublishReview.count({ where: { activityId } })).toBe(0);
+        expect(await prisma.auditLog.count({ where: { resourceId: activityId } })).toBe(auditCount);
+        await expect(publicationIntents(activityId)).resolves.toEqual([]);
+      }
+      await prisma.activity.update({ where, data: original });
+      const refreshed = await request(httpServer(app))
+        .post(url + '/preview')
+        .set('Authorization', creatorAuth)
+        .send({ intent: 'publish_now' })
+        .expect(200);
+      command.expectedSnapshotHash = refreshed.body.data.snapshotHash;
       const audit = jest
         .spyOn(app.get(ActivityPublishReviewAuditRecorder), 'log')
         .mockRejectedValueOnce(new Error('injected audit failure'));
@@ -1226,6 +1269,36 @@ describe('activity responsibility workflow gate=true publish review', () => {
         select: { status: true, reviewNote: true },
       }),
     ).resolves.toEqual({ status: 'pending', reviewNote: null });
+  });
+
+  it('V1 approval rejects visibility drift outside the frozen columns without changing the pending review', async () => {
+    const activityId = await createActivity({ isPublicRegistration: true });
+    const review = await reviewService.submitInitial(activityId, creatorPayload, AUDIT_META);
+    const where = { id: review.id };
+    const original = await prisma.activityPublishReview.findUniqueOrThrow({ where });
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { visibilityCode: 'invitation' },
+    });
+    const effects = () =>
+      Promise.all([
+        prisma.activityPublishReview.findUniqueOrThrow({ where }),
+        prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
+        prisma.auditLog.count({ where: { resourceId: { in: [activityId, review.id] } } }),
+        prisma.activityRuleSnapshot.count({ where: { activityId } }),
+        prisma.capacityReservation.count({ where: { identity: { activityId } } }),
+        publicationIntents(activityId),
+      ]);
+    const before = await effects();
+    expect(before[0]).toEqual(original);
+    expectBizError(
+      await request(httpServer(app))
+        .post(`/api/admin/v1/activity-publish-reviews/${review.id}/approve`)
+        .set('Authorization', reviewerAuth)
+        .send({ requiresInsuranceConfirmed: true }),
+      BizCode.ACTIVITY_STATUS_INVALID,
+    );
+    expect(await effects()).toEqual(before);
   });
 
   it('revalidates the server snapshot under lock before approval', async () => {

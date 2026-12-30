@@ -1,3 +1,4 @@
+import { registrationWriteColumns, type RegistrationFields } from './activity-registration-write';
 import { parseGradeCodes } from './activity-registration-grade';
 import { isActivityVisibility } from './activity-visibility-codes';
 import { createHash } from 'node:crypto';
@@ -143,7 +144,10 @@ export function parseSimpleActivityInstance(
 }
 
 /** Only current per-activity columns are overridden; the selected template is immutable. */
-export function simpleActivityOverrideColumns(instance: SimpleActivityInstance) {
+export function simpleActivityOverrideColumns(
+  instance: SimpleActivityInstance,
+  current: RegistrationFields,
+) {
   return {
     ...(instance.capacity === undefined ? {} : { capacity: instance.capacity }),
     ...(instance.description === undefined ? {} : { description: instance.description }),
@@ -157,13 +161,7 @@ export function simpleActivityOverrideColumns(instance: SimpleActivityInstance) 
     ...(instance.requiresInsurance === undefined
       ? {}
       : { requiresInsurance: instance.requiresInsurance }),
-    ...(instance.registrationModeCode === undefined
-      ? {}
-      : {
-          registrationModeCode: instance.registrationModeCode,
-          isPublicRegistration: instance.registrationModeCode === 'open_apply',
-        }),
-    ...(instance.visibilityCode === undefined ? {} : { visibilityCode: instance.visibilityCode }),
+    ...registrationWriteColumns(current, instance),
     ...(instance.defaultLocationRequired === undefined
       ? {}
       : { defaultLocationRequired: instance.defaultLocationRequired }),

@@ -389,6 +389,32 @@ describe('ActivityFromTemplateService', () => {
     expect(subject.audit.logCreateFromTemplate).toHaveBeenCalled();
   });
 
+  it.each([
+    ['invitation', 'open_apply', true, 'invitation_only', false],
+    ['invitation', null, true, 'invitation_only', false],
+    ['invitation', 'admin_only', true, 'admin_only', false],
+    ['invitation', 'paused', true, 'paused', false],
+    ['department', 'open_apply', false, 'open_apply', false],
+    ['internal', 'open_apply', true, 'open_apply', true],
+  ] as const)(
+    'materializes %s / %s / %s without mutating template defaults',
+    async (visibilityCode, registrationModeCode, isPublicRegistration, mode, enabled) => {
+      const definitionJson = definition();
+      Object.assign(definitionJson.activity, {
+        visibilityCode,
+        registrationModeCode,
+        isPublicRegistration,
+      });
+      const hash = definitionHash(definitionJson);
+      const subject = makeSubject({ template: { definitionJson, definitionHash: hash } });
+      await subject.service.createFromTemplate(COMMAND, USER, META);
+      expect(subject.activityCreateInput()).toMatchObject({
+        data: { visibilityCode, registrationModeCode: mode, isPublicRegistration: enabled },
+      });
+      expect(definitionHash(definitionJson)).toBe(hash);
+    },
+  );
+
   it('在一条 transaction 内物化 Activity / Session / Position，并写专用安全审计', async () => {
     const subject = makeSubject();
 
