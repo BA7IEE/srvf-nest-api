@@ -1,3 +1,4 @@
+import { ACTIVITY_RECONCILIATION_JOB_TYPE } from '../activity-registrations/registration-reconciliation.service';
 import {
   SETTLEMENT_DRAFT_GENERATE_JOB_ACTION,
   SETTLEMENT_DRAFT_GENERATE_JOB_TYPE,
@@ -94,7 +95,7 @@ export class AppMyActivityBatchJobsService {
     return {
       ...presentJob(row, new Date(), draftGenerationIds.has(row.id)),
       retryFailedAllowed: row.failed > 0 && RETRYABLE_JOB_STATUSES.has(row.statusCode),
-      cancelAllowed: CANCELLABLE_JOB_STATUSES.has(row.statusCode),
+      cancelAllowed: mayCancel(row),
     };
   }
 
@@ -260,7 +261,7 @@ export class AppMyActivityBatchJobsService {
   async cancel(memberId: string, jobId: string): Promise<AppMyActivityBatchJobDetailDto> {
     await this.prisma.$transaction(async (tx) => {
       const job = await this.lockJobInScope(tx, memberId, jobId);
-      if (!CANCELLABLE_JOB_STATUSES.has(job.statusCode)) {
+      if (!mayCancel(job)) {
         throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
       }
       const now = await readAuthoritativeNow(tx);
@@ -290,7 +291,7 @@ export class AppMyActivityBatchJobsService {
     tx: PrismaTx,
     memberId: string,
     jobId: string,
-  ): Promise<{ id: string; activityId: string; statusCode: string }> {
+  ): Promise<{ id: string; activityId: string; jobTypeCode: string; statusCode: string }> {
     const located = await tx.activityBatchJob.findUnique({
       where: { id: jobId },
       select: { activityId: true, jobTypeCode: true },
@@ -307,9 +308,11 @@ export class AppMyActivityBatchJobsService {
     if (activities.length !== 1) throw new BizException(BizCode.NOT_FOUND);
 
     // ② job 行锁 —— 锁后重读 statusCode,避免拿锁前的陈旧状态做终态判定。
-    const jobs = await tx.$queryRaw<Array<{ id: string; activityId: string; statusCode: string }>>(
+    const jobs = await tx.$queryRaw<
+      Array<{ id: string; activityId: string; jobTypeCode: string; statusCode: string }>
+    >(
       Prisma.sql`
-        SELECT "id", "activityId", "statusCode" FROM "ActivityBatchJob"
+        SELECT "id", "activityId", "jobTypeCode", "statusCode" FROM "ActivityBatchJob"
         WHERE "id" = ${jobId} AND "activityId" = ${located.activityId} AND "jobTypeCode" <> ${HUMAN_CORRECTION_JOB_TYPE}
         FOR UPDATE
       `,
@@ -381,6 +384,15 @@ const CANCELLABLE_JOB_STATUSES: ReadonlySet<string> = new Set([
   'partial_failed',
   'failed',
 ]);
+
+// System reconciliation owns unresolved participation and invitations. Cancelling it
+// would leave closure blocked. Scope is checked before exposing the cancellation decision.
+function mayCancel(job: { jobTypeCode: string; statusCode: string }): boolean {
+  return (
+    job.jobTypeCode !== ACTIVITY_RECONCILIATION_JOB_TYPE &&
+    CANCELLABLE_JOB_STATUSES.has(job.statusCode)
+  );
+}
 
 const JOB_SELECT = {
   id: true,
@@ -454,7 +466,11 @@ function presentJob(
     succeeded: row.succeeded,
     failed: row.failed,
     skipped: row.skipped,
-    leaseStateText: leaseStateText(row, now),
+    leaseStateText:
+      row.jobTypeCode === ACTIVITY_RECONCILIATION_JOB_TYPE &&
+      CANCELLABLE_JOB_STATUSES.has(row.statusCode)
+        ? leaseStateText(row, now) + '，系统收尾任务不可取消'
+        : leaseStateText(row, now),
     retryStateText: retryStateText(row),
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,

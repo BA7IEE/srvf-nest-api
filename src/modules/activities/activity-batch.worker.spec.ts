@@ -54,6 +54,7 @@ describe('ActivityBatchWorker draft dispatch', () => {
     }).compile();
     return {
       module,
+      claimQuery: tx.$queryRaw,
       worker: module.get(ActivityBatchWorker),
       process,
       prisma,
@@ -61,6 +62,25 @@ describe('ActivityBatchWorker draft dispatch', () => {
       committer,
     };
   }
+
+  it('rechecks deferred reconciliation only on a new end or formal termination, preserving retry backoff', async () => {
+    const f = await fixture();
+    try {
+      await f.worker.drainOnce();
+      const [query] = f.claimQuery.mock.calls[0] as [{ sql: string; values: unknown[] }];
+      expect(query.sql).toContain('"availableAt" <= ');
+      expect(query.sql).toContain('"lastErrorCode" IS NULL');
+      expect(query.sql).toContain('"leaseGeneration" > 0 AND "startedAt" IS NOT NULL');
+      expect(query.sql).toContain('a."terminatedAt" IS NOT NULL');
+      expect(query.sql).toContain('a."endAt" < ');
+      expect(query.sql).toContain('s."endAt" >= ');
+      expect(query.sql).toContain('s."statusCode" <> \'cancelled\'');
+      expect(query.values).toContain('reconciliation');
+      expect(query.sql).toContain('FOR UPDATE SKIP LOCKED');
+    } finally {
+      await f.module.close();
+    }
+  });
 
   it.each([true, false])(
     'maps draft succeeded=%s without entering ledger finalization',
