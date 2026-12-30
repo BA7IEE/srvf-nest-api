@@ -1645,6 +1645,37 @@ describe('activity batch4 onsite participation', () => {
         workflowRevision: true,
       },
     });
+    // 仅让这次实际送审人在本场具备两种审核资格，确保拒绝来自自审隔离。
+    const submitted = await prisma.attendanceSettlementVersion.findUniqueOrThrow({
+      where: { id: versionId },
+      select: { createdByUserId: true, settlementRun: { select: { activityId: true } } },
+    });
+    expect(submitted.createdByUserId).toBe(managerUserId);
+    const submitterAuth = managerAuth;
+    const reviewerRole = await prisma.rbacRole.create({
+      data: { code: 'onsite-self-review-' + ++sequence, displayName: '本场自审隔离测试' },
+    });
+    for (const action of ['settlement-first-review', 'settlement-final-review']) {
+      const code = 'activity.' + action + '.record';
+      const permission = await prisma.permission.upsert({
+        where: { code },
+        update: {},
+        create: { code, module: 'activity', action, resourceType: 'record' },
+      });
+      await prisma.rolePermission.create({
+        data: { roleId: reviewerRole.id, permissionId: permission.id },
+      });
+    }
+    await prisma.roleBinding.create({
+      data: {
+        roleId: reviewerRole.id,
+        principalType: PrincipalType.USER,
+        principalId: managerUserId,
+        scopeType: BindingScopeType.ACTIVITY,
+        scopeActivityId: submitted.settlementRun.activityId,
+        status: BindingStatus.ACTIVE,
+      },
+    });
     const first = await makeReviewer('first-after-' + ++sequence);
     const final = await makeReviewer('final-after-' + ++sequence);
     const approve = (stage: 'first' | 'final', auth: string) =>
@@ -1653,7 +1684,7 @@ describe('activity batch4 onsite participation', () => {
         .set('Authorization', auth)
         .send({ operationKey: 'post-end-review-' + ++sequence, ...expectation });
     expectBizError(
-      await approve('first', superAuth),
+      await approve('first', submitterAuth),
       BizCode.SETTLEMENT_SELF_FIRST_REVIEW_FORBIDDEN,
     );
     await approve('first', first.authHeader).expect(200);
@@ -1662,7 +1693,7 @@ describe('activity batch4 onsite participation', () => {
       BizCode.SETTLEMENT_SAME_REVIEWER_FORBIDDEN,
     );
     expectBizError(
-      await approve('final', superAuth),
+      await approve('final', submitterAuth),
       BizCode.SETTLEMENT_SELF_FINAL_REVIEW_FORBIDDEN,
     );
     const approved = await approve('final', final.authHeader).expect(200);
@@ -2111,6 +2142,12 @@ describe('activity batch4 onsite participation', () => {
     ownerAuth = next.authHeader;
     const current = await send([first, second], freshSeal);
     expect(current).not.toBe(id);
+    expect(
+      await prisma.attendanceSettlementVersion.findUniqueOrThrow({
+        where: { id: current },
+        select: { createdByUserId: true },
+      }),
+    ).toEqual({ createdByUserId: next.id });
     const body = {
       ...(await snapshot(current)),
       operationKey: 'legacy-change',
