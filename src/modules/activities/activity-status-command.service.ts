@@ -33,7 +33,7 @@ import {
   isFrozenCohort,
 } from './activity-recipient-freeze';
 import { ActivityPublishReviewService } from './activity-publish-review.service';
-import { assertPublishRegistrationDeadlineNotPassed } from './activity-publish-review-access';
+import { ensureInitialPublishable } from './activity-publish-review-access';
 import { ActivityAllocationModeService } from './activity-allocation-mode.service';
 import { cancelActivityRegistrationLifecycle } from '../activity-registrations/activity-cancellation-lifecycle';
 import { resolveEffectiveFacts } from './settlement-segment-projector';
@@ -219,12 +219,7 @@ export class ActivityStatusCommandService {
       await assertNoUnpublishedQualificationRules(id, tx);
       const { nextStatusCode } = transition;
 
-      const now = new Date();
-      if (current.endAt.getTime() <= now.getTime()) {
-        throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
-      }
-      this.access.assertRegistrationDeadlineValid(current.registrationDeadline, current.endAt);
-      assertPublishRegistrationDeadlineNotPassed(current.registrationDeadline, now);
+      ensureInitialPublishable(current);
       await revalidateActivityMarkdownForPublication(tx, current.id, current.content);
 
       await claimAtStatus(tx, {
@@ -233,6 +228,8 @@ export class ActivityStatusCommandService {
         expectedStatus: current.statusCode,
         invalidStatusBiz: BizCode.ACTIVITY_STATUS_INVALID,
       });
+      const now = new Date();
+      ensureInitialPublishable(current, now);
       const updated = await tx.activity.update({
         where: { id: current.id },
         data: {
@@ -337,12 +334,7 @@ export class ActivityStatusCommandService {
       await assertNoUnpublishedQualificationRules(id, tx);
       const { nextStatusCode } = transition;
 
-      const now = new Date();
-      if (current.endAt.getTime() <= now.getTime()) {
-        throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
-      }
-      this.access.assertRegistrationDeadlineValid(current.registrationDeadline, current.endAt);
-      assertPublishRegistrationDeadlineNotPassed(current.registrationDeadline, now);
+      ensureInitialPublishable(current);
       await revalidateActivityMarkdownForPublication(tx, current.id, current.content);
 
       await claimAtStatus(tx, {
@@ -351,6 +343,8 @@ export class ActivityStatusCommandService {
         expectedStatus: current.statusCode,
         invalidStatusBiz: BizCode.ACTIVITY_STATUS_INVALID,
       });
+      const now = new Date();
+      ensureInitialPublishable(current, now);
       const updated = await tx.activity.update({
         where: { id: current.id },
         data: {

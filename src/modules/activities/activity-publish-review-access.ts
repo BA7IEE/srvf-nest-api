@@ -170,12 +170,15 @@ export function assertPublishRegistrationDeadlineNotPassed(deadline: Date | null
   }
 }
 
-export function ensureInitialPublishable(activity: {
-  statusCode: string;
-  startAt: Date;
-  endAt: Date;
-  registrationDeadline: Date | null;
-}): void {
+export function ensureInitialPublishable(
+  activity: {
+    statusCode: string;
+    startAt: Date;
+    endAt: Date;
+    registrationDeadline: Date | null;
+  },
+  now = new Date(),
+): void {
   if (activity.statusCode !== 'draft') {
     throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
   }
@@ -185,7 +188,6 @@ export function ensureInitialPublishable(activity: {
   if (!registrationDeadlineFits(activity.registrationDeadline, activity.endAt)) {
     throw new BizException(BizCode.ACTIVITY_REGISTRATION_DEADLINE_INVALID);
   }
-  const now = new Date();
   if (activity.endAt <= now) {
     throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
   }

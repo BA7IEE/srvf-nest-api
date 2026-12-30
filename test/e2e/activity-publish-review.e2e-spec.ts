@@ -1,3 +1,5 @@
+import { AuthzService } from '../../src/modules/authz/authz.service';
+import { ActivityPublishProposalV2Service } from '../../src/modules/activities/activity-publish-proposal-v2.service';
 import { AuditLogsService } from '../../src/modules/audit-logs/audit-logs.service';
 import type { Prisma } from '@prisma/client';
 import { ActivityPublishReviewAuditRecorder } from '../../src/modules/activities/activity-publish-review-audit-recorder';
@@ -696,6 +698,60 @@ describe('activity responsibility workflow gate=true publish review', () => {
         .send({ intent: 'publish_now' })
         .expect(200);
       command.expectedSnapshotHash = refreshed.body.data.snapshotHash;
+      // Finish the actual authorization after snapshot building on the far side of the deadline.
+      const authz = app.get(AuthzService);
+      const builder = app.get(ActivityPublishProposalV2Service);
+      const build = builder.buildInitial.bind(builder);
+      const can = authz.can.bind(authz);
+      let built = false;
+      let crossed = false;
+      const buildSpy = jest.spyOn(builder, 'buildInitial').mockImplementation(async (...args) => {
+        const result = await build(...args);
+        built = true;
+        return result;
+      });
+      const canSpy = jest.spyOn(authz, 'can').mockImplementation(async (...args) => {
+        const result = await can(...args);
+        if (built && args[1] === 'activity.publish.record' && result) {
+          crossed = true;
+          jest.setSystemTime(new Date('2099-08-01T04:00:00.001Z'));
+        }
+        return result;
+      });
+      jest.useFakeTimers({
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+      try {
+        jest.setSystemTime(new Date('2099-08-01T03:59:59.999Z'));
+        await expect(
+          reviewService.effective(
+            activityId,
+            { ...command, intent: 'publish_now', confirmation: true },
+            creatorPayload,
+            AUDIT_META,
+          ),
+        ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED });
+        expect(crossed).toBe(true);
+      } finally {
+        jest.useRealTimers();
+        buildSpy.mockRestore();
+        canSpy.mockRestore();
+      }
+      expect((await prisma.activity.findUniqueOrThrow({ where })).statusCode).toBe('draft');
+      expect(await prisma.activityPublishReview.count({ where: { activityId } })).toBe(0);
+      expect(await prisma.auditLog.count({ where: { resourceId: activityId } })).toBe(auditCount);
+      await expect(publicationIntents(activityId)).resolves.toEqual([]);
       const audit = jest
         .spyOn(app.get(ActivityPublishReviewAuditRecorder), 'log')
         .mockRejectedValueOnce(new Error('injected audit failure'));
