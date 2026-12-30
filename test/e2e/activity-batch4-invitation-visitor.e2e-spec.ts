@@ -989,7 +989,7 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     });
 
     it('调出部门后保险查询与接受使用同一本人，缺保险拒绝，补齐后可办', async () => {
-      const { member, id, first, get, appPath, send, accept, facts } = await scenario();
+      const { member, id, first, get, appPath, send, accept, facts, post } = await scenario();
       await prisma.activity.update({ where: { id }, data: { requiresInsurance: true } });
       const key = await send();
       await transfer(member);
@@ -999,6 +999,10 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       expectBizError(await accept(key, []), BizCode.ACTIVITY_POSITION_REQUIRED);
       expectBizError(await accept(key, [first]), BizCode.INSURANCE_REQUIRED);
       expect(await facts()).toEqual(before);
+      const temporaryForm = await proofForm(id);
+      const files = material({ id, member, post, appPath });
+      expectBizError(await files.open(), BizCode.ACTIVITY_NOT_FOUND);
+      expect((await files.state()).sessions).toHaveLength(0);
       await prisma.memberInsurance.create({
         data: {
           memberId: member.memberId,
@@ -1012,6 +1016,11 @@ describe('Activity batch4 invitation and visitor runtime', () => {
         },
       });
       expect((await insurance()).body.data).toEqual({ required: true, eligible: true });
+      await files.start();
+      await prisma.registrationFormVersion.update({
+        where: { id: temporaryForm.id },
+        data: { statusCode: 'retired', retiredAt: new Date() },
+      });
       await accept(key, [first]).expect(201);
       await get(appPath).expect(200);
     });
@@ -1076,10 +1085,130 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       },
     );
 
-    it.each([false, true])(
-      '调出部门后继续校验原报名表和已有合法材料，必填附件=%s',
-      async (file) => {
-        const { member, id, first, appPath, get, post, send, accept, facts } = await scenario();
+    type Sample = Awaited<ReturnType<typeof scenario>>;
+    type ProofSession = { id: string; token: string; formVersion: number };
+
+    async function proofForm(activityId: string, version = 1) {
+      return prisma.registrationFormVersion.create({
+        data: {
+          activityId,
+          version,
+          statusCode: 'active',
+          workflowRevision: version,
+          schemaHash: (version === 1 ? 'a' : 'b').repeat(64),
+          activatedAt: new Date(),
+          fields: {
+            create: {
+              fieldCode: 'proof',
+              typeCode: 'file',
+              label: '证明附件',
+              required: true,
+              sortOrder: 1,
+              exportable: false,
+              visibilityCode: 'self_only',
+              dataClassCode: 'ordinary',
+              retentionPolicyCode: 'activity_lifecycle',
+              maskingPolicyCode: 'none',
+              purposeCode: 'file_confirmation',
+            },
+          },
+        },
+      });
+    }
+
+    function material(sample: Pick<Sample, 'id' | 'member' | 'post' | 'appPath'>) {
+      const { id, member, post, appPath } = sample;
+      const route = appPath + '/registration-upload-sessions';
+      const open = () => post(route, {});
+      const start = async (version = 1) => {
+        const session = (await open().expect(201)).body.data as ProofSession;
+        expect(session.formVersion).toBe(version);
+        return session;
+      };
+      const sendFile = (session: ProofSession, actor = member) =>
+        request(httpServer(app))
+          .post(route + '/' + session.id + '/files')
+          .set('Authorization', actor.auth)
+          .field('token', session.token)
+          .attach('file', VALID_PNG_IMAGE, { filename: 'training.png', contentType: 'image/png' });
+      const proof = (session: ProofSession) => ({
+        formVersion: session.formVersion,
+        answers: [{ fieldCode: 'proof', uploadSessionId: session.id }],
+      });
+      const state = async () => {
+        const sessions = await prisma.registrationUploadSession.findMany({
+          where: { activityId: id },
+          orderBy: { id: 'asc' },
+          select: {
+            id: true,
+            formVersionId: true,
+            memberId: true,
+            statusCode: true,
+            consumedAt: true,
+          },
+        });
+        const files = await prisma.attachment.findMany({
+          where: {
+            ownerType: 'registration-upload-session',
+            ownerId: { in: sessions.map((s) => s.id) },
+          },
+          orderBy: { id: 'asc' },
+          select: { id: true, ownerId: true },
+        });
+        return { sessions, files };
+      };
+      return { start, open, sendFile, proof, state };
+    }
+
+    async function fileCases(reader: Person) {
+      // 每个活动独立。调动前由原负责人通过正式入口发出邀请，沿用同一账号和登录限制。
+      const example = async (scope: 'whole' | 'position' | 'two' | 'single') => {
+        const item = await scenario(reader);
+        const { id, first, addSession, send } = item;
+        const form = await proofForm(id);
+        const second = scope === 'whole' || scope === 'two' ? await addSession() : null;
+        const other =
+          scope === 'position' ? await createSessionPosition(id, first.sessionId) : null;
+        const key =
+          scope === 'whole'
+            ? await send()
+            : await send(first.sessionId, scope === 'position' ? first.positionIds[0] : undefined);
+        const next = second && scope === 'two' ? await send(second.sessionId) : null;
+        return { ...item, ...material(item), form, second, other, key, next };
+      };
+      const whole = await example('whole');
+      const fixed = await example('position');
+      const early = await example('two');
+      const late = await example('two');
+      const replaced = await example('single');
+      const queued = await example('single');
+      const stopped = await example('single');
+      const criteria = await example('single');
+      const stale = await example('single');
+      const repeat = await example('two');
+      const rebind = await example('single');
+      const beforeMove = await early.start();
+      return {
+        whole,
+        fixed,
+        early,
+        late,
+        replaced,
+        queued,
+        stopped,
+        criteria,
+        stale,
+        repeat,
+        rebind,
+        beforeMove,
+      };
+    }
+
+    describe('接邀报名表与同一份文件材料', () => {
+      let files: Awaited<ReturnType<typeof fileCases>>;
+      async function setupOriginal(file: boolean) {
+        const item = await scenario();
+        const { member, id, first, appPath, post, send } = item;
         const invitationId = await send(first.sessionId);
         const common = {
           exportable: false,
@@ -1148,44 +1277,390 @@ describe('Activity batch4 invitation and visitor runtime', () => {
             .expect(200);
           valid = session;
         }
+        if (file) files = await fileCases(member);
         await transfer(member);
-        const detail = await get(appPath).expect(200);
-        expect(detail.body.data.registrationForm.fields).toHaveLength(file ? 2 : 1);
-        const before = await facts();
-        expectBizError(await post(uploadPath, {}), BizCode.ACTIVITY_NOT_FOUND);
-        const text = { fieldCode: 'experience', value: '合成训练记录' };
-        const missing = await accept(invitationId, [first], {
-          formVersion: 1,
-          answers: file ? [text] : [],
-        });
-        expectBizError(missing, BizCode.REGISTRATION_FORM_ANSWER_INVALID);
-        expect(await facts()).toEqual(before);
-        const answers = [text, ...(valid ? [{ fieldCode: 'proof', uploadSessionId: valid }] : [])];
-        const submit = () => accept(invitationId, [first], { formVersion: 1, answers });
-        const firstResult = await submit().expect(201);
-        expect((await submit().expect(201)).body.data).toEqual(firstResult.body.data);
-        const recorded = await prisma.registrationFormAnswer.findMany({
+        return { ...item, invitationId, form, valid, uploadPath };
+      }
+      let withProof: Awaited<ReturnType<typeof setupOriginal>>;
+      beforeAll(async () => {
+        withProof = await setupOriginal(true);
+      });
+      it.each([false, true])(
+        '调出部门后继续校验原报名表和已有合法材料，必填附件=%s',
+        async (file) => {
+          const {
+            member,
+            id,
+            first,
+            appPath,
+            get,
+            post,
+            accept,
+            facts,
+            invitationId,
+            form,
+            valid,
+            uploadPath,
+          } = file ? withProof : await setupOriginal(false);
+          const detail = await get(appPath).expect(200);
+          expect(detail.body.data.registrationForm.fields).toHaveLength(file ? 2 : 1);
+          const before = await facts();
+          if (file) {
+            const opened = await post(uploadPath, {}).expect(201);
+            expect(opened.body.data).toMatchObject({ formVersion: 1 });
+            expect(opened.body.data.id).not.toBe(valid);
+          } else expectBizError(await post(uploadPath, {}), BizCode.ACTIVITY_NOT_FOUND);
+          const text = { fieldCode: 'experience', value: '合成训练记录' };
+          const missing = await accept(invitationId, [first], {
+            formVersion: 1,
+            answers: file ? [text] : [],
+          });
+          expectBizError(missing, BizCode.REGISTRATION_FORM_ANSWER_INVALID);
+          expect(await facts()).toEqual(before);
+          const answers = [
+            text,
+            ...(valid ? [{ fieldCode: 'proof', uploadSessionId: valid }] : []),
+          ];
+          const submit = () => accept(invitationId, [first], { formVersion: 1, answers });
+          const firstResult = await submit().expect(201);
+          expect((await submit().expect(201)).body.data).toEqual(firstResult.body.data);
+          const recorded = await prisma.registrationFormAnswer.findMany({
+            where: {
+              registrationRevision: {
+                registration: { activityId: id, memberId: member.memberId },
+                formVersionId: form.id,
+              },
+            },
+            select: { valueText: true, attachmentId: true },
+          });
+          expect(recorded).toHaveLength(answers.length);
+          expect(recorded).toContainEqual({ valueText: text.value, attachmentId: null });
+          if (valid) {
+            expect(recorded).toContainEqual({ valueText: null, attachmentId: expect.any(String) });
+            expect(
+              await prisma.registrationUploadSession.findUniqueOrThrow({ where: { id: valid } }),
+            ).toMatchObject({ statusCode: 'consumed' });
+          }
+          const reopened = await get(appPath).expect(200);
+          expect(JSON.stringify(reopened.body.data)).not.toContain(text.value);
+          if (valid) expect(JSON.stringify(reopened.body.data)).not.toContain(valid);
+        },
+      );
+
+      it('整活动上午和下午只收一份，重读不增加修订、附件、账或通知', async () => {
+        const item = files.whole;
+        const { id, member, key, first, second, start, sendFile, accept, proof, facts, state } =
+          item;
+        if (!second) throw new Error('missing second session');
+        const opened = await start();
+        const before = await state();
+        expectBizError(await sendFile(opened, owner), BizCode.ATTACHMENT_NOT_FOUND);
+        expect(await state()).toEqual(before);
+        const received = await sendFile(opened).expect(200);
+        expect((await sendFile(opened).expect(200)).body.data).toEqual(received.body.data);
+        expect((await state()).files).toEqual([
+          { id: received.body.data.attachmentId, ownerId: opened.id },
+        ]);
+        const submit = () => accept(key, [first, second], proof(opened));
+        const receipt = await submit().expect(201);
+        const done = await facts();
+        expect(done[2]).toHaveLength(1);
+        expect(done[3].map((i) => i.sessionId).sort()).toEqual(
+          [first.sessionId, second.sessionId].sort(),
+        );
+        expect(done[9]).toBe(1);
+        const answers = await prisma.registrationFormAnswer.findMany({
           where: {
-            registrationRevision: {
-              registration: { activityId: id, memberId: member.memberId },
-              formVersionId: form.id,
+            registrationRevision: { registration: { activityId: id, memberId: member.memberId } },
+          },
+          select: { id: true, attachmentId: true },
+        });
+        expect(answers).toEqual([
+          { id: expect.any(String), attachmentId: received.body.data.attachmentId },
+        ]);
+        expect(
+          await prisma.attachment.findUniqueOrThrow({
+            where: { id: answers[0].attachmentId! },
+            select: { ownerType: true, ownerId: true },
+          }),
+        ).toEqual({ ownerType: 'registration-form-answer', ownerId: answers[0].id });
+        const bound = await state();
+        expect(bound.files).toHaveLength(0);
+        expect(bound.sessions).toMatchObject([
+          { id: opened.id, statusCode: 'consumed', consumedAt: expect.any(Date) },
+        ]);
+        expect((await submit().expect(201)).body.data).toEqual(receipt.body.data);
+        expectBizError(await item.open(), BizCode.ACTIVITY_NOT_FOUND);
+        expectBizError(await sendFile(opened), BizCode.ATTACHMENT_NOT_FOUND);
+        expect(await state()).toEqual(bound);
+        expect(await facts()).toEqual(done);
+      });
+
+      it.each(['early', 'late'] as const)(
+        '仅一份单场邀请仍能办理 %s，材料可续，正式申请不得借另一场或混选',
+        async (which) => {
+          const item = files[which];
+          const { first, second, key, next, facts, state, start, sendFile, accept, proof } = item;
+          if (!second || !next) throw new Error('missing second invitation');
+          const [closed, oldSlot, live, slot] =
+            which === 'early'
+              ? ([key, first, next, second] as const)
+              : ([next, second, key, first] as const);
+          await prisma.activityInvitation.update({
+            where: { id: closed },
+            data: { expiresAt: new Date(Date.now() - 1) },
+          });
+          const fresh = await start();
+          const opened = which === 'early' ? files.beforeMove : fresh;
+          await sendFile(opened).expect(200);
+          const bound = await state(),
+            before = await facts();
+          expectBizError(
+            await accept(closed, [oldSlot], proof(opened)),
+            BizCode.ACTIVITY_INVITATION_STATUS_INVALID,
+          );
+          expectBizError(await accept(live, [oldSlot], proof(opened)), BizCode.BAD_REQUEST);
+          expectBizError(await accept(live, [slot, oldSlot], proof(opened)), BizCode.BAD_REQUEST);
+          expect(await state()).toEqual(bound);
+          expect(await facts()).toEqual(before);
+          await accept(live, [slot], proof(opened)).expect(201);
+          const after = await facts();
+          expect(after[3]).toMatchObject([{ sessionId: slot.sessionId }]);
+          expect(after[9]).toBe(1);
+          expect((await state()).sessions.find((row) => row.id === opened.id)?.statusCode).toBe(
+            'consumed',
+          );
+        },
+      );
+
+      it('本人受邀指定岗时拒绝换岗，已消费或另一场活动的材料不能另交', async () => {
+        const { key, first, other, start, sendFile, proof, accept, state, facts } = files.fixed;
+        if (!other) throw new Error('missing alternate position');
+        const session = await start();
+        await sendFile(session).expect(200);
+        const before = await facts(),
+          unbound = await state();
+        expectBizError(
+          await accept(key, [{ ...first, positionIds: [other.id] }], proof(session)),
+          BizCode.BAD_REQUEST,
+        );
+        const second = files.stale;
+        const crossBefore = await second.facts();
+        const cross = () => second.accept(second.key, [second.first], proof(session));
+        expectBizError(await cross(), BizCode.ATTACHMENT_NOT_FOUND);
+        expect(await facts()).toEqual(before);
+        expect(await second.facts()).toEqual(crossBefore);
+        expect(await state()).toEqual(unbound);
+        await accept(key, [first], proof(session)).expect(201);
+        const consumed = await state(),
+          done = await facts(),
+          crossAfter = await second.facts();
+        expectBizError(await cross(), BizCode.ATTACHMENT_NOT_FOUND);
+        expect(await state()).toEqual(consumed);
+        expect(await facts()).toEqual(done);
+        expect(await second.facts()).toEqual(crossAfter);
+      });
+
+      it('表单换版，旧会话不能续传，旧材料不能跨版消费，新版可重新办理', async () => {
+        const { id, key, first, form, start, sendFile, accept, proof, facts, state } =
+          files.replaced;
+        const opened = await start(),
+          waiting = await start();
+        await sendFile(opened).expect(200);
+        const before = await facts(),
+          unbound = await state();
+        await prisma.registrationFormVersion.update({
+          where: { id: form.id },
+          data: { statusCode: 'retired', retiredAt: new Date() },
+        });
+        await proofForm(id, 2);
+        expectBizError(await sendFile(waiting), BizCode.ATTACHMENT_NOT_FOUND);
+        expectBizError(await sendFile(opened), BizCode.ATTACHMENT_NOT_FOUND);
+        expectBizError(
+          await accept(key, [first], proof(opened)),
+          BizCode.REGISTRATION_FORM_VERSION_INVALID,
+        );
+        expectBizError(
+          await accept(key, [first], { ...proof(opened), formVersion: 2 }),
+          BizCode.ATTACHMENT_NOT_FOUND,
+        );
+        expect(await state()).toEqual(unbound);
+        expect(await facts()).toEqual(before);
+        const current = await start(2);
+        await sendFile(current).expect(200);
+        await accept(key, [first], proof(current)).expect(201);
+        expect(
+          (await state()).sessions.filter((s) => s.statusCode === 'consumed').map((s) => s.id),
+        ).toEqual([current.id]);
+      });
+
+      it('等待创建活动锁时暂停，恢复后续传等锁时撤回，均不能新增材料', async () => {
+        const { id, key, start, open, sendFile, state, facts } = files.queued;
+        const initial = await state(),
+          business = await facts();
+        const denied = await duringCreationWait(prisma, { activityId: id }, open, async (tx) => {
+          await tx.activity.update({ where: { id }, data: { registrationModeCode: 'paused' } });
+        });
+        expectBizError(denied, BizCode.ACTIVITY_NOT_FOUND);
+        expect(await state()).toEqual(initial);
+        expect(await facts()).toEqual(business);
+        await prisma.activity.update({
+          where: { id },
+          data: { registrationModeCode: 'open_apply' },
+        });
+        const opened = await start();
+        const waiting = await state();
+        const revoked = await duringCreationWait(
+          prisma,
+          { activityId: id },
+          () => sendFile(opened),
+          async (tx) => {
+            await tx.activityInvitation.update({
+              where: { id: key },
+              data: { statusCode: 'revoked', revokedAt: new Date() },
+            });
+          },
+        );
+        expectBizError(revoked, BizCode.ATTACHMENT_NOT_FOUND);
+        expectBizError(await open(), BizCode.ACTIVITY_NOT_FOUND);
+        expect(await state()).toEqual(waiting);
+        expect((await facts()).slice(1)).toEqual(business.slice(1));
+      });
+
+      it('已上传后正式接邀等待时截止，原材料保持未消费、零登记', async () => {
+        const { id, key, first, start, sendFile, proof, open, accept, state, facts } =
+          files.stopped;
+        const opened = await start();
+        await sendFile(opened).expect(200);
+        const waiting = await start();
+        const before = await facts(),
+          unbound = await state();
+        const denied = await duringCreationWait(
+          prisma,
+          { activityId: id },
+          () => accept(key, [first], proof(opened)),
+          async (tx) => {
+            await tx.activity.update({
+              where: { id },
+              data: { registrationDeadline: new Date(Date.now() - 1) },
+            });
+          },
+        );
+        expectBizError(denied, BizCode.ACTIVITY_REGISTRATION_DEADLINE_PASSED);
+        expectBizError(await sendFile(waiting), BizCode.ATTACHMENT_NOT_FOUND);
+        expectBizError(await open(), BizCode.ACTIVITY_NOT_FOUND);
+        expect(await state()).toEqual(unbound);
+        expect(await facts()).toEqual(before);
+      });
+
+      it('同人同表再次接邀，原报名未退出不能代撤，退出后也不能复用已收材料', async () => {
+        const {
+          id,
+          member,
+          first,
+          second,
+          key,
+          next,
+          start,
+          open,
+          sendFile,
+          proof,
+          accept,
+          state,
+          facts,
+        } = files.repeat;
+        if (!second || !next) throw new Error('missing second invitation');
+        const original = await start();
+        const spare = await start();
+        await sendFile(original).expect(200);
+        const registration = await accept(key, [first], proof(original)).expect(201);
+        const accepted = await facts(),
+          bound = await state();
+        expectBizError(await open(), BizCode.ACTIVITY_NOT_FOUND);
+        expectBizError(await sendFile(spare), BizCode.ATTACHMENT_NOT_FOUND);
+        expect(await state()).toEqual(bound);
+        expect(await facts()).toEqual(accepted);
+        await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${id} FOR UPDATE`;
+          await app.get(ActivityCapacityBucketProjector).apply(tx, id);
+        });
+        await request(httpServer(app))
+          .patch(
+            '/api/app/v1/my/registrations/' +
+              String(registration.body.data.registrationId) +
+              '/cancel',
+          )
+          .set('Authorization', member.auth)
+          .send({})
+          .expect(200);
+        const cancelled = await facts();
+        expect(cancelled[1]).toMatchObject([{ statusCode: 'cancelled' }]);
+        expectBizError(await accept(next, [second], proof(original)), BizCode.ATTACHMENT_NOT_FOUND);
+        expect(await state()).toEqual(bound);
+        expect(await facts()).toEqual(cancelled);
+        const fresh = await start();
+        expect(fresh.id).not.toBe(original.id);
+        await sendFile(fresh).expect(200);
+        expect((await state()).files).toMatchObject([{ ownerId: fresh.id }]);
+      });
+
+      it('等活动锁期间账号不再绑定，既有会话不再收件', async () => {
+        const { member, id, start, sendFile, state, facts } = files.rebind;
+        const session = await start();
+        const before = await facts(),
+          pending = await state();
+        try {
+          const response = await duringCreationWait(
+            prisma,
+            { activityId: id },
+            () => sendFile(session),
+            async (tx) => {
+              await tx.user.update({ where: { id: member.userId }, data: { memberId: null } });
+            },
+          );
+          expectBizError(response, BizCode.ATTACHMENT_NOT_FOUND);
+          expect(await state()).toEqual(pending);
+          expect(await facts()).toEqual(before);
+        } finally {
+          await prisma.user.update({
+            where: { id: member.userId },
+            data: { memberId: member.memberId },
+          });
+        }
+      });
+
+      it('新设组织资格不再通过，可看不表示能收材料', async () => {
+        const { id, open, start, sendFile, state, facts, appPath, get } = files.criteria;
+        const pending = await start();
+        const before = await facts(),
+          unbound = await state();
+        const set = await prisma.activityQualificationRuleSet.create({
+          data: {
+            activityId: id,
+            version: 1,
+            statusCode: 'draft',
+            rules: {
+              create: {
+                ruleTypeCode: 'organization',
+                enforcementCode: 'block',
+                operator: 'in_subtree',
+                valueJson: { organizationIds: [organizationId] },
+                sortOrder: 1,
+              },
             },
           },
-          select: { valueText: true, attachmentId: true },
         });
-        expect(recorded).toHaveLength(answers.length);
-        expect(recorded).toContainEqual({ valueText: text.value, attachmentId: null });
-        if (valid) {
-          expect(recorded).toContainEqual({ valueText: null, attachmentId: expect.any(String) });
-          expect(
-            await prisma.registrationUploadSession.findUniqueOrThrow({ where: { id: valid } }),
-          ).toMatchObject({ statusCode: 'consumed' });
-        }
-        const reopened = await get(appPath).expect(200);
-        expect(JSON.stringify(reopened.body.data)).not.toContain(text.value);
-        if (valid) expect(JSON.stringify(reopened.body.data)).not.toContain(valid);
-      },
-    );
+        await prisma.activityQualificationRuleSet.update({
+          where: { id: set.id },
+          data: { statusCode: 'active' },
+        });
+        await get(appPath).expect(200);
+        expectBizError(await open(), BizCode.ACTIVITY_NOT_FOUND);
+        expectBizError(await sendFile(pending), BizCode.ATTACHMENT_NOT_FOUND);
+        expect(await state()).toEqual(unbound);
+        expect(await facts()).toEqual(before);
+      });
+    });
 
     async function oneSeat(id: string, slot: SlotChoice) {
       const positionId = slot.positionIds[0];
@@ -1243,6 +1718,13 @@ describe('Activity batch4 invitation and visitor runtime', () => {
         holder,
       ).expect(201);
       await get(appPath, holder).expect(200);
+      // 满额可候补。先对同一张邀请验证能申请文件，再按原无表单命令验证候补和递补。
+      const temporaryForm = await proofForm(id);
+      await material({ id, member, post, appPath }).start();
+      await prisma.registrationFormVersion.update({
+        where: { id: temporaryForm.id },
+        data: { statusCode: 'retired', retiredAt: new Date() },
+      });
       const secondIn = await accept(invitation, [first]).expect(201);
       const identity = () =>
         prisma.activityParticipationIdentity.findFirstOrThrow({

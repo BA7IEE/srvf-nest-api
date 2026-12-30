@@ -10,10 +10,12 @@ import { BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
-import {
-  ActivityParticipationPolicy,
-  type ActivityParticipationSnapshot,
-} from '../activities/activity-participation-policy';
+import { ActivityParticipationPolicy } from '../activities/activity-participation-policy';
+import { InsuranceRequirementService } from '../insurances/insurance-requirement.service';
+import { ActivityQualificationEvaluatorService } from './activity-qualification-evaluator.service';
+import { ActivityRegistrationLifecycleService } from './activity-registration-lifecycle.service';
+import { lockRegistrationAppRole } from './registration-app-admission';
+import { invitationUploadUntil } from './registration-upload-invitation';
 import {
   AttachmentsService,
   type RegistrationUploadAttachmentView,
@@ -36,12 +38,13 @@ const attachmentResponseSelect = {
   createdAt: true,
 } as const satisfies Prisma.AttachmentSelect;
 
-interface VerifiedUploadSession {
-  id: string;
+type SessionCheck = {
   activityId: string;
-  formVersionId: string;
-  expiresAt: Date;
-}
+  sessionId: string;
+  tokenHash: string;
+  memberId: string;
+  user: CurrentUserPayload;
+};
 
 @Injectable()
 export class RegistrationUploadSessionService {
@@ -50,6 +53,9 @@ export class RegistrationUploadSessionService {
     private readonly participationPolicy: ActivityParticipationPolicy,
     private readonly attachments: AttachmentsService,
     private readonly authz: AuthzService,
+    private readonly qualification: ActivityQualificationEvaluatorService,
+    private readonly insurance: InsuranceRequirementService,
+    private readonly lifecycle: ActivityRegistrationLifecycleService,
   ) {}
 
   async create(
@@ -59,22 +65,8 @@ export class RegistrationUploadSessionService {
   ): Promise<AppRegistrationUploadSessionCreatedDto> {
     return this.prisma.$transaction(async (tx) => {
       await this.lockActivity(tx, activityId, BizCode.ACTIVITY_NOT_FOUND);
-      const now = new Date();
-      const activity = await this.findVisibleActivity(tx, activityId, memberId, now, user);
-      if (!activity) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
-      const decision = this.resolveUploadEligibility(activity, now);
-      if (!decision.allowed) throw new BizException(decision.biz);
-      const form = await tx.registrationFormVersion.findFirst({
-        where: {
-          activityId,
-          statusCode: 'active',
-          fields: { some: { typeCode: 'file' } },
-        },
-        select: { id: true, version: true },
-      });
-      // The App never learns whether the activity has a Form, a retired Form or merely no file
-      // question; all are outside this one-time upload capability.
-      if (!form) throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+      const actor = await this.lockActor(tx, user, memberId, BizCode.ACTIVITY_NOT_FOUND);
+      const form = await this.requireUploadForm(tx, activityId, memberId, actor);
       const token = randomBytes(32).toString('base64url');
       const expiresAt = new Date(Date.now() + REGISTRATION_UPLOAD_SESSION_TTL_MS);
       const session = await tx.registrationUploadSession.create({
@@ -104,21 +96,16 @@ export class RegistrationUploadSessionService {
     if (!input.token || typeof input.token !== 'string') {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
-    const tokenHash = this.hashToken(input.token);
+    const check: SessionCheck = {
+      activityId: input.activityId,
+      sessionId: input.sessionId,
+      tokenHash: this.hashToken(input.token),
+      memberId: input.memberId,
+      user: input.user,
+    };
 
-    // Narrow anti-enumeration guard. It is intentionally before attachment config, ledger,
-    // Provider, or audit work; malformed file bytes are not inspected until this commits cleanly.
-    const guarded = await this.prisma.$transaction(async (tx) => {
-      const verified = await this.lockAndVerifySession(tx, {
-        activityId: input.activityId,
-        sessionId: input.sessionId,
-        tokenHash,
-        memberId: input.memberId,
-        user: input.user,
-      });
-      const existing = await this.findSessionAttachment(tx, verified.id);
-      return { verified, existing };
-    });
+    // Recheck before storage work, before preparing its intent, and after external I/O.
+    const guarded = await this.prisma.$transaction((tx) => this.lockAndVerifySession(tx, check));
     if (guarded.existing) return this.toDto(guarded.existing);
 
     // All configuration, MIME/size/PII and magic-byte work is outside a transaction. The opaque
@@ -135,14 +122,7 @@ export class RegistrationUploadSessionService {
     });
 
     const preparedOrExisting = await this.prisma.$transaction(async (tx) => {
-      const verified = await this.lockAndVerifySession(tx, {
-        activityId: input.activityId,
-        sessionId: input.sessionId,
-        tokenHash,
-        memberId: input.memberId,
-        user: input.user,
-      });
-      const existing = await this.findSessionAttachment(tx, verified.id);
+      const { existing } = await this.lockAndVerifySession(tx, check);
       if (existing) return { existing, prepared: null };
       return {
         existing: null,
@@ -161,14 +141,7 @@ export class RegistrationUploadSessionService {
       );
     try {
       const finalizedOrExisting = await this.prisma.$transaction(async (tx) => {
-        const verified = await this.lockAndVerifySession(tx, {
-          activityId: input.activityId,
-          sessionId: input.sessionId,
-          tokenHash,
-          memberId: input.memberId,
-          user: input.user,
-        });
-        const existing = await this.findSessionAttachment(tx, verified.id);
+        const { existing } = await this.lockAndVerifySession(tx, check);
         if (existing) return { existing, finalized: null };
         return {
           existing: null,
@@ -189,27 +162,39 @@ export class RegistrationUploadSessionService {
       // leaks P2002; it rereads the winner's same safe projection and leaves its durable orphan
       // intent for the existing recovery chain rather than request-scoped deletion.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const existing = await this.prisma.attachment.findFirst({
-          where: { ownerType: internalOwnerType, ownerId: input.sessionId },
-          select: attachmentResponseSelect,
-        });
+        const { existing } = await this.prisma.$transaction((tx) =>
+          this.lockAndVerifySession(tx, check),
+        );
         if (existing) return this.toDto(existing);
       }
       throw error;
     }
   }
 
-  private async lockAndVerifySession(
+  private async lockActor(
     tx: PrismaTx,
-    input: {
-      activityId: string;
-      sessionId: string;
-      tokenHash: string;
-      memberId: string;
-      user: CurrentUserPayload;
-    },
-  ): Promise<VerifiedUploadSession> {
+    user: CurrentUserPayload,
+    memberId: string,
+    hidden: typeof BizCode.ACTIVITY_NOT_FOUND | typeof BizCode.ATTACHMENT_NOT_FOUND,
+  ) {
+    if (!memberId || user.memberId !== memberId) throw new BizException(hidden);
+    try {
+      const role = await lockRegistrationAppRole(tx, user.id, memberId);
+      return { ...user, role };
+    } catch (error) {
+      if (error instanceof BizException) throw new BizException(hidden);
+      throw error;
+    }
+  }
+
+  private async lockAndVerifySession(tx: PrismaTx, input: SessionCheck) {
     await this.lockActivity(tx, input.activityId, BizCode.ATTACHMENT_NOT_FOUND);
+    const actor = await this.lockActor(
+      tx,
+      input.user,
+      input.memberId,
+      BizCode.ATTACHMENT_NOT_FOUND,
+    );
     const sessionRows = await tx.$queryRaw<
       Array<{
         id: string;
@@ -238,33 +223,18 @@ export class RegistrationUploadSessionService {
     ) {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
-    const now = new Date();
-    const activity = await this.findVisibleActivity(
+    const existing = await this.findSessionAttachment(tx, session.id);
+    await this.requireUploadForm(
       tx,
       input.activityId,
       input.memberId,
-      now,
-      input.user,
+      actor,
+      session.formVersionId,
+      !!existing,
     );
-    if (!activity || !this.resolveUploadEligibility(activity, now).allowed) {
+    if (session.expiresAt.getTime() <= Date.now())
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
-    }
-    const activeForm = await tx.registrationFormVersion.findFirst({
-      where: {
-        id: session.formVersionId,
-        activityId: input.activityId,
-        statusCode: 'active',
-        fields: { some: { typeCode: 'file' } },
-      },
-      select: { id: true },
-    });
-    if (!activeForm) throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
-    return {
-      id: session.id,
-      activityId: session.activityId,
-      formVersionId: session.formVersionId,
-      expiresAt: session.expiresAt,
-    };
+    return { verified: { id: session.id, expiresAt: session.expiresAt }, existing };
   }
 
   private async lockActivity(
@@ -280,45 +250,121 @@ export class RegistrationUploadSessionService {
     if (rows.length !== 1) throw new BizException(biz);
   }
 
-  private async findVisibleActivity(
+  private async requireUploadForm(
     tx: PrismaTx,
     activityId: string,
     memberId: string,
-    now: Date,
-    user: CurrentUserPayload,
-  ): Promise<(ActivityParticipationSnapshot & { invitations: { id: string }[] }) | null> {
-    return tx.activity.findFirst({
+    actor: CurrentUserPayload,
+    formVersionId?: string,
+    existing = false,
+  ) {
+    const hidden = formVersionId ? BizCode.ATTACHMENT_NOT_FOUND : BizCode.ACTIVITY_NOT_FOUND;
+    const scope = await this.authz.getActivityManagementScope(actor, tx);
+    const now = new Date();
+    const pending = {
+      memberId,
+      statusCode: 'pending',
+      expiresAt: { gt: now },
+      revokedAt: null,
+      respondedAt: null,
+      operationKey: null,
+      requestHash: null,
+    };
+    const select = {
+      id: true,
+      visibilityCode: true,
+      statusCode: true,
+      isPublicRegistration: true,
+      registrationModeCode: true,
+      registrationDeadline: true,
+      startAt: true,
+      endAt: true,
+      requiresInsurance: true,
+      genderRequirementCode: true,
+      invitations: {
+        where: pending,
+        select: { sessionId: true, positionId: true, expiresAt: true },
+      },
+    } as const satisfies Prisma.ActivitySelect;
+    // 原有独立自报入口不能因另有一张失效或不合格的邀请而被关闭。
+    const visible = await tx.activity.findFirst({
       where: {
         id: activityId,
         deletedAt: null,
-        ...memberActivityVisibilityWhere(
-          memberId,
-          now,
-          await this.authz.getActivityManagementScope(user, tx),
-        ),
+        ...memberActivityVisibilityWhere(memberId, now, scope),
       },
-      select: {
-        statusCode: true,
-        isPublicRegistration: true,
-        registrationModeCode: true,
-        registrationDeadline: true,
-        endAt: true,
-        invitations: {
-          where: { memberId, statusCode: 'pending', expiresAt: { gt: now } },
-          select: { id: true },
-          take: 1,
-        },
-      },
+      select,
     });
-  }
-
-  private resolveUploadEligibility(
-    activity: ActivityParticipationSnapshot & { invitations: { id: string }[] },
-    now: Date,
-  ) {
-    return activity.invitations.length > 0
-      ? this.participationPolicy.canRegisterByAdmin(activity, now)
-      : this.participationPolicy.canRegisterSelf(activity, now);
+    const activity =
+      visible ??
+      (await tx.activity.findFirst({
+        where: {
+          id: activityId,
+          deletedAt: null,
+          visibilityCode: 'department',
+          statusCode: 'published',
+          invitations: { some: pending },
+        },
+        select,
+      }));
+    if (!activity) throw new BizException(hidden);
+    const self =
+      !!visible && activity.visibilityCode !== 'invitation' && activity.isPublicRegistration;
+    const invited = activity.invitations.length > 0;
+    const form = await tx.registrationFormVersion.findFirst({
+      where: {
+        activityId,
+        ...(formVersionId ? { id: formVersionId } : {}),
+        statusCode: 'active',
+        fields: { some: { typeCode: 'file' } },
+      },
+      select: { id: true, version: true },
+    });
+    // 只重读原入口中已经上传成功的本人有效会话摘要。暂停禁止收新文件，
+    // 不覆盖旧的只读回执。此分支没有准备、写入或存储调用。
+    const checkedAt = new Date();
+    if (
+      form &&
+      existing &&
+      visible &&
+      activity.registrationModeCode === 'paused' &&
+      activity.statusCode === 'published' &&
+      checkedAt <= activity.endAt &&
+      (!activity.registrationDeadline || checkedAt <= activity.registrationDeadline) &&
+      activity.invitations.some((i) => i.expiresAt > checkedAt)
+    )
+      return form;
+    const decision =
+      self || !invited
+        ? this.participationPolicy.canRegisterSelf(activity, checkedAt)
+        : this.participationPolicy.canRegisterByInvitation(activity, checkedAt);
+    if (!decision.allowed)
+      throw new BizException(formVersionId || !visible ? hidden : decision.biz);
+    if (!form) throw new BizException(visible ? BizCode.ATTACHMENT_NOT_FOUND : hidden);
+    if (self) return form;
+    if (!invited) throw new BizException(hidden);
+    try {
+      const until = await invitationUploadUntil({
+        tx,
+        activity,
+        memberId,
+        outsideDepartment: !visible,
+        lifecycle: this.lifecycle,
+        qualification: this.qualification,
+        insurance: this.insurance,
+      });
+      // 资格和保险也可能等锁。不能借另一条不合格路径的期限续用旧邀请。
+      const at = new Date();
+      if (
+        until <= at.getTime() ||
+        !this.participationPolicy.canRegisterByInvitation(activity, at).allowed
+      )
+        throw new BizException(hidden);
+    } catch (error) {
+      if (error instanceof BizException) throw new BizException(hidden);
+      throw error;
+    }
+    return form;
   }
 
   private async findSessionAttachment(

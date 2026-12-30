@@ -30,6 +30,11 @@ activity-registration.export.record。先核权、再留审计、最后流式输
 - 一次性附件session仅create/upload，CSPRNG token只首响应明文、DB只SHA-256、30分钟。
   upload在Activity/Form/Session锁内复核身份/route/formVersion/status/expiry，
   不匹配在provider/ledger/audit前13001；上传后仍active。
+  申请及各次上传先锁活动，按 Member、User 复核在册和当前关联。本人独立自报保留原范围。
+  仅凭邀请时须本人当前待接、未过期且窗口开放。按所有有效邀请覆盖的可选场岗逐组核资格和保险，
+  任一完整组合通过或仅警告即可。调出承办部门后不得替换已有待审或候补。满额仍可候补。
+  暂停不收新件，保留原有权限下有效会话已上传的安全摘要。不得以可见、已接受或代报替代本人接邀。
+  材料按本人、活动和表单版本交一次，不绑定某场。正式接邀重核指定邀请和全部场岗。
   canonical复核AVAILABLE并先创建不可变FormAnswer，再转registration-form-answer owner、
   回填attachmentId并consumed，全部同事务；provider/签名/内容校验在事务外。
 - legacy岗位可选activityPositionId，有live岗位未传21035，错活动/不存在/已删20002，
