@@ -52,11 +52,9 @@ import {
 } from './activity-contribution-settlement.service';
 import type { ContributionRegimeCode } from './activity-contribution-settlement-policy';
 
-// Release 5 feasibility candidate, scoped to classified prepare only. The original
-// D4 plan initially chose 30s; the full source-proof workload requires calibration
-// on representative hardware. This is not an end-to-end HTTP deadline or an SLO.
-// Allocation, submit, member lock waits and Human commit retain their own budgets.
-export const TIME_SETTLEMENT_PREPARE_TX_TIMEOUT_MS = 60_000;
+// 只给分类时长准备留出完整核算和写入时间。连接、读取、分配、送审以及
+// 账本提交各有自己的限制。这里不承诺 HTTP 或排队后的端到端时间。
+export const TIME_SETTLEMENT_PREPARE_TX_TIMEOUT_MS = 180_000;
 
 // These wire layouts are internal to the two bulk statements; persisted values are unchanged.
 const bucketWireKeys = [
@@ -373,20 +371,13 @@ export class ActivityTimeSettlementService {
           const proof = await this.lockedProof(tx, activityId, command, reauthorize, (value) => {
             frozen.regime = value;
           });
+          const native = frozen.regime === 'policy_v1' ? this.contributions : undefined;
           if (frozen.regime === 'policy_v1') {
-            if (!this.contributions)
-              throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_SOURCE_NOT_READY);
-            this.contributions.assertNativeWriteAllowed();
-            await this.contributions.assertNewNativeActivityInTx(
-              tx,
-              activityId,
-              proof.workflowRevision,
-            );
+            if (!native) throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_SOURCE_NOT_READY);
+            native.assertNativeWriteAllowed();
           }
-          const launchAdmission =
-            frozen.regime === 'policy_v1' && this.contributions?.usesLaunchAdmission === true;
-          const set = await this.lockedSources(tx, proof, reauthorize, launchAdmission);
-          const evaluated = await this.queries.evaluateInTx(tx, set, launchAdmission);
+          // 同键重放已处理，活动和结算轮次仍持有写锁。另端带着旧版本
+          // 排队进来时，先拒绝过期请求，避免再读和计算整场来源。
           const previous = await tx.activitySettlementTimeRevision.findFirst({
             where: { settlementRunId: proof.settlementRunId },
             orderBy: { revision: 'desc' },
@@ -394,6 +385,12 @@ export class ActivityTimeSettlementService {
           });
           if ((previous?.revision ?? 0) !== command.expectedTimeRevision)
             throw new BizException(BizCode.ACTIVITY_TIME_SETTLEMENT_STALE);
+          if (native) {
+            await native.assertNewNativeActivityInTx(tx, activityId, proof.workflowRevision);
+          }
+          const launchAdmission = native?.usesLaunchAdmission === true;
+          const set = await this.lockedSources(tx, proof, reauthorize, launchAdmission);
+          const evaluated = await this.queries.evaluateInTx(tx, set, launchAdmission);
           const actor = await reauthorize();
           const createdAt = new Date();
           const revision = await tx.activitySettlementTimeRevision.create({

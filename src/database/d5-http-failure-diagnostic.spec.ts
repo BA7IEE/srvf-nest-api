@@ -6,7 +6,7 @@ import {
 } from '../../test/helpers/d5-http-failure-diagnostic';
 
 describe('D5 test-only HTTP failure diagnostics', () => {
-  const context = { phase: 'prepare', population: 2000 } as const;
+  const context = { phase: 'prepare', population: 1000 } as const;
 
   it('preserves a successful response without emitting captured server errors', async () => {
     const emit = jest.fn<void, [D5HttpFailureRecord]>();

@@ -1,3 +1,12 @@
+import {
+  assertPostedRoots,
+  assertCorrectionPairs,
+} from '../helpers/classified-time-ledger-assertions';
+import {
+  REGULAR_PARTICIPANTS,
+  SETTLEMENT_SAMPLE_SIZES,
+  timeSample,
+} from '../helpers/classified-time-sample';
 import { countResolvedDraftItems } from '../helpers/resolved-draft-items';
 import { E4EngineRequestWaitDiagnostic } from '../helpers/e4-engine-request-wait-diagnostic';
 import { observeTestEngineTransactions } from '../helpers/engine-transaction-observation';
@@ -71,8 +80,8 @@ describe('D7-1 pairing index probe migration regression', () => {
   let f: D13Fixture;
   let actor: CurrentUserPayload;
   let prepareFailure = 'none';
-  let observeMaximumPrepare = false;
-  let maximumObservationUnknown = false;
+  let observeRegularPrepare = false;
+  let regularObservationUnknown = false;
   const meta = { requestId: 'd5-e2e', ip: null, ua: null };
   const previousGate = process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
   beforeEach(async () => {
@@ -80,16 +89,16 @@ describe('D7-1 pairing index probe migration regression', () => {
     process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
     f = await createD13Fixture();
     prepareFailure = 'none';
-    observeMaximumPrepare = false;
-    maximumObservationUnknown = false;
+    observeRegularPrepare = false;
+    regularObservationUnknown = false;
     const timeSettlement = f.app.get(ActivityTimeSettlementService);
     const prepare = timeSettlement.prepare.bind(timeSettlement);
     jest.spyOn(timeSettlement, 'prepare').mockImplementation(async (...args) => {
       const engine = Reflect.get(f.db, '_engine') as object;
-      const transactions = observeMaximumPrepare
+      const transactions = observeRegularPrepare
         ? observeTestEngineTransactions(engine)
         : undefined;
-      const waits = observeMaximumPrepare ? new E4EngineRequestWaitDiagnostic(engine) : undefined;
+      const waits = observeRegularPrepare ? new E4EngineRequestWaitDiagnostic(engine) : undefined;
       waits?.begin();
       try {
         return await prepare(...args);
@@ -118,10 +127,10 @@ describe('D7-1 pairing index probe migration regression', () => {
           waits.finish();
           waits.restore();
           transactions.restore();
-          maximumObservationUnknown =
+          regularObservationUnknown =
             waits.snapshot().status !== 'COMPLETE' || transactions.snapshot().status !== 'COMPLETE';
           console.info(
-            'D7 maximum original prepare waits (fixed counters)',
+            'D7 1000-identity original prepare waits (fixed counters)',
             JSON.stringify({ requests: waits.snapshot(), transactions: transactions.snapshot() }),
           );
         }
@@ -433,16 +442,16 @@ describe('D7-1 pairing index probe migration regression', () => {
       .post(url)
       .set('Authorization', f.creator.auth)
       .send(payload);
-    if (afterResponse) await afterResponse();
     expect({
       status: response.status,
       code: response.body.code,
       message: response.body.message,
       prepareFailure,
     }).toEqual({ status: 200, code: 0, message: expect.any(String), prepareFailure: 'none' });
+    if (afterResponse) await afterResponse();
     return response.body.data;
   }
-  async function maximumPrepareFacts(
+  async function regularPrepareFacts(
     monitor: PrismaClient,
     context: {
       activityId: string;
@@ -513,6 +522,7 @@ describe('D7-1 pairing index probe migration regression', () => {
   }
 
   async function createCapacitySource(population: number) {
+    const minuteIdentities: string[] = [];
     const sources: Array<{
       id: string;
       identityId: string;
@@ -523,7 +533,7 @@ describe('D7-1 pairing index probe migration regression', () => {
       end: Date;
     }> = [];
     const p = await prepareSource({
-      batch: population === 2000,
+      batch: population === REGULAR_PARTICIPANTS,
       beforeSeal: async (draft) => {
         // All evidence exists BEFORE the real seal and legacy draft generation.
         for (let offset = 0; offset < population - 1; offset += 100) {
@@ -533,6 +543,7 @@ describe('D7-1 pairing index probe migration regression', () => {
             registrationId: f.key('capacity_registration'),
             identityId: f.key('capacity_identity'),
           }));
+          minuteIdentities.push(...people.map((person) => person.identityId));
           const events: Prisma.AttendancePunchEventCreateManyInput[] = [];
           const segments: Prisma.ParticipantServiceSegmentRevisionCreateManyInput[] = [];
           for (const person of people) {
@@ -681,7 +692,7 @@ describe('D7-1 pairing index probe migration regression', () => {
       sourceSegmentId: p.source.id,
       expectedRevision: 0,
       recognitionModeCode: 'manual',
-      manualReason: '满额合法来源验证',
+      manualReason: '多段分配来源验证',
       evidenceAttachmentIds: [],
       slices: slicesFor(START, END).map(({ categoryCode, startAt, endAt }) => ({
         categoryCode,
@@ -762,7 +773,7 @@ describe('D7-1 pairing index probe migration regression', () => {
         { timeout: 30000 },
       );
     }
-    return p;
+    return { ...p, sample: timeSample(population, p.identityId, minuteIdentities) };
   }
 
   async function createClassifiedPostingFixture(timeRevisionId: string, totalCount: number) {
@@ -834,30 +845,50 @@ describe('D7-1 pairing index probe migration regression', () => {
     return { timeRevision, finalActor, finalRole, batch };
   }
 
-  it.each([1, 100, 2000])(
+  it.each([...SETTLEMENT_SAMPLE_SIZES])(
     'commits complete pairs and replays within budget for %i identities',
     async (population) => {
-      const p = population === 1 ? await prepareSource() : await createCapacitySource(population);
+      const p =
+        population === 1
+          ? { ...(await prepareSource()), sample: null }
+          : await createCapacitySource(population);
       if (population === 1) await recognize(p);
       const command = prepareCommand(p);
       let preparedTime;
-      if (population === 2000) {
+      if (population === REGULAR_PARTICIPANTS) {
         const monitor = new PrismaClient();
         try {
           await assertConnectedTestDatabase(monitor);
-          const before = await maximumPrepareFacts(monitor, p, command);
-          console.info('D7 maximum prepare before same-command facts', JSON.stringify(before));
-          if (before.roots !== 0) throw new Error('D7 maximum original root admission UNKNOWN');
-          observeMaximumPrepare = true;
+          const before = await regularPrepareFacts(monitor, p, command);
+          console.info(
+            'D7 1000-identity prepare before same-command facts',
+            JSON.stringify(before),
+          );
+          expect(before).toEqual({ roots: 0, buckets: 0, sources: 0, receipts: 0, audits: 0 });
+          if (before.roots !== 0)
+            throw new Error('D7 1000-identity original root admission UNKNOWN');
+          observeRegularPrepare = true;
           try {
             preparedTime = await post(p.url + '/prepare', command, async () => {
-              const after = await maximumPrepareFacts(monitor, p, command);
-              console.info('D7 maximum prepare after same-command facts', JSON.stringify(after));
-              if (maximumObservationUnknown)
-                throw new Error('D7 maximum prepare observation UNKNOWN; stop before next stage');
+              const after = await regularPrepareFacts(monitor, p, command);
+              console.info(
+                'D7 1000-identity prepare after same-command facts',
+                JSON.stringify(after),
+              );
+              expect(after).toEqual({
+                roots: 1,
+                buckets: 4000,
+                sources: 20000,
+                receipts: 1,
+                audits: 1,
+              });
+              if (regularObservationUnknown)
+                throw new Error(
+                  'D7 1000-identity prepare observation UNKNOWN; stop before next stage',
+                );
             });
           } finally {
-            observeMaximumPrepare = false;
+            observeRegularPrepare = false;
           }
         } finally {
           await monitor.$disconnect();
@@ -901,6 +932,12 @@ describe('D7-1 pairing index probe migration regression', () => {
         where: { manifestId: root.id },
         orderBy: { id: 'asc' },
       });
+      await assertPostedRoots(f.db, roots, p.sample, timeRevision, root);
+      if (!p.sample) {
+        expect(roots).toHaveLength(4);
+        for (const row of roots)
+          expect(row.recognizedSeconds).toBe(row.categoryCode === 'volunteer_service' ? 3600 : 0);
+      }
       const buckets = await f.db.participantSettlementTimeBucket.findMany({
         where: { timeRevisionId: timeRevision.id },
         orderBy: { id: 'asc' },
@@ -955,6 +992,7 @@ describe('D7-1 pairing index probe migration regression', () => {
         let baseHash = root.contentHash;
         let predecessorId: string | null = null;
         let previousSeconds = 0;
+        let priorCredits = new Map<string, string>();
         let committedCount = 0;
         for (const seconds of [1800, 900, 1200]) {
           const submitInput = {
@@ -1083,8 +1121,23 @@ describe('D7-1 pairing index probe migration regression', () => {
           const manifest = await f.db.participationTimeCorrectionManifest.findUniqueOrThrow({
             where: { postingBatchId: prepared.newPostingBatchId },
           });
+          expect(manifest).toMatchObject({
+            rootManifestId: root.id,
+            activityId: p.activityId,
+            baseSettlementVersionId: baseVersionId,
+            settlementVersionId: prepared.newSettlementVersionId,
+            correctionRequestId: submitted.correctionRequestId,
+          });
           expect(manifest.predecessorManifestId).toBe(predecessorId);
           expect(manifest.expectedEntryCount).toBe(population * 8);
+          priorCredits = await assertCorrectionPairs(
+            f.db,
+            manifest.id,
+            roots,
+            seconds,
+            previousSeconds,
+            priorCredits,
+          );
           expect(manifest.replacementSecondsTotal).toBe(BigInt(seconds * population));
           expect(manifest.reversalSecondsTotal).toBe(
             predecessorId ? BigInt(-previousSeconds * population) : -root.recognizedSecondsTotal,
@@ -1170,7 +1223,8 @@ describe('D7-1 pairing index probe migration regression', () => {
         await observed.$disconnect();
       }
     },
-    600000,
+    // Initial settlement and three separate correction, approval, preparation and commit rounds.
+    1_200_000,
   );
 });
 

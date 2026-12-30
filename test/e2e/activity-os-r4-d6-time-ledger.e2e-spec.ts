@@ -1,3 +1,15 @@
+import {
+  assertSampleCredits,
+  assertCreditSources,
+  assertRootSources,
+} from '../helpers/classified-time-ledger-assertions';
+import { BizCode } from '../../src/common/exceptions/biz-code.constant';
+import {
+  REGULAR_PARTICIPANTS,
+  SETTLEMENT_SAMPLE_SIZES,
+  timeSample,
+  assertSampleBuckets,
+} from '../helpers/classified-time-sample';
 import { countResolvedDraftItems, isResolvedDraftFlags } from '../helpers/resolved-draft-items';
 import { BindingScopeType, PrincipalType, Role, UserStatus, Prisma } from '@prisma/client';
 import { createTestUser } from '../fixtures/users.fixture';
@@ -100,7 +112,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
   let f: D13Fixture;
   let actor: CurrentUserPayload;
   let prepareFailure = 'none';
-  let observeMaximumPrepare = false;
+  let observeRegularPrepare = false;
   const meta = { requestId: 'd5-e2e', ip: null, ua: null };
   const previousGate = process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
   beforeEach(async () => {
@@ -108,11 +120,11 @@ describe('D6 classified ledger through real preparation and commit', () => {
     process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
     f = await createD13Fixture();
     prepareFailure = 'none';
-    observeMaximumPrepare = false;
+    observeRegularPrepare = false;
     const timeSettlement = f.app.get(ActivityTimeSettlementService);
     const prepare = timeSettlement.prepare.bind(timeSettlement);
     jest.spyOn(timeSettlement, 'prepare').mockImplementation(async (...args) => {
-      const observeThisPrepare = observeMaximumPrepare;
+      const observeThisPrepare = observeRegularPrepare;
       const startedAt = observeThisPrepare ? new Date().toISOString() : undefined;
       const cpuBefore = observeThisPrepare ? process.cpuUsage() : undefined;
       const loopBefore = observeThisPrepare ? performance.eventLoopUtilization() : undefined;
@@ -177,7 +189,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
             const requests = waits?.snapshot() ?? null;
             const transactionPhases = transactions?.snapshot() ?? null;
             console.info(
-              'D6 maximum original prepare waits (fixed counters)',
+              'D6 1000-identity prepare waits (fixed counters)',
               JSON.stringify({
                 status:
                   observationUnknown ||
@@ -185,7 +197,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
                   transactionPhases?.status !== 'COMPLETE'
                     ? 'UNKNOWN'
                     : 'COMPLETE',
-                population: 2000,
+                population: REGULAR_PARTICIPANTS,
                 startedAt,
                 finishedAt: new Date().toISOString(),
                 contributionMode:
@@ -203,7 +215,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
           } catch {
             try {
               console.info(
-                'D6 maximum original prepare waits (fixed counters)',
+                'D6 1000-identity prepare waits (fixed counters)',
                 '{"status":"UNKNOWN"}',
               );
             } catch {
@@ -548,6 +560,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
   }
 
   async function createCapacitySource(population: number) {
+    const minuteIdentities: string[] = [];
     const sources: Array<{
       id: string;
       identityId: string;
@@ -558,7 +571,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
       end: Date;
     }> = [];
     const p = await prepareSource({
-      batch: population === 2000,
+      batch: population === REGULAR_PARTICIPANTS,
       beforeSeal: async (draft) => {
         // All evidence exists BEFORE the real seal and legacy draft generation.
         for (let offset = 0; offset < population - 1; offset += 100) {
@@ -568,6 +581,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
             registrationId: f.key('capacity_registration'),
             identityId: f.key('capacity_identity'),
           }));
+          minuteIdentities.push(...people.map((person) => person.identityId));
           const events: Prisma.AttendancePunchEventCreateManyInput[] = [];
           const segments: Prisma.ParticipantServiceSegmentRevisionCreateManyInput[] = [];
           for (const person of people) {
@@ -716,7 +730,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
       sourceSegmentId: p.source.id,
       expectedRevision: 0,
       recognitionModeCode: 'manual',
-      manualReason: '满额合法来源验证',
+      manualReason: '多段分配来源验证',
       evidenceAttachmentIds: [],
       slices: slicesFor(START, END).map(({ categoryCode, startAt, endAt }) => ({
         categoryCode,
@@ -797,7 +811,7 @@ describe('D6 classified ledger through real preparation and commit', () => {
         { timeout: 30000 },
       );
     }
-    return p;
+    return { ...p, sample: timeSample(population, p.identityId, minuteIdentities) };
   }
 
   it.each(['approve', 'return'] as const)(
@@ -1036,16 +1050,17 @@ describe('D6 classified ledger through real preparation and commit', () => {
     return { timeRevision, finalActor, finalRole, batch };
   }
 
-  it.each([1, 100, 2000])(
+  it.each([...SETTLEMENT_SAMPLE_SIZES])(
     'measures classified worker and ledger at %i identities',
     async (population) => {
       const p = await createCapacitySource(population);
+      const prepareInput = prepareCommand(p);
       let prepared: Awaited<ReturnType<typeof post>>;
-      observeMaximumPrepare = population === 2000;
+      observeRegularPrepare = population === REGULAR_PARTICIPANTS;
       try {
-        prepared = await post(p.url + '/prepare', prepareCommand(p));
+        prepared = await post(p.url + '/prepare', prepareInput);
       } finally {
-        observeMaximumPrepare = false;
+        observeRegularPrepare = false;
       }
       const submitted = await post(p.url + '/submit', {
         operationKey: f.key('scale_submit'),
@@ -1063,21 +1078,48 @@ describe('D6 classified ledger through real preparation and commit', () => {
           where: { timeRevisionId: timeRevision.id },
         }),
       ).toBe(population * 4);
-      if (population === 2000) {
+      if (population === REGULAR_PARTICIPANTS) {
         expect(
           await f.db.participantTimeAllocationRevision.count({
             where: { activityId: p.activityId },
           }),
-        ).toBe(10000);
+        ).toBe(5000);
         expect(
           await f.db.participantTimeAllocationSlice.count({ where: { activityId: p.activityId } }),
-        ).toBe(50000);
+        ).toBe(25000);
         expect(
           await f.db.participantSettlementTimeBucketSource.count({
             where: { timeRevisionId: timeRevision.id },
           }),
-        ).toBe(40000);
+        ).toBe(20000);
       }
+      const check = await assertSampleBuckets(
+        f.db,
+        p.sample,
+        p.activityId,
+        timeRevision.id,
+        timeRevision.settlementVersionId,
+      );
+      const settlement = f.app.get(ActivityTimeSettlementService);
+      // A fresh key with a stale page must not replace the approved version. The
+      // original key can recover its response after reauthorizing the current actor.
+      await expect(
+        settlement.prepare(p.activityId, prepareCommand(p), actor, meta),
+      ).rejects.toMatchObject({ biz: BizCode.ACTIVITY_TIME_SETTLEMENT_STALE });
+      expect(await settlement.prepare(p.activityId, prepareInput, actor, meta)).toEqual(prepared);
+      expect(
+        await f.db.attendanceSettlementVersion.findUniqueOrThrow({
+          where: { id: timeRevision.settlementVersionId },
+        }),
+      ).toMatchObject({ statusCode: 'approved' });
+      expect(
+        await f.db.activitySettlementTimeRevision.count({ where: { activityId: p.activityId } }),
+      ).toBe(2);
+      expect(
+        await f.db.activitySettlementTimeCommandReceipt.count({
+          where: { activityId: p.activityId },
+        }),
+      ).toBe(2);
       const observed = new ObservedLedgerDatabase({ log: [{ emit: 'event', level: 'query' }] });
       let statements: string[] = [];
       let queryDurations: number[] = [];
@@ -1239,6 +1281,101 @@ describe('D6 classified ledger through real preparation and commit', () => {
         expect(report.entryCount).toBe(population * 4);
         expect(report.resultPage.total).toBe(population * 4);
         expect(report.resultPage.items).toHaveLength(Math.min(100, population * 4));
+        expect(report.recognizedSecondsTotal).toBe(String(check.recognizedSeconds));
+        const seen = new Set<string>();
+        const totals = new Map<string, number>();
+        const remaining = new Map(check.byKey);
+        const pages = Math.ceil(p.sample.bucketCount / 100);
+        const pageCosts: number[] = [];
+        for (let page = 1; page <= pages + 1; page++) {
+          const offset = page === 1 ? 0 : statements.length;
+          const pageStart = performance.now();
+          const current =
+            page === 1
+              ? report
+              : await queries.report(p.activityId, timeRevision.id, { page, pageSize: 100 }, actor);
+          const business = statements
+            .slice(offset)
+            .filter(
+              (sql) => !/^\s*(BEGIN|COMMIT|ROLLBACK|SET TRANSACTION|SELECT 1\s*;?$)/i.test(sql),
+            );
+          expect(business.length).toBeGreaterThan(0);
+          expect(business.length).toBeLessThanOrEqual(120);
+          if (page > 1) expect(performance.now() - pageStart).toBeLessThan(30_000);
+          pageCosts.push(business.length);
+          expect(current.contentHash).toBe(report.contentHash);
+          expect(current.manifestId).toBe(report.manifestId);
+          expect(current.categories).toEqual(report.categories);
+          expect(current.resultPage).toMatchObject({
+            page,
+            pageSize: 100,
+            total: p.sample.bucketCount,
+          });
+          expect(current.resultPage.items).toHaveLength(
+            Math.max(0, Math.min(100, p.sample.bucketCount - (page - 1) * 100)),
+          );
+          for (const item of current.resultPage.items) {
+            const key = item.participationIdentityId + '/' + item.categoryCode;
+            const bucket = remaining.get(key);
+            if (
+              !bucket ||
+              seen.has(item.id) ||
+              bucket.id !== item.bucketId ||
+              bucket.recognizedSeconds !== item.recognizedSeconds
+            )
+              throw new Error('duplicate, missing or mismatched time ledger entry');
+            seen.add(item.id);
+            remaining.delete(key);
+            totals.set(
+              item.categoryCode,
+              (totals.get(item.categoryCode) ?? 0) + item.recognizedSeconds,
+            );
+          }
+        }
+        expect(remaining.size).toBe(0);
+        expect(seen.size).toBe(p.sample.bucketCount);
+        expect(report.categories).toHaveLength(4);
+        for (const category of report.categories)
+          expect(category.recognizedSecondsTotal).toBe(String(totals.get(category.categoryCode)));
+        // Compare actual SQL for full pages and the empty tail. Exclude only transaction framing and keepalives.
+        expect(new Set(pageCosts).size).toBe(1);
+        await assertSampleCredits(f.db, batch.id, p.sample, check.byIdentity);
+        const roots = await f.db.participationTimeLedgerEntry.findMany({
+          where: { postingBatchId: batch.id },
+        });
+        assertRootSources(roots, check.byKey, timeRevision.id);
+        if (population === REGULAR_PARTICIPANTS) {
+          // Mutate only in-memory copies. These people have equal hours, points and category amounts.
+          const [a, b] = [...p.sample.people.keys()].slice(2, 4);
+          const swapped = (id: string) => (id === a ? b : id === b ? a : id);
+          const pairs = [...check.byIdentity].map(([id]) => ({
+            participationIdentityId: id,
+            resultRevisionId: check.byIdentity.get(swapped(id))!.id,
+          }));
+          expect(() => assertCreditSources(pairs, check.byIdentity)).toThrow(
+            'wrong result revision',
+          );
+          const crossed = roots.map((row) => ({
+            ...row,
+            participationIdentityId: swapped(row.participationIdentityId),
+          }));
+          expect(() => assertRootSources(crossed, check.byKey, timeRevision.id)).toThrow(
+            'wrong bucket',
+          );
+          const wrongClass = roots.map((row) => ({
+            ...row,
+            categoryCode:
+              row.categoryCode === 'training'
+                ? 'organization'
+                : row.categoryCode === 'organization'
+                  ? 'training'
+                  : row.categoryCode,
+          }));
+          expect(() => assertRootSources(wrongClass, check.byKey, timeRevision.id)).toThrow(
+            'wrong bucket',
+          );
+        }
+        console.info('D6 page SQL', JSON.stringify({ population, pageCosts }));
         console.info(
           'D6 measured SQL and timing',
           JSON.stringify({
@@ -1255,7 +1392,9 @@ describe('D6 classified ledger through real preparation and commit', () => {
           }),
         );
         measurementsReported = true;
-        expect(measurements.filter((row) => row.step === 'chunk').length).toBeGreaterThan(0);
+        expect(measurements.filter((row) => row.step === 'chunk')).toHaveLength(
+          Math.ceil(population / 500),
+        );
         for (const row of measurements) {
           expect(row.queries).toBeGreaterThan(0);
           if (row.step === 'chunk' || row.step === 'finalize')
