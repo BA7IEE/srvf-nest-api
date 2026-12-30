@@ -162,9 +162,9 @@ export class AttachmentsService {
 
   // 给 storage key 直接签下载 URL(列表封面缩略图反范式 key 直签,免 per-row Attachment 查询;
   // key null → null)。可信语义同上:调用方先做可见级校验。
-  async resolveSignedUrlTrusted(key: string | null): Promise<string | null> {
+  async resolveSignedUrlTrusted(key: string | null, readUntil?: number): Promise<string | null> {
     if (!key) return null;
-    return this.access.resolveAccessUrl(key);
+    return this.access.resolveAccessUrl(key, undefined, readUntil);
   }
 
   /**
@@ -504,7 +504,10 @@ export class AttachmentsService {
       throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
     }
 
-    if (row.ownerType === 'activity') await this.access.assertActivityReadable(row.ownerId, user);
+    const readUntil =
+      row.ownerType === 'activity'
+        ? await this.access.assertActivityReadable(row.ownerId, user)
+        : Infinity;
     // 2. 判 view 权限(Q13:不存在 + 无权统一返 13001)
     const { resource, scope } = await this.access.buildRbacResourceAndScope(
       row.ownerType as AttachmentOwnerType,
@@ -514,7 +517,9 @@ export class AttachmentsService {
     const action = `attachment.view.${row.ownerType}${scope ? '.' + scope : ''}`;
     await this.access.assertReadAllowedOrThrowNotFound(user, action, resource);
 
-    return this.access.toResponseDto(row);
+    const result = await this.access.toResponseDto(row, readUntil);
+    if (Date.now() >= readUntil) throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+    return result;
   }
 
   // GET /api/admin/v1/attachments/by-owner?ownerType=&ownerId=
@@ -548,31 +553,40 @@ export class AttachmentsService {
       select: attachmentSelect,
       orderBy: { createdAt: 'desc' },
     });
-    const activityOwner = query.ownerType === 'activity' ? query.ownerId : undefined;
-    if (activityOwner !== undefined) {
-      await this.access.assertActivityReadable(activityOwner, user);
-    }
+    const ownerUntil =
+      query.ownerType === 'activity'
+        ? await this.access.assertActivityReadable(query.ownerId, user)
+        : undefined;
     const readableRows = await this.storageConsistency.filterMetadataVisible(allRows);
-    return this.visiblePage(readableRows, user, certificateMemberById, query, activityOwner);
+    const page = await this.visiblePage(
+      readableRows,
+      user,
+      certificateMemberById,
+      query,
+      ownerUntil === undefined ? undefined : new Map([[query.ownerId, ownerUntil]]),
+    );
+    if (ownerUntil !== undefined && Date.now() >= ownerUntil) {
+      throw new BizException(BizCode.ATTACHMENT_NOT_FOUND);
+    }
+    return page;
   }
 
-  private async filterActivityAttachments(
+  private async activityReadDeadlines(
     rows: SafeAttachment[],
     user: CurrentUserPayload,
-    readableOwner?: string,
-  ): Promise<SafeAttachment[]> {
-    if (!rows.some((row) => row.ownerType === 'activity')) return rows;
-    const activities =
-      readableOwner === undefined
-        ? await this.access.visibleActivities(rows, user)
-        : new Set([readableOwner]);
-    // 活动附件的读取码不分 self/other。每次请求只核一次，活动范围仍逐个匹配。
-    const first = rows.find((row) => row.ownerType === 'activity' && activities.has(row.ownerId));
-    const granted =
-      first && (await this.access.canViewAttachment(user, first, undefined, activities));
-    return rows.filter(
-      (row) => row.ownerType !== 'activity' || (granted && activities.has(row.ownerId)),
+    readableOwner?: ReadonlyMap<string, number>,
+  ): Promise<ReadonlyMap<string, number>> {
+    if (!rows.some((row) => row.ownerType === 'activity')) return new Map();
+    const activities = readableOwner ?? (await this.access.visibleActivities(rows, user));
+    // 只共用不分上传者的读取码。每个活动的访问期限仍独立判断。
+    const now = Date.now();
+    const first = rows.find(
+      (row) => row.ownerType === 'activity' && (activities.get(row.ownerId) ?? 0) > now,
     );
+    if (first && (await this.access.canViewAttachment(user, first, undefined, activities))) {
+      return activities;
+    }
+    return new Map();
   }
 
   private async visiblePage(
@@ -580,11 +594,11 @@ export class AttachmentsService {
     user: CurrentUserPayload,
     certificates: ReadonlyMap<string, string> | undefined,
     query: PaginationQueryDto,
-    readableOwner?: string,
+    readableOwner?: ReadonlyMap<string, number>,
   ): Promise<PageResultDto<AttachmentResponseDto>> {
+    const deadlines = await this.activityReadDeadlines(rows, user, readableOwner);
     const visible: SafeAttachment[] = [];
-    const filtered = await this.filterActivityAttachments(rows, user, readableOwner);
-    for (const row of filtered) {
+    for (const row of rows) {
       if (
         row.ownerType === 'activity' ||
         (await this.access.canViewAttachment(user, row, certificates))
@@ -592,18 +606,42 @@ export class AttachmentsService {
         visible.push(row);
       }
     }
-    return this.signedPage(visible, query);
+    return this.signedPage(visible, query, deadlines);
   }
 
   private async signedPage(
-    visible: SafeAttachment[],
+    rows: SafeAttachment[],
     { page, pageSize }: PaginationQueryDto,
+    deadlines: ReadonlyMap<string, number>,
   ): Promise<PageResultDto<AttachmentResponseDto>> {
     const start = (page - 1) * pageSize;
-    const items = await Promise.all(
-      visible.slice(start, start + pageSize).map((row) => this.access.toResponseDto(row)),
-    );
-    return { items, total: visible.length, page, pageSize };
+    const resolved = new Map<string, AttachmentResponseDto>();
+    // 如果等候图片期间又有邀请到期，只从同一批候选里剔除并补位。
+    // 每轮重排至少移除一个到期归属，不重查授权、不重复签发。
+    let visible = rows;
+    let now = Date.now();
+    for (;;) {
+      let nextExpiry = Infinity;
+      visible = visible.filter((row) => {
+        if (row.ownerType !== 'activity') return true;
+        const until = deadlines.get(row.ownerId);
+        if (until === undefined || !(until > now)) return false;
+        nextExpiry = Math.min(nextExpiry, until);
+        return true;
+      });
+      const items = await Promise.all(
+        visible.slice(start, start + pageSize).map(async (row) => {
+          const cached = resolved.get(row.id);
+          if (cached) return cached;
+          const until = row.ownerType === 'activity' ? deadlines.get(row.ownerId) : undefined;
+          const result = await this.access.toResponseDto(row, until);
+          resolved.set(row.id, result);
+          return result;
+        }),
+      );
+      now = Date.now();
+      if (now < nextExpiry) return { items, total: visible.length, page, pageSize };
+    }
   }
 
   // 原 GET /me/uploaded 已下线。保留本人上传豁免，但上传过活动图片不意味着仍有权下载。
@@ -622,7 +660,7 @@ export class AttachmentsService {
       orderBy: { createdAt: 'desc' },
     });
     const readable = await this.storageConsistency.filterMetadataVisible(rows);
-    return this.signedPage(await this.filterActivityAttachments(readable, user), query);
+    return this.signedPage(readable, query, await this.activityReadDeadlines(readable, user));
   }
 
   // ============ 内部:list / by-owner 共用 view ownership 判定 ============

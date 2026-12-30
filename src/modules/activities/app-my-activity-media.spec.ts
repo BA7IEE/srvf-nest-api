@@ -82,7 +82,7 @@ function personalLists() {
     {} as never,
     images as never,
   );
-  return { service, hidden, images, authz, findMany };
+  return { service, hidden, images, authz, findMany, rows };
 }
 
 describe('Current media on personal history', () => {
@@ -92,6 +92,53 @@ describe('Current media on personal history', () => {
   afterEach(() => {
     jest.useRealTimers();
   });
+
+  it.each(['activities', 'registrations'])(
+    'preserves %s history but clears an invitation that expired during the read',
+    async (route) => {
+      const { service, images, findMany, rows } = personalLists();
+      const pending = { statusCode: 'pending', expiresAt: new Date(now.getTime() + 10) };
+      const media = rows.map((row, index) => ({
+        ...row,
+        visibilityCode: 'invitation',
+        invitations: index === 0 ? [pending] : [pending, { ...pending, statusCode: 'accepted' }],
+      }));
+      findMany.mockImplementation(({ where }) => {
+        if (where.statusCode === undefined) return Promise.resolve(rows);
+        jest.setSystemTime(pending.expiresAt);
+        return Promise.resolve(media);
+      });
+      if (route === 'activities') {
+        const result = await service.listMyActivitiesForApp(page, viewer);
+        expect(result.total).toBe(3);
+        expect(
+          result.items.map(({ coverImageUrl, location }) => [coverImageUrl, location]),
+        ).toEqual([
+          [null, ''],
+          ['cover-restricted', 'address-restricted'],
+          ['cover-staff', ''],
+        ]);
+        expect(result.items[0]).toMatchObject({
+          myRegistrationId: 'pass-allowed',
+          myRegistrationStatusCode: 'pass',
+        });
+      } else {
+        const result = await service.listMyForApp(page, viewer);
+        expect(result.total).toBe(3);
+        expect(result.items.map((item) => item.activityCoverImageUrl)).toEqual([
+          null,
+          'cover-restricted',
+          'cover-staff',
+        ]);
+        expect(result.items[0]).toMatchObject({ id: 'pass-allowed', statusCode: 'pass' });
+      }
+      expect(images.signCover.mock.calls.map(([row]) => row.coverImageKey)).toEqual([
+        'cover-restricted',
+        'cover-staff',
+      ]);
+      expect(findMany).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('never borrows another linked member’s scope after an identity mismatch', async () => {
     const { service, images, authz } = personalLists();

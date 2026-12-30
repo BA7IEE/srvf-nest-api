@@ -2647,6 +2647,109 @@ describe('AttachmentsService (characterization)', () => {
     });
   });
 
+  describe('invitation deadlines on activity attachments', () => {
+    const owner = { ownerType: 'activity', ownerId: 'invited' } as const;
+    const user = makeCurrentUser({ role: Role.USER, memberId: 'reader' });
+    const expiresAt = new Date(FIXED_DATE.getTime() + 20);
+    const pending = { statusCode: 'pending', expiresAt };
+    const invited = {
+      id: owner.ownerId,
+      statusCode: 'published',
+      visibilityCode: 'invitation',
+      initiatorMemberId: 'other',
+      invitations: [pending],
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: FIXED_DATE });
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    function fixture(offset: number) {
+      const prisma = makePrismaMock();
+      const settings = makeSettingsMock();
+      settings.getActiveSettings.mockImplementation(() => {
+        jest.setSystemTime(expiresAt.getTime() + offset);
+        return Promise.resolve(null);
+      });
+      const provider = makeProviderMock();
+      provider.generateDownloadUrl.mockResolvedValue({ url: 'synthetic-image' });
+      const rbac = makeRbacMock();
+      const service = makeService(prisma, { provider, settings, rbac });
+      const row = makeAttachmentRow(owner);
+      prisma.attachment.findFirst.mockResolvedValue(row);
+      prisma.attachment.findMany.mockResolvedValue([row]);
+      prisma.attachmentTypeConfig.findFirst.mockResolvedValue(
+        makeTypeConfig({ ownerTable: 'activity' }),
+      );
+      prisma.activity.findFirst.mockResolvedValue(invited);
+      prisma.activity.findMany.mockResolvedValue([invited]);
+      return { service, prisma, provider, rbac };
+    }
+
+    it.each(['one', 'by-owner', 'list', 'uploaded'])(
+      'stops %s if settings return at expiry',
+      async (route) => {
+        const { service, provider } = fixture(0);
+        const query = { page: 1, pageSize: 2 };
+        if (route === 'list' || route === 'uploaded') {
+          const result =
+            route === 'list' ? service.list(query, user) : service.listMyUploaded(query, user);
+          await expect(result).resolves.toMatchObject({ total: 0, items: [] });
+        } else {
+          const result =
+            route === 'one'
+              ? service.getById('att-1', user)
+              : service.listByOwner({ ...owner, ...query }, user);
+          await expect(result).rejects.toMatchObject({ biz: BizCode.ATTACHMENT_NOT_FOUND });
+        }
+        expect(provider.generateDownloadUrl).not.toHaveBeenCalled();
+      },
+    );
+
+    it('allows the last valid millisecond without subtracting a fixed signing margin', async () => {
+      const { service, provider } = fixture(-1);
+      await expect(service.getById('att-1', user)).resolves.toMatchObject({
+        accessUrl: 'synthetic-image',
+      });
+      expect(provider.generateDownloadUrl).toHaveBeenCalledTimes(1);
+    });
+
+    it('refills a mixed page from the same authorization snapshot without signing twice', async () => {
+      const { service, prisma, provider, rbac } = fixture(1);
+      const allowed = [
+        {
+          ...invited,
+          id: 'accepted',
+          invitations: [pending, { ...pending, statusCode: 'accepted' }],
+        },
+        {
+          ...invited,
+          id: 'later',
+          invitations: [{ ...pending, expiresAt: new Date(expiresAt.getTime() + 2) }, pending],
+        },
+        { ...invited, id: 'initiator', initiatorMemberId: user.memberId },
+      ];
+      const events = [invited, ...allowed];
+      prisma.activity.findMany.mockResolvedValue(events);
+      prisma.attachment.findMany.mockResolvedValue(
+        events.map(({ id }) => makeAttachmentRow({ ...owner, id, ownerId: id, key: id })),
+      );
+      const result = await service.list({ page: 1, pageSize: 2 }, user);
+      expect(result.total).toBe(3);
+      expect(result.items.map((item) => item.id)).toEqual(['accepted', 'later']);
+      expect(provider.generateDownloadUrl.mock.calls.map(([input]) => input)).toEqual([
+        expect.objectContaining({ key: 'accepted' }),
+        expect.objectContaining({ key: 'later' }),
+      ]);
+      expect(prisma.activity.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.attachment.findMany).toHaveBeenCalledTimes(1);
+      expect(rbac.can).toHaveBeenCalledTimes(1);
+    });
+  });
+
   // ============ I. list / listMyUploaded:逐条可见性 + me 路径不判 RBAC ============
   describe('list / listMyUploaded — visibility & no-RBAC', () => {
     it('list:逐条 ownership 过滤,total = 可见数量(不可见行不计入)', async () => {

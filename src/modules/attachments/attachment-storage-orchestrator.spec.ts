@@ -166,6 +166,7 @@ function harness(options: { strict?: boolean; head?: HeadObjectResult; headError
   const getCurrentLocator = jest
     .fn<Promise<StorageObjectLocator>, []>()
     .mockResolvedValue(CURRENT_COS);
+  const generateDownloadUrlAt = jest.fn().mockResolvedValue(signed);
   const provider = {
     getCurrentLocator,
     putObjectAt: jest.fn(),
@@ -174,7 +175,7 @@ function harness(options: { strict?: boolean; head?: HeadObjectResult; headError
     headObjectAt,
     readObjectPrefixAt: jest.fn(),
     hashObjectSha256At: jest.fn(),
-    generateDownloadUrlAt: jest.fn().mockResolvedValue(signed),
+    generateDownloadUrlAt,
   } as unknown as PinnedStorageProvider;
   // promoteBackfillAvailable 已随 backfill/reconcile 族迁入 AttachmentReconciliationService,
   // 故 spy 目标从「orchestrator 的私有方法」改为「注入的 reconciliation 依赖」——
@@ -200,6 +201,7 @@ function harness(options: { strict?: boolean; head?: HeadObjectResult; headError
   return {
     orchestrator,
     object,
+    generateDownloadUrlAt,
     getCurrentLocator,
     headObjectAt,
     noteBackfillCandidateAbsent,
@@ -314,6 +316,43 @@ describe('AttachmentStorageOrchestrator JIT locator candidates', () => {
         CURRENT_COS,
       ),
     ).toBe(false);
+  });
+
+  it('checks the read deadline again after the object checks and before requesting a link', async () => {
+    const { orchestrator, object, promote, generateDownloadUrlAt, updateMany, noteReadFailure } =
+      harness();
+    const deadline = Date.UTC(2026, 11, 30);
+    jest.useFakeTimers({ now: deadline - 1 });
+    try {
+      promote.mockImplementationOnce(() => {
+        jest.setSystemTime(deadline);
+        return Promise.resolve(true);
+      });
+      await expect(orchestrator.resolveDownloadUrl(object.key, 300, deadline)).resolves.toBeNull();
+      expect(promote).toHaveBeenCalledTimes(1);
+      expect(generateDownloadUrlAt).not.toHaveBeenCalled();
+      expect(updateMany).not.toHaveBeenCalled();
+      expect(noteReadFailure).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('discards the result if a request made before expiry finishes too late', async () => {
+    const { orchestrator, object, generateDownloadUrlAt, noteReadFailure } = harness();
+    const deadline = Date.UTC(2026, 11, 30);
+    jest.useFakeTimers({ now: deadline - 1 });
+    try {
+      generateDownloadUrlAt.mockImplementationOnce(() => {
+        jest.setSystemTime(deadline);
+        return Promise.resolve({ url: 'synthetic-image', expiresAt: new Date(deadline + 1000) });
+      });
+      await expect(orchestrator.resolveDownloadUrl(object.key, 300, deadline)).resolves.toBeNull();
+      expect(generateDownloadUrlAt).toHaveBeenCalledTimes(1);
+      expect(noteReadFailure).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('uses current COS for HEAD but reaches promotion before any DB linearization', async () => {

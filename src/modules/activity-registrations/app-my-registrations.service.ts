@@ -9,6 +9,10 @@ import { PrismaService } from '../../database/prisma.service';
 import { AppMyActivitiesService } from '../activities/app-my-activities.service';
 import { ListAppMyActivitiesQueryDto } from '../activities/dto/app/list-app-my-activities-query.dto';
 import { AppMyActivityListItemDto } from '../activities/dto/app/app-my-activity-list-item.dto';
+import {
+  mediaWithReadDeadlines,
+  selectMediaInvitations,
+} from '../activities/app-activity-visibility';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AppIdentityResolver } from '../users/app-identity.resolver';
 import {
@@ -100,21 +104,32 @@ export class AppMyRegistrationsService {
       this.appMyActivities.currentMediaForMember(activityIds, memberId, currentUser, {
         id: true,
         coverImageKey: true,
+        ...selectMediaInvitations(memberId),
       }),
     ]);
-    const mediaById = new Map(media.map((row) => [row.id, row]));
+    const mediaById = mediaWithReadDeadlines(media);
     const activityById = new Map(activities.map((a) => [a.id, a]));
 
     // P2-14 刀 A:mapper 是 static(拿不到 this.images),故签名在调用方解析后当入参传入
     // (与 activity-presenter / AppMyActivitiesService 同一处置)。
-    const items = await Promise.all(
+    const ready = await Promise.all(
       result.items.map(async (reg) => {
         const act = activityById.get(reg.activityId);
         const current = mediaById.get(reg.activityId);
         const cover =
-          act && current ? await this.images.signCover(current) : { coverImageUrl: null };
-        return AppMyRegistrationsService.toAppListItemDto(reg, act, cover);
+          act && current && Date.now() < current.readUntil
+            ? await this.images.signCover(current, current.readUntil)
+            : { coverImageUrl: null };
+        return { reg, act, current, cover };
       }),
+    );
+    const now = Date.now();
+    const items = ready.map(({ reg, act, current, cover }) =>
+      AppMyRegistrationsService.toAppListItemDto(
+        reg,
+        act,
+        current && now < current.readUntil ? cover : { coverImageUrl: null },
+      ),
     );
 
     return { items, total: result.total, page: result.page, pageSize: result.pageSize };

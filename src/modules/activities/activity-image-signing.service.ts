@@ -48,8 +48,12 @@ export interface ActivityImageKeySource extends ActivityCoverKeySource {
 export class ActivityImageSigningService {
   constructor(private readonly attachments: AttachmentsService) {}
 
-  async signCover(row: ActivityCoverKeySource): Promise<ActivitySignedCover> {
-    return { coverImageUrl: await this.attachments.resolveSignedUrlTrusted(row.coverImageKey) };
+  async signCover(row: ActivityCoverKeySource, readUntil = Infinity): Promise<ActivitySignedCover> {
+    const coverImageUrl =
+      readUntil === Infinity
+        ? await this.attachments.resolveSignedUrlTrusted(row.coverImageKey)
+        : await this.attachments.resolveSignedUrlTrusted(row.coverImageKey, readUntil);
+    return { coverImageUrl };
   }
 
   /**

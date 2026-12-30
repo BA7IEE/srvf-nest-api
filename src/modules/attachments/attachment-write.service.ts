@@ -155,18 +155,20 @@ export class AttachmentWriteService {
       },
       head,
     );
-    return this.uploadResponse(row, user);
+    return this.writeResponse(row, user);
   }
 
-  private async uploadResponse(
+  private async writeResponse(
     row: SafeAttachment,
     user: CurrentUserPayload,
   ): Promise<AttachmentResponseDto> {
-    // 直传及确认成功后仍须独立核对活动和附件的读取权限，不能只凭上传资格签发。
-    if (row.ownerType === 'activity' && !(await this.access.canViewAttachment(user, row))) {
+    // 上传、确认和编辑的回执仍须核对活动和附件的读取权限及其时限。
+    if (row.ownerType !== 'activity') return this.access.toResponseDto(row);
+    const activities = await this.access.visibleActivities([row], user);
+    if (!(await this.access.canViewAttachment(user, row, undefined, activities))) {
       return { ...row, accessUrl: null };
     }
-    return this.access.toResponseDto(row);
+    return this.access.toResponseDto(row, activities.get(row.ownerId));
   }
 
   // PATCH /api/admin/v1/attachments/:id
@@ -273,6 +275,7 @@ export class AttachmentWriteService {
     }
     // Editing metadata does not grant access to the file itself. Preserve update-only
     // roles while keeping their response out of the download URL resolution path.
+    if (updated.ownerType === 'activity') return this.writeResponse(updated, user);
     if (!(await this.access.canViewAttachment(user, updated))) {
       return { ...updated, accessUrl: null };
     }
@@ -590,7 +593,7 @@ export class AttachmentWriteService {
     auditMeta: AuditMeta,
   ): Promise<AttachmentResponseDto> {
     const row = await this.resolveUpload(dto, user, auditMeta);
-    return this.uploadResponse(row, user);
+    return this.writeResponse(row, user);
   }
 
   private async resolveUpload(

@@ -4,7 +4,11 @@ import type { CurrentUserPayload } from '../../common/decorators/current-user.de
 import { PageResultDto } from '../../common/dto/pagination.dto';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthzService } from '../authz/authz.service';
-import { visibleMemberActivityWhere } from './app-activity-visibility';
+import {
+  mediaWithReadDeadlines,
+  selectMediaInvitations,
+  visibleMemberActivityWhere,
+} from './app-activity-visibility';
 import { AppMyActivityListItemDto } from './dto/app/app-my-activity-list-item.dto';
 import { ListAppMyActivitiesQueryDto } from './dto/app/list-app-my-activities-query.dto';
 import { selectPlaceAudience, visibleLocation } from './app-activity-place-audience';
@@ -138,6 +142,7 @@ export class AppMyActivitiesService {
         id: true,
         coverImageKey: true,
         location: true,
+        ...selectMediaInvitations(memberId),
         ...selectPlaceAudience(memberId),
       }),
       this.prisma.activityRegistration.findMany({
@@ -172,10 +177,10 @@ export class AppMyActivitiesService {
     }
 
     const activityById = new Map(activities.map((a) => [a.id, a]));
-    const mediaById = new Map(media.map((row) => [row.id, row]));
+    const mediaById = mediaWithReadDeadlines(media);
 
     // 顺序保留 Stage 1 给出的 activityIds(已按 _max(createdAt) DESC 排序)。
-    const items: AppMyActivityListItemDto[] = [];
+    const ready = [];
     for (const activityId of activityIds) {
       const reg = picked.get(activityId);
       const act = activityById.get(activityId);
@@ -185,16 +190,24 @@ export class AppMyActivitiesService {
       // P2-14 刀 A:mapper 是 static(拿不到 this.images),故与 activity-presenter 同一处置:
       // 签名在调用方解析,结果当入参传进去。
       const current = mediaById.get(activityId);
-      items.push(
-        AppMyActivitiesService.toAppListItemDto(
-          reg,
-          act,
-          current ? await this.images.signCover(current) : { coverImageUrl: null },
-          current ? visibleLocation(current, current.location, null) : '',
-        ),
-      );
+      const cover =
+        current && Date.now() < current.readUntil
+          ? await this.images.signCover(current, current.readUntil)
+          : { coverImageUrl: null };
+      ready.push({ reg, act, current, cover });
     }
 
+    // 其它场次的图片也可能需要等待。返回整页时再次确认当前地点和封面。
+    const now = Date.now();
+    const items = ready.map(({ reg, act, current, cover }) => {
+      const readable = current && now < current.readUntil;
+      return AppMyActivitiesService.toAppListItemDto(
+        reg,
+        act,
+        readable ? cover : { coverImageUrl: null },
+        readable ? visibleLocation(current, current.location, null) : '',
+      );
+    });
     return { items, total, page, pageSize };
   }
 

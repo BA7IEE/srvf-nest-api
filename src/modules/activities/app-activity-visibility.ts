@@ -6,6 +6,7 @@ import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import type { AuthzService, VisibleActivityScope } from '../authz/authz.service';
 import { activeDepartmentMembershipWhere } from '../organizations/organization-audience-scope';
 import { adminDraftScope } from './activity-draft-access-query';
+import { isPrivateDraft } from './activity-draft-privacy';
 
 // 与后台详情共用普通用户可读状态。私人草稿的归属另行判断。
 export const ACTIVITY_STATUS_PUBLISHED = 'published';
@@ -66,18 +67,81 @@ export function memberActivityVisibilityWhere(
   };
 }
 
+// 只选本人邀请的状态和期限。按归属批量加载，不能让其他人的邀请延长本人的期限。
+export function selectMediaInvitations(memberId: string | null) {
+  return {
+    visibilityCode: true,
+    invitations: {
+      where: { memberId: memberId ?? { in: [] }, statusCode: { in: ['accepted', 'pending'] } },
+      select: { statusCode: true, expiresAt: true },
+    },
+  } as const satisfies Prisma.ActivitySelect;
+}
+
+type MediaInvitation = Prisma.ActivityGetPayload<{
+  select: ReturnType<typeof selectMediaInvitations>;
+}>;
+
+// 仅用于已可读的活动。返回排他的毫秒截止时间，Infinity 表示不依赖待接受邀请。
+// 多份待接受邀请中任意一份仍有效即可。没有对应证据时不再申请签发。
+function invitationReadUntil(row: MediaInvitation): number {
+  if (row.visibilityCode !== 'invitation') return Infinity;
+  let until = 0;
+  for (const invitation of row.invitations) {
+    if (invitation.statusCode === 'accepted') return Infinity;
+    if (invitation.statusCode === 'pending' && invitation.expiresAt.getTime() > until) {
+      until = invitation.expiresAt.getTime();
+    }
+  }
+  return until;
+}
+
+export function mediaWithReadDeadlines<T extends MediaInvitation & { id: string }>(rows: T[]) {
+  return new Map(rows.map((row) => [row.id, { ...row, readUntil: invitationReadUntil(row) }]));
+}
+
+export function selectAdminActivityMedia(memberId: string | null) {
+  return {
+    id: true,
+    statusCode: true,
+    publishedAt: true,
+    archivedFromStatusCode: true,
+    initiatorMemberId: true,
+    organizationId: true,
+    ...selectMediaInvitations(memberId),
+  } as const satisfies Prisma.ActivitySelect;
+}
+
+export function adminMediaReadUntil(
+  row: Prisma.ActivityGetPayload<{ select: ReturnType<typeof selectAdminActivityMedia> }>,
+  actor: CurrentUserPayload,
+  scope: VisibleActivityScope,
+): number {
+  // 已通过私稿归属或有独立办理、发起人依据时，不依赖待接受邀请。
+  if (
+    row.visibilityCode !== 'invitation' ||
+    isPrivateDraft(row) ||
+    scope.global ||
+    (actor.memberId && actor.memberId === row.initiatorMemberId) ||
+    scope.activityIds.includes(row.id) ||
+    scope.organizationIds.includes(row.organizationId)
+  )
+    return Infinity;
+  return invitationReadUntil(row);
+}
+
 // 后台附件按详情的办理范围或队员受众过滤，报名不参与判定。
 // 先交集原有私稿归属，再对正式活动限制可读状态与范围。管理权不覆盖他人私稿。
-export async function adminActivityMediaWhere(
+export async function adminActivityMediaQuery(
   tx: Prisma.TransactionClient,
   authz: AuthzService,
   actor: CurrentUserPayload,
   ids: string[],
-): Promise<Prisma.ActivityWhereInput> {
+) {
   const drafts = await adminDraftScope(tx, actor, ids);
   const scope = await authz.getActivityManagementScope(actor, tx);
   const where: Prisma.ActivityWhereInput = { deletedAt: null, AND: drafts };
-  if (scope.global && actor.role !== 'USER') return where;
+  if (scope.global && actor.role !== 'USER') return { where, scope };
   const formal: Prisma.ActivityWhereInput =
     actor.role === 'USER' ? { statusCode: { in: [...USER_VISIBLE_STATUS_CODES] } } : {};
   if (!scope.global) {
@@ -101,7 +165,7 @@ export async function adminActivityMediaWhere(
     },
     formal,
   ];
-  return where;
+  return { where, scope };
 }
 
 export function visibleMemberActivityWhere(
