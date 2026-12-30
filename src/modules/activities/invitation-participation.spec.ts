@@ -5,7 +5,7 @@ import { ActivityAccessService } from './activity-access.service';
 import { ActivityImageSigningService } from './activity-image-signing.service';
 import { AppActivitiesService } from './app-activities.service';
 import { departmentInvitationReads } from './app-activity-visibility';
-import { invitedSessions } from './department-invitation-read';
+import { invitedSessions, loadDepartmentInvitations } from './department-invitation-read';
 import {
   continuedInvitationSession,
   type AcceptedInvitation,
@@ -178,6 +178,40 @@ describe('接受邀请后原场的持续依据', () => {
     expect(
       continuedInvitationSession({ ...invite, ...patch }, receipt, history(start, wait, pass)),
     ).toBe(false);
+  });
+
+  it('旧键只按已锁本人和本次接受核回执，同活动操作对应多张时不推定', async () => {
+    const accepted = { ...invite, id: 'accepted', statusCode: 'accepted' };
+    const findMany = jest.fn().mockResolvedValue([accepted]);
+    const tx = {
+      activityInvitation: { findMany },
+      activityRegistrationRevision: { findMany: jest.fn().mockResolvedValue([receipt]) },
+      activityParticipationIdentity: { findMany: jest.fn().mockResolvedValue([history(start)]) },
+    } as unknown as Prisma.TransactionClient;
+    const viewer = { id: 'account', memberId: 'member' } as CurrentUserPayload;
+    const replay = () =>
+      loadDepartmentInvitations(tx, viewer, at, {
+        activityId: invite.activityId,
+        operationKey: key,
+      });
+    expect((await replay()).get('training')?.slots).toMatchObject([
+      { invitationId: 'accepted', sessionId: 's1' },
+    ]);
+    expect(findMany.mock.calls[0]).toMatchObject([
+      {
+        where: {
+          memberId: 'member',
+          member: { users: { some: { id: 'account', status: 'ACTIVE', deletedAt: null } } },
+          activityId: 'training',
+          operationKey: key,
+          statusCode: 'accepted',
+          revokedAt: null,
+          activity: { statusCode: 'published', visibilityCode: 'department', deletedAt: null },
+        },
+      },
+    ]);
+    findMany.mockResolvedValue([accepted, { ...accepted, id: 'conflict' }]);
+    expect(await replay()).toEqual(new Map());
   });
 
   it('同一页按报名和场次核对，不逐张邀请、逐个活动读历史', async () => {

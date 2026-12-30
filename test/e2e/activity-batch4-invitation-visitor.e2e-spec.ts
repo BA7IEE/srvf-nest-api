@@ -3,6 +3,7 @@ import { BindingScopeType, BindingStatus, MemberStatus, PrincipalType, Role } fr
 import request from 'supertest';
 import { BizCode } from '../../src/common/exceptions/biz-code.constant';
 import { PrismaService } from '../../src/database/prisma.service';
+import { ActivityCapacityBucketProjector } from '../../src/modules/activities/activity-capacity-bucket-projector';
 import { seedActivityResponsibilitySystemRoles } from '../fixtures/activity-responsibility.fixture';
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
@@ -588,8 +589,8 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       });
     }
 
-    async function scenario() {
-      const member = await createMember('d-reader');
+    async function scenario(reader?: Person) {
+      const member = reader ?? (await createMember('d-reader'));
       const { id } = await createPublishedActivity('department');
       const title = 'department-' + id;
       await grantManagedRegistrationAccess(id, owner);
@@ -852,11 +853,42 @@ describe('Activity batch4 invitation and visitor runtime', () => {
           sessions: [{ id: first.sessionId, positions: [{ id: first.positionIds[0] }] }],
         });
         await mine('pending');
-        await request(httpServer(app))
-          .patch('/api/app/v1/my/registrations/' + registrationId + '/cancel')
-          .set('Authorization', member.auth)
-          .send({})
-          .expect(200);
+        const cancel = () =>
+          request(httpServer(app))
+            .patch('/api/app/v1/my/registrations/' + registrationId + '/cancel')
+            .set('Authorization', member.auth)
+            .send({});
+
+        // 旧待审样本尚未建立名额账。缺账必须拒绝，整笔不动。
+        const missing = await facts();
+        expect(missing[6]).toHaveLength(0);
+        expectBizError(await cancel(), BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
+        expect(await facts()).toEqual(missing);
+
+        // 补齐正式发布时的三层名额投影，不重交、不触发先到先得分配。
+        await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "Activity" WHERE "id" = ${id} FOR UPDATE`;
+          await app.get(ActivityCapacityBucketProjector).apply(tx, id);
+        });
+        const ready = await facts();
+        expect(ready[6]).toHaveLength(otherPosition ? 6 : 5);
+        expect(ready[6].every((bucket) => bucket.occupied === 0)).toBe(true);
+        expect(ready.slice(0, 6)).toEqual(missing.slice(0, 6));
+        await mine('pending');
+        await cancel().expect(200);
+        const exited = await facts();
+        expect(exited[1]).toMatchObject([{ id: registrationId, statusCode: 'cancelled' }]);
+        expect(exited[3]).toMatchObject([{ currentStatusCode: 'cancelled', currentRevision: 2 }]);
+        expect(exited[4]).toHaveLength(2);
+        expect(exited[4]).toEqual(
+          expect.arrayContaining([
+            ...accepted[4],
+            expect.objectContaining({ revision: 2, statusCode: 'cancelled', sourceCode: 'self' }),
+          ]),
+        );
+        expect(exited[6]).toEqual(ready[6]);
+        expectBizError(await accept(invitationId, [first]), BizCode.ACTIVITY_NOT_FOUND);
+        expect(await facts()).toEqual(exited);
         await directory(false);
         for (const path of [appPath, pcPath, appPath + '/registration-insurance'])
           expectBizError(await get(path), BizCode.ACTIVITY_NOT_FOUND);
@@ -867,11 +899,65 @@ describe('Activity batch4 invitation and visitor runtime', () => {
         ).toBe('accepted');
       },
     );
+    // 同一名队员在原部门收到不同活动的邀请后一次调走。各例只改各自活动，
+    // 会停用队员、改保险或产生报名记录的样本另建本人，不能影响其它用例。
+    async function inviteToFirst(reader: Person) {
+      const item = await scenario(reader);
+      return { ...item, key: await item.send(item.first.sessionId) };
+    }
+
+    async function prepareReader() {
+      const reader = await createMember('d-reader');
+      const otherPerson = await inviteToFirst(reader);
+      const paused = await inviteToFirst(reader);
+      const deadline = await inviteToFirst(reader);
+      const revoked = await inviteToFirst(reader);
+      const multiple = await scenario(reader);
+      const second = await multiple.addSession();
+      const whole = await multiple.send();
+      const original = await multiple.send(multiple.first.sessionId);
+      const live = await multiple.send(second.sessionId);
+      const qualification = await inviteToFirst(reader);
+      const { id, get, appPath } = qualification;
+      const set = await prisma.activityQualificationRuleSet.create({
+        data: {
+          activityId: id,
+          version: 1,
+          statusCode: 'draft',
+          rules: {
+            create: {
+              ruleTypeCode: 'organization',
+              enforcementCode: 'block',
+              operator: 'in_subtree',
+              valueJson: { organizationIds: [organizationId] },
+              sortOrder: 1,
+            },
+          },
+        },
+      });
+      await prisma.activityQualificationRuleSet.update({
+        where: { id: set.id },
+        data: { statusCode: 'active' },
+      });
+      const beforeMove = await get(appPath).expect(200);
+      await transfer(reader);
+      return {
+        otherPerson,
+        paused,
+        deadline,
+        revoked,
+        multiple: { ...multiple, second, whole, original, live },
+        qualification: { ...qualification, beforeMove },
+      };
+    }
+    let invitations: Awaited<ReturnType<typeof prepareReader>>;
+    beforeAll(async () => {
+      invitations = await prepareReader();
+    });
+
     it('发给指定本人不能让同部门的另一人打开、代接或者拿到材料', async () => {
-      const { id, member, first, send, appPath, pcPath, post, get, facts } = await scenario();
+      const { id, first, key, appPath, pcPath, post, get, facts } = invitations.otherPerson;
       const other = await createMember('d-uninvited');
-      const key = await send(first.sessionId);
-      await transfer(member);
       await transfer(other);
       await get(appPath).expect(200);
       const initial = await facts();
@@ -894,30 +980,8 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     });
 
     it('调出部门后仅可看活动，另设原部门报名条件仍拒绝，原邀请保留', async () => {
-      const { member, id, first, get, appPath, send, accept, facts } = await scenario();
-      const key = await send(first.sessionId);
-      const set = await prisma.activityQualificationRuleSet.create({
-        data: {
-          activityId: id,
-          version: 1,
-          statusCode: 'draft',
-          rules: {
-            create: {
-              ruleTypeCode: 'organization',
-              enforcementCode: 'block',
-              operator: 'in_subtree',
-              valueJson: { organizationIds: [organizationId] },
-              sortOrder: 1,
-            },
-          },
-        },
-      });
-      await prisma.activityQualificationRuleSet.update({
-        where: { id: set.id },
-        data: { statusCode: 'active' },
-      });
-      expect((await get(appPath).expect(200)).body.data.qualification.resultCode).toBe('pass');
-      await transfer(member);
+      const { first, get, appPath, key, accept, facts, beforeMove } = invitations.qualification;
+      expect(beforeMove.body.data.qualification.resultCode).toBe('pass');
       expect((await get(appPath).expect(200)).body.data.qualification.resultCode).toBe('fail');
       const before = await facts();
       expectBizError(await accept(key, [first]), BizCode.ACTIVITY_QUALIFICATION_NOT_MET);
@@ -952,12 +1016,14 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       await get(appPath).expect(200);
     });
 
-    it.each(['paused', 'deadline', 'revoked', 'inactive'])(
+    it.each(['paused', 'deadline', 'revoked', 'inactive'] as const)(
       '部门外接邀等待活动锁时变为 %s，拒绝首笔且不留报名',
       async (reason) => {
-        const { member, id, first, send, accept, facts, directory, get, pcPath } = await scenario();
-        const key = await send(first.sessionId);
-        await transfer(member);
+        const { member, id, first, key, accept, facts, directory, get, pcPath } =
+          reason === 'inactive'
+            ? await inviteToFirst(await createMember('d-inactive'))
+            : invitations[reason];
+        if (reason === 'inactive') await transfer(member);
         await directory(true);
         const before = await facts();
         const response = await duringCreationWait(
@@ -1278,23 +1344,19 @@ describe('Activity batch4 invitation and visitor runtime', () => {
 
     it('撤销一张、过期一张，仅保留尚有效的本人邀请，不可借它接受原邀请', async () => {
       const {
-        member,
         appPath,
         managed,
         first,
-        addSession,
         directory,
         get,
         post,
-        send,
         accept,
         facts,
-      } = await scenario();
-      const second = await addSession();
-      const whole = await send();
-      const original = await send(first.sessionId);
-      const live = await send(second.sessionId);
-      await transfer(member);
+        second,
+        whole,
+        original,
+        live,
+      } = invitations.multiple;
       await post(
         managed + '/invitations/' + whole + '/revoke',
         { reason: '合成撤回' },

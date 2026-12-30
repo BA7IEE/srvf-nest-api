@@ -5,9 +5,9 @@ import {
 import { AuthzService } from '../authz/authz.service';
 import {
   assertRegistrationAudience,
-  departmentInvitationReads,
   needsDepartmentInvitation,
 } from '../activities/app-activity-visibility';
+import { loadDepartmentInvitations } from '../activities/department-invitation-read';
 import { Injectable } from '@nestjs/common';
 import { type ActivityInvitation, Prisma } from '@prisma/client';
 import { lockRegistrationAppRole } from './registration-app-admission';
@@ -269,14 +269,10 @@ export class RegistrationCommandService {
       }
       if (retry) {
         // 旧键只取本次仍有依据的本人回执。另一份新邀请不能替它续期。
-        const grants = await departmentInvitationReads(
-          input.tx,
-          actor,
-          input.memberId,
-          new Date(),
-          undefined,
-          { id: activity.id },
-        );
+        const grants = await loadDepartmentInvitations(input.tx, actor, new Date(), {
+          activityId: invitation.activityId,
+          operationKey: input.dto.operationKey,
+        });
         if (!grants.get(activity.id)?.slots.some((slot) => slot.invitationId === invitation.id)) {
           throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
         }

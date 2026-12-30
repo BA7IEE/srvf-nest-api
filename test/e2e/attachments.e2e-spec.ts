@@ -652,10 +652,17 @@ describe('attachments 主模块', () => {
         });
         await mine(false);
         expectBizError(await get(details, authHeader), BizCode.ATTACHMENT_NOT_FOUND);
-        const hidden = await get(path + '/by-owner', authHeader)
-          .query(owner)
+        expectBizError(
+          await get(path + '/by-owner', authHeader).query(owner),
+          BizCode.ATTACHMENT_NOT_FOUND,
+        );
+        const filtered = await get(path, authHeader).query(owner).expect(200);
+        expect(filtered.body.data).toMatchObject({ total: 0, items: [] });
+        const emptyActivity = await published('Visible without attachments');
+        const empty = await get(path + '/by-owner', authHeader)
+          .query({ ownerType: 'activity', ownerId: emptyActivity.id })
           .expect(200);
-        expect(hidden.body.data).toMatchObject({ total: 0, items: [] });
+        expect(empty.body.data).toMatchObject({ total: 0, items: [] });
         expect(sign).not.toHaveBeenCalled();
 
         const handler = await prisma.rbacRole.create({

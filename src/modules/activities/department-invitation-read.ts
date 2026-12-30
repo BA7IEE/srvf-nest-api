@@ -17,14 +17,15 @@ type Slot = {
 export type DepartmentInvitationAccess = { readUntil: number; slots: Slot[] };
 export type DepartmentInvitationReads = ReadonlyMap<string, DepartmentInvitationAccess>;
 
-// 只取原范围之外、当前队员本人的部门活动。不能作为自主报名、代报或后台办理的依据。
-// 调用方把下列查询和活动列表/计数、详情或附件放在同一份快照里。
+// 列表、详情及附件在同一快照内排除已有独立资格的活动。回执只核对已锁定的那次操作，
+// 不把普通读取资格当作录取依据，也不能让另一张有效邀请代替旧回执。
 export async function loadDepartmentInvitations(
   tx: Prisma.TransactionClient,
   actor: CurrentUserPayload,
   now: Date,
-  independent: Prisma.ActivityWhereInput,
-  activityFilter?: Prisma.ActivityWhereInput,
+  query:
+    | { independent: Prisma.ActivityWhereInput; activityFilter?: Prisma.ActivityWhereInput }
+    | { activityId: string; operationKey: string },
 ): Promise<DepartmentInvitationReads> {
   const access = new Map<string, DepartmentInvitationAccess>();
   const memberId = actor.memberId;
@@ -34,6 +35,10 @@ export async function loadDepartmentInvitations(
     where: {
       memberId,
       revokedAt: null,
+      // 保留同活动、同操作的所有候选。发现不止一张对应的接受记录时仍拒绝。
+      ...('operationKey' in query
+        ? { activityId: query.activityId, operationKey: query.operationKey, statusCode: 'accepted' }
+        : {}),
       member: {
         status: 'ACTIVE',
         deletedAt: null,
@@ -43,9 +48,13 @@ export async function loadDepartmentInvitations(
         statusCode: 'published',
         visibilityCode: 'department',
         deletedAt: null,
-        NOT: independent,
-        // 和目录条件一致，避免其它活动的短时邀请干扰这一页。
-        ...(activityFilter ? { AND: activityFilter } : {}),
+        ...('independent' in query
+          ? {
+              NOT: query.independent,
+              // 和目录条件一致，避免其它活动的短时邀请干扰这一页。
+              ...(query.activityFilter ? { AND: query.activityFilter } : {}),
+            }
+          : {}),
       },
       AND: [
         {

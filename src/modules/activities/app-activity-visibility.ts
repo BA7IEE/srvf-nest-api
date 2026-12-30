@@ -35,14 +35,17 @@ export function departmentActivityWhere(
   memberId: string | null,
   now: Date,
   scope?: VisibleActivityScope,
+  use: 'include' | 'exclude' = 'include',
 ): Prisma.ActivityWhereInput {
   if (scope?.global) return { visibilityCode: 'department' };
   const eligible: Prisma.ActivityWhereInput[] = [];
   if (memberId) {
-    // 邀请例外会取本条件的反集，旧活动的发起人可能为空，不能让 SQL 的 NULL 吞掉这类邀请。
-    eligible.push(hostDepartmentMemberWhere(memberId, now), {
-      AND: [{ initiatorMemberId: { not: null } }, { initiatorMemberId: memberId }],
-    });
+    // 只有邀请查询要取反集。SQL 中 NOT (NULL = 本人) 仍为空，要先排除空发起人。
+    const initiator = { initiatorMemberId: memberId };
+    eligible.push(
+      hostDepartmentMemberWhere(memberId, now),
+      use === 'exclude' ? { AND: [{ initiatorMemberId: { not: null } }, initiator] } : initiator,
+    );
   }
   if (scope?.organizationIds.length)
     eligible.push({ organizationId: { in: scope.organizationIds } });
@@ -61,13 +64,10 @@ export async function departmentInvitationReads(
   activityFilter?: Prisma.ActivityWhereInput,
 ): Promise<DepartmentInvitationReads> {
   if (!actor || !memberId || actor.memberId !== memberId || scope?.global) return new Map();
-  return loadDepartmentInvitations(
-    tx,
-    actor,
-    now,
-    departmentActivityWhere(memberId, now, scope),
+  return loadDepartmentInvitations(tx, actor, now, {
+    independent: departmentActivityWhere(memberId, now, scope, 'exclude'),
     activityFilter,
-  );
+  });
 }
 
 export function memberActivityVisibilityWhere(
