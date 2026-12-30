@@ -14349,6 +14349,51 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppInitialDraftConfirmationDto": {
+    "properties": {
+      "hash": {
+        "description": "与本次响应配对，送审时作为 expectedInitialDraftHash 原样传入",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string",
+      },
+      "positions": {
+        "items": {
+          "$ref": "#/components/schemas/AppManagedActivitySessionPositionDto",
+        },
+        "type": "array",
+      },
+      "qualificationRules": {
+        "$ref": "#/components/schemas/AppActivityQualificationRulesDto",
+      },
+      "registrationForm": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AppManagedRegistrationFormDto",
+          },
+        ],
+        "nullable": true,
+        "type": "object",
+      },
+      "sessions": {
+        "items": {
+          "$ref": "#/components/schemas/AppManagedActivitySessionDto",
+        },
+        "type": "array",
+      },
+      "templateResolution": {
+        "$ref": "#/components/schemas/ActivityTemplateResolutionResponseDto",
+      },
+    },
+    "required": [
+      "templateResolution",
+      "qualificationRules",
+      "hash",
+      "sessions",
+      "positions",
+      "registrationForm",
+    ],
+    "type": "object",
+  },
   "AppInlineCreationPlaceDto": {
     "properties": {
       "addressText": {
@@ -14668,6 +14713,14 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
           "type": "string",
         },
         "type": "array",
+      },
+      "initialDraftConfirmation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AppInitialDraftConfirmationDto",
+          },
+        ],
+        "description": "仅本人可核对的初发草稿。使用本次活动详情和这里的全部场次、岗位、报名表、资格规则及模板解析结果，不与其他分页或缓存拼接。",
       },
       "initiator": {
         "allOf": [
@@ -40042,6 +40095,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "提交发布审核的明确确认；只能为 true",
         "example": true,
         "type": "boolean",
+      },
+      "expectedInitialDraftHash": {
+        "description": "本次核对的本人草稿 initialDraftConfirmation.hash。仅与同一详情中的内容配对，过期请重新核对。省略兼容旧调用。",
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string",
       },
       "expectedRegistrationFormVersion": {
         "description": "已确认的报名表版本；null 表示无自定义表，省略兼容旧调用",
@@ -130285,6 +130343,15 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
             "type": "string",
           },
         },
+        {
+          "description": "请求本人初次送审的同版核对资料；不可用时不返回该资料",
+          "in": "query",
+          "name": "includeInitialDraftConfirmation",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+          },
+        },
       ],
       "responses": {
         "200": {
@@ -146814,13 +146881,14 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               "schema": {
                 "properties": {
                   "code": {
-                    "description": "20032: 活动已有待处理的发布审核; 20143: 相同操作标识已用于不同的发布审核内容,请更换操作标识; 20152: 活动分配方式与既有分配批次不一致; 20172: 引用的指标定义不可用，请重新选择; 21036: 报名表版本不匹配或已失效",
+                    "description": "20032: 活动已有待处理的发布审核; 20143: 相同操作标识已用于不同的发布审核内容,请更换操作标识; 20152: 活动分配方式与既有分配批次不一致; 20172: 引用的指标定义不可用，请重新选择; 21036: 报名表版本不匹配或已失效; 20144: 发布审核预期的活动快照已变化,请刷新后重新提交",
                     "enum": [
                       20032,
                       20143,
                       20152,
                       20172,
                       21036,
+                      20144,
                     ],
                     "example": 20032,
                     "type": "integer",
@@ -146844,7 +146912,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
               },
             },
           },
-          "description": "活动已有待处理的发布审核(code=20032) / 相同操作标识已用于不同的发布审核内容,请更换操作标识(code=20143) / 活动分配方式与既有分配批次不一致(code=20152) / 引用的指标定义不可用，请重新选择(code=20172) / 报名表版本不匹配或已失效(code=21036)",
+          "description": "活动已有待处理的发布审核(code=20032) / 相同操作标识已用于不同的发布审核内容,请更换操作标识(code=20143) / 活动分配方式与既有分配批次不一致(code=20152) / 引用的指标定义不可用，请重新选择(code=20172) / 报名表版本不匹配或已失效(code=21036) / 发布审核预期的活动快照已变化,请刷新后重新提交(code=20144)",
         },
       },
       "security": [
