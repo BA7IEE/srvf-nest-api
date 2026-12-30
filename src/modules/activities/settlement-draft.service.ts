@@ -27,6 +27,7 @@ import {
 } from './activity-contribution-settlement.service';
 import type { ContributionRegimeCode } from './activity-contribution-settlement-policy';
 import { readReturnedAwards } from './settlement-reviewed-points';
+import { readPolicyHours, type PolicyHours } from './settlement-policy-hours';
 import { validateManualHoursEvidence } from './settlement-hours-evidence-query';
 
 // ===== 活动改造 v1.1 第 2 批第二刀:结算草稿生成(合同 §5.9)=====
@@ -134,7 +135,12 @@ function contributionLimitBasis(activityType: string, role: string) {
 }
 
 // 待定原因(不进 DB,只在返回值里;见文件头偏离说明)。
-type SettlementEvidence = ProjectorPunchEvent & { attested: boolean };
+type SettlementEvidence = ProjectorPunchEvent & {
+  attested: boolean;
+  sessionId: string;
+  positionId: string | null;
+  memberId: string;
+};
 const PENDING_NO_PUNCH_EVENT = 'no_punch_event';
 const PENDING_OPEN_SEGMENT = 'open_segment';
 const PENDING_PUNCH_CHAIN_CONFLICT = 'punch_chain_conflict';
@@ -525,6 +531,10 @@ export class SettlementDraftService {
           run.id,
           run.currentSubmittedVersion,
         );
+        const policy =
+          draft.contributionRegimeCode === 'policy_v1'
+            ? await readPolicyHours(tx, input.activityId)
+            : undefined;
         // One lock, version and in-transaction authorization for the whole batch.
         // Only domain errors are collected. Any failure aborts the transaction.
         const results: SettlementDraftItemUpdateResult[] = [];
@@ -549,6 +559,7 @@ export class SettlementDraftService {
                 },
                 batch,
                 awards.get(item.participationIdentityId)?.points.toNumber(),
+                policy,
               ),
             );
           } catch (error) {
@@ -574,6 +585,7 @@ export class SettlementDraftService {
     input: SettlementDraftItemUpdateInput,
     batch: boolean,
     reviewedPoints?: number,
+    policy?: PolicyHours,
   ): Promise<SettlementDraftItemUpdateResult> {
     const { reason } = input;
     const legacy = frozenContributionRegime(draft.contributionRegimeCode) === 'legacy';
@@ -616,13 +628,12 @@ export class SettlementDraftService {
     const checked = await validateManualHoursEvidence(tx, input.activityId, [input], {
       requireServiceDay: true,
       legacyDraftResult: legacy ? input.resultCode : undefined,
+      policy,
     });
     const { segments, effectiveHours } = checked.get(identity.id)!;
     if (invalidNonAttendance)
       throw new BizException(batch ? ATTENDANCE_MESSAGES.notPresent : BizCode.BAD_REQUEST);
-    const recognizedServiceHours = legacy
-      ? effectiveHours.toNumber()
-      : input.recognizedServiceHours;
+    const recognizedServiceHours = effectiveHours.toNumber();
     let recognizedContributionPoints = legacy ? 0 : input.recognizedContributionPoints;
 
     const existing = await tx.participantSettlementResultRevision.findUnique({
@@ -831,6 +842,9 @@ export class SettlementDraftService {
       select: {
         id: true,
         participationIdentityId: true,
+        sessionId: true,
+        memberId: true,
+        positionId: true,
         eventTypeCode: true,
         sourceCode: true,
         receivedAt: true,
@@ -848,6 +862,9 @@ export class SettlementDraftService {
       const bucket = byIdentity.get(row.participationIdentityId);
       const event: SettlementEvidence = {
         attested: manualAttendanceKind(row) !== null,
+        sessionId: row.sessionId,
+        positionId: row.positionId,
+        memberId: row.memberId,
         id: row.id,
         eventTypeCode: row.eventTypeCode,
         occurredAt: row.occurredAt,
@@ -1391,9 +1408,12 @@ export class SettlementDraftService {
           )
         : new Map<string, DraftContributionBasis>();
     if (regime === 'policy_v1') {
+      const policy = await readPolicyHours(tx, activityId);
       for (const item of items) {
         if (item.decision !== 'machine_determined') continue;
         const id = item.participationIdentityId;
+        if (policy(item, eventsByIdentity.get(id) ?? [], projectionByIdentity.get(id) ?? []))
+          item.calculatedServiceHours = 0;
         const role = roleByIdentityId.get(id) ?? DEFAULT_ATTENDANCE_ROLE_CODE;
         const basis = contributionLimitBasis(activity.activityTypeCode, role);
         if (basis) breakdowns.set(id, basis);

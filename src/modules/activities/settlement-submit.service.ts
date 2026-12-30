@@ -24,6 +24,7 @@ import {
 } from './settlement-submission-validator';
 import { frozenContributionRegime } from './activity-contribution-settlement.service';
 import { createOrdinaryTimeRoot, hasTimeCutover } from './ordinary-time-root';
+import { validatePolicySubmissionHours } from './settlement-policy-submission-hours';
 import { validateLegacySubmission } from './settlement-legacy-submission';
 
 // ===== 活动改造 v1.1 第 2 批第三刀:提交不可变 SettlementVersion(合同 §5.10)=====
@@ -471,6 +472,13 @@ export class SettlementSubmitService {
       );
     }
 
+    if (input.contributionProof)
+      await validatePolicySubmissionHours(
+        tx,
+        input.activityId,
+        input.contributionProof.timeRevisionId,
+        rows,
+      );
     const contributionTotals = input.contributionProof
       ? await tx.participantContributionEvaluation.groupBy({
           by: ['participationIdentityId'],

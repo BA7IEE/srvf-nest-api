@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { ATTENDANCE_MESSAGES, BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import { assertManualHoursWithinEvidence } from './settlement-manual-hours-policy';
+import { verifyPolicyHours, type PolicyHours } from './settlement-policy-hours';
 import { rebuildServiceSegments } from './settlement-segment-projector';
 
 /** Caller holds Activity → run locks. No independent transaction or writes. */
@@ -15,12 +16,19 @@ export async function validateManualHoursEvidence(
     recognizedServiceHours: Prisma.Decimal | number;
     recognizedContributionPoints?: Prisma.Decimal | number;
   }[],
-  options?: { requireServiceDay: boolean; legacyDraftResult?: string; legacySubmission?: boolean },
+  options?: {
+    requireServiceDay: boolean;
+    legacyDraftResult?: string;
+    legacySubmission?: boolean;
+    policy?: PolicyHours;
+    policySubmit?: boolean;
+  },
 ) {
   const verified = new Map<
     string,
     ReturnType<typeof rebuildServiceSegments> & {
       effectiveHours: Prisma.Decimal;
+      training: boolean;
       memberId: string;
       roleCode: string;
       manual: boolean;
@@ -36,6 +44,7 @@ export async function validateManualHoursEvidence(
     select: {
       id: true,
       memberId: true,
+      sessionId: true,
       position: options?.legacySubmission ? { select: { attendanceRoleCode: true } } : false,
       session: {
         select: {
@@ -49,6 +58,9 @@ export async function validateManualHoursEvidence(
         select: {
           id: true,
           eventTypeCode: true,
+          memberId: true,
+          sessionId: true,
+          positionId: true,
           sourceCode: true,
           receivedAt: true,
           eventKey: true,
@@ -90,13 +102,25 @@ export async function validateManualHoursEvidence(
         confirmed.add(segment.sourceCheckInEventId);
       }
     }
-    const effectiveHours = assertManualHoursWithinEvidence(
+    const actual = assertManualHoursWithinEvidence(
       hours,
       projection,
       confirmed,
       options?.legacySubmission ? item.resultCode : options?.legacyDraftResult,
     );
+    const training =
+      options?.policy?.(identity, identity.punchEvents, projection.segments) ?? false;
+    if (
+      options?.policy &&
+      item.resultCode !== 'present' &&
+      projection.segments.some((s) => s.resultCode === 'valid')
+    )
+      throw new BizException(ATTENDANCE_MESSAGES.correctPunch);
+    const effectiveHours = options?.policy
+      ? verifyPolicyHours(hours, actual, training, !!options.policySubmit)
+      : actual;
     verified.set(item.participationIdentityId, {
+      training,
       ...projection,
       effectiveHours,
       memberId: identity.memberId,
