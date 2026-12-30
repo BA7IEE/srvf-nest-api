@@ -30,6 +30,14 @@ const oldRequest = { confirmation: true, operationKey: 'old-weekend-key' };
 const oldDigest = '5c3fe3d195013be9546820671f4a57d55d9cec162edff1cce758747b1d634398';
 const ownerCheck = 'activity_owner_participation_intent_check';
 const recruitmentCheck = 'activity_publish_reviews_recruitment_check';
+// Existing internal IDs also include UUIDs. These fixed examples all start with a digit.
+const uuid = {
+  signer: '01234567-89ab-4cde-8fab-012345678901',
+  member: '10112233-4455-4677-8899-aabbccddeeff',
+  session: '23456789-abcd-4ef0-9123-456789abcdef',
+  position: '34567890-ABCD-4EF0-A234-56789ABCDEF0',
+  department: '45678901-2345-4678-bcde-f0123456789a',
+};
 const approval = {
   schemaVersion: 1,
   confirmedByUserId: 'userA',
@@ -332,6 +340,12 @@ describe('普通活动本人选择和招募范围，非空 178 → 179（独占 
       { ...approval, sessions: { s1: [], s2: ['p2'] } },
       {
         ...approval,
+        confirmedByUserId: uuid.signer,
+        confirmedMemberId: uuid.member,
+        sessions: { [uuid.session]: [uuid.position], s1: [] },
+      },
+      {
+        ...approval,
         confirmedByUserId: 'userB',
         confirmedMemberId: 'memberB',
         basisHash: 'b'.repeat(64),
@@ -415,6 +429,8 @@ describe('普通活动本人选择和招募范围，非空 178 → 179（独占 
       ['team', []],
       ['departments', { departments: { orgA: true } }],
       ['members', { members: { memberA: true, memberB: true } }],
+      ['departments', { departments: { [uuid.department]: true } }],
+      ['members', { members: { [uuid.member]: true, memberA: true } }],
     ] as const;
     for (const [mode, targets] of choices) {
       expect(await recruit(mode, targets)).toBe(1);
@@ -431,6 +447,47 @@ describe('普通活动本人选择和招募范围，非空 178 → 179（独占 
     expect(await recruit(null, undefined)).toBe(1);
     expect(await recruit('none', [], 'direct')).toBe(1);
     expect(await recruit(null, undefined, 'direct')).toBe(1);
+    expect(await rows()).toEqual(oldRows);
+  });
+
+  it('每个内部编号都拒绝纯数字、畸形 UUID、联系方式和正文，失败不留半份选择', async () => {
+    for (const id of [
+      '',
+      '13800001234',
+      '0123456789ab4cde8fab012345678901',
+      '01234567-89ab-4cde-8fab-01234567890',
+      '01234567-89ab-4cde-8fab-01234567890G',
+      '01234567-89ab4-cde-8fab-012345678901',
+      '01234567-89ab-4cde-8fab-012345678901x',
+      '01234567-89ab-4cde-8fab-012345678901@example.invalid',
+      '请帮我报名',
+    ]) {
+      for (const choice of [
+        { ...approval, confirmedByUserId: id },
+        { ...approval, confirmedMemberId: id },
+        { ...approval, sessions: { [id]: [] } },
+        { ...approval, sessions: { s1: [id] } },
+      ]) {
+        await rejected(intent(choice), ownerCheck);
+      }
+      await rejected(recruit('members', { members: { [id]: true } }), recruitmentCheck);
+      await rejected(recruit('departments', { departments: { [id]: true } }), recruitmentCheck);
+    }
+    await rejected(
+      intent({ ...approval, sessions: { [uuid.session]: [uuid.position, 'p2'] } }),
+      ownerCheck,
+    );
+    const departments = { departments: { [uuid.department]: true } };
+    const members = { members: { [uuid.member]: true } };
+    await rejected(recruit('departments', members), recruitmentCheck);
+    await rejected(recruit('members', departments), recruitmentCheck);
+    await rejected(recruit('members', { ...members, ...departments }), recruitmentCheck);
+    expect(
+      await db.$queryRaw`SELECT count(*)::int AS changed
+      FROM "Activity" a JOIN activity_publish_reviews r ON r."activityId" = a.id
+      WHERE a."ownerParticipationIntent" IS NOT NULL OR r."recruitmentModeCode" IS NOT NULL
+         OR r."recruitmentTargets" IS NOT NULL`,
+    ).toEqual([{ changed: 0 }]);
     expect(await rows()).toEqual(oldRows);
   });
 

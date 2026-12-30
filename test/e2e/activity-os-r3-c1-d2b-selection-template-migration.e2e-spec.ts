@@ -460,7 +460,15 @@ describe('C1 D2b nonempty 111 to 112 upgrade', () => {
             "SELECT (to_jsonb(a) - ARRAY['metricRequirementCode','selectedMetricSetVersionId','selectedMetricSetDefinitionHash','metricSelectionRevision','timePolicySelectionRevision','currentTimePolicySelectionRevisionId','contributionPolicySelectionRevision','currentContributionPolicySelectionRevisionId'])::text FROM \"Activity\" a ORDER BY id",
           ),
         ),
-      ).toEqual({ ...JSON.parse(before), isOnline: false, locationSupplement: null });
+      ).toEqual({
+        ...JSON.parse(before),
+        isOnline: false,
+        locationSupplement: null,
+        ownerParticipationIntent: null,
+      });
+      expect(
+        sql('SELECT count(*) FROM "Activity" WHERE "ownerParticipationIntent" IS NOT NULL'),
+      ).toBe('0');
       expect(
         sql(
           'SELECT row_to_json(s)::text FROM (SELECT "timePolicySelectionRevision","currentTimePolicySelectionRevisionId" FROM "Activity" ORDER BY id) s',

@@ -184,7 +184,7 @@ describe('disposable CI source binding, no database or authentication', () => {
       });
       expect(typeof definition).toBe('string');
       expect(createHash('sha256').update(definition).digest('hex')).toBe(
-        '2aac22e72e2ea0b93d8b1c0b5d905b4f1e397aa9d131a8643640bba86b92577c',
+        '810b07882bb2fa915ce4f959df90e409403a3ba5f105b2135667021c59bbe642',
       );
       expect(base).toStrictEqual(previous.base);
       expect(current.supplemental).toStrictEqual(previous.supplemental);

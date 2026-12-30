@@ -43,7 +43,7 @@ export const HUMAN_ITEM_MIGRATION = Object.freeze({
 });
 export const ACTIVITY_INTENT_MIGRATION = Object.freeze({
   name: '20261230031000_activity_participation_intent_and_recruitment',
-  sha256: '9c3655f1fc85b008449dfccd3c6ecf89a9a3873d57bcc785bdfd63f0e39207e9',
+  sha256: '8531c41baf0668058049c62bfe9607b0de89b6d8e9fca81315233822221062b2',
 });
 const successors: readonly MigrationSource[] = Object.freeze([
   MILESTONE_MIGRATION,
