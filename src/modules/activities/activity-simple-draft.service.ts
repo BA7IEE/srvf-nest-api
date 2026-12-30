@@ -334,6 +334,7 @@ export class ActivitySimpleDraftService {
       if (locationRequired && position.locationRequired === false) {
         throw new BizException(BizCode.ACTIVITY_SESSION_LOCATION_POLICY_INVALID);
       }
+      const overrides = simpleActivityOverrideColumns(instance, current.activity);
       await tx.activity.update({
         where: { id: activityId },
         data: {
@@ -343,7 +344,7 @@ export class ActivitySimpleDraftService {
           endAt,
           location: input.location,
           isOnline: input.isOnline ?? current.activity.isOnline,
-          ...simpleActivityOverrideColumns(instance),
+          ...overrides,
           registrationDeadline:
             instance.registrationDeadline === null ? null : new Date(instance.registrationDeadline),
         },
@@ -458,7 +459,7 @@ export class ActivitySimpleDraftService {
           'description',
           'registrationNotes',
           ...(gradesChanged ? ['qualificationRuleSets'] : []),
-          ...Object.keys(simpleActivityOverrideColumns(instance)).filter(
+          ...Object.keys(overrides).filter(
             (field) => !['capacity', 'description', 'registrationNotes'].includes(field),
           ),
           'places',

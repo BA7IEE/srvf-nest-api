@@ -168,6 +168,7 @@ function facts(
       startAt: new Date('2099-05-01T07:00:00.000Z'),
       endAt: new Date('2099-05-01T12:00:00.000Z'),
       registrationDeadline: new Date('2099-04-30T12:00:00.000Z'),
+      isPublicRegistration: true,
       registrationModeCode: 'open_apply',
       visibilityCode: 'internal',
       requiresInsurance: false,
@@ -204,6 +205,28 @@ function compact(result: ReturnType<typeof evaluateActivityPublishReadiness>) {
 }
 
 describe('ActivityPublishReadinessService (Activity OS R2 / B4)', () => {
+  it('发布检查按实际开关和可见性核对，未设置方式的普通旧活动保留原开关', () => {
+    for (const [visibilityCode, registrationModeCode, isPublicRegistration, blocked] of [
+      ['invitation', 'open_apply', true, true],
+      ['invitation', null, false, true],
+      ['department', 'open_apply', false, true],
+      ['internal', 'invitation_only', true, true],
+      ['department', null, false, false],
+      ['internal', 'open_apply', true, false],
+      ['invitation', 'invitation_only', false, false],
+    ] as const) {
+      const result = evaluateActivityPublishReadiness(
+        facts({ activity: { visibilityCode, registrationModeCode, isPublicRegistration } }),
+        REFERENCE_TIME,
+      );
+      expect(
+        result.blockers.some(
+          (issue) => issue.code === 'VISIBILITY_OR_REGISTRATION_MODE_INCOMPLETE',
+        ),
+      ).toBe(blocked);
+    }
+  });
+
   it('报名截止可留空或等于边界，拒绝已过及晚于活动开始的截止时间', () => {
     const { startAt } = facts().activity;
     for (const [registrationDeadline, rejected] of [
@@ -831,6 +854,7 @@ function loadedActivity(selectedTemplateVersionId: string | null) {
     startAt: new Date('2099-05-01T07:00:00.000Z'),
     endAt: new Date('2099-05-01T12:00:00.000Z'),
     registrationDeadline: new Date('2099-04-30T12:00:00.000Z'),
+    isPublicRegistration: true,
     registrationModeCode: 'open_apply',
     visibilityCode: 'internal',
     requiresInsurance: false,

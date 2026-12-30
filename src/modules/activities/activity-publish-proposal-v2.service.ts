@@ -1,4 +1,8 @@
 import {
+  assertRegistrationPublishable,
+  registrationWriteColumns,
+} from './activity-registration-write';
+import {
   assertMapLocations,
   assertLocationEdit,
   cleanSupplement,
@@ -909,6 +913,7 @@ export class ActivityPublishProposalV2Service {
       true,
       expectedRegistrationFormVersion,
     );
+    assertRegistrationPublishable(current.activity);
     this.assertProposalValid(current.activity, current.sessions);
     assertMapLocations(current.activity, current.sessions);
     const metric = this.currentV7MetricSelection(current);
@@ -1067,6 +1072,7 @@ export class ActivityPublishProposalV2Service {
     this.applySessionCollections(sessions, dto);
     this.applyPositionCollections(sessions, dto);
     this.sortCollections(sessions);
+    assertRegistrationPublishable(activity);
     this.assertProposalValid(activity, sessions);
     assertMapLocations(activity, sessions);
 
@@ -1717,6 +1723,7 @@ export class ActivityPublishProposalV2Service {
         }),
       );
     }
+    assertRegistrationPublishable(snapshot.activity);
     // 「本次由 scheduled 变成 cancelled」的场次必须在 applySessions 落库**之前**读 ——
     // 落库之后 DB 里全是 cancelled,分不出「这次刚取消」与「上次就已经取消」,联动会对
     // 早已取消的场次重复发通知。一次查完,不逐个场次查。
@@ -4775,7 +4782,9 @@ export class ActivityPublishProposalV2Service {
       ...directValues
     } = patch;
     if (directValues.content !== undefined) assertActivityMarkdown(directValues.content);
+    const registration = registrationWriteColumns(activity, patch);
     assignDefined(activity, directValues);
+    Object.assign(activity, registration);
     if (patch.location !== undefined) activity.location = patch.location.trim();
     if (patch.locationSupplement !== undefined)
       activity.locationSupplement = cleanSupplement(patch.locationSupplement);

@@ -1,3 +1,4 @@
+import { registrationWriteColumns } from './activity-registration-write';
 import type { ActivityCreationLogin } from './activity-creation-login';
 import { assertDraftVisible } from './activity-draft-privacy';
 import {
@@ -816,18 +817,23 @@ export class ActivityFromTemplateService {
     if (args.instance?.content !== undefined) {
       await assertActivityMarkdownReferences(args.tx, null, args.instance.content);
     }
+    const defaults = this.activityCreateData({
+      input: materializedInput,
+      templateVersionId: template.id,
+      activityTypeCode: template.activityTypeCode,
+      definition,
+      requestHash,
+      initiatorMemberId,
+    });
+    const overrides = {
+      ...(args.quickVisibility === undefined ? {} : { visibilityCode: args.quickVisibility }),
+      ...args.instance,
+    };
     const created = await args.tx.activity.create({
       data: {
-        ...this.activityCreateData({
-          input: materializedInput,
-          templateVersionId: template.id,
-          activityTypeCode: template.activityTypeCode,
-          definition,
-          requestHash,
-          initiatorMemberId,
-        }),
-        ...(args.quickVisibility === undefined ? {} : { visibilityCode: args.quickVisibility }),
-        ...(args.instance === undefined ? {} : simpleActivityOverrideColumns(args.instance)),
+        ...defaults,
+        // 与原始模板比较，避免把模板内的冲突先收窄后又误判为主动重新开放。
+        ...simpleActivityOverrideColumns(overrides, definition.activity),
         ...(hasMetricSelection(definition)
           ? metricSelectionColumns(definition.metricSelection)
           : {}),
@@ -1442,15 +1448,15 @@ export class ActivityFromTemplateService {
     }
     if (activity.registrationNotes !== undefined)
       data.registrationNotes = activity.registrationNotes;
-    if (activity.isPublicRegistration !== undefined) {
-      data.isPublicRegistration = activity.isPublicRegistration;
-    }
     if (activity.requiresInsurance !== undefined)
       data.requiresInsurance = activity.requiresInsurance;
-    if (activity.registrationModeCode !== undefined) {
-      data.registrationModeCode = activity.registrationModeCode;
-    }
-    data.visibilityCode = activity.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY;
+    Object.assign(
+      data,
+      registrationWriteColumns(
+        {},
+        { ...activity, visibilityCode: activity.visibilityCode ?? DEFAULT_ACTIVITY_VISIBILITY },
+      ),
+    );
     if (activity.defaultLocationRequired !== undefined) {
       data.defaultLocationRequired = activity.defaultLocationRequired;
     }

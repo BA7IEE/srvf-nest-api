@@ -1,3 +1,4 @@
+import { assertRegistrationPublishable } from './activity-registration-write';
 import { assertLocationEdit, cleanSupplement, invalidMapLocation } from './activity-map-location';
 import { assertActivityMarkdownReferences } from './activity-markdown';
 import { Injectable } from '@nestjs/common';
@@ -35,6 +36,8 @@ const proposalActivitySelect = {
   registrationDeadline: true,
   registrationNotes: true,
   isPublicRegistration: true,
+  visibilityCode: true,
+  registrationModeCode: true,
   requiresInsurance: true,
   registrationSchema: true,
   content: true,
@@ -148,6 +151,18 @@ export class ActivityProposalValidator {
         ? null
         : (activityPatch.locationLatitude ?? current.locationLatitude?.toString() ?? null),
     };
+    // V1 只冻结公开开关，不能悄悄忽略对可见性或报名方式的更改。
+    if (
+      (activityPatch.visibilityCode !== undefined &&
+        activityPatch.visibilityCode !== current.visibilityCode) ||
+      (activityPatch.registrationModeCode !== undefined &&
+        activityPatch.registrationModeCode !== current.registrationModeCode)
+    )
+      throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+    assertRegistrationPublishable({
+      ...current,
+      isPublicRegistration: activity.isPublicRegistration,
+    });
     this.assertOrganizationUnchanged(current.organizationId, activity.organizationId);
     const positions =
       submittedPositions === undefined

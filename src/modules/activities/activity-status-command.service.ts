@@ -1,3 +1,4 @@
+import { assertRegistrationPublishable } from './activity-registration-write';
 import { assertDraftVisible } from './activity-draft-privacy';
 import { assertNoUnpublishedQualificationRules } from './activity-publish-review-access';
 import { assertStoredMapLocations } from './activity-map-location';
@@ -213,6 +214,7 @@ export class ActivityStatusCommandService {
       if (!transition.allowed) {
         throw new BizException(transition.biz);
       }
+      assertRegistrationPublishable(current);
       await assertStoredMapLocations(tx, current.id);
       await assertNoUnpublishedQualificationRules(id, tx);
       const { nextStatusCode } = transition;
@@ -316,6 +318,7 @@ export class ActivityStatusCommandService {
         { type: 'activity', id },
         tx,
       );
+      assertRegistrationPublishable(current);
       if (!current.isPublicRegistration) {
         throw new BizException(BizCode.BAD_REQUEST);
       }

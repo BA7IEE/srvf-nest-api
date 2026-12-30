@@ -1,3 +1,4 @@
+import { registrationWriteColumns } from './activity-registration-write';
 import { isPrivateDraft } from './activity-draft-privacy';
 import { assertMapLocations } from './activity-map-location';
 import { createHash, randomUUID } from 'node:crypto';
@@ -514,10 +515,9 @@ export class ActivityLifecycleService {
           terminateRequestHash: null,
           attendanceDeclaredCompleteAt: null,
           attendanceDeclaredCompleteByUserId: null,
-          isPublicRegistration: source.isPublicRegistration,
+          ...registrationWriteColumns({}, source),
           requiresInsurance: source.requiresInsurance,
-          registrationModeCode: source.registrationModeCode,
-          visibilityCode: source.visibilityCode,
+
           defaultCheckInRadiusMeters: source.defaultCheckInRadiusMeters,
           defaultLocationRequired: source.defaultLocationRequired,
           archiveWaitingDays: source.archiveWaitingDays,

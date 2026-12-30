@@ -1,3 +1,4 @@
+import { registrationIsConsistent } from './activity-registration-write';
 import { isActivityVisibility } from './activity-visibility-codes';
 import { templateChoiceReceipt, skipsImplicitTemplate } from './activity-simple-origin';
 import { Injectable } from '@nestjs/common';
@@ -152,6 +153,7 @@ export interface ActivityPublishReadinessFacts {
     readonly startAt: Date;
     readonly endAt: Date;
     readonly registrationDeadline: Date | null;
+    readonly isPublicRegistration: boolean;
     readonly registrationModeCode: string | null;
     readonly visibilityCode: string | null;
     readonly requiresInsurance: boolean;
@@ -686,6 +688,7 @@ export function evaluateActivityPublishReadiness(
   if (
     activity.visibilityCode === null ||
     !isActivityVisibility(activity.visibilityCode) ||
+    !registrationIsConsistent(activity) ||
     !REGISTRATION_MODE_CODES.has(resolvedRegistrationMode)
   ) {
     addIssue(issues, 'VISIBILITY_OR_REGISTRATION_MODE_INCOMPLETE', 'activity.visibilityCode');
@@ -800,6 +803,7 @@ export class ActivityPublishReadinessService {
         startAt: true,
         endAt: true,
         registrationDeadline: true,
+        isPublicRegistration: true,
         registrationModeCode: true,
         visibilityCode: true,
         requiresInsurance: true,
@@ -953,6 +957,7 @@ export class ActivityPublishReadinessService {
         startAt: activity.startAt,
         endAt: activity.endAt,
         registrationDeadline: activity.registrationDeadline,
+        isPublicRegistration: activity.isPublicRegistration,
         registrationModeCode: activity.registrationModeCode,
         visibilityCode: activity.visibilityCode,
         requiresInsurance: activity.requiresInsurance,

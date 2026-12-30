@@ -1,3 +1,7 @@
+import {
+  assertRegistrationPublishable,
+  registrationIsConsistent,
+} from './activity-registration-write';
 import { assertIndependentReviewer } from './activity-publish-review-identity';
 import {
   EffectivePreviewDto,
@@ -305,6 +309,7 @@ export class ActivityPublishReviewService {
         capacity,
         ...data
       } of activities) {
+        if (data.statusCode === 'draft' && !registrationIsConsistent(data)) continue;
         if (
           !(await this.authz.can(
             actor,
@@ -436,8 +441,7 @@ export class ActivityPublishReviewService {
       );
       if (await tx.activityPublishReview.count({ where: { activityId, status: 'pending' } }))
         throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_PENDING);
-      if (initial && a.visibilityCode === 'invitation' && a.isPublicRegistration)
-        throw new BizException(BizCode.ACTIVITY_STATUS_INVALID);
+      if (initial) assertRegistrationPublishable(a);
       if (initial) ensureInitialPublishable(a);
       else if (a.statusCode !== 'published') throw mismatch();
       const check = async () => {
@@ -767,6 +771,9 @@ export class ActivityPublishReviewService {
             endAt: true,
             registrationDeadline: true,
             initiatorMemberId: true,
+            visibilityCode: true,
+            registrationModeCode: true,
+            isPublicRegistration: true,
             content: true,
             allocationModeCode: true,
           },
@@ -839,6 +846,11 @@ export class ActivityPublishReviewService {
               changeSnapshot.activity.allocationModeCode ?? activity.allocationModeCode,
           });
         }
+        assertRegistrationPublishable({
+          ...activity,
+          isPublicRegistration:
+            changeSnapshot?.activity.isPublicRegistration ?? activity.isPublicRegistration,
+        });
         const liveSessionCount = await tx.activitySession.count({
           where: { activityId: review.activityId, deletedAt: null, statusCode: 'scheduled' },
         });
@@ -1401,6 +1413,7 @@ export class ActivityPublishReviewService {
     } else if (activity.statusCode !== 'published') {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH);
     }
+    assertRegistrationPublishable(snapshot.activity);
     if (!snapshot.sessions.some((session) => session.statusCode === 'scheduled')) {
       throw new BizException(BizCode.ACTIVITY_PUBLISH_REVIEW_LIVE_SESSION_REQUIRED);
     }
