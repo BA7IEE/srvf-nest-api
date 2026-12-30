@@ -82,6 +82,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
   let organizationId: string;
   let actorAuthHeader: string;
   let actorUserId: string;
+  let actorMemberId: string;
   let sequence = 0;
 
   beforeAll(async () => {
@@ -115,6 +116,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     });
     await prisma.user.update({ where: { id: actor.id }, data: { memberId: actorMember.id } });
     actorUserId = actor.id;
+    actorMemberId = actorMember.id;
     actorAuthHeader = (await loginAs(app, actor.username)).authHeader;
   });
 
@@ -404,6 +406,21 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     });
   }
 
+  async function appointSubmitter(activityId: string) {
+    return prisma.activityResponsibilityAssignment.create({
+      data: {
+        activityId,
+        memberId: actorMemberId,
+        responsibilityType: 'owner',
+        canManageRegistrations: true,
+        canManageAttendance: true,
+        status: 'active',
+        assignedByUserId: actorUserId,
+        source: 'publish',
+      },
+    });
+  }
+
   async function hoursWriteState(fixture: SettlementFixture) {
     return {
       results: await prisma.participantSettlementResultRevision.findMany({
@@ -530,6 +547,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       where: { settlementVersionId: fixture.draftVersionId },
       data: { resultCode: 'leave' },
     });
+    await appointSubmitter(fixture.activityId);
     const before = await hoursWriteState(fixture);
     const response = await request(httpServer(app))
       .post(`/api/app/v1/my/managed-activities/${fixture.activityId}/settlement/submit`)
@@ -967,8 +985,95 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     });
   });
 
+  it.each(['submit', 'resubmit'] as const)(
+    '即使持有全局权限，移交后保留协办也不能办理或重放 %s',
+    async (kind) => {
+      const fixture = await createSettlementFixture(
+        kind === 'resubmit' ? { submittedStatus: 'returned' } : {},
+      );
+      const { activityId } = fixture;
+      const assignment = await appointSubmitter(activityId);
+      const url =
+        '/api/app/v1/my/managed-activities/' +
+        activityId +
+        '/settlement/' +
+        (kind === 'resubmit' ? 'versions/' + fixture.submittedVersionId + '/resubmit' : 'submit');
+      const send = (key: string) =>
+        request(httpServer(app)).post(url).set('Authorization', actorAuthHeader).send({
+          operationKey: key,
+          expectedDraftVersion: fixture.draftVersion,
+          evidenceSealId: fixture.evidenceSealId,
+          confirmation: true,
+        });
+      const key = 'before-transfer-' + activityId;
+      const accepted = await send(key).expect(200);
+      const replay = await send(key).expect(200);
+      expect(replay.body.data.settlementVersionId).toBe(accepted.body.data.settlementVersionId);
+      const state = async () => ({
+        ...(await hoursWriteState(fixture)),
+        run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+          where: { activityId },
+          include: { versions: { orderBy: { version: 'asc' } } },
+        }),
+      });
+      const before = await state();
+      let waiting!: Promise<request.Response>;
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${activityId} FOR UPDATE`;
+          const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          waiting = send(key).then((r) => r);
+          await waitFor(
+            async () =>
+              (
+                await tx.$queryRaw<
+                  { waiting: boolean }[]
+                >`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND ${pid}=ANY(pg_blocking_pids(pid))) AS waiting`
+              )[0].waiting,
+            { timeoutMs: 3000, message: '重放未进入活动锁等待' },
+          );
+          await tx.activityResponsibilityAssignment.update({
+            where: { id: assignment.id },
+            data: { status: 'revoked', endedAt: new Date(), endedByUserId: actorUserId },
+          });
+          await tx.activityResponsibilityAssignment.createMany({
+            data: [
+              {
+                activityId,
+                memberId: fixture.participants[0].memberId,
+                responsibilityType: 'owner',
+                canManageRegistrations: true,
+                canManageAttendance: true,
+                status: 'active',
+                assignedByUserId: actorUserId,
+                source: 'transfer',
+              },
+              {
+                activityId,
+                memberId: actorMemberId,
+                responsibilityType: 'collaborator',
+                canManageRegistrations: false,
+                canManageAttendance: true,
+                status: 'active',
+                assignedByUserId: actorUserId,
+                source: 'transfer',
+              },
+            ],
+          });
+        },
+        { timeout: 10000 },
+      );
+      for (const response of [await waiting, await send(key), await send('new-' + activityId)]) {
+        expect(response.status).toBe(403);
+        expect(response.body.code).toBe(BizCode.RBAC_FORBIDDEN.code);
+      }
+      expect(await state()).toEqual(before);
+    },
+  );
+
   it('resubmit 在 returned 后创建新的 SettlementVersion，而不是复活旧版', async () => {
     const fixture = await createSettlementFixture({ submittedStatus: 'returned' });
+    await appointSubmitter(fixture.activityId);
     const before = await prisma.attendanceSettlementVersion.count({
       where: { settlementRun: { activityId: fixture.activityId } },
     });

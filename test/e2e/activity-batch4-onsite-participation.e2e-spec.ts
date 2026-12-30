@@ -1,3 +1,4 @@
+import { ActivityResponsibilityGrantProjector } from '../../src/modules/activities/activity-responsibility-grant-projector';
 import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import type { INestApplication } from '@nestjs/common';
 import {
@@ -109,6 +110,21 @@ describe('activity batch4 onsite participation', () => {
       skipDuplicates: true,
     });
 
+    // 本套件的精简角色夹具只带现场权限。送审使用本场负责人及原送审码。
+    const submitPermission = await prisma.permission.upsert({
+      where: { code: 'activity.settlement-submit.record' },
+      update: {},
+      create: {
+        code: 'activity.settlement-submit.record',
+        module: 'activity',
+        action: 'settlement-submit',
+        resourceType: 'record',
+      },
+    });
+    await prisma.rolePermission.createMany({
+      data: [{ permissionId: submitPermission.id, roleId: roleIds['activity-owner'] }],
+      skipDuplicates: true,
+    });
     const [manager, unprivileged, superUser, unlinked] = await Promise.all([
       createTestUser(app, { username: 'onsite-participation-manager', role: Role.USER }),
       createTestUser(app, { username: 'onsite-participation-unpriv', role: Role.USER }),
@@ -1782,7 +1798,7 @@ describe('activity batch4 onsite participation', () => {
       .expect(200);
     const submitted = await request(httpServer(app))
       .post(base + '/submit')
-      .set('Authorization', superAuth)
+      .set('Authorization', managerAuth)
       .send({
         expectedDraftVersion,
         operationKey: 'submit-through-paper',
@@ -1841,7 +1857,7 @@ describe('activity batch4 onsite participation', () => {
       .expect(200);
     const submitted = await request(httpServer(app))
       .post(base + '/submit')
-      .set('Authorization', superAuth)
+      .set('Authorization', managerAuth)
       .send({
         expectedDraftVersion,
         operationKey: 'submit-through-ledger',
@@ -1959,6 +1975,7 @@ describe('activity batch4 onsite participation', () => {
     await ensureTrainingPoints();
     const scenario = await createScenario({ ...PAST, withPosition: true });
     const base = managed(scenario) + '/settlement';
+    let ownerAuth = managerAuth;
     const paper = async (id: string) =>
       attendanceRecord(
         scenario,
@@ -1971,13 +1988,13 @@ describe('activity batch4 onsite participation', () => {
         ],
         'unlock-paper-' + ++sequence,
       ).expect(201);
-    const unlock = (expectedSealId: string, auth = managerAuth) =>
+    const unlock = (expectedSealId: string, auth = ownerAuth) =>
       request(httpServer(app))
         .post(managed(scenario) + '/evidence-seals/unlock')
         .set('Authorization', auth)
         .send({ expectedSealId });
     const read = () =>
-      request(httpServer(app)).get(base).set('Authorization', managerAuth).expect(200);
+      request(httpServer(app)).get(base).set('Authorization', ownerAuth).expect(200);
     const first = await addOnsite(scenario);
     await paper(first);
     const initial = (await sealScenario(scenario).expect(200)).body.data.sealId as string;
@@ -2004,7 +2021,7 @@ describe('activity batch4 onsite participation', () => {
         .expect(200);
       const response = await request(httpServer(app))
         .post(base + '/submit')
-        .set('Authorization', superAuth)
+        .set('Authorization', ownerAuth)
         .send({
           expectedDraftVersion,
           evidenceSealId: seal,
@@ -2051,6 +2068,47 @@ describe('activity batch4 onsite participation', () => {
       gapCode: 'draft_version_stale',
       count: 1,
     });
+    // 由兼有审核权限的新负责人重提，继续验证两审均不得自审。
+    const next = await makeReviewer('unlock-submitter');
+    const activityId = scenario.activityId;
+    await prisma.$transaction(async (tx) => {
+      await tx.activityResponsibilityAssignment.updateMany({
+        where: { activityId, memberId: managerMemberId, status: 'active' },
+        data: { status: 'ended', endedAt: new Date(), endedByUserId: managerUserId },
+      });
+      const grant = app.get(ActivityResponsibilityGrantProjector);
+      const now = new Date();
+      await grant.endAssignmentBindings({
+        tx,
+        activityId,
+        memberId: managerMemberId,
+        responsibilityType: 'owner',
+        canManageRegistrations: true,
+        canManageAttendance: true,
+        now,
+      });
+      const assigned = await tx.activityResponsibilityAssignment.create({
+        data: {
+          activityId,
+          memberId: next.memberId,
+          responsibilityType: 'owner',
+          canManageRegistrations: true,
+          canManageAttendance: true,
+          status: 'active',
+          assignedByUserId: managerUserId,
+          source: 'transfer',
+        },
+      });
+      await grant.projectOwner({
+        tx,
+        activityId,
+        memberId: next.memberId,
+        assignmentId: assigned.id,
+        actorUserId: managerUserId,
+        now,
+      });
+    });
+    ownerAuth = next.authHeader;
     const current = await send([first, second], freshSeal);
     expect(current).not.toBe(id);
     const body = {
@@ -2069,7 +2127,7 @@ describe('activity batch4 onsite participation', () => {
         .post(url(current) + '/first-approve')
         .set('Authorization', auth)
         .send(body);
-    expectBizError(await review(superAuth), BizCode.SETTLEMENT_SELF_FIRST_REVIEW_FORBIDDEN);
+    expectBizError(await review(ownerAuth), BizCode.SETTLEMENT_SELF_FIRST_REVIEW_FORBIDDEN);
     const revised = (await review(reviewer.authHeader).expect(200)).body.data
       .settlementVersionId as string;
     expect(revised).not.toBe(current);
@@ -2081,7 +2139,7 @@ describe('activity batch4 onsite participation', () => {
         .post(url(revised) + '/final-approve')
         .set('Authorization', auth)
         .send(finalCommand);
-    expectBizError(await approve(superAuth), BizCode.SETTLEMENT_SELF_FINAL_REVIEW_FORBIDDEN);
+    expectBizError(await approve(ownerAuth), BizCode.SETTLEMENT_SELF_FINAL_REVIEW_FORBIDDEN);
     expectBizError(await approve(reviewer.authHeader), BizCode.SETTLEMENT_SAME_REVIEWER_FORBIDDEN);
     const detail = (
       await request(httpServer(app))
@@ -2139,7 +2197,7 @@ describe('activity batch4 onsite participation', () => {
     const complete = () =>
       request(httpServer(app))
         .post(managed(scenario) + '/complete')
-        .set('Authorization', managerAuth);
+        .set('Authorization', ownerAuth);
     const finished = await complete().expect(200);
     expect(finished.body.data).toEqual({
       activityId: scenario.activityId,
@@ -2630,7 +2688,7 @@ describe('activity batch4 onsite participation', () => {
       const submit = (operationKey: string) =>
         request(httpServer(app))
           .post(base + '/submit')
-          .set('Authorization', superAuth)
+          .set('Authorization', managerAuth)
           .send({
             operationKey,
             expectedDraftVersion,
@@ -2892,7 +2950,7 @@ describe('activity batch4 onsite participation', () => {
       const submit = (operationKey: string) =>
         request(httpServer(app))
           .post(base + '/submit')
-          .set('Authorization', superAuth)
+          .set('Authorization', managerAuth)
           .send({
             operationKey,
             expectedDraftVersion,
@@ -3045,7 +3103,7 @@ describe('activity batch4 onsite participation', () => {
     await edit(0.25).expect(200);
     const submission = await request(httpServer(app))
       .post(base + '/submit')
-      .set('Authorization', superAuth)
+      .set('Authorization', managerAuth)
       .send({
         expectedDraftVersion,
         operationKey: 'submit-short-transfer',
@@ -3103,7 +3161,7 @@ describe('activity batch4 onsite participation', () => {
     const id = (
       await request(httpServer(app))
         .post(base + '/submit')
-        .set('Authorization', superAuth)
+        .set('Authorization', managerAuth)
         .send({
           expectedDraftVersion,
           evidenceSealId,
@@ -3319,7 +3377,7 @@ describe('activity batch4 onsite participation', () => {
     expect(updated.body.data.items).toMatchObject(items);
     const submitted = await request(httpServer(app))
       .post(base + '/submit')
-      .set('Authorization', superAuth)
+      .set('Authorization', managerAuth)
       .send({
         operationKey: 'paper-submit',
         expectedDraftVersion,

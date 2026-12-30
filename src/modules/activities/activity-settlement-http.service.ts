@@ -43,6 +43,7 @@ import {
   SettlementReviewService,
   type SettlementReviewActionCode,
 } from './settlement-review.service';
+import { ActivityResponsibilityPolicy } from './activity-responsibility-policy';
 import { SettlementSubmitService } from './settlement-submit.service';
 import { canonicalize } from './settlement-content-hash';
 import { readSettlementFirstReviewerUserId } from './settlement-review-query.service';
@@ -360,6 +361,7 @@ export class ActivitySettlementHttpService {
     private readonly closure: ActivityClosureService,
     private readonly participationTime: ParticipationTimeTruthQueryService,
     private readonly identities: AppIdentityResolver,
+    private readonly responsibility: ActivityResponsibilityPolicy,
     @Optional() private readonly contributions?: ActivityContributionSettlementQueryService,
     @Optional() private readonly timeQueries?: ActivityTimeSettlementQueryService,
     @Optional() private readonly config?: ConfigService,
@@ -1236,6 +1238,7 @@ export class ActivitySettlementHttpService {
     auditMeta: AuditMeta,
   ): Promise<SettlementHttpSubmitResult> {
     await this.assertCanActivity(currentUser, ACTIVITY_SETTLEMENT_ACTION.submit, activityId);
+    await this.responsibility.assertOwner(this.prisma, activityId, currentUser);
     const returned = await this.prisma.attendanceSettlementVersion.findFirst({
       where: {
         id: returnedVersionId,
@@ -1247,7 +1250,7 @@ export class ActivitySettlementHttpService {
     if (returned.statusCode !== 'returned') {
       throw new BizException(BizCode.SETTLEMENT_RESUBMIT_VERSION_NOT_RETURNED);
     }
-    return await this.submit(activityId, command, currentUser, auditMeta);
+    return this.submitAfterAccessCheck(activityId, command, currentUser, auditMeta);
   }
 
   async submit(
@@ -1257,6 +1260,16 @@ export class ActivitySettlementHttpService {
     auditMeta: AuditMeta,
   ): Promise<SettlementHttpSubmitResult> {
     await this.assertCanActivity(currentUser, ACTIVITY_SETTLEMENT_ACTION.submit, activityId);
+    await this.responsibility.assertOwner(this.prisma, activityId, currentUser);
+    return this.submitAfterAccessCheck(activityId, command, currentUser, auditMeta);
+  }
+
+  private async submitAfterAccessCheck(
+    activityId: string,
+    command: SettlementHttpSubmitCommand,
+    currentUser: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ): Promise<SettlementHttpSubmitResult> {
     const result = await this.submitter.submit(
       {
         activityId,
@@ -1267,7 +1280,17 @@ export class ActivitySettlementHttpService {
       },
       currentUser,
       auditMeta,
-      (tx) => this.recheckAppWriter(tx, currentUser, ACTIVITY_SETTLEMENT_ACTION.submit, activityId),
+      async (tx) => {
+        // 交接后原负责人可能仍是考勤协办。两把锁后、读取旧回执前再核本场负责人。
+        const actor = await this.recheckAppWriter(
+          tx,
+          currentUser,
+          ACTIVITY_SETTLEMENT_ACTION.submit,
+          activityId,
+        );
+        await this.responsibility.assertOwner(tx, activityId, actor);
+        return actor;
+      },
     );
     const version = await this.prisma.attendanceSettlementVersion.findUniqueOrThrow({
       where: { id: result.settlementVersionId },

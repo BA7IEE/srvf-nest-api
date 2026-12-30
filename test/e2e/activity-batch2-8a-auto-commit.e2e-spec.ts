@@ -244,18 +244,11 @@ describe('第 2 批第 ⑧a 刀 —— generate dispatch → worker auto commit 
       })),
     });
 
-    const owner = await prisma.member.create({
-      data: {
-        memberNo: `${tag}-owner`,
-        ...memberIdentityData(`${tag} 负责人`),
-        gradeCode: 'level-2',
-      },
-      select: { id: true },
-    });
+    if (!submitter.memberId) throw new Error('送审负责人缺少队员绑定');
     await prisma.activityResponsibilityAssignment.create({
       data: {
         activityId: activity.id,
-        memberId: owner.id,
+        memberId: submitter.memberId,
         responsibilityType: 'owner',
         canManageRegistrations: true,
         canManageAttendance: true,
@@ -341,7 +334,7 @@ describe('第 2 批第 ⑧a 刀 —— generate dispatch → worker auto commit 
       activityId: activity.id,
       sessionId: session.id,
       sealId: seal.id,
-      ownerMemberId: owner.id,
+      ownerMemberId: submitter.memberId,
       memberIds,
       identityIds,
     };
