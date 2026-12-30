@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:5d1df6f634d42abfd00956bd0fcebde0d2b38d5a6fe7e75b5035bfd078f80991
+// inputDigest: sha256:d7ae8349cdeda1242ad804f570ba27ba7cf0ab2e57f824bb1b4744534b2b4fe0
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -972,7 +972,7 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedPunchReviewControllerReceipt(activityId: string, sessionId: string, body: AppManagedCorrectionReceiptQueryDto): Promise<ApiEnvelope<AppManagedCorrectionReceiptDto>> {
       return fetcher<AppManagedCorrectionReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/correction-receipt`, body });
     },
-    /** 考勤责任人特殊提前离场闭合；固定零时长零分 [auth] */
+    /** 仅按原操作号和原参数查回历史提前离场回执，不再新增清零记录 [auth] */
     AppManagedActivityOnsitePunchesControllerEarlyClose(activityId: string, sessionId: string, body: EarlyDepartureCloseAppManagedOnsitePunchDto): Promise<ApiEnvelope<AppActivityPunchReceiptDto>> {
       return fetcher<AppActivityPunchReceiptDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/onsite/sessions/${sessionId}/early-departure-close`, body });
     },

@@ -460,7 +460,7 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
   async function createLiveOpenSourceForOnsiteWriter() {
     const row = await activity();
     const now = new Date();
-    const startAt = new Date(now.getTime() - 5 * 60_000);
+    const startAt = new Date(now.getTime() - 60 * 60_000);
     const endAt = new Date(now.getTime() + 60 * 60_000);
     await prisma.activity.update({
       where: { id: row.id },
@@ -511,7 +511,7 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
         populationIncluded: true,
       },
     });
-    const checkInAt = new Date(now.getTime() - 60_000);
+    const checkInAt = new Date(now.getTime() - 45 * 60_000);
     const checkIn = await prisma.attendancePunchEvent.create({
       data: {
         activityId: row.id,
@@ -1215,7 +1215,7 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
     expect(await prisma.activityMetricCandidateSource.count({ where: { candidateId } })).toBe(0);
   });
 
-  it('waits for the real onsite early-close transaction and then snapshots only its committed segment', async () => {
+  it('waits for the real onsite proxy checkout transaction and then snapshots only its committed segment', async () => {
     jest.spyOn(app.get(ActivityWorkflowGate), 'isV11Enabled').mockReturnValue(true);
     await grant(['activity.outcome.calculate', 'activity.outcome.read']);
     const fixture = await createLiveOpenSourceForOnsiteWriter();
@@ -1239,20 +1239,21 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
     const closing = request(httpServer(app))
       .post(
         `/api/app/v1/my/managed-activities/${fixture.row.id}` +
-          `/onsite/sessions/${fixture.session.id}/early-departure-close`,
+          `/onsite/sessions/${fixture.session.id}/proxy-punch`,
       )
       .set('Authorization', auth)
       .send({
         participationIdentityId: fixture.identity.id,
         eventKey: key(),
-        reason: 'C3-1 候选锁等待现场提前离场',
+        actionCode: 'check_out',
+        reason: 'C3-1 候选锁等待现场代签退',
       })
       .then((response) => response);
     const blockerPid = await Promise.race([
       auditEntered,
       closing.then((response) => {
         throw new Error(
-          `Expected early-close to reach the audit hook, received HTTP ${response.status}`,
+          `Expected proxy checkout to reach the audit hook, received HTTP ${response.status}`,
         );
       }),
     ]);
@@ -1267,7 +1268,7 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
         },
         {
           timeoutMs: 5000,
-          message: 'candidate did not wait for the real onsite early-close activity lock',
+          message: 'candidate did not wait for the real onsite proxy checkout activity lock',
         },
       );
     } finally {
@@ -1280,7 +1281,7 @@ describe('C3-1 candidate HTTP and real transaction closure', () => {
     const source = await prisma.activityMetricCandidateSource.findFirstOrThrow({
       where: { candidateId },
     });
-    expect(source.resultCode).toBe('early_departure_zero');
+    expect(source.resultCode).toBe('valid');
     expect(source.checkOutAt.getTime()).toBeGreaterThan(source.checkInAt.getTime());
   });
 

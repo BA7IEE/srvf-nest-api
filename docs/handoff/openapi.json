@@ -113253,7 +113253,7 @@
             "bearer": []
           }
         ],
-        "summary": "考勤责任人特殊提前离场闭合；固定零时长零分 [auth]",
+        "summary": "仅按原操作号和原参数查回历史提前离场回执，不再新增清零记录 [auth]",
         "tags": [
           "Mobile - Managed Activity Onsite Punches"
         ]

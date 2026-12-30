@@ -1,3 +1,4 @@
+import { seedHistoricalEarlyClose } from '../helpers/historical-early-close';
 import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import { createHmac } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
@@ -338,7 +339,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     return issueToken(scenario, 'check-in');
   }
 
-  async function waitForLockWaiter(): Promise<void> {
+  async function waitForLockWaiter(blockerPid?: number): Promise<void> {
     const deadline = performance.now() + 10_000;
     while (performance.now() < deadline) {
       const [row] = await prismaB.$queryRaw<Array<{ waitingCount: number }>>`
@@ -347,6 +348,7 @@ describe('activity batch5 punch multi-instance concurrency', () => {
         WHERE datname = current_database()
           AND pid <> pg_backend_pid()
           AND wait_event_type = 'Lock'
+          AND (${blockerPid ?? null}::int IS NULL OR ${blockerPid ?? null}::int = ANY(pg_blocking_pids(pid)))
       `;
       if ((row?.waitingCount ?? 0) > 0) return;
       await new Promise<void>((resolve) => setTimeout(resolve, 25));
@@ -1005,6 +1007,66 @@ describe('activity batch5 punch multi-instance concurrency', () => {
     ]);
     expect(eventCount).toBe(punch.status === 201 ? 1 : 0);
     expect(revokedCredential.statusCode).toBe('revoked');
+  });
+
+  it('rechecks attendance responsibility after waiting for the activity lock on historical replay', async () => {
+    const scenario = await createScenario();
+    const qrToken = await registerAndIssue(scenario);
+    await request(httpServer(appA))
+      .post(punchPath(scenario))
+      .set('Authorization', applicantAuthA)
+      .send({ qrToken, eventKey: `old-arrival-${++sequence}` })
+      .expect(201);
+    const identity = await prismaA.activityParticipationIdentity.findFirstOrThrow({
+      where: {
+        activityId: scenario.activityId,
+        sessionId: scenario.sessionId,
+        memberId: applicantMemberId,
+      },
+    });
+    const payload = {
+      participationIdentityId: identity.id,
+      eventKey: `old-close-${++sequence}`,
+      reason: '旧操作回执核验',
+    };
+    await seedHistoricalEarlyClose(appA, managerUserId, managerMemberId, payload);
+    const replay = () =>
+      request(httpServer(appB))
+        .post(
+          `/api/app/v1/my/managed-activities/${scenario.activityId}/onsite/sessions/${scenario.sessionId}/early-departure-close`,
+        )
+        .set('Authorization', managerAuthB)
+        .send(payload);
+    const old = (await replay().expect(201)).body.data;
+    expect((await replay().expect(201)).body.data).toEqual(old);
+    const before = await prismaA.activityEvidenceState.findUniqueOrThrow({
+      where: { activityId: scenario.activityId },
+    });
+    let pending!: Promise<Awaited<ReturnType<typeof replay>>>;
+    await prismaA.$transaction(
+      async (tx) => {
+        const [lock] = await tx.$queryRaw<
+          { pid: number }[]
+        >`SELECT pg_backend_pid() AS pid FROM "Activity" WHERE "id"=${scenario.activityId} FOR UPDATE`;
+        pending = replay().then((response) => response);
+        await waitForLockWaiter(lock.pid);
+        const ended = await tx.activityResponsibilityAssignment.updateMany({
+          where: { activityId: scenario.activityId, memberId: managerMemberId, status: 'active' },
+          data: { status: 'ended', endedAt: new Date(), endedByUserId: managerUserId },
+        });
+        expect(ended.count).toBe(1);
+      },
+      { timeout: 15000 },
+    );
+    expectBizError(await pending, BizCode.RBAC_FORBIDDEN);
+    expect(
+      await prismaA.activityEvidenceState.findUniqueOrThrow({
+        where: { activityId: scenario.activityId },
+      }),
+    ).toEqual(before);
+    expect(
+      await prismaA.attendancePunchEvent.count({ where: { participationIdentityId: identity.id } }),
+    ).toBe(2);
   });
 
   it('rejects same event key when a valid request changes person, activity, action or source', async () => {

@@ -1,3 +1,4 @@
+import { seedHistoricalEarlyClose } from '../helpers/historical-early-close';
 import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import { createHmac } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
@@ -752,7 +753,7 @@ describe('activity batch5 punch runtime', () => {
     });
   });
 
-  it('permits a 10-minute special close, then creates a second non-overlapping service segment', async () => {
+  it('rejects new special closes, replays a historical 10-minute close, then creates a second non-overlapping service segment', async () => {
     const scenario = await createScenario();
     await submitApplicant(scenario);
     const [checkInIssued, checkOutIssued] = await Promise.all([
@@ -773,14 +774,29 @@ describe('activity batch5 punch runtime', () => {
     expect(firstCheckIn.status).toBe(201);
 
     freezeSystemTime(new Date('2099-12-15T08:10:00.000Z'));
-    const earlyClose = await request(httpServer(app))
-      .post(`${onsitePath(scenario)}/sessions/${scenario.sessionId}/early-departure-close`)
-      .set('Authorization', (await loginAs(app, managerUsername)).authHeader)
-      .send({
-        participationIdentityId: identityId,
-        reason: '十分钟现场特殊离场',
-        eventKey: `batch5-reentry-early-close-${++sequence}`,
+    const body = {
+      participationIdentityId: identityId,
+      reason: '十分钟现场特殊离场',
+      eventKey: `batch5-reentry-early-close-${++sequence}`,
+    };
+    const auth = (await loginAs(app, managerUsername)).authHeader;
+    const close = () =>
+      request(httpServer(app))
+        .post(`${onsitePath(scenario)}/sessions/${scenario.sessionId}/early-departure-close`)
+        .set('Authorization', auth)
+        .send(body);
+    const readEvidence = () =>
+      prisma.activityEvidenceState.findUniqueOrThrow({
+        where: { activityId: scenario.activityId },
       });
+    const before = await readEvidence();
+    expectBizError(await close(), BizCode.BAD_REQUEST);
+    expect(await readEvidence()).toEqual(before);
+    expect(
+      await prisma.attendancePunchEvent.count({ where: { participationIdentityId: identityId } }),
+    ).toBe(1);
+    await seedHistoricalEarlyClose(app, managerUserId, managerMemberId, body);
+    const earlyClose = await close();
     expect(earlyClose.status).toBe(201);
     expect(earlyClose.body.data).toMatchObject({
       eventTypeCode: 'early_departure_close',
@@ -853,7 +869,7 @@ describe('activity batch5 punch runtime', () => {
     );
   });
 
-  it('AC-015 keeps normal checkout for 30 minutes after termination, then requires staff early-close', async () => {
+  it('AC-015 keeps normal checkout for 30 minutes after termination, then rejects new special closes without creating a checkout', async () => {
     const withinWindow = await createScenario();
     await submitApplicant(withinWindow);
     const [withinCheckIn, withinCheckOut] = await Promise.all([
@@ -1059,11 +1075,13 @@ describe('activity batch5 punch runtime', () => {
         reason: '终止窗口结束后逐人清场',
         eventKey: `batch5-terminate-expired-staff-close-${++sequence}`,
       });
-    expect(staffClose.status).toBe(201);
-    expect(staffClose.body.data).toMatchObject({
-      eventTypeCode: 'early_departure_close',
-      segmentStatusCode: 'closed_zero',
-    });
+    expectBizError(staffClose, BizCode.BAD_REQUEST);
+    expect(
+      await prisma.attendancePunchEvent.findMany({
+        where: { participationIdentityId: expiredIdentityId },
+        select: { eventTypeCode: true },
+      }),
+    ).toEqual([{ eventTypeCode: 'check_in' }]);
   });
 
   it('does not invent a checkout or service duration after the frozen checkout window has closed', async () => {
@@ -1177,7 +1195,7 @@ describe('activity batch5 punch runtime', () => {
     });
   });
 
-  it('records managed early-close, void and replace as append-only corrections while allowing checkout after identity drift', async () => {
+  it('replays historical early-close and records void and replace as append-only corrections while allowing checkout after identity drift', async () => {
     const scenario = await createScenario();
     await submitApplicant(scenario);
     const [checkInIssued, checkOutIssued] = await Promise.all([
@@ -1211,6 +1229,7 @@ describe('activity batch5 punch runtime', () => {
       reason: '需立即离场',
       eventKey: `batch5-correction-early-close-${++sequence}`,
     };
+    await seedHistoricalEarlyClose(app, managerUserId, managerMemberId, earlyClosePayload);
     const earlyClose = await request(httpServer(app))
       .post(`${onsitePath(scenario)}/sessions/${scenario.sessionId}/early-departure-close`)
       .set('Authorization', closeAuth)
