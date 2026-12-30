@@ -2,6 +2,8 @@ import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Prisma, Role } from '@prisma/client';
 import request from 'supertest';
 
+import { SettlementSubmitAuditRecorder } from '../../src/modules/activities/settlement-submit-audit-recorder';
+import { SettlementSubmitService } from '../../src/modules/activities/settlement-submit.service';
 import { PrismaService } from '../../src/database/prisma.service';
 import { loginAs } from '../fixtures/auth.fixture';
 import { createTestUser } from '../fixtures/users.fixture';
@@ -1153,8 +1155,63 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       expect(after.run.versions.at(-1)?.resultRevisions).toHaveLength(before.results.length);
       return accepted;
     };
-    const second = await retry(initial, 'submit-round-one');
-    await sendBack(second, '再次核对岗位');
+    // 先停在旧页已过入口检查、尚未取得活动锁的位置。第一台随后受理，
+    // 新的退回在下方先排队。只注入请求时序，数据库和业务调用仍走原路径。
+    const submitter = app.get(SettlementSubmitService);
+    const submit = submitter.submit.bind(submitter);
+    let release!: () => void;
+    const latch = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered = false;
+    const gate = jest.spyOn(submitter, 'submit').mockImplementationOnce(async (...args) => {
+      entered = true;
+      await latch;
+      return submit(...args);
+    });
+    const stale = send(initial, 'submit-wait-stale').then((r) => r);
+    let second!: string;
+    try {
+      await waitFor(() => Promise.resolve(entered), {
+        timeoutMs: 3000,
+        message: '旧页没有通过重提入口',
+      });
+      second = await retry(initial, 'submit-round-one');
+      // 先让本轮退回排在活动锁上，再让仍打开上一轮的负责人排在退回之后。
+      // 两个请求都经过真实入口，只有前一个能结束本轮，后一个必须读到新的指针。
+      let returning!: Promise<void>;
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${activityId} FOR UPDATE`;
+          const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          const waiter = async (blockingPid: number) =>
+            (
+              await tx.$queryRaw<{ pid: number }[]>`
+        SELECT pid FROM pg_locks WHERE NOT granted AND ${blockingPid}=ANY(pg_blocking_pids(pid))
+      `
+            )[0]?.pid;
+          returning = sendBack(second, '再次核对岗位');
+          await waitFor(async () => !!(await waiter(pid)), {
+            timeoutMs: 3000,
+            message: '退回未等待活动锁',
+          });
+          const reviewerPid = await waiter(pid);
+          release();
+          await waitFor(async () => !!(await waiter(reviewerPid)), {
+            timeoutMs: 3000,
+            message: '旧页重提未排在新退回之后',
+          });
+        },
+        { timeout: 10000 },
+      );
+      await returning;
+    } finally {
+      release();
+      gate.mockRestore();
+    }
+    const late = await stale;
+    expect(late.status).toBe(409);
+    expect(late.body.code).toBe(BizCode.SETTLEMENT_RESUBMIT_VERSION_NOT_RETURNED.code);
     const replay = await send(initial, 'submit-round-one').expect(200);
     expect(replay.body.data).toMatchObject({ settlementVersionId: second, replayed: true });
     const before = await state();
@@ -1170,7 +1227,51 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       expect(denied.body.code).toBe(code.code);
     }
     expect(await state()).toEqual(before);
-    await retry(second, 'submit-round-two');
+    const audit = jest
+      .spyOn(app.get(SettlementSubmitAuditRecorder), 'log')
+      .mockRejectedValueOnce(new Error('fail after enqueue'));
+    try {
+      await send(second, 'submit-round-two').expect(500);
+      expect(audit).toHaveBeenCalledTimes(1);
+    } finally {
+      audit.mockRestore();
+    }
+    expect(await state()).toEqual(before);
+    const third = await retry(second, 'submit-round-two');
+    await sendBack(third, '本场名单另一处需核对');
+    const beforeRace = await state();
+    // 失败不占用操作号，两台设备不同号同轮确认只能办理一次。
+    const race = await Promise.all([
+      send(third, 'submit-round-three'),
+      send(third, 'submit-other-device'),
+    ]);
+    expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(race.find((r) => r.status === 409)?.body.code).toBe(
+      BizCode.SETTLEMENT_SUBMIT_RUN_STATUS_INVALID.code,
+    );
+    const accepted = race.find((r) => r.status === 200)!.body.data;
+    const after = await state();
+    expect(after.run.versions).toHaveLength(beforeRace.run.versions.length + 1);
+    expect(after.run.versions.at(-1)).toMatchObject({
+      id: accepted.settlementVersionId,
+      priorVersionId: third,
+      statusCode: 'submitted',
+    });
+    expect(
+      after.run.versions
+        .at(-1)
+        ?.resultRevisions.map((r) => r.baseResultRevisionId)
+        .sort(),
+    ).toEqual(beforeRace.results.map((r) => r.id).sort());
+    expect(after.outboxCount).toBe(beforeRace.outboxCount + 1);
+    expect(
+      await prisma.notificationOutboxIntent.count({
+        where: {
+          aggregateId: activityId,
+          eventKey: 'settlement-submit:' + accepted.settlementVersionId,
+        },
+      }),
+    ).toBe(1);
   });
 
   it('resubmit 在 returned 后创建新的 SettlementVersion，而不是复活旧版', async () => {
