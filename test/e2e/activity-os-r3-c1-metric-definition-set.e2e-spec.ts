@@ -487,7 +487,15 @@ describe('C1 D1 nonempty migration rehearsal', () => {
             "SELECT (to_jsonb(a) - ARRAY['metricRequirementCode','selectedMetricSetVersionId','selectedMetricSetDefinitionHash','metricSelectionRevision','timePolicySelectionRevision','currentTimePolicySelectionRevisionId','contributionPolicySelectionRevision','currentContributionPolicySelectionRevisionId'])::text FROM \"Activity\" a WHERE \"id\"='c1_legacy_activity'",
           ),
         ),
-      ).toEqual({ ...JSON.parse(before), isOnline: false, locationSupplement: null });
+      ).toEqual({
+        ...JSON.parse(before),
+        isOnline: false,
+        locationSupplement: null,
+        ownerParticipationIntent: null,
+      });
+      expect(
+        sql('SELECT count(*) FROM "Activity" WHERE "ownerParticipationIntent" IS NOT NULL'),
+      ).toBe('0');
       expect(
         JSON.parse(
           sql(

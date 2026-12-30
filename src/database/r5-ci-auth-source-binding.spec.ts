@@ -8,7 +8,14 @@ import {
   R5_CI_ROLES,
   r5CiMigrationSources,
 } from '../../test/helpers/r5-ci-source-binding';
-import { humanCorrectionCatalogSha256 } from '../modules/activities/human-correction-trusted-connection';
+import { createHash } from 'node:crypto';
+import type { PrismaService } from './prisma.service';
+import {
+  createHumanCorrectionTrustedConnection,
+  humanCorrectionCatalogSha256,
+  humanCorrectionTargetSha256,
+} from '../modules/activities/human-correction-trusted-connection';
+import { withHistorical178 } from '../../test/helpers/r5-historical-178';
 import { currentMigrationInventory } from '../../test/helpers/migration-inventory';
 
 const identity = {
@@ -89,7 +96,7 @@ describe('disposable CI source binding, no database or authentication', () => {
   });
 
   it('includes only the reviewed map columns with their exact PostgreSQL defaults', () => {
-    const { base, supplemental } = r5CiSourceBinding(identity);
+    const { base, supplemental } = withHistorical178(() => r5CiSourceBinding(identity));
     const note = {
       name: 'locationSupplement',
       type: 'text',
@@ -126,6 +133,99 @@ describe('disposable CI source binding, no database or authentication', () => {
     ]);
     expect(columns(session)).toHaveLength(32);
     expect(columns(session).at(-1)).toEqual({ ...note, number: 32 });
+  });
+
+  describe('179 仅向原 Activity 目录追加本人确认列和对应约束', () => {
+    const previous = withHistorical178(() => r5CiSourceBinding(identity));
+    const current = r5CiSourceBinding(identity);
+    const check = 'activity_owner_participation_intent_check';
+    const buildRecord = (binding: typeof current) =>
+      r5CiInstalledRecord(identity, binding, {
+        installationSha256: 'a'.repeat(64),
+        authenticationSha256: 'b'.repeat(64),
+      });
+    function activity(base: typeof current.base) {
+      const table = base.tables.find((t) => t.name === 'Activity');
+      if (!table || !('columns' in table) || !('constraints' in table))
+        throw new Error('Missing Activity catalog');
+      return table as {
+        name: string;
+        columns: { name: string; type: string; default: string | null }[];
+        constraints: { name: string; definition: string }[];
+      };
+    }
+
+    it('其余字段和目录不变，核准的列号、可空性、默认值与约束正文必须一致', () => {
+      const base = JSON.parse(JSON.stringify(current.base)) as typeof current.base;
+      const { columns, constraints } = activity(base);
+      expect(columns).toHaveLength(76);
+      expect(columns.pop()).toStrictEqual({
+        name: 'ownerParticipationIntent',
+        number: 78,
+        type: 'jsonb',
+        typmod: -1,
+        notNull: false,
+        default: null,
+        collation: '-',
+        generated: '',
+        identity: '',
+        acl: null,
+      });
+      const index = constraints.findIndex((entry) => entry.name === check);
+      expect(constraints[index - 1].name).toBe('activity_metric_selection_shape_check');
+      expect(constraints[index + 1].name).toBe('activity_registration_mode_code_check');
+      const [{ definition, ...added }] = constraints.splice(index, 1);
+      expect(added).toStrictEqual({
+        name: check,
+        type: 'c',
+        validated: true,
+        deferrable: false,
+        initiallyDeferred: false,
+      });
+      expect(typeof definition).toBe('string');
+      expect(createHash('sha256').update(definition).digest('hex')).toBe(
+        '810b07882bb2fa915ce4f959df90e409403a3ba5f105b2135667021c59bbe642',
+      );
+      expect(base).toStrictEqual(previous.base);
+      expect(current.supplemental).toStrictEqual(previous.supplemental);
+      expect(current.bodySha256).not.toBe(previous.bodySha256);
+      expect(current.catalogSha256).not.toBe(previous.catalogSha256);
+    });
+
+    it('178 与 179 的目录、批准目标不可替换或混用', () => {
+      const client = {} as PrismaService;
+      for (const [a, b] of [
+        [previous, current],
+        [current, previous],
+      ]) {
+        const record = buildRecord(a);
+        const target = humanCorrectionTargetSha256(record);
+        expect(createHumanCorrectionTrustedConnection(client, record, target)).toBeTruthy();
+        expect(() =>
+          createHumanCorrectionTrustedConnection(client, buildRecord(b), target),
+        ).toThrow();
+        const mixed = { ...record, source: { ...record.source, baseCatalog: b.base } };
+        expect(() => createHumanCorrectionTrustedConnection(client, mixed, target)).toThrow();
+      }
+    });
+
+    it.each(['缺列', '错类型', '改默认', '缺约束', '弱化约束'])('拒绝 179 目录变动 %s', (what) => {
+      const record = structuredClone(buildRecord(current));
+      const target = humanCorrectionTargetSha256(record);
+      const { columns, constraints } = activity(record.source.baseCatalog);
+      const last = columns[columns.length - 1];
+      const index = constraints.findIndex((entry) => entry.name === check);
+      expect(last.name).toBe('ownerParticipationIntent');
+      expect(index).toBeGreaterThan(0);
+      if (what === '缺列') columns.pop();
+      if (what === '错类型') last.type = 'text';
+      if (what === '改默认') last.default = "'{}'::jsonb";
+      if (what === '缺约束') constraints.splice(index, 1);
+      if (what === '弱化约束') constraints[index].definition = 'CHECK (true)';
+      expect(() =>
+        createHumanCorrectionTrustedConnection({} as PrismaService, record, target),
+      ).toThrow();
+    });
   });
 
   it('requires the exact department visibility check from the pinned Activity migration', () => {
@@ -178,6 +278,7 @@ describe('disposable CI source binding, no database or authentication', () => {
     156,
     157,
     160,
+    178,
     r5CiMigrationSources().findIndex((m) => m.name === '20261225010000_member_profile_revision'),
   ])('rejects migration source drift at index %s before building a binding', (index) => {
     const scratch = mkdtempSync(join(tmpdir(), 'r5-ci-source-'));

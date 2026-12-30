@@ -2020,6 +2020,99 @@ describe('ActivityOS V1 simple draft ordinary HTTP chain', () => {
     expect(retry.body.data).toEqual(first.body.data);
   });
 
+  it('keeps dormant participation and recruitment choices out of drafts, snapshots, review replies and replays', async () => {
+    const { id, draft, read } = await confirmationDraft();
+    const server = httpServer(app);
+    const managed = async () =>
+      (
+        await request(server)
+          .get('/api/app/v1/my/managed-activities/' + id)
+          .set('Authorization', publisher.auth)
+          .expect(200)
+      ).body.data as unknown;
+    const original = await managed();
+    const intent = {
+      schemaVersion: 1,
+      mode: 'participate',
+      confirmedByUserId: 'privateFixtureSigner',
+      confirmedMemberId: 'privateFixtureMember',
+      basisHash: 'c'.repeat(64),
+      sessions: { privateFixtureSession: ['privateFixturePosition'] },
+    };
+    // Synthetic fixture injection only. The old client must see an identical draft and digest.
+    expect(
+      await db.$executeRaw`UPDATE "Activity" SET "ownerParticipationIntent" = ${JSON.stringify(intent)}::jsonb
+      WHERE id = ${id} AND "ownerParticipationIntent" IS NULL`,
+    ).toBe(1);
+    expect((await read()).body.data).toEqual(draft);
+    expect(await managed()).toEqual(original);
+    const body = {
+      operationKey: key('private_choices'),
+      confirmation: true,
+      expectedDraftHash: draft.draftHash,
+    };
+    const submit = () =>
+      request(server)
+        .post(`${ROOT}/${id}/publish-reviews`)
+        .set('Authorization', publisher.auth)
+        .send(body)
+        .expect(200);
+    const first = await submit();
+    const reviewId = first.body.data.id as string;
+    const stored = () => db.activityPublishReview.findUniqueOrThrow({ where: { id: reviewId } });
+    const before = await stored();
+    expect(before.status).toBe('pending');
+    expect(before.requestHash).toBe(
+      hashCanonical({ action: 'publish-review-submit:initial', activityId: id, payload: body }),
+    );
+    const views = async () => {
+      const detail = await request(server)
+        .get('/api/admin/v1/activity-publish-reviews/' + reviewId)
+        .set('Authorization', reviewer.auth)
+        .expect(200);
+      return [detail.body.data as unknown, (await read()).body.data as unknown, await managed()];
+    };
+    const pending = await views();
+    const effects = async () => ({
+      audit: await db.auditLog.findMany({
+        where: { resourceId: { in: [id, reviewId] } },
+        orderBy: { id: 'asc' },
+      }),
+      reviews: await db.activityPublishReview.count({ where: { activityId: id } }),
+      outbox: await db.notificationOutboxIntent.count(),
+      registrations: await db.activityRegistration.count({ where: { activityId: id } }),
+      reservations: await db.capacityReservation.count({ where: { identity: { activityId: id } } }),
+    });
+    const prior = await effects();
+    expect(prior).toMatchObject({ reviews: 1, registrations: 0, reservations: 0 });
+    const targets = { members: { privateFixtureRecipient: true } };
+    // Never approve or deliver a synthetic non-null choice through the old flow.
+    expect(
+      await db.$executeRaw`UPDATE activity_publish_reviews
+      SET "recruitmentModeCode" = 'members', "recruitmentTargets" = ${JSON.stringify(targets)}::jsonb
+      WHERE id = ${reviewId} AND "recruitmentModeCode" IS NULL AND "recruitmentTargets" IS NULL
+        AND "audienceTagCodes" IS NULL AND "audienceOrganizationIds" IS NULL`,
+    ).toBe(1);
+    const replay = await submit();
+    expect(replay.body.data).toEqual(first.body.data);
+    expect(await views()).toEqual(pending);
+    expect(await stored()).toEqual(before);
+    expect(await effects()).toEqual(prior);
+    expect(JSON.stringify([first.body.data, pending, before.snapshot, prior.audit])).not.toMatch(
+      /ownerParticipationIntent|recruitmentModeCode|recruitmentTargets|privateFixture|cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/,
+    );
+    expect(
+      await db.$queryRaw`SELECT a."ownerParticipationIntent", r."recruitmentModeCode", r."recruitmentTargets"
+      FROM "Activity" a JOIN activity_publish_reviews r ON r."activityId" = a.id WHERE r.id = ${reviewId}`,
+    ).toEqual([
+      {
+        ownerParticipationIntent: intent,
+        recruitmentModeCode: 'members',
+        recruitmentTargets: targets,
+      },
+    ]);
+  });
+
   it('confirmation: replays the full versioned request before checking the changed review hash and rejects key reuse', async () => {
     const { id, draft, read } = await confirmationDraft();
     const body = {
