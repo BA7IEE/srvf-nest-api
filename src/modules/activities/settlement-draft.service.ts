@@ -398,11 +398,21 @@ export class SettlementDraftService {
   private async lockRunForDraftUpdate(
     tx: PrismaTx,
     activityId: string,
-  ): Promise<{ id: string; statusCode: string; currentDraftVersion: number | null }> {
+  ): Promise<{
+    id: string;
+    statusCode: string;
+    currentDraftVersion: number | null;
+    currentSubmittedVersion: number | null;
+  }> {
     const rows = await tx.$queryRaw<
-      Array<{ id: string; statusCode: string; currentDraftVersion: number | null }>
+      Array<{
+        id: string;
+        statusCode: string;
+        currentDraftVersion: number | null;
+        currentSubmittedVersion: number | null;
+      }>
     >`
-      SELECT id, "statusCode", "currentDraftVersion"
+      SELECT id, "statusCode", "currentDraftVersion", "currentSubmittedVersion"
       FROM "AttendanceSettlementRun"
       WHERE "activityId" = ${activityId}
       FOR UPDATE
@@ -506,6 +516,14 @@ export class SettlementDraftService {
           this.contributions.assertNativeWriteAllowed();
         }
 
+        // 纸表补录在确认前没有结果行。只在确认到场时承接本轮审核链上的核分，
+        // 不能把请求携带的参考分写回已有核定，也不能据此自动确认到场。
+        const awards = await readReturnedAwards(
+          tx,
+          input.activityId,
+          run.id,
+          run.currentSubmittedVersion,
+        );
         // One lock, version and in-transaction authorization for the whole batch.
         // Only domain errors are collected. Any failure aborts the transaction.
         const results: SettlementDraftItemUpdateResult[] = [];
@@ -529,6 +547,7 @@ export class SettlementDraftService {
                   ...item,
                 },
                 batch,
+                awards.get(item.participationIdentityId)?.points.toNumber(),
               ),
             );
           } catch (error) {
@@ -553,6 +572,7 @@ export class SettlementDraftService {
     draft: { id: string; version: number; contributionRegimeCode: string },
     input: SettlementDraftItemUpdateInput,
     batch: boolean,
+    reviewedPoints?: number,
   ): Promise<SettlementDraftItemUpdateResult> {
     const { reason } = input;
     if (frozenContributionRegime(draft.contributionRegimeCode) === 'policy_v1') {
@@ -588,6 +608,8 @@ export class SettlementDraftService {
     ) {
       throw new BizException(batch ? ATTENDANCE_MESSAGES.notPresent : BizCode.BAD_REQUEST);
     }
+    if (input.resultCode === 'present' && reviewedPoints !== undefined)
+      input = { ...input, recognizedContributionPoints: reviewedPoints };
     // A manually entered draft duration must fit the closed evidence, regardless
     // of the point regime. The classified allocations and ledger remain separate.
     const checked = await validateManualHoursEvidence(tx, input.activityId, [input], {

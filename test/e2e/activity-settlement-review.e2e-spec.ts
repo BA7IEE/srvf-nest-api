@@ -1179,6 +1179,22 @@ describe('settlement review —— 一审 / 终审 (合同 §5.11 + §3.19)', ()
         expect((await generate()).settlementVersionId).toBe(draft.settlementVersionId);
       };
       await check([0, 3, 2], 2);
+      const auto = await generate();
+      const saved = await drafts.updateItem({
+        activityId,
+        expectedDraftVersion: auto.settlementVersion,
+        participationIdentityId: zero,
+        resultCode: 'present',
+        recognizedServiceHours: 3,
+        recognizedContributionPoints: 2,
+        reason: '确认已自动到场',
+      });
+      expect(saved.recognizedContributionPoints).toBe(0);
+      expect(
+        (await read(auto.settlementVersionId))
+          .find((r) => r.participationIdentityId === zero)
+          ?.recognizedContributionPoints.toNumber(),
+      ).toBe(0);
       await sendBack([
         { participationIdentityId: raised, recognizedContributionPoints: 2, reason: '核回参考值' },
       ]);

@@ -2002,6 +2002,210 @@ describe('activity batch4 onsite participation', () => {
     ).toBe('terminated');
   });
 
+  it('终审退回后作废原到离并补纸表，待确认不代认，逐人及混批确认都保留逐人核分', async () => {
+    await ensureTrainingPoints();
+    const scenario = await createScenario({
+      startAt: new Date('2020-12-15T19:00:00+08:00'),
+      endAt: new Date('2020-12-16T02:00:00+08:00'),
+      withPosition: true,
+    });
+    const { activityId } = scenario;
+    // 精简夹具未带正式负责人的编辑码，只在本活动授给这位负责人。
+    const edit = await prisma.permission.upsert({
+      where: { code: 'activity.settlement-update-draft.record' },
+      update: {},
+      create: {
+        code: 'activity.settlement-update-draft.record',
+        module: 'activity',
+        action: 'settlement-update-draft',
+        resourceType: 'record',
+      },
+    });
+    const editor = await prisma.rbacRole.create({
+      data: { code: 'paper-award-owner', displayName: '本场纸表认定测试' },
+    });
+    await prisma.rolePermission.create({ data: { roleId: editor.id, permissionId: edit.id } });
+    await prisma.roleBinding.create({
+      data: {
+        roleId: editor.id,
+        principalType: PrincipalType.MEMBER,
+        principalId: managerMemberId,
+        scopeType: BindingScopeType.ACTIVITY,
+        scopeActivityId: activityId,
+        status: BindingStatus.ACTIVE,
+      },
+    });
+    const base = managed(scenario) + '/settlement';
+    const ids = [await addOnsite(scenario), await addOnsite(scenario), await addOnsite(scenario)];
+    const record = (hours: number[], key: string) =>
+      attendanceRecord(
+        scenario,
+        hours.map((hour, index) => ({
+          participationIdentityId: ids[index],
+          checkInAt: '2020-12-15T' + hour + ':00:00+08:00',
+          checkOutAt: '2020-12-16T02:00:00+08:00',
+        })),
+        key,
+      ).expect(201);
+    const generate = async () =>
+      (
+        await request(httpServer(app))
+          .post(base + '/generate')
+          .set('Authorization', managerAuth)
+          .send({ operationKey: 'award-generate-' + ++sequence })
+          .expect(200)
+      ).body.data.settlementVersion as number;
+    const read = async () =>
+      (
+        await request(httpServer(app))
+          .get(base + '/items')
+          .set('Authorization', managerAuth)
+          .expect(200)
+      ).body.data.items as Array<{ identityId: string }>;
+    const row = (
+      identityId: string,
+      recognizedServiceHours: number,
+      recognizedContributionPoints: number,
+    ) => ({
+      identityId,
+      resultCode: 'present',
+      recognizedServiceHours,
+      recognizedContributionPoints,
+    });
+    const batch = (expectedDraftVersion: number, items: ReturnType<typeof row>[]) =>
+      request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', managerAuth)
+        .send({ expectedDraftVersion, items, reason: '复核纸表' })
+        .expect(200);
+    await record([21, 21, 21], 'award-original');
+    const original = await prisma.attendancePunchEvent.findMany({
+      where: { activityId },
+      orderBy: { id: 'asc' },
+    });
+    expect(original).toHaveLength(6);
+    const seal = (await sealScenario(scenario).expect(200)).body.data.sealId as string;
+    const version = await generate();
+    await batch(
+      version,
+      ids.map((id) => row(id, 5, 2)),
+    );
+    const submitted = (
+      await request(httpServer(app))
+        .post(base + '/submit')
+        .set('Authorization', managerAuth)
+        .send({
+          expectedDraftVersion: version,
+          evidenceSealId: seal,
+          operationKey: 'award-submit',
+          confirmation: true,
+        })
+        .expect(200)
+    ).body.data.settlementVersionId as string;
+    const snapshot = (id: string) =>
+      prisma.attendanceSettlementVersion.findUniqueOrThrow({
+        where: { id },
+        select: {
+          evidenceSealId: true,
+          contentHash: true,
+          evidenceRevision: true,
+          populationRevision: true,
+          workflowRevision: true,
+        },
+      });
+    const review = (id: string, action: string, auth: string) =>
+      request(httpServer(app))
+        .post('/api/admin/v1/attendance-settlements/' + id + '/' + action)
+        .set('Authorization', auth);
+    const revised = (
+      await review(submitted, 'first-approve', superAuth)
+        .send({
+          ...(await snapshot(submitted)),
+          operationKey: 'award-first',
+          contributionChanges: [0, 3].map((recognizedContributionPoints, i) => ({
+            participationIdentityId: ids[i],
+            recognizedContributionPoints,
+            reason: '一审核定',
+          })),
+        })
+        .expect(200)
+    ).body.data.settlementVersionId as string;
+    const final = await makeReviewer('paper-award-final');
+    await review(revised, 'final-return', final.authHeader)
+      .send({
+        ...(await snapshot(revised)),
+        operationKey: 'award-final',
+        note: '请复核到离',
+      })
+      .expect(200);
+    const history = () =>
+      prisma.participantSettlementResultRevision.findMany({
+        where: { settlementVersionId: { in: [submitted, revised] } },
+        orderBy: { id: 'asc' },
+      });
+    const before = await history();
+    await request(httpServer(app))
+      .post(managed(scenario) + '/evidence-seals/unlock')
+      .set('Authorization', managerAuth)
+      .send({ expectedSealId: seal })
+      .expect(200);
+    for (const event of original
+      .filter((e) => e.participationIdentityId !== ids[2])
+      .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())) {
+      await request(httpServer(app))
+        .post(managed(scenario) + '/onsite/punch-events/' + event.id + '/void')
+        .set('Authorization', managerAuth)
+        .send({ operationKey: 'award-void-' + ++sequence, reason: '按原始记录更正' })
+        .expect(201);
+    }
+    await record([20, 22], 'award-replaced');
+    await sealScenario(scenario).expect(200);
+    const expectedDraftVersion = await generate();
+    const pending = await read();
+    for (const [index, limit] of [6, 4].entries()) {
+      expect(pending.find((r) => r.identityId === ids[index])).toMatchObject({
+        decisionCode: 'pending',
+        recognizedContributionPoints: null,
+        recognizedServiceHours: null,
+        evidenceHoursLimit: limit,
+      });
+    }
+    const { identityId, ...item } = row(ids[0], 6, 2);
+    await request(httpServer(app))
+      .patch(base + '/items/' + identityId)
+      .set('Authorization', managerAuth)
+      .send({ expectedDraftVersion, ...item, reason: '与纸表一致' })
+      .expect(200);
+    expect((await read()).find((r) => r.identityId === identityId)).toMatchObject({
+      recognizedContributionPoints: 0,
+      recognizedServiceHours: 6,
+    });
+    await batch(expectedDraftVersion, [row(ids[1], 4, 2), row(ids[2], 5, 1), row(ids[0], 6, 7)]);
+    const verify = async () => {
+      const items = await read();
+      for (const [i, hours] of [6, 4, 5].entries()) {
+        expect(items.find((r) => r.identityId === ids[i])).toMatchObject({
+          decisionCode: 'determined',
+          recognizedServiceHours: hours,
+          recognizedContributionPoints: [0, 3, 1][i],
+        });
+      }
+    };
+    await verify();
+    expect(await generate()).toBe(expectedDraftVersion);
+    await verify();
+    expect(await history()).toEqual(before);
+    expect(
+      await prisma.attendancePunchEvent.findMany({
+        where: { id: { in: original.map((e) => e.id) } },
+        orderBy: { id: 'asc' },
+      }),
+    ).toEqual(original);
+    expect(
+      await prisma.ledgerPostingBatch.count({ where: { settlementRun: { activityId } } }),
+    ).toBe(0);
+  });
+
   it('unlocks only the confirmed seal before review or after return, accepts a missed paper row, reseals, resubmits and posts', async () => {
     await ensureTrainingPoints();
     const scenario = await createScenario({ ...PAST, withPosition: true });
