@@ -25,6 +25,7 @@ import {
   frozenContributionRegime,
 } from './activity-contribution-settlement.service';
 import type { ContributionRegimeCode } from './activity-contribution-settlement-policy';
+import { readReturnedAwards } from './settlement-reviewed-points';
 import { validateManualHoursEvidence } from './settlement-hours-evidence-query';
 
 // ===== 活动改造 v1.1 第 2 批第二刀:结算草稿生成(合同 §5.9)=====
@@ -115,6 +116,13 @@ export interface SettlementDraftBatchProof {
 // ⚠️ 这不是本刀发明的默认值:贡献规则的查找维度是
 //    `activityTypeCode × attendanceRoleCode`,而 `member` 是仓内既有的那个基准角色。
 const DEFAULT_ATTENDANCE_ROLE_CODE = 'member';
+
+type DraftRun = {
+  id: string;
+  statusCode: string;
+  version: number;
+  currentSubmittedVersion: number | null;
+};
 
 // 版本化政策另有逐日建议和证明。两种制度都按当时的活动类型与考勤角色
 // 固定入账分类，不能在后续审核、更正时再查可变的活动设置。
@@ -360,12 +368,9 @@ export class SettlementDraftService {
   // §4.7:`drafting` 是唯一"正在编草稿"的状态;`not_started`(或还没有 run 行)是起点。
   // 其余状态一律拒 —— 版本已提交/审核中/已发布/已关账时重新生成 working draft,
   // 等于把审核依据从脚下抽走(§5.10 明写「提交后 working draft 不再是审核依据」)。
-  private async lockOrCreateRun(
-    tx: PrismaTx,
-    activityId: string,
-  ): Promise<{ id: string; statusCode: string; version: number }> {
-    const rows = await tx.$queryRaw<Array<{ id: string; statusCode: string; version: number }>>`
-      SELECT id, "statusCode", version
+  private async lockOrCreateRun(tx: PrismaTx, activityId: string): Promise<DraftRun> {
+    const rows = await tx.$queryRaw<DraftRun[]>`
+      SELECT id, "statusCode", version, "currentSubmittedVersion"
       FROM "AttendanceSettlementRun"
       WHERE "activityId" = ${activityId}
       FOR UPDATE
@@ -380,7 +385,7 @@ export class SettlementDraftService {
     // 并发两个生成都会在 ① 的 Activity 行锁上串行,故这里不会撞 activityId unique。
     const created = await tx.attendanceSettlementRun.create({
       data: { activityId, statusCode: 'drafting' },
-      select: { id: true, statusCode: true, version: true },
+      select: { id: true, statusCode: true, version: true, currentSubmittedVersion: true },
     });
     return created;
   }
@@ -1163,6 +1168,7 @@ export class SettlementDraftService {
     serviceSegmentCount: number;
     items: SettlementDraftItem[];
     contributionRegimeCode?: ContributionRegimeCode;
+    awards: Awaited<ReturnType<typeof readReturnedAwards>>;
     breakdowns: ReadonlyMap<string, DraftContributionBasis>;
   }): string {
     // canonical:字段顺序写死在字面量里,items 已按 identityId 稳定排序 ⇒
@@ -1183,6 +1189,8 @@ export class SettlementDraftService {
         pendingReasons: item.pendingReasons,
         blockers: item.blockers,
         contributionV6: input.breakdowns.get(item.participationIdentityId),
+        // 无核分时 undefined 不进入 JSON，沿用原草稿摘要。
+        reviewedResultId: input.awards.get(item.participationIdentityId)?.revisionId,
         calculatedServiceHours: item.calculatedServiceHours,
         calculatedContributionPoints: item.calculatedContributionPoints,
         lateFlag: item.lateFlag,
@@ -1375,7 +1383,13 @@ export class SettlementDraftService {
 
     const personCount = new Set(population.map((row) => row.memberId)).size;
     const sessionParticipationCount = population.length;
+    const awards = await readReturnedAwards(tx, activityId, run.id, run.currentSubmittedVersion);
+    for (const item of items) {
+      if (item.decision !== 'machine_determined' || item.resultCode !== 'present')
+        awards.delete(item.participationIdentityId);
+    }
     const contentHash = this.computeContentHash({
+      awards,
       activityId,
       evidenceSealId: seal.id,
       sealRevision: seal.sealRevision,
@@ -1436,6 +1450,7 @@ export class SettlementDraftService {
       const results: Prisma.ParticipantSettlementResultRevisionCreateManyInput[] = [];
       for (const item of items) {
         if (item.decision !== 'machine_determined' || item.resultCode === null) continue;
+        const award = awards.get(item.participationIdentityId);
         const contributionV6 = breakdowns.get(item.participationIdentityId);
         results.push({
           settlementVersionId,
@@ -1454,10 +1469,10 @@ export class SettlementDraftService {
                     item.calculatedContributionPoints === 0
                   ? { contributionRuleResult: 'explicit_zero' }
                   : Prisma.DbNull,
-          // 草稿阶段"认定值 = 计算值"(负责人还没调过);两者相等 ⇒
-          // §3.20 的 adjustmentReason 必填 CHECK 不触发。
+          // 保留同一参与身份的一审核定和依据，参考分和时长仍按新事实计算。
           recognizedServiceHours: item.calculatedServiceHours,
-          recognizedContributionPoints: item.calculatedContributionPoints,
+          recognizedContributionPoints: award?.points ?? item.calculatedContributionPoints,
+          adjustmentReason: award?.reason,
           calculatedServiceHours: item.calculatedServiceHours,
           calculatedContributionPoints: item.calculatedContributionPoints,
           statusCode: 'draft',
