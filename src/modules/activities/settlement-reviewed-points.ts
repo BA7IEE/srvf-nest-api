@@ -1,3 +1,5 @@
+import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { BizException } from '../../common/exceptions/biz.exception';
 import type { Prisma } from '@prisma/client';
 
 type Award = {
@@ -15,6 +17,7 @@ export async function readReturnedAwards(
   activityId: string,
   runId: string,
   submittedVersion: number | null,
+  currentOrdinaryOnly = false,
 ) {
   if (submittedVersion == null) return new Map<string, Award>();
   const rows = await tx.$queryRaw<Award[]>`
@@ -25,10 +28,16 @@ export async function readReturnedAwards(
       WHERE run.id = ${runId} AND run."activityId" = ${activityId}
         AND v.version = ${submittedVersion} AND v.version = run."currentSubmittedVersion"
         AND v."statusCode" = 'returned' AND v."submittedAt" IS NOT NULL
+        AND (NOT ${currentOrdinaryOnly} OR NOT EXISTS (
+          SELECT 1 FROM "ActivitySettlementTimeRevision" t
+          JOIN "ActivitySettlementTimeRevision" src ON src.id = t."sourceDraftTimeRevisionId"
+          WHERE t."settlementVersionId" = v.id AND t."kindCode" = 'submitted'
+            AND src."settlementVersionId" <> v.id
+        ))
       UNION ALL
       SELECT p.id, p.version, p."priorVersionId"
       FROM chain c JOIN "AttendanceSettlementVersion" p ON p.id = c."priorVersionId"
-      WHERE p."settlementRunId" = ${runId} AND p.version < c.version
+      WHERE NOT ${currentOrdinaryOnly} AND p."settlementRunId" = ${runId} AND p.version < c.version
         AND p."submittedAt" IS NOT NULL AND p."statusCode" IN ('returned', 'voided')
     ), decisions AS MATERIALIZED (
       SELECT v.id, v.version, p.id AS prior, a.context->'extra'->'contributionChanges' AS changes
@@ -74,4 +83,44 @@ export async function readReturnedAwards(
     ORDER BY r."participationIdentityId", d.version DESC
   `;
   return new Map(rows.map((row) => [row.participationIdentityId, row]));
+}
+
+// 普通一审改分另建审核版。终退后负责人可不另存直接重提，故须在同一
+// 事务把本轮有凭据的改分带回对应工作行。分类凭证及历史版本不改。
+export async function carryOrdinaryReturnInTx(
+  tx: Prisma.TransactionClient,
+  activityId: string,
+  runId: string,
+  version: { id: string; version: number },
+) {
+  const awards = await readReturnedAwards(tx, activityId, runId, version.version, true);
+  if (!awards.size) return;
+  const ids = Array.from(awards.values(), (a) => a.revisionId);
+  const count = await tx.$executeRaw`
+    UPDATE "ParticipantSettlementResultRevision" d
+    SET "recognizedContributionPoints" = r."recognizedContributionPoints",
+        "adjustmentReason" = r."adjustmentReason", revision = d.revision + 1,
+        "updatedAt" = CURRENT_TIMESTAMP
+    FROM "ParticipantSettlementResultRevision" r
+    JOIN "AttendanceSettlementVersion" v ON v.id = r."settlementVersionId"
+    JOIN "ParticipantSettlementResultRevision" b ON b.id = r."baseResultRevisionId"
+      AND b."settlementVersionId" = v."priorVersionId"
+      AND b."participationIdentityId" = r."participationIdentityId"
+    JOIN "AttendanceSettlementRun" run ON run.id = v."settlementRunId"
+    JOIN "AttendanceSettlementVersion" w ON w."settlementRunId" = run.id
+      AND w.version = run."currentDraftVersion" AND w."statusCode" = 'draft'
+      AND w."evidenceSealId" = v."evidenceSealId"
+      AND w."workflowRevision" = v."workflowRevision"
+      AND w."populationRevision" = v."populationRevision"
+      AND w."evidenceRevision" = v."evidenceRevision"
+    WHERE r.id = ANY(${ids}::text[]) AND v.id = ${version.id}
+      AND run.id = ${runId} AND run."activityId" = ${activityId} AND run."statusCode" = 'drafting'
+      AND d.id = b."baseResultRevisionId" AND d."settlementVersionId" = w.id
+      AND d."participationIdentityId" = b."participationIdentityId"
+      AND d."statusCode" = 'draft' AND d."resultCode" = 'present'
+      AND d.revision + 1 = b.revision
+      AND d."recognizedServiceHours" = b."recognizedServiceHours"
+      AND d."recognizedContributionPoints" = b."recognizedContributionPoints"
+  `;
+  if (count !== awards.size) throw new BizException(BizCode.SETTLEMENT_REVIEW_CONTENT_HASH_CHANGED);
 }

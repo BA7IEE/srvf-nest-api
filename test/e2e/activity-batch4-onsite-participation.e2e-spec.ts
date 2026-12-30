@@ -1,3 +1,4 @@
+import { SettlementReviewAuditRecorder } from '../../src/modules/activities/settlement-review-audit-recorder';
 import { ActivityResponsibilityGrantProjector } from '../../src/modules/activities/activity-responsibility-grant-projector';
 import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import type { INestApplication } from '@nestjs/common';
@@ -2002,7 +2003,7 @@ describe('activity batch4 onsite participation', () => {
     ).toBe('terminated');
   });
 
-  it('终审退回后作废原到离并补纸表，待确认不代认，逐人及混批确认都保留逐人核分', async () => {
+  async function paperReview(tag: string) {
     await ensureTrainingPoints();
     const scenario = await createScenario({
       startAt: new Date('2020-12-15T19:00:00+08:00'),
@@ -2022,7 +2023,7 @@ describe('activity batch4 onsite participation', () => {
       },
     });
     const editor = await prisma.rbacRole.create({
-      data: { code: 'paper-award-owner', displayName: '本场纸表认定测试' },
+      data: { code: 'paper-award-owner-' + tag, displayName: '本场纸表认定测试' },
     });
     await prisma.rolePermission.create({ data: { roleId: editor.id, permissionId: edit.id } });
     await prisma.roleBinding.create({
@@ -2078,7 +2079,7 @@ describe('activity batch4 onsite participation', () => {
         .set('Authorization', managerAuth)
         .send({ expectedDraftVersion, items, reason: '复核纸表' })
         .expect(200);
-    await record([21, 21, 21], 'award-original');
+    await record([21, 21, 21], 'award-original-' + tag);
     const original = await prisma.attendancePunchEvent.findMany({
       where: { activityId },
       orderBy: { id: 'asc' },
@@ -2097,7 +2098,7 @@ describe('activity batch4 onsite participation', () => {
         .send({
           expectedDraftVersion: version,
           evidenceSealId: seal,
-          operationKey: 'award-submit',
+          operationKey: 'award-submit-' + tag,
           confirmation: true,
         })
         .expect(200)
@@ -2121,7 +2122,7 @@ describe('activity batch4 onsite participation', () => {
       await review(submitted, 'first-approve', superAuth)
         .send({
           ...(await snapshot(submitted)),
-          operationKey: 'award-first',
+          operationKey: 'award-first-' + tag,
           contributionChanges: [0, 3].map((recognizedContributionPoints, i) => ({
             participationIdentityId: ids[i],
             recognizedContributionPoints,
@@ -2130,19 +2131,177 @@ describe('activity batch4 onsite participation', () => {
         })
         .expect(200)
     ).body.data.settlementVersionId as string;
-    const final = await makeReviewer('paper-award-final');
-    await review(revised, 'final-return', final.authHeader)
-      .send({
+    const final = await makeReviewer('award-final-' + tag);
+    const sendBack = async (note: string) =>
+      review(revised, 'final-return', final.authHeader).send({
         ...(await snapshot(revised)),
-        operationKey: 'award-final',
-        note: '请复核到离',
-      })
-      .expect(200);
+        operationKey: 'award-final-' + tag,
+        note,
+      });
     const history = () =>
       prisma.participantSettlementResultRevision.findMany({
         where: { settlementVersionId: { in: [submitted, revised] } },
         orderBy: { id: 'asc' },
       });
+    return {
+      scenario,
+      activityId,
+      base,
+      ids,
+      record,
+      generate,
+      read,
+      row,
+      batch,
+      original,
+      seal,
+      version,
+      submitted,
+      snapshot,
+      review,
+      revised,
+      sendBack,
+      history,
+    };
+  }
+
+  it('仅补说明直接重提，终退同步、工作稿、摘要与实际副本一致，事务失败后可按原号恢复', async () => {
+    const {
+      activityId,
+      base,
+      ids,
+      read,
+      original,
+      seal,
+      version,
+      submitted,
+      snapshot,
+      review,
+      revised,
+      sendBack,
+      history,
+    } = await paperReview('direct');
+    const prior = await history();
+    const before = async () => ({
+      run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+        where: { activityId },
+        include: {
+          versions: {
+            orderBy: { version: 'asc' },
+            include: { resultRevisions: { orderBy: { id: 'asc' } } },
+          },
+        },
+      }),
+      intents: await prisma.notificationOutboxIntent.count({ where: { aggregateId: activityId } }),
+      votes: await prisma.settlementReviewAction.count({ where: { settlementVersionId: revised } }),
+    });
+    const frozen = await before();
+    const audit = jest
+      .spyOn(app.get(SettlementReviewAuditRecorder), 'log')
+      .mockRejectedValueOnce(new Error('rollback after draft synchronization'));
+    const note = '请补充说明';
+    try {
+      expect((await sendBack(note)).status).toBe(500);
+      expect(audit).toHaveBeenCalledTimes(1);
+    } finally {
+      audit.mockRestore();
+    }
+    expect(await before()).toEqual(frozen);
+    expect((await sendBack(note)).status).toBe(200);
+    const returned = await before();
+    expect((await sendBack(note)).status).toBe(200);
+    expect(await before()).toEqual(returned);
+    const workbench = await request(httpServer(app))
+      .get(base)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(workbench.body.data.draft).toMatchObject({ version, evidenceSealId: seal });
+    expect(workbench.body.data.submitted).toMatchObject({ id: revised, statusCode: 'returned' });
+    const detail = await request(httpServer(app))
+      .get(base + '/versions/' + revised)
+      .set('Authorization', managerAuth)
+      .expect(200);
+    expect(detail.body.data.version.returnReason).toBe(note);
+    const items = await read();
+    for (const [i, id] of ids.entries()) {
+      expect(items.find((r) => r.identityId === id)).toMatchObject({
+        recognizedServiceHours: 5,
+        recognizedContributionPoints: [0, 3, 2][i],
+        adjustmentReason: i < 2 ? '一审核定' : '复核纸表',
+      });
+    }
+    const submit = (id: string, key: string) =>
+      request(httpServer(app))
+        .post(base + '/versions/' + id + '/resubmit')
+        .set('Authorization', managerAuth)
+        .send({
+          operationKey: key,
+          expectedDraftVersion: version,
+          evidenceSealId: seal,
+          confirmation: true,
+        });
+    const key = 'direct-carry-retry';
+    const sent = (await submit(revised, key).expect(200)).body.data as {
+      settlementVersionId: string;
+    };
+    expect(sent).toMatchObject({
+      priorVersionId: revised,
+      contentHash: (await snapshot(revised)).contentHash,
+      replayed: false,
+    });
+    expect((await submit(revised, key).expect(200)).body.data).toMatchObject({
+      settlementVersionId: sent.settlementVersionId,
+      replayed: true,
+    });
+    const copied = await prisma.participantSettlementResultRevision.findMany({
+      where: { settlementVersionId: sent.settlementVersionId },
+    });
+    expect(copied).toHaveLength(3);
+    for (const [i, id] of ids.entries()) {
+      const row = copied.find((r) => r.participationIdentityId === id)!;
+      expect(row.recognizedServiceHours.toNumber()).toBe(5);
+      expect(row.recognizedContributionPoints.toNumber()).toBe([0, 3, 2][i]);
+      expect(row.adjustmentReason).toBe(i < 2 ? '一审核定' : '复核纸表');
+    }
+    expect((await before()).intents).toBe(returned.intents + 1);
+    await review(sent.settlementVersionId, 'first-return', superAuth)
+      .send({
+        ...(await snapshot(sent.settlementVersionId)),
+        operationKey: 'direct-next-return',
+        note: '第二轮补充说明',
+      })
+      .expect(200);
+    expect(await read()).toEqual(items);
+    expect(await history()).toEqual(prior);
+    expect(
+      await prisma.attendancePunchEvent.findMany({ where: { activityId }, orderBy: { id: 'asc' } }),
+    ).toEqual(original);
+    expect(
+      await prisma.ledgerPostingBatch.count({ where: { settlementRun: { activityId } } }),
+    ).toBe(0);
+    expect(submitted).not.toBe(revised);
+  });
+
+  it('终审退回后作废原到离并补纸表，待确认不代认，逐人及混批确认都保留逐人核分', async () => {
+    const {
+      scenario,
+      activityId,
+      base,
+      ids,
+      record,
+      generate,
+      read,
+      row,
+      batch,
+      original,
+      seal,
+      revised,
+      sendBack,
+      history,
+    } = await paperReview('replace');
+    const result = await sendBack('请复核到离');
+    expect(result.status).toBe(200);
+    expect(result.body.data.settlementVersionId).toBe(revised);
     const before = await history();
     await request(httpServer(app))
       .post(managed(scenario) + '/evidence-seals/unlock')
