@@ -415,6 +415,9 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
       },
       select: { payload: true },
     });
+    expect(broadcast.payload).toMatchObject({
+      body: '「冻结:legacy 广播」已发布，开始时间 2099-08-01 16:00（北京时间），地点请在活动详情中查看。',
+    });
     const stamp = readRecipientFreezeStamp(broadcast.payload);
     expect(stamp).not.toBeNull();
     // 「这一条刻意不冻结」是冻结入口做出的决定,在数据里留了痕 ——

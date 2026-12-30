@@ -265,7 +265,6 @@ export class ActivityStatusCommandService {
         activityTitle: updated.title,
         publishedAt: now,
         startAt: updated.startAt,
-        location: updated.location,
         requiresInsurance: updated.requiresInsurance,
         isPublicRegistration: updated.isPublicRegistration,
       });
@@ -387,7 +386,6 @@ export class ActivityStatusCommandService {
         activityTitle: updated.title,
         publishedAt: now,
         startAt: updated.startAt,
-        location: updated.location,
         requiresInsurance: updated.requiresInsurance,
         cohort: audienceCohort,
       });

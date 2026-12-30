@@ -544,8 +544,46 @@ describe('activity responsibility workflow gate=true publish review', () => {
     expectBizError(publishedPositionEdit, BizCode.ACTIVITY_CHANGE_REVIEW_REQUIRED);
   });
 
+  function publicationIntents(activityId: string) {
+    return prisma.notificationOutboxIntent.findMany({
+      where: { aggregateType: 'activity', aggregateId: activityId },
+      select: { eventKey: true, eventType: true, destinationRef: true, payload: true },
+    });
+  }
+
+  it('keeps the publication notice free of place details after a scope and address change', async () => {
+    const activityId = await createActivity({
+      title: '合成集合地点说明会',
+      location: '合成集合点甲',
+      isPublicRegistration: true,
+    });
+    await expect(publicationIntents(activityId)).resolves.toEqual([]);
+    await publishThroughReview(activityId);
+    const original = await publicationIntents(activityId);
+    expect(original).toHaveLength(1);
+    expect(original[0]).toMatchObject({
+      destinationRef: 'member',
+      eventType: 'notification.system-broadcast',
+      payload: {
+        notificationTypeCode: 'activity-published',
+        body: '「合成集合地点说明会」已发布，开始时间 2099-08-01 09:00（北京时间），地点请在活动详情中查看。',
+        recipientFreeze: { basisKind: 'broadcast-visibility', cohortSize: 0 },
+      },
+    });
+    expect(JSON.stringify(original)).not.toContain('合成集合点甲');
+
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { visibilityCode: 'department', location: '合成集合点乙' },
+    });
+    await expect(publicationIntents(activityId)).resolves.toEqual(original);
+  });
+
   it('explicit publish by the initiator rolls back with audit and retries once', async () => {
-    const activityId = await createActivity();
+    const activityId = await createActivity({
+      location: '合成直发集合点',
+      isPublicRegistration: true,
+    });
     await request(httpServer(app))
       .put(`${APP_MANAGED_ACTIVITIES}/${activityId}/metric-selection`)
       .set('Authorization', creatorAuth)
@@ -633,8 +671,20 @@ describe('activity responsibility workflow gate=true publish review', () => {
           where: { activityId, responsibilityType: 'owner' },
         }),
       ).toBe(0);
+      await expect(publicationIntents(activityId)).resolves.toEqual([]);
       const [first, retry] = await Promise.all([confirm().expect(200), confirm().expect(200)]);
       expect(first.body.data.receiptId).toEqual(expect.any(String));
+      const notices = await publicationIntents(activityId);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toMatchObject({
+        eventType: 'notification.system-broadcast',
+        destinationRef: 'member',
+        payload: {
+          notificationTypeCode: 'activity-published',
+          body: expect.stringContaining('地点请在活动详情中查看。'),
+        },
+      });
+      expect(JSON.stringify(notices)).not.toContain('合成直发集合点');
       expect(retry.body.data).toEqual(first.body.data);
       await expect(
         prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),

@@ -33,6 +33,14 @@ interface ActivityScheduleSnapshot {
   location: string;
 }
 
+interface PublicationNotice {
+  activityId: string;
+  activityTitle: string;
+  publishedAt: Date;
+  startAt: Date;
+  requiresInsurance: boolean;
+}
+
 interface TargetedNotificationInput {
   channels: ActivityNoticeChannels;
   eventKey: string;
@@ -61,6 +69,12 @@ function noticeTime(instant: Date): string {
   const parts = new Map(noticeClock.formatToParts(instant).map(({ type, value }) => [type, value]));
   const seconds = parts.get('second');
   return `${parts.get('year')}-${parts.get('month')}-${parts.get('day')} ${parts.get('hour')}:${parts.get('minute')}${seconds === '00' ? '' : ':' + seconds}`;
+}
+
+// 招募通知会长期留存。收件人以后查看时，活动和地点的可见范围可能已经改变。
+function publicationBody({ activityTitle, startAt, requiresInsurance }: PublicationNotice): string {
+  const insurance = requiresInsurance ? ' 本活动要求有效保险，请在报名前确认覆盖期。' : '';
+  return `「${activityTitle}」已发布，开始时间 ${noticeTime(startAt)}（北京时间），地点请在活动详情中查看。${insurance}`;
 }
 
 @Injectable()
@@ -104,13 +118,7 @@ export class ActivityNotificationProducer {
   // 普通发布也可能是部门定向。冻结结果决定投递方式，空名单不转广播。
   async enqueuePublished(
     tx: PrismaTx,
-    input: {
-      activityId: string;
-      activityTitle: string;
-      publishedAt: Date;
-      startAt: Date;
-      location: string;
-      requiresInsurance: boolean;
+    input: PublicationNotice & {
       isPublicRegistration: boolean;
       audience: FrozenAudience;
     },
@@ -119,7 +127,6 @@ export class ActivityNotificationProducer {
     if (isFrozenCohort(input.audience)) {
       return this.enqueuePublishedWithAudienceTags(tx, { ...input, cohort: input.audience });
     }
-    const insurance = input.requiresInsurance ? ' 本活动要求有效保险，请在报名前确认覆盖期。' : '';
     await this.outbox.enqueue(
       {
         eventKey: `activity-publish:${input.activityId}:${input.publishedAt.toISOString()}`,
@@ -128,7 +135,7 @@ export class ActivityNotificationProducer {
         payload: {
           notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_PUBLISHED,
           title: '新活动已发布',
-          body: `「${input.activityTitle}」已发布，开始时间 ${noticeTime(input.startAt)}（北京时间），地点 ${input.location}。${insurance}`,
+          body: publicationBody(input),
           visibilityCode: NOTIFICATION_DIRECTED_VISIBILITY,
           recipientFreeze: { ...input.audience.stamp },
         },
@@ -144,24 +151,12 @@ export class ActivityNotificationProducer {
   // B7 定向发布：活动发布时把已锁定事务内的受众快照写成逐会员 durable intent，绝不回退为广播。
   async enqueuePublishedWithAudienceTags(
     tx: PrismaTx,
-    input: {
-      activityId: string;
-      activityTitle: string;
-      publishedAt: Date;
-      startAt: Date;
-      location: string;
-      requiresInsurance: boolean;
+    input: PublicationNotice & {
       cohort: FrozenRecipientCohort;
     },
   ): Promise<void> {
     if (input.cohort.memberIds.length === 0) return;
-    const insurance = input.requiresInsurance ? ' 本活动要求有效保险，请在报名前确认覆盖期。' : '';
-    // 部门通知会触达尚未录取的队员。集合地点沿用详情页的独立可见性规则。
-    const place =
-      input.cohort.stamp.basisKind === 'hosting-department'
-        ? '地点请在活动详情中查看'
-        : `地点 ${input.location}`;
-    const body = `「${input.activityTitle}」已发布，开始时间 ${noticeTime(input.startAt)}（北京时间），${place}。${insurance}`;
+    const body = publicationBody(input);
     await this.outbox.enqueueMany(
       input.cohort.memberIds.map((memberId) => ({
         eventKey: `activity-publish-audience:${input.activityId}:${input.publishedAt.toISOString()}:${memberId}`,
