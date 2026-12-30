@@ -244,8 +244,8 @@ export class AppActivitiesService {
     const where = notDeletedWhere({
       statusCode: 'published',
       isPublicRegistration: true,
-      // 保留早期未设置报名方式的活动，显式暂停优先于旧公开标记。
-      OR: [{ registrationModeCode: null }, { registrationModeCode: { not: 'paused' } }],
+      // 与 allowsPublicApplication 一致，在计数和分页前排除非自主报名方式。
+      OR: [{ registrationModeCode: null }, { registrationModeCode: 'open_apply' }],
       endAt: { gte: now },
       // 详情仍允许授权回看。与 canRegisterSelf 一致，截止时刻本身仍可报名。
       AND: [

@@ -264,6 +264,32 @@ describe('RegistrationUploadSessionService', () => {
     expect(tx.registrationUploadSession.create).not.toHaveBeenCalled();
   });
 
+  it.each(['invitation_only', 'admin_only'])(
+    '公开标记真，改为 %s 后不能新开或续传，仅有效邀请可办理',
+    async (registrationModeCode) => {
+      const h = harness();
+      await open(h.service);
+      h.tx.activity.findFirst.mockResolvedValue({ ...liveActivity(), registrationModeCode });
+      await expect(open(h.service)).rejects.toEqual(
+        new BizException(BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION),
+      );
+      await expect(send(h.service)).rejects.toEqual(new BizException(BizCode.ATTACHMENT_NOT_FOUND));
+      expect(h.tx.registrationUploadSession.create).toHaveBeenCalledTimes(1);
+      expect(h.calls).not.toContain('validate');
+      expect(
+        h.attachments.putRegistrationUploadAndVerifyOutsideTransactionTrusted,
+      ).not.toHaveBeenCalled();
+      h.tx.activity.findFirst.mockResolvedValue({
+        ...liveActivity(),
+        registrationModeCode,
+        invitations: [invitation(null, null)],
+      });
+      await expect(open(h.service)).resolves.toMatchObject({ id: 'upload-session-created' });
+      await expect(send(h.service)).resolves.toMatchObject({ attachmentId: 'attachment-1' });
+      expect(h.policy.canRegisterByInvitation).toHaveBeenCalled();
+    },
+  );
+
   it('allows an invited member to open and use an attachment session for a non-public activity', async () => {
     const { service, tx, policy } = harness();
     tx.activity.findFirst.mockResolvedValue({

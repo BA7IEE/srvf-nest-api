@@ -238,6 +238,12 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     };
   }
 
+  // 同一在册普通成员在不同活动自报，按需登录一次。访客、管理者与调动样本各自独立。
+  let applicantLogin: ReturnType<typeof createMember> | undefined;
+  function publicApplicant() {
+    return (applicantLogin ??= createMember('window-self'));
+  }
+
   describe('暂停和报名时间只约束新增', () => {
     type Participant = Awaited<ReturnType<typeof createMember>>;
     let owner: Participant;
@@ -250,7 +256,7 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     beforeAll(async () => {
       owner = await createMember('window-owner');
       helper = await createMember('window-helper');
-      applicant = await createMember('window-self');
+      applicant = await publicApplicant();
       legacy = await createMember('window-old');
       invitee = await createMember('window-invite');
       target = await createMember('window-next');
@@ -407,6 +413,77 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       expect((await accept()).status).toBe(201);
       expect((await invite()).status).toBe(201);
       expect((await send(activityId, applicant)).status).toBe(201);
+    });
+
+    it.each(['invitation_only', 'admin_only'])(
+      '%s 覆盖旧公开标记，保留目录和详情，锁后拒绝两代自报',
+      async (registrationModeCode) => {
+        const { activityId, apply, oldApply, accept } = await arrange();
+        const path = '/api/app/v1/activities';
+        const read = (route: string) =>
+          request(httpServer(app))
+            .get(path + route)
+            .set('Authorization', applicant.auth)
+            .expect(200);
+        const pool = async () =>
+          (await read('/available?page=1&pageSize=100')).body.data as {
+            total: number;
+            items: { id: string }[];
+          };
+        const initial = await pool();
+        expect(initial.items.map((row) => row.id)).toContain(activityId);
+        await prisma.activityPosition.create({
+          data: { activityId, name: '现场服务', attendanceRoleCode: 'member', capacity: 10 },
+        });
+        const positions = async () => (await read('/' + activityId + '/positions')).body.data;
+        expect(await positions()).toMatchObject([{ canRegister: true }]);
+        const before = await facts(activityId);
+        const denied = await duringCreationWait(
+          prisma,
+          { activityId },
+          () => apply(),
+          async (tx) => {
+            await tx.activity.update({ where: { id: activityId }, data: { registrationModeCode } });
+          },
+        );
+        expectBizError(denied, BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+        expectBizError(await oldApply(), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+        expect(await facts(activityId)).toEqual(before);
+        const current = await pool();
+        expect(current.total).toBe(initial.total - 1);
+        expect(current.items.map((row) => row.id).sort()).toEqual(
+          initial.items
+            .map((row) => row.id)
+            .filter((id) => id !== activityId)
+            .sort(),
+        );
+        expect((await read('/' + activityId)).body.data.publicRegistrationOpen).toBe(false);
+        expect(await positions()).toMatchObject([{ canRegister: false }]);
+        await accept().expect(201);
+      },
+    );
+
+    it('开放报名已成功，改方式后原键只读，换键按当前条件拒绝', async () => {
+      const { activityId, apply } = await arrange();
+      const first = await apply().expect(201);
+      const before = await facts(activityId);
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { registrationModeCode: 'admin_only' },
+      });
+      expect((await apply().expect(201)).body.data).toEqual(first.body.data);
+      expectBizError(await apply(2), BizCode.ACTIVITY_REGISTRATION_OPERATION_KEY_CONFLICT);
+      const changed = await request(httpServer(app))
+        .post('/api/app/v1/activities/' + activityId + '/registrations')
+        .set('Authorization', applicant.auth)
+        .send({
+          operationKey: 'another-' + activityId,
+          formVersion: null,
+          answers: [],
+          preferences: [],
+        });
+      expectBizError(changed, BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+      expect(await facts(activityId)).toEqual(before);
     });
 
     it.each(['apply', 'oldApply', 'accept', 'invite'] as const)(
@@ -1285,6 +1362,54 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       beforeAll(async () => {
         withProof = await setupOriginal(true);
       });
+      it.each(['invitation_only', 'admin_only'])(
+        '%s 分别在续传和交表时复核，文件只供合法接邀消费一次',
+        async (registrationModeCode) => {
+          const item = await scenario(await publicApplicant());
+          const { id, first, appPath, post, send, accept, facts, directory } = item;
+          await proofForm(id);
+          const { open, start, sendFile, proof, state } = material(item);
+          const waiting = await start();
+          const uploaded = await start();
+          await sendFile(uploaded).expect(200);
+          const snapshot = async () => [
+            await facts(),
+            await state(),
+            await prisma.capacityReservation.count(),
+          ];
+          const before = await snapshot();
+          await prisma.activity.update({ where: { id }, data: { registrationModeCode } });
+          await directory(true);
+          expectBizError(await open(), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+          expectBizError(await sendFile(waiting), BizCode.ATTACHMENT_NOT_FOUND);
+          const self = (session: ProofSession) =>
+            post(appPath + '/registrations', {
+              operationKey: 'self-' + session.id,
+              preferences: [first],
+              ...proof(session),
+            });
+          expectBizError(await self(uploaded), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+          expect(await snapshot()).toEqual(before);
+          const key = await send(first.sessionId, first.positionIds[0]);
+          await sendFile(waiting).expect(200);
+          const invited = await snapshot();
+          expectBizError(await self(waiting), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+          expect(await snapshot()).toEqual(invited);
+          const submit = () => accept(key, [first], proof(waiting));
+          const receipt = await submit().expect(201);
+          expect((await facts())[9]).toBe(1);
+          expect((await state()).sessions).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ id: waiting.id, statusCode: 'consumed' }),
+              expect.objectContaining({ id: uploaded.id, consumedAt: null }),
+            ]),
+          );
+          const done = await snapshot();
+          expect((await submit().expect(201)).body.data).toEqual(receipt.body.data);
+          expect(await snapshot()).toEqual(done);
+        },
+      );
+
       it.each([false, true])(
         '调出部门后继续校验原报名表和已有合法材料，必填附件=%s',
         async (file) => {
@@ -1689,6 +1814,31 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       });
       await prisma.activityEvidenceState.create({ data: { activityId: id } });
     }
+
+    it('有账空位或满额时均不能借旧开关写入报名或候补', async () => {
+      const { id, first, apply, facts } = await scenario(await publicApplicant());
+      await oneSeat(id, first);
+      const setMode = async (registrationModeCode: string) =>
+        prisma.activity.update({ where: { id }, data: { registrationModeCode } });
+      for (const occupied of [0, 1]) {
+        await setMode(occupied ? 'admin_only' : 'invitation_only');
+        const before = await facts();
+        expect(before[6].map((bucket) => bucket.occupied)).toEqual([occupied, occupied, occupied]);
+        const reservations = await prisma.capacityReservation.count();
+        expectBizError(await apply([first]), BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION);
+        expect(await facts()).toEqual(before);
+        expect(await prisma.capacityReservation.count()).toBe(reservations);
+        if (!occupied) {
+          await setMode('open_apply');
+          await apply([first], owner).expect(201);
+        }
+      }
+      await setMode('open_apply');
+      await apply([first]).expect(201);
+      expect(
+        (await facts())[3].some((identity) => identity.currentStatusCode === 'waitlisted'),
+      ).toBe(true);
+    });
 
     it('同一名额的两个受邀人，候补转录不另起报名，也不借已退出者续权', async () => {
       const { id, member, first, send, post, get, accept, appPath, mine } = await scenario();
