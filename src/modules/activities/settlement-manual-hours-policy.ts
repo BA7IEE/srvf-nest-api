@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { roundServiceHours } from '../../common/datetime/service-hours';
-import { BizCode } from '../../common/exceptions/biz-code.constant';
+import { ATTENDANCE_MESSAGES, BizCode } from '../../common/exceptions/biz-code.constant';
 import { BizException } from '../../common/exceptions/biz.exception';
 import type { SegmentProjection } from './settlement-segment-projector';
 
@@ -20,7 +20,8 @@ export function assertManualHoursWithinEvidence(
   recognizedHours: Prisma.Decimal,
   projection: SegmentProjection,
   attestedCheckIns: ReadonlySet<string> = new Set(),
-): void {
+  legacyDraftResult?: string,
+): Prisma.Decimal {
   const open = projection.segments.some((segment) => segment.checkOutAt === null);
   const unresolved =
     projection.chainAnomalies.length > 0 ||
@@ -36,7 +37,6 @@ export function assertManualHoursWithinEvidence(
   if (unresolved && recognizedHours.isZero()) {
     throw new BizException(BizCode.SETTLEMENT_SUBMIT_PENDING_RESULT);
   }
-  if (projection.segments.length === 0) return;
 
   // Reuse projected effective facts (void/replace resolved, overlaps reported).
   // Round each segment as the existing draft does, then sum exactly. The limit
@@ -45,7 +45,15 @@ export function assertManualHoursWithinEvidence(
     if (segment.resultCode !== 'valid') return sum;
     return sum.plus(closedSpanHours(segment.checkInAt, segment.checkOutAt!));
   }, new Prisma.Decimal(0));
-  if (recognizedHours.gt(limit)) {
+  if (legacyDraftResult !== undefined) {
+    if (
+      legacyDraftResult !== 'present' &&
+      projection.segments.some((s) => s.resultCode === 'valid')
+    )
+      throw new BizException(ATTENDANCE_MESSAGES.correctPunch);
+    if (!recognizedHours.eq(limit)) throw new BizException(ATTENDANCE_MESSAGES.refreshHours);
+  } else if (projection.segments.length > 0 && recognizedHours.gt(limit)) {
     throw new BizException(BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN);
   }
+  return limit;
 }

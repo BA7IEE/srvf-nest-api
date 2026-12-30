@@ -107,7 +107,10 @@ export class AppSettlementUpdateDraftItemDto extends SettlementDecisionDto {
   @Min(1)
   expectedDraftVersion!: number;
 
-  @Type(() => Number)
+  // 不把空串、空白或 false 隐式转换成合法的零小时。
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
+  )
   declare recognizedServiceHours: number;
 
   @Type(() => Number)

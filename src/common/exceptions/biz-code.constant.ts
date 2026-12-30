@@ -4091,6 +4091,14 @@ export const ATTENDANCE_MESSAGES = {
     message: '没有需要补签退的签到记录。',
   },
   duplicate: { ...BizCode.BAD_REQUEST, message: '同一场次的同一位队员不能重复提交。' },
+  refreshHours: {
+    ...BizCode.ATTENDANCE_SERVICE_HOURS_EXCEEDS_SPAN,
+    message: '时长与当前有效到离不一致，请刷新后核对签到和签退时间。',
+  },
+  correctPunch: {
+    ...BizCode.BAD_REQUEST,
+    message: '已有有效出勤，不能改为未到场。如有误，请先据实更正打卡。',
+  },
   notPresent: { ...BizCode.BAD_REQUEST, message: '未认定到场时，时长和贡献值都必须为零。' },
   missing: { ...BizCode.BAD_REQUEST, message: '不在本次可处理的名单中。' },
 } as const;
