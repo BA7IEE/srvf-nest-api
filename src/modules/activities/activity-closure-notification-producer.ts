@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
+import { beijingDateOnly } from '../../common/datetime/date-only.util';
 import {
   NOTIFICATION_CHANNEL_IN_APP,
   NOTIFICATION_TYPE_ATTENDANCE_RESULT,
@@ -65,7 +66,7 @@ export class ActivityClosureNotificationProducer {
   ): Promise<void> {
     const ownerMemberId = input.cohort.memberIds[0];
     if (ownerMemberId === undefined) return;
-    const waitingUntil = input.archiveWaitingUntil.toISOString().slice(0, 10);
+    const waitingUntil = beijingDateOnly(input.archiveWaitingUntil).toISOString().slice(0, 10);
     await this.outbox.enqueue(
       {
         eventKey: `settlement-closure:${input.activityId}:${input.closureRevision}`,
