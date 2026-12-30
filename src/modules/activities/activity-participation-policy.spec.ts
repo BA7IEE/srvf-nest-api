@@ -10,6 +10,7 @@ describe('ActivityParticipationPolicy', () => {
   const published = {
     statusCode: 'published',
     isPublicRegistration: true,
+    registrationModeCode: null,
     registrationDeadline: FUTURE,
     endAt: FUTURE,
   };
@@ -21,6 +22,20 @@ describe('ActivityParticipationPolicy', () => {
       biz: BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION,
     });
   });
+
+  it.each([true, false])(
+    '明确暂停时拒绝自助，管理代报和原申请审核不变，公开标记 %s',
+    (isPublicRegistration) => {
+      const paused = { ...published, isPublicRegistration, registrationModeCode: 'paused' };
+      expect(policy.canRegisterSelf(paused, NOW)).toEqual({
+        allowed: false,
+        biz: BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION,
+      });
+      expect(policy.canRegisterByAdmin(paused, NOW)).toEqual({ allowed: true });
+      const existing = { ...paused, registrationDeadline: PAST };
+      expect(policy.canApprove(existing, NOW)).toEqual({ allowed: true });
+    },
+  );
 
   it('canRegisterByAdmin: invite-only still allows; draft rejects', () => {
     expect(policy.canRegisterByAdmin({ ...published, isPublicRegistration: false }, NOW)).toEqual({

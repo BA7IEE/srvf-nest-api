@@ -8,6 +8,7 @@ export type ActivityParticipationDecision =
 export interface ActivityParticipationSnapshot {
   statusCode: string;
   isPublicRegistration: boolean;
+  registrationModeCode: string | null;
   registrationDeadline: Date | null;
   endAt: Date;
 }
@@ -18,9 +19,28 @@ export class ActivityParticipationPolicy {
     activity: ActivityParticipationSnapshot,
     now: Date = new Date(),
   ): ActivityParticipationDecision {
+    return this.canRecruit(activity, now, 'self');
+  }
+
+  canRegisterByInvitation(
+    activity: ActivityParticipationSnapshot,
+    now: Date = new Date(),
+  ): ActivityParticipationDecision {
+    return this.canRecruit(activity, now, 'invitation');
+  }
+
+  private canRecruit(
+    activity: ActivityParticipationSnapshot,
+    now: Date,
+    source: 'self' | 'invitation',
+  ): ActivityParticipationDecision {
     const statusDecision = this.canRegisterByStatus(activity.statusCode);
     if (!statusDecision.allowed) return statusDecision;
-    if (!activity.isPublicRegistration) {
+    // 关闭公开报名不等于暂停。邀请沿用原范围，明确暂停则两种入口一起关闭。
+    if (
+      activity.registrationModeCode === 'paused' ||
+      (source === 'self' && !activity.isPublicRegistration)
+    ) {
       return { allowed: false, biz: BizCode.ACTIVITY_NOT_PUBLIC_REGISTRATION };
     }
     return this.canRegisterByTime(activity, now);

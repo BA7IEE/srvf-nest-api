@@ -242,6 +242,8 @@ export class AppActivitiesService {
     const where = notDeletedWhere({
       statusCode: 'published',
       isPublicRegistration: true,
+      // 保留早期未设置报名方式的活动，显式暂停优先于旧公开标记。
+      OR: [{ registrationModeCode: null }, { registrationModeCode: { not: 'paused' } }],
       endAt: { gte: now },
       // 详情仍允许授权回看。与 canRegisterSelf 一致，截止时刻本身仍可报名。
       AND: [
@@ -443,6 +445,7 @@ export class AppActivitiesService {
             visibilityCode: true,
             statusCode: true,
             isPublicRegistration: true,
+            registrationModeCode: true,
             registrationDeadline: true,
             endAt: true,
             genderRequirementCode: true,

@@ -8,6 +8,11 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuditMeta } from '../audit-logs/audit-logs.types';
 import { AuthzService } from '../authz/authz.service';
+import {
+  ActivityParticipationPolicy,
+  type ActivityParticipationSnapshot,
+} from '../activities/activity-participation-policy';
+import { lockRegistrationAppRole } from './registration-app-admission';
 import { RbacService } from '../permissions/rbac.service';
 import { ActivityInvitationAuditRecorder } from './activity-invitation-audit-recorder';
 import { hashActivityInvitationDecline } from './activity-invitation-request-hash';
@@ -56,6 +61,7 @@ export class ActivityInvitationService {
     private readonly rbac: RbacService,
     private readonly audit: ActivityInvitationAuditRecorder,
     private readonly registrationCommands: RegistrationCommandService,
+    private readonly participationPolicy: ActivityParticipationPolicy,
   ) {}
 
   async listRegistrationMemberOptions(
@@ -143,9 +149,8 @@ export class ActivityInvitationService {
     auditMeta: AuditMeta,
   ): Promise<AppActivityInvitationDto> {
     await this.assertAction(currentUser, 'activity-registration.create.record', activityId);
-    const now = new Date();
     const expiresAt = new Date(dto.expiresAt);
-    if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= now.getTime()) {
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
       throw new BizException(BizCode.BAD_REQUEST);
     }
 
@@ -157,12 +162,22 @@ export class ActivityInvitationService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await this.lockActivity(tx, activityId);
+        const activity = await this.lockActivity(tx, activityId);
+        if (currentUser.memberId === null) throw new BizException(BizCode.RBAC_FORBIDDEN);
+        const role = await lockRegistrationAppRole(tx, currentUser.id, currentUser.memberId);
+        const actor = { ...currentUser, role };
+        await this.assertAction(actor, 'activity-registration.create.record', activityId, tx);
         await this.assertManagedResponsibility(tx, activityId, currentUser);
         await this.assertActiveTargetMember(tx, dto.memberId);
         await this.assertInvitationScope(tx, activityId, sessionId, positionId);
 
         const pending = await this.lockPendingForScope(tx, activityId, dto.memberId, sessionId);
+        // 入口的时间与权限不能代表等待活动锁和邀请锁之后的事实。
+        const now = new Date();
+        if (expiresAt.getTime() <= now.getTime()) throw new BizException(BizCode.BAD_REQUEST);
+        const decision = this.participationPolicy.canRegisterByInvitation(activity, now);
+        if (!decision.allowed) throw new BizException(decision.biz);
+
         const expired = pending.filter(
           (invitation) => invitation.expiresAt.getTime() <= now.getTime(),
         );
@@ -176,7 +191,7 @@ export class ActivityInvitationService {
               invitation: { ...invitation, statusCode: 'expired' },
               before: invitation,
               actorUserId: currentUser.id,
-              actorRoleSnap: currentUser.role,
+              actorRoleSnap: actor.role,
               operation: 'expire',
               auditMeta,
               tx,
@@ -202,7 +217,7 @@ export class ActivityInvitationService {
         await this.audit.logInvitationChange({
           invitation: created,
           actorUserId: currentUser.id,
-          actorRoleSnap: currentUser.role,
+          actorRoleSnap: actor.role,
           operation: 'create',
           auditMeta,
           tx,
@@ -359,26 +374,14 @@ export class ActivityInvitationService {
         invitationId,
         currentUser.memberId!,
       );
-      if (invitation.operationKey === dto.operationKey) {
-        if (invitation.requestHash !== requestHash) {
-          throw new BizException(BizCode.ACTIVITY_INVITATION_OPERATION_KEY_CONFLICT);
+      const retry = invitation.operationKey === dto.operationKey;
+      if (!retry) {
+        if (invitation.statusCode !== 'pending' || invitation.expiresAt.getTime() <= Date.now()) {
+          throw new BizException(BizCode.ACTIVITY_INVITATION_STATUS_INVALID);
         }
-        return this.registrationCommands.submitInTransaction({
-          tx,
-          activityId: invitation.activityId,
-          dto,
-          currentUser,
-          memberId: currentUser.memberId!,
-          requestHash,
-          auditMeta,
-          source: 'invitation',
-        });
+        this.assertAcceptanceScope(invitation, dto);
       }
-      const now = new Date();
-      if (invitation.statusCode !== 'pending' || invitation.expiresAt.getTime() <= now.getTime()) {
-        throw new BizException(BizCode.ACTIVITY_INVITATION_STATUS_INVALID);
-      }
-      this.assertAcceptanceScope(invitation, dto);
+      // 同键也要进入原报名命令，在身份和范围复核后查验两份成功事实。
       const receipt = await this.registrationCommands.submitInTransaction({
         tx,
         activityId: invitation.activityId,
@@ -388,7 +391,9 @@ export class ActivityInvitationService {
         requestHash,
         auditMeta,
         source: 'invitation',
+        invitation,
       });
+      if (retry) return receipt;
       const updated = await tx.activityInvitation.update({
         where: { id: invitation.id },
         data: {
@@ -416,13 +421,23 @@ export class ActivityInvitationService {
     currentUser: CurrentUserPayload,
     action: string,
     activityId: string,
+    tx?: PrismaTx,
   ): Promise<void> {
-    const decision = await this.authz.explain(currentUser, action, {
-      type: 'activity',
-      id: activityId,
-    });
+    const decision = await this.authz.explain(
+      currentUser,
+      action,
+      {
+        type: 'activity',
+        id: activityId,
+      },
+      tx,
+    );
     if (decision.allow) return;
-    if (decision.reason === 'resource_not_found' && (await this.rbac.can(currentUser, action))) {
+    if (
+      !tx &&
+      decision.reason === 'resource_not_found' &&
+      (await this.rbac.can(currentUser, action))
+    ) {
       return;
     }
     throw new BizException(BizCode.RBAC_FORBIDDEN);
@@ -447,14 +462,18 @@ export class ActivityInvitationService {
     }
   }
 
-  private async lockActivity(tx: PrismaTx, activityId: string): Promise<void> {
-    const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id"
+  private async lockActivity(
+    tx: PrismaTx,
+    activityId: string,
+  ): Promise<ActivityParticipationSnapshot> {
+    const rows = await tx.$queryRaw<ActivityParticipationSnapshot[]>(Prisma.sql`
+      SELECT "id", "statusCode", "isPublicRegistration", "registrationModeCode", "registrationDeadline", "endAt"
       FROM "Activity"
       WHERE "id" = ${activityId} AND "deletedAt" IS NULL
       FOR UPDATE
     `);
     if (rows.length !== 1) throw new BizException(BizCode.ACTIVITY_NOT_FOUND);
+    return rows[0];
   }
 
   private async assertManagedResponsibility(

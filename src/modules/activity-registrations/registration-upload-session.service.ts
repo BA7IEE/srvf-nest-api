@@ -300,6 +300,7 @@ export class RegistrationUploadSessionService {
       select: {
         statusCode: true,
         isPublicRegistration: true,
+        registrationModeCode: true,
         registrationDeadline: true,
         endAt: true,
         invitations: {
