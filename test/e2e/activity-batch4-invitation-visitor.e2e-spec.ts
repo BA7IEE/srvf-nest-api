@@ -238,6 +238,12 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     };
   }
 
+  // 同一在册普通成员在不同活动自报，按需登录一次。访客、管理者与调动样本各自独立。
+  let applicantLogin: ReturnType<typeof createMember> | undefined;
+  function publicApplicant() {
+    return (applicantLogin ??= createMember('window-self'));
+  }
+
   describe('暂停和报名时间只约束新增', () => {
     type Participant = Awaited<ReturnType<typeof createMember>>;
     let owner: Participant;
@@ -250,7 +256,7 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     beforeAll(async () => {
       owner = await createMember('window-owner');
       helper = await createMember('window-helper');
-      applicant = await createMember('window-self');
+      applicant = await publicApplicant();
       legacy = await createMember('window-old');
       invitee = await createMember('window-invite');
       target = await createMember('window-next');
@@ -1359,7 +1365,7 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       it.each(['invitation_only', 'admin_only'])(
         '%s 分别在续传和交表时复核，文件只供合法接邀消费一次',
         async (registrationModeCode) => {
-          const item = await scenario();
+          const item = await scenario(await publicApplicant());
           const { id, first, appPath, post, send, accept, facts, directory } = item;
           await proofForm(id);
           const { open, start, sendFile, proof, state } = material(item);
@@ -1810,7 +1816,7 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     }
 
     it('有账空位或满额时均不能借旧开关写入报名或候补', async () => {
-      const { id, first, apply, facts } = await scenario();
+      const { id, first, apply, facts } = await scenario(await publicApplicant());
       await oneSeat(id, first);
       const setMode = async (registrationModeCode: string) =>
         prisma.activity.update({ where: { id }, data: { registrationModeCode } });
