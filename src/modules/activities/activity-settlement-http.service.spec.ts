@@ -962,6 +962,13 @@ describe('普通结算送审以本场现任负责人为准', () => {
         return { settlementVersionId: 'v', replayed: true };
       },
     );
+    const withdraw = jest.fn(
+      async (_i: unknown, _m: unknown, check: (tx: unknown) => Promise<unknown>) => {
+        await check(db);
+        accepted();
+        return { replayed: true };
+      },
+    );
     const service = new ActivitySettlementHttpService(
       ...([
         db,
@@ -969,7 +976,7 @@ describe('普通结算送审以本场现任负责人为准', () => {
         {},
         {},
         {},
-        { submit },
+        { submit, withdraw },
         {},
         {},
         {},
@@ -985,6 +992,22 @@ describe('普通结算送审以本场现任负责人为准', () => {
       authz,
       accepted,
       submit,
+      withdraw,
+      recall: () =>
+        service.withdraw(
+          'a',
+          'v',
+          {
+            operationKey: 'key',
+            contentHash: 'hash',
+            evidenceSealId: 'seal',
+            evidenceRevision: 1,
+            populationRevision: 1,
+            workflowRevision: 1,
+          },
+          actor,
+          meta,
+        ),
       invoke: (again: boolean) =>
         again
           ? service.resubmit('a', 'returned', cmd, actor, meta)
@@ -1030,4 +1053,38 @@ describe('普通结算送审以本场现任负责人为准', () => {
       });
     },
   );
+
+  it('撤回及回放前复核负责人、办理权和绑定', async () => {
+    const denied = fixture();
+    denied.assignment.mockResolvedValue(null);
+    await expect(denied.recall()).rejects.toMatchObject({ biz: BizCode.RBAC_FORBIDDEN });
+    expect(denied.withdraw).not.toHaveBeenCalled();
+    for (const cause of ['transfer', 'revoked', 'rebound', 'lost']) {
+      const f = fixture();
+      f.withdraw.mockImplementationOnce(async (_i, _m, check) => {
+        if (cause === 'transfer') f.assignment.mockResolvedValue(null);
+        if (cause === 'revoked') f.authz.can.mockResolvedValue(false);
+        if (cause === 'rebound' || cause === 'lost')
+          f.user.mockResolvedValue({ ...actor, memberId: cause === 'lost' ? null : 'other' });
+        await check(f.db);
+        throw new Error('unexpected replay');
+      });
+      await expect(f.recall()).rejects.toMatchObject({
+        biz: cause === 'lost' || cause === 'rebound' ? BizCode.FORBIDDEN : BizCode.RBAC_FORBIDDEN,
+      });
+    }
+    const ok = fixture();
+    await expect(ok.recall()).resolves.toEqual({ replayed: true });
+    expect(ok.assignment).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          activityId: 'a',
+          memberId: 'member',
+          status: 'active',
+          responsibilityType: 'owner',
+          canManageAttendance: true,
+        },
+      }),
+    );
+  });
 });

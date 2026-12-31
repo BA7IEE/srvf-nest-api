@@ -280,6 +280,17 @@ export class AppSettlementPreparationDto {
 }
 
 export class AppSettlementWorkbenchResponseDto {
+  @ApiPropertyOptional({
+    description: '当前有权负责人可申请撤回的普通待一审版本，仅匹配 submitted.id。办理时重新核验。',
+  })
+  withdrawableVersionId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      '当前工作稿对应的已撤回原提交版本，仅匹配有撤回回执的 submitted.id，不代表本次操作号成功。',
+  })
+  withdrawnVersionId?: string;
+
   @ApiProperty({ description: '活动当前状态，用于关账后判断是否仍需完结' })
   activityStatusCode!: string;
   @ApiProperty({ description: '当前负责人可明确解锁本次封场，修改后需要重新封场' })

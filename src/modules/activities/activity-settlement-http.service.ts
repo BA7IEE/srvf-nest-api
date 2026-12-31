@@ -1,3 +1,5 @@
+import { withdrawalProjection } from './settlement-withdrawal-projection';
+import { canWithdrawOrdinary, type WithdrawalCommand } from './settlement-withdrawal';
 import { readSettlementConfirmation } from './settlement-draft-confirmation';
 import { closedSpanHours } from './settlement-manual-hours-policy';
 import {
@@ -171,6 +173,8 @@ export interface SettlementHttpVersionPointer {
 }
 
 export interface SettlementHttpWorkbenchResult {
+  withdrawableVersionId?: string;
+  withdrawnVersionId?: string;
   activityStatusCode: string;
   canUnlockAttendance: boolean;
   attendancePreparation?: { canReadRoster: boolean; canAddOnsiteParticipation: boolean };
@@ -637,6 +641,54 @@ export class ActivitySettlementHttpService {
     const can = (action: string) =>
       this.authz.can(currentUser, action, { type: 'activity', id: activityId });
     const mine = activity.responsibilityAssignments[0];
+    const run = activity.settlementRun;
+    const ownerCanSubmit = !!(
+      run &&
+      submitted &&
+      currentUser.memberId &&
+      status === 'pending_first_review' &&
+      submitted.statusCode === 'submitted' &&
+      mine?.responsibilityType === 'owner' &&
+      mine.canManageAttendance &&
+      submitted.contributionRegimeCode === 'legacy' &&
+      !sealIsStale &&
+      seal &&
+      submitted.evidenceSealId === seal.id &&
+      !closure &&
+      !posted &&
+      (await can(ACTIVITY_SETTLEMENT_ACTION.submit))
+    );
+    const ordinary =
+      ownerCanSubmit &&
+      run &&
+      submitted &&
+      currentUser.memberId &&
+      (await canWithdrawOrdinary(
+        this.prisma,
+        activityId,
+        run.id,
+        submitted.id,
+        currentUser.memberId,
+      ));
+    const receipt =
+      run && status === 'drafting' && submitted?.statusCode === 'voided'
+        ? await this.prisma.attendanceSettlementWithdrawalReceipt.findFirst({
+            where: {
+              activityId,
+              settlementRunId: run.id,
+              settlementVersionId: submitted.id,
+              settlementRun: { statusCode: 'drafting', currentSubmittedVersion: submitted.version },
+            },
+            select: { settlementVersionId: true },
+          })
+        : null;
+    const withdrawal = withdrawalProjection({
+      status,
+      submitted,
+      ownerCanSubmit,
+      source: ordinary ? 'ordinary' : 'unknown',
+      receiptVersionId: receipt?.settlementVersionId ?? null,
+    });
     const readyToPrepare = mine && this.draftItems.canEditDraftItems() && !seal && mayReopen;
     if (!seal && mayReopen) {
       const count = await countUnrecordedWalkIns(this.prisma, activityId);
@@ -674,6 +726,7 @@ export class ActivitySettlementHttpService {
         mine?.responsibilityType === 'owner' &&
         this.draftItems.canEditDraftItems() &&
         !(await attendanceFinalityBarrier(this.prisma, activityId)),
+      ...withdrawal,
       attendancePreparation,
       canEditDraftItems,
       ...(draftGenerationJob ? { draftGenerationJob } : {}),
@@ -1250,6 +1303,47 @@ export class ActivitySettlementHttpService {
       effective,
       effectiveLabel: effective ? '已正式生效' : '尚未正式生效',
     };
+  }
+
+  async withdraw(
+    activityId: string,
+    settlementVersionId: string,
+    command: WithdrawalCommand,
+    currentUser: CurrentUserPayload,
+    auditMeta: AuditMeta,
+  ) {
+    const action = ACTIVITY_SETTLEMENT_ACTION.submit;
+    await this.assertCanActivity(currentUser, action, activityId);
+    await this.responsibility.assertOwner(this.prisma, activityId, currentUser);
+    const requestHash = this.requestHash('settlement-withdraw', {
+      ...command,
+      activityId,
+      settlementVersionId,
+      actorUserId: currentUser.id,
+      memberId: currentUser.memberId,
+    });
+    return this.submitter.withdraw(
+      { ...command, activityId, settlementVersionId, requestHash },
+      auditMeta,
+      async (tx) => {
+        const actor = await this.recheckAppWriter(tx, currentUser, action, activityId);
+        if (
+          !actor.memberId ||
+          !(await tx.activityResponsibilityAssignment.findFirst({
+            where: {
+              activityId,
+              memberId: actor.memberId,
+              status: 'active',
+              responsibilityType: 'owner',
+              canManageAttendance: true,
+            },
+            select: { id: true },
+          }))
+        )
+          throw new BizException(BizCode.RBAC_FORBIDDEN);
+        return actor;
+      },
+    );
   }
 
   async resubmit(

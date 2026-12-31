@@ -20,6 +20,58 @@ export class AppSettlementGenerateCommandDto {
   operationKey!: string;
 }
 
+export class AppSettlementWithdrawCommandDto {
+  @ApiProperty({ minLength: 1, maxLength: 128 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  operationKey!: string;
+
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  evidenceSealId!: string;
+
+  @ApiProperty({ minimum: 0 })
+  @IsInt()
+  @Min(0)
+  evidenceRevision!: number;
+
+  @ApiProperty({ minimum: 0 })
+  @IsInt()
+  @Min(0)
+  populationRevision!: number;
+
+  @ApiProperty({ minimum: 0 })
+  @IsInt()
+  @Min(0)
+  workflowRevision!: number;
+
+  @ApiProperty({ minLength: 1, maxLength: 128 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  contentHash!: string;
+}
+
+export class AppSettlementWithdrawResponseDto {
+  @ApiProperty()
+  activityId!: string;
+
+  @ApiProperty()
+  settlementRunId!: string;
+
+  @ApiProperty()
+  settlementVersionId!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  withdrawnAt!: Date;
+
+  @ApiProperty({ description: '原撤回操作的回执，不代表最新工作台状态' })
+  replayed!: boolean;
+}
+
 export class AppSettlementSubmitCommandDto {
   @ApiProperty({ minLength: 1, maxLength: 128, description: '调用方生成的结算提交幂等键' })
   @IsString()

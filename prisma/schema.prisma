@@ -198,6 +198,7 @@ model User {
   participantTimeAllocationRevisions           ParticipantTimeAllocationRevision[]                 @relation("ParticipantTimeAllocationRevisionCreator")
   participantTimeAllocationReceipts            ParticipantTimeAllocationCommandReceipt[]           @relation("ParticipantTimeAllocationReceiptActor")
   settlementTimeRevisionsCreated               ActivitySettlementTimeRevision[]                    @relation("SettlementTimeRevisionCreator")
+  settlementWithdrawals AttendanceSettlementWithdrawalReceipt[]
   settlementTimeCommandReceipts                ActivitySettlementTimeCommandReceipt[]
   activityTimeCutoverReceipts                  ActivityTimeCutoverReceipt[]
   outcomeFinalizationReceipts                  ActivityOutcomeFinalizationReceipt[]
@@ -6804,6 +6805,23 @@ model ParticipantServiceSegmentRevision {
 // 故**所有** @@unique / @@index 一律显式 `map:`(沿第三刀 ParticipantServiceSegmentRevision)。
 // ============================================================================
 
+model AttendanceSettlementWithdrawalReceipt {
+  settlementVersionId String   @id
+  settlementRunId     String
+  activityId          String
+  actorUserId         String
+  operationKey        String   @unique(map: "aswr_operation_key")
+  requestHash         String
+  createdAt           DateTime @default(now())
+
+  actor             User                        @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "aswr_actor_fk")
+  settlementRun     AttendanceSettlementRun     @relation(fields: [settlementRunId, activityId], references: [id, activityId], onDelete: Restrict, onUpdate: Restrict, map: "aswr_run_fk")
+  settlementVersion AttendanceSettlementVersion @relation(fields: [settlementVersionId, settlementRunId], references: [id, settlementRunId], onDelete: Restrict, onUpdate: Restrict, map: "aswr_version_fk")
+
+  @@index([settlementRunId, activityId], map: "aswr_run_idx")
+  @@index([actorUserId], map: "aswr_actor_idx")
+}
+
 // ===== §3.19 AttendanceSettlementRun:结算根,一活动一行 =====
 //
 // §3.19:「状态是页面投影和流程根,正式人员结果／账本仍由版本和 batch 主导」
@@ -6829,6 +6847,7 @@ model AttendanceSettlementRun {
 
   activity Activity @relation(fields: [activityId], references: [id], onDelete: Restrict)
 
+  withdrawals AttendanceSettlementWithdrawalReceipt[]
   versions                        AttendanceSettlementVersion[]
   postingBatches                  LedgerPostingBatch[]
   correctionRequests              AttendanceCorrectionRequest[]
@@ -6883,6 +6902,7 @@ model AttendanceSettlementVersion {
   priorVersion    AttendanceSettlementVersion?  @relation("SettlementVersionPrior", fields: [priorVersionId], references: [id], onDelete: Restrict)
   derivedVersions AttendanceSettlementVersion[] @relation("SettlementVersionPrior")
 
+  withdrawalReceipts AttendanceSettlementWithdrawalReceipt[]
   reviewActions                      SettlementReviewAction[]
   resultRevisions                    ParticipantSettlementResultRevision[]
   postingBatches                     LedgerPostingBatch[]

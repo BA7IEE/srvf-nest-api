@@ -2,6 +2,9 @@ import type { INestApplication } from '@nestjs/common';
 import { MemberStatus, Prisma, Role } from '@prisma/client';
 import request from 'supertest';
 
+import type { AppSettlementDraftConfirmationDto } from '../../src/modules/activities/dto/app/app-settlement-workbench.dto';
+import { ordinaryWithdrawalQuery } from '../../src/modules/activities/settlement-withdrawal';
+import { SettlementReviewAuditRecorder } from '../../src/modules/activities/settlement-review-audit-recorder';
 import { SettlementSubmitAuditRecorder } from '../../src/modules/activities/settlement-submit-audit-recorder';
 import { SettlementSubmitService } from '../../src/modules/activities/settlement-submit.service';
 import { PrismaService } from '../../src/database/prisma.service';
@@ -1102,6 +1105,61 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     });
   });
 
+  async function transferWhileWaiting(
+    fixture: SettlementFixture,
+    assignment: { id: string },
+    attempt: () => PromiseLike<request.Response>,
+  ) {
+    const { activityId } = fixture;
+    let waiting!: Promise<request.Response>;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${activityId} FOR UPDATE`;
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        waiting = Promise.resolve(attempt());
+        await waitFor(
+          async () =>
+            (
+              await tx.$queryRaw<
+                { waiting: boolean }[]
+              >`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND ${pid}=ANY(pg_blocking_pids(pid))) AS waiting`
+            )[0].waiting,
+          { timeoutMs: 3000, message: '重放未进入活动锁等待' },
+        );
+        await tx.activityResponsibilityAssignment.update({
+          where: { id: assignment.id },
+          data: { status: 'revoked', endedAt: new Date(), endedByUserId: actorUserId },
+        });
+        await tx.activityResponsibilityAssignment.createMany({
+          data: [
+            {
+              activityId,
+              memberId: fixture.participants[0].memberId,
+              responsibilityType: 'owner',
+              canManageRegistrations: true,
+              canManageAttendance: true,
+              status: 'active',
+              assignedByUserId: actorUserId,
+              source: 'transfer',
+            },
+            {
+              activityId,
+              memberId: actorMemberId,
+              responsibilityType: 'collaborator',
+              canManageRegistrations: false,
+              canManageAttendance: true,
+              status: 'active',
+              assignedByUserId: actorUserId,
+              source: 'transfer',
+            },
+          ],
+        });
+      },
+      { timeout: 10000 },
+    );
+    return waiting;
+  }
+
   it.each(['submit', 'resubmit'] as const)(
     '%s 整批核对旧稿，拒绝后同键可重新确认并仅复制一次',
     async (kind) => {
@@ -1235,56 +1293,963 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
         }),
       });
       const before = await state();
-      let waiting!: Promise<request.Response>;
-      await prisma.$transaction(
-        async (tx) => {
-          await tx.$queryRaw`SELECT id FROM "Activity" WHERE id = ${activityId} FOR UPDATE`;
-          const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
-          waiting = send(key).then((r) => r);
-          await waitFor(
-            async () =>
-              (
-                await tx.$queryRaw<
-                  { waiting: boolean }[]
-                >`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND ${pid}=ANY(pg_blocking_pids(pid))) AS waiting`
-              )[0].waiting,
-            { timeoutMs: 3000, message: '重放未进入活动锁等待' },
-          );
-          await tx.activityResponsibilityAssignment.update({
-            where: { id: assignment.id },
-            data: { status: 'revoked', endedAt: new Date(), endedByUserId: actorUserId },
-          });
-          await tx.activityResponsibilityAssignment.createMany({
-            data: [
-              {
-                activityId,
-                memberId: fixture.participants[0].memberId,
-                responsibilityType: 'owner',
-                canManageRegistrations: true,
-                canManageAttendance: true,
-                status: 'active',
-                assignedByUserId: actorUserId,
-                source: 'transfer',
-              },
-              {
-                activityId,
-                memberId: actorMemberId,
-                responsibilityType: 'collaborator',
-                canManageRegistrations: false,
-                canManageAttendance: true,
-                status: 'active',
-                assignedByUserId: actorUserId,
-                source: 'transfer',
-              },
-            ],
-          });
-        },
-        { timeout: 10000 },
-      );
-      for (const response of [await waiting, await send(key), await send('new-' + activityId)]) {
+      const waiting = await transferWhileWaiting(fixture, assignment, () => send(key));
+      for (const response of [waiting, await send(key), await send('new-' + activityId)]) {
         expect(response.status).toBe(403);
         expect(response.body.code).toBe(BizCode.RBAC_FORBIDDEN.code);
       }
+      expect(await state()).toEqual(before);
+    },
+  );
+
+  const reviewerAuth = async (label: string) => {
+    const reviewer = await createTestUser(app, {
+      username: label,
+      role: Role.SUPER_ADMIN,
+    });
+    const member = await prisma.member.create({
+      data: {
+        memberNo: label,
+        ...memberIdentityData('退回复核'),
+        gradeCode: 'level-2',
+        status: MemberStatus.ACTIVE,
+      },
+    });
+    await prisma.user.update({ where: { id: reviewer.id }, data: { memberId: member.id } });
+    const reviewAuth = (await loginAs(app, reviewer.username)).authHeader;
+    return reviewAuth;
+  };
+  const submitForWithdrawal = (
+    { activityId, draftVersion, evidenceSealId }: SettlementFixture,
+    operationKey: string,
+  ) =>
+    request(httpServer(app))
+      .post('/api/app/v1/my/managed-activities/' + activityId + '/settlement/submit')
+      .set('Authorization', actorAuthHeader)
+      .send({
+        expectedDraftVersion: draftVersion,
+        evidenceSealId,
+        operationKey,
+        confirmation: true,
+      });
+  const withdrawalSnapshot = (id: string) =>
+    prisma.attendanceSettlementVersion.findUniqueOrThrow({
+      where: { id },
+      select: {
+        evidenceSealId: true,
+        contentHash: true,
+        evidenceRevision: true,
+        populationRevision: true,
+        workflowRevision: true,
+      },
+    });
+
+  // The version and audit are distinct writes. Their timestamps are not an identity.
+  async function expectBeforeTimeCutover(fixture: SettlementFixture, id: string) {
+    const { activityId, draftVersionId } = fixture;
+    expect(await prisma.activityTimeCutoverReceipt.count()).toBe(0);
+    expect(
+      await prisma.activitySettlementTimeRevision.count({ where: { settlementVersionId: id } }),
+    ).toBe(0);
+    const version = await prisma.attendanceSettlementVersion.findUniqueOrThrow({ where: { id } });
+    const audit = await prisma.auditLog.findMany({
+      where: {
+        resourceType: 'activity',
+        resourceId: activityId,
+        actorUserId,
+        event: 'activity.publish',
+        success: true,
+        context: { path: ['extra', 'settlementVersionId'], equals: id },
+      },
+      select: { createdAt: true, context: true },
+    });
+    expect(audit).toContainEqual({
+      createdAt: expect.any(Date),
+      context: expect.objectContaining({
+        extra: expect.objectContaining({
+          operation: 'settlement-submit',
+          replayed: false,
+          settlementRunId: version.settlementRunId,
+          settlementVersionId: id,
+          draftVersionId,
+          contentHash: version.contentHash,
+          operationKey: version.operationKey,
+          requestHash: version.requestHash,
+        }),
+      }),
+    });
+    const board = await request(httpServer(app))
+      .get('/api/app/v1/my/managed-activities/' + activityId + '/settlement')
+      .set('Authorization', actorAuthHeader)
+      .expect(200);
+    expect(board.body.data).toMatchObject({ withdrawableVersionId: id, submitted: { id } });
+    return version;
+  }
+
+  async function measureSourceLookups(
+    hit: Prisma.Sql,
+    miss: Prisma.Sql,
+    hitActivity: string,
+    missActivity: string,
+  ) {
+    type Plan = {
+      'Node Type': string;
+      'Relation Name'?: string;
+      'Actual Rows': number;
+      'Actual Loops': number;
+      'Actual Total Time': number;
+      'Rows Removed by Filter'?: number;
+      'Rows Removed by Index Recheck'?: number;
+      Plans?: Plan[];
+    };
+    const flatten = (node: Plan): Plan[] => [node, ...(node.Plans ?? []).flatMap(flatten)];
+    const rollback = new Error('discard synthetic audit volume');
+    await expect(
+      prisma.$transaction(async (tx) => {
+        // No forced plan or timing gate. Hold the cross-activity background fixed
+        // while growing both relevant histories. Unsuccessful EXISTS must exhaust
+        // this activity's candidates, not issue a query for each participant.
+        for (const local of [32, 512]) {
+          const background = local === 32 ? 12000 : 0;
+          const delta = local === 32 ? local : local - 32;
+          const inserted = await tx.$executeRaw`
+          INSERT INTO audit_logs (id, "actorUserId", "resourceType", "resourceId", event, context)
+          SELECT 'withdraw-audit-' || ${local}::int || '-' || n, ${actorUserId}, 'activity',
+            CASE WHEN n <= ${delta}::int THEN ${hitActivity}
+                 WHEN n <= ${2 * delta}::int THEN ${missActivity}
+                 ELSE 'background-' || (n % 600) END, 'activity.publish',
+            '{"extra":{"operation":"settlement-submit","replayed":false}}'::jsonb
+          FROM generate_series(1, ${2 * delta + background}::int) n`;
+          expect(inserted).toBe(2 * delta + background);
+          await tx.$executeRaw`ANALYZE audit_logs`;
+          for (const [query, expected] of [
+            [hit, 1],
+            [miss, 0],
+          ] as const) {
+            const [result] = await tx.$queryRaw<
+              Array<{ 'QUERY PLAN': Array<{ Plan: Plan; 'Execution Time': number }> }>
+            >`
+            EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`;
+            const report = result['QUERY PLAN'][0];
+            const nodes = flatten(report.Plan);
+            const scans = nodes.filter((node) => node['Relation Name'] === 'audit_logs');
+            expect(scans).toHaveLength(1);
+            const [scan] = scans;
+            const examined =
+              (scan['Actual Rows'] +
+                (scan['Rows Removed by Filter'] ?? 0) +
+                (scan['Rows Removed by Index Recheck'] ?? 0)) *
+              scan['Actual Loops'];
+            const bitmapRows = flatten(scan)
+              .filter((node) => node['Node Type'] === 'Bitmap Index Scan')
+              .reduce((sum, node) => sum + node['Actual Rows'] * node['Actual Loops'], 0);
+            console.info('ordinary withdrawal audit plan', {
+              background: 12000,
+              local,
+              expected,
+              node: scan['Node Type'],
+              loops: scan['Actual Loops'],
+              examined,
+              bitmapRows,
+              scanMs: scan['Actual Total Time'],
+              executionMs: report['Execution Time'],
+            });
+            expect(report.Plan['Actual Rows']).toBe(expected);
+            expect(scan['Actual Loops']).toBe(1);
+            expect(examined).toBeGreaterThanOrEqual(expected ? 1 : local);
+            expect(
+              nodes.some((node) => node['Relation Name'] === 'ActivityParticipationIdentity'),
+            ).toBe(false);
+          }
+        }
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  }
+
+  it('切换前真实送审与同人同毫秒的别单严格区分，撤回回执受复合外键及不可改删保护', async () => {
+    const good = await createSettlementFixture();
+    await appointSubmitter(good.activityId);
+    await addHoursEvidence(good, [['00:00:00', '02:00:00']]);
+    const sent = await submitForWithdrawal(good, 'ordinary-pg-' + good.activityId).expect(200);
+    const version = await expectBeforeTimeCutover(
+      good,
+      sent.body.data.settlementVersionId as string,
+    );
+    const query = ordinaryWithdrawalQuery(
+      good.activityId,
+      version.settlementRunId,
+      version.id,
+      actorMemberId,
+    );
+    const [result] = await prisma.$queryRaw<
+      Array<{ 'QUERY PLAN': Array<{ Plan: { 'Actual Rows': number } }> }>
+    >`EXPLAIN (ANALYZE, FORMAT JSON) ${query}`;
+    const plan = result['QUERY PLAN'][0].Plan;
+    expect(plan['Actual Rows']).toBe(1);
+    expect(JSON.stringify(plan)).toContain('"Relation Name":"audit_logs"');
+    // No audit belongs to this second synthetic activity. Give its version the same
+    // actor, timestamp and content hash without modifying either original row.
+    const other = await createSettlementFixture({ submittedStatus: 'returned' });
+    await appointSubmitter(other.activityId);
+    const run = await prisma.attendanceSettlementRun.update({
+      where: { activityId: other.activityId },
+      data: { statusCode: 'pending_first_review', currentSubmittedVersion: 3 },
+    });
+    const unrelated = await prisma.attendanceSettlementVersion.create({
+      data: {
+        settlementRunId: run.id,
+        version: 3,
+        priorVersionId: other.submittedVersionId,
+        evidenceSealId: other.evidenceSealId,
+        createdAt: version.createdAt,
+        submittedAt: version.submittedAt,
+        createdByUserId: actorUserId,
+        evidenceRevision: 0,
+        populationRevision: 0,
+        workflowRevision: 0,
+        statusCode: 'submitted',
+        contentHash: version.contentHash,
+        personCount: 1,
+        sessionParticipationCount: 1,
+        serviceSegmentCount: 0,
+        operationKey: 'unrelated-' + other.activityId,
+        requestHash: version.requestHash,
+      },
+    });
+    const proof = {
+      operation: 'settlement-submit',
+      replayed: false,
+      settlementRunId: run.id,
+      settlementVersionId: unrelated.id,
+      settlementVersion: unrelated.version,
+      draftVersionId: other.draftVersionId,
+      evidenceSealId: other.evidenceSealId,
+      contentHash: unrelated.contentHash,
+      operationKey: unrelated.operationKey,
+      requestHash: unrelated.requestHash,
+    };
+    const event = {
+      actorUserId,
+      resourceType: 'activity',
+      resourceId: other.activityId,
+      event: 'activity.publish',
+      createdAt: version.createdAt,
+      context: { extra: proof },
+    };
+    await prisma.auditLog.createMany({
+      data: [
+        { ...event, resourceId: good.activityId },
+        { ...event, success: false },
+        { ...event, actorUserId: null },
+        ...[
+          { settlementVersionId: other.submittedVersionId, settlementVersion: 2 },
+          { settlementVersionId: other.submittedVersionId },
+          { settlementRunId: version.settlementRunId },
+          { draftVersionId: good.draftVersionId },
+          { operationKey: 'other-key' },
+          { requestHash: 'other-request' },
+          { contentHash: 'other-content' },
+          { replayed: true },
+          { operation: 'settlement-withdraw' },
+        ].map((change) => ({ ...event, context: { extra: { ...proof, ...change } } })),
+      ],
+    });
+    await measureSourceLookups(
+      query,
+      ordinaryWithdrawalQuery(other.activityId, run.id, unrelated.id, actorMemberId),
+      good.activityId,
+      other.activityId,
+    );
+    const board = await request(httpServer(app))
+      .get('/api/app/v1/my/managed-activities/' + other.activityId + '/settlement')
+      .set('Authorization', actorAuthHeader)
+      .expect(200);
+    expect(board.body.data.submitted.id).toBe(unrelated.id);
+    expect(board.body.data).not.toHaveProperty('withdrawableVersionId');
+    const cancel = async (activity: string, id: string) =>
+      request(httpServer(app))
+        .post(
+          '/api/app/v1/my/managed-activities/' +
+            activity +
+            '/settlement/versions/' +
+            id +
+            '/withdraw',
+        )
+        .set('Authorization', actorAuthHeader)
+        .send({ ...(await withdrawalSnapshot(id)), operationKey: 'cancel-' + id });
+    const state = async () => ({
+      ...(await hoursWriteState(other)),
+      run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+        where: { id: run.id },
+        include: { versions: { orderBy: { version: 'asc' } } },
+      }),
+      receipts: await prisma.attendanceSettlementWithdrawalReceipt.count({
+        where: { activityId: other.activityId },
+      }),
+    });
+    const before = await state();
+    expect((await cancel(other.activityId, unrelated.id)).status).toBe(409);
+    expect(await state()).toEqual(before);
+    expect((await cancel(good.activityId, version.id)).status).toBe(200);
+    const where = { settlementVersionId: version.id };
+    const saved = await prisma.attendanceSettlementWithdrawalReceipt.findUniqueOrThrow({ where });
+    for (const [activity, root, constraint] of [
+      [good.activityId, run.id, 'aswr_run_fk'],
+      [good.activityId, version.settlementRunId, 'aswr_version_fk'],
+    ] as const) {
+      await expect(prisma.$executeRaw`
+        INSERT INTO "AttendanceSettlementWithdrawalReceipt"
+          ("activityId","settlementRunId","settlementVersionId","actorUserId","operationKey","requestHash")
+        VALUES (${activity},${root},${unrelated.id},${actorUserId},${constraint},${saved.requestHash})
+      `).rejects.toMatchObject({
+        code: 'P2010',
+        meta: { code: '23503', message: expect.stringContaining(constraint) },
+      });
+    }
+    await expect(prisma.$executeRaw`UPDATE "AttendanceSettlementWithdrawalReceipt"
+      SET "operationKey" = 'mutated' WHERE "settlementVersionId" = ${version.id}`).rejects.toMatchObject(
+      { code: 'P2010', meta: { code: '23514' } },
+    );
+    await expect(prisma.$executeRaw`DELETE FROM "AttendanceSettlementWithdrawalReceipt"
+      WHERE "settlementVersionId" = ${version.id}`).rejects.toMatchObject({
+      code: 'P2010',
+      meta: { code: '23514' },
+    });
+    expect(await prisma.attendanceSettlementWithdrawalReceipt.findUniqueOrThrow({ where })).toEqual(
+      saved,
+    );
+    expect(
+      await prisma.attendanceSettlementWithdrawalReceipt.count({
+        where: { activityId: other.activityId },
+      }),
+    ).toBe(0);
+    // A distinct time is intentional and deterministic. This is an additional
+    // synthetic event, leaving the original version and all near misses intact.
+    const exact = await prisma.auditLog.create({
+      data: { ...event, createdAt: new Date(version.createdAt.getTime() + 8) },
+    });
+    expect(exact.createdAt.getTime() - unrelated.createdAt.getTime()).toBe(8);
+    const recognized = await request(httpServer(app))
+      .get('/api/app/v1/my/managed-activities/' + other.activityId + '/settlement')
+      .set('Authorization', actorAuthHeader)
+      .expect(200);
+    expect(recognized.body.data.withdrawableVersionId).toBe(unrelated.id);
+    expect((await cancel(other.activityId, unrelated.id)).status).toBe(200);
+  });
+
+  // Pause the real winner inside its last write, before COMMIT. A second
+  // connection must be blocked on that exact transaction, not merely scheduled.
+  async function orderedContention(
+    withdrawWins: boolean,
+    withdraw: () => PromiseLike<request.Response>,
+    approve: () => PromiseLike<request.Response>,
+  ) {
+    let second: Promise<request.Response> | undefined;
+    const order: string[] = [];
+    async function hold(tx: Prisma.TransactionClient) {
+      const [holder] = await tx.$queryRaw<{ pid: number; xid: string }[]>`
+        SELECT pg_backend_pid() AS pid, pg_current_xact_id()::text AS xid`;
+      order.push('winner wrote');
+      second = Promise.resolve(withdrawWins ? approve() : withdraw()).then(async (response) => {
+        const [finished] = await prisma.$queryRaw<{ status: string }[]>`
+          SELECT pg_xact_status(${holder.xid}::xid8) AS status`;
+        order.push(finished.status, 'loser returned');
+        return response;
+      });
+      await waitFor(
+        async () => {
+          const rows = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT DISTINCT pid FROM pg_locks
+           WHERE NOT granted AND pid <> pg_backend_pid()
+             AND locktype = 'transactionid' AND ${holder.pid} = ANY(pg_blocking_pids(pid))
+             AND transactionid::text = ${holder.xid}`;
+          return rows.length === 1 && rows[0].pid !== holder.pid;
+        },
+        { timeoutMs: 3000, message: '未观察到第二连接等待胜方事务' },
+      );
+      order.push('loser blocked');
+    }
+    const submitAudit = app.get(SettlementSubmitAuditRecorder);
+    const reviewAudit = app.get(SettlementReviewAuditRecorder);
+    const originalWithdraw = submitAudit.withdrawal.bind(submitAudit);
+    const originalReview = reviewAudit.log.bind(reviewAudit);
+    const hook = withdrawWins
+      ? jest.spyOn(submitAudit, 'withdrawal').mockImplementationOnce(async (...args) => {
+          await originalWithdraw(...args);
+          await hold(args[0]);
+        })
+      : jest.spyOn(reviewAudit, 'log').mockImplementationOnce(async (args) => {
+          await originalReview(args);
+          await hold(args.tx);
+        });
+    try {
+      const first = await (withdrawWins ? withdraw() : approve());
+      const loser = await second;
+      expect(first.status).toBe(200);
+      expect(loser?.status).toBe(409);
+      expect(order).toEqual(['winner wrote', 'loser blocked', 'committed', 'loser returned']);
+      expect(hook).toHaveBeenCalledTimes(1);
+    } finally {
+      hook.mockRestore();
+      await second;
+    }
+  }
+
+  it.each(['withdraw', 'approve', 'return', 'race', 'withdraw-first', 'approve-first'])(
+    '普通撤回与一审仅一方生效 %s',
+    async (order) => {
+      const fixture = await createSettlementFixture();
+      const { activityId } = fixture;
+      await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
+      await appointSubmitter(activityId);
+      const reviewAuth = await reviewerAuth('withdraw-' + order);
+      const state = async () => ({
+        ...(await hoursWriteState(fixture)),
+        run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+          where: { activityId },
+          include: {
+            versions: {
+              orderBy: { version: 'asc' },
+              include: { resultRevisions: { orderBy: { id: 'asc' } } },
+            },
+          },
+        }),
+      });
+      const initial = (
+        await submitForWithdrawal(fixture, 'submit-initial-' + activityId).expect(200)
+      ).body.data.settlementVersionId as string;
+      const snapshot = await withdrawalSnapshot(initial);
+      const withdraw = (key = 'withdraw-' + initial, hash = snapshot.contentHash) =>
+        request(httpServer(app))
+          .post(
+            '/api/app/v1/my/managed-activities/' +
+              activityId +
+              '/settlement/versions/' +
+              initial +
+              '/withdraw',
+          )
+          .set('Authorization', actorAuthHeader)
+          .send({ ...snapshot, contentHash: hash, operationKey: key });
+      const review = () =>
+        request(httpServer(app))
+          .post(
+            '/api/admin/v1/attendance-settlements/' +
+              initial +
+              (order === 'return' ? '/first-return' : '/first-approve'),
+          )
+          .set('Authorization', reviewAuth)
+          .send({ ...snapshot, operationKey: 'first-' + initial, note: '核对本场名单' });
+      const board = async () =>
+        (
+          await request(httpServer(app))
+            .get('/api/app/v1/my/managed-activities/' + activityId + '/settlement')
+            .set('Authorization', actorAuthHeader)
+            .expect(200)
+        ).body.data;
+      const open = await board();
+      expect(open).toMatchObject({ withdrawableVersionId: initial, submitted: { id: initial } });
+      expect(open).not.toHaveProperty('withdrawnVersionId');
+      const other = await createSettlementFixture();
+      await appointSubmitter(other.activityId);
+      const before = await state();
+      await withdraw('submit-initial-' + activityId).expect(409);
+      const cross = await request(httpServer(app))
+        .post(
+          '/api/app/v1/my/managed-activities/' +
+            other.activityId +
+            '/settlement/versions/' +
+            initial +
+            '/withdraw',
+        )
+        .set('Authorization', actorAuthHeader)
+        .send({ ...snapshot, operationKey: 'cross-' + initial });
+      expect([404, 409]).toContain(cross.status);
+      expect(await state()).toEqual(before);
+      const wrong = (snapshot.contentHash[0] === 'a' ? 'b' : 'a') + snapshot.contentHash.slice(1);
+      await withdraw('wrong-' + initial, wrong).expect(409);
+      expect(await state()).toEqual(before);
+      const controlled = order === 'withdraw-first' || order === 'approve-first';
+      if (controlled) {
+        await orderedContention(order === 'withdraw-first', withdraw, review);
+        order = order === 'withdraw-first' ? 'withdraw' : 'approve';
+      } else if (order === 'race') {
+        const pair = await Promise.all([withdraw(), review()]);
+        expect(pair.map((r) => r.status).sort()).toEqual([200, 409]);
+        order = pair[0].status === 200 ? 'withdraw' : 'approve';
+      } else if (order === 'withdraw') {
+        const audit = jest
+          .spyOn(app.get(SettlementSubmitAuditRecorder), 'withdrawal')
+          .mockRejectedValueOnce(new Error('rollback after pointer change'));
+        try {
+          await withdraw().expect(500);
+          expect(audit).toHaveBeenCalledTimes(1);
+        } finally {
+          audit.mockRestore();
+        }
+        expect(await state()).toEqual(before);
+        expect(
+          await prisma.attendanceSettlementWithdrawalReceipt.count({ where: { activityId } }),
+        ).toBe(0);
+        const pair = await Promise.all([withdraw().expect(200), withdraw().expect(200)]);
+        expect(pair.map((r) => r.body.data.replayed).sort()).toEqual([false, true]);
+        expect(pair[0].body.data.withdrawnAt).toEqual(pair[1].body.data.withdrawnAt);
+      } else {
+        await review().expect(200);
+      }
+      const after = await state();
+      if (controlled) {
+        const recalled = order === 'withdraw';
+        expect(after.run.version).toBe(before.run.version + 1);
+        expect(after.run.statusCode).toBe(recalled ? 'drafting' : 'pending_final_review');
+        expect(after.run.versions).toHaveLength(before.run.versions.length);
+        expect(after.run.versions.find((v) => v.id === initial)?.statusCode).toBe(
+          recalled ? 'voided' : 'submitted',
+        );
+        expect(after.results).toEqual(before.results);
+        expect(after.events).toEqual(before.events);
+        expect(after.auditCount).toBe(before.auditCount + 1);
+        const audits = await prisma.auditLog.findMany({
+          where: {
+            resourceId: activityId,
+            resourceType: 'activity',
+            event: 'activity.publish',
+            context: { path: ['extra', 'settlementVersionId'], equals: initial },
+          },
+          select: { context: true, success: true },
+        });
+        expect(audits).toHaveLength(2);
+        expect(audits).toContainEqual(
+          expect.objectContaining({
+            success: true,
+            context: expect.objectContaining({
+              extra: expect.objectContaining({
+                operation: recalled ? 'settlement-withdraw' : 'settlement-first-review',
+                replayed: false,
+              }),
+            }),
+          }),
+        );
+        expect(
+          await prisma.attendanceSettlementWithdrawalReceipt.findMany({
+            where: { activityId },
+            select: { settlementVersionId: true, operationKey: true },
+          }),
+        ).toEqual(
+          recalled ? [{ settlementVersionId: initial, operationKey: 'withdraw-' + initial }] : [],
+        );
+        expect(
+          await prisma.settlementReviewAction.findMany({
+            where: { settlementVersionId: initial },
+            select: { operationKey: true, stageCode: true, actionCode: true },
+          }),
+        ).toEqual(
+          recalled
+            ? []
+            : [{ operationKey: 'first-' + initial, stageCode: 'first', actionCode: 'approve' }],
+        );
+        expect(
+          await prisma.notificationOutboxIntent.findMany({
+            where: { eventKey: 'settlement-review:' + initial + ':first' },
+            select: { aggregateId: true, destinationRef: true },
+          }),
+        ).toEqual(recalled ? [] : [{ aggregateId: activityId, destinationRef: actorMemberId }]);
+      }
+      expect(after.outboxCount).toBe(before.outboxCount + (order === 'withdraw' ? 0 : 1));
+      expect(
+        await prisma.settlementReviewAction.count({ where: { settlementVersionId: initial } }),
+      ).toBe(order === 'withdraw' ? 0 : 1);
+      expect(
+        await prisma.ledgerPostingBatch.count({ where: { settlementRunId: after.run.id } }),
+      ).toBe(0);
+      expect(
+        await prisma.attendanceSettlementWithdrawalReceipt.count({ where: { activityId } }),
+      ).toBe(order === 'withdraw' ? 1 : 0);
+      const changed = await board();
+      expect(changed).not.toHaveProperty('withdrawableVersionId');
+      if (order !== 'withdraw') {
+        expect(changed).not.toHaveProperty('withdrawnVersionId');
+        await withdraw().expect(409);
+        expect(await state()).toEqual(after);
+        return;
+      }
+      expect(changed).toMatchObject({
+        withdrawnVersionId: initial,
+        submitted: { id: initial, statusCode: 'voided' },
+      });
+      expect(after.run.statusCode).toBe('drafting');
+      expect(after.results).toEqual(before.results);
+      expect(after.events).toEqual(before.events);
+      expect(after.run.versions.find((v) => v.id === initial)).toMatchObject({
+        ...before.run.versions.find((v) => v.id === initial),
+        updatedAt: expect.any(Date),
+        statusCode: 'voided',
+      });
+      expect((await withdraw().expect(200)).body.data.replayed).toBe(true);
+      await withdraw('withdraw-' + initial, wrong).expect(409);
+      await review().expect(409);
+      expect(await state()).toEqual(after);
+      const next = (await submitForWithdrawal(fixture, 'new-' + initial).expect(200)).body.data
+        .settlementVersionId;
+      expect(next).not.toBe(initial);
+      const again = await state();
+      expect(again.run.statusCode).toBe('pending_first_review');
+      expect(again.run.versions.at(-1)).toMatchObject({ id: next, priorVersionId: initial });
+      await review().expect(409);
+      await withdraw('stale-' + initial).expect(409);
+      expect((await withdraw().expect(200)).body.data.replayed).toBe(true);
+      expect(await state()).toEqual(again);
+      const reopened = await board();
+      expect(reopened.withdrawableVersionId).toBe(next);
+      expect(reopened).not.toHaveProperty('withdrawnVersionId');
+      const {
+        evidenceSealId: nextSeal,
+        contentHash,
+        evidenceRevision,
+        populationRevision,
+        workflowRevision,
+      } = (
+        await request(httpServer(app))
+          .get('/api/app/v1/my/managed-activities/' + activityId + '/settlement/versions/' + next)
+          .set('Authorization', actorAuthHeader)
+          .expect(200)
+      ).body.data.version;
+      await request(httpServer(app))
+        .post(
+          '/api/app/v1/my/managed-activities/' +
+            activityId +
+            '/settlement/versions/' +
+            next +
+            '/withdraw',
+        )
+        .set('Authorization', actorAuthHeader)
+        .send({
+          evidenceSealId: nextSeal,
+          contentHash,
+          evidenceRevision,
+          populationRevision,
+          workflowRevision,
+          operationKey: 'again-' + next,
+        })
+        .expect(200);
+      expect((await withdraw().expect(200)).body.data.replayed).toBe(true);
+      const twice = await board();
+      expect(twice.withdrawnVersionId).toBe(next);
+      expect(
+        await prisma.attendanceSettlementWithdrawalReceipt.count({ where: { activityId } }),
+      ).toBe(2);
+      expect(twice).not.toHaveProperty('withdrawableVersionId');
+    },
+  );
+
+  it('核零终退后只认本轮原因，撤回再送保留核分来源和原单，三人分离', async () => {
+    const fixture = await createSettlementFixture();
+    const { activityId, draftVersion, evidenceSealId } = fixture;
+    await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
+    await appointSubmitter(activityId);
+    const first = await reviewerAuth('withdraw-zero-first');
+    const final = await reviewerAuth('withdraw-zero-final');
+    const base = '/api/app/v1/my/managed-activities/' + activityId + '/settlement';
+    const read = async (id: string, confirm = false) =>
+      (
+        await request(httpServer(app))
+          .get(base + '/versions/' + id + (confirm ? '?includeDraftConfirmation=true' : ''))
+          .set('Authorization', actorAuthHeader)
+          .expect(200)
+      ).body.data;
+    const paper = async (): Promise<AppSettlementDraftConfirmationDto> =>
+      (await read(fixture.draftVersionId, true)).draftConfirmation;
+    const submit = async (key: string, hash: string, id?: string) =>
+      request(httpServer(app))
+        .post(base + (id ? '/versions/' + id + '/resubmit' : '/submit'))
+        .set('Authorization', actorAuthHeader)
+        .send({
+          expectedDraftVersion: draftVersion,
+          evidenceSealId,
+          confirmation: true,
+          operationKey: key,
+          expectedDraftHash: hash,
+        });
+    const review = async (id: string, auth: string, action: string, extra: object = {}) => {
+      const {
+        evidenceSealId,
+        evidenceRevision,
+        workflowRevision,
+        populationRevision,
+        contentHash,
+      } = (await read(id)).version;
+      return request(httpServer(app))
+        .post('/api/admin/v1/attendance-settlements/' + id + '/' + action)
+        .set('Authorization', auth)
+        .send({
+          evidenceSealId,
+          evidenceRevision,
+          workflowRevision,
+          populationRevision,
+          contentHash,
+          operationKey:
+            action + '-' + id + '-' + (auth === first ? 'a' : auth === final ? 'b' : 'c'),
+          ...extra,
+        });
+    };
+    const accepted = (
+      response: Awaited<ReturnType<typeof submit>>,
+      key: string,
+      replayed = false,
+    ) => {
+      const { status, body } = response;
+      expect({ key, status, code: body.code }).toEqual({ key, status: 200, code: 0 });
+      expect(body.data).toMatchObject({
+        activityId,
+        evidenceSealId,
+        settlementVersionId: expect.stringMatching(/\S/),
+        replayed,
+      });
+      return body.data.settlementVersionId as string;
+    };
+    const initial = accepted(await submit('zero-init', (await paper()).hash), 'zero-init');
+    const approved = await review(initial, first, 'first-approve', {
+      contributionChanges: [
+        {
+          participationIdentityId: fixture.participants[0].identityId,
+          recognizedContributionPoints: 0,
+          reason: '一审核零',
+        },
+      ],
+    });
+    expect(approved.status).toBe(200);
+    expect(approved.body.code).toBe(0);
+    expect(approved.body.data).toMatchObject({
+      activityId,
+      settlementVersionId: expect.stringMatching(/\S/),
+      replayed: false,
+    });
+    const adjusted = approved.body.data.settlementVersionId as string;
+    expect(adjusted).not.toBe(initial);
+    expect((await review(adjusted, first, 'final-return', { note: '不能兼审' })).body.code).toBe(
+      20064,
+    );
+    expect(
+      (await review(adjusted, actorAuthHeader, 'final-return', { note: '不可自审' })).body.code,
+    ).toBe(20063);
+    expect((await review(adjusted, final, 'final-return', { note: '本轮请核到离' })).status).toBe(
+      200,
+    );
+    const frozen = await read(adjusted);
+    const returned = await paper();
+    expect(returned).toMatchObject({ returnedVersionId: adjusted, returnReason: '本轮请核到离' });
+    const second = accepted(await submit('zero-again', returned.hash, adjusted), 'zero-again');
+    expect((await review(second, first, 'first-return', { note: '最新请核名单' })).status).toBe(
+      200,
+    );
+    const latest = await paper();
+    expect(latest).toMatchObject({ returnedVersionId: second, returnReason: '最新请核名单' });
+    expect((await submit('zero-old', returned.hash, adjusted)).status).toBe(409);
+    expect((await submit('zero-old-hash', returned.hash, second)).status).toBe(409);
+    const pending = accepted(await submit('zero-current', latest.hash, second), 'zero-current');
+    const workbench = async () =>
+      (await request(httpServer(app)).get(base).set('Authorization', actorAuthHeader).expect(200))
+        .body.data;
+    await expectBeforeTimeCutover(fixture, pending);
+    expect((await workbench()).submitted.id).toBe(pending);
+    const { contentHash, evidenceRevision, populationRevision, workflowRevision } = (
+      await read(pending)
+    ).version;
+    const cancel = () =>
+      request(httpServer(app))
+        .post(base + '/versions/' + pending + '/withdraw')
+        .set('Authorization', actorAuthHeader)
+        .send({
+          operationKey: 'withdraw-zero',
+          contentHash,
+          evidenceSealId,
+          evidenceRevision,
+          populationRevision,
+          workflowRevision,
+        });
+    await cancel().expect(200);
+    expect(await workbench()).toMatchObject({
+      run: { statusCode: 'drafting' },
+      withdrawnVersionId: pending,
+      draft: { id: fixture.draftVersionId },
+    });
+    const fresh = await paper();
+    expect(fresh).toMatchObject({ returnedVersionId: null, returnReason: null });
+    expect(fresh.hash).not.toBe(latest.hash);
+    expect(fresh.items[0]).toMatchObject({
+      recognizedContributionPoints: 0,
+      adjustmentReason: '一审核零',
+    });
+    expect((await submit('zero-stale', latest.hash)).status).toBe(409);
+    const edited = await patchDraftItem(fixture, fixture.participants[0].identityId, draftVersion, {
+      recognizedServiceHours: 2,
+      recognizedContributionPoints: 0,
+      reason: '再次核对到离',
+    });
+    expect(edited.status).toBe(200);
+    const confirmed = await paper();
+    expect(confirmed.items[0].recognizedContributionPoints).toBe(0);
+    expect((await cancel().expect(200)).body.data.replayed).toBe(true);
+    expect(await paper()).toEqual(confirmed);
+    const state = async () => ({
+      run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+        where: { activityId },
+        include: {
+          versions: {
+            orderBy: { version: 'asc' },
+            include: { resultRevisions: { orderBy: { id: 'asc' } } },
+          },
+        },
+      }),
+      receipts: await prisma.attendanceSettlementWithdrawalReceipt.findMany({
+        where: { activityId },
+        select: { settlementVersionId: true, operationKey: true },
+      }),
+      audits: await prisma.auditLog.findMany({
+        where: { resourceType: 'activity', resourceId: activityId },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      }),
+      intents: await prisma.notificationOutboxIntent.findMany({
+        where: { aggregateId: activityId },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      }),
+    });
+    const before = await state();
+    expect(before.receipts).toEqual([
+      { settlementVersionId: pending, operationKey: 'withdraw-zero' },
+    ]);
+    for (const [key, expectedCode] of [
+      ['withdraw-zero', 20061],
+      ['zero-new', 20060],
+    ] as const) {
+      const { status, body } = await submit(key, confirmed.hash);
+      const outcome = { key, status, code: body.code, empty: body.data === null };
+      console.info('withdrawal submit rejection', outcome);
+      expect(outcome).toEqual({ key, status: 409, code: expectedCode, empty: true });
+      expect(await state()).toEqual(before);
+    }
+
+    const draft = before.run.versions.find((v) => v.id === fixture.draftVersionId)!;
+    expect(draft.resultRevisions[0].exceptionFlagsJson).toMatchObject({
+      blockers: ['contribution_points_zero_no_effective_rule'],
+    });
+    expect(before.run.versions.some((v) => v.operationKey === 'zero-new')).toBe(false);
+    // 拒绝未产生提交版本。补规则后重新编辑、重新确认，另起操作号，只重放成功请求。
+    const { activityTypeCode } = await prisma.activity.findUniqueOrThrow({
+      where: { id: activityId },
+    });
+    await prisma.contributionRule.create({
+      data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: 3, status: 'ACTIVE' },
+    });
+    await patchDraftItem(fixture, fixture.participants[0].identityId, draftVersion, {
+      recognizedServiceHours: 2,
+      recognizedContributionPoints: 9,
+      reason: '补齐规则后再次核对到离',
+    }).expect(200);
+    const ready = await paper();
+    expect(ready.hash).not.toBe(confirmed.hash);
+    expect(ready.items[0].recognizedContributionPoints).toBe(0);
+    const key = 'zero-after-rule';
+    const next = accepted(await submit(key, ready.hash), key);
+    expect(next).not.toBe(pending);
+    expect(accepted(await submit(key, ready.hash), key, true)).toBe(next);
+    expect((await read(next)).version.priorVersionId).toBe(pending);
+    const selfReview = await review(next, actorAuthHeader, 'first-approve');
+    expect(selfReview.status).toBe(409);
+    expect(selfReview.body.code).toBe(20062);
+    expect((await cancel().expect(200)).body.data.replayed).toBe(true);
+    expect((await workbench()).submitted.id).toBe(next);
+    expect((await read(adjusted)).version).toEqual(frozen.version);
+    const result = await prisma.participantSettlementResultRevision.findFirstOrThrow({
+      where: {
+        settlementVersionId: next,
+        participationIdentityId: fixture.participants[0].identityId,
+      },
+    });
+    expect(result.recognizedContributionPoints.toNumber()).toBe(0);
+    expect(result.adjustmentReason).toBe(ready.items[0].adjustmentReason);
+  });
+
+  it.each(['fresh', 'replay'])('等活动锁后已移交给别人，原负责人协办不得撤回 %s', async (kind) => {
+    const fixture = await createSettlementFixture();
+    const { activityId } = fixture;
+    await addHoursEvidence(fixture, [['00:00:00', '02:00:00']]);
+    const assignment = await appointSubmitter(activityId);
+    const initial = (await submitForWithdrawal(fixture, 'transfer-' + activityId).expect(200)).body
+      .data.settlementVersionId as string;
+    const context = await withdrawalSnapshot(initial);
+    const key = 'withdraw-' + initial;
+    const cancel = (operationKey: string) =>
+      request(httpServer(app))
+        .post(
+          '/api/app/v1/my/managed-activities/' +
+            activityId +
+            '/settlement/versions/' +
+            initial +
+            '/withdraw',
+        )
+        .set('Authorization', actorAuthHeader)
+        .send({ ...context, operationKey });
+    if (kind === 'replay') await cancel(key).expect(200);
+    const state = async () => ({
+      ...(await hoursWriteState(fixture)),
+      run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+        where: { activityId },
+        include: { versions: { orderBy: { version: 'asc' } } },
+      }),
+    });
+    const before = await state();
+    const waiting = await transferWhileWaiting(fixture, assignment, () => cancel(key));
+    const former = (
+      await request(httpServer(app))
+        .get('/api/app/v1/my/managed-activities/' + activityId + '/settlement')
+        .set('Authorization', actorAuthHeader)
+        .expect(200)
+    ).body.data;
+    expect(former.submitted.id).toBe(initial);
+    expect(former).not.toHaveProperty('withdrawableVersionId');
+    for (const response of [waiting, await cancel(key), await cancel('new-' + activityId)]) {
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBe(BizCode.RBAC_FORBIDDEN.code);
+    }
+    expect(await state()).toEqual(before);
+  });
+
+  it.each(['closed', 'posted', 'posting', 'pending_final_review', 'correction_open'])(
+    '非待一审 %s 即使存在提交指针也不撤回',
+    async (runStatus) => {
+      const fixture = await createSettlementFixture({ runStatus, submittedStatus: 'submitted' });
+      const { activityId, submittedVersionId, evidenceSealId } = fixture;
+      await appointSubmitter(activityId);
+      const state = async () => ({
+        ...(await hoursWriteState(fixture)),
+        run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+          where: { activityId },
+          include: { versions: { orderBy: { version: 'asc' } } },
+        }),
+      });
+      const before = await state();
+      expect(before.run.statusCode).toBe(runStatus);
+      await request(httpServer(app))
+        .post(
+          '/api/app/v1/my/managed-activities/' +
+            activityId +
+            '/settlement/versions/' +
+            submittedVersionId +
+            '/withdraw',
+        )
+        .set('Authorization', actorAuthHeader)
+        .send({
+          operationKey: 'terminal-' + activityId,
+          evidenceSealId,
+          contentHash: before.run.versions.at(-1)!.contentHash,
+          evidenceRevision: 0,
+          populationRevision: 0,
+          workflowRevision: 0,
+        })
+        .expect(409);
       expect(await state()).toEqual(before);
     },
   );

@@ -1,3 +1,10 @@
+import {
+  canWithdrawOrdinary,
+  denyWithdrawalKey,
+  lockWithdrawalKey,
+  withdrawnAtPointer,
+  type WithdrawalInput,
+} from './settlement-withdrawal';
 import { readSettlementConfirmation } from './settlement-draft-confirmation';
 import { Injectable } from '@nestjs/common';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
@@ -672,6 +679,102 @@ export class SettlementSubmitService {
     return owner?.memberId ?? null;
   }
 
+  async withdraw(
+    input: WithdrawalInput,
+    auditMeta: AuditMeta,
+    reauthorize: (tx: PrismaTx) => Promise<CurrentUserPayload>,
+  ) {
+    this.activityWorkflowGate.assertV11WriteAllowed();
+    const { activityId, settlementVersionId, operationKey, requestHash } = input;
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.lockActivity(tx, activityId);
+        const run = await this.lockRun(tx, activityId);
+        const [target] = await tx.$queryRaw<
+          Array<{
+            id: string;
+            version: number;
+            evidenceSealId: string;
+            contentHash: string;
+            evidenceRevision: number;
+            populationRevision: number;
+            workflowRevision: number;
+          }>
+        >`
+        SELECT id, version, "evidenceSealId", "contentHash", "evidenceRevision",
+               "populationRevision", "workflowRevision"
+        FROM "AttendanceSettlementVersion"
+        WHERE "settlementRunId" = ${run.id} AND id = ${settlementVersionId}
+        FOR UPDATE
+      `;
+        await lockWithdrawalKey(tx, operationKey);
+        const actor = await reauthorize(tx);
+        if (!actor.memberId) throw new BizException(BizCode.RBAC_FORBIDDEN);
+        const stale = () => new BizException(BizCode.SETTLEMENT_REVIEW_EXPECTED_VERSION_MISMATCH);
+        if (!target) throw stale();
+        const previous = await tx.attendanceSettlementWithdrawalReceipt.findUnique({
+          where: { operationKey },
+        });
+        const conflict = () => new BizException(BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT);
+        const anchor = { activityId, settlementRunId: run.id, settlementVersionId };
+        if (previous) {
+          if (
+            previous.actorUserId !== actor.id ||
+            previous.requestHash !== requestHash ||
+            previous.activityId !== activityId ||
+            previous.settlementRunId !== run.id ||
+            previous.settlementVersionId !== settlementVersionId
+          )
+            throw conflict();
+          return { ...anchor, withdrawnAt: previous.createdAt, replayed: true };
+        }
+        if (
+          (await tx.attendanceSettlementVersion.findFirst({
+            where: { operationKey },
+            select: { id: true },
+          })) ||
+          (await tx.settlementReviewAction.findUnique({
+            where: { operationKey },
+            select: { id: true },
+          }))
+        )
+          throw conflict();
+        if (
+          run.statusCode !== 'pending_first_review' ||
+          target.version !== run.currentSubmittedVersion ||
+          target.evidenceSealId !== input.evidenceSealId ||
+          target.contentHash !== input.contentHash ||
+          target.evidenceRevision !== input.evidenceRevision ||
+          target.populationRevision !== input.populationRevision ||
+          target.workflowRevision !== input.workflowRevision ||
+          !(await canWithdrawOrdinary(tx, activityId, run.id, target.id, actor.memberId))
+        )
+          throw stale();
+        const receipt = await tx.attendanceSettlementWithdrawalReceipt.create({
+          data: { ...anchor, actorUserId: actor.id, operationKey, requestHash },
+        });
+        const changed = await tx.attendanceSettlementVersion.updateMany({
+          where: { id: target.id, settlementRunId: run.id, statusCode: 'submitted' },
+          data: { statusCode: 'voided' },
+        });
+        if (changed.count !== 1) throw stale();
+        const updated = await tx.attendanceSettlementRun.updateMany({
+          where: {
+            id: run.id,
+            version: run.version,
+            statusCode: 'pending_first_review',
+            currentSubmittedVersion: target.version,
+          },
+          data: { statusCode: 'drafting', version: { increment: 1 } },
+        });
+        if (updated.count !== 1) throw stale();
+        await this.audit.withdrawal(tx, auditMeta, actor.role, receipt);
+        return { ...anchor, withdrawnAt: receipt.createdAt, replayed: false };
+      },
+      { timeout: SETTLEMENT_SUBMIT_TX_TIMEOUT_MS },
+    );
+  }
+
   async submit(
     input: SettlementSubmitInput,
     currentUser: CurrentUserPayload,
@@ -712,7 +815,11 @@ export class SettlementSubmitService {
     if (classified) currentUser = await classified.reauthorize();
     const run = await this.lockRun(tx, activityId);
     if (classified) currentUser = await classified.reauthorize();
-    else if (reauthorizeInTx) currentUser = await reauthorizeInTx(tx);
+    else {
+      await lockWithdrawalKey(tx, operationKey);
+      if (reauthorizeInTx) currentUser = await reauthorizeInTx(tx);
+      await denyWithdrawalKey(tx, operationKey, false);
+    }
 
     // ⑥ 幂等**排在状态闸之前**,这一点很容易写反:
     //    重放请求打过来时,run 早已被第一次提交推到 `pending_first_review`。
@@ -731,7 +838,19 @@ export class SettlementSubmitService {
       // 旧摘要没有路径号。原提交记录的前版绑定当时的轮次，不能拿今天的退回号重放。
       if (
         input.expectedReturnedVersionId !== undefined &&
-        replay.priorVersionId !== input.expectedReturnedVersionId
+        replay.priorVersionId !== input.expectedReturnedVersionId &&
+        !(
+          input.expectedReturnedVersionId === null &&
+          replay.priorVersionId !== null &&
+          (await tx.attendanceSettlementWithdrawalReceipt.findFirst({
+            where: {
+              settlementVersionId: replay.priorVersionId,
+              settlementRunId: run.id,
+              activityId,
+            },
+            select: { settlementVersionId: true },
+          }))
+        )
       )
         throw new BizException(BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT);
       const replayed = await tx.attendanceSettlementVersion.findUniqueOrThrow({
@@ -890,14 +1009,24 @@ export class SettlementSubmitService {
     // ⑦ 写不可变版本 + 结果行快照。
     //
     // `priorVersionId` 串**提交链**:上一个已提交/已退回/已批准的版本(不是草稿)。
-    const priorSubmitted = await tx.attendanceSettlementVersion.findFirst({
-      where: {
-        settlementRunId: run.id,
-        statusCode: { in: ['submitted', 'returned', 'approved'] },
-      },
-      orderBy: { version: 'desc' },
-      select: { id: true, version: true, statusCode: true },
-    });
+    const withdrawn =
+      !classified && run.currentSubmittedVersion !== null
+        ? await withdrawnAtPointer(tx, activityId, run.id, run.currentSubmittedVersion)
+        : null;
+    const priorSubmitted = withdrawn
+      ? {
+          id: withdrawn.settlementVersionId,
+          version: run.currentSubmittedVersion,
+          statusCode: 'voided',
+        }
+      : await tx.attendanceSettlementVersion.findFirst({
+          where: {
+            settlementRunId: run.id,
+            statusCode: { in: ['submitted', 'returned', 'approved'] },
+          },
+          orderBy: { version: 'desc' },
+          select: { id: true, version: true, statusCode: true },
+        });
     // 退回不一定改稿或重封。锁内校验本次确认，不能让旧页跳过后来一轮退回。
     if (input.expectedReturnedVersionId === null) {
       if (priorSubmitted?.statusCode === 'returned')

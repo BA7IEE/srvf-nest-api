@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:fdb4e388ceaeaf5b3c60d22f8ef425755101155efe74467a18767a37904c30b3
+// inputDigest: sha256:cbdc7f924b184efe38d23f8730cdc820cd222045463bd5e1c900879f6ba5f557
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -310,6 +310,8 @@ import type {
   AppSettlementVersionDetailResponseDto,
   AppSettlementVersionDiffDto,
   AppSettlementVersionPointerDto,
+  AppSettlementWithdrawCommandDto,
+  AppSettlementWithdrawResponseDto,
   AppSettlementWorkbenchResponseDto,
   AppSubmitActivityChangeReviewDto,
   AppSubmitActivityTimeCorrectionDto,
@@ -1224,6 +1226,10 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 将 returned 结算版本基于当前 working draft 重新提交 [rbac: activity.settlement-submit.record] */
     AppManagedActivitiesControllerResubmitSettlement(activityId: string, versionId: string, body: AppSettlementResubmitCommandDto): Promise<ApiEnvelope<AppSettlementSubmitResponseDto>> {
       return fetcher<AppSettlementSubmitResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/settlement/versions/${versionId}/resubmit`, body });
+    },
+    /** App 现任负责人撤回普通待一审考勤 [rbac: activity.settlement-submit.record] */
+    AppManagedActivitiesControllerWithdrawSettlement(activityId: string, versionId: string, body: AppSettlementWithdrawCommandDto): Promise<ApiEnvelope<AppSettlementWithdrawResponseDto>> {
+      return fetcher<AppSettlementWithdrawResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/settlement/versions/${versionId}/withdraw`, body });
     },
     /** App 活动负责人提交已发布活动的完整变更 proposal [auth] */
     AppManagedActivitiesControllerSubmitChangeReview(activityId: string, body: AppSubmitActivityChangeReviewDto): Promise<ApiEnvelope<ActivityPublishReviewResponseDto>> {

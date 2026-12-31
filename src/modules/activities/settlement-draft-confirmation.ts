@@ -1,3 +1,4 @@
+import { withdrawnAtPointer } from './settlement-withdrawal';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { toMemberLabelFields } from '../../common/identity/member-label.util';
@@ -49,7 +50,11 @@ export async function readSettlementConfirmation(
           },
           select: { id: true, returnReason: true },
         });
-  if (run.currentSubmittedVersion !== null && !returned) return;
+  const withdrawn =
+    run.currentSubmittedVersion !== null && !returned
+      ? await withdrawnAtPointer(tx, activityId, run.id, run.currentSubmittedVersion)
+      : null;
+  if (run.currentSubmittedVersion !== null && !returned && !withdrawn) return;
   const rows = await tx.activityParticipationIdentity.findMany({
     where: { activityId, populationIncluded: true },
     orderBy: { id: 'asc' },
@@ -110,6 +115,7 @@ export async function readSettlementConfirmation(
     draft.workflowRevision,
     returned?.id,
     returned?.returnReason,
+    ...(withdrawn ? ['withdrawn', withdrawn.settlementVersionId] : []),
     rows.map((r) => r.settlementResultRevisions[0].revision),
     items,
   ];

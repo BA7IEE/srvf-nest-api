@@ -16,7 +16,7 @@ import {
   humanCorrectionTargetSha256,
 } from '../modules/activities/human-correction-trusted-connection';
 import { withHistorical178 } from '../../test/helpers/r5-historical-178';
-import { currentMigrationInventory } from '../../test/helpers/migration-inventory';
+import * as inventory from '../../test/helpers/migration-inventory';
 
 const identity = {
   database: R5_CI_DATABASE,
@@ -24,6 +24,31 @@ const identity = {
   cluster: '12345',
   roles: Object.fromEntries(Object.values(R5_CI_ROLES).map((name, i) => [name, i + 20])),
 };
+
+// Test-only historical replay. Verify the complete checkout before selecting
+// the pinned prefix. Never change the live compiler or accept a caller catalog.
+function historical179() {
+  const migrations = inventory.historicalMigrationSources(
+    inventory.currentMigrationInventory(),
+    '20261230031000_activity_participation_intent_and_recruitment',
+  );
+  const hash = createHash('sha256').update(JSON.stringify(migrations)).digest('hex');
+  if (
+    migrations.length !== 179 ||
+    hash !== 'a1a0c1f83eaadbab8fb7b23f477fc23c9f42010cbcad99e835b4bbbb7aa4333e'
+  )
+    throw new Error('Unexpected historical 179 inventory');
+  const historical = jest.spyOn(inventory, 'currentMigrationInventory').mockReturnValue({
+    names: migrations.map((migration) => migration.name),
+    count: migrations.length,
+    migrations,
+  });
+  try {
+    return r5CiSourceBinding(identity);
+  } finally {
+    historical.mockRestore();
+  }
+}
 
 describe('disposable CI source binding, no database or authentication', () => {
   it('links only independently captured identities and preserves every expected field', () => {
@@ -37,7 +62,8 @@ describe('disposable CI source binding, no database or authentication', () => {
       'ActivitySession',
       'HumanCorrectionJobItem',
     ]);
-    expect(built.base.functions).toHaveLength(207);
+    expect(historical179().base.functions).toHaveLength(207);
+    expect(built.base.functions).toHaveLength(208);
     expect(
       built.base.functions.filter(
         (f) => f.signature === 'public.release_voided_v2_reversal_claims()',
@@ -137,7 +163,7 @@ describe('disposable CI source binding, no database or authentication', () => {
 
   describe('179 仅向原 Activity 目录追加本人确认列和对应约束', () => {
     const previous = withHistorical178(() => r5CiSourceBinding(identity));
-    const current = r5CiSourceBinding(identity);
+    const current = historical179();
     const check = 'activity_owner_participation_intent_check';
     const buildRecord = (binding: typeof current) =>
       r5CiInstalledRecord(identity, binding, {
@@ -228,6 +254,70 @@ describe('disposable CI source binding, no database or authentication', () => {
     });
   });
 
+  describe('180 只在两份函数目录增加撤回回执保护', () => {
+    const previous = historical179();
+    const current = r5CiSourceBinding(identity);
+    const signature = 'public.aswr_immutable()';
+    const receipt = (binding: typeof current) =>
+      r5CiInstalledRecord(identity, binding, {
+        installationSha256: 'a'.repeat(64),
+        authenticationSha256: 'b'.repeat(64),
+      });
+
+    it.each(['base', 'supplemental'] as const)('逐字段、逐序比对 %s', (section) => {
+      const catalog = current[section];
+      const functions = [...catalog.functions];
+      expect(functions).toHaveLength(208);
+      const at = functions.findIndex((row) => row.signature === signature);
+      expect(at).toBeGreaterThan(0);
+      expect(functions[at - 1].signature).toBe('public.astr_source_set_hash(text,text)');
+      expect(functions[at + 1].signature).toBe('public.atc_batch_fence_guard()');
+      expect(functions.splice(at, 1)).toStrictEqual([
+        {
+          signature,
+          owner: 'postgres',
+          language: 'plpgsql',
+          kind: 'f',
+          definer: false,
+          config: null,
+          acl: null,
+          volatility: 'v',
+          strict: false,
+          leakproof: false,
+          parallel: 'u',
+          set: false,
+          returnType: 'trigger',
+          argNames: null,
+          argModes: null,
+          allArgTypes: null,
+          defaults: '',
+          bodyHash: 'b8bb83dcdc0b436f0ca25b2b5f601f4cfd7b1dee6fa8ac4beafb666e18a842e9',
+          sqlBody: null,
+        },
+      ]);
+      expect({ ...catalog, functions }).toStrictEqual(previous[section]);
+    });
+
+    it('拒绝 179 与 180 的回执、目录和批准目标互换', () => {
+      const client = {} as PrismaService;
+      expect(current.bodySha256).not.toBe(previous.bodySha256);
+      expect(current.catalogSha256).not.toBe(previous.catalogSha256);
+      for (const [a, b] of [
+        [previous, current],
+        [current, previous],
+      ]) {
+        const record = receipt(a);
+        const target = humanCorrectionTargetSha256(record);
+        expect(createHumanCorrectionTrustedConnection(client, record, target)).toBeTruthy();
+        expect(() => createHumanCorrectionTrustedConnection(client, receipt(b), target)).toThrow();
+        for (const key of ['baseCatalog', 'supplementalCatalog'] as const) {
+          const mixed = { ...record, source: { ...record.source, [key]: receipt(b).source[key] } };
+          expect(() => createHumanCorrectionTrustedConnection(client, mixed, target)).toThrow();
+        }
+      }
+    });
+  });
+
   it('requires the exact department visibility check from the pinned Activity migration', () => {
     const { base } = r5CiSourceBinding(identity);
     const activity = base.tables.find((table) => table.name === 'Activity');
@@ -279,6 +369,7 @@ describe('disposable CI source binding, no database or authentication', () => {
     157,
     160,
     178,
+    179,
     r5CiMigrationSources().findIndex((m) => m.name === '20261225010000_member_profile_revision'),
   ])('rejects migration source drift at index %s before building a binding', (index) => {
     const scratch = mkdtempSync(join(tmpdir(), 'r5-ci-source-'));
@@ -306,7 +397,7 @@ describe('disposable CI source binding, no database or authentication', () => {
     const frozen = JSON.parse(
       readFileSync(join(process.cwd(), 'test/fixtures/r5-ci-source-catalog.json'), 'utf8'),
     ) as { catalogs: { base: { functions: Record<string, unknown>[] } } };
-    const built = r5CiSourceBinding(identity);
+    const built = historical179();
     const added = new Set([
       'public.release_voided_v2_reversal_claims()',
       'public.srvf_advance_member_profile_revision()',
@@ -347,7 +438,7 @@ describe('disposable CI source binding, no database or authentication', () => {
         return bodyHash ? { ...row, bodyHash } : row;
       }),
     );
-    expect(r5CiMigrationSources()).toEqual(currentMigrationInventory().migrations);
+    expect(r5CiMigrationSources()).toEqual(inventory.currentMigrationInventory().migrations);
     expect(built.base.functions.filter((row) => added.has(String(row.signature)))).toHaveLength(6);
   });
 });
