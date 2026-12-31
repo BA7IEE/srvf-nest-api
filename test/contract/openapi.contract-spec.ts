@@ -545,6 +545,10 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ['get', '/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}'],
   [
     'post',
+    '/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}/withdraw',
+  ],
+  [
+    'post',
     '/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}/resubmit',
   ],
   ['get', '/api/app/v1/my/managed-activities/{activityId}/positions'],

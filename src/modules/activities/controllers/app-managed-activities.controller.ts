@@ -110,6 +110,8 @@ import {
   AppSettlementGenerateCommandDto,
   AppSettlementGenerateResponseDto,
   AppSettlementResubmitCommandDto,
+  AppSettlementWithdrawCommandDto,
+  AppSettlementWithdrawResponseDto,
   AppSettlementSubmitCommandDto,
   AppSettlementSubmitResponseDto,
 } from '../dto/app/app-settlement-command.dto';
@@ -1442,6 +1444,44 @@ export class AppManagedActivitiesController {
       params.versionId,
       user,
       query.includeDraftConfirmation,
+    );
+  }
+
+  @Post(':activityId/settlement/versions/:versionId/withdraw')
+  @RequiresPermission('activity.settlement-submit.record', {
+    require: 'all',
+    engine: 'rbac-global',
+  })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'App 现任负责人撤回普通待一审考勤 [rbac: activity.settlement-submit.record]',
+  })
+  @ApiWrappedOkResponse(AppSettlementWithdrawResponseDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.FORBIDDEN,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_NOT_FOUND,
+    BizCode.SETTLEMENT_SUBMIT_RUN_STATUS_INVALID,
+    BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT,
+    BizCode.SETTLEMENT_REVIEW_EXPECTED_VERSION_MISMATCH,
+    BizCode.ACTIVITY_V11_WORKFLOW_NOT_ENABLED,
+    BizCode.ACTIVITY_WORKFLOW_READONLY_MAINTENANCE,
+  )
+  async withdrawSettlement(
+    @CurrentUser() user: CurrentUserPayload,
+    @Param() params: AppSettlementVersionParamsDto,
+    @Body() dto: AppSettlementWithdrawCommandDto,
+    @Req() req: Request,
+  ): Promise<AppSettlementWithdrawResponseDto> {
+    await this.resolveMemberId(user);
+    return this.settlements.withdraw(
+      params.activityId,
+      params.versionId,
+      dto,
+      user,
+      this.auditMeta(req),
     );
   }
 

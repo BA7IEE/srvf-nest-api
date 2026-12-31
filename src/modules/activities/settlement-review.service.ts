@@ -1,3 +1,4 @@
+import { denyWithdrawalKey, lockWithdrawalKey } from './settlement-withdrawal';
 import { carryOrdinaryReturnInTx } from './settlement-reviewed-points';
 import { ActivityTimeSettlementService } from './activity-time-settlement.service';
 import {
@@ -137,6 +138,7 @@ interface LockedRun {
 }
 
 interface LockedVersion {
+  ordinaryKeyScope?: boolean;
   id: string;
   version: number;
   statusCode: string;
@@ -274,6 +276,13 @@ export class SettlementReviewService {
     }
     const rows = await tx.$queryRaw<Array<LockedVersion>>`
       SELECT
+        "contributionRegimeCode" = 'legacy' AND NOT EXISTS (
+          SELECT 1 FROM "ActivitySettlementTimeRevision" t
+          LEFT JOIN "ActivitySettlementTimeRevision" src ON src.id = t."sourceDraftTimeRevisionId"
+          WHERE t."settlementVersionId" = "AttendanceSettlementVersion".id
+            AND t."kindCode" = 'submitted'
+            AND src."settlementVersionId" IS DISTINCT FROM t."settlementVersionId"
+        ) AS "ordinaryKeyScope",
         id, version, "statusCode", "createdByUserId",
         "evidenceSealId", "evidenceRevision", "populationRevision", "workflowRevision",
         "contentHash", "personCount", "contributionRegimeCode", "priorVersionId"
@@ -551,9 +560,11 @@ export class SettlementReviewService {
         //    这里要先拿到版本 id 才能判"是不是同一条决定",所以版本行必须先锁上 ——
         //    锁序不变(版本本来就是第三把)。
         let version = await this.lockSubmittedVersion(tx, run);
+        if (version.ordinaryKeyScope) await lockWithdrawalKey(tx, operationKey);
         // HTTP authorization observed before a lock wait is stale. Reuse its exact
         // action/resource policy in this transaction before replay or business writes.
         let actor = reauthorizeInTx ? await reauthorizeInTx(tx) : currentUser;
+        if (version.ordinaryKeyScope) await denyWithdrawalKey(tx, operationKey, true);
 
         // §6.11 路径 `:settlementVersionId` 的 HTTP 锚点。此处已经持有 Activity → Run
         // → Version 三把既有锁；锁外“看过 v1”不能替代对当前指针实际锁到版本的复核。

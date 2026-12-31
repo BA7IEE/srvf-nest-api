@@ -18,6 +18,34 @@ import type { AuditMeta } from '../audit-logs/audit-logs.types';
 export class SettlementSubmitAuditRecorder {
   constructor(private readonly auditLogs: AuditLogsService) {}
 
+  async withdrawal(
+    tx: Prisma.TransactionClient,
+    meta: AuditMeta,
+    actorRoleSnap: Role,
+    receipt: {
+      actorUserId: string;
+      activityId: string;
+      settlementRunId: string;
+      settlementVersionId: string;
+    },
+  ) {
+    await this.auditLogs.log({
+      event: 'activity.publish',
+      resourceType: 'activity',
+      resourceId: receipt.activityId,
+      actorUserId: receipt.actorUserId,
+      actorRoleSnap,
+      meta,
+      tx,
+      extra: {
+        operation: 'settlement-withdraw',
+        settlementRunId: receipt.settlementRunId,
+        settlementVersionId: receipt.settlementVersionId,
+        replayed: false,
+      },
+    });
+  }
+
   async log(args: {
     activityId: string;
     settlementRunId: string;

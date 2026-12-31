@@ -4225,7 +4225,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity.settlement-submit.record': {
       displayName: '提交结算审核',
       businessDescription:
-        '启用结算后，把草稿提交审核。提交的版本会锁定，退回后才能修改。提交或重新提交出勤更正还要有准备分类时长结算的权限，更正须经审核才可生效。',
+        '启用结算后，把草稿提交审核。提交版锁定后，审核退回可修改。普通考勤在待一审时，有考勤管理权的现任负责人也可撤回最新申请，修改后再送一审。提交或重新提交出勤更正还要有准备分类时长结算的权限，更正须经审核才可生效。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-settlement',
       sortOrder: 23550,

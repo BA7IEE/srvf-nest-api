@@ -83629,6 +83629,293 @@
         ]
       }
     },
+    "/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}/withdraw": {
+      "post": {
+        "operationId": "AppManagedActivitiesController_withdrawSettlement",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "Activity.id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionId",
+            "required": true,
+            "in": "path",
+            "description": "AttendanceSettlementVersion.id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppSettlementWithdrawCommandDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppSettlementWithdrawResponseDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限访问(code=40300) / 无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40300,
+                        30100
+                      ],
+                      "description": "40300: 无权限访问; 30100: 无权执行此操作",
+                      "example": 40300
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权限访问"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "活动不存在(code=20001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20001
+                      ],
+                      "description": "20001: 活动不存在",
+                      "example": 20001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前结算状态不允许提交送审(code=20052) / 相同操作标识已用于不同的提交内容,请更换操作标识(code=20061) / 待审核的结算版本已变化,请刷新后重新审核(code=20116)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20052,
+                        20061,
+                        20116
+                      ],
+                      "description": "20052: 当前结算状态不允许提交送审; 20061: 相同操作标识已用于不同的提交内容,请更换操作标识; 20116: 待审核的结算版本已变化,请刷新后重新审核",
+                      "example": 20052
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "当前结算状态不允许提交送审"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "活动 v1.1 工作流未启用(code=20153) / 本实例处于活动结算只读维护态,暂不接受考勤与结算写入(code=20158)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        20153,
+                        20158
+                      ],
+                      "description": "20153: 活动 v1.1 工作流未启用; 20158: 本实例处于活动结算只读维护态,暂不接受考勤与结算写入",
+                      "example": 20153
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "活动 v1.1 工作流未启用"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "App 现任负责人撤回普通待一审考勤 [rbac: activity.settlement-submit.record]",
+        "tags": [
+          "Mobile - Managed Activities"
+        ]
+      }
+    },
     "/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}/resubmit": {
       "post": {
         "operationId": "AppManagedActivitiesController_resubmitSettlement",
@@ -178386,6 +178673,14 @@
       "AppSettlementWorkbenchResponseDto": {
         "type": "object",
         "properties": {
+          "withdrawableVersionId": {
+            "type": "string",
+            "description": "当前有权负责人可申请撤回的普通待一审版本，仅匹配 submitted.id。办理时重新核验。"
+          },
+          "withdrawnVersionId": {
+            "type": "string",
+            "description": "当前工作稿对应的已撤回原提交版本，仅匹配有撤回回执的 submitted.id，不代表本次操作号成功。"
+          },
           "activityStatusCode": {
             "type": "string",
             "description": "活动当前状态，用于关账后判断是否仍需完结"
@@ -179035,6 +179330,75 @@
           "version",
           "diff",
           "sealRevisions"
+        ]
+      },
+      "AppSettlementWithdrawResponseDto": {
+        "type": "object",
+        "properties": {
+          "activityId": {
+            "type": "string"
+          },
+          "settlementRunId": {
+            "type": "string"
+          },
+          "settlementVersionId": {
+            "type": "string"
+          },
+          "withdrawnAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "replayed": {
+            "type": "boolean",
+            "description": "原撤回操作的回执，不代表最新工作台状态"
+          }
+        },
+        "required": [
+          "activityId",
+          "settlementRunId",
+          "settlementVersionId",
+          "withdrawnAt",
+          "replayed"
+        ]
+      },
+      "AppSettlementWithdrawCommandDto": {
+        "type": "object",
+        "properties": {
+          "operationKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "evidenceSealId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "evidenceRevision": {
+            "type": "number",
+            "minimum": 0
+          },
+          "populationRevision": {
+            "type": "number",
+            "minimum": 0
+          },
+          "workflowRevision": {
+            "type": "number",
+            "minimum": 0
+          },
+          "contentHash": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "operationKey",
+          "evidenceSealId",
+          "evidenceRevision",
+          "populationRevision",
+          "workflowRevision",
+          "contentHash"
         ]
       },
       "AppSettlementResubmitCommandDto": {

@@ -139,4 +139,80 @@ describe('普通工作稿同次核对', () => {
     rows.pop();
     expect(await read()).toBeUndefined();
   });
+  it('普通撤回保留核零整稿，不沿用旧退回原因，不把其他作废识别成撤回', async () => {
+    const zero = new Prisma.Decimal(0);
+    const rows = Array.from({ length: 1 }, (_, index) => ({
+      id: String(index),
+      member: { id: 'm' + index, memberNo: 'M' + index, realName: '同名', nickname: null },
+      session: {
+        id: 's',
+        code: 'session',
+        name: '本场',
+        startAt: new Date(0),
+        endAt: new Date(3600000),
+      },
+      settlementResultRevisions: [
+        {
+          revision: 1,
+          resultCode: 'present',
+          recognizedServiceHours: zero,
+          recognizedContributionPoints: zero,
+          calculatedServiceHours: zero,
+          calculatedContributionPoints: zero,
+          adjustmentReason: '一审核零',
+          earlyLeaveFlag: false,
+          lateFlag: false,
+        },
+      ],
+    }));
+    const draft = {
+      version: 1,
+      contributionRegimeCode: 'legacy',
+      evidenceSealId: 'seal',
+      sessionParticipationCount: 1,
+      settlementRun: {
+        id: 'run',
+        statusCode: 'drafting',
+        currentDraftVersion: 1,
+        currentSubmittedVersion: 2,
+      },
+    };
+    const receipt = jest
+      .fn<Promise<{ settlementVersionId: string } | null>, [unknown]>()
+      .mockResolvedValue(null);
+    const tx = {
+      attendanceSettlementVersion: {
+        findFirst: jest.fn(({ where }: { where: { statusCode: string } }) =>
+          where.statusCode === 'draft' ? draft : null,
+        ),
+      },
+      attendanceSettlementWithdrawalReceipt: { findFirst: receipt },
+      activityParticipationIdentity: { findMany: jest.fn().mockResolvedValue(rows) },
+    } as unknown as Prisma.TransactionClient;
+    const read = () => readSettlementConfirmation(tx, 'a', 'v');
+    expect(await read()).toBeUndefined();
+    receipt.mockResolvedValue({ settlementVersionId: 'withdrawn-2' });
+    const first = await read();
+    expect(first).toMatchObject({
+      returnedVersionId: null,
+      returnReason: null,
+      items: [{ recognizedContributionPoints: 0, adjustmentReason: '一审核零' }],
+    });
+    expect(receipt.mock.calls.at(-1)?.[0]).toMatchObject({
+      where: {
+        activityId: 'a',
+        settlementRunId: 'run',
+        settlementVersion: { version: 2, statusCode: 'voided' },
+      },
+    });
+    draft.settlementRun.currentSubmittedVersion = 3;
+    receipt.mockResolvedValue({ settlementVersionId: 'withdrawn-3' });
+    const next = await read();
+    expect(next?.items).toEqual(first?.items);
+    expect(next?.hash).not.toBe(first?.hash);
+    rows[0].settlementResultRevisions[0].revision += 1;
+    expect((await read())?.hash).not.toBe(next?.hash);
+    draft.settlementRun.statusCode = 'pending_first_review';
+    expect(await read()).toBeUndefined();
+  });
 });

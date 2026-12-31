@@ -27,7 +27,12 @@ export async function readReturnedAwards(
       JOIN "AttendanceSettlementRun" run ON run.id = v."settlementRunId"
       WHERE run.id = ${runId} AND run."activityId" = ${activityId}
         AND v.version = ${submittedVersion} AND v.version = run."currentSubmittedVersion"
-        AND v."statusCode" = 'returned' AND v."submittedAt" IS NOT NULL
+        AND (v."statusCode" = 'returned' OR (
+          NOT ${currentOrdinaryOnly} AND v."statusCode" = 'voided' AND v."contributionRegimeCode" = 'legacy'
+          AND EXISTS (SELECT 1 FROM "AttendanceSettlementWithdrawalReceipt" w
+            WHERE w."settlementVersionId" = v.id AND w."settlementRunId" = run.id
+              AND w."activityId" = run."activityId")
+        )) AND v."submittedAt" IS NOT NULL
         AND (NOT ${currentOrdinaryOnly} OR NOT EXISTS (
           SELECT 1 FROM "ActivitySettlementTimeRevision" t
           JOIN "ActivitySettlementTimeRevision" src ON src.id = t."sourceDraftTimeRevisionId"
