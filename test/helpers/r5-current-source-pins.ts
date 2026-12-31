@@ -39,7 +39,7 @@ export function r5CurrentBusinessTableNames(
   const manifest = JSON.parse(bytes.toString('utf8')) as { tables: string[] };
   const names = manifest.tables.filter((name) => name !== '_prisma_migrations').sort();
   if (profile === 'current') {
-    r5CurrentE4SourcePins();
+    const { count } = r5CurrentE4SourcePins();
     const retiredAttendanceTables = new Set([
       'AttendanceRecord',
       'AttendanceSheet',
@@ -51,6 +51,7 @@ export function r5CurrentBusinessTableNames(
       'HumanCorrectionJobItem',
       'UserLoginSecurity',
       'MemberAccountGrantItem',
+      ...(count >= 180 ? ['AttendanceSettlementWithdrawalReceipt'] : []),
     ].sort();
   }
   if (profile === 'current155') return names;

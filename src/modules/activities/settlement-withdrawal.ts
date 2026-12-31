@@ -115,15 +115,16 @@ export function ordinaryWithdrawalQuery(
         WHERE newer."settlementRunId" = r.id AND newer.version > v.version AND newer."submittedAt" IS NOT NULL)
       AND ((src."kindCode" = 'draft' AND src."settlementVersionId" = v.id)
         OR (t.id IS NULL AND NOT EXISTS (SELECT 1 FROM "ActivityTimeCutoverReceipt")
-          -- Version and non-replay audit share the transaction default CURRENT_TIMESTAMP.
-          -- Bound the lookup by audit_logs_actorUserId_createdAt_idx, not submittedAt.
+          -- Scope by audit_logs_resourceType_resourceId_idx. The two writes may
+          -- have different timestamps. Only the original submission proves origin.
           AND EXISTS (SELECT 1 FROM audit_logs l
             WHERE l."resourceType" = 'activity' AND l."resourceId" = a.id AND l.success
               AND l.event = 'activity.publish' AND l."actorUserId" = v."createdByUserId"
-              AND l."createdAt" = v."createdAt"
               AND l.context->'extra'->>'operation' = 'settlement-submit'
               AND l.context->'extra'->'replayed' = 'false'::jsonb
               AND l.context->'extra'->>'settlementVersionId' = v.id
+              AND l.context->'extra'->'settlementVersion' = to_jsonb(v.version)
+              AND l.context->'extra'->>'evidenceSealId' = v."evidenceSealId"
               AND l.context->'extra'->>'settlementRunId' = r.id
               AND l.context->'extra'->>'draftVersionId' = d.id
               AND l.context->'extra'->>'contentHash' = v."contentHash"

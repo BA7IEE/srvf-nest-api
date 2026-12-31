@@ -4,6 +4,7 @@ import request from 'supertest';
 
 import type { AppSettlementDraftConfirmationDto } from '../../src/modules/activities/dto/app/app-settlement-workbench.dto';
 import { ordinaryWithdrawalQuery } from '../../src/modules/activities/settlement-withdrawal';
+import { SettlementReviewAuditRecorder } from '../../src/modules/activities/settlement-review-audit-recorder';
 import { SettlementSubmitAuditRecorder } from '../../src/modules/activities/settlement-submit-audit-recorder';
 import { SettlementSubmitService } from '../../src/modules/activities/settlement-submit.service';
 import { PrismaService } from '../../src/database/prisma.service';
@@ -1343,7 +1344,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       },
     });
 
-  // Both createdAt values are PostgreSQL transaction timestamps, not the UI submittedAt.
+  // The version and audit are distinct writes. Their timestamps are not an identity.
   async function expectBeforeTimeCutover(fixture: SettlementFixture, id: string) {
     const { activityId, draftVersionId } = fixture;
     expect(await prisma.activityTimeCutoverReceipt.count()).toBe(0);
@@ -1363,7 +1364,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       select: { createdAt: true, context: true },
     });
     expect(audit).toContainEqual({
-      createdAt: version.createdAt,
+      createdAt: expect.any(Date),
       context: expect.objectContaining({
         extra: expect.objectContaining({
           operation: 'settlement-submit',
@@ -1383,6 +1384,87 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       .expect(200);
     expect(board.body.data).toMatchObject({ withdrawableVersionId: id, submitted: { id } });
     return version;
+  }
+
+  async function measureSourceLookups(
+    hit: Prisma.Sql,
+    miss: Prisma.Sql,
+    hitActivity: string,
+    missActivity: string,
+  ) {
+    type Plan = {
+      'Node Type': string;
+      'Relation Name'?: string;
+      'Actual Rows': number;
+      'Actual Loops': number;
+      'Actual Total Time': number;
+      'Rows Removed by Filter'?: number;
+      'Rows Removed by Index Recheck'?: number;
+      Plans?: Plan[];
+    };
+    const flatten = (node: Plan): Plan[] => [node, ...(node.Plans ?? []).flatMap(flatten)];
+    const rollback = new Error('discard synthetic audit volume');
+    await expect(
+      prisma.$transaction(async (tx) => {
+        // No forced plan or timing gate. Hold the cross-activity background fixed
+        // while growing both relevant histories. Unsuccessful EXISTS must exhaust
+        // this activity's candidates, not issue a query for each participant.
+        for (const local of [32, 512]) {
+          const background = local === 32 ? 12000 : 0;
+          const delta = local === 32 ? local : local - 32;
+          const inserted = await tx.$executeRaw`
+          INSERT INTO audit_logs (id, "actorUserId", "resourceType", "resourceId", event, context)
+          SELECT 'withdraw-audit-' || ${local}::int || '-' || n, ${actorUserId}, 'activity',
+            CASE WHEN n <= ${delta}::int THEN ${hitActivity}
+                 WHEN n <= ${2 * delta}::int THEN ${missActivity}
+                 ELSE 'background-' || (n % 600) END, 'activity.publish',
+            '{"extra":{"operation":"settlement-submit","replayed":false}}'::jsonb
+          FROM generate_series(1, ${2 * delta + background}::int) n`;
+          expect(inserted).toBe(2 * delta + background);
+          await tx.$executeRaw`ANALYZE audit_logs`;
+          for (const [query, expected] of [
+            [hit, 1],
+            [miss, 0],
+          ] as const) {
+            const [result] = await tx.$queryRaw<
+              Array<{ 'QUERY PLAN': Array<{ Plan: Plan; 'Execution Time': number }> }>
+            >`
+            EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`;
+            const report = result['QUERY PLAN'][0];
+            const nodes = flatten(report.Plan);
+            const scans = nodes.filter((node) => node['Relation Name'] === 'audit_logs');
+            expect(scans).toHaveLength(1);
+            const [scan] = scans;
+            const examined =
+              (scan['Actual Rows'] +
+                (scan['Rows Removed by Filter'] ?? 0) +
+                (scan['Rows Removed by Index Recheck'] ?? 0)) *
+              scan['Actual Loops'];
+            const bitmapRows = flatten(scan)
+              .filter((node) => node['Node Type'] === 'Bitmap Index Scan')
+              .reduce((sum, node) => sum + node['Actual Rows'] * node['Actual Loops'], 0);
+            console.info('ordinary withdrawal audit plan', {
+              background: 12000,
+              local,
+              expected,
+              node: scan['Node Type'],
+              loops: scan['Actual Loops'],
+              examined,
+              bitmapRows,
+              scanMs: scan['Actual Total Time'],
+              executionMs: report['Execution Time'],
+            });
+            expect(report.Plan['Actual Rows']).toBe(expected);
+            expect(scan['Actual Loops']).toBe(1);
+            expect(examined).toBeGreaterThanOrEqual(expected ? 1 : local);
+            expect(
+              nodes.some((node) => node['Relation Name'] === 'ActivityParticipationIdentity'),
+            ).toBe(false);
+          }
+        }
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   }
 
   it('切换前真实送审与同人同毫秒的别单严格区分，撤回回执受复合外键及不可改删保护', async () => {
@@ -1408,16 +1490,17 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     expect(JSON.stringify(plan)).toContain('"Relation Name":"audit_logs"');
     // No audit belongs to this second synthetic activity. Give its version the same
     // actor, timestamp and content hash without modifying either original row.
-    const other = await createSettlementFixture();
+    const other = await createSettlementFixture({ submittedStatus: 'returned' });
     await appointSubmitter(other.activityId);
     const run = await prisma.attendanceSettlementRun.update({
       where: { activityId: other.activityId },
-      data: { statusCode: 'pending_first_review', currentSubmittedVersion: 2 },
+      data: { statusCode: 'pending_first_review', currentSubmittedVersion: 3 },
     });
     const unrelated = await prisma.attendanceSettlementVersion.create({
       data: {
         settlementRunId: run.id,
-        version: 2,
+        version: 3,
+        priorVersionId: other.submittedVersionId,
         evidenceSealId: other.evidenceSealId,
         createdAt: version.createdAt,
         submittedAt: version.submittedAt,
@@ -1434,6 +1517,50 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
         requestHash: version.requestHash,
       },
     });
+    const proof = {
+      operation: 'settlement-submit',
+      replayed: false,
+      settlementRunId: run.id,
+      settlementVersionId: unrelated.id,
+      settlementVersion: unrelated.version,
+      draftVersionId: other.draftVersionId,
+      evidenceSealId: other.evidenceSealId,
+      contentHash: unrelated.contentHash,
+      operationKey: unrelated.operationKey,
+      requestHash: unrelated.requestHash,
+    };
+    const event = {
+      actorUserId,
+      resourceType: 'activity',
+      resourceId: other.activityId,
+      event: 'activity.publish',
+      createdAt: version.createdAt,
+      context: { extra: proof },
+    };
+    await prisma.auditLog.createMany({
+      data: [
+        { ...event, resourceId: good.activityId },
+        { ...event, success: false },
+        { ...event, actorUserId: null },
+        ...[
+          { settlementVersionId: other.submittedVersionId, settlementVersion: 2 },
+          { settlementVersionId: other.submittedVersionId },
+          { settlementRunId: version.settlementRunId },
+          { draftVersionId: good.draftVersionId },
+          { operationKey: 'other-key' },
+          { requestHash: 'other-request' },
+          { contentHash: 'other-content' },
+          { replayed: true },
+          { operation: 'settlement-withdraw' },
+        ].map((change) => ({ ...event, context: { extra: { ...proof, ...change } } })),
+      ],
+    });
+    await measureSourceLookups(
+      query,
+      ordinaryWithdrawalQuery(other.activityId, run.id, unrelated.id, actorMemberId),
+      good.activityId,
+      other.activityId,
+    );
     const board = await request(httpServer(app))
       .get('/api/app/v1/my/managed-activities/' + other.activityId + '/settlement')
       .set('Authorization', actorAuthHeader)
@@ -1451,7 +1578,19 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
         )
         .set('Authorization', actorAuthHeader)
         .send({ ...(await withdrawalSnapshot(id)), operationKey: 'cancel-' + id });
+    const state = async () => ({
+      ...(await hoursWriteState(other)),
+      run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+        where: { id: run.id },
+        include: { versions: { orderBy: { version: 'asc' } } },
+      }),
+      receipts: await prisma.attendanceSettlementWithdrawalReceipt.count({
+        where: { activityId: other.activityId },
+      }),
+    });
+    const before = await state();
     expect((await cancel(other.activityId, unrelated.id)).status).toBe(409);
+    expect(await state()).toEqual(before);
     expect((await cancel(good.activityId, version.id)).status).toBe(200);
     const where = { settlementVersionId: version.id };
     const saved = await prisma.attendanceSettlementWithdrawalReceipt.findUniqueOrThrow({ where });
@@ -1485,9 +1624,79 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
         where: { activityId: other.activityId },
       }),
     ).toBe(0);
+    // A distinct time is intentional and deterministic. This is an additional
+    // synthetic event, leaving the original version and all near misses intact.
+    const exact = await prisma.auditLog.create({
+      data: { ...event, createdAt: new Date(version.createdAt.getTime() + 8) },
+    });
+    expect(exact.createdAt.getTime() - unrelated.createdAt.getTime()).toBe(8);
+    const recognized = await request(httpServer(app))
+      .get('/api/app/v1/my/managed-activities/' + other.activityId + '/settlement')
+      .set('Authorization', actorAuthHeader)
+      .expect(200);
+    expect(recognized.body.data.withdrawableVersionId).toBe(unrelated.id);
+    expect((await cancel(other.activityId, unrelated.id)).status).toBe(200);
   });
 
-  it.each(['withdraw', 'approve', 'return', 'race'])(
+  // Pause the real winner inside its last write, before COMMIT. A second
+  // connection must be blocked on that exact transaction, not merely scheduled.
+  async function orderedContention(
+    withdrawWins: boolean,
+    withdraw: () => PromiseLike<request.Response>,
+    approve: () => PromiseLike<request.Response>,
+  ) {
+    let second: Promise<request.Response> | undefined;
+    const order: string[] = [];
+    async function hold(tx: Prisma.TransactionClient) {
+      const [holder] = await tx.$queryRaw<{ pid: number; xid: string }[]>`
+        SELECT pg_backend_pid() AS pid, pg_current_xact_id()::text AS xid`;
+      order.push('winner wrote');
+      second = Promise.resolve(withdrawWins ? approve() : withdraw()).then(async (response) => {
+        const [finished] = await prisma.$queryRaw<{ status: string }[]>`
+          SELECT pg_xact_status(${holder.xid}::xid8) AS status`;
+        order.push(finished.status, 'loser returned');
+        return response;
+      });
+      await waitFor(
+        async () => {
+          const rows = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT DISTINCT pid FROM pg_locks
+           WHERE NOT granted AND pid <> pg_backend_pid()
+             AND locktype = 'transactionid' AND ${holder.pid} = ANY(pg_blocking_pids(pid))
+             AND transactionid::text = ${holder.xid}`;
+          return rows.length === 1 && rows[0].pid !== holder.pid;
+        },
+        { timeoutMs: 3000, message: '未观察到第二连接等待胜方事务' },
+      );
+      order.push('loser blocked');
+    }
+    const submitAudit = app.get(SettlementSubmitAuditRecorder);
+    const reviewAudit = app.get(SettlementReviewAuditRecorder);
+    const originalWithdraw = submitAudit.withdrawal.bind(submitAudit);
+    const originalReview = reviewAudit.log.bind(reviewAudit);
+    const hook = withdrawWins
+      ? jest.spyOn(submitAudit, 'withdrawal').mockImplementationOnce(async (...args) => {
+          await originalWithdraw(...args);
+          await hold(args[0]);
+        })
+      : jest.spyOn(reviewAudit, 'log').mockImplementationOnce(async (args) => {
+          await originalReview(args);
+          await hold(args.tx);
+        });
+    try {
+      const first = await (withdrawWins ? withdraw() : approve());
+      const loser = await second;
+      expect(first.status).toBe(200);
+      expect(loser?.status).toBe(409);
+      expect(order).toEqual(['winner wrote', 'loser blocked', 'committed', 'loser returned']);
+      expect(hook).toHaveBeenCalledTimes(1);
+    } finally {
+      hook.mockRestore();
+      await second;
+    }
+  }
+
+  it.each(['withdraw', 'approve', 'return', 'race', 'withdraw-first', 'approve-first'])(
     '普通撤回与一审仅一方生效 %s',
     async (order) => {
       const fixture = await createSettlementFixture();
@@ -1560,7 +1769,11 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       const wrong = (snapshot.contentHash[0] === 'a' ? 'b' : 'a') + snapshot.contentHash.slice(1);
       await withdraw('wrong-' + initial, wrong).expect(409);
       expect(await state()).toEqual(before);
-      if (order === 'race') {
+      const controlled = order === 'withdraw-first' || order === 'approve-first';
+      if (controlled) {
+        await orderedContention(order === 'withdraw-first', withdraw, review);
+        order = order === 'withdraw-first' ? 'withdraw' : 'approve';
+      } else if (order === 'race') {
         const pair = await Promise.all([withdraw(), review()]);
         expect(pair.map((r) => r.status).sort()).toEqual([200, 409]);
         order = pair[0].status === 200 ? 'withdraw' : 'approve';
@@ -1585,6 +1798,63 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
         await review().expect(200);
       }
       const after = await state();
+      if (controlled) {
+        const recalled = order === 'withdraw';
+        expect(after.run.version).toBe(before.run.version + 1);
+        expect(after.run.statusCode).toBe(recalled ? 'drafting' : 'pending_final_review');
+        expect(after.run.versions).toHaveLength(before.run.versions.length);
+        expect(after.run.versions.find((v) => v.id === initial)?.statusCode).toBe(
+          recalled ? 'voided' : 'submitted',
+        );
+        expect(after.results).toEqual(before.results);
+        expect(after.events).toEqual(before.events);
+        expect(after.auditCount).toBe(before.auditCount + 1);
+        const audits = await prisma.auditLog.findMany({
+          where: {
+            resourceId: activityId,
+            resourceType: 'activity',
+            event: 'activity.publish',
+            context: { path: ['extra', 'settlementVersionId'], equals: initial },
+          },
+          select: { context: true, success: true },
+        });
+        expect(audits).toHaveLength(2);
+        expect(audits).toContainEqual(
+          expect.objectContaining({
+            success: true,
+            context: expect.objectContaining({
+              extra: expect.objectContaining({
+                operation: recalled ? 'settlement-withdraw' : 'settlement-first-review',
+                replayed: false,
+              }),
+            }),
+          }),
+        );
+        expect(
+          await prisma.attendanceSettlementWithdrawalReceipt.findMany({
+            where: { activityId },
+            select: { settlementVersionId: true, operationKey: true },
+          }),
+        ).toEqual(
+          recalled ? [{ settlementVersionId: initial, operationKey: 'withdraw-' + initial }] : [],
+        );
+        expect(
+          await prisma.settlementReviewAction.findMany({
+            where: { settlementVersionId: initial },
+            select: { operationKey: true, stageCode: true, actionCode: true },
+          }),
+        ).toEqual(
+          recalled
+            ? []
+            : [{ operationKey: 'first-' + initial, stageCode: 'first', actionCode: 'approve' }],
+        );
+        expect(
+          await prisma.notificationOutboxIntent.findMany({
+            where: { eventKey: 'settlement-review:' + initial + ':first' },
+            select: { aggregateId: true, destinationRef: true },
+          }),
+        ).toEqual(recalled ? [] : [{ aggregateId: activityId, destinationRef: actorMemberId }]);
+      }
       expect(after.outboxCount).toBe(before.outboxCount + (order === 'withdraw' ? 0 : 1));
       expect(
         await prisma.settlementReviewAction.count({ where: { settlementVersionId: initial } }),

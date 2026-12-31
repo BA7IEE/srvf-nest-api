@@ -101,6 +101,48 @@ function profileRevisionSource(checkout: string, source: MigrationSource) {
   };
 }
 
+// Both collectors include every public function. Derive this one from the
+// verified migration only, never from a live catalog or an observed CI result.
+function withdrawalGuardSource(checkout: string, source: MigrationSource) {
+  if (
+    source.name !== '20261231140000_ordinary_settlement_withdrawal' ||
+    source.sha256 !== '61668f5967622e4f9d97dc85feb9c1461b49bd2bb66fcd0928edde71e4a1b72b'
+  )
+    throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const sql = readFileSync(
+    resolve(checkout, 'prisma/migrations', source.name, 'migration.sql'),
+    'utf8',
+  );
+  if (sha(sql) !== source.sha256) throw new Error('R5_CI_MIGRATION_SOURCE_CHANGED');
+  const matches = [
+    ...sql.matchAll(
+      /^CREATE FUNCTION aswr_immutable\(\) RETURNS trigger LANGUAGE plpgsql AS \$\$([\s\S]*?)\$\$;$/gm,
+    ),
+  ];
+  if (matches.length !== 1) throw new Error('R5_CI_WITHDRAWAL_SOURCE_SHAPE');
+  return {
+    signature: 'public.aswr_immutable()',
+    owner: 'postgres',
+    language: 'plpgsql',
+    kind: 'f',
+    definer: false,
+    config: null,
+    acl: null,
+    volatility: 'v',
+    strict: false,
+    leakproof: false,
+    parallel: 'u',
+    set: false,
+    returnType: 'trigger',
+    argNames: null,
+    argModes: null,
+    allArgTypes: null,
+    defaults: '',
+    bodyHash: sha(matches[0][1]),
+    sqlBody: null,
+  };
+}
+
 /** Exact additive source overlay. The original 155-migration catalog remains
  * byte-pinned. Expected guard definitions come only from the separately pinned
  * migration, never a target database or a relaxed catalog comparison. */
@@ -588,6 +630,8 @@ function compileBinding(
       : []),
     ...milestoneFunctions(checkout),
   ];
+  const withdrawal =
+    revision === 'current' && sources[179] ? withdrawalGuardSource(checkout, sources[179]) : null;
   const retired = retirementBodies(checkout);
   // Both catalogs include these functions. The verified successor migrations change
   // only their bodies; preserve each frozen owner, ACL, invoker mode and search path.
@@ -684,6 +728,18 @@ function compileBinding(
       ordinary.addition,
       ...functions.slice(ordinaryInsertion),
     ];
+    if (withdrawal) {
+      const at = withOrdinary.findIndex(
+        (row) => row.signature === 'public.atc_batch_fence_guard()',
+      );
+      if (
+        at < 1 ||
+        withOrdinary[at - 1].signature !== 'public.astr_source_set_hash(text,text)' ||
+        withOrdinary.some((row) => row.signature === withdrawal.signature)
+      )
+        throw new Error('R5_CI_WITHDRAWAL_CATALOG_SOURCE_SHAPE');
+      withOrdinary.splice(at, 0, withdrawal);
+    }
     const milestoneAt = withOrdinary.findIndex(
       (row) => row.signature === 'public.tp_identity_guard_fn()',
     );

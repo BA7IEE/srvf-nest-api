@@ -1292,7 +1292,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 721;
+const EXPECTED_ROUTE_COUNT = 722;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',
@@ -1483,9 +1483,11 @@ const EXPECTED_SCHEMAS: readonly string[] = [
   // 活动业务改造 v1.1 第 2 批第 ⑧b 刀:App 结算写面独立 DTO；不派生 Admin DTO，关账只返安全摘要。
   'AppSettlementGenerateCommandDto',
   'AppSettlementSubmitCommandDto',
+  'AppSettlementWithdrawCommandDto',
   'AppSettlementCloseCommandDto',
   'AppSettlementGenerateResponseDto',
   'AppSettlementSubmitResponseDto',
+  'AppSettlementWithdrawResponseDto',
   'AppSettlementCloseGapDto',
   'AppSettlementCloseCheckDto',
   'AppSettlementCloseResponseDto',
