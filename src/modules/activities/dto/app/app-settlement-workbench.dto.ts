@@ -86,18 +86,24 @@ class SettlementDecisionDto {
     minimum: 0,
     maximum: 999.99,
     description:
-      '负责人认定的手工结算小时；现场证据完整时，不超过有效服务段按既有两位精度逐段合计的跨度。允许有明确原因的零认定，但不解除未处理异常或送审所需条件；不用于分类时长认定。',
+      '核对系统按有效到离计算的小时数，不可自行赋值。请假或缺席传零，分类时长按冻结政策核对。',
   })
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(999.99)
   recognizedServiceHours!: number;
 
-  @ApiProperty({ minimum: 0, maximum: 999.99, description: '负责人认定的贡献值' })
+  @ApiPropertyOptional({
+    minimum: 0,
+    maximum: 999.99,
+    description:
+      '普通考勤可省略，由系统按有效审核记录或计分规则确定。分类结算仍必填。不可传 null。',
+  })
+  @OmittableOnly()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(999.99)
-  recognizedContributionPoints!: number;
+  recognizedContributionPoints?: number;
 }
 
 export class AppSettlementUpdateDraftItemDto extends SettlementDecisionDto {
@@ -113,8 +119,10 @@ export class AppSettlementUpdateDraftItemDto extends SettlementDecisionDto {
   )
   declare recognizedServiceHours: number;
 
-  @Type(() => Number)
-  declare recognizedContributionPoints: number;
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && value.trim() !== '' ? Number(value) : value,
+  )
+  declare recognizedContributionPoints?: number;
 
   @ApiProperty({ minLength: 1, maxLength: 500, description: '本次负责人调整原因' })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))

@@ -16,7 +16,7 @@ const item = {
   recognizedContributionPoints: 9,
 };
 const at = (hour: number) => new Date(Date.UTC(2026, 11, 30, hour - 8));
-function setup(start: number, award?: number, regime = 'legacy') {
+function setup(start: number, award?: number, regime = 'legacy', hasEffectiveRule = true) {
   const punches = [21, 26].map((hour, i) => ({
     id: String(i),
     eventTypeCode: i ? 'check_out' : 'check_in',
@@ -58,6 +58,8 @@ function setup(start: number, award?: number, regime = 'legacy') {
     }),
   );
   const tx = {
+    activityRuleSnapshot: { findMany: () => [] },
+    timePolicyVersion: { findMany: () => [] },
     activityParticipationIdentity: {
       findFirst: () => identity,
       findMany: () => [identity],
@@ -90,7 +92,9 @@ function setup(start: number, award?: number, regime = 'legacy') {
     ...([
       { $transaction: (command: (t: typeof tx) => Promise<unknown>) => command(tx) },
       {
-        applyContributionRulePrefill: () => [{ hasEffectiveRule: true, contributionPoints: 2 }],
+        applyContributionRulePrefill: () => [
+          { hasEffectiveRule, contributionPoints: hasEffectiveRule ? 2 : 0 },
+        ],
       },
       {},
       { assertV11WriteAllowed() {} },
@@ -211,6 +215,82 @@ describe.each([false, true])('普通考勤草稿批量=%s', (batch) => {
     });
     expect(update).not.toHaveBeenCalled();
   });
+  const omitted = {
+    participationIdentityId: item.participationIdentityId,
+    resultCode: 'present',
+    recognizedServiceHours: 5,
+  };
+  const saveWithoutPoints = (service: SettlementDraftService, decision = omitted) =>
+    batch
+      ? service.updateItems({ ...base, items: [decision] }).then((rows) => rows[0])
+      : service.updateItem({ ...base, ...decision });
+  it.each([undefined, 0, 3])('省略分数，按有效核分 %s 或规则保存', async (award) => {
+    const { service, update } = setup(21, award);
+    await expect(saveWithoutPoints(service)).resolves.toMatchObject({
+      recognizedServiceHours: 5,
+      recognizedContributionPoints: award ?? 2,
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0].data.recognizedContributionPoints).toBe(award ?? 2);
+  });
+  it('分类结算缺少分数时不能沿用普通稿省略规则，即使存在核零记录', async () => {
+    const { service, update } = setup(21, 0, 'policy_v1');
+    Object.assign(service, { contributions: { assertNativeWriteAllowed: jest.fn() } });
+    await expect(saveWithoutPoints(service)).rejects.toMatchObject({
+      biz: BizCode.CONTRIBUTION_RULE_POINTS_INVALID,
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+  it('未核且缺少有效规则时不凭省略写零', async () => {
+    const { service, update } = setup(21, undefined, 'legacy', false);
+    await expect(saveWithoutPoints(service)).rejects.toThrow('有效贡献规则');
+    expect(update).not.toHaveBeenCalled();
+  });
+  it('省略分数仍须锁内复权', async () => {
+    const { service, update } = setup(21);
+    const denied = jest.fn(() => Promise.reject(new Error('已撤权')));
+    await expect(
+      batch
+        ? service.updateItems({ ...base, items: [omitted] }, denied)
+        : service.updateItem({ ...base, ...omitted }, denied),
+    ).rejects.toThrow('已撤权');
+    expect(denied).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+  });
+  it.each(['leave', 'absent'])('省略分数，%s 必须没有有效段和开放段', async (resultCode) => {
+    const { service, update, punches } = setup(21);
+    const decision = { ...omitted, resultCode, recognizedServiceHours: 0 };
+    await expect(saveWithoutPoints(service, decision)).rejects.toThrow('更正打卡');
+    punches.pop();
+    await expect(saveWithoutPoints(service, decision)).rejects.toMatchObject({
+      biz: BizCode.SETTLEMENT_SUBMIT_OPEN_SEGMENT,
+    });
+    expect(update).not.toHaveBeenCalled();
+    punches.pop();
+    await expect(saveWithoutPoints(service, decision)).resolves.toMatchObject({
+      resultCode,
+      recognizedServiceHours: 0,
+      recognizedContributionPoints: 0,
+    });
+  });
+  it.each([undefined, null, '', ' ', false, 0, 9, -1, 1.234, 1000, '3'])(
+    '贡献值输入 %p 区分省略和数值',
+    (value) => {
+      const fields = {
+        ...omitted,
+        ...(value === undefined ? {} : { recognizedContributionPoints: value }),
+      };
+      const dto = batch
+        ? plainToInstance(AppSettlementBatchUpdateDto, {
+            ...base,
+            items: [{ ...fields, identityId: item.participationIdentityId }],
+          })
+        : plainToInstance(AppSettlementUpdateDraftItemDto, { ...base, ...fields });
+      expect(validateSync(dto).length === 0).toBe(
+        value === undefined || value === 0 || value === 9 || (!batch && value === '3'),
+      );
+    },
+  );
   it.each(['', ' ', null, false, 0])('仅数值零可作零时长传入，收到 %p', (value) => {
     const fields = {
       resultCode: 'leave',

@@ -2439,6 +2439,57 @@ describe('activity batch4 onsite participation', () => {
       });
       expect(await history()).toEqual(before);
     }
+    const confirm = (hours: number) => ({
+      resultCode: 'present',
+      recognizedServiceHours: hours,
+    });
+    const paperBatch = (hours: number) =>
+      request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', managerAuth)
+        .send({
+          expectedDraftVersion,
+          reason: '逐项核对纸表',
+          items: [
+            { identityId: ids[0], ...confirm(6) },
+            { identityId: ids[1], ...confirm(hours) },
+          ],
+        });
+    const rejected = await paperBatch(5).expect(400);
+    expect(rejected.body.message).toContain('第2项');
+    expect(await read()).toEqual(pending);
+    for (const invalid of [null, '', ' ', false]) {
+      await request(httpServer(app))
+        .patch(base + '/items/' + ids[0])
+        .set('Authorization', managerAuth)
+        .send({
+          expectedDraftVersion,
+          ...confirm(6),
+          recognizedContributionPoints: invalid,
+          reason: '核对纸表',
+        })
+        .expect(400);
+      await request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', managerAuth)
+        .send({
+          expectedDraftVersion,
+          items: [{ identityId: ids[0], ...confirm(6), recognizedContributionPoints: invalid }],
+          reason: '核对纸表',
+        })
+        .expect(400);
+    }
+    expect(await read()).toEqual(pending);
+    const omitted = await request(httpServer(app))
+      .patch(base + '/items/' + ids[0])
+      .set('Authorization', managerAuth)
+      .send({ expectedDraftVersion, ...confirm(6), reason: '核对纸表' })
+      .expect(200);
+    expect(omitted.body.data).toMatchObject({
+      identityId: ids[0],
+      recognizedServiceHours: 6,
+      recognizedContributionPoints: 0,
+    });
     const { identityId, ...item } = row(ids[0], 6, 2);
     await request(httpServer(app))
       .patch(base + '/items/' + identityId)
@@ -2465,6 +2516,38 @@ describe('activity batch4 onsite participation', () => {
     await batch(expectedDraftVersion, [row(ids[2], 5, 1)]);
     expect((await reopen()).gaps).toContainEqual({ gapCode: 'pending_result', count: 1 });
     expectBizError(await resubmit(), BizCode.SETTLEMENT_SUBMIT_PENDING_RESULT);
+    // 第一人已核零，第二项为未调分的第三人，末项为已核三分的第二人。
+    const mixedRequest = (last: object) =>
+      request(httpServer(app))
+        .patch(base + '/items')
+        .set('Authorization', managerAuth)
+        .send({
+          expectedDraftVersion,
+          reason: '按参与身份复核纸表',
+          items: [
+            { identityId: ids[0], ...confirm(6) },
+            row(ids[2], 5, 9),
+            { identityId: ids[1], ...confirm(4), ...last },
+          ],
+        });
+    const beforeMixed = await read();
+    for (const recognizedContributionPoints of [null, '']) {
+      await mixedRequest({ recognizedContributionPoints }).expect(400);
+      expect(await read()).toEqual(beforeMixed);
+    }
+    const confirmed = await mixedRequest({}).expect(200);
+    expect(confirmed.body.data.items).toMatchObject([
+      { identityId: ids[0], recognizedServiceHours: 6, recognizedContributionPoints: 0 },
+      { identityId: ids[2], recognizedServiceHours: 5, recognizedContributionPoints: 2 },
+      { identityId: ids[1], recognizedServiceHours: 4, recognizedContributionPoints: 3 },
+    ]);
+    expect(await read()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ identityId: ids[0], recognizedContributionPoints: 0 }),
+        expect.objectContaining({ identityId: ids[2], recognizedContributionPoints: 2 }),
+        expect.objectContaining({ identityId: ids[1], recognizedContributionPoints: 3 }),
+      ]),
+    );
     await batch(expectedDraftVersion, [row(ids[1], 4, 2), row(ids[2], 5, 1), row(ids[0], 6, 7)]);
     const verify = async () => {
       const items = await read();
@@ -3937,6 +4020,24 @@ describe('activity batch4 onsite participation', () => {
     });
     expect(rule.durationThreshold).toBeNull();
     expect(rule.pointsBelow.toNumber()).toBe(1);
+    const auto = await request(httpServer(app))
+      .patch(base + '/items')
+      .set('Authorization', superAuth)
+      .send({
+        expectedDraftVersion,
+        reason: '核对纸质签退表',
+        items: items.map(({ identityId, resultCode, recognizedServiceHours }) => ({
+          identityId,
+          resultCode,
+          recognizedServiceHours,
+        })),
+      })
+      .expect(200);
+    expect(auto.body.data.items).toMatchObject([
+      items[0],
+      { ...items[1], recognizedContributionPoints: 1 },
+      items[2],
+    ]);
     const updated = await edit().expect(200);
     // 第二人回传零分，未有审核核定，仍按本场系统规则计一分。
     expect(updated.body.data.items).toMatchObject([

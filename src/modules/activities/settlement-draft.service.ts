@@ -214,7 +214,7 @@ export interface SettlementDraftItemUpdateInput {
   expectedDraftVersion: number;
   resultCode: string;
   recognizedServiceHours: number;
-  recognizedContributionPoints: number;
+  recognizedContributionPoints?: number;
   reason: string;
 }
 
@@ -589,17 +589,19 @@ export class SettlementDraftService {
   ): Promise<SettlementDraftItemUpdateResult> {
     const { reason } = input;
     const legacy = frozenContributionRegime(draft.contributionRegimeCode) === 'legacy';
-    if (!legacy) {
-      // 负责人明确输入的零分和非零分均为认定。未编辑的行才等待政策初算。
-      const points = input.recognizedContributionPoints;
-      if (
-        !Number.isFinite(points) ||
+    const points = input.recognizedContributionPoints;
+    if (
+      points !== undefined &&
+      (!Number.isFinite(points) ||
         points < 0 ||
         points > 999.99 ||
-        Number(points.toFixed(2)) !== points
-      )
-        throw new BizException(BizCode.CONTRIBUTION_RULE_POINTS_INVALID);
+        Number(points.toFixed(2)) !== points)
+    ) {
+      throw new BizException(BizCode.CONTRIBUTION_RULE_POINTS_INVALID);
     }
+
+    if (!legacy && points === undefined)
+      throw new BizException(BizCode.CONTRIBUTION_RULE_POINTS_INVALID);
 
     // 身份必须属于这场活动且在当前结算人口内；用 Activity_NOT_FOUND 隐去跨活动
     // identityId，避免负责人借本端点探测其它活动的参与身份。
@@ -618,7 +620,7 @@ export class SettlementDraftService {
 
     const invalidNonAttendance =
       input.resultCode !== 'present' &&
-      (input.recognizedServiceHours !== 0 || input.recognizedContributionPoints !== 0);
+      (input.recognizedServiceHours !== 0 || (points !== undefined && points !== 0));
     if (!legacy && invalidNonAttendance) {
       throw new BizException(batch ? ATTENDANCE_MESSAGES.notPresent : BizCode.BAD_REQUEST);
     }
@@ -634,7 +636,9 @@ export class SettlementDraftService {
     if (invalidNonAttendance)
       throw new BizException(batch ? ATTENDANCE_MESSAGES.notPresent : BizCode.BAD_REQUEST);
     const recognizedServiceHours = effectiveHours.toNumber();
-    let recognizedContributionPoints = legacy ? 0 : input.recognizedContributionPoints;
+    let recognizedContributionPoints = 0;
+    if (!legacy && input.resultCode === 'present' && points !== undefined)
+      recognizedContributionPoints = reviewedPoints ?? points;
 
     const existing = await tx.participantSettlementResultRevision.findUnique({
       where: {
@@ -689,6 +693,13 @@ export class SettlementDraftService {
         }
         // 本人多场的同日建议分可能只挂在首场，不能把单场重算值覆盖到其余场次。
         const days = readV6LedgerBasis(flags)?.days;
+        if (
+          points === undefined &&
+          reviewedPoints === undefined &&
+          !days &&
+          !match.hasEffectiveRule
+        )
+          throw new BizException(BizCode.SETTLEMENT_SUBMIT_MISSING_RULE);
         const suggestion = days
           ? days.reduce((sum, day) => sum + day.hundredths, 0) / 100
           : match.contributionPoints;
