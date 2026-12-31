@@ -31,6 +31,7 @@ type Plan = {
   'Subplan Name'?: string;
   'Relation Name'?: string;
   'Index Name'?: string;
+  'Plan Rows'?: number;
   'Actual Rows': number;
   'Actual Loops': number;
   'Rows Removed by Filter'?: number;
@@ -42,6 +43,69 @@ type Plan = {
   'Temp Written Blocks': number;
   Plans?: Plan[];
 };
+
+// Only walk the failed EXPLAIN. The path identifies the parent and sibling position
+// without logging aliases. Table statistics and ANALYZE timestamps aren't in this plan.
+function reportRepeatedScan(root: Plan, sample: 'history' | 'many', round: number, total: number) {
+  try {
+    const scans = [
+      'Seq Scan',
+      'Index Scan',
+      'Index Only Scan',
+      'Bitmap Heap Scan',
+      'Tid Scan',
+      'Tid Range Scan',
+    ];
+    const indexes = [
+      'audit_logs_pkey',
+      'audit_logs_resourceType_resourceId_idx',
+      'audit_logs_event_createdAt_idx',
+      'audit_logs_actorUserId_createdAt_idx',
+      'audit_logs_actorServicePrincipalId_createdAt_idx',
+      'audit_logs_onBehalfOfUserId_createdAt_idx',
+    ];
+    const count = (value?: number) =>
+      typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+    const nodes: object[] = [];
+    function visit(node: Plan, id: string, byReview: boolean) {
+      const scoped = byReview || node['Subplan Name'] === 'CTE by_review';
+      if (node['Relation Name'] === 'audit_logs') {
+        const scan = node['Node Type'];
+        const index = node['Index Name'] ?? node.Plans?.[0]?.['Index Name'];
+        const rows = node['Actual Rows'];
+        const filtered = node['Rows Removed by Filter'] ?? 0;
+        const loops = node['Actual Loops'];
+        nodes.push({
+          id,
+          byReview: scoped,
+          repeated: loops > 1 && rows + filtered >= 500,
+          scan: scans.includes(scan) ? scan : null,
+          index: index && indexes.includes(index) ? index : null,
+          estimated: count(node['Plan Rows']),
+          rows: count(rows),
+          filtered: count(filtered),
+          loops: count(loops),
+        });
+      }
+      node.Plans?.forEach((child, i) => visit(child, `${id}.${i}`, scoped));
+    }
+    visit(root, '0', false);
+    const worker = process.env.JEST_WORKER_ID ?? '';
+    console.error(
+      'MY_PENDING_REVIEW_REPEAT_SCAN',
+      JSON.stringify({
+        sample,
+        mode: 'current',
+        round: round + 1,
+        total: count(total),
+        worker: /^[1-9]\d*$/.test(worker) ? count(Number(worker)) : null,
+        nodes,
+      }),
+    );
+  } catch {
+    // A diagnostic failure must never replace the original Jest assertion.
+  }
+}
 
 // Compare only the changed evidence join with 2c4ab144. All Prisma parameters stay bound.
 function previousJoin(query: Prisma.Sql) {
@@ -69,7 +133,7 @@ function receipts(query: Prisma.Sql) {
   return Prisma.sql([...query.strings.slice(0, n), end], ...query.values.slice(0, n));
 }
 
-async function measurePage(
+export async function measurePage(
   tx: Prisma.TransactionClient,
   actor: { userId: string; memberId: string },
   sample: 'history' | 'empty' | 'many',
@@ -147,7 +211,9 @@ async function measurePage(
         if (sample === 'empty') expect(audit.every((r) => r.loops === 0)).toBe(true);
         else {
           expect(audit.filter((r) => r.byReview).reduce((count, r) => count + r.loops, 0)).toBe(1);
-          expect(audit.some((r) => r.loops > 1 && r.rows + r.filtered >= 500)).toBe(false);
+          const repeated = audit.some((r) => r.loops > 1 && r.rows + r.filtered >= 500);
+          if (repeated) reportRepeatedScan(root, sample, round, total);
+          expect(repeated).toBe(false);
         }
       }
       if (round !== 2) continue;
