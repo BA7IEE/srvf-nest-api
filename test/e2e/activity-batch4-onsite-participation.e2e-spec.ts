@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { SettlementSubmitService } from '../../src/modules/activities/settlement-submit.service';
 import { SettlementReviewAuditRecorder } from '../../src/modules/activities/settlement-review-audit-recorder';
 import { ActivityResponsibilityGrantProjector } from '../../src/modules/activities/activity-responsibility-grant-projector';
 import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
@@ -2086,7 +2088,7 @@ describe('activity batch4 onsite participation', () => {
     );
   });
 
-  async function paperReview(tag: string) {
+  async function paperDraft(tag: string) {
     await ensureTrainingPoints();
     const scenario = await createScenario({
       startAt: new Date('2020-12-15T19:00:00+08:00'),
@@ -2174,6 +2176,354 @@ describe('activity batch4 onsite participation', () => {
       version,
       ids.map((id) => row(id, 5, 2)),
     );
+    return {
+      scenario,
+      activityId,
+      base,
+      ids,
+      record,
+      generate,
+      read,
+      row,
+      batch,
+      original,
+      seal,
+      version,
+      editor,
+    };
+  }
+
+  function submitReplayCount(activityId: string, operationKey: string) {
+    return prisma.auditLog.count({
+      where: {
+        resourceId: activityId,
+        event: 'activity.publish',
+        success: true,
+        AND: [
+          { context: { path: ['extra', 'operation'], equals: 'settlement-submit' } },
+          { context: { path: ['extra', 'operationKey'], equals: operationKey } },
+          { context: { path: ['extra', 'replayed'], equals: true } },
+        ],
+      },
+    });
+  }
+
+  // 首次和退回重提复用同一纸表保存流程，第三人未核分。
+  it.each([false, true])(
+    '同稿改说明使旧整稿确认失效，刷新主动确认才复制，重提=%s',
+    async (again) => {
+      const tag = again ? 'confirm-return' : 'confirm-first';
+      const review = again ? await paperReview(tag) : undefined;
+      const info = review ?? (await paperDraft(tag));
+      const { activityId, base, ids, version, seal, editor } = info;
+      let returnedId: string | null = null;
+      if (review) {
+        expect((await review.sendBack('请重核末行说明')).status).toBe(200);
+        returnedId = review.revised;
+      }
+      const target = ids[2];
+      await prisma.activityResponsibilityAssignment.create({
+        data: {
+          activityId,
+          memberId: unprivilegedMemberId,
+          responsibilityType: 'collaborator',
+          canManageRegistrations: false,
+          canManageAttendance: true,
+          status: 'active',
+          assignedByUserId: managerUserId,
+          source: 'delegation',
+        },
+      });
+      // 精简种子缺 update-draft，复用该活动只含此码的测试角色，不加其他权限。
+      await prisma.roleBinding.create({
+        data: {
+          principalType: PrincipalType.MEMBER,
+          principalId: unprivilegedMemberId,
+          roleId: editor.id,
+          scopeType: BindingScopeType.ACTIVITY,
+          scopeActivityId: activityId,
+          status: BindingStatus.ACTIVE,
+        },
+      });
+      const draftId = (
+        await request(httpServer(app)).get(base).set('Authorization', managerAuth).expect(200)
+      ).body.data.draft.id as string;
+      const detail = (auth: string) =>
+        request(httpServer(app))
+          .get(base + '/versions/' + draftId)
+          .set('Authorization', auth);
+      const on = { includeDraftConfirmation: 'true' };
+      const denied = await detail(unprivilegedAuth).query(on);
+      expectBizError(denied, BizCode.RBAC_FORBIDDEN);
+      expect(denied.text).not.toContain('复核纸表');
+      expect(denied.text).not.toContain(target);
+      expect(denied.text).not.toContain('draftConfirmation');
+      for (const query of [{}, { includeDraftConfirmation: 'false' }]) {
+        const response = await detail(managerAuth).query(query).expect(200);
+        expect(response.body.data).not.toHaveProperty('draftConfirmation');
+      }
+      await detail(managerAuth).query({ includeDraftConfirmation: '1' }).expect(400);
+      const read = async () => {
+        const {
+          body: { data },
+        } = await detail(managerAuth).query(on).expect(200);
+        expect(data.version).toMatchObject({ id: draftId, version, evidenceSealId: seal });
+        expect(data.draftConfirmation.returnedVersionId).toBe(returnedId);
+        expect(data.draftConfirmation.items).toHaveLength(3);
+        return data.draftConfirmation as {
+          hash: string;
+          items: { identityId: string; adjustmentReason: string }[];
+        };
+      };
+      const before = await read();
+      expect(before.items.find((r) => r.identityId === target)?.adjustmentReason).toBe('复核纸表');
+      const reason = '协办复核，补充说明';
+      const save = (reason: string, auth = unprivilegedAuth) =>
+        request(httpServer(app))
+          .patch(base + '/items/' + target)
+          .set('Authorization', auth)
+          .send({
+            expectedDraftVersion: version,
+            recognizedServiceHours: 5,
+            resultCode: 'present',
+            reason,
+          })
+          .expect(200);
+      await save(reason);
+      const state = async () => ({
+        replays: await submitReplayCount(activityId, 'confirm-' + tag),
+        run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+          where: { activityId },
+          include: {
+            versions: {
+              orderBy: { version: 'asc' },
+              include: { resultRevisions: { orderBy: { id: 'asc' } } },
+            },
+          },
+        }),
+        audits: await prisma.auditLog.count({
+          where: {
+            resourceId: activityId,
+            event: 'activity.publish',
+            success: true,
+            AND: [
+              { context: { path: ['extra', 'operation'], equals: 'settlement-submit' } },
+              { context: { path: ['extra', 'replayed'], equals: false } },
+            ],
+          },
+        }),
+        intents: await prisma.notificationOutboxIntent.count({
+          where: { aggregateId: activityId, eventKey: { startsWith: 'settlement-submit:' } },
+        }),
+      });
+      const post = (expectedDraftHash: unknown) =>
+        request(httpServer(app))
+          .post(base + (returnedId ? '/versions/' + returnedId + '/resubmit' : '/submit'))
+          .set('Authorization', managerAuth)
+          .send({
+            operationKey: 'confirm-' + tag,
+            expectedDraftVersion: version,
+            evidenceSealId: seal,
+            confirmation: true,
+            expectedDraftHash,
+          });
+      const prior = await state();
+      expectBizError(
+        await post(before.hash),
+        BizCode.SETTLEMENT_SUBMIT_EXPECTED_DRAFT_VERSION_MISMATCH,
+      );
+      expect(await state()).toEqual(prior);
+      for (const invalid of [
+        null,
+        '',
+        false,
+        0,
+        ['a'.repeat(64)],
+        'A'.repeat(64),
+        '0'.repeat(63),
+      ]) {
+        await post(invalid).expect(400);
+      }
+      expect(await state()).toEqual(prior);
+      const edited = await read();
+      expect(edited.hash).not.toBe(before.hash);
+      // 回改原值后，旧确认也不能复用。比较的是保存后的完整数据库状态。
+      await save('复核纸表', managerAuth);
+      const reverted = await read();
+      expect(reverted.items).toEqual(before.items);
+      expect(reverted.hash).not.toBe(before.hash);
+      const afterRevert = await state();
+      expectBizError(
+        await post(before.hash),
+        BizCode.SETTLEMENT_SUBMIT_EXPECTED_DRAFT_VERSION_MISMATCH,
+      );
+      expect(await state()).toEqual(afterRevert);
+      await save(reason);
+      const saved = await read();
+      const revision = async () => {
+        const result = await prisma.participantSettlementResultRevision.findFirstOrThrow({
+          where: { settlementVersionId: draftId, participationIdentityId: target },
+          select: { revision: true },
+        });
+        return result.revision;
+      };
+      const priorRevision = await revision();
+      await save(reason);
+      expect(await revision()).toBe(priorRevision + 1);
+      const unchanged = await state();
+      expectBizError(
+        await post(saved.hash),
+        BizCode.SETTLEMENT_SUBMIT_EXPECTED_DRAFT_VERSION_MISMATCH,
+      );
+      expect(await state()).toEqual(unchanged);
+      const fresh = await read();
+      expect(fresh.items).toEqual(saved.items);
+      expect(fresh.hash).not.toBe(saved.hash);
+      expect(fresh.hash).not.toBe(before.hash);
+      expect(fresh.items.find((r) => r.identityId === target)?.adjustmentReason).toBe(reason);
+      const sent = (await post(fresh.hash).expect(200)).body.data;
+      const next = await state();
+      expect(next.replays).toBe(0);
+      expect(next.audits).toBe(prior.audits + 1);
+      expect(next.intents).toBe(prior.intents + 1);
+      expect(next.run.versions).toHaveLength(prior.run.versions.length + 1);
+      const copy = next.run.versions.find(
+        (v) => v.id === sent.settlementVersionId,
+      )!.resultRevisions;
+      expect(copy).toHaveLength(3);
+      expect(copy.find((r) => r.participationIdentityId === target)?.adjustmentReason).toBe(reason);
+      expect(
+        ids.map((id) =>
+          Number(copy.find((r) => r.participationIdentityId === id)?.recognizedContributionPoints),
+        ),
+      ).toEqual(again ? [0, 3, 2] : [2, 2, 2]);
+      expect((await post(fresh.hash).expect(200)).body.data).toMatchObject({
+        replayed: true,
+        settlementVersionId: sent.settlementVersionId,
+      });
+      expectBizError(await post(saved.hash), BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT);
+      const other = await request(httpServer(app))
+        .post(base + (returnedId ? '/versions/' + returnedId + '/resubmit' : '/submit'))
+        .set('Authorization', unprivilegedAuth)
+        .send({
+          operationKey: 'confirm-' + tag,
+          expectedDraftVersion: version,
+          evidenceSealId: seal,
+          confirmation: true,
+          expectedDraftHash: fresh.hash,
+        });
+      expectBizError(other, BizCode.RBAC_FORBIDDEN);
+      expect(other.text).not.toContain(sent.settlementVersionId);
+      expect(other.text).not.toContain(reason);
+      expect(await state()).toEqual({ ...next, replays: 1 });
+    },
+  );
+
+  it.each([false, true])('升级前四字段摘要旧单按原号恢复，重提=%s', async (again) => {
+    const review = again ? await paperReview('old-return') : undefined;
+    const { activityId, base, version, seal } = review ?? (await paperDraft('old-format'));
+    if (review) expect((await review.sendBack('历史重提核对')).status).toBe(200);
+    const returned = review?.revised ?? null;
+    const operationKey = again ? 'legacy-return-before-whole' : 'legacy-before-whole-draft';
+    const original = {
+      expectedDraftVersion: version,
+      evidenceSealId: seal,
+      operationKey,
+      confirmation: true,
+    };
+    // 固定 03df0be2 的排序和字段，禁止调用新端摘要函数生成旧预期。
+    const requestHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          action: 'settlement-submit',
+          activityId,
+          confirmation: true,
+          evidenceSealId: seal,
+          expectedDraftVersion: version,
+          operationKey,
+        }),
+        'utf8',
+      )
+      .digest('hex');
+    const actor = await prisma.user.findUniqueOrThrow({
+      where: { id: managerUserId },
+      select: { id: true, username: true, role: true, status: true, memberId: true },
+    });
+    // 隔离历史前置。真实服务创建版本及副本，注入旧摘要，不更新任何既存版本。
+    const accepted = await app.get(SettlementSubmitService).submit(
+      {
+        activityId,
+        operationKey,
+        requestHash,
+        expectedDraftVersion: version,
+        expectedEvidenceSealId: seal,
+        expectedReturnedVersionId: returned,
+      },
+      actor,
+      { requestId: 'old-format-receipt', ip: null, ua: null },
+    );
+    const read = async () => ({
+      replays: await submitReplayCount(activityId, operationKey),
+      run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+        where: { activityId },
+        include: {
+          versions: {
+            orderBy: { version: 'asc' },
+            include: { resultRevisions: { orderBy: { id: 'asc' } } },
+          },
+        },
+      }),
+      intents: await prisma.notificationOutboxIntent.count({ where: { aggregateId: activityId } }),
+      writes: await prisma.auditLog.count({
+        where: {
+          resourceId: activityId,
+          success: true,
+          event: 'activity.publish',
+          AND: [
+            { context: { path: ['extra', 'operation'], equals: 'settlement-submit' } },
+            { context: { path: ['extra', 'replayed'], equals: false } },
+          ],
+        },
+      }),
+    });
+    const prior = await read();
+    expect(prior.run.versions.find((v) => v.id === accepted.settlementVersionId)?.requestHash).toBe(
+      requestHash,
+    );
+    expect(prior.writes).toBe(again ? 2 : 1);
+    expect(prior.replays).toBe(0);
+    const post = () =>
+      request(httpServer(app))
+        .post(base + (returned ? '/versions/' + returned + '/resubmit' : '/submit'))
+        .set('Authorization', managerAuth);
+    expect((await post().send(original).expect(200)).body.data).toMatchObject({
+      replayed: true,
+      settlementVersionId: accepted.settlementVersionId,
+      contentHash: accepted.contentHash,
+    });
+    expectBizError(
+      await post().send({ ...original, expectedDraftHash: 'a'.repeat(64) }),
+      BizCode.SETTLEMENT_SUBMIT_OPERATION_KEY_CONFLICT,
+    );
+    expect(await read()).toEqual({ ...prior, replays: 1 });
+  });
+
+  async function paperReview(tag: string) {
+    const {
+      scenario,
+      activityId,
+      base,
+      ids,
+      record,
+      generate,
+      read,
+      row,
+      batch,
+      original,
+      seal,
+      version,
+      editor,
+    } = await paperDraft(tag);
     const submitted = (
       await request(httpServer(app))
         .post(base + '/submit')
@@ -2227,6 +2577,7 @@ describe('activity batch4 onsite participation', () => {
         orderBy: { id: 'asc' },
       });
     return {
+      editor,
       scenario,
       activityId,
       base,

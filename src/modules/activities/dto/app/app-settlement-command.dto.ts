@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Equals, IsBoolean, IsInt, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
+import {
+  Matches,
+  Equals,
+  IsBoolean,
+  IsInt,
+  IsString,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 /** App 面专属 DTO；不从任何 Admin DTO 派生。 */
 export class AppSettlementGenerateCommandDto {
@@ -32,6 +42,15 @@ export class AppSettlementSubmitCommandDto {
   @IsBoolean()
   @Equals(true)
   confirmation!: boolean;
+
+  @ApiPropertyOptional({
+    pattern: '^[a-f0-9]{64}$',
+    description: '普通工作稿同次核对返回的摘要。过渡期仅兼容旧端省略。',
+  })
+  @OmittableOnly()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  expectedDraftHash?: string;
 }
 
 /** returned 版本重新提交时的显式确认锚点；不复用 Admin DTO。 */
@@ -57,6 +76,15 @@ export class AppSettlementResubmitCommandDto {
   @IsBoolean()
   @Equals(true)
   confirmation!: boolean;
+
+  @ApiPropertyOptional({
+    pattern: '^[a-f0-9]{64}$',
+    description: '普通工作稿同次核对返回的摘要。过渡期仅兼容旧端省略。',
+  })
+  @OmittableOnly()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  expectedDraftHash?: string;
 }
 
 export class AppSettlementCloseCommandDto {

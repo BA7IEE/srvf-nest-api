@@ -3,7 +3,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:a0079a0446e36f3d6e10333429673631fc398d76575ec9b43a4accda739eb4a4
+// inputDigest: sha256:fdb4e388ceaeaf5b3c60d22f8ef425755101155efe74467a18767a37904c30b3
 
 // 共用类型不在本文件重复定义 —— 从 shared 引入并再导出,保证仓内每个类型只有一份定义。
 import type { ApiEnvelope, PageResult, FetchRequest, Fetcher, ActivityPublishReviewResponseDto, AdminMetricBooleanConfigurationDto, AdminMetricChoiceConfigurationDto, AdminMetricChoiceOptionDto, AdminMetricDecimalConfigurationDto, AdminMetricDefinitionV1Dto, AdminMetricIntegerConfigurationDto, AdminMetricSetDefinitionV1Dto, AdminMetricSetItemDto, AdminMetricTextConfigurationDto, AppManagedRegistrationFormDto, AppManagedRegistrationFormFieldDto, AppManagedRegistrationFormFieldGovernanceDto, AppRegistrationFormChoiceDto, ConfirmEffectiveDto, ConfirmUploadDto, ContentAttachmentDto, ContentReadDetailDto, ContentReadListItemDto, EffectiveComparisonDto, EffectiveOverviewDto, EffectivePreviewDto, EffectiveReceiptDto, EffectiveSessionDto, EffectiveTargetDto, EffectiveTargetsDto, IdParamDto, ManagedRegistrationFormDefinitionInputDto, ManagedRegistrationFormFieldGovernanceInputDto, ManagedRegistrationFormFieldInputDto, PageResultDto, PutAppManagedRegistrationFormDto, RegistrationAttachmentDto, RegistrationFormChoiceInputDto, ReviewMetricDefinitionDto, ReviewMetricSetDto, ScheduleEditDto, ScheduleRootEditDto, UploadUrlResponseDto, UserLinkedMemberDto, UserResponseDto } from '../shared/types';
@@ -2479,6 +2479,13 @@ export interface AppSettlementClosureSummaryDto {
   "closedAt": string;
 }
 
+export interface AppSettlementDraftConfirmationDto {
+  "hash": string;
+  "items": AppSettlementItemDto[];
+  "returnedVersionId": string | null;
+  "returnReason": string | null;
+}
+
 export interface AppSettlementDraftGenerationJobDto {
   "jobId": string;
   "statusCode": string;
@@ -2559,6 +2566,7 @@ export interface AppSettlementResubmitCommandDto {
   "evidenceSealId": string;
   "expectedDraftVersion": number;
   "confirmation": boolean;
+  "expectedDraftHash"?: string;
 }
 
 export interface AppSettlementRunSummaryDto {
@@ -2596,6 +2604,7 @@ export interface AppSettlementSubmitCommandDto {
   "expectedDraftVersion": number;
   "evidenceSealId": string;
   "confirmation": boolean;
+  "expectedDraftHash"?: string;
 }
 
 export interface AppSettlementSubmitResponseDto {
@@ -2659,6 +2668,7 @@ export interface AppSettlementVersionDetailHeaderDto {
 }
 
 export interface AppSettlementVersionDetailResponseDto {
+  "draftConfirmation"?: AppSettlementDraftConfirmationDto;
   "contributionProof"?: AppContributionProofDto;
   "version": AppSettlementVersionDetailHeaderDto;
   "diff": AppSettlementVersionDiffDto;

@@ -2040,6 +2040,46 @@ describe('OpenAPI 契约快照', () => {
     expect(hasBearer).toBe(true);
   });
 
+  it('普通整稿确认在版本详情显式申请，首次和重提兼容旧端省略', () => {
+    const schemas = doc.components?.schemas ?? {};
+    const detail = '/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}';
+    expect(doc.paths[detail]?.get?.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          in: 'query',
+          name: 'includeDraftConfirmation',
+          required: false,
+          schema: expect.objectContaining({ type: 'boolean' }),
+        }),
+      ]),
+    );
+    const response = schemas.AppSettlementVersionDetailResponseDto as OpenApiSchema;
+    expect(response.required ?? []).not.toContain('draftConfirmation');
+    expect(JSON.stringify(response.properties?.draftConfirmation)).toContain(
+      '#/components/schemas/AppSettlementDraftConfirmationDto',
+    );
+    const snapshot = schemas.AppSettlementDraftConfirmationDto as OpenApiSchema;
+    const fields = ['hash', 'items', 'returnReason', 'returnedVersionId'];
+    expect(Object.keys(snapshot.properties ?? {}).sort()).toEqual(fields);
+    expect([...(snapshot.required ?? [])].sort()).toEqual(fields);
+    expect(snapshot.properties?.items).toMatchObject({
+      type: 'array',
+      items: { $ref: '#/components/schemas/AppSettlementItemDto' },
+    });
+    const condition = { type: 'string', pattern: '^[a-f0-9]{64}$' };
+    expect(snapshot.properties?.hash).toMatchObject(condition);
+    for (const name of ['AppSettlementSubmitCommandDto', 'AppSettlementResubmitCommandDto']) {
+      const body = schemas[name] as OpenApiSchema;
+      expect(body.properties?.expectedDraftHash).toMatchObject(condition);
+      expect([...(body.required ?? [])].sort()).toEqual([
+        'confirmation',
+        'evidenceSealId',
+        'expectedDraftVersion',
+        'operationKey',
+      ]);
+    }
+  });
+
   it('原开户请求保持兼容，复核须指定同一原始行且不返回号码、目录或全批次信息', () => {
     const schemas = doc.components?.schemas ?? {};
     const request = schemas.BulkGrantMemberAccountsDto as OpenApiSchema;
