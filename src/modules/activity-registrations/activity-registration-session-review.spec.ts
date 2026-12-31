@@ -98,30 +98,32 @@ it.each(['another', null])('同账号换绑为 %s 不得读取原回执或当新
 });
 
 it('两端审核备注和查询条件允许省略，显式 null 必须被拒', () => {
-  const check = (dto: object, fields: string[]) => {
-    expect(validateSync(dto)).toEqual([]);
+  const check = (makeDto: () => object, fields: string[]) => {
+    expect(validateSync(makeDto())).toEqual([]);
     for (const field of fields) {
-      const invalid = Object.assign(Object.create(Object.getPrototypeOf(dto)) as object, dto, {
-        [field]: null,
-      });
+      const invalid = Object.assign(makeDto(), { [field]: null });
       expect(validateSync(invalid).map((e) => e.property)).toEqual([field]);
     }
   };
   for (const Command of [RegistrationSessionApproveDto, AppManagedRegistrationSessionApproveDto]) {
-    check(Object.assign(new Command(), input), ['reviewNote']);
+    check(() => Object.assign(new Command(), input), ['reviewNote']);
   }
-  check(new AppManagedRegistrationsQueryDto(), ['reviewPendingOnly']);
-  check(new ListRegistrationsQueryDto(), [
-    'reviewPendingOnly',
-    'statusCode',
-    'q',
-    'activityQ',
-    'memberQ',
-    'activityId',
-    'memberId',
-    'organizationId',
-    'includeDescendants',
-    'dateFrom',
-    'dateTo',
-  ]);
+  check(() => new AppManagedRegistrationsQueryDto(), ['reviewPendingOnly']);
+  check(
+    () => new ListRegistrationsQueryDto(),
+    [
+      'reviewPendingOnly',
+      'statusCode',
+      'q',
+      'activityQ',
+      'memberQ',
+      'activityId',
+      'memberId',
+      'organizationId',
+      'includeDescendants',
+      'dateFrom',
+      'dateTo',
+      'expand',
+    ],
+  );
 });

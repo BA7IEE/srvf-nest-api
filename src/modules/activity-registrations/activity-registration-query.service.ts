@@ -194,6 +194,14 @@ export class ActivityRegistrationQueryService {
       Array<{
         activityId: string;
         memberId: string;
+        activeMember: boolean;
+        needsCheck: boolean;
+        registrationRevisionId: string;
+        startAt: Date;
+        endAt: Date;
+        genderRequirementCode: string | null;
+        requiresInsurance: boolean;
+        hasPositions: boolean;
         positionId: string | null;
         preferenceSnapshot: Prisma.JsonValue;
         registrationId: string;
@@ -203,7 +211,15 @@ export class ActivityRegistrationQueryService {
         identityRevision: number;
       }>
     >(Prisma.sql`
-      SELECT i."activityId",i."memberId",submitted."positionId",submitted."preferenceSnapshot",i."registrationId", i."sessionId", s.name AS "sessionName",
+      SELECT i."activityId",i."memberId",a."startAt",a."endAt",a."genderRequirementCode",a."requiresInsurance",
+        rr.id AS "registrationRevisionId",
+        (a."requiresInsurance" OR COALESCE(a."genderRequirementCode",'any')<>'any'
+          OR EXISTS (SELECT 1 FROM "ActivityQualificationRuleSet" rules WHERE rules."activityId"=a.id AND rules."statusCode"='active')
+          OR EXISTS (SELECT 1 FROM "ActivitySessionPosition" restricted WHERE restricted."sessionId"=s.id
+            AND restricted."deletedAt" IS NULL AND restricted."genderRequirementCode"<>'any')) AS "needsCheck",
+        EXISTS (SELECT 1 FROM "Member" m WHERE m.id=i."memberId" AND m."deletedAt" IS NULL AND m.status='ACTIVE') AS "activeMember",
+        EXISTS (SELECT 1 FROM "ActivitySessionPosition" pos WHERE pos."sessionId"=s.id AND pos."deletedAt" IS NULL) AS "hasPositions",
+        submitted."positionId",submitted."preferenceSnapshot",i."registrationId", i."sessionId", s.name AS "sessionName",
         i.id AS "participationIdentityId", i."currentRevision" AS "identityRevision"
       FROM "ActivityParticipationIdentity" i
       JOIN "Activity" a ON a.id = i."activityId" AND a."deletedAt" IS NULL
@@ -238,17 +254,45 @@ export class ActivityRegistrationQueryService {
       true,
     );
     return candidates.map(
-      ({ activityId: aid, memberId: mid, positionId, preferenceSnapshot, ...target }) => {
+      ({
+        activityId: aid,
+        memberId: mid,
+        positionId,
+        preferenceSnapshot,
+        activeMember,
+        hasPositions,
+        needsCheck,
+        startAt,
+        endAt,
+        genderRequirementCode,
+        requiresInsurance,
+        registrationRevisionId,
+        ...target
+      }) => {
         const plan = plans.get(aid);
-        const hasCapacity = initialPreferencePositions(preferenceSnapshot, positionId).some((pos) =>
-          plan?.allowed({
-            id: target.participationIdentityId,
+        const positions = initialPreferencePositions(preferenceSnapshot, positionId);
+        const hasCapacity =
+          activeMember &&
+          !(positions[0] === null && hasPositions) &&
+          positions.some((pos) =>
+            plan?.allowed({
+              id: target.participationIdentityId,
+              memberId: mid,
+              sessionId: target.sessionId,
+              positionId: pos,
+            }),
+          );
+        return {
+          ...target,
+          hasCapacity,
+          check: {
+            needsCheck,
             memberId: mid,
-            sessionId: target.sessionId,
-            positionId: pos,
-          }),
-        );
-        return { ...target, hasCapacity };
+            positions,
+            registrationRevisionId,
+            activity: { id: aid, startAt, endAt, genderRequirementCode, requiresInsurance },
+          },
+        };
       },
     );
   }

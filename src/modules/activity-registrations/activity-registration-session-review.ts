@@ -146,24 +146,28 @@ type Priority = QueueItem & {
   sourceCode: string;
   preferenceSnapshot: Prisma.JsonValue;
   submittedAt: Date;
-  startAt: Date;
 };
 // 写侧必须已持有活动根锁。读侧同批加载所有活动，不为每个报名重复读桶。
 export async function reviewPlans(
   tx: Prisma.TransactionClient,
   ids: string[],
   includeEmpty = false,
+  promotedAt?: Date,
 ) {
   const plans = new Map<string, { queue: Priority[]; allowed: ReturnType<typeof reviewBudget> }>();
   if (!ids.length) return plans;
+  // 人工恢复以本次退出时刻为准。先排除已结束的场次，避免占掉后场最后一个人数名额。
+  const sessionTime = promotedAt
+    ? Prisma.sql`s."endAt" > ${promotedAt}`
+    : Prisma.sql`s."endAt">=CURRENT_TIMESTAMP`;
   const queue = await tx.$queryRaw<Priority[]>(Prisma.sql`
     SELECT i.id,i."memberId",i."sessionId",p."positionId",i."activityId",i."registrationId",i.version,
-      p.revision,p."statusCode",p."requestKey",p."requestHash",p."sourceCode",p."preferenceSnapshot",rr."submittedAt",s."startAt"
+      p.revision,p."statusCode",p."requestKey",p."requestHash",p."sourceCode",p."preferenceSnapshot",rr."submittedAt"
     FROM "ActivityParticipationIdentity" i
     JOIN "ActivityRegistration" r ON r.id=i."registrationId" AND r."activityId"=i."activityId"
       AND r."memberId"=i."memberId" AND r."deletedAt" IS NULL AND r."statusCode" IN ('pending','pass','waitlisted')
     JOIN "ActivitySession" s ON s.id=i."sessionId" AND s."activityId"=i."activityId"
-      AND s."deletedAt" IS NULL AND s."statusCode"='scheduled' AND s."endAt">=CURRENT_TIMESTAMP
+      AND s."deletedAt" IS NULL AND s."statusCode"='scheduled' AND ${sessionTime}
     JOIN "ActivityParticipationRevision" p ON p."identityId"=i.id AND p.revision=i."currentRevision"
       AND p."statusCode"=i."currentStatusCode" AND p."allocationBatchId" IS NULL AND p."sourceCode" IN ('self','invitation')
     JOIN "ActivityRegistrationRevision" rr ON rr."registrationId"=r.id

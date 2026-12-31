@@ -476,6 +476,9 @@ describe('activity batch4 allocation runtime', () => {
 
   // 先用未建桶的原报名入口生成真实申请，再在合成场景初始化容量。
   // 本段不提前启用后续 first_come 自报待审规则。
+  // 场景使用独立活动。复用同一名真实登录的对照队员，避免反复登录挤占后续用例的限流额度。
+  let reviewPeer: Awaited<ReturnType<typeof createActiveApplicant>> | undefined;
+  const queueMembers = new Map<string, Awaited<ReturnType<typeof createActiveApplicant>>>();
   async function pendingReviewFixture(multiple: boolean, includeManager = false) {
     const scenario = await createCandidateScenario({
       allocationModeCode: 'first_come',
@@ -514,7 +517,7 @@ describe('activity batch4 allocation runtime', () => {
       });
       sessions.push({ activityId, sessionId: session.id, positionId: position.id });
     }
-    const other = await createActiveApplicant('review-peer', 'level-1');
+    const other = (reviewPeer ??= await createActiveApplicant('review-peer', 'level-1'));
     async function submit(auth: string, memberId: string, selected: typeof sessions) {
       const key = 'submit-' + activityId + memberId;
       const response = await request(httpServer(app))
@@ -774,6 +777,15 @@ describe('activity batch4 allocation runtime', () => {
         .set('Authorization', managerAuth)
         .expect(200);
       await approveOld().expect(409);
+      await prisma.activitySessionPosition.update({
+        where: { id: sessions[0].positionId },
+        data: { genderRequirementCode: 'female' },
+      });
+      await prisma.memberProfile.upsert({
+        where: { memberId: applicantMemberId },
+        create: { memberId: applicantMemberId, volunteerNo: 'TEST-AM' },
+        update: { genderCode: null },
+      });
       for (const url of [root, admin]) {
         const page = await request(httpServer(app))
           .get(url + '?reviewPendingOnly=true')
@@ -783,7 +795,11 @@ describe('activity batch4 allocation runtime', () => {
           (r: { registrationId?: string; id?: string }) => (r.registrationId ?? r.id) === am.id,
         );
         expect(mine.reviewTargets).toHaveLength(3);
-        for (const t of mine.reviewTargets) expect(t.identityRevision).toBe(3);
+        for (const t of mine.reviewTargets) {
+          expect(t.identityRevision).toBe(3);
+          expect(t.canApprove).toBe(t.sessionId !== am.sessionId);
+          expect(t.canReject).toBe(true);
+        }
       }
       const again = (t: typeof am) => ({
         ...t,
@@ -801,15 +817,6 @@ describe('activity batch4 allocation runtime', () => {
       const rejected = await adminReject().expect(200);
       expect((await adminReject().expect(200)).body.data).toEqual(rejected.body.data);
       await review(again(pm), 'reject').expect(200);
-      await prisma.activitySessionPosition.update({
-        where: { id: sessions[0].positionId },
-        data: { genderRequirementCode: 'female' },
-      });
-      await prisma.memberProfile.upsert({
-        where: { memberId: applicantMemberId },
-        create: { memberId: applicantMemberId, volunteerNo: 'TEST-AM' },
-        update: { genderCode: null },
-      });
       await approveOld().expect(409);
       await prisma.activitySessionPosition.update({
         where: { id: sessions[0].positionId },
@@ -837,116 +844,277 @@ describe('activity batch4 allocation runtime', () => {
     },
   );
 
-  it.each(['reject', 'withdraw'])(
-    '人工录取释放后按序待审，后报及新旧审核均不可插队，%s 后轮到下一位',
-    async (exit) => {
-      const {
-        activityId,
-        own: [holder],
-        peer,
-        root,
-        review,
-        sessions: [session],
-      } = await pendingReviewFixture(false);
-      await review(holder).expect(200);
-      const queue = async (label: string) => {
-        const applicant = await createActiveApplicant(label, 'level-1');
-        const response = await request(httpServer(app))
-          .post(registrationPath(activityId))
-          .set('Authorization', applicant.auth)
-          .send({
-            operationKey: activityId + label,
-            formVersion: null,
-            answers: [],
-            preferences: [{ sessionId: session.sessionId, positionIds: [session.positionId] }],
-          })
-          .expect(201);
-        const id = response.body.data.registrationId as string;
-        const read = () =>
-          prisma.activityParticipationIdentity.findFirstOrThrow({ where: { registrationId: id } });
-        const identity = await read();
-        expect(identity.currentStatusCode).toBe('waitlisted');
-        return {
-          id,
-          auth: applicant.auth,
-          read,
-          sessionId: session.sessionId,
-          body: {
-            operationKey: 'review-' + identity.id,
-            participationIdentityId: identity.id,
-            expectedIdentityRevision: identity.currentRevision,
-            reviewNote: '合成测试',
-          },
-        };
+  it.each([
+    'reject',
+    'withdraw',
+    'blocked-reject',
+    'blocked-withdraw',
+    'restore',
+    'open',
+    'end',
+    'cross',
+    'sealed',
+  ])('人工录取释放后按序待审，后报及新旧审核均不可插队，%s 后轮到下一位', async (exit) => {
+    const {
+      activityId,
+      own: [holder],
+      peer,
+      root,
+      review,
+      sessions: [session, later],
+    } = await pendingReviewFixture(exit === 'cross');
+    await review(holder).expect(200);
+    const blocked = exit.startsWith('blocked') || exit === 'restore';
+    const queue = async (label: string, selected = session) => {
+      const role = label.split('-')[0];
+      const applicant = queueMembers.get(role) ?? (await createActiveApplicant(label, 'level-1'));
+      queueMembers.set(role, applicant);
+      if (role === 'late' && blocked)
+        await prisma.memberProfile.upsert({
+          where: { memberId: applicant.memberId },
+          create: { memberId: applicant.memberId, volunteerNo: 'V-later', genderCode: 'female' },
+          update: { genderCode: 'female' },
+        });
+      const response = await request(httpServer(app))
+        .post(registrationPath(activityId))
+        .set('Authorization', applicant.auth)
+        .send({
+          operationKey: activityId + label,
+          formVersion: null,
+          answers: [],
+          preferences: [{ sessionId: selected.sessionId, positionIds: [selected.positionId] }],
+        })
+        .expect(201);
+      const id = response.body.data.registrationId as string;
+      const read = () =>
+        prisma.activityParticipationIdentity.findFirstOrThrow({ where: { registrationId: id } });
+      const identity = await read();
+      expect(identity.currentStatusCode).toBe('waitlisted');
+      return {
+        id,
+        auth: applicant.auth,
+        read,
+        sessionId: selected.sessionId,
+        body: {
+          operationKey: 'review-' + identity.id,
+          participationIdentityId: identity.id,
+          expectedIdentityRevision: identity.currentRevision,
+          reviewNote: '合成测试',
+        },
       };
-      const first = await queue('first-' + exit),
-        second = await queue('next-' + exit);
-      await review(first).expect(409);
-      const cancel = (id: string, auth: string) =>
-        request(httpServer(app))
-          .patch('/api/app/v1/my/registrations/' + id + '/cancel')
-          .set('Authorization', auth)
-          .send({ cancelReason: '退出' })
-          .expect(200);
-      await cancel(holder.id, applicantAuth);
-      expect(await first.read()).toMatchObject({
-        currentStatusCode: 'pending',
-        populationIncluded: false,
-        capacityReservationId: null,
-      });
-      expect((await second.read()).currentStatusCode).toBe('waitlisted');
-      await queue('late-' + exit);
-      const page = await request(httpServer(app))
-        .get(root + '?reviewPendingOnly=true')
-        .set('Authorization', managerAuth)
+    };
+    const first = await queue('first-' + exit),
+      second = await queue('next-' + exit, exit === 'cross' ? later : session);
+    await review(first).expect(409);
+    const cancel = (id: string, auth: string) =>
+      request(httpServer(app))
+        .patch('/api/app/v1/my/registrations/' + id + '/cancel')
+        .set('Authorization', auth)
+        .send({ cancelReason: '退出' })
         .expect(200);
-      const flags = (id: string) =>
-        page.body.data.items.find((r: { registrationId: string }) => r.registrationId === id)
-          .reviewTargets[0];
-      expect(flags(peer.id)).toMatchObject({ canApprove: false, canReject: true });
-      expect(flags(first.id).canApprove).toBe(true);
-      const old = () =>
+    if (blocked) {
+      const memberId = (await second.read()).memberId;
+      await prisma.memberProfile.upsert({
+        where: { memberId },
+        create: { memberId, volunteerNo: 'V-' + exit, genderCode: 'female' },
+        update: { genderCode: 'female' },
+      });
+      await prisma.activitySessionPosition.update({
+        where: { id: session.positionId },
+        data: { genderRequirementCode: 'female' },
+      });
+    }
+    const expectPromotion = async (id: string, count: number) => {
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            resourceId: id,
+            event: 'registration.review',
+            context: { path: ['extra', 'operation'], equals: 'allocation_promotion' },
+          },
+        }),
+      ).toBe(count);
+      expect(
+        await prisma.notificationOutboxIntent.count({
+          where: { aggregateId: id, eventKey: { startsWith: 'waitlist-promote:' } },
+        }),
+      ).toBe(count);
+      expect(
+        await prisma.notificationOutboxIntent.count({
+          where: { aggregateId: id, eventKey: { startsWith: 'registration-session-review:' } },
+        }),
+      ).toBe(0);
+    };
+    if (['open', 'end', 'cross', 'sealed'].includes(exit)) {
+      // 业务时刻略晚于数据库事务时钟，让跨场测试能识别误用 CURRENT_TIMESTAMP 的情况。
+      const now = new Date(Date.now() + 30000);
+      const startAt = new Date(now.getTime() - 60000);
+      const endAt = exit === 'open' || exit === 'sealed' ? new Date(now.getTime() + 60000) : now;
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { startAt, registrationDeadline: new Date(startAt.getTime() - 60000) },
+      });
+      await prisma.activitySession.update({
+        where: { id: session.sessionId },
+        data: {
+          startAt,
+          endAt,
+          checkInOpenAt: startAt,
+          checkInCloseAt: endAt,
+          checkOutOpenAt: startAt,
+          checkOutCloseAt: endAt,
+        },
+      });
+      if (exit === 'sealed') {
+        await prisma.evidenceSeal.create({
+          data: {
+            activityId,
+            sealRevision: 1,
+            evidenceRevision: 0,
+            populationRevision: 1,
+            workflowRevision: 0,
+            allWindowsClosedAt: now,
+            openSegmentCount: 0,
+            manualReviewPendingCount: 0,
+            populationCountDistinct: 1,
+            populationCountBySession: { [session.sessionId]: 1 },
+            contentHash: 'synthetic-' + activityId,
+            statusCode: 'active',
+            sealedByUserId: managerUserId,
+            sealedAt: now,
+          },
+        });
+      }
+      freezeSystemTime(now);
+      try {
+        await request(httpServer(app))
+          .patch(root + '/' + holder.id + '/cancel')
+          .set('Authorization', managerAuth)
+          .send({ cancelReason: '负责人核实缺席' })
+          .expect(200);
+        expect(await first.read()).toMatchObject({
+          currentStatusCode: exit === 'open' ? 'pending' : 'waitlisted',
+          populationIncluded: false,
+          capacityReservationId: null,
+        });
+        expect(await second.read()).toMatchObject({
+          currentStatusCode: exit === 'cross' ? 'pending' : 'waitlisted',
+          populationIncluded: false,
+          capacityReservationId: null,
+        });
+        await expectPromotion(first.id, exit === 'open' ? 1 : 0);
+        await expectPromotion(second.id, exit === 'cross' ? 1 : 0);
+        expect(
+          await prisma.capacityReservation.count({
+            where: { bucket: { activityId }, status: 'active' },
+          }),
+        ).toBe(0);
+      } finally {
+        restoreSystemTime();
+      }
+      return;
+    }
+    await cancel(holder.id, applicantAuth);
+    await expectPromotion(first.id, 1);
+    await expectPromotion(second.id, 0);
+    expect(await first.read()).toMatchObject({
+      currentStatusCode: 'pending',
+      populationIncluded: false,
+      capacityReservationId: null,
+    });
+    expect((await second.read()).currentStatusCode).toBe('waitlisted');
+    await queue('late-' + exit);
+    const page = await request(httpServer(app))
+      .get(root + '?reviewPendingOnly=true')
+      .set('Authorization', managerAuth)
+      .expect(200);
+    const flags = (id: string) =>
+      page.body.data.items.find((r: { registrationId: string }) => r.registrationId === id)
+        .reviewTargets[0];
+    expect(flags(peer.id)).toMatchObject({ canApprove: false, canReject: true });
+    expect(flags(first.id)).toMatchObject({ canApprove: !blocked, canReject: true });
+    if (blocked) {
+      const before = await first.read();
+      const command = {
+        ...first,
+        body: { ...first.body, expectedIdentityRevision: before.currentRevision },
+      };
+      const oldFirst = () =>
         request(httpServer(app))
-          .patch(root + '/' + peer.id + '/approve')
+          .patch(root + '/' + first.id + '/approve')
           .set('Authorization', managerAuth)
           .send({});
-      await Promise.all([old().expect(409), review(peer, 'approve', appB).expect(409)]);
+      for (const res of [await oldFirst().expect(409), await review(command).expect(409)]) {
+        expect(res.body.code).toBe(BizCode.ACTIVITY_REGISTRATION_GENDER_MISMATCH.code);
+      }
+      expect(await first.read()).toEqual(before);
+      expect((await second.read()).currentStatusCode).toBe('waitlisted');
       expect(
         await prisma.capacityReservation.count({
           where: { bucket: { activityId }, status: 'active' },
         }),
       ).toBe(0);
-      if (exit === 'reject')
-        await review(
-          {
-            ...first,
-            body: { ...first.body, expectedIdentityRevision: (await first.read()).currentRevision },
-          },
-          'reject',
-        ).expect(200);
-      else await cancel(first.id, first.auth);
-      const next = await second.read();
-      expect(next).toMatchObject({
-        currentStatusCode: 'pending',
-        capacityReservationId: null,
-        populationIncluded: false,
-      });
-      const results = await Promise.all([
-        old(),
-        review(
-          { ...second, body: { ...second.body, expectedIdentityRevision: next.currentRevision } },
-          'approve',
-          appB,
-        ),
-      ]);
-      expect(results.map((r) => r.status)).toEqual([409, 200]);
-      expect(
-        await prisma.capacityReservation.count({
-          where: { bucket: { activityId }, status: 'active' },
-        }),
-      ).toBe(3);
-    },
-  );
+      if (exit === 'restore') {
+        await prisma.memberProfile.create({
+          data: { memberId: before.memberId, volunteerNo: 'V-restored', genderCode: 'female' },
+        });
+        const refreshed = await request(httpServer(app))
+          .get(root + '?reviewPendingOnly=true')
+          .set('Authorization', managerAuth)
+          .expect(200);
+        expect(
+          refreshed.body.data.items.find(
+            (r: { registrationId: string }) => r.registrationId === first.id,
+          ).reviewTargets[0].canApprove,
+        ).toBe(true);
+        await review(command).expect(200);
+        expect((await first.read()).currentStatusCode).toBe('pass');
+        expect((await second.read()).currentStatusCode).toBe('waitlisted');
+        return;
+      }
+    }
+    const old = () =>
+      request(httpServer(app))
+        .patch(root + '/' + peer.id + '/approve')
+        .set('Authorization', managerAuth)
+        .send({});
+    await Promise.all([old().expect(409), review(peer, 'approve', appB).expect(409)]);
+    expect(
+      await prisma.capacityReservation.count({
+        where: { bucket: { activityId }, status: 'active' },
+      }),
+    ).toBe(0);
+    if (exit.endsWith('reject'))
+      await review(
+        {
+          ...first,
+          body: { ...first.body, expectedIdentityRevision: (await first.read()).currentRevision },
+        },
+        'reject',
+      ).expect(200);
+    else await cancel(first.id, first.auth);
+    await expectPromotion(second.id, 1);
+    const next = await second.read();
+    expect(next).toMatchObject({
+      currentStatusCode: 'pending',
+      capacityReservationId: null,
+      populationIncluded: false,
+    });
+    const results = await Promise.all([
+      old(),
+      review(
+        { ...second, body: { ...second.body, expectedIdentityRevision: next.currentRevision } },
+        'approve',
+        appB,
+      ),
+    ]);
+    expect(results.map((r) => r.status)).toEqual([409, 200]);
+    expect(
+      await prisma.capacityReservation.count({
+        where: { bucket: { activityId }, status: 'active' },
+      }),
+    ).toBe(3);
+  });
 
   it('只读后台看不到待审计数，临时授权后可审拒，换绑或收权不得重放，本人报名仍可见', async () => {
     const {
@@ -1052,10 +1220,25 @@ describe('activity batch4 allocation runtime', () => {
         },
       });
     }
-    freezeSystemTime(at(1));
+    // 仅此用例需要开启现场写链。用独立测试应用和真实登录，不改变其他分配用例的配置。
+    const originalWorkflow = process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+    const originalInsurance = process.env.INSURANCE_ENFORCEMENT_ENABLED;
+    const onsite = await (async () => {
+      try {
+        process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
+        process.env.INSURANCE_ENFORCEMENT_ENABLED = 'true';
+        return await createTestApp();
+      } finally {
+        if (originalInsurance === undefined) delete process.env.INSURANCE_ENFORCEMENT_ENABLED;
+        else process.env.INSURANCE_ENFORCEMENT_ENABLED = originalInsurance;
+        if (originalWorkflow === undefined) delete process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+        else process.env.ACTIVITY_V11_WORKFLOW_ENABLED = originalWorkflow;
+      }
+    })();
     try {
-      const live = (await loginAs(app, 'batch4-allocation-manager')).authHeader;
-      await request(httpServer(app))
+      freezeSystemTime(at(1));
+      const live = (await loginAs(onsite, 'batch4-allocation-manager')).authHeader;
+      await request(httpServer(onsite))
         .post(
           '/api/app/v1/my/managed-activities/' +
             activityId +
@@ -1080,8 +1263,8 @@ describe('activity batch4 allocation runtime', () => {
       expect(events).toHaveLength(1);
       restoreSystemTime();
       freezeSystemTime(at(65));
-      const later = (await loginAs(app, 'batch4-allocation-manager')).authHeader;
-      await request(httpServer(app))
+      const later = (await loginAs(onsite, 'batch4-allocation-manager')).authHeader;
+      await request(httpServer(onsite))
         .patch(root + '/' + am.id + '/reject')
         .set('Authorization', later)
         .send({ reviewNote: '禁止整单拒绝' })
@@ -1095,7 +1278,7 @@ describe('activity batch4 allocation runtime', () => {
         create: { memberId: applicantMemberId, volunteerNo: 'TEST-PM' },
         update: { genderCode: null },
       });
-      const denied = await review(pm, 'approve', app, later).expect(409);
+      const denied = await review(pm, 'approve', onsite, later).expect(409);
       expect(denied.body.code).toBe(BizCode.ACTIVITY_REGISTRATION_GENDER_MISMATCH.code);
       expect(
         await prisma.activityParticipationRevision.count({
@@ -1106,8 +1289,34 @@ describe('activity batch4 allocation runtime', () => {
         where: { id: sessions[1].positionId },
         data: { genderRequirementCode: 'any' },
       });
-      await review(pm, 'approve', app, later).expect(200);
-      await review(eve, 'reject', app, later).expect(200);
+      // 旧申请没有绑定保险证据，后来增加强制保险要求，名单仍可拒绝但不可通过。
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { requiresInsurance: true },
+      });
+      const pending = await request(httpServer(onsite))
+        .get(root + '?reviewPendingOnly=true')
+        .set('Authorization', later)
+        .expect(200);
+      const mixed = pending.body.data.items.find(
+        (r: { registrationId: string }) => r.registrationId === pm.id,
+      );
+      expect(mixed.reviewTargets).toContainEqual(
+        expect.objectContaining({ sessionId: pm.sessionId, canApprove: false, canReject: true }),
+      );
+      const uninsured = await review(pm, 'approve', onsite, later).expect(409);
+      expect(uninsured.body.code).toBe(BizCode.INSURANCE_REQUIRED.code);
+      expect(
+        await prisma.activityParticipationRevision.count({
+          where: { identityId: pm.body.participationIdentityId },
+        }),
+      ).toBe(1);
+      await prisma.activity.update({
+        where: { id: activityId },
+        data: { requiresInsurance: false },
+      });
+      await review(pm, 'approve', onsite, later).expect(200);
+      await review(eve, 'reject', onsite, later).expect(200);
       expect(
         await prisma.activityParticipationIdentity.findUnique({ where: { id: before.id } }),
       ).toEqual(before);
@@ -1123,6 +1332,7 @@ describe('activity batch4 allocation runtime', () => {
       ).toBe(5);
     } finally {
       restoreSystemTime();
+      await onsite.close();
     }
   });
 

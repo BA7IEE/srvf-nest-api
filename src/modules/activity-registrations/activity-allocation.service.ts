@@ -553,22 +553,21 @@ export class ActivityAllocationService {
     if (!exited.length) return false;
     const activity = await this.lockActivity(tx, input.activityId);
     if (activity.statusCode !== 'published' || activity.endAt <= input.promotedAt) return true;
-    const plan = (await reviewPlans(tx, [activity.id])).get(activity.id);
+    if (
+      await tx.evidenceSeal.findFirst({
+        where: { activityId: activity.id, statusCode: 'active' },
+        select: { id: true },
+      })
+    )
+      return true;
+    const plan = (await reviewPlans(tx, [activity.id], false, input.promotedAt)).get(activity.id);
     if (!plan) return true;
     const promoted = new Map<string, { registrationId: string; memberId: string }>();
     for (const row of plan.queue) {
-      if (row.statusCode !== 'waitlisted' || !plan.allowed(row) || row.startAt <= input.promotedAt)
-        continue;
+      if (row.statusCode !== 'waitlisted' || !plan.allowed(row)) continue;
       if (!(await this.promotionCandidateStillLive(tx, row.memberId))) continue;
-      if (
-        !(await this.qualificationEvaluator.meetsProfileRestrictions({
-          tx,
-          activity,
-          memberId: row.memberId,
-          targets: [{ sessionId: row.sessionId, positionId: row.positionId }],
-        }))
-      )
-        continue;
+      // 这里只恢复人工审核入口。资料失效的队首仍须能被拒绝或撤回，不能跳过或占实位。
+      // 通过时由新旧审批命令在锁内重新核验资格和实际容量。
       const revision = row.revision + 1;
       await tx.activityParticipationRevision.create({
         data: {
