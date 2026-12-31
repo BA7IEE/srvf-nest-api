@@ -1992,8 +1992,22 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
           ...extra,
         });
     };
-    const initial = (await submit('zero-init', (await paper()).hash)).body.data
-      .settlementVersionId as string;
+    const accepted = (
+      response: Awaited<ReturnType<typeof submit>>,
+      key: string,
+      replayed = false,
+    ) => {
+      const { status, body } = response;
+      expect({ key, status, code: body.code }).toEqual({ key, status: 200, code: 0 });
+      expect(body.data).toMatchObject({
+        activityId,
+        evidenceSealId,
+        settlementVersionId: expect.stringMatching(/\S/),
+        replayed,
+      });
+      return body.data.settlementVersionId as string;
+    };
+    const initial = accepted(await submit('zero-init', (await paper()).hash), 'zero-init');
     const approved = await review(initial, first, 'first-approve', {
       contributionChanges: [
         {
@@ -2004,6 +2018,12 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       ],
     });
     expect(approved.status).toBe(200);
+    expect(approved.body.code).toBe(0);
+    expect(approved.body.data).toMatchObject({
+      activityId,
+      settlementVersionId: expect.stringMatching(/\S/),
+      replayed: false,
+    });
     const adjusted = approved.body.data.settlementVersionId as string;
     expect(adjusted).not.toBe(initial);
     expect((await review(adjusted, first, 'final-return', { note: '不能兼审' })).body.code).toBe(
@@ -2018,8 +2038,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     const frozen = await read(adjusted);
     const returned = await paper();
     expect(returned).toMatchObject({ returnedVersionId: adjusted, returnReason: '本轮请核到离' });
-    const second = (await submit('zero-again', returned.hash, adjusted)).body.data
-      .settlementVersionId as string;
+    const second = accepted(await submit('zero-again', returned.hash, adjusted), 'zero-again');
     expect((await review(second, first, 'first-return', { note: '最新请核名单' })).status).toBe(
       200,
     );
@@ -2027,8 +2046,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     expect(latest).toMatchObject({ returnedVersionId: second, returnReason: '最新请核名单' });
     expect((await submit('zero-old', returned.hash, adjusted)).status).toBe(409);
     expect((await submit('zero-old-hash', returned.hash, second)).status).toBe(409);
-    const pending = (await submit('zero-current', latest.hash, second)).body.data
-      .settlementVersionId as string;
+    const pending = accepted(await submit('zero-current', latest.hash, second), 'zero-current');
     const workbench = async () =>
       (await request(httpServer(app)).get(base).set('Authorization', actorAuthHeader).expect(200))
         .body.data;
@@ -2073,13 +2091,74 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
     expect(confirmed.items[0].recognizedContributionPoints).toBe(0);
     expect((await cancel().expect(200)).body.data.replayed).toBe(true);
     expect(await paper()).toEqual(confirmed);
-    expect((await submit('withdraw-zero', confirmed.hash)).status).toBe(409);
-    const next = (await submit('zero-new', confirmed.hash)).body.data.settlementVersionId as string;
-    const retried = await submit('zero-new', confirmed.hash);
-    expect(retried.status).toBe(200);
-    expect(retried.body.data).toMatchObject({ replayed: true, settlementVersionId: next });
+    const state = async () => ({
+      run: await prisma.attendanceSettlementRun.findUniqueOrThrow({
+        where: { activityId },
+        include: {
+          versions: {
+            orderBy: { version: 'asc' },
+            include: { resultRevisions: { orderBy: { id: 'asc' } } },
+          },
+        },
+      }),
+      receipts: await prisma.attendanceSettlementWithdrawalReceipt.findMany({
+        where: { activityId },
+        select: { settlementVersionId: true, operationKey: true },
+      }),
+      audits: await prisma.auditLog.findMany({
+        where: { resourceType: 'activity', resourceId: activityId },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      }),
+      intents: await prisma.notificationOutboxIntent.findMany({
+        where: { aggregateId: activityId },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      }),
+    });
+    const before = await state();
+    expect(before.receipts).toEqual([
+      { settlementVersionId: pending, operationKey: 'withdraw-zero' },
+    ]);
+    for (const [key, expectedCode] of [
+      ['withdraw-zero', 20061],
+      ['zero-new', 20060],
+    ] as const) {
+      const { status, body } = await submit(key, confirmed.hash);
+      const outcome = { key, status, code: body.code, empty: body.data === null };
+      console.info('withdrawal submit rejection', outcome);
+      expect(outcome).toEqual({ key, status: 409, code: expectedCode, empty: true });
+      expect(await state()).toEqual(before);
+    }
+
+    const draft = before.run.versions.find((v) => v.id === fixture.draftVersionId)!;
+    expect(draft.resultRevisions[0].exceptionFlagsJson).toMatchObject({
+      blockers: ['contribution_points_zero_no_effective_rule'],
+    });
+    expect(before.run.versions.some((v) => v.operationKey === 'zero-new')).toBe(false);
+    // 拒绝未产生提交版本。补规则后重新编辑、重新确认，另起操作号，只重放成功请求。
+    const { activityTypeCode } = await prisma.activity.findUniqueOrThrow({
+      where: { id: activityId },
+    });
+    await prisma.contributionRule.create({
+      data: { activityTypeCode, attendanceRoleCode: 'member', pointsBelow: 3, status: 'ACTIVE' },
+    });
+    await patchDraftItem(fixture, fixture.participants[0].identityId, draftVersion, {
+      recognizedServiceHours: 2,
+      recognizedContributionPoints: 9,
+      reason: '补齐规则后再次核对到离',
+    }).expect(200);
+    const ready = await paper();
+    expect(ready.hash).not.toBe(confirmed.hash);
+    expect(ready.items[0].recognizedContributionPoints).toBe(0);
+    const key = 'zero-after-rule';
+    const next = accepted(await submit(key, ready.hash), key);
+    expect(next).not.toBe(pending);
+    expect(accepted(await submit(key, ready.hash), key, true)).toBe(next);
     expect((await read(next)).version.priorVersionId).toBe(pending);
-    expect((await review(next, actorAuthHeader, 'first-approve')).body.code).toBe(20062);
+    const selfReview = await review(next, actorAuthHeader, 'first-approve');
+    expect(selfReview.status).toBe(409);
+    expect(selfReview.body.code).toBe(20062);
     expect((await cancel().expect(200)).body.data.replayed).toBe(true);
     expect((await workbench()).submitted.id).toBe(next);
     expect((await read(adjusted)).version).toEqual(frozen.version);
@@ -2090,7 +2169,7 @@ describe('第 2 批第 ⑨a 刀 —— App 负责人结算工作台', () => {
       },
     });
     expect(result.recognizedContributionPoints.toNumber()).toBe(0);
-    expect(result.adjustmentReason).toBe(confirmed.items[0].adjustmentReason);
+    expect(result.adjustmentReason).toBe(ready.items[0].adjustmentReason);
   });
 
   it.each(['fresh', 'replay'])('等活动锁后已移交给别人，原负责人协办不得撤回 %s', async (kind) => {
