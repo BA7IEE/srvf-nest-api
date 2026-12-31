@@ -1,3 +1,12 @@
+import { validateSync } from 'class-validator';
+import {
+  RegistrationSessionApproveDto,
+  ListRegistrationsQueryDto,
+} from './activity-registrations.dto';
+import {
+  AppManagedRegistrationSessionApproveDto,
+  AppManagedRegistrationsQueryDto,
+} from './dto/app/app-managed-registration.dto';
 import {
   reviewBudget,
   sessionReviewKey,
@@ -16,13 +25,13 @@ const input: SessionReviewCommand = {
   operationKey: 'original-key',
   action: 'approve',
 };
-const actor = 'reviewer';
+const actor = { id: 'reviewer', memberId: 'first' };
 const key = sessionReviewKey(input, actor);
 const row = {
   identityId: 'identity',
   revision: 3,
   ...key,
-  reviewedByUserId: actor,
+  reviewedByUserId: actor.id,
   reviewedAt: new Date(1234),
   statusCode: 'pass',
   sourceCode: 'admin',
@@ -43,7 +52,7 @@ it('逐场审核不占用原键，回放只读决定修订，不拼接当前头�
     reviewedAt: row.reviewedAt,
   });
   expect(() => sessionDecision(input, actor, [row, row])).toThrow(BizException);
-  expect(() => sessionDecision(input, 'other', [row])).toThrow(BizException);
+  expect(() => sessionDecision(input, { ...actor, id: 'other' }, [row])).toThrow(BizException);
 });
 it.each([
   { action: 'reject' as const },
@@ -80,4 +89,39 @@ it('先保护有位的原队，活动人数跨场去重，无位者不挡可用�
   expect(allowed({ ...one, id: 'later', memberId: 'b', positionId: null })).toBe(false);
   expect(allowed({ ...one, id: 'other', positionId: 'x' })).toBe(false);
   expect(buckets.every((b) => b.occupied === 0)).toBe(true);
+});
+
+it.each(['another', null])('同账号换绑为 %s 不得读取原回执或当新键执行', (memberId) => {
+  const rebound = { ...actor, memberId };
+  expect(sessionReviewKey(input, rebound).requestKey).toBe(key.requestKey);
+  expect(() => sessionDecision(input, rebound, [row])).toThrow(BizException);
+});
+
+it('两端审核备注和查询条件允许省略，显式 null 必须被拒', () => {
+  const check = (dto: object, fields: string[]) => {
+    expect(validateSync(dto)).toEqual([]);
+    for (const field of fields) {
+      const invalid = Object.assign(Object.create(Object.getPrototypeOf(dto)) as object, dto, {
+        [field]: null,
+      });
+      expect(validateSync(invalid).map((e) => e.property)).toEqual([field]);
+    }
+  };
+  for (const Command of [RegistrationSessionApproveDto, AppManagedRegistrationSessionApproveDto]) {
+    check(Object.assign(new Command(), input), ['reviewNote']);
+  }
+  check(new AppManagedRegistrationsQueryDto(), ['reviewPendingOnly']);
+  check(new ListRegistrationsQueryDto(), [
+    'reviewPendingOnly',
+    'statusCode',
+    'q',
+    'activityQ',
+    'memberQ',
+    'activityId',
+    'memberId',
+    'organizationId',
+    'includeDescendants',
+    'dateFrom',
+    'dateTo',
+  ]);
 });

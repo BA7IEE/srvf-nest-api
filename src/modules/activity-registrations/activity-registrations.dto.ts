@@ -1,3 +1,4 @@
+import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
@@ -98,7 +99,7 @@ export class RegistrationSessionCommandDto {
 
 export class RegistrationSessionApproveDto extends RegistrationSessionCommandDto {
   @ApiPropertyOptional({ maxLength: 500 })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(500)
   reviewNote?: string;
@@ -523,7 +524,7 @@ export class CancelRegistrationDto {
 // (additive)。
 export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: '按报名状态过滤', maxLength: 64 })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(64)
   statusCode?: string;
@@ -533,7 +534,7 @@ export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
       '模糊搜索(仅 admin/v1/registrations 全局横扫生效;命中 memberNo+memberRealName+activityTitle;contains + insensitive)',
     maxLength: 200,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(200)
   q?: string;
@@ -542,7 +543,7 @@ export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
     description: '模糊搜索(仅命中队员 memberNo+realName;仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 100,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(100)
   memberQ?: string;
@@ -551,7 +552,7 @@ export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
     description: '模糊搜索(仅命中活动 title;仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 200,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(200)
   activityQ?: string;
@@ -560,7 +561,7 @@ export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
     description: '按队员精确过滤(仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 64,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(64)
   memberId?: string;
@@ -569,7 +570,7 @@ export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
     description: '按活动精确过滤(仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 64,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(64)
   activityId?: string;
@@ -578,7 +579,7 @@ export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
     description: '按承办组织过滤(经活动 organizationId;仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 64,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(64)
   organizationId?: string;
@@ -587,18 +588,18 @@ export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
     description: '配合 organizationId:是否展开其全部后代组织(默认 false)',
     default: false,
   })
-  @IsOptional()
+  @OmittableOnly()
   @Transform(parseQueryBoolean)
   @IsBoolean()
   includeDescendants?: boolean;
 
   @ApiPropertyOptional({ description: '按 registeredAt 区间过滤(起,ISO8601,含边界)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsDateString()
   dateFrom?: string;
 
   @ApiPropertyOptional({ description: '按 registeredAt 区间过滤(止,ISO8601,含边界)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsDateString()
   dateTo?: string;
 
@@ -607,7 +608,7 @@ export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
       '按需展开关联字段(逗号分隔白名单:member,activity;默认不展开,响应形状不变;仅 admin/v1/registrations 全局横扫生效)',
     example: 'member,activity',
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(100)
   expand?: string;
@@ -616,7 +617,7 @@ export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
 // 仅活动报名与跨活动工作台可按场次待审筛选。
 export class ListRegistrationsQueryDto extends ListMemberRegistrationsQueryDto {
   @ApiPropertyOptional({ description: '仅返回有可办理待审场次的报名，不改变 statusCode 含义' })
-  @IsOptional()
+  @OmittableOnly()
   @Transform(parseQueryBoolean)
   @IsBoolean()
   reviewPendingOnly?: boolean;

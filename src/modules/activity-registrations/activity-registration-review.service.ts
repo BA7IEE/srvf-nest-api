@@ -1,4 +1,5 @@
 import {
+  sessionApplication,
   sessionDecision,
   sessionReviewKey,
   type SessionReviewCommand,
@@ -223,6 +224,13 @@ export class ActivityRegistrationReviewService {
       .sort()
       .map((sessionId) => ({ sessionId, positionId: null }));
     for (const preference of preferenceRows) {
+      // 逐场拒绝不删除原报名志愿。只跳过能在本单确认已拒的场次，缺失身份仍拒绝。
+      if (
+        identities.some(
+          (i) => i.sessionId === preference.sessionId && i.currentStatusCode === 'rejected',
+        )
+      )
+        continue;
       if (!identityIdBySession.has(preference.sessionId)) {
         throw new BizException(BizCode.ACTIVITY_QUALIFICATION_CONFIGURATION_INVALID);
       }
@@ -302,7 +310,7 @@ export class ActivityRegistrationReviewService {
         tx,
       );
       const header = await this.access.findRegistrationOrThrow(activityId, registrationId, tx);
-      const key = sessionReviewKey(command, user.id);
+      const key = sessionReviewKey(command, user);
       const existing = await tx.activityParticipationRevision.findMany({
         where: { requestKey: key.requestKey, identity: { activityId } },
         select: {
@@ -318,7 +326,7 @@ export class ActivityRegistrationReviewService {
         },
         take: 2,
       });
-      const receipt = sessionDecision(command, user.id, existing);
+      const receipt = sessionDecision(command, user, existing);
       if (receipt) return receipt;
       if (!['pass', 'pending', 'waitlisted'].includes(header.statusCode)) {
         throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
@@ -353,16 +361,19 @@ export class ActivityRegistrationReviewService {
           sessionName: string;
           registrationRevisionId: string;
           registrationRevision: number;
+          preferenceSnapshot: Prisma.JsonValue;
+          positionId: string | null;
         }>
       >(Prisma.sql`
-        SELECT s.name AS "sessionName", rr.id AS "registrationRevisionId", rr.revision AS "registrationRevision"
+        SELECT s.name AS "sessionName", rr.id AS "registrationRevisionId", rr.revision AS "registrationRevision", submitted."preferenceSnapshot", submitted."positionId"
         FROM "ActivityParticipationRevision" pr
+        ${sessionApplication}
         JOIN "ActivityRegistrationRevision" rr ON rr."registrationId" = ${registrationId}
-          AND rr."requestKey" = pr."requestKey" AND rr."requestHash" = pr."requestHash"
+          AND rr."requestKey" = submitted."requestKey" AND rr."requestHash" = submitted."requestHash" AND rr."sourceCode"=submitted."sourceCode"
         JOIN "ActivitySession" s ON s.id = ${sessionId} AND s."activityId" = ${activityId}
         JOIN "Activity" a ON a.id = s."activityId" AND a."allocationModeCode" = 'first_come'
         WHERE pr."identityId" = ${identity.id} AND pr.revision = ${identity.currentRevision}
-          AND pr."statusCode" = 'pending' AND pr."sourceCode" IN ('self','invitation')
+          AND pr."statusCode" = 'pending'
           AND pr."allocationBatchId" IS NULL AND s."deletedAt" IS NULL
           AND s."statusCode" = 'scheduled' AND s."endAt" >= ${new Date()}
           AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
@@ -392,6 +403,7 @@ export class ActivityRegistrationReviewService {
         identity,
         identities,
         key,
+        origin,
         qualify: async (positions) => {
           const evaluation = await this.qualificationEvaluator.evaluate({
             activity,
@@ -414,6 +426,14 @@ export class ActivityRegistrationReviewService {
           }
         },
       });
+      if (action === 'reject')
+        await this.allocations.advanceSessionReviewInTransactionTrusted(tx, {
+          activityId,
+          registrationId,
+          actorUser: user,
+          promotedAt: reviewedAt,
+          auditMeta,
+        });
       await this.registrationAuditRecorder.logSessionReview({
         ...result,
         activityId,
@@ -700,6 +720,14 @@ export class ActivityRegistrationReviewService {
         tx,
       });
 
+      if (lockedReg.currentRevision > 0)
+        await this.allocations.advanceSessionReviewInTransactionTrusted(tx, {
+          activityId,
+          registrationId: id,
+          actorUser: currentUser,
+          promotedAt: reviewedAt,
+          auditMeta,
+        });
       await this.notificationProducer.enqueueReview(tx, {
         registrationId: updated.id,
         activityId,
@@ -776,6 +804,14 @@ export class ActivityRegistrationReviewService {
         tx,
       });
 
+      if (lockedReg.statusCode === 'pending' && lockedReg.currentRevision > 0)
+        await this.allocations.advanceSessionReviewInTransactionTrusted(tx, {
+          activityId: lockedReg.activityId,
+          registrationId: lockedReg.id,
+          actorUser: currentUser,
+          promotedAt: cancelledAt,
+          auditMeta,
+        });
       const allocationPromotion =
         lockedReg.statusCode === REGISTRATION_STATUS_PASS
           ? await this.allocations.promoteAfterCancellationInTransactionTrusted(tx, {

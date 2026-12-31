@@ -1,3 +1,4 @@
+import { OmittableOnly } from '../../../../common/decorators/omittable-only.decorator';
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
@@ -78,7 +79,7 @@ export class AppManagedRegistrationSessionCommandDto {
 
 export class AppManagedRegistrationSessionApproveDto extends AppManagedRegistrationSessionCommandDto {
   @ApiPropertyOptional({ maxLength: 500 })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(500)
   reviewNote?: string;
@@ -94,7 +95,7 @@ export class AppManagedRegistrationSessionRejectDto extends AppManagedRegistrati
 
 export class AppManagedRegistrationsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: '仅返回有可办理待审场次的报名，不改变 statusCode 含义' })
-  @IsOptional()
+  @OmittableOnly()
   @Transform(({ value }: { value: unknown }) =>
     value === 'true' ? true : value === 'false' ? false : value,
   )

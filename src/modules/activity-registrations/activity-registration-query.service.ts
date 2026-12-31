@@ -1,3 +1,5 @@
+import { reviewPlans, sessionApplication } from './activity-registration-session-review';
+import { initialPreferencePositions } from './activity-allocation-policy';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
@@ -122,16 +124,78 @@ const CSV_EXPORT_BATCH_SIZE = 500;
 export class ActivityRegistrationQueryService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private adminFilters(query: ListRegistrationsQueryDto, visibleOrganizationIds?: string[]) {
+    const { statusCode, q, memberQ, activityQ, memberId, activityId, dateFrom, dateTo } = query;
+
+    const filters: Prisma.ActivityRegistrationWhereInput = {};
+    if (statusCode !== undefined) filters.statusCode = statusCode;
+    if (memberId !== undefined) filters.memberId = memberId;
+    if (activityId !== undefined) filters.activityId = activityId;
+    if (dateFrom !== undefined || dateTo !== undefined) {
+      filters.registeredAt = {
+        ...(dateFrom !== undefined ? { gte: new Date(dateFrom) } : {}),
+        ...(dateTo !== undefined ? { lte: new Date(dateTo) } : {}),
+      };
+    }
+
+    // activity 关联过滤累加(activityQ + organizationId/includeDescendants 可共存)。
+    const activityWhere: Prisma.ActivityWhereInput = {};
+    if (activityQ !== undefined) {
+      activityWhere.title = { contains: activityQ, mode: 'insensitive' };
+    }
+    if (visibleOrganizationIds !== undefined) {
+      activityWhere.organizationId = { in: visibleOrganizationIds };
+    }
+    if (Object.keys(activityWhere).length > 0) filters.activity = activityWhere;
+
+    // member 关联过滤(memberQ)。
+    if (memberQ !== undefined) {
+      filters.member = {
+        OR: [
+          { memberNo: { contains: memberQ, mode: 'insensitive' } },
+          { realName: { contains: memberQ, mode: 'insensitive' } },
+        ],
+      };
+    }
+
+    // q:跨 member(memberNo+realName)+ activity(title)全局模糊命中。
+    if (q !== undefined) {
+      filters.OR = [
+        { member: { memberNo: { contains: q, mode: 'insensitive' } } },
+        { member: { realName: { contains: q, mode: 'insensitive' } } },
+        { activity: { title: { contains: q, mode: 'insensitive' } } },
+      ];
+    }
+
+    return filters;
+  }
+
   // 只投影有原申请锚点且当前仍待审的正式身份，不以报名头状态代替场次。
-  listSessionReviewCandidates(activityId: string | undefined, organizationIds?: string[]) {
+  async listSessionReviewCandidates(query: ListRegistrationsQueryDto, organizationIds?: string[]) {
+    const { activityId, statusCode, memberId, dateFrom, dateTo, activityQ, memberQ, q } = query;
+    // 精确复用旧筛选。只有复杂文本或日期条件才需要先查报名 id，不能提前分页。
+    let matching = Prisma.empty;
+    if ([dateFrom, dateTo, activityQ, memberQ, q].some((v) => v !== undefined)) {
+      const matches = await this.prisma.activityRegistration.findMany({
+        where: notDeletedWhere(this.adminFilters(query, organizationIds)),
+        select: { id: true },
+      });
+      if (!matches.length) return [];
+      matching = Prisma.sql`AND r.id=ANY(${matches.map((r) => r.id)}::text[])`;
+    }
+
     const org =
       organizationIds === undefined
         ? Prisma.empty
         : organizationIds.length
           ? Prisma.sql`AND a."organizationId" IN (${Prisma.join(organizationIds)})`
           : Prisma.sql`AND FALSE`;
-    return this.prisma.$queryRaw<
+    const candidates = await this.prisma.$queryRaw<
       Array<{
+        activityId: string;
+        memberId: string;
+        positionId: string | null;
+        preferenceSnapshot: Prisma.JsonValue;
         registrationId: string;
         sessionId: string;
         sessionName: string;
@@ -139,7 +203,7 @@ export class ActivityRegistrationQueryService {
         identityRevision: number;
       }>
     >(Prisma.sql`
-      SELECT i."registrationId", i."sessionId", s.name AS "sessionName",
+      SELECT i."activityId",i."memberId",submitted."positionId",submitted."preferenceSnapshot",i."registrationId", i."sessionId", s.name AS "sessionName",
         i.id AS "participationIdentityId", i."currentRevision" AS "identityRevision"
       FROM "ActivityParticipationIdentity" i
       JOIN "Activity" a ON a.id = i."activityId" AND a."deletedAt" IS NULL
@@ -149,21 +213,44 @@ export class ActivityRegistrationQueryService {
         AND s."deletedAt" IS NULL AND s."statusCode" = 'scheduled'
       JOIN "ActivityParticipationRevision" pr ON pr."identityId" = i.id
         AND pr.revision = i."currentRevision" AND pr."statusCode" = 'pending'
+      ${sessionApplication}
       JOIN "ActivityRegistrationRevision" rr ON rr."registrationId" = r.id
-        AND rr."requestKey" = pr."requestKey" AND rr."requestHash" = pr."requestHash"
+        AND rr."requestKey" = submitted."requestKey" AND rr."requestHash" = submitted."requestHash" AND rr."sourceCode"=submitted."sourceCode"
       WHERE a."allocationModeCode" = 'first_come' AND a."statusCode" = 'published'
         AND a."endAt" >= CURRENT_TIMESTAMP AND s."endAt" >= CURRENT_TIMESTAMP
         AND r."statusCode" IN ('pending','pass','waitlisted')
         AND i."currentStatusCode" = 'pending' AND i."capacityReservationId" IS NULL
         AND NOT i."populationIncluded" AND i."currentPositionId" IS NULL
-        AND pr."allocationBatchId" IS NULL AND pr."sourceCode" IN ('self','invitation')
+        AND pr."allocationBatchId" IS NULL
         AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
           AND b."scopeTypeCode" = 'session_participation' AND b."scopeId" = s.id)
         AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
           AND b."scopeTypeCode" = 'activity_person' AND b."scopeId" = a.id)
+        ${memberId !== undefined ? Prisma.sql`AND i."memberId"=${memberId}` : Prisma.empty}
+        ${statusCode !== undefined ? Prisma.sql`AND r."statusCode"=${statusCode}` : Prisma.empty}
+        ${matching}
         ${activityId ? Prisma.sql`AND a.id = ${activityId}` : Prisma.empty} ${org}
       ORDER BY i."registrationId", s."sortOrder", s.id
     `);
+    const plans = await reviewPlans(
+      this.prisma,
+      [...new Set(candidates.map((c) => c.activityId))],
+      true,
+    );
+    return candidates.map(
+      ({ activityId: aid, memberId: mid, positionId, preferenceSnapshot, ...target }) => {
+        const plan = plans.get(aid);
+        const hasCapacity = initialPreferencePositions(preferenceSnapshot, positionId).some((pos) =>
+          plan?.allowed({
+            id: target.participationIdentityId,
+            memberId: mid,
+            sessionId: target.sessionId,
+            positionId: pos,
+          }),
+        );
+        return { ...target, hasCapacity };
+      },
+    );
   }
 
   // GET admin/v1/activities/:activityId/registrations —— 单活动内的报名列表。
@@ -208,59 +295,8 @@ export class ActivityRegistrationQueryService {
     visibleOrganizationIds: string[] | undefined,
     reviewableIds?: string[],
   ): Promise<{ items: RegistrationAdminListRow[]; total: number }> {
-    const {
-      page,
-      pageSize,
-      statusCode,
-      q,
-      memberQ,
-      activityQ,
-      memberId,
-      activityId,
-      dateFrom,
-      dateTo,
-    } = query;
-
-    const filters: Prisma.ActivityRegistrationWhereInput = {};
-    if (statusCode !== undefined) filters.statusCode = statusCode;
-    if (memberId !== undefined) filters.memberId = memberId;
-    if (activityId !== undefined) filters.activityId = activityId;
-    if (dateFrom !== undefined || dateTo !== undefined) {
-      filters.registeredAt = {
-        ...(dateFrom !== undefined ? { gte: new Date(dateFrom) } : {}),
-        ...(dateTo !== undefined ? { lte: new Date(dateTo) } : {}),
-      };
-    }
-
-    // activity 关联过滤累加(activityQ + organizationId/includeDescendants 可共存)。
-    const activityWhere: Prisma.ActivityWhereInput = {};
-    if (activityQ !== undefined) {
-      activityWhere.title = { contains: activityQ, mode: 'insensitive' };
-    }
-    if (visibleOrganizationIds !== undefined) {
-      activityWhere.organizationId = { in: visibleOrganizationIds };
-    }
-    if (Object.keys(activityWhere).length > 0) filters.activity = activityWhere;
-
-    // member 关联过滤(memberQ)。
-    if (memberQ !== undefined) {
-      filters.member = {
-        OR: [
-          { memberNo: { contains: memberQ, mode: 'insensitive' } },
-          { realName: { contains: memberQ, mode: 'insensitive' } },
-        ],
-      };
-    }
-
-    // q:跨 member(memberNo+realName)+ activity(title)全局模糊命中。
-    if (q !== undefined) {
-      filters.OR = [
-        { member: { memberNo: { contains: q, mode: 'insensitive' } } },
-        { member: { realName: { contains: q, mode: 'insensitive' } } },
-        { activity: { title: { contains: q, mode: 'insensitive' } } },
-      ];
-    }
-
+    const { page, pageSize } = query;
+    const filters = this.adminFilters(query, visibleOrganizationIds);
     if (query.reviewPendingOnly) filters.id = { in: reviewableIds ?? [] };
     const where = notDeletedWhere(filters);
 

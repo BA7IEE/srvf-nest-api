@@ -111,10 +111,10 @@ describe('ActivityRegistrationLifecycleService', () => {
         },
       ]);
     if (options?.lockApprovalMember) queryRaw.mockResolvedValueOnce([{ id: 'member-1' }]);
+    queryRaw.mockResolvedValueOnce(activeReservations);
+    if (options?.lockApprovalMember) queryRaw.mockResolvedValueOnce([]);
     const tx = {
-      $queryRaw: queryRaw
-        .mockResolvedValueOnce(activeReservations)
-        .mockResolvedValueOnce([{ id: 'population-state-1', version: 8 }]),
+      $queryRaw: queryRaw.mockResolvedValueOnce([{ id: 'population-state-1', version: 8 }]),
       activityParticipationIdentity: {
         findFirst: jest.fn().mockResolvedValue(null),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),

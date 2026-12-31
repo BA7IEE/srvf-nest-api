@@ -176,36 +176,46 @@ export class ActivityRegistrationsService {
   private async sessionTargets(
     user: CurrentUserPayload,
     authorization: RegistrationAuthorization,
-    activityId?: string,
+    query: ListRegistrationsQueryDto,
     organizationIds?: string[],
   ) {
     const targets = new Map<string, RegistrationSessionReviewTargetDto[]>();
-    const candidates = await this.registrationQuery.listSessionReviewCandidates(
-      activityId,
-      organizationIds,
-    );
     const permissions = new Map<string, { canApprove: boolean; canReject: boolean }>();
     const admin = authorization === 'authz';
     const approve = !admin || (await this.rbac.can(user, 'activity-registration.approve.record'));
     const reject = !admin || (await this.rbac.can(user, 'activity-registration.reject.record'));
     if (!approve && !reject) return targets;
-    for (const { registrationId, ...target } of candidates) {
+    const candidates = await this.registrationQuery.listSessionReviewCandidates(
+      query,
+      organizationIds,
+    );
+    for (const { registrationId, hasCapacity, ...target } of candidates) {
       const ref = { type: 'activity_registration' as const, id: registrationId };
       let actions = permissions.get(registrationId);
       if (!actions) {
-        actions = {
-          canApprove:
-            approve &&
-            (await this.authz.explain(user, 'activity-registration.approve.record', ref)).allow,
-          canReject:
-            reject &&
-            (await this.authz.explain(user, 'activity-registration.reject.record', ref)).allow,
-        };
+        if (approve && reject) {
+          const [pass, deny] = await this.authz.explainTogether(
+            user,
+            ['activity-registration.approve.record', 'activity-registration.reject.record'],
+            ref,
+            this.prisma,
+          );
+          actions = { canApprove: pass.allow, canReject: deny.allow };
+        } else
+          actions = {
+            canApprove:
+              approve &&
+              (await this.authz.explain(user, 'activity-registration.approve.record', ref)).allow,
+            canReject:
+              reject &&
+              (await this.authz.explain(user, 'activity-registration.reject.record', ref)).allow,
+          };
         permissions.set(registrationId, actions);
       }
-      if (!actions.canApprove && !actions.canReject) continue;
+      const canApprove = actions.canApprove && hasCapacity;
+      if (!canApprove && !actions.canReject) continue;
       const list = targets.get(registrationId) ?? [];
-      list.push({ ...target, ...actions });
+      list.push({ ...target, canApprove, canReject: actions.canReject });
       targets.set(registrationId, list);
     }
     return targets;
@@ -255,7 +265,12 @@ export class ActivityRegistrationsService {
 
     const { page, pageSize } = query;
     const targets = query.reviewPendingOnly
-      ? await this.sessionTargets(currentUser, authorization, activityId)
+      ? await this.sessionTargets(currentUser, authorization, {
+          activityId,
+          page,
+          pageSize,
+          statusCode: query.statusCode,
+        })
       : undefined;
     const { items: rows, total } = await this.registrationQuery.listByActivity(
       activityId,
@@ -296,7 +311,7 @@ export class ActivityRegistrationsService {
     const expandSet = this.presenter.parseExpand(expand);
 
     const targets = query.reviewPendingOnly
-      ? await this.sessionTargets(currentUser, 'authz', query.activityId, visibleOrganizationIds)
+      ? await this.sessionTargets(currentUser, 'authz', query, visibleOrganizationIds)
       : undefined;
     const { items: rows, total } = await this.registrationQuery.listAllForAdmin(
       query,
@@ -497,6 +512,14 @@ export class ActivityRegistrationsService {
         tx,
       });
 
+      if (lockedReg.statusCode === 'pending' && lockedReg.currentRevision > 0)
+        await this.allocations.advanceSessionReviewInTransactionTrusted(tx, {
+          activityId: lockedReg.activityId,
+          registrationId: lockedReg.id,
+          actorUser: currentUser,
+          promotedAt: cancelledAt,
+          auditMeta,
+        });
       const allocationPromotion =
         lockedReg.statusCode === REGISTRATION_STATUS_PASS
           ? await this.allocations.promoteAfterCancellationInTransactionTrusted(tx, {

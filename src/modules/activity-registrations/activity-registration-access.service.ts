@@ -7,10 +7,7 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import {} from '../insurances/insurance-requirement.service';
-import {
-  loadActiveUserIdentityInTx,
-  lockUserMemberIdentityInTx,
-} from '../users/user-active-identity.query';
+import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
 import { RbacService } from '../permissions/rbac.service';
 import { AuthzService } from '../authz/authz.service';
 import type { ResourceRef } from '../authz/authz.types';
@@ -167,9 +164,20 @@ export class ActivityRegistrationAccessService {
     authorization: RegistrationAuthorization,
     tx: PrismaTx,
   ) {
+    // 与账号绑定、解绑保持 Member → User 的顺序，未绑队员的后台账号也须锁定。
+    if (user.memberId !== null) {
+      const members = await tx.$queryRaw<
+        Array<{ id: string }>
+      >`SELECT id FROM "Member" WHERE id=${user.memberId} FOR SHARE`;
+      if (members.length !== 1) throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+    const users = await tx.$queryRaw<
+      Array<{ id: string }>
+    >`SELECT id FROM "User" WHERE id=${user.id}
+      AND "memberId" IS NOT DISTINCT FROM ${user.memberId}::text FOR SHARE`;
+    if (users.length !== 1) throw new BizException(BizCode.RBAC_FORBIDDEN);
     if (authorization === 'managed') {
       if (!user.memberId) throw new BizException(BizCode.RBAC_FORBIDDEN);
-      await lockUserMemberIdentityInTx(tx, { actorUserId: user.id, actorMemberId: user.memberId });
       await this.assertMemberActiveSnapshot(user.memberId, tx);
       await this.assertManagedRegistrationAccess(activityId, user, tx);
     }

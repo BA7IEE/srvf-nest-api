@@ -103,6 +103,7 @@ export class ActivityRegistrationLifecycleService {
       identity: LockedParticipationLifecycle;
       identities: LockedParticipationLifecycle[];
       key: { requestKey: string; requestHash: string };
+      origin: { preferenceSnapshot: Prisma.JsonValue; positionId: string | null };
       qualify: (positions: (string | null)[]) => Promise<void>;
     },
   ) {
@@ -122,12 +123,12 @@ export class ActivityRegistrationLifecycleService {
       this.failClosed();
     this.assertEmptyParticipationProjection(identity);
     const approved = command.action === 'approve';
-    let positionId = revision.positionId;
+    let positionId = input.origin.positionId;
     let capacityReservationId: string | null = null;
     if (approved) {
       const positions = initialPreferencePositions(
-        revision.preferenceSnapshot,
-        revision.positionId,
+        input.origin.preferenceSnapshot,
+        input.origin.positionId,
       );
       if (
         positions[0] === null &&
@@ -163,7 +164,7 @@ export class ActivityRegistrationLifecycleService {
         revision: identityRevision,
         statusCode,
         positionId,
-        preferenceSnapshot: revision.preferenceSnapshot ?? Prisma.JsonNull,
+        preferenceSnapshot: input.origin.preferenceSnapshot ?? Prisma.JsonNull,
         reviewedByUserId: actorUserId,
         reviewedAt,
         reviewNote: command.reviewNote ?? null,
@@ -317,7 +318,9 @@ export class ActivityRegistrationLifecycleService {
         positionId: string | null;
         reservation: Extract<CapacityReservationReserveResult, { outcome: 'reserved' }>;
       } | null = null;
+      const allowed = await lockedReviewBudget(tx, input.activityId);
       for (const positionId of positions) {
+        if (allowed && !allowed({ ...identity, positionId })) continue;
         const reservation = await this.capacityReservations.reserveInTransactionTrusted(tx, {
           activityId: input.activityId,
           memberId: input.memberId,
