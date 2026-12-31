@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsObject,
   ValidateNested,
   IsIn,
@@ -496,7 +497,36 @@ export class AppSettlementSealRevisionDto extends AppSettlementSealSummaryDto {
   sealedAt!: Date;
 }
 
+export class AppSettlementVersionDetailQueryDto {
+  @ApiPropertyOptional({
+    type: Boolean,
+    description: '一次读取当前普通工作稿的完整核对名单和确认条件',
+  })
+  @OmittableOnly()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  includeDraftConfirmation?: boolean;
+}
+
+export class AppSettlementDraftConfirmationDto {
+  @ApiProperty({ pattern: '^[a-f0-9]{64}$' })
+  hash!: string;
+  @ApiProperty({ type: () => [AppSettlementItemDto] })
+  items!: AppSettlementItemDto[];
+  @ApiProperty({ type: String, nullable: true })
+  returnedVersionId!: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  returnReason!: string | null;
+}
+
 export class AppSettlementVersionDetailResponseDto {
+  @ApiPropertyOptional({
+    type: () => AppSettlementDraftConfirmationDto,
+    description: '仅当前普通草稿全员已有认定时返回，须用本次明细核对。',
+  })
+  draftConfirmation?: AppSettlementDraftConfirmationDto;
   @ApiPropertyOptional({
     description: '指定native版本的冻结贡献证明；历史legacy省略',
     type: () => AppContributionProofDto,

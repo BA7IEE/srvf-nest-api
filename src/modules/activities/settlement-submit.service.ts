@@ -1,3 +1,4 @@
+import { readSettlementConfirmation } from './settlement-draft-confirmation';
 import { Injectable } from '@nestjs/common';
 import { ActivityWorkflowGate } from '../../common/activity-workflow/activity-workflow.gate';
 import { Prisma, type ActivitySettlementContributionRevision } from '@prisma/client';
@@ -141,6 +142,7 @@ export interface SettlementSubmitInput {
    * 真正比较落在事务内、Activity/Run 锁之后,不能由 Controller 锁外预查代替。
    */
   expectedDraftVersion?: number;
+  expectedDraftHash?: string;
   /** 普通首次入口传 null，重提传所见退回版本。分类和内部调用有独立前置条件。 */
   expectedReturnedVersionId?: string | null;
   /** §6.14 HTTP 看到的草稿封场凭证;缺省时保持既有内部调用语义。 */
@@ -907,6 +909,11 @@ export class SettlementSubmitService {
         priorSubmitted.version !== run.currentSubmittedVersion)
     ) {
       throw new BizException(BizCode.SETTLEMENT_RESUBMIT_VERSION_NOT_RETURNED);
+    }
+    if (input.expectedDraftHash !== undefined) {
+      const confirmation = await readSettlementConfirmation(tx, activityId, draft.id);
+      if (!confirmation || confirmation.hash !== input.expectedDraftHash)
+        throw new BizException(BizCode.SETTLEMENT_SUBMIT_EXPECTED_DRAFT_VERSION_MISMATCH);
     }
     const maxVersion = await tx.attendanceSettlementVersion.aggregate({
       where: { settlementRunId: run.id },

@@ -120,6 +120,7 @@ import {
   AppSettlementItemParamsDto,
   AppSettlementItemsQueryDto,
   AppSettlementUpdatedDraftItemResponseDto,
+  AppSettlementVersionDetailQueryDto,
   AppSettlementVersionDetailResponseDto,
   AppSettlementVersionParamsDto,
   AppSettlementWorkbenchResponseDto,
@@ -1221,6 +1222,9 @@ export class AppManagedActivitiesController {
         expectedDraftVersion: dto.expectedDraftVersion,
         evidenceSealId: dto.evidenceSealId,
         confirmation: dto.confirmation,
+        ...(dto.expectedDraftHash === undefined
+          ? {}
+          : { expectedDraftHash: dto.expectedDraftHash }),
       },
       user,
       this.auditMeta(req),
@@ -1416,7 +1420,7 @@ export class AppManagedActivitiesController {
     engine: 'rbac-global',
   })
   @ApiOperation({
-    summary: 'App 查看不可变结算版本、差异和封场修订 [rbac: activity.settlement-generate.record]',
+    summary: 'App 查看结算版本、差异和封场修订，现任负责人可核对当前普通整稿 [rbac: activity.settlement-generate.record]',
   })
   @ApiWrappedOkResponse(AppSettlementVersionDetailResponseDto)
   @ApiBizErrorResponse(
@@ -1429,9 +1433,15 @@ export class AppManagedActivitiesController {
   async settlementVersionDetail(
     @CurrentUser() user: CurrentUserPayload,
     @Param() params: AppSettlementVersionParamsDto,
+    @Query() query: AppSettlementVersionDetailQueryDto = {},
   ): Promise<AppSettlementVersionDetailResponseDto> {
     await this.resolveMemberId(user);
-    return await this.settlements.versionDetail(params.activityId, params.versionId, user);
+    return await this.settlements.versionDetail(
+      params.activityId,
+      params.versionId,
+      user,
+      query.includeDraftConfirmation,
+    );
   }
 
   @Post(':activityId/settlement/versions/:versionId/resubmit')
@@ -1481,6 +1491,9 @@ export class AppManagedActivitiesController {
         expectedDraftVersion: dto.expectedDraftVersion,
         evidenceSealId: dto.evidenceSealId,
         confirmation: dto.confirmation,
+        ...(dto.expectedDraftHash === undefined
+          ? {}
+          : { expectedDraftHash: dto.expectedDraftHash }),
       },
       user,
       this.auditMeta(req),

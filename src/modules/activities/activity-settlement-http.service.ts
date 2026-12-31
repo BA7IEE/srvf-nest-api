@@ -1,3 +1,4 @@
+import { readSettlementConfirmation } from './settlement-draft-confirmation';
 import { closedSpanHours } from './settlement-manual-hours-policy';
 import {
   attendanceFinalityBarrier,
@@ -65,6 +66,7 @@ export const ACTIVITY_SETTLEMENT_ACTION = {
 } as const;
 
 export interface SettlementHttpSubmitCommand {
+  expectedDraftHash?: string;
   operationKey: string;
   expectedDraftVersion: number;
   evidenceSealId: string;
@@ -237,6 +239,7 @@ export interface SettlementHttpItemsResult {
 }
 
 export interface SettlementHttpVersionDetailResult {
+  draftConfirmation?: Awaited<ReturnType<typeof readSettlementConfirmation>>;
   contributionProof?: ContributionProofSummary;
   version: SettlementHttpVersionPointer & {
     contentHash: string;
@@ -926,8 +929,26 @@ export class ActivitySettlementHttpService {
     activityId: string,
     versionId: string,
     currentUser: CurrentUserPayload,
+    includeDraftConfirmation = false,
   ): Promise<SettlementHttpVersionDetailResult> {
     await this.assertCanActivity(currentUser, ACTIVITY_SETTLEMENT_ACTION.generate, activityId);
+    if (includeDraftConfirmation === true) {
+      return this.prisma.$transaction(
+        async (tx) => {
+          const actor = await this.recheckAppWriter(
+            tx,
+            currentUser,
+            ACTIVITY_SETTLEMENT_ACTION.generate,
+            activityId,
+          );
+          await this.responsibility.assertOwner(tx, activityId, actor);
+          const detail = await this.loadVersionDetail(activityId, versionId, tx);
+          const confirmation = await readSettlementConfirmation(tx, activityId, versionId);
+          return confirmation ? { ...detail, draftConfirmation: confirmation } : detail;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
+    }
     return await this.loadVersionDetail(activityId, versionId);
   }
 
@@ -935,8 +956,9 @@ export class ActivitySettlementHttpService {
   private async loadVersionDetail(
     activityId: string,
     versionId: string,
+    client: Prisma.TransactionClient = this.prisma,
   ): Promise<SettlementHttpVersionDetailResult> {
-    const version = await this.prisma.attendanceSettlementVersion.findFirst({
+    const version = await client.attendanceSettlementVersion.findFirst({
       where: {
         id: versionId,
         settlementRun: { activityId, activity: { deletedAt: null } },
@@ -978,7 +1000,7 @@ export class ActivitySettlementHttpService {
     const [priorRows, sealRevisions] = await Promise.all([
       version.priorVersionId === null
         ? Promise.resolve([] as SettlementVersionForDiff[])
-        : this.prisma.participantSettlementResultRevision.findMany({
+        : client.participantSettlementResultRevision.findMany({
             where: { settlementVersionId: version.priorVersionId },
             select: {
               participationIdentityId: true,
@@ -993,7 +1015,7 @@ export class ActivitySettlementHttpService {
               adjustmentReason: true,
             },
           }),
-      this.prisma.evidenceSeal.findMany({
+      client.evidenceSeal.findMany({
         where: { activityId },
         orderBy: { sealRevision: 'asc' },
         select: {
@@ -1016,14 +1038,14 @@ export class ActivitySettlementHttpService {
               version.statusCode === 'draft'
                 ? this.contributions && this.timeQueries
                   ? await this.timeQueries.readDraftContributionSummaryInTx(
-                      this.prisma,
+                      client,
                       activityId,
                       version.id,
                       version.contentHash,
                     )
                   : presentContributionProof(null, [])
                 : this.contributions
-                  ? await this.contributions.readSummaryInTx(this.prisma, version.id, undefined)
+                  ? await this.contributions.readSummaryInTx(client, version.id, undefined)
                   : presentContributionProof(null, []),
           }
         : {}),
@@ -1285,6 +1307,9 @@ export class ActivitySettlementHttpService {
         expectedReturnedVersionId,
         expectedDraftVersion: command.expectedDraftVersion,
         expectedEvidenceSealId: command.evidenceSealId,
+        ...(command.expectedDraftHash === undefined
+          ? {}
+          : { expectedDraftHash: command.expectedDraftHash }),
       },
       currentUser,
       auditMeta,
