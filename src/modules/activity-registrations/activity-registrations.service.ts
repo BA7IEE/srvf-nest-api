@@ -1,3 +1,4 @@
+import { normalizeDateOnly } from '../../common/datetime/date-only.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
@@ -39,6 +40,7 @@ import { ActivityRegistrationQueryService } from './activity-registration-query.
 import { ActivityRegistrationStateMachine } from './activity-registration-state-machine';
 import { ActivityRegistrationWaitlistQueryService } from './activity-registration-waitlist-query.service';
 import {
+  type RegistrationSessionReviewTargetDto,
   ActivityRegistrationListItemDto,
   AdminActivityRegistrationsPageDto,
   ActivityRegistrationResponseDto,
@@ -168,6 +170,189 @@ export class ActivityRegistrationsService {
     return this.creates.createMy(...args);
   }
 
+  async reviewSession(...args: Parameters<ActivityRegistrationReviewService['reviewSession']>) {
+    return this.reviews.reviewSession(...args);
+  }
+
+  private async sessionTargets(
+    user: CurrentUserPayload,
+    authorization: RegistrationAuthorization,
+    query: ListRegistrationsQueryDto,
+    organizationIds?: string[],
+  ) {
+    const targets = new Map<string, RegistrationSessionReviewTargetDto[]>();
+    type Candidate = Awaited<
+      ReturnType<ActivityRegistrationQueryService['listSessionReviewCandidates']>
+    >[number];
+    const checks = new Map<
+      string,
+      Array<{ target: RegistrationSessionReviewTargetDto; check: Candidate['check'] }>
+    >();
+    // 可拒绝的报名一定入选，只核当前页。只有通过权时，资格决定是否计入总数，必须先核再分页。
+    const qualify = async (id: string) => {
+      const group = checks.get(id);
+      if (!group?.length) return;
+      checks.delete(id);
+      const { activity, memberId } = group[0].check;
+      try {
+        // 只读原修订的保险证据，不替换保险来源，也不调用写侧的队员行锁。
+        if (activity.requiresInsurance && this.insuranceRequirement.isEnforcementEnabled()) {
+          const requiredFrom = normalizeDateOnly(activity.startAt.toISOString());
+          const requiredThrough = normalizeDateOnly(activity.endAt.toISOString());
+          const evidence = await this.prisma.insuranceEligibilityEvidence.findMany({
+            where: {
+              activityRegistrationId: id,
+              activityRegistrationRevisionId: {
+                in: [...new Set(group.map((g) => g.check.registrationRevisionId))],
+              },
+              ownerKind: 'activity_registration',
+              requiredFrom,
+              requiredThrough,
+            },
+            select: {
+              activityRegistrationRevisionId: true,
+              sourceKind: true,
+              sourceRevision: true,
+              sourceReviewedByUserId: true,
+              sourceReviewedAt: true,
+              sourceCoverageStart: true,
+              sourceCoverageEnd: true,
+              memberInsurance: {
+                select: {
+                  memberId: true,
+                  deletedAt: true,
+                  reviewStatusCode: true,
+                  version: true,
+                  reviewedAt: true,
+                  reviewedByUserId: true,
+                  coverageStart: true,
+                  coverageEnd: true,
+                },
+              },
+              teamInsuranceCoverage: {
+                select: {
+                  memberId: true,
+                  deletedAt: true,
+                  policy: { select: { deletedAt: true, coverageStart: true, coverageEnd: true } },
+                },
+              },
+            },
+          });
+          for (const { target, check } of group) {
+            const matches = evidence.filter(
+              (e) => e.activityRegistrationRevisionId === check.registrationRevisionId,
+            );
+            const e = matches[0];
+            const own = e?.memberInsurance;
+            const team = e?.teamInsuranceCoverage;
+            const source =
+              e?.sourceKind === 'member_insurance' &&
+              own &&
+              own.memberId === memberId &&
+              !own.deletedAt &&
+              own.reviewStatusCode === 'verified' &&
+              own.version === e.sourceRevision &&
+              own.reviewedAt &&
+              own.reviewedAt.getTime() === e.sourceReviewedAt?.getTime() &&
+              own.reviewedByUserId &&
+              own.reviewedByUserId === e.sourceReviewedByUserId
+                ? own
+                : e?.sourceKind === 'team_insurance_coverage' &&
+                    team &&
+                    team.memberId === memberId &&
+                    !team.deletedAt &&
+                    !team.policy.deletedAt
+                  ? team.policy
+                  : null;
+            target.canApprove =
+              matches.length === 1 &&
+              !!source &&
+              source.coverageStart?.getTime() === e.sourceCoverageStart?.getTime() &&
+              source.coverageEnd.getTime() === e.sourceCoverageEnd.getTime() &&
+              (!source.coverageStart || source.coverageStart <= requiredFrom) &&
+              source.coverageEnd >= requiredThrough;
+          }
+        }
+        const result = await this.qualificationEvaluator.evaluate({
+          activity,
+          memberId,
+          tx: this.prisma,
+          targets: group.flatMap(({ target, check }) =>
+            [...new Set([null, ...check.positions])].map((positionId) => ({
+              sessionId: target.sessionId,
+              positionId,
+            })),
+          ),
+        });
+        for (const { target, check } of group) {
+          const session = result.sessions.get(target.sessionId);
+          target.canApprove =
+            target.canApprove &&
+            !!session &&
+            session.resultCode !== 'fail' &&
+            check.positions.every((pos) => {
+              if (pos === null) return true;
+              const position = result.positions.get(pos);
+              return !!position && position.resultCode !== 'fail';
+            });
+        }
+      } catch (error) {
+        if (!(error instanceof BizException)) throw error;
+        for (const { target } of group) target.canApprove = false;
+      }
+      const visible = targets.get(id)?.filter((item) => item.canApprove || item.canReject);
+      if (visible?.length) targets.set(id, visible);
+      else targets.delete(id);
+    };
+    const review = { targets, qualify };
+    const permissions = new Map<string, { canApprove: boolean; canReject: boolean }>();
+    const admin = authorization === 'authz';
+    const approve = !admin || (await this.rbac.can(user, 'activity-registration.approve.record'));
+    const reject = !admin || (await this.rbac.can(user, 'activity-registration.reject.record'));
+    if (!approve && !reject) return review;
+    const candidates = await this.registrationQuery.listSessionReviewCandidates(
+      query,
+      organizationIds,
+    );
+    for (const { registrationId, hasCapacity, check, ...target } of candidates) {
+      const ref = { type: 'activity_registration' as const, id: registrationId };
+      let actions = permissions.get(registrationId);
+      if (!actions) {
+        if (approve && reject) {
+          const [pass, deny] = await this.authz.explainTogether(
+            user,
+            ['activity-registration.approve.record', 'activity-registration.reject.record'],
+            ref,
+            this.prisma,
+          );
+          actions = { canApprove: pass.allow, canReject: deny.allow };
+        } else
+          actions = {
+            canApprove:
+              approve &&
+              (await this.authz.explain(user, 'activity-registration.approve.record', ref)).allow,
+            canReject:
+              reject &&
+              (await this.authz.explain(user, 'activity-registration.reject.record', ref)).allow,
+          };
+        permissions.set(registrationId, actions);
+      }
+      const canApprove = actions.canApprove && hasCapacity;
+      if (!canApprove && !actions.canReject) continue;
+      const list = targets.get(registrationId) ?? [];
+      const item = { ...target, canApprove, canReject: actions.canReject };
+      list.push(item);
+      if (canApprove && check.needsCheck) {
+        const group = checks.get(registrationId) ?? [];
+        group.push({ target: item, check });
+        checks.set(registrationId, group);
+      }
+      targets.set(registrationId, list);
+    }
+    for (const [id, actions] of permissions) if (!actions.canReject) await qualify(id);
+    return review;
+  }
+
   async approve(...args: Parameters<ActivityRegistrationReviewService['approve']>) {
     return this.reviews.approve(...args);
   }
@@ -211,11 +396,28 @@ export class ActivityRegistrationsService {
     await this.access.findActivityOrThrow(activityId);
 
     const { page, pageSize } = query;
-    const { items: rows, total } = await this.registrationQuery.listByActivity(activityId, query);
+    const review = query.reviewPendingOnly
+      ? await this.sessionTargets(currentUser, authorization, {
+          activityId,
+          page,
+          pageSize,
+          statusCode: query.statusCode,
+        })
+      : undefined;
+    const { items: rows, total } = await this.registrationQuery.listByActivity(
+      activityId,
+      query,
+      ...(review ? [[...review.targets.keys()]] : []),
+    );
+    if (review) for (const row of rows) await review.qualify(row.id);
+    const targets = review?.targets;
     const waitlistPositions = await this.waitlistQuery.getPositions(rows);
 
     return {
-      items: rows.map((r) => this.presenter.toListItemDto(r, waitlistPositions.get(r.id) ?? null)),
+      items: rows.map((r) => ({
+        ...this.presenter.toListItemDto(r, waitlistPositions.get(r.id) ?? null),
+        ...(targets ? { reviewTargets: targets.get(r.id) } : {}),
+      })),
       total,
       page,
       pageSize,
@@ -242,16 +444,23 @@ export class ActivityRegistrationsService {
     );
     const expandSet = this.presenter.parseExpand(expand);
 
+    const review = query.reviewPendingOnly
+      ? await this.sessionTargets(currentUser, 'authz', query, visibleOrganizationIds)
+      : undefined;
     const { items: rows, total } = await this.registrationQuery.listAllForAdmin(
       query,
       visibleOrganizationIds,
+      ...(review ? [[...review.targets.keys()]] : []),
     );
+    if (review) for (const row of rows) await review.qualify(row.id);
+    const targets = review?.targets;
     const waitlistPositions = await this.waitlistQuery.getPositions(rows);
 
     return {
-      items: rows.map((r) =>
-        this.presenter.toAdminListItemDto(r, expandSet, waitlistPositions.get(r.id) ?? null),
-      ),
+      items: rows.map((r) => ({
+        ...this.presenter.toAdminListItemDto(r, expandSet, waitlistPositions.get(r.id) ?? null),
+        ...(targets ? { reviewTargets: targets.get(r.id) } : {}),
+      })),
       total,
       page,
       pageSize,
@@ -439,6 +648,14 @@ export class ActivityRegistrationsService {
         tx,
       });
 
+      if (lockedReg.statusCode === 'pending' && lockedReg.currentRevision > 0)
+        await this.allocations.advanceSessionReviewInTransactionTrusted(tx, {
+          activityId: lockedReg.activityId,
+          registrationId: lockedReg.id,
+          actorUser: currentUser,
+          promotedAt: cancelledAt,
+          auditMeta,
+        });
       const allocationPromotion =
         lockedReg.statusCode === REGISTRATION_STATUS_PASS
           ? await this.allocations.promoteAfterCancellationInTransactionTrusted(tx, {

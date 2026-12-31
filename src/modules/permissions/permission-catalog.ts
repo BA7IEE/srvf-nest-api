@@ -4067,7 +4067,7 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     'activity-registration.approve.record': {
       displayName: '报名审核通过',
       businessDescription:
-        '让一条待审的报名通过,这个人就正式占住名额并收到通知。名额满了会被拦下,要求保险的活动没有有效保险也过不了。也可查看和下载管辖范围内、报名表允许审核人员查看的附件。',
+        '通过待审报名后，报名人正式占用名额并收到通知。名额已满或未满足活动的保险要求时不能通过。按场次审核时，只能在该场次结束前通过该场申请，不影响其他场次。也可查看和下载管辖范围内报名表允许审核人员查看的附件。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-registration',
       sortOrder: 22010,
@@ -4131,7 +4131,8 @@ export const PERMISSION_CATALOG_METADATA: Readonly<Record<string, PermissionCata
     },
     'activity-registration.reject.record': {
       displayName: '报名审核驳回',
-      businessDescription: '驳回一条报名,必须写驳回理由,对方会收到通知。候补中的报名同样可以驳回。',
+      businessDescription:
+        '驳回报名时必须填写理由，报名人会收到通知。候补中的报名也可驳回。按场次审核时，只能在该场次结束前驳回该场申请，不影响其他场次。',
       sectionCode: 'activity-participation',
       groupCode: 'activity-registration',
       sortOrder: 22050,

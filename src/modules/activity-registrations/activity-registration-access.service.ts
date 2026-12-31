@@ -156,6 +156,46 @@ export class ActivityRegistrationAccessService {
     );
   }
 
+  async assertSessionReviewAccess(
+    user: CurrentUserPayload,
+    activityId: string,
+    registrationId: string,
+    action: string,
+    authorization: RegistrationAuthorization,
+    tx: PrismaTx,
+  ) {
+    // 与账号绑定、解绑保持 Member → User 的顺序，未绑队员的后台账号也须锁定。
+    if (user.memberId !== null) {
+      const members = await tx.$queryRaw<
+        Array<{ id: string }>
+      >`SELECT id FROM "Member" WHERE id=${user.memberId} FOR SHARE`;
+      if (members.length !== 1) throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+    const users = await tx.$queryRaw<
+      Array<{ id: string }>
+    >`SELECT id FROM "User" WHERE id=${user.id}
+      AND "memberId" IS NOT DISTINCT FROM ${user.memberId}::text FOR SHARE`;
+    if (users.length !== 1) throw new BizException(BizCode.RBAC_FORBIDDEN);
+    if (authorization === 'managed') {
+      if (!user.memberId) throw new BizException(BizCode.RBAC_FORBIDDEN);
+      await this.assertMemberActiveSnapshot(user.memberId, tx);
+      await this.assertManagedRegistrationAccess(activityId, user, tx);
+    }
+    const live = await loadActiveUserIdentityInTx(tx, user.id);
+    if (!live || live.role !== user.role || live.memberId !== user.memberId) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+    if (authorization === 'authz' && !(await this.rbac.can(live, action, undefined, tx))) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+    await this.assertCanOrThrow(
+      live,
+      action,
+      { type: 'activity_registration', id: registrationId },
+      tx,
+    );
+  }
+
   async assertManagedRegistrationAccess(
     activityId: string,
     currentUser: CurrentUserPayload,

@@ -1,3 +1,4 @@
+import { OmittableOnly } from '../../common/decorators/omittable-only.decorator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
@@ -5,6 +6,9 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsInt,
+  Min,
+  Matches,
   IsBoolean,
   IsDateString,
   IsIn,
@@ -34,6 +38,80 @@ const parseQueryBoolean = ({ value }: { value: unknown }): unknown =>
 // - **CreateMyRegistrationDto 禁 memberId**(Q-A3:USER 路径 service 强制 currentUser.member.id)
 
 // ============ 出参 ============
+
+export class RegistrationSessionReviewTargetDto {
+  @ApiProperty()
+  sessionId!: string;
+
+  @ApiProperty()
+  sessionName!: string;
+
+  @ApiProperty()
+  participationIdentityId!: string;
+
+  @ApiProperty({ minimum: 1 })
+  identityRevision!: number;
+
+  @ApiProperty()
+  canApprove!: boolean;
+
+  @ApiProperty()
+  canReject!: boolean;
+}
+
+export class RegistrationSessionReviewReceiptDto {
+  @ApiProperty()
+  registrationId!: string;
+
+  @ApiProperty()
+  sessionId!: string;
+
+  @ApiProperty()
+  participationIdentityId!: string;
+
+  @ApiProperty()
+  identityRevision!: number;
+
+  @ApiProperty({ enum: ['pass', 'rejected'] })
+  statusCode!: string;
+
+  @ApiProperty()
+  reviewedAt!: Date;
+}
+
+export class RegistrationSessionCommandDto {
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @Length(8, 64)
+  participationIdentityId!: string;
+
+  @ApiProperty({ minimum: 1 })
+  @IsInt()
+  @Min(1)
+  expectedIdentityRevision!: number;
+
+  @ApiProperty({ minLength: 1, maxLength: 128 })
+  @IsString()
+  @Length(1, 128)
+  @Matches(/\S/u)
+  operationKey!: string;
+}
+
+export class RegistrationSessionApproveDto extends RegistrationSessionCommandDto {
+  @ApiPropertyOptional({ maxLength: 500 })
+  @OmittableOnly()
+  @IsString()
+  @MaxLength(500)
+  reviewNote?: string;
+}
+
+export class RegistrationSessionRejectDto extends RegistrationSessionCommandDto {
+  @ApiProperty({ minLength: 1, maxLength: 500 })
+  @IsString()
+  @Length(1, 500)
+  @Matches(/\S/u)
+  reviewNote!: string;
+}
 
 export class ActivityRegistrationActivityPositionDto {
   @ApiProperty({ description: '活动岗位 ActivityPosition.id' })
@@ -101,6 +179,12 @@ export class ActivityRegistrationResponseDto {
 
 // 列表精简版:可嵌套 Member 简要(memberNo / realName / nickname / label)。
 export class ActivityRegistrationListItemDto {
+  @ApiPropertyOptional({
+    description: '可逐场办理的待审申请',
+    type: () => [RegistrationSessionReviewTargetDto],
+  })
+  reviewTargets?: RegistrationSessionReviewTargetDto[];
+
   @ApiProperty({ description: '主键' })
   id!: string;
 
@@ -208,6 +292,12 @@ export class AdminRegistrationExpandedActivityDto {
 // 同 surface 也保持物理隔离,避免列表项字段集隐式耦合)。
 // F2/B1(路线图 §4;D6 拍板):+可选 member / activity(expand 命中时才出现;默认响应形状不变)。
 export class AdminRegistrationListItemDto {
+  @ApiPropertyOptional({
+    description: '可逐场办理的待审申请',
+    type: () => [RegistrationSessionReviewTargetDto],
+  })
+  reviewTargets?: RegistrationSessionReviewTargetDto[];
+
   @ApiProperty({ description: '主键' })
   id!: string;
 
@@ -432,9 +522,9 @@ export class CancelRegistrationDto {
 // (listForMemberAdmin)复用**——新字段在这两个端点上溢出但不生效(仅 listAllForAdmin/B1 消费),
 // 沿路线图 §"嵌套轴共享 list DTO 可接受溢出" 拍板,OpenAPI 描述已如实注明。旧字段/响应形状不变
 // (additive)。
-export class ListRegistrationsQueryDto extends PaginationQueryDto {
+export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: '按报名状态过滤', maxLength: 64 })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(64)
   statusCode?: string;
@@ -444,7 +534,7 @@ export class ListRegistrationsQueryDto extends PaginationQueryDto {
       '模糊搜索(仅 admin/v1/registrations 全局横扫生效;命中 memberNo+memberRealName+activityTitle;contains + insensitive)',
     maxLength: 200,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(200)
   q?: string;
@@ -453,7 +543,7 @@ export class ListRegistrationsQueryDto extends PaginationQueryDto {
     description: '模糊搜索(仅命中队员 memberNo+realName;仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 100,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(100)
   memberQ?: string;
@@ -462,7 +552,7 @@ export class ListRegistrationsQueryDto extends PaginationQueryDto {
     description: '模糊搜索(仅命中活动 title;仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 200,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(200)
   activityQ?: string;
@@ -471,7 +561,7 @@ export class ListRegistrationsQueryDto extends PaginationQueryDto {
     description: '按队员精确过滤(仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 64,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(64)
   memberId?: string;
@@ -480,7 +570,7 @@ export class ListRegistrationsQueryDto extends PaginationQueryDto {
     description: '按活动精确过滤(仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 64,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(64)
   activityId?: string;
@@ -489,7 +579,7 @@ export class ListRegistrationsQueryDto extends PaginationQueryDto {
     description: '按承办组织过滤(经活动 organizationId;仅 admin/v1/registrations 全局横扫生效)',
     maxLength: 64,
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(64)
   organizationId?: string;
@@ -498,18 +588,18 @@ export class ListRegistrationsQueryDto extends PaginationQueryDto {
     description: '配合 organizationId:是否展开其全部后代组织(默认 false)',
     default: false,
   })
-  @IsOptional()
+  @OmittableOnly()
   @Transform(parseQueryBoolean)
   @IsBoolean()
   includeDescendants?: boolean;
 
   @ApiPropertyOptional({ description: '按 registeredAt 区间过滤(起,ISO8601,含边界)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsDateString()
   dateFrom?: string;
 
   @ApiPropertyOptional({ description: '按 registeredAt 区间过滤(止,ISO8601,含边界)' })
-  @IsOptional()
+  @OmittableOnly()
   @IsDateString()
   dateTo?: string;
 
@@ -518,10 +608,19 @@ export class ListRegistrationsQueryDto extends PaginationQueryDto {
       '按需展开关联字段(逗号分隔白名单:member,activity;默认不展开,响应形状不变;仅 admin/v1/registrations 全局横扫生效)',
     example: 'member,activity',
   })
-  @IsOptional()
+  @OmittableOnly()
   @IsString()
   @MaxLength(100)
   expand?: string;
+}
+
+// 仅活动报名与跨活动工作台可按场次待审筛选。
+export class ListRegistrationsQueryDto extends ListMemberRegistrationsQueryDto {
+  @ApiPropertyOptional({ description: '仅返回有可办理待审场次的报名，不改变 statusCode 含义' })
+  @OmittableOnly()
+  @Transform(parseQueryBoolean)
+  @IsBoolean()
+  reviewPendingOnly?: boolean;
 }
 
 // 队员端 /me 列表:按 statusCode 过滤(可选)。
@@ -598,4 +697,11 @@ export class AdminActivityRegistrationsPageDto extends PageResultDto<ActivityReg
 
   @ApiProperty({ description: '当前活动的下载按钮提示，下载时仍按当时的查看权和导出权核验' })
   canExport!: boolean;
+}
+
+export class RegistrationSessionParamsDto extends ActivityRegistrationIdParamDto {
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @Length(8, 64)
+  sessionId!: string;
 }

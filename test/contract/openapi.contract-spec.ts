@@ -569,6 +569,14 @@ const EXPECTED_ROUTES: ReadonlyArray<
     '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/approve',
   ],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/reject'],
+  [
+    'patch',
+    '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/sessions/{sessionId}/approve',
+  ],
+  [
+    'patch',
+    '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/sessions/{sessionId}/reject',
+  ],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/cancel'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/reopen'],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/registrations/bulk-approve'],
@@ -952,6 +960,11 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/approve'],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/reject'],
+  [
+    'patch',
+    '/api/admin/v1/activities/{activityId}/registrations/{id}/sessions/{sessionId}/approve',
+  ],
+  ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/sessions/{sessionId}/reject'],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/cancel'],
   ['post', '/api/admin/v1/activities/{activityId}/registrations/{id}/reopen'],
   // 活动自助 GPS 签到 F3：Admin 证据分页 + 只读考勤提交草稿；两路复用
@@ -1292,7 +1305,7 @@ const EXPECTED_ROUTES: ReadonlyArray<
  * 本文件的用例断言的是本常量;两者必须同源,否则「条目加了、断言没加」会以
  * 「contract spec 内部不一致」的形式在 docs:counts 上爆出来(本刀就是这么被拦下的)。
  */
-const EXPECTED_ROUTE_COUNT = 722;
+const EXPECTED_ROUTE_COUNT = 726;
 
 const NULLABLE_SETTINGS_ROUTES = [
   '/api/system/v1/storage-settings',

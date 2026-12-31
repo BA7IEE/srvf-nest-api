@@ -1,3 +1,9 @@
+import { reconcileRegistrationHeaders, restoreReviewQueue } from './activity-review-queue';
+import {
+  reviewPlans,
+  sessionApplication,
+  lockedReviewBudget,
+} from './activity-registration-session-review';
 import { randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
@@ -412,6 +418,8 @@ export class ActivityAllocationService {
         participationIdentityId: source.id,
         preferenceSnapshot: source.preferenceSnapshot,
         batchPositionId: null,
+        sessionId: source.sessionId,
+        protectedBudget: await lockedReviewBudget(tx, input.activity.id),
       });
       const allocated = selection.reservation !== null;
       const resultCode: Extract<AllocationResultCode, 'allocated' | 'waitlisted'> = allocated
@@ -494,7 +502,7 @@ export class ActivityAllocationService {
         input.occurredAt,
       );
     }
-    await this.reconcileRegistrationHeaders(tx, new Set(outcomesByRegistration.keys()));
+    await reconcileRegistrationHeaders(tx, new Set(outcomesByRegistration.keys()));
     for (const [registrationId, outcomeCounts] of [...outcomesByRegistration.entries()].sort(
       ([left], [right]) => compareUtf8(left, right),
     )) {
@@ -508,6 +516,51 @@ export class ActivityAllocationService {
         tx,
       });
     }
+  }
+
+  // 原申请已经人工通过后取消，或由候补恢复的待审退出。只允许这两类旧事实唤起下一位。
+  async advanceSessionReviewInTransactionTrusted(
+    tx: PrismaTx,
+    input: {
+      activityId: string;
+      registrationId: string;
+      actorUser: CurrentUserPayload;
+      promotedAt: Date;
+      auditMeta: AuditMeta;
+    },
+  ): Promise<boolean> {
+    const exited = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT i.id FROM "ActivityParticipationIdentity" i
+      JOIN "Activity" a ON a.id=i."activityId" AND a."allocationModeCode"='first_come'
+      JOIN "ActivityRegistration" r ON r.id=i."registrationId" AND r."memberId"=i."memberId" AND r."activityId"=a.id
+      JOIN "ActivityParticipationRevision" ended ON ended."identityId"=i.id AND ended.revision=i."currentRevision"
+        AND ended."statusCode"=i."currentStatusCode" AND ended."effectiveAt"=${input.promotedAt}
+      JOIN "ActivityParticipationRevision" prior ON prior."identityId"=i.id AND prior.revision=ended.revision-1
+        AND prior."allocationBatchId" IS NULL
+      JOIN "ActivityParticipationRevision" pr ON pr."identityId"=i.id
+        AND pr.revision=prior.revision-CASE WHEN prior."statusCode"='pass' THEN 1 ELSE 0 END
+      ${sessionApplication}
+      JOIN "ActivityRegistrationRevision" rr ON rr."registrationId"=r.id AND rr."sourceCode"=submitted."sourceCode"
+        AND rr."requestKey"=submitted."requestKey" AND rr."requestHash"=submitted."requestHash"
+      WHERE i."registrationId"=${input.registrationId} AND a.id=${input.activityId}
+        AND ((ended."statusCode"='cancelled' AND prior."statusCode"='pass' AND prior."sourceCode"='admin'
+          AND prior."reviewedAt" IS NOT NULL AND prior."reviewedByUserId" IS NOT NULL)
+        OR (ended."statusCode" IN ('cancelled','rejected') AND prior."statusCode"='pending'
+          AND EXISTS (SELECT 1 FROM "ActivityParticipationRevision" w WHERE w."identityId"=i.id
+            AND w.revision=prior.revision-1 AND w."statusCode"='waitlisted' AND w."allocationBatchId" IS NULL
+            AND w."requestKey"=prior."requestKey" AND w."requestHash"=prior."requestHash")))
+      LIMIT 1
+    `);
+    if (!exited.length) return false;
+    const activity = await this.lockActivity(tx, input.activityId);
+    const promoted = await restoreReviewQueue(tx, activity, input, this.registrationAudit);
+    if (promoted.length) {
+      await this.notifications.enqueueWaitlistPromotions(tx, {
+        activityTitle: activity.title,
+        promoted,
+      });
+    }
+    return true;
   }
 
   /**
@@ -526,6 +579,12 @@ export class ActivityAllocationService {
     },
   ): Promise<AllocationPromotionResult> {
     const activity = await this.lockActivity(tx, input.activityId);
+    if (
+      activity.allocationModeCode === 'first_come' &&
+      (await this.advanceSessionReviewInTransactionTrusted(tx, input))
+    ) {
+      return { handled: true, activityTitle: activity.title, promoted: [] };
+    }
     // 已开场时也要截住旧队列的回退路径，管理端取消本身照常提交。
     if (activity.statusCode !== 'published' || hasActivityStarted(activity)) {
       return { handled: true, activityTitle: activity.title, promoted: [] };
@@ -568,6 +627,20 @@ export class ActivityAllocationService {
             ? await lockBatchWaitlistHead(tx, input.activityId, slot, modeCode)
             : null;
       if (candidate === null) continue;
+      // 旧直录释放仍按原规则补位，但不能消耗其他人工审核已经保留的名额。
+      if (modeCode === 'first_come') {
+        const plan = (await reviewPlans(tx, [activity.id])).get(activity.id);
+        if (
+          plan?.queue.some((row) => row.statusCode === 'pending') &&
+          !plan.allowed({
+            id: candidate.participationIdentityId,
+            memberId: candidate.memberId,
+            sessionId: slot.sessionId,
+            positionId: candidate.positionId,
+          })
+        )
+          continue;
+      }
       // 锁后重验:队首是在**本事务内**才被 `lockFirstComeWaitlistHead` / `lockBatchWaitlistHead`
       // 选出的,但那两把锁只押住 identity / revision,押不住 Member —— 候选在被选中到写入 pass
       // 之间仍可能离队、被软删或转非 ACTIVE。必须在**占名额之前**锁 Member 聚合再读一次生命周期
@@ -662,7 +735,7 @@ export class ActivityAllocationService {
         input.promotedAt,
       );
     }
-    await this.reconcileRegistrationHeaders(tx, touchedRegistrations);
+    await reconcileRegistrationHeaders(tx, touchedRegistrations);
     return { handled: true, activityTitle: activity.title, promoted };
   }
 
@@ -819,6 +892,7 @@ export class ActivityAllocationService {
             participationIdentityId: candidate.participationIdentityId,
             preferenceSnapshot: candidate.preferenceSnapshot,
             batchPositionId: batch.positionId,
+            sessionId: candidate.sessionId,
             qualifiedPositions: candidate.frozen.qualifiedPositions,
           });
           const resultCode: AllocationResultCode = selection.reservation
@@ -871,7 +945,7 @@ export class ActivityAllocationService {
         if (populationChanged) {
           await this.lifecycle.incrementPopulationRevisionInTransactionTrusted(tx, activityId, now);
         }
-        await this.reconcileRegistrationHeaders(tx, touchedRegistrationIds);
+        await reconcileRegistrationHeaders(tx, touchedRegistrationIds);
         const committed = await tx.activityAllocationBatch.updateMany({
           where: { id: batch.id, statusCode: 'preparing' },
           data: {
@@ -1026,7 +1100,7 @@ export class ActivityAllocationService {
         if (populationChanged) {
           await this.lifecycle.incrementPopulationRevisionInTransactionTrusted(tx, activityId, now);
         }
-        await this.reconcileRegistrationHeaders(tx, registrationIds);
+        await reconcileRegistrationHeaders(tx, registrationIds);
         const voided = await tx.activityAllocationBatch.updateMany({
           where: { id: batch.id, statusCode: batch.statusCode },
           data: { statusCode: 'voided', voidReason: reason, voidedAt: now },
@@ -1159,10 +1233,12 @@ export class ActivityAllocationService {
     input: {
       activityId: string;
       memberId: string;
+      sessionId: string;
       participationIdentityId: string;
       preferenceSnapshot: Prisma.JsonValue | null;
       batchPositionId: string | null;
       qualifiedPositions?: ReadonlyArray<string | null>;
+      protectedBudget?: Awaited<ReturnType<typeof lockedReviewBudget>>;
     },
   ): Promise<{
     reservation: Extract<CapacityReservationReserveResult, { outcome: 'reserved' }> | null;
@@ -1173,6 +1249,16 @@ export class ActivityAllocationService {
       input.qualifiedPositions ??
       initialPreferencePositions(input.preferenceSnapshot, input.batchPositionId);
     for (const positionId of positions) {
+      if (
+        input.protectedBudget &&
+        !input.protectedBudget({
+          id: input.participationIdentityId,
+          sessionId: input.sessionId,
+          memberId: input.memberId,
+          positionId,
+        })
+      )
+        continue;
       const reservation = await this.capacityReservations.reserveInTransactionTrusted(tx, {
         activityId: input.activityId,
         memberId: input.memberId,
@@ -1326,39 +1412,6 @@ export class ActivityAllocationService {
       activityTitle: input.activity.title,
       resultCode: input.resultCode,
     });
-  }
-
-  private async reconcileRegistrationHeaders(
-    tx: PrismaTx,
-    registrationIds: ReadonlySet<string>,
-  ): Promise<void> {
-    for (const registrationId of [...registrationIds].sort(compareUtf8)) {
-      const identities = await tx.activityParticipationIdentity.findMany({
-        where: { registrationId },
-        select: { currentStatusCode: true },
-      });
-      if (identities.length === 0)
-        throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
-      const statuses = identities.map((identity) => identity.currentStatusCode);
-      const statusCode = statuses.some(
-        (status) => status === 'pass' || status === 'attended' || status === 'settled',
-      )
-        ? 'pass'
-        : statuses.some((status) => status === 'pending')
-          ? 'pending'
-          : statuses.some((status) => status === 'waitlisted')
-            ? 'waitlisted'
-            : 'reject';
-      const updated = await tx.activityRegistration.updateMany({
-        where: { id: registrationId, deletedAt: null },
-        data: {
-          statusCode,
-          statusSummaryCode: statusCode === 'reject' ? 'not_selected' : 'active',
-        },
-      });
-      if (updated.count !== 1)
-        throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
-    }
   }
 
   private async assertAction(

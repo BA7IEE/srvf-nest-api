@@ -47,6 +47,39 @@ type AuditRegistrationSnapshotInput = {
 export class ActivityRegistrationAuditRecorder {
   constructor(private readonly auditLogs: AuditLogsService) {}
 
+  async logSessionReview(input: {
+    registrationId: string;
+    activityId: string;
+    sessionId: string;
+    participationIdentityId: string;
+    identityRevision: number;
+    statusCode: string;
+    actorUserId: string;
+    actorRoleSnap: Role;
+    action: 'approve' | 'reject';
+    tx: PrismaTx;
+    auditMeta: AuditMeta;
+  }) {
+    await this.auditLogs.log({
+      event: 'registration.review',
+      actorUserId: input.actorUserId,
+      actorRoleSnap: input.actorRoleSnap,
+      resourceType: AUDIT_RESOURCE_TYPE,
+      resourceId: input.registrationId,
+      meta: input.auditMeta,
+      before: { statusCode: 'pending', revision: input.identityRevision - 1 },
+      after: { statusCode: input.statusCode, revision: input.identityRevision },
+      extra: {
+        operation: 'session_review',
+        action: input.action,
+        activityId: input.activityId,
+        sessionId: input.sessionId,
+        participationIdentityId: input.participationIdentityId,
+      },
+      tx: input.tx,
+    });
+  }
+
   // ============ snapshot helpers ============
 
   // 沿 service 原 `jsonAsObject` 字面值零变化(用于 `extras: Prisma.JsonValue | null` →

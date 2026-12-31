@@ -64,6 +64,29 @@ export class ActivityRegistrationNotificationProducer {
     private readonly config: ConfigType<typeof appConfig>,
   ) {}
 
+  async enqueueSessionReview(
+    tx: PrismaTx,
+    input: {
+      registrationId: string;
+      sessionName: string;
+      memberId: string;
+      participationIdentityId: string;
+      identityRevision: number;
+      statusCode: string;
+    },
+  ) {
+    const result = input.statusCode === 'pass' ? '已通过' : '未通过';
+    await this.enqueueTargeted(tx, {
+      eventKey: `registration-session-review:${input.participationIdentityId}:${input.identityRevision}`,
+      aggregateId: input.registrationId,
+      memberId: input.memberId,
+      notificationTypeCode: NOTIFICATION_TYPE_REGISTRATION_RESULT,
+      channels: await activityNoticeChannels(tx),
+      title: `场次报名${result}`,
+      body: `您申请的「${input.sessionName}」场次${result}审核。其他场次的报名结果不变。`,
+    });
+  }
+
   async enqueueReview(
     tx: PrismaTx,
     input: {

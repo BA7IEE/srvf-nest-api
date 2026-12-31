@@ -23,9 +23,9 @@
       "description": "sha256:c79ca884e8902ac336b72db7b6066a8e0d1a4d153679f40460d0afb7ac99813b"
     },
     "activity-registration.approve.record": {
-      "endpoints": 4,
-      "surface": "sha256:d1a4f6ec8c8c3399c6a9f444193949992bd23038e4a15323a8fa34b565dd9874",
-      "description": "sha256:7dff601228fa2f2bd18e5edf2275f9037e126670adbb20d96bd8363e67f7efc5"
+      "endpoints": 5,
+      "surface": "sha256:6d6d77967c970508cd7974f3c432250ca05e4ab5fcc7b3977d8a0070e2f74e85",
+      "description": "sha256:9a11196ba95ce2bb9c8a220c8b32e5b996088b72402a5429407066cc4cd02bd8"
     },
     "activity-registration.cancel.record": {
       "endpoints": 1,
@@ -48,9 +48,9 @@
       "description": "sha256:b533c0f3dc5826262772a8f22260f86356cf6ec0b6a2ad97968b7e64452053b5"
     },
     "activity-registration.reject.record": {
-      "endpoints": 2,
-      "surface": "sha256:3da94622575b871ffb651dfc94b6ff4527d79e582c147acf45cc01dd79c4d986",
-      "description": "sha256:2e0922e25decad426e3e327d0a21d4d3900899debb995b9fd99f34e20a538086"
+      "endpoints": 3,
+      "surface": "sha256:8bb06efbce2d541f756b5004a162df702c0e82c333f2584311c49462cb964fa3",
+      "description": "sha256:d165a620bc7f5e47cec62676075c37c781b648718774c1dd4a82f486af9bd9c3"
     },
     "activity-registration.reopen.record": {
       "endpoints": 1,

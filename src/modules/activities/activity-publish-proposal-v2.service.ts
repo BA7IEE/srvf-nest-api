@@ -1,3 +1,9 @@
+import {
+  lockExpandedReviewTargets,
+  restoreReviewQueue,
+} from '../activity-registrations/activity-review-queue';
+import { ActivityRegistrationAuditRecorder } from '../activity-registrations/activity-registration-audit-recorder';
+import { freezeRegistrationRoster } from './activity-recipient-freeze';
 import { registrationDeadlineFits } from './activity-registration-deadline';
 import {
   assertRegistrationPublishable,
@@ -876,6 +882,23 @@ const V6_ACTIVITY_PLACE_KEYS = [
   'workflowRevision',
 ] as const;
 const V6_CONTENT_VISIBILITY_SUMMARY_KEYS = ['visibilityCode', 'isPublicRegistration'] as const;
+
+function capacityIncreased(snapshot: ActivityPublishProposalSnapshot): boolean {
+  const grows = (old: number | null | undefined, next: number | null) =>
+    old != null && (next === null || next > old);
+  if (grows(snapshot.base.activity.capacity, snapshot.activity.capacity)) return true;
+  const oldSessions = new Map(snapshot.base.sessions.map((s) => [s.sessionId, s]));
+  return snapshot.sessions.some((s) => {
+    if (!s.sessionId || s.statusCode !== 'scheduled') return false;
+    const old = oldSessions.get(s.sessionId);
+    if (!old || old.statusCode !== 'scheduled') return false;
+    if (grows(old.capacity, s.capacity)) return true;
+    const caps = new Map(old.positions.map((p) => [p.positionId, p.capacity]));
+    return s.positions.some(
+      (p) => p.positionId && !p.cancelled && grows(caps.get(p.positionId), p.capacity),
+    );
+  });
+}
 
 @Injectable()
 export class ActivityPublishProposalV2Service {
@@ -2044,6 +2067,10 @@ export class ActivityPublishProposalV2Service {
             positionIds,
           })
         : [];
+    const expanded =
+      !input.publish && capacityIncreased(snapshot)
+        ? await lockExpandedReviewTargets(tx, activityId, input.at)
+        : undefined;
     await this.capacityBuckets.apply(tx, activityId);
     // ADV-018 / AC-010：单场次取消的人员 / 二维码 / 通知 / 结算人口四格联动。
     // 第 5 批交付了二维码链却没回来接这个位置（原为 applyQrCredentialsPlaceholder 空桩）。
@@ -2087,6 +2114,38 @@ export class ActivityPublishProposalV2Service {
           jwtSecret: jwt.secret,
         },
       );
+    }
+    if (expanded?.size) {
+      const promotedAt = new Date();
+      const current = await tx.activity.findUniqueOrThrow({
+        where: { id: activityId },
+        select: { id: true, title: true, endAt: true, statusCode: true },
+      });
+      const promoted = await restoreReviewQueue(
+        tx,
+        current,
+        {
+          promotedAt,
+          actorUser: { id: input.publishedByUserId, role: input.publishedByUserRole },
+          auditMeta: input.auditMeta,
+        },
+        new ActivityRegistrationAuditRecorder(this.auditLogs),
+        expanded,
+      );
+      if (promoted.length) {
+        await this.notificationProducer.enqueueWaitlistPromotions(tx, {
+          activityTitle: current.title,
+          promoted,
+          cohort: await freezeRegistrationRoster(tx, {
+            cohortKey: 'waitlist-promote:' + input.versionKey,
+            aggregateType: 'activity_registration',
+            aggregateIds: promoted.map((item) => item.registrationId),
+            memberIds: promoted.map((item) => item.memberId),
+            basisRef: [input.versionKey],
+            at: promotedAt,
+          }),
+        });
+      }
     }
     const activity = await tx.activity.update({
       where: { id: activityId },

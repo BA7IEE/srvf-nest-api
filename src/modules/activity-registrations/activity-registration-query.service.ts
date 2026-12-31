@@ -1,3 +1,10 @@
+import {
+  reviewPlans,
+  sessionApplication,
+  sessionReviewInitialized,
+  sessionReviewOpen,
+} from './activity-registration-session-review';
+import { initialPreferencePositions } from './activity-allocation-policy';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
@@ -122,57 +129,8 @@ const CSV_EXPORT_BATCH_SIZE = 500;
 export class ActivityRegistrationQueryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // GET admin/v1/activities/:activityId/registrations —— 单活动内的报名列表。
-  async listByActivity(
-    activityId: string,
-    query: ListRegistrationsQueryDto,
-  ): Promise<{ items: RegistrationListRow[]; total: number }> {
-    const { page, pageSize, statusCode } = query;
-    const filters: Prisma.ActivityRegistrationWhereInput = { activityId };
-    if (statusCode !== undefined) filters.statusCode = statusCode;
-    const where = notDeletedWhere(filters);
-
-    const [items, total] = await this.prisma.$transaction([
-      this.prisma.activityRegistration.findMany({
-        where,
-        select: registrationListSelect,
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-      this.prisma.activityRegistration.count({ where }),
-    ]);
-
-    return { items, total };
-  }
-
-  listAppSessionIdentities(activityId: string, registrationIds: string[]) {
-    return this.prisma.activityParticipationIdentity.findMany({
-      where: { activityId, registrationId: { in: registrationIds } },
-      select: { registrationId: true, ...appRegistrationSessionSelect },
-      orderBy: [{ session: { sortOrder: 'asc' } }, { sessionId: 'asc' }],
-    });
-  }
-
-  // GET admin/v1/registrations —— 跨活动横扫(Tier2 审批工作台)。
-  // `visibleOrganizationIds` 已是「授权组织范围 ∩ 用户显式筛选」的结果,由调用方算好传入;
-  // `undefined` = 不加组织 where(GLOBAL 且无筛选),与 v0.49 既有语义逐字一致。
-  async listAllForAdmin(
-    query: ListRegistrationsQueryDto,
-    visibleOrganizationIds: string[] | undefined,
-  ): Promise<{ items: RegistrationAdminListRow[]; total: number }> {
-    const {
-      page,
-      pageSize,
-      statusCode,
-      q,
-      memberQ,
-      activityQ,
-      memberId,
-      activityId,
-      dateFrom,
-      dateTo,
-    } = query;
+  private adminFilters(query: ListRegistrationsQueryDto, visibleOrganizationIds?: string[]) {
+    const { statusCode, q, memberQ, activityQ, memberId, activityId, dateFrom, dateTo } = query;
 
     const filters: Prisma.ActivityRegistrationWhereInput = {};
     if (statusCode !== undefined) filters.statusCode = statusCode;
@@ -214,6 +172,178 @@ export class ActivityRegistrationQueryService {
       ];
     }
 
+    return filters;
+  }
+
+  // 只投影有原申请锚点且当前仍待审的正式身份，不以报名头状态代替场次。
+  async listSessionReviewCandidates(query: ListRegistrationsQueryDto, organizationIds?: string[]) {
+    const { activityId, statusCode, memberId, dateFrom, dateTo, activityQ, memberQ, q } = query;
+    // 精确复用旧筛选。只有复杂文本或日期条件才需要先查报名 id，不能提前分页。
+    let matching = Prisma.empty;
+    if ([dateFrom, dateTo, activityQ, memberQ, q].some((v) => v !== undefined)) {
+      const matches = await this.prisma.activityRegistration.findMany({
+        where: notDeletedWhere(this.adminFilters(query, organizationIds)),
+        select: { id: true },
+      });
+      if (!matches.length) return [];
+      matching = Prisma.sql`AND r.id=ANY(${matches.map((r) => r.id)}::text[])`;
+    }
+
+    const org =
+      organizationIds === undefined
+        ? Prisma.empty
+        : organizationIds.length
+          ? Prisma.sql`AND a."organizationId" IN (${Prisma.join(organizationIds)})`
+          : Prisma.sql`AND FALSE`;
+    const decisionAt = new Date();
+    const candidates = await this.prisma.$queryRaw<
+      Array<{
+        activityId: string;
+        memberId: string;
+        activeMember: boolean;
+        needsCheck: boolean;
+        registrationRevisionId: string;
+        startAt: Date;
+        endAt: Date;
+        genderRequirementCode: string | null;
+        requiresInsurance: boolean;
+        hasPositions: boolean;
+        positionId: string | null;
+        preferenceSnapshot: Prisma.JsonValue;
+        registrationId: string;
+        sessionId: string;
+        sessionName: string;
+        participationIdentityId: string;
+        identityRevision: number;
+      }>
+    >(Prisma.sql`
+      SELECT i."activityId",i."memberId",a."startAt",a."endAt",a."genderRequirementCode",a."requiresInsurance",
+        rr.id AS "registrationRevisionId",
+        (a."requiresInsurance" OR COALESCE(a."genderRequirementCode",'any')<>'any'
+          OR EXISTS (SELECT 1 FROM "ActivityQualificationRuleSet" rules WHERE rules."activityId"=a.id AND rules."statusCode"='active')
+          OR EXISTS (SELECT 1 FROM "ActivitySessionPosition" restricted WHERE restricted."sessionId"=s.id
+            AND restricted."deletedAt" IS NULL AND restricted."genderRequirementCode"<>'any')) AS "needsCheck",
+        EXISTS (SELECT 1 FROM "Member" m WHERE m.id=i."memberId" AND m."deletedAt" IS NULL AND m.status='ACTIVE') AS "activeMember",
+        EXISTS (SELECT 1 FROM "ActivitySessionPosition" pos WHERE pos."sessionId"=s.id AND pos."deletedAt" IS NULL) AS "hasPositions",
+        submitted."positionId",submitted."preferenceSnapshot",i."registrationId", i."sessionId", s.name AS "sessionName",
+        i.id AS "participationIdentityId", i."currentRevision" AS "identityRevision"
+      FROM "ActivityParticipationIdentity" i
+      JOIN "Activity" a ON a.id = i."activityId" AND a."deletedAt" IS NULL
+      JOIN "ActivityRegistration" r ON r.id = i."registrationId" AND r."deletedAt" IS NULL
+        AND r."memberId" = i."memberId" AND r."activityId" = a.id
+      JOIN "ActivitySession" s ON s.id = i."sessionId" AND s."activityId" = a.id
+      JOIN "ActivityParticipationRevision" pr ON pr."identityId" = i.id
+        AND pr.revision = i."currentRevision" AND pr."statusCode" = 'pending'
+      ${sessionApplication}
+      JOIN "ActivityRegistrationRevision" rr ON rr."registrationId" = r.id
+        AND rr."requestKey" = submitted."requestKey" AND rr."requestHash" = submitted."requestHash" AND rr."sourceCode"=submitted."sourceCode"
+      WHERE a."allocationModeCode" = 'first_come' AND ${sessionReviewOpen(decisionAt)}
+        AND r."statusCode" IN ('pending','pass','waitlisted')
+        AND i."currentStatusCode" = 'pending' AND i."capacityReservationId" IS NULL
+        AND NOT i."populationIncluded" AND i."currentPositionId" IS NULL
+        AND pr."allocationBatchId" IS NULL
+        AND ${sessionReviewInitialized}
+        ${memberId !== undefined ? Prisma.sql`AND i."memberId"=${memberId}` : Prisma.empty}
+        ${statusCode !== undefined ? Prisma.sql`AND r."statusCode"=${statusCode}` : Prisma.empty}
+        ${matching}
+        ${activityId ? Prisma.sql`AND a.id = ${activityId}` : Prisma.empty} ${org}
+      ORDER BY i."registrationId", s."sortOrder", s.id
+    `);
+    const plans = await reviewPlans(
+      this.prisma,
+      [...new Set(candidates.map((c) => c.activityId))],
+      true,
+      decisionAt,
+    );
+    return candidates.map(
+      ({
+        activityId: aid,
+        memberId: mid,
+        positionId,
+        preferenceSnapshot,
+        activeMember,
+        hasPositions,
+        needsCheck,
+        startAt,
+        endAt,
+        genderRequirementCode,
+        requiresInsurance,
+        registrationRevisionId,
+        ...target
+      }) => {
+        const plan = plans.get(aid);
+        const positions = initialPreferencePositions(preferenceSnapshot, positionId);
+        const hasCapacity =
+          activeMember &&
+          !(positions[0] === null && hasPositions) &&
+          positions.some((pos) =>
+            plan?.allowed({
+              id: target.participationIdentityId,
+              memberId: mid,
+              sessionId: target.sessionId,
+              positionId: pos,
+            }),
+          );
+        return {
+          ...target,
+          hasCapacity,
+          check: {
+            needsCheck,
+            memberId: mid,
+            positions,
+            registrationRevisionId,
+            activity: { id: aid, startAt, endAt, genderRequirementCode, requiresInsurance },
+          },
+        };
+      },
+    );
+  }
+
+  // GET admin/v1/activities/:activityId/registrations —— 单活动内的报名列表。
+  async listByActivity(
+    activityId: string,
+    query: ListRegistrationsQueryDto,
+    reviewableIds?: string[],
+  ): Promise<{ items: RegistrationListRow[]; total: number }> {
+    const { page, pageSize, statusCode } = query;
+    const filters: Prisma.ActivityRegistrationWhereInput = { activityId };
+    if (statusCode !== undefined) filters.statusCode = statusCode;
+    if (query.reviewPendingOnly) filters.id = { in: reviewableIds ?? [] };
+    const where = notDeletedWhere(filters);
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.activityRegistration.findMany({
+        where,
+        select: registrationListSelect,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.activityRegistration.count({ where }),
+    ]);
+
+    return { items, total };
+  }
+
+  listAppSessionIdentities(activityId: string, registrationIds: string[]) {
+    return this.prisma.activityParticipationIdentity.findMany({
+      where: { activityId, registrationId: { in: registrationIds } },
+      select: { registrationId: true, ...appRegistrationSessionSelect },
+      orderBy: [{ session: { sortOrder: 'asc' } }, { sessionId: 'asc' }],
+    });
+  }
+
+  // GET admin/v1/registrations —— 跨活动横扫(Tier2 审批工作台)。
+  // `visibleOrganizationIds` 已是「授权组织范围 ∩ 用户显式筛选」的结果,由调用方算好传入;
+  // `undefined` = 不加组织 where(GLOBAL 且无筛选),与 v0.49 既有语义逐字一致。
+  async listAllForAdmin(
+    query: ListRegistrationsQueryDto,
+    visibleOrganizationIds: string[] | undefined,
+    reviewableIds?: string[],
+  ): Promise<{ items: RegistrationAdminListRow[]; total: number }> {
+    const { page, pageSize } = query;
+    const filters = this.adminFilters(query, visibleOrganizationIds);
+    if (query.reviewPendingOnly) filters.id = { in: reviewableIds ?? [] };
     const where = notDeletedWhere(filters);
 
     const [items, total] = await this.prisma.$transaction([

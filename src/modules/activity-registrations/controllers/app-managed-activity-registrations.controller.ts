@@ -33,6 +33,10 @@ import { AppIdentityResolver } from '../../users/app-identity.resolver';
 import { AppManagedActivityRegistrationsService } from '../app-managed-activity-registrations.service';
 import {
   AppManagedRegistrationActivityParamsDto,
+  AppManagedRegistrationSessionApproveDto,
+  AppManagedRegistrationSessionRejectDto,
+  AppManagedRegistrationSessionParamsDto,
+  AppManagedRegistrationSessionReviewReceiptDto,
   AppManagedRegistrationBulkResponseDto,
   AppManagedRegistrationDto,
   AppManagedRegistrationListItemDto,
@@ -141,6 +145,92 @@ export class AppManagedActivityRegistrationsController {
   ): Promise<AppManagedRegistrationBulkResponseDto> {
     await this.assertAppAccess(user);
     return this.service.bulkReject(params.activityId, dto, user, this.auditMeta(req));
+  }
+
+  @Patch(':registrationId/sessions/:sessionId/approve')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '通过指定场次的待审报名 [auth]' })
+  @ApiWrappedOkResponse(AppManagedRegistrationSessionReviewReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_REGISTRATION_NOT_FOUND,
+    BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    BizCode.ACTIVITY_REGISTRATION_OPERATION_KEY_CONFLICT,
+    BizCode.ACTIVITY_CAPACITY_EXCEEDED,
+    BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED,
+    BizCode.ACTIVITY_QUALIFICATION_NOT_MET,
+    BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED,
+    BizCode.INSURANCE_REQUIRED,
+    BizCode.ACTIVITY_ENDED_OR_CANCELLED_APPROVE_FORBIDDEN,
+  )
+  async approveSession(
+    @Param() params: AppManagedRegistrationSessionParamsDto,
+    @Body() dto: AppManagedRegistrationSessionApproveDto,
+    @CurrentUser() user: CurrentUserPayload,
+    @Req() req: Request,
+  ): Promise<AppManagedRegistrationSessionReviewReceiptDto> {
+    await this.assertAppAccess(user);
+    return this.service.reviewSession(
+      {
+        ...dto,
+        activityId: params.activityId,
+        registrationId: params.registrationId,
+        sessionId: params.sessionId,
+        action: 'approve',
+      },
+      user,
+      this.auditMeta(req),
+    );
+  }
+
+  @Patch(':registrationId/sessions/:sessionId/reject')
+  @LoginScoped({
+    admission: 'app-member',
+    require: 'all',
+    scopes: ['responsibility'],
+    engine: 'authz-scoped',
+  })
+  @ApiOperation({ summary: '拒绝指定场次的待审报名 [auth]' })
+  @ApiWrappedOkResponse(AppManagedRegistrationSessionReviewReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_REGISTRATION_NOT_FOUND,
+    BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    BizCode.ACTIVITY_REGISTRATION_OPERATION_KEY_CONFLICT,
+    BizCode.ACTIVITY_CAPACITY_EXCEEDED,
+    BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED,
+    BizCode.ACTIVITY_QUALIFICATION_NOT_MET,
+    BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED,
+    BizCode.INSURANCE_REQUIRED,
+    BizCode.ACTIVITY_ENDED_OR_CANCELLED_APPROVE_FORBIDDEN,
+  )
+  async rejectSession(
+    @Param() params: AppManagedRegistrationSessionParamsDto,
+    @Body() dto: AppManagedRegistrationSessionRejectDto,
+    @CurrentUser() user: CurrentUserPayload,
+    @Req() req: Request,
+  ): Promise<AppManagedRegistrationSessionReviewReceiptDto> {
+    await this.assertAppAccess(user);
+    return this.service.reviewSession(
+      {
+        ...dto,
+        activityId: params.activityId,
+        registrationId: params.registrationId,
+        sessionId: params.sessionId,
+        action: 'reject',
+      },
+      user,
+      this.auditMeta(req),
+    );
   }
 
   @Patch(':registrationId/approve')

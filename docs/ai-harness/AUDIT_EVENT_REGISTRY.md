@@ -115,7 +115,7 @@
 | event | 仓内出现次数 | 备注 |
 |---|---|---|
 | `registration.create` | 3 |  |
-| `registration.review` | 9 |  |
+| `registration.review` | 10 | 逐场通过和驳回共用 `session_review`，按场次和参与身份记录审核结果。 |
 
 ## invitation
 

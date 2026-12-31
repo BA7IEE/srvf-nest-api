@@ -33,6 +33,10 @@ import {
   AdminActivityRegistrationsPageDto,
   ActivityRegistrationResponseDto,
   ApproveRegistrationDto,
+  RegistrationSessionApproveDto,
+  RegistrationSessionRejectDto,
+  RegistrationSessionParamsDto,
+  RegistrationSessionReviewReceiptDto,
   BulkReviewRegistrationsDto,
   BulkReviewRegistrationsResponseDto,
   CancelRegistrationDto,
@@ -241,6 +245,86 @@ export class ActivityRegistrationsAdminController {
     @Req() req: Request,
   ): Promise<BulkReviewRegistrationsResponseDto> {
     return this.bulk.reject(params.activityId, dto, currentUser, buildAuditMeta(req));
+  }
+
+  @Patch(':id/sessions/:sessionId/approve')
+  @RequiresPermission('activity-registration.approve.record', {
+    require: 'all',
+    engine: 'rbac-global',
+  })
+  @ApiOperation({ summary: '通过指定场次的待审报名 [rbac: activity-registration.approve.record]' })
+  @ApiWrappedOkResponse(RegistrationSessionReviewReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_REGISTRATION_NOT_FOUND,
+    BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    BizCode.ACTIVITY_REGISTRATION_OPERATION_KEY_CONFLICT,
+    BizCode.ACTIVITY_CAPACITY_EXCEEDED,
+    BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED,
+    BizCode.ACTIVITY_QUALIFICATION_NOT_MET,
+    BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED,
+    BizCode.INSURANCE_REQUIRED,
+    BizCode.ACTIVITY_ENDED_OR_CANCELLED_APPROVE_FORBIDDEN,
+  )
+  async approveSession(
+    @Param() params: RegistrationSessionParamsDto,
+    @Body() dto: RegistrationSessionApproveDto,
+    @CurrentUser() user: CurrentUserPayload,
+    @Req() req: Request,
+  ): Promise<RegistrationSessionReviewReceiptDto> {
+    return this.service.reviewSession(
+      {
+        ...dto,
+        activityId: params.activityId,
+        registrationId: params.id,
+        sessionId: params.sessionId,
+        action: 'approve',
+      },
+      user,
+      buildAuditMeta(req),
+    );
+  }
+
+  @Patch(':id/sessions/:sessionId/reject')
+  @RequiresPermission('activity-registration.reject.record', {
+    require: 'all',
+    engine: 'rbac-global',
+  })
+  @ApiOperation({ summary: '拒绝指定场次的待审报名 [rbac: activity-registration.reject.record]' })
+  @ApiWrappedOkResponse(RegistrationSessionReviewReceiptDto)
+  @ApiBizErrorResponse(
+    BizCode.BAD_REQUEST,
+    BizCode.UNAUTHORIZED,
+    BizCode.RBAC_FORBIDDEN,
+    BizCode.ACTIVITY_REGISTRATION_NOT_FOUND,
+    BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+    BizCode.ACTIVITY_REGISTRATION_OPERATION_KEY_CONFLICT,
+    BizCode.ACTIVITY_CAPACITY_EXCEEDED,
+    BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED,
+    BizCode.ACTIVITY_QUALIFICATION_NOT_MET,
+    BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED,
+    BizCode.INSURANCE_REQUIRED,
+    BizCode.ACTIVITY_ENDED_OR_CANCELLED_APPROVE_FORBIDDEN,
+  )
+  async rejectSession(
+    @Param() params: RegistrationSessionParamsDto,
+    @Body() dto: RegistrationSessionRejectDto,
+    @CurrentUser() user: CurrentUserPayload,
+    @Req() req: Request,
+  ): Promise<RegistrationSessionReviewReceiptDto> {
+    return this.service.reviewSession(
+      {
+        ...dto,
+        activityId: params.activityId,
+        registrationId: params.id,
+        sessionId: params.sessionId,
+        action: 'reject',
+      },
+      user,
+      buildAuditMeta(req),
+    );
   }
 
   @Patch(':id/approve')
