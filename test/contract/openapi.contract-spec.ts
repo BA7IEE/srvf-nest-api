@@ -2042,8 +2042,7 @@ describe('OpenAPI 契约快照', () => {
 
   it('普通整稿确认在版本详情显式申请，首次和重提兼容旧端省略', () => {
     const schemas = doc.components?.schemas ?? {};
-    const detail =
-      '/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}';
+    const detail = '/api/app/v1/my/managed-activities/{activityId}/settlement/versions/{versionId}';
     expect(doc.paths[detail]?.get?.parameters).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

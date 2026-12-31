@@ -1420,7 +1420,8 @@ export class AppManagedActivitiesController {
     engine: 'rbac-global',
   })
   @ApiOperation({
-    summary: 'App 查看结算版本、差异和封场修订，现任负责人可核对当前普通整稿 [rbac: activity.settlement-generate.record]',
+    summary:
+      'App 查看结算版本、差异和封场修订，现任负责人可核对当前普通整稿 [rbac: activity.settlement-generate.record]',
   })
   @ApiWrappedOkResponse(AppSettlementVersionDetailResponseDto)
   @ApiBizErrorResponse(

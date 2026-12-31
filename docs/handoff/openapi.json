@@ -83439,6 +83439,15 @@
               "maxLength": 64,
               "type": "string"
             }
+          },
+          {
+            "name": "includeDraftConfirmation",
+            "required": false,
+            "in": "query",
+            "description": "一次读取当前普通工作稿的完整核对名单和确认条件",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -83614,7 +83623,7 @@
             "bearer": []
           }
         ],
-        "summary": "App 查看不可变结算版本、差异和封场修订 [rbac: activity.settlement-generate.record]",
+        "summary": "App 查看结算版本、差异和封场修订，现任负责人可核对当前普通整稿 [rbac: activity.settlement-generate.record]",
         "tags": [
           "Mobile - Managed Activities"
         ]
@@ -177971,6 +177980,11 @@
             "type": "boolean",
             "example": true,
             "description": "已确认将不可变版本提交送审；只能为 true"
+          },
+          "expectedDraftHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "普通工作稿同次核对返回的摘要。过渡期仅兼容旧端省略。"
           }
         },
         "required": [
@@ -178810,6 +178824,35 @@
           "reason"
         ]
       },
+      "AppSettlementDraftConfirmationDto": {
+        "type": "object",
+        "properties": {
+          "hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppSettlementItemDto"
+            }
+          },
+          "returnedVersionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "returnReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "hash",
+          "items",
+          "returnedVersionId",
+          "returnReason"
+        ]
+      },
       "AppSettlementVersionDetailHeaderDto": {
         "type": "object",
         "properties": {
@@ -178959,6 +179002,14 @@
       "AppSettlementVersionDetailResponseDto": {
         "type": "object",
         "properties": {
+          "draftConfirmation": {
+            "description": "仅当前普通草稿全员已有认定时返回，须用本次明细核对。",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppSettlementDraftConfirmationDto"
+              }
+            ]
+          },
           "contributionProof": {
             "description": "指定native版本的冻结贡献证明；历史legacy省略",
             "allOf": [
@@ -179010,6 +179061,11 @@
             "type": "boolean",
             "example": true,
             "description": "已确认将新版本重新提交送审；只能为 true"
+          },
+          "expectedDraftHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "普通工作稿同次核对返回的摘要。过渡期仅兼容旧端省略。"
           }
         },
         "required": [

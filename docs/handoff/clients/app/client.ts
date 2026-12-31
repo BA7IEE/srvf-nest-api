@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:a0079a0446e36f3d6e10333429673631fc398d76575ec9b43a4accda739eb4a4
+// inputDigest: sha256:fdb4e388ceaeaf5b3c60d22f8ef425755101155efe74467a18767a37904c30b3
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -288,6 +288,7 @@ import type {
   AppSettlementCloseGapDto,
   AppSettlementCloseResponseDto,
   AppSettlementClosureSummaryDto,
+  AppSettlementDraftConfirmationDto,
   AppSettlementDraftGenerationJobDto,
   AppSettlementGapDto,
   AppSettlementGenerateCommandDto,
@@ -1216,9 +1217,9 @@ export function createAppClient(fetcher: Fetcher) {
     AppManagedActivitiesControllerSubmitSettlement(activityId: string, body: AppSettlementSubmitCommandDto): Promise<ApiEnvelope<AppSettlementSubmitResponseDto>> {
       return fetcher<AppSettlementSubmitResponseDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/settlement/submit`, body });
     },
-    /** App 查看不可变结算版本、差异和封场修订 [rbac: activity.settlement-generate.record] */
-    AppManagedActivitiesControllerSettlementVersionDetail(activityId: string, versionId: string): Promise<ApiEnvelope<AppSettlementVersionDetailResponseDto>> {
-      return fetcher<AppSettlementVersionDetailResponseDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/settlement/versions/${versionId}` });
+    /** App 查看结算版本、差异和封场修订，现任负责人可核对当前普通整稿 [rbac: activity.settlement-generate.record] */
+    AppManagedActivitiesControllerSettlementVersionDetail(activityId: string, versionId: string, query?: { "includeDraftConfirmation"?: boolean }): Promise<ApiEnvelope<AppSettlementVersionDetailResponseDto>> {
+      return fetcher<AppSettlementVersionDetailResponseDto>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/settlement/versions/${versionId}`, query });
     },
     /** App 将 returned 结算版本基于当前 working draft 重新提交 [rbac: activity.settlement-submit.record] */
     AppManagedActivitiesControllerResubmitSettlement(activityId: string, versionId: string, body: AppSettlementResubmitCommandDto): Promise<ApiEnvelope<AppSettlementSubmitResponseDto>> {

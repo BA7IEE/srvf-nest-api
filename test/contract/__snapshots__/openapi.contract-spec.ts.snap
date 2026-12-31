@@ -20273,6 +20273,35 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
     ],
     "type": "object",
   },
+  "AppSettlementDraftConfirmationDto": {
+    "properties": {
+      "hash": {
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string",
+      },
+      "items": {
+        "items": {
+          "$ref": "#/components/schemas/AppSettlementItemDto",
+        },
+        "type": "array",
+      },
+      "returnReason": {
+        "nullable": true,
+        "type": "string",
+      },
+      "returnedVersionId": {
+        "nullable": true,
+        "type": "string",
+      },
+    },
+    "required": [
+      "hash",
+      "items",
+      "returnedVersionId",
+      "returnReason",
+    ],
+    "type": "object",
+  },
   "AppSettlementDraftGenerationJobDto": {
     "properties": {
       "jobId": {
@@ -20597,6 +20626,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "minLength": 8,
         "type": "string",
       },
+      "expectedDraftHash": {
+        "description": "普通工作稿同次核对返回的摘要。过渡期仅兼容旧端省略。",
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string",
+      },
       "expectedDraftVersion": {
         "description": "客户端确认过的 returned 后当前 working draft 版本号",
         "minimum": 1,
@@ -20744,6 +20778,11 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
         "description": "客户端确认过的 EvidenceSeal.id",
         "maxLength": 64,
         "minLength": 8,
+        "type": "string",
+      },
+      "expectedDraftHash": {
+        "description": "普通工作稿同次核对返回的摘要。过渡期仅兼容旧端省略。",
+        "pattern": "^[a-f0-9]{64}$",
         "type": "string",
       },
       "expectedDraftVersion": {
@@ -21069,6 +21108,14 @@ exports[`OpenAPI 契约快照 components.schemas 段快照(锁定 DTO 字段集�
       },
       "diff": {
         "$ref": "#/components/schemas/AppSettlementVersionDiffDto",
+      },
+      "draftConfirmation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AppSettlementDraftConfirmationDto",
+          },
+        ],
+        "description": "仅当前普通草稿全员已有认定时返回，须用本次明细核对。",
       },
       "sealRevisions": {
         "items": {
@@ -155675,6 +155722,15 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
             "type": "string",
           },
         },
+        {
+          "description": "一次读取当前普通工作稿的完整核对名单和确认条件",
+          "in": "query",
+          "name": "includeDraftConfirmation",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+          },
+        },
       ],
       "responses": {
         "200": {
@@ -155849,7 +155905,7 @@ exports[`OpenAPI 契约快照 paths 段快照(锁定每个 operation 的响应�
           "bearer": [],
         },
       ],
-      "summary": "App 查看不可变结算版本、差异和封场修订 [rbac: activity.settlement-generate.record]",
+      "summary": "App 查看结算版本、差异和封场修订，现任负责人可核对当前普通整稿 [rbac: activity.settlement-generate.record]",
       "tags": [
         "Mobile - Managed Activities",
       ],
