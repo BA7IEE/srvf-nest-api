@@ -9,6 +9,7 @@ import {
 } from './dto/app/app-managed-registration.dto';
 import {
   reviewBudget,
+  sessionReviewOpen,
   sessionReviewKey,
   sessionDecision,
   registrationStatusAfterReview,
@@ -126,4 +127,16 @@ it('两端审核备注和查询条件允许省略，显式 null 必须被拒', (
       'expand',
     ],
   );
+});
+
+it('正式身份审拒用同一锁后时刻严格比较两个结束时间，仅保护目标考勤和活动有效封场', () => {
+  const at = new Date('2099-01-01T10:00:00.000Z');
+  const guard = sessionReviewOpen(at);
+  expect(guard.values).toEqual([at, at]);
+  expect(guard.sql).toContain('a."endAt" > ?');
+  expect(guard.sql).toContain('s."endAt" > ?');
+  expect(guard.sql).not.toContain('CURRENT_TIMESTAMP');
+  expect(guard.sql).toContain('e."statusCode"=\'active\'');
+  expect(guard.sql).toContain('punch."participationIdentityId"=i.id');
+  expect(guard.sql).toContain('seg."participationIdentityId"=i.id');
 });

@@ -139,7 +139,7 @@ export class ActivityRegistrationLifecycleService {
       )
         throw new BizException(BizCode.ACTIVITY_POSITION_REQUIRED);
       await input.qualify(positions);
-      const allowed = await lockedReviewBudget(tx, activityId);
+      const allowed = await lockedReviewBudget(tx, activityId, reviewedAt);
       for (const candidate of positions) {
         if (allowed && !allowed({ ...identity, positionId: candidate })) continue;
         const reservation = await this.capacityReservations.reserveInTransactionTrusted(tx, {
@@ -318,7 +318,7 @@ export class ActivityRegistrationLifecycleService {
         positionId: string | null;
         reservation: Extract<CapacityReservationReserveResult, { outcome: 'reserved' }>;
       } | null = null;
-      const allowed = await lockedReviewBudget(tx, input.activityId);
+      const allowed = await lockedReviewBudget(tx, input.activityId, input.reviewedAt);
       for (const positionId of positions) {
         if (allowed && !allowed({ ...identity, positionId })) continue;
         const reservation = await this.capacityReservations.reserveInTransactionTrusted(tx, {

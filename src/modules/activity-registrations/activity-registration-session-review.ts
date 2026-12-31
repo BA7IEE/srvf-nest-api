@@ -147,18 +147,33 @@ type Priority = QueueItem & {
   preferenceSnapshot: Prisma.JsonValue;
   submittedAt: Date;
 };
+// 仅用于已初始化的 first_come 正式身份。写侧在活动锁后采时，读侧整次查询共用同一时刻。
+export function sessionReviewOpen(at: Date, identity = Prisma.sql`i.id`) {
+  return Prisma.sql`a."deletedAt" IS NULL AND a."statusCode"='published' AND a."endAt" > ${at}
+    AND s."deletedAt" IS NULL AND s."statusCode"='scheduled' AND s."endAt" > ${at}
+    AND NOT EXISTS (SELECT 1 FROM "EvidenceSeal" e WHERE e."activityId"=a.id AND e."statusCode"='active')
+    AND NOT EXISTS (SELECT 1 FROM "AttendancePunchEvent" punch WHERE punch."participationIdentityId"=${identity})
+    AND NOT EXISTS (SELECT 1 FROM "ParticipantServiceSegmentRevision" seg WHERE seg."participationIdentityId"=${identity})`;
+}
+
+export const sessionReviewInitialized = Prisma.sql`
+  EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
+    AND b."scopeTypeCode" = 'session_participation' AND b."scopeId" = s.id)
+  AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
+    AND b."scopeTypeCode" = 'activity_person' AND b."scopeId" = a.id)`;
+
 // 写侧必须已持有活动根锁。读侧同批加载所有活动，不为每个报名重复读桶。
 export async function reviewPlans(
   tx: Prisma.TransactionClient,
   ids: string[],
   includeEmpty = false,
-  promotedAt?: Date,
+  decisionAt?: Date,
 ) {
   const plans = new Map<string, { queue: Priority[]; allowed: ReturnType<typeof reviewBudget> }>();
   if (!ids.length) return plans;
-  // 人工恢复以本次退出时刻为准。先排除已结束的场次，避免占掉后场最后一个人数名额。
-  const sessionTime = promotedAt
-    ? Prisma.sql`s."endAt" > ${promotedAt}`
+  // 人工恢复与审拒沿用各自的判定时刻。先排除已结束的场次，避免占掉后场最后一个人数名额。
+  const sessionTime = decisionAt
+    ? Prisma.sql`s."endAt" > ${decisionAt}`
     : Prisma.sql`s."endAt">=CURRENT_TIMESTAMP`;
   const queue = await tx.$queryRaw<Priority[]>(Prisma.sql`
     SELECT i.id,i."memberId",i."sessionId",p."positionId",i."activityId",i."registrationId",i.version,
@@ -224,8 +239,12 @@ export async function reviewPlans(
   return plans;
 }
 
-export async function lockedReviewBudget(tx: Prisma.TransactionClient, activityId: string) {
-  return (await reviewPlans(tx, [activityId])).get(activityId)?.allowed;
+export async function lockedReviewBudget(
+  tx: Prisma.TransactionClient,
+  activityId: string,
+  decisionAt?: Date,
+) {
+  return (await reviewPlans(tx, [activityId], false, decisionAt)).get(activityId)?.allowed;
 }
 // pr 是本场待审修订。旧重开没有申请键，沿同一身份严格回退相邻的「驳回、重开」对。
 // 跳号、分配、取消、任意 admin 代建或没有原申请的修订不能成为可审核来源。

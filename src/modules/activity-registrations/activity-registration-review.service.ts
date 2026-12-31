@@ -1,5 +1,7 @@
 import {
   sessionApplication,
+  sessionReviewInitialized,
+  sessionReviewOpen,
   sessionDecision,
   sessionReviewKey,
   type SessionReviewCommand,
@@ -265,11 +267,15 @@ export class ActivityRegistrationReviewService {
     };
   }
 
-  private async assertUnambiguous(tx: PrismaTx, registration: RegistrationFullRow) {
+  // 调用方已拿到活动根锁。只为已初始化的正式身份固定业务时刻，旧流程保留原采时点。
+  private async assertReviewable(tx: PrismaTx, registration: RegistrationFullRow) {
     if (registration.currentRevision < 1) return;
-    const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT i.id FROM "ActivityParticipationIdentity" i
+    const reviewedAt = new Date();
+    const rows = await tx.$queryRaw<Array<{ reviewable: boolean | null }>>(Prisma.sql`
+      SELECT CASE WHEN ${sessionReviewInitialized} THEN (${sessionReviewOpen(reviewedAt)}) END AS reviewable
+      FROM "ActivityParticipationIdentity" i
       JOIN "Activity" a ON a.id = i."activityId"
+      LEFT JOIN "ActivitySession" s ON s.id = i."sessionId" AND s."activityId" = a.id
       WHERE i."registrationId" = ${registration.id} AND a.id = ${registration.activityId}
         AND a."allocationModeCode" = 'first_come'
         AND i."currentStatusCode" IN ('pending','pass','waitlisted','attended','settled')
@@ -277,6 +283,10 @@ export class ActivityRegistrationReviewService {
       ORDER BY i.id LIMIT 2
     `);
     if (rows.length > 1) throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
+    if (rows[0]?.reviewable === false) {
+      throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
+    }
+    return rows[0]?.reviewable ? reviewedAt : undefined;
   }
 
   async reviewSession(
@@ -338,8 +348,6 @@ export class ActivityRegistrationReviewService {
         invalidStatusBiz: BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
       });
       const activity = await this.access.findActivityOrThrow(activityId, tx);
-      const policy = this.activityParticipationPolicy.canApprove(activity);
-      if (!policy.allowed) throw new BizException(policy.biz);
       const identities =
         await this.registrationLifecycle.lockRegistrationIdentitiesInTransactionTrusted(tx, {
           activityId,
@@ -356,6 +364,9 @@ export class ActivityRegistrationReviewService {
       ) {
         throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
       }
+      const reviewedAt = new Date();
+      const policy = this.activityParticipationPolicy.canApprove(activity, reviewedAt);
+      if (!policy.allowed) throw new BizException(policy.biz);
       const [origin] = await tx.$queryRaw<
         Array<{
           sessionName: string;
@@ -374,16 +385,12 @@ export class ActivityRegistrationReviewService {
         JOIN "Activity" a ON a.id = s."activityId" AND a."allocationModeCode" = 'first_come'
         WHERE pr."identityId" = ${identity.id} AND pr.revision = ${identity.currentRevision}
           AND pr."statusCode" = 'pending'
-          AND pr."allocationBatchId" IS NULL AND s."deletedAt" IS NULL
-          AND s."statusCode" = 'scheduled' AND s."endAt" >= ${new Date()}
-          AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
-            AND b."scopeTypeCode" = 'session_participation' AND b."scopeId" = s.id)
-          AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
-            AND b."scopeTypeCode" = 'activity_person' AND b."scopeId" = a.id)
+          AND pr."allocationBatchId" IS NULL
+          AND ${sessionReviewOpen(reviewedAt, Prisma.sql`pr."identityId"`)}
+          AND ${sessionReviewInitialized}
         FOR SHARE OF pr, rr, s
       `);
       if (!origin) throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
-      const reviewedAt = new Date();
       if (action === 'approve') {
         await this.access.assertMemberActiveSnapshot(header.memberId, tx);
         await this.insuranceRequirement.revalidateActivityRegistrationApproval(
@@ -471,7 +478,7 @@ export class ActivityRegistrationReviewService {
         await this.access.assertManagedRegistrationAccess(activityId, currentUser, tx);
       }
       const reg = await this.access.findRegistrationOrThrow(activityId, id, tx);
-      await this.assertUnambiguous(tx, reg);
+      const sessionAt = await this.assertReviewable(tx, reg);
       const observedTransition = this.registrationStateMachine.decide('approve', reg.statusCode);
       if (!observedTransition.allowed) {
         throw new BizException(observedTransition.biz);
@@ -496,7 +503,7 @@ export class ActivityRegistrationReviewService {
       if (!transition.allowed) {
         throw new BizException(transition.biz);
       }
-      const participationDecision = this.activityParticipationPolicy.canApprove(act);
+      const participationDecision = this.activityParticipationPolicy.canApprove(act, sessionAt);
       if (!participationDecision.allowed) {
         throw new BizException(participationDecision.biz);
       }
@@ -564,7 +571,7 @@ export class ActivityRegistrationReviewService {
       if (!reviewQualification) {
         await assertRegistrationGender(tx, lockedReg.memberId, act.genderRequirementCode);
       }
-      const reviewedAt = new Date();
+      const reviewedAt = sessionAt ?? new Date();
       await this.registrationLifecycle.approveInTransactionTrusted(
         tx,
         {
@@ -670,7 +677,7 @@ export class ActivityRegistrationReviewService {
         await this.access.assertManagedRegistrationAccess(activityId, currentUser, tx);
       }
       const reg = await this.access.findRegistrationOrThrow(activityId, id, tx);
-      await this.assertUnambiguous(tx, reg);
+      const sessionAt = await this.assertReviewable(tx, reg);
 
       const transition = this.registrationStateMachine.decide('reject', reg.statusCode);
       if (!transition.allowed) {
@@ -684,7 +691,7 @@ export class ActivityRegistrationReviewService {
         invalidStatusBiz: BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
       });
       const lockedReg = await this.access.findRegistrationOrThrow(activityId, reg.id, tx);
-      const reviewedAt = new Date();
+      const reviewedAt = sessionAt ?? new Date();
       await this.registrationLifecycle.rejectInTransactionTrusted(tx, {
         activityId,
         registrationId: lockedReg.id,

@@ -1,4 +1,9 @@
-import { reviewPlans, sessionApplication } from './activity-registration-session-review';
+import {
+  reviewPlans,
+  sessionApplication,
+  sessionReviewInitialized,
+  sessionReviewOpen,
+} from './activity-registration-session-review';
 import { initialPreferencePositions } from './activity-allocation-policy';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -190,6 +195,7 @@ export class ActivityRegistrationQueryService {
         : organizationIds.length
           ? Prisma.sql`AND a."organizationId" IN (${Prisma.join(organizationIds)})`
           : Prisma.sql`AND FALSE`;
+    const decisionAt = new Date();
     const candidates = await this.prisma.$queryRaw<
       Array<{
         activityId: string;
@@ -226,22 +232,17 @@ export class ActivityRegistrationQueryService {
       JOIN "ActivityRegistration" r ON r.id = i."registrationId" AND r."deletedAt" IS NULL
         AND r."memberId" = i."memberId" AND r."activityId" = a.id
       JOIN "ActivitySession" s ON s.id = i."sessionId" AND s."activityId" = a.id
-        AND s."deletedAt" IS NULL AND s."statusCode" = 'scheduled'
       JOIN "ActivityParticipationRevision" pr ON pr."identityId" = i.id
         AND pr.revision = i."currentRevision" AND pr."statusCode" = 'pending'
       ${sessionApplication}
       JOIN "ActivityRegistrationRevision" rr ON rr."registrationId" = r.id
         AND rr."requestKey" = submitted."requestKey" AND rr."requestHash" = submitted."requestHash" AND rr."sourceCode"=submitted."sourceCode"
-      WHERE a."allocationModeCode" = 'first_come' AND a."statusCode" = 'published'
-        AND a."endAt" >= CURRENT_TIMESTAMP AND s."endAt" >= CURRENT_TIMESTAMP
+      WHERE a."allocationModeCode" = 'first_come' AND ${sessionReviewOpen(decisionAt)}
         AND r."statusCode" IN ('pending','pass','waitlisted')
         AND i."currentStatusCode" = 'pending' AND i."capacityReservationId" IS NULL
         AND NOT i."populationIncluded" AND i."currentPositionId" IS NULL
         AND pr."allocationBatchId" IS NULL
-        AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
-          AND b."scopeTypeCode" = 'session_participation' AND b."scopeId" = s.id)
-        AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
-          AND b."scopeTypeCode" = 'activity_person' AND b."scopeId" = a.id)
+        AND ${sessionReviewInitialized}
         ${memberId !== undefined ? Prisma.sql`AND i."memberId"=${memberId}` : Prisma.empty}
         ${statusCode !== undefined ? Prisma.sql`AND r."statusCode"=${statusCode}` : Prisma.empty}
         ${matching}
@@ -252,6 +253,7 @@ export class ActivityRegistrationQueryService {
       this.prisma,
       [...new Set(candidates.map((c) => c.activityId))],
       true,
+      decisionAt,
     );
     return candidates.map(
       ({

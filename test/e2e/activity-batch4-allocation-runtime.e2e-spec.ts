@@ -236,9 +236,9 @@ describe('activity batch4 allocation runtime', () => {
   }
 
   async function waitForActivityRootLockWaiter(): Promise<void> {
-    const deadline = Date.now() + 8_000;
+    const deadline = performance.now() + 8_000;
     let observed = 0;
-    while (Date.now() < deadline) {
+    while (performance.now() < deadline) {
       const [row] = await prisma.$queryRaw<Array<{ waitingCount: number }>>`
         SELECT count(*)::int AS "waitingCount"
         FROM pg_stat_activity
@@ -544,7 +544,6 @@ describe('activity batch4 allocation runtime', () => {
         return {
           id,
           sessionId,
-          key,
           body: {
             operationKey: 'decide-' + target.id,
             participationIdentityId: target.id,
@@ -694,17 +693,24 @@ describe('activity batch4 allocation runtime', () => {
       .expect(403);
   });
 
+  let reviewAdminAuth: string | undefined;
+  async function reviewAdmin() {
+    if (reviewAdminAuth) return reviewAdminAuth;
+    const su = await createTestUser(app, {
+      username: 'session-review-admin',
+      role: Role.SUPER_ADMIN,
+    });
+    reviewAdminAuth = (await loginAs(app, su.username)).authHeader;
+    return reviewAdminAuth;
+  }
+
   it('后台按报名去重后分页，通知写入失败回滚决定、审计和实占，原键可重试', async () => {
     const {
       activityId,
       own: [one],
       review,
     } = await pendingReviewFixture(true);
-    const su = await createTestUser(app, {
-      username: 'session-review-admin',
-      role: Role.SUPER_ADMIN,
-    });
-    const auth = (await loginAs(app, su.username)).authHeader;
+    const auth = await reviewAdmin();
     const adminRoot = '/api/admin/v1/activities/' + activityId + '/registrations';
     for (const url of [adminRoot, '/api/admin/v1/registrations']) {
       const pages = await Promise.all(
@@ -847,10 +853,15 @@ describe('activity batch4 allocation runtime', () => {
   it.each([
     'reject',
     'withdraw',
+    'restore',
     'blocked-reject',
     'blocked-withdraw',
-    'restore',
     'open',
+    'last-approve',
+    'last-reject',
+    'sealed-after',
+    'terminated-after',
+    'punched-after',
     'end',
     'cross',
     'sealed',
@@ -863,12 +874,17 @@ describe('activity batch4 allocation runtime', () => {
       review,
       sessions: [session, later],
     } = await pendingReviewFixture(exit === 'cross');
-    await review(holder).expect(200);
+    const receipt = await review(holder).expect(200);
     const blocked = exit.startsWith('blocked') || exit === 'restore';
     const queue = async (label: string, selected = session) => {
       const role = label.split('-')[0];
       const applicant = queueMembers.get(role) ?? (await createActiveApplicant(label, 'level-1'));
       queueMembers.set(role, applicant);
+      // 登录可复用，资格不继承上一例。尤其 restore 排在 blocked 前时，队首仍须失格。
+      await prisma.memberProfile.updateMany({
+        where: { memberId: applicant.memberId, genderCode: { not: null } },
+        data: { genderCode: null },
+      });
       if (role === 'late' && blocked)
         await prisma.memberProfile.upsert({
           where: { memberId: applicant.memberId },
@@ -945,11 +961,19 @@ describe('activity batch4 allocation runtime', () => {
         }),
       ).toBe(0);
     };
-    if (['open', 'end', 'cross', 'sealed'].includes(exit)) {
+    const restored = [
+      'open',
+      'last-approve',
+      'last-reject',
+      'sealed-after',
+      'terminated-after',
+      'punched-after',
+    ].includes(exit);
+    if (restored || ['end', 'cross', 'sealed'].includes(exit)) {
       // 业务时刻略晚于数据库事务时钟，让跨场测试能识别误用 CURRENT_TIMESTAMP 的情况。
       const now = new Date(Date.now() + 30000);
       const startAt = new Date(now.getTime() - 60000);
-      const endAt = exit === 'open' || exit === 'sealed' ? new Date(now.getTime() + 60000) : now;
+      const endAt = restored || exit === 'sealed' ? new Date(now.getTime() + 60000) : now;
       await prisma.activity.update({
         where: { id: activityId },
         data: { startAt, registrationDeadline: new Date(startAt.getTime() - 60000) },
@@ -965,7 +989,7 @@ describe('activity batch4 allocation runtime', () => {
           checkOutCloseAt: endAt,
         },
       });
-      if (exit === 'sealed') {
+      const seal = async () => {
         await prisma.evidenceSeal.create({
           data: {
             activityId,
@@ -984,7 +1008,9 @@ describe('activity batch4 allocation runtime', () => {
             sealedAt: now,
           },
         });
-      }
+      };
+      if (exit === 'sealed') await seal();
+      const adminAuth = restored ? await reviewAdmin() : managerAuth;
       freezeSystemTime(now);
       try {
         await request(httpServer(app))
@@ -993,7 +1019,7 @@ describe('activity batch4 allocation runtime', () => {
           .send({ cancelReason: '负责人核实缺席' })
           .expect(200);
         expect(await first.read()).toMatchObject({
-          currentStatusCode: exit === 'open' ? 'pending' : 'waitlisted',
+          currentStatusCode: restored ? 'pending' : 'waitlisted',
           populationIncluded: false,
           capacityReservationId: null,
         });
@@ -1002,13 +1028,161 @@ describe('activity batch4 allocation runtime', () => {
           populationIncluded: false,
           capacityReservationId: null,
         });
-        await expectPromotion(first.id, exit === 'open' ? 1 : 0);
+        await expectPromotion(first.id, restored ? 1 : 0);
         await expectPromotion(second.id, exit === 'cross' ? 1 : 0);
         expect(
           await prisma.capacityReservation.count({
             where: { bucket: { activityId }, status: 'active' },
           }),
         ).toBe(0);
+        if (!restored) return;
+        const head = await first.read();
+        const target = {
+          ...first,
+          body: { ...first.body, expectedIdentityRevision: head.currentRevision },
+        };
+        const at = (offset: number) => {
+          restoreSystemTime();
+          freezeSystemTime(new Date(endAt.getTime() + offset));
+        };
+        at(-1);
+        const admin = '/api/admin/v1/activities/' + activityId + '/registrations';
+        const list = async (url: string, auth: string) =>
+          (
+            await request(httpServer(app))
+              .get(url)
+              .query({
+                ...(url === '/api/admin/v1/registrations' ? { activityId } : {}),
+                reviewPendingOnly: true,
+                pageSize: 1,
+              })
+              .set('Authorization', auth)
+              .expect(200)
+          ).body.data;
+        expect((await list(root, managerAuth)).total).toBe(2);
+        expect((await list(admin, adminAuth)).total).toBe(2);
+        if (exit === 'last-approve' || exit === 'last-reject') {
+          await review(target, exit === 'last-approve' ? 'approve' : 'reject').expect(200);
+          expect((await first.read()).currentStatusCode).toBe(
+            exit === 'last-approve' ? 'pass' : 'rejected',
+          );
+          expect((await second.read()).currentStatusCode).toBe(
+            exit === 'last-approve' ? 'waitlisted' : 'pending',
+          );
+          return;
+        }
+        if (exit === 'sealed-after') await seal();
+        if (exit === 'terminated-after') {
+          await prisma.activitySession.update({
+            where: { id: first.sessionId },
+            data: { statusCode: 'terminated', terminationCheckOutDeadline: endAt },
+          });
+        }
+        if (exit === 'punched-after') {
+          await prisma.attendancePunchEvent.create({
+            data: {
+              activityId,
+              sessionId: first.sessionId,
+              participationIdentityId: head.id,
+              memberId: head.memberId,
+              eventTypeCode: 'check_in',
+              sourceCode: 'staff_scan',
+              occurredAt: now,
+              receivedAt: now,
+              operatorUserId: managerUserId,
+              eventKey: 'guard-' + activityId,
+              requestHash: 'b'.repeat(64),
+              evidenceRevision: 0,
+            },
+          });
+        }
+        const ids = [holder.id, first.id, second.id, peer.id];
+        const snapshot = () =>
+          Promise.all([
+            prisma.activityRegistration.findMany({ where: { activityId }, orderBy: { id: 'asc' } }),
+            prisma.activityParticipationIdentity.findMany({
+              where: { activityId },
+              orderBy: { id: 'asc' },
+            }),
+            prisma.activityParticipationRevision.count({ where: { identity: { activityId } } }),
+            prisma.activityCapacityBucket.findMany({
+              where: { activityId },
+              orderBy: { id: 'asc' },
+            }),
+            prisma.capacityReservation.findMany({
+              where: { bucket: { activityId } },
+              orderBy: { id: 'asc' },
+            }),
+            prisma.activityEvidenceState.findUnique({ where: { activityId } }),
+            prisma.auditLog.count({
+              where: { resourceId: { in: ids }, event: 'registration.review' },
+            }),
+            prisma.notificationOutboxIntent.count({ where: { aggregateId: { in: ids } } }),
+          ]);
+        const unchanged = await snapshot();
+        const write = (base: string, auth: string, path: string, body: object) =>
+          request(httpServer(app))
+            .patch(base + '/' + path)
+            .set('Authorization', auth)
+            .send(body);
+        if (exit === 'open') {
+          // 请求提前一毫秒进入事务，在活动行锁上跨过截止时刻。
+          const lock = holdActivityRootLock(activityId);
+          await lock.acquired;
+          const pending = write(root, managerAuth, first.id + '/approve', {}).then((res) => res);
+          try {
+            await waitForActivityRootLockWaiter();
+            at(0);
+          } finally {
+            lock.release();
+            await lock.done;
+          }
+          expect((await pending).status).toBe(409);
+        }
+        for (const offset of exit === 'open' ? [0, 1] : [-1]) {
+          at(offset);
+          const total = exit === 'punched-after' ? 1 : 0;
+          for (const [base, auth] of [
+            [root, managerAuth],
+            [admin, adminAuth],
+          ]) {
+            expect((await list(base, auth)).total).toBe(total);
+            if (exit === 'open') {
+              await write(base, auth, second.id + '/reject', {
+                reviewNote: '截止后不清候补',
+              }).expect(409);
+            }
+            for (const action of ['approve', 'reject']) {
+              const note = { reviewNote: '核截止' };
+              await write(base, auth, first.id + '/' + action, note).expect(409);
+              await write(
+                base,
+                auth,
+                first.id + '/sessions/' + first.sessionId + '/' + action,
+                target.body,
+              ).expect(409);
+              const bulk = await write(base, auth, 'bulk-' + action, {
+                ids: [first.id],
+                ...note,
+              }).expect(200);
+              expect(bulk.body.data.succeeded).toEqual([]);
+              expect(bulk.body.data.failed).toEqual([
+                expect.objectContaining({
+                  id: first.id,
+                  code: BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID.code,
+                }),
+              ]);
+            }
+          }
+          expect((await list('/api/admin/v1/registrations', adminAuth)).total).toBe(total);
+          expect((await review(holder).expect(200)).body.data).toEqual(receipt.body.data);
+          await review({ ...holder, body: { ...holder.body, reviewNote: '变参' } }).expect(409);
+          await review({
+            ...holder,
+            body: { ...holder.body, operationKey: 'new-' + holder.id },
+          }).expect(409);
+          expect(await snapshot()).toEqual(unchanged);
+        }
       } finally {
         restoreSystemTime();
       }
@@ -1055,8 +1229,10 @@ describe('activity batch4 allocation runtime', () => {
         }),
       ).toBe(0);
       if (exit === 'restore') {
-        await prisma.memberProfile.create({
-          data: { memberId: before.memberId, volunteerNo: 'V-restored', genderCode: 'female' },
+        await prisma.memberProfile.upsert({
+          where: { memberId: before.memberId },
+          create: { memberId: before.memberId, volunteerNo: 'V-restored', genderCode: 'female' },
+          update: { genderCode: 'female' },
         });
         const refreshed = await request(httpServer(app))
           .get(root + '?reviewPendingOnly=true')
@@ -1114,6 +1290,60 @@ describe('activity batch4 allocation runtime', () => {
         where: { bucket: { activityId }, status: 'active' },
       }),
     ).toBe(3);
+  });
+
+  it('同单前场已截止，只展示及办理其他有效场次，前场申请原样保留', async () => {
+    const {
+      own: [am, pm, eve],
+      review,
+      root,
+      activityId,
+    } = await pendingReviewFixture(true);
+    const endAt = new Date(Date.now() + 30000);
+    const startAt = new Date(endAt.getTime() - 60000);
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { startAt, registrationDeadline: new Date(startAt.getTime() - 60000) },
+    });
+    await prisma.activitySession.update({
+      where: { id: am.sessionId },
+      data: {
+        startAt,
+        endAt,
+        checkInOpenAt: startAt,
+        checkInCloseAt: endAt,
+        checkOutOpenAt: startAt,
+        checkOutCloseAt: endAt,
+      },
+    });
+    const read = () =>
+      prisma.activityParticipationIdentity.findUniqueOrThrow({
+        where: { id: am.body.participationIdentityId },
+      });
+    const before = await read();
+    freezeSystemTime(endAt);
+    try {
+      const list = await request(httpServer(app))
+        .get(root + '?reviewPendingOnly=true&pageSize=1')
+        .set('Authorization', managerAuth)
+        .expect(200);
+      expect(list.body.data.total).toBe(1);
+      expect(
+        list.body.data.items[0].reviewTargets
+          .map((item: { sessionId: string }) => item.sessionId)
+          .sort(),
+      ).toEqual([pm.sessionId, eve.sessionId].sort());
+      await review(am).expect(409);
+      await review(am, 'reject').expect(409);
+      await review(pm).expect(200);
+      await review(eve, 'reject').expect(200);
+      expect(await read()).toEqual(before);
+      expect(
+        await prisma.activityParticipationRevision.count({ where: { identityId: before.id } }),
+      ).toBe(1);
+    } finally {
+      restoreSystemTime();
+    }
   });
 
   it('只读后台看不到待审计数，临时授权后可审拒，换绑或收权不得重放，本人报名仍可见', async () => {
