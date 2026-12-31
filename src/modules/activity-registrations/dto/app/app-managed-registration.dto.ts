@@ -1,9 +1,14 @@
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsInt,
+  Min,
+  Matches,
+  IsBoolean,
   IsOptional,
   IsString,
   Length,
@@ -13,7 +18,89 @@ import {
 import { PaginationQueryDto } from '../../../../common/dto/pagination.dto';
 import { AppMyRegistrationSessionResultDto } from './app-my-registration.dto';
 
+export class AppManagedRegistrationSessionReviewTargetDto {
+  @ApiProperty()
+  sessionId!: string;
+
+  @ApiProperty()
+  sessionName!: string;
+
+  @ApiProperty()
+  participationIdentityId!: string;
+
+  @ApiProperty({ minimum: 1 })
+  identityRevision!: number;
+
+  @ApiProperty()
+  canApprove!: boolean;
+
+  @ApiProperty()
+  canReject!: boolean;
+}
+
+export class AppManagedRegistrationSessionReviewReceiptDto {
+  @ApiProperty()
+  registrationId!: string;
+
+  @ApiProperty()
+  sessionId!: string;
+
+  @ApiProperty()
+  participationIdentityId!: string;
+
+  @ApiProperty()
+  identityRevision!: number;
+
+  @ApiProperty({ enum: ['pass', 'rejected'] })
+  statusCode!: string;
+
+  @ApiProperty()
+  reviewedAt!: Date;
+}
+
+export class AppManagedRegistrationSessionCommandDto {
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @Length(8, 64)
+  participationIdentityId!: string;
+
+  @ApiProperty({ minimum: 1 })
+  @IsInt()
+  @Min(1)
+  expectedIdentityRevision!: number;
+
+  @ApiProperty({ minLength: 1, maxLength: 128 })
+  @IsString()
+  @Length(1, 128)
+  @Matches(/\S/u)
+  operationKey!: string;
+}
+
+export class AppManagedRegistrationSessionApproveDto extends AppManagedRegistrationSessionCommandDto {
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reviewNote?: string;
+}
+
+export class AppManagedRegistrationSessionRejectDto extends AppManagedRegistrationSessionCommandDto {
+  @ApiProperty({ minLength: 1, maxLength: 500 })
+  @IsString()
+  @Length(1, 500)
+  @Matches(/\S/u)
+  reviewNote!: string;
+}
+
 export class AppManagedRegistrationsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ description: '仅返回有可办理待审场次的报名，不改变 statusCode 含义' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  reviewPendingOnly?: boolean;
+
   @ApiPropertyOptional({ description: '按报名状态过滤', maxLength: 64 })
   @IsOptional()
   @IsString()
@@ -65,6 +152,12 @@ export class AppManagedRegistrationMemberDto {
 }
 
 export class AppManagedRegistrationListItemDto {
+  @ApiPropertyOptional({
+    description: '可逐场办理的待审申请',
+    type: () => [AppManagedRegistrationSessionReviewTargetDto],
+  })
+  reviewTargets?: AppManagedRegistrationSessionReviewTargetDto[];
+
   @ApiProperty({ description: '报名记录 id' })
   registrationId!: string;
 
@@ -226,4 +319,11 @@ export class AppManagedRegistrationBulkResponseDto {
     type: [AppManagedRegistrationBulkFailureDto],
   })
   failed!: AppManagedRegistrationBulkFailureDto[];
+}
+
+export class AppManagedRegistrationSessionParamsDto extends AppManagedRegistrationParamsDto {
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @Length(8, 64)
+  sessionId!: string;
 }

@@ -1,3 +1,8 @@
+import {
+  lockedReviewBudget,
+  registrationStatusAfterReview,
+  type SessionReviewCommand,
+} from './activity-registration-session-review';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -88,6 +93,127 @@ export type RegistrationApprovalFlow = 'standard' | 'deferred-review';
 @Injectable()
 export class ActivityRegistrationLifecycleService {
   constructor(private readonly capacityReservations: CapacityReservationService) {}
+
+  async reviewSessionInTransactionTrusted(
+    tx: PrismaTx,
+    input: {
+      command: SessionReviewCommand;
+      actorUserId: string;
+      reviewedAt: Date;
+      identity: LockedParticipationLifecycle;
+      identities: LockedParticipationLifecycle[];
+      key: { requestKey: string; requestHash: string };
+      qualify: (positions: (string | null)[]) => Promise<void>;
+    },
+  ) {
+    const { command, identity, identities, actorUserId, reviewedAt, key } = input;
+    const { activityId, registrationId, sessionId } = command;
+    await this.assertCapacityPointersReconciledInTransactionTrusted(tx, identities, identity);
+    const revisions = await this.assertParticipationRevisionsReconciledInTransactionTrusted(
+      tx,
+      identities,
+    );
+    const revision = revisions.get(identity.id);
+    if (
+      !revision ||
+      revision.statusCode !== 'pending' ||
+      identity.currentRevision !== command.expectedIdentityRevision
+    )
+      this.failClosed();
+    this.assertEmptyParticipationProjection(identity);
+    const approved = command.action === 'approve';
+    let positionId = revision.positionId;
+    let capacityReservationId: string | null = null;
+    if (approved) {
+      const positions = initialPreferencePositions(
+        revision.preferenceSnapshot,
+        revision.positionId,
+      );
+      if (
+        positions[0] === null &&
+        (await tx.activitySessionPosition.findFirst({
+          where: { activityId, sessionId, deletedAt: null },
+          select: { id: true },
+        }))
+      )
+        throw new BizException(BizCode.ACTIVITY_POSITION_REQUIRED);
+      await input.qualify(positions);
+      const allowed = await lockedReviewBudget(tx, activityId);
+      for (const candidate of positions) {
+        if (allowed && !allowed({ ...identity, positionId: candidate })) continue;
+        const reservation = await this.capacityReservations.reserveInTransactionTrusted(tx, {
+          activityId,
+          memberId: identity.memberId,
+          selections: [{ identityId: identity.id, positionId: candidate }],
+        });
+        if (reservation.outcome !== 'reserved') continue;
+        positionId = candidate;
+        capacityReservationId = (
+          await readReservationAnchors(tx, identity.id, candidate, reservation)
+        ).sessionReservationId;
+        break;
+      }
+      if (!capacityReservationId) throw new BizException(BizCode.ACTIVITY_CAPACITY_EXCEEDED);
+    }
+    const statusCode = approved ? 'pass' : 'rejected';
+    const identityRevision = identity.currentRevision + 1;
+    await tx.activityParticipationRevision.create({
+      data: {
+        identityId: identity.id,
+        revision: identityRevision,
+        statusCode,
+        positionId,
+        preferenceSnapshot: revision.preferenceSnapshot ?? Prisma.JsonNull,
+        reviewedByUserId: actorUserId,
+        reviewedAt,
+        reviewNote: command.reviewNote ?? null,
+        effectiveAt: reviewedAt,
+        createdByUserId: actorUserId,
+        sourceCode: 'admin',
+        ...key,
+      },
+    });
+    const updated = await tx.activityParticipationIdentity.updateMany({
+      where: {
+        id: identity.id,
+        registrationId,
+        activityId,
+        sessionId,
+        currentStatusCode: 'pending',
+        currentRevision: command.expectedIdentityRevision,
+        version: identity.version,
+      },
+      data: {
+        currentRevision: identityRevision,
+        currentStatusCode: statusCode,
+        currentPositionId: approved ? positionId : null,
+        capacityReservationId,
+        populationIncluded: approved,
+        version: { increment: 1 },
+      },
+    });
+    if (updated.count !== 1) this.failClosed();
+    const aggregate = registrationStatusAfterReview(
+      identities.map((i) => (i.id === identity.id ? statusCode : i.currentStatusCode)),
+    );
+    await tx.activityRegistration.update({
+      where: { id: registrationId },
+      data: {
+        statusCode: aggregate,
+        statusSummaryCode: aggregate === 'reject' ? 'not_selected' : 'active',
+      },
+    });
+    if (approved)
+      await this.incrementPopulationRevisionInTransactionTrusted(tx, activityId, reviewedAt);
+    return {
+      registrationId,
+      sessionId,
+      participationIdentityId: identity.id,
+      identityRevision,
+      statusCode,
+      reviewedAt,
+    };
+  }
 
   async approveInTransactionTrusted(
     tx: PrismaTx,

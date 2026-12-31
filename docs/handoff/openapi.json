@@ -122327,6 +122327,15 @@
               "example": "member,activity",
               "type": "string"
             }
+          },
+          {
+            "name": "reviewPendingOnly",
+            "required": false,
+            "in": "query",
+            "description": "仅返回有可办理待审场次的报名，不改变 statusCode 含义",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -123229,6 +123238,538 @@
           }
         ],
         "summary": "批量审核拒绝(ids 1–100；逐条独立事务/判权/audit/通知；部分成功；空备注默认“批量驳回”) [rbac: activity-registration.reject.record]",
+        "tags": [
+          "Admin - Registrations"
+        ]
+      }
+    },
+    "/api/admin/v1/activities/{activityId}/registrations/{id}/sessions/{sessionId}/approve": {
+      "patch": {
+        "operationId": "ActivityRegistrationsAdminController_approveSession",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "父资源 Activity.id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "报名记录 id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationSessionApproveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RegistrationSessionReviewReceiptDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100
+                      ],
+                      "description": "30100: 无权执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "报名记录不存在(code=21001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        21001
+                      ],
+                      "description": "21001: 报名记录不存在",
+                      "example": 21001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "报名记录不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "报名记录当前状态不允许此操作(code=21030) / 报名操作键与首次请求不一致(code=21003) / 活动名额已满(code=21032) / 活动容量与当前占用不一致(code=20147) / 报名者未满足活动资格条件(code=21040) / 该活动必须使用报名主链提交(code=21038) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030) / 活动已取消或已完结,报名不可审批通过(code=20124)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        21030,
+                        21003,
+                        21032,
+                        20147,
+                        21040,
+                        21038,
+                        26030,
+                        20124
+                      ],
+                      "description": "21030: 报名记录当前状态不允许此操作; 21003: 报名操作键与首次请求不一致; 21032: 活动名额已满; 20147: 活动容量与当前占用不一致; 21040: 报名者未满足活动资格条件; 21038: 该活动必须使用报名主链提交; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名; 20124: 活动已取消或已完结,报名不可审批通过",
+                      "example": 21030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "报名记录当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "通过指定场次的待审报名 [rbac: activity-registration.approve.record]",
+        "tags": [
+          "Admin - Registrations"
+        ]
+      }
+    },
+    "/api/admin/v1/activities/{activityId}/registrations/{id}/sessions/{sessionId}/reject": {
+      "patch": {
+        "operationId": "ActivityRegistrationsAdminController_rejectSession",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "父资源 Activity.id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "报名记录 id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationSessionRejectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RegistrationSessionReviewReceiptDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100
+                      ],
+                      "description": "30100: 无权执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "报名记录不存在(code=21001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        21001
+                      ],
+                      "description": "21001: 报名记录不存在",
+                      "example": 21001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "报名记录不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "报名记录当前状态不允许此操作(code=21030) / 报名操作键与首次请求不一致(code=21003) / 活动名额已满(code=21032) / 活动容量与当前占用不一致(code=20147) / 报名者未满足活动资格条件(code=21040) / 该活动必须使用报名主链提交(code=21038) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030) / 活动已取消或已完结,报名不可审批通过(code=20124)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        21030,
+                        21003,
+                        21032,
+                        20147,
+                        21040,
+                        21038,
+                        26030,
+                        20124
+                      ],
+                      "description": "21030: 报名记录当前状态不允许此操作; 21003: 报名操作键与首次请求不一致; 21032: 活动名额已满; 20147: 活动容量与当前占用不一致; 21040: 报名者未满足活动资格条件; 21038: 该活动必须使用报名主链提交; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名; 20124: 活动已取消或已完结,报名不可审批通过",
+                      "example": 21030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "报名记录当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "拒绝指定场次的待审报名 [rbac: activity-registration.reject.record]",
         "tags": [
           "Admin - Registrations"
         ]
@@ -124370,6 +124911,15 @@
             "schema": {
               "example": "member,activity",
               "type": "string"
+            }
+          },
+          {
+            "name": "reviewPendingOnly",
+            "required": false,
+            "in": "query",
+            "description": "仅返回有可办理待审场次的报名，不改变 statusCode 含义",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -126593,6 +127143,15 @@
             }
           },
           {
+            "name": "reviewPendingOnly",
+            "required": false,
+            "in": "query",
+            "description": "仅返回有可办理待审场次的报名，不改变 statusCode 含义",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "statusCode",
             "required": false,
             "in": "query",
@@ -127312,6 +127871,538 @@
           }
         ],
         "summary": "App 批量拒绝活动报名；逐条独立事务并返回部分成功结果 [auth]",
+        "tags": [
+          "Mobile - Managed Activity Registrations"
+        ]
+      }
+    },
+    "/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/sessions/{sessionId}/approve": {
+      "patch": {
+        "operationId": "AppManagedActivityRegistrationsController_approveSession",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "活动 id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "registrationId",
+            "required": true,
+            "in": "path",
+            "description": "报名记录 id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppManagedRegistrationSessionApproveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppManagedRegistrationSessionReviewReceiptDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100
+                      ],
+                      "description": "30100: 无权执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "报名记录不存在(code=21001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        21001
+                      ],
+                      "description": "21001: 报名记录不存在",
+                      "example": 21001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "报名记录不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "报名记录当前状态不允许此操作(code=21030) / 报名操作键与首次请求不一致(code=21003) / 活动名额已满(code=21032) / 活动容量与当前占用不一致(code=20147) / 报名者未满足活动资格条件(code=21040) / 该活动必须使用报名主链提交(code=21038) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030) / 活动已取消或已完结,报名不可审批通过(code=20124)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        21030,
+                        21003,
+                        21032,
+                        20147,
+                        21040,
+                        21038,
+                        26030,
+                        20124
+                      ],
+                      "description": "21030: 报名记录当前状态不允许此操作; 21003: 报名操作键与首次请求不一致; 21032: 活动名额已满; 20147: 活动容量与当前占用不一致; 21040: 报名者未满足活动资格条件; 21038: 该活动必须使用报名主链提交; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名; 20124: 活动已取消或已完结,报名不可审批通过",
+                      "example": 21030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "报名记录当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "通过指定场次的待审报名 [auth]",
+        "tags": [
+          "Mobile - Managed Activity Registrations"
+        ]
+      }
+    },
+    "/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/sessions/{sessionId}/reject": {
+      "patch": {
+        "operationId": "AppManagedActivityRegistrationsController_rejectSession",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "description": "活动 id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "registrationId",
+            "required": true,
+            "in": "path",
+            "description": "报名记录 id",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minLength": 8,
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppManagedRegistrationSessionRejectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "example": 0,
+                      "description": "业务码,0 表示成功"
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AppManagedRegistrationSessionReviewReceiptDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数错误(code=40000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40000
+                      ],
+                      "description": "40000: 请求参数错误",
+                      "example": 40000
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "请求参数错误"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录或登录已失效(code=40100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        40100
+                      ],
+                      "description": "40100: 未登录或登录已失效",
+                      "example": 40100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "未登录或登录已失效"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权执行此操作(code=30100)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        30100
+                      ],
+                      "description": "30100: 无权执行此操作",
+                      "example": 30100
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "无权执行此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "报名记录不存在(code=21001)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        21001
+                      ],
+                      "description": "21001: 报名记录不存在",
+                      "example": 21001
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "报名记录不存在"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "报名记录当前状态不允许此操作(code=21030) / 报名操作键与首次请求不一致(code=21003) / 活动名额已满(code=21032) / 活动容量与当前占用不一致(code=20147) / 报名者未满足活动资格条件(code=21040) / 该活动必须使用报名主链提交(code=21038) / 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名(code=26030) / 活动已取消或已完结,报名不可审批通过(code=20124)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        21030,
+                        21003,
+                        21032,
+                        20147,
+                        21040,
+                        21038,
+                        26030,
+                        20124
+                      ],
+                      "description": "21030: 报名记录当前状态不允许此操作; 21003: 报名操作键与首次请求不一致; 21032: 活动名额已满; 20147: 活动容量与当前占用不一致; 21040: 报名者未满足活动资格条件; 21038: 该活动必须使用报名主链提交; 26030: 该活动要求保险,当前队员无覆盖活动日期的有效保险,不可报名; 20124: 活动已取消或已完结,报名不可审批通过",
+                      "example": 21030
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "报名记录当前状态不允许此操作"
+                    },
+                    "data": {
+                      "type": "object",
+                      "nullable": true,
+                      "example": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "拒绝指定场次的待审报名 [auth]",
         "tags": [
           "Mobile - Managed Activity Registrations"
         ]
@@ -190043,6 +191134,38 @@
           }
         }
       },
+      "RegistrationSessionReviewTargetDto": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "sessionName": {
+            "type": "string"
+          },
+          "participationIdentityId": {
+            "type": "string"
+          },
+          "identityRevision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "canApprove": {
+            "type": "boolean"
+          },
+          "canReject": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sessionId",
+          "sessionName",
+          "participationIdentityId",
+          "identityRevision",
+          "canApprove",
+          "canReject"
+        ]
+      },
       "ActivityRegistrationActivityPositionDto": {
         "type": "object",
         "properties": {
@@ -190063,6 +191186,13 @@
       "ActivityRegistrationListItemDto": {
         "type": "object",
         "properties": {
+          "reviewTargets": {
+            "description": "可逐场办理的待审申请",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegistrationSessionReviewTargetDto"
+            }
+          },
           "id": {
             "type": "string",
             "description": "主键"
@@ -190358,6 +191488,100 @@
           "ids"
         ]
       },
+      "RegistrationSessionReviewReceiptDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "participationIdentityId": {
+            "type": "string"
+          },
+          "identityRevision": {
+            "type": "number"
+          },
+          "statusCode": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "rejected"
+            ]
+          },
+          "reviewedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "sessionId",
+          "participationIdentityId",
+          "identityRevision",
+          "statusCode",
+          "reviewedAt"
+        ]
+      },
+      "RegistrationSessionApproveDto": {
+        "type": "object",
+        "properties": {
+          "participationIdentityId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "expectedIdentityRevision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "operationKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "reviewNote": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "participationIdentityId",
+          "expectedIdentityRevision",
+          "operationKey"
+        ]
+      },
+      "RegistrationSessionRejectDto": {
+        "type": "object",
+        "properties": {
+          "participationIdentityId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "expectedIdentityRevision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "operationKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "reviewNote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "participationIdentityId",
+          "expectedIdentityRevision",
+          "operationKey",
+          "reviewNote"
+        ]
+      },
       "ApproveRegistrationDto": {
         "type": "object",
         "properties": {
@@ -190462,6 +191686,13 @@
       "AdminRegistrationListItemDto": {
         "type": "object",
         "properties": {
+          "reviewTargets": {
+            "description": "可逐场办理的待审申请",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegistrationSessionReviewTargetDto"
+            }
+          },
           "id": {
             "type": "string",
             "description": "主键"
@@ -190962,6 +192193,38 @@
           "sizeBytes"
         ]
       },
+      "AppManagedRegistrationSessionReviewTargetDto": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "sessionName": {
+            "type": "string"
+          },
+          "participationIdentityId": {
+            "type": "string"
+          },
+          "identityRevision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "canApprove": {
+            "type": "boolean"
+          },
+          "canReject": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sessionId",
+          "sessionName",
+          "participationIdentityId",
+          "identityRevision",
+          "canApprove",
+          "canReject"
+        ]
+      },
       "AppManagedRegistrationPositionDto": {
         "type": "object",
         "properties": {
@@ -191018,6 +192281,13 @@
       "AppManagedRegistrationListItemDto": {
         "type": "object",
         "properties": {
+          "reviewTargets": {
+            "description": "可逐场办理的待审申请",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppManagedRegistrationSessionReviewTargetDto"
+            }
+          },
           "registrationId": {
             "type": "string",
             "description": "报名记录 id"
@@ -191177,6 +192447,100 @@
         },
         "required": [
           "ids"
+        ]
+      },
+      "AppManagedRegistrationSessionReviewReceiptDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "participationIdentityId": {
+            "type": "string"
+          },
+          "identityRevision": {
+            "type": "number"
+          },
+          "statusCode": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "rejected"
+            ]
+          },
+          "reviewedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "sessionId",
+          "participationIdentityId",
+          "identityRevision",
+          "statusCode",
+          "reviewedAt"
+        ]
+      },
+      "AppManagedRegistrationSessionApproveDto": {
+        "type": "object",
+        "properties": {
+          "participationIdentityId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "expectedIdentityRevision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "operationKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "reviewNote": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "participationIdentityId",
+          "expectedIdentityRevision",
+          "operationKey"
+        ]
+      },
+      "AppManagedRegistrationSessionRejectDto": {
+        "type": "object",
+        "properties": {
+          "participationIdentityId": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "expectedIdentityRevision": {
+            "type": "number",
+            "minimum": 1
+          },
+          "operationKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "reviewNote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "participationIdentityId",
+          "expectedIdentityRevision",
+          "operationKey",
+          "reviewNote"
         ]
       },
       "AppManagedRegistrationDto": {

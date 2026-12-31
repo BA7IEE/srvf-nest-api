@@ -39,6 +39,7 @@ import { ActivityRegistrationQueryService } from './activity-registration-query.
 import { ActivityRegistrationStateMachine } from './activity-registration-state-machine';
 import { ActivityRegistrationWaitlistQueryService } from './activity-registration-waitlist-query.service';
 import {
+  type RegistrationSessionReviewTargetDto,
   ActivityRegistrationListItemDto,
   AdminActivityRegistrationsPageDto,
   ActivityRegistrationResponseDto,
@@ -168,6 +169,48 @@ export class ActivityRegistrationsService {
     return this.creates.createMy(...args);
   }
 
+  async reviewSession(...args: Parameters<ActivityRegistrationReviewService['reviewSession']>) {
+    return this.reviews.reviewSession(...args);
+  }
+
+  private async sessionTargets(
+    user: CurrentUserPayload,
+    authorization: RegistrationAuthorization,
+    activityId?: string,
+    organizationIds?: string[],
+  ) {
+    const targets = new Map<string, RegistrationSessionReviewTargetDto[]>();
+    const candidates = await this.registrationQuery.listSessionReviewCandidates(
+      activityId,
+      organizationIds,
+    );
+    const permissions = new Map<string, { canApprove: boolean; canReject: boolean }>();
+    const admin = authorization === 'authz';
+    const approve = !admin || (await this.rbac.can(user, 'activity-registration.approve.record'));
+    const reject = !admin || (await this.rbac.can(user, 'activity-registration.reject.record'));
+    if (!approve && !reject) return targets;
+    for (const { registrationId, ...target } of candidates) {
+      const ref = { type: 'activity_registration' as const, id: registrationId };
+      let actions = permissions.get(registrationId);
+      if (!actions) {
+        actions = {
+          canApprove:
+            approve &&
+            (await this.authz.explain(user, 'activity-registration.approve.record', ref)).allow,
+          canReject:
+            reject &&
+            (await this.authz.explain(user, 'activity-registration.reject.record', ref)).allow,
+        };
+        permissions.set(registrationId, actions);
+      }
+      if (!actions.canApprove && !actions.canReject) continue;
+      const list = targets.get(registrationId) ?? [];
+      list.push({ ...target, ...actions });
+      targets.set(registrationId, list);
+    }
+    return targets;
+  }
+
   async approve(...args: Parameters<ActivityRegistrationReviewService['approve']>) {
     return this.reviews.approve(...args);
   }
@@ -211,11 +254,21 @@ export class ActivityRegistrationsService {
     await this.access.findActivityOrThrow(activityId);
 
     const { page, pageSize } = query;
-    const { items: rows, total } = await this.registrationQuery.listByActivity(activityId, query);
+    const targets = query.reviewPendingOnly
+      ? await this.sessionTargets(currentUser, authorization, activityId)
+      : undefined;
+    const { items: rows, total } = await this.registrationQuery.listByActivity(
+      activityId,
+      query,
+      ...(targets ? [[...targets.keys()]] : []),
+    );
     const waitlistPositions = await this.waitlistQuery.getPositions(rows);
 
     return {
-      items: rows.map((r) => this.presenter.toListItemDto(r, waitlistPositions.get(r.id) ?? null)),
+      items: rows.map((r) => ({
+        ...this.presenter.toListItemDto(r, waitlistPositions.get(r.id) ?? null),
+        ...(targets ? { reviewTargets: targets.get(r.id) } : {}),
+      })),
       total,
       page,
       pageSize,
@@ -242,16 +295,21 @@ export class ActivityRegistrationsService {
     );
     const expandSet = this.presenter.parseExpand(expand);
 
+    const targets = query.reviewPendingOnly
+      ? await this.sessionTargets(currentUser, 'authz', query.activityId, visibleOrganizationIds)
+      : undefined;
     const { items: rows, total } = await this.registrationQuery.listAllForAdmin(
       query,
       visibleOrganizationIds,
+      ...(targets ? [[...targets.keys()]] : []),
     );
     const waitlistPositions = await this.waitlistQuery.getPositions(rows);
 
     return {
-      items: rows.map((r) =>
-        this.presenter.toAdminListItemDto(r, expandSet, waitlistPositions.get(r.id) ?? null),
-      ),
+      items: rows.map((r) => ({
+        ...this.presenter.toAdminListItemDto(r, expandSet, waitlistPositions.get(r.id) ?? null),
+        ...(targets ? { reviewTargets: targets.get(r.id) } : {}),
+      })),
       total,
       page,
       pageSize,

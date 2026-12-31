@@ -122,14 +122,60 @@ const CSV_EXPORT_BATCH_SIZE = 500;
 export class ActivityRegistrationQueryService {
   constructor(private readonly prisma: PrismaService) {}
 
+  // 只投影有原申请锚点且当前仍待审的正式身份，不以报名头状态代替场次。
+  listSessionReviewCandidates(activityId: string | undefined, organizationIds?: string[]) {
+    const org =
+      organizationIds === undefined
+        ? Prisma.empty
+        : organizationIds.length
+          ? Prisma.sql`AND a."organizationId" IN (${Prisma.join(organizationIds)})`
+          : Prisma.sql`AND FALSE`;
+    return this.prisma.$queryRaw<
+      Array<{
+        registrationId: string;
+        sessionId: string;
+        sessionName: string;
+        participationIdentityId: string;
+        identityRevision: number;
+      }>
+    >(Prisma.sql`
+      SELECT i."registrationId", i."sessionId", s.name AS "sessionName",
+        i.id AS "participationIdentityId", i."currentRevision" AS "identityRevision"
+      FROM "ActivityParticipationIdentity" i
+      JOIN "Activity" a ON a.id = i."activityId" AND a."deletedAt" IS NULL
+      JOIN "ActivityRegistration" r ON r.id = i."registrationId" AND r."deletedAt" IS NULL
+        AND r."memberId" = i."memberId" AND r."activityId" = a.id
+      JOIN "ActivitySession" s ON s.id = i."sessionId" AND s."activityId" = a.id
+        AND s."deletedAt" IS NULL AND s."statusCode" = 'scheduled'
+      JOIN "ActivityParticipationRevision" pr ON pr."identityId" = i.id
+        AND pr.revision = i."currentRevision" AND pr."statusCode" = 'pending'
+      JOIN "ActivityRegistrationRevision" rr ON rr."registrationId" = r.id
+        AND rr."requestKey" = pr."requestKey" AND rr."requestHash" = pr."requestHash"
+      WHERE a."allocationModeCode" = 'first_come' AND a."statusCode" = 'published'
+        AND a."endAt" >= CURRENT_TIMESTAMP AND s."endAt" >= CURRENT_TIMESTAMP
+        AND r."statusCode" IN ('pending','pass','waitlisted')
+        AND i."currentStatusCode" = 'pending' AND i."capacityReservationId" IS NULL
+        AND NOT i."populationIncluded" AND i."currentPositionId" IS NULL
+        AND pr."allocationBatchId" IS NULL AND pr."sourceCode" IN ('self','invitation')
+        AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
+          AND b."scopeTypeCode" = 'session_participation' AND b."scopeId" = s.id)
+        AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
+          AND b."scopeTypeCode" = 'activity_person' AND b."scopeId" = a.id)
+        ${activityId ? Prisma.sql`AND a.id = ${activityId}` : Prisma.empty} ${org}
+      ORDER BY i."registrationId", s."sortOrder", s.id
+    `);
+  }
+
   // GET admin/v1/activities/:activityId/registrations —— 单活动内的报名列表。
   async listByActivity(
     activityId: string,
     query: ListRegistrationsQueryDto,
+    reviewableIds?: string[],
   ): Promise<{ items: RegistrationListRow[]; total: number }> {
     const { page, pageSize, statusCode } = query;
     const filters: Prisma.ActivityRegistrationWhereInput = { activityId };
     if (statusCode !== undefined) filters.statusCode = statusCode;
+    if (query.reviewPendingOnly) filters.id = { in: reviewableIds ?? [] };
     const where = notDeletedWhere(filters);
 
     const [items, total] = await this.prisma.$transaction([
@@ -160,6 +206,7 @@ export class ActivityRegistrationQueryService {
   async listAllForAdmin(
     query: ListRegistrationsQueryDto,
     visibleOrganizationIds: string[] | undefined,
+    reviewableIds?: string[],
   ): Promise<{ items: RegistrationAdminListRow[]; total: number }> {
     const {
       page,
@@ -214,6 +261,7 @@ export class ActivityRegistrationQueryService {
       ];
     }
 
+    if (query.reviewPendingOnly) filters.id = { in: reviewableIds ?? [] };
     const where = notDeletedWhere(filters);
 
     const [items, total] = await this.prisma.$transaction([

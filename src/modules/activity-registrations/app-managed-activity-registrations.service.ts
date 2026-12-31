@@ -1,3 +1,4 @@
+import type { SessionReviewCommand } from './activity-registration-session-review';
 import { Injectable } from '@nestjs/common';
 import type { CurrentUserPayload } from '../../common/decorators/current-user.decorator';
 import type { PageResultDto } from '../../common/dto/pagination.dto';
@@ -60,6 +61,10 @@ export class AppManagedActivityRegistrationsService {
       ...result,
       items: result.items.map((item) => this.toListItem(item, sessionResults.get(item.id))),
     };
+  }
+
+  async reviewSession(command: SessionReviewCommand, user: CurrentUserPayload, meta: AuditMeta) {
+    return this.registrations.reviewSession(command, user, meta, 'managed');
   }
 
   async approve(
@@ -156,6 +161,7 @@ export class AppManagedActivityRegistrationsService {
   ): AppManagedRegistrationListItemDto {
     return {
       registrationId: item.id,
+      ...(item.reviewTargets ? { reviewTargets: item.reviewTargets } : {}),
       activityId: item.activityId,
       activityPosition: item.activityPosition,
       ...(sessionResults === undefined ? {} : { sessionResults }),

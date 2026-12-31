@@ -2,7 +2,7 @@
 // surface: App 小程序
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:cbdc7f924b184efe38d23f8730cdc820cd222045463bd5e1c900879f6ba5f557
+// inputDigest: sha256:77c28b2f2db17646ee3f4988a5eab7070d7894c29bd96b31efe534c00983fe3d
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -223,6 +223,10 @@ import type {
   AppManagedRegistrationListItemDto,
   AppManagedRegistrationMemberDto,
   AppManagedRegistrationPositionDto,
+  AppManagedRegistrationSessionApproveDto,
+  AppManagedRegistrationSessionRejectDto,
+  AppManagedRegistrationSessionReviewReceiptDto,
+  AppManagedRegistrationSessionReviewTargetDto,
   AppManagedResponsibilitiesDto,
   AppManagedResponsibilityAssignmentDto,
   AppManagedSessionRosterItemDto,
@@ -1100,7 +1104,7 @@ export function createAppClient(fetcher: Fetcher) {
       return fetcher<PageResultDto & { "items": AppRegistrationMemberOptionDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/registration-member-options`, query });
     },
     /** App 活动负责人或报名协办查看报名列表 [auth] */
-    AppManagedActivityRegistrationsControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedRegistrationListItemDto[] }>> {
+    AppManagedActivityRegistrationsControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "reviewPendingOnly"?: boolean; "statusCode"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AppManagedRegistrationListItemDto[] }>> {
       return fetcher<PageResultDto & { "items": AppManagedRegistrationListItemDto[] }>({ method: "GET", path: `/api/app/v1/my/managed-activities/${activityId}/registrations`, query });
     },
     /** App 批量通过活动报名；逐条独立事务并返回部分成功结果 [auth] */
@@ -1130,6 +1134,14 @@ export function createAppClient(fetcher: Fetcher) {
     /** App 活动负责人或报名协办将已拒报名重开为待审 [auth] */
     AppManagedActivityRegistrationsControllerReopen(activityId: string, registrationId: string): Promise<ApiEnvelope<AppManagedRegistrationDto>> {
       return fetcher<AppManagedRegistrationDto>({ method: "POST", path: `/api/app/v1/my/managed-activities/${activityId}/registrations/${registrationId}/reopen` });
+    },
+    /** 通过指定场次的待审报名 [auth] */
+    AppManagedActivityRegistrationsControllerApproveSession(activityId: string, registrationId: string, sessionId: string, body: AppManagedRegistrationSessionApproveDto): Promise<ApiEnvelope<AppManagedRegistrationSessionReviewReceiptDto>> {
+      return fetcher<AppManagedRegistrationSessionReviewReceiptDto>({ method: "PATCH", path: `/api/app/v1/my/managed-activities/${activityId}/registrations/${registrationId}/sessions/${sessionId}/approve`, body });
+    },
+    /** 拒绝指定场次的待审报名 [auth] */
+    AppManagedActivityRegistrationsControllerRejectSession(activityId: string, registrationId: string, sessionId: string, body: AppManagedRegistrationSessionRejectDto): Promise<ApiEnvelope<AppManagedRegistrationSessionReviewReceiptDto>> {
+      return fetcher<AppManagedRegistrationSessionReviewReceiptDto>({ method: "PATCH", path: `/api/app/v1/my/managed-activities/${activityId}/registrations/${registrationId}/sessions/${sessionId}/reject`, body });
     },
     /** App 查看我管理活动的负责人和协办人 [auth] */
     AppManagedActivityResponsibilitiesControllerList(activityId: string): Promise<ApiEnvelope<AppManagedResponsibilitiesDto>> {

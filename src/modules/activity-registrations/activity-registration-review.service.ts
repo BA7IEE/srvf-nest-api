@@ -1,4 +1,9 @@
 import {
+  sessionDecision,
+  sessionReviewKey,
+  type SessionReviewCommand,
+} from './activity-registration-session-review';
+import {
   assertRegistrationGender,
   assertNoUnselectedRestrictedPosition,
 } from './registration-gender';
@@ -252,6 +257,181 @@ export class ActivityRegistrationReviewService {
     };
   }
 
+  private async assertUnambiguous(tx: PrismaTx, registration: RegistrationFullRow) {
+    if (registration.currentRevision < 1) return;
+    const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT i.id FROM "ActivityParticipationIdentity" i
+      JOIN "Activity" a ON a.id = i."activityId"
+      WHERE i."registrationId" = ${registration.id} AND a.id = ${registration.activityId}
+        AND a."allocationModeCode" = 'first_come'
+        AND i."currentStatusCode" IN ('pending','pass','waitlisted','attended','settled')
+        AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id)
+      ORDER BY i.id LIMIT 2
+    `);
+    if (rows.length > 1) throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
+  }
+
+  async reviewSession(
+    command: SessionReviewCommand,
+    user: CurrentUserPayload,
+    auditMeta: AuditMeta,
+    authorization: RegistrationAuthorization = 'authz',
+  ) {
+    const {
+      activityId,
+      registrationId,
+      sessionId,
+      participationIdentityId,
+      expectedIdentityRevision,
+      action,
+    } = command;
+    const permission =
+      action === 'approve'
+        ? 'activity-registration.approve.record'
+        : 'activity-registration.reject.record';
+    const ref = { type: 'activity_registration' as const, id: registrationId };
+    await this.access.assertCanOrThrow(user, permission, ref);
+    return this.prisma.$transaction(async (tx) => {
+      await this.access.lockActivityForRegistrationCreate(activityId, tx);
+      await this.access.assertSessionReviewAccess(
+        user,
+        activityId,
+        registrationId,
+        permission,
+        authorization,
+        tx,
+      );
+      const header = await this.access.findRegistrationOrThrow(activityId, registrationId, tx);
+      const key = sessionReviewKey(command, user.id);
+      const existing = await tx.activityParticipationRevision.findMany({
+        where: { requestKey: key.requestKey, identity: { activityId } },
+        select: {
+          identityId: true,
+          revision: true,
+          requestHash: true,
+          reviewedByUserId: true,
+          reviewedAt: true,
+          statusCode: true,
+          sourceCode: true,
+          allocationBatchId: true,
+          identity: { select: { registrationId: true, sessionId: true } },
+        },
+        take: 2,
+      });
+      const receipt = sessionDecision(command, user.id, existing);
+      if (receipt) return receipt;
+      if (!['pass', 'pending', 'waitlisted'].includes(header.statusCode)) {
+        throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
+      }
+      await claimAtStatus(tx, {
+        target: 'activityRegistration',
+        id: registrationId,
+        expectedStatus: header.statusCode,
+        invalidStatusBiz: BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID,
+      });
+      const activity = await this.access.findActivityOrThrow(activityId, tx);
+      const policy = this.activityParticipationPolicy.canApprove(activity);
+      if (!policy.allowed) throw new BizException(policy.biz);
+      const identities =
+        await this.registrationLifecycle.lockRegistrationIdentitiesInTransactionTrusted(tx, {
+          activityId,
+          registrationId,
+          memberId: header.memberId,
+        });
+      const identity = identities.find(
+        (row) => row.id === participationIdentityId && row.sessionId === sessionId,
+      );
+      if (
+        !identity ||
+        identity.currentRevision !== expectedIdentityRevision ||
+        identity.currentStatusCode !== 'pending'
+      ) {
+        throw new BizException(BizCode.ACTIVITY_REGISTRATION_STATUS_INVALID);
+      }
+      const [origin] = await tx.$queryRaw<
+        Array<{
+          sessionName: string;
+          registrationRevisionId: string;
+          registrationRevision: number;
+        }>
+      >(Prisma.sql`
+        SELECT s.name AS "sessionName", rr.id AS "registrationRevisionId", rr.revision AS "registrationRevision"
+        FROM "ActivityParticipationRevision" pr
+        JOIN "ActivityRegistrationRevision" rr ON rr."registrationId" = ${registrationId}
+          AND rr."requestKey" = pr."requestKey" AND rr."requestHash" = pr."requestHash"
+        JOIN "ActivitySession" s ON s.id = ${sessionId} AND s."activityId" = ${activityId}
+        JOIN "Activity" a ON a.id = s."activityId" AND a."allocationModeCode" = 'first_come'
+        WHERE pr."identityId" = ${identity.id} AND pr.revision = ${identity.currentRevision}
+          AND pr."statusCode" = 'pending' AND pr."sourceCode" IN ('self','invitation')
+          AND pr."allocationBatchId" IS NULL AND s."deletedAt" IS NULL
+          AND s."statusCode" = 'scheduled' AND s."endAt" >= ${new Date()}
+          AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
+            AND b."scopeTypeCode" = 'session_participation' AND b."scopeId" = s.id)
+          AND EXISTS (SELECT 1 FROM "ActivityCapacityBucket" b WHERE b."activityId" = a.id
+            AND b."scopeTypeCode" = 'activity_person' AND b."scopeId" = a.id)
+        FOR SHARE OF pr, rr, s
+      `);
+      if (!origin) throw new BizException(BizCode.ACTIVITY_REGISTRATION_V11_FLOW_REQUIRED);
+      const reviewedAt = new Date();
+      if (action === 'approve') {
+        await this.access.assertMemberActiveSnapshot(header.memberId, tx);
+        await this.insuranceRequirement.revalidateActivityRegistrationApproval(
+          {
+            id: registrationId,
+            memberId: header.memberId,
+            currentRevision: origin.registrationRevision,
+          },
+          activity,
+          tx,
+        );
+      }
+      const result = await this.registrationLifecycle.reviewSessionInTransactionTrusted(tx, {
+        command,
+        actorUserId: user.id,
+        reviewedAt,
+        identity,
+        identities,
+        key,
+        qualify: async (positions) => {
+          const evaluation = await this.qualificationEvaluator.evaluate({
+            activity,
+            memberId: header.memberId,
+            tx,
+            targets: [...new Set([null, ...positions])].map((positionId) => ({
+              sessionId,
+              positionId,
+            })),
+          });
+          this.qualificationEvaluator.assertNoBlock(evaluation);
+          if (evaluation.snapshotCandidates.length) {
+            await this.qualificationEvaluator.appendSnapshots({
+              evaluation,
+              phase: 'review',
+              registrationRevisionId: origin.registrationRevisionId,
+              identityIdBySession: new Map([[sessionId, identity.id]]),
+              tx,
+            });
+          }
+        },
+      });
+      await this.registrationAuditRecorder.logSessionReview({
+        ...result,
+        activityId,
+        actorUserId: user.id,
+        actorRoleSnap: user.role,
+        action,
+        tx,
+        auditMeta,
+      });
+      await this.notificationProducer.enqueueSessionReview(tx, {
+        ...result,
+        sessionName: origin.sessionName,
+        memberId: header.memberId,
+      });
+      return result;
+    });
+  }
+
   async approve(
     activityId: string,
     id: string,
@@ -271,6 +451,7 @@ export class ActivityRegistrationReviewService {
         await this.access.assertManagedRegistrationAccess(activityId, currentUser, tx);
       }
       const reg = await this.access.findRegistrationOrThrow(activityId, id, tx);
+      await this.assertUnambiguous(tx, reg);
       const observedTransition = this.registrationStateMachine.decide('approve', reg.statusCode);
       if (!observedTransition.allowed) {
         throw new BizException(observedTransition.biz);
@@ -469,6 +650,7 @@ export class ActivityRegistrationReviewService {
         await this.access.assertManagedRegistrationAccess(activityId, currentUser, tx);
       }
       const reg = await this.access.findRegistrationOrThrow(activityId, id, tx);
+      await this.assertUnambiguous(tx, reg);
 
       const transition = this.registrationStateMachine.decide('reject', reg.statusCode);
       if (!transition.allowed) {

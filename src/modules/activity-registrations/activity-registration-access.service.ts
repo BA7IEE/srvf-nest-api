@@ -7,7 +7,10 @@ import { BizException } from '../../common/exceptions/biz.exception';
 import { notDeletedWhere } from '../../common/prisma/soft-delete.util';
 import { PrismaService } from '../../database/prisma.service';
 import {} from '../insurances/insurance-requirement.service';
-import { loadActiveUserIdentityInTx } from '../users/user-active-identity.query';
+import {
+  loadActiveUserIdentityInTx,
+  lockUserMemberIdentityInTx,
+} from '../users/user-active-identity.query';
 import { RbacService } from '../permissions/rbac.service';
 import { AuthzService } from '../authz/authz.service';
 import type { ResourceRef } from '../authz/authz.types';
@@ -153,6 +156,35 @@ export class ActivityRegistrationAccessService {
         await this.findActivityOrThrow(activityId, tx);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async assertSessionReviewAccess(
+    user: CurrentUserPayload,
+    activityId: string,
+    registrationId: string,
+    action: string,
+    authorization: RegistrationAuthorization,
+    tx: PrismaTx,
+  ) {
+    if (authorization === 'managed') {
+      if (!user.memberId) throw new BizException(BizCode.RBAC_FORBIDDEN);
+      await lockUserMemberIdentityInTx(tx, { actorUserId: user.id, actorMemberId: user.memberId });
+      await this.assertMemberActiveSnapshot(user.memberId, tx);
+      await this.assertManagedRegistrationAccess(activityId, user, tx);
+    }
+    const live = await loadActiveUserIdentityInTx(tx, user.id);
+    if (!live || live.role !== user.role || live.memberId !== user.memberId) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+    if (authorization === 'authz' && !(await this.rbac.can(live, action, undefined, tx))) {
+      throw new BizException(BizCode.RBAC_FORBIDDEN);
+    }
+    await this.assertCanOrThrow(
+      live,
+      action,
+      { type: 'activity_registration', id: registrationId },
+      tx,
     );
   }
 

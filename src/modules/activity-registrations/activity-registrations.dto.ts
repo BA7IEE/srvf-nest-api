@@ -5,6 +5,9 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsInt,
+  Min,
+  Matches,
   IsBoolean,
   IsDateString,
   IsIn,
@@ -34,6 +37,80 @@ const parseQueryBoolean = ({ value }: { value: unknown }): unknown =>
 // - **CreateMyRegistrationDto 禁 memberId**(Q-A3:USER 路径 service 强制 currentUser.member.id)
 
 // ============ 出参 ============
+
+export class RegistrationSessionReviewTargetDto {
+  @ApiProperty()
+  sessionId!: string;
+
+  @ApiProperty()
+  sessionName!: string;
+
+  @ApiProperty()
+  participationIdentityId!: string;
+
+  @ApiProperty({ minimum: 1 })
+  identityRevision!: number;
+
+  @ApiProperty()
+  canApprove!: boolean;
+
+  @ApiProperty()
+  canReject!: boolean;
+}
+
+export class RegistrationSessionReviewReceiptDto {
+  @ApiProperty()
+  registrationId!: string;
+
+  @ApiProperty()
+  sessionId!: string;
+
+  @ApiProperty()
+  participationIdentityId!: string;
+
+  @ApiProperty()
+  identityRevision!: number;
+
+  @ApiProperty({ enum: ['pass', 'rejected'] })
+  statusCode!: string;
+
+  @ApiProperty()
+  reviewedAt!: Date;
+}
+
+export class RegistrationSessionCommandDto {
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @Length(8, 64)
+  participationIdentityId!: string;
+
+  @ApiProperty({ minimum: 1 })
+  @IsInt()
+  @Min(1)
+  expectedIdentityRevision!: number;
+
+  @ApiProperty({ minLength: 1, maxLength: 128 })
+  @IsString()
+  @Length(1, 128)
+  @Matches(/\S/u)
+  operationKey!: string;
+}
+
+export class RegistrationSessionApproveDto extends RegistrationSessionCommandDto {
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reviewNote?: string;
+}
+
+export class RegistrationSessionRejectDto extends RegistrationSessionCommandDto {
+  @ApiProperty({ minLength: 1, maxLength: 500 })
+  @IsString()
+  @Length(1, 500)
+  @Matches(/\S/u)
+  reviewNote!: string;
+}
 
 export class ActivityRegistrationActivityPositionDto {
   @ApiProperty({ description: '活动岗位 ActivityPosition.id' })
@@ -101,6 +178,12 @@ export class ActivityRegistrationResponseDto {
 
 // 列表精简版:可嵌套 Member 简要(memberNo / realName / nickname / label)。
 export class ActivityRegistrationListItemDto {
+  @ApiPropertyOptional({
+    description: '可逐场办理的待审申请',
+    type: () => [RegistrationSessionReviewTargetDto],
+  })
+  reviewTargets?: RegistrationSessionReviewTargetDto[];
+
   @ApiProperty({ description: '主键' })
   id!: string;
 
@@ -208,6 +291,12 @@ export class AdminRegistrationExpandedActivityDto {
 // 同 surface 也保持物理隔离,避免列表项字段集隐式耦合)。
 // F2/B1(路线图 §4;D6 拍板):+可选 member / activity(expand 命中时才出现;默认响应形状不变)。
 export class AdminRegistrationListItemDto {
+  @ApiPropertyOptional({
+    description: '可逐场办理的待审申请',
+    type: () => [RegistrationSessionReviewTargetDto],
+  })
+  reviewTargets?: RegistrationSessionReviewTargetDto[];
+
   @ApiProperty({ description: '主键' })
   id!: string;
 
@@ -432,7 +521,7 @@ export class CancelRegistrationDto {
 // (listForMemberAdmin)复用**——新字段在这两个端点上溢出但不生效(仅 listAllForAdmin/B1 消费),
 // 沿路线图 §"嵌套轴共享 list DTO 可接受溢出" 拍板,OpenAPI 描述已如实注明。旧字段/响应形状不变
 // (additive)。
-export class ListRegistrationsQueryDto extends PaginationQueryDto {
+export class ListMemberRegistrationsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: '按报名状态过滤', maxLength: 64 })
   @IsOptional()
   @IsString()
@@ -524,6 +613,15 @@ export class ListRegistrationsQueryDto extends PaginationQueryDto {
   expand?: string;
 }
 
+// 仅活动报名与跨活动工作台可按场次待审筛选。
+export class ListRegistrationsQueryDto extends ListMemberRegistrationsQueryDto {
+  @ApiPropertyOptional({ description: '仅返回有可办理待审场次的报名，不改变 statusCode 含义' })
+  @IsOptional()
+  @Transform(parseQueryBoolean)
+  @IsBoolean()
+  reviewPendingOnly?: boolean;
+}
+
 // 队员端 /me 列表:按 statusCode 过滤(可选)。
 export class ListMyRegistrationsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ description: '按报名状态过滤', maxLength: 64 })
@@ -598,4 +696,11 @@ export class AdminActivityRegistrationsPageDto extends PageResultDto<ActivityReg
 
   @ApiProperty({ description: '当前活动的下载按钮提示，下载时仍按当时的查看权和导出权核验' })
   canExport!: boolean;
+}
+
+export class RegistrationSessionParamsDto extends ActivityRegistrationIdParamDto {
+  @ApiProperty({ minLength: 8, maxLength: 64 })
+  @IsString()
+  @Length(8, 64)
+  sessionId!: string;
 }

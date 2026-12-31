@@ -569,6 +569,14 @@ const EXPECTED_ROUTES: ReadonlyArray<
     '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/approve',
   ],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/reject'],
+  [
+    'patch',
+    '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/sessions/{sessionId}/approve',
+  ],
+  [
+    'patch',
+    '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/sessions/{sessionId}/reject',
+  ],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/cancel'],
   ['post', '/api/app/v1/my/managed-activities/{activityId}/registrations/{registrationId}/reopen'],
   ['patch', '/api/app/v1/my/managed-activities/{activityId}/registrations/bulk-approve'],
@@ -952,6 +960,11 @@ const EXPECTED_ROUTES: ReadonlyArray<
   ],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/approve'],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/reject'],
+  [
+    'patch',
+    '/api/admin/v1/activities/{activityId}/registrations/{id}/sessions/{sessionId}/approve',
+  ],
+  ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/sessions/{sessionId}/reject'],
   ['patch', '/api/admin/v1/activities/{activityId}/registrations/{id}/cancel'],
   ['post', '/api/admin/v1/activities/{activityId}/registrations/{id}/reopen'],
   // 活动自助 GPS 签到 F3：Admin 证据分页 + 只读考勤提交草稿；两路复用

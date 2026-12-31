@@ -12,6 +12,7 @@ import { PageResultDto } from '../../../common/dto/pagination.dto';
 import { BizCode } from '../../../common/exceptions/biz-code.constant';
 import {
   AdminRegistrationListItemDto,
+  ListMemberRegistrationsQueryDto,
   ListRegistrationsQueryDto,
 } from '../activity-registrations.dto';
 import { ActivityRegistrationsService } from '../activity-registrations.service';
@@ -80,7 +81,7 @@ export class AdminMemberRegistrationsController {
   )
   listForMember(
     @Param('memberId') memberId: string,
-    @Query() query: ListRegistrationsQueryDto,
+    @Query() query: ListMemberRegistrationsQueryDto,
     @CurrentUser() currentUser: CurrentUserPayload,
   ): Promise<PageResultDto<AdminRegistrationListItemDto>> {
     return this.service.listForMemberAdmin(memberId, query, currentUser);

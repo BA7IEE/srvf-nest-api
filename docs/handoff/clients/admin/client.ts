@@ -2,7 +2,7 @@
 // surface: Admin 管理后台
 // contractVersion: 0.72.0
 // generatorVersion: 1.0.0
-// inputDigest: sha256:cbdc7f924b184efe38d23f8730cdc820cd222045463bd5e1c900879f6ba5f557
+// inputDigest: sha256:77c28b2f2db17646ee3f4988a5eab7070d7894c29bd96b31efe534c00983fe3d
 //
 // ⚠️ 本文件**只有类型与调用签名**:不含 baseURL、不含令牌、不含任何鉴权逻辑。
 //    登录态怎么带、令牌怎么刷新,由消费方在注入的 Fetcher 里自理
@@ -392,6 +392,10 @@ import type {
   RecruitmentStatsTodayDto,
   RegistrationAttachmentDto,
   RegistrationFormChoiceInputDto,
+  RegistrationSessionApproveDto,
+  RegistrationSessionRejectDto,
+  RegistrationSessionReviewReceiptDto,
+  RegistrationSessionReviewTargetDto,
   RejectCertificateDto,
   RejectRegistrationDto,
   ReplaceMemberAudienceTagsDto,
@@ -570,7 +574,7 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<ActivityReconciliationDto>({ method: "GET", path: `/api/admin/v1/activities/${activityId}/reconciliation` });
     },
     /** 列出该活动所有报名(分页;含已取消 / 已拒绝) [rbac: activity-registration.read.record] */
-    ActivityRegistrationsAdminControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string; "q"?: string; "memberQ"?: string; "activityQ"?: string; "memberId"?: string; "activityId"?: string; "organizationId"?: string; "includeDescendants"?: boolean; "dateFrom"?: string; "dateTo"?: string; "expand"?: string }): Promise<ApiEnvelope<AdminActivityRegistrationsPageDto>> {
+    ActivityRegistrationsAdminControllerList(activityId: string, query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string; "q"?: string; "memberQ"?: string; "activityQ"?: string; "memberId"?: string; "activityId"?: string; "organizationId"?: string; "includeDescendants"?: boolean; "dateFrom"?: string; "dateTo"?: string; "expand"?: string; "reviewPendingOnly"?: boolean }): Promise<ApiEnvelope<AdminActivityRegistrationsPageDto>> {
       return fetcher<AdminActivityRegistrationsPageDto>({ method: "GET", path: `/api/admin/v1/activities/${activityId}/registrations`, query });
     },
     /** ADMIN 代报名(Q-A3 与 USER 自助拆开;必填 memberId;校验 capacity + 公开报名 + 未重复) [rbac: activity-registration.create.record] */
@@ -612,6 +616,14 @@ export function createAdminClient(fetcher: Fetcher) {
     /** 撤销驳回、回待审(reject → pending;清空审核字段;不发通知) [rbac: activity-registration.reopen.record] */
     ActivityRegistrationsAdminControllerReopen(activityId: string, id: string): Promise<ApiEnvelope<ActivityRegistrationResponseDto>> {
       return fetcher<ActivityRegistrationResponseDto>({ method: "POST", path: `/api/admin/v1/activities/${activityId}/registrations/${id}/reopen` });
+    },
+    /** 通过指定场次的待审报名 [rbac: activity-registration.approve.record] */
+    ActivityRegistrationsAdminControllerApproveSession(activityId: string, id: string, sessionId: string, body: RegistrationSessionApproveDto): Promise<ApiEnvelope<RegistrationSessionReviewReceiptDto>> {
+      return fetcher<RegistrationSessionReviewReceiptDto>({ method: "PATCH", path: `/api/admin/v1/activities/${activityId}/registrations/${id}/sessions/${sessionId}/approve`, body });
+    },
+    /** 拒绝指定场次的待审报名 [rbac: activity-registration.reject.record] */
+    ActivityRegistrationsAdminControllerRejectSession(activityId: string, id: string, sessionId: string, body: RegistrationSessionRejectDto): Promise<ApiEnvelope<RegistrationSessionReviewReceiptDto>> {
+      return fetcher<RegistrationSessionReviewReceiptDto>({ method: "PATCH", path: `/api/admin/v1/activities/${activityId}/registrations/${id}/sessions/${sessionId}/reject`, body });
     },
     /** 查看活动当前负责人和协办人 [rbac: activity-responsibility.override.record] */
     AdminActivityResponsibilitiesControllerList(activityId: string): Promise<ApiEnvelope<ActivityResponsibilitiesResponseDto>> {
@@ -1618,7 +1630,7 @@ export function createAdminClient(fetcher: Fetcher) {
       return fetcher<RecruitmentCycleStatsDto>({ method: "GET", path: `/api/admin/v1/recruitment/cycles/${id}/stats` });
     },
     /** 跨活动报名横扫(审批工作台;分页 + 可选 statusCode/q/memberQ/activityQ/memberId/activityId/organizationId/includeDescendants/dateFrom/dateTo/expand=member,activity;脱离 :activityId 路径段;item 带 activity 上下文) [rbac: activity-registration.read.record] */
-    AdminRegistrationsControllerListAll(query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string; "q"?: string; "memberQ"?: string; "activityQ"?: string; "memberId"?: string; "activityId"?: string; "organizationId"?: string; "includeDescendants"?: boolean; "dateFrom"?: string; "dateTo"?: string; "expand"?: string }): Promise<ApiEnvelope<PageResultDto & { "items": AdminRegistrationListItemDto[] }>> {
+    AdminRegistrationsControllerListAll(query?: { "page"?: number; "pageSize"?: number; "statusCode"?: string; "q"?: string; "memberQ"?: string; "activityQ"?: string; "memberId"?: string; "activityId"?: string; "organizationId"?: string; "includeDescendants"?: boolean; "dateFrom"?: string; "dateTo"?: string; "expand"?: string; "reviewPendingOnly"?: boolean }): Promise<ApiEnvelope<PageResultDto & { "items": AdminRegistrationListItemDto[] }>> {
       return fetcher<PageResultDto & { "items": AdminRegistrationListItemDto[] }>({ method: "GET", path: "/api/admin/v1/registrations", query });
     },
     /** 列角色绑定(可按 principalType × principalId × role × scopeType × status 过滤;含 scoped 各型) [rbac: role-binding.read.record] */
