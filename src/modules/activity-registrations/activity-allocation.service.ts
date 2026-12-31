@@ -1,3 +1,4 @@
+import { reconcileRegistrationHeaders, restoreReviewQueue } from './activity-review-queue';
 import {
   reviewPlans,
   sessionApplication,
@@ -501,7 +502,7 @@ export class ActivityAllocationService {
         input.occurredAt,
       );
     }
-    await this.reconcileRegistrationHeaders(tx, new Set(outcomesByRegistration.keys()));
+    await reconcileRegistrationHeaders(tx, new Set(outcomesByRegistration.keys()));
     for (const [registrationId, outcomeCounts] of [...outcomesByRegistration.entries()].sort(
       ([left], [right]) => compareUtf8(left, right),
     )) {
@@ -552,75 +553,13 @@ export class ActivityAllocationService {
     `);
     if (!exited.length) return false;
     const activity = await this.lockActivity(tx, input.activityId);
-    if (activity.statusCode !== 'published' || activity.endAt <= input.promotedAt) return true;
-    if (
-      await tx.evidenceSeal.findFirst({
-        where: { activityId: activity.id, statusCode: 'active' },
-        select: { id: true },
-      })
-    )
-      return true;
-    const plan = (await reviewPlans(tx, [activity.id], false, input.promotedAt)).get(activity.id);
-    if (!plan) return true;
-    const promoted = new Map<string, { registrationId: string; memberId: string }>();
-    for (const row of plan.queue) {
-      if (row.statusCode !== 'waitlisted' || !plan.allowed(row)) continue;
-      if (!(await this.promotionCandidateStillLive(tx, row.memberId))) continue;
-      // 这里只恢复人工审核入口。资料失效的队首仍须能被拒绝或撤回，不能跳过或占实位。
-      // 通过时由新旧审批命令在锁内重新核验资格和实际容量。
-      const revision = row.revision + 1;
-      await tx.activityParticipationRevision.create({
-        data: {
-          identityId: row.id,
-          revision,
-          statusCode: 'pending',
-          positionId: row.positionId,
-          preferenceSnapshot: row.preferenceSnapshot ?? Prisma.JsonNull,
-          effectiveAt: input.promotedAt,
-          createdByUserId: input.actorUser.id,
-          sourceCode: row.sourceCode,
-          requestKey: row.requestKey,
-          requestHash: row.requestHash,
-        },
-      });
-      const changed = await tx.activityParticipationIdentity.updateMany({
-        where: {
-          id: row.id,
-          currentRevision: row.revision,
-          currentStatusCode: 'waitlisted',
-          version: row.version,
-          capacityReservationId: null,
-          currentPositionId: null,
-          populationIncluded: false,
-        },
-        data: {
-          currentRevision: revision,
-          currentStatusCode: 'pending',
-          version: { increment: 1 },
-        },
-      });
-      if (changed.count !== 1)
-        throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
-      promoted.set(row.registrationId, {
-        registrationId: row.registrationId,
-        memberId: row.memberId,
-      });
-      await this.registrationAudit.logAllocationPromotion({
-        registrationId: row.registrationId,
-        activityId: activity.id,
-        allocationBatchId: null,
-        modeCode: 'first_come',
-        actorUserId: input.actorUser.id,
-        actorRoleSnap: input.actorUser.role,
-        tx,
-        auditMeta: input.auditMeta,
+    const promoted = await restoreReviewQueue(tx, activity, input, this.registrationAudit);
+    if (promoted.length) {
+      await this.notifications.enqueueWaitlistPromotions(tx, {
+        activityTitle: activity.title,
+        promoted,
       });
     }
-    await this.reconcileRegistrationHeaders(tx, new Set(promoted.keys()));
-    await this.notifications.enqueueWaitlistPromotions(tx, {
-      activityTitle: activity.title,
-      promoted: [...promoted.values()],
-    });
     return true;
   }
 
@@ -796,7 +735,7 @@ export class ActivityAllocationService {
         input.promotedAt,
       );
     }
-    await this.reconcileRegistrationHeaders(tx, touchedRegistrations);
+    await reconcileRegistrationHeaders(tx, touchedRegistrations);
     return { handled: true, activityTitle: activity.title, promoted };
   }
 
@@ -1006,7 +945,7 @@ export class ActivityAllocationService {
         if (populationChanged) {
           await this.lifecycle.incrementPopulationRevisionInTransactionTrusted(tx, activityId, now);
         }
-        await this.reconcileRegistrationHeaders(tx, touchedRegistrationIds);
+        await reconcileRegistrationHeaders(tx, touchedRegistrationIds);
         const committed = await tx.activityAllocationBatch.updateMany({
           where: { id: batch.id, statusCode: 'preparing' },
           data: {
@@ -1161,7 +1100,7 @@ export class ActivityAllocationService {
         if (populationChanged) {
           await this.lifecycle.incrementPopulationRevisionInTransactionTrusted(tx, activityId, now);
         }
-        await this.reconcileRegistrationHeaders(tx, registrationIds);
+        await reconcileRegistrationHeaders(tx, registrationIds);
         const voided = await tx.activityAllocationBatch.updateMany({
           where: { id: batch.id, statusCode: batch.statusCode },
           data: { statusCode: 'voided', voidReason: reason, voidedAt: now },
@@ -1473,39 +1412,6 @@ export class ActivityAllocationService {
       activityTitle: input.activity.title,
       resultCode: input.resultCode,
     });
-  }
-
-  private async reconcileRegistrationHeaders(
-    tx: PrismaTx,
-    registrationIds: ReadonlySet<string>,
-  ): Promise<void> {
-    for (const registrationId of [...registrationIds].sort(compareUtf8)) {
-      const identities = await tx.activityParticipationIdentity.findMany({
-        where: { registrationId },
-        select: { currentStatusCode: true },
-      });
-      if (identities.length === 0)
-        throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
-      const statuses = identities.map((identity) => identity.currentStatusCode);
-      const statusCode = statuses.some(
-        (status) => status === 'pass' || status === 'attended' || status === 'settled',
-      )
-        ? 'pass'
-        : statuses.some((status) => status === 'pending')
-          ? 'pending'
-          : statuses.some((status) => status === 'waitlisted')
-            ? 'waitlisted'
-            : 'reject';
-      const updated = await tx.activityRegistration.updateMany({
-        where: { id: registrationId, deletedAt: null },
-        data: {
-          statusCode,
-          statusSummaryCode: statusCode === 'reject' ? 'not_selected' : 'active',
-        },
-      });
-      if (updated.count !== 1)
-        throw new BizException(BizCode.ACTIVITY_CAPACITY_RECONCILIATION_FAILED);
-    }
   }
 
   private async assertAction(

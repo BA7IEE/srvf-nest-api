@@ -8,6 +8,7 @@ import { PrismaService } from '../../src/database/prisma.service';
 import { PUBLISHED_ACTIVITY_DISPLAY_FIELDS } from '../../src/modules/activities/activities.service';
 import { computeActivityTemplateDefinitionHash } from '../../src/modules/activities/activity-template-definition';
 import { readRecipientFreezeStamp } from '../../src/modules/activities/activity-recipient-freeze';
+import { ActivityNotificationProducer } from '../../src/modules/activities/activity-notification-producer';
 import { NotificationOutboxWorker } from '../../src/modules/notifications/notification-outbox.worker';
 import { loginAs } from '../fixtures/auth.fixture';
 import { grantBizAdminToUser, seedBizAdminPermissionsAndRole } from '../fixtures/biz-admin.fixture';
@@ -891,6 +892,356 @@ describe('batch3 slice2 activity publish proposal workflow', () => {
       .set('Authorization', reviewerAuth)
       .send({ requiresInsuranceConfirmed: true, operationKey: 'batch3-2-approve-stale' });
     expectBizError(stale, BizCode.ACTIVITY_PUBLISH_REVIEW_EXPECTED_SNAPSHOT_MISMATCH);
+  });
+
+  it('直接扩场只唤起本场队首，写入通知后失败则整笔回滚', async () => {
+    const { activityId, sessionId } = await createDraftWithLiveSession();
+    const other = await createLiveSession(activityId, 'unaffected');
+    const root = '/api/app/v1/my/managed-activities/' + activityId;
+    const direct = '/api/app/v1/my/managed-activities/effective/' + activityId;
+    const post = (path: string, auth: string, body: object) =>
+      request(httpServer(app)).post(path).set('Authorization', auth).send(body);
+    const { title } = await prisma.activity.update({
+      where: { id: activityId },
+      data: { capacity: 4 },
+    });
+    await prisma.activitySession.updateMany({
+      where: { activityId },
+      data: { capacity: 1 },
+    });
+    const initial = await post(root + '/publish-reviews', creatorAuth, {
+      operationKey: 'initial-' + activityId,
+      confirmation: true,
+    }).expect(200);
+    await post(
+      '/api/admin/v1/activity-publish-reviews/' + initial.body.data.id + '/approve',
+      reviewerAuth,
+      {
+        operationKey: 'initial-approve-' + activityId,
+      },
+    ).expect(200);
+
+    async function join(target: string, suffix: string, status: string) {
+      const key = 'direct-exp-' + suffix;
+      const user = await createTestUser(app, { username: key, role: Role.USER });
+      const member = await prisma.member.create({
+        data: { memberNo: key, ...memberIdentityData(key), gradeCode: 'level-3' },
+      });
+      await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+      const auth = (await loginAs(app, user.username)).authHeader;
+      const invite = await post(root + '/invitations', creatorAuth, {
+        sessionId: target,
+        memberId: member.id,
+        expiresAt: '2099-07-30T12:00:00.000Z',
+      }).expect(201);
+      await post(
+        '/api/app/v1/my/activity-invitations/' + invite.body.data.invitationId + '/accept',
+        auth,
+        {
+          operationKey: 'accept-' + key,
+          formVersion: null,
+          answers: [],
+          preferences: [{ sessionId: target, positionIds: [] }],
+        },
+      ).expect(201);
+      const row = await prisma.activityParticipationIdentity.findFirstOrThrow({
+        where: { activityId, sessionId: target, memberId: member.id },
+      });
+      expect(row.currentStatusCode).toBe(status);
+      return row;
+    }
+    await join(other, 'other-holder', 'pass');
+    const untouched = await join(other, 'other-first', 'waitlisted');
+    await join(sessionId, 'holder', 'pass');
+    const first = await join(sessionId, 'first', 'waitlisted');
+    const ids = [first.registrationId, untouched.registrationId];
+    const inspect = async () => ({
+      root: await prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
+      sessions: await prisma.activitySession.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      buckets: await prisma.activityCapacityBucket.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      occupied: await prisma.capacityReservation.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      identities: await prisma.activityParticipationIdentity.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      revisions: await prisma.activityParticipationRevision.count({
+        where: { identityId: { in: [first.id, untouched.id] } },
+      }),
+      headers: await prisma.activityRegistration.findMany({
+        where: { activityId },
+        orderBy: { id: 'asc' },
+      }),
+      reviews: await prisma.activityPublishReview.count({ where: { activityId } }),
+      audits: await prisma.auditLog.count({
+        where: { event: 'registration.review', resourceId: { in: ids } },
+      }),
+      notices: await prisma.notificationOutboxIntent.findMany({
+        where: { aggregateId: { in: ids }, eventKey: { startsWith: 'waitlist-promote:' } },
+        select: { eventKey: true, destinationRef: true, payload: true },
+      }),
+    });
+    const before = await inspect();
+    expect(before.notices).toEqual([]);
+    const change = { intent: 'change_now', change: { sessionId, capacity: 2 } };
+    const preview = await post(direct + '/preview', creatorAuth, change).expect(200);
+    const confirm = () =>
+      post(direct + '/confirm', creatorAuth, {
+        ...change,
+        confirmation: true,
+        operationKey: 'direct-expand-' + activityId,
+        expectedSnapshotHash: preview.body.data.snapshotHash,
+      });
+    expect(await inspect()).toEqual(before);
+    const producer = app.get(ActivityNotificationProducer);
+    const enqueue = producer.enqueueWaitlistPromotions.bind(producer);
+    let wrote = false;
+    const failure = jest
+      .spyOn(producer, 'enqueueWaitlistPromotions')
+      .mockImplementationOnce(async (tx, input) => {
+        await enqueue(tx, input);
+        wrote =
+          (await tx.notificationOutboxIntent.count({
+            where: {
+              aggregateId: first.registrationId,
+              eventKey: { startsWith: 'waitlist-promote:' },
+            },
+          })) === 1;
+        throw new Error('rollback after enqueue');
+      });
+    try {
+      await confirm().expect(500);
+      expect(wrote).toBe(true);
+    } finally {
+      failure.mockRestore();
+    }
+    expect(await inspect()).toEqual(before);
+    const receipt = await confirm().expect(200);
+    const after = await inspect();
+    expect(after.occupied).toEqual(before.occupied);
+    expect(after.buckets.find((b) => b.scopeId === sessionId)).toMatchObject({
+      capacity: 2,
+      occupied: 1,
+    });
+    expect(after.buckets.filter((b) => b.scopeId !== sessionId)).toEqual(
+      before.buckets.filter((b) => b.scopeId !== sessionId),
+    );
+    expect(after.identities.filter((i) => i.id !== first.id)).toEqual(
+      before.identities.filter((i) => i.id !== first.id),
+    );
+    expect(after.identities.find((i) => i.id === first.id)).toMatchObject({
+      currentStatusCode: 'pending',
+      currentRevision: first.currentRevision + 1,
+      populationIncluded: false,
+      capacityReservationId: null,
+    });
+    expect(after.revisions).toBe(before.revisions + 1);
+    expect(after.audits).toBe(before.audits + 1);
+    expect(after.reviews).toBe(before.reviews + 1);
+    expect(after.notices).toHaveLength(1);
+    expect(after.notices[0].destinationRef).toBe(first.memberId);
+    expect(after.notices[0].payload).toMatchObject({
+      title: '候补已递补',
+      body: '您报名的「' + title + '」已从候补递补，现已进入待审核。',
+    });
+    const version = 'direct:' + receipt.body.data.receiptId;
+    expect(readRecipientFreezeStamp(after.notices[0].payload)).toMatchObject({
+      cohortKey: 'waitlist-promote:' + version,
+      basisKind: 'registration-roster',
+      basisRef: [version],
+      cohortSize: 1,
+    });
+    expect((await confirm().expect(200)).body.data).toEqual(receipt.body.data);
+    expect(await inspect()).toEqual(after);
+  });
+
+  // Only the formal change proposal accepts positions.update. All four applicants accept real invites.
+  it.each(['reject', 'withdraw'])('纯岗位扩容只恢复第一人，%s 后恢复第二人', async (exit) => {
+    const { activityId, sessionId } = await createDraftWithLiveSession();
+    const root = '/api/app/v1/my/managed-activities/' + activityId;
+    const post = (path: string, auth: string, body: object) =>
+      request(httpServer(app)).post(path).set('Authorization', auth).send(body);
+    // Fixture only before publication. Neither the accepted applications nor the projected buckets are seeded.
+    await prisma.activity.update({ where: { id: activityId }, data: { capacity: 4 } });
+    await prisma.activitySession.update({ where: { id: sessionId }, data: { capacity: 3 } });
+    const positionId = await createSessionPosition(activityId, sessionId, 'expand');
+    await prisma.activitySessionPosition.update({
+      where: { id: positionId },
+      data: { capacity: 1 },
+    });
+    const initial = await post(root + '/publish-reviews', creatorAuth, {
+      operationKey: 'publish-' + activityId,
+      confirmation: true,
+    }).expect(200);
+    const approve = (id: string) =>
+      post('/api/admin/v1/activity-publish-reviews/' + id + '/approve', reviewerAuth, {
+        operationKey: 'approve-' + id,
+      }).expect(200);
+    await approve(initial.body.data.id as string);
+    async function accept(i: number) {
+      const key = 'exp-' + exit + '-' + i;
+      const user = await createTestUser(app, { username: key, role: Role.USER });
+      const member = await prisma.member.create({
+        data: { memberNo: key, ...memberIdentityData(key), gradeCode: 'level-3' },
+      });
+      await prisma.user.update({ where: { id: user.id }, data: { memberId: member.id } });
+      const auth = (await loginAs(app, key)).authHeader;
+      const invite = await post(root + '/invitations', creatorAuth, {
+        sessionId,
+        positionId,
+        memberId: member.id,
+        expiresAt: '2099-07-30T12:00:00.000Z',
+      }).expect(201);
+      await post(
+        '/api/app/v1/my/activity-invitations/' + invite.body.data.invitationId + '/accept',
+        auth,
+        {
+          operationKey: 'accept-' + key,
+          formVersion: null,
+          answers: [],
+          preferences: [{ sessionId, positionIds: [positionId] }],
+        },
+      ).expect(201);
+      const read = () =>
+        prisma.activityParticipationIdentity.findFirstOrThrow({
+          where: { activityId, sessionId, memberId: member.id },
+        });
+      const identity = await read();
+      expect(identity.currentStatusCode).toBe(i === 0 ? 'pass' : 'waitlisted');
+      return { auth, read, id: identity.registrationId, identity };
+    }
+    const holder = await accept(0),
+      first = await accept(1),
+      second = await accept(2);
+    const list = async () =>
+      (
+        await request(httpServer(app))
+          .get(root + '/registrations?reviewPendingOnly=true&pageSize=1')
+          .set('Authorization', creatorAuth)
+          .expect(200)
+      ).body.data;
+    const occupied = () =>
+      prisma.capacityReservation.findMany({
+        where: { bucket: { activityId }, status: 'active' },
+        orderBy: { id: 'asc' },
+      });
+    const before = await occupied();
+    expect(before).toHaveLength(3);
+    const proposal = await post(root + '/change-reviews', creatorAuth, {
+      operationKey: 'expand-' + activityId,
+      confirmation: true,
+      activityPatch: {},
+      sessions: { create: [], update: [], cancel: [] },
+      positions: { create: [], update: [{ sessionId, positionId, capacity: 2 }], cancel: [] },
+    }).expect(200);
+    expect((await list()).total).toBe(0);
+    expect(await first.read()).toEqual(first.identity);
+    const id = proposal.body.data.id as string;
+    const receipt = await approve(id);
+    expect(
+      await prisma.activityCapacityBucket.findFirstOrThrow({
+        where: { activityId, scopeId: positionId },
+      }),
+    ).toMatchObject({ capacity: 2, occupied: 1 });
+    const assertHead = async (person: typeof first) => {
+      const page = await list();
+      expect(page.total).toBe(1);
+      expect(page.items[0]).toMatchObject({
+        registrationId: person.id,
+        reviewTargets: [
+          {
+            participationIdentityId: person.identity.id,
+            sessionId,
+            canApprove: true,
+            canReject: true,
+          },
+        ],
+      });
+      expect(await person.read()).toMatchObject({
+        currentStatusCode: 'pending',
+        currentRevision: person.identity.currentRevision + 1,
+        populationIncluded: false,
+        capacityReservationId: null,
+      });
+      expect(await occupied()).toEqual(before);
+      expect(await holder.read()).toEqual(holder.identity);
+      expect(
+        await prisma.notificationOutboxIntent.count({
+          where: { aggregateId: person.id, eventKey: { startsWith: 'waitlist-promote:' } },
+        }),
+      ).toBe(1);
+      const notice = await prisma.notificationOutboxIntent.findFirstOrThrow({
+        where: { aggregateId: person.id, eventKey: { startsWith: 'waitlist-promote:' } },
+        select: { destinationRef: true, payload: true },
+      });
+      expect(notice.destinationRef).toBe(person.identity.memberId);
+      expect(notice.payload).toMatchObject({
+        title: '候补已递补',
+        body: '您报名的「第 3 批发布提案活动 ' + sequence + '」已从候补递补，现已进入待审核。',
+      });
+      if (person.id === first.id) {
+        expect(readRecipientFreezeStamp(notice.payload)).toMatchObject({
+          cohortKey: 'waitlist-promote:review:' + id,
+          basisKind: 'registration-roster',
+          basisRef: ['review:' + id],
+          cohortSize: 1,
+        });
+      }
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            resourceId: person.id,
+            event: 'registration.review',
+            context: { path: ['extra', 'operation'], equals: 'allocation_promotion' },
+          },
+        }),
+      ).toBe(1);
+    };
+    await assertHead(first);
+    expect((await approve(id)).body.data).toEqual(receipt.body.data);
+    await assertHead(first);
+    expect(await second.read()).toEqual(second.identity);
+    const late = await accept(3);
+    await assertHead(first);
+    if (exit === 'reject')
+      await request(httpServer(app))
+        .patch(root + '/registrations/' + first.id + '/sessions/' + sessionId + '/reject')
+        .set('Authorization', creatorAuth)
+        .send({
+          participationIdentityId: first.identity.id,
+          expectedIdentityRevision: (await first.read()).currentRevision,
+          operationKey: 'reject-' + first.id,
+          reviewNote: '拒绝',
+        })
+        .expect(200);
+    else
+      await request(httpServer(app))
+        .patch('/api/app/v1/my/registrations/' + first.id + '/cancel')
+        .set('Authorization', first.auth)
+        .send({ cancelReason: '退出' })
+        .expect(200);
+    await assertHead(second);
+    expect(await late.read()).toEqual(late.identity);
+    await request(httpServer(app))
+      .patch(root + '/registrations/' + second.id + '/sessions/' + sessionId + '/approve')
+      .set('Authorization', creatorAuth)
+      .send({
+        participationIdentityId: second.identity.id,
+        expectedIdentityRevision: (await second.read()).currentRevision,
+        operationKey: 'approve-' + second.id,
+      })
+      .expect(200);
+    expect((await second.read()).currentStatusCode).toBe('pass');
+    expect(await occupied()).toHaveLength(6);
+    expect(await late.read()).toEqual(late.identity);
   });
 
   it('AUD-0043 freezes the active signup roster when an approved change reschedules an activity', async () => {
