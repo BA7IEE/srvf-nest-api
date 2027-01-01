@@ -15,20 +15,26 @@ export function captureCommand(isolated: boolean): string[] {
     : ['exec', 'tsx'];
 }
 
+type CaptureWorkerName = 'app_test_w1' | `app_test_${string}_w1`;
+
+function isCaptureWorkerName(name: string): name is CaptureWorkerName {
+  return name.length <= 63 && /^app_test(?:_[a-z0-9]+)*_w1$/.test(name);
+}
+
 // The default offline fixture is not the dedicated E4 run. Its evidence binds to
 // the actual in-band worker, without replacing the checkout's full allowlist.
 export function captureWorker(
   env: NodeJS.ProcessEnv,
   receipt: Pick<Instance, 'id' | 'scope' | 'engine' | 'port'>,
   worker: string,
-): string {
+): CaptureWorkerName {
   if (
     runtimeTarget(env) !== receipt.id ||
     receipt.engine.split('|')[0] !== env.DOCKER_HOST ||
     env.SRVF_TEST_RUN_SCOPE !== receipt.scope ||
     !receipt.scope.split(',').includes(worker) ||
     env.JEST_WORKER_ID !== '1' ||
-    !worker.endsWith('_w1') ||
+    !isCaptureWorkerName(worker) ||
     (env.SRVF_E4_W98 !== undefined && env.SRVF_E4_W98 !== '0') ||
     env.SRVF_E4_LOCAL_ISOLATED ||
     env.SRVF_E4_GITHUB_ISOLATED ||

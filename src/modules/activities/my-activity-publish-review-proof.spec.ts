@@ -1,3 +1,4 @@
+import { ownedReviewQuery, pendingReviewsQuery } from './my-activity-publish-review.query';
 import { measurePage } from '../../../test/helpers/my-activity-publish-review-proof.cases';
 
 const audit = {
@@ -114,4 +115,22 @@ it('leaves 499 per loop and 500 once alone and keeps both final summaries', asyn
     'MY_PENDING_REVIEW_COST',
     expect.stringContaining('"executionMs":[2,3,6]'),
   );
+});
+
+it('bounds the other-resource receipt scan before joining candidates on list pages only', () => {
+  const actor = { userId: 'synthetic-user', memberId: 'synthetic-member' };
+  const list = pendingReviewsQuery(actor, { page: 2, pageSize: 2 });
+  expect(list.sql).toMatch(/by_resource AS MATERIALIZED \(\s*SELECT s\.\* FROM submissions s/);
+  expect(list.sql).toContain('jsonb_object_agg("activityId", true) FROM candidates');
+  expect(list.sql).toContain('JOIN by_resource s ON s."resourceType"');
+  expect(list.sql).not.toContain('JOIN submissions s ON');
+  expect(list.sql).toContain("s.extra->>'reviewId' IS DISTINCT FROM c.id");
+  expect(list.sql).toContain('UNION ALL');
+  expect(list.sql).toContain('count(*) OVER (PARTITION BY id) AS copies');
+  const locked = ownedReviewQuery(actor, {
+    activityId: 'synthetic-activity',
+    reviewId: 'synthetic-review',
+  });
+  expect(locked.sql).not.toContain('by_resource');
+  expect(locked.sql).toContain('JOIN submissions s ON s."resourceType"');
 });

@@ -1,4 +1,4 @@
-import { composePostgres, runtimeTarget } from './test-postgres';
+import { bindWorkerUrl, composePostgres, instanceReceipt, runtimeTarget } from './test-postgres';
 import { guardedChildProcesses } from './postgres-subprocess';
 import { loadTestEnv } from './load-env';
 import { assertTestDatabaseUrl } from './test-db';
@@ -16,6 +16,7 @@ if (!/^[1-9][0-9]?$/.test(process.env.JEST_WORKER_ID ?? ''))
 loadTestEnv();
 assertTestDatabaseUrl(process.env.DATABASE_URL);
 if (runtimeTarget() !== composePostgres) {
+  bindWorkerUrl(instanceReceipt().port);
   jest.doMock('node:child_process', guardedChildProcesses);
   jest.doMock('child_process', guardedChildProcesses);
 }

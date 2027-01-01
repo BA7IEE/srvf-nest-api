@@ -67,7 +67,7 @@ export function resolveE4ValidationScope(
 }
 
 const isolated = process.env.SRVF_TEST_PG_ID !== undefined;
-function isolatedScope(): string {
+function isolatedScope(): ReturnType<typeof captureWorker> {
   const metadata = lstatSync(resolve(__dirname, '../../.git'));
   if (!metadata.isFile() && !metadata.isDirectory()) throw new Error('E4 checkout refused');
   return captureWorker(process.env, instanceReceipt(), deriveTestDbName());

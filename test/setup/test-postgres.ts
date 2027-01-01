@@ -1,9 +1,16 @@
 import { execFileSync } from 'child_process';
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import {
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import { userInfo } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { assertNamedTestDatabaseScope } from './test-run-scope';
-import { deriveTemplateTestDbName, deriveTestDbName } from './worktree-db';
+import { deriveTemplateTestDbName, deriveTestDbName, deriveWorkerTestDbName } from './worktree-db';
 
 export const composePostgres = 'u-nest-api-postgres';
 
@@ -91,14 +98,87 @@ function sockets(home = userInfo().homedir): string[] {
   ];
 }
 
+const orbApp = '/Applications/OrbStack.app';
+const orbDocker = orbApp + '/Contents/MacOS/xbin/docker';
+const orbTools = orbDocker + '-tools';
+const publicDocker = '/usr/local/bin/docker';
+
+function orbIdentity(file: string, uid: number) {
+  if (file !== publicDocker && file !== orbDocker) throw new Error('OrbStack CLI 调用名不符');
+  const link = (alias: string, target: string) => {
+    const meta = lstatSync(alias);
+    if (
+      !meta.isSymbolicLink() ||
+      ![0, uid].includes(meta.uid) ||
+      realpathSync(dirname(alias)) !== dirname(alias)
+    )
+      throw new Error('OrbStack CLI 链接身份不符');
+    const hop = readlinkSync(alias);
+    if (
+      (hop !== target && hop !== relative(dirname(alias), target)) ||
+      realpathSync(alias) !== orbTools
+    )
+      throw new Error('OrbStack CLI 链接目标不符');
+    return [alias, hop, meta.dev, meta.ino, meta.uid, meta.ctimeMs];
+  };
+  const links = [...link(publicDocker, orbDocker), ...link(orbDocker, orbTools)];
+  const app = lstatSync(orbApp);
+  const tool = lstatSync(orbTools);
+  if (
+    !app.isDirectory() ||
+    !tool.isFile() ||
+    !(tool.mode & 0o111) ||
+    ![app, tool].every((meta) => [0, uid].includes(meta.uid) && !(meta.mode & 0o022)) ||
+    realpathSync(orbApp) !== orbApp ||
+    realpathSync(orbTools) !== orbTools
+  )
+    throw new Error('OrbStack 安装或真实 CLI 身份不符');
+  return JSON.stringify([
+    file,
+    ...links,
+    orbApp,
+    orbTools,
+    ...[app, tool].map((meta) => [
+      meta.dev,
+      meta.ino,
+      meta.uid,
+      meta.mode,
+      meta.size,
+      meta.ctimeMs,
+      meta.mtimeMs,
+    ]),
+  ]);
+}
+
+// Reuse a signature check only for the identical installation in this process.
+// Both aliases and the executable are re-inspected before every invocation.
+let signedOrb: string | undefined;
+function signedOrbIdentity(file: string, home: string, uid: number): string {
+  const current = orbIdentity(file, uid);
+  if (signedOrb !== current) {
+    for (const target of [orbApp, orbTools]) {
+      execFileSync(
+        '/usr/bin/codesign',
+        [
+          '--verify',
+          '-R=anchor apple generic and certificate leaf[subject.OU] = "HUAQ24HBR6"',
+          target,
+        ],
+        { stdio: 'ignore', timeout: 4000, env: { HOME: home, PATH: '/usr/bin:/bin' } },
+      );
+    }
+    if (orbIdentity(file, uid) !== current) throw new Error('OrbStack 验签过程中身份漂移');
+    signedOrb = current;
+  }
+  return current;
+}
+
 export function dockerPaths(account: string, home: string, file: string, host: string) {
   const allowed = [
-    '/Applications/OrbStack.app/Contents/MacOS/xbin/docker',
-    '/Applications/OrbStack.app/Contents/MacOS/bin/docker',
-    '/Applications/OrbStack.app/Contents/Resources/bin/docker',
+    orbDocker,
     '/Applications/Docker.app/Contents/Resources/bin/docker',
     '/usr/bin/docker',
-    '/usr/local/bin/docker',
+    publicDocker,
     '/opt/homebrew/bin/docker',
   ];
   if (
@@ -146,11 +226,26 @@ function localTransport() {
   const host = process.env.DOCKER_HOST!;
   const cli = process.env.SRVF_TEST_DOCKER_CLI;
   if (!cli || resolve(cli) !== cli) throw new Error('需要已核实的 Docker CLI 绝对路径');
-  const paths = dockerPaths(account, process.env.HOME ?? '', realpathSync(cli), host);
+  const paths = dockerPaths(account, process.env.HOME ?? '', cli, host);
   const socket = realpathSync(host.slice(7));
   const stat = statSync(socket);
-  const binary = statSync(paths.file);
   const uid = process.getuid?.();
+  if (uid === undefined) throw new Error('本机用户身份不明');
+  const orbSocket = resolve(account, '.orbstack/run/docker.sock');
+  const orb = socket === orbSocket || host === 'unix://' + orbSocket || cli === orbDocker;
+  const target = realpathSync(cli);
+  if (orb) {
+    if (
+      (host !== 'unix://' + orbSocket && host !== 'unix:///var/run/docker.sock') ||
+      socket !== orbSocket ||
+      stat.uid !== uid ||
+      realpathSync('/var/run/docker.sock') !== socket ||
+      target !== orbTools ||
+      (cli !== publicDocker && cli !== orbDocker)
+    )
+      throw new Error('OrbStack 本机端点或调用路径不符');
+  } else if (target !== cli) throw new Error('未核实 Docker CLI 链接');
+  const binary = statSync(target);
   if (
     !sockets(account).includes(socket) ||
     !stat.isSocket() ||
@@ -168,6 +263,7 @@ function localTransport() {
     stat.ino,
     stat.uid,
     paths.file,
+    target,
     binary.dev,
     binary.ino,
     binary.size,
@@ -185,6 +281,7 @@ function localTransport() {
     );
     identity.push(meta.dev, meta.ino);
   }
+  if (orb) identity.push(signedOrbIdentity(cli, paths.home, uid));
   return { paths, engine: identity.join('|') };
 }
 
@@ -387,8 +484,76 @@ export function verifyTestPostgres(target: string): string | undefined {
   return r.port;
 }
 
-export function assertInstanceUrl(raw: string, port: string, name: string): void {
+// setupFiles runs once per Jest VM, after live instance and worker checks, before
+// suite code. Never infer a trusted starting URL from the first decorated URL.
+let workerUrl:
+  | {
+      base: string;
+      worker: string;
+      id: string;
+      host: string | undefined;
+      scope: string | undefined;
+      tagged?: string;
+    }
+  | undefined;
+
+export function bindWorkerUrl(port: string): void {
+  const base = process.env.DATABASE_URL;
+  const index = process.env.JEST_WORKER_ID;
+  const id = runtimeTarget();
+  if (workerUrl || !base || !index || !/^[1-9][0-9]?$/.test(index) || id === composePostgres)
+    throw new Error('无法绑定专库 worker 起始地址');
+  const worker = deriveWorkerTestDbName(index);
+  assertInstanceUrl(base, port, worker);
+  workerUrl = {
+    base,
+    worker,
+    id,
+    host: process.env.DOCKER_HOST,
+    scope: process.env.SRVF_TEST_RUN_SCOPE,
+  };
+}
+
+function untagWorkerUrl(raw: string, name: string): URL {
   const url = new URL(raw);
+  if (!url.searchParams.has('application_name') && !url.searchParams.has('options')) return url;
+  const source = typeof expect === 'undefined' ? undefined : expect.getState().testPath;
+  const tag = url.searchParams.get('application_name') ?? '';
+  const binding = workerUrl;
+  if (
+    !binding ||
+    !source ||
+    !tag ||
+    raw !== process.env.DATABASE_URL ||
+    name !== binding.worker ||
+    name !== deriveWorkerTestDbName(process.env.JEST_WORKER_ID ?? '') ||
+    runtimeTarget() !== binding.id ||
+    process.env.DOCKER_HOST !== binding.host ||
+    process.env.SRVF_TEST_RUN_SCOPE !== binding.scope ||
+    (binding.tagged && binding.tagged !== raw)
+  )
+    throw new Error('测试连接来源或身份漂移');
+  const expected = new URL(binding.base);
+  expected.searchParams.set('application_name', tag);
+  if (
+    source ===
+      resolve(root, 'test/e2e/activity-os-r5-e4-assert-source-reuse-migration.e2e-spec.ts') &&
+    /^e4_assert_oracle_[a-f0-9]{16}$/.test(tag)
+  ) {
+    expected.searchParams.set('options', '-c jit=off');
+  } else if (
+    source !== resolve(root, 'test/e2e/organizations-concurrency.e2e-spec.ts') ||
+    !/^org_topology_[a-f0-9]{32}$/.test(tag)
+  ) {
+    throw new Error('测试连接标记来源不符');
+  }
+  if (expected.toString() !== raw) throw new Error('测试连接参数不符');
+  binding.tagged = raw;
+  return new URL(binding.base);
+}
+
+export function assertInstanceUrl(raw: string, port: string, name: string): void {
+  const url = untagWorkerUrl(raw, name);
   if (
     url.hostname !== '127.0.0.1' ||
     url.port !== port ||
