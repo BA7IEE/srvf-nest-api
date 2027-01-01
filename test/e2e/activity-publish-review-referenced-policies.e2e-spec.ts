@@ -729,6 +729,24 @@ describe('review-referenced policy real HTTP and database boundary', () => {
 
   it('preserves real approve and exact replay after reading, publishes once and leaves notification intents undelivered', async () => {
     const review = await submitted('existing_approve');
+    expect(review).toMatchObject({
+      requestType: 'initial',
+      directPublish: false,
+      audienceTagCodes: null,
+      audienceOrganizationIds: null,
+    });
+    const initiator = await db.user.findUniqueOrThrow({
+      where: { id: publisher.id },
+      select: { memberId: true },
+    });
+    expect(initiator.memberId).not.toBeNull();
+    const readIntents = async () => ({
+      publish: await db.notificationOutboxIntent.findMany({
+        where: { aggregateId: review.activityId },
+      }),
+      outcome: await db.notificationOutboxIntent.findMany({ where: { aggregateId: review.id } }),
+    });
+    expect(await readIntents()).toEqual({ publish: [], outcome: [] });
     await request(httpServer(app))
       .get(url(review.id))
       .set('Authorization', reviewer.auth)
@@ -743,6 +761,24 @@ describe('review-referenced policy real HTTP and database boundary', () => {
       .set('Authorization', reviewer.auth)
       .send(body)
       .expect(200);
+    const approved = await readIntents();
+    expect(approved.publish).toHaveLength(0);
+    expect(approved.outcome).toHaveLength(1);
+    expect(approved.outcome[0]).toMatchObject({
+      aggregateType: 'activity_publish_review',
+      eventType: 'notification.targeted',
+      destinationType: 'member',
+      destinationRef: initiator.memberId,
+      payload: {
+        recipientMemberId: initiator.memberId,
+        notificationTypeCode: 'general',
+        title: '活动发布审核已通过',
+        channels: ['in-app'],
+      },
+      status: 'pending',
+      attempts: 0,
+      sentAt: null,
+    });
     const replay = await request(httpServer(app))
       .post(`${reviewUrl(review.id)}/approve`)
       .set('Authorization', reviewer.auth)
@@ -762,10 +798,10 @@ describe('review-referenced policy real HTTP and database boundary', () => {
     expect(
       audits.filter((row) => JSON.stringify(row.context).includes('publish-review-approve')),
     ).toHaveLength(1);
-    expect(await db.notificationOutboxIntent.count({ where: { aggregateId: review.id } })).toBe(1);
-    expect(await db.notificationOutboxIntent.count({ where: { aggregateId: activity.id } })).toBe(
-      1,
-    );
+    expect(activity.initiatorMemberId).toBe(initiator.memberId);
+    expect(await readIntents()).toEqual(approved);
+    const delivered = await db.notificationDelivery.count();
+    expect(delivered).toBe(0);
     await request(httpServer(app))
       .get(url(review.id))
       .set('Authorization', readOnly.auth)
@@ -778,9 +814,9 @@ describe('review-referenced policy real HTTP and database boundary', () => {
       reviewRequestHash: stored.reviewRequestHash,
       identicalReplay: true,
       approveAudits: 1,
-      outcomeIntents: 1,
-      publishIntents: 1,
-      delivered: 0,
+      outcomeIntents: approved.outcome.length,
+      publishIntents: approved.publish.length,
+      delivered,
       evidenceLevel: 'real HTTP and DB; no browser in this stage',
     };
   });
