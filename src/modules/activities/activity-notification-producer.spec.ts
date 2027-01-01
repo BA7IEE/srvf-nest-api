@@ -269,7 +269,7 @@ describe('ActivityNotificationProducer', () => {
     ]);
   });
 
-  it('公开发布:publishedAt 组成稳定 broadcast eventKey；非公开不入队', async () => {
+  it('未选招募时，开放和关闭报名都不广播或逐人发送', async () => {
     const { tx, outbox, producer } = makeFixture();
     const base = {
       activityId: 'act-1',
@@ -292,31 +292,8 @@ describe('ActivityNotificationProducer', () => {
       audience,
     });
 
-    expect(outbox.enqueue).toHaveBeenCalledTimes(1);
-    expect(outbox.enqueue).toHaveBeenCalledWith(
-      {
-        eventKey: 'activity-publish:act-1:2026-07-27T00:00:01.000Z',
-        eventType: 'notification.system-broadcast',
-        payloadVersion: 1,
-        payload: {
-          notificationTypeCode: 'activity-published',
-          title: '新活动已发布',
-          body: '「公开演练」已发布，开始时间 2026-08-01 16:00（北京时间），地点请在活动详情中查看。 本活动要求有效保险，请在报名前确认覆盖期。',
-          visibilityCode: 'member',
-          recipientFreeze: stampOf(
-            'activity-publish-audience:act-1:2026-07-27T00:00:01.000Z',
-            base.publishedAt,
-            0,
-            'broadcast-visibility',
-          ),
-        },
-        aggregateType: 'activity',
-        aggregateId: 'act-1',
-        destinationType: 'visibility',
-        destinationRef: 'member',
-      },
-      tx,
-    );
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+    expect(outbox.enqueueMany).not.toHaveBeenCalled();
   });
 
   it('取消:同一 cancelledAt 按 member 生成互异 intent', async () => {
@@ -451,6 +428,11 @@ describe('ActivityNotificationProducer', () => {
 
     const intents = outbox.enqueueMany.mock.calls[0][0];
     expect(intents.map((row) => row.destinationRef)).toEqual(['m1', 'm2']);
+    expect(intents.map((row) => row.eventKey)).toEqual([
+      'activity-publish-audience:act-1:2026-07-27T00:00:01.000Z:m1',
+      'activity-publish-audience:act-1:2026-07-27T00:00:01.000Z:m2',
+    ]);
+    expect(outbox.enqueueMany.mock.calls[0][1]).toBe(tx);
     for (const intent of intents) {
       expect(intent.payload).toEqual({
         recipientMemberId: intent.destinationRef,

@@ -311,7 +311,7 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
   });
 
   describe('活动发布/改期/自助退出通知', () => {
-    it('PR-L2 red:公开活动 publish 与 audit 同事务写 broadcast intent，worker 前零 Notification', async () => {
+    it('普通发布写审核日志，不排招募，worker 前零 Notification', async () => {
       const activity = await prisma.activity.create({
         data: {
           title: 'durable 公开活动',
@@ -339,17 +339,14 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
           where: { aggregateType: 'activity', aggregateId: activity.id },
           select: { eventType: true, status: true, destinationRef: true },
         }),
-      ).toEqual([
-        {
-          eventType: 'notification.system-broadcast',
-          status: 'pending',
-          destinationRef: 'member',
-        },
-      ]);
+      ).toEqual([]);
+      await expect(
+        prisma.auditLog.count({ where: { resourceId: activity.id, event: 'activity.publish' } }),
+      ).resolves.toBe(1);
       expect(await prisma.notification.count({})).toBe(0);
     });
 
-    it('公开活动 publish → 一条 member broadcast/activity-published；非公开不广播', async () => {
+    it('未选招募，开放或关闭报名都不向队员发送', async () => {
       const makeDraft = (isPublicRegistration: boolean) =>
         prisma.activity.create({
           data: {
@@ -386,7 +383,7 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
           where: { aggregateType: 'activity', aggregateId: publicActivity.id },
           select: { eventType: true, destinationRef: true },
         }),
-      ).toEqual([{ eventType: 'notification.system-broadcast', destinationRef: 'member' }]);
+      ).toEqual([]);
       expect(
         await prisma.notificationOutboxIntent.count({
           where: { aggregateType: 'activity', aggregateId: privateActivity.id },
@@ -394,17 +391,10 @@ describe('统一通知 S4 活动/考勤 producer 定向触发 e2e', () => {
       ).toBe(0);
       expect(await prisma.notification.count({})).toBe(0);
       await drainActivityIntents(publicActivity.id);
-      const broadcasts = await prisma.notification.findMany({
-        where: { audienceType: 'broadcast', sourceType: 'system' },
-      });
-      expect(broadcasts).toHaveLength(1);
-      expect(broadcasts[0]).toMatchObject({
-        notificationTypeCode: 'activity-published',
-        title: '新活动已发布',
-        recipientMemberId: null,
-      });
-      expect(await feedIds(alice.auth)).toContain(broadcasts[0].id);
-      expect(await feedIds(bob.auth)).toContain(broadcasts[0].id);
+      await drainActivityIntents(privateActivity.id);
+      expect(await prisma.notification.count({})).toBe(0);
+      expect(await feedIds(alice.auth)).toEqual([]);
+      expect(await feedIds(bob.auth)).toEqual([]);
     });
 
     it('start/end/location 变更 → pending+pass 收 activity-changed，body 含新旧值与保险提示', async () => {

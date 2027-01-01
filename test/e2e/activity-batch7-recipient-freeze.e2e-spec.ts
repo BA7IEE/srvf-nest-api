@@ -1,3 +1,4 @@
+import { ActivityNotificationProducer } from '../../src/modules/activities/activity-notification-producer';
 import { activityMapPoint } from '../helpers/activity-map-location.fixture';
 import type { INestApplication } from '@nestjs/common';
 import { Role } from '@prisma/client';
@@ -401,29 +402,54 @@ describe('第 7 批第一刀:收件人快照冻结(真 HTTP + 真 outbox)', () =
 
   it('legacy 广播(不带标签)拿到显式的 broadcast-visibility 盖章,而不是悄悄没有快照', async () => {
     const activityId = await createDraftActivity('冻结:legacy 广播');
-    const published = await request(httpServer(app))
-      .patch(`/api/admin/v1/activities/${activityId}/publish`)
-      .set('Authorization', auth)
-      .send({ requiresInsuranceConfirmed: true });
-    expect(published.status).toBe(200);
+    const producer = jest.spyOn(app.get(ActivityNotificationProducer), 'enqueuePublished');
+    try {
+      const published = await request(httpServer(app))
+        .patch('/api/admin/v1/activities/' + activityId + '/publish')
+        .set('Authorization', auth)
+        .send({ requiresInsuranceConfirmed: true })
+        .expect(200);
+      expect(published.body.data.statusCode).toBe('published');
+      expect(producer).toHaveBeenCalledTimes(1);
+      // 旧入口仍带可见范围快照，但可见不等于发布人选了收件人。
+      const { audience } = producer.mock.calls[0][1];
+      expect(audience.stamp).toMatchObject({
+        basisKind: 'broadcast-visibility',
+        cohortSize: 0,
+        computedAt: published.body.data.publishedAt,
+      });
+      await expect(
+        prisma.notificationOutboxIntent.count({
+          where: { aggregateType: 'activity', aggregateId: activityId },
+        }),
+      ).resolves.toBe(0);
+    } finally {
+      producer.mockRestore();
+    }
+  });
 
-    const broadcast = await prisma.notificationOutboxIntent.findFirstOrThrow({
-      where: {
-        aggregateType: 'activity',
-        aggregateId: activityId,
-        destinationType: 'visibility',
-      },
-      select: { payload: true },
+  it('明确选全队才写逐人招募快照，正文不透露地点', async () => {
+    const activityId = await createDraftActivity('冻结:全队招募');
+    const at = await publishWithTags(activityId, []);
+    const recipients = await prisma.member.findMany({
+      where: { status: 'ACTIVE', deletedAt: null },
+      select: { id: true },
     });
-    expect(broadcast.payload).toMatchObject({
-      body: '「冻结:legacy 广播」已发布，开始时间 2099-08-01 16:00（北京时间），地点请在活动详情中查看。',
-    });
-    const stamp = readRecipientFreezeStamp(broadcast.payload);
-    expect(stamp).not.toBeNull();
-    // 「这一条刻意不冻结」是冻结入口做出的决定,在数据里留了痕 ——
-    // 与「某个 producer 漏了冻结」在库里长得完全不同。
-    expect(stamp!.basisKind).toBe('broadcast-visibility');
-    expect(stamp!.cohortSize).toBe(0);
+    const intents = await intentsFor(activityId);
+    expect(intents.length).toBeGreaterThan(0);
+    const expected = recipients.map((m) => m.id).sort();
+    expect(intents.map((row) => row.destinationRef).sort()).toEqual(expected);
+    for (const intent of intents) {
+      expect(intent.status).toBe('pending');
+      expect(intent.payload).toMatchObject({
+        body: '「冻结:全队招募」已发布，开始时间 2099-08-01 16:00（北京时间），地点请在活动详情中查看。',
+      });
+      expect(readRecipientFreezeStamp(intent.payload)).toMatchObject({
+        basisKind: 'all-active-members',
+        cohortSize: recipients.length,
+        computedAt: at,
+      });
+    }
   });
 
   // =========================================================================
