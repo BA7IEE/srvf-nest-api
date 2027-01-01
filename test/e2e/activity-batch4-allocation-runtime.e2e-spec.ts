@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { Server } from 'node:http';
 import {
   BindingScopeType,
   BindingStatus,
@@ -14,6 +15,7 @@ import { BizCode, REGISTRATION_MESSAGES } from '../../src/common/exceptions/biz-
 import { PrismaService } from '../../src/database/prisma.service';
 import { ActivityRegistrationNotificationProducer } from '../../src/modules/activity-registrations/activity-registration-notification-producer';
 import { createCandidateSnapshotHash } from '../../src/modules/activity-registrations/activity-allocation-request-hash';
+import { JwtStrategy } from '../../src/modules/auth/strategies/jwt.strategy';
 import { freezeSystemTime, restoreSystemTime } from '../helpers/business-session-clock';
 import {
   grantBizAdminToUser,
@@ -1425,6 +1427,70 @@ describe('activity batch4 allocation runtime', () => {
     ).toBe(1);
   });
 
+  async function withOnsite(run: (onsite: INestApplication) => Promise<void>) {
+    const originalWorkflow = process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+    const originalInsurance = process.env.INSURANCE_ENFORCEMENT_ENABLED;
+    // 同套应用共用 Passport 的 jwt 注册项。临时应用会覆盖它，关闭前交还给原实例。
+    const previous = appB.get(JwtStrategy);
+    const getRegistry: unknown = Reflect.get(previous, 'getPassportInstance');
+    if (typeof getRegistry !== 'function') throw new Error('缺少 Passport 注册表入口');
+    const registry: unknown = Reflect.apply(getRegistry, previous, []);
+    if (!registry || typeof registry !== 'object') throw new Error('缺少 Passport 注册表');
+    const lookup: unknown = Reflect.get(registry, '_strategy');
+    const use: unknown = Reflect.get(registry, 'use');
+    if (typeof lookup !== 'function' || typeof use !== 'function') {
+      throw new Error('无法核对或恢复 JWT 策略');
+    }
+    const currentJwt = (): unknown => Reflect.apply(lookup, registry, ['jwt']);
+    expect(currentJwt() === previous).toBe(true);
+    let onsite: INestApplication | undefined;
+    const failures: unknown[] = [];
+    function cleanup(action: () => void) {
+      try {
+        action();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    try {
+      process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
+      process.env.INSURANCE_ENFORCEMENT_ENABLED = 'true';
+      onsite = await createTestApp();
+    } catch (error) {
+      failures.push(error);
+    }
+    cleanup(() => {
+      if (originalInsurance === undefined) delete process.env.INSURANCE_ENFORCEMENT_ENABLED;
+      else process.env.INSURANCE_ENFORCEMENT_ENABLED = originalInsurance;
+    });
+    cleanup(() => {
+      if (originalWorkflow === undefined) delete process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
+      else process.env.ACTIVITY_V11_WORKFLOW_ENABLED = originalWorkflow;
+    });
+    if (onsite && !failures.length) {
+      try {
+        expect(currentJwt() === onsite.get(JwtStrategy)).toBe(true);
+        await run(onsite);
+      } catch (error) {
+        failures.push(error);
+      }
+      cleanup(restoreSystemTime);
+    }
+    cleanup(() => {
+      Reflect.apply(use, registry, ['jwt', previous]);
+    });
+    try {
+      await onsite?.close();
+    } catch (error) {
+      failures.push(error);
+    }
+    cleanup(() => expect(currentJwt() === previous).toBe(true));
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) {
+      throw new AggregateError(failures, '现场用例发生多个错误', { cause: failures[0] });
+    }
+  }
+
   it('错时场次通过真实代签到后只复核后场资格，早场打卡、身份和名额保留', async () => {
     const {
       activityId,
@@ -1450,22 +1516,7 @@ describe('activity batch4 allocation runtime', () => {
         },
       });
     }
-    // 仅此用例需要开启现场写链。用独立测试应用和真实登录，不改变其他分配用例的配置。
-    const originalWorkflow = process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
-    const originalInsurance = process.env.INSURANCE_ENFORCEMENT_ENABLED;
-    const onsite = await (async () => {
-      try {
-        process.env.ACTIVITY_V11_WORKFLOW_ENABLED = 'true';
-        process.env.INSURANCE_ENFORCEMENT_ENABLED = 'true';
-        return await createTestApp();
-      } finally {
-        if (originalInsurance === undefined) delete process.env.INSURANCE_ENFORCEMENT_ENABLED;
-        else process.env.INSURANCE_ENFORCEMENT_ENABLED = originalInsurance;
-        if (originalWorkflow === undefined) delete process.env.ACTIVITY_V11_WORKFLOW_ENABLED;
-        else process.env.ACTIVITY_V11_WORKFLOW_ENABLED = originalWorkflow;
-      }
-    })();
-    try {
+    await withOnsite(async (onsite) => {
       freezeSystemTime(at(1));
       const live = (await loginAs(onsite, 'batch4-allocation-manager')).authHeader;
       await request(httpServer(onsite))
@@ -1560,10 +1611,42 @@ describe('activity batch4 allocation runtime', () => {
           where: { bucket: { activityId }, status: 'active' },
         }),
       ).toBe(5);
-    } finally {
-      restoreSystemTime();
-      await onsite.close();
-    }
+    });
+  });
+
+  it('现场用例抛错时也交还原 JWT 策略并关闭临时服务', async () => {
+    const failure = new Error('synthetic onsite failure');
+    const closed = jest.fn();
+    await expect(
+      withOnsite((onsite) => {
+        const server: unknown = onsite.getHttpServer();
+        if (!(server instanceof Server)) throw new Error('缺少现场测试服务');
+        server.once('close', closed);
+        return Promise.reject(failure);
+      }),
+    ).rejects.toBe(failure);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('现场用例与关闭同时失败时保留首错和关闭错误', async () => {
+    const primary = new Error('synthetic onsite failure');
+    const secondary = new Error('synthetic close failure');
+    const result = await withOnsite((onsite) => {
+      const close = onsite.close.bind(onsite);
+      jest.spyOn(onsite, 'close').mockImplementationOnce(async () => {
+        await close();
+        throw secondary;
+      });
+      return Promise.reject(primary);
+    }).catch((error: unknown) => {
+      if (!(error instanceof AggregateError)) throw error;
+      return error;
+    });
+    if (!result) throw new Error('未保留现场用例的多重错误');
+    expect(result.cause).toBe(primary);
+    expect(result.errors).toHaveLength(2);
+    expect(result.errors[0]).toBe(primary);
+    expect(result.errors[1]).toBe(secondary);
   });
 
   it('两池争末席只通过一次，失败申请保留原修订且不发录取通知', async () => {
