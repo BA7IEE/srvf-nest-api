@@ -4,11 +4,9 @@ import { BEIJING_TIME_ZONE } from '../../common/datetime/date-only.util';
 
 import {
   NOTIFICATION_CHANNEL_IN_APP,
-  NOTIFICATION_DIRECTED_VISIBILITY,
   NOTIFICATION_TYPE_ACTIVITY_CHANGED,
   NOTIFICATION_TYPE_ACTIVITY_PUBLISHED,
   NOTIFICATION_TYPE_REGISTRATION_RESULT,
-  OUTBOX_EVENT_SYSTEM_BROADCAST,
   OUTBOX_EVENT_TARGETED_NOTIFICATION,
   OUTBOX_PAYLOAD_VERSION,
 } from '../notifications/notification.constants';
@@ -19,6 +17,9 @@ import {
 } from '../notifications/activity-notice-channels';
 import { NotificationOutboxService } from '../notifications/notification-outbox.service';
 import {
+  FREEZE_BASIS_ALL_ACTIVE_MEMBERS,
+  FREEZE_BASIS_AUDIENCE_ORGANIZATIONS,
+  FREEZE_BASIS_AUDIENCE_TAGS,
   isFrozenCohort,
   type FrozenAudience,
   type FrozenRecipientCohort,
@@ -115,7 +116,7 @@ export class ActivityNotificationProducer {
     );
   }
 
-  // 普通发布也可能是部门定向。冻结结果决定投递方式，空名单不转广播。
+  // 开放报名、队内可见和承办部门都不代表主动招募。明确选人的发布另走定向入口。
   async enqueuePublished(
     tx: PrismaTx,
     input: PublicationNotice & {
@@ -123,29 +124,18 @@ export class ActivityNotificationProducer {
       audience: FrozenAudience;
     },
   ): Promise<void> {
-    if (!input.isPublicRegistration) return;
-    if (isFrozenCohort(input.audience)) {
-      return this.enqueuePublishedWithAudienceTags(tx, { ...input, cohort: input.audience });
+    const { audience } = input;
+    if (!input.isPublicRegistration || !isFrozenCohort(audience)) return;
+    // 兼容直接传入已选全队、组织或标签名单的调用。不能靠名单非空推断发布人做了选择。
+    const basis = audience.stamp.basisKind;
+    if (
+      basis !== FREEZE_BASIS_ALL_ACTIVE_MEMBERS &&
+      basis !== FREEZE_BASIS_AUDIENCE_ORGANIZATIONS &&
+      basis !== FREEZE_BASIS_AUDIENCE_TAGS
+    ) {
+      return;
     }
-    await this.outbox.enqueue(
-      {
-        eventKey: `activity-publish:${input.activityId}:${input.publishedAt.toISOString()}`,
-        eventType: OUTBOX_EVENT_SYSTEM_BROADCAST,
-        payloadVersion: OUTBOX_PAYLOAD_VERSION,
-        payload: {
-          notificationTypeCode: NOTIFICATION_TYPE_ACTIVITY_PUBLISHED,
-          title: '新活动已发布',
-          body: publicationBody(input),
-          visibilityCode: NOTIFICATION_DIRECTED_VISIBILITY,
-          recipientFreeze: { ...input.audience.stamp },
-        },
-        aggregateType: 'activity',
-        aggregateId: input.activityId,
-        destinationType: 'visibility',
-        destinationRef: NOTIFICATION_DIRECTED_VISIBILITY,
-      },
-      tx,
-    );
+    await this.enqueuePublishedWithAudienceTags(tx, { ...input, cohort: audience });
   }
 
   // B7 定向发布：活动发布时把已锁定事务内的受众快照写成逐会员 durable intent，绝不回退为广播。

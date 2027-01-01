@@ -1,4 +1,7 @@
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import {
+  scratchProcessTransport,
   scratchExit,
   ScratchDropBusy,
   ScratchLeaseSession,
@@ -39,6 +42,7 @@ function fakeTransport() {
       closed('clean');
       return '42';
     }),
+    settle: jest.fn(async () => undefined),
     stop: jest.fn(() => {
       closed();
     }),
@@ -51,6 +55,73 @@ function fakeTransport() {
     done: () => closed('clean'),
     hold: () => {
       holdAcquire = true;
+    },
+  };
+}
+
+// Run the production framing, timeout and stderr paths against in-memory pipes only.
+function processFixture() {
+  const child = Object.assign(new EventEmitter(), {
+    pid: 88,
+    killed: false,
+    exitCode: null,
+    signalCode: null,
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+  });
+  const verify = jest.fn(() => undefined);
+  const gone = jest.fn((pid: number) => pid === 42);
+  const statements: string[] = [];
+  let hold = false;
+  let late = '';
+  let busy = false;
+  let notices = true;
+  child.stdin.on('data', (chunk: Buffer) => {
+    const sql = chunk.toString();
+    statements.push(sql);
+    if (sql.includes('SET client_min_messages = warning;')) notices = false;
+    if (sql.startsWith('DROP DATABASE')) {
+      if (busy) {
+        child.stderr.write('ERROR:  55');
+        child.stderr.write('006\n');
+        child.emit('close', 3, null);
+        return;
+      }
+      if (notices) child.stderr.write('NOTICE:  00000\n');
+    }
+    if (sql.includes('FROM pg_locks')) {
+      child.stdout.write('42\n');
+      child.emit('close', 0, null);
+      return;
+    }
+    const marker = sql.split('\\echo ')[1];
+    if (hold && sql.includes('pg_advisory_lock')) {
+      late = marker;
+      return;
+    }
+    const prefix = sql.includes('current_database()')
+      ? 'postgres|\n'
+      : sql.includes('SELECT pg_backend_pid()')
+        ? '42\n'
+        : '';
+    child.stdout.write(prefix + marker);
+  });
+  const session = new ScratchLeaseSession(scratchProcessTransport(child, verify, gone));
+  return {
+    session,
+    child,
+    verify,
+    gone,
+    statements,
+    refuse: () => {
+      busy = true;
+    },
+    hold: () => {
+      hold = true;
+    },
+    delayed: () => {
+      child.stdout.write(late);
     },
   };
 }
@@ -75,6 +146,134 @@ describe('scratch maintenance lease protocol (no database)', () => {
     else process.env.SRVF_TEST_RUN_SCOPE = originalScope;
     jest.useRealTimers();
   });
+
+  it('keeps a missing first target from contaminating the later busy DROP in one psql process', async () => {
+    const f = processFixture();
+    await f.session.acquire(1000);
+    await f.session.dropDatabase();
+    await f.session.createDatabase();
+    f.refuse();
+    await expect(f.session.dropDatabase()).rejects.toBeInstanceOf(ScratchDropBusy);
+    await f.session.release();
+    expect(f.gone).toHaveBeenCalledWith(42);
+    expect(f.verify).toHaveBeenCalledTimes(3);
+    expect(scratchExit(3, null, 'NOTICE:  00000\nERROR:  55006\n')).toBe('lost');
+    expect(scratchExit(3, null, 'ERROR:  55006\nERROR:  55006\n')).toBe('lost');
+  });
+
+  it.each(['drop', 'create', 'clone'])(
+    'fences %s at the final write after a synchronous identity check exhausts the budget',
+    async (operation) => {
+      jest.useFakeTimers();
+      const f = processFixture();
+      await f.session.acquire(1000);
+      const count = f.statements.length;
+      if (operation === 'clone') process.env.SRVF_TEST_RUN_SCOPE = 'app_test,app_test_w98';
+      const now = jest.spyOn(performance, 'now').mockReturnValue(0);
+      try {
+        f.verify.mockImplementation(() => {
+          now.mockReturnValue(30000);
+          return undefined;
+        });
+        const request =
+          operation === 'drop'
+            ? f.session.dropDatabase()
+            : operation === 'clone'
+              ? f.session.cloneDatabase()
+              : f.session.createDatabase();
+        await expect(request).rejects.toThrow('timed out');
+        expect(f.verify).toHaveBeenCalledTimes(1);
+        expect(f.statements).toHaveLength(count);
+        await expect(f.session.dropDatabase()).rejects.toThrow('lease lost');
+        expect(f.child.stdin.writableEnded).toBe(true);
+        f.child.emit('close', 0, null);
+        await f.session.release();
+        expect(f.gone).toHaveBeenCalledWith(42);
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
+
+  it('waits for real close and proof after late acquisition without sending another statement', async () => {
+    jest.useFakeTimers();
+    const f = processFixture();
+    f.hold();
+    const first = expect(f.session.acquire(1000)).rejects.toThrow('timed out');
+    await jest.advanceTimersByTimeAsync(1000);
+    await first;
+    const count = f.statements.length;
+    expect(f.child.stdin.writableEnded).toBe(true);
+    const release = f.session.release();
+    f.delayed();
+    f.child.emit('exit', 0, null);
+    await Promise.resolve();
+    expect(f.gone).not.toHaveBeenCalled();
+    await expect(f.session.dropDatabase()).rejects.toThrow('lease lost');
+    f.child.emit('close', 0, null);
+    await release;
+    expect(f.gone).toHaveBeenCalledWith(42);
+    expect(f.statements).toHaveLength(count);
+    jest.runAllTicks();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('observes the finite holder close and checks its PID before returning success', async () => {
+    const f = processFixture();
+    await f.session.acquire(1000);
+    await f.session.finishTask();
+    expect(f.child.stdin.writableEnded).toBe(true);
+    expect(f.gone).toHaveBeenCalledWith(42);
+    await f.session.release();
+    expect(f.gone).toHaveBeenCalledTimes(1);
+    await expect(f.session.createDatabase()).rejects.toThrow('lease lost');
+  });
+
+  it('never accepts an exit proof returned after synchronous inspection crosses the limit', async () => {
+    jest.useFakeTimers();
+    const f = processFixture();
+    await f.session.acquire(1000);
+    const now = jest.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      f.gone.mockImplementation(() => {
+        now.mockReturnValue(10000);
+        return true;
+      });
+      const release = f.session.release();
+      f.child.emit('close', 0, null);
+      await expect(release).rejects.toThrow('timed out');
+      await expect(f.session.dropDatabase()).rejects.toThrow('lease lost');
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it.each(['residual', 'signal', 'exit', 'late', 'unknown'])(
+    'refuses handoff on %s after a finite input',
+    async (fault) => {
+      jest.useFakeTimers();
+      const f = processFixture();
+      await f.session.acquire(1000);
+      if (fault === 'residual') f.gone.mockReturnValue(false);
+      if (fault === 'unknown')
+        f.gone.mockImplementation(() => {
+          throw new Error('unknown');
+        });
+      const release = expect(f.session.release()).rejects.toThrow();
+      expect(f.child.stdin.writableEnded).toBe(true);
+      if (fault === 'late') await jest.advanceTimersByTimeAsync(10001);
+      f.child.emit(
+        'close',
+        fault === 'signal' ? null : fault === 'exit' ? 1 : 0,
+        fault === 'signal' ? 'SIGTERM' : null,
+      );
+      await jest.advanceTimersByTimeAsync(10001);
+      await release;
+      await expect(f.session.dropDatabase()).rejects.toThrow('lease lost');
+      await expect(f.session.release()).rejects.toThrow();
+      expect(jest.getTimerCount()).toBe(0);
+    },
+  );
 
   it('refuses lifecycle commands before lock acquisition', async () => {
     const fake = fakeTransport();
@@ -282,9 +481,9 @@ describe('scratch maintenance lease protocol (no database)', () => {
     const session = new ScratchLeaseSession(fake.transport);
     await session.acquire(1000);
     const original = fake.transport.finish;
-    fake.transport.finish = async () => {
+    fake.transport.finish = async (deadline) => {
       await new Promise<void>((resolve) => setTimeout(resolve, 5001));
-      return original();
+      return original(deadline);
     };
     const finished = expect(session.finishTask()).rejects.toThrow('timed out');
     await jest.advanceTimersByTimeAsync(5001);

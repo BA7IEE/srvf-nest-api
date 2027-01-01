@@ -502,16 +502,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
         destinationRef: creatorPayload.memberId,
       },
     ]);
-    await expect(
-      prisma.notificationOutboxIntent.findMany({
-        where: {
-          aggregateType: 'activity',
-          aggregateId: activityId,
-          eventType: 'notification.system-broadcast',
-        },
-        select: { status: true, destinationRef: true },
-      }),
-    ).resolves.toEqual([{ status: 'pending', destinationRef: 'member' }]);
+    await expect(publicationIntents(activityId)).resolves.toEqual([]);
     const activity = await prisma.activity.findUniqueOrThrow({
       where: { id: activityId },
       select: { statusCode: true, workflowRevision: true, publishedBy: true },
@@ -549,7 +540,28 @@ describe('activity responsibility workflow gate=true publish review', () => {
   function publicationIntents(activityId: string) {
     return prisma.notificationOutboxIntent.findMany({
       where: { aggregateType: 'activity', aggregateId: activityId },
-      select: { eventKey: true, eventType: true, destinationRef: true, payload: true },
+      select: { id: true, eventKey: true, eventType: true, destinationRef: true, payload: true },
+      orderBy: { eventKey: 'asc' },
+    });
+  }
+
+  async function submitToVisibleTeam(activityId: string) {
+    await request(httpServer(app))
+      .put(APP_MANAGED_ACTIVITIES + '/' + activityId + '/metric-selection')
+      .set('Authorization', creatorAuth)
+      .send({
+        operationKey: 'team-metrics-' + activityId,
+        expectedRevision: 0,
+        metricSelection: { metricRequirementCode: 'not_required', metricSetPointer: null },
+      })
+      .expect(200);
+    await request(httpServer(app))
+      .patch('/api/admin/v1/activities/' + activityId + '/publish-with-audience-tags')
+      .set('Authorization', creatorAuth)
+      .send({ requiresInsuranceConfirmed: true, audienceTagCodes: [] })
+      .expect(200);
+    return prisma.activityPublishReview.findFirstOrThrow({
+      where: { activityId, requestType: 'initial', status: 'pending' },
     });
   }
 
@@ -560,18 +572,45 @@ describe('activity responsibility workflow gate=true publish review', () => {
       isPublicRegistration: true,
     });
     await expect(publicationIntents(activityId)).resolves.toEqual([]);
-    await publishThroughReview(activityId);
+    const review = await submitToVisibleTeam(activityId);
+    await request(httpServer(app))
+      .post('/api/admin/v1/activity-publish-reviews/' + review.id + '/approve')
+      .set('Authorization', reviewerAuth)
+      .send({ requiresInsuranceConfirmed: true, operationKey: 'pub33-team-approve' })
+      .expect(200);
     const original = await publicationIntents(activityId);
-    expect(original).toHaveLength(1);
-    expect(original[0]).toMatchObject({
-      destinationRef: 'member',
-      eventType: 'notification.system-broadcast',
-      payload: {
-        notificationTypeCode: 'activity-published',
-        body: '「合成集合地点说明会」已发布，开始时间 2099-08-01 09:00（北京时间），地点请在活动详情中查看。',
-        recipientFreeze: { basisKind: 'broadcast-visibility', cohortSize: 0 },
-      },
+    const members = await prisma.member.findMany({
+      where: { status: 'ACTIVE', deletedAt: null },
+      select: { id: true },
     });
+    const expected = members.map((m) => m.id).sort();
+    expect(expected).toEqual(expect.arrayContaining([creatorPayload.memberId, reviewerMemberId]));
+    expect(original.map((n) => n.destinationRef).sort()).toEqual(expected);
+    for (const notice of original) {
+      expect(notice).toMatchObject({
+        eventType: 'notification.targeted',
+        payload: {
+          notificationTypeCode: 'activity-published',
+          title: '新活动已发布',
+          body: '「合成集合地点说明会」已发布，开始时间 2099-08-01 09:00（北京时间），地点请在活动详情中查看。',
+          recipientFreeze: { basisKind: 'all-active-members', cohortSize: expected.length },
+        },
+      });
+    }
+    const worker = app.get(NotificationOutboxWorker);
+    for (const notice of original) await worker.drainEventKey(notice.eventKey);
+    for (const [auth, memberId] of [
+      [creatorAuth, creatorPayload.memberId],
+      [reviewerAuth, reviewerMemberId],
+    ] as const) {
+      const own = original.find((notice) => notice.destinationRef === memberId)!;
+      const feed = await request(httpServer(app))
+        .get('/api/app/v1/notifications')
+        .set('Authorization', auth)
+        .expect(200);
+      const ids = feed.body.data.items.map((item: { id: string }) => item.id) as string[];
+      expect(ids.filter((id) => original.some((notice) => notice.id === id))).toEqual([own.id]);
+    }
     expect(JSON.stringify(original)).not.toContain('合成集合点甲');
 
     await prisma.activity.update({
@@ -774,17 +813,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
       await expect(publicationIntents(activityId)).resolves.toEqual([]);
       const [first, retry] = await Promise.all([confirm().expect(200), confirm().expect(200)]);
       expect(first.body.data.receiptId).toEqual(expect.any(String));
-      const notices = await publicationIntents(activityId);
-      expect(notices).toHaveLength(1);
-      expect(notices[0]).toMatchObject({
-        eventType: 'notification.system-broadcast',
-        destinationRef: 'member',
-        payload: {
-          notificationTypeCode: 'activity-published',
-          body: expect.stringContaining('地点请在活动详情中查看。'),
-        },
-      });
-      expect(JSON.stringify(notices)).not.toContain('合成直发集合点');
+      await expect(publicationIntents(activityId)).resolves.toEqual([]);
       expect(retry.body.data).toEqual(first.body.data);
       await expect(
         prisma.activity.findUniqueOrThrow({ where: { id: activityId } }),
@@ -996,7 +1025,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
       data: { memberId: unbound.id, organizationId },
     });
     const id = await createActivity({ visibilityCode: 'department', isPublicRegistration: true });
-    const review = await reviewService.submitInitial(id, creatorPayload, AUDIT_META);
+    const review = await submitToVisibleTeam(id);
     await prisma.memberOrganizationMembership.update({
       where: { id: departed.membershipId },
       data: { status: 'ENDED', endedAt: new Date() },
@@ -1004,7 +1033,7 @@ describe('activity responsibility workflow gate=true publish review', () => {
     await request(httpServer(app))
       .post(`/api/admin/v1/activity-publish-reviews/${review.id}/approve`)
       .set('Authorization', reviewerAuth)
-      .send({ requiresInsuranceConfirmed: true })
+      .send({ requiresInsuranceConfirmed: true, operationKey: 'pub33-department-approve' })
       .expect(200);
     const notices = await prisma.notificationOutboxIntent.findMany({
       where: { aggregateType: 'activity', aggregateId: id },

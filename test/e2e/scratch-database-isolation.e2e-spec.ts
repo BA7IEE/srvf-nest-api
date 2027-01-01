@@ -61,9 +61,12 @@ function sessionGone(pid: number): boolean {
 }
 
 async function until(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + 5000;
-  while (!predicate()) {
-    if (Date.now() >= deadline) throw new Error('Fixture lock barrier timed out');
+  const deadline = performance.now() + 5000;
+  for (;;) {
+    if (performance.now() >= deadline) throw new Error('Fixture lock barrier timed out');
+    const ready = predicate();
+    if (performance.now() >= deadline) throw new Error('Fixture lock barrier timed out');
+    if (ready) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
@@ -127,12 +130,21 @@ describe('scratch database physical-process isolation', () => {
   afterEach(async () => {
     const allowCleanup = completed;
     const sessions = [holder, contender];
-    await active?.$disconnect();
+    // A failed receipt must not leave another finite maintenance input open.
+    const receipts = await Promise.allSettled([
+      active?.$disconnect(),
+      contender?.release(),
+      holder?.release(),
+    ]);
     active = undefined;
-    await contender?.release();
     contender = undefined;
-    await holder?.release();
     holder = undefined;
+    const failed = receipts.filter((receipt) => receipt.status === 'rejected');
+    if (failed.length)
+      throw new AggregateError(
+        failed.map((receipt) => receipt.reason),
+        'Scratch release incomplete',
+      );
     if (!allowCleanup) return;
     const pid = activePid;
     if (pid !== undefined) await until(() => sessionGone(pid));
@@ -211,9 +223,11 @@ describe('scratch database physical-process isolation', () => {
     const before = await active.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
     expect(before).toHaveLength(1);
     activePid = before[0].pid;
+    expect(lockCount(holder.backendPid!, true)).toBe(1);
     const refusal = holder.dropDatabase();
     await expect(refusal).rejects.toThrow('session ended');
     await expect(refusal).rejects.toBeInstanceOf(ScratchDropBusy);
+    await holder.release();
     await until(() => sessionGone(holder!.backendPid!));
     const after = await active.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
     expect(after).toEqual(before);

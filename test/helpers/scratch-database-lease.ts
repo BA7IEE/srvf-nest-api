@@ -1,5 +1,6 @@
 import { postgresExec } from '../setup/test-postgres';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import {
@@ -36,7 +37,7 @@ export function scratchExit(
 }
 
 export interface ScratchSessionTransport {
-  send(this: void, value: string): void;
+  send(this: void, value: string, beforeWrite: () => void): void;
   close(this: void): Promise<void>;
   stop(this: void): void;
   onData(listener: (value: string) => void): void;
@@ -46,12 +47,18 @@ export interface ScratchSessionTransport {
 type ScratchExit = 'busy' | 'lost' | 'clean';
 
 export interface ScratchTaskTransport extends ScratchSessionTransport {
-  finish(this: void): Promise<string>;
+  finish(this: void, deadline: number): Promise<string>;
+  settle(this: void, pid: number | undefined, busy: boolean): Promise<void>;
   onClosed(listener: (reason?: ScratchExit) => void): void;
 }
 
 function supportsTask(transport: ScratchSessionTransport): transport is ScratchTaskTransport {
-  return 'finish' in transport && typeof transport.finish === 'function';
+  return (
+    'finish' in transport &&
+    typeof transport.finish === 'function' &&
+    'settle' in transport &&
+    typeof transport.settle === 'function'
+  );
 }
 
 /** One maintenance backend owns both the advisory lock and every scratch lifecycle DDL. */
@@ -61,6 +68,8 @@ export class ScratchLeaseSession {
   private closed = false;
   private cleanExit = false;
   private acquired = false;
+  private busy = false;
+  private releasing?: Promise<void>;
   private pid?: number;
   private buffer = '';
   private pending?: {
@@ -77,7 +86,13 @@ export class ScratchLeaseSession {
     transport.onData((value) => this.receive(value));
     transport.onClosed((reason?: ScratchExit) => {
       this.cleanExit = !this.closed && reason === 'clean';
-      this.invalidate(reason === 'busy' && this.pending?.drop ? new ScratchDropBusy() : undefined);
+      const pending = this.pending;
+      this.busy =
+        !this.closed &&
+        reason === 'busy' &&
+        pending?.drop === true &&
+        performance.now() < pending.deadline;
+      this.invalidate(this.busy ? new ScratchDropBusy() : undefined);
     });
   }
 
@@ -98,6 +113,7 @@ export class ScratchLeaseSession {
   }
 
   private receive(value: string): void {
+    if (this.closed) return;
     this.buffer += value;
     if (this.buffer.length > 16_384) {
       this.invalidate();
@@ -126,17 +142,19 @@ export class ScratchLeaseSession {
   }
 
   private execute(sql: string, timeoutMs = 30_000): Promise<string> {
-    if (this.closed) return Promise.reject(new Error('Scratch lease session is no longer live'));
+    if (this.closed || this.releasing)
+      return Promise.reject(new Error('Scratch lease session is no longer live'));
     if (this.pending)
       return Promise.reject(new Error('Concurrent scratch lifecycle operation refused'));
     return new Promise((resolve, reject) => {
+      const deadline = performance.now() + timeoutMs;
       const marker = this.marker + '_' + ++this.sequence;
       const timer = setTimeout(() => {
         this.invalidate(new Error('Scratch maintenance session ended: timed out'));
         this.transport.stop();
       }, timeoutMs);
       this.pending = {
-        deadline: performance.now() + timeoutMs,
+        deadline,
         drop: sql.startsWith('DROP DATABASE '),
         marker,
         rows: [],
@@ -145,7 +163,18 @@ export class ScratchLeaseSession {
         timer,
       };
       try {
-        this.transport.send(sql + '\n\\echo ' + marker + '\n');
+        const ddl = /^(CREATE|DROP) DATABASE /.test(sql);
+        const beforeWrite = () => {
+          if (
+            this.closed ||
+            this.releasing ||
+            (ddl && !this.acquired) ||
+            this.pending?.marker !== marker ||
+            performance.now() >= deadline
+          )
+            throw new Error('Scratch request no longer writable');
+        };
+        this.transport.send(sql + '\n\\echo ' + marker + '\n', beforeWrite);
       } catch {
         this.invalidate();
         this.transport.stop();
@@ -161,12 +190,14 @@ export class ScratchLeaseSession {
       "SELECT current_database() || '|' || coalesce(host(inet_server_addr()), '');",
     );
     if (identity !== 'postgres|') {
-      await this.release();
+      this.invalidate();
+      this.transport.stop();
       throw new Error('Scratch maintenance connection identity mismatch');
     }
     const pid = Number(await this.execute('SELECT pg_backend_pid();'));
     if (!Number.isInteger(pid) || pid <= 0) {
-      await this.release();
+      this.invalidate();
+      this.transport.stop();
       throw new Error('Scratch maintenance backend identity unavailable');
     }
     this.pid = pid;
@@ -177,7 +208,10 @@ export class ScratchLeaseSession {
     );
     // Lifecycle DDL may wait for PostgreSQL's checkpoint. This is a bounded
     // maintenance session, not an application transaction; existing hook budgets remain unchanged.
-    await this.execute('SET statement_timeout = 30000;');
+    // DROP IF EXISTS on the initially absent w98 emits NOTICE. Suppress only
+    // informational output at source; never strip lines from an error transcript.
+    await this.execute('SET statement_timeout = 30000;\nSET client_min_messages = warning;');
+    if (this.closed) throw new Error('Scratch lease lost during acquisition');
     this.acquired = true;
   }
 
@@ -201,19 +235,23 @@ export class ScratchLeaseSession {
   async finishTask(): Promise<void> {
     const task = this.taskTransport();
     this.acquired = false;
-    if (this.pending || !this.pid || this.buffer) throw new Error('Scratch task not idle');
+    if (this.pending || !this.pid || this.buffer) {
+      this.invalidate();
+      this.transport.stop();
+      throw new Error('Scratch task not idle');
+    }
     const deadline = performance.now() + 5000;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const proof = await Promise.race([
-        task.finish(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Scratch task exit timed out')), 5000);
-        }),
-      ]);
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Scratch task exit timed out')), 5000);
+      });
+      const proof = await Promise.race([task.finish(deadline), timeout]);
       if (performance.now() >= deadline) throw new Error('Scratch task exit timed out');
       if (!this.closed || !this.cleanExit || proof !== String(this.pid))
         throw new Error('Scratch task exit or lock proof missing');
+      await Promise.race([this.release(), timeout]);
+      if (performance.now() >= deadline) throw new Error('Scratch task exit timed out');
     } finally {
       clearTimeout(timer);
       this.invalidate();
@@ -248,30 +286,89 @@ export class ScratchLeaseSession {
     await this.execute(`CREATE DATABASE "${name}" TEMPLATE "${template}";`);
   }
 
-  async release(): Promise<void> {
+  release(): Promise<void> {
+    return (this.releasing ??= this.drain());
+  }
+
+  private async drain(): Promise<void> {
+    this.acquired = false;
     if (this.pending) {
       this.invalidate();
       this.transport.stop();
-      return;
     }
-    this.acquired = false;
-    if (this.closed) return;
     try {
-      await this.transport.close();
+      if (!this.closed) await this.transport.close();
+      // A fenced protocol is not evidence of process exit. Even a late lock
+      // acquisition must drain its finite input and disappear from PostgreSQL.
+      if (supportsTask(this.transport)) await this.transport.settle(this.pid, this.busy);
     } finally {
       this.invalidate();
     }
   }
 }
 
+type ScratchProcess = Pick<
+  ChildProcessWithoutNullStreams,
+  'stdin' | 'stdout' | 'stderr' | 'pid' | 'exitCode' | 'signalCode' | 'killed'
+> &
+  Pick<EventEmitter, 'once'>;
+
+async function sessionGone(pid: number, original: string[]): Promise<boolean> {
+  const args = postgresExec('postgres', false);
+  if (JSON.stringify(args) !== JSON.stringify(original.filter((arg) => arg !== '-i')))
+    throw new Error('Scratch maintenance target changed');
+  const probe = spawn(
+    'docker',
+    [
+      ...args,
+      'psql',
+      '--no-psqlrc',
+      '-qtA',
+      '-U',
+      'postgres',
+      '-d',
+      'postgres',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-c',
+      'SET statement_timeout = 3000; SELECT NOT EXISTS(SELECT FROM pg_stat_activity WHERE pid=' +
+        pid +
+        ') AND NOT EXISTS(SELECT FROM pg_locks WHERE pid=' +
+        pid +
+        ');',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  return new Promise<boolean>((resolve, reject) => {
+    let result = '';
+    let failed = false;
+    probe.stdout.on('data', (chunk: Buffer) => {
+      result = result.length + chunk.length > 4 ? 'invalid' : result + chunk.toString();
+    });
+    const fail = () => {
+      failed = true;
+    };
+    probe.stderr.on('data', fail);
+    probe.stderr.once('error', fail);
+    probe.stdout.once('error', fail);
+    probe.once('error', fail);
+    probe.once('close', (code, signal) => {
+      if (failed || code !== 0 || signal !== null || !/^[tf]\r?\n$/.test(result))
+        reject(new Error('Scratch release probe failed'));
+      else resolve(result.startsWith('t'));
+    });
+  });
+}
+
 function openScratchMaintenanceSession(database: string): ScratchLeaseSession {
   assertDroppableTestDbName(database);
   assertNamedTestDatabaseScope([database]);
   assertLocalPostgresServer();
+  const original = postgresExec('postgres');
   const child = spawn(
     'docker',
     [
-      ...postgresExec('postgres'),
+      ...original,
       'psql',
       '--no-psqlrc',
       '-qtA',
@@ -286,6 +383,16 @@ function openScratchMaintenanceSession(database: string): ScratchLeaseSession {
     ],
     { stdio: ['pipe', 'pipe', 'pipe'] },
   );
+  return new ScratchLeaseSession(
+    scratchProcessTransport(child, assertLocalPostgresServer, (pid) => sessionGone(pid, original)),
+  );
+}
+
+export function scratchProcessTransport(
+  child: ScratchProcess,
+  verifyServer: () => void,
+  gone: (pid: number) => boolean | Promise<boolean>,
+): ScratchTaskTransport {
   let diagnostic = '';
   child.stderr.on('data', (chunk: Buffer) => {
     diagnostic = diagnostic.length + chunk.length > 64 ? 'invalid' : diagnostic + chunk.toString();
@@ -299,74 +406,105 @@ function openScratchMaintenanceSession(database: string): ScratchLeaseSession {
     child.signalCode === null &&
     !child.killed &&
     child.stdin.writable;
-  const transport: ScratchTaskTransport = {
-    send: (value) => {
-      if (/^(CREATE|DROP) DATABASE /.test(value)) assertLocalPostgresServer();
-      if (!writable()) {
-        throw new Error('Scratch maintenance process is not writable');
+  const exited = new Promise<ScratchExit>((resolve) => {
+    child.once('close', (code: number | null, signal: NodeJS.Signals | null) => {
+      fenced = true;
+      const outcome = failed
+        ? 'lost'
+        : code === 0 && signal === null && !diagnostic
+          ? 'clean'
+          : scratchExit(code, signal, diagnostic);
+      if (outcome === 'lost') {
+        console.info('[scratch-psql-exit]', {
+          code,
+          signalled: signal !== null,
+          streamError: failed,
+          diagnostic: !diagnostic
+            ? 'none'
+            : /^ERROR: +[A-Z0-9]{5}\r?\n?$/.test(diagnostic)
+              ? 'single state'
+              : 'other',
+        });
       }
+      resolve(outcome);
+    });
+  });
+  // No SQL, cancellation or signal on a failed request. EOF only bounds the
+  // input: PostgreSQL finishes the already submitted statement under its timeout.
+  const endInput = () => {
+    fenced = true;
+    if (child.stdin.writable && !child.stdin.writableEnded) child.stdin.end();
+  };
+  return {
+    send: (value, beforeWrite) => {
+      if (/^(CREATE|DROP) DATABASE /.test(value)) verifyServer();
+      if (!writable()) throw new Error('Scratch maintenance process is not writable');
+      beforeWrite();
       child.stdin.write(value);
     },
-    // A failed or late task is quarantined. Never signal the client to force a handoff.
-    stop: () => {
-      fenced = true;
+    stop: endInput,
+    close: async () => {
+      endInput();
     },
-    finish: () =>
-      new Promise<string>((resolve, reject) => {
-        if (!writable()) return reject(new Error('Scratch task client unavailable'));
-        fenced = true;
-        let proof = '';
-        child.stdout.on('data', (chunk: Buffer) => {
-          proof = proof.length + chunk.length > 32 ? 'invalid' : proof + chunk.toString();
-        });
-        child.once('close', (code, signal) => {
-          if (!failed && code === 0 && signal === null && !diagnostic) resolve(proof.trim());
-          else reject(new Error('Scratch task exit unconfirmed'));
-        });
-        // Submit the last read as a finite batch. psql processes the whole input
-        // and exits on EOF, without a signal, backend cancellation or unlock.
-        child.stdin.end(
-          "SELECT pg_backend_pid() WHERE EXISTS (SELECT FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory' AND granted);\n",
-        );
-      }),
+    finish: async (deadline) => {
+      if (!writable()) {
+        endInput();
+        throw new Error('Scratch task client unavailable');
+      }
+      fenced = true;
+      let proof = '';
+      child.stdout.on('data', (chunk: Buffer) => {
+        proof = proof.length + chunk.length > 32 ? 'invalid' : proof + chunk.toString();
+      });
+      if (performance.now() >= deadline) {
+        endInput();
+        throw new Error('Scratch task exit timed out');
+      }
+      child.stdin.end(
+        "SELECT pg_backend_pid() WHERE EXISTS (SELECT FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory' AND granted AND objsubid=1 AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND (classid::bigint << 32 | objid::bigint)=hashtextextended('" +
+          W98_LEASE_KEY +
+          "',0));\n",
+      );
+      if ((await exited) !== 'clean') throw new Error('Scratch task exit unconfirmed');
+      return proof.trim();
+    },
     onData: (listener) => {
       child.stdout.on('data', (value: Buffer) => listener(value.toString()));
     },
     onClosed: (listener) => {
-      child.once('close', (code, signal) => {
-        if (!failed && code === 0 && signal === null && !diagnostic) listener('clean');
-        else listener(scratchExit(code, signal, diagnostic));
-      });
+      void exited.then(listener);
       const lost = () => {
         failed = true;
-        fenced = true;
+        endInput();
         listener('lost');
       };
       child.once('error', lost);
       child.stdin.once('error', lost);
+      child.stdout.once('error', lost);
+      child.stderr.once('error', lost);
     },
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        if (failed || child.signalCode !== null)
-          return reject(new Error('Scratch maintenance close failed'));
-        if (child.exitCode !== null) {
-          if (child.exitCode === 0) resolve();
-          else reject(new Error('Scratch maintenance close failed'));
-          return;
-        }
-        const timer = setTimeout(() => {
-          fenced = true;
-          reject(new Error('Scratch maintenance close timed out'));
-        }, 10_000);
-        child.once('exit', (code) => {
-          clearTimeout(timer);
-          if (code === 0) resolve();
-          else reject(new Error('Scratch maintenance close failed'));
-        });
-        child.stdin.end('\\q\n');
-      }),
+    settle: async (pid, busy) => {
+      const deadline = performance.now() + 10_000;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Error('Scratch maintenance close timed out');
+      const limit = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(timeout), 10_000);
+      });
+      try {
+        const outcome = await Promise.race([exited, limit]);
+        if (performance.now() >= deadline) throw timeout;
+        if (!pid || !Number.isSafeInteger(pid) || pid <= 0)
+          throw new Error('Scratch release identity unavailable');
+        const absent = await Promise.race([gone(pid), limit]);
+        if (performance.now() >= deadline) throw timeout;
+        if (!absent) throw new Error('Scratch maintenance session or lock remains');
+        if (failed || outcome !== (busy ? 'busy' : 'clean'))
+          throw new Error('Scratch maintenance close failed');
+      } finally {
+        clearTimeout(timer);
+      }
+    },
   };
-  return new ScratchLeaseSession(transport);
 }
 
 export function openScratchDatabaseSession(): ScratchLeaseSession {
@@ -396,7 +534,14 @@ export async function acquireScratchDatabaseReadLease(
       release: () => session.release(),
     });
   } catch (error) {
-    await session.release();
+    try {
+      await session.release();
+    } catch (cleanup) {
+      throw new AggregateError(
+        [error, cleanup],
+        error instanceof Error ? error.message : 'Scratch acquisition failed',
+      );
+    }
     throw error;
   }
 }
@@ -409,7 +554,14 @@ export async function acquireScratchDatabaseLease(
     await session.acquire(timeoutMs);
     return session;
   } catch (error) {
-    await session.release();
+    try {
+      await session.release();
+    } catch (cleanup) {
+      throw new AggregateError(
+        [error, cleanup],
+        error instanceof Error ? error.message : 'Scratch acquisition failed',
+      );
+    }
     throw error;
   }
 }
