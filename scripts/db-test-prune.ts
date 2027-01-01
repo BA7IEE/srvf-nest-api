@@ -15,8 +15,8 @@ import { deriveTestDbNameFrom } from '../test/setup/worktree-db';
 //   - 默认 dry-run 只打印;--force 才执行 DROP
 //   - 硬拒任何不以 'app_test' 开头的库名(双保险,即使查询结果被污染也删不到 app)
 //   - 有活跃连接的库跳过并提示(避免误杀正在跑的 e2e)
-import { composePostgres as POSTGRES_CONTAINER } from '../test/setup/test-postgres';
-if (process.env.SRVF_TEST_PG_ID !== undefined) throw new Error('独立实例禁止执行共享测试库清理');
+import { composePostgres as POSTGRES_CONTAINER, runtimeTarget } from '../test/setup/test-postgres';
+if (runtimeTarget() !== POSTGRES_CONTAINER) throw new Error('独立实例禁止执行共享测试库清理');
 // 必须 ≥ deriveWorkerTestDbName 允许的最大 worker 号(WORKER_ID_RE 放行 1-2 位 = 99),
 // 否则高核数机器上 _w33.._w99 会被误判为孤儿并在 --force 下删掉正在使用的库。
 const MAX_WORKERS = 99;

@@ -15,6 +15,9 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
+import { captureWorker } from '../setup/postgres-subprocess';
+import { instanceReceipt } from '../setup/test-postgres';
+import { deriveTestDbName } from '../setup/worktree-db';
 
 /**
  * The D1 test itself owns the database evidence. This helper only transports a
@@ -63,7 +66,20 @@ export function resolveE4ValidationScope(
   return 'app_test_w98';
 }
 
-export const E4_D1_SCOPE = resolveE4ValidationScope();
+const isolated = process.env.SRVF_TEST_PG_ID !== undefined;
+function isolatedScope(): string {
+  const metadata = lstatSync(resolve(__dirname, '../../.git'));
+  if (!metadata.isFile() && !metadata.isDirectory()) throw new Error('E4 checkout refused');
+  return captureWorker(process.env, instanceReceipt(), deriveTestDbName());
+}
+export const E4_D1_SCOPE = isolated ? isolatedScope() : resolveE4ValidationScope();
+
+function childScope(scope: string, enabled: boolean): string {
+  if (!isolated) return scope;
+  if (enabled || scope !== E4_D1_SCOPE || isolatedScope() !== scope)
+    throw new Error('E4 dedicated execution refused');
+  return instanceReceipt().scope;
+}
 export const E4_D1_JEST_FULL_NAME =
   'E4 terminal expected retained function-body diagnostic pins retained full source and captures the complete current body once';
 export const E4_N1_ADMISSION_SCHEMA = 'srvf-e4-n1-admission/v1';
@@ -592,7 +608,8 @@ function assertPrivateCaptureDirectory(captureDir: string, token: string): strin
 
 export function openE4D1CaptureContext(env: NodeJS.ProcessEnv): E4D1CaptureContext {
   const token = assertHex(env.SRVF_E4_D1_CAPTURE_TOKEN, TOKEN_HEX_LENGTH, 'token');
-  if (env.SRVF_TEST_RUN_SCOPE !== E4_D1_SCOPE) throw new Error('E4 D1 capture scope differs');
+  const expected = isolated && env === process.env ? childScope(E4_D1_SCOPE, false) : E4_D1_SCOPE;
+  if (env.SRVF_TEST_RUN_SCOPE !== expected) throw new Error('E4 D1 capture scope differs');
   if (typeof env.SRVF_E4_D1_CAPTURE_DIR !== 'string')
     throw new Error('E4 D1 capture directory unavailable');
   const captureDir = assertPrivateCaptureDirectory(env.SRVF_E4_D1_CAPTURE_DIR, token);
@@ -1931,7 +1948,7 @@ async function runE4D1CaptureTarget(
         detached: target.interruptReadyFile !== undefined,
         env: {
           ...process.env,
-          SRVF_TEST_RUN_SCOPE: scope,
+          SRVF_TEST_RUN_SCOPE: childScope(scope, target.e4Enabled),
           SRVF_E4_W98: target.e4Enabled ? '1' : '0',
           SRVF_E4_D1_CAPTURE_DIR: session.context.captureDir,
           SRVF_E4_D1_RESULT_FILE: session.context.resultFile,
@@ -2095,7 +2112,7 @@ export async function runE4N1AdmissionCheck(scope: string): Promise<E4N1Admissio
         cwd: root,
         env: {
           ...process.env,
-          SRVF_TEST_RUN_SCOPE: scope,
+          SRVF_TEST_RUN_SCOPE: childScope(scope, true),
           SRVF_E4_W98: '1',
           SRVF_E4_N1_ADMISSION: '1',
           SRVF_E4_D1_CAPTURE_DIR: session.context.captureDir,

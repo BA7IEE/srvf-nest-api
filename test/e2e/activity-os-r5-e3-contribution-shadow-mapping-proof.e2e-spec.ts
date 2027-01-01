@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import {
   deployPreRetirementMigrations,
   readPreRetirementShadowRoleSql,
@@ -1015,9 +1016,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-qtA',
@@ -1084,9 +1083,7 @@ describe('E3-2 D2 mapping schema construction', () => {
         execFileSync(
           'docker',
           [
-            'exec',
-            '-i',
-            'u-nest-api-postgres',
+            ...postgresExec('postgres'),
             'psql',
             '--no-psqlrc',
             '-qtA',

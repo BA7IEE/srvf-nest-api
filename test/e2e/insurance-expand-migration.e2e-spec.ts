@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import type { INestApplication } from '@nestjs/common';
 import { Role, UserStatus } from '@prisma/client';
 import { execFileSync } from 'child_process';
@@ -14,16 +15,13 @@ import { memberIdentityData } from '../helpers/member-identity.fixture';
 const MIGRATION_PATH = 'prisma/migrations/20260719071116_insurance_expand/migration.sql';
 const BACKFILL_START = '-- insurance-expand:legacy-backfill:begin';
 const BACKFILL_END = '-- insurance-expand:legacy-backfill:end';
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 
 function runPsqlInDerivedTestDatabase(sql: string): void {
   assertTestDatabaseUrl(process.env.DATABASE_URL);
   execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-v',

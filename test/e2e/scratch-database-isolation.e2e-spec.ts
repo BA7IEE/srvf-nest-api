@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import {
@@ -13,8 +14,7 @@ function lockCount(pid: number, granted: boolean): number {
   const value = execFileSync(
     'docker',
     [
-      'exec',
-      'u-nest-api-postgres',
+      ...postgresExec('postgres', false),
       'psql',
       '--no-psqlrc',
       '-qtA',
@@ -55,8 +55,7 @@ async function dropWithBoundedEvidence(session: ScratchLeaseSession): Promise<vo
     const value = execFileSync(
       'docker',
       [
-        'exec',
-        'u-nest-api-postgres',
+        ...postgresExec('postgres', false),
         'psql',
         '--no-psqlrc',
         '-qtA',

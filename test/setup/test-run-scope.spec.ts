@@ -10,11 +10,15 @@ import {
 } from './test-run-scope';
 import './test-db.lifecycle.spec';
 import './test-postgres.spec';
+import './isolated-lifecycle.spec';
 import '../helpers/scratch-database-lease.spec';
 import '../helpers/d7-guard-plan-diagnostic.spec';
 
 jest.mock('child_process', () => ({ execSync: jest.fn() }));
 jest.mock('fs', () => ({ existsSync: jest.fn(() => false), rmSync: jest.fn() }));
+jest.mock('./prepare-template', () => ({
+  prepareTestTemplate: (ensure: () => void) => ensure(),
+}));
 jest.mock('./load-env', () => ({ loadTestEnv: jest.fn() }));
 jest.mock('./test-db', () => ({
   assertTestDatabaseUrl: jest.fn(),

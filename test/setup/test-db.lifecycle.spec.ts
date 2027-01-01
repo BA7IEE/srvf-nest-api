@@ -1,3 +1,4 @@
+import * as postgres from './test-postgres';
 import { execSync } from 'child_process';
 import type * as DatabaseLifecycle from './test-db';
 
@@ -10,6 +11,7 @@ describe('ordinary worker lifecycle (no database)', () => {
   beforeEach(() => {
     process.env = { ...original, SRVF_TEST_RUN_SCOPE: 'app_test,app_test_w1,app_test_w98' };
     delete process.env.DOCKER_HOST;
+    jest.spyOn(postgres, 'runtimeTarget').mockReturnValue(postgres.composePostgres);
     statements = [];
     jest.mocked(execSync).mockImplementation((command) => {
       const sql = String(command);
@@ -21,6 +23,7 @@ describe('ordinary worker lifecycle (no database)', () => {
     });
   });
   afterEach(() => {
+    jest.restoreAllMocks();
     process.env = original;
     jest.mocked(execSync).mockReset();
   });

@@ -55,3 +55,32 @@ describe('isolated test postgres (no database)', () => {
     expect(() => isolatedUrl('postgresql://' + part, '32781')).toThrow();
   });
 });
+
+describe('PG16 entry regressions (no engine or database)', () => {
+  const { readFileSync } = jest.requireActual<typeof import('node:fs')>('node:fs');
+  const source = (path: string) => readFileSync(path, 'utf8');
+  it.each(['isolated', 'init', 'reset', 'prune'])('runs db:test:%s without tsx IPC', (name) => {
+    const pkg = JSON.parse(source('package.json')) as { scripts: Record<string, string> };
+    expect(pkg.scripts['db:test:' + name]).toMatch(/^ts-node --project tsconfig\.json /);
+  });
+  it.each([
+    'test/e2e/activity-os-r3-c3-1-candidate-migration.e2e-spec.ts',
+    'test/helpers/scratch-database-lease.ts',
+    'test/e2e/scratch-database-isolation.e2e-spec.ts',
+  ])('routes %s through the verified instance', (path) => {
+    expect(source(path)).not.toContain('u-nest-api-postgres');
+    expect(source(path)).toContain('postgresExec');
+  });
+  it('checks the local roles before migration and reset, never borrows the CI fixture', () => {
+    for (const [file, command] of [
+      ['global-setup', 'pnpm prisma migrate deploy'],
+      ['reset-test-db-cli', 'pnpm prisma migrate reset'],
+    ]) {
+      const code = source('test/setup/' + file + '.ts');
+      const guard = code.indexOf('await prepareTestTemplate(');
+      expect(guard).toBeGreaterThanOrEqual(0);
+      expect(code.indexOf(command, guard)).toBeGreaterThan(guard);
+      expect(code).not.toMatch(/r5-ci-sealed-roles|GITHUB_ACTIONS\s*=/);
+    }
+  });
+});

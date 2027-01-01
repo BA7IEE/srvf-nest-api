@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { execFileSync } from 'node:child_process';
 import { cpSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,9 +13,7 @@ function sql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -115,7 +114,13 @@ describe('C3-1 nonempty 115 to 116 upgrade and physical constraints', () => {
     dropWorkerDatabase(worker);
     execFileSync(
       'docker',
-      ['exec', 'u-nest-api-postgres', 'createdb', '-U', 'postgres', deriveTestDbName()],
+      [
+        ...postgresExec(deriveTestDbName(), false),
+        'createdb',
+        '-U',
+        'postgres',
+        deriveTestDbName(),
+      ],
       { stdio: 'pipe' },
     );
     const root = path.resolve('prisma');
@@ -173,7 +178,13 @@ describe('C3-1 nonempty 115 to 116 upgrade and physical constraints', () => {
     dropWorkerDatabase(worker);
     execFileSync(
       'docker',
-      ['exec', 'u-nest-api-postgres', 'createdb', '-U', 'postgres', deriveTestDbName()],
+      [
+        ...postgresExec(deriveTestDbName(), false),
+        'createdb',
+        '-U',
+        'postgres',
+        deriveTestDbName(),
+      ],
       { stdio: 'pipe' },
     );
     deploy(path.resolve('prisma/schema.prisma'));

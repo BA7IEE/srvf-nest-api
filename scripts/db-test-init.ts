@@ -1,26 +1,14 @@
-import { execFileSync } from 'child_process';
-import { testPostgresTarget, verifyTestPostgres } from '../test/setup/test-postgres';
+import { loadTestEnv } from '../test/setup/load-env';
+import { prepareTestTemplate } from '../test/setup/prepare-template';
+import { ensureTemplateDatabaseExists } from '../test/setup/test-db';
+import { composePostgres, runtimeTarget } from '../test/setup/test-postgres';
 
-const target = testPostgresTarget();
-verifyTestPostgres(target);
-const result = execFileSync(
-  'docker',
-  [
-    'exec',
-    target,
-    'psql',
-    '-X',
-    '-U',
-    'postgres',
-    '-d',
-    'postgres',
-    '-tAc',
-    "SELECT 1 FROM pg_database WHERE datname='app_test'",
-  ],
-  { encoding: 'utf8' },
-).trim();
-if (result === '') {
-  execFileSync('docker', ['exec', target, 'createdb', '-U', 'postgres', 'app_test'], {
-    stdio: 'inherit',
-  });
-} else if (result !== '1') throw new Error('测试库状态不明');
+async function init() {
+  if (runtimeTarget() !== composePostgres) loadTestEnv();
+  await prepareTestTemplate(ensureTemplateDatabaseExists);
+}
+
+void init().catch(() => {
+  console.error('测试库初始化失败，停止后续操作');
+  process.exitCode = 1;
+});

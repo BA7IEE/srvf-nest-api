@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { spawn } from 'node:child_process';
 import { assertTestDatabaseUrl } from '../setup/test-db';
 import { assertNamedTestDatabaseScope } from '../setup/test-run-scope';
@@ -179,9 +180,7 @@ export async function runD7GuardPlanDiagnostic(postingBatchId?: string) {
     const child = spawn(
       'docker',
       [
-        'exec',
-        '-i',
-        'u-nest-api-postgres',
+        ...postgresExec(database),
         'psql',
         '--no-psqlrc',
         '-qtA',

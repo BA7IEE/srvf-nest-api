@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import type { INestApplication } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -16,7 +17,6 @@ import { deriveWorkerTestDbName } from '../setup/worktree-db';
 // B2 只为 B1 两张地点表补齐坐标合同，并提供不接线的纯投影策略。当前库验证六条
 // CHECK 的正反例；scratch 库分别验证 107 条冷重放、106→107 的合法非空升级，以及
 // B1 时代脏坐标让整条 migration fail-closed、零部分约束残留。
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 const SCRATCH_WORKER_ID = 94;
 const PREVIOUS_MIGRATION_COUNT = 106;
 const CURRENT_MIGRATION_COUNT = currentMigrationInventory().count;
@@ -73,9 +73,7 @@ function runPsql(databaseName: string, sql: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(databaseName),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -104,10 +102,14 @@ function recreateEmptyScratchDatabase(): string {
   const databaseName = deriveWorkerTestDbName(SCRATCH_WORKER_ID);
   assertDroppableTestDbName(databaseName);
   dropWorkerDatabase(SCRATCH_WORKER_ID);
-  execFileSync('docker', ['exec', POSTGRES_CONTAINER, 'createdb', '-U', 'postgres', databaseName], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  execFileSync(
+    'docker',
+    [...postgresExec(databaseName, false), 'createdb', '-U', 'postgres', databaseName],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   return databaseName;
 }
 

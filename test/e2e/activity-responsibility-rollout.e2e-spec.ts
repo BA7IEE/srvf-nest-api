@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import type { INestApplication } from '@nestjs/common';
 import {
   BindingScopeType,
@@ -23,7 +24,6 @@ import { deriveTestDbName } from '../setup/worktree-db';
 import { memberIdentityData } from '../helpers/member-identity.fixture';
 
 const PREFLIGHT_SQL_PATH = path.resolve('docs/ops/activity-responsibility-workflow-preflight.sql');
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 const REVIEWER_PERMISSION_CODES = {
   'activity-publish-reviewer': [
     'activity-review.read.request',
@@ -60,9 +60,7 @@ function runPreflight(): PreflightOutput {
   const output = execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-q',

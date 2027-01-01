@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { currentMigrationInventory } from '../helpers/migration-inventory';
 import type { INestApplication } from '@nestjs/common';
 import { PrismaClient, Role, UserStatus } from '@prisma/client';
@@ -12,7 +13,6 @@ import { assertDroppableTestDbName, dropWorkerDatabase } from '../setup/test-db'
 import { createTestApp } from '../setup/test-app';
 import { deriveWorkerTestDbName } from '../setup/worktree-db';
 
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
 const SCRATCH_WORKER_ID = 82;
 // 仓库当前 migration 总数。每加一刀就要 +1。
 //
@@ -57,9 +57,7 @@ function runPsql(databaseName: string, sql: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(databaseName),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -82,9 +80,7 @@ function runPsqlFailure(databaseName: string, sql: string): string {
   const result = spawnSync(
     'docker',
     [
-      'exec',
-      '-i',
-      POSTGRES_CONTAINER,
+      ...postgresExec(databaseName),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -121,10 +117,14 @@ function recreateEmptyScratchDatabase(): string {
   assertDroppableTestDbName(databaseName);
   // 复用统一护栏先核本机 Docker/Postgres 与精确派生库名，再创建真正空库。
   dropWorkerDatabase(SCRATCH_WORKER_ID);
-  execFileSync('docker', ['exec', POSTGRES_CONTAINER, 'createdb', '-U', 'postgres', databaseName], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  execFileSync(
+    'docker',
+    [...postgresExec(databaseName, false), 'createdb', '-U', 'postgres', databaseName],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   return databaseName;
 }
 

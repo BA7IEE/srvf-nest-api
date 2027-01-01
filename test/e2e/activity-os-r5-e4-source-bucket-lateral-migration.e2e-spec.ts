@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { Prisma, PrismaClient, type ActivitySettlementContributionRevision } from '@prisma/client';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -141,9 +142,7 @@ describe('E4 real source bucket lateral migration144', () => {
     const proc = spawnSync(
       'docker',
       [
-        'exec',
-        '-i',
-        'u-nest-api-postgres',
+        ...postgresExec(deriveTestDbName()),
         'psql',
         '-X',
         '-q',

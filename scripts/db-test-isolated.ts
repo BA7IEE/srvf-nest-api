@@ -1,10 +1,17 @@
-// Opt-in provisioning only. Never run migrations or touch a pre-existing container.
-import { execFileSync } from 'child_process';
 import { randomBytes } from 'crypto';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { dirname, resolve } from 'path';
 import { parse } from 'dotenv';
-import { assertLocalEngine, isolatedUrl, testPostgresTarget } from '../test/setup/test-postgres';
+import { createArgs, provision } from '../test/setup/provision-postgres';
+import {
+  engineIdentity,
+  isolatedUrl,
+  localDocker,
+  receiptPath,
+  root,
+} from '../test/setup/test-postgres';
+import { assertNamedTestDatabaseScope } from '../test/setup/test-run-scope';
+import { deriveTemplateTestDbName } from '../test/setup/worktree-db';
 
 const [mode, ...extra] = process.argv.slice(2);
 if (
@@ -13,44 +20,33 @@ if (
   process.env.SRVF_TEST_PG_ID !== undefined
 )
   throw new Error('使用 --plan 或在独占授权后使用 --start。已选实例时禁止重复启动。');
-const suffix = randomBytes(12).toString('hex');
-const name = 'srvf-test-pg-' + suffix;
+const name = 'srvf-test-pg-' + randomBytes(12).toString('hex');
 const network = name + '-internal';
-const args = [
-  'run',
-  '--pull=never',
-  '--detach',
-  '--name',
-  name,
-  '--label',
-  'srvf.test=isolated-pg16',
-  '--network',
-  network,
-  '--publish',
-  '127.0.0.1::5432',
-  '--env',
-  'POSTGRES_PASSWORD',
-  '--mount',
-  'type=volume,destination=/var/lib/postgresql/data',
-  'postgres:16-alpine',
-  'postgres',
-  '-c',
-  'max_connections=200',
-];
 if (mode === '--plan') {
-  console.log(JSON.stringify({ network, internal: true, args }));
+  console.log(JSON.stringify({ network, internal: true, args: createArgs(name) }));
 } else {
-  const env = { ...process.env };
-  assertLocalEngine(env);
-  const raw = parse(readFileSync(resolve(__dirname, '../.env.test'))).DATABASE_URL;
+  const engine = engineIdentity();
+  const scope = process.env.SRVF_TEST_RUN_SCOPE;
+  const template = deriveTemplateTestDbName();
+  assertNamedTestDatabaseScope([template]);
+  if (
+    !scope ||
+    scope
+      .split(',')
+      .some((db) => db !== template && !new RegExp('^' + template + '_w[1-9][0-9]?$').test(db))
+  )
+    throw new Error('只允许本检出专属模板和 worker');
+  mkdirSync(dirname(receiptPath), { recursive: true, mode: 0o700 });
+  if (existsSync(receiptPath)) throw new Error('此副本已有专库回执，拒绝覆盖');
+  const raw = parse(readFileSync(resolve(root, '.env.test'))).DATABASE_URL;
   const url = new URL(isolatedUrl(raw, '5432'));
   if (url.username !== 'postgres' || !url.password) throw new Error('需要本机测试账号');
-  env.POSTGRES_PASSWORD = decodeURIComponent(url.password);
-  const docker = (cmd: string[]) =>
-    execFileSync('docker', cmd, { encoding: 'utf8', env, timeout: 30000 }).trim();
   console.error('本次专用资源', name, network);
-  docker(['network', 'create', '--internal', '--label', 'srvf.test=isolated-pg16', network]);
-  const id = docker(args);
-  testPostgresTarget({ ...env, SRVF_TEST_PG_ID: id });
+  const id = provision(
+    localDocker(engine),
+    { name, engine, scope, checkout: root },
+    decodeURIComponent(url.password),
+    (record) => writeFileSync(receiptPath, JSON.stringify(record), { mode: 0o600, flag: 'wx' }),
+  );
   console.log(id);
 }

@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
@@ -20,9 +21,7 @@ function rawSql(statement: string): string {
   return execFileSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'u-nest-api-postgres',
+      ...postgresExec(deriveTestDbName()),
       'psql',
       '--no-psqlrc',
       '-q',
@@ -136,7 +135,7 @@ beforeAll(() => {
   dropWorkerDatabase(worker);
   execFileSync(
     'docker',
-    ['exec', 'u-nest-api-postgres', 'createdb', '-U', 'postgres', deriveTestDbName()],
+    [...postgresExec(deriveTestDbName(), false), 'createdb', '-U', 'postgres', deriveTestDbName()],
     { stdio: 'pipe' },
   );
   const root = path.resolve('prisma');
@@ -212,7 +211,7 @@ afterAll(() => {
   dropWorkerDatabase(worker);
   execFileSync(
     'docker',
-    ['exec', 'u-nest-api-postgres', 'createdb', '-U', 'postgres', deriveTestDbName()],
+    [...postgresExec(deriveTestDbName(), false), 'createdb', '-U', 'postgres', deriveTestDbName()],
     { stdio: 'pipe' },
   );
   deploy(path.resolve('prisma/schema.prisma'));

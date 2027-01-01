@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -15,7 +16,6 @@ import {
 
 // Keep the existing instance-wide D3 key: its four fixture roles are instance-wide too.
 const W98_LEASE_KEY = 'SRVF:test:D3:app_test_w98';
-const CONTAINER = 'u-nest-api-postgres';
 
 export interface ScratchSessionTransport {
   send(this: void, value: string): void;
@@ -193,9 +193,7 @@ function openScratchMaintenanceSession(database: string): ScratchLeaseSession {
   const child = spawn(
     'docker',
     [
-      'exec',
-      '-i',
-      CONTAINER,
+      ...postgresExec('postgres'),
       'psql',
       '--no-psqlrc',
       '-qtA',
@@ -211,6 +209,7 @@ function openScratchMaintenanceSession(database: string): ScratchLeaseSession {
   child.stderr.resume(); // Never expose URLs, raw SQL, parameters or fixture values.
   const session = new ScratchLeaseSession({
     send: (value) => {
+      if (/^(CREATE|DROP) DATABASE /.test(value)) assertLocalPostgresServer();
       if (child.exitCode !== null || child.killed || !child.stdin.writable) {
         throw new Error('Scratch maintenance process is not writable');
       }
@@ -326,9 +325,13 @@ export function installScratchDatabaseLease(enabled: boolean) {
       if (!enabled) {
         assertDroppableTestDbName(database);
         assertNamedTestDatabaseScope([database]);
-        execFileSync('docker', ['exec', CONTAINER, 'createdb', '-U', 'postgres', database], {
-          stdio: 'pipe',
-        });
+        execFileSync(
+          'docker',
+          [...postgresExec(database, false), 'createdb', '-U', 'postgres', database],
+          {
+            stdio: 'pipe',
+          },
+        );
         return;
       }
       if (database !== deriveWorkerTestDbName(98))

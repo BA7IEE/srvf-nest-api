@@ -1,3 +1,4 @@
+import { postgresExec } from '../setup/test-postgres';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -20,7 +21,6 @@ const SCRATCH_WORKER = 87;
 const directory = resolve(__dirname, '../../prisma/migrations');
 const candidate = readFileSync(resolve(directory, MIGRATION, 'migration.sql'), 'utf8');
 const scratch = deriveWorkerTestDbName(SCRATCH_WORKER);
-const container = 'u-nest-api-postgres';
 
 function checkScope() {
   assertTestDatabaseUrl(process.env.DATABASE_URL);
@@ -33,9 +33,7 @@ function psqlArgs(database: string) {
   if (database !== scratch && database !== 'postgres')
     throw new Error('A9 migration scope mismatch');
   return [
-    'exec',
-    '-i',
-    container,
+    ...postgresExec(database),
     'psql',
     '--no-psqlrc',
     '-q',
