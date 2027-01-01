@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import {
+  ScratchCases,
+  type ScratchScope,
   scratchProcessTransport,
   scratchExit,
   ScratchDropBusy,
@@ -15,7 +17,8 @@ function fakeTransport() {
   const statements: string[] = [];
   let holdAcquire = false;
   const transport: ScratchTaskTransport = {
-    send: (value) => {
+    send: (value, beforeWrite) => {
+      beforeWrite();
       statements.push(value);
       if (holdAcquire && value.includes('pg_advisory_lock')) return;
       const marker = value
@@ -60,7 +63,7 @@ function fakeTransport() {
 }
 
 // Run the production framing, timeout and stderr paths against in-memory pipes only.
-function processFixture() {
+function processFixture(scope?: ScratchScope) {
   const child = Object.assign(new EventEmitter(), {
     pid: 88,
     killed: false,
@@ -76,6 +79,7 @@ function processFixture() {
   let hold = false;
   let late = '';
   let busy = false;
+  let holdDrop = false;
   let notices = true;
   child.stdin.on('data', (chunk: Buffer) => {
     const sql = chunk.toString();
@@ -96,7 +100,10 @@ function processFixture() {
       return;
     }
     const marker = sql.split('\\echo ')[1];
-    if (hold && sql.includes('pg_advisory_lock')) {
+    if (
+      (hold && sql.includes('pg_advisory_lock')) ||
+      (holdDrop && sql.startsWith('DROP DATABASE'))
+    ) {
       late = marker;
       return;
     }
@@ -107,7 +114,7 @@ function processFixture() {
         : '';
     child.stdout.write(prefix + marker);
   });
-  const session = new ScratchLeaseSession(scratchProcessTransport(child, verify, gone));
+  const session = new ScratchLeaseSession(scratchProcessTransport(child, verify, gone), scope);
   return {
     session,
     child,
@@ -119,6 +126,9 @@ function processFixture() {
     },
     hold: () => {
       hold = true;
+    },
+    holdDrop: () => {
+      holdDrop = true;
     },
     delayed: () => {
       child.stdout.write(late);
@@ -145,6 +155,235 @@ describe('scratch maintenance lease protocol (no database)', () => {
     if (originalScope === undefined) delete process.env.SRVF_TEST_RUN_SCOPE;
     else process.env.SRVF_TEST_RUN_SCOPE = originalScope;
     jest.useRealTimers();
+  });
+
+  it('permits the next case only after timely body, release proof and cleanup', async () => {
+    const cases = new ScratchCases();
+    const events: string[] = [];
+    cases.start();
+    await cases.run(async (scope) => {
+      const f = processFixture(scope);
+      await f.session.acquire(5000);
+      await f.session.createDatabase();
+      f.refuse();
+      await expect(f.session.dropDatabase()).rejects.toBeInstanceOf(ScratchDropBusy);
+      scope.defer(async () => {
+        await f.session.release();
+        events.push('released');
+      });
+      events.push('body');
+    });
+    expect(() => cases.start()).toThrow('Prior scratch');
+    await cases.finish(async (scope) => {
+      const fake = fakeTransport();
+      const lease = new ScratchLeaseSession(fake.transport, scope);
+      await lease.acquire(5000);
+      await lease.dropDatabase();
+      expect(fake.statements.filter((sql) => sql.startsWith('DROP'))).toHaveLength(1);
+      events.push('cleanup');
+    });
+    expect(events).toEqual(['body', 'released', 'cleanup']);
+    cases.start();
+    await cases.run(async () => undefined);
+    await cases.finish(async () => undefined);
+  });
+
+  it.each(['body', 'cleanup'])(
+    'checks the original deadline at the last %s send, even before timers run',
+    async (phase) => {
+      jest.useFakeTimers();
+      const cases = new ScratchCases();
+      const now = jest.spyOn(performance, 'now').mockReturnValue(0);
+      cases.start();
+      const attempt = async (scope: ScratchScope) => {
+        const f = processFixture(scope);
+        await f.session.acquire(5000);
+        f.verify.mockImplementation(() => {
+          now.mockReturnValue(27000);
+          return undefined;
+        });
+        const refusal = f.session.dropDatabase();
+        await expect(refusal).rejects.toThrow('timed out');
+        expect(f.statements.some((sql) => sql.startsWith('DROP'))).toBe(false);
+        f.child.emit('close', 0, null);
+        await f.session.release();
+        expect(f.gone).toHaveBeenCalledWith(42);
+        await expect(f.session.createDatabase()).rejects.toThrow();
+        scope.check();
+      };
+      try {
+        if (phase === 'body') {
+          await expect(cases.run(attempt)).rejects.toThrow('timed out');
+          const cleanup = jest.fn();
+          await cases.finish(cleanup);
+          expect(cleanup).not.toHaveBeenCalled();
+        } else {
+          await cases.run(async () => {
+            now.mockReturnValue(26000);
+          });
+          await expect(cases.finish(attempt)).rejects.toThrow('timed out');
+        }
+        expect(() => cases.start()).toThrow('Prior scratch');
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
+
+  it.each(['acquire', 'drop', 'cleanup acquire', 'cleanup drop'])(
+    'fences a delayed %s across teardown and never reopens',
+    async (phase) => {
+      jest.useFakeTimers();
+      const cases = new ScratchCases();
+      cases.start();
+      const fake = fakeTransport();
+      const next = jest.fn();
+      let resume!: () => void;
+      const delayed = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      const attempt = async (scope: ScratchScope) => {
+        const lease = new ScratchLeaseSession(fake.transport, scope);
+        await lease.acquire(5000);
+        if (phase.endsWith('drop')) await lease.dropDatabase();
+        await delayed;
+        await lease.createDatabase();
+        next();
+      };
+      const cleanup = phase.startsWith('cleanup');
+      if (cleanup) await cases.run(async () => undefined);
+      const result = expect(cleanup ? cases.finish(attempt) : cases.run(attempt)).rejects.toThrow(
+        'timed out',
+      );
+      await jest.advanceTimersByTimeAsync(27000);
+      await result;
+      if (!cleanup) await cases.finish(next);
+      expect(fake.transport.close).toHaveBeenCalledTimes(1);
+      expect(fake.transport.settle).toHaveBeenCalledWith(42, false);
+      resume();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(next).not.toHaveBeenCalled();
+      expect(fake.statements.filter((s) => s.startsWith('CREATE'))).toHaveLength(0);
+      expect(fake.statements.filter((s) => s.startsWith('DROP'))).toHaveLength(
+        phase.endsWith('drop') ? 1 : 0,
+      );
+      expect(() => cases.start()).toThrow('Prior scratch');
+    },
+  );
+
+  it('revokes a still-pending acquisition before the hook awaits release', async () => {
+    jest.useFakeTimers();
+    const cases = new ScratchCases();
+    cases.start();
+    let f!: ReturnType<typeof processFixture>;
+    const body = cases.run(async (scope) => {
+      f = processFixture(scope);
+      f.hold();
+      await f.session.acquire(5000);
+      await f.session.dropDatabase();
+    });
+    const rejected = expect(body).rejects.toThrow('session ended');
+    await jest.advanceTimersByTimeAsync(1);
+    const cleanup = jest.fn();
+    const hook = cases.finish(cleanup);
+    expect(f.child.stdin.writableEnded).toBe(true);
+    f.delayed();
+    f.child.emit('close', 0, null);
+    await rejected;
+    await hook;
+    expect(f.gone).toHaveBeenCalledWith(42);
+    expect(f.statements.some((sql) => sql.startsWith('DROP'))).toBe(false);
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(() => cases.start()).toThrow('Prior scratch');
+  });
+
+  it('drains an in-flight DROP when teardown wins, even if its marker arrives before close', async () => {
+    jest.useFakeTimers();
+    const cases = new ScratchCases();
+    cases.start();
+    let f!: ReturnType<typeof processFixture>;
+    const body = cases.run(async (scope) => {
+      f = processFixture(scope);
+      await f.session.acquire(5000);
+      f.holdDrop();
+      await f.session.dropDatabase();
+      await f.session.createDatabase();
+    });
+    const rejected = expect(body).rejects.toThrow('session ended');
+    await jest.advanceTimersByTimeAsync(1);
+    expect(f.statements.filter((sql) => sql.startsWith('DROP'))).toHaveLength(1);
+    const cleanup = jest.fn();
+    const hook = cases.finish(cleanup);
+    expect(f.child.stdin.writableEnded).toBe(true);
+    f.delayed();
+    f.child.emit('close', 0, null);
+    await rejected;
+    await hook;
+    expect(f.gone).toHaveBeenCalledWith(42);
+    expect(f.statements.some((sql) => sql.startsWith('CREATE'))).toBe(false);
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(() => cases.start()).toThrow('Prior scratch');
+  });
+
+  it('rejects a late 55006 even when the per-command timer still has time', async () => {
+    jest.useFakeTimers();
+    const cases = new ScratchCases();
+    const now = jest.spyOn(performance, 'now').mockReturnValue(0);
+    const fake = fakeTransport();
+    cases.start();
+    try {
+      await expect(
+        cases.run(async (scope) => {
+          const lease = new ScratchLeaseSession(fake.transport, scope);
+          await lease.acquire(5000);
+          now.mockReturnValue(26000);
+          fake.transport.send = () => {
+            now.mockReturnValue(27000);
+            fake.busy();
+          };
+          const rejection = lease.dropDatabase();
+          await expect(rejection).rejects.not.toBeInstanceOf(ScratchDropBusy);
+          await rejection;
+        }),
+      ).rejects.toThrow('timed out');
+      const cleanup = jest.fn();
+      await cases.finish(cleanup);
+      expect(cleanup).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('never starts cleanup after release evidence crosses the shared deadline', async () => {
+    jest.useFakeTimers();
+    const cases = new ScratchCases();
+    cases.start();
+    await cases.run(async (scope) => {
+      scope.defer(() => new Promise<void>((resolve) => setTimeout(resolve, 2000)));
+    });
+    await jest.advanceTimersByTimeAsync(26000);
+    const cleanup = jest.fn();
+    const rejected = expect(cases.finish(cleanup)).rejects.toThrow('timed out');
+    await jest.advanceTimersByTimeAsync(2000);
+    await rejected;
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(() => cases.start()).toThrow('Prior scratch');
+  });
+
+  it('retains the first cleanup error when draining also fails', async () => {
+    const cases = new ScratchCases();
+    cases.start();
+    await cases.run(async () => undefined);
+    const first = new Error('first failure');
+    const drain = new Error('drain failure');
+    const receipt = cases.finish(async (scope) => {
+      scope.defer(() => Promise.reject(drain));
+      throw first;
+    });
+    await expect(receipt).rejects.toMatchObject({
+      errors: [first, expect.objectContaining({ errors: [drain] })],
+    });
+    expect(() => cases.start()).toThrow('Prior scratch');
   });
 
   it('keeps a missing first target from contaminating the later busy DROP in one psql process', async () => {
@@ -481,9 +720,9 @@ describe('scratch maintenance lease protocol (no database)', () => {
     const session = new ScratchLeaseSession(fake.transport);
     await session.acquire(1000);
     const original = fake.transport.finish;
-    fake.transport.finish = async (deadline) => {
+    fake.transport.finish = async (deadline, beforeWrite) => {
       await new Promise<void>((resolve) => setTimeout(resolve, 5001));
-      return original(deadline);
+      return original(deadline, beforeWrite);
     };
     const finished = expect(session.finishTask()).rejects.toThrow('timed out');
     await jest.advanceTimersByTimeAsync(5001);

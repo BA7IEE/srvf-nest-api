@@ -47,7 +47,7 @@ export interface ScratchSessionTransport {
 type ScratchExit = 'busy' | 'lost' | 'clean';
 
 export interface ScratchTaskTransport extends ScratchSessionTransport {
-  finish(this: void, deadline: number): Promise<string>;
+  finish(this: void, deadline: number, beforeWrite: () => void): Promise<string>;
   settle(this: void, pid: number | undefined, busy: boolean): Promise<void>;
   onClosed(listener: (reason?: ScratchExit) => void): void;
 }
@@ -59,6 +59,147 @@ function supportsTask(transport: ScratchSessionTransport): transport is ScratchT
     'settle' in transport &&
     typeof transport.settle === 'function'
   );
+}
+
+// Jest stops waiting at 30s, but it does not cancel the callback. A phase
+// owns its resources before the first await, and cannot revive after retirement.
+export class ScratchScope {
+  private open = true;
+  private firstError?: Error;
+  private readonly releases: Array<() => Promise<void>> = [];
+
+  constructor(readonly deadline: number) {}
+
+  get live(): boolean {
+    return this.open && performance.now() < this.deadline;
+  }
+
+  check(): void {
+    if (this.firstError) throw this.firstError;
+    if (performance.now() >= this.deadline) {
+      this.open = false;
+      this.firstError = new Error('Scratch case timed out');
+      throw this.firstError;
+    }
+    if (!this.open) throw new Error('Scratch case retired');
+  }
+
+  defer(release: () => Promise<void>): void {
+    // A synchronous spawn may cross the deadline. Register the handle for
+    // drainage even then, before any operation can use it.
+    if (!this.open) throw new Error('Scratch case retired');
+    this.releases.push(release);
+  }
+
+  async step<T>(work: () => Promise<T>): Promise<T> {
+    this.check();
+    try {
+      const result = await work();
+      this.check();
+      return result;
+    } catch (error) {
+      this.open = false;
+      this.firstError ??=
+        error instanceof Error ? error : new Error('Scratch step failed', { cause: error });
+      throw this.firstError;
+    }
+  }
+
+  async run(work: (scope: ScratchScope) => Promise<void>): Promise<void> {
+    this.check();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const expired = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => {
+            this.open = false;
+            this.firstError ??= new Error('Scratch case timed out');
+            reject(this.firstError);
+          },
+          Math.ceil(this.deadline - performance.now()),
+        );
+      });
+      await Promise.race([this.step(() => work(this)), expired]);
+      this.check();
+    } finally {
+      this.open = false;
+      clearTimeout(timer);
+    }
+  }
+
+  async drain(): Promise<void> {
+    // Revoke synchronously even when afterEach overtakes the body. A fresh
+    // bounded wait is only for natural exit proof; it grants no more writes.
+    this.open = false;
+    const deadline = performance.now() + 10000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Error('Scratch release timed out');
+      const limit = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(timeout), 10000);
+      });
+      const receipts = await Promise.race([
+        Promise.allSettled(this.releases.map(async (release) => release())),
+        limit,
+      ]);
+      if (performance.now() >= deadline) throw timeout;
+      const failures = receipts.filter((r) => r.status === 'rejected');
+      if (failures.length)
+        throw new AggregateError(
+          failures.map((r) => r.reason),
+          'Scratch release incomplete',
+        );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+export class ScratchCases {
+  private current?: { body: ScratchScope; started: boolean; completed: boolean; closing: boolean };
+
+  start(): void {
+    if (this.current) throw new Error('Prior scratch lifecycle incomplete');
+    this.current = {
+      body: new ScratchScope(performance.now() + 27000),
+      started: false,
+      completed: false,
+      closing: false,
+    };
+  }
+
+  async run(work: (scope: ScratchScope) => Promise<void>): Promise<void> {
+    const owner = this.current;
+    if (!owner || owner.started || owner.closing) throw new Error('Scratch case unavailable');
+    owner.started = true;
+    await owner.body.run(work);
+    if (owner.closing || performance.now() >= owner.body.deadline)
+      throw new Error('Scratch case timed out or retired');
+    owner.completed = true;
+  }
+
+  async finish(cleanup: (scope: ScratchScope) => Promise<void>): Promise<void> {
+    const owner = this.current;
+    if (!owner || owner.closing) return;
+    owner.closing = true;
+    await owner.body.drain();
+    if (!owner.completed) return;
+    const phase = new ScratchScope(owner.body.deadline);
+    try {
+      await phase.run(cleanup);
+    } catch (error) {
+      try {
+        await phase.drain();
+      } catch (secondary) {
+        throw new AggregateError([error, secondary], 'Scratch cleanup and release failed');
+      }
+      throw error;
+    }
+    await phase.drain();
+    if (performance.now() >= phase.deadline || this.current !== owner)
+      throw new Error('Scratch cleanup timed out');
+    this.current = undefined;
+  }
 }
 
 /** One maintenance backend owns both the advisory lock and every scratch lifecycle DDL. */
@@ -82,13 +223,18 @@ export class ScratchLeaseSession {
     timer: ReturnType<typeof setTimeout>;
   };
 
-  constructor(private readonly transport: ScratchSessionTransport) {
+  constructor(
+    private readonly transport: ScratchSessionTransport,
+    private readonly scope?: ScratchScope,
+  ) {
+    scope?.defer(() => this.release());
     transport.onData((value) => this.receive(value));
     transport.onClosed((reason?: ScratchExit) => {
       this.cleanExit = !this.closed && reason === 'clean';
       const pending = this.pending;
       this.busy =
         !this.closed &&
+        (this.scope?.live ?? true) &&
         reason === 'busy' &&
         pending?.drop === true &&
         performance.now() < pending.deadline;
@@ -126,7 +272,7 @@ export class ScratchLeaseSession {
       this.buffer = this.buffer.slice(end + 1);
       const pending = this.pending;
       if (!pending) continue;
-      if (performance.now() >= pending.deadline) {
+      if (performance.now() >= pending.deadline || (this.scope && !this.scope.live)) {
         this.invalidate();
         this.transport.stop();
         return;
@@ -146,13 +292,17 @@ export class ScratchLeaseSession {
       return Promise.reject(new Error('Scratch lease session is no longer live'));
     if (this.pending)
       return Promise.reject(new Error('Concurrent scratch lifecycle operation refused'));
+    this.scope?.check();
     return new Promise((resolve, reject) => {
-      const deadline = performance.now() + timeoutMs;
+      const deadline = Math.min(performance.now() + timeoutMs, this.scope?.deadline ?? Infinity);
       const marker = this.marker + '_' + ++this.sequence;
-      const timer = setTimeout(() => {
-        this.invalidate(new Error('Scratch maintenance session ended: timed out'));
-        this.transport.stop();
-      }, timeoutMs);
+      const timer = setTimeout(
+        () => {
+          this.invalidate(new Error('Scratch maintenance session ended: timed out'));
+          this.transport.stop();
+        },
+        Math.ceil(deadline - performance.now()),
+      );
       this.pending = {
         deadline,
         drop: sql.startsWith('DROP DATABASE '),
@@ -165,6 +315,7 @@ export class ScratchLeaseSession {
       try {
         const ddl = /^(CREATE|DROP) DATABASE /.test(sql);
         const beforeWrite = () => {
+          this.scope?.check();
           if (
             this.closed ||
             this.releasing ||
@@ -211,11 +362,13 @@ export class ScratchLeaseSession {
     // DROP IF EXISTS on the initially absent w98 emits NOTICE. Suppress only
     // informational output at source; never strip lines from an error transcript.
     await this.execute('SET statement_timeout = 30000;\nSET client_min_messages = warning;');
-    if (this.closed) throw new Error('Scratch lease lost during acquisition');
+    this.scope?.check();
+    if (this.closed || this.releasing) throw new Error('Scratch lease lost during acquisition');
     this.acquired = true;
   }
 
   assertHeld(): void {
+    this.scope?.check();
     if (!this.acquired || this.closed) throw new Error('Scratch lease lost; operation refused');
   }
 
@@ -240,17 +393,22 @@ export class ScratchLeaseSession {
       this.transport.stop();
       throw new Error('Scratch task not idle');
     }
-    const deadline = performance.now() + 5000;
+    const deadline = Math.min(performance.now() + 5000, this.scope?.deadline ?? Infinity);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Scratch task exit timed out')), 5000);
+        timer = setTimeout(
+          () => reject(new Error('Scratch task exit timed out')),
+          Math.ceil(deadline - performance.now()),
+        );
       });
-      const proof = await Promise.race([task.finish(deadline), timeout]);
+      const proof = await Promise.race([task.finish(deadline, () => this.scope?.check()), timeout]);
+      this.scope?.check();
       if (performance.now() >= deadline) throw new Error('Scratch task exit timed out');
       if (!this.closed || !this.cleanExit || proof !== String(this.pid))
         throw new Error('Scratch task exit or lock proof missing');
       await Promise.race([this.release(), timeout]);
+      this.scope?.check();
       if (performance.now() >= deadline) throw new Error('Scratch task exit timed out');
     } finally {
       clearTimeout(timer);
@@ -360,11 +518,16 @@ async function sessionGone(pid: number, original: string[]): Promise<boolean> {
   });
 }
 
-function openScratchMaintenanceSession(database: string): ScratchLeaseSession {
+function openScratchMaintenanceSession(
+  database: string,
+  scope?: ScratchScope,
+): ScratchLeaseSession {
+  scope?.check();
   assertDroppableTestDbName(database);
   assertNamedTestDatabaseScope([database]);
   assertLocalPostgresServer();
   const original = postgresExec('postgres');
+  scope?.check();
   const child = spawn(
     'docker',
     [
@@ -385,6 +548,7 @@ function openScratchMaintenanceSession(database: string): ScratchLeaseSession {
   );
   return new ScratchLeaseSession(
     scratchProcessTransport(child, assertLocalPostgresServer, (pid) => sessionGone(pid, original)),
+    scope,
   );
 }
 
@@ -446,7 +610,7 @@ export function scratchProcessTransport(
     close: async () => {
       endInput();
     },
-    finish: async (deadline) => {
+    finish: async (deadline, beforeWrite) => {
       if (!writable()) {
         endInput();
         throw new Error('Scratch task client unavailable');
@@ -459,6 +623,12 @@ export function scratchProcessTransport(
       if (performance.now() >= deadline) {
         endInput();
         throw new Error('Scratch task exit timed out');
+      }
+      try {
+        beforeWrite();
+      } catch (error) {
+        endInput();
+        throw error;
       }
       child.stdin.end(
         "SELECT pg_backend_pid() WHERE EXISTS (SELECT FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory' AND granted AND objsubid=1 AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND (classid::bigint << 32 | objid::bigint)=hashtextextended('" +
@@ -507,8 +677,8 @@ export function scratchProcessTransport(
   };
 }
 
-export function openScratchDatabaseSession(): ScratchLeaseSession {
-  return openScratchMaintenanceSession(deriveWorkerTestDbName(98));
+export function openScratchDatabaseSession(scope?: ScratchScope): ScratchLeaseSession {
+  return openScratchMaintenanceSession(deriveWorkerTestDbName(98), scope);
 }
 
 /** A measurement-only capability; it cannot issue scratch lifecycle DDL. */
