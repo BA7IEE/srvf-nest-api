@@ -8,7 +8,8 @@ import {
   r5CiDatabaseName,
 } from './r5-ci-instance-scope';
 
-const POSTGRES_CONTAINER = 'u-nest-api-postgres';
+import { composePostgres, testPostgresTarget, verifyTestPostgres } from './test-postgres';
+const POSTGRES_CONTAINER = testPostgresTarget();
 
 // psql() 恒连容器内的维护库 postgres(不能 DROP 自己正连着的库)。
 // 下方 assertLocalPostgresServer() 拿它做逐字比对的预期值。
@@ -37,7 +38,7 @@ const ALLOWED_DB_HOSTS: readonly string[] = [
   '::1',
   'postgres',
   'db',
-  POSTGRES_CONTAINER,
+  composePostgres,
   'host.docker.internal',
 ];
 
@@ -211,6 +212,12 @@ export async function assertConnectedTestDatabase(
 let localPostgresVerified = false;
 export function assertLocalPostgresServer(): void {
   if (localPostgresVerified) return;
+  const port = verifyTestPostgres(POSTGRES_CONTAINER);
+  if (port) {
+    const url = new URL(process.env.DATABASE_URL ?? '');
+    if (url.hostname !== '127.0.0.1' || url.port !== port)
+      throw new Error('测试库端口与容器不一致');
+  }
 
   const dockerHost = process.env.DOCKER_HOST;
   if (dockerHost) {

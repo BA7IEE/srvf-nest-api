@@ -9,6 +9,7 @@ import {
   describeTestRun,
 } from './test-run-scope';
 import './test-db.lifecycle.spec';
+import './test-postgres.spec';
 import '../helpers/scratch-database-lease.spec';
 import '../helpers/d7-guard-plan-diagnostic.spec';
 

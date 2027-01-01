@@ -2,6 +2,7 @@ import { config as loadDotenv } from 'dotenv';
 import * as path from 'path';
 import { applyTestDbDerivation } from './worktree-db';
 
+import { isolatedUrl, testPostgresTarget, verifyTestPostgres } from './test-postgres';
 const ENV_TEST_PATH = path.resolve(__dirname, '../../.env.test');
 
 // 双层加载:
@@ -14,6 +15,7 @@ const ENV_TEST_PATH = path.resolve(__dirname, '../../.env.test');
 // quiet:true 关闭 dotenv 17 默认的提示横幅(◇ injected env / tip 广告字符串),
 // 让 jest 输出干净。
 export function loadTestEnv(): void {
+  const target = testPostgresTarget();
   const result = loadDotenv({ path: ENV_TEST_PATH, override: true, quiet: true });
   if (result.error) {
     throw new Error(
@@ -24,5 +26,7 @@ export function loadTestEnv(): void {
   // 主仓零变化。派生用的是 deriveTestDbName(),而 test-db.ts 的 assertTestDatabaseUrl
   // 拿**同一个函数**算预期值并逐字比对 —— 两侧共用一个真源,不可能各自漂移
   // (旧口径「派生名仍含 app_test 子串所以断言原样生效」已作废:子串不再是判据)。
+  const port = verifyTestPostgres(target);
+  if (port) process.env.DATABASE_URL = isolatedUrl(result.parsed?.DATABASE_URL ?? '', port);
   applyTestDbDerivation();
 }
