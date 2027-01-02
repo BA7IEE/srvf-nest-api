@@ -227,6 +227,7 @@ describe('pending segment nonempty legacy upgrade', () => {
     [submitter, reviewer] = actors;
     organizationId = (
       await prisma.organization.create({
+        select: { id: true },
         data: { name: 'Segment correction fixture', nodeTypeCode: 'activity-correction-team' },
       })
     ).id;
