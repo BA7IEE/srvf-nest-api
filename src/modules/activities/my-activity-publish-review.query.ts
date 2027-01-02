@@ -36,6 +36,17 @@ function ownedReviews({ userId, memberId }: Identity, target?: WithdrawalTarget)
   const selection = target
     ? Prisma.sql`r.id = ${target.reviewId} AND r."activityId" = ${target.activityId}`
     : Prisma.sql`r.status = 'pending'`;
+  // On list pages the resource/version branch can otherwise rescan a broad audit
+  // index for every candidate. Keep duplicate receipts and apply the original
+  // per-candidate match below. A locked single review still uses its direct lookup.
+  const resourceScan = target
+    ? Prisma.empty
+    : Prisma.sql`, by_resource AS MATERIALIZED (
+      SELECT s.* FROM submissions s
+      WHERE s."resourceType" = 'activity'
+        AND jsonb_exists((SELECT jsonb_object_agg("activityId", true) FROM candidates), s."resourceId")
+    )`;
+  const resourceRows = target ? Prisma.sql`submissions` : Prisma.sql`by_resource`;
   const digest = submissionIdentityDigestSql(
     Prisma.sql`c.id`,
     Prisma.sql`c."submittedByUserId"`,
@@ -62,11 +73,11 @@ function ownedReviews({ userId, memberId }: Identity, target?: WithdrawalTarget)
       -- submissions once and keep each matching row, including duplicates on other resources.
       SELECT s.extra->>'reviewId' AS id, s.* FROM submissions s
       WHERE jsonb_exists((SELECT jsonb_object_agg(id, true) FROM candidates), s.extra->>'reviewId')
-    ), related AS (
+    )${resourceScan}, related AS (
       SELECT * FROM by_review
       UNION ALL
       SELECT c.id, s.* FROM candidates c
-      JOIN submissions s ON s."resourceType" = 'activity' AND s."resourceId" = c."activityId"
+      JOIN ${resourceRows} s ON s."resourceType" = 'activity' AND s."resourceId" = c."activityId"
         AND s.extra->>'requestVersion' = c."requestVersion"::text
         AND s.extra->>'reviewId' IS DISTINCT FROM c.id
     ), receipts AS (
