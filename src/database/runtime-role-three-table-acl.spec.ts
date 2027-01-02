@@ -183,7 +183,7 @@ describe('item 76 offline runtime role and three-table ACL material', () => {
       },
       {
         name: '20270101031900_trusted_correction_review',
-        sha256: '385d8991883f3435edcfd57a295fa2968c6175c452fbfb38a7c9ee3dc43add09',
+        sha256: 'c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773',
       },
       {
         name: '20270101133500_activity_initiation_mode',
@@ -227,18 +227,34 @@ describe('item 76 offline runtime role and three-table ACL material', () => {
     ]);
     expect([...RUNTIME_PRIVILEGES]).toEqual(['SELECT', 'INSERT', 'UPDATE', 'DELETE']);
     const schema = readFileSync('prisma/schema.prisma', 'utf8');
-    const migrations = [
+    const mergedMigrationNames = [
+      '20261224160000_member_login_protection',
+      '20261225030000_member_account_grant_item',
+      '20261231140000_ordinary_settlement_withdrawal',
+      '20270101031800_completed_correction_steps',
+      '20270101031900_trusted_correction_review',
+    ];
+    const migrationSql = [
       'prisma/migrations/20261224160000_member_login_protection/migration.sql',
       'prisma/migrations/20261225030000_member_account_grant_item/migration.sql',
       'prisma/migrations/20261231140000_ordinary_settlement_withdrawal/migration.sql',
+      'prisma/migrations/20270101031800_completed_correction_steps/migration.sql',
+      'prisma/migrations/20270101031900_trusted_correction_review/migration.sql',
     ]
       .map((path) => readFileSync(path, 'utf8'))
       .join('\n');
-    for (const table of RUNTIME_TABLES.filter((item) => item.name !== 'AttendanceCorrectionStep')) {
+    for (const table of RUNTIME_TABLES) {
       expect(schema).toContain(`model ${table.name} {`);
-      expect(migrations).toContain(`CREATE TABLE "${table.name}"`);
-      for (const column of table.columns) expect(migrations).toContain(`"${column}"`);
+      expect(migrationSql).toContain(`CREATE TABLE "${table.name}"`);
+      for (const column of table.columns) expect(migrationSql).toContain(`"${column}"`);
     }
+    for (const migration of RUNTIME_REQUIRED_MIGRATIONS.filter((item) =>
+      mergedMigrationNames.includes(item.name),
+    )) {
+      const sql = readFileSync(`prisma/migrations/${migration.name}/migration.sql`, 'utf8');
+      expect(createHash('sha256').update(sql).digest('hex')).toBe(migration.sha256);
+    }
+    expect(migrationSql).toContain('r5_review_executor_20270101');
     const script = readFileSync('scripts/runtime-role-three-table-acl.ts', 'utf8');
     expect(script).toContain('srvf_production');
     expect(script).toContain('srvf_core_private_api');

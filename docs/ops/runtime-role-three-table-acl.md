@@ -51,7 +51,7 @@
 | 顺序 | 迁移名 | SHA-256 |
 |---|---|---|
 | 1 | `20270101031800_completed_correction_steps` | `6c4486a865268530cc08cd0f18bf8ec6548ba7475cf8a42299fc3a9b201f22c8` |
-| 2 | `20270101031900_trusted_correction_review` | `385d8991883f3435edcfd57a295fa2968c6175c452fbfb38a7c9ee3dc43add09` |
+| 2 | `20270101031900_trusted_correction_review` | `c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773` |
 | 3 | `20270101133500_activity_initiation_mode` | `ca0c41fd98023ebe2d7c9cd1ba84394d7ed0cf5aea6d3631bf8965acad9c2f09` |
 
 前两条来自 #1628（考勤更正步骤表及可信评审执行），第三条来自 #1625（部门发起资格与复制草稿日期，迁移 `20270101133500`）。顺序不符、缺项、校验和不符、未完成或已回滚即停止，不重放、不手工改账本。

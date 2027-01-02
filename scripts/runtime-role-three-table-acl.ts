@@ -37,7 +37,7 @@ export const RUNTIME_REQUIRED_MIGRATIONS = Object.freeze([
   }),
   Object.freeze({
     name: '20270101031900_trusted_correction_review',
-    sha256: '385d8991883f3435edcfd57a295fa2968c6175c452fbfb38a7c9ee3dc43add09',
+    sha256: 'c8590597a13a0a1fd57b2ecdf8e8d762dfbbc49473a3833f87dd9e5576d85773',
   }),
   Object.freeze({
     name: '20270101133500_activity_initiation_mode',
