@@ -244,6 +244,16 @@ describe('Activity batch4 invitation and visitor runtime', () => {
     return (applicantLogin ??= createMember('window-self'));
   }
 
+  // 不同活动复用同一批在册队员。每场的受邀人、两名候补和负责人仍各自独立。
+  let invitedLogin: ReturnType<typeof createMember> | undefined;
+  let nextLogin: ReturnType<typeof createMember> | undefined;
+  function publicInvitee() {
+    return (invitedLogin ??= createMember('window-invite'));
+  }
+  function nextApplicant() {
+    return (nextLogin ??= createMember('window-next'));
+  }
+
   describe('暂停和报名时间只约束新增', () => {
     type Participant = Awaited<ReturnType<typeof createMember>>;
     let owner: Participant;
@@ -258,8 +268,8 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       helper = await createMember('window-helper');
       applicant = await publicApplicant();
       legacy = await createMember('window-old');
-      invitee = await createMember('window-invite');
-      target = await createMember('window-next');
+      invitee = await publicInvitee();
+      target = await nextApplicant();
     });
 
     function send(activityId: string, recipient: Participant, sender = owner) {
@@ -1987,6 +1997,74 @@ describe('Activity batch4 invitation and visitor runtime', () => {
       ).toBe(true);
     });
 
+    it('邀请直录退出后按原申请顺序待审，拒绝队首才轮到第二人', async () => {
+      const { id, first, member, send, accept, apply, managed } = await scenario(
+        await publicInvitee(),
+      );
+      await oneSeat(id, first);
+      const invite = await send(first.sessionId, first.positionIds[0]);
+      const holder = await accept(invite, [first]).expect(201);
+      const queue = async (applicant: Person) => {
+        const result = await apply([first], applicant).expect(201);
+        const read = () =>
+          prisma.activityParticipationIdentity.findFirstOrThrow({
+            where: { activityId: id, memberId: applicant.memberId, sessionId: first.sessionId },
+          });
+        const before = await read();
+        expect(before).toMatchObject({
+          registrationId: result.body.data.registrationId,
+          currentStatusCode: 'waitlisted',
+        });
+        return { before, read };
+      };
+      const head = await queue(await publicApplicant());
+      const next = await queue(await nextApplicant());
+      await request(httpServer(app))
+        .patch('/api/app/v1/my/registrations/' + holder.body.data.registrationId + '/cancel')
+        .set('Authorization', member.auth)
+        .send({ cancelReason: '开场前退出' })
+        .expect(200);
+      const pending = await head.read();
+      expect(pending).toMatchObject({ id: head.before.id, currentStatusCode: 'pending' });
+      expect(await next.read()).toEqual(next.before);
+      const root = managed + '/registrations/' + pending.registrationId;
+      const reject = () =>
+        request(httpServer(app))
+          .patch(root + '/sessions/' + first.sessionId + '/reject')
+          .set('Authorization', owner.auth)
+          .send({
+            operationKey: 'reject-' + pending.id,
+            participationIdentityId: pending.id,
+            expectedIdentityRevision: pending.currentRevision,
+            reviewNote: '合成拒绝轮转',
+          })
+          .expect(200);
+      const decision = await reject();
+      expect((await reject()).body.data).toEqual(decision.body.data);
+      expect((await head.read()).currentStatusCode).toBe('rejected');
+      expect(await next.read()).toMatchObject({
+        id: next.before.id,
+        registrationId: next.before.registrationId,
+        currentRevision: next.before.currentRevision + 1,
+        currentStatusCode: 'pending',
+        populationIncluded: false,
+        capacityReservationId: null,
+      });
+      expect(
+        await prisma.capacityReservation.count({
+          where: { bucket: { activityId: id }, status: 'active' },
+        }),
+      ).toBe(0);
+      expect(
+        await prisma.notificationOutboxIntent.count({
+          where: {
+            aggregateId: next.before.registrationId,
+            eventKey: { startsWith: 'waitlist-promote:' },
+          },
+        }),
+      ).toBe(1);
+    });
+
     it('同一名额的两个受邀人，候补转录不另起报名，也不借已退出者续权', async () => {
       const { id, member, first, send, post, get, accept, appPath, mine } = await scenario();
       const holder = await createMember('d-holder');
@@ -2043,6 +2121,56 @@ describe('Activity batch4 invitation and visitor runtime', () => {
         .send({})
         .expect(200);
       expectBizError(await get(appPath, holder), BizCode.ACTIVITY_NOT_FOUND);
+      const pending = await identity();
+      expect(pending).toMatchObject({
+        id: queued.id,
+        registrationId: secondIn.body.data.registrationId,
+        currentStatusCode: 'pending',
+        currentRevision: queued.currentRevision + 1,
+        capacityReservationId: null,
+        currentPositionId: null,
+        populationIncluded: false,
+      });
+      expect(
+        await prisma.capacityReservation.count({
+          where: { bucket: { activityId: id }, status: 'active' },
+        }),
+      ).toBe(0);
+      expect(pending.revisions.map((r) => [r.statusCode, r.requestKey, r.requestHash])).toEqual(
+        ['pending', 'waitlisted', 'pending'].map((status) => [
+          status,
+          'accept-' + invitation,
+          queued.revisions[0].requestHash,
+        ]),
+      );
+      await mine('pending');
+      await get(appPath).expect(200);
+      const root = '/api/app/v1/my/managed-activities/' + id + '/registrations';
+      const review = await get(root + '?reviewPendingOnly=true', owner).expect(200);
+      expect(review.body.data.items).toMatchObject([
+        {
+          registrationId: pending.registrationId,
+          statusCode: 'pending',
+          reviewTargets: [
+            {
+              sessionId: first.sessionId,
+              participationIdentityId: queued.id,
+              identityRevision: pending.currentRevision,
+            },
+          ],
+        },
+      ]);
+      const [target] = review.body.data.items[0].reviewTargets;
+      await request(httpServer(app))
+        .patch(root + '/' + pending.registrationId + '/sessions/' + first.sessionId + '/approve')
+        .set('Authorization', owner.auth)
+        .send({
+          operationKey: 'approve-' + queued.id,
+          participationIdentityId: target.participationIdentityId,
+          expectedIdentityRevision: target.identityRevision,
+          reviewNote: '审核候补受邀人',
+        })
+        .expect(200);
       expect(await identity()).toMatchObject({
         id: queued.id,
         currentStatusCode: 'pass',

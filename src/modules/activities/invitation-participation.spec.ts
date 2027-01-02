@@ -68,6 +68,17 @@ const pass = step(3, 'pass', {
   requestHash: null,
 });
 const unrelated = { sourceCode: 'self', requestKey: 'another', requestHash: 'b'.repeat(64) };
+const restoredPending = step(3, 'pending', {
+  positionId: 'p1',
+  createdByUserId: 'canceller',
+  effectiveAt: new Date(+at + 1),
+});
+const restoredPass = step(4, 'pass', {
+  positionId: 'p1',
+  sourceCode: 'admin',
+  requestKey: null,
+  requestHash: null,
+});
 
 describe('接受邀请后原场的持续依据', () => {
   it.each([
@@ -84,6 +95,63 @@ describe('接受邀请后原场的持续依据', () => {
         identity,
       ),
     ).toBe(true);
+  });
+  it.each([
+    history(start, wait, restoredPending),
+    history(start, wait, restoredPending, restoredPass),
+  ])('邀请候补恢复待审及随后批准仍保留原场可见', (identity) => {
+    expect(continuedInvitationSession(invite, receipt, identity)).toBe(true);
+    expect(
+      continuedInvitationSession(
+        { ...invite, sessionId: 's1', positionId: 'p1' },
+        receipt,
+        identity,
+      ),
+    ).toBe(true);
+  });
+  it.each<[string, InvitedParticipation]>([
+    ['候补恢复缺操作人', history(start, wait, { ...restoredPending, createdByUserId: null })],
+    [
+      '候补恢复早于接邀',
+      history(start, wait, { ...restoredPending, effectiveAt: new Date(+at - 1) }),
+    ],
+    ['候补恢复换岗', history(start, wait, { ...restoredPending, positionId: 'p2' })],
+    ['候补行操作人不同', history(start, { ...wait, createdByUserId: 'other' }, restoredPending)],
+    ['候补行摘要不同', history(start, { ...wait, requestHash: 'b'.repeat(64) }, restoredPending)],
+    ['候补行来源不同', history(start, { ...wait, sourceCode: 'self' }, restoredPending)],
+    ['恢复行来源不同', history(start, wait, { ...restoredPending, sourceCode: 'self' })],
+    [
+      '候补前多出待审',
+      history(
+        start,
+        step(2, 'pending', { createdByUserId: 'other', effectiveAt: new Date(+at + 1) }),
+        restoredPending,
+      ),
+    ],
+    [
+      '二次恢复',
+      history(
+        start,
+        wait,
+        restoredPending,
+        { ...wait, revision: 4, effectiveAt: new Date(+at + 2) },
+        { ...restoredPending, revision: 5, effectiveAt: new Date(+at + 3) },
+      ),
+    ],
+    [
+      '候补恢复后退出',
+      history(
+        start,
+        wait,
+        restoredPending,
+        step(4, 'cancelled', {
+          createdByUserId: 'canceller',
+          effectiveAt: new Date(+at + 2),
+        }),
+      ),
+    ],
+  ])('候补恢复链条异常不续权：%s', (_, identity) => {
+    expect(continuedInvitationSession(invite, receipt, identity)).toBe(false);
   });
   it.each(['cancelled', 'rejected'])('旧选择已 %s，后一次接受重新选入才是新增', (status) => {
     expect(
